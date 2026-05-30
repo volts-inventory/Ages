@@ -47,9 +47,17 @@ The world is built on **conserved quantities tracked as named reservoirs**. Ener
 volatiles, and the **solvent budget** (the planet's working fluid — water on an Earth-like
 world, something else elsewhere) are each accounted as reservoirs with explicit fluxes
 between them and explicit **terminal sinks** where they can leave the system for good. The
-most important terminal sink is **atmospheric escape**: volatiles and solvent lost to space
-do not come back. Conservation is a hard constraint — nothing is created or destroyed except
-through a named source or sink, and a world can genuinely run out of what it needs.
+key climate-active volatiles — **carbon (CO2) and nitrogen** — are themselves named, mass-closed
+reservoir sets, split across an atmospheric stock, a per-cell crustal stock, and a deep mantle
+stock, with weathering, outgassing, and subduction moving carbon among them (detailed under
+geology). The most important terminal sink is **atmospheric escape**: volatiles and solvent
+lost to space do not come back. The rate of that escape is not fixed — it is **modulated by the
+star (XUV), by the magnetic dynamo, and by the planet's own gravity**: high XUV and a weak or
+absent field accelerate loss, a strong field and high gravity suppress it. Conservation is a hard
+constraint — nothing is created or destroyed except through a named source or sink, and a world
+can genuinely run out of what it needs. Conservation is enforced on the **global sum across all
+cells each step within a documented tolerance**, and cell-to-cell transport moves area-normalized
+stocks so the balance holds exactly regardless of how many cells the grid uses.
 
 The world's **load-bearing feedbacks are contingent, not guaranteed**. The climate
 thermostat that buffers temperature, the magnetic dynamo that shields the atmosphere, and
@@ -68,8 +76,12 @@ dial settings that contradict one another.
 
 The star is not static. Its luminosity rises over its life, and its **activity and
 high-energy (XUV) output scale with stellar type and age** — young and low-mass stars are
-harsh, driving strong atmospheric escape, while quieter stars are gentler. The star's output
-reaches the planet as **a per-cell, time-varying insolation flux**: this flux *is* the
+harsh, driving strong atmospheric escape, while quieter stars are gentler. This XUV is one of
+two co-modulators of how fast a world bleeds its air: the **escape flux rises with incident
+XUV but falls with the planet's own gravity (escape velocity)**, which itself follows from the
+mass-and-radius consistency rule. A low-gravity world under a harsh young star desiccates and
+suffocates quickly; a high-gravity world holds onto its air even in a hostile orbit. The star's
+output reaches the planet as **a per-cell, time-varying insolation flux**: this flux *is* the
 handoff from astronomy to climate. Geometry, axial tilt, rotation, and orbit determine how
 much energy each cell receives and how it varies through the day and the year.
 
@@ -78,12 +90,19 @@ whether a particular world is habitable at a given moment is decided by the clim
 thermostat and the world's own state, not by a binary in-or-out test. A world can be
 nominally "in the zone" and dead, or marginal and alive.
 
-For close-in worlds, **tide locking** is a real outcome. A tide-locked world must be modeled
-as the distinct regimes it creates: a perpetually lit **substellar** region, a ring-like
-**terminator**, and a dark, cold **antistellar** region, with the atmosphere and solvent
-attempting to transport heat across them. Tidal interaction also feeds a **tidal-heating
-dissipation pathway** that delivers heat into the interior — a heat source independent of the
-star and the planet's own decay.
+For close-in worlds, a world's rotation is best understood as a **spin-orbit resonance ratio**
+rather than a binary "locked or free." A perfectly **tide-locked** world is the 1:1 case, where
+one face stays lit forever; but an eccentric close-in world can settle into a **higher resonance**
+(such as 3:2), giving it a slow but genuine day. The 1:1 world is the limit where the day is
+infinite, and a fast rotator is the opposite limit. For any non-1:1 resonance the substellar
+point migrates across the grid at the resonance rate, so each cell's insolation flux cycles on a
+long **effective solar day** instead of sitting at a fixed steady state. The fixed-face 1:1 world
+must still be modeled as the distinct regimes it creates: a perpetually lit **substellar**
+region, a ring-like **terminator**, and a dark, cold **antistellar** region, with the atmosphere
+and solvent attempting to transport heat across them. Keeping the whole resonance continuum
+reachable keeps the slow-day climates it permits inside the outcome distribution. Tidal
+interaction also feeds a **tidal-heating dissipation pathway** that delivers heat into the
+interior — a heat source independent of the star and the planet's own decay.
 
 Observable sky phenomena are part of the world: a **diurnal cycle**, and **eclipses** where
 orbits and moons allow them, exist as real, witnessable events.
@@ -91,9 +110,16 @@ orbits and moons allow them, exist as real, witnessable events.
 ## The interior and deep time
 
 Beneath the surface, the planet runs down. Its **internal heat budget — radiogenic decay
-plus primordial heat — declines over deep time**, and this decline is the **master driver**
-of tectonics, volcanism, outgassing, and the magnetic dynamo. As the interior cools, all of
-these weaken together.
+plus primordial heat, minus surface heat loss** — declines over deep time, and this decline is
+the **master driver** of tectonics, volcanism, outgassing, and the magnetic dynamo. As the
+interior cools, all of these weaken together. The rate at which the interior loses heat is itself
+**set by the tectonic regime and summed over crustal area**: a **mobile-lid** world sheds heat
+efficiently, its loss scaling with the rate of crust creation and recycling across cells, while a
+**stagnant-lid** world sheds heat slowly, conducting through a thick, motionless lid. Because this
+regime-dependent loss feeds back into the very mantle temperature that selects the regime, the
+tectonic fork is **self-reinforcing and bistable** — once a world settles into mobile or stagnant
+behavior it tends to stay there, and deep-time cooling, waning outgassing, and dynamo decline all
+follow the regime the world locked into.
 
 The young planet undergoes **bulk differentiation**, separating into core, mantle, and crust
 and setting up the reservoirs that later geology draws on. From the heat budget follows the
@@ -104,9 +130,12 @@ single most consequential geological fork: the **tectonic regime**. A world may 
 same carbon-and-volatile recycling that buffers an Earth-like climate, and its resources move
 very differently.
 
-The dynamo lives or dies on the same interior heat. When it fades, the world loses its
-magnetic shield and atmospheric escape accelerates — tying the deep interior directly to the
-fate of the air.
+The dynamo lives or dies on the same interior heat. Its strength **directly modulates the
+non-thermal, stellar-wind component of atmospheric escape**: while the field is present it
+suppresses stellar-wind stripping, and when the field weakens or shuts off as the interior cools
+the stripping is enhanced. This is the Mars-versus-Earth contrast, and a deterministic route to
+the thin-atmosphere extreme — tying the deep interior directly to the fate of the air, composing
+with the gravity and XUV terms that draw on the same conserved volatile and solvent reservoirs.
 
 ## Climate, air, and ocean
 
@@ -114,10 +143,14 @@ Climate is the meeting point of insolation, atmosphere, solvent, and interior. T
 per-cell flux warms the surface; the atmosphere's composition sets the greenhouse; the
 solvent moves heat around the grid and stores volatiles.
 
-The **climate thermostat** is the central contingent feedback. Where geology supports it — a
-mobile-lid world with a working volatile cycle — weathering and outgassing can buffer
+The **climate thermostat** is the central contingent feedback, and it runs on the mass-closed
+carbon loop: weathering draws CO2 down, outgassing returns it. Where geology supports it — a
+mobile-lid world with a working volatile cycle — this carbonate-silicate exchange can buffer
 temperature against the brightening star and keep the world's solvent liquid for a long time.
-But the thermostat is only as strong as the geology beneath it, and it can be overwhelmed.
+But the thermostat is only as strong as the geology beneath it, and it can genuinely **stall or
+saturate**: if the carbon loop runs down — most plainly on a stagnant-lid world where subducted
+carbon never returns — the thermostat simply has nothing left to work with and the feedback
+fails. It can also be overwhelmed.
 The two great failure modes must both be reachable at honest rates: a **runaway greenhouse**
 that boils the solvent away (with the vapor then lost to escape), and a **global snowball**
 that freezes it over. Habitable-zone drift, interior decline, and escape all push on this
@@ -137,10 +170,25 @@ time this redistributes the surface and drives the weathering side of the thermo
 world's geological history, and made available or locked away by the tectonic regime. The
 resources a future biosphere or civilization can reach depend on where the geology put them.
 
+Carbon (and nitrogen) move through the world as a **mass-closed loop** across these per-cell
+stocks: weathering pulls area-scaled carbon from the **atmosphere into per-cell carbonate/crustal
+stock**, outgassing returns carbon from the **mantle to the atmosphere**, and — only on a
+**mobile-lid** world — subduction carries **crustal carbonate back into the mantle** to be
+outgassed again. On a **stagnant-lid** world that return flux is effectively zero, so carbon
+piles up in the crust with no way back: the loop runs down, the atmosphere thins of its
+greenhouse gas, and the world drifts toward a cold trap. Total carbon, minus whatever leaves
+through the escape sink, is invariant on the global sum.
+
 Geology also acts in sudden, violent strokes. **Impacts and large igneous provinces (LIPs)**
-are first-class geological agents: they reshape cells, alter the atmosphere, and impose
-**catastrophe-biased selection** on whatever life exists — episodes that kill broadly and
-favor the survivors of catastrophe rather than the fittest of calm times.
+are first-class geological and volatile agents, modeled as **seeded, deterministic events acting
+on the cell grid**. They **resurface affected cells**, adding to their crustal and volcanic stock;
+they **pulse the conserved carbon and nitrogen reservoirs**, injecting or releasing CO2 and
+aerosols — a LIP delivers a transient outgassing surge followed by an enhanced-weathering rebound;
+and they perturb albedo and weathering for a **bounded interval**. Only after the grid and the
+volatile budget have shifted does the biological consequence follow: the resulting climate and
+cell state impose **catastrophe-biased selection** on whatever life exists — episodes that kill
+broadly and favor the survivors of catastrophe rather than the fittest of calm times — followed
+by the rebound and adaptive radiation described under Life.
 
 ## Life
 
@@ -152,18 +200,51 @@ normal outcome.
 The solvent is not assumed to be water. The simulation must support **non-water solvents**,
 with the world's **geology and biochemistry gated by the chosen solvent** — a different
 working fluid implies different chemistry, different temperatures of operation, and different
-limits on what life can do. Water is one case among several, not the default.
+limits on what life can do. Water is one case among several, not the default. Crucially, the
+chosen biochemistry must be **conditioned on the realized environment, not merely the nominal
+solvent**: only a chemistry whose **stability and operating window overlaps a non-trivial
+fraction of cells where its solvent is actually liquid across the relevant epoch** may take hold.
+Mismatched chemistries are excluded — no water-based life on a 600 K world, no hydrocarbon life
+where the hydrocarbon is gaseous. Where several chemistries qualify in different cell bands,
+**distinct biospheres may arise in distinct bands**. The chosen viability window is **recorded**,
+so that later climate drift can push a biosphere out of it — stressing or extinguishing life when
+the world wanders outside the conditions that allowed it.
 
 Where life does take hold, it rests on a base of **primary production (gross primary
-production)** — the conversion of an energy source into biomass — which feeds the rest of the
-food web. Populations spread and persist according to **carrying capacity and dispersal
-expressed in per-cell-area terms**: each cell can support only so much, and organisms move
-between cells as fluxes.
+production)**. Each cell carries a **GPP density — energy or biomass per cell-area per time —
+set by its dominant *available* energy source, chosen per cell from an explicit menu**:
+photoautotrophy where light penetrates, chemoautotrophy at redox or vent interfaces,
+thermosynthesis, or radiolysis. It is **never defaulted to photosynthesis** — a sunless or
+light-forbidding world still produces a base by other means. Above that base, each higher
+trophic level draws from the level below it at a **bounded per-level transfer efficiency, with
+roughly ten percent as the qualitative anchor**, so total heterotroph biomass in a cell is
+capped and **energetically pinned to its GPP** rather than fabricated. Populations spread and
+persist according to **carrying capacity and dispersal expressed in per-cell-area terms**: each
+cell can support only so much, and organisms move between cells as fluxes.
 
 Over the long run, life follows a **trajectory from microbes toward a focal species** —
 the simulation begins with simple, broad microbial life and, on the rare worlds where it
-happens, narrows toward the lineage that may eventually carry complexity and mind. Most
-biospheres never get past the microbial stage.
+happens, narrows toward the lineage that may eventually carry complexity and mind. This trajectory
+runs entirely at the population and lineage level, never the individual, and turns on three
+contingent steps. First, a **complexity transition** toward multicellular or aggregate
+organization, **gated by sustained per-cell energy surplus** and a suitable medium — where the
+surplus never appears, the transition never happens. Second, **diversification as branching
+populations**, whose trait-frequencies diverge once cell clusters are **isolated by habitability
+barriers**, with microbial **horizontal gene transfer modeled as cross-population trait-frequency
+exchange that tapers as complexity rises**. Third, **focal-lineage selection keyed on emergent
+traits** — information-integration capacity, sociality, manipulator capability — **rather than a
+preset body plan**. Because every step is gated, most biospheres never get past the microbial
+stage, and there is no privileged path to any particular form.
+
+Mass extinctions are not just an end but a turning point. A catastrophe reads the geophysical
+and climate state left by an impact or LIP and acts as a **per-cell mortality field whose
+intensity interacts with population trait-frequencies** — heat tolerance, dormancy, dispersal
+range, energy needs — so survivors are a **biased sample**, not a random one. What follows is
+**adaptive radiation**: emptied cells carry **raised carrying capacity and relaxed competition**,
+and the surviving lineages' trait-frequencies **diverge to refill the vacated niches**. This
+boom-after-bust, expressed entirely at the trait-frequency and per-cell-density level, is a
+primary accelerant of the long biography and of the slow narrowing toward a focal species —
+contingent, as always, on survivors existing at all.
 
 ## Senses and minds
 
@@ -179,9 +260,16 @@ as a feature of the simulation; it does **not** mean creatures cannot hear. Hear
 sense modality, is permitted by the general rule like any other.
 
 Minds, where they arise, come in **types** with distinct emergence criteria: **solitary**
-minds, **hive** minds, and **diffuse** (distributed) minds. The world's biology, ecology, and
-sensory situation decide which type, if any, can emerge — and all of them must be reachable,
-not just the solitary, human-like case.
+minds, **hive** minds, and **diffuse** (distributed) minds. The type is selected by explicit
+**group-level drivers**, so solitary is one outcome among three rather than a silent default:
+**resource patchiness and predation pressure** favor coloniality; **communication-medium
+bandwidth together with population density** favors information integrated across many bodies
+(hive or diffuse) over information concentrated in one body (solitary); and **reproductive
+strategy and kin structure** shape how far sociality can go. Mind type is encoded as a
+**group-level attribute of the population or cohort**, consistent with the no-individual rule — a
+diffuse mind is naturally a population-level entity. The world's biology, ecology, and sensory
+situation decide which type, if any, can emerge, and all of them must be reachable, not just the
+solitary, human-like case.
 
 ## Keep the full range reachable — the non-collapse requirement
 
