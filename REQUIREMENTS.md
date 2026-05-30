@@ -1,259 +1,215 @@
-# Ages — Concept & Requirements
+# Ages — Requirements
 
-A conceptual description of what Ages is and what it should do. This is the
-*idea*, not the design: no formulas, no data structures, no mechanics. It's
-meant as the starting point for a fresh build, where the technical design gets
-worked out from scratch.
+## Vision
 
----
+Ages is a deterministic simulation of a single world across deep time: the birth of a
+planet around its star, the slow turning of its interior, the chemistry of its air and
+oceans, the gamble of life, and — rarely — the emergence of minds. It is meant to be run
+and watched, not played. You set a world in motion and follow it through its ages, from a
+sterile ball of rock to whatever it becomes: dead and frozen, dead and boiled, quietly
+microbial forever, or, on rare occasions, home to something that looks up and wonders.
 
-## The idea
+The simulation is **conceptual and qualitative at planetary scale**. It tells the story of
+a whole world, not the lives within it. The goal is plausibility and range, not numerical
+fidelity to any real planet. Above all, it must keep the *full range of outcomes reachable*:
+most worlds should die or stay simple, and the spectacular cases — runaway greenhouses,
+global glaciations, tide-locked worlds, exotic chemistries, alien kinds of intelligence —
+must each occur at some honest rate rather than being smoothed away into an Earth-like
+default.
 
-Ages is a program that invents an alien world from a seed and then writes the
-**biography of a species that lives on it** — across thousands of years, through
-the rise and fall of its civilizations.
+## How it's modeled — scope & granularity
 
-You give it a number. It dreams up a planet, grows life suited to that planet,
-and lets that life build societies that discover things, believe things, fight,
-trade, collapse, and rebuild. Then it tells you the story of all of it.
+This is a **high-level aggregate simulation**. The unit of bookkeeping is the population,
+the cohort, the group, the reservoir — never the individual. Organisms are modeled as
+populations and cohorts; nothing in the system tracks a single creature's life. The one
+exception is a small, **bounded set of "notable figures"** — a deliberately limited cast
+that may be promoted to individual treatment for narrative color (a founder, a conqueror,
+a discoverer). Everything else is statistics over groups.
 
-There is no AI language model involved and nothing comes from the internet. The
-same seed always produces the same world and the same history. It's for people
-who like emergent worlds, "what if physics were different" toys, replayable
-seeds, and reading a story a machine made up on its own.
+Demography is **cohort-based**: a population is described by its age structure and the flows
+between cohorts — births entering, survivors advancing, deaths leaving — rather than by any
+list of members. Growth, aging, and mortality are properties of cohorts and of the
+environment they sit in.
 
----
+Space is a **grid of cells covering the planet's surface**. Each cell represents a real
+area equal to the planet's total surface area divided by the number of cells; change the
+planet's size and every cell's represented area changes with it. **Every spatial process is
+expressed per cell** as area-based stocks held within a cell and as fluxes that move between
+neighboring cells. Climate, geology, biology, populations, and territory are all carried this
+way: temperature and volatiles and biomass and mineral wealth are stocks *per cell*; heat,
+water, sediment, nutrients, organisms, and influence are *cell-to-cell fluxes*. There is no
+spatial resolution finer than the cell, and no claim of detail below it. The grid is the
+world's only geography.
 
-## What makes it interesting
+## Conservation & contingency
 
-- **Every world is genuinely alien, and genuinely habitable.** Not just
-  Earth-with-different-colors — worlds with different chemistries of life,
-  different skies, different suns. Whatever the seed, *something* lives there.
-- **The science is real, not scripted.** The inhabitants don't unlock a tech
-  tree of pre-written facts. They actually observe their world and figure out
-  how it works — and because their world is different from ours, the physics
-  they discover is different from ours. A species that never sees anything
-  cyclical can't even conceive of a wave.
-- **Being wrong is part of the story.** Civilizations hold mistaken beliefs,
-  argue about them, and sometimes overturn them. Knowledge gets lost when a
-  civilization falls, and what little survives can be half-remembered into myth.
-- **The species is the hero; civilizations are chapters.** Empires are
-  episodes in a much longer life. The species itself slowly changes across the
-  ages.
-- **No two playthroughs converge on the same destiny.** There's no single
-  "path to progress." A world's whole developmental arc — what its science is
-  even *built on* — emerges from its nature.
+The world is built on **conserved quantities tracked as named reservoirs**. Energy, mass,
+volatiles, and the **solvent budget** (the planet's working fluid — water on an Earth-like
+world, something else elsewhere) are each accounted as reservoirs with explicit fluxes
+between them and explicit **terminal sinks** where they can leave the system for good. The
+most important terminal sink is **atmospheric escape**: volatiles and solvent lost to space
+do not come back. Conservation is a hard constraint — nothing is created or destroyed except
+through a named source or sink, and a world can genuinely run out of what it needs.
 
----
+The world's **load-bearing feedbacks are contingent, not guaranteed**. The climate
+thermostat that buffers temperature, the magnetic dynamo that shields the atmosphere, and
+**even the existence of life itself** are all stabilizing mechanisms that *may simply fail to
+exist or may break*. The simulation must never assume any of them. A thermostat can be too
+weak; a dynamo can shut down as the interior cools; life may never get started or may be
+wiped out. Failure of a feedback is a normal, expected path, not an error state.
 
-## Design spirit
+## The star and the world's place around it
 
-- **Grounded, not gamey.** Things should follow from physics and biology, not
-  from arbitrary rules bolted on for flavor.
-- **Emergent, not authored.** Interesting outcomes should arise from simple
-  parts interacting, not from pre-written scripts.
-- **Deep, not decorative.** Discoveries, beliefs, and conflicts should have real
-  substance behind them, not just labels.
-- **Reproducible.** Same seed, same story, always — that determinism is a
-  promise the whole thing rests on.
-- **Quiet and self-contained.** It runs on its own and emits a record. No
-  network, no external services, no language model.
+A world begins with a star of a given type and mass, and a planet of a given size, mass,
+and orbit. These choices must be **internally consistent**: gravity follows from mass and
+size, the planet's heat and escape behavior follow from its gravity and its star, and a
+star's luminosity, lifetime, and activity follow from its mass. You cannot independently
+dial settings that contradict one another.
 
----
+The star is not static. Its luminosity rises over its life, and its **activity and
+high-energy (XUV) output scale with stellar type and age** — young and low-mass stars are
+harsh, driving strong atmospheric escape, while quieter stars are gentler. The star's output
+reaches the planet as **a per-cell, time-varying insolation flux**: this flux *is* the
+handoff from astronomy to climate. Geometry, axial tilt, rotation, and orbit determine how
+much energy each cell receives and how it varies through the day and the year.
 
-## Grounded in real science (the accuracy bar)
+The **habitable zone is not a hard gate**. It drifts outward as the star brightens, and
+whether a particular world is habitable at a given moment is decided by the climate
+thermostat and the world's own state, not by a binary in-or-out test. A world can be
+nominally "in the zone" and dead, or marginal and alive.
 
-A core ambition is that the worlds and their life are **scientifically
-plausible**, not hand-waved. Someone who knows astrophysics, climate science,
-geology, or biology should look at a generated world and find that it largely
-hangs together. The point isn't a physics engine for its own sake — it's that
-the realism is what makes the emergent science meaningful. If the world weren't
-genuinely lawful, there'd be nothing real for its inhabitants to discover.
+For close-in worlds, **tide locking** is a real outcome. A tide-locked world must be modeled
+as the distinct regimes it creates: a perpetually lit **substellar** region, a ring-like
+**terminator**, and a dark, cold **antistellar** region, with the atmosphere and solvent
+attempting to transport heat across them. Tidal interaction also feeds a **tidal-heating
+dissipation pathway** that delivers heat into the interior — a heat source independent of the
+star and the planet's own decay.
 
-**Physically, worlds should obey the real rules** — qualitatively, at a
-planetary scale:
+Observable sky phenomena are part of the world: a **diurnal cycle**, and **eclipses** where
+orbits and moons allow them, exist as real, witnessable events.
 
-- A star's type sets how bright it is, how long it lives, and where its
-  habitable zone falls; that zone moves as the star ages.
-- Planets sit in real orbital relationships — distance, tides, tidal locking,
-  tidal heating from moons — and gravity follows from a world's mass and size.
-- Climate emerges from real drivers: incoming starlight, the greenhouse effect,
-  reflectivity, atmospheric circulation, and seasons from axial tilt. Extreme but
-  real outcomes — a runaway hothouse like Venus, a frozen snowball — should be
-  reachable, not blocked.
-- A world is geologically alive: drifting crust, volcanism, erosion, a
-  long-term climate thermostat, a magnetic field that can weaken and flip, and
-  an atmosphere that can slowly bleed into space.
-- Chemistry is tied to the world's actual makeup — what its "water" is, what its
-  air holds, what can burn and what can't.
-- Nothing conserved should appear from nowhere or vanish into nothing.
+## The interior and deep time
 
-**Biologically, life should follow real principles** — again qualitatively:
+Beneath the surface, the planet runs down. Its **internal heat budget — radiogenic decay
+plus primordial heat — declines over deep time**, and this decline is the **master driver**
+of tectonics, volcanism, outgassing, and the magnetic dynamo. As the interior cools, all of
+these weaken together.
 
-- Life's chemistry fits its world, drawing on real astrobiology: water-based
-  life, but also credible alternatives (ammonia, hydrocarbon, high-temperature
-  chemistries), each viable only in its own temperature and solvent window.
-- A creature's body and senses follow from its environment — you only get eyes
-  where there's light to see by, sound where there's a medium to carry it, and
-  so on.
-- Populations behave like real populations: age structure, reproductive
-  strategies, carrying capacity, boom and bust under scarcity.
-- The wider ecology obeys real ecology: energy thins as it climbs the food
-  chain, predators and prey track each other, keystone species matter, and matter
-  cycles through the system.
-- Life evolves the way life evolves: heritable variation, selection (sharpened
-  by catastrophe), the branching of new species, and gene-swapping among microbes.
+The young planet undergoes **bulk differentiation**, separating into core, mantle, and crust
+and setting up the reservoirs that later geology draws on. From the heat budget follows the
+single most consequential geological fork: the **tectonic regime**. A world may run in a
+**mobile-lid** regime, with plates recycling crust and volatiles, or fall into a
+**stagnant-lid** regime, with a stagnant crust and little recycling. This fork is explicit and
+**gates the climate thermostat and the resource cycles** — a stagnant-lid world cannot run the
+same carbon-and-volatile recycling that buffers an Earth-like climate, and its resources move
+very differently.
 
-The realism is **qualitative and planetary-scale, deliberately simplified** —
-the goal is plausibility and the right *behavior*, not engineering-grade
-precision. Fine-grained weather, turbulence, and sub-atomic detail are out of
-scope (see below).
+The dynamo lives or dies on the same interior heat. When it fades, the world loses its
+magnetic shield and atmospheric escape accelerates — tying the deep interior directly to the
+fate of the air.
 
----
+## Climate, air, and ocean
 
-## The world
+Climate is the meeting point of insolation, atmosphere, solvent, and interior. The incoming
+per-cell flux warms the surface; the atmosphere's composition sets the greenhouse; the
+solvent moves heat around the grid and stores volatiles.
 
-From a seed, Ages conjures a complete planet: its chemistry of life, its
-atmosphere and oceans (or whatever stands in for oceans), its land, its weather
-and seasons, its magnetic field, its star, its moons, its place in its solar
-system. The planet should feel internally consistent — everything fits together
-— and it should be able to be almost anything: frozen, molten, ocean, desert,
-tide-locked, giant, tiny. The world isn't static scenery; it has a living
-physics that runs the whole time.
+The **climate thermostat** is the central contingent feedback. Where geology supports it — a
+mobile-lid world with a working volatile cycle — weathering and outgassing can buffer
+temperature against the brightening star and keep the world's solvent liquid for a long time.
+But the thermostat is only as strong as the geology beneath it, and it can be overwhelmed.
+The two great failure modes must both be reachable at honest rates: a **runaway greenhouse**
+that boils the solvent away (with the vapor then lost to escape), and a **global snowball**
+that freezes it over. Habitable-zone drift, interior decline, and escape all push on this
+balance.
 
-There is one planet and one species per story.
+Volatiles and solvent are conserved and can be permanently lost. A world can dry out, suffocate,
+or freeze depending on how its reservoirs and sinks play out.
 
----
+## Geology and resources
 
-## The life
+The surface is shaped by **erosion, weathering, and sediment transport**, modeled as
+**conservative per-cell transport**: material removed from one cell is carried to and
+deposited in others, never lost from the rock budget except through proper sinks. Over deep
+time this redistributes the surface and drives the weathering side of the thermostat.
 
-A species grows to fit the world it's given. Its senses, its body, where it can
-live, how long it lives, how it reproduces, how it thinks, how social it is —
-all of that should follow from the planet. A creature of a sunless ocean world
-won't have eyes; a creature of a crushing hot world is built for heat. The
-species can take many forms — solitary minds, hive minds, even diffuse
-colony-intelligences — and the kind of mind it has colors everything that
-follows.
+**Minerals and resources are held per cell**, distributed unevenly across the grid by the
+world's geological history, and made available or locked away by the tectonic regime. The
+resources a future biosphere or civilization can reach depend on where the geology put them.
 
-The world also has a wider web of life around the species — things it eats,
-things that eat it, things it depends on — so the environment has ecological
-weight. Life can evolve over the ages, and mass die-offs reshape who survives.
+Geology also acts in sudden, violent strokes. **Impacts and large igneous provinces (LIPs)**
+are first-class geological agents: they reshape cells, alter the atmosphere, and impose
+**catastrophe-biased selection** on whatever life exists — episodes that kill broadly and
+favor the survivors of catastrophe rather than the fittest of calm times.
 
----
+## Life
 
-## The civilizations
+Life is **contingent and may never appear**. Its origin is gated by an **abiogenesis
+precondition**: only when a world meets the necessary conditions does life have a chance to
+begin, and even then it is never guaranteed. Many worlds stay sterile forever, and that is a
+normal outcome.
 
-Within the species, civilizations arise where life grows dense enough, then run
-their course and fall, and others rise after them — sometimes side by side,
-sometimes one after another, like Sumer to Babylon. Each is its own society with
-its own territory, its own leaders, its own beliefs, its own knowledge and
-tools.
+The solvent is not assumed to be water. The simulation must support **non-water solvents**,
+with the world's **geology and biochemistry gated by the chosen solvent** — a different
+working fluid implies different chemistry, different temperatures of operation, and different
+limits on what life can do. Water is one case among several, not the default.
 
-Civilizations:
+Where life does take hold, it rests on a base of **primary production (gross primary
+production)** — the conversion of an energy source into biomass — which feeds the rest of the
+food web. Populations spread and persist according to **carrying capacity and dispersal
+expressed in per-cell-area terms**: each cell can support only so much, and organisms move
+between cells as fluxes.
 
-- **expand** across the world and **meet** their neighbors,
-- **trade** in peace and **war** when pushed, with rivalry shaped by how alien
-  the other side feels (kinship, shared beliefs, old grudges),
-- **fracture** from within when they lose cohesion or split over doctrine,
-- **collapse** for many reasons — famine, stagnation, zealotry, war, ruin —
-- and are **succeeded** by others that inherit some of what came before.
+Over the long run, life follows a **trajectory from microbes toward a focal species** —
+the simulation begins with simple, broad microbial life and, on the rare worlds where it
+happens, narrows toward the lineage that may eventually carry complexity and mind. Most
+biospheres never get past the microbial stage.
 
-When a civilization falls, most of what it knew is lost. The species carries on.
+## Senses and minds
 
----
+When complexity does climb far enough, **minds may emerge — but rarely**. Intelligence is the
+exception, not the trend.
 
-## The science
+Sensing is governed by a **general sense-modality rule**: a sense exists when there is a
+**usable signal**, a **medium that carries it**, and a **receiver for which the cost is worth
+the benefit**. Any modality — chemical, mechanical, electrical, thermal, visual — is allowed
+or disallowed on these grounds for a given world and lineage, rather than assuming the
+Earth-like set. In particular, the project's "**no sound**" stance means **no audio output**
+as a feature of the simulation; it does **not** mean creatures cannot hear. Hearing, as a
+sense modality, is permitted by the general rule like any other.
 
-This is the heart of it. Civilizations look at their world and try to explain
-it. They form hypotheses, test them against what they can actually observe,
-confirm the ones that hold up, and keep refining them. They entertain competing
-explanations and can overturn an old consensus with a better one. They can even
-build experiments to probe the world deliberately rather than just watch it.
+Minds, where they arise, come in **types** with distinct emergence criteria: **solitary**
+minds, **hive** minds, and **diffuse** (distributed) minds. The world's biology, ecology, and
+sensory situation decide which type, if any, can emerge — and all of them must be reachable,
+not just the solitary, human-like case.
 
-Crucially, what a civilization *can* discover is bounded by what it can perceive
-and by the world it lives in. Different senses and different worlds lead to
-genuinely different bodies of knowledge.
+## Keep the full range reachable — the non-collapse requirement
 
-Knowledge passes from a fallen civilization to its successors imperfectly. Some
-survives intact, some is misunderstood, and some degrades into myth and folklore
-that shapes the next civilization's worldview without ever being understood.
+The system **must not collapse toward an Earth-like default**. This is a primary requirement,
+not a nicety. The intended **outcome distribution** is explicit:
 
----
+- **Most worlds end up dead or simple** — sterile, frozen, boiled, or permanently microbial.
+- **The extremes occur at real, non-negligible rates** — runaway greenhouses, snowball
+  glaciations, tide-locked worlds, stagnant-lid worlds, alternative (non-water) biochemistries,
+  and hive and diffuse minds must each show up across many runs.
+- **Intelligence is rare**, and human-like solitary intelligence is only one of several rare
+  endpoints.
 
-## Belief and culture
+Any tuning, feedback, or default that quietly funnels worlds toward a temperate, water-based,
+solitary-minded, Earth-like result is a defect. The contingency of every load-bearing feedback
+exists precisely to keep this distribution wide.
 
-Each society carries two layers of culture: a slow, deep **worldview** that
-shapes what kinds of explanations even feel plausible to it, and a faster-moving
-**religion** that gives it identity and divides it from others. Beliefs drift as
-a civilization succeeds, fails, and collapses. A rigidly dogmatic culture
-resists new ideas — and can ossify and die because of it. How close two
-civilizations feel in belief and lineage governs whether contact turns to trade
-or to war.
+## Non-goals and constraints
 
----
-
-## Tools and the shape of progress
-
-Technology grows out of what a civilization understands, what its body can
-build, and what its world offers. There is deliberately **no single ladder of
-progress**. A world that can't make fire takes an entirely different road than
-one that can. Each world's development is best understood as resting on whatever
-foundation its nature provides — combustion, or living chemistry, or fields and
-resonance, or tides, or starlight, or others entirely — and the story should
-recognize and name that character, including combinations nobody anticipated. At
-the far end, different foundations lead to different ultimate fates, not one
-shared singularity.
-
----
-
-## Upheaval
-
-The world throws disasters at its life — eruptions, plagues, impacts, stellar
-storms, ice ages. Who survives depends on how prepared a civilization is and how
-hardy the species is. Catastrophes don't just kill; they steer evolution, biasing
-which traits carry forward into the species' future.
-
----
-
-## What you get out of it
-
-A run produces a faithful **record of everything that happened**, from which the
-program can render:
-
-- a **written history** — the planet, the species, a chapter for each
-  civilization (its rise, its discoveries, its beliefs, its wars, its fall, its
-  heirs), maps of who lived where, and a highlight reel of the moments that
-  mattered;
-- a **live view** you can watch as the world unfolds; and
-- a **prose telling** of the story for anyone who'd rather read it as a tale.
-
-The same story can always be replayed and retold from the record, exactly.
-
----
-
-## Deliberately not in scope
-
-- No AI language model anywhere in it.
-- No graphical game; it lives in the terminal and in its written output.
-- One planet, one species per story — no interplanetary or inter-species
-  contact.
-- It models notable figures and populations, not every individual.
-- It stays at a human/planetary scale — no quantum physics, no faster-than-light,
-  no claims about consciousness.
-- No sound.
-
----
-
-## Easy to get wrong (worth deciding early)
-
-These are the places where the spirit of the project is easy to lose:
-
-- **Don't privilege one path.** It's tempting to assume a fire-and-industry arc;
-  the whole point is that the path emerges from the world.
-- **Keep the full range reachable.** All the kinds of life, minds, habitats, and
-  worlds the design promises should actually be able to appear — not quietly
-  collapse to one default case.
-- **Let evolution and culture actually move.** Drift, speciation, lost
-  knowledge, and shifting belief should be live forces, not dormant ones.
-- **Guard the determinism.** Reproducibility is foundational; it has to be
-  designed in from the start, not patched on.
+- **No AI or LLM components.** The simulation contains no machine learning and no language
+  models of any kind.
+- **No network.** It runs entirely offline; no services, no remote calls.
+- **Terminal-only.** The interface is the terminal. There is no GUI.
+- **One planet, one species.** A run follows a single planet and, where life and a focal
+  lineage emerge, a single species — not a galaxy or an ecosystem of civilizations.
+- **Planetary / qualitative scale.** The simulation is conceptual at planetary scale, not a
+  numerically precise model of any real body.
+- **No sound as audio.** There is no audio output. (This is distinct from hearing as a sense,
+  which is allowed; see Senses and minds.)
+- **Determinism is foundational.** The same world and the same seed always produce the same
+  history. Determinism is a load-bearing property of the whole system, not an option.
