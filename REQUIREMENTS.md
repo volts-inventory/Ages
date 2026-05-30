@@ -28,8 +28,10 @@ a discoverer). Everything else is statistics over groups.
 
 Demography is **cohort-based**: a population is described by its age structure and the flows
 between cohorts — births entering, survivors advancing, deaths leaving — rather than by any
-list of members. Growth, aging, and mortality are properties of cohorts and of the
-environment they sit in.
+list of members. The births entering the youngest cohort are not free-floating: they are set
+by the population's own **heritable reproductive strategy** (detailed under Life), so the
+inflow side of the cohort balance has a biological source just as the mortality side does.
+Growth, aging, and mortality are properties of cohorts and of the environment they sit in.
 
 Space is a **grid of cells covering the planet's surface**. Each cell represents a real
 area equal to the planet's total surface area divided by the number of cells; change the
@@ -71,8 +73,10 @@ wiped out. Failure of a feedback is a normal, expected path, not an error state.
 A world begins with a star of a given type and mass, and a planet of a given size, mass,
 and orbit. These choices must be **internally consistent**: gravity follows from mass and
 size, the planet's heat and escape behavior follow from its gravity and its star, and a
-star's luminosity, lifetime, and activity follow from its mass. You cannot independently
-dial settings that contradict one another.
+star's luminosity, lifetime, and activity follow from its mass. A star's **effective
+temperature and spectral band** likewise follow from its type and mass, so the *quality* of
+light a world receives — not merely its total amount — is a derived stellar property carried
+forward to biology. You cannot independently dial settings that contradict one another.
 
 The star is not static. Its luminosity rises over its life, and its **activity and
 high-energy (XUV) output scale with stellar type and age** — young and low-mass stars are
@@ -158,6 +162,17 @@ that boils the solvent away (with the vapor then lost to escape), and a **global
 that freezes it over. Habitable-zone drift, interior decline, and escape all push on this
 balance.
 
+The same stellar activity that drives escape also reaches the ground. The **stellar XUV and
+particle output**, the **magnetic dynamo's field strength**, and each cell's **atmospheric
+column** compose — the field and the air shielding what the star throws — to set a **per-cell
+surface radiation dose**: how much high-energy radiation actually arrives at the surface of
+each cell. This is the same XUV and the same dynamo that govern atmospheric escape, now read a
+second time for what they do at the surface rather than the top of the air. A harsh flare star,
+a dead dynamo, or a thinned atmosphere lets the dose climb; a quiet star behind a strong field
+and thick air keeps it low. This per-cell dose is delivered to biology as a habitability gate
+(see Life), so harsh-star and dead-dynamo branches can sterilize exposed surfaces while sheltered
+or deep cells remain viable.
+
 Volatiles and solvent are conserved and can be permanently lost. A world can dry out, suffocate,
 or freeze depending on how its reservoirs and sinks play out.
 
@@ -166,11 +181,24 @@ or freeze depending on how its reservoirs and sinks play out.
 The surface is shaped by **erosion, weathering, and sediment transport**, modeled as
 **conservative per-cell transport**: material removed from one cell is carried to and
 deposited in others, never lost from the rock budget except through proper sinks. Over deep
-time this redistributes the surface and drives the weathering side of the thermostat.
+time this redistributes the surface and drives the weathering side of the thermostat. The same
+transport also **carries the per-cell available-nutrient stock** (below) as an area-normalized
+cell-to-cell flux — uplands weather and shed nutrient, downstream and coastal cells concentrate
+it — so the nutrient that limits life is delivered to where life can use it, conserved on the
+global sum except through proper sinks such as burial.
 
 **Minerals and resources are held per cell**, distributed unevenly across the grid by the
 world's geological history, and made available or locked away by the tectonic regime. The
 resources a future biosphere or civilization can reach depend on where the geology put them.
+
+From this mineral and element inventory geology also maintains a **per-cell available-nutrient
+stock** — the limiting biological elements (such as nitrogen and phosphorus), drawn from the
+per-cell mineral inventory, from weathering and volcanism, and from the already-named nitrogen
+reservoir. This stock is **mass-closed**: it is drawn down as life takes it up, returned on death
+and recycling, transported between cells by the sediment flux above, and conserved on the global
+sum except through proper sinks. It is the geological handoff to the biosphere — the nutrient that
+**co-limits primary production** alongside the available energy source (see Life), so where the
+geology delivers little nutrient, production stays low however much energy a cell receives.
 
 Carbon (and nitrogen) move through the world as a **mass-closed loop** across these per-cell
 stocks: weathering pulls area-scaled carbon from the **atmosphere into per-cell carbonate/crustal
@@ -207,30 +235,77 @@ chosen biochemistry must be **conditioned on the realized environment, not merel
 solvent**: only a chemistry whose **stability and operating window overlaps a non-trivial
 fraction of cells where its solvent is actually liquid across the relevant epoch** may take hold.
 Mismatched chemistries are excluded — no water-based life on a 600 K world, no hydrocarbon life
-where the hydrocarbon is gaseous. Where several chemistries qualify in different cell bands,
-**distinct biospheres may arise in distinct bands**. The chosen viability window is **recorded**,
-so that later climate drift can push a biosphere out of it — stressing or extinguishing life when
-the world wanders outside the conditions that allowed it.
+where the hydrocarbon is gaseous. The viability test is not on temperature and solvent alone: a
+cell is viable only when its **full realized physical state** lies inside the chemistry's window —
+temperature, solvent phase, chemistry, and also **pressure**, **light / energy-source
+availability**, and the **per-cell surface radiation dose** delivered from climate. A cell whose
+radiation dose is too high — under a flare star, a dead dynamo, or a stripped atmosphere — is
+sterilized as surely as one that is too hot, so the abiogenesis precondition and ongoing biosphere
+persistence both read radiation, pressure, and light, not just heat and solvent. Where several
+chemistries qualify in different cell bands, **distinct biospheres may arise in distinct bands**.
+The chosen viability window is **recorded** across all of these axes, so that later drift along any
+of them — climate, pressure, light, or radiation — can push a biosphere out of it, stressing or
+extinguishing life when the world wanders outside the conditions that allowed it.
 
 Where life does take hold, it rests on a base of **primary production (gross primary
 production)**. Each cell carries a **GPP density — energy or biomass per cell-area per time —
 set by its dominant *available* energy source, chosen per cell from an explicit menu**:
 photoautotrophy where light penetrates, chemoautotrophy at redox or vent interfaces,
-thermosynthesis, or radiolysis. It is **never defaulted to photosynthesis** — a sunless or
-light-forbidding world still produces a base by other means. Above that base, each higher
-trophic level draws from the level below it at a **bounded per-level transfer efficiency, with
-roughly ten percent as the qualitative anchor**, so total heterotroph biomass in a cell is
-capped and **energetically pinned to its GPP** rather than fabricated. Populations spread and
-persist according to **carrying capacity and dispersal expressed in per-cell-area terms**: each
-cell can support only so much, and organisms move between cells as fluxes.
+thermosynthesis, or radiolysis. Where the choice is photoautotrophy, the base of the food web is
+wired directly to the star: **photoautotrophic GPP is driven by the same per-cell, time-varying
+insolation flux that climate consumes**, so it inherits the diurnal, seasonal, and effective-
+solar-day structure of the light, and whether photoautotrophy is even on a cell's menu is gated
+by the **star's effective temperature and spectral band** — a star whose light is the wrong
+quality cannot power it however bright. It is **never defaulted to photosynthesis** — a sunless
+or light-forbidding world still produces a base by other means. Whatever the energy source, GPP
+is **co-limited by the per-cell available-nutrient stock** that geology delivers: production
+follows the lesser of available energy and available nutrient, uptake draws the nutrient stock
+down, and death and recycling return it, so a cell rich in energy but starved of nutrient stays
+unproductive. Above that base, each higher trophic level draws from the level below it at a
+**bounded per-level transfer efficiency, with roughly ten percent as the qualitative anchor**, so
+total heterotroph biomass in a cell is capped and **energetically pinned to its GPP** rather than
+fabricated.
+
+Births have a biological source. Each population carries a **heritable reproductive-strategy
+trait-frequency**: a per-cell-area **fecundity** (clutch or brood size combined with reproductive
+cadence), an **age at maturity** (the first cohort that contributes to births), and a position on
+an **r- versus K-selection axis** — many cheap offspring matured early, or few expensive offspring
+matured late. The **birth inflow to the youngest cohort** is this fecundity acting on the mature
+cohorts, and together with the environment-and-trait mortality field and the per-cell carrying
+capacity it sets the population's **intrinsic growth rate**. This realized fecundity is not fixed:
+it **reads the cell's per-cell energy surplus** — its GPP-and-nutrient margin above maintenance —
+so births rise where a cell is energy-rich or under-occupied and fall under scarcity or crowding,
+and they are gated down toward the edges of the recorded viability window (thermal, solvent,
+chemical, pressure, light, or radiation stress). This completes a symmetric, environment-driven
+demography: births up with surplus, deaths up with stress, all at the cohort and trait-frequency
+level with no individuals.
+
+Populations spread and persist according to **carrying capacity and dispersal expressed in
+per-cell-area terms**: each cell can support only so much — its carrying capacity built from GPP
+and the available-nutrient stock — and organisms move between cells as fluxes. Growth toward that
+capacity is **density-dependent and S-shaped**: net growth slows as a cell fills, so a cell
+approaches its carrying capacity on a logistic curve rather than jumping to it instantly or
+climbing without bound. Nor is the climb smooth. **Disease is an explicit per-cell, density-
+dependent process**: the likelihood and severity of an epidemic **rise with population density** as
+crowding makes transmission easy, and the disease **propagates across the same cell-to-cell
+dispersal links** that carry organisms, reading the same trait-frequencies — resistance, dispersal
+range, energy needs — that the catastrophe mortality field reads. Disease, alongside the discrete
+impact and LIP catastrophes and the famines that follow an energy-surplus collapse, makes the
+trajectory **non-monotonic: boom, bust, and recovery**, dips followed by trait-frequency-biased
+rebound, rather than a tidy climb. All of this is **deterministic and qualitative** — density
+dependence, epidemic onset, and transmission are deterministic functions of per-cell density,
+dispersal links, and trait-frequencies, with no new randomness, so the same world and seed
+reproduce the same boom-and-bust history.
 
 Over the long run, life follows a **trajectory from microbes toward a focal species** —
 the simulation begins with simple, broad microbial life and, on the rare worlds where it
 happens, narrows toward the lineage that may eventually carry complexity and mind. This trajectory
 runs entirely at the population and lineage level, never the individual, and turns on three
 contingent steps. First, a **complexity transition** toward multicellular or aggregate
-organization, **gated by sustained per-cell energy surplus** and a suitable medium — where the
-surplus never appears, the transition never happens. Second, **diversification as branching
+organization, **gated by sustained per-cell energy surplus** and a suitable medium, with its
+energy cost modulated by the world's **surface gravity** (the single mass-radius value used for
+escape and the interior, now read by biology too) — where the surplus never appears, the
+transition never happens. Second, **diversification as branching
 populations**, whose trait-frequencies diverge once cell clusters are **isolated by habitability
 barriers**, with microbial **horizontal gene transfer modeled as cross-population trait-frequency
 exchange that tapers as complexity rises**. Third, **focal-lineage selection keyed on emergent
@@ -252,6 +327,17 @@ contingent, as always, on survivors existing at all.
 
 When complexity does climb far enough, **minds may emerge — but rarely**. Intelligence is the
 exception, not the trend.
+
+Before minds, bodies. **Body size, body plan, metabolic rate, and tolerances are not free
+inventions but bounded functions of per-cell physical state**, carried as population and cohort
+trait-frequencies. Characteristic achievable size scales against the world's **surface gravity** —
+the same single value the mass-radius rule hands to escape and the interior, now consumed by
+biology so one gravity drives all three layers rather than being computed for two and dropped by
+the third; a heavy world bounds organisms small and stout, a light world permits the large and
+slender. Locomotion, structural support, and sensory reach follow the **medium** — the cell's
+solvent and atmosphere, their phase and density. Metabolic tempo tracks the **thermal regime** and
+the **solvent's operating temperature**. Physical state thus sets the envelope within which form
+and sense can emerge.
 
 Sensing is governed by a **general sense-modality rule**: a sense exists when there is a
 **usable signal**, a **medium that carries it**, and a **receiver for which the cost is worth
@@ -284,6 +370,12 @@ not a nicety. The intended **outcome distribution** is explicit:
   and hive and diffuse minds must each show up across many runs.
 - **Intelligence is rare**, and human-like solitary intelligence is only one of several rare
   endpoints.
+
+The same expectation applies to the *shape* of a population's history. Growth must be
+**density-dependent and non-monotonic**: an S-shaped approach toward carrying capacity, broken by
+the dips of disease, famine, and catastrophe, so a biosphere's record reads as boom, bust, and
+recovery. A smooth, unbroken climb to a full world — or a population that snaps instantly to its
+carrying capacity — is a defect, not a success.
 
 Any tuning, feedback, or default that quietly funnels worlds toward a temperate, water-based,
 solitary-minded, Earth-like result is a defect. The contingency of every load-bearing feedback
