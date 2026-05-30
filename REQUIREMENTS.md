@@ -52,7 +52,34 @@ neighboring cells. Climate, geology, biology, populations, and territory are all
 way: temperature and volatiles and biomass and mineral wealth are stocks *per cell*; heat,
 water, sediment, nutrients, organisms, and influence are *cell-to-cell fluxes*. There is no
 spatial resolution finer than the cell, and no claim of detail below it. The grid is the
-world's only geography.
+world's only geography. The social layer added in the upper half obeys this same rule:
+knowledge, belief, control, and influence are all per-cell area-normalized stocks moved only
+by conservative cell-to-cell fluxes, just like heat and sediment and nutrient (see The science,
+Belief and culture, Civilizations, Knowledge across the ages).
+
+The third discipline, alongside the aggregate rule and the cell-grid rule, is **deterministic
+composition across engines**. Per-engine determinism is not enough on its own: a "deterministic
+function of inputs" is only deterministic if those inputs are read at a defined point in a
+defined order. Two rules make per-engine determinism compose into system determinism.
+
+- **A fixed per-tick evaluation order.** Every step, the engines update in one documented, fixed
+  order — star, then interior, then climate, then geology, then life, then senses and minds,
+  then science, then belief and culture, then civilizations, then technology, then
+  knowledge-transfer, then the record. This order is part of the constants, not an implementation
+  choice an author may vary.
+- **A read-old / write-new discipline.** Within a step, every cross-engine read consumes the
+  *previous* step's committed state, and each engine writes the *next* step's state; no engine
+  ever sees another engine's same-step partial update. This makes every mutual coupling
+  order-independent within a step — worldview and science, cultural distance and contact, disease
+  and plague — while the fixed order resolves anything that genuinely must be sequenced. The same
+  rule applies one level down: where several civilizations act at once, they are resolved in a
+  canonical deterministic order (a stable civilization index) and contested cells in a stable
+  cell order, all read from the previous step's committed state (see Civilizations).
+
+Together these give the load-bearing property: **the same seed and constants produce the same
+history, exactly**, independent of how any one engine is implemented, because every input is read
+at a defined point in a defined order. Each upper-half engine section below reads previous-step
+committed state in keeping with this rule.
 
 ## Conservation & contingency
 
@@ -70,7 +97,11 @@ absent field accelerate loss, a strong field and high gravity suppress it. Conse
 constraint — nothing is created or destroyed except through a named source or sink, and a world
 can genuinely run out of what it needs. Conservation is enforced on the **global sum across all
 cells each step within a documented tolerance**, and cell-to-cell transport moves area-normalized
-stocks so the balance holds exactly regardless of how many cells the grid uses.
+stocks so the balance holds exactly regardless of how many cells the grid uses. This global-sum
+discipline extends to the social layer: when a civilization loses people to war, famine, plague,
+or persecution, that loss is a real subtraction from the one conserved population reservoir, not a
+separate narrative ledger (see Life and Civilizations); the social engines may move and remove
+population only through named demographic terms, never off-book.
 
 The world's **load-bearing feedbacks are contingent, not guaranteed**. The climate
 thermostat that buffers temperature, the magnetic dynamo that shields the atmosphere, and
@@ -119,8 +150,16 @@ reachable keeps the slow-day climates it permits inside the outcome distribution
 interaction also feeds a **tidal-heating dissipation pathway** that delivers heat into the
 interior — a heat source independent of the star and the planet's own decay.
 
-Observable sky phenomena are part of the world: a **diurnal cycle**, and **eclipses** where
-orbits and moons allow them, exist as real, witnessable events.
+Observable sky phenomena are part of the world, and they are the raw material later civilizations
+have to explain. The full set of witnessable sky phenomena the world already produces are real,
+present events: the **diurnal cycle** (or, on a 1:1 tide-locked world, its conspicuous absence —
+a sky that never turns); the **seasonal cycle** set by axial tilt and orbit; **the star itself and
+the quality of its light** — its apparent size, color, and spectral band, derived from stellar type
+and mass; **eclipses** where orbits and moons allow them; and, on a non-1:1 resonant world, the
+**migrating substellar point** that sweeps the grid over the long effective solar day. These are
+the same per-cell, time-varying patterns the astronomy and climate engines already compute — no new
+physics — gathered here as the sky phenomena the science engine later draws on, each witnessable
+only insofar as the lineage has a sense modality that registers it (see The science).
 
 ## The interior and deep time
 
@@ -326,7 +365,15 @@ trajectory **non-monotonic: boom, bust, and recovery**, dips followed by trait-f
 rebound, rather than a tidy climb. All of this is **deterministic and qualitative** — density
 dependence, epidemic onset, and transmission are deterministic functions of per-cell density,
 dispersal links, and trait-frequencies, with no new randomness, so the same world and seed
-reproduce the same boom-and-bust history.
+reproduce the same boom-and-bust history. This same **per-cell mortality field** — which already
+sums environmental, disease, senescent, and catastrophe losses — is also where the social engines
+deposit their deaths: war, famine, and persecution later enter as **additional named terms in this
+one field** (see Civilizations), exactly as the catastrophe term already does, so the population
+reservoir remains the single owner and sink of all death in the world. **Disease itself is owned
+here, in Life, and computed once**: the civilization engine that treats plague as a collapse
+pressure only *reads* this engine's per-cell disease mortality and never advances disease of its
+own, mirroring how the surface radiation dose is produced by climate and read a second time by
+biology.
 
 Over the long run, life follows a **trajectory from microbes toward a focal species** —
 the simulation begins with simple, broad microbial life and, on the rare worlds where it
@@ -374,6 +421,16 @@ state is not consumed by morphology and sensing alone: it is the same envelope d
 set reproductive rate, generation time, lifespan, maintenance cost, and the senescent death floor
 (see Life). Physical state thus sets the envelope within which form and sense can emerge.
 
+From this same envelope comes a derived **manipulator capability** — the lineage's bounded ability
+to grasp, shape, and work the world with part of its body. Like body size and the senses, it is
+**not a free invention**: it is a bounded function of per-cell physical state and body plan —
+gravity, medium, body size, and metabolic tempo — carried as a **cohort trait-frequency**, and it
+is **explicitly allowed to be absent or weak** (a lineage may have no fine manipulators at all).
+Manipulator capability is one of the emergent traits focal-lineage selection can key on (see Life),
+and it is read downstream rather than asserted there: the tools a civilization can build and the
+experiments it can mount both depend on what its bodies can actually manipulate (see Tools, and
+The science).
+
 Sensing is governed by a **general sense-modality rule**: a sense exists when there is a
 **usable signal**, a **medium that carries it**, and a **receiver for which the cost is worth
 the benefit**. Any modality — chemical, mechanical, electrical, thermal, visual — is allowed
@@ -397,51 +454,127 @@ solitary, human-like case.
 ## The science — discovery and being wrong
 
 Where minds take hold, they do not merely live in the world — they try to **explain** it.
-This is the heart of the thing. A civilization observes what is around it, forms
-**hypotheses** about why the world behaves as it does, **tests** those hypotheses against
-what it can actually witness, **confirms** the explanations that hold, **refines** them as
-new observation accumulates, **entertains competing explanations** at once, and now and
-then **overturns an old consensus** when a better account arrives. It need not only watch
-and wait: a civilization can **build experiments** to probe the world deliberately, posing
-questions to nature rather than only receiving its answers.
+This is the heart of the thing, and it rests on one load-bearing separation between two strictly
+distinct bodies of state.
 
-What a civilization *can* discover is hard-bounded by what it can **perceive**. The sense
-modalities a lineage actually possesses (see Senses and minds) set the edge of the knowable:
-a people draws its picture of reality only from the signals its bodies receive, so a species
-that never senses anything cyclical can no more conceive of a wave than a sightless one can
-conceive of color. Discovery is bounded a second time by the **world itself** — the climate,
-geology, sky, and chemistry the civilization happens to live among supply the phenomena there
-are to be explained at all. Different senses laid over different worlds therefore yield
-**genuinely different bodies of knowledge**, not the same science reached early or late. There
-is no universal canon of truths waiting to be uncovered in a fixed order.
+On one side is the **world's hidden true state**: the actual physics, chemistry, geology,
+climate, and biology variables that the lower-half engines already compute. This is the only
+ground truth, and it is the simulation's private business. On the other side is each
+civilization's **model of the world**: a group-level body of belief and explanation about why
+the world behaves as it does. The model is a **separate stock**, and the rule that governs
+everything below is that **the model may never read the true variables directly**. There is no
+path by which the content of a civilization's model is simply set equal to a true quantity. This
+**model-truth separation** is what makes being wrong possible at all and what makes omniscience
+forbidden: a people only ever knows its model, never the world as the simulation knows it.
 
-Being wrong is part of the story, not a failure of it. Civilizations **hold mistaken
-beliefs**, argue over them, build on them, and sometimes carry them for ages before a rival
-account unseats them — and sometimes never do. Knowledge is carried at the **group and
-institution level** — what a people collectively understands, what its schools and orders
-hold to be so — never as the insight of any single scholar, in keeping with the aggregate
-rule. The whole process is **deterministic**: the same world and seed reach the same
-discoveries, the same errors, and the same overturnings, every time.
+A civilization touches the true state only through a **perceptual gate**. It receives not the
+true variables but **observations** — quantities *derived from* the true state and then
+**filtered through the sense modalities the lineage actually possesses** (see Senses and minds),
+extended by whatever its instruments can reach, and limited to the **phenomena its cells actually
+produce** (the climate, geology, sky, and chemistry around it — including the full set of
+witnessable sky phenomena gathered under the astronomy section). The gate is a hard bound, the
+mechanism behind "no wave without a cyclical sense": **a phenomenon that casts no signal in any
+modality the lineage has produces no observation and cannot be theorized.** No observation, no
+hypothesis about it; a modality the lineage lacks is a permanent blind spot. The space of models
+a people can hold is bounded by the space of observations it can take, which is bounded in turn
+by its realized senses crossed with its world's realized phenomena. Different senses laid over
+different worlds therefore yield **genuinely different bodies of knowledge**, not the same science
+reached early or late — there is no universal canon of truths waiting to be uncovered in a fixed
+order.
+
+Knowledge itself is an **emergent generate-and-select search** over the model space, not a
+scripted ladder. A **hypothesis** is a candidate qualitative relationship *among observed
+quantities only* — never among hidden truths. The civilization runs a deterministic loop: it
+forms candidate relationships, **scores** each by how well it predicts the observations the
+civilization actually holds, and **penalizes complexity** — a qualitative **Occam pressure** under
+which a simpler account beats a needlessly elaborate one at equal fit. The loop carries explicit
+guards at both ends. An **anti-omniscience guard**: scoring reads only observations, never true
+variables, so the search can never back its way into the ground truth. And an **anti-stall guard**:
+the search always advances on accumulating observation, so a perceiving, surplus-bearing
+civilization is never frozen forever at zero knowledge. Between the two guards, knowledge is
+neither handed down as a fixed canon nor read off the world — it is searched for and selected.
+
+A civilization need not only watch and wait. **Passive observation** takes whatever signals the
+world happens to cast; an **experiment** is an institution-level action that **deliberately
+produces a phenomenon** in order to generate **discriminating observations** — observations that
+separate rival accounts faster than waiting ever could. This is the difference between empirical
+science and mere natural history. Experiment is gated by the lineage's **tools and manipulator
+capability** (see Tools and Senses and minds — a people that cannot work the world cannot stage a
+probe) and remains bound by the perceptual gate: an instrument or an experiment can sharpen,
+extend, or reach otherwise-unavailable signals, but **only within modalities the lineage already
+possesses**; no instrument manufactures a sense the species does not have.
+
+What a civilization knows is steered, before any testing, by what it **believes**. The slow,
+deep **worldview** beneath its culture (see Belief and culture) acts as a **group-level prior over
+the model space**: a candidate explanation's qualitative compatibility with the worldview
+multiplies into its selection weight, and a candidate that falls below an **entertainment floor**
+is **dismissed before it is ever tested**. A people hardened into **dogma** carries a higher floor
+and so refuses accounts a more flexible people would weigh. This prior modulates **selection weight
+only** — never the observation scoring, which preserves the anti-omniscience guard — and it is what
+lets two civilizations facing the **same evidence reach different accounts of it**.
+
+"Confirmation" in this world is **provisional adequacy, not truth**. A "confirmed" explanation, a
+"consensus," is only the *current best-supported account* — it carries a **support level** and an
+**entrenchment**, never a truth flag. Entrenchment is a held quantity that **grows with how long a
+consensus is held and how much downstream knowledge, technology, and institution comes to rest on
+it**, and it **raises the margin a rival account must beat to overturn it**. Correction is therefore
+a **race**: accumulating **anomaly pressure** — observations the consensus predicts poorly, produced
+faster by experiment — against **entrenchment plus the worldview floor**. A lightly entrenched belief
+under mounting anomalies is overturned; a deeply entrenched belief behind a high floor can be carried
+for ages, or never fall at all. Entrenchment decays only through overturn, keeping the whole thing
+deterministic.
+
+Being wrong is thus part of the story, not a failure of it. Under **sparse observations a
+wrong-but-adequate model can win** — it predicts the little that is actually seen — and **persist**
+through entrenchment until richer data finally overturns it, or until the civilization falls. On
+collapse, surviving fragments of the model stock can **fossilize into myth**, handed down to whoever
+comes after (see Knowledge across the ages).
+
+All of this is carried at the **group and institution level** — what a people collectively
+understands, what its schools and orders hold to be so — never as the insight of any single scholar,
+in keeping with the aggregate rule (an institution is a group-level aggregate, a named distribution
+such as the share of a people organized into schools or orders, not an enumerated roster). The model
+is held as a **per-cell knowledge stock** — a trait-frequency-like body of held explanation, one per
+civilization — that **spreads cell-to-cell** along the same contact and dispersal links that carry
+populations, exactly as horizontal gene transfer does in Life: isolated cell clusters can diverge,
+and what is lost on collapse can be lost in particular cells. The whole loop is a deterministic
+function of held observations, the worldview prior, and entrenchment, all read from the previous
+step's committed state: the same world and seed reach the **same discoveries, the same errors, and
+the same overturnings, every time**.
 
 ## Belief and culture
 
 Alongside what a civilization knows runs what it **believes**, and belief moves in two layers
 at two speeds. Beneath everything sits a slow, deep **worldview** — the largely unspoken sense
 of what kind of place the world is and what sort of explanation feels plausible at all. This
-worldview **biases the science engine above**: it shapes which hypotheses a people will even
-entertain and which it will dismiss before testing, so two civilizations facing the same
-evidence can lean toward different accounts of it. Above the worldview moves a faster-changing
-**religion** — the layer that supplies identity, belonging, and the lines that **divide one
-group from another**.
+worldview is the **prior the science engine reads** (see The science): its qualitative
+compatibility with a candidate explanation multiplies into that explanation's selection weight,
+and a candidate that falls below an **entertainment floor** is dismissed before it is ever tested.
+This is the precise lever behind "biases what a people will even entertain," and it is what lets
+two civilizations facing the same evidence lean toward different accounts of it. The coupling runs
+both ways: science names the worldview as an input, and belief names the floor it sets. Above the
+worldview moves a faster-changing **religion** — the layer that supplies identity, belonging, and
+the lines that **divide one group from another**.
+
+How rigid that floor sits is governed by a derived **dogmatism** — a group-level trait-frequency,
+not a flourish. Dogmatism **rises under rigidity-associated conditions** — prolonged stability or
+isolation, repeated external threat, and the entrenching weight of past success — and **falls under
+discrediting shocks** that expose a belief as wrong, all read from the same success, failure, and
+collapse state that drives the rest of belief drift. This one quantity is read in two places at
+once: it **raises the science entertainment floor** above (a dogmatic people refuses accounts a
+flexible one would weigh), and it feeds the **ossification and zealotry collapse path** in
+Civilizations. A culture that hardens into dogma can refuse the very discoveries that would have
+saved it, **ossify, and die** of its own rigidity.
 
 Belief is not fixed. It **drifts as a society succeeds, fails, and collapses** — prosperity,
-catastrophe, and decline each push a people's worldview and religion in their wake. A culture
-that hardens into **dogma** resists new ideas: it can refuse the discoveries that would have
-saved it, **ossify, and die** of its own rigidity. The **cultural and belief distance** between
-two groups is load-bearing — it governs whether contact turns to **trade or to war** (see
-Civilizations). All of this is carried as **group-level population trait-frequencies** — the
-distribution of belief across a people — never as the conviction of any individual, per the
-aggregate rule, and it unfolds deterministically.
+catastrophe, and decline each push a people's worldview, religion, and dogmatism in their wake.
+The **cultural and belief distance** between two groups is load-bearing — together with resource
+pressure at the frontier it governs whether contact turns to **trade or to war** (see
+Civilizations). All of this is carried as **group-level population trait-frequencies** held as
+**per-cell stocks** that propagate cell-to-cell along the same contact and dispersal links that
+carry knowledge — the distribution of belief across a people and across its territory — never as
+the conviction of any individual, per the aggregate rule, and it unfolds deterministically from the
+previous step's committed state.
 
 ## Civilizations
 
