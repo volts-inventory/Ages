@@ -31,7 +31,18 @@ between cohorts — births entering, survivors advancing, deaths leaving — rat
 list of members. The births entering the youngest cohort are not free-floating: they are set
 by the population's own **heritable reproductive strategy** (detailed under Life), so the
 inflow side of the cohort balance has a biological source just as the mortality side does.
-Growth, aging, and mortality are properties of cohorts and of the environment they sit in.
+The clock of that age structure is biological too, not arbitrary: how long cohorts persist
+before advancing and exiting follows from the population's **lifespan / longevity** — itself
+set by body size and metabolic tempo, so larger, slower-metabolizing organisms in colder cells
+hold longer **cohort residence times** while small, fast, warm-cell organisms turn over quickly
+(detailed under Life). The deaths-leaving side likewise has a biological floor beneath the
+environmental losses: a **background senescent mortality baseline**, tied to that same lifespan,
+drains every cohort even in benign, uncrowded, low-stress cells, distinct from the
+environmental, disease, and catastrophe mortality layered on top of it. The rate at which a
+population can grow at all — and the age at which its cohorts first contribute births — is set
+the same way, so the cohort-advance and birth clocks are biologically driven rather than free
+(see Life). Growth, aging, and mortality are properties of cohorts and of the environment they
+sit in.
 
 Space is a **grid of cells covering the planet's surface**. Each cell represents a real
 area equal to the planet's total surface area divided by the number of cells; change the
@@ -270,15 +281,35 @@ Births have a biological source. Each population carries a **heritable reproduct
 trait-frequency**: a per-cell-area **fecundity** (clutch or brood size combined with reproductive
 cadence), an **age at maturity** (the first cohort that contributes to births), and a position on
 an **r- versus K-selection axis** — many cheap offspring matured early, or few expensive offspring
-matured late. The **birth inflow to the youngest cohort** is this fecundity acting on the mature
-cohorts, and together with the environment-and-trait mortality field and the per-cell carrying
-capacity it sets the population's **intrinsic growth rate**. This realized fecundity is not fixed:
-it **reads the cell's per-cell energy surplus** — its GPP-and-nutrient margin above maintenance —
-so births rise where a cell is energy-rich or under-occupied and fall under scarcity or crowding,
-and they are gated down toward the edges of the recorded viability window (thermal, solvent,
-chemical, pressure, light, or radiation stress). This completes a symmetric, environment-driven
-demography: births up with surplus, deaths up with stress, all at the cohort and trait-frequency
-level with no individuals.
+matured late. None of these float free of the body: the **attainable fecundity and cadence and
+the age at maturity are bounded by body size and metabolic tempo** (themselves derived from
+gravity, medium, thermal regime, and solvent — see Senses and minds), so small, fast-metabolizing
+organisms in warm cells mature early and breed fast while large, slow-metabolizing organisms in
+cold cells mature late and breed slowly. The r- versus K position is likewise **anchored to body
+size and metabolic tempo** — small and fast biasing toward the r end (many cheap offspring, early
+maturity, short residence), large and slow toward the K end (few expensive offspring, late
+maturity, long residence) — with environmental selection then **perturbing this biological anchor**
+rather than choosing freely. The **birth inflow to the youngest cohort** is this fecundity acting on
+the mature cohorts, and together with the environment-and-trait mortality field and the per-cell
+carrying capacity it sets the population's **intrinsic growth rate** — whose ceiling (the maximum
+rate of increase a cell's population can sustain) and whose **generation time** therefore follow
+from biology, not from energy and density alone: larger, slower-metabolizing organisms approach a
+cell's carrying capacity more slowly, smaller faster-metabolizing ones more quickly. Lifespan
+mirrors this — larger, slower-metabolizing organisms in colder cells **live longer**, lengthening
+cohort residence, and carry a correspondingly **lower background senescent mortality** beneath the
+environment-and-trait mortality field, while small fast warm-cell organisms turn over fast under a
+higher intrinsic death floor. This realized fecundity is not fixed: it **reads the cell's per-cell
+energy surplus** — the GPP-and-nutrient budget remaining after a **metabolic maintenance cost** is
+paid. That maintenance cost, the upkeep per unit biomass, **scales with metabolic tempo, the cell's
+thermal regime, and body size**, so warmer cells and higher-metabolism bodies spend a larger share
+of the cell's energy/nutrient budget on upkeep and leave a smaller reproductive surplus, while
+colder, slower-metabolism bodies bank more; the split merely partitions the existing budget into
+upkeep versus reproductive surplus and creates nothing. Fecundity draws only on that surplus, so
+births rise where a cell is energy-rich or under-occupied and fall under scarcity or crowding, and
+they are gated down toward the edges of the recorded viability window (thermal, solvent, chemical,
+pressure, light, or radiation stress). This completes a symmetric, environment-driven demography:
+births up with surplus, deaths up with stress, all at the cohort and trait-frequency level with no
+individuals.
 
 Populations spread and persist according to **carrying capacity and dispersal expressed in
 per-cell-area terms**: each cell can support only so much — its carrying capacity built from GPP
@@ -336,8 +367,12 @@ biology so one gravity drives all three layers rather than being computed for tw
 the third; a heavy world bounds organisms small and stout, a light world permits the large and
 slender. Locomotion, structural support, and sensory reach follow the **medium** — the cell's
 solvent and atmosphere, their phase and density. Metabolic tempo tracks the **thermal regime** and
-the **solvent's operating temperature**. Physical state thus sets the envelope within which form
-and sense can emerge.
+the **solvent's operating temperature** — the same per-cell climate temperature the viability
+window reads — and metabolic rate **per unit biomass also falls with body size**, so the largest,
+coldest-cell organisms run slowest and the smallest, warmest fastest. This body-size-and-tempo
+state is not consumed by morphology and sensing alone: it is the same envelope demography reads to
+set reproductive rate, generation time, lifespan, maintenance cost, and the senescent death floor
+(see Life). Physical state thus sets the envelope within which form and sense can emerge.
 
 Sensing is governed by a **general sense-modality rule**: a sense exists when there is a
 **usable signal**, a **medium that carries it**, and a **receiver for which the cost is worth
