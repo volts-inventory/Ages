@@ -578,63 +578,162 @@ previous step's committed state.
 
 ## Civilizations
 
-Where the focal species grows **dense enough** — where per-cell population density presses
-against the carrying capacity built from GPP and nutrient (see Life) — **civilizations arise**.
-They run their course, fall, and are succeeded: sometimes **side by side** as rivals sharing a
-world, sometimes **one after another** down the same ground, the way Babylon rose where Sumer
-had been. Each civilization holds **territory** as a set of cells on the grid, and carries its
-own **institutions and leaders**, its **beliefs** (see Belief and culture), its **knowledge**
-(see The science), and its **tools** (see Tools and the shape of progress).
+Civilizations arise not from crowding but from **plenty**. The trigger is a **sustained per-cell
+energy/biomass surplus above maintenance** — the very surplus Life already computes after the
+metabolic upkeep cost is paid (see Life) — accumulated across a **contiguous cluster of cells**.
+That a focal species also grows **dense enough** is a secondary necessary condition, not the
+trigger; density at capacity is the *famine* condition that ends a civilization, not the one that
+begins it, so emergence and collapse read opposite cell states and no run is funnelled into a
+rise-and-immediate-fall arc. Sustained surplus frees labor from subsistence, surplus permits
+**specialization**, and specialization grows **institutions and social complexity**. Social
+complexity and **cohesion** are carried as **group-level aggregates** — not enumerated bodies —
+that grow from surplus and from the lineage's mind-type and communication drivers (see Senses and
+minds, so hive, diffuse, and manipulator-poor lineages do not silently inherit a human-like
+institutional default) and **erode under sustained stress**.
 
-Civilizations are not static. They **expand across cells** and so come to **meet their
-neighbors**; where two peoples touch, the **cultural and belief distance** between them — and
-their kinship — decides the encounter, turning to **trade** in peace and to **war** when
-rivalry is pushed too far. They **fracture from within** when cohesion is lost or a doctrinal
-split runs too deep. And they **collapse**: from **famine** when a cell's energy surplus and GPP
-fail and the climate turns against them (see Life and Climate); from **war**; from **stagnation**
-or **zealotry** when belief ossifies (see Belief and culture); from **plague**, carried by the
-same density-dependent disease process that runs through Life; or from **disaster** when an
-impact or large igneous province reshapes their cells (see Geology and resources). Territory and
-**influence move as cell-to-cell fluxes** — frontiers advance and recede across the grid like any
-other transported stock. A civilization's **notable leaders** — a founder, a conqueror, a
-reformer — may be the bounded **"notable figures"** exception promoted to individual treatment for
-narrative color; everything else is statistics over groups. The whole rise and fall is
-**deterministic**.
+An **institution** is itself a **group-level aggregate** — a named distribution, such as the share
+of a people organized into schools, orders, or temples — never an enumerated roster of bodies. Any
+institution or leader promoted to individual treatment **counts against the bounded "notable
+figures" budget**; there is no back-door to individual-level tracking.
+
+Civilizations hold **territory** not as a binary set of cells but as a **per-cell, area-normalized
+influence/control stock**, one per civilization. Expansion and contest are a **conservative
+cell-to-cell influence flux**, and **frontiers are gradients** in that stock — advancing and
+receding across the grid like any other transported quantity, cell-count-independent exactly as
+heat and sediment are. A civilization's **knowledge and belief** ride the same machinery: per-cell
+(or per-territory) trait-frequencies that propagate cell-to-cell along the same contact and
+dispersal links (see The science, Belief and culture). "Two peoples touch" means **grid adjacency
+in the influence stock**, nothing more.
+
+They run their course, fall, and are succeeded: sometimes **side by side** as rivals sharing a
+world, sometimes **one after another** down the same ground, the way Babylon rose where Sumer had
+been. Where several civilizations act in the same step, they are resolved in a **canonical
+deterministic order** — a stable civilization index — and every contested cell in a **stable cell
+order**, with all pairwise contact and influence flux read from the **previous step's committed
+state** (the read-old/write-new discipline applied one level down — see How it's modeled). So a
+contested cell's partition is a deterministic function of the prior step's influence stocks, never
+of iteration order, and territory and population are neither double-counted nor dropped.
+
+When two peoples meet, the encounter — **trade or war** — is decided by **both** the **cultural and
+belief distance** between them (and their kinship) **and** the **resource pressure at the frontier**:
+the per-cell surplus or scarcity of the contested cells together with the **resource
+complementarity** of the two territories. High distance and high frontier scarcity push toward
+**war**; complementarity and low distance push toward **trade**. This replaces any vague "rivalry
+pushed too far" with explicit determined state, so **culturally similar neighbors can fight over
+scarce land, water, or minerals** while **culturally distant peoples can trade because both profit**.
+
+Civilizations end in three distinct, mechanically separate ways, all expressed as cell-and-group
+changes. A **fracture** is a deterministic split driven by lost cohesion or doctrinal distance: the
+influence cell-set and the belief trait-frequencies **divide into side-by-side rivals**. A
+**collapse** is driven not by any single sufficient cause but by **accumulated stress across
+multiple coupled pressures relative to the civilization's resilience** — resilience built from its
+**surplus reserve**, its **cohesion and complexity**, and its **belief-flexibility** (the inverse of
+dogmatism — see Belief and culture). A single shock is usually survivable; only **compounding**
+stresses bring a civilization down, and a stressed people may instead **contract, relocate, or
+reform its beliefs and recover** — survival, adaptation, and recovery are first-class outcomes
+alongside fracture and collapse, so the long-lived and resilient civilization the non-collapse
+distribution requires stays reachable. When a collapse does occur it **vacates cells, drops
+complexity, and leaves an inheritance deposit** (see Knowledge across the ages). A **succession** is
+a **surplus-gated re-founding** on cells that still carry such a deposit.
+
+The pressures that drive collapse are read, never re-invented: **famine** when a cell's energy
+surplus and GPP fail and the climate turns against them (see Life and Climate); **war**;
+**stagnation** or **zealotry** when belief ossifies (see Belief and culture); **plague**; and
+**disaster** when an impact or large igneous province reshapes their cells (see Geology and
+resources). Two of these read a single owning engine rather than running their own copy: **plague**
+*reads* the per-cell disease mortality that Life owns and computes once (the civilization engine
+advances no disease of its own), and **disaster** reads the existing impact/LIP path — exactly as
+the surface radiation dose is produced by climate and read a second time by biology.
+
+Crucially, the civilization engine keeps **no private death ledger**. All social mortality —
+**war, zealotry/persecution, famine, plague** — is returned to the **one conserved per-cell
+population and cohort reservoir from Life**, entered as **additional named terms in the same
+per-cell mortality field** that already carries the environmental, disease, senescent, and
+catastrophe losses (see Life). **Displacement** of refugees out of contested or collapsing cells
+moves population as a **conserved cell-to-cell flux**, never a vanish-and-reappear. Everything
+balances on the **global population sum each step**: the social engines may write into the Life
+mortality field and move population by flux, but may not create or destroy a single head off-book,
+closing the population → civilization → population loop.
+
+Territory and **influence move as cell-to-cell fluxes** — frontiers advance and recede across the
+grid like any other transported stock. A civilization's **notable leaders** — a founder, a
+conqueror, a reformer — may be the bounded **"notable figures"** exception promoted to individual
+treatment for narrative color (counting against that budget); everything else is statistics over
+groups. The whole rise, persistence, and fall is **deterministic**, read each step from the
+previous step's committed state.
 
 ## Tools and the shape of progress
 
-A civilization's technology grows from three things at once: what it **understands** (its
-science), what its **body can build** (its body plan, its manipulators, and its mind type, all
-from Senses and minds — a people with no fine manipulators or no integrated way to coordinate
-labor builds differently than one with both), and what its **world offers** (the per-cell
-minerals and resources that geology happened to lay down, from Geology and resources — a people
-can only forge what the ground beneath them provides).
+A civilization's technology grows from three things at once, none of them a free dial: what it
+**understands** (its science), what its **body can build** (its body plan, its **manipulator
+capability**, and its mind type, all *read* from Senses and minds — where the manipulator capability
+is derived as a bounded cohort trait-frequency that **may be absent**, so a people with no fine
+manipulators or no integrated way to coordinate labor builds differently than one with both), and
+what its **world offers** (the per-cell minerals and resources that geology happened to lay down,
+from Geology and resources — a people can only forge what the ground beneath them provides).
 
-There is **deliberately no single ladder of progress**. A world that cannot make fire does not
-climb the same rungs late; it takes an entirely **different road**. Development rests on whatever
-**foundation the world provides** — combustion on one world, living chemistry on another, fields
-or resonance, the pull of tides, the gift of starlight, others not yet named, and combinations of
-these — and the record should **recognize and name the character** of the road a given
-civilization took rather than scoring it against a universal yardstick. Because the foundations
-differ, the **ultimate fates differ too**: there is no one shared singularity that all roads
-approach, only the destination each particular foundation permits. Nothing here may privilege a
-**fire-and-industry arc** as the real or default path; that privileging is exactly the collapse the
-non-collapse requirement forbids (see Keep the full range reachable).
+There is **deliberately no single ladder of progress**, and the **foundation** a civilization builds
+on is not chosen but **selected from realized world and body state**. It is derived from the per-cell
+**energy-source menu** that life already runs on (see Life), the per-cell **mineral and resource
+inventory** (see Geology and resources), the world's **solvent and chemistry**, and the body's
+**manipulator capability**. **Combustion** is available only where an oxidizer, a fuel, and
+ignition-capable manipulators coexist; **living chemistry**, **fields or resonance**, the **pull of
+tides**, the **gift of starlight**, and others not yet named each follow from their own
+preconditions. **Multiple foundations may coexist, and none is ever assumed** — there is no default
+to combustion. A world that cannot make fire does not climb the same rungs late; it takes an entirely
+**different road**, and the record should **recognize and name the character** of that road rather
+than scoring it against a universal yardstick. Because the foundations differ, the **ultimate fates
+differ too**: there is no one shared singularity that all roads approach, only the destination each
+particular foundation permits. Nothing here may privilege a **fire-and-industry arc** as the real or
+default path; that privileging is exactly the collapse the non-collapse requirement forbids (see Keep
+the full range reachable).
+
+Technology does not only draw on the world — it **acts back on it** as conservative fluxes. A
+civilization's tools impose a per-cell **resource draw-down** that depletes the conserved mineral and
+nutrient stocks, **emissions** that pulse the conserved carbon and nitrogen reservoirs (the way a LIP
+does — see Geology and resources, Climate), and **land use** that alters per-cell biomass and albedo.
+Each is drawn from a named reservoir and balanced on the global sum, so technology is a conserving
+consumer and producer, never a free effect, and a civilization can genuinely exhaust the ground
+beneath it.
+
+Tools are also what let a civilization do more than watch. An **experiment** is an institution-level
+action **gated by the lineage's tools and manipulator capability** (a people that cannot work the
+world cannot stage a probe): it targets a chosen perceivable phenomenon-class and yields a sharper or
+otherwise-unavailable observation, raising the rate at which anomaly pressure discriminates among
+rival accounts (see The science). Instruments **extend but never escape** the perceptual gate — they
+sharpen, deepen, or reach faint signals only **within modalities the lineage already possesses**, and
+can never manufacture a sense the species does not have.
 
 ## Knowledge across the ages — inheritance and myth
 
-When a civilization falls, **most of what it knew is lost**. Knowledge does not pass cleanly to
-whoever comes after; it passes **imperfectly**. Some survives intact and usable. Some is
-**misunderstood or corrupted** in the handing-down, half-remembered and half-wrong. And some
-**degrades into myth and folklore** — stories and observances whose original meaning is gone,
-carried forward not as understanding but as inherited shape, seeding the next civilization's
-**worldview** (see Belief and culture) with figures and fears it can no longer explain.
+When a civilization falls, **most of what it knew is lost**. What degrades is not some separate
+narrative of "knowledge" but the very **per-cell model/knowledge stock** the science engine built
+(see The science) — the held body of explanation, placed on the grid — so the object that fossilizes
+is exactly the object discovery produced. Knowledge passes **imperfectly**, and the three-way
+partition is a **deterministic function of stated collapse-time state**, not an arbitrary split.
+Each body of knowledge is sorted by its **institutional breadth** and its **material or
+infrastructure dependence** (see The science — broadly-held, low-dependency knowledge versus narrow
+or infrastructure-bound knowledge) crossed with the **collapse severity**, the **survivor fraction**,
+and the **time since collapse**. Broadly-held, low-dependency knowledge **survives intact and
+usable**. Narrow or infrastructure-dependent knowledge is **misunderstood or corrupted** in the
+handing-down, half-remembered and half-wrong. The rest **degrades into myth and folklore** — stories
+and observances whose original meaning is gone, carried forward not as understanding but as inherited
+shape. Because the stock is per-cell, what survives and what is lost can differ cell to cell, and a
+collapse leaves an **inheritance deposit** on the cells it vacates for a later succession to re-found
+upon (see Civilizations).
+
+That myth does not merely sit; it is **injected into the successor's worldview trait-frequency** (see
+Belief and culture) and so feeds back as a **prior over the next civilization's model space** (see
+The science) — closing the cross-age loop in which myth becomes worldview becomes the bias on which
+hypotheses the heirs will even entertain. The next civilization builds its own knowledge atop that
+uncertain, mythologized foundation, seeded with figures and fears it can no longer explain.
 
 So the **species carries on across the rise and fall of many civilizations**. The species is the
-hero of the long story; the civilizations are its **chapters**, each inheriting a degraded,
-mythologized fraction of the last and building its own knowledge atop that uncertain foundation.
-This inheritance is tracked at the **group and institution level** — what survives in a people's
-collective keeping — never per scholar, and it runs **deterministically**.
+hero of the long story; the civilizations are its **chapters**, each inheriting a degraded fraction
+of the last. This inheritance is tracked at the **group and institution level** — what survives in a
+people's collective keeping, an institution being a group-level aggregate and never an enumerated
+roster — never per scholar, and it runs **deterministically** from the previous step's committed
+state.
 
 ## What you get out of it — the record and its tellings
 
@@ -653,9 +752,15 @@ read the whole thing as a tale.
 That prose is **assembled from templates and grammars**, **not generated by a language model** —
 consistent with the standing rule that the simulation contains no AI or LLM of any kind (see
 Non-goals and constraints). Because the record is canonical and the tellings are only views over
-it, the same story can always be **replayed and retold exactly**, in keeping with determinism. The
-record together with its **header — the seed and the constants** — is sufficient to **reproduce or
-re-render the entire story** from nothing else.
+it, the same story can always be **replayed and retold exactly**, in keeping with determinism — but
+"replayed" covers two distinct guarantees that must not be conflated. To **reproduce** a history is
+to **re-run the simulation from its header alone — the seed and the constants** — and arrive at the
+identical record; the stored record is redundant for this, because compositional determinism (see
+How it's modeled) makes the re-run exact. To **re-render** is to regenerate any telling — written
+history, live view, prose — **from the stored record without re-running** the simulation, which is
+how the program shows the story quickly. Both are exact, and they cross-check each other: a stored
+record must be **bit-identical to one produced by re-running from its header**. That equality is what
+makes the determinism guarantee auditable rather than merely asserted.
 
 ## Keep the full range reachable — the non-collapse requirement
 
