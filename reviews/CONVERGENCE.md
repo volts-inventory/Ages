@@ -30,18 +30,41 @@ contingent and able to fail.
 
 ## Iteration history
 
+The loop ran in several campaigns, each converging on `APPROVE`-with-zero-findings
+before the next requirement or scope expansion was introduced.
+
+### Campaign A — scientific correctness (3 experts: astrophysics, astrogeology, astrobiology)
 | Iter | Astrophysics | Astrogeology | Astrobiology | Action |
 |------|-------------|--------------|--------------|--------|
 | 1 | CHANGES (1 P0 / 3 P1 / 3 P2) | CHANGES | CHANGES | 21 consolidated findings → fixes → full rewrite |
 | 2 | APPROVE (0/0/2) | APPROVE (0/0/2+2) | APPROVE (0/0/5) | all P0/P1 resolved; polish remaining P2/P3 |
-| 3 | **APPROVE (0 findings)** | APPROVE then 1 Low (AG3-1) → fixed → **APPROVE (0)** | **APPROVE (0 findings)** | converged |
+| 3 | **APPROVE (0)** | APPROVE then 1 Low (AG3-1) → fixed → **APPROVE (0)** | **APPROVE (0)** | converged |
+
+### Campaign B — demography & full physics↔biology coupling (user: "grows according to biology", "it's a full sim")
+| Iter | Result | Action |
+|------|--------|--------|
+| 4 | all 3 CHANGES (8 findings) | physics→biology seams (gravity, insolation→GPP, radiation, nutrients not delivered to biology); fecundity from reproductive strategy; non-monotonic disease/event growth curve |
+| 5 | **all 3 APPROVE (0)** | full chain planet→viability→biochemistry/body→GPP→carrying capacity→cohort demography verified |
+| 6 | astrobiology CHANGES (1 P0/3 P1/1 P2); others APPROVE | life-history allometry: growth *rate & shape* (r_max, generation time, lifespan, maintenance, senescence) grounded in body size & metabolism |
+| 7 | **all 3 APPROVE (0)** | growth-from-biology verified; no regression; budget split conserved |
+
+### Campaign C — all engines (panel expanded to 6: + science-engine/epistemology, civilizations/anthropology, systems/architecture)
+The upper-half engines (science, culture, civilizations, technology, knowledge
+transfer, record) had been silently dropped by earlier rewrites; they were
+re-authored and the whole graph reviewed.
+| Iter | 3 science experts | Science engine | Civilizations | Systems | Action |
+|------|-------------------|----------------|---------------|---------|--------|
+| 8 | AP/AG APPROVE, AB CHANGES (1) | CHANGES (3 P0) | CHANGES (4 P1/4 P2) | CHANGES (2 P0) | 18 consolidated findings → fixes → rewrite of all 6 upper-half engines |
+| 9 | **all APPROVE (0)** | **APPROVE (0)** | **APPROVE (0)** | **APPROVE (0)** | full engine graph converged & linked end to end |
 
 ## Termination
 
-Reached when all three experts returned `APPROVE` with **0 findings at any
-severity** — iteration 3, after the AG3-1 tidal-heating fix. The experts agree
-the logic and fixes are mapped correctly and the document is ready to move
-forward to design/implementation.
+Each campaign terminated only when **every reviewer on the panel returned
+`APPROVE` with 0 findings at any severity**. The final state (iteration 9) has
+all **six** reviewers — three science domains plus epistemology, anthropology/
+collapse-studies, and systems/architecture — approving with zero findings: the
+twelve-engine simulation is specified as one coupled, deterministic, conserved,
+aggregate, cell-grid system with no dangling producers or consumers.
 
 ## What changed in REQUIREMENTS.md
 
