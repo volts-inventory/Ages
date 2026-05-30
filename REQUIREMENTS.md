@@ -394,6 +394,136 @@ diffuse mind is naturally a population-level entity. The world's biology, ecolog
 situation decide which type, if any, can emerge, and all of them must be reachable, not just the
 solitary, human-like case.
 
+## The science — discovery and being wrong
+
+Where minds take hold, they do not merely live in the world — they try to **explain** it.
+This is the heart of the thing. A civilization observes what is around it, forms
+**hypotheses** about why the world behaves as it does, **tests** those hypotheses against
+what it can actually witness, **confirms** the explanations that hold, **refines** them as
+new observation accumulates, **entertains competing explanations** at once, and now and
+then **overturns an old consensus** when a better account arrives. It need not only watch
+and wait: a civilization can **build experiments** to probe the world deliberately, posing
+questions to nature rather than only receiving its answers.
+
+What a civilization *can* discover is hard-bounded by what it can **perceive**. The sense
+modalities a lineage actually possesses (see Senses and minds) set the edge of the knowable:
+a people draws its picture of reality only from the signals its bodies receive, so a species
+that never senses anything cyclical can no more conceive of a wave than a sightless one can
+conceive of color. Discovery is bounded a second time by the **world itself** — the climate,
+geology, sky, and chemistry the civilization happens to live among supply the phenomena there
+are to be explained at all. Different senses laid over different worlds therefore yield
+**genuinely different bodies of knowledge**, not the same science reached early or late. There
+is no universal canon of truths waiting to be uncovered in a fixed order.
+
+Being wrong is part of the story, not a failure of it. Civilizations **hold mistaken
+beliefs**, argue over them, build on them, and sometimes carry them for ages before a rival
+account unseats them — and sometimes never do. Knowledge is carried at the **group and
+institution level** — what a people collectively understands, what its schools and orders
+hold to be so — never as the insight of any single scholar, in keeping with the aggregate
+rule. The whole process is **deterministic**: the same world and seed reach the same
+discoveries, the same errors, and the same overturnings, every time.
+
+## Belief and culture
+
+Alongside what a civilization knows runs what it **believes**, and belief moves in two layers
+at two speeds. Beneath everything sits a slow, deep **worldview** — the largely unspoken sense
+of what kind of place the world is and what sort of explanation feels plausible at all. This
+worldview **biases the science engine above**: it shapes which hypotheses a people will even
+entertain and which it will dismiss before testing, so two civilizations facing the same
+evidence can lean toward different accounts of it. Above the worldview moves a faster-changing
+**religion** — the layer that supplies identity, belonging, and the lines that **divide one
+group from another**.
+
+Belief is not fixed. It **drifts as a society succeeds, fails, and collapses** — prosperity,
+catastrophe, and decline each push a people's worldview and religion in their wake. A culture
+that hardens into **dogma** resists new ideas: it can refuse the discoveries that would have
+saved it, **ossify, and die** of its own rigidity. The **cultural and belief distance** between
+two groups is load-bearing — it governs whether contact turns to **trade or to war** (see
+Civilizations). All of this is carried as **group-level population trait-frequencies** — the
+distribution of belief across a people — never as the conviction of any individual, per the
+aggregate rule, and it unfolds deterministically.
+
+## Civilizations
+
+Where the focal species grows **dense enough** — where per-cell population density presses
+against the carrying capacity built from GPP and nutrient (see Life) — **civilizations arise**.
+They run their course, fall, and are succeeded: sometimes **side by side** as rivals sharing a
+world, sometimes **one after another** down the same ground, the way Babylon rose where Sumer
+had been. Each civilization holds **territory** as a set of cells on the grid, and carries its
+own **institutions and leaders**, its **beliefs** (see Belief and culture), its **knowledge**
+(see The science), and its **tools** (see Tools and the shape of progress).
+
+Civilizations are not static. They **expand across cells** and so come to **meet their
+neighbors**; where two peoples touch, the **cultural and belief distance** between them — and
+their kinship — decides the encounter, turning to **trade** in peace and to **war** when
+rivalry is pushed too far. They **fracture from within** when cohesion is lost or a doctrinal
+split runs too deep. And they **collapse**: from **famine** when a cell's energy surplus and GPP
+fail and the climate turns against them (see Life and Climate); from **war**; from **stagnation**
+or **zealotry** when belief ossifies (see Belief and culture); from **plague**, carried by the
+same density-dependent disease process that runs through Life; or from **disaster** when an
+impact or large igneous province reshapes their cells (see Geology and resources). Territory and
+**influence move as cell-to-cell fluxes** — frontiers advance and recede across the grid like any
+other transported stock. A civilization's **notable leaders** — a founder, a conqueror, a
+reformer — may be the bounded **"notable figures"** exception promoted to individual treatment for
+narrative color; everything else is statistics over groups. The whole rise and fall is
+**deterministic**.
+
+## Tools and the shape of progress
+
+A civilization's technology grows from three things at once: what it **understands** (its
+science), what its **body can build** (its body plan, its manipulators, and its mind type, all
+from Senses and minds — a people with no fine manipulators or no integrated way to coordinate
+labor builds differently than one with both), and what its **world offers** (the per-cell
+minerals and resources that geology happened to lay down, from Geology and resources — a people
+can only forge what the ground beneath them provides).
+
+There is **deliberately no single ladder of progress**. A world that cannot make fire does not
+climb the same rungs late; it takes an entirely **different road**. Development rests on whatever
+**foundation the world provides** — combustion on one world, living chemistry on another, fields
+or resonance, the pull of tides, the gift of starlight, others not yet named, and combinations of
+these — and the record should **recognize and name the character** of the road a given
+civilization took rather than scoring it against a universal yardstick. Because the foundations
+differ, the **ultimate fates differ too**: there is no one shared singularity that all roads
+approach, only the destination each particular foundation permits. Nothing here may privilege a
+**fire-and-industry arc** as the real or default path; that privileging is exactly the collapse the
+non-collapse requirement forbids (see Keep the full range reachable).
+
+## Knowledge across the ages — inheritance and myth
+
+When a civilization falls, **most of what it knew is lost**. Knowledge does not pass cleanly to
+whoever comes after; it passes **imperfectly**. Some survives intact and usable. Some is
+**misunderstood or corrupted** in the handing-down, half-remembered and half-wrong. And some
+**degrades into myth and folklore** — stories and observances whose original meaning is gone,
+carried forward not as understanding but as inherited shape, seeding the next civilization's
+**worldview** (see Belief and culture) with figures and fears it can no longer explain.
+
+So the **species carries on across the rise and fall of many civilizations**. The species is the
+hero of the long story; the civilizations are its **chapters**, each inheriting a degraded,
+mythologized fraction of the last and building its own knowledge atop that uncertain foundation.
+This inheritance is tracked at the **group and institution level** — what survives in a people's
+collective keeping — never per scholar, and it runs **deterministically**.
+
+## What you get out of it — the record and its tellings
+
+A run produces a faithful **record of everything that happened** — every stock and flux, every
+discovery and war and collapse, across the whole life of the world. This record is the
+**canonical product**; everything else the program shows is a **view over it**, never a separate
+truth. From the record the program renders several tellings of the one history.
+
+There is a **written history**: the story of the planet, then of the species, then a **chapter
+per civilization** — its rise, its discoveries, its beliefs, its wars, its fall, and the heirs it
+left — together with **maps of who lived where** across the cell grid as territory and influence
+shifted, and a **highlight reel** of the moments that mattered. There is a **live view** you can
+watch as the world unfolds in motion. And there is a **prose telling** for anyone who would rather
+read the whole thing as a tale.
+
+That prose is **assembled from templates and grammars**, **not generated by a language model** —
+consistent with the standing rule that the simulation contains no AI or LLM of any kind (see
+Non-goals and constraints). Because the record is canonical and the tellings are only views over
+it, the same story can always be **replayed and retold exactly**, in keeping with determinism. The
+record together with its **header — the seed and the constants** — is sufficient to **reproduce or
+re-render the entire story** from nothing else.
+
 ## Keep the full range reachable — the non-collapse requirement
 
 The system **must not collapse toward an Earth-like default**. This is a primary requirement,
