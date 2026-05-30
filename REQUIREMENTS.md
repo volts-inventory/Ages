@@ -110,7 +110,9 @@ orbits and moons allow them, exist as real, witnessable events.
 ## The interior and deep time
 
 Beneath the surface, the planet runs down. Its **internal heat budget — radiogenic decay
-plus primordial heat, minus surface heat loss** — declines over deep time, and this decline is
+plus primordial heat plus any tidal heating, minus surface heat loss** — declines over deep
+time (tidal heating can dominate and sustain the engine on close-in or high-eccentricity,
+Io-like worlds long after radiogenic heat wanes), and this decline is
 the **master driver** of tectonics, volcanism, outgassing, and the magnetic dynamo. As the
 interior cools, all of these weaken together. The rate at which the interior loses heat is itself
 **set by the tectonic regime and summed over crustal area**: a **mobile-lid** world sheds heat
