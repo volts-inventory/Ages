@@ -140,8 +140,7 @@ M-1  The map is a fixed, deterministic PROJECTION of the sim's equal-area cell
      is computed once and stays stable; on resize (L-5) it is recomputed for the
      new canvas size by the same deterministic mapping (same cells, same rule,
      new target), so a resize never changes which cell a glyph represents for a
-     given size and never perturbs the run. It stays stable across
-     a run. Where multiple sim cells fall on one glyph cell, a representative
+     given size and never perturbs the run. Where multiple sim cells fall on one glyph cell, a representative
      cell is chosen deterministically (lowest stable cell index among those
      mapped, with population/territory as a documented tiebreak when overlay
      content must dominate). The map never assumes one sim cell per glyph.
