@@ -1012,6 +1012,74 @@ each other: a stored record must be **bit-identical to one produced by re-runnin
 the same build and machine class**. That same-build equality is what makes the determinism guarantee
 auditable rather than merely asserted.
 
+### The render feed — what the simulation exposes to its tellings
+
+The tellings do not reach into the running simulation. Every renderer — the **live view**, the
+**prose telling**, the **post-run written history** — consumes the **canonical record**, or a
+faithful **streamed projection of it** (a line-by-line event view emitted as the world advances),
+and never the live internal sim state. The feed is therefore the record, in motion or at rest; it
+is **strictly read-only**, and no renderer may ever write back into the world. This is the
+pure-view invariant of the record (see above), restated for the interface layer: a telling is a
+view, never a second source of truth, and a viewer can never perturb the history it is watching.
+
+Because a telling must be re-renderable and verifiable, **any streamed or serialized form of the
+feed carries the record header** — the seed, *all* the run-determining constants (among them the
+grid's cell count and resolution, and the engine evaluation order and version), and the
+**version/build/platform fingerprint** (see What you get out of it). A bare stream of events with
+its header stripped is not a faithful projection. Carrying the header is what lets a telling be
+re-rendered and cross-checked against a reproduce-run, and it scopes determinism per build,
+platform, and version for the interface exactly as the rest of the spec scopes it.
+
+This forces a clean split between two kinds of input. Only the **seed and the run-determining
+constants in the header** shape the world and its history; everything a renderer chooses about
+*how* to show that history is **display-only and may never alter the run**. Display pacing, the
+size of a projection or viewport, color, glyph alphabet, and units are presentation choices that
+leave the record untouched. In particular, **the simulated cell count is a run constant carried in
+the header**, while any viewport or canvas size a renderer rasterizes the grid into is display-only;
+a viewport is a projection of the equal-area cell grid (see How it's modeled), never an override of
+it. No display knob can be in the run-determining set without breaking both determinism and the
+pure-view invariant.
+
+What the feed exposes are **views and derivations over the aggregate engine state and the knowledge
+graph**, surfaced for rendering — not new authored kernel facts, and never finer than the
+cell/aggregate granularity the rest of the simulation holds to. Everything is a group-level,
+aggregate fact, with the single exception of the deliberately **bounded notable-figures cast** (see
+How it's modeled). Concretely, the feed exposes:
+
+- the **once-per-run world and planet description** and the **species description** — the static
+  framing a telling sets the scene with;
+- the **per-cell aggregate map fields** a spatial view needs — surface phase and temperature,
+  producer biomass, population against carrying capacity, civilization influence and territory, and
+  nomadic presence — read as the same per-cell stocks the engines already own, not recomputed;
+- the **significant timestamped events and beats** — civilization founding and collapse, contact,
+  war and peace, catastrophes, technology and capability unlocks, the science-and-knowledge
+  lifecycle (relations confirmed, overturned, transmitted, mythologized), culture and worldview
+  drift, speciation and extinction, and the notable figures within the bounded cast;
+- the **after-the-fact templated naming and development-"character" labels** applied over the
+  discovered subgraph and the realized history (consistent with the no-LLM, template-and-grammar
+  rule) — names for the planet, species, civilizations, and figures, and qualitative archetype
+  labels, all derived from the record rather than authored into the kernel.
+
+Time in the feed is **sim-time**, consistent with multi-rate epoch stepping (see How it's modeled).
+Events and fields are stamped on the master sim clock: during fast-forwarded sterile epochs the feed
+advances in large sim-time leaps, while during fine active epochs it advances in small steps. Because
+the feed exposes sim-time directly, a renderer can **pace its display independently of the variable
+sim-time-per-step** — a live view can dwell on an eventful millennium and skim a quiet eon without
+the sim's step schedule dictating its rhythm.
+
+So that a telling can seek and re-render without re-running, the feed and record carry **periodic
+keyframes** alongside the event stream (consistent with the record being event-and-keyframe based).
+A keyframe is a complete enough snapshot that any moment can be reconstructed and re-rendered
+directly — the re-render half of the reproduce-versus-re-render distinction (see above) — so a viewer
+may jump to an age and see its map and state without replaying the history that led there.
+
+Finally, the simulation's progress and the record it writes are **independent of any live display's
+pacing**. A slow viewer never corrupts the run and is never allowed to make it buffer without bound:
+where a live channel backs up, the simulation **paces or blocks against it** rather than growing
+memory unboundedly, but the **written record is always complete and canonical** regardless of whether
+anyone is watching or how fast. Display and history are decoupled; the record is the durable truth and
+the live feed is only its fastest telling.
+
 ## Keep the full range reachable — the non-collapse requirement
 
 The system **must not collapse toward an Earth-like default**. This is a primary requirement,
