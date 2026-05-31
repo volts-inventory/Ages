@@ -26,6 +26,15 @@ G-4  Rendering shall be flicker-free: each frame is composed off-screen and
      painted with absolute cursor positioning, never by scrolling the screen.
 G-5  Output must be UTF-8 safe on slow/mobile SSH terminals (multi-byte
      glyphs never split across writes).
+G-5a Every glyph in a fixed-cell region (the map alphabet of M-1/M-4/M-8 and the
+     per-cell fill of M-6) shall be a single terminal column (display-width 1):
+     the alphabets are vetted to width-1 code points, emoji-presentation and
+     variation selectors are forbidden in those regions, and any width-2 or
+     combining glyph is disallowed there with a width-1 ASCII fallback defined,
+     so the map grid can never misalign. Width-2 symbols (e.g. the `⚔` war mark,
+     S-3) are permitted only in free-flowing text regions (sidebar/log), never in
+     the fixed cell grid, and the compositor accounts for their column width when
+     placing following text.
 G-6  The sim must never be blocked or corrupted by the UI; if the UI falls
      behind, the sim applies backpressure rather than buffering unbounded.
 G-7  Only the seed and the versioned run constants (carried in the record
@@ -126,7 +135,12 @@ L-6  When the terminal is SMALLER than the framed layout, the TUI shall: drop to
 ================================================================================
 M-1  The map is a fixed, deterministic PROJECTION of the sim's equal-area cell
      tessellation onto the display character grid (G-3), keyed on each cell's
-     stable cell index. The projection is computed once and stays stable across
+     stable cell index. The projection is a pure deterministic function of the
+     sim cell set and the current display-canvas size: for a given canvas size it
+     is computed once and stays stable; on resize (L-5) it is recomputed for the
+     new canvas size by the same deterministic mapping (same cells, same rule,
+     new target), so a resize never changes which cell a glyph represents for a
+     given size and never perturbs the run. It stays stable across
      a run. Where multiple sim cells fall on one glyph cell, a representative
      cell is chosen deterministically (lowest stable cell index among those
      mapped, with population/territory as a documented tiebreak when overlay
