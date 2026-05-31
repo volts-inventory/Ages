@@ -1000,6 +1000,10 @@ it is promoted into a **target outcome census** — a versioned table of the fra
 ensemble is *required* to produce, each with a tolerance:
 
 - **Most worlds end up dead or simple** — sterile, frozen, boiled, or permanently microbial.
+- **Complex life without minds is its own outcome class** — worlds that cross the complexity
+  transition into rich multicellular biospheres but never reach intelligence carry their own named
+  census row and target band, distinct from both the microbial-forever floor and the rare mind
+  endpoints.
 - **The extremes occur at real, non-negligible rates** — runaway greenhouses, snowball
   glaciations, tide-locked worlds, stagnant-lid worlds, alternative (non-water) biochemistries,
   and hive and diffuse minds must each show up across many runs, each listed **separately** in the
