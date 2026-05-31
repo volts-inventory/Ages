@@ -216,7 +216,10 @@ longer than the gate chain. On the unfavorable majority the window closes early 
 dies, which is the intended dead majority. This budget is inoperable on a single global step,
 which is one reason the stepping is multi-rate (see How it's modeled): the hazard accumulation of
 each gate is integrated on the same clock as the engine that feeds it, so time-to-cross and the
-alive-window are denominated in the same units.
+alive-window are denominated in the same units. That this budget actually keeps the window open
+often enough — and that the dead majority, the extremes, and rare minds all land at their intended
+rates — is not left to faith: it is pinned to a **versioned target outcome census** and verified by a
+standing run-many-seeds acceptance check (see Keep the full range reachable).
 
 ## The star and the world's place around it
 
@@ -383,7 +386,14 @@ by the rebound and adaptive radiation described under Life.
 Life is **contingent and may never appear**. Its origin is gated by an **abiogenesis
 precondition**: only when a world meets the necessary conditions does life have a chance to
 begin, and even then it is never guaranteed. Many worlds stay sterile forever, and that is a
-normal outcome.
+normal outcome. Abiogenesis is not a hard pass/fail line, though, but a **soft hazard integrated
+over realized alive-time** (see How it's modeled): the per-step chance of life taking hold rises
+smoothly across a band around the old threshold rather than snapping on at a cliff, and it
+**accumulates over every step the world spends in favorable conditions**, so a world that is never
+comfortably over the line but lingers near it for a long age earns real cumulative opportunity to
+cross. Realized against the per-event, seed-addressed deterministic draw, each world sees an exact
+reproducible yes-or-no while the ensemble sees a graded fraction of worlds catching — the
+mechanism that widens the alive-middle from a knife-edge into a genuine basin.
 
 The solvent is not assumed to be water. The simulation must support **non-water solvents**,
 with the world's **geology and biochemistry gated by the chosen solvent** — a different
@@ -487,17 +497,29 @@ Over the long run, life follows a **trajectory from microbes toward a focal spec
 the simulation begins with simple, broad microbial life and, on the rare worlds where it
 happens, narrows toward the lineage that may eventually carry complexity and mind. This trajectory
 runs entirely at the population and lineage level, never the individual, and turns on three
-contingent steps. First, a **complexity transition** toward multicellular or aggregate
-organization, **gated by sustained per-cell energy surplus** and a suitable medium, with its
-energy cost modulated by the world's **surface gravity** (the single mass-radius value used for
-escape and the interior, now read by biology too) — where the surplus never appears, the
-transition never happens. Second, **diversification as branching
+contingent steps. Like abiogenesis, each is a **soft hazard integrated over alive-time** — a graded
+slope across a band around the old threshold, not a cliff — so marginal worlds yield a real fraction
+that cross rather than a clean line with nothing complexifying beside it. First, a **complexity
+transition** toward multicellular or aggregate organization, **gated by sustained per-cell energy
+surplus** and a suitable medium, with its energy cost modulated by the world's **surface gravity**
+(the single mass-radius value used for escape and the interior, now read by biology too) — where the
+surplus never appears, the transition never happens. The "sustained" in *sustained surplus* is a
+**leaky accumulator, not a resettable clock**: it fills while surplus is present and drains slowly
+when surplus lapses, so a single boom-bust dip **dents progress without erasing it** and a
+post-catastrophe surplus spike can top it over the line — the requirement to sustain surplus and the
+required boom-bust history stop being in tension. Second, **diversification as branching
 populations**, whose trait-frequencies diverge once cell clusters are **isolated by habitability
 barriers**, with microbial **horizontal gene transfer modeled as cross-population trait-frequency
 exchange that tapers as complexity rises**. Third, **focal-lineage selection keyed on emergent
 traits** — information-integration capacity, sociality, manipulator capability — **rather than a
-preset body plan**. Because every step is gated, most biospheres never get past the microbial
-stage, and there is no privileged path to any particular form.
+preset body plan**. None of these is a single required spine: where the world allows alternatives —
+multiple per-cell energy-source menus, several qualifying chemistries in distinct cell bands, more
+than one route to complexity or to a focal lineage — they stand as **parallel OR-paths**, redundant
+routes any one of which advances the world, rather than one fragile AND-chain whose every link must
+hold. The redundancy raises the joint chance of reaching the next stage and **serves
+no-privileged-path at once**, since no single route is load-bearing. Because every step is still
+gated, most biospheres never get past the microbial stage, and there is no privileged path to any
+particular form.
 
 Mass extinctions are not just an end but a turning point. A catastrophe reads the geophysical
 and climate state left by an impact or LIP and acts as a **per-cell mortality field whose
@@ -512,7 +534,15 @@ contingent, as always, on survivors existing at all.
 ## Senses and minds
 
 When complexity does climb far enough, **minds may emerge — but rarely**. Intelligence is the
-exception, not the trend.
+exception, not the trend. Mind emergence, like abiogenesis and the complexity transition before it
+(see Life), is a **soft hazard integrated over alive-time** rather than a hard threshold: the chance
+varies smoothly across a band around the old line and accumulates over the time a complex biosphere
+spends in favorable conditions, realized against the per-event seed-addressed draw — so the ensemble
+sees a graded, small-but-nonzero fraction of worlds cross while each single world sees an exact
+reproducible outcome. The three mind types below are themselves **parallel paths, not a ranked
+ladder**: solitary, hive, and diffuse each have their own emergence route and their own draw, so a
+world can reach a mind by whichever the lineage's biology and sensory situation make reachable, and
+no type is structurally easier than the others.
 
 Before minds, bodies. **Body size, body plan, metabolic rate, and tolerances are not free
 inventions but bounded functions of per-cell physical state**, carried as population and cohort
@@ -687,11 +717,17 @@ lets two civilizations facing the **same evidence reach different accounts of it
 **entrenchment**, never a truth flag. Entrenchment is a held quantity that **grows with how long a
 consensus is held and how much downstream knowledge, technology, and institution comes to rest on
 it**, and it **raises the margin a rival account must beat to overturn it**. Correction is therefore
-a **race**: accumulating **anomaly pressure** — observations the consensus predicts poorly, produced
-faster by experiment — against **entrenchment plus the worldview floor**. A lightly entrenched belief
-under mounting anomalies is overturned; a deeply entrenched belief behind a high floor can be carried
-for ages, or never fall at all. Entrenchment decays only through overturn, keeping the whole thing
-deterministic.
+a **race**: accumulating **anomaly pressure** — observations the consensus predicts poorly — against
+**entrenchment plus the worldview floor**. That anomaly pressure has **two sources, not one**:
+experiment produces discriminating observations faster, but **passive natural-history observation
+alone also mounts pressure** on a poorly-predicting consensus, just more slowly — so a lineage that
+cannot run experiments (manipulator-poor, hive, or diffuse) still accumulates the counter-force and
+is never structurally frozen into permanent dogma. A lightly entrenched belief under mounting
+anomalies is overturned; a deeply entrenched belief behind a high floor can be carried for ages, or
+never fall at all. Entrenchment is not a one-way ratchet: beyond overturn it also carries a **slow
+deterministic decay** so the ossification ratchet always has a counter-force for every lineage, not
+only for peoples rich enough in tools to experiment their way out — keeping the whole thing
+deterministic while never letting lock-in become structurally permanent.
 
 Being wrong is thus part of the story, not a failure of it. Under **sparse observations a
 wrong-but-adequate model can win** — it predicts the little that is actually seen — and **persist**
@@ -841,21 +877,39 @@ manipulators or no integrated way to coordinate labor builds differently than on
 what its **world offers** (the per-cell minerals and resources that geology happened to lay down,
 from Geology and resources — a people can only forge what the ground beneath them provides).
 
-There is **deliberately no single ladder of progress**, and the **foundation** a civilization builds
-on is not chosen but **selected from realized world and body state**. It is derived from the per-cell
-**energy-source menu** that life already runs on (see Life), the per-cell **mineral and resource
-inventory** (see Geology and resources), the world's **solvent and chemistry**, and the body's
-**manipulator capability**. **Combustion** is available only where an oxidizer, a fuel, and
-ignition-capable manipulators coexist; **living chemistry**, **fields or resonance**, the **pull of
-tides**, the **gift of starlight**, and others not yet named each follow from their own
-preconditions. **Multiple foundations may coexist, and none is ever assumed** — there is no default
-to combustion. A world that cannot make fire does not climb the same rungs late; it takes an entirely
-**different road**, and the record should **recognize and name the character** of that road rather
-than scoring it against a universal yardstick. Because the foundations differ, the **ultimate fates
-differ too**: there is no one shared singularity that all roads approach, only the destination each
-particular foundation permits. Nothing here may privilege a **fire-and-industry arc** as the real or
-default path; that privileging is exactly the collapse the non-collapse requirement forbids (see Keep
-the full range reachable).
+There is **deliberately no single ladder of progress**, and a capability is **not an authored tree
+node on a menu**. It is **unlocked, the same way GPP is derived from insolation, by reading existing
+state**: a **knowledge-graph node** (a held relation, or a small subgraph, over *manipulable*
+observed variables — see The science) crossed with **manipulator capability** (can the body act on
+the variables that relation links? — see Senses and minds, where the manipulator capability may be
+absent) crossed with **per-cell resources** (does the cell supply the material those variables are
+realized in? — see Geology and resources). All three are read, never chosen. So **"combustion" is
+not a menu entry**: it is whatever capability emerges when a lineage holds a subgraph relating a
+fuel channel, an oxidizer channel, and an ignition-precedence relation, **and** has ignition-capable
+manipulators, **and** sits on cells that supply the fuel and oxidizer. The unit that gates a
+capability is therefore a **graph node, not a named category** — combustion, living chemistry, fields
+or resonance, the pull of tides, the gift of starlight, and "**others not yet named**" are **not an
+enumerated menu the engine selects from** but only **illustrative examples of characters a world's
+development might be named for in hindsight**. Each is whatever capability emerges from the same
+coincidence of subgraph, body, and resource, so the list is a set of after-the-fact labels, never a
+precondition any of which the engine reaches for first. "**Others not yet named**" thus stops being
+an admission of an open authored list and becomes a **guarantee**: any subgraph of manipulable-variable
+relations a world makes discoverable, crossed with a body that can act and a cell that can supply,
+**is** a foundation. The set is open because the *world* is open, not because an author keeps adding
+rows — which is what makes "no single ladder" a fact mechanized **by the graph**, not asserted in
+prose. A world's development **character** — what we would call its combustion-road or tide-road or
+field-road — is accordingly a **templated view over whichever subgraph the civilization actually
+discovered and exploited**: it is **named in the record after the fact** by a template over that
+subgraph — a view over the canonical record, consistent with prose-from-templates and never an LLM
+(see What you get out of it) — and is **never an authored precondition chosen from a list**. Naming
+happens *after* discovery, downstream of the record, not before it. **Multiple foundations may coexist, and none is ever assumed** — there is no
+default to combustion. A world that cannot make fire does not climb the same rungs late; it takes an
+entirely **different road**, named for what it actually discovered rather than scored against a
+universal yardstick. Because the foundations differ, the **ultimate fates differ too**: there is no
+one shared singularity that all roads approach, only the destination each particular foundation
+permits. Nothing here may privilege a **fire-and-industry arc** as the real or default path; that
+privileging is exactly the collapse the non-collapse requirement forbids (see Keep the full range
+reachable).
 
 Technology does not only draw on the world — it **acts back on it** as conservative fluxes. A
 civilization's tools impose a per-cell **resource draw-down** that depletes the conserved mineral and
@@ -927,21 +981,88 @@ to **re-run the simulation from its header alone — the seed and the constants*
 identical record; the stored record is redundant for this, because compositional determinism (see
 How it's modeled) makes the re-run exact. To **re-render** is to regenerate any telling — written
 history, live view, prose — **from the stored record without re-running** the simulation, which is
-how the program shows the story quickly. Both are exact, and they cross-check each other: a stored
-record must be **bit-identical to one produced by re-running from its header**. That equality is what
-makes the determinism guarantee auditable rather than merely asserted.
+how the program shows the story quickly. The two carry different determinism exposure: **re-render**
+is deterministic by construction — a lossless record passed through a fixed-order template-and-grammar
+pass, with none of the floating-point deep-time chaos that reproduce runs through — while
+**reproduce** is deterministic **per build, platform, and version** (see How it's modeled). So the
+record's **header is the complete and only source of run-determining inputs**: it carries the seed,
+*all* the versioned constants, and a **version/build/platform fingerprint**, and a record is
+reproducible only under the build that produced it. Both tellings are exact, and they cross-check
+each other: a stored record must be **bit-identical to one produced by re-running from its header on
+the same build and machine class**. That same-build equality is what makes the determinism guarantee
+auditable rather than merely asserted.
 
 ## Keep the full range reachable — the non-collapse requirement
 
 The system **must not collapse toward an Earth-like default**. This is a primary requirement,
-not a nicety. The intended **outcome distribution** is explicit:
+not a nicety. The intended **outcome distribution** is explicit, and it is not left as adjectives:
+it is promoted into a **target outcome census** — a versioned table of the fractions the seed
+ensemble is *required* to produce, each with a tolerance:
 
 - **Most worlds end up dead or simple** — sterile, frozen, boiled, or permanently microbial.
 - **The extremes occur at real, non-negligible rates** — runaway greenhouses, snowball
   glaciations, tide-locked worlds, stagnant-lid worlds, alternative (non-water) biochemistries,
-  and hive and diffuse minds must each show up across many runs.
+  and hive and diffuse minds must each show up across many runs, each listed **separately** in the
+  census with its own small-but-nonzero target.
 - **Intelligence is rare**, and human-like solitary intelligence is only one of several rare
-  endpoints.
+  endpoints — each rare endpoint, intelligence included, carries a **rarity budget**: a small target
+  share *and* a "**≥ once per N seeds**" floor that makes "rare but reachable" a **checkable
+  acceptance property** rather than a hope, bounded away from zero by construction.
+
+The census is what makes the distribution real rather than aspirational, and it rests on four
+mechanisms that together **defeat the multiplicative collapse** that would otherwise drive every run
+to all-dead. First, the gate sensitivities (each soft hazard's band center and width, see Life and
+Senses and minds) and the seed-prior spreads (see How it's modeled) are **calibrated once, at build
+time, against the census**: a **large seed ensemble is run, the realized distribution over outcome
+classes is measured**, and these sensitivities and spreads are **tuned as versioned constants** until
+the realized distribution falls inside the target bands and meets every rarity floor — after which
+they are **frozen**. The fit is on the **joint pass-rate to minds, not each gate in isolation**:
+because the target is the end-to-end census it can loosen early gates and tighten late ones (or the
+reverse) so the *product* of conditional crossing rates lands on the small-but-nonzero intelligence
+budget, explicitly to defeat the multiplicative collapse that independently chosen per-gate
+thresholds would produce. Calibration is never a per-run knob — it sets versioned constants and adds
+**no runtime randomness**, so determinism and no-per-run-tuning are untouched. Second, that joint
+rate is calibrated **conditional on the survivors, not the full ensemble**: because the favorable
+seed draws (a good volatile budget, a mobile-lid heat endowment, a habitable-zone orbit) **travel
+together** through one correlated world, the worlds reaching the complexity gate are already those
+carrying sustained surplus and the worlds reaching mind emergence are already complexity-bearing, so
+later gates are conditioned on the surviving favorable sub-ensemble and the joint reach-rate is a
+product of conditional rates over that pre-selected sub-ensemble — orders of magnitude larger than a
+product of marginal rates over random worlds. Third, the favorable routes run as **parallel OR-paths**
+(multiple energy-source menus, multiple qualifying chemistries, three mind types, multiple
+technological foundations), a redundant network rather than one fragile AND-spine, raising the joint
+reach-rate while serving no-privileged-path. Fourth, the alive-window-versus-gate-chain budget (see
+Conservation & contingency) keeps the alive transient **stochastically longer than the summed
+gate-crossing time on the favorable sub-ensemble**, so a gate that is "passable in principle but
+never in time" — a silent multiplicative zero — is removed.
+
+Once frozen, the census becomes a **standing acceptance test**, the thing that turns "keep the full
+range reachable" and "no Earth-like-default collapse" from intentions into checkable properties. The
+test is a **run-many-seeds census check**: a large ensemble of seed-addressed runs is executed, the
+realized distribution over outcome classes is tabulated, and the test **fails if that distribution
+drifts outside any target band or if any rarity floor — intelligence and each promised extreme,
+"≥ once per N seeds" — goes unmet**. Any change to the constants must re-pass it, so a drift toward an
+Earth-like default or a quietly vanishing extreme is caught rather than shipped. The census is run
+over **seed-addressed runs**, so it adds **no runtime randomness** and the underlying determinism
+stands: each run in the ensemble is the same exact, reproducible history it would be on its own, and
+the census merely reads across many of them. No-privileged-path is part of what the test checks —
+**per-path census parity** below means each named extreme and each mind type must independently clear
+its own band and floor, so the ensemble cannot pass by funnelling worlds onto a single easy route.
+
+No-privileged-path survives this widening because the widening is built to be **path-blind**. Every
+gate's hazard is shaped on the **same family of curve** against a **shared, path-agnostic yardstick**
+(distance into the favorable region, normalized identically for each branch), so no branch is handed
+an easier band by hand. The census enforces **per-path parity**: it lists each named extreme and each
+mind type separately, each with its own small-but-nonzero target the calibration must hit, so the
+overall intelligence budget cannot be satisfied by letting one easy route (solitary, water-based,
+manipulator-rich) dominate — a "loosest gate wins" funnel shows up as a census miss and is corrected
+at build time. Each chemistry, mind type, and foundation draws its hazard quantile from its **own**
+seed-addressed coordinate, so no path inherits another's luck. And the seed prior's **straddle
+requirement is symmetric about every boundary**: it must place non-trivial mass on *both* sides of
+each gate's band, **including the un-Earth-like side** — low-mass harsh stars, high and low gravity,
+non-water solvents, stagnant-lid heat endowments, eccentric resonance ladders — so a prior that
+quietly concentrates toward the temperate-water-solitary corner is a defect the census catches. The
+widening makes the basins wider without making the Earth-like basin wider faster.
 
 The same expectation applies to the *shape* of a population's history. Growth must be
 **density-dependent and non-monotonic**: an S-shaped approach toward carrying capacity, broken by
@@ -966,4 +1087,7 @@ exists precisely to keep this distribution wide.
 - **No sound as audio.** There is no audio output. (This is distinct from hearing as a sense,
   which is allowed; see Senses and minds.)
 - **Determinism is foundational.** The same world and the same seed always produce the same
-  history. Determinism is a load-bearing property of the whole system, not an option.
+  history — bit-identical **per build, platform, and version** (same binary, same machine class),
+  not as an absolute cross-machine guarantee; fixed-point durable state is named only as an escape
+  hatch should true cross-machine portability ever be required (see How it's modeled). Determinism
+  is a load-bearing property of the whole system, not an option.
