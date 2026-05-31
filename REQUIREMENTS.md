@@ -361,7 +361,7 @@ sum except through proper sinks. It is the geological handoff to the biosphere �
 **co-limits primary production** alongside the available energy source (see Life), so where the
 geology delivers little nutrient, production stays low however much energy a cell receives.
 
-Carbon (and nitrogen) move through the world as a **mass-closed loop** across these per-cell
+Carbon moves through the world as a **mass-closed loop** across these per-cell
 stocks: weathering pulls area-scaled carbon from the **atmosphere into per-cell carbonate/crustal
 stock**, outgassing returns carbon from the **mantle to the atmosphere**, and — only on a
 **mobile-lid** world — subduction carries **crustal carbonate back into the mantle** to be
@@ -369,6 +369,16 @@ outgassed again. On a **stagnant-lid** world that return flux is effectively zer
 piles up in the crust with no way back: the loop runs down, the atmosphere thins of its
 greenhouse gas, and the world drifts toward a cold trap. Total carbon, minus whatever leaves
 through the escape sink, is invariant on the global sum.
+
+Nitrogen runs its own mass-closed loop with the same discipline but different fluxes: it sits
+mostly in an **atmospheric stock**, is **fixed into the per-cell crustal and biological stock**
+by weathering and by life's uptake, and is **returned to the air** by outgassing and by the
+decay-and-recycling of dead biomass — the same return path that releases the per-cell nutrient
+stock back to the cell. As with carbon, the **mobile-lid vs stagnant-lid** fork governs whether
+buried nitrogen recycles or is locked away, and atmospheric escape is its only terminal sink, so
+total nitrogen minus escape is likewise invariant on the global sum. Because this same nitrogen
+is a limiting nutrient (see below), its loop is what ties the air's composition to the fertility
+of the ground.
 
 Geology also acts in sudden, violent strokes. **Impacts and large igneous provinces (LIPs)**
 are first-class geological and volatile agents, modeled as **seeded, deterministic events acting
@@ -573,7 +583,17 @@ Sensing is governed by a **general sense-modality rule**: a sense exists when th
 **usable signal**, a **medium that carries it**, and a **receiver for which the cost is worth
 the benefit**. Any modality — chemical, mechanical, electrical, thermal, visual — is allowed
 or disallowed on these grounds for a given world and lineage, rather than assuming the
-Earth-like set. In particular, the project's "**no sound**" stance means **no audio output**
+Earth-like set. Each modality's "usable signal" is a specific quantity an upstream engine
+already produces, so a sense is possible only where that quantity actually exists at the cell:
+**vision** reads the star's per-cell insolation within the lineage's usable **spectral band**
+(no light reaching a cell — sunless ocean depth, the antistellar face, a perpetually clouded
+sky — no vision); **hearing / mechanoreception** reads pressure and vibration in the cell's
+**medium** (the solvent or atmosphere, by its phase and density — a near-vacuum carries none);
+**chemoreception** reads chemical and redox gradients in that medium; **thermoreception** reads
+the per-cell **thermal regime** and its gradients; **electroreception and magnetoreception** read
+the **dynamo's field** and bio-electric gradients; **touch** reads direct mechanical contact.
+A modality whose signal an engine never produces at a cell is simply unavailable there, so the
+realized sense set is a consequence of the world's physical state, not a lineage's free choice. In particular, the project's "**no sound**" stance means **no audio output**
 as a feature of the simulation; it does **not** mean creatures cannot hear. Hearing, as a
 sense modality, is permitted by the general rule like any other.
 
