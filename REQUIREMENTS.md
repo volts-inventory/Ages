@@ -44,6 +44,36 @@ the same way, so the cohort-advance and birth clocks are biologically driven rat
 (see Life). Growth, aging, and mortality are properties of cohorts and of the environment they
 sit in.
 
+A world is not dialed in directly; it is **expanded from its seed through a named seed
+prior**. Only a small set of **primitive draws** is ever sampled — stellar mass, orbital
+spacing and eccentricity, planet size and mass, the total volatile-and-solvent budget and
+its initial partition, the solvent's identity, and the interior's radiogenic-and-primordial
+heat endowment with its initial mantle temperature. Everything else is **derived** by the
+internal-consistency rules (gravity from mass and radius, a star's luminosity and lifetime
+and XUV from its mass, insolation from orbit and geometry, and so on — see The star). Each
+primitive is drawn from a stated distribution — a stellar mass function, an orbital-spacing
+and eccentricity distribution, a size-and-volatile budget, a solvent menu, a heat endowment
+— whose spread is **deliberately chosen to straddle each gate's decision boundary**: the
+support places real weight on both sides of the tide-lock line, the runaway and snowball
+lines, the gravity bounds, the dry-out and carbon-loop-runs-down lines, and the bistable
+tectonic fork, including the un-Earth-like side of each. Width in outcomes comes from width
+in inputs crossing thresholds; a prior that quietly concentrates a deciding quantity on one
+side of a boundary is a defect (see Keep the full range reachable). "Sampling" is a purely
+deterministic expansion: the seed addresses each primitive at a fixed coordinate, the named
+distributions and their parameters are versioned constants, and the same seed yields the
+same world every time — quantile-addressing a fixed distribution, never live randomness.
+
+The world's decisive forks are not hard pass/fail thresholds but **soft, time-integrated
+hazards** (see Life, Keep the full range reachable). A hazard widens across a band around the
+old threshold and accumulates over the time a world spends near it, and it is realized by
+comparison against a **per-event, seed-addressed deterministic draw** — a fixed quantile pulled
+from the seed at a coordinate addressed by the identity of the event (which world, which gate,
+which cell-cluster, which epoch). The draw is fixed the instant the world is seeded and the
+accumulation is a deterministic function of realized state, so each single world sees an exact,
+reproducible yes-or-no while the ensemble sees a graded fraction crossing — soft at the
+population level, hard-deterministic at the trajectory level, with no new global randomness and
+no order-dependence.
+
 Space is a **grid of cells covering the planet's surface**. Each cell represents a real
 area equal to the planet's total surface area divided by the number of cells; change the
 planet's size and every cell's represented area changes with it. **Every spatial process is
@@ -76,10 +106,63 @@ defined order. Two rules make per-engine determinism compose into system determi
   canonical deterministic order (a stable civilization index) and contested cells in a stable
   cell order, all read from the previous step's committed state (see Civilizations).
 
+A third discipline rides alongside these two: **multi-rate, epoch-aware stepping** on a single
+master clock. A history spanning planet formation, billions of sterile years, and civilizations
+over millennia cannot be served by one uniform step. The world advances in coarse **macro-steps**,
+each still one ordered, committed state transition that the record and conservation check see;
+within a macro-step the engines are partitioned by how fast their state can meaningfully change.
+**Slow engines** — the star, the interior and heat budget, tectonics, the dynamo, deep volatile
+reservoirs — advance once per macro-step. **Intermediate engines** — climate and the geological
+surface (weathering, sediment, nutrient transport, impacts and LIPs) — sub-step when life or
+civilizations are present so the biosphere and the thermostat see a resolved climate, and ride the
+coarse step when the world is sterile. **Fast engines** — populations, disease, science, belief,
+civilizations, technology, knowledge-transfer — advance on **fine sub-steps nested strictly inside
+the macro-step**, with the slow state held constant across them (legitimately, since it does not
+change appreciably over the interval). The fixed inter-engine order and read-old/write-new apply at
+the macro-step boundary and **recursively within the fine sub-steps**, exactly as they already nest
+one level down for multi-civilization resolution.
+
+Which rate runs is chosen by an **epoch classifier** over committed state: the world is always in
+exactly one named epoch class — **sterile-quiescent**, **biospheric**, **civilizational**, or
+**catastrophe-active** (an open impact/LIP interval, an unfolding runaway or snowball tipping, or an
+epidemic in onset, which forces the finest rate for the bounded event regardless of the others).
+Sterile deep time fast-forwards on the coarse rate; interesting epochs resolve finely. The classifier
+uses stable thresholds on committed aggregates with **hysteresis bands** so a marginal world does not
+chatter between rates. Step size — the macro interval and the number of sub-steps — is a **pure
+function of committed state and versioned constants, never of wall-clock or load** (with hysteresis),
+so the whole step schedule is itself a reproducible artifact replayable from the header. Coarse
+stepping is admissible only across spans that are genuinely quiescent and near-linear: no live fast
+entities, no open catastrophe, no reservoir crossing a stated tipping threshold (runaway, snowball,
+dynamo shutoff, tectonic-regime flip) inside the step, and no integrated flux overshooting a
+reservoir; any of these forces the step to shrink so the crossing lands on a step boundary at fine
+resolution rather than being jumped.
+
+All randomness is drawn from a **stateless, coordinate-addressed generator** — there is no shared
+global mutable RNG stream. Every draw is a pure function of an address tuple: the seed, the version,
+the tick and sub-step, the engine, the cell or civilization, and a purpose-tag. Because each draw is
+addressed by *where and why* it is needed rather than by *how many draws preceded it*, **adding,
+removing, or reordering a draw in one engine perturbs no other engine's values**. This is the natural
+completion of read-old/write-new extended to randomness, robust to the system's own evolution.
+Finally, because floating-point addition is non-associative, **every reduction and every cross-cell,
+cross-population, or cross-candidate loop iterates in a fixed, stated canonical order, and every tie
+breaks on a stable index**: cell loops and global sums in canonical cell-index order, neighbor and
+flux loops in a fixed neighbor order, horizontal gene transfer and knowledge or belief spread in a
+stable population order, multi-civilization and institution iteration in stable index and category
+order, and hypothesis-search candidate enumeration and score ties on a stable candidate index. Any
+parallelism uses deterministic partitioning with a fixed-order or order-independent reduction so the
+result matches the serial canonical order.
+
 Together these give the load-bearing property: **the same seed and constants produce the same
-history, exactly**, independent of how any one engine is implemented, because every input is read
-at a defined point in a defined order. Each upper-half engine section below reads previous-step
-committed state in keeping with this rule.
+history**, independent of how any one engine is implemented, because every input is read at a defined
+point in a defined order. That guarantee is **scoped per build, platform, and version**: same binary,
+same machine class, same version of the math and constants yields a bit-identical history given the
+ordering pins above. Absolute cross-machine bit-identity is *not* promised — compilers, optimization
+levels, instruction sets, and math-library rounding differ by a unit in the last place, and a chaotic
+deep-time simulation amplifies that into a different story. Holding all durable state in fixed-point
+and using floating point only as transient intermediates would buy true cross-machine portability, at
+a large engineering cost; it is named here only as an escape hatch should such portability ever be
+required, and is not adopted now. Each upper-half engine section below reads previous-step committed
+state in keeping with this rule.
 
 ## Conservation & contingency
 
@@ -95,9 +178,19 @@ lost to space do not come back. The rate of that escape is not fixed — it is *
 star (XUV), by the magnetic dynamo, and by the planet's own gravity**: high XUV and a weak or
 absent field accelerate loss, a strong field and high gravity suppress it. Conservation is a hard
 constraint — nothing is created or destroyed except through a named source or sink, and a world
-can genuinely run out of what it needs. Conservation is enforced on the **global sum across all
-cells each step within a documented tolerance**, and cell-to-cell transport moves area-normalized
-stocks so the balance holds exactly regardless of how many cells the grid uses. This global-sum
+can genuinely run out of what it needs. Conservation is **exact by construction**:
+each flux is a paired debit and credit of the *same* amount between two reservoirs or cells, so
+the global sum closes identically. Over a coarse macro-step a flux is **integrated over the
+longer interval** and the paired debit/credit uses that same integrated amount, so the balance
+holds exactly **regardless of step size**, just as it already holds regardless of how many cells
+the grid uses — step size joins cell count as a dimension the construction is invariant to. The
+real hazard of a coarse step is overshoot, not leakage: a **step-admissibility condition** forbids
+any integrated draw from pulling a reservoir, cohort, or stock below zero or jumping a stated
+tipping threshold, and such a condition deterministically **shrinks the step rather than clamping
+state**. The **documented-tolerance check is therefore a read-only validation assertion** — it
+verifies the canonically-ordered global sum closed to within floating-point rounding and may never
+clamp, rescale, or redistribute a residual, since any such correction would make state depend on
+summation order and silently reintroduce order-dependence. This global-sum
 discipline extends to the social layer: when a civilization loses people to war, famine, plague,
 or persecution, that loss is a real subtraction from the one conserved population reservoir, not a
 separate narrative ledger (see Life and Civilizations); the social engines may move and remove
@@ -109,6 +202,21 @@ thermostat that buffers temperature, the magnetic dynamo that shields the atmosp
 exist or may break*. The simulation must never assume any of them. A thermostat can be too
 weak; a dynamo can shut down as the interior cools; life may never get started or may be
 wiped out. Failure of a feedback is a normal, expected path, not an error state.
+
+Conservation and terminal sinks make every world's generic long-time trajectory a slide toward a
+dead state — the alive-and-complexifying phase is a transient, not an attractor. For minds to
+appear at any honest rate, that transient must stay open long enough for the chain of contingent
+steps to finish, so the **alive-window is a designed quantity, not an emergent coincidence**. The
+ratio of the alive-window's length — the span over which the persistence hazards stay low, set by
+the depletion rates against the re-injection sources the world already has (tidal heating, impact
+and LIP outgassing pulses, post-catastrophe carrying-capacity boosts) — to the summed time it
+takes to cross abiogenesis, complexity, focal lineage, and mind is held, by the versioned
+constants, so that on the **favorable sub-ensemble** of worlds the window stays stochastically
+longer than the gate chain. On the unfavorable majority the window closes early and the world
+dies, which is the intended dead majority. This budget is inoperable on a single global step,
+which is one reason the stepping is multi-rate (see How it's modeled): the hazard accumulation of
+each gate is integrated on the same clock as the engine that feeds it, so time-to-cross and the
+alive-window are denominated in the same units.
 
 ## The star and the world's place around it
 
@@ -472,7 +580,11 @@ true variables but **observations** — quantities *derived from* the true state
 **filtered through the sense modalities the lineage actually possesses** (see Senses and minds),
 extended by whatever its instruments can reach, and limited to the **phenomena its cells actually
 produce** (the climate, geology, sky, and chemistry around it — including the full set of
-witnessable sky phenomena gathered under the astronomy section). The gate is a hard bound, the
+witnessable sky phenomena gathered under the astronomy section). An observation is a **lossy,
+biased reading** of the true quantity beneath it: the gate applies each modality's response shape —
+a threshold below which nothing registers, a saturating ceiling, a coarse banded resolution, a lag,
+a sign — so what the model fits is a degraded, possibly distorted image of the world, never the
+world itself. This loss is what makes being wrong possible at all. The gate is a hard bound, the
 mechanism behind "no wave without a cyclical sense": **a phenomenon that casts no signal in any
 modality the lineage has produces no observation and cannot be theorized.** No observation, no
 hypothesis about it; a modality the lineage lacks is a permanent blind spot. The space of models
@@ -482,17 +594,71 @@ different worlds therefore yield **genuinely different bodies of knowledge**, no
 reached early or late — there is no universal canon of truths waiting to be uncovered in a fixed
 order.
 
+The objects the search ranges over are **observed variables** — named channels, each one a
+realized sense modality (or a built instrument) applied to a phenomenon a cell actually produces.
+A lineage with a chemical sense and no light sense has a chemical-gradient channel and *no*
+insolation channel at all; insolation is a permanent blind spot, not a hidden-but-known variable.
+The whole channel set is exactly **(realized senses plus instruments) crossed with realized
+phenomena** — emergent, never authored: nobody writes that a world has a temperature variable; a
+thermal modality laid over cells that vary in temperature *produces* a thermal channel, while a
+thermally flat world produces one that carries no usable structure. The channel set is **capped at
+a small maximum count** per cell-civilization, admitted in a deterministic priority order by how
+much structured variation each carries. Each channel keeps only a **bounded rolling summary** — a
+small fixed budget of qualitative descriptors (typical level, spread, trend sign, typical level per
+perceived phase) plus a tiny ring of recent exemplars for anomaly detection — never a growing log,
+so the observation set a hypothesis is scored against has fixed size and **does not grow with deep
+time**. Observations are held at the group level, per cell, as an aggregate stock that spreads
+cell-to-cell along contact links like any other.
+
 Knowledge itself is an **emergent generate-and-select search** over the model space, not a
-scripted ladder. A **hypothesis** is a candidate qualitative relationship *among observed
-quantities only* — never among hidden truths. The civilization runs a deterministic loop: it
-forms candidate relationships, **scores** each by how well it predicts the observations the
-civilization actually holds, and **penalizes complexity** — a qualitative **Occam pressure** under
-which a simpler account beats a needlessly elaborate one at equal fit. The loop carries explicit
-guards at both ends. An **anti-omniscience guard**: scoring reads only observations, never true
-variables, so the search can never back its way into the ground truth. And an **anti-stall guard**:
-the search always advances on accumulating observation, so a perceiving, surplus-bearing
-civilization is never frozen forever at zero knowledge. Between the two guards, knowledge is
-neither handed down as a fixed canon nor read off the world — it is searched for and selected.
+scripted ladder. A **hypothesis is a representable object**: one **relation-type drawn from a
+small authored grammar**, applied to a bounded-arity tuple of observed variables, carrying only
+**qualitative fitted parameters** — bands and signs, never numbers — together with the
+**dependency-edges** to whatever lower-level hypotheses it presupposes. Its variables are always
+observation channels, never hidden quantities; **no model object has any slot that could name or
+hold a true value**, so anti-omniscience is a structural fact of the object, not a runtime check.
+The **only authored thing in the entire engine is the grammar of relation-types** — a small,
+closed set of content-free forms: monotonic up or down, proportional or inverse, threshold or
+gated, periodic, co-periodic or phase-locked, conserved or trade-off, and causal-precedence. A
+relation-type is about *form*, never *content*: "monotonic-up" carries no world knowledge, and
+*which* variables make it true is discovered, not authored. The grammar can never encode a specific
+law such as "this warms the planet"; only the search, fed real observations, can fill in the
+variables. Because the grammar is fixed and tiny but the variables are whatever a particular
+lineage's senses-crossed-with-world deliver, the **discoverable space is emergent and
+world-dependent** — there is no catalog of laws waiting to be rediscovered.
+
+Hypotheses **compose into a per-cell knowledge graph** — the civilization's whole model of the
+world, held as the same per-cell knowledge stock named below. Its nodes are hypotheses and its
+edges are dependencies: an edge means a hypothesis is only *expressible* once the one it rests on
+is held. A confirmed hypothesis may **publish a derived channel** that the search may then use — a
+confirmed periodicity on a channel publishes that channel's *phase*, which alone makes
+co-periodicity, phase-lock, and eventually a propagating wave expressible. So **no periodicity node
+means no phase channel means a wave is literally unrepresentable** — the data-model realization of
+"no wave without a cyclical sense," by which a missing sense cascades into whole missing regions of
+knowledge. Graph depth and out-degree are capped by constants so derived-variable publication
+cannot run away, and this graph is exactly the object that later fossilizes on collapse (see
+Knowledge across the ages) — no separate knowledge representation is needed.
+
+The civilization runs a deterministic loop over this model: it refreshes the bounded summaries
+through the gate, then from the current variable set and the grammar **generates a bounded frontier
+of candidate hypotheses** — restricted by the arity cap, by **graph-locality** (candidates form
+among variables already linked or near in the graph and from newly-published channels, so the
+search expands outward from what is known rather than rescanning the whole space), and by a fixed
+candidates-per-step budget. It **scores** each surviving candidate by how well its form, read off
+the bounded summaries, predicts the observations it claims to relate, and **penalizes complexity** —
+a qualitative **Occam pressure** rising with arity, relation elaborateness, and graph depth, under
+which a simpler account beats a needlessly elaborate one at equal fit. Every dimension that could
+blow up is bounded by a stated constant — channels, arity, candidates per step, live hypotheses
+(new candidates evict the lowest-scoring held node when the cap is hit), and graph depth — so cost
+is flat per step and per cell, never combinatorial and never growing with deep time. The loop
+carries explicit guards, all of them now structural. **Anti-authoring**: only the grammar of forms
+is ever written down. **Anti-omniscience**: scoring consumes only summaries, the lossy gate is the
+sole one-way bridge from truth, and no model object can hold a quantity. **Anti-stall**: any channel
+carrying structured variation always yields at least a low-arity candidate the loop will confirm,
+and passive observation keeps refreshing anomaly pressure even for a lineage that cannot run
+experiments, so a perceiving, surplus-bearing civilization is never frozen forever at zero
+knowledge. **Bounded cost**: the caps above. Between these guards, knowledge is neither handed down
+as a fixed canon nor read off the world — it is searched for and selected.
 
 A civilization need not only watch and wait. **Passive observation** takes whatever signals the
 world happens to cast; an **experiment** is an institution-level action that **deliberately
@@ -506,7 +672,10 @@ possesses**; no instrument manufactures a sense the species does not have.
 
 What a civilization knows is steered, before any testing, by what it **believes**. The slow,
 deep **worldview** beneath its culture (see Belief and culture) acts as a **group-level prior over
-the model space**: a candidate explanation's qualitative compatibility with the worldview
+the model space** — itself a small trait-frequency over **stances toward relation-types and
+variable-classes** (favoring cyclic explanations, distrusting action across non-adjacent cells,
+treating certain variable-classes as inert), so a candidate's "qualitative compatibility" is a
+defined match between its form and variable-classes and those stances. That compatibility
 multiplies into its selection weight, and a candidate that falls below an **entertainment floor**
 is **dismissed before it is ever tested**. A people hardened into **dogma** carries a higher floor
 and so refuses accounts a more flexible people would weigh. This prior modulates **selection weight
