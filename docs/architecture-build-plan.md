@@ -1,0 +1,461 @@
+# Ages — Architecture & Build Plan
+
+*A staff-level architecture and phased build plan derived strictly from
+[`../REQUIREMENTS.md`](../REQUIREMENTS.md), honoring its determinism, stepping, and
+science-data-model design decisions, and pairing with the engine dependency view in
+[`engine-diagram.md`](./engine-diagram.md).*
+
+This is a **planning artifact**. It contains no application code. Where it is concrete it is
+concrete about *shape and discipline*; where the spec is deliberately conceptual (the science
+grammar, the foundations) it stays technology-light and defers to the spec.
+
+---
+
+## 1. Architecture Overview
+
+### 1.1 Recommended language / runtime
+
+**Primary recommendation: Rust.**
+
+The spec's hard constraints select the runtime more than taste does. Tying each back to the doc:
+
+| Requirement (source) | What it demands of the runtime | Why Rust fits |
+|---|---|---|
+| Determinism per build/platform/version, bit-identical re-run (Non-goals; `timestepping-determinism.md` Fix 2) | Tight, predictable control over FP evaluation, reduction order, and the math library; no hidden JIT reordering or GC pauses that perturb scheduling | AOT-compiled, no GC, no JIT; FP contraction (FMA) and `fast-math` are off by default and controllable per build; `libm` can be pinned (see §5) |
+| Performance over deep time, ~10⁹-equivalent integrated time on a normal computer (`feasibility.md` risk #1) | Linear-in-cells finite-volume updates at native speed; cheap structure-of-arrays loops | Zero-overhead abstractions, contiguous arrays, no boxing; competitive with C |
+| No network, terminal-only (Non-goals) | Static, self-contained binary; no runtime services | Single static binary; mature TUI crates that need no network |
+| Conservation / aggregate bookkeeping with no off-book leaks (Conservation & contingency) | Strong typing to make "every flux is a paired debit/credit" and "no individual tracking" enforceable at the type level | Newtypes + the borrow checker let conserved-quantity invariants be encoded so a stray mutation does not compile |
+| Coordinate-addressed RNG, stateless hash draws (`timestepping-determinism.md`) | A fast counter/hash-based generator with no shared mutable stream | Trivial to implement deterministically; no thread-local RNG temptation |
+
+**Key tradeoff.** Rust's borrow checker and the discipline of structure-of-arrays raise the
+cost of early prototyping versus a garbage-collected language (Go) or a numerics-friendly one
+(C++ with Eigen, or even Python for the science prototype). The spec's two highest-uncertainty
+pieces — the science data-model and the calibration harness (§5) — are exactly the parts where
+fast iteration matters most. The recommended mitigation is to **prototype P2's science engine
+and P5's census in a throwaway high-level language against synthetic worlds**, then port the
+*validated design* into the Rust kernel. The determinism guarantee only has to hold for the
+shipped Rust build; a prototype that explores the design space does not need it.
+
+**Alternatives considered.** C++ buys the same control and ecosystem maturity but loses the
+type-level conservation/aggregate enforcement and is more error-prone under the strict
+no-off-book-mutation rule. Go's GC and weaker FP control make per-build bit-identity harder to
+pin. Both are viable; Rust is the recommendation because it makes the spec's *invariants*
+mechanically enforceable rather than merely conventional.
+
+**Fixed-point escape hatch.** The doc names holding all durable state in fixed-point as the
+route to *true cross-machine* bit-identity, at large engineering cost, and explicitly does
+**not** adopt it now. This plan honors that: durable state is `f64`, determinism is scoped
+per build/platform/version, and fixed-point remains a documented future option (§5) — not a P0
+task. Choosing Rust keeps that door open: a later fixed-point migration is a type-swap behind
+the newtypes, not a rewrite.
+
+### 1.2 Core architectural shape
+
+The whole system is organized around a **pure deterministic step kernel** with all I/O at the
+edges:
+
+```
+                          STEP KERNEL (pure)
+   header (seed + ┌─────────────────────────────────────────────┐
+   all constants  │  step : (WorldState, Schedule) ->           │
+   + fingerprint) │         (WorldState', [Event])              │   events
+   ───────────────▶│   - reads ONLY committed prev state         │──────────▶ RECORD
+        │          │   - draws ONLY from coordinate RNG          │   (append-only,
+        │          │   - every flux a paired debit/credit        │    canonical product)
+        │          │   - fixed engine order, read-old/write-new  │
+        │          └─────────────────────────────────────────────┘
+        │                                                              │
+        ▼                                                              ▼
+   (the ONLY run-determining input)                          RENDERERS (pure views)
+                                                          history / live / prose
+```
+
+Load-bearing properties of this shape, each tied to the spec:
+
+- **Pure kernel, I/O at the edges.** `step` is a pure function of committed state and the
+  schedule; it performs no I/O, reads no clock, and consults no global mutable state. This is
+  what makes "the same seed and constants produce the same history" (How it's modeled) a
+  property of a function rather than a hope, and it is what lets **reproduce** (re-run from the
+  header) and **re-render** (regenerate tellings from the stored record) be cleanly separated
+  (the record section). The header — seed + *all* versioned constants + version/build/platform
+  fingerprint — is the complete and only source of run-determining inputs.
+
+- **World state as per-cell structure-of-arrays keyed by stable indices.** Every spatial
+  quantity is an array indexed by a stable cell index; every per-civilization quantity by a
+  stable civilization index; every trait as a fixed-dimension trait-frequency vector (never a
+  growing set of discrete entities — the resolution of `feasibility.md` risk #3). This is the
+  equal-area cell grid as the world's only geography (How it's modeled), and the
+  structure-of-arrays layout is what makes the canonical-cell-order reductions of §4 both fast
+  and pinnable.
+
+- **Coordinate-addressed RNG.** All randomness is `value = F(seed, version, tick/sub-step,
+  engine-id, cell-or-civ index, purpose-tag)` — a stateless hash of an address tuple, no shared
+  stream (`timestepping-determinism.md` Fix 2). Because draws are addressed by *where and why*,
+  adding/removing/reordering a draw in one engine perturbs no other. The soft-gate hazards draw
+  their per-event quantiles from this same scheme (`outcome-distribution.md` §2), each path from
+  its own coordinate so no path inherits another's luck.
+
+- **Event-sourced record as the canonical product; renderers as pure views.** The kernel emits
+  events; the **record** (event/keyframe-based, not a dense per-step dump — `feasibility.md`
+  risk #5) is the canonical truth. History, live view, and prose are **pure, deterministic
+  views** over the record (the record section), assembled from templates and grammars, never an
+  LLM (Non-goals). Re-render is deterministic *by construction*; reproduce is deterministic
+  *per build/platform/version*.
+
+### 1.3 The four cross-cutting disciplines as foundational modules
+
+The spec's four disciplines are not advice scattered through the engines; they are **foundation
+modules every engine sits on top of**:
+
+1. **Numerics / RNG layer.** Owns the coordinate-addressed generator, the seed→prior quantile
+   expansion (`outcome-distribution.md` §1), the per-event soft-gate draws, the pinned FP
+   conventions, and the canonical reductions (fixed reduction tree / deterministic accumulator)
+   that every global sum must use. *Discipline owned:* determinism at the bit level.
+
+2. **Cell grid.** Owns the equal-area tessellation, the stable cell index, the fixed neighbor
+   ordering, and the area-per-cell that rescales when planet size changes. Every per-cell stock
+   and every cell-to-cell flux is expressed against this module. *Discipline owned:* the
+   cell-grid + area-normalization rule.
+
+3. **Conservation / reservoir bookkeeping.** Owns the named reservoirs and the *paired
+   debit/credit* primitive: a flux is one operation that subtracts from A and adds the identical
+   integrated amount to B, so the global sum closes by construction regardless of cell count or
+   step size. Owns the read-only tolerance assertion (validation, never renormalization) and the
+   positivity/step-admissibility check that feeds the scheduler. *Discipline owned:* conservation
+   exact by construction.
+
+4. **Scheduler.** Owns the master clock, the macro-step/fine-sub-step nesting, the epoch
+   classifier (sterile-quiescent / biospheric / civilizational / catastrophe-active) with
+   hysteresis, and the step-size policy — a pure function of committed state + constants
+   (`timestepping-determinism.md` Fix 1). Drives the engines in the fixed inter-engine order
+   under read-old/write-new, recursively within sub-steps. *Discipline owned:* deterministic
+   composition + multi-rate stepping.
+
+Every engine in §2 is a pure transform that the scheduler invokes; it reads committed state
+through the cell grid, draws through the RNG layer, and moves quantity only through the
+conservation layer's paired-flux primitive. No engine may bypass these.
+
+---
+
+## 2. Module / Component Breakdown
+
+Notation: each row gives the component's **responsibility**, the **quantity it owns** (the
+authoritative stock/state nothing else may write), its **inputs** (read from previous committed
+state), and its **key risks**.
+
+### 2.1 Foundational layers
+
+| Component | Responsibility | Owns | Inputs | Key risks |
+|---|---|---|---|---|
+| **Numerics / RNG** | Stateless coordinate-addressed draws; seed→prior quantile expansion; per-event soft-gate quantiles; pinned FP + canonical reductions | The RNG function; the canonical-sum primitive | seed, version, address tuples | FP non-determinism if reductions/FMA/libm not pinned (§5) |
+| **Cell grid** | Equal-area tessellation; stable indices; fixed neighbor order; per-cell area | Cell topology + area | planet radius (from seed prior) | Equal-area scheme must give stable neighbor order at all grid sizes |
+| **Conservation / reservoirs** | Paired debit/credit fluxes; terminal sinks; read-only tolerance assertion; positivity admissibility test | The named reservoir totals and the closure invariant | all engine fluxes | A single off-book mutation breaks the global-sum guarantee silently |
+| **Scheduler** | Master clock; macro/fine nesting; epoch classifier + hysteresis; step-size policy; drives fixed engine order under read-old/write-new | The step schedule (`Δt_macro`, `N_sub`, epoch class) | committed aggregates (biomass, civ count, open-catastrophe flag), constants | Rate chatter without hysteresis; coarse step jumping a tipping threshold |
+
+### 2.2 The twelve engines (run in this fixed order each macro-step)
+
+| # | Engine | Rate class | Responsibility | Owns (quantity) | Inputs (prev committed) | Key risks |
+|---|---|---|---|---|---|---|
+| 1 | **Star** | slow | Stellar evolution; per-cell time-varying insolation; XUV; spin-orbit resonance; sky phenomena | Insolation flux, XUV, luminosity, spectral band | stellar mass, orbit, eccentricity, tick | Resonance continuum must stay reachable, not snap to 1:1 or fast |
+| 2 | **Interior** | slow | Heat budget (radiogenic+primordial+tidal − loss); tectonic regime fork; dynamo strength | Mantle temperature, tectonic regime, dynamo field | heat endowment, tidal heating, regime (self-feedback) | Bistable fork must keep both basins; regime-dependent loss feeds the temp that selects it |
+| 3 | **Climate** | intermediate | Greenhouse from composition; solvent heat transport; per-cell surface radiation dose; runaway/snowball tipping | Per-cell temperature, atmospheric column, radiation dose | insolation, XUV, dynamo, carbon/N stocks, solvent | Stiff tipping must land on a step boundary; thermostat is contingent and may stall |
+| 4 | **Geology** | intermediate | Erosion/weathering/sediment transport; per-cell minerals + nutrient stock; carbon/N loop; impacts & LIPs | Per-cell mineral & nutrient stocks; crustal carbon | tectonic regime, climate, escape sink | Conservative transport must close; LIP/impact pulses must be paired fluxes |
+| 5 | **Life** | fast | Cohort demography; GPP & trophic cap; reproductive traits; dispersal; disease; abiogenesis & complexity & focal-lineage soft hazards; mortality field (sole owner of all death) | Per-cell population/cohort reservoir; trait-frequencies; the one mortality field | insolation, climate, nutrient, radiation dose, gravity, surplus | Trait space must be fixed-dimension (bounded); soft hazards + leaky accumulators must produce boom-bust, not smooth climb |
+| 6 | **Senses / Minds** | fast | Body size/plan/metabolic tempo from physical state; manipulator capability; sense modalities; mind-type (solitary/hive/diffuse) emergence soft hazard | Body & sense trait-frequencies; manipulator capability; mind type | gravity, medium, thermal regime, solvent, complexity state | All three mind types must be reachable; manipulator capability may be absent |
+| 7 | **Science** | fast | Observation gate; observed-variable channels; hypothesis generate-and-select over the relation grammar; per-cell knowledge graph; consensus/entrenchment/anomaly | Per-cell knowledge/model stock (the graph) | sense modalities, realized phenomena (gated), worldview prior | **Highest uncertainty**: buildability of the relation-grammar + bounded-cost search (§5) |
+| 8 | **Belief** | fast | Worldview (prior over model space); religion; dogmatism; belief drift; cultural distance | Per-cell belief trait-frequencies; dogmatism | success/failure/collapse state, inherited myth | Dogmatism must feed both science floor and collapse path consistently |
+| 9 | **Civilizations** | fast | Surplus-triggered emergence; territory/influence flux; trade-vs-war; fracture/collapse/succession; deposits social deaths into Life's mortality field | Per-cell influence/control stock; cohesion/complexity aggregates | surplus (Life), belief distance, disease & disaster (read, not re-run) | No private death ledger; multi-civ resolution in stable index + stable cell order |
+| 10 | **Technology** | fast | Capability = (knowledge subgraph × manipulator capability × per-cell resources); resource draw-down, emissions, land-use as conservative fluxes; experiment gating | Capability state; tech-driven fluxes | knowledge graph, manipulator capability, minerals/nutrients | "No single ladder" must be mechanized by the graph, not authored as a menu |
+| 11 | **Knowledge** | fast | Inheritance partition on collapse (survive/corrupt/myth) by breadth × dependence × severity; inheritance deposit; myth → successor worldview | The fossilized fraction of the model stock; deposits | knowledge graph, collapse-time state | Partition must be a deterministic function of stated collapse state |
+| 12 | **Record** | — | Emit canonical events/keyframes from the committed transition | The append-only record | the committed state transition + events | Must stay event/keyframe-sparse over deep time (`feasibility.md` #5) |
+
+### 2.3 Record, renderers, CLI, calibration
+
+| Component | Responsibility | Owns | Inputs | Key risks |
+|---|---|---|---|---|
+| **Record format** | Canonical, lossless, event/keyframe-based store; header carries seed + all constants + fingerprint | The on-disk canonical product | kernel events | Must be lossless enough to re-render every telling without re-running |
+| **Renderers** (history / live / prose) | Pure, deterministic views over the record; prose from templates + grammars; development-character naming as a template over the discovered subgraph | nothing (read-only views) | the record | Re-render must be order-fixed and LLM-free |
+| **CLI** | Terminal-only entry: seed in, run / reproduce / re-render, watch live view | nothing | header, record | Must keep all I/O at the edge of the pure kernel |
+| **Calibration / census harness** | Build-time: run a large seed ensemble, measure realized outcome distribution, tune gate sensitivities + prior spreads as versioned constants, freeze; standing acceptance test | The versioned constants table (build-time only) | many seed-addressed runs | **Highest uncertainty**: convergence of the joint conditional fit to the census (§5) |
+
+---
+
+## 3. Build Order (phased roadmap)
+
+Each phase is **independently testable before the next begins**. The dependency arrows below
+are hard: nothing in a later phase compiles meaningfully without the earlier substrate.
+
+### Phase diagram
+
+```
+ P0  Determinism substrate
+ ┌───────────────────────────────────────────────────────────┐
+ │ numerics+RNG · cell grid · conservation harness ·          │
+ │ scheduler (epoch/step policy) · record format ·            │
+ │ GOLDEN-SEED determinism test                               │
+ └───────────────────────────────────────────────────────────┘
+        │ (every later engine sits on this)
+        ▼
+ P1  Lower-half world engines        ── first end-to-end milestone:
+ ┌───────────────────────────────┐      a seed -> dead/microbial world
+ │ Star → Interior → Climate →   │      + a rendered planetary history
+ │ Geology → Life                │
+ └───────────────────────────────┘
+        │
+        ▼
+ P2  Minds + Science (HARDEST)       ── prototype in isolation first
+ ┌───────────────────────────────┐      against synthetic worlds with
+ │ Senses/Minds · Science engine │      KNOWN laws
+ │ (relation grammar + graph)    │
+ └───────────────────────────────┘
+        │
+        ▼
+ P3  Upper-half social engines
+ ┌───────────────────────────────┐
+ │ Belief · Civilizations ·      │
+ │ Technology · Knowledge        │
+ └───────────────────────────────┘
+        │
+        ▼
+ P4  Renderers
+ ┌───────────────────────────────┐
+ │ history · live view · prose   │
+ └───────────────────────────────┘
+        │
+        ▼
+ P5  Calibration + acceptance
+ ┌───────────────────────────────┐
+ │ outcome-census harness ·      │
+ │ rarity floors · parity ·      │
+ │ standing acceptance test      │
+ └───────────────────────────────┘
+```
+
+### P0 — Determinism substrate
+
+- **Delivers:** the four foundation modules (numerics/RNG, cell grid, conservation, scheduler),
+  the record format with header, and a **golden-seed determinism test** — all standing alone,
+  exercised by a trivial placeholder engine that just moves a quantity by paired flux.
+- **Verified by:** (a) a fixed seed produces byte-identical state and record across two runs of
+  the same build; (b) the conservation tolerance assertion passes on the placeholder fluxes; (c)
+  the step-size policy + epoch classifier produce a reproducible schedule from a synthetic state
+  trace, with hysteresis preventing chatter on a marginal trace; (d) coordinate-RNG order-
+  independence: inserting a dummy draw in the placeholder engine leaves all other draws unchanged.
+- **Why first:** everything else is a deterministic function of these. If determinism, the
+  paired-flux primitive, and the scheduler are not solid, no engine above can be trusted.
+
+### P1 — Lower-half world engines (Star → Interior → Climate → Geology → Life)
+
+- **Delivers:** a runnable planetary history. The **first end-to-end milestone**: a seed expands
+  through the prior into a world, the slow/intermediate/fast engines run under the scheduler, and
+  the seed yields a **dead, frozen, boiled, or microbial world** plus a rendered (even if crude)
+  history of its planetary life.
+- **Verified by:** (a) conservation closes across the full lower-half run at all step sizes; (b)
+  positivity admissibility never lets a reservoir go negative — verified by deliberately seeding
+  a near-depletion world and checking the scheduler shrinks the step; (c) the tectonic fork,
+  runaway, and snowball each occur on hand-picked seeds (range smoke-test, not yet calibrated);
+  (d) a microbial biosphere shows the required **boom-bust, non-monotonic** population shape, not
+  a smooth climb; (e) golden-seed determinism still holds end-to-end.
+- **Why here:** Life depends on Climate/Geology/Star/Interior outputs; these are the bulk of the
+  conserved-reservoir physics and must be stable before the social layer reads them.
+
+### P2 — Senses/Minds + the Science data-model engine (the hardest)
+
+- **Delivers:** body/sense/manipulator derivation, mind-type emergence, and the **science
+  engine**: observation gate, observed-variable channels, the authored relation grammar, the
+  generate-and-select search, the per-cell knowledge graph with derived-channel publication, and
+  consensus/entrenchment/anomaly.
+- **Prototype-in-isolation mandate:** before wiring into the kernel, build the relation-grammar /
+  knowledge-graph search **standalone against synthetic worlds with known laws** (e.g. a world
+  where a known periodicity and a known threshold exist), and confirm the engine discovers them,
+  composes a wave only after a periodicity node publishes a phase channel, stays inside all the
+  caps (channels, arity, candidates/step, live hypotheses, graph depth), and can be **wrong**
+  under sparse data. This de-risks the borderline-fatal piece (`science-data-model.md`).
+- **Verified by:** (a) on synthetic known-law worlds, the engine recovers the law's *shape* and
+  not before its dependencies exist; (b) per-step cost is flat (does not grow with deep time) —
+  measured by stepping a synthetic world far forward and watching cost stay bounded; (c)
+  anti-omniscience audit: no model-side stage reads a quantity, the gate is the sole writer of
+  observations; (d) anti-stall: a structured channel always yields a confirmable node, including
+  for a manipulator-poor lineage via the passive-observation anomaly channel; (e) determinism of
+  the search including stable candidate-tie-break order.
+- **Why here:** Science needs Senses/Minds (the modalities that gate observation) and the
+  lower-half phenomena (P1) to observe. It is sequenced before the social engines because Belief,
+  Technology, and Knowledge all read the knowledge graph.
+
+### P3 — Belief / Civilizations / Technology / Knowledge
+
+- **Delivers:** the social layer — worldview/religion/dogmatism, surplus-triggered civilizations
+  with influence flux and trade-vs-war and the three end modes, capability-from-subgraph
+  technology with conservative back-action, and cross-age inheritance/myth.
+- **Verified by:** (a) the population global-sum closes with social deaths entered only as named
+  terms in Life's one mortality field — no private death ledger; (b) multi-civ resolution is
+  invariant to nothing but the stable civilization index and stable cell order; (c) technology
+  capability appears only where (subgraph × manipulator × resources) coincide — verified by a
+  world that lacks a foundation taking a *different road*, not climbing the same rungs late; (d)
+  inheritance partition is a deterministic function of collapse-time state, and myth re-enters the
+  successor worldview.
+- **Why here:** all four read P2's knowledge graph and P1's surplus/population; they close the
+  population → civilization → population loop.
+
+### P4 — Renderers (history / live view / prose)
+
+- **Delivers:** the three tellings as pure views over the record: written history with maps and a
+  highlight reel, the live view, and the template-and-grammar prose telling (including the
+  after-the-fact development-character naming over the discovered subgraph).
+- **Verified by:** (a) **re-render** is byte-identical across runs and carries no FP-chaos
+  exposure (it is a fixed-order pass over the stored record); (b) **reproduce vs. re-render**
+  cross-check: re-running from the header on the same build yields a record bit-identical to the
+  stored one, and both produce the identical tellings; (c) no LLM/network dependency anywhere in
+  the renderer path.
+- **Why here:** renderers consume the record produced by P1–P3; they need real histories to
+  render, but they do not block the engines, so they sit after the simulation is complete.
+
+### P5 — Outcome-census calibration + acceptance tests
+
+- **Delivers:** the build-time calibration harness and the standing acceptance test. Runs a large
+  seed ensemble, measures the realized outcome distribution, tunes gate sensitivities (band center
+  and width) and seed-prior spreads as versioned constants against the **target outcome census**,
+  fitting the **joint conditional pass-rate** (conditioned on survivors), then freezes the
+  constants. The census becomes a standing acceptance test.
+- **Verified by:** (a) realized distribution falls inside every target band; (b) every rarity
+  floor met — intelligence and each named extreme appear "≥ once per N seeds"; (c) **per-path
+  parity** — each chemistry, each mind type, each foundation independently clears its band and
+  floor, so the ensemble cannot pass by funnelling onto one easy route; (d) the straddle check —
+  each gate's deciding scalar has non-trivial mass on both sides of its boundary, including the
+  un-Earth-like side; (e) any later constant change must re-pass this test.
+- **Why last:** calibration is meaningful only once the full gate chain (P1–P3) exists and the
+  renderers (P4) can classify outcomes from the record. It is build-time, never a per-run knob.
+
+---
+
+## 4. Testing & Verification Strategy
+
+The verification regime is itself a load-bearing part of the architecture; the spec promises
+properties that are only real if they are *checked*.
+
+### 4.1 Determinism tests
+
+- **Golden-seed byte-identity (per build).** A fixed corpus of seeds, each with a stored golden
+  record produced by the current build. Re-running must yield byte-identical state and record.
+  This is the auditable form of "same seed + constants → same history" (Non-goals; record
+  section). Re-baselined whenever the version/build/platform fingerprint legitimately changes.
+- **Same-build cross-check (reproduce vs. stored record).** A stored record must be bit-identical
+  to one produced by re-running from its header alone on the same build and machine class — the
+  spec's explicit auditable equality.
+- **Reproduce vs. re-render separation.** Verify that **re-render** (tellings from the stored
+  record, no re-run) is deterministic by construction and order-fixed, while **reproduce**
+  (re-run from header) is deterministic per build/platform/version — and that both produce the
+  identical tellings.
+- **Coordinate-RNG perturbation test.** Insert/remove/reorder a draw in one engine; assert no
+  other engine's draws change. This guards the order-independence the RNG scheme promises.
+
+### 4.2 Conservation assertions (read-only)
+
+- After every committed transition, the conservation layer computes the **canonically-ordered
+  global sum** for each named reservoir and asserts closure within the documented FP tolerance.
+  The assertion **may never clamp, rescale, or redistribute** — any such correction would make
+  state depend on summation order and reintroduce order-dependence (`timestepping-determinism.md`
+  Fix 2). Positivity is enforced *upstream* by the scheduler's step-admissibility condition
+  (shrink the step, never clamp), not by the assertion.
+- A dedicated stress suite seeds near-depletion and near-tipping worlds to force the admissibility
+  path and confirm the step shrinks so crossings land on step boundaries.
+
+### 4.3 Standing outcome-census acceptance test
+
+- The run-many-seeds census check (P5): a large ensemble of seed-addressed runs, realized
+  distribution tabulated, **fails** if the distribution drifts outside any target band or any
+  rarity floor goes unmet. Adds no runtime randomness (each run is its own exact history; the
+  census only reads across them). This is what turns "keep the full range reachable" and "no
+  Earth-like-default collapse" into checkable properties.
+
+### 4.4 No-privileged-path / per-path parity check
+
+- Part of the census test: each named extreme and each mind type must **independently** clear its
+  own band and floor, so the ensemble cannot pass by funnelling worlds onto a single easy route
+  (solitary / water-based / manipulator-rich). The shared-yardstick (same curve family,
+  path-agnostic normalized distance-into-favorable-region) and independent per-path seed
+  coordinates are verified so no branch is handed an easier band.
+
+### 4.5 Isolated harnesses
+
+- **Science engine harness.** Synthetic worlds with *known* laws (a planted periodicity, a planted
+  threshold, a planted conserved combination) to confirm the search recovers the law's shape,
+  respects dependency ordering (no wave before a phase channel), stays within all caps, and can be
+  wrong under sparse data — run independently of the full kernel (the P2 prototype, retained as a
+  regression harness).
+- **Multi-rate stepping harness.** **Coarse == fine where it matters:** for a quiescent,
+  near-linear span the committed trajectory under a coarse macro-step must match a fine-stepped run
+  to within the conservation/FP tolerance; across an active or tipping span the policy must refuse
+  coarse and the two must still agree at the resolved fine resolution. This validates that
+  fast-forward never changes outcomes.
+
+---
+
+## 5. Key Risks & Sequencing Notes
+
+### 5.1 The two structural risks just fixed — highest uncertainty, prototype early in isolation
+
+These two were the borderline-fatal findings the structural fixes addressed; they remain the
+highest-uncertainty *engineering* work even though the *design* is now specified.
+
+1. **Science data-model buildability (`science-data-model.md`).** The risk is that the
+   generate-and-select search over the relation grammar either (a) cannot actually discover
+   structured laws from gated observations, (b) blows up combinatorially despite the caps, or (c)
+   smuggles in authored content. **Recommendation:** build it **first within P2, in isolation,
+   against synthetic worlds with known laws** (and in a fast prototyping language if helpful),
+   proving recovery, dependency-ordered composition, flat per-step cost, anti-omniscience, and
+   wrong-but-adequate behavior *before* porting the validated design into the kernel. Retain the
+   harness as a permanent regression test.
+
+2. **Outcome-distribution calibration (`outcome-distribution.md`).** The risk is that the joint
+   conditional fit to the census does not converge — that no setting of frozen constants
+   simultaneously hits the dead majority, the complex-life-without-minds class, every extreme's
+   band, and every rarity floor with per-path parity. **Recommendation:** stand up a thin
+   end-to-end census harness as early as a partial gate chain exists (a reduced P1+stub version),
+   so calibration feasibility is probed long before the full P5 fit. Treat the census table itself
+   as a versioned artifact and the calibration as the build-time loop the spec mandates — never a
+   per-run knob, never runtime randomness.
+
+Both share a sequencing note: they are the reasons P2 is prototyped in isolation and P5 is
+probed early with a stub. Do not defer either to the end of its phase.
+
+### 5.2 Floating-point determinism obligation — an implementation duty the spec scopes but cannot enforce
+
+The spec scopes determinism to **per build, platform, and version** and pins the *logical*
+sources of order-dependence (fixed engine order, read-old/write-new, coordinate RNG, canonical
+reductions, stable ties). What it cannot enforce in prose is the **floating-point implementation
+discipline** that the per-build guarantee rests on:
+
+- **Pin FP reassociation off** (no `fast-math`, no value-unsafe optimizations) so the compiler
+  cannot silently reorder sums.
+- **Pin FMA contraction** to a single decision per build, so `a*b + c` always rounds the same way.
+- **Pin the math library (`libm`)** — use a single, version-locked correctly-or-consistently-
+  rounded implementation of transcendentals, not the platform default whose ULPs vary.
+- **Pin reduction order:** every global sum and cross-cell/cross-population/cross-candidate loop
+  uses the canonical order (a fixed reduction tree or a deterministic compensated/integer
+  accumulator); any parallelism uses deterministic partitioning with an order-independent or
+  fixed-order reduction that matches the serial canonical result.
+
+These are an **implementation duty**, captured in build configuration and CI, not in the model.
+The golden-seed and same-build cross-check tests (§4.1) are the enforcement mechanism: a build
+that violates the FP discipline fails them. If true cross-machine bit-identity is ever required,
+the **fixed-point durable-state escape hatch** (named but not adopted) is the route — a large
+engineering commitment that the Rust newtype boundaries keep accessible as a later type-swap
+rather than a rewrite.
+
+### 5.3 Other sequencing notes
+
+- **Bounded entity growth (`feasibility.md` #3):** trait-frequencies, knowledge nodes,
+  institutions, and channels must all be **fixed-dimension or hard-capped** representations, never
+  growing sets of discrete entities. Enforce this at the type level in P0/P1 so it cannot regress.
+- **Record sparsity (`feasibility.md` #5):** the persisted record is event/keyframe-based, not a
+  dense per-step dump. Establish this in the P0 record format so deep-time runs do not exhaust
+  disk.
+- **Stiff fast terms (`feasibility.md` #6):** logistic growth, bounded transfer efficiencies, and
+  positivity-preserving updates keep biological terms non-negative by construction; the scheduler's
+  catastrophe-active epoch forces the finest rate for tipping and epidemics. Validate in the P1
+  and multi-rate harnesses.
+
+---
+
+*End of architecture & build plan. All decisions trace to [`../REQUIREMENTS.md`](../REQUIREMENTS.md).*
