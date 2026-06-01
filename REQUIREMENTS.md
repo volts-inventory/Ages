@@ -1138,7 +1138,12 @@ So that a telling can seek and re-render without re-running, the feed and record
 keyframes** alongside the event stream (consistent with the record being event-and-keyframe based).
 A keyframe is a complete enough snapshot that any moment can be reconstructed and re-rendered
 directly — the re-render half of the reproduce-versus-re-render distinction (see above) — so a viewer
-may jump to an age and see its map and state without replaying the history that led there.
+may jump to an age and see its map and state without replaying the history that led there. "Complete
+enough" means the snapshot carries every aggregate field a telling reads — the per-cell stocks the map
+shows, the per-cell knowledge graph that is the civilizations' accumulated science and capability
+state, the standing-relations stances, and the bounded notable-figures cast — so that seeking to a
+keyframe reconstructs not just the map but the science, relations, and cultural state of that moment.
+Anything finer than this aggregate state is never required, since no telling renders below it.
 
 Finally, the simulation's progress and the record it writes are **independent of any live display's
 pacing**. A slow viewer never corrupts the run and is never allowed to make it buffer without bound:
