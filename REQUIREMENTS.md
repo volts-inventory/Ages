@@ -24,7 +24,13 @@ the cohort, the group, the reservoir — never the individual. Organisms are mod
 populations and cohorts; nothing in the system tracks a single creature's life. The one
 exception is a small, **bounded set of "notable figures"** — a deliberately limited cast
 that may be promoted to individual treatment for narrative color (a founder, a conqueror,
-a discoverer). Everything else is statistics over groups.
+a discoverer). Everything else is statistics over groups. That cast is bounded both **per live
+civilization** (a small cap on how many figures any one civilization may promote) and by a **global
+concurrent ceiling** across all civilizations live at once, so the cast cannot grow without bound
+across deep time. When a civilization collapses its figures are **retired from the live cast** —
+preserved only as record and event entries, never as ongoing individual-tracked state — so their
+budget is reclaimed and a long run that sees many civilizations rise and fall still affords each its
+own figures rather than starving late ages or letting the cast swell across the whole history.
 
 Demography is **cohort-based**: a population is described by its age structure and the flows
 between cohorts — births entering, survivors advancing, deaths leaving — rather than by any
@@ -101,7 +107,12 @@ defined order. Two rules make per-engine determinism compose into system determi
   *previous* step's committed state, and each engine writes the *next* step's state; no engine
   ever sees another engine's same-step partial update. This makes every mutual coupling
   order-independent within a step — worldview and science, cultural distance and contact, disease
-  and plague — while the fixed order resolves anything that genuinely must be sequenced. The same
+  and plague — while the fixed order resolves anything that genuinely must be sequenced. It follows
+  that every "produced by one engine, read a second time by a later engine" coupling — the surface
+  radiation dose produced by climate and read by biology, the per-cell disease mortality owned by
+  Life and read as a collapse pressure by civilizations — is likewise a **previous-step read**, so
+  it carries an intrinsic one-step lag rather than seeing the same-step value; the step is fine enough
+  in the active epochs where these couplings matter that the lag is immaterial to the story. The same
   rule applies one level down: where several civilizations act at once, they are resolved in a
   canonical deterministic order (a stable civilization index) and contested cells in a stable
   cell order, all read from the previous step's committed state (see Civilizations).
@@ -135,7 +146,19 @@ stepping is admissible only across spans that are genuinely quiescent and near-l
 entities, no open catastrophe, no reservoir crossing a stated tipping threshold (runaway, snowball,
 dynamo shutoff, tectonic-regime flip) inside the step, and no integrated flux overshooting a
 reservoir; any of these forces the step to shrink so the crossing lands on a step boundary at fine
-resolution rather than being jumped.
+resolution rather than being jumped. A coarse step is also forbidden from **enclosing the onset of a
+discrete, state-dependent catastrophe** — an impact or large igneous province firing, or an epidemic
+crossing into onset — because such an event would otherwise fall in the interior of a span the
+quiescent fast-forward had already committed over, skipping the very transition the
+catastrophe-active class exists to capture. The scheduler may fast-forward across a span only when it
+can **certify that span contains no scheduled or triggerable discrete event**: the firing times of
+seed-addressed events that are pure functions of seed and committed state (impacts, LIPs) are computed
+ahead and used as step-boundary constraints, and the state-dependent trigger (density-driven epidemic
+onset) is bounded by a pre-check on the committed density aggregate that forces the fine rate before
+onset can be reached, mirroring the tipping-line pre-shrink. Any such pending discrete-event time
+**bounds the next step — the step lands on or before it** — so onset is never stepped over. This
+preserves both the fine-resolution timing of the event and the determinism of the schedule, since the
+bounding times are themselves deterministic functions of committed state.
 
 All randomness is drawn from a **stateless, coordinate-addressed generator** — there is no shared
 global mutable RNG stream. Every draw is a pure function of an address tuple: the seed, the version,
@@ -183,7 +206,25 @@ each flux is a paired debit and credit of the *same* amount between two reservoi
 the global sum closes identically. Over a coarse macro-step a flux is **integrated over the
 longer interval** and the paired debit/credit uses that same integrated amount, so the balance
 holds exactly **regardless of step size**, just as it already holds regardless of how many cells
-the grid uses — step size joins cell count as a dimension the construction is invariant to. The
+the grid uses — step size joins cell count as a dimension the construction is invariant to. This
+same step-size-independence is required of **every other accumulated-over-time quantity in the
+world, not the conserved reservoir fluxes alone**: the **leaky-accumulator gates** (the sustained-
+surplus accumulator that fills while surplus is present and drains slowly when it lapses — see Life),
+the **soft-hazard integrals** (abiogenesis, complexity, focal-lineage, and mind-emergence hazards
+accumulated over alive-time — see Life and Senses and minds), and the **standing-relations**
+accumulator between civilization pairs (see Civilizations) are each integrated over the step interval
+by the **same paired, closed-form discipline** as a conserved flux, including the slow drain term.
+Their accumulated value over a span is therefore **invariant to how that span is subdivided** — one
+coarse step and N fine steps that cover the same interval yield the same accumulated value, within the
+doc's stated determinism scope (per build, platform, and version). Because the accumulation is itself
+step-size-independent, the answer at any gate — *whether* a gate is crossed and the sim-time *at
+which* it is crossed — does not depend on the step schedule, which closes the otherwise-circular
+coupling between the schedule and the gates: the schedule is chosen from the **committed state at the
+start of each step** by a conservative refining rule (a step that would carry an accumulator across
+its tipping band is shrunk or bisected until the crossing lands on a step boundary), and since
+subdividing the interval cannot change the accumulated total, the crossing time and the crossing
+answer are both **schedule-independent** rather than artifacts of how finely the world happened to be
+stepped. The
 real hazard of a coarse step is overshoot, not leakage: a **step-admissibility condition** forbids
 any integrated draw from pulling a reservoir, cohort, or stock below zero or jumping a stated
 tipping threshold, and such a condition deterministically **shrinks the step rather than clamping
@@ -224,7 +265,10 @@ standing run-many-seeds acceptance check (see Keep the full range reachable).
 ## The star and the world's place around it
 
 A world begins with a star of a given type and mass, and a planet of a given size, mass,
-and orbit. These choices must be **internally consistent**: gravity follows from mass and
+and orbit, and with **whatever moons it carries** — their count and gross characteristics part of the
+**once-per-run world description** set when the world is seeded, so a planet telling can report how
+many moons attend it and what kind, not merely whether an eclipse can occur. These choices must be
+**internally consistent**: gravity follows from mass and
 size, the planet's heat and escape behavior follow from its gravity and its star, and a
 star's luminosity, lifetime, and activity follow from its mass. A star's **effective
 temperature and spectral band** likewise follow from its type and mass, so the *quality* of
@@ -847,6 +891,25 @@ complementarity** of the two territories. High distance and high frontier scarci
 pushed too far" with explicit determined state, so **culturally similar neighbors can fight over
 scarce land, water, or minerals** while **culturally distant peoples can trade because both profit**.
 
+Beneath this per-encounter binary lies a slower, persistent backdrop: a per-civ-pair **standing
+relations** state (the pair's **diplomatic stance**), a **leaky accumulator** that builds from the
+history of repeated trade-or-war outcomes between the two peoples — warming with sustained trade,
+cooling with repeated conflict, and draining slowly back toward neutral when contact lapses. It is a
+**group-level aggregate of the pair**, not a per-individual state and not a new finer granularity:
+one stance per ordered or unordered pair of civilizations, accumulated from the binary outcomes the
+encounter model already produces. The binary trade-or-war decision still happens **per encounter**;
+standing relations is its **accumulated memory**, and as a leaky accumulator it obeys the same
+step-size-independence discipline as the other accumulators in the world (see Conservation &
+contingency), so one coarse step and several fine steps over the same span of contact history leave
+the stance at the same value. The stance is read back as one of the inputs to subsequent encounters
+— a pair long warmed by trade is biased toward trade again, a pair hardened by repeated war toward
+war — but it never overrides the per-encounter resource-and-distance reading; it only tilts it. The
+human-facing band labels a telling puts on this stance — **rivalry**, **neutral**, **trade-partner**,
+**alliance**, and "**trade route**" for a sustained trade-partner link — are **renderer-side,
+after-the-fact named bands over the aggregate stance**, the same idiom as the tech-tier and cosmology
+naming (see What you get out of it), **not new typed kernel facts**: the kernel carries one
+continuous stance per pair, and the bands are drawn over it downstream of the record.
+
 Civilizations end in three distinct, mechanically separate ways, all expressed as cell-and-group
 changes. A **fracture** is a deterministic split driven by lost cohesion or doctrinal distance: the
 influence cell-set and the belief trait-frequencies **divide into side-by-side rivals**. A
@@ -1046,13 +1109,17 @@ cell/aggregate granularity the rest of the simulation holds to. Everything is a 
 aggregate fact, with the single exception of the deliberately **bounded notable-figures cast** (see
 How it's modeled). Concretely, the feed exposes:
 
-- the **once-per-run world and planet description** and the **species description** — the static
-  framing a telling sets the scene with;
+- the **once-per-run world and planet description** — including the planet's **moon count and the
+  gross characteristics** of its moons — and the **species description**, the static framing a
+  telling sets the scene with;
 - the **per-cell aggregate map fields** a spatial view needs — surface phase and temperature,
   producer biomass, population against carrying capacity, civilization influence and territory, and
   nomadic presence — read as the same per-cell stocks the engines already own, not recomputed;
 - the **significant timestamped events and beats** — civilization founding and collapse, contact,
-  war and peace, catastrophes, technology and capability unlocks, the science-and-knowledge
+  war and peace, the **standing-relations stance between civilization pairs and its significant
+  changes** (a pair warming into a durable trade partnership, or cooling into rivalry — over which a
+  telling lays the renderer-side rivalry / neutral / trade-partner / alliance and "trade route"
+  bands), catastrophes, technology and capability unlocks, the science-and-knowledge
   lifecycle (relations confirmed, overturned, transmitted, mythologized), culture and worldview
   drift, speciation and extinction, and the notable figures within the bounded cast;
 - the **after-the-fact templated naming and development-"character" labels** applied over the
@@ -1155,6 +1222,23 @@ each gate's band, **including the un-Earth-like side** — low-mass harsh stars,
 non-water solvents, stagnant-lid heat endowments, eccentric resonance ladders — so a prior that
 quietly concentrates toward the temperate-water-solitary corner is a defect the census catches. The
 widening makes the basins wider without making the Earth-like basin wider faster.
+
+The straddled primitive priors above cover the **physical** forks, but the late biological and social
+forks the parity floors also demand width on — **which mind type** a lineage reaches (solitary, hive,
+diffuse) and **which technological foundation** a world takes — are not physical primitives and would,
+without their own width source, be a mere deterministic image of the physical-prior distribution,
+leaving a parity floor (a non-negligible diffuse-mind fraction, say) asserted but unreachable. Each
+such late branch point therefore carries its **own stated source of seed-driven width at the fork**: a
+**seed-addressed straddle of the fork's own group-level drivers** — for mind type, the
+patchiness-and-predation, communication-bandwidth-times-density, and kin-structure drivers (see Senses
+and minds); for foundation, the body-times-resource-times-subgraph coincidence (see Tools) — drawn at
+its own coordinate so the realized world straddles the driver boundary that selects among the paths,
+not merely the physical boundaries upstream of it. And calibration is given a **handle on these late
+forks directly**: the **per-path hazard band centers and widths for mind type and foundation are
+themselves versioned calibration constants**, tuned against the census exactly as the physical-gate
+sensitivities and seed-prior spreads are, so the build-time fit can widen an underpopulated path's band
+until its parity floor is met rather than having no constant to turn. The parity floors are thereby
+**reachable by construction**, not asserted against a distribution the calibration cannot reshape.
 
 The same expectation applies to the *shape* of a population's history. Growth must be
 **density-dependent and non-monotonic**: an S-shaped approach toward carrying capacity, broken by
