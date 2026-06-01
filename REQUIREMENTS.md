@@ -161,10 +161,15 @@ preserves both the fine-resolution timing of the event and the determinism of th
 bounding times are themselves deterministic functions of committed state.
 
 All randomness is drawn from a **stateless, coordinate-addressed generator** — there is no shared
-global mutable RNG stream. Every draw is a pure function of an address tuple: the seed, the version,
-the tick and sub-step, the engine, the cell or civilization, and a purpose-tag. Because each draw is
-addressed by *where and why* it is needed rather than by *how many draws preceded it*, **adding,
-removing, or reordering a draw in one engine perturbs no other engine's values**. This is the natural
+global mutable RNG stream. Every draw is a pure function of an address tuple: the seed, the
+**draw-schema version**, the tick and sub-step, the engine, the cell or civilization, and a
+purpose-tag. The "version" in this tuple is specifically a **draw-schema version** — a small integer
+bumped only when a draw is **added, removed, or repurposed across an engine boundary** — and it is
+**distinct from the record header's version/build/platform fingerprint** (which scopes per-build
+determinism, see What you get out of it): both are carried in the header and both are independently
+frozen before a golden-seed baseline, while changing a constant's *value* changes neither. Because
+each draw is addressed by *where and why* it is needed rather than by *how many draws preceded it*,
+**adding, removing, or reordering a draw in one engine perturbs no other engine's values**. This is the natural
 completion of read-old/write-new extended to randomness, robust to the system's own evolution.
 Finally, because floating-point addition is non-associative, **every reduction and every cross-cell,
 cross-population, or cross-candidate loop iterates in a fixed, stated canonical order, and every tie
@@ -196,8 +201,10 @@ between them and explicit **terminal sinks** where they can leave the system for
 key climate-active volatiles — **carbon (CO2) and nitrogen**, joined once life appears by the
 biogenic **free oxygen (O2)** it produces — are themselves named, mass-closed
 reservoir sets, split across an atmospheric stock, a per-cell crustal stock, and a deep mantle
-stock, with weathering, outgassing, and subduction moving carbon among them (detailed under
-geology). The most important terminal sink is **atmospheric escape**: volatiles and solvent
+stock, with weathering, outgassing, and subduction moving carbon among them; oxygen carries a
+**per-cell oxidized-mineral stock** and a transient **reduced-gas stock**, nitrogen a **mantle stock**
+and a **biological stock**, and the limiting nutrients a **per-cell buried-nutrient stock**, each a
+named arm of its species' loop (detailed under geology). The most important terminal sink is **atmospheric escape**: volatiles and solvent
 lost to space do not come back. The rate of that escape is not fixed — it is **modulated by the
 star (XUV), by the magnetic dynamo, and by the planet's own gravity**: high XUV and a weak or
 absent field accelerate loss, a strong field and high gravity suppress it. Escape is not the only
@@ -209,10 +216,13 @@ infall times and amounts are pure functions of seed and elapsed sim-time, declin
 time as the young system clears, adding no new randomness), and the **impacts that geology
 already fires physically deliver this exogenous fraction**, not merely shuffle the world's own
 mantle store (see Geology and resources). The conserved invariant is restated to carry both
-boundary terms: **total volatile, solvent, carbon, nitrogen, and biogenic oxygen — minus whatever
+boundary terms: **total volatile, solvent, carbon, nitrogen, and biogenic oxygen — each summed
+across all of its named arms (for oxygen, the atmospheric stock plus the reduced-gas stock plus the
+per-cell oxidized-mineral stock; for nitrogen, the atmospheric plus biological plus crustal/mantle
+stocks; for the limiting nutrients, the available plus buried-nutrient stocks) — minus whatever
 leaves through escape, plus whatever exogenous delivery brings in — is invariant on the global
-sum** (biotic burial and oxygen production move quantity between named reservoirs, never create
-it — see Life, Geology and resources), each
+sum** (biotic burial, oxygen production, and oxidative weathering move quantity between named
+reservoirs, never create or destroy it; only escape is terminal — see Life, Geology and resources), each
 delivery a paired credit into the named reservoir from the declared external source exactly as
 each escape is a debit to the declared sink. Conservation is a hard
 constraint — nothing is created or destroyed except through a named source or sink, and a world
@@ -229,7 +239,12 @@ the **soft-hazard integrals** (abiogenesis, complexity, focal-lineage, and mind-
 accumulated over alive-time — see Life and Senses and minds), and the **standing-relations**
 accumulator between civilization pairs (see Civilizations) are each integrated over the step interval
 by the **same paired, closed-form discipline** as a conserved flux, including the slow drain term.
-Their accumulated value over a span is therefore **invariant to how that span is subdivided** — one
+That closed form is stated, not left to the implementer: a leaky accumulator with drain rate λ and a
+source rate held at its committed value r̄ over the step advances by **A(t+Δt) = A(t)·exp(−λΔt) +
+r̄·(1−exp(−λΔt))/λ**, the exact integral over the interval — **first-order Euler stepping is
+explicitly inadmissible**, since it would make the accumulated value depend on the step subdivision
+and silently break step-size invariance. Their accumulated value over a span is therefore **invariant
+to how that span is subdivided** — one
 coarse step and N fine steps that cover the same interval yield the same accumulated value, within the
 doc's stated determinism scope (per build, platform, and version). Because the accumulation is itself
 step-size-independent, the answer at any gate — *whether* a gate is crossed and the sim-time *at
@@ -244,9 +259,13 @@ real hazard of a coarse step is overshoot, not leakage: a **step-admissibility c
 any integrated draw from pulling a reservoir, cohort, or stock below zero or jumping a stated
 tipping threshold, and such a condition deterministically **shrinks the step rather than clamping
 state**. The **documented-tolerance check is therefore a read-only validation assertion** — it
-verifies the canonically-ordered global sum closed to within floating-point rounding and may never
-clamp, rescale, or redistribute a residual, since any such correction would make state depend on
-summation order and silently reintroduce order-dependence. This global-sum
+verifies the canonically-ordered global sum closed to within a **quantified floating-point tolerance**
+and may never clamp, rescale, or redistribute a residual, since any such correction would make state
+depend on summation order and silently reintroduce order-dependence. The tolerance is stated per
+reservoir as **ε_tol = ε · N_cells · N_sub · |R_max|**, where ε is the f64 machine epsilon (~2.2×10⁻¹⁶),
+N_cells and N_sub are the grid cell count and sub-step count over the step, and R_max is a versioned
+per-reservoir maximum magnitude; a residual **beyond that bound is an off-book mutation and fails the
+run** rather than being clamped away. This global-sum
 discipline extends to the social layer: when a civilization loses people to war, famine, plague,
 or persecution, that loss is a real subtraction from the one conserved population reservoir, not a
 separate narrative ledger (see Life and Civilizations); the social engines may move and remove
@@ -286,19 +305,28 @@ and orbit, and with **whatever moons it carries** — their count and gross char
 many moons attend it and what kind, not merely whether an eclipse can occur. These choices must be
 **internally consistent**: gravity follows from mass and
 size, the planet's heat and escape behavior follow from its gravity and its star, and a
-star's luminosity, lifetime, and activity follow from its mass. A star's **effective
+star's luminosity, lifetime, and activity follow from its mass. The luminosity track in
+particular is a function of stellar **mass and age together**, covering both the pre-main-sequence
+contraction phase and the main-sequence brightening, so a low-mass star's early super-luminous
+phase is part of the derived history rather than smoothed away. A star's **effective
 temperature and spectral band** likewise follow from its type and mass, so the *quality* of
 light a world receives — not merely its total amount — is a derived stellar property carried
 forward to biology. You cannot independently dial settings that contradict one another.
 
 The star is not static. Its luminosity rises over its life, and its **activity and
 high-energy (XUV) output scale with stellar type and age** — young and low-mass stars are
-harsh, driving strong atmospheric escape, while quieter stars are gentler. This XUV is one of
-two co-modulators of how fast a world bleeds its air: the **escape flux rises with incident
-XUV but falls with the planet's own gravity (escape velocity)**, which itself follows from the
-mass-and-radius consistency rule. A low-gravity world under a harsh young star desiccates and
+harsh, driving strong atmospheric escape, while quieter stars are gentler. This XUV drives the
+thermal channel of how fast a world bleeds its air: the **XUV-driven escape flux rises with
+incident XUV but falls with the planet's own gravity (escape velocity)**, which itself follows
+from the mass-and-radius consistency rule. A second, non-thermal channel — **stellar-wind ion
+stripping** — runs independently of XUV, modulated by both the stellar wind's ram pressure
+(itself a function of stellar type and age) and the planet's own magnetic field (detailed under
+The interior). A low-gravity world under a harsh young star desiccates and
 suffocates quickly; a high-gravity world holds onto its air even in a hostile orbit. Escape is
-not blind to the air it erodes, either: a **thicker atmospheric column self-shields**, so a
+not blind to the air it erodes, either: a **thicker atmospheric column self-shields** against
+XUV, slowing its own loss — though the shielding efficiency depends on the column's composition
+as well as its depth, since the XUV-absorbing upper layers are modulated by the gas species
+present, composing with the species-selective loss that co-evolves with it — so a
 denser column slows its own loss while a thinned one bleeds faster, and the loss is
 **species-selective**, the lightest gases escaping first while heavier ones linger — so the
 column's depth and composition feed back into the escape rate that thins them, and composition
@@ -316,7 +344,9 @@ the way a real planet's geometry wanders under the tug of its companions. This s
 variation is a **Milankovitch-like pacemaker**: it slowly reshapes how insolation is parcelled
 across latitude and season, walking each cell's energy balance up and down through its
 glacial and interglacial tipping bands so that the climate has an internal oscillatory forcing
-beyond the monotone brightening of the star and the carbon loop. The elements vary as a pure,
+beyond the star's luminosity evolution — a net brightening across the main sequence, but
+preceded, on low-mass stars, by a luminous pre-main-sequence contraction phase that can dominate
+early atmospheric and volatile loss before the habitable zone even settles — and the carbon loop. The elements vary as a pure,
 bounded function of seed and elapsed sim-time — no new randomness — so the same world paces its
 ice ages the same way every run.
 
@@ -341,7 +371,14 @@ interior — a heat source independent of the star, though not of the planet's o
 every other source in the world, this one draws on a finite reservoir and runs down: the heat
 is dissipated out of the **orbital and spin energy** that powers it, so tidal heating **damps
 the eccentricity and drives the spin toward resonance** as it works, draining the very orbital
-geometry that feeds it. Unless a third body or a fresh resonance re-pumps that geometry, the
+geometry that feeds it. Which resonance a world is captured into is itself a deterministic consequence of that
+dissipation rather than a free choice: it depends on the **eccentricity at the moment tidal
+spindown sweeps each commensurability** and on the world's **tidal quality factor Q** (derived
+from its composition and interior), with higher eccentricity and higher Q favoring capture in a
+higher resonance over falling all the way to 1:1. The resonance is fixed once, at the spindown
+crossing, from those primitives; subsequent tidal evolution then damps the eccentricity from
+within the captured resonance unless a third body re-pumps it. Unless a third body or a fresh
+resonance re-pumps that geometry, the
 tap circularizes the orbit and settles the spin, and the tidal heat wanes — the eccentricity
 and resonance state evolving as a deterministic consequence of the dissipation, in keeping
 with the conservation ethos that every world's heat sources deplete (see Conservation &
@@ -362,8 +399,10 @@ only insofar as the lineage has a sense modality that registers it (see The scie
 ## The interior and deep time
 
 Beneath the surface, the planet runs down. Its **internal heat budget — radiogenic decay
-plus primordial heat plus any tidal heating, minus the heat drawn off to drive the core
-dynamo, minus surface heat loss** — declines over deep
+plus primordial heat plus any tidal heating (a flux drawn from the orbital-and-spin energy
+reservoir, whose depletion damps eccentricity and drives spin toward resonance, as described
+above), minus the heat drawn off to drive the core dynamo, minus surface heat loss** — declines
+over deep
 time (tidal heating can dominate and sustain the engine on close-in or high-eccentricity,
 Io-like worlds long after radiogenic heat wanes), and this decline is
 the **master driver** of tectonics, volcanism, outgassing, and the magnetic dynamo. As the
@@ -372,9 +411,15 @@ interior cools, all of these weaken together. The rate at which the interior los
 efficiently, its loss scaling with the rate of crust creation and recycling across cells, while a
 **stagnant-lid** world sheds heat slowly, conducting through a thick, motionless lid. Because this
 regime-dependent loss feeds back into the very mantle temperature that selects the regime, the
-tectonic fork is **self-reinforcing and bistable** — once a world settles into mobile or stagnant
-behavior it tends to stay there, and deep-time cooling, waning outgassing, and dynamo decline all
-follow the regime the world locked into.
+tectonic fork is **self-reinforcing**, with **mobile-lid and stagnant-lid as the two stable poles**
+— once a world settles into mobile or stagnant behavior it tends to stay there, and deep-time
+cooling, waning outgassing, and dynamo decline all follow the regime the world locked into.
+Between those poles lies a third, transient regime — **episodic (overturn)**: periodic foundering
+and resurfacing without sustained plates, the mechanical home for LIP-class volcanic pulses on an
+otherwise stagnant world (see Geology and resources). Episodic behavior is intermediate rather
+than a stable basin: a world can traverse it — a hot stagnant lid building toward an overturn
+pulse, or a cooling world flickering before it locks — without it being a third permanent
+attractor alongside the two poles.
 
 The fork is not, however, decided purely from below. **Surface conditions feed back into which
 tectonic regime the world can hold**, read from the previous step's committed surface state in
@@ -400,7 +445,14 @@ very differently.
 The dynamo lives or dies on the same interior heat — indeed it is one of the **draws on the
 core's heat**, since the convecting core that sustains the field is cooled by running it, so the
 dynamo term sits in the interior heat budget above rather than riding along as a free passenger
-of mantle cooling. Its strength **directly modulates the
+of mantle cooling. The convecting core that sustains the field draws on **both thermal convection**
+(direct secular cooling of the liquid core) and, on sufficiently large and slowly-cooling worlds,
+**compositional convection** driven by inner-core crystallization (latent heat and buoyant
+light-element release as the inner core grows); both channels are terms in the interior heat
+budget above. Thermal convection can cease as the core cools toward the adiabat, while
+compositional convection persists as long as the inner core grows, giving larger worlds
+longer-lived fields — the Earth-versus-Mars contrast in field *longevity*, not merely field
+strength. Its strength **directly modulates the
 non-thermal, stellar-wind component of atmospheric escape**: while the field is present it
 suppresses stellar-wind stripping, and when the field weakens or shuts off as the interior cools
 the stripping is enhanced. This is the Mars-versus-Earth contrast, and a deterministic route to
@@ -417,12 +469,20 @@ than a signal asserted only at the consumer.
 Climate is the meeting point of insolation, atmosphere, solvent, and interior. Each cell's
 **temperature is the result of an energy balance, not an asserted value**: the cell absorbs a
 share of its incoming insolation — the share set by **one minus its surface albedo** — and
-**radiates heat back to space** at a rate that climbs with its own temperature, and the gap
+**radiates heat back to space** at a rate that climbs with its own temperature (the dependence is
+strongly super-linear — the fourth power of absolute temperature in the grey-body limit — so a
+small temperature rise drives a substantially larger increase in outgoing radiation), and the gap
 between energy **absorbed and energy radiated** is what drives the temperature up or down. The
-atmosphere's composition sets the **greenhouse** that throttles the outgoing radiation, so a
-thicker greenhouse warms the surface by holding heat in; and the surface does not jump to its
-balance point but lags behind it through **thermal inertia** — the heat capacity of the solvent,
-ground, and air buffering the swing — so temperature is a slowly relaxing stock that integrates
+atmosphere's composition sets the **greenhouse**, which enters not as a fixed damper on outgoing
+flux but as an **effective reduction in the temperature at which the atmosphere radiates to space**,
+lowering outgoing radiation at a given surface temperature and therefore warming the surface until
+balance is restored at a higher temperature; so a thicker greenhouse warms the surface by holding
+heat in. The surface does not jump to its
+balance point but lags behind it through **thermal inertia** — the per-cell heat capacity of
+whatever occupies each cell, tying the response to its contents: a deep-ocean cell buffers the
+swing far more than a land or ice cell, so the **land-ocean partition is also the thermal-inertia
+partition** that sets each cell's response time — so temperature is a slowly relaxing stock that
+integrates
 the imbalance rather than a flux read off instantaneously. Where absorbed insolation exceeds
 radiated heat the cell warms; where it falls short the cell cools; a steady climate is where the
 two balance across the grid.
@@ -438,12 +498,22 @@ thermostat can warm it back. The converse closes the loop on the way out: warmin
 to darker ocean or land, which absorbs more, which **warms further**, so a snowball can deglaciate
 once outgassing or the brightening star pushes a margin of cells over the melting line. Albedo is
 also perturbed transiently by impacts and LIPs and, later, by life and land use (see Geology,
-Life, Tools).
+Life, Tools). The largest dynamic modifier, though, is **cloud cover**: high-humidity,
+active-convection cells carry a higher cloud albedo that partially offsets greenhouse warming —
+a **negative feedback on a warming world** (more evaporation, more cloud, more reflection) and a
+positive one on a cooling one — folded into the same per-cell albedo state Climate owns rather
+than held as a separate quantity.
 
 The atmosphere does not only set the greenhouse; its **summed gas reservoirs over the surface
 gravity set the per-cell atmospheric pressure** — pressure is the weight of the air column above
 each cell, derived from how much gas the carbon, nitrogen, oxygen, and other reservoirs hold
-divided through by gravity, not an independent dial. This is the pressure the viability window,
+divided through by gravity, not an independent dial. Where a major atmospheric component is
+**condensable** — CO2 near its frost point on a cold world, or solvent vapor near saturation — its
+contribution to the gas-phase total reflects only the **non-condensed fraction**: gas that has
+rained out or frosted onto the surface does not weigh on the column, so a cold world can lock a
+large share of its CO2 reservoir onto the surface and carry **lower-than-reservoir pressure at the
+poles**, the pressure thus spatially heterogeneous rather than a single column figure. This is the
+pressure the viability window,
 demography, and the body/metabolism envelope all read (see Life, Senses and minds), so as the
 atmosphere thickens by outgassing or thins by escape the pressure those consumers see moves with
 it.
@@ -457,13 +527,21 @@ cold ones. (This is the heat-redistributing wind the antistellar and polar cells
 lack.) Because the circulation is driven by the very gradient it works to erase, it carries a
 **feedback with a sting on a tide-locked world**: if the antistellar side cools far enough, the
 circulation that ferries heat to it can **weaken and collapse**, removing the transport that was
-staving off freeze-out, so the dark side can freeze its atmosphere and solvent out entirely — a
-self-reinforcing collapse of the very flow that prevents it. The circulation reads the previous
+staving off freeze-out, so the dark side can freeze its atmosphere and solvent out entirely. More
+fundamentally, the primary driver is **cold-trapping, not the circulation failure itself**: if the
+antistellar surface drops to the **condensation temperature of the dominant atmospheric gas**, that
+gas freezes out directly onto the surface — **permanently removing it from the column, thinning the
+atmosphere, lowering the greenhouse on the substellar side, and letting the dark side cool further
+still**; the circulation collapse then **accelerates this cold-trapping rather than being its only
+pathway** — a self-reinforcing collapse of the very flow that prevents it. The circulation reads the previous
 step's committed temperature field, so this loop carries the standard one-step lag rather than a
 same-step dependence.
 
-The atmosphere's composition sets the greenhouse, and the solvent stores volatiles and moves
-heat as above.
+The atmosphere's composition sets the greenhouse, and the **radiatively active species follow the
+realized composition** rather than an assumed CO2-plus-water-vapor pair: methane and ethane warm a
+methane world, ammonia vapor an ammonia world, drawing on **whatever greenhouse-active species the
+atmosphere actually contains** so the greenhouse is not Earth-centred on non-water worlds. The
+solvent stores volatiles and moves heat as above.
 
 The **climate thermostat** is the central contingent feedback, and it runs on the mass-closed
 carbon loop: weathering draws CO2 down, outgassing returns it. The negative feedback that makes
@@ -476,29 +554,48 @@ mobile-lid world with a working volatile cycle — this carbonate-silicate excha
 temperature against the brightening star and keep the world's solvent liquid for a long time.
 But the thermostat is only as strong as the geology beneath it, and it can genuinely **stall or
 saturate**, and the saturation has a stated mechanism too: weathering becomes **supply-limited**
-when there is no fresh exposed silicate left to weather, or **runoff-limited** when the surface
-freezes and liquid runoff vanishes, so the drawdown side of the loop **stalls even where carbon
-remains** — and if the carbon loop runs down outright (most plainly on a stagnant-lid world where
+when there is no fresh exposed silicate left to weather — though on a **mobile-lid** world weatherable
+silicate is **replenished by tectonic uplift and arc volcanism** at a rate scaling with plate
+recycling and interior heat (debiting subsurface crustal stock, crediting exposed-silicate area), so
+supply-limitation there is **transient** while the interior runs hot, whereas on a **stagnant-lid**
+world it is **permanent** once the surficial silicate is gone — or **runoff-limited** when the surface
+freezes and liquid runoff vanishes, or when a hot world has lost enough of its solvent budget that
+the **hydrological cycle is too weak to deliver significant runoff despite high temperatures** — so
+aridity, not just freezing, can stall the drawdown side — so that the drawdown side of the loop
+**stalls even where carbon remains** — and if the carbon loop runs down outright (most plainly on a stagnant-lid world where
 subducted carbon never returns) the thermostat simply has nothing left to work with and the
 feedback fails. It can also be overwhelmed.
 The two great failure modes must both be reachable at honest rates: a **runaway greenhouse** and
 a **global snowball** that freezes it over. The runaway turns on a second, amplifying feedback
 that is **tracked alongside the carbon greenhouse**: as the surface warms, more **solvent
 evaporates into the air**, and solvent vapor is **itself a greenhouse gas**, so the warming
-drives more vapor, which warms the surface further — a positive loop that, past a tipping point,
-**boils the solvent away** (the vapor then lost aloft to escape). Habitable-zone drift, interior
-decline, and escape all push on this balance.
+drives more vapor, which warms the surface further — a positive loop that, **at moderate warming,
+amplifies the greenhouse but still allows outgoing radiation to rise enough to re-establish
+balance**; but past a critical forcing — **when the steam-laden atmosphere becomes optically thick
+enough that no increase in surface temperature can raise outgoing radiation further** (the
+outgoing-radiation saturation that defines the true runaway) — the balance point ceases to exist,
+the solvent **boils away entirely**, and the vapor, once aloft in a steam atmosphere, is
+**dissociated by XUV and the hydrogen fraction escapes, leaving the heavier oxidant behind**.
+Habitable-zone drift, interior decline, and escape all push on this balance.
 
-The same stellar activity that drives escape also reaches the ground. The **stellar XUV and
-particle output**, the **magnetic dynamo's field strength**, and each cell's **atmospheric
-column** compose — the field and the air shielding what the star throws — to set a **per-cell
-surface radiation dose**: how much high-energy radiation actually arrives at the surface of
-each cell. This is the same XUV and the same dynamo that govern atmospheric escape, now read a
-second time for what they do at the surface rather than the top of the air. A harsh flare star,
-a dead dynamo, or a thinned atmosphere lets the dose climb; a quiet star behind a strong field
-and thick air keeps it low. This per-cell dose is delivered to biology as a habitability gate
-(see Life), so harsh-star and dead-dynamo branches can sterilize exposed surfaces while sheltered
-or deep cells remain viable.
+The same stellar activity that drives escape also reaches the ground, and Climate owns a
+**per-cell surface radiation dose** that tracks **two distinct components**, since the radiation
+that strips the top of the air is not the radiation that reaches the surface. The first is the
+**lethal surface ultraviolet** (the biologically active UV-B/UV-C band), shielded by the cell's
+**atmospheric column depth** and, decisively, by the **ozone column built from free oxygen once
+the biosphere oxygenates** (see Geology and resources): an **anoxic world has largely unattenuated
+surface UV regardless of its dynamo**, and the rise of O2 is therefore a planetary **UV-shielding
+transition** as much as a biosignature, throttling surface UV only after oxygenation crosses. The
+second is the **charged-particle dose** — stellar-wind ions and cosmic rays — shielded by the
+**magnetic dynamo's field strength** together with column depth, the channel the dynamo actually
+governs. The high-energy **XUV** is absorbed aloft and never reaches the surface; its surface role
+is carried entirely by the UV component the column and ozone attenuate. These two components
+**compose into the single per-cell surface radiation dose** delivered to biology as a habitability
+gate (see Life): a harsh flare star, a dead dynamo, an anoxic or thinned atmosphere lets the dose
+climb; a quiet star behind a strong field, thick air, and an oxygenated ozone column keeps it low,
+so harsh-star, dead-dynamo, and pre-oxygenation branches can sterilize exposed surfaces while
+sheltered or deep cells remain viable. Life reads the dose abstractly and is unchanged by this
+two-component decomposition; Climate owns the corrected definition.
 
 Volatiles and solvent are conserved and can be permanently lost. A world can dry out, suffocate,
 or freeze depending on how its reservoirs and sinks play out.
@@ -508,7 +605,11 @@ against the grid's elevation sets the **per-cell land-versus-ocean partition** �
 submerged, which are dry, and where the coastline sits. Because the partition follows the budget,
 **gaining, losing, or freezing solvent moves the coastline**: solvent lost to escape or locked
 into ice in a glaciation drops sea level and **exposes land**, while gaining or melting it floods
-land back to ocean. That moving partition feeds back through several channels, all read from the
+land back to ocean. The crust beneath the ice also responds: the **lithosphere depresses under an
+ice load and rebounds after the melt** on a mantle-viscosity timescale, so coastlines during and
+after a glaciation reflect a **combined eustatic-and-isostatic signal** rather than sea-level change
+alone — the per-cell elevation carries the rebound as a **slowly relaxing offset**, read with the
+standard previous-step lag. That moving partition feeds back through several channels, all read from the
 previous step's committed state: it changes the **exposed silicate area** that drives weathering
 (and thus the thermostat — see Geology), it changes the **surface albedo** as cells switch
 between the ocean, land, and ice baselines above, and it changes the **count of habitable cells**
@@ -546,7 +647,14 @@ stock** — the limiting biological elements (such as nitrogen and phosphorus), 
 per-cell mineral inventory, from weathering and volcanism, and from the already-named nitrogen
 reservoir. This stock is **mass-closed**: it is drawn down as life takes it up, returned on death
 and recycling, transported between cells by the sediment flux above, and conserved on the global
-sum except through proper sinks. It is the geological handoff to the biosphere — the nutrient that
+sum except through proper sinks — and those sinks are named, not generic. **Nitrogen's terminal
+sink is escape**; **phosphorus and the other non-volatile limiting elements have no escape route,
+so their sink is long-term burial** in deep sedimentary and metamorphic sequences. Each such burial
+is a **paired transfer** — a debit from the available-nutrient stock, a credit to a named **per-cell
+buried-nutrient stock** — never a vanishing: on a **mobile-lid** world uplift and weathering return
+buried phosphorus to circulation, while on a **stagnant-lid** world it is locked away and the
+available phosphorus **declines monotonically** as the fresh mineral sources exhaust, so a stagnant
+world can genuinely starve its biosphere of a co-limiting nutrient. It is the geological handoff to the biosphere — the nutrient that
 **co-limits primary production** alongside the available energy source (see Life), so where the
 geology delivers little nutrient, production stays low however much energy a cell receives.
 
@@ -570,7 +678,14 @@ the air actually shifts, where the pre-life uptake-and-return left it untouched.
 exposed rock), strengthening the drawdown side of the thermostat. Between burial and
 weathering-enhancement, a biosphere can cool its world and pull down its greenhouse **long before
 any civilization arises**, and on a mobile-lid world the buried carbon can still subduct and
-eventually outgas, while on a stagnant-lid world it locks away for good. Total carbon — minus
+eventually outgas, while on a stagnant-lid world it locks away for good. That stagnant-lid
+locking is the dominant tendency but not absolutely irreversible: a thick, hot stagnant lid can
+undergo **episodic partial resurfacing** (a LIP-class overturn pulse — see The interior, the
+episodic regime), debiting per-cell crustal carbonate/organic stock and crediting atmospheric
+carbon, resetting the drawdown clock without reinstating the full mobile-lid recycling cycle.
+This pulse is triggered deterministically from seed when the **sustained crustal heat flux exceeds
+a threshold**, so the episodic-rebound branch stays in the outcome distribution rather than every
+stagnant world cooling monotonically to a cold trap. Total carbon — minus
 whatever leaves through the escape sink, plus whatever exogenous delivery brings in — is invariant
 on the global sum; biotic burial moves carbon between named reservoirs, it never creates or
 destroys it.
@@ -585,20 +700,41 @@ first consumed by its **sinks — oxidative weathering of exposed rock and the b
 volcanic gases** — and only **accumulates once net production outpaces those sinks**, a threshold
 crossing that is a genuine **oxygenation transition** rather than a smooth ramp: while the sinks
 dominate the air stays anoxic however long life has been fixing carbon, and once they are
-saturated free oxygen climbs. That standing O2 then **gates aerobic metabolism and the larger
+saturated free oxygen climbs. Those sinks are not terminal: each is a **paired transfer**, debiting
+atmospheric O2 and crediting a named **per-cell oxidized-mineral stock** (the oxidized crust the
+oxygen is locked into), so oxidative weathering and reduced-gas buffering **move oxygen between
+named reservoirs rather than destroying it** — only escape to space is terminal. The reduced-gas
+sink in particular has a **declared source** so its O2 draw is bounded by the conserved inventory
+rather than unbounded: the reduced species (H2, H2S and the like) are a stated fraction of the
+**same outgassing flux that supplies CO2**, debited from the **mantle volatile stock** and credited
+as a **transient atmospheric reduced-gas reservoir**; their reaction with O2 then **debits both
+stoichiometrically** and credits the oxidized product into the oxidized-mineral stock, closing the
+pair. On a **mobile-lid**
+world subduction then carries that oxidized crust into the mantle, a slow **return path** that can
+release the bound oxygen over deep time; on a **stagnant-lid** world that return is zero and the
+oxidized-mineral stock only grows. That standing O2 then **gates aerobic metabolism and the larger
 body-energy budgets it permits** (read by Life and by the body/metabolism envelope — see Life,
-Senses and minds), and it stands as a **biosignature** the air carries. The O2 reservoir is itself
-mass-closed: it is credited by net burial-coupled production, debited by its oxidative sinks, and
-its escape to space is a terminal sink like any other, so total oxygen across air, oxidized
-crust, and escape is invariant on the global sum.
+Senses and minds), feeds the **ozone column that shields surface UV** once it accumulates (the
+oxygenation-as-UV-shield transition Climate reads into the surface radiation dose — see Climate, air,
+and ocean), and stands as a **biosignature** the air carries. The O2 reservoir set is thus
+mass-closed: credited by net burial-coupled production, moved by its oxidative sinks into the
+oxidized-mineral stock (and partly returned by subduction on a mobile-lid world), with escape to
+space the only terminal sink, so **total oxygen across the atmospheric stock, the per-cell
+oxidized-mineral stock, and cumulative escape is invariant on the global sum**.
 
 Nitrogen runs its own mass-closed loop with the same discipline but different fluxes: it sits
 mostly in an **atmospheric stock**, is **fixed into the per-cell crustal and biological stock**
-by weathering and by life's uptake, and is **returned to the air** by outgassing and by the
+by **abiotic chemistry — lightning, impact-shock heating, and UV photochemistry trickling NOx into
+the crustal stock even on a sterile world** (so a pre-life crust is not nitrogen-barren and the
+abiogenesis bootstrap is not hardened by a missing nutrient) — by weathering, and, once life
+appears, by **life's uptake**, and is **returned to the air** by outgassing and by the
 decay-and-recycling of dead biomass — the same return path that releases the per-cell nutrient
 stock back to the cell. As with carbon, the **mobile-lid vs stagnant-lid** fork governs whether
-buried nitrogen recycles or is locked away, and atmospheric escape is its only terminal sink, so
-total nitrogen minus escape is likewise invariant on the global sum. Because this same nitrogen
+buried nitrogen recycles or is locked away: a **mobile-lid** world carries a **nitrogen mantle
+stock** (subduction in, a fraction returned by arc and hot-spot outgassing), while a **stagnant-lid**
+world accumulates buried nitrogen with no return. Atmospheric escape is its only terminal sink, so
+**total nitrogen across the atmospheric stock, the per-cell biological stock, and the per-cell
+crustal/geological stock — minus escape — is invariant on the global sum**. Because this same nitrogen
 is a limiting nutrient (see below), its loop is what ties the air's composition to the fertility
 of the ground.
 
@@ -606,14 +742,22 @@ Geology also acts in sudden, violent strokes. **Impacts and large igneous provin
 are first-class geological and volatile agents, modeled as **seeded, deterministic events acting
 on the cell grid**. They **resurface affected cells**, adding to their crustal and volcanic stock;
 they **pulse the conserved carbon and nitrogen reservoirs**, injecting or releasing CO2 and
-aerosols — a LIP delivers a transient outgassing surge followed by an enhanced-weathering rebound;
-and they perturb albedo and weathering for a **bounded interval**. Impacts are also the channel
+aerosols — a LIP delivers a transient outgassing surge followed by an enhanced-weathering rebound,
+and an impact into carbonate target rock **outgasses shocked-carbonate CO2 as a paired credit to the
+carbon reservoir**. The albedo and weathering perturbation is not left as a free-lifetime forcing:
+the dust and ejecta loft a **transient atmospheric dust/ejecta aerosol stock**, credited at impact
+and then **debited by settling and washout into the per-cell crustal stock over a settling timescale
+derived from the column depth and gravity**, so the cooling interval closes by mass rather than
+being a tuned parameter. Impacts are also the channel
 through which the **bounded exogenous volatile delivery** of Conservation & contingency physically
-arrives: an infalling body carries a seeded, deterministic fraction of water and volatiles from
-outside the system, credited into the cell's volatile and solvent reservoirs as a genuine external
-source — distinct from a LIP, which only redistributes the world's own mantle store. So the volatile
-budget gains here as well as bleeding to escape, and the global sum still closes because each delivery
-is a paired credit from the declared external source. Only after the grid and the
+arrives: an infalling body carries a seeded, deterministic fraction of volatiles from outside the
+system, credited **species by species into the named reservoirs** — water into the **solvent
+stock**, CO2 and organics into the **atmospheric carbon reservoir**, N2 and N-organics into the
+**atmospheric nitrogen reservoir**, and the remainder into a **residual volatile stock** — each
+paired with a debit from the declared external source, so the five-species invariant is not broken
+at the point of delivery — distinct from a LIP, which only redistributes the world's own mantle
+store. So the volatile budget gains here as well as bleeding to escape, and the global sum still
+closes because each delivery is a paired credit from the declared external source. Only after the grid and the
 volatile budget have shifted does the biological consequence follow: the resulting climate and
 cell state impose **catastrophe-biased selection** on whatever life exists — episodes that kill
 broadly and favor the survivors of catastrophe rather than the fittest of calm times — followed
@@ -629,9 +773,13 @@ over realized alive-time** (see How it's modeled): the per-step chance of life t
 smoothly across a band around the old threshold rather than snapping on at a cliff, and it
 **accumulates over every step the world spends in favorable conditions**, so a world that is never
 comfortably over the line but lingers near it for a long age earns real cumulative opportunity to
-cross. Realized against the per-event, seed-addressed deterministic draw, each world sees an exact
-reproducible yes-or-no while the ensemble sees a graded fraction of worlds catching — the
-mechanism that widens the alive-middle from a knife-edge into a genuine basin.
+cross. That accumulation is **sub-linear in time and approaches a finite ceiling well below unity on
+a marginal world** — the per-step increment diminishes as the unfavorable sub-conditions erode the
+prebiotic intermediates as fast as they form — so a barely-marginal world does **not** drift toward
+certainty merely by waiting out a long age; only a world comfortably in-band earns a near-certain
+crossing over an epoch. Realized against the per-event, seed-addressed deterministic draw, each world
+sees an exact reproducible yes-or-no while the ensemble sees a graded fraction of worlds catching —
+the mechanism that widens the alive-middle from a knife-edge into a genuine basin.
 
 The solvent is not assumed to be water. The simulation must support **non-water solvents**,
 with the world's **geology and biochemistry gated by the chosen solvent** — a different
@@ -674,10 +822,18 @@ carbon is buried is what feeds the biogenic O2 reservoir and its oxygenation tra
 standing O2, once it has accumulated, **gates aerobic metabolism** — only past the oxygenation
 threshold can a lineage run the higher-yield aerobic energy budget that supports larger bodies and
 costlier trophic structure, so a pre-oxygenation biosphere is held to lower per-organism energy
-budgets however rich its GPP. Above that base, each higher trophic level draws from the level below
-it at a **bounded per-level transfer efficiency, with roughly ten percent as the qualitative
-anchor**, so total heterotroph biomass in a cell is capped and **energetically pinned to its GPP**
-rather than fabricated.
+budgets however rich its GPP. GPP is the gross figure, not the trophic base: an **autotrophic
+respiratory fraction (on the order of half)** is consumed by the producers themselves for their own
+maintenance, leaving **net primary production (NPP)** as the energy actually available to anything
+that eats them — so the trophic base, and the carrying capacity built on it, is denominated in NPP,
+not GPP. Above that base, each higher trophic level draws from the level below it at a **bounded
+per-level transfer efficiency applied to net production**, and that efficiency is **conditioned on
+the medium and biochemistry, not a universal constant**: roughly **ten percent** is the qualitative
+anchor for aquatic and solvent-immersed webs, but it floors near **one-to-five percent** for surface
+and terrestrial webs whose producers lock energy into poorly-digestible structural biomass, the
+exact value a bounded function of the medium's phase, the dominant biochemistry, and producer
+digestibility. So total heterotroph biomass in a cell is capped and **energetically pinned to its
+NPP after this efficiency** rather than fabricated.
 
 Births have a biological source. Each population carries a **heritable reproductive-strategy
 trait-frequency**: a per-cell-area **fecundity** (clutch or brood size combined with reproductive
@@ -691,7 +847,11 @@ cold cells mature late and breed slowly. The r- versus K position is likewise **
 size and metabolic tempo** — small and fast biasing toward the r end (many cheap offspring, early
 maturity, short residence), large and slow toward the K end (few expensive offspring, late
 maturity, long residence) — with environmental selection then **perturbing this biological anchor**
-rather than choosing freely. The **birth inflow to the youngest cohort** is this fecundity acting on
+rather than choosing freely, and in a constrained direction: **density-independent mortality**
+(catastrophe, the early cells of a post-radiation recolonization) selects toward the **r** end, while
+**sustained near-K density with resource stability** selects toward the **K** end. This r/K axis —
+how reproductive investment is allocated — is distinct from pace-of-life, which the disease and
+senescent terms already carry. The **birth inflow to the youngest cohort** is this fecundity acting on
 the mature cohorts, and together with the environment-and-trait mortality field and the per-cell
 carrying capacity it sets the population's **intrinsic growth rate** — whose ceiling (the maximum
 rate of increase a cell's population can sustain) and whose **generation time** therefore follow
@@ -700,7 +860,12 @@ cell's carrying capacity more slowly, smaller faster-metabolizing ones more quic
 mirrors this — larger, slower-metabolizing organisms in colder cells **live longer**, lengthening
 cohort residence, and carry a correspondingly **lower background senescent mortality** beneath the
 environment-and-trait mortality field, while small fast warm-cell organisms turn over fast under a
-higher intrinsic death floor. This realized fecundity is not fixed: it **reads the cell's per-cell
+higher intrinsic death floor. The *shape* of that baseline is itself a function of complexity, not a
+universal age-accelerating curve: for sub-complexity lineages (microbes, hydra-like organisms with
+no differentiated soma) the senescent baseline collapses to a **constant, cohort-independent
+attrition rate** — stochastic metabolic failure rather than aging — and the **age-accelerating
+Gompertz-like term emerges only with complexity and a differentiated soma**, the baseline
+transitioning smoothly from flat to age-structured across the complexity gradient. This realized fecundity is not fixed: it **reads the cell's per-cell
 energy surplus** — the GPP-and-nutrient budget remaining after a **metabolic maintenance cost** is
 paid. That maintenance cost, the upkeep per unit biomass, **scales with metabolic tempo, the cell's
 thermal regime, and body size**, so warmer cells and higher-metabolism bodies spend a larger share
@@ -720,7 +885,11 @@ capacity is **density-dependent and S-shaped**: net growth slows as a cell fills
 approaches its carrying capacity on a logistic curve rather than jumping to it instantly or
 climbing without bound. Nor is the climb smooth. **Disease is an explicit per-cell, density-
 dependent process**: the likelihood and severity of an epidemic **rise with population density** as
-crowding makes transmission easy, and the disease **propagates across the same cell-to-cell
+crowding makes transmission easy, joined by a **frequency-dependent term proportional to prevalence**
+for contact and aerosol pathogens that persist in a dense core and spread along the dispersal links
+even as density falls — the balance between the density-dependent and frequency-dependent components
+being a **trait of the disease reservoir, not a free parameter** — and the disease **propagates
+across the same cell-to-cell
 dispersal links** that carry organisms, reading the same trait-frequencies — resistance, dispersal
 range, energy needs — that the catastrophe mortality field reads. Where a civilization exists it
 **feeds this process the conditions disease thrives on**: its **concentrated per-cell population
@@ -755,15 +924,25 @@ slope across a band around the old threshold, not a cliff — so marginal worlds
 that cross rather than a clean line with nothing complexifying beside it. First, a **complexity
 transition** toward multicellular or aggregate organization, **gated by sustained per-cell energy
 surplus** and a suitable medium, with its energy cost modulated by the world's **surface gravity**
-(the single mass-radius value used for escape and the interior, now read by biology too) — where the
-surplus never appears, the transition never happens. The "sustained" in *sustained surplus* is a
+(the single mass-radius value used for escape and the interior, now read by biology too), and —
+where the biochemistry depends on oxidative metabolism — **co-gated on sufficient accumulated free
+oxidant**: a pre-oxygenation biosphere may sustain high chemoautotrophic GPP indefinitely without
+ever crossing complexity absent an alternative oxidant, so the oxygenation transition (see Geology)
+can be the rate-limiting step, not the energy surplus; where anaerobic routes exist (syntrophic
+consortia, alternative electron acceptors) the oxidant gate is **replaced by the appropriate
+biochemical co-condition** rather than dropped. Where the surplus never appears, the transition
+never happens. The "sustained" in *sustained surplus* is a
 **leaky accumulator, not a resettable clock**: it fills while surplus is present and drains slowly
 when surplus lapses, so a single boom-bust dip **dents progress without erasing it** and a
 post-catastrophe surplus spike can top it over the line — the requirement to sustain surplus and the
 required boom-bust history stop being in tension. Second, **diversification as branching
 populations**, whose trait-frequencies diverge once cell clusters are **isolated by habitability
 barriers**, with microbial **horizontal gene transfer modeled as cross-population trait-frequency
-exchange that tapers as complexity rises**. Third, **focal-lineage selection keyed on emergent
+exchange that tapers as complexity rises** — but tapering only to a **low residual floor** above a
+complexity threshold (introgression and endogenous-element exchange, not prokaryotic-scale transfer),
+never to a re-homogenizing flood: below that floor, habitability-barrier isolation produces **stable
+trait-frequency divergence**, the floor set low enough that isolation outpaces exchange so the
+diversification and speciation step is not blocked. Third, **focal-lineage selection keyed on emergent
 traits** — information-integration capacity, sociality, manipulator capability — **rather than a
 preset body plan**. None of these is a single required spine: where the world allows alternatives —
 multiple per-cell energy-source menus, several qualifying chemistries in distinct cell bands, more
@@ -778,8 +957,12 @@ Mass extinctions are not just an end but a turning point. A catastrophe reads th
 and climate state left by an impact or LIP and acts as a **per-cell mortality field whose
 intensity interacts with population trait-frequencies** — heat tolerance, dormancy, dispersal
 range, energy needs — so survivors are a **biased sample**, not a random one. What follows is
-**adaptive radiation**: emptied cells carry **raised carrying capacity and relaxed competition**,
-and the surviving lineages' trait-frequencies **diverge to refill the vacated niches**. This
+**adaptive radiation**: the catastrophe does not raise a cell's intrinsic carrying capacity (which
+is GPP times nutrient, and a catastrophe lowers, not lifts, GPP); instead emptied cells carry
+**relaxed competition and a larger fraction of capacity available to the survivors** as
+interspecific interference drops, together with an **effective near-term surplus** while the
+producers recover ahead of the higher trophic levels, and the surviving lineages' trait-frequencies
+**diverge to refill the vacated niches**. This
 boom-after-bust, expressed entirely at the trait-frequency and per-cell-density level, is a
 primary accelerant of the long biography and of the slow narrowing toward a focal species —
 contingent, as always, on survivors existing at all.
@@ -806,8 +989,13 @@ the third; a heavy world bounds organisms small and stout, a light world permits
 slender. Locomotion, structural support, and sensory reach follow the **medium** — the cell's
 solvent and atmosphere, their phase and density. Metabolic tempo tracks the **thermal regime** and
 the **solvent's operating temperature** — the same per-cell climate temperature the viability
-window reads — and metabolic rate **per unit biomass also falls with body size**, so the largest,
-coldest-cell organisms run slowest and the smallest, warmest fastest. Metabolic tempo also reads
+window reads — and the metabolic rate **per unit biomass falls with body size** (sub-linear
+whole-organism scaling), so the **mass-specific cost is lowest in the largest organisms** — the
+per-gram tempo of the largest, coldest-cell organisms runs slowest and the smallest, warmest
+fastest — even though the **total whole-organism maintenance cost still rises with size**.
+Demography reads both faces of this: the **per-gram rate** sets tempo, generation time, and cohort
+residence, while the **whole-organism cost** sets maintenance and the reproductive surplus that
+remains after it (see Life). Metabolic tempo also reads
 the cell's **pressure regime** — the same per-cell atmospheric pressure climate derives from the
 summed gas reservoirs over gravity (see Climate, air, and ocean) — because pressure governs gas
 exchange and the respiratory cost of running a body: a thin-air cell raises that cost and caps the
@@ -851,7 +1039,12 @@ minds, **hive** minds, and **diffuse** (distributed) minds. The type is selected
 **group-level drivers**, so solitary is one outcome among three rather than a silent default:
 **resource patchiness and predation pressure** favor coloniality; **communication-medium
 bandwidth together with population density** favors information integrated across many bodies
-(hive or diffuse) over information concentrated in one body (solitary); and **reproductive
+(hive or diffuse) over information concentrated in one body (solitary) — but that bandwidth is itself
+**bounded by the lineage's realized sense set** (see Senses above), not free: a touch-and-thermo-only
+lineage carries low signaling bandwidth and is biased toward solitary, while chemo- or
+electro-reception permits the higher-bandwidth colony signaling a hive or diffuse mind needs, and a
+**diffuse mind additionally requires direct physical connectivity or dense electrochemical field
+overlap** that the medium and body plan must actually permit; and **reproductive
 strategy and kin structure** shape how far sociality can go. Mind type is encoded as a
 **group-level attribute of the population or cohort**, consistent with the no-individual rule — a
 diffuse mind is naturally a population-level entity. The world's biology, ecology, and sensory
@@ -936,7 +1129,15 @@ means no phase channel means a wave is literally unrepresentable** — the data-
 "no wave without a cyclical sense," by which a missing sense cascades into whole missing regions of
 knowledge. Graph depth and out-degree are capped by constants so derived-variable publication
 cannot run away, and this graph is exactly the object that later fossilizes on collapse (see
-Knowledge across the ages) — no separate knowledge representation is needed.
+Knowledge across the ages) — no separate knowledge representation is needed. So that the collapse
+partition can be a genuine function of computed state, each confirmed node also carries **two
+collapse-relevant scalar tags**, computed when it is confirmed and updated as its downstream graph
+grows: an **institutional-breadth score** (how many cells and institution-types hold it, read from
+the per-cell knowledge stock and the institution-frequency aggregates the civilization engine
+already tracks) and an **infrastructure-dependence score** (how many of its dependency-ancestors
+require a tool-capability that fails if the per-cell material stock drops). These two scalars are
+what the inheritance partition consumes on collapse (see Knowledge across the ages); they are read
+off aggregates the engines already keep, not a new authored attribute.
 
 The civilization runs a deterministic loop over this model: it refreshes the bounded summaries
 through the gate, then from the current variable set and the grammar **generates a bounded frontier
@@ -956,7 +1157,11 @@ sole one-way bridge from truth, and no model object can hold a quantity. **Anti-
 carrying structured variation always yields at least a low-arity candidate the loop will confirm,
 and passive observation keeps refreshing anomaly pressure even for a lineage that cannot run
 experiments, so a perceiving, surplus-bearing civilization is never frozen forever at zero
-knowledge. **Bounded cost**: the caps above. Between these guards, knowledge is neither handed down
+knowledge. The guarantee is **scoped to a civilization-threshold group whose loop is actually
+active**: a sub-threshold or post-collapse perceiving group that lacks the surplus to run the loop
+accumulates no confirmed hypotheses, which is **correct rather than a stall** — surplus is the gate
+the loop sits behind, and the anti-stall guard covers only groups past that gate, not groups that
+never reach it. **Bounded cost**: the caps above. Between these guards, knowledge is neither handed down
 as a fixed canon nor read off the world — it is searched for and selected.
 
 A civilization need not only watch and wait. **Passive observation** takes whatever signals the
@@ -971,7 +1176,13 @@ possesses**; no instrument manufactures a sense the species does not have. Produ
 is a physical act, so an experiment is **not epistemics-only**: deliberately producing it writes a
 **small, conserved perturbation into the true per-cell state** — a local heat, emission, or
 material draw debited from the same named reservoirs the bulk Tools fluxes use and balanced on the
-global sum, never an off-book effect — alongside the observation it routes back. The footprint is
+global sum, never an off-book effect — alongside the observation it routes back. Crucially the
+**debit is resolved by the physical act, not by the civilization naming the reservoir**: the
+experiment proposes a manipulation of an **observed-variable channel** it holds, and the engine's
+**physics layer — which alone owns the true-state mapping** — translates that channel to the
+underlying reservoir for the paired debit, so the civilization never sees or names the reservoir,
+only the observed variable it targeted, and no type-identity omniscience leaks through the
+experiment. The footprint is
 bounded and small, but the social→physical pathway is no longer the bulk Tools fluxes alone: an
 experiment leaves a real, conserved mark on the world it interrogates.
 
@@ -1000,7 +1211,11 @@ cannot run experiments (manipulator-poor, hive, or diffuse) still accumulates th
 is never structurally frozen into permanent dogma. A lightly entrenched belief under mounting
 anomalies is overturned; a deeply entrenched belief behind a high floor can be carried for ages, or
 never fall at all. Entrenchment is not a one-way ratchet: beyond overturn it also carries a **slow
-deterministic decay** so the ossification ratchet always has a counter-force for every lineage, not
+deterministic decay**, and that decay is not a free constant but **anchored to the same observational
+state as anomaly pressure** — it runs **proportional to the currently accumulated anomaly pressure**
+(a consensus that keeps predicting its observations poorly decays faster) plus a **baseline floor
+decay even at zero anomaly**, so the rate is tied to the machinery already in play rather than tuned
+independently. This gives the ossification ratchet a counter-force for every lineage, not
 only for peoples rich enough in tools to experiment their way out — keeping the whole thing
 deterministic while never letting lock-in become structurally permanent.
 
@@ -1207,8 +1422,16 @@ node on a menu**. It is **unlocked, the same way GPP is derived from insolation,
 state**: a **knowledge-graph node** (a held relation, or a small subgraph, over *manipulable*
 observed variables — see The science) crossed with **manipulator capability** (can the body act on
 the variables that relation links? — see Senses and minds, where the manipulator capability may be
-absent) crossed with **per-cell resources** (does the cell supply the material those variables are
-realized in? — see Geology and resources). All three are read, never chosen. So **"combustion" is
+absent) crossed with **per-cell resources** — but read **observation-mediated, not off the true
+mineral stock**: the resource condition is satisfied not by the engine peeking at the cell's true
+(possibly unobserved, subsurface) resource stock but by whether the civilization **holds a confirmed
+hypothesis linking an observed channel to that resource class**, so an unobserved resource is
+invisible to the unlock exactly as an unobserved phenomenon is invisible to the search — closing the
+second omniscience leak (see Geology and resources, The science). All three are read from the
+**previous step's committed knowledge graph and capability state**, never the freshly-updated
+same-step graph: a hypothesis confirmed during the current step's science run is unavailable to the
+unlock until the next step, the same one-step-lag discipline as the survival-feedback loop below, so
+there is no same-step circularity. All three are read, never chosen. So **"combustion" is
 not a menu entry**: it is whatever capability emerges when a lineage holds a subgraph relating a
 fuel channel, an oxidizer channel, and an ignition-precedence relation, **and** has ignition-capable
 manipulators, **and** sits on cells that supply the fuel and oxidizer. The unit that gates a
@@ -1232,9 +1455,15 @@ default to combustion. A world that cannot make fire does not climb the same run
 entirely **different road**, named for what it actually discovered rather than scored against a
 universal yardstick. Because the foundations differ, the **ultimate fates differ too**: there is no
 one shared singularity that all roads approach, only the destination each particular foundation
-permits. Nothing here may privilege a **fire-and-industry arc** as the real or default path; that
-privileging is exactly the collapse the non-collapse requirement forbids (see Keep the full range
-reachable).
+permits. The relation grammar is **universal but not uniformly activatable**: it is the same closed
+set of forms for every world, but a world that produces **no periodic observable phenomena activates
+no periodicity-dependent branch** and forecloses the capabilities that branch would reach — the
+correct consequence of that world, not a discovery failure. So the reachable capability space is
+bounded **jointly by observable phenomena, realized senses, and which grammar branches those channels
+activate**; that joint bound, not a missed rung on a shared ladder, is the mechanically correct
+meaning of "a different road." Nothing here may privilege a **fire-and-industry arc** as the real or
+default path; that privileging is exactly the collapse the non-collapse requirement forbids (see Keep
+the full range reachable).
 
 Technology does not only draw on the world — it **acts back on it** as conservative fluxes. A
 civilization's tools impose a per-cell **resource draw-down** that depletes the conserved mineral and
@@ -1279,9 +1508,10 @@ narrative of "knowledge" but the very **per-cell model/knowledge stock** the sci
 (see The science) — the held body of explanation, placed on the grid — so the object that fossilizes
 is exactly the object discovery produced. Knowledge passes **imperfectly**, and the three-way
 partition is a **deterministic function of stated collapse-time state**, not an arbitrary split.
-Each body of knowledge is sorted by its **institutional breadth** and its **material or
-infrastructure dependence** (see The science — broadly-held, low-dependency knowledge versus narrow
-or infrastructure-bound knowledge) crossed with the **collapse severity**, the **survivor fraction**,
+Each body of knowledge is sorted by the **institutional-breadth and infrastructure-dependence scores
+each node already carries** (computed at confirmation and updated as its graph grows — see The
+science: broadly-held, low-dependency knowledge versus narrow or infrastructure-bound knowledge)
+crossed with the **collapse severity**, the **survivor fraction**,
 and the **time since collapse**. Broadly-held, low-dependency knowledge **survives intact and
 usable**. Narrow or infrastructure-dependent knowledge is **misunderstood or corrupted** in the
 handing-down, half-remembered and half-wrong. The rest **degrades into myth and folklore** — stories
@@ -1293,7 +1523,13 @@ upon (see Civilizations).
 That myth does not merely sit; it is **injected into the successor's worldview trait-frequency** (see
 Belief and culture) and so feeds back as a **prior over the next civilization's model space** (see
 The science) — closing the cross-age loop in which myth becomes worldview becomes the bias on which
-hypotheses the heirs will even entertain. The next civilization builds its own knowledge atop that
+hypotheses the heirs will even entertain. The injection is a **bounded weighted blend, never a
+replacement**: degraded myth-nodes enter the founding worldview weighted by the **inheritance-deposit
+density against the founding group's own worldview stock**, and the blend is bounded so **no single
+injection moves any trait-frequency by more than a stated maximum fraction per step**, preserving the
+smooth-drift discipline rather than overwriting a worldview or manufacturing founding dogmatism in one
+step. Where several per-cell deposits conflict, they are **resolved in canonical cell-index order** so
+the outcome is deterministic. The next civilization builds its own knowledge atop that
 uncertain, mythologized foundation, seeded with figures and fears it can no longer explain.
 
 So the **species carries on across the rise and fall of many civilizations**. The species is the
@@ -1408,7 +1644,13 @@ enough" means the snapshot carries every aggregate field a telling reads — the
 shows, the per-cell knowledge graph that is the civilizations' accumulated science and capability
 state, the standing-relations stances, and the bounded notable-figures cast — so that seeking to a
 keyframe reconstructs not just the map but the science, relations, and cultural state of that moment.
-Anything finer than this aggregate state is never required, since no telling renders below it.
+Anything finer than this aggregate state is never required, since no telling renders below it. A
+keyframe is **sufficient for re-render only, never a reproduce restart point**: it deliberately
+**excludes scheduler state** — the epoch class, the leaky-accumulator and hazard-integral values, the
+pending discrete-event times, the macro/sub-step indices — so it cannot seed a re-run. **Reproduce
+always runs from the header**, never from a keyframe; any future reproduce-from-keyframe capability
+would need a **separate, versioned checkpoint format carrying the full scheduler state**, distinct
+from this re-render keyframe.
 
 Finally, the simulation's progress and the record it writes are **independent of any live display's
 pacing**. A slow viewer never corrupts the run and is never allowed to make it buffer without bound:
