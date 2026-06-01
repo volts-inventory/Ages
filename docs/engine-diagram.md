@@ -149,8 +149,8 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
                              stagnant), NOT terminal — only escape is. OXYGENATION transition →
                              gates aerobic metabolism & larger bodies, BUILDS the ozone column
                              that shields surface UV (→ Climate dose), a biosignature. Invariant:
-                             atm O2 + reduced-gas + oxidized-mineral − escape = const. Mass-
-                             closed, carbon-loop-consistent.
+                             atm O2 + reduced-gas + oxidized-mineral − escape + delivery = const.
+                             Mass-closed, carbon-loop-consistent.
 
   Life → Geol/Clim           LIFE RESHAPES LANDSCAPE (outside civ land-use): soil formation,
    (landscape)               biogenic albedo, biogenic sediment/reefs, bioturbation → alter
