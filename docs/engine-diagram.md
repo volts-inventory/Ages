@@ -20,7 +20,8 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
      │      obliquity/eccentricity/precession) · sky phenomena ]→
      ▼
    (2) INTERIOR & HEAT BUDGET
-     │  ─[ HEAT BUDGET (radiogenic+primordial+tidal − DYNAMO core-heat − loss) ·
+     │  ─[ HEAT BUDGET (radiogenic+primordial+tidal − surface loss; DYNAMO = internal
+     │      partition of core→surface flow — draws core's share, not a 2nd exit) ·
      │      TECTONIC REGIME (mobile/stagnant) · DYNAMO per-cell FIELD · differentiation ]→
      ▼
    (3) CLIMATE, AIR & OCEAN
@@ -119,9 +120,9 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
                              regimes: mobile-lid & stagnant-lid are the stable poles; EPISODIC
                              (overturn) is a transient intermediate — periodic foundering/
                              resurfacing, the mechanical home for LIP pulses on a stagnant world
-                             (→ Geol stagnant-lid carbon-rebound). DYNAMO draws core heat (a term
-                             in the interior budget) from BOTH thermal convection AND compositional
-                             convection (inner-core crystallization → larger worlds keep fields
+                             (→ Geol stagnant-lid carbon-rebound). DYNAMO draws on the CORE'S SHARE
+                             of the core→surface heat flow (not a 2nd exit) via BOTH thermal convection
+                             AND compositional convection (inner-core crystallization → larger worlds keep fields
                              longer: Earth-vs-Mars LONGEVITY); emits a PER-CELL field magneto-
                              reception reads. Escape: XUV-driven thermal channel (rises w/ XUV,
                              falls w/ gravity) + stellar-wind ion stripping (XUV-independent,
@@ -227,7 +228,7 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
 | # | Engine | OWNS (sole producer) | Main INPUTS (consumes) |
 |---|--------|----------------------|------------------------|
 | 1 | Star | per-cell insolation flux; spectral band / eff. temp; XUV & activity; spin-orbit resonance; sky phenomena | seed primitives (stellar mass, orbit), consistency rules |
-| 2 | Interior | heat budget (incl. dynamo core-heat term, thermal **+ compositional** convection); tectonic regime (mobile/stagnant **+ transient episodic-overturn**); dynamo **per-cell** field; differentiation | stellar XUV/age (tidal coupling), seed heat endowment, gravity, **prev-step surface solvent/loading (Clim)** |
+| 2 | Interior | heat budget (radiogenic+primordial+tidal − surface loss; **dynamo draws the core's share of the core→surface throughflow, thermal + compositional convection, not a separate exit**); tectonic regime (mobile/stagnant **+ transient episodic-overturn**); dynamo **per-cell** field; differentiation | stellar XUV/age (tidal coupling), seed heat endowment, gravity, **prev-step surface solvent/loading (Clim)** |
 | 3 | Climate | per-cell surface temperature (super-linear OLR); albedo (**incl. cloud**); greenhouse (**realized-species**) + vapor feedback; per-cell pressure (gas reservoirs / gravity, **condensable-aware**); **sea level / land-ocean partition (+ glacio-isostatic rebound)**; biogenic **O2** level; circulation; **two-component surface radiation dose** (UV ↔ column+ozone; charged-particle ↔ dynamo+column); atmospheric escape flux (column-self-shielded **on depth+composition**, species-selective) | insolation+spectrum+orbital pacemaker (Star), dynamo+regime (Interior), volatile/solvent/C/N/O2 reservoirs (Geol) |
 | 4 | Geology | per-cell available-nutrient stock (**+ buried-nutrient P-sink**); minerals/resources; volatile reservoirs (mass-closed C/N **and O2** loop — **O2↔oxidized-mineral + reduced-gas stocks; N↔mantle/biological/crustal stocks**, **exogenous delivery** credit **species-by-species**); sediment transport; impacts/LIPs (deliver exogenous volatiles, **transient dust aerosol, shocked-carbonate CO2**) | tectonic regime + heat (Interior), weathering driven by climate temp/water, **biotic burial + biotic weathering enhancement + landscape reshaping (Life)** |
 | 5 | Life | per-cell GPP density; biotic carbon burial + free-O2 production (net fluxes); **population & cohort reservoir** (single owner of all death); per-cell **mortality field**; **disease**; trait-frequencies; body-size envelope; focal lineage | insolation+spectrum (Star), nutrient/resources (Geol), temp+radiation dose+pressure+light+**O2** (Clim), gravity, **civ density/contact (disease inputs), knowledge→carrying-cap/mortality (Tech), belief→fecundity, land-use→trait-freq (Civ/Tech)** |
