@@ -218,8 +218,8 @@ already fires physically deliver this exogenous fraction**, not merely shuffle t
 mantle store (see Geology and resources). The conserved invariant is restated to carry both
 boundary terms: **total volatile, solvent, carbon, nitrogen, and biogenic oxygen — each summed
 across all of its named arms (for oxygen, the atmospheric stock plus the reduced-gas stock plus the
-per-cell oxidized-mineral stock; for nitrogen, the atmospheric plus biological plus crustal/mantle
-stocks; for the limiting nutrients, the available plus buried-nutrient stocks) — minus whatever
+per-cell oxidized-mineral stock; for nitrogen, the atmospheric plus biological plus crustal plus
+mantle stocks; for the limiting nutrients, the available plus buried-nutrient stocks) — minus whatever
 leaves through escape, plus whatever exogenous delivery brings in — is invariant on the global
 sum** (biotic burial, oxygen production, and oxidative weathering move quantity between named
 reservoirs, never create or destroy it; only escape is terminal — see Life, Geology and resources), each
@@ -561,8 +561,8 @@ supply-limitation there is **transient** while the interior runs hot, whereas on
 world it is **permanent** once the surficial silicate is gone — or **runoff-limited** when the surface
 freezes and liquid runoff vanishes, or when a hot world has lost enough of its solvent budget that
 the **hydrological cycle is too weak to deliver significant runoff despite high temperatures** — so
-aridity, not just freezing, can stall the drawdown side — so that the drawdown side of the loop
-**stalls even where carbon remains** — and if the carbon loop runs down outright (most plainly on a stagnant-lid world where
+aridity, not just freezing, can stall the drawdown side **even where carbon remains** — and if the
+carbon loop runs down outright (most plainly on a stagnant-lid world where
 subducted carbon never returns) the thermostat simply has nothing left to work with and the
 feedback fails. It can also be overwhelmed.
 The two great failure modes must both be reachable at honest rates: a **runaway greenhouse** and
@@ -719,8 +719,9 @@ oxygenation-as-UV-shield transition Climate reads into the surface radiation dos
 and ocean), and stands as a **biosignature** the air carries. The O2 reservoir set is thus
 mass-closed: credited by net burial-coupled production, moved by its oxidative sinks into the
 oxidized-mineral stock (and partly returned by subduction on a mobile-lid world), with escape to
-space the only terminal sink, so **total oxygen across the atmospheric stock, the per-cell
-oxidized-mineral stock, and cumulative escape is invariant on the global sum**.
+space the only terminal sink, so **total oxygen across the atmospheric stock, the transient
+reduced-gas stock, the per-cell oxidized-mineral stock, and cumulative escape is invariant on the
+global sum**.
 
 Nitrogen runs its own mass-closed loop with the same discipline but different fluxes: it sits
 mostly in an **atmospheric stock**, is **fixed into the per-cell crustal and biological stock**
@@ -733,8 +734,8 @@ stock back to the cell. As with carbon, the **mobile-lid vs stagnant-lid** fork 
 buried nitrogen recycles or is locked away: a **mobile-lid** world carries a **nitrogen mantle
 stock** (subduction in, a fraction returned by arc and hot-spot outgassing), while a **stagnant-lid**
 world accumulates buried nitrogen with no return. Atmospheric escape is its only terminal sink, so
-**total nitrogen across the atmospheric stock, the per-cell biological stock, and the per-cell
-crustal/geological stock — minus escape — is invariant on the global sum**. Because this same nitrogen
+**total nitrogen across the atmospheric stock, the per-cell biological stock, the per-cell
+crustal stock, and the mantle stock — minus escape — is invariant on the global sum**. Because this same nitrogen
 is a limiting nutrient (see below), its loop is what ties the air's composition to the fertility
 of the ground.
 
@@ -866,7 +867,7 @@ no differentiated soma) the senescent baseline collapses to a **constant, cohort
 attrition rate** — stochastic metabolic failure rather than aging — and the **age-accelerating
 Gompertz-like term emerges only with complexity and a differentiated soma**, the baseline
 transitioning smoothly from flat to age-structured across the complexity gradient. This realized fecundity is not fixed: it **reads the cell's per-cell
-energy surplus** — the GPP-and-nutrient budget remaining after a **metabolic maintenance cost** is
+energy surplus** — the NPP-and-nutrient budget remaining after a **metabolic maintenance cost** is
 paid. That maintenance cost, the upkeep per unit biomass, **scales with metabolic tempo, the cell's
 thermal regime, and body size**, so warmer cells and higher-metabolism bodies spend a larger share
 of the cell's energy/nutrient budget on upkeep and leave a smaller reproductive surplus, while
@@ -879,7 +880,7 @@ births up with surplus, deaths up with stress, all at the cohort and trait-frequ
 individuals.
 
 Populations spread and persist according to **carrying capacity and dispersal expressed in
-per-cell-area terms**: each cell can support only so much — its carrying capacity built from GPP
+per-cell-area terms**: each cell can support only so much — its carrying capacity built from NPP
 and the available-nutrient stock — and organisms move between cells as fluxes. Growth toward that
 capacity is **density-dependent and S-shaped**: net growth slows as a cell fills, so a cell
 approaches its carrying capacity on a logistic curve rather than jumping to it instantly or
@@ -958,7 +959,7 @@ and climate state left by an impact or LIP and acts as a **per-cell mortality fi
 intensity interacts with population trait-frequencies** — heat tolerance, dormancy, dispersal
 range, energy needs — so survivors are a **biased sample**, not a random one. What follows is
 **adaptive radiation**: the catastrophe does not raise a cell's intrinsic carrying capacity (which
-is GPP times nutrient, and a catastrophe lowers, not lifts, GPP); instead emptied cells carry
+is NPP times nutrient, and a catastrophe lowers, not lifts, NPP via GPP); instead emptied cells carry
 **relaxed competition and a larger fraction of capacity available to the survivors** as
 interspecific interference drops, together with an **effective near-term surplus** while the
 producers recover ahead of the higher trophic levels, and the surviving lineages' trait-frequencies
@@ -1484,7 +1485,7 @@ surplus opens — for the loop runs not only surplus → knowledge but **knowled
 surplus**. Held capabilities, read from the previous step's committed knowledge-and-capability state
 (so this carries the standard one-step lag, never a same-step dependence), act back on the same Life
 quantities that demography already owns: agriculture and husbandry **raise the per-cell carrying
-capacity** above what raw GPP and nutrient alone would set, medicine **lowers the disease term in
+capacity** above what raw NPP and nutrient alone would set, medicine **lowers the disease term in
 Life's one mortality field**, and defensive and engineering capability **blunts a named hazard** —
 softening the famine, disaster, or plague pressure a cell would otherwise suffer. None of these
 creates population or energy off-book: they reshape the carrying-capacity ceiling and the

@@ -149,9 +149,10 @@ modules every engine sits on top of**:
    The **intra-macro-step nesting is specified exactly**, since the choice changes the
    biology↔climate feedback and the O2 conservation balance: the **slow engines fire once at
    macro-step start**; then **N_sub fine sub-steps** run, each firing the **intermediate engines
-   (Climate, Geology) in canonical order, then the fast engines in canonical order**, every engine
-   reading the **previous sub-step's committed intermediate state**; the record sees the **final
-   sub-step as the macro-step transition**. On a sterile-quiescent world N_sub = 1 and the
+   (Climate, Geology-surface) in canonical order, then the fast engines in canonical order**, every engine
+   reading the **previous sub-step's committed intermediate state**; **Geology's deep-volatile
+   sub-component fires once per macro-step on the slow tier**, not in every fine sub-step. The record
+   sees the **final sub-step as the macro-step transition**. On a sterile-quiescent world N_sub = 1 and the
    intermediate engines ride the coarse step. This nesting (intermediates inside every fine
    sub-step, not once per macro-step) is a **run-determining constant carried in the header**
    (§2.3) and is reflected in the engine-diagram cross-cutting box.

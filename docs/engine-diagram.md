@@ -34,7 +34,7 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
    (4) GEOLOGY & RESOURCES   (slow: deep volatiles / intermediate: surface)
      │  ─[ per-cell AVAILABLE-NUTRIENT STOCK (+ buried-nutrient sink, P-burial) · MINERALS/
      │      RESOURCES · VOLATILE RESERVOIRS (mass-closed C/N/O2 loop: O2↔oxidized-mineral +
-     │      reduced-gas stocks · N↔mantle/biological/crustal stocks · escape sink + exogenous
+     │      reduced-gas stocks · N↔atmospheric/biological/crustal/mantle stocks · escape sink + exogenous
      │      delivery) · sediment transport · impacts/LIPs (deliver exogenous volatiles species-
      │      by-species; transient dust/ejecta aerosol; shocked-carbonate CO2) ]→
      ▼
@@ -262,12 +262,14 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
   │                   partials), canonical-order reductions + stable ties.    │
   │                   MULTI-RATE epochs (sterile-quiescent / biospheric /     │
   │                   civilizational / catastrophe-active): SLOW engines once │
-  │                   at macro-step start; then N_sub FINE sub-steps, each    │
-  │                   firing INTERMEDIATE (Climate, Geology) then FAST engines │
-  │                   in canonical order, reading the prev sub-step's commit;  │
-  │                   record sees the final sub-step. Sterile ⇒ N_sub=1 and    │
-  │                   intermediates ride the coarse step. Nesting order is a   │
-  │                   header run-constant. Order + read-old/write-new recurse  │
-  │                   into sub-steps. Same seed + constants + build ⇒ same hist.│
+  │                   at macro-step start (incl. Geology deep-volatile sub-   │
+  │                   component); then N_sub FINE sub-steps, each firing      │
+  │                   INTERMEDIATE (Climate, Geology-surface) then FAST       │
+  │                   engines in canonical order, reading prev sub-step       │
+  │                   commit; record sees final sub-step. Sterile ⇒ N_sub=1   │
+  │                   and intermediates ride coarse step. Nesting order is a  │
+  │                   header run-constant. Order + read-old/write-new recurse │
+  │                   into sub-steps. Same seed + constants + build ⇒ same    │
+  │                   history.                                                │
   └─────────────────────────────────────────────────────────────────────────┘
 ```
