@@ -1,9 +1,9 @@
 # Ages — Architecture & Build Plan
 
 *A staff-level architecture and phased build plan derived strictly from
-`/home/user/Ages_V2/REQUIREMENTS.md`, honoring the determinism, stepping, and
-science-data-model design decisions fixed in `reviews/fix-structural/*.md` and the
-feasibility findings in `reviews/sanity-check/feasibility.md`.*
+[`../REQUIREMENTS.md`](../REQUIREMENTS.md), honoring its determinism, stepping, and
+science-data-model design decisions, and pairing with the engine dependency view in
+[`engine-diagram.md`](./engine-diagram.md).*
 
 This is a **planning artifact**. It contains no application code. Where it is concrete it is
 concrete about *shape and discipline*; where the spec is deliberately conceptual (the science
@@ -458,5 +458,4 @@ rather than a rewrite.
 
 ---
 
-*End of architecture & build plan. All decisions trace to `REQUIREMENTS.md` and the
-`reviews/fix-structural/` design fixes cited inline.*
+*End of architecture & build plan. All decisions trace to [`../REQUIREMENTS.md`](../REQUIREMENTS.md).*
