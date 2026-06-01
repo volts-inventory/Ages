@@ -434,13 +434,14 @@ K-11 The TUI shall maintain an explicit input-focus model across panes/tabs,
      No key is claimed by two actions at once.
 K-12 KEYFRAME SEEK (replay mode only — C-15/N-3). When re-rendering a stored
      record, the TUI supports keyframe seeking over the record-header keyframe
-     index (C-15): `<` / `>` step backward / forward one keyframe; Home / End
+     index (C-15): `<` / `>` step backward / forward one keyframe; `g` / `G`
      seek to the first / last keyframe. The current keyframe index and the total
      are shown in the status/key-hint line. Seeking RE-RENDERS the map + sidebar
      from the keyframe state deterministically (re-render, never re-run). These
-     keys are active only in replay mode; in a live run `<` / `>` are unbound and
-     Home / End keep their K-9 focused-scroll meaning, so no focus has two actions
-     on one key (K-11 holds in each mode).
+     keys are active only in replay mode; in a live run `<` / `>` and `g` / `G`
+     are unbound. Home / End keep their K-9 focused-scroll meaning in EVERY mode
+     (they are never reassigned to keyframe seek), so no focus has two actions on
+     one key in either live or replay mode (K-11 holds throughout).
 
 ================================================================================
 9. PERFORMANCE & THREADING
