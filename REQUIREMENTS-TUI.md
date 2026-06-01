@@ -35,7 +35,10 @@ G-5a Every glyph in a fixed-cell region (the map alphabet of M-1/M-4/M-8 and the
      so the map grid can never misalign. Width-2 symbols (e.g. the `⚔` war mark,
      S-3) are permitted only in free-flowing text regions (sidebar/log), never in
      the fixed cell grid, and the compositor accounts for their column width when
-     placing following text.
+     placing following text. In a fixed-width side panel (~30 cols), a line bearing
+     a width-2 glyph is HARD-TRUNCATED at the column boundary counting actual
+     terminal width (a trailing … marks truncation), so no line may overflow into
+     the map column even when a width-2 glyph straddles the last cell.
 G-6  The sim must never be blocked or corrupted by the UI; if the UI falls
      behind, the sim applies backpressure rather than buffering unbounded.
 G-7  Only the seed and the versioned run constants (carried in the record
@@ -135,7 +138,10 @@ L-5  The TUI shall query terminal size at startup and on every resize (SIGWINCH
      resized display canvas. Rapid drag-resize shall be debounced so the
      compositor does not thrash.
 L-6  When the terminal is SMALLER than the framed layout, the TUI shall: drop to
-     compact/portrait mode below a width threshold where possible; otherwise
+     compact/portrait mode below a width threshold where possible — concretely,
+     compact engages below 60 columns (a 36-col map canvas plus minimal sidebar
+     framing), and below 36 columns the TUI clips to the canvas and shows banner
+     only; otherwise
      clip/letterbox the frame and show a "terminal too small (need ≥74x40)"
      banner rather than wrapping or painting outside the viewport. The 74x40
      threshold is the full-frame minimum at default settings; with vertical-space
@@ -159,13 +165,19 @@ L-7  ROW BUDGET. At the default frame the 40 total rows are allocated top-to-
        40  total
      These add up at the default size and are the authoritative tally; G-3 (map
      canvas 22 rows), L-2 (framed height 40), L-6 (need ≥74x40), and C-8/C-16
-     (3 log lines) are mutually consistent with it. When height is tight the regions degrade in a fixed order, most-
-     droppable first: (1) the legend (S-4) collapses to a one-line key, then
-     drops; (2) the scrolling log shrinks toward 0 lines (the C-8 / --viewport-
-     log-lines floor) and, with --no-planet-card (C-10), the log moves to the
-     full-width bottom slot it frees (L-3); (3) the planet card is hidden (C-10),
-     freeing its ~6 rows; the map canvas and sidebar (the middle band) are the
-     last to shrink and never drop below a one-line content height. The minimum
+     (3 log lines) are mutually consistent with it. The planet-card region's 6
+     rows INCLUDE its own 1-row lower divider, so --no-planet-card (C-10) frees
+     EXACTLY 6 rows (40→34), no off-by-one; the "divider below the middle band"
+     is a DISTINCT structural row, not subsumed by the planet card's divider and
+     not freed when the card is hidden. When height is tight the regions degrade in a fixed order, most-
+     droppable first: (1) the legend (S-4) collapses 3→1 row (a single-line key)
+     at the first threshold, then drops to 0 at the next — so the minimum frame
+     height is 38 (legend at 1 row) then 37 (legend dropped) before any other
+     region shrinks; (2) the scrolling log shrinks toward 0 lines (the C-8 /
+     --viewport-log-lines floor) and, with --no-planet-card (C-10), the log moves
+     to the full-width bottom slot it frees (L-3); (3) the planet card is hidden
+     (C-10), freeing its 6 rows; the map canvas and sidebar (the middle band) are
+     the last to shrink and never drop below a one-line content height. The minimum
      frame height after a given set of knobs is the sum of the regions still
      present; L-6's banner threshold tracks that reduced minimum.
 
@@ -214,7 +226,11 @@ M-5a Civ territory shall carry a NON-COLOR claimed-cell discriminator that
      color is unavailable. The renderer draws a per-civ territory BOUNDARY along
      edges where a claimed cell borders a differently-owned, nomad, or unclaimed
      cell (single-width box-rule/hatch glyphs vetted to width-1 per G-5a), and the
-     capital uppercase letter (M-5) anchors the interior. A claimed interior cell
+     capital uppercase letter (M-5) anchors the interior. The boundary glyphs are a
+     FIXED width-1 micro-alphabet — the ONLY permitted boundary glyphs — `│`
+     (U+2502), `─` (U+2500), `┼` (U+253C), `╌` (U+254C); no impl may substitute
+     other box-rule/hatch code points, so boundary rendering is width-safe and
+     identical across impls. A claimed interior cell
      is therefore distinguishable from nomad (M-7) and unclaimed cells by the
      enclosing boundary even with all color stripped. Where the boundary cannot be
      drawn (cell-budget or adjacency), the mono fallback is a per-civ low-glyph
@@ -294,7 +310,9 @@ S-4  A legend shall explain the current phase's glyph alphabet, recomputed from
      shall include the active overlay keys (civ colors / contested `#`, nomad
      gray, and the digit-fill-vs-density indicator reflecting the K-8 toggle),
      and where the displayed map mixes phases it shall show all glyphs currently
-     on screen.
+     on screen. In mono / <16-color tiers, the legend shall also key the M-5a
+     territory-BOUNDARY glyphs (`│ ─ ┼ ╌`) as the claimed-cell discriminator,
+     since color is unavailable to distinguish territory there.
 S-5  When no civ exists yet, the sidebar shall show a "No civilizations yet"
      placeholder; civ-select (K-5) and pagination (K-6) are no-ops; selection
      and page math are defined for 0 and 1 civ (no off-by-one, no division by
@@ -305,7 +323,10 @@ S-6  When the SELECTED civ (K-5) dies/collapses, the selection transition is
      final population, cause) — never a live detail pane for a civ no longer in
      the active set, and the trend arrow (S-1) and war status (S-3) read from the
      final committed state, not as live values; (b) on the next selection move, or
-     after a bounded memorial interval, selection RE-CLAMPS to the same ordinal
+     after a bounded memorial interval — the memorial is shown until the next
+     selection move (K-5/K-6) or at most N frames at the UI poll rate (T-5),
+     whichever comes first, N a render constant (default 90 ≈ 3s at 30fps) —
+     selection RE-CLAMPS to the same ordinal
      position in the new active list (the civ that shifted into that slot), or to
      None if the list is now empty (then the S-5 "No civilizations yet" / no-op
      path applies); (c) the page index (K-6) is re-clamped so it never points past
@@ -364,11 +385,15 @@ E-5  Map glyphs and civ identity shall remain distinguishable by SHAPE, not
 8. INTERACTION / CONTROLS
 ================================================================================
 K-1  q / Esc / Ctrl-C / Ctrl-D : quit (clean shutdown of sim thread, T-4).
-K-2  Space                     : pause / resume.
+                                 Focus-independent global key (active in every
+                                 focus, like Left/Right speed — see K-11).
+K-2  Space                     : pause / resume. Focus-independent global key
+                                 (active in every focus, like Left/Right — K-11).
 K-3  s (or .)                  : single-step one tick (then auto-pause). A
                                  single step forces an immediate frame re-render
                                  regardless of --frame-every-ticks, so the visible
-                                 change is always shown.
+                                 change is always shown. Focus-independent global
+                                 key (active in every focus, like Left/Right — K-11).
 K-4  Left / Right (+ / -)      : speed up / slow down along a fixed ladder
                                  (0.1x .. max). Left/Right always drive speed,
                                  in every view.
@@ -381,6 +406,8 @@ K-7  1 / 2 / 3                  : switch view (World / Civilizations / Planet).
                                  Tab switching is by number only, so Tab is free
                                  for focus-cycle (K-9a).
 K-8  d                         : toggle density vs digit-fill map mode.
+                                 Focus-independent global key (active in every
+                                 focus, like Space and s/. — see K-11).
 K-9  PgUp / PgDn, Home / End   : scroll the FOCUSED scroll region (detail pane
                                  or event log) per the focus model (K-11).
 K-9a Tab / Shift-Tab           : cycle input focus forward / backward among the
@@ -400,8 +427,20 @@ K-11 The TUI shall maintain an explicit input-focus model across panes/tabs,
      a given focus: 1/2/3 switch view (K-7); Tab/Shift-Tab cycle focus (K-9a);
      PgUp/PgDn/Home/End scroll the FOCUSED region only (K-9, E-4); Up/Down (j/k)
      civ-select (K-5) and [ / ] civ-paging (K-6) are active only when the sidebar
-     holds focus; Left/Right (+/-) speed (K-4) is focus-independent and drives
-     speed in every view. No key is claimed by two actions at once.
+     holds focus. A FOCUS-INDEPENDENT GLOBAL set fires the same action in every
+     focus: Left/Right (+/-) speed (K-4), Space pause/resume (K-2), s/. single-step
+     (K-3), d density toggle (K-8), and q/Esc/Ctrl-C/Ctrl-D quit (K-1) — none of
+     these is gated by the focused pane, satisfying "exactly one action per focus".
+     No key is claimed by two actions at once.
+K-12 KEYFRAME SEEK (replay mode only — C-15/N-3). When re-rendering a stored
+     record, the TUI supports keyframe seeking over the record-header keyframe
+     index (C-15): `<` / `>` step backward / forward one keyframe; Home / End
+     seek to the first / last keyframe. The current keyframe index and the total
+     are shown in the status/key-hint line. Seeking RE-RENDERS the map + sidebar
+     from the keyframe state deterministically (re-render, never re-run). These
+     keys are active only in replay mode; in a live run `<` / `>` are unbound and
+     Home / End keep their K-9 focused-scroll meaning, so no focus has two actions
+     on one key (K-11 holds in each mode).
 
 ================================================================================
 9. PERFORMANCE & THREADING
@@ -411,14 +450,21 @@ T-1  The sim shall run on a background thread; the UI shall run on the main
 T-2  A shared pace controller shall mediate pause / step / speed / quit between
      threads.
 T-3  Backpressure: when the channel is full the sim blocks rather than growing
-     memory without bound.
+     memory without bound. UI-channel backpressure (G-6) gates UI UPDATES ONLY and
+     NEVER blocks the --out file write (C-5): the sim services the bounded UI
+     channel and the non-blocking file-write path INDEPENDENTLY, so a slow or
+     stalled viewer can throttle the display without ever stalling the canonical
+     record, which is always written at full speed.
 T-4  On quit the UI shall (1) set quit/abort on the shared pace controller; (2)
      switch the channel to drain/discard mode and keep draining (or close the
      receiver) so a sim blocked in a full-channel send always makes progress —
      its send path is a select over (channel-has-space, quit-observed) so it
      wakes on quit, emits its final RunEnd, and disconnects; (3) join only after
      the channel is observed closed, never while the sim may still be blocked on
-     send. This protocol cannot deadlock against backpressure (T-3).
+     send; (4) if the sim thread has not exited within a bounded timeout
+     (max(2×tick-rate-ms, 500ms)), the UI FORCE-ABORTS the join, logs "sim thread
+     did not exit cleanly", and exits non-zero — so a buggy or wedged sim can never
+     hang the UI indefinitely. This protocol cannot deadlock against backpressure (T-3).
 T-5  The UI shall refresh smoothly (~30 fps poll) regardless of sim speed.
 T-6  The three cadences are independent, composed clocks: the ~30fps UI poll
      (T-5) is the SOLE paint loop and drives input handling and clock/cursor
@@ -513,11 +559,17 @@ N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
            decimals using round-half-to-even, with `.` as the decimal mark.
        (d) Temperatures: the C-13 unit (f/c/k), formatted as a whole number
            followed by the bare unit letter (e.g. `288K`, `15C`, `59F`), the same
-           unit symbol in both implementations.
+           unit symbol in both implementations. Temperatures are rounded to whole
+           numbers using ROUND-HALF-TO-EVEN (banker's rounding), consistent with
+           N-11(c), so 288.5K renders identically (288, not 289) in both impls.
        (e) Large-magnitude sim-years / time-spans (C-17): a single shared scaling
-           rule (e.g. plain integer years below a threshold, then a fixed
-           short-scale suffix `k`/`M`/`Gyr` with fixed precision above it), applied
-           identically in both, so deep-time leaps read the same prose number.
+           rule, given NORMATIVELY (not by example) so two impls cannot disagree —
+             • < 10,000: plain integer with `,` grouping (N-11(b));
+             • 10,000 – 999,999: `<int>k`, no decimals;
+             • 1,000,000 – 999,999,999: `<N.N>M`, 1 decimal, round-half-to-even;
+             • ≥ 1,000,000,000: `<N.NN>Gyr`, 2 decimals, round-half-to-even.
+           Both implementations use EXACTLY these thresholds and precisions, so
+           deep-time leaps read the same prose number byte-for-byte.
        (f) List joining: the same separator and final conjoiner (e.g. `A, B, and C`
            — Oxford comma, ASCII) for coalesced lists (E-3).
      This pins the one place N-10's prose-formatting carve-out could otherwise let
@@ -555,7 +607,11 @@ D-4  FEED-CONTRACT ROBUSTNESS. The TUI and narrator treat the feed (D-1) as
            monotonic — a backward or duplicate timestamp is CLAMPED to the last
            value (not advanced) with a one-line "non-monotonic timestamp, clamped"
            note; log ordering follows feed order, not re-sorted; a forward GAP is
-           rendered as a normal large leap (C-17), not an error.
+           rendered as a normal large leap (C-17), not an error. A log entry KEEPS
+           its RAW feed-timestamp prefix even when that prefix is earlier than the
+           clamped clock, so the clock and a log year-prefix MAY disagree in this
+           case — that disagreement is the DEFINED behavior for non-monotonic input,
+           not a bug.
        (c) HEADER MISMATCH on replay (C-15, N-3): when the record's build/platform/
            version fingerprint (D-2) does NOT match the running build, the TUI
            still RENDERS best-effort but shows a persistent badge/banner
@@ -569,7 +625,10 @@ D-4  FEED-CONTRACT ROBUSTNESS. The TUI and narrator treat the feed (D-1) as
        (e) EMPTY / HEADER-ONLY feed (valid header, zero subsequent events —
            distinct from the dead-world M-9, which still carries planetary beats):
            the startup frame renders from the header with an "empty record" notice
-           rather than a blank or broken screen.
+           rather than a blank or broken screen. Because the header carries no
+           per-cell map data, the map renders as an ALL-UNKNOWN PLACEHOLDER (a
+           uniform · or ? fill in mono) with the "empty record" notice overlaid —
+           never blank, never broken, and never a default Earth-like map (cf. M-9).
 
 ================================================================================
 13. RELATIONSHIP TO THE POST-RUN REPORT
