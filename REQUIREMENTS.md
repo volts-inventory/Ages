@@ -193,13 +193,28 @@ The world is built on **conserved quantities tracked as named reservoirs**. Ener
 volatiles, and the **solvent budget** (the planet's working fluid — water on an Earth-like
 world, something else elsewhere) are each accounted as reservoirs with explicit fluxes
 between them and explicit **terminal sinks** where they can leave the system for good. The
-key climate-active volatiles — **carbon (CO2) and nitrogen** — are themselves named, mass-closed
+key climate-active volatiles — **carbon (CO2) and nitrogen**, joined once life appears by the
+biogenic **free oxygen (O2)** it produces — are themselves named, mass-closed
 reservoir sets, split across an atmospheric stock, a per-cell crustal stock, and a deep mantle
 stock, with weathering, outgassing, and subduction moving carbon among them (detailed under
 geology). The most important terminal sink is **atmospheric escape**: volatiles and solvent
 lost to space do not come back. The rate of that escape is not fixed — it is **modulated by the
 star (XUV), by the magnetic dynamo, and by the planet's own gravity**: high XUV and a weak or
-absent field accelerate loss, a strong field and high gravity suppress it. Conservation is a hard
+absent field accelerate loss, a strong field and high gravity suppress it. Escape is not the only
+boundary term, though: balanced against it is a **bounded exogenous delivery source** — the late
+accretion and cometary-asteroidal infall that brings water and volatiles in from outside the
+system, the genuine external counterpart of the escape sink, so the volatile and solvent budget
+can **grow as well as bleed**. This delivery is a **seeded, deterministic, bounded** stream (the
+infall times and amounts are pure functions of seed and elapsed sim-time, declining over deep
+time as the young system clears, adding no new randomness), and the **impacts that geology
+already fires physically deliver this exogenous fraction**, not merely shuffle the world's own
+mantle store (see Geology and resources). The conserved invariant is restated to carry both
+boundary terms: **total volatile, solvent, carbon, nitrogen, and biogenic oxygen — minus whatever
+leaves through escape, plus whatever exogenous delivery brings in — is invariant on the global
+sum** (biotic burial and oxygen production move quantity between named reservoirs, never create
+it — see Life, Geology and resources), each
+delivery a paired credit into the named reservoir from the declared external source exactly as
+each escape is a debit to the declared sink. Conservation is a hard
 constraint — nothing is created or destroyed except through a named source or sink, and a world
 can genuinely run out of what it needs. Conservation is **exact by construction**:
 each flux is a paired debit and credit of the *same* amount between two reservoirs or cells, so
@@ -250,7 +265,8 @@ appear at any honest rate, that transient must stay open long enough for the cha
 steps to finish, so the **alive-window is a designed quantity, not an emergent coincidence**. The
 ratio of the alive-window's length — the span over which the persistence hazards stay low, set by
 the depletion rates against the re-injection sources the world already has (tidal heating, impact
-and LIP outgassing pulses, post-catastrophe carrying-capacity boosts) — to the summed time it
+and LIP outgassing pulses, bounded exogenous volatile delivery, post-catastrophe
+carrying-capacity boosts) — to the summed time it
 takes to cross abiogenesis, complexity, focal lineage, and mind is held, by the versioned
 constants, so that on the **favorable sub-ensemble** of worlds the window stays stochastically
 longer than the gate chain. On the unfavorable majority the window closes early and the world
@@ -281,10 +297,28 @@ harsh, driving strong atmospheric escape, while quieter stars are gentler. This 
 two co-modulators of how fast a world bleeds its air: the **escape flux rises with incident
 XUV but falls with the planet's own gravity (escape velocity)**, which itself follows from the
 mass-and-radius consistency rule. A low-gravity world under a harsh young star desiccates and
-suffocates quickly; a high-gravity world holds onto its air even in a hostile orbit. The star's
+suffocates quickly; a high-gravity world holds onto its air even in a hostile orbit. Escape is
+not blind to the air it erodes, either: a **thicker atmospheric column self-shields**, so a
+denser column slows its own loss while a thinned one bleeds faster, and the loss is
+**species-selective**, the lightest gases escaping first while heavier ones linger — so the
+column's depth and composition feed back into the escape rate that thins them, and composition
+and escape **co-evolve as a loop** (the same previous-step committed column the surface
+radiation dose already reads, carrying the standard one-step lag) rather than escape acting as
+an external tap indifferent to the reservoir it drains. The star's
 output reaches the planet as **a per-cell, time-varying insolation flux**: this flux *is* the
 handoff from astronomy to climate. Geometry, axial tilt, rotation, and orbit determine how
 much energy each cell receives and how it varies through the day and the year.
+
+The orbital geometry is not frozen for the run. The **orbital elements — obliquity (axial
+tilt), eccentricity, and the precession / longitude of the axis and orbit — vary slowly and
+deterministically over deep time**, oscillating on long cycles seeded once at world creation,
+the way a real planet's geometry wanders under the tug of its companions. This secular
+variation is a **Milankovitch-like pacemaker**: it slowly reshapes how insolation is parcelled
+across latitude and season, walking each cell's energy balance up and down through its
+glacial and interglacial tipping bands so that the climate has an internal oscillatory forcing
+beyond the monotone brightening of the star and the carbon loop. The elements vary as a pure,
+bounded function of seed and elapsed sim-time — no new randomness — so the same world paces its
+ice ages the same way every run.
 
 The **habitable zone is not a hard gate**. It drifts outward as the star brightens, and
 whether a particular world is habitable at a given moment is decided by the climate
@@ -303,7 +337,16 @@ region, a ring-like **terminator**, and a dark, cold **antistellar** region, wit
 and solvent attempting to transport heat across them. Keeping the whole resonance continuum
 reachable keeps the slow-day climates it permits inside the outcome distribution. Tidal
 interaction also feeds a **tidal-heating dissipation pathway** that delivers heat into the
-interior — a heat source independent of the star and the planet's own decay.
+interior — a heat source independent of the star, though not of the planet's own decay. Like
+every other source in the world, this one draws on a finite reservoir and runs down: the heat
+is dissipated out of the **orbital and spin energy** that powers it, so tidal heating **damps
+the eccentricity and drives the spin toward resonance** as it works, draining the very orbital
+geometry that feeds it. Unless a third body or a fresh resonance re-pumps that geometry, the
+tap circularizes the orbit and settles the spin, and the tidal heat wanes — the eccentricity
+and resonance state evolving as a deterministic consequence of the dissipation, in keeping
+with the conservation ethos that every world's heat sources deplete (see Conservation &
+contingency). The same slowly evolving eccentricity is one of the orbital elements the
+Milankovitch pacemaker above walks through deep time.
 
 Observable sky phenomena are part of the world, and they are the raw material later civilizations
 have to explain. The full set of witnessable sky phenomena the world already produces are real,
@@ -319,7 +362,8 @@ only insofar as the lineage has a sense modality that registers it (see The scie
 ## The interior and deep time
 
 Beneath the surface, the planet runs down. Its **internal heat budget — radiogenic decay
-plus primordial heat plus any tidal heating, minus surface heat loss** — declines over deep
+plus primordial heat plus any tidal heating, minus the heat drawn off to drive the core
+dynamo, minus surface heat loss** — declines over deep
 time (tidal heating can dominate and sustain the engine on close-in or high-eccentricity,
 Io-like worlds long after radiogenic heat wanes), and this decline is
 the **master driver** of tectonics, volcanism, outgassing, and the magnetic dynamo. As the
@@ -332,6 +376,18 @@ tectonic fork is **self-reinforcing and bistable** — once a world settles into
 behavior it tends to stay there, and deep-time cooling, waning outgassing, and dynamo decline all
 follow the regime the world locked into.
 
+The fork is not, however, decided purely from below. **Surface conditions feed back into which
+tectonic regime the world can hold**, read from the previous step's committed surface state in
+keeping with the read-old/write-new discipline (so this upward coupling carries the same
+one-step lag as the radiation-dose and disease couplings, never a same-step mutual dependence).
+The decisive surface input is the **presence and loading of the solvent**: a standing ocean
+hydrates and lubricates the lithosphere and is what lets plates stay mobile at all, while its
+mass and the sediment it carries bear on whether crust can subduct. A world that keeps a deep
+ocean is **biased toward the mobile-lid regime**; a world that **loses its solvent to escape**
+(a stated outcome — see Climate) loses that lubrication and is pushed toward, and can lock into,
+the **stagnant-lid regime**, where the carbon loop and resource cycles run down. So the interior
+remains the master driver, but the surface it produces can tip the very regime that drives it.
+
 The young planet undergoes **bulk differentiation**, separating into core, mantle, and crust
 and setting up the reservoirs that later geology draws on. From the heat budget follows the
 single most consequential geological fork: the **tectonic regime**. A world may run in a
@@ -341,31 +397,97 @@ single most consequential geological fork: the **tectonic regime**. A world may 
 same carbon-and-volatile recycling that buffers an Earth-like climate, and its resources move
 very differently.
 
-The dynamo lives or dies on the same interior heat. Its strength **directly modulates the
+The dynamo lives or dies on the same interior heat — indeed it is one of the **draws on the
+core's heat**, since the convecting core that sustains the field is cooled by running it, so the
+dynamo term sits in the interior heat budget above rather than riding along as a free passenger
+of mantle cooling. Its strength **directly modulates the
 non-thermal, stellar-wind component of atmospheric escape**: while the field is present it
 suppresses stellar-wind stripping, and when the field weakens or shuts off as the interior cools
 the stripping is enhanced. This is the Mars-versus-Earth contrast, and a deterministic route to
 the thin-atmosphere extreme — tying the deep interior directly to the fate of the air, composing
 with the gravity and XUV terms that draw on the same conserved volatile and solvent reservoirs.
+The dynamo also **emits its field as a per-cell quantity** — the field strength and orientation
+resolved across the grid (poles, equator, and the spatial variation between them), not merely a
+global on-or-off level — so that the magnetoreceptive sense which reads "the dynamo's field"
+(see Senses and minds) consumes a cell-resolved signal the physics actually produces, rather
+than a signal asserted only at the consumer.
 
 ## Climate, air, and ocean
 
-Climate is the meeting point of insolation, atmosphere, solvent, and interior. The incoming
-per-cell flux warms the surface; the atmosphere's composition sets the greenhouse; the
-solvent moves heat around the grid and stores volatiles.
+Climate is the meeting point of insolation, atmosphere, solvent, and interior. Each cell's
+**temperature is the result of an energy balance, not an asserted value**: the cell absorbs a
+share of its incoming insolation — the share set by **one minus its surface albedo** — and
+**radiates heat back to space** at a rate that climbs with its own temperature, and the gap
+between energy **absorbed and energy radiated** is what drives the temperature up or down. The
+atmosphere's composition sets the **greenhouse** that throttles the outgoing radiation, so a
+thicker greenhouse warms the surface by holding heat in; and the surface does not jump to its
+balance point but lags behind it through **thermal inertia** — the heat capacity of the solvent,
+ground, and air buffering the swing — so temperature is a slowly relaxing stock that integrates
+the imbalance rather than a flux read off instantaneously. Where absorbed insolation exceeds
+radiated heat the cell warms; where it falls short the cell cools; a steady climate is where the
+two balance across the grid.
+
+The surface **albedo is itself per-cell state with a baseline that differs by surface type** —
+a dark, low-albedo **ocean** absorbing most of what reaches it, a brighter **land** surface
+reflecting more, and a **bright ice or snow** surface reflecting most of all. This baseline is
+what makes the **ice-albedo feedback** a real mechanism rather than an assertion: when a cell
+cools enough to freeze its surface, its albedo jumps toward the ice value, so it absorbs less
+insolation and **cools further** — a positive feedback that, once enough of the grid freezes,
+can run away into a **global snowball**, the freeze brightening the world faster than the carbon
+thermostat can warm it back. The converse closes the loop on the way out: warming melts ice back
+to darker ocean or land, which absorbs more, which **warms further**, so a snowball can deglaciate
+once outgassing or the brightening star pushes a margin of cells over the melting line. Albedo is
+also perturbed transiently by impacts and LIPs and, later, by life and land use (see Geology,
+Life, Tools).
+
+The atmosphere does not only set the greenhouse; its **summed gas reservoirs over the surface
+gravity set the per-cell atmospheric pressure** — pressure is the weight of the air column above
+each cell, derived from how much gas the carbon, nitrogen, oxygen, and other reservoirs hold
+divided through by gravity, not an independent dial. This is the pressure the viability window,
+demography, and the body/metabolism envelope all read (see Life, Senses and minds), so as the
+atmosphere thickens by outgassing or thins by escape the pressure those consumers see moves with
+it.
+
+Heat does not stay where it lands. The **solvent and the atmosphere both transport heat across
+the grid**, and the transport has a stated driver: **circulation**, set in motion by the
+**temperature gradient** itself — the equator-to-pole gradient on a fast rotator, the
+substellar-to-antistellar gradient on a tide-locked world — which drives **winds in the air and
+overturning currents in the solvent** that carry heat down-gradient from the hot cells toward the
+cold ones. (This is the heat-redistributing wind the antistellar and polar cells would otherwise
+lack.) Because the circulation is driven by the very gradient it works to erase, it carries a
+**feedback with a sting on a tide-locked world**: if the antistellar side cools far enough, the
+circulation that ferries heat to it can **weaken and collapse**, removing the transport that was
+staving off freeze-out, so the dark side can freeze its atmosphere and solvent out entirely — a
+self-reinforcing collapse of the very flow that prevents it. The circulation reads the previous
+step's committed temperature field, so this loop carries the standard one-step lag rather than a
+same-step dependence.
+
+The atmosphere's composition sets the greenhouse, and the solvent stores volatiles and moves
+heat as above.
 
 The **climate thermostat** is the central contingent feedback, and it runs on the mass-closed
-carbon loop: weathering draws CO2 down, outgassing returns it. Where geology supports it — a
+carbon loop: weathering draws CO2 down, outgassing returns it. The negative feedback that makes
+it *regulate* lives in the **rate of silicate weathering**, which is **not constant but rises
+with temperature and with runoff** — a hotter, wetter surface weathers silicate faster and so
+draws CO2 down faster, cooling the world, while a cold or dry surface weathers slowly and lets
+outgassed CO2 build back up, warming it. That temperature-and-runoff dependence is the whole
+mechanism by which the loop pushes back against a forcing. Where geology supports it — a
 mobile-lid world with a working volatile cycle — this carbonate-silicate exchange can buffer
 temperature against the brightening star and keep the world's solvent liquid for a long time.
 But the thermostat is only as strong as the geology beneath it, and it can genuinely **stall or
-saturate**: if the carbon loop runs down — most plainly on a stagnant-lid world where subducted
-carbon never returns — the thermostat simply has nothing left to work with and the feedback
-fails. It can also be overwhelmed.
-The two great failure modes must both be reachable at honest rates: a **runaway greenhouse**
-that boils the solvent away (with the vapor then lost to escape), and a **global snowball**
-that freezes it over. Habitable-zone drift, interior decline, and escape all push on this
-balance.
+saturate**, and the saturation has a stated mechanism too: weathering becomes **supply-limited**
+when there is no fresh exposed silicate left to weather, or **runoff-limited** when the surface
+freezes and liquid runoff vanishes, so the drawdown side of the loop **stalls even where carbon
+remains** — and if the carbon loop runs down outright (most plainly on a stagnant-lid world where
+subducted carbon never returns) the thermostat simply has nothing left to work with and the
+feedback fails. It can also be overwhelmed.
+The two great failure modes must both be reachable at honest rates: a **runaway greenhouse** and
+a **global snowball** that freezes it over. The runaway turns on a second, amplifying feedback
+that is **tracked alongside the carbon greenhouse**: as the surface warms, more **solvent
+evaporates into the air**, and solvent vapor is **itself a greenhouse gas**, so the warming
+drives more vapor, which warms the surface further — a positive loop that, past a tipping point,
+**boils the solvent away** (the vapor then lost aloft to escape). Habitable-zone drift, interior
+decline, and escape all push on this balance.
 
 The same stellar activity that drives escape also reaches the ground. The **stellar XUV and
 particle output**, the **magnetic dynamo's field strength**, and each cell's **atmospheric
@@ -381,6 +503,18 @@ or deep cells remain viable.
 Volatiles and solvent are conserved and can be permanently lost. A world can dry out, suffocate,
 or freeze depending on how its reservoirs and sinks play out.
 
+The solvent is not a placeless store: its **budget sets a sea level**, and the sea level crossed
+against the grid's elevation sets the **per-cell land-versus-ocean partition** — which cells are
+submerged, which are dry, and where the coastline sits. Because the partition follows the budget,
+**gaining, losing, or freezing solvent moves the coastline**: solvent lost to escape or locked
+into ice in a glaciation drops sea level and **exposes land**, while gaining or melting it floods
+land back to ocean. That moving partition feeds back through several channels, all read from the
+previous step's committed state: it changes the **exposed silicate area** that drives weathering
+(and thus the thermostat — see Geology), it changes the **surface albedo** as cells switch
+between the ocean, land, and ice baselines above, and it changes the **count of habitable cells**
+and the fraction where the solvent is actually liquid that gates life (see Life). So the solvent
+budget is not merely stored; reshaping it reshapes the surface that climate and life run on.
+
 ## Geology and resources
 
 The surface is shaped by **erosion, weathering, and sediment transport**, modeled as
@@ -391,6 +525,17 @@ transport also **carries the per-cell available-nutrient stock** (below) as an a
 cell-to-cell flux — uplands weather and shed nutrient, downstream and coastal cells concentrate
 it — so the nutrient that limits life is delivered to where life can use it, conserved on the
 global sum except through proper sinks such as burial.
+
+Where a biosphere exists it **reshapes this surface itself**, quite apart from any civilization's
+land use. Life builds **soil** from broken rock and dead biomass, changing how a cell weathers and
+holds runoff; vegetation and surface mats give a cell a **biogenic albedo** distinct from bare
+land, ocean, or ice (folded into the per-cell albedo state Climate reads); biogenic **sediment and
+reefs** build up crustal and coastal stock and reshape the coastline; and **bioturbation** — the
+churning of surface material by living things — alters how exposed silicate weathers. All of these
+are read by climate and geology from the **previous step's committed biomass and trait state**, so
+the coupling carries the standard one-step lag, and each acts through the same conserved transport
+and albedo state already named rather than any new off-book quantity. So a living world weathers,
+reflects, and sediments differently from a sterile one of the same geology.
 
 **Minerals and resources are held per cell**, distributed unevenly across the grid by the
 world's geological history, and made available or locked away by the tectonic regime. The
@@ -411,8 +556,41 @@ stock**, outgassing returns carbon from the **mantle to the atmosphere**, and �
 **mobile-lid** world — subduction carries **crustal carbonate back into the mantle** to be
 outgassed again. On a **stagnant-lid** world that return flux is effectively zero, so carbon
 piles up in the crust with no way back: the loop runs down, the atmosphere thins of its
-greenhouse gas, and the world drifts toward a cold trap. Total carbon, minus whatever leaves
-through the escape sink, is invariant on the global sum.
+greenhouse gas, and the world drifts toward a cold trap.
+
+Once life appears it becomes a carbon agent in its own right, and unlike its earlier balanced
+uptake-and-return cycling this is a genuine **net flux**, not a wash. Photoautotrophy **fixes
+atmospheric carbon into biomass**, and while most of that biomass is respired or recycled back to
+the air, a **fraction is buried** — carried down as organic carbon into the per-cell crustal and
+organic stock and removed from circulation for the long term. That burial is a true net debit on
+the atmospheric carbon reservoir paired with a credit to the per-cell crustal/organic stock, so it
+**draws down atmospheric CO2** without creating or destroying carbon — the standing composition of
+the air actually shifts, where the pre-life uptake-and-return left it untouched. Life also
+**enhances silicate weathering** (roots, soils, and biogenic acids accelerating the breakdown of
+exposed rock), strengthening the drawdown side of the thermostat. Between burial and
+weathering-enhancement, a biosphere can cool its world and pull down its greenhouse **long before
+any civilization arises**, and on a mobile-lid world the buried carbon can still subduct and
+eventually outgas, while on a stagnant-lid world it locks away for good. Total carbon — minus
+whatever leaves through the escape sink, plus whatever exogenous delivery brings in — is invariant
+on the global sum; biotic burial moves carbon between named reservoirs, it never creates or
+destroys it.
+
+Life's other lasting mark on the air is a reservoir that did not exist before it: a biogenic
+**free-oxygen (O2) atmospheric reservoir**, produced as the **net byproduct of photoautotrophic
+primary production** — the oxygen left over once the carbon that photoautotrophy fixed is buried
+rather than respired back. This is the redox partner of biotic carbon burial: the same buried
+organic carbon that draws CO2 down is what frees the matching oxygen to accumulate, so the two are
+mass-coupled and the carbon loop stays closed. O2 does not build up the moment life starts. It is
+first consumed by its **sinks — oxidative weathering of exposed rock and the buffering of reduced
+volcanic gases** — and only **accumulates once net production outpaces those sinks**, a threshold
+crossing that is a genuine **oxygenation transition** rather than a smooth ramp: while the sinks
+dominate the air stays anoxic however long life has been fixing carbon, and once they are
+saturated free oxygen climbs. That standing O2 then **gates aerobic metabolism and the larger
+body-energy budgets it permits** (read by Life and by the body/metabolism envelope — see Life,
+Senses and minds), and it stands as a **biosignature** the air carries. The O2 reservoir is itself
+mass-closed: it is credited by net burial-coupled production, debited by its oxidative sinks, and
+its escape to space is a terminal sink like any other, so total oxygen across air, oxidized
+crust, and escape is invariant on the global sum.
 
 Nitrogen runs its own mass-closed loop with the same discipline but different fluxes: it sits
 mostly in an **atmospheric stock**, is **fixed into the per-cell crustal and biological stock**
@@ -429,7 +607,13 @@ are first-class geological and volatile agents, modeled as **seeded, determinist
 on the cell grid**. They **resurface affected cells**, adding to their crustal and volcanic stock;
 they **pulse the conserved carbon and nitrogen reservoirs**, injecting or releasing CO2 and
 aerosols — a LIP delivers a transient outgassing surge followed by an enhanced-weathering rebound;
-and they perturb albedo and weathering for a **bounded interval**. Only after the grid and the
+and they perturb albedo and weathering for a **bounded interval**. Impacts are also the channel
+through which the **bounded exogenous volatile delivery** of Conservation & contingency physically
+arrives: an infalling body carries a seeded, deterministic fraction of water and volatiles from
+outside the system, credited into the cell's volatile and solvent reservoirs as a genuine external
+source — distinct from a LIP, which only redistributes the world's own mantle store. So the volatile
+budget gains here as well as bleeding to escape, and the global sum still closes because each delivery
+is a paired credit from the declared external source. Only after the grid and the
 volatile budget have shifted does the biological consequence follow: the resulting climate and
 cell state impose **catastrophe-biased selection** on whatever life exists — episodes that kill
 broadly and favor the survivors of catastrophe rather than the fittest of calm times — followed
@@ -483,10 +667,17 @@ or light-forbidding world still produces a base by other means. Whatever the ene
 is **co-limited by the per-cell available-nutrient stock** that geology delivers: production
 follows the lesser of available energy and available nutrient, uptake draws the nutrient stock
 down, and death and recycling return it, so a cell rich in energy but starved of nutrient stays
-unproductive. Above that base, each higher trophic level draws from the level below it at a
-**bounded per-level transfer efficiency, with roughly ten percent as the qualitative anchor**, so
-total heterotroph biomass in a cell is capped and **energetically pinned to its GPP** rather than
-fabricated.
+unproductive. Photoautotrophic production is also the source of the world's two great biotic net
+fluxes on the air (see Geology and resources): the carbon it fixes is mostly recycled but a
+**buried fraction** durably draws down atmospheric CO2, and the **free oxygen** left over once that
+carbon is buried is what feeds the biogenic O2 reservoir and its oxygenation transition. That
+standing O2, once it has accumulated, **gates aerobic metabolism** — only past the oxygenation
+threshold can a lineage run the higher-yield aerobic energy budget that supports larger bodies and
+costlier trophic structure, so a pre-oxygenation biosphere is held to lower per-organism energy
+budgets however rich its GPP. Above that base, each higher trophic level draws from the level below
+it at a **bounded per-level transfer efficiency, with roughly ten percent as the qualitative
+anchor**, so total heterotroph biomass in a cell is capped and **energetically pinned to its GPP**
+rather than fabricated.
 
 Births have a biological source. Each population carries a **heritable reproductive-strategy
 trait-frequency**: a per-cell-area **fecundity** (clutch or brood size combined with reproductive
@@ -531,7 +722,15 @@ climbing without bound. Nor is the climb smooth. **Disease is an explicit per-ce
 dependent process**: the likelihood and severity of an epidemic **rise with population density** as
 crowding makes transmission easy, and the disease **propagates across the same cell-to-cell
 dispersal links** that carry organisms, reading the same trait-frequencies — resistance, dispersal
-range, energy needs — that the catastrophe mortality field reads. Disease, alongside the discrete
+range, energy needs — that the catastrophe mortality field reads. Where a civilization exists it
+**feeds this process the conditions disease thrives on**: its **concentrated per-cell population
+density raises transmission**, and its **long-range contact and trade links open new propagation
+paths** between cells that organic dispersal alone would not connect — so a dense, trade-networked
+civilization is **markedly more plague-prone** than empty biology. Crucially this stays one-directional
+into ownership: **Life remains the single owner of disease and computes it once**; the civilization
+engine only *supplies* the density and contact-link inputs Life reads (from the previous step's
+committed state, the standard one-step lag), the exact reverse of the plague-mortality read by which
+Life hands its disease result back to civilizations — civ shapes the inputs, Life owns the outcome. Disease, alongside the discrete
 impact and LIP catastrophes and the famines that follow an energy-surplus collapse, makes the
 trajectory **non-monotonic: boom, bust, and recovery**, dips followed by trait-frequency-biased
 rebound, rather than a tidy climb. All of this is **deterministic and qualitative** — density
@@ -608,7 +807,13 @@ slender. Locomotion, structural support, and sensory reach follow the **medium**
 solvent and atmosphere, their phase and density. Metabolic tempo tracks the **thermal regime** and
 the **solvent's operating temperature** — the same per-cell climate temperature the viability
 window reads — and metabolic rate **per unit biomass also falls with body size**, so the largest,
-coldest-cell organisms run slowest and the smallest, warmest fastest. This body-size-and-tempo
+coldest-cell organisms run slowest and the smallest, warmest fastest. Metabolic tempo also reads
+the cell's **pressure regime** — the same per-cell atmospheric pressure climate derives from the
+summed gas reservoirs over gravity (see Climate, air, and ocean) — because pressure governs gas
+exchange and the respiratory cost of running a body: a thin-air cell raises that cost and caps the
+achievable metabolic rate, a denser column relaxes it, and the **free-oxygen level** the biosphere
+has accumulated sets whether the high-yield aerobic budget is available at all (see Life). So the
+body envelope consumes pressure and oxygen, not temperature alone. This body-size-and-tempo
 state is not consumed by morphology and sensing alone: it is the same envelope demography reads to
 set reproductive rate, generation time, lifespan, maintenance cost, and the senescent death floor
 (see Life). Physical state thus sets the envelope within which form and sense can emerge.
@@ -762,7 +967,13 @@ science and mere natural history. Experiment is gated by the lineage's **tools a
 capability** (see Tools and Senses and minds — a people that cannot work the world cannot stage a
 probe) and remains bound by the perceptual gate: an instrument or an experiment can sharpen,
 extend, or reach otherwise-unavailable signals, but **only within modalities the lineage already
-possesses**; no instrument manufactures a sense the species does not have.
+possesses**; no instrument manufactures a sense the species does not have. Producing a phenomenon
+is a physical act, so an experiment is **not epistemics-only**: deliberately producing it writes a
+**small, conserved perturbation into the true per-cell state** — a local heat, emission, or
+material draw debited from the same named reservoirs the bulk Tools fluxes use and balanced on the
+global sum, never an off-book effect — alongside the observation it routes back. The footprint is
+bounded and small, but the social→physical pathway is no longer the bulk Tools fluxes alone: an
+experiment leaves a real, conserved mark on the world it interrogates.
 
 What a civilization knows is steered, before any testing, by what it **believes**. The slow,
 deep **worldview** beneath its culture (see Belief and culture) acts as a **group-level prior over
@@ -839,7 +1050,16 @@ Belief is not fixed. It **drifts as a society succeeds, fails, and collapses** �
 catastrophe, and decline each push a people's worldview, religion, and dogmatism in their wake.
 The **cultural and belief distance** between two groups is load-bearing — together with resource
 pressure at the frontier it governs whether contact turns to **trade or to war** (see
-Civilizations). All of this is carried as **group-level population trait-frequencies** held as
+Civilizations). Belief also acts on behavior **beyond that pairwise distance term**: the worldview
+and religion carry a group-level **cooperation-versus-conflict disposition** that tilts a people's
+**war-versus-trade bias** independent of how distant the other party is (a belligerent or insular
+creed leans toward war, an open or mercantile one toward trade) and shapes its **reproductive
+strategy** — pushing the heritable fecundity Life carries toward higher or lower birth output (a
+pronatal or expansionist worldview lifting births, an ascetic or stability-prizing one damping
+them). These are read from the previous step's committed belief state and act through the
+encounter bias and the demographic terms Life already owns — no new finer state — so "identity and
+belonging" is a stated driver of cooperation, conflict, and demography, not merely a label feeding
+the distance term. All of this is carried as **group-level population trait-frequencies** held as
 **per-cell stocks** that propagate cell-to-cell along the same contact and dispersal links that
 carry knowledge — the distribution of belief across a people and across its territory — never as
 the conviction of any individual, per the aggregate rule, and it unfolds deterministically from the
@@ -869,7 +1089,12 @@ Civilizations hold **territory** not as a binary set of cells but as a **per-cel
 influence/control stock**, one per civilization. Expansion and contest are a **conservative
 cell-to-cell influence flux**, and **frontiers are gradients** in that stock — advancing and
 receding across the grid like any other transported quantity, cell-count-independent exactly as
-heat and sediment are. A civilization's **knowledge and belief** ride the same machinery: per-cell
+heat and sediment are. The flux has a stated **driver**, not merely a shape: it is **powered by the
+per-cell energy and resource surplus** behind the frontier and **checked by scarcity** ahead of it,
+read from the previous step's committed surplus state. Influence advances out of cells carrying
+spare surplus — the same plenty that founds a civilization now funding its expansion — and stalls or
+recedes where the surplus is exhausted or the destination is barren, so a people grows while it can
+feed the growth and contracts when it cannot, rather than the influence stock drifting on its own. A civilization's **knowledge and belief** ride the same machinery: per-cell
 (or per-territory) trait-frequencies that propagate cell-to-cell along the same contact and
 dispersal links (see The science, Belief and culture). "Two peoples touch" means **grid adjacency
 in the influence stock**, nothing more.
@@ -890,6 +1115,19 @@ complementarity** of the two territories. High distance and high frontier scarci
 **war**; complementarity and low distance push toward **trade**. This replaces any vague "rivalry
 pushed too far" with explicit determined state, so **culturally similar neighbors can fight over
 scarce land, water, or minerals** while **culturally distant peoples can trade because both profit**.
+
+A trade outcome **realizes that profit** rather than merely recording a stance: it **moves
+resources and knowledge between the two peoples** as conserved cross-civilization fluxes, read from
+the previous step's committed state. The complementarity that motivated the trade — one people rich
+where the other is poor — drives a **conservative transfer of the per-cell mineral and resource
+stocks** from surplus territory toward scarcity (debited from one civilization's cells and credited
+to the other's, balanced on the global sum, never created), and a **flow of knowledge-graph nodes**
+along the contact link, the same cell-to-cell knowledge spread that already operates within a people
+now crossing between two. So a trade contact feeds back into both civilizations' **resource,
+population, and knowledge state** — easing the scarcity that drove it, spreading capability between
+partners — closing the trade side of contact exactly as war's losses already close into the mortality
+field and territory moves by influence flux. War remains the destructive counterpart; trade is no
+longer a dead-end diplomatic accumulator.
 
 Beneath this per-encounter binary lies a slower, persistent backdrop: a per-civ-pair **standing
 relations** state (the pair's **diplomatic stance**), a **leaky accumulator** that builds from the
@@ -926,9 +1164,13 @@ a **surplus-gated re-founding** on cells that still carry such a deposit.
 
 The pressures that drive collapse are read, never re-invented: **famine** when a cell's energy
 surplus and GPP fail and the climate turns against them (see Life and Climate); **war**;
-**stagnation** or **zealotry** when belief ossifies (see Belief and culture); **plague**; and
-**disaster** when an impact or large igneous province reshapes their cells (see Geology and
-resources). Two of these read a single owning engine rather than running their own copy: **plague**
+**stagnation** or **zealotry** when belief ossifies (see Belief and culture); **plague**;
+**resource exhaustion** when the civilization's own draw-down has drained the per-cell mineral and
+resource stocks it depends on (see Tools) below the level its institutions and population need — the
+debit Tools already takes from the conserved stocks, now **read back as a named collapse pressure**
+in its own right, so a people that mines the ground beneath it to nothing feels it as stress rather
+than only indirectly through famine; and **disaster** when an impact or large igneous province
+reshapes their cells (see Geology and resources). Two of these read a single owning engine rather than running their own copy: **plague**
 *reads* the per-cell disease mortality that Life owns and computes once (the civilization engine
 advances no disease of its own), and **disaster** reads the existing impact/LIP path — exactly as
 the surface radiation dose is produced by climate and read a second time by biology.
@@ -1000,7 +1242,27 @@ nutrient stocks, **emissions** that pulse the conserved carbon and nitrogen rese
 does — see Geology and resources, Climate), and **land use** that alters per-cell biomass and albedo.
 Each is drawn from a named reservoir and balanced on the global sum, so technology is a conserving
 consumer and producer, never a free effect, and a civilization can genuinely exhaust the ground
-beneath it.
+beneath it. Land use reaches past the bulk biomass scalar into the **lineage and trait-frequency
+structure Life carries**: by converting or hunting a cell's habitat a civilization can drive
+**other lineages locally extinct** — pushing their per-cell trait-frequencies and populations down,
+through Life's own mortality field and conserved on the population sum — or **domesticate** a lineage,
+raising the focal people's effective surplus by binding a useful lineage to its cells. So the social
+layer's biotic footprint is the **trait-frequency biosphere Life actually tracks**, not only a biomass
+number, with Life still the owner of every population it adjusts and the global sum still closing.
+
+Accumulated knowledge and technology also **feed back into survival**, closing the loop that
+surplus opens — for the loop runs not only surplus → knowledge but **knowledge → survival → more
+surplus**. Held capabilities, read from the previous step's committed knowledge-and-capability state
+(so this carries the standard one-step lag, never a same-step dependence), act back on the same Life
+quantities that demography already owns: agriculture and husbandry **raise the per-cell carrying
+capacity** above what raw GPP and nutrient alone would set, medicine **lowers the disease term in
+Life's one mortality field**, and defensive and engineering capability **blunts a named hazard** —
+softening the famine, disaster, or plague pressure a cell would otherwise suffer. None of these
+creates population or energy off-book: they reshape the carrying-capacity ceiling and the
+named mortality terms Life already owns, so the population reservoir stays the single sink and the
+flux stays conserved. This is the engine the long-lived, capability-rich civilization needs — a
+people that learns can lift its own ceiling and damp its own deaths, not merely consume — so a
+civilization is no longer a pure consumer doomed to stagnate or fall.
 
 Tools are also what let a civilization do more than watch. An **experiment** is an institution-level
 action **gated by the lineage's tools and manipulator capability** (a people that cannot work the
@@ -1112,9 +1374,12 @@ How it's modeled). Concretely, the feed exposes:
 - the **once-per-run world and planet description** — including the planet's **moon count and the
   gross characteristics** of its moons — and the **species description**, the static framing a
   telling sets the scene with;
-- the **per-cell aggregate map fields** a spatial view needs — surface phase and temperature,
-  producer biomass, population against carrying capacity, civilization influence and territory, and
-  nomadic presence — read as the same per-cell stocks the engines already own, not recomputed;
+- the **per-cell aggregate map fields** a spatial view needs — surface phase and temperature, the
+  **land-versus-ocean partition and coastline** the solvent budget's sea level sets, surface albedo,
+  the **atmospheric composition including the biogenic free-oxygen level** (and the oxygenation
+  transition as a beat), producer biomass, population against carrying capacity, civilization
+  influence and territory, and nomadic presence — read as the same per-cell stocks the engines
+  already own, not recomputed;
 - the **significant timestamped events and beats** — civilization founding and collapse, contact,
   war and peace, the **standing-relations stance between civilization pairs and its significant
   changes** (a pair warming into a durable trade partnership, or cooling into rivalry — over which a
