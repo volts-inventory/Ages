@@ -1529,8 +1529,8 @@ partition is a **deterministic function of stated collapse-time state**, not an 
 Each body of knowledge is sorted by the **institutional-breadth and infrastructure-dependence scores
 each node already carries** (computed at confirmation and updated as its graph grows — see The
 science: broadly-held, low-dependency knowledge versus narrow or infrastructure-bound knowledge)
-crossed with the **collapse severity**, the **survivor fraction**,
-and the **time since collapse**. Broadly-held, low-dependency knowledge **survives intact and
+crossed with the **collapse severity**, the **survivor fraction** (both defined at collapse — see
+Civilizations), and the **time since collapse**. Broadly-held, low-dependency knowledge **survives intact and
 usable**. Narrow or infrastructure-dependent knowledge is **misunderstood or corrupted** in the
 handing-down, half-remembered and half-wrong. The rest **degrades into myth and folklore** — stories
 and observances whose original meaning is gone, carried forward not as understanding but as inherited
