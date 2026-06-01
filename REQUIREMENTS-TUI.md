@@ -569,6 +569,11 @@ N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
              • 10,000 – 999,999: `<int>k`, no decimals;
              • 1,000,000 – 999,999,999: `<N.N>M`, 1 decimal, round-half-to-even;
              • ≥ 1,000,000,000: `<N.NN>Gyr`, 2 decimals, round-half-to-even.
+           Tier selection is applied AFTER rounding, to close the M→Gyr seam:
+           for a value in the M tier, compute `round(value/1e6, 1)`; if that
+           result is ≥ 1000.0 (e.g. 999,999,999 → 1000.0), it is PROMOTED to the
+           Gyr tier and formatted `<N.NN>Gyr` (1.00Gyr) rather than `1000.0M`.
+           This pins both impls to the identical output at the seam.
            Both implementations use EXACTLY these thresholds and precisions, so
            deep-time leaps read the same prose number byte-for-byte.
        (f) List joining: the same separator and final conjoiner (e.g. `A, B, and C`

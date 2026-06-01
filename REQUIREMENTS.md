@@ -367,15 +367,19 @@ region, a ring-like **terminator**, and a dark, cold **antistellar** region, wit
 and solvent attempting to transport heat across them. Keeping the whole resonance continuum
 reachable keeps the slow-day climates it permits inside the outcome distribution. Tidal
 interaction also feeds a **tidal-heating dissipation pathway** that delivers heat into the
-interior — a heat source independent of the star, though not of the planet's own decay. Like
+interior — a heat source independent of stellar luminosity and XUV (it does not care how brightly
+the star shines), though it is a function of stellar mass, orbital distance, and eccentricity, and
+it adds to the radiogenic and primordial sources rather than substituting for them. Like
 every other source in the world, this one draws on a finite reservoir and runs down: the heat
 is dissipated out of the **orbital and spin energy** that powers it, so tidal heating **damps
 the eccentricity and drives the spin toward resonance** as it works, draining the very orbital
 geometry that feeds it. Which resonance a world is captured into is itself a deterministic consequence of that
 dissipation rather than a free choice: it depends on the **eccentricity at the moment tidal
 spindown sweeps each commensurability** and on the world's **tidal quality factor Q** (derived
-from its composition and interior), with higher eccentricity and higher Q favoring capture in a
-higher resonance over falling all the way to 1:1. The resonance is fixed once, at the spindown
+from its composition and interior): higher eccentricity at the spindown sweep favors capture in a
+higher resonance (each resonance's capture zone widens with eccentricity), while higher Q slows the
+overall spindown, raising the probability of capture into whichever resonance the eccentricity makes
+accessible rather than spinning through it all the way to 1:1. The resonance is fixed once, at the spindown
 crossing, from those primitives; subsequent tidal evolution then damps the eccentricity from
 within the captured resonance unless a third body re-pumps it. Unless a third body or a fresh
 resonance re-pumps that geometry, the
@@ -401,7 +405,7 @@ only insofar as the lineage has a sense modality that registers it (see The scie
 Beneath the surface, the planet runs down. Its **internal heat budget — radiogenic decay
 plus primordial heat plus any tidal heating (a flux drawn from the orbital-and-spin energy
 reservoir, whose depletion damps eccentricity and drives spin toward resonance, as described
-above), minus the heat drawn off to drive the core dynamo, minus surface heat loss** — declines
+above), minus surface heat loss** — declines
 over deep
 time (tidal heating can dominate and sustain the engine on close-in or high-eccentricity,
 Io-like worlds long after radiogenic heat wanes), and this decline is
@@ -443,13 +447,17 @@ same carbon-and-volatile recycling that buffers an Earth-like climate, and its r
 very differently.
 
 The dynamo lives or dies on the same interior heat — indeed it is one of the **draws on the
-core's heat**, since the convecting core that sustains the field is cooled by running it, so the
-dynamo term sits in the interior heat budget above rather than riding along as a free passenger
-of mantle cooling. The convecting core that sustains the field draws on **both thermal convection**
+core's heat**, since the convecting core that sustains the field is cooled by running it. The
+dynamo is **not a second exit summed alongside surface loss** in the budget above; rather it is an
+**internal partition of the core-to-surface heat flow** — the heat that powers core convection
+ultimately leaves through the mantle and surface (only a tiny magnetic-energy fraction is
+transiently stored and then dissipated back to heat), so running the dynamo draws on the **core's
+share** of that throughflow and cools the core rather than opening a free passenger exit of its
+own. The convecting core that sustains the field draws on **both thermal convection**
 (direct secular cooling of the liquid core) and, on sufficiently large and slowly-cooling worlds,
 **compositional convection** driven by inner-core crystallization (latent heat and buoyant
-light-element release as the inner core grows); both channels are terms in the interior heat
-budget above. Thermal convection can cease as the core cools toward the adiabat, while
+light-element release as the inner core grows); both channels draw on the core's share of that
+core-to-surface flow. Thermal convection can cease as the core cools toward the adiabat, while
 compositional convection persists as long as the inner core grows, giving larger worlds
 longer-lived fields — the Earth-versus-Mars contrast in field *longevity*, not merely field
 strength. Its strength **directly modulates the
@@ -720,8 +728,8 @@ and ocean), and stands as a **biosignature** the air carries. The O2 reservoir s
 mass-closed: credited by net burial-coupled production, moved by its oxidative sinks into the
 oxidized-mineral stock (and partly returned by subduction on a mobile-lid world), with escape to
 space the only terminal sink, so **total oxygen across the atmospheric stock, the transient
-reduced-gas stock, the per-cell oxidized-mineral stock, and cumulative escape is invariant on the
-global sum**.
+reduced-gas stock, and the per-cell oxidized-mineral stock — minus cumulative escape, plus
+exogenous delivery — is invariant on the global sum**.
 
 Nitrogen runs its own mass-closed loop with the same discipline but different fluxes: it sits
 mostly in an **atmospheric stock**, is **fixed into the per-cell crustal and biological stock**
@@ -735,7 +743,7 @@ buried nitrogen recycles or is locked away: a **mobile-lid** world carries a **n
 stock** (subduction in, a fraction returned by arc and hot-spot outgassing), while a **stagnant-lid**
 world accumulates buried nitrogen with no return. Atmospheric escape is its only terminal sink, so
 **total nitrogen across the atmospheric stock, the per-cell biological stock, the per-cell
-crustal stock, and the mantle stock — minus escape — is invariant on the global sum**. Because this same nitrogen
+crustal stock, and the mantle stock — minus escape, plus exogenous delivery — is invariant on the global sum**. Because this same nitrogen
 is a limiting nutrient (see below), its loop is what ties the air's composition to the fertility
 of the ground.
 
@@ -868,8 +876,8 @@ attrition rate** — stochastic metabolic failure rather than aging — and the 
 Gompertz-like term emerges only with complexity and a differentiated soma**, the baseline
 transitioning smoothly from flat to age-structured across the complexity gradient. This realized fecundity is not fixed: it **reads the cell's per-cell
 energy surplus** — the NPP-and-nutrient budget remaining after a **metabolic maintenance cost** is
-paid. That maintenance cost, the upkeep per unit biomass, **scales with metabolic tempo, the cell's
-thermal regime, and body size**, so warmer cells and higher-metabolism bodies spend a larger share
+paid. That maintenance cost, the upkeep per unit biomass, **scales with metabolic tempo and the cell's
+thermal regime but falls with body size**, so warmer cells and higher-metabolism bodies spend a larger share
 of the cell's energy/nutrient budget on upkeep and leave a smaller reproductive surplus, while
 colder, slower-metabolism bodies bank more; the split merely partitions the existing budget into
 upkeep versus reproductive surplus and creates nothing. Fecundity draws only on that surplus, so
@@ -1376,10 +1384,19 @@ reform its beliefs and recover** — survival, adaptation, and recovery are firs
 alongside fracture and collapse, so the long-lived and resilient civilization the non-collapse
 distribution requires stays reachable. When a collapse does occur it **vacates cells, drops
 complexity, and leaves an inheritance deposit** (see Knowledge across the ages). A **succession** is
-a **surplus-gated re-founding** on cells that still carry such a deposit.
+a **surplus-gated re-founding** on cells that still carry such a deposit. The collapse writes two
+named scalars, both derived from state already in play and carried for downstream readers. The
+**collapse severity** is the **accumulated stress-versus-resilience ratio at the moment of
+collapse** — the same compounding stresses (the named pressures above) over the same resilience
+(surplus reserve, cohesion and complexity, and belief-flexibility, as defined above) that drove the
+collapse, frozen at the collapse step. The **survivor fraction** is the **post-collapse per-cell
+population remaining in the vacated cell-set relative to its pre-collapse population**, read from
+the conserved Life population reservoir after the collapse has written its mortality terms. Both are
+deterministic functions of stated collapse-time state, and the knowledge-inheritance partition reads
+them rather than re-inventing any split (see Knowledge across the ages).
 
 The pressures that drive collapse are read, never re-invented: **famine** when a cell's energy
-surplus and GPP fail and the climate turns against them (see Life and Climate); **war**;
+surplus and NPP fail and the climate turns against them (see Life and Climate); **war**;
 **stagnation** or **zealotry** when belief ossifies (see Belief and culture); **plague**;
 **resource exhaustion** when the civilization's own draw-down has drained the per-cell mineral and
 resource stocks it depends on (see Tools) below the level its institutions and population need — the
