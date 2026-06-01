@@ -17,11 +17,12 @@ G-1  The TUI shall render entirely from the sim's event feed — it owns no
      simulation logic and derives every panel from mirrored event state.
 G-2  No network, no language model, no external services. All prose is
      templated from event data.
-G-3  The dashboard's default DISPLAY grid is a 36x30 character canvas — the
+G-3  The dashboard's default MAP DISPLAY canvas is a 36x22 character grid — the
      projection target onto which the sim's equal-area cells are rasterized
-     (see M-1) — framed in ~74 columns and legible on a portrait phone terminal
-     in compact mode. The display grid is a render canvas, NOT the sim's cell
-     count and NOT a 1:1 lat-long rectangle.
+     (see M-1) — occupying the middle map region only, NOT the whole frame. The
+     full default frame is ~74 columns x 40 rows (see the row budget L-7), legible
+     on a portrait phone terminal in compact mode. The display grid is a render
+     canvas, NOT the sim's cell count and NOT a 1:1 lat-long rectangle.
 G-4  Rendering shall be flicker-free: each frame is composed off-screen and
      painted with absolute cursor positioning, never by scrolling the screen.
 G-5  Output must be UTF-8 safe on slow/mobile SSH terminals (multi-byte
@@ -49,6 +50,14 @@ G-7  Only the seed and the versioned run constants (carried in the record
 ================================================================================
 C-1  `--seed <u64>`            Required. Run-determining. Selects planet,
                                geography, species.
+C-1a `--cells <u64>`           Run-determining. Sets the sim's equal-area cell
+                               count / grid resolution (the tessellation M-1
+                               projects from), NOT the display canvas (C-12).
+                               Carried in the record header as a versioned run
+                               constant (D-2). Changing it changes the world;
+                               default is the versioned run-constant default.
+                               Distinct from the display-only --grid-width/
+                               --grid-height projection target.
 C-2  `--years <u64>`           Run-length TARGET in planet-years (sim-time),
                                honored by the core's scheduler; not a fixed
                                wall cadence. Sim-time advances by the core's
@@ -80,11 +89,11 @@ C-10 `--no-planet-card`        Hide the planet card to save vertical space.
 C-11 `--no-viewport-compact`   Opt out of 1-char/cell compact layout.
 C-12 `--grid-width / --grid-height`  Display-only. Set the DISPLAY projection
                                target — the character canvas onto which cells
-                               are rasterized (default 36 x 30). MUST NOT change
+                               are rasterized (default 36 x 22). MUST NOT change
                                the sim's cell count or the world (G-7). The
                                simulated cell count is a run-determining constant
-                               read from the record header, set by a separate run
-                               parameter, never by this viewport flag.
+                               read from the record header, set by --cells (C-1a),
+                               never by this viewport flag.
 C-13 `--temperature-unit <f|c|k>`    Planet-card temperature unit (default F).
                                Display-only.
 C-14 `--narration`            Stream human-readable prose to stdout instead of
@@ -110,14 +119,16 @@ L-1  The screen shall divide into three regions: (a) top — planet card +
      rolling log; (b) middle — world map (left) and sidebar (right) separated
      by a vertical rule; (c) bottom — full-width log fallback when the planet
      card is hidden.
-L-2  Map area defaults to ~40 columns; sidebar ~30 columns; total framed width
-     ~74 columns. These are nominal at the design size; the layout recomposes
-     against the live terminal size (L-5).
+L-2  Map area defaults to ~40 columns (a 36-col canvas plus frame padding) and
+     ~22 rows; sidebar ~30 columns; total framed width ~74 columns and total
+     framed height ~40 rows (see the row budget L-7). These are nominal at the
+     design size; the layout recomposes against the live terminal size (L-5).
 L-3  When the planet card is shown, the log may ride alongside it; when hidden,
      the log occupies a dedicated full-width bottom section.
 L-4  The TUI shall present tabbed views — World, Civilizations, Planet —
-     selectable by Tab/number keys, sharing the same frame renderer used by
-     the post-run report.
+     selectable by the number keys 1/2/3 (K-7); Tab/Shift-Tab is reserved for
+     focus-cycle within a tab (K-9a), not view-switch. Tabs share the same frame
+     renderer used by the post-run report.
 L-5  The TUI shall query terminal size at startup and on every resize (SIGWINCH
      / crossterm resize event, or a per-frame size re-query) and recompose the
      framed layout against the live dimensions, re-rasterizing the map onto the
@@ -125,10 +136,38 @@ L-5  The TUI shall query terminal size at startup and on every resize (SIGWINCH
      compositor does not thrash.
 L-6  When the terminal is SMALLER than the framed layout, the TUI shall: drop to
      compact/portrait mode below a width threshold where possible; otherwise
-     clip/letterbox the frame and show a "terminal too small (need ≥74x30)"
-     banner rather than wrapping or painting outside the viewport. Behavior is
-     defined for every size, so the fixed-width design is never a corruption
-     source.
+     clip/letterbox the frame and show a "terminal too small (need ≥74x40)"
+     banner rather than wrapping or painting outside the viewport. The 74x40
+     threshold is the full-frame minimum at default settings; with vertical-space
+     knobs applied (--no-planet-card C-10, fewer --viewport-log-lines C-8, or a
+     shorter --grid-height C-12) the minimum height drops accordingly per the row
+     budget (L-7). Behavior is defined for every size, so the fixed design is
+     never a corruption source.
+
+L-7  ROW BUDGET. At the default frame the 40 total rows are allocated top-to-
+     bottom and MUST sum exactly to 40:
+       1   top border
+       1   tab bar (L-4) + clock (C-17)
+       6   planet-card region (P-1, multi-line card incl. its 1-row lower divider)
+       22  middle band = map canvas (G-3) = sidebar height (L-2)
+       1   divider below the middle band
+       4   scrolling log: C-8/C-16 default 3 lines + its 1-row header/border
+       3   legend (S-4)
+       1   status / key-hint line
+       1   bottom border
+       --
+       40  total
+     These add up at the default size and are the authoritative tally; G-3 (map
+     canvas 22 rows), L-2 (framed height 40), L-6 (need ≥74x40), and C-8/C-16
+     (3 log lines) are mutually consistent with it. When height is tight the regions degrade in a fixed order, most-
+     droppable first: (1) the legend (S-4) collapses to a one-line key, then
+     drops; (2) the scrolling log shrinks toward 0 lines (the C-8 / --viewport-
+     log-lines floor) and, with --no-planet-card (C-10), the log moves to the
+     full-width bottom slot it frees (L-3); (3) the planet card is hidden (C-10),
+     freeing its ~6 rows; the map canvas and sidebar (the middle band) are the
+     last to shrink and never drop below a one-line content height. The minimum
+     frame height after a given set of knobs is the sum of the regions still
+     present; L-6's banner threshold tracks that reduced minimum.
 
 ================================================================================
 4. WORLD MAP
@@ -170,6 +209,18 @@ M-5  Civ territory shall overlay terrain: each civ gets a stable color from a
      index) so a reused hue is never the only discriminator. Past 26 capitals,
      letters reuse with the civ color as disambiguator (or double letters where
      a cell budget allows); the capital glyph is never the sole identifier.
+M-5a Civ territory shall carry a NON-COLOR claimed-cell discriminator that
+     survives mono and digit-fill mode (M-6), so E-5's claim holds where civ
+     color is unavailable. The renderer draws a per-civ territory BOUNDARY along
+     edges where a claimed cell borders a differently-owned, nomad, or unclaimed
+     cell (single-width box-rule/hatch glyphs vetted to width-1 per G-5a), and the
+     capital uppercase letter (M-5) anchors the interior. A claimed interior cell
+     is therefore distinguishable from nomad (M-7) and unclaimed cells by the
+     enclosing boundary even with all color stripped. Where the boundary cannot be
+     drawn (cell-budget or adjacency), the mono fallback is a per-civ low-glyph
+     territory overlay; the digit-in-civ-color is never the SOLE claimed-cell
+     discriminator. In full color the boundary may be suppressed (color already
+     distinguishes territory) and is shown in mono / <16-color tiers (C-9).
 M-6  Default fill encodes per-cell population as a digit 1-9 (fraction of the
      cell's own carrying capacity). A density mode (toggle `d`) instead shades
      the terrain glyph by fill (dim/normal/bold). Composition precedence with
@@ -194,7 +245,13 @@ M-9  When no civ exists yet (early in every run) the map shows terrain + biome
 ================================================================================
 P-1  The planet card shall show: archetype + habitability badge; atmosphere +
      mean temperature (in the configured unit) + magnetosphere; top atmospheric
-     constituents; and day length / orbital period / axial tilt / moon count.
+     constituents; and day length / orbital period / axial tilt / moon count and
+     characteristics. The moon count (and any moon characteristics shown) are read
+     from the core's once-per-run WORLD / PLANET description in the feed — the core
+     promotes moons into that description — and are NOT assumed or invented by the
+     renderer (G-1); they share the source of day length / orbital period / axial
+     tilt and stay static for the run (P-3). When the world description carries no
+     moons, the card reads "moons: none" rather than omitting the field.
 P-2  The species card shall show: cognition topology + tier; primary sense +
      primary manipulation mode; lifespan + sociality tier + communication tier
      + biochemistry; and habitat / preferred terrain.
@@ -223,8 +280,15 @@ S-2  It shall surface each civ's culture as renderer-side derived labels: a
      (fast-divergent), shown only past a deadband so noise doesn't flicker. The
      axis labels and any axis-count split are renderer templating choices over
      the core's worldview/belief aggregates, not kernel-fixed axis records.
-S-3  It shall show cohesion (%), life expectancy (years), and active war status
-     (`⚔ war: <rival>`), updated from the corresponding events.
+S-3  It shall show cohesion (%), life expectancy (years), active war status
+     (`⚔ war: <rival>`), and the selected civ's STANDING-RELATION bands toward
+     other civs — ALLIANCE / RIVALRY / TRADE-PARTNER / NEUTRAL (per E-1a) —
+     listing notable non-neutral pairs (allies, rivals, trade partners) with the
+     rival name, updated from the corresponding events. These bands are renderer-
+     side names over the core's mirrored standing-relations stance value (E-1a),
+     NOT typed kernel relation facts; the active-war marker is the live war beat,
+     while the ally/rival/trade-partner labels are the leaky-accumulator stance
+     read after-the-fact.
 S-4  A legend shall explain the current phase's glyph alphabet, recomputed from
      the current surface phase each frame so it tracks phase changes mid-run. It
      shall include the active overlay keys (civ colors / contested `#`, nomad
@@ -235,19 +299,46 @@ S-5  When no civ exists yet, the sidebar shall show a "No civilizations yet"
      placeholder; civ-select (K-5) and pagination (K-6) are no-ops; selection
      and page math are defined for 0 and 1 civ (no off-by-one, no division by
      zero in page count).
+S-6  When the SELECTED civ (K-5) dies/collapses, the selection transition is
+     defined for both live and replay: (a) the detail pane shows a one-beat
+     read-only "‹civ› collapsed in ‹year›" memorial (founding/collapse years,
+     final population, cause) — never a live detail pane for a civ no longer in
+     the active set, and the trend arrow (S-1) and war status (S-3) read from the
+     final committed state, not as live values; (b) on the next selection move, or
+     after a bounded memorial interval, selection RE-CLAMPS to the same ordinal
+     position in the new active list (the civ that shifted into that slot), or to
+     None if the list is now empty (then the S-5 "No civilizations yet" / no-op
+     path applies); (c) the page index (K-6) is re-clamped so it never points past
+     the shrunk list, and the focused-scroll offset (K-9) is re-clamped to the new
+     pane's range. In replay the same transition fires at the tick the collapse
+     beat is read, deterministically from the feed.
 
 ================================================================================
 7. EVENT LOG
 ================================================================================
 E-1  A bounded scrolling log (size = log-lines) shall surface significant
      beats, each prefixed with the sim-year, including: civ founding/collapse,
-     catastrophes, contact, war declared / peace / alliances, conflict
-     outcomes, tech unlocked, knowledge transmitted, relation confirmed /
-     falsified / lapsed, template & tool discoveries, rival hypotheses and
-     displacements, cosmology/religion drift, cohesion shifts, species drift,
-     and notable figures promoted. The figures stream respects the core's
-     BOUNDED notable-figures cast — only the limited promoted cast are surfaced
-     as individuals (see N-5/N-9), not a free stream of every birth.
+     catastrophes, contact, war declared / peace, conflict outcomes, STANDING-
+     RELATION stance changes (E-1a), tech unlocked, knowledge transmitted,
+     relation confirmed / falsified / lapsed, template & tool discoveries, rival
+     hypotheses and displacements, cosmology/religion drift, cohesion shifts,
+     species drift, and notable figures promoted. The figures stream respects the
+     core's BOUNDED notable-figures cast — only the limited promoted cast are
+     surfaced as individuals (see N-5/N-9), not a free stream of every birth.
+E-1a STANDING-RELATION BANDS. The core emits per-civ-pair STANDING RELATIONS — an
+     AGGREGATE leaky-accumulator diplomatic-stance value built from repeated
+     trade-or-war encounter outcomes — plus timestamped stance-CHANGE beats. The
+     TUI does NOT treat ALLIANCE / RIVALRY / TRADE-PARTNER / NEUTRAL or "TRADE
+     ROUTE" as standalone typed kernel facts; it derives them as RENDERER-SIDE
+     named BANDS over that mirrored stance value (after-the-fact naming, the same
+     idiom as tech-tier in N-9), satisfying G-1. The log surfaces a stance-change
+     beat ("‹A› and ‹B›: now ALLIED" / "… now RIVALS" / "… TRADE PARTNERS" / "…
+     back to NEUTRAL") only when a stance-change beat crosses a band boundary, so
+     leaky-accumulator noise inside a band does not flicker the log (deadband, cf.
+     S-2). A "TRADE ROUTE" line is the renderer's name for a pair sitting in the
+     trade-partner band, not a separately reified spatial object; the band names
+     and their thresholds are renderer templating choices over the stance value,
+     not kernel-fixed relation records.
 E-2  The log shall suppress per-tick chatter (ticks, snapshots, territory
      churn, recognition firings).
 E-3  It shall deduplicate/coalesce floods: one line per (winner,loser) war
@@ -256,11 +347,18 @@ E-3  It shall deduplicate/coalesce floods: one line per (winner,loser) war
 E-4  The log shall be independently scrollable (PgUp/PgDn, Home/End) when it
      holds input focus (K-11), without pausing the sim.
 E-5  Map glyphs and civ identity shall remain distinguishable by SHAPE, not
-     color alone (capital letters and the contested `#` already carry civ
-     identity without color); mono mode (C-9) is an acceptable fallback that
-     loses biome/civ hue but never civ/cell identity. Below 256 colors the TUI
-     degrades the shading ramps to the nearest supported set rather than
-     rendering an unreadable 256-color path.
+     color alone. Capitals and the contested `#` carry per-civ identity without
+     color, and interior claimed cells carry CLAIMED-vs-unclaimed status without
+     color via the mono territory affordance (M-5a): in mono, claimed interior
+     cells are bracketed by a territory boundary/hatch that nomad (M-7) and
+     unclaimed populated cells never draw, so a claimed `5`, a nomad `5`, and a
+     plain populated `5` are no longer the same glyph. Thus mono mode (C-9) is an
+     acceptable fallback that loses biome/civ HUE and full per-civ attribution of
+     interior cells (those read as "this civ's territory" via the boundary and the
+     capital anchor, not as an individually color-keyed civ) but never loses
+     terrain, claimed/nomad/unclaimed STATUS, or capital/contested identity. Below
+     256 colors the TUI degrades the shading ramps to the nearest supported set
+     rather than rendering an unreadable 256-color path.
 
 ================================================================================
 8. INTERACTION / CONTROLS
@@ -276,21 +374,34 @@ K-4  Left / Right (+ / -)      : speed up / slow down along a fixed ladder
                                  in every view.
 K-5  Down / Up (j / k)         : select next / previous civ — active only when
                                  the sidebar/civ-list holds focus (K-11).
-K-6  [ / ]                     : page the visible civ list.
-K-7  Tab / Shift-Tab, 1/2/3    : switch view (World / Civilizations / Planet).
+K-6  [ / ]                     : page the visible civ list — active only when the
+                                 sidebar/civ-list holds focus (K-11), matching the
+                                 K-5 gating; no-op in other focuses.
+K-7  1 / 2 / 3                  : switch view (World / Civilizations / Planet).
+                                 Tab switching is by number only, so Tab is free
+                                 for focus-cycle (K-9a).
 K-8  d                         : toggle density vs digit-fill map mode.
 K-9  PgUp / PgDn, Home / End   : scroll the FOCUSED scroll region (detail pane
                                  or event log) per the focus model (K-11).
+K-9a Tab / Shift-Tab           : cycle input focus forward / backward among the
+                                 focusable panes of the CURRENT tab (K-11), e.g.
+                                 Civilizations → sidebar list ⇄ detail pane. Does
+                                 not switch views (that is K-7's 1/2/3) and does
+                                 not drive speed (K-4) or selection (K-5).
 K-10 Controls shall take effect live without restarting the run, and every
      interactive action (pause/resume, view/state change, single step) forces a
      redraw so the display always reflects the latest committed tick.
 K-11 The TUI shall maintain an explicit input-focus model across panes/tabs,
      with a visible focus indicator. A default focused pane is defined per tab
      (World → log; Civilizations → sidebar/civ list with detail pane;
-     Planet → card), and a focus-cycle key moves focus. PgUp/PgDn/Home/End
-     (K-9, E-4) always act on the focused scroll region only; Up/Down civ-select
-     (K-5) is active only when the sidebar holds focus; Left/Right speed (K-4) is
-     focus-independent. No key is claimed by two actions at once.
+     Planet → card), and the focus-cycle key Tab / Shift-Tab (K-9a) moves focus
+     among the current tab's focusable panes. The binding table is unambiguous —
+     each key maps to exactly one action per focus, and no action has two keys in
+     a given focus: 1/2/3 switch view (K-7); Tab/Shift-Tab cycle focus (K-9a);
+     PgUp/PgDn/Home/End scroll the FOCUSED region only (K-9, E-4); Up/Down (j/k)
+     civ-select (K-5) and [ / ] civ-paging (K-6) are active only when the sidebar
+     holds focus; Left/Right (+/-) speed (K-4) is focus-independent and drives
+     speed in every view. No key is claimed by two actions at once.
 
 ================================================================================
 9. PERFORMANCE & THREADING
@@ -351,12 +462,18 @@ N-4  The narrator shall name entities consistently (planet, species, civs,
      header/metadata, with sane defaults for older logs.
 N-5  It shall narrate the meaningful arcs: world sampling; species derivation
      and developmental archetype; civ founding (incl. parentage), collapse,
-     catastrophes; contact, war, peace, alliances, conflict outcomes; tech and
-     tool unlocks; the science lifecycle (relations confirmed / measured /
-     transmitted / diffused / falsified / refined / revalidated / lapsed /
-     mythologized, rival hypotheses, displacements); culture drift; speciation,
-     HGT, extinction; trade routes; and the archetype endpoint at the close.
-     Individuals appear only for the core's bounded notable-figures cast (N-9).
+     catastrophes; contact, war, peace, conflict outcomes; STANDING-RELATION
+     stance changes — narrated as crossings into the renderer-named ALLIANCE /
+     RIVALRY / TRADE-PARTNER / NEUTRAL bands (E-1a), including a civ pair settling
+     into the TRADE-PARTNER band narrated as a "trade route"; tech and tool
+     unlocks; the science lifecycle (relations confirmed / measured / transmitted
+     / diffused / falsified / refined / revalidated / lapsed / mythologized, rival
+     hypotheses, displacements); culture drift; speciation, HGT, extinction; and
+     the archetype endpoint at the close. Alliances, rivalries, and trade routes
+     are derived after-the-fact from the core's mirrored standing-relations stance
+     value and its stance-change beats (E-1a, G-1), not from standalone typed
+     kernel facts. Individuals appear only for the core's bounded notable-figures
+     cast (N-9).
 N-6  It shall stay quiet on per-tick noise (ticks, snapshots, planet-map,
      per-cell vegetation, nomad churn, territory churn, recognition, metadata).
 N-7  A standalone Python storyteller (`narrate.py <log.ndjson>`) shall produce a
@@ -381,6 +498,31 @@ N-10 The Rust `narration.rs` is the ONE canonical narration ruleset for
      re-deriving them — and is a convenience summary view that cannot diverge in
      event SELECTION, entity NAMES, or causal LINKS, even though its prose
      formatting differs (it is not bit-identical to the Rust prose).
+N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
+     causal LINKS (N-10), both `narration.rs` and `narrate.py` shall render every
+     NUMBER, UNIT, and DATE/TIME by ONE fixed convention so the figures inside the
+     prose match byte-for-byte across the two implementations:
+       (a) Locale-independent: both run under the C / POSIX locale; `narrate.py`
+           forces it explicitly (never inherits the host locale) so digit
+           grouping, decimal point, and `%` placement cannot drift.
+       (b) Integers (populations, claimed-cell counts, tool counts): grouped with
+           ASCII `,` every three digits, no leading zeros.
+       (c) Fixed rounding: cohesion and other percents (S-3) to whole percent with
+           a trailing `%`; life expectancy (S-3) and other year-spans to whole
+           years; ratios/fractions (e.g. fill, M-6) to a stated fixed number of
+           decimals using round-half-to-even, with `.` as the decimal mark.
+       (d) Temperatures: the C-13 unit (f/c/k), formatted as a whole number
+           followed by the bare unit letter (e.g. `288K`, `15C`, `59F`), the same
+           unit symbol in both implementations.
+       (e) Large-magnitude sim-years / time-spans (C-17): a single shared scaling
+           rule (e.g. plain integer years below a threshold, then a fixed
+           short-scale suffix `k`/`M`/`Gyr` with fixed precision above it), applied
+           identically in both, so deep-time leaps read the same prose number.
+       (f) List joining: the same separator and final conjoiner (e.g. `A, B, and C`
+           — Oxford comma, ASCII) for coalesced lists (E-3).
+     This pins the one place N-10's prose-formatting carve-out could otherwise let
+     deterministic narration (N-8) diverge: phrasing may differ, the numbers may
+     not.
 
 ================================================================================
 12. RECORD, FEED & DISPLAY-STATE ISOLATION
@@ -390,8 +532,9 @@ D-1  The event feed the TUI/narrator consume is a faithful, possibly-text
      the record is canonical; the two agree (the live NDJSON and the stored
      record never disagree on what happened).
 D-2  The feed MUST carry and preserve the record HEADER as a leading record:
-     the seed, ALL versioned run constants (including the simulated cell count,
-     C-12), and a version/build/platform fingerprint, plus the keyframe index.
+     the seed, ALL versioned run constants (including the simulated cell count
+     set by --cells, C-1a), and a version/build/platform fingerprint, plus the
+     keyframe index.
      Replay/re-render (C-15, N-3) reads this header; a record is re-renderable
      and reproducible only under the build that produced it.
 D-3  All transient display state — scroll position, selected civ, active tab,
@@ -401,6 +544,32 @@ D-3  All transient display state — scroll position, selected civ, active tab,
      (F-1), or narrated (N-2), guaranteeing G-1 and narration determinism. The
      displayed frame is a pure function of mirrored event state + view state, so
      two viewers at the same tick with the same view state see identical frames.
+D-4  FEED-CONTRACT ROBUSTNESS. The TUI and narrator treat the feed (D-1) as
+     append-only and possibly partial/forward-versioned, and never crash or hang
+     on a malformed or unexpected record:
+       (a) UNKNOWN / FUTURE event types (forward-compat with a newer sim) are
+           IGNORED-AND-LOGGED — one bounded log notice ("unknown event ‹type›,
+           skipped"), never an abort; this is the forward-compat rule N-4's "sane
+           defaults for older logs" implies.
+       (b) GAP / OUT-OF-ORDER timestamps: the displayed clock (C-17) is treated as
+           monotonic — a backward or duplicate timestamp is CLAMPED to the last
+           value (not advanced) with a one-line "non-monotonic timestamp, clamped"
+           note; log ordering follows feed order, not re-sorted; a forward GAP is
+           rendered as a normal large leap (C-17), not an error.
+       (c) HEADER MISMATCH on replay (C-15, N-3): when the record's build/platform/
+           version fingerprint (D-2) does NOT match the running build, the TUI
+           still RENDERS best-effort but shows a persistent badge/banner
+           "recorded under build ‹X›, running ‹Y› — re-render not guaranteed";
+           it flags determinism-not-guaranteed and never silently asserts a
+           reproducible re-render.
+       (d) TRUNCATED / CORRUPT line: a partial or unparseable final NDJSON line is
+           DROPPED (render what parsed); a corrupt interior line is skipped-and-
+           logged like (a). On replay the renderer shows an explicit "end of
+           stream (partial record)" banner rather than hanging or crashing.
+       (e) EMPTY / HEADER-ONLY feed (valid header, zero subsequent events —
+           distinct from the dead-world M-9, which still carries planetary beats):
+           the startup frame renders from the header with an "empty record" notice
+           rather than a blank or broken screen.
 
 ================================================================================
 13. RELATIONSHIP TO THE POST-RUN REPORT
