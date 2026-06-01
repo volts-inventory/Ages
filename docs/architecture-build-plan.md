@@ -36,6 +36,15 @@ and P5's census in a throwaway high-level language against synthetic worlds**, t
 *validated design* into the Rust kernel. The determinism guarantee only has to hold for the
 shipped Rust build; a prototype that explores the design space does not need it.
 
+**Porting risk to name explicitly.** The prototype will, for speed, use Euler integration and a
+sequential RNG — exactly the two disciplines the kernel forbids (the closed-form accumulator of
+§4.5, the coordinate-addressed RNG of §1.3). Porting the prototype's gate and accumulator logic is
+therefore a **redesign of the update rules, not a line-for-line translation**, and the redesign can
+silently reintroduce Euler divergence or stream-order dependence if done carelessly. The mitigation
+is to **write the P0 golden-seed and multi-rate harnesses against the Rust kernel *before* porting
+the prototype's gate logic**, so the correct discipline is enforced by a failing test the moment a
+Euler accumulator or a sequential draw slips in, rather than discovered at calibration time.
+
 **Alternatives considered.** C++ buys the same control and ecosystem maturity but loses the
 type-level conservation/aggregate enforcement and is more error-prone under the strict
 no-off-book-mutation rule. Go's GC and weaker FP control make per-build bit-identity harder to
@@ -110,7 +119,13 @@ modules every engine sits on top of**:
 1. **Numerics / RNG layer.** Owns the coordinate-addressed generator, the seed→prior quantile
    expansion (`outcome-distribution.md` §1), the per-event soft-gate draws, the pinned FP
    conventions, and the canonical reductions (fixed reduction tree / deterministic accumulator)
-   that every global sum must use. *Discipline owned:* determinism at the bit level.
+   that every global sum must use. *Discipline owned:* determinism at the bit level. The "version"
+   field of the RNG address tuple is a **draw-schema version** — a small integer bumped only when a
+   draw is added, removed, or repurposed across an engine boundary — and is **distinct from the
+   record header's version/build/platform fingerprint** that scopes per-build FP determinism (§2.3).
+   Both are carried in the header and both are frozen before a golden-seed baseline is taken;
+   changing a constant's *value* changes neither (it perturbs trajectories but not the draw schema
+   or the build identity).
 
 2. **Cell grid.** Owns the equal-area tessellation, the stable cell index, the fixed neighbor
    ordering, and the area-per-cell that rescales when planet size changes. Every per-cell stock
@@ -130,6 +145,17 @@ modules every engine sits on top of**:
    (`timestepping-determinism.md` Fix 1). Drives the engines in the fixed inter-engine order
    under read-old/write-new, recursively within sub-steps. *Discipline owned:* deterministic
    composition + multi-rate stepping.
+
+   The **intra-macro-step nesting is specified exactly**, since the choice changes the
+   biology↔climate feedback and the O2 conservation balance: the **slow engines fire once at
+   macro-step start**; then **N_sub fine sub-steps** run, each firing the **intermediate engines
+   (Climate, Geology-surface) in canonical order, then the fast engines in canonical order**, every engine
+   reading the **previous sub-step's committed intermediate state**; **Geology's deep-volatile
+   sub-component fires once per macro-step on the slow tier**, not in every fine sub-step. The record
+   sees the **final sub-step as the macro-step transition**. On a sterile-quiescent world N_sub = 1 and the
+   intermediate engines ride the coarse step. This nesting (intermediates inside every fine
+   sub-step, not once per macro-step) is a **run-determining constant carried in the header**
+   (§2.3) and is reflected in the engine-diagram cross-cutting box.
 
 Every engine in §2 is a pure transform that the scheduler invokes; it reads committed state
 through the cell grid, draws through the RNG layer, and moves quantity only through the
@@ -159,7 +185,7 @@ state), and its **key risks**.
 | 1 | **Star** | slow | Stellar evolution; per-cell time-varying insolation; XUV; spin-orbit resonance; sky phenomena | Insolation flux, XUV, luminosity, spectral band | stellar mass, orbit, eccentricity, tick | Resonance continuum must stay reachable, not snap to 1:1 or fast |
 | 2 | **Interior** | slow | Heat budget (radiogenic+primordial+tidal − loss); tectonic regime fork; dynamo strength | Mantle temperature, tectonic regime, dynamo field | heat endowment, tidal heating, regime (self-feedback) | Bistable fork must keep both basins; regime-dependent loss feeds the temp that selects it |
 | 3 | **Climate** | intermediate | Greenhouse from composition; solvent heat transport; per-cell surface radiation dose; runaway/snowball tipping | Per-cell temperature, atmospheric column, radiation dose | insolation, XUV, dynamo, carbon/N stocks, solvent | Stiff tipping must land on a step boundary; thermostat is contingent and may stall |
-| 4 | **Geology** | intermediate | Erosion/weathering/sediment transport; per-cell minerals + nutrient stock; carbon/N loop; impacts & LIPs | Per-cell mineral & nutrient stocks; crustal carbon | tectonic regime, climate, escape sink | Conservative transport must close; LIP/impact pulses must be paired fluxes |
+| 4 | **Geology** | slow (deep volatiles) / intermediate (surface) | Erosion/weathering/sediment transport; per-cell minerals + nutrient stock; carbon/N loop; impacts & LIPs | Per-cell mineral & nutrient stocks; crustal carbon | tectonic regime, climate, escape sink | Conservative transport must close; LIP/impact pulses must be paired fluxes |
 | 5 | **Life** | fast | Cohort demography; GPP & trophic cap; reproductive traits; dispersal; disease; abiogenesis & complexity & focal-lineage soft hazards; mortality field (sole owner of all death) | Per-cell population/cohort reservoir; trait-frequencies; the one mortality field | insolation, climate, nutrient, radiation dose, gravity, surplus | Trait space must be fixed-dimension (bounded); soft hazards + leaky accumulators must produce boom-bust, not smooth climb |
 | 6 | **Senses / Minds** | fast | Body size/plan/metabolic tempo from physical state; manipulator capability; sense modalities; mind-type (solitary/hive/diffuse) emergence soft hazard | Body & sense trait-frequencies; manipulator capability; mind type | gravity, medium, thermal regime, solvent, complexity state | All three mind types must be reachable; manipulator capability may be absent |
 | 7 | **Science** | fast | Observation gate; observed-variable channels; hypothesis generate-and-select over the relation grammar; per-cell knowledge graph; consensus/entrenchment/anomaly | Per-cell knowledge/model stock (the graph) | sense modalities, realized phenomena (gated), worldview prior | **Highest uncertainty**: buildability of the relation-grammar + bounded-cost search (§5) |
@@ -169,6 +195,15 @@ state), and its **key risks**.
 | 11 | **Knowledge** | fast | Inheritance partition on collapse (survive/corrupt/myth) by breadth × dependence × severity; inheritance deposit; myth → successor worldview | The fossilized fraction of the model stock; deposits | knowledge graph, collapse-time state | Partition must be a deterministic function of stated collapse state |
 | 12 | **Record** | — | Emit canonical events/keyframes from the committed transition | The append-only record | the committed state transition + events | Must stay event/keyframe-sparse over deep time (`feasibility.md` #5) |
 
+**Geology runs at two rate classes as one engine.** The spec clocks deep volatile reservoirs as
+slow but the geological surface as intermediate, so Geology is split into (a) a **deep-volatile
+sub-component** — the mantle store, long-term outgassing, and exogenous delivery — clocked **slow**,
+and (b) a **surface sub-component** — per-cell nutrient/mineral stocks, weathering, sediment
+transport, impacts and LIPs — clocked **intermediate**. The scheduler drives them as one engine at
+the two rates, writing into **separate committed arrays**, and **both arrays are summed by the
+conservation assertion** so the C/N/O loops still close across the rate boundary. The engine-diagram
+annotates Geology "(slow: deep volatiles / intermediate: surface)".
+
 ### 2.3 Record, renderers, CLI, calibration
 
 | Component | Responsibility | Owns | Inputs | Key risks |
@@ -177,6 +212,16 @@ state), and its **key risks**.
 | **Renderers** (history / live / prose) | Pure, deterministic views over the record; prose from templates + grammars; development-character naming as a template over the discovered subgraph | nothing (read-only views) | the record | Re-render must be order-fixed and LLM-free |
 | **CLI** | Terminal-only entry: seed in, run / reproduce / re-render, watch live view | nothing | header, record | Must keep all I/O at the edge of the pure kernel |
 | **Calibration / census harness** | Build-time: run a large seed ensemble, measure realized outcome distribution, tune gate sensitivities + prior spreads as versioned constants, freeze; standing acceptance test | The versioned constants table (build-time only) | many seed-addressed runs | **Highest uncertainty**: convergence of the joint conditional fit to the census (§5) |
+
+**Header is a schema-versioned struct, not a loose bag of constants.** "The header is the complete
+and only source of run-determining inputs" is made normative by enumerating every run-determining
+field in a **schema-versioned struct**: the seed; the P5 gate-sensitivity and prior-spread table; the
+epoch-classifier thresholds and hysteresis widths; the accumulator λ values; the scheduler step-floor
+and per-epoch sub-step counts; the RNG **draw-schema version** (§1.3); the grid cell count; and the
+fixed engine + nesting order. The **schema version is bumped on any field add or remove**, and the
+CLI **refuses to reproduce or re-render a record whose header schema version it does not recognize**
+rather than silently filling defaults. This is the auditable form of "header is the complete and only
+source of run-determining inputs."
 
 ---
 
@@ -352,11 +397,14 @@ properties that are only real if they are *checked*.
 ### 4.2 Conservation assertions (read-only)
 
 - After every committed transition, the conservation layer computes the **canonically-ordered
-  global sum** for each named reservoir and asserts closure within the documented FP tolerance.
-  The assertion **may never clamp, rescale, or redistribute** — any such correction would make
-  state depend on summation order and reintroduce order-dependence (`timestepping-determinism.md`
-  Fix 2). Positivity is enforced *upstream* by the scheduler's step-admissibility condition
-  (shrink the step, never clamp), not by the assertion.
+  global sum** for each named reservoir and asserts closure within the documented FP tolerance,
+  quantified per reservoir as **ε_tol = ε · N_cells · N_sub · |R_max|** — ε the f64 machine epsilon
+  (~2.2×10⁻¹⁶), N_cells and N_sub the grid cell count and the step's sub-step count, R_max a
+  versioned per-reservoir maximum magnitude. A residual beyond that bound is treated as an
+  **off-book mutation and fails the run**. The assertion **may never clamp, rescale, or
+  redistribute** — any such correction would make state depend on summation order and reintroduce
+  order-dependence (`timestepping-determinism.md` Fix 2). Positivity is enforced *upstream* by the
+  scheduler's step-admissibility condition (shrink the step, never clamp), not by the assertion.
 - A dedicated stress suite seeds near-depletion and near-tipping worlds to force the admissibility
   path and confirm the step shrinks so crossings land on step boundaries.
 
@@ -387,7 +435,14 @@ properties that are only real if they are *checked*.
   near-linear span the committed trajectory under a coarse macro-step must match a fine-stepped run
   to within the conservation/FP tolerance; across an active or tipping span the policy must refuse
   coarse and the two must still agree at the resolved fine resolution. This validates that
-  fast-forward never changes outcomes.
+  fast-forward never changes outcomes. The accumulators carry the **exact closed form**
+  `A(t+Δt) = A(t)·exp(−λΔt) + r̄·(1−exp(−λΔt))/λ` (r̄ the source rate held at its committed value
+  over the step); **first-order Euler is inadmissible**, and a coarse-quiescent test alone cannot
+  catch an Euler slip, since it only exercises near-linear spans. The harness therefore adds an
+  **accumulator non-linearity regression**: a biospheric-epoch synthetic world driven by a
+  **non-linear (sigmoid) source** over the span, run at **1×, 4×, and 16× sub-step resolution**,
+  asserting the final accumulated value matches across resolutions to **ε_tol** — which the
+  closed-form integrator passes and an Euler integrator fails. This is retained as a standing check.
 
 ---
 
@@ -435,6 +490,10 @@ discipline** that the per-build guarantee rests on:
   uses the canonical order (a fixed reduction tree or a deterministic compensated/integer
   accumulator); any parallelism uses deterministic partitioning with an order-independent or
   fixed-order reduction that matches the serial canonical result.
+- **Pin the rounding mode:** assert **round-to-nearest-even at the start of every `step()` kernel
+  entry** (`fesetround` / `_MM_SET_ROUNDING_MODE` / the Rust equivalent). Golden-seed tests alone
+  cannot catch a stray rounding-mode change made by a third-party CLI component loaded in-process;
+  an explicit kernel-entry assertion is the enforceable defense.
 
 These are an **implementation duty**, captured in build configuration and CI, not in the model.
 The golden-seed and same-build cross-check tests (§4.1) are the enforcement mechanism: a build
@@ -448,6 +507,14 @@ rather than a rewrite.
 - **Bounded entity growth (`feasibility.md` #3):** trait-frequencies, knowledge nodes,
   institutions, and channels must all be **fixed-dimension or hard-capped** representations, never
   growing sets of discrete entities. Enforce this at the type level in P0/P1 so it cannot regress.
+- **Notable-figures cast — the one non-fixed-dimension entity, still hard-capped (How it's
+  modeled).** The cast is represented as a **hard-capped array of length = the global concurrent
+  ceiling** (a versioned constant), each slot either `Live(figure_state)` or `Retired(record_ref)`;
+  a retired slot holds only a record id for re-render lookup and may be **overwritten** by a later
+  promotion. Both the **per-civilization and global ceilings are enforced at the type level (array
+  bounds), not by a runtime counter**. When the array is full, a promotion is **blocked until a
+  collapse retires a figure**, and the kernel emits a **"promotion-deferred" event** so the deferral
+  is in the record rather than silent.
 - **Record sparsity (`feasibility.md` #5):** the persisted record is event/keyframe-based, not a
   dense per-step dump. Establish this in the P0 record format so deep-time runs do not exhaust
   disk.

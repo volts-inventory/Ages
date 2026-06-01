@@ -20,18 +20,24 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
      │      obliquity/eccentricity/precession) · sky phenomena ]→
      ▼
    (2) INTERIOR & HEAT BUDGET
-     │  ─[ HEAT BUDGET (radiogenic+primordial+tidal − DYNAMO core-heat − loss) ·
+     │  ─[ HEAT BUDGET (radiogenic+primordial+tidal − surface loss; DYNAMO = internal
+     │      partition of core→surface flow — draws core's share, not a 2nd exit) ·
      │      TECTONIC REGIME (mobile/stagnant) · DYNAMO per-cell FIELD · differentiation ]→
      ▼
    (3) CLIMATE, AIR & OCEAN
-     │  ─[ per-cell SURFACE TEMPERATURE (energy balance) · ALBEDO · greenhouse+vapor ·
-     │      per-cell PRESSURE · SEA LEVEL / land-ocean partition · biogenic O2 · circulation ·
-     │      per-cell SURFACE RADIATION DOSE (owned here) · ATMOSPHERIC ESCAPE flux ]→
+     │  ─[ per-cell SURFACE TEMPERATURE (energy balance, super-linear OLR) · ALBEDO (+cloud) ·
+     │      greenhouse (realized-species) +vapor · per-cell PRESSURE (condensable-aware) ·
+     │      SEA LEVEL / land-ocean partition (+glacio-isostatic rebound) · biogenic O2 · circulation ·
+     │      per-cell SURFACE RADIATION DOSE owned here (two-component: surface UV shielded by
+     │      column+ozone-from-O2 · charged-particle dose shielded by dynamo+column; XUV absorbed
+     │      aloft) · ATMOSPHERIC ESCAPE flux ]→
      ▼
-   (4) GEOLOGY & RESOURCES
-     │  ─[ per-cell AVAILABLE-NUTRIENT STOCK · MINERALS/RESOURCES · VOLATILE
-     │      RESERVOIRS (mass-closed C/N/O2 loop · escape sink + exogenous delivery) ·
-     │      sediment transport · impacts/LIPs (deliver exogenous volatiles) ]→
+   (4) GEOLOGY & RESOURCES   (slow: deep volatiles / intermediate: surface)
+     │  ─[ per-cell AVAILABLE-NUTRIENT STOCK (+ buried-nutrient sink, P-burial) · MINERALS/
+     │      RESOURCES · VOLATILE RESERVOIRS (mass-closed C/N/O2 loop: O2↔oxidized-mineral +
+     │      reduced-gas stocks · N↔atmospheric/biological/crustal/mantle stocks · escape sink + exogenous
+     │      delivery) · sediment transport · impacts/LIPs (deliver exogenous volatiles species-
+     │      by-species; transient dust/ejecta aerosol; shocked-carbonate CO2) ]→
      ▼
    (5) LIFE
      │  ─[ per-cell GPP density · biotic CARBON BURIAL + free-O2 production (net fluxes) ·
@@ -79,7 +85,9 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
   Geology ↔ Climate          CLIMATE THERMOSTAT: weathering draws CO2 down (Geol),
                              outgassing returns it (Geol); thermostat buffers temp
                              (Clim). Silicate-weathering rate RISES with temp & runoff
-                             (the negative feedback) and STALLS supply-/runoff-limited.
+                             (the negative feedback) and STALLS supply-/runoff-/aridity-limited;
+                             supply-limit is TRANSIENT on mobile-lid (uplift+arc volcanism
+                             replenish exposed silicate), PERMANENT on stagnant-lid.
                              Stagnant-lid → carbon loop runs down → thermostat
                              fails. (carbonate–silicate loop)
 
@@ -91,9 +99,12 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
 
   Climate → Climate          ICE-ALBEDO: freeze → higher albedo → more cooling → snowball
    (intra-engine loops)      (warming/deglaciation converse). VAPOR greenhouse amplifies
-                             warming → runaway. CIRCULATION driven by temp gradient
-                             (winds + currents); on a tide-locked world strong cooling can
-                             COLLAPSE the transport staving off antistellar freeze-out.
+                             warming; TRUE runaway only past OLR-saturation (steam atm optically
+                             thick, no T raises OLR → balance ceases → solvent boils, H escapes
+                             via XUV photolysis, oxidant left behind). TIDE-LOCK collapse: PRIMARY
+                             driver = cold-trapping (dominant gas freezes onto antistellar
+                             surface, leaves column); CIRCULATION collapse (temp-gradient-driven
+                             winds+currents) ACCELERATES it, not the sole pathway.
 
   Climate → Interior         SURFACE → INTERIOR (new back-edge, prev-step read): standing
    (surface lubrication)     ocean / solvent loading hydrates & lubricates the lithosphere
@@ -105,33 +116,53 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
                              coastline → changes exposed silicate area (→ weathering →
                              thermostat), surface albedo, and habitable-cell count.
 
-  Interior → Climate/Geol    Tectonic regime GATES the thermostat & resource cycles;
-                             dynamo + XUV + gravity → atmospheric escape (volatile loss).
-                             DYNAMO draws core heat (a term in the interior budget) and
-                             emits a PER-CELL field magnetoreception reads. ESCAPE self-
-                             shields on column depth & is species-selective (light gases
-                             first) → composition ↔ escape co-evolve.
+  Interior → Climate/Geol    Tectonic regime GATES the thermostat & resource cycles. THREE
+                             regimes: mobile-lid & stagnant-lid are the stable poles; EPISODIC
+                             (overturn) is a transient intermediate — periodic foundering/
+                             resurfacing, the mechanical home for LIP pulses on a stagnant world
+                             (→ Geol stagnant-lid carbon-rebound). DYNAMO draws on the CORE'S SHARE
+                             of the core→surface heat flow (not a 2nd exit) via BOTH thermal convection
+                             AND compositional convection (inner-core crystallization → larger worlds keep fields
+                             longer: Earth-vs-Mars LONGEVITY); emits a PER-CELL field magneto-
+                             reception reads. Escape: XUV-driven thermal channel (rises w/ XUV,
+                             falls w/ gravity) + stellar-wind ion stripping (XUV-independent,
+                             dynamo-suppressed). ESCAPE self-shields on column depth+COMPOSITION
+                             & is species-selective (light gases first) → composition ↔ escape
+                             co-evolve.
 
   Geology ↔ Conservation     VOLATILE DELIVERY: a seeded, bounded exogenous source (late
    (delivery vs escape)      accretion / cometary-asteroidal infall, carried by impacts)
-                             CREDITS the volatile/solvent budget — the budget can grow as
-                             well as bleed. Invariant restated: total − escape + delivery.
+                             CREDITS the named per-species reservoirs SPECIES-BY-SPECIES (water→
+                             solvent, CO2/organics→carbon, N2→nitrogen, rest→residual volatile)
+                             — never a generic pool, so the 5-species invariant holds at delivery.
+                             The budget can grow as well as bleed. Invariant: total − escape +
+                             delivery. Impact dust/ejecta = transient aerosol stock (settles to
+                             crustal over column/gravity timescale); shocked-carbonate CO2 paired.
 
   Life → Atmosphere          BIOTIC NET FLUXES (new, not balanced uptake-return): photo-
    (O2 + carbon drawdown)    autotrophy fixes C; a buried FRACTION draws atmospheric CO2
                              down (atm→crustal/organic stock) + biological enhancement of
                              silicate weathering → life shifts climate pre-civ. Net free
-                             OXYGEN accumulates once it outpaces its sinks (oxidative
-                             weathering / reduced-gas buffer) — OXYGENATION transition →
-                             gates aerobic metabolism & larger bodies; a biosignature.
+                             OXYGEN accumulates once it outpaces its sinks — oxidative
+                             weathering & reduced-gas buffer are PAIRED transfers (atm O2 →
+                             per-cell OXIDIZED-MINERAL stock; reduced-gas from mantle volatile
+                             stock; subduction returns oxidized crust on mobile-lid, 0 on
+                             stagnant), NOT terminal — only escape is. OXYGENATION transition →
+                             gates aerobic metabolism & larger bodies, BUILDS the ozone column
+                             that shields surface UV (→ Climate dose), a biosignature. Invariant:
+                             atm O2 + reduced-gas + oxidized-mineral − escape + delivery = const.
                              Mass-closed, carbon-loop-consistent.
 
   Life → Geol/Clim           LIFE RESHAPES LANDSCAPE (outside civ land-use): soil formation,
    (landscape)               biogenic albedo, biogenic sediment/reefs, bioturbation → alter
                              weathering & surface (prev-step read; existing transport/albedo).
 
-  Climate → Life             Per-cell radiation dose / viability window sterilizes or
-                             gates cells; drift along any axis pushes life out of window.
+  Climate → Life             Per-cell TWO-COMPONENT radiation dose (surface UV shielded by
+                             column+ozone-from-O2 → anoxic world unshielded regardless of dynamo,
+                             oxygenation = UV-shield transition; charged-particle dose shielded by
+                             dynamo+column; XUV absorbed aloft) / viability window sterilizes or
+                             gates cells; drift along any axis pushes life out of window. Life
+                             reads the dose ABSTRACTLY — unchanged by the decomposition.
 
   Civilizations → Life       SOCIAL DEATH (war, zealotry/persecution, famine, plague)
                              returns as named terms in Life's ONE per-cell mortality
@@ -197,9 +228,9 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
 | # | Engine | OWNS (sole producer) | Main INPUTS (consumes) |
 |---|--------|----------------------|------------------------|
 | 1 | Star | per-cell insolation flux; spectral band / eff. temp; XUV & activity; spin-orbit resonance; sky phenomena | seed primitives (stellar mass, orbit), consistency rules |
-| 2 | Interior | heat budget (incl. dynamo core-heat term); tectonic regime (mobile/stagnant); dynamo **per-cell** field; differentiation | stellar XUV/age (tidal coupling), seed heat endowment, gravity, **prev-step surface solvent/loading (Clim)** |
-| 3 | Climate | per-cell surface temperature; albedo; greenhouse + vapor feedback; per-cell pressure (gas reservoirs / gravity); **sea level / land-ocean partition**; biogenic **O2** level; circulation; **surface radiation dose**; atmospheric escape flux (column-self-shielded, species-selective) | insolation+spectrum+orbital pacemaker (Star), dynamo+regime (Interior), volatile/solvent/C/N/O2 reservoirs (Geol) |
-| 4 | Geology | per-cell available-nutrient stock; minerals/resources; volatile reservoirs (mass-closed C/N **and O2** loop, **exogenous delivery** credit); sediment transport; impacts/LIPs (deliver exogenous volatiles) | tectonic regime + heat (Interior), weathering driven by climate temp/water, **biotic burial + biotic weathering enhancement + landscape reshaping (Life)** |
+| 2 | Interior | heat budget (radiogenic+primordial+tidal − surface loss; **dynamo draws the core's share of the core→surface throughflow, thermal + compositional convection, not a separate exit**); tectonic regime (mobile/stagnant **+ transient episodic-overturn**); dynamo **per-cell** field; differentiation | stellar XUV/age (tidal coupling), seed heat endowment, gravity, **prev-step surface solvent/loading (Clim)** |
+| 3 | Climate | per-cell surface temperature (super-linear OLR); albedo (**incl. cloud**); greenhouse (**realized-species**) + vapor feedback; per-cell pressure (gas reservoirs / gravity, **condensable-aware**); **sea level / land-ocean partition (+ glacio-isostatic rebound)**; biogenic **O2** level; circulation; **two-component surface radiation dose** (UV ↔ column+ozone; charged-particle ↔ dynamo+column); atmospheric escape flux (column-self-shielded **on depth+composition**, species-selective) | insolation+spectrum+orbital pacemaker (Star), dynamo+regime (Interior), volatile/solvent/C/N/O2 reservoirs (Geol) |
+| 4 | Geology | per-cell available-nutrient stock (**+ buried-nutrient P-sink**); minerals/resources; volatile reservoirs (mass-closed C/N **and O2** loop — **O2↔oxidized-mineral + reduced-gas stocks; N↔mantle/biological/crustal stocks**, **exogenous delivery** credit **species-by-species**); sediment transport; impacts/LIPs (deliver exogenous volatiles, **transient dust aerosol, shocked-carbonate CO2**) | tectonic regime + heat (Interior), weathering driven by climate temp/water, **biotic burial + biotic weathering enhancement + landscape reshaping (Life)** |
 | 5 | Life | per-cell GPP density; biotic carbon burial + free-O2 production (net fluxes); **population & cohort reservoir** (single owner of all death); per-cell **mortality field**; **disease**; trait-frequencies; body-size envelope; focal lineage | insolation+spectrum (Star), nutrient/resources (Geol), temp+radiation dose+pressure+light+**O2** (Clim), gravity, **civ density/contact (disease inputs), knowledge→carrying-cap/mortality (Tech), belief→fecundity, land-use→trait-freq (Civ/Tech)** |
 | 6 | Senses & Minds | sense modalities; manipulator capability (may be absent); mind type (solitary/hive/diffuse) | body-size/tempo envelope & trait-frequencies (Life), per-cell physical state, group-level drivers |
 | 7 | Science | observation channels (lossy gate); per-cell knowledge graph (nodes+edges); published derived channels | observations from true state via senses (S&M), worldview prior (Belief), manipulators/tools (Tech) |
@@ -231,9 +262,15 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
   │    EPOCH-STEPPING  FIXED ORDER (1→12), READ-OLD / WRITE-NEW (no same-step │
   │                   partials), canonical-order reductions + stable ties.    │
   │                   MULTI-RATE epochs (sterile-quiescent / biospheric /     │
-  │                   civilizational / catastrophe-active): slow engines once │
-  │                   per macro-step, fast engines on nested fine sub-steps;  │
-  │                   order + read-old/write-new recurse into sub-steps. Same │
-  │                   seed + constants + build ⇒ same history.                │
+  │                   civilizational / catastrophe-active): SLOW engines once │
+  │                   at macro-step start (incl. Geology deep-volatile sub-   │
+  │                   component); then N_sub FINE sub-steps, each firing      │
+  │                   INTERMEDIATE (Climate, Geology-surface) then FAST       │
+  │                   engines in canonical order, reading prev sub-step       │
+  │                   commit; record sees final sub-step. Sterile ⇒ N_sub=1   │
+  │                   and intermediates ride coarse step. Nesting order is a  │
+  │                   header run-constant. Order + read-old/write-new recurse │
+  │                   into sub-steps. Same seed + constants + build ⇒ same    │
+  │                   history.                                                │
   └─────────────────────────────────────────────────────────────────────────┘
 ```
