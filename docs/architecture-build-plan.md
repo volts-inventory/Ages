@@ -24,7 +24,7 @@ The spec's hard constraints select the runtime more than taste does. Tying each 
 | Determinism per build/platform/version, bit-identical re-run (Non-goals and constraints; see ../REQUIREMENTS.md, 'How it's modeled — scope & granularity') | Tight, predictable control over FP evaluation, reduction order, and the math library; no hidden JIT reordering or GC pauses that perturb scheduling | AOT-compiled, no GC, no JIT; FP contraction (FMA) and `fast-math` are off by default and controllable per build; `libm` can be pinned (see §5) |
 | Performance over deep time, ~10⁹-equivalent integrated time on a normal computer (multi-rate, epoch-aware stepping — see ../REQUIREMENTS.md, 'How it's modeled — scope & granularity') | Linear-in-cells finite-volume updates at native speed; cheap structure-of-arrays loops | Zero-overhead abstractions, contiguous arrays, no boxing; competitive with C |
 | No network, terminal-only (Non-goals and constraints) | Static, self-contained binary; no runtime services | Single static binary; mature TUI crates that need no network |
-| Conservation / aggregate bookkeeping with no off-book leaks (see ../REQUIREMENTS.md, 'Conservation & contingency') | Strong typing to make "every flux is a paired debit/credit" and "no individual tracking" enforceable at the type level | Newtypes + the borrow checker **encapsulate** quantity-movement: only the conservation module's single `transfer` primitive is a public mutator, so an engine that tries to move quantity any other way **does not compile**. (The type system enforces this encapsulation and non-aliasing; the debit==credit *closure* itself is a runtime tolerance assertion — see §2.1.) |
+| Conservation / aggregate bookkeeping with no off-book leaks (see ../REQUIREMENTS.md, 'Conservation & contingency') | Strong typing to make "every flux is a paired debit/credit" and "no individual tracking" enforceable at the type level | Newtypes + the borrow checker give two **type-enforced** guarantees and leave one **runtime** guarantee. **(1) Encapsulation:** the conservation module's single `transfer` primitive is the **only `pub` mutator of any reservoir/stock**, so an engine that tries to move quantity by any other route **genuinely does not compile** — uncompilable-if-violated, not merely conventional. **(2) Non-aliasing:** reads of prior state go through `&` to the old arrays and writes go through `&mut` to disjoint new arrays, so an engine physically cannot read another engine's same-step partial write. **(3) Closure** (debit==credit) is the one invariant the type system **cannot** protect — `transfer` is exactly the place an arithmetic error would slip through — so it is checked at **runtime** by the tolerance assertion (§2.1) and `transfer` itself is **exhaustively unit-tested** as the single trusted mutator. |
 | Coordinate-addressed RNG, stateless hash draws (see ../REQUIREMENTS.md, 'How it's modeled — scope & granularity') | A fast counter/hash-based generator with no shared mutable stream | Trivial to implement deterministically; no thread-local RNG temptation |
 
 **Key tradeoff.** Rust's borrow checker and the discipline of structure-of-arrays raise the
@@ -215,7 +215,7 @@ state), and its **key risks**.
 |---|---|---|---|---|
 | **Numerics / RNG** | Stateless coordinate-addressed draws; seed→prior quantile expansion; per-event soft-gate quantiles; pinned FP + canonical reductions | The RNG function; the canonical-sum primitive | seed, version, address tuples | FP non-determinism if reductions/FMA/libm not pinned (§5) |
 | **Cell grid** | Equal-area tessellation; stable indices; fixed neighbor order; per-cell area | Cell topology + area | planet radius (from seed prior) | Equal-area scheme must give stable neighbor order at all grid sizes |
-| **Conservation / reservoirs** | Paired debit/credit fluxes; terminal sinks; read-only tolerance assertion; positivity admissibility test | The named reservoir totals and the closure invariant | all engine fluxes | A single off-book mutation breaks the global-sum guarantee silently |
+| **Conservation / reservoirs** | The single `pub` `transfer` primitive (paired debit/credit) — the only public reservoir mutator; terminal sinks; read-only tolerance assertion; positivity admissibility test | The named reservoir totals and the closure invariant | all engine fluxes | `transfer` is the one place the type system cannot enforce closure — exhaustively unit-tested; a residual then fails the run (never clamps) |
 | **Scheduler** | Master clock; macro/fine nesting; epoch classifier + hysteresis; step-size policy; drives fixed engine order under read-old/write-new | The step schedule (`Δt_macro`, `N_sub`, epoch class) | committed aggregates (biomass, civ count, open-catastrophe flag), constants | Rate chatter without hysteresis; coarse step jumping a tipping threshold |
 
 ### 2.2 The twelve engines (run in this fixed order each macro-step)
@@ -248,20 +248,42 @@ annotates Geology "(slow: deep volatiles / intermediate: surface)".
 
 | Component | Responsibility | Owns | Inputs | Key risks |
 |---|---|---|---|---|
-| **Record format** | Canonical, lossless, event/keyframe-based store; header carries seed + all constants + fingerprint | The on-disk canonical product | kernel events | Must be lossless enough to re-render every telling without re-running |
-| **Renderers** (history / live / prose) | Pure, deterministic views over the record; prose from templates + grammars; development-character naming as a template over the discovered subgraph | nothing (read-only views) | the record | Re-render must be order-fixed and LLM-free |
+| **Record writer / format** (edge) | Canonical, lossless, event/keyframe-based store; header carries seed + all constants + fingerprints; the **edge writer** serializes engine 12's in-memory value to NDJSON and applies backpressure (on-disk persistence is the edge's job, not the kernel's) | The on-disk canonical product | engine 12's in-memory event/keyframe value | Must be lossless enough to re-render every telling without re-running |
+| **Outcome-class classifier** (P0/P1) | Trivial pure reader over the record that maps a finished run to its **outcome class** (dead/frozen/boiled/microbial/complex-without-minds/each extreme/each mind type) — the only "renderer" the early census harness needs | nothing (read-only) | the record | Class boundaries must be deterministic functions of recorded state, not display heuristics |
+| **Tellings** (history / live / prose, P4) | Pure, deterministic views over the record; prose from templates + grammars; development-character naming as a template over the discovered subgraph | nothing (read-only views) | the record | Re-render must be order-fixed and LLM-free |
 | **CLI** | Terminal-only entry: seed in, run / reproduce / re-render, watch live view | nothing | header, record | Must keep all I/O at the edge of the pure kernel |
-| **Calibration / census harness** | Build-time: run a large seed ensemble, measure realized outcome distribution, tune gate sensitivities + prior spreads as versioned constants, freeze; standing acceptance test | The versioned constants table (build-time only) | many seed-addressed runs | **Highest uncertainty**: convergence of the joint conditional fit to the census (§5) |
+| **Outcome-census ensemble harness** | Build-time **first-class build item** (own effort): run a large seed ensemble, measure realized outcome distribution via the classifier, tune gate sensitivities + prior spreads as versioned constants, freeze; standing acceptance test | The versioned constants table (build-time only) | many seed-addressed runs | **Highest uncertainty**: convergence of the joint conditional fit, or an **empty feasible region** (§5) |
+| **Science known-law oracle harness** | Build-time **first-class build item** (own effort): the language-agnostic synthetic known-law oracle worlds that validate the science search's recovery behavior and stand as its regression test (§5.1.1) | the planted-law worlds + out-of-gate comparators | synthetic worlds | Must stay language-agnostic so it outlives the retired prototype |
 
 **Header is a schema-versioned struct, not a loose bag of constants.** "The header is the complete
 and only source of run-determining inputs" is made normative by enumerating every run-determining
 field in a **schema-versioned struct**: the seed; the P5 gate-sensitivity and prior-spread table; the
 epoch-classifier thresholds and hysteresis widths; the accumulator λ values; the scheduler step-floor
-and per-epoch sub-step counts; the RNG **draw-schema version** (§1.3); the grid cell count; and the
-fixed engine + nesting order. The **schema version is bumped on any field add or remove**, and the
-CLI **refuses to reproduce or re-render a record whose header schema version it does not recognize**
-rather than silently filling defaults. This is the auditable form of "header is the complete and only
-source of run-determining inputs."
+and per-epoch sub-step counts; the RNG **draw-schema version** (§1.3); the grid cell count; the fixed
+parallel-reduction partition count (§4.5); and the fixed engine + nesting order. It also carries the
+two non-version identity fingerprints — the **constants-content fingerprint** (a hash over the
+canonical serialization of the run-determining constants *values*) and the **build/platform
+fingerprint** — and, distinct from all of these, the **record/event-stream (feed/projection) schema
+version** that versions the *layout* of the event and keyframe payloads (see ../REQUIREMENTS.md, 'The
+render feed — what the simulation exposes to its tellings').
+
+**The version gate is split, because re-render and reproduce read different things.**
+
+- **Re-render gates on the record/event-stream (feed/projection) schema version ONLY.** Re-render
+  reads the stored event/keyframe stream and **never re-runs the kernel**, so it depends only on the
+  payload layout. A **draw-schema-version bump must leave re-render of old records working** — a new
+  draw schema changes only what a *re-run* would draw, not how to read an already-stored stream — so
+  the CLI must not refuse re-render of an old record merely because its draw schema is stale.
+- **Reproduce gates on the FULL header** — the **draw-schema version + the constants-content
+  fingerprint + the build/platform fingerprint** — because re-running from the header must reproduce
+  the kernel's exact arithmetic, which all three pin. The CLI **refuses to reproduce** a record whose
+  draw schema, constants content, or build fingerprint it does not match, rather than silently
+  filling defaults or producing a divergent history.
+
+These are **distinct gates**, and conflating them is a defect: a layout-only feed bump must not block
+reproduce of a still-valid run, and a draw-schema or constants bump must not block re-render of an
+old record. This is the auditable form of "header is the complete and only source of run-determining
+inputs."
 
 ---
 
@@ -277,6 +299,7 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
  ┌───────────────────────────────────────────────────────────┐
  │ numerics+RNG · cell grid · conservation harness ·          │
  │ scheduler (epoch/step policy) · record format ·            │
+ │ trivial record→outcome-class classifier ·                  │
  │ GOLDEN-SEED determinism test                               │
  └───────────────────────────────────────────────────────────┘
         │ (every later engine sits on this)
@@ -284,14 +307,22 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
  P1  Lower-half world engines        ── first end-to-end milestone:
  ┌───────────────────────────────┐      a seed -> dead/microbial world
  │ Star → Interior → Climate →   │      + a rendered planetary history
- │ Geology → Life                │
+ │ Geology → Life                │      + constraint-vs-DoF feasibility ledger
  └───────────────────────────────┘
         │
+        ├──────────────▶ P1.5  parallel feasibility track
+        │              ┌───────────────────────────────────┐
+        │              │ reduced grid · P1 engines + crude  │
+        │              │ P2/P3 gate stubs + abstract late-  │
+        │              │ gate stand-ins (own bands + own    │
+        │              │ coords) · early census slice ·     │
+        │              │ feasible-region (non-empty) probe  │
+        │              └───────────────────────────────────┘
         ▼
  P2  Minds + Science (HARDEST)       ── prototype in isolation first
  ┌───────────────────────────────┐      against synthetic worlds with
- │ Senses/Minds · Science engine │      KNOWN laws
- │ (relation grammar + graph)    │
+ │ Senses/Minds · Science engine │      KNOWN laws (oracle harness);
+ │ (relation grammar + graph)    │      RETIRE prototype after design-lock
  └───────────────────────────────┘
         │
         ▼
@@ -302,13 +333,14 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
  └───────────────────────────────┘
         │
         ▼
- P4  Renderers
+ P4  Tellings (renderers)
  ┌───────────────────────────────┐
- │ history · live view · prose   │
+ │ history-with-maps · live view │
+ │ · prose                       │
  └───────────────────────────────┘
         │
         ▼
- P5  Calibration + acceptance
+ P5  Full calibration + acceptance
  ┌───────────────────────────────┐
  │ outcome-census harness ·      │
  │ rarity floors · parity ·      │
@@ -319,13 +351,18 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
 ### P0 — Determinism substrate
 
 - **Delivers:** the four foundation modules (numerics/RNG, cell grid, conservation, scheduler),
-  the record format with header, and a **golden-seed determinism test** — all standing alone,
-  exercised by a trivial placeholder engine that just moves a quantity by paired flux.
+  the record format with header, the **trivial record→outcome-class classifier** (the only renderer
+  the early census harness needs — the three tellings wait for P4), and a **golden-seed determinism
+  test** — all standing alone, exercised by a trivial placeholder engine that just moves a quantity
+  by paired flux.
 - **Verified by:** (a) a fixed seed produces byte-identical state and record across two runs of
   the same build; (b) the conservation tolerance assertion passes on the placeholder fluxes; (c)
   the step-size policy + epoch classifier produce a reproducible schedule from a synthetic state
   trace, with hysteresis preventing chatter on a marginal trace; (d) coordinate-RNG order-
-  independence: inserting a dummy draw in the placeholder engine leaves all other draws unchanged.
+  independence: inserting a dummy draw in the placeholder engine leaves all other draws unchanged;
+  (e) **thread-count invariance**: the same seed run at 1, 2, and N threads yields a **byte-identical
+  record**, with parallel reductions using the **fixed, header-recorded partition count** (§4.5),
+  not the detected CPU count.
 - **Why first:** everything else is a deterministic function of these. If determinism, the
   paired-flux primitive, and the scheduler are not solid, no engine above can be trusted.
 
@@ -334,15 +371,35 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
 - **Delivers:** a runnable planetary history. The **first end-to-end milestone**: a seed expands
   through the prior into a world, the slow/intermediate/fast engines run under the scheduler, and
   the seed yields a **dead, frozen, boiled, or microbial world** plus a rendered (even if crude)
-  history of its planetary life.
+  history of its planetary life. Also a named deliverable: the **constraint-versus-degrees-of-freedom
+  feasibility ledger** (see ../REQUIREMENTS.md, 'Keep the full range reachable') — every census band
+  and rarity floor enumerated as a scalar constraint and every tunable constant as a degree of
+  freedom — the artifact the P1.5 track exercises to show the feasible region is non-empty.
 - **Verified by:** (a) conservation closes across the full lower-half run at all step sizes; (b)
   positivity admissibility never lets a reservoir go negative — verified by deliberately seeding
   a near-depletion world and checking the scheduler shrinks the step; (c) the tectonic fork,
   runaway, and snowball each occur on hand-picked seeds (range smoke-test, not yet calibrated);
-  (d) a microbial biosphere shows the required **boom-bust, non-monotonic** population shape, not
-  a smooth climb; (e) golden-seed determinism still holds end-to-end.
+  (d) a microbial biosphere shows the required **boom-bust, non-monotonic** population shape **on a
+  quiescent, catastrophe-free world** — the endogenous host-pathogen / maturation-lag oscillator
+  (see ../REQUIREMENTS.md, 'Life'), not an exogenous-impact shake — proving the non-monotonicity is
+  structural rather than catastrophe-driven; (e) golden-seed determinism still holds end-to-end.
 - **Why here:** Life depends on Climate/Geology/Star/Interior outputs; these are the bulk of the
   conserved-reservoir physics and must be stable before the social layer reads them.
+
+### P1.5 — Parallel feasibility track (early calibration probe)
+
+- **Delivers:** the thin vertical census slice of §5.1 — a **reduced grid**, the **real P1 engines**,
+  **crude P2/P3 gate stubs**, and **abstract late-gate stand-ins** (each with its own band constants
+  and own seed-addressed coordinate), running a seed ensemble against the **dead-majority** and
+  **complex-life-without-minds** census bands plus the late-gate stand-ins.
+- **Verified by:** the **feasible region is demonstrated non-empty** on the full constraint vector —
+  the constraint-vs-DoF ledger admits at least one setting — and the harness **distinguishes "did not
+  converge" from "feasible region empty"** (an empty region is a design fault to be fixed by adding a
+  lever, not by running the optimizer longer). It validates **plumbing + the FULL constraint vector
+  with placeholder physics**, never a truncated constraint set with real early physics.
+- **Why here / parallel:** the spec requires calibration feasibility to be probed *as early as a
+  partial gate chain exists*; this runs alongside P2/P3 so the conditioning structure and per-path
+  parity constraints are present early. The **full P5 fit stays last**.
 
 ### P2 — Senses/Minds + the Science data-model engine (the hardest)
 
@@ -355,14 +412,28 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
   where a known periodicity and a known threshold exist), and confirm the engine discovers them,
   composes a wave only after a periodicity node publishes a phase channel, stays inside all the
   caps (channels, arity, candidates/step, live hypotheses, graph depth), and can be **wrong**
-  under sparse data. This de-risks the borderline-fatal piece (`science-data-model.md`).
+  under sparse data. This de-risks the borderline-fatal piece (see ../REQUIREMENTS.md, 'The science
+  — discovery and being wrong'). The prototype's authority is **design validation only** (never
+  bit-parity with the kernel); it is **retired after P2 design-lock**, leaving the language-agnostic
+  known-law oracle worlds as the standing regression harness.
 - **Verified by:** (a) on synthetic known-law worlds, the engine recovers the law's *shape* and
-  not before its dependencies exist; (b) per-step cost is flat (does not grow with deep time) —
-  measured by stepping a synthetic world far forward and watching cost stay bounded; (c)
-  anti-omniscience audit: no model-side stage reads a quantity, the gate is the sole writer of
-  observations; (d) anti-stall: a structured channel always yields a confirmable node, including
-  for a manipulator-poor lineage via the passive-observation anomaly channel; (e) determinism of
-  the search including stable candidate-tie-break order.
+  not before its dependencies exist — including the **joint (contingency-grid / derived-quantity)
+  summary** recovering a threshold/gated or conserved/trade-off law, not marginals alone; (b)
+  per-step cost is flat (does not grow with deep time) — measured by stepping a synthetic world far
+  forward and watching cost stay bounded; (c) anti-omniscience audit: no model-side stage reads a
+  quantity, the gate is the sole writer of observations, admission scores only the post-gate summary;
+  (d) anti-stall: a structured channel always yields a confirmable node, including for a
+  manipulator-poor lineage via the passive-observation anomaly channel; (e) determinism of the
+  search including stable candidate-tie-break order; (f) **dependency-protected eviction**: at the
+  live-hypothesis cap, a node with live descendants or an in-use published derived channel is never
+  evicted, and a deep dependency chain assembles under the cap instead of thrashing its foundations;
+  (g) **discovery-recovery under a bounded candidates-per-step budget** (distinct from the cost-
+  flatness check (b)): the planted law is still recovered when the per-step candidate budget is
+  tight, proving graph-locality expansion suffices and recovery does not depend on an unbounded
+  frontier; (h) **cross-implementation discovery-order parity**: prototype and Rust agree on
+  candidate *ordering* — the canonical lexicographic stable content-key tuple
+  `(sense-id, phenomenon-id, relation-type-id)` shared by contract — **not on numeric scores**, so
+  the port cannot silently shift discovery order.
 - **Why here:** Science needs Senses/Minds (the modalities that gate observation) and the
   lower-half phenomena (P1) to observe. It is sequenced before the social engines because Belief,
   Technology, and Knowledge all read the knowledge graph.
@@ -382,18 +453,22 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
 - **Why here:** all four read P2's knowledge graph and P1's surplus/population; they close the
   population → civilization → population loop.
 
-### P4 — Renderers (history / live view / prose)
+### P4 — Tellings (history-with-maps / live view / prose)
 
-- **Delivers:** the three tellings as pure views over the record: written history with maps and a
-  highlight reel, the live view, and the template-and-grammar prose telling (including the
-  after-the-fact development-character naming over the discovered subgraph).
+- **Delivers:** the **three tellings** as pure views over the record — written history with maps
+  and a highlight reel, the live view, and the template-and-grammar prose telling (including the
+  after-the-fact development-character naming over the discovered subgraph). (The trivial
+  record→outcome-class classifier the census harness consumes already shipped in P0/P1; only these
+  three tellings wait for P4.)
 - **Verified by:** (a) **re-render** is byte-identical across runs and carries no FP-chaos
-  exposure (it is a fixed-order pass over the stored record); (b) **reproduce vs. re-render**
-  cross-check: re-running from the header on the same build yields a record bit-identical to the
-  stored one, and both produce the identical tellings; (c) no LLM/network dependency anywhere in
-  the renderer path.
-- **Why here:** renderers consume the record produced by P1–P3; they need real histories to
-  render, but they do not block the engines, so they sit after the simulation is complete.
+  exposure (it is a fixed-order pass over the stored record), and gates only on the
+  **record/event-stream (feed/projection) schema version** (§2.3) — a draw-schema bump must leave
+  re-render of old records working; (b) **reproduce vs. re-render** cross-check: re-running from the
+  **full header** (draw-schema version + constants-content fingerprint + build/platform fingerprint)
+  on the same build yields a record bit-identical to the stored one, and both produce the identical
+  tellings; (c) no LLM/network dependency anywhere in the renderer path.
+- **Why here:** tellings consume the record produced by P1–P3; they need real histories to render,
+  but they do not block the engines, so they sit after the simulation is complete.
 
 ### P5 — Outcome-census calibration + acceptance tests
 
@@ -565,17 +640,31 @@ discipline** that the per-build guarantee rests on:
   uses the canonical order (a fixed reduction tree or a deterministic compensated/integer
   accumulator); any parallelism uses deterministic partitioning with an order-independent or
   fixed-order reduction that matches the serial canonical result.
-- **Pin the rounding mode:** assert **round-to-nearest-even at the start of every `step()` kernel
-  entry** (`fesetround` / `_MM_SET_ROUNDING_MODE` / the Rust equivalent). Golden-seed tests alone
-  cannot catch a stray rounding-mode change made by a third-party CLI component loaded in-process;
-  an explicit kernel-entry assertion is the enforceable defense.
+- **Set and assert the FP environment at kernel entry:** **set** (not merely assert)
+  **round-to-nearest-even** at the start of every `step()` kernel entry (`fesetround` /
+  `_MM_SET_ROUNDING_MODE` / the Rust equivalent), and **expand the kernel-entry assertion to cover
+  FTZ/DAZ (denormal flushing)** as well as the rounding mode, since a flush-to-zero MXCSR/FPCR bit
+  silently changes results near zero. Golden-seed tests alone cannot catch a stray rounding-mode or
+  denormal-flush change made by a third-party component loaded in-process, so setting the
+  environment at entry is the enforceable defense rather than trusting it.
+- **Isolate the kernel's FP environment on a dedicated thread.** Architecturally **run the kernel on
+  a dedicated thread that owns its FP environment**, with the TUI/CLI crates on a **separate
+  thread**, because the MXCSR/FPCR control register is **per-thread** — so no third-party crate
+  sharing the kernel thread can perturb the kernel's rounding mode or denormal handling between
+  steps. This makes the set-at-entry discipline robust even against a library that flips control bits
+  mid-run.
+- **CI fast-math gate.** A **CI gate fails the build if any dependency is compiled with fast-math or
+  any non-default FP codegen flag** (value-unsafe reassociation, contraction defaults, FTZ-by-default
+  targets) — auditing the full transitive dependency graph, since a single such crate would silently
+  break per-build bit-identity in a way the source-level pins above cannot see.
 
 These are an **implementation duty**, captured in build configuration and CI, not in the model.
 The golden-seed and same-build cross-check tests (§4.1) are the enforcement mechanism: a build
 that violates the FP discipline fails them. If true cross-machine bit-identity is ever required,
 the **fixed-point durable-state escape hatch** (named but not adopted) is the route — a large
-engineering commitment that the Rust newtype boundaries keep accessible as a later type-swap
-rather than a rewrite.
+engineering commitment **localized to the numerics layer** behind the newtypes rather than a
+system-wide rewrite, with the caveat (§1.1) that the transcendentals and the conservation tolerance
+derivation are genuine fixed-point work, not a mechanical type-swap.
 
 ### 5.3 Other sequencing notes
 
@@ -592,10 +681,30 @@ rather than a rewrite.
   bounds), not by a runtime counter**. When the array is full, a promotion is **blocked until a
   collapse retires a figure**, and the kernel emits a **"promotion-deferred" event** so the deferral
   is in the record rather than silent.
-- **Record sparsity (`feasibility.md` #5):** the persisted record is event/keyframe-based, not a
-  dense per-step dump. Establish this in the P0 record format so deep-time runs do not exhaust
-  disk.
-- **Stiff fast terms (`feasibility.md` #6):** logistic growth, bounded transfer efficiencies, and
+- **Knowledge graph as a fixed-capacity arena (see ../REQUIREMENTS.md, 'The science — discovery and
+  being wrong').** The per-(cell, civ) knowledge graph is **not** a pointer-linked structure but a
+  **fixed-capacity arena**: a **fixed-size node array** (length = the versioned live-hypothesis cap
+  H) plus a **fixed-size edge array**, with **every reference a small integer index into those
+  arrays, never a pointer** — so the graph is determinism- and serialization-safe by construction.
+  Eviction at the cap **overwrites the lowest-scoring eligible leaf slot in stable (canonical-node)
+  order**, and is **dependency-protected** per the spec — a node with live descendants or an in-use
+  published derived channel is ineligible — so H must be at least the longest dependency chain plus
+  a working-frontier margin (a versioned constant). The **(grid-cells × civs × MAX_NODES) memory
+  product is a real sizing constraint** that bounds the practical grid×civ size of a run, and must
+  be budgeted, not discovered at scale.
+- **Biosphere lineage slots and trait axes as arenas (see ../REQUIREMENTS.md, 'Life').** By the same
+  discipline, the per-cell biosphere is a **fixed-K array of lineage slots** (K a versioned cap;
+  slot-split on speciation, least-distinct-pair merge when full), and each trait axis is a
+  **fixed-bin frequency distribution** over a pre-enumerated, versioned basis — never a growing set
+  of discrete entities or a runtime-created axis. All of these — the knowledge arena, the
+  lineage-slot array, and the fixed-bin trait basis — are enforced **at the type level in P0/P1** so
+  the bounded-growth guarantee cannot regress.
+- **Record sparsity (see ../REQUIREMENTS.md, 'What you get out of it — the record and its
+  tellings'):** the persisted record is event/keyframe-based, not a dense per-step dump. Establish
+  this in the P0 record format so deep-time runs do not exhaust disk.
+- **Stiff fast terms (see ../REQUIREMENTS.md, 'Conservation & contingency', the positivity-by-
+  admissibility rules, and 'Life', the disease/maturation oscillator):** logistic growth, bounded
+  transfer efficiencies, and
   positivity-preserving updates keep biological terms non-negative by construction; the scheduler's
   catastrophe-active epoch forces the finest rate for tipping and epidemics. Validate in the P1
   and multi-rate harnesses.
