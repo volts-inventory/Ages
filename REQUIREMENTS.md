@@ -263,12 +263,13 @@ infall times and amounts are pure functions of seed and elapsed sim-time, declin
 time as the young system clears, adding no new randomness), and the **impacts that geology
 already fires physically deliver this exogenous fraction**, not merely shuffle the world's own
 mantle store (see Geology and resources). The conserved invariant is restated to carry both
-boundary terms: **total volatile, solvent, carbon, nitrogen, and biogenic oxygen — each summed
-across all of its named arms (for oxygen, the atmospheric stock plus the reduced-gas stock plus the
-per-cell oxidized-mineral stock; for nitrogen, the atmospheric plus biological plus crustal plus
-mantle stocks; for the limiting nutrients, the available plus buried-nutrient stocks) — minus whatever
-leaves through escape, plus whatever exogenous delivery brings in — is invariant on the global
-sum** (biotic burial, oxygen production, and oxidative weathering move quantity between named
+boundary terms: **total volatile, solvent, carbon, nitrogen, and redox — each summed
+across all of its named arms (the redox ledger is denominated in **redox / electron-equivalents** and
+sums the atmospheric O2 stock plus the transient reduced-gas stock plus the per-cell oxidized-mineral
+stock, oxidant counted positive and reduced residue negative; for nitrogen, the atmospheric plus
+biological plus crustal plus mantle stocks; for the limiting nutrients, the available plus
+buried-nutrient stocks) — minus whatever leaves through escape, plus whatever exogenous delivery brings
+in — is invariant on the global sum** (biotic burial, oxygen production, and oxidative weathering move quantity between named
 reservoirs, never create or destroy it; only escape is terminal — see Life, Geology and resources), each
 delivery a paired credit into the named reservoir from the declared external source exactly as
 each escape is a debit to the declared sink.
@@ -746,7 +747,9 @@ balance**; but past a critical forcing — **when the steam-laden atmosphere bec
 enough that no increase in surface temperature can raise outgoing radiation further** (the
 outgoing-radiation saturation that defines the true runaway) — the balance point ceases to exist,
 the solvent **boils away entirely**, and the vapor, once aloft in a steam atmosphere, is
-**dissociated by XUV and the hydrogen fraction escapes, leaving the heavier oxidant behind**.
+**dissociated by XUV and the hydrogen fraction escapes, leaving the heavier residue behind** — an
+oxidant for water, a reduced residue for a reducing solvent, credited to the matching redox arm per the
+solvent's oxidant-per-H stoichiometry (see Conservation & contingency).
 Habitable-zone drift, interior decline, and escape all push on this balance.
 
 The same stellar activity that drives escape also reaches the ground, and Climate owns a
@@ -819,8 +822,11 @@ resources a future biosphere or civilization can reach depend on where the geolo
 
 Geology also carries a slowly-growing **continental-area stock**, fed by the **felsic
 differentiation flux** that mobile-lid crust-creation drives — buoyant continental crust separating
-from the mantle and accreting over deep time — and **paired against the mantle/crust differentiation
-budget** so the continent grows by debiting that budget rather than appearing from nowhere. The
+from the mantle and accreting over deep time. The **mantle/crust differentiation budget** is a
+**named reservoir arm in the closure sum**, not a loose reference: continental-area growth **debits the
+differentiation-budget arm and credits the continental-area stock as a paired transfer**, so the
+continent grows by drawing on a ledgered counterparty rather than appearing from nowhere, and the
+crustal-mass books close across the differentiation-budget and continental-area arms on the global sum. The
 **exposed-silicate area that drives the continental weathering arm is therefore a function of both
 continental growth and sea level**, `f(continental growth, sea level)`, not sea level alone: a young
 or low-differentiation world exposes little silicate however low its seas stand, while a mature
@@ -894,15 +900,20 @@ rather than unbounded: the reduced species (H2, H2S and the like) are a stated f
 **same outgassing flux that supplies CO2**, debited from the **mantle volatile stock** and credited
 as a **transient atmospheric reduced-gas reservoir**; their reaction with O2 then **debits both
 stoichiometrically** and credits the oxidized product into the oxidized-mineral stock, closing the
-pair. The oxidized-mineral stock is **not fed by biogenic O2 alone**: the **abiotic oxidant left
-behind by hydrogen escape** has the same reservoir to land in. When the solvent is photolysed and its
-hydrogen fraction escapes to space — ordinary water photolysis on any world, and the wholesale
+pair. The oxidized-mineral stock is **not fed by biogenic O2 alone**: the **abiotic residue left
+behind by hydrogen escape** has a reservoir to land in. The whole ledger is kept in **redox /
+electron-equivalents** so the books close whatever the solvent is. When the solvent is photolysed and
+its hydrogen fraction escapes to space — ordinary water photolysis on any world, and the wholesale
 runaway-steam-atmosphere path where the boiled solvent is dissociated by XUV (see Climate) — the
-**heavier oxidant left behind is credited to the oxidized-mineral stock, paired against the
-solvent-hydrogen debited to the escape sink**. The O2/redox books therefore close as a **redox
-balance — solvent-hydrogen escape against an oxidized-mineral credit** — not merely on the biogenic
-arm: the boiled-world and pre-biotic abiotic-oxidation paths balance exactly, with the oxidant
-accounted rather than vanishing, just as the biogenic path does. On a **mobile-lid**
+abiotic credit is **the photolysed solvent's oxidant-per-H stoichiometry**: **positive for water**,
+where the heavier oxidant left behind is credited to the oxidized-mineral stock, paired against the
+solvent-hydrogen debited to the escape sink; and **zero for reducing solvents (CH4, NH3)**, where
+H-escape instead leaves a **reduced residue** that credits the **reduced-gas ledger**, not the
+oxidized-mineral stock, paired against the same escape debit. Either way the electron-equivalent books
+balance. The redox books therefore close as a **balance — solvent-hydrogen escape against the
+stoichiometric oxidized-mineral or reduced-gas credit** — not merely on the biogenic
+arm: the water, reducing-solvent, boiled-world, and pre-biotic abiotic paths balance exactly, with the
+residue accounted rather than vanishing, just as the biogenic path does. On a **mobile-lid**
 world subduction then carries that oxidized crust into the mantle, a slow **return path** that can
 release the bound oxygen over deep time; on a **stagnant-lid** world that return is zero and the
 oxidized-mineral stock only grows. That standing O2 then **gates aerobic metabolism and the larger
@@ -910,13 +921,15 @@ body-energy budgets it permits** (read by Life and by the body/metabolism envelo
 Senses and minds), feeds the **ozone column that shields surface UV** once it accumulates (the
 oxygenation-as-UV-shield transition Climate reads into the surface radiation dose — see Climate, air,
 and ocean), and stands as a **biosignature** the air carries. The O2 reservoir set is thus
-mass-closed: credited by net burial-coupled production **and by the abiotic oxidant paired with
-solvent-hydrogen escape**, moved by its oxidative sinks into the oxidized-mineral stock (and partly
-returned by subduction on a mobile-lid world), with escape to space the only terminal sink, so
-**total oxidant across the atmospheric O2 stock, the transient reduced-gas stock, and the per-cell
-oxidized-mineral stock — credited by biogenic production and by abiotic photolytic oxidation, minus
-cumulative escape, plus exogenous delivery — is invariant on the global sum**, the redox ledger
-closing on the biogenic, the boiled-world, and the pre-biotic paths alike.
+mass-closed: credited by net burial-coupled production **and by the abiotic residue (oxidant or
+reduced gas, per the solvent's oxidant-per-H stoichiometry) paired with solvent-hydrogen escape**,
+moved by its oxidative sinks into the oxidized-mineral stock (and partly returned by subduction on a
+mobile-lid world), with escape to space the only terminal sink, so **total redox in
+electron-equivalents across the atmospheric O2 stock, the transient reduced-gas stock, and the per-cell
+oxidized-mineral stock — credited by biogenic production and by abiotic photolysis (positive for water,
+zero-oxidant / reduced-gas for reducing solvents), minus cumulative escape, plus exogenous delivery —
+is invariant on the global sum**, the redox ledger closing on the water, reducing-solvent, boiled, and
+pre-biotic paths alike.
 
 Nitrogen runs its own mass-closed loop with the same discipline but different fluxes: it sits
 mostly in an **atmospheric stock**, is **fixed into the per-cell crustal and biological stock**
@@ -944,7 +957,12 @@ carbon reservoir**. The albedo and weathering perturbation is not left as a free
 the dust and ejecta loft a **transient atmospheric dust/ejecta aerosol stock**, credited at impact
 and then **debited by settling and washout into the per-cell crustal stock over a settling timescale
 derived from the column depth and gravity**, so the cooling interval closes by mass rather than
-being a tuned parameter. Impacts are also the channel
+being a tuned parameter. The impactor's **kinetic and thermal energy** is accounted on the same
+footing as its volatiles, now that interior-thermal energy is a conserved reservoir: the delivery
+machinery carries a **paired energy credit from the declared external kinetic-energy source** — into
+the **interior thermal-energy reservoir** for the buried fraction and into a **transient surface-heat
+term** for the rest — so an impact warms the world by debiting an external source rather than creating
+heat (see Conservation & contingency). Impacts are also the channel
 through which the **bounded exogenous volatile delivery** of Conservation & contingency physically
 arrives: an infalling body carries a seeded, deterministic fraction of volatiles from outside the
 system, credited **species by species into the named reservoirs** — water into the **solvent
@@ -1122,7 +1140,11 @@ pre-summed scalar field could not represent. The social engines deposit their de
 vectored field: war, famine, and persecution enter as **additional named terms**, each with its own
 trait weighting (see Civilizations), exactly as the catastrophe term does, and only the sum debits the
 **single conserved population reservoir** — so the reservoir remains the single owner and sink of all
-death in the world while the surviving distribution still reflects *which* terms did the killing. **Disease itself is owned
+death in the world while the surviving distribution still reflects *which* terms did the killing. The
+**conserved population invariant is the sum over all lineage-slot reservoirs in the cell** (the fixed-K
+lineage-slot array below), not a single scalar stock: "single owner and sink" means **Life is the sole
+engine that debits those slot reservoirs**, reconciling the conservation statement with the per-slot
+model. **Disease itself is owned
 here, in Life, and computed once**: the civilization engine that treats plague as a collapse
 pressure only *reads* this engine's per-cell disease mortality and never advances disease of its
 own, mirroring how the surface radiation dose is produced by climate and read a second time by
@@ -1577,7 +1599,10 @@ stability-prizing one damping it), and **never writes the heritable fecundity Li
 belief does not inscribe itself into the genome. The belief-drift response is tied to **per-capita
 surplus**: a pronatal boom that erodes per-capita surplus **damps its own pronatalism** (the
 worldview drifts back as surplus falls), an explicit **stabilizer against a famine runaway** rather
-than an unbounded push. These are read from the previous step's committed belief state and act through
+than an unbounded push. Its **rate** is bounded as well as its amplitude: the surplus-driven worldview
+drift obeys the same **bounded leaky-accumulator / smooth-drift discipline (a max-fraction-per-step
+cap)** used elsewhere, so the stabilizer cannot itself overshoot into oscillation across the one-step
+lag. These are read from the previous step's committed belief state and act through
 the encounter bias and the **realized birth-inflow and other demographic terms Life already owns** —
 no new finer state — so "identity and belonging" is a stated driver of cooperation, conflict, and
 demography, not merely a label feeding the distance term. All of this is carried as **group-level population trait-frequencies** held as
@@ -1884,6 +1909,11 @@ The cross-age loop also carries a **correcting force, not only a lock-in pressur
 myth deposit, a **small fraction of the predecessor's accumulated anomaly pressure against
 myth-relevant relation-types is carried into the successor**, surviving as a low-dependence
 **"unease"** — a residual doubt attached to the inherited myth rather than a confirmed counter-account.
+The selector is **operational, not nominal**: "myth-relevant relation-types" are exactly the
+**relation-types of the nodes that were mythologized** — the same nodes the **breadth × severity
+threshold** flagged for myth-survival above — so **which doubts ride along is determined by which myths
+are inherited**, anomaly pressure indexed by the relation-types of the surviving myth-nodes and no
+others.
 This mirrors, across ages, the intra-civ **entrenchment-decay** that runs proportional to standing
 anomaly pressure (see The science): where the within-civ anomaly counter-force otherwise **resets to
 zero on collapse**, this inherited unease keeps a fraction of it alive, so the cross-age loop is not a
