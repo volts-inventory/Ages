@@ -67,7 +67,12 @@ in inputs crossing thresholds; a prior that quietly concentrates a deciding quan
 side of a boundary is a defect (see Keep the full range reachable). "Sampling" is a purely
 deterministic expansion: the seed addresses each primitive at a fixed coordinate, the named
 distributions and their parameters are versioned constants, and the same seed yields the
-same world every time — quantile-addressing a fixed distribution, never live randomness.
+same world every time — quantile-addressing a fixed distribution, never live randomness. The
+**seed→prior quantile-inversion path itself — the inverse-CDF, `erfinv`, `log`, and any iterative
+root-finder it uses — runs under the same pinned-libm and floating-point discipline as the step
+kernel** (see How it's modeled: determinism scope), and any iterative inverse-CDF uses a **fixed
+iteration count, never a tolerance-based loop** whose iteration count could vary across builds, so the
+expansion is bit-reproducible within the doc's determinism scope just as the step kernel is.
 
 The world's decisive forks are not hard pass/fail thresholds but **soft, time-integrated
 hazards** (see Life, Keep the full range reachable). A hazard widens across a band around the
@@ -161,32 +166,56 @@ preserves both the fine-resolution timing of the event and the determinism of th
 bounding times are themselves deterministic functions of committed state.
 
 All randomness is drawn from a **stateless, coordinate-addressed generator** — there is no shared
-global mutable RNG stream. Every draw is a pure function of an address tuple: the seed, the
-**draw-schema version**, the tick and sub-step, the engine, the cell or civilization, and a
-purpose-tag. The "version" in this tuple is specifically a **draw-schema version** — a small integer
-bumped only when a draw is **added, removed, or repurposed across an engine boundary** — and it is
-**distinct from the record header's version/build/platform fingerprint** (which scopes per-build
-determinism, see What you get out of it): both are carried in the header and both are independently
-frozen before a golden-seed baseline, while changing a constant's *value* changes neither. Because
-each draw is addressed by *where and why* it is needed rather than by *how many draws preceded it*,
-**adding, removing, or reordering a draw in one engine perturbs no other engine's values**. This is the natural
-completion of read-old/write-new extended to randomness, robust to the system's own evolution.
+global mutable RNG stream. Every draw is a pure function of an **address struct with pinned field
+widths**: the seed, the **draw-schema version**, the macro-tick, a **hierarchical sub-step
+coordinate** (below), the engine, **separate non-overlapping coordinate fields for cell-index and
+civilization-index** (never a shared "cell-or-civ" slot), and a purpose-tag. The struct's keyspace
+is **collision-free by construction** — each axis occupies its own field width wide enough for its
+domain, and the address is fed to a **counter-based hash (Threefry/Philox-class)** so the exact field
+packing is irrelevant to stream independence. The **sub-step coordinate is hierarchical and addressed
+by the sub-step's sim-time fraction within the macro-step** — a schedule-invariant quantity — **never
+by ordinal index**, so the epoch classifier's dynamic changes to the sub-step count do not re-index
+draws and couple the RNG stream to the schedule; the slow/macro-tier draws and Geology's two
+sub-components (interior-tier and surface-tier) each carry a **distinct reserved sentinel coordinate**
+so they cannot alias a fast-tier sub-step-0 draw. The "version" in this tuple is specifically a
+**draw-schema version** — a small integer bumped only when a draw is **added, removed, or repurposed
+across an engine boundary** — and it is **distinct from the record header's version/build/platform
+fingerprint** (which scopes per-build determinism, see What you get out of it) and **distinct again
+from the constants-content fingerprint** (a hash over the canonical serialization of the
+run-determining constants table *values* — see What you get out of it). All three non-seed identity
+axes are carried in the header and independently frozen before a golden-seed baseline; **changing a
+draw's schema bumps the draw-schema version, changing a constant's value bumps the constants-content
+fingerprint, and changing the binary or machine class bumps the build fingerprint** — each
+perturbation keyed to exactly one axis. Because each draw is addressed by *where and why* it is needed
+rather than by *how many draws preceded it*, **adding, removing, or reordering a draw in one engine
+perturbs no other engine's values**. This is the natural completion of read-old/write-new extended to
+randomness, robust to the system's own evolution.
 Finally, because floating-point addition is non-associative, **every reduction and every cross-cell,
 cross-population, or cross-candidate loop iterates in a fixed, stated canonical order, and every tie
 breaks on a stable index**: cell loops and global sums in canonical cell-index order, neighbor and
 flux loops in a fixed neighbor order, horizontal gene transfer and knowledge or belief spread in a
 stable population order, multi-civilization and institution iteration in stable index and category
-order, and hypothesis-search candidate enumeration and score ties on a stable candidate index. Any
-parallelism uses deterministic partitioning with a fixed-order or order-independent reduction so the
-result matches the serial canonical order.
+order, and hypothesis-search candidate enumeration and score ties on a stable candidate index. Every
+conserved-reservoir reduction in particular uses a **mandated fixed reduction tree with a
+compensated (Kahan-class) accumulator** — never a naive sequential running sum — so its rounding
+error grows like log2(N_cells) rather than N_cells and is the same regardless of how the work is
+partitioned; **integer / fixed-point accumulation, under which the reduction is exact, is the
+recommended representation for conserved reservoirs** and makes the closure tolerance below degenerate
+to an equality. Any parallelism uses deterministic partitioning with this same fixed-order or
+order-independent reduction so the result matches the serial canonical order bit-for-bit.
 
 Together these give the load-bearing property: **the same seed and constants produce the same
 history**, independent of how any one engine is implemented, because every input is read at a defined
 point in a defined order. That guarantee is **scoped per build, platform, and version**: same binary,
 same machine class, same version of the math and constants yields a bit-identical history given the
-ordering pins above. Absolute cross-machine bit-identity is *not* promised — compilers, optimization
-levels, instruction sets, and math-library rounding differ by a unit in the last place, and a chaotic
-deep-time simulation amplifies that into a different story. Holding all durable state in fixed-point
+ordering pins above. Part of that scope is a **pinned math library**: every transcendental the model
+evaluates — `exp`, `expm1`, `log`, `log1p`, `pow`, the trigonometric functions, `erf`/`erfinv`, and
+the others the step kernel and the seed→prior inversion use — is taken from a single versioned libm,
+since libm rounding in the last place differs between implementations and a chaotic deep-time
+simulation amplifies that into a different story. Absolute cross-machine bit-identity is *not*
+promised — compilers, optimization levels, instruction sets, and math-library rounding differ by a
+unit in the last place, and that amplification is exactly why the libm is pinned within the scope
+rather than assumed uniform across it. Holding all durable state in fixed-point
 and using floating point only as transient intermediates would buy true cross-machine portability, at
 a large engineering cost; it is named here only as an escape hatch should such portability ever be
 required, and is not adopted now. Each upper-half engine section below reads previous-step committed
@@ -239,9 +268,15 @@ the **soft-hazard integrals** (abiogenesis, complexity, focal-lineage, and mind-
 accumulated over alive-time — see Life and Senses and minds), and the **standing-relations**
 accumulator between civilization pairs (see Civilizations) are each integrated over the step interval
 by the **same paired, closed-form discipline** as a conserved flux, including the slow drain term.
-That closed form is stated, not left to the implementer: a leaky accumulator with drain rate λ and a
-source rate held at its committed value r̄ over the step advances by **A(t+Δt) = A(t)·exp(−λΔt) +
-r̄·(1−exp(−λΔt))/λ**, the exact integral over the interval — **first-order Euler stepping is
+That closed form is stated, not left to the implementer, and stated in the numerically safe algebraic
+form rather than the naive one: a leaky accumulator with drain rate λ and a source rate held at its
+committed value r̄ over the step advances by **A(t+Δt) = A(t)·exp(−λΔt) + r̄·(−expm1(−λΔt))/λ**, the
+exact integral over the interval. The source term is written with **`expm1`, not the algebraically
+equal `(1−exp(−λΔt))`**, because the latter suffers **catastrophic cancellation as λΔt→0** (the common
+slow-drain regime) and the lost ULPs are **libm-dependent — a determinism hazard, not merely an
+accuracy one**. Below a **versioned λΔt threshold** the source term degrades smoothly to the series
+**r̄·Δt·(1 − λΔt/2 + (λΔt)²/6)**, which carries cleanly to the λ=0 limit **A + r̄·Δt**, so the same
+expression is well-conditioned across the whole range of drain rates. **First-order Euler stepping is
 explicitly inadmissible**, since it would make the accumulated value depend on the step subdivision
 and silently break step-size invariance. Their accumulated value over a span is therefore **invariant
 to how that span is subdivided** — one
@@ -255,21 +290,51 @@ its tipping band is shrunk or bisected until the crossing lands on a step bounda
 subdividing the interval cannot change the accumulated total, the crossing time and the crossing
 answer are both **schedule-independent** rather than artifacts of how finely the world happened to be
 stepped. The
-real hazard of a coarse step is overshoot, not leakage: a **step-admissibility condition** forbids
-any integrated draw from pulling a reservoir, cohort, or stock below zero or jumping a stated
-tipping threshold, and such a condition deterministically **shrinks the step rather than clamping
-state**. The **documented-tolerance check is therefore a read-only validation assertion** — it
-verifies the canonically-ordered global sum closed to within a **quantified floating-point tolerance**
-and may never clamp, rescale, or redistribute a residual, since any such correction would make state
-depend on summation order and silently reintroduce order-dependence. The tolerance is stated per
-reservoir as **ε_tol = ε · N_cells · N_sub · |R_max|**, where ε is the f64 machine epsilon (~2.2×10⁻¹⁶),
-N_cells and N_sub are the grid cell count and sub-step count over the step, and R_max is a versioned
-per-reservoir maximum magnitude; a residual **beyond that bound is an off-book mutation and fails the
-run** rather than being clamped away. This global-sum
-discipline extends to the social layer: when a civilization loses people to war, famine, plague,
-or persecution, that loss is a real subtraction from the one conserved population reservoir, not a
-separate narrative ledger (see Life and Civilizations); the social engines may move and remove
-population only through named demographic terms, never off-book.
+real hazard of a coarse step is overshoot, not leakage. **Positivity is held two distinct ways, and
+the distinction is load-bearing.** Quantities that are **positive by construction** — multiplicative
+ratios and the exp-decay accumulators above — cannot go negative however the step is chosen and need
+no guard. Quantities that are only **positive by admissibility** — a logistic population against a
+moving carrying capacity K, and a reservoir drained by **summed** mortality or flux sinks — stay
+positive only if the step is short enough, so the scheduler must honor **explicit step-admissibility
+triggers** that deterministically **shrink the step rather than clamp state**: (i) an **`rΔt` ceiling
+for every logistic / growth term**, well below 2 so the step never reaches the period-doubling or
+negative-excursion regime; (ii) an **"integrated sink exceeds standing stock" check on the population
+reservoir's total mortality** — the sum of all named mortality terms over the step may not exceed the
+cohort's standing stock — mirroring the flux-overshoot check that forbids any integrated draw from
+pulling a reservoir, cohort, or stock below zero or jumping a stated tipping threshold. Step-shrink
+cannot be allowed to deadlock against the step-floor: a **depletion-terminal rule** governs the
+asymptote. When a reservoir falls below a versioned **ε_depletion · R_max**, it is declared
+**EXHAUSTED** by a **deterministic paired transfer of its residual to a named terminal sink** (so the
+global sum still closes), rather than chasing the asymptote with sub-floor steps. If the admissible
+step computed by the triggers above would fall **below the step-floor, the transition taken is the
+exhaustion transition — never a clamp**: the reservoir is retired to its terminal sink at the floor
+rather than the state being silently corrected.
+
+The **documented-tolerance check is therefore a read-only validation assertion** — it verifies the
+canonically-ordered global sum closed to within a **quantified floating-point tolerance** and may
+never clamp, rescale, or redistribute a residual, since any such correction would make state depend on
+summation order and silently reintroduce order-dependence. The bound is **derived from the mandated
+reduction, not from naive sequential summation**: because every reservoir sum uses the mandated
+fixed reduction tree / compensated (Kahan-class) accumulator (see How it's modeled), the per-committed-
+transition tolerance is **ε_tol = ε · log2(N_cells) · Σ|arms|**, where ε is the f64 machine epsilon
+(~2.2×10⁻¹⁶), the **log2(N_cells)** factor is the compensated/tree-reduction error growth (not the
+N_cells of naive summation), and **Σ|arms| is the sum of the absolute magnitudes of the reservoir's
+contributing arms** — not a single per-reservoir |R_max|, so a near-cancelling invariant such as the
+O2 redox ledger is bounded by the true magnitude of its terms rather than by a net that hides them.
+The check is applied **per committed transition**, so **N_sub does not enter as a multiplier**: a
+sub-step is its own committed transition checked on its own. Only a genuinely **cross-step cumulative
+invariant** — if any is checked across many steps — carries its own tolerance, scaled by
+**√(N_steps)** for the random-walk growth of independent rounding, and is named as such where it is
+used. A residual **beyond the applicable bound is an off-book mutation and fails the run** rather than
+being clamped away. The honest route to making this bound tight — and to making it **thread-count- and
+schedule-invariant** — is **integer / fixed-point accumulation for the conserved reservoirs**, under
+which closure is **exact** (zero residual) rather than tolerance-bounded; it is the recommended
+representation for every conserved reservoir for exactly that reason, and where it is adopted the
+tolerance check degenerates to an equality. This global-sum discipline extends to the social layer:
+when a civilization loses people to war, famine, plague, or persecution, that loss is a real
+subtraction from the one conserved population reservoir, not a separate narrative ledger (see Life and
+Civilizations); the social engines may move and remove population only through named demographic
+terms, never off-book.
 
 The world's **load-bearing feedbacks are contingent, not guaranteed**. The climate
 thermostat that buffers temperature, the magnetic dynamo that shields the atmosphere, and
