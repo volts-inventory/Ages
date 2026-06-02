@@ -216,7 +216,7 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
                              (ordinary water photolysis + the wholesale RUNAWAY-STEAM-ATMOSPHERE path
                              where the boiled solvent is XUV-dissociated — see Climate→Climate) is
                              CREDITED to the oxidized-mineral stock, PAIRED against the solvent-
-                             hydrogen DEBITED to the escape sink — this the water/oxidizing case; a
+                             hydrogen DEBITED to the escape sink — this is the water/oxidizing case; a
                              REDUCING solvent (CH4/NH3) yields ZERO oxidant on H-escape and instead
                              leaves a REDUCED RESIDUE crediting the reduced-gas ledger (the solvent's
                              oxidant-per-H stoichiometry, in redox/electron-equivalents). OXYGENATION transition →
