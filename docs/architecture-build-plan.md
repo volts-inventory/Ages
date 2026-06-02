@@ -106,7 +106,10 @@ Load-bearing properties of this shape, each tied to the spec:
   admissibility, and schema failures are returned values, not side effects** — they never `panic!`,
   never log, never `eprintln`. **Logging inside engines is forbidden**: any diagnostic an engine
   wants to surface is routed through a **returned structured diagnostic channel** that the edge
-  consumes (which is also where the kernel emits `RunAborted` carrying the cause — see
+  consumes. **Conservation-residual and admissibility-exhaustion failures are returned `StepError`
+  values** that the **edge** renders to a `RunAborted` beat; a **panic-unwind `RunAborted`** is
+  emitted by the **edge's `catch_unwind` boundary** (never by the pure kernel) and is **best-effort**
+  — if the panic prevents the flush, the consumer falls back to a truncated-stream banner (see
   ../REQUIREMENTS.md, 'What you get out of it — the record and its tellings'). This is what makes
   "the same seed and constants produce the same history" (see ../REQUIREMENTS.md, 'How it's modeled
   — scope & granularity') a property of a function rather than a hope, and it is what lets
@@ -225,8 +228,8 @@ state), and its **key risks**.
 
 | # | Engine | Rate class | Responsibility | Owns (quantity) | Inputs (prev committed) | Key risks |
 |---|---|---|---|---|---|---|
-| 1 | **Star** | slow | Stellar evolution; per-cell time-varying insolation; XUV; spin-orbit resonance; sky phenomena | Insolation flux, XUV, luminosity, spectral band | stellar mass, orbit, eccentricity, tick | Resonance continuum must stay reachable, not snap to 1:1 or fast |
-| 2 | **Interior** | slow | Heat budget (radiogenic+primordial+tidal − loss); tectonic regime fork; dynamo strength | Mantle temperature, tectonic regime, dynamo field | heat endowment, tidal heating, regime (self-feedback) | Bistable fork must keep both basins; regime-dependent loss feeds the temp that selects it |
+| 1 | **Star** | slow | Stellar evolution; per-cell time-varying insolation; XUV; spin-orbit resonance; sky phenomena | Insolation flux, XUV, luminosity, spectral band; the **orbital-and-spin energy reservoir** (source of tidal dissipation, debited by Interior's paired transfer) | stellar mass, orbit, eccentricity, tick | Resonance continuum must stay reachable, not snap to 1:1 or fast |
+| 2 | **Interior** | slow | Heat budget (radiogenic+primordial+tidal − loss); tectonic regime fork; dynamo strength; **executes the once-per-macro-step Interior-owned paired transfer** debiting the Star-owned orbital/spin-energy reservoir and crediting the interior-thermal reservoir (evaluated from prior-committed state) | Mantle temperature, tectonic regime, dynamo field | heat endowment, prior-committed orbital/spin energy (tidal heating), regime (self-feedback) | Bistable fork must keep both basins; regime-dependent loss feeds the temp that selects it |
 | 3 | **Climate** | intermediate | Greenhouse from composition; solvent heat transport; per-cell surface radiation dose; runaway/snowball tipping | Per-cell temperature, atmospheric column, radiation dose | insolation, XUV, dynamo, carbon/N stocks, solvent | Stiff tipping must land on a step boundary; thermostat is contingent and may stall |
 | 4 | **Geology** | slow (deep volatiles) / intermediate (surface) | Erosion/weathering/sediment transport; per-cell minerals + nutrient stock; carbon/N loop; impacts & LIPs | Per-cell mineral & nutrient stocks; crustal carbon | tectonic regime, climate, escape sink | Conservative transport must close; LIP/impact pulses must be paired fluxes |
 | 5 | **Life** | fast | Cohort demography; GPP & trophic cap; reproductive traits; dispersal; disease; abiogenesis & complexity & focal-lineage soft hazards; mortality field (sole owner of all death) | Per-cell population/cohort reservoir; trait-frequencies; the one mortality field | insolation, climate, nutrient, radiation dose, gravity, surplus | Trait space must be fixed-dimension (bounded); soft hazards + leaky accumulators must produce boom-bust, not smooth climb |
@@ -236,7 +239,7 @@ state), and its **key risks**.
 | 9 | **Civilizations** | fast | Surplus-triggered emergence; territory/influence flux; trade-vs-war; fracture/collapse/succession; deposits social deaths into Life's mortality field | Per-cell influence/control stock; cohesion/complexity aggregates | surplus (Life), belief distance, disease & disaster (read, not re-run) | No private death ledger; multi-civ resolution in stable index + stable cell order |
 | 10 | **Technology** | fast | Capability = (knowledge subgraph × manipulator capability × per-cell resources); resource draw-down, emissions, land-use as conservative fluxes; experiment gating | Capability state; tech-driven fluxes | knowledge graph, manipulator capability, minerals/nutrients | "No single ladder" must be mechanized by the graph, not authored as a menu |
 | 11 | **Knowledge** | fast | Inheritance partition on collapse (survive/corrupt/myth) by breadth × dependence × severity; inheritance deposit; myth → successor worldview | The fossilized fraction of the model stock; deposits | knowledge graph, collapse-time state | Partition must be a deterministic function of stated collapse state |
-| 12 | **Record** | — | Emit the **in-memory** canonical event/keyframe value from the committed transition (on-disk persistence is an edge concern, not this engine) | The in-memory event/keyframe stream value | the committed state transition + events | Must stay event/keyframe-sparse over deep time (see ../REQUIREMENTS.md, 'What you get out of it — the record and its tellings') |
+| 12 | **Record** | — | Emit the **in-memory** canonical event/keyframe value from the committed transition (on-disk persistence is an edge concern, not this engine); emit the **after-the-fact development-"character"/archetype label value** computed over the discovered subgraph + realized history into the record (per REQUIREMENTS-TUI N-9a) so renderers print it verbatim | The in-memory event/keyframe stream value; the core-emitted development-character/archetype label field | the committed state transition + events | Must stay event/keyframe-sparse over deep time (see ../REQUIREMENTS.md, 'What you get out of it — the record and its tellings') |
 
 **Geology runs at two rate classes as one engine.** The spec clocks deep volatile reservoirs as
 slow but the geological surface as intermediate, so Geology is split into (a) a **deep-volatile
@@ -253,7 +256,7 @@ annotates Geology "(slow: deep volatiles / intermediate: surface)".
 |---|---|---|---|---|
 | **Record writer / format** (edge) | Canonical, lossless, event/keyframe-based store; header carries seed + all constants + fingerprints; the **edge writer** serializes engine 12's in-memory value to NDJSON and applies backpressure (on-disk persistence is the edge's job, not the kernel's) | The on-disk canonical product | engine 12's in-memory event/keyframe value | Must be lossless enough to re-render every telling without re-running |
 | **Outcome-class classifier** (P0/P1) | Trivial pure reader over the record that maps a finished run to its **outcome class** (dead/frozen/boiled/microbial/complex-without-minds/each extreme/each mind type) — the only "renderer" the early census harness needs | nothing (read-only) | the record | Class boundaries must be deterministic functions of recorded state, not display heuristics |
-| **Tellings** (history / live / prose, P4) | Pure, deterministic views over the record; prose from templates + grammars; development-character naming as a template over the discovered subgraph | nothing (read-only views) | the record | Re-render must be order-fixed and LLM-free |
+| **Tellings** (history / live / prose, P4) | Pure, deterministic views over the record; prose from templates + grammars; print the **core-emitted development-character/archetype label verbatim** (renderers never classify the subgraph themselves, per REQUIREMENTS-TUI N-9a) | nothing (read-only views) | the record | Re-render must be order-fixed and LLM-free |
 | **CLI** | Terminal-only entry: seed in, run / reproduce / re-render, watch live view | nothing | header, record | Must keep all I/O at the edge of the pure kernel |
 | **Outcome-census ensemble harness** | Build-time **first-class build item** (own effort): run a large seed ensemble, measure realized outcome distribution via the classifier, tune gate sensitivities + prior spreads as versioned constants, freeze; standing acceptance test | The versioned constants table (build-time only) | many seed-addressed runs | **Highest uncertainty**: convergence of the joint conditional fit, or an **empty feasible region** (§5) |
 | **Science known-law oracle harness** | Build-time **first-class build item** (own effort): the language-agnostic synthetic known-law oracle worlds that validate the science search's recovery behavior and stand as its regression test (§5.1.1) | the planted-law worlds + out-of-gate comparators | synthetic worlds | Must stay language-agnostic so it outlives the retired prototype |
@@ -467,8 +470,10 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
 ### P4 — Tellings (history-with-maps / live view / prose)
 
 - **Delivers:** the **three tellings** as pure views over the record — written history with maps
-  and a highlight reel, the live view, and the template-and-grammar prose telling (including the
-  after-the-fact development-character naming over the discovered subgraph). (The trivial
+  and a highlight reel, the live view, and the template-and-grammar prose telling. The
+  after-the-fact development-character/archetype label is **not** computed by the renderer: it is a
+  **core-emitted record field** (engine 12 / its upstream committed output, per REQUIREMENTS-TUI
+  N-9a) that the tellings print **verbatim**. (The trivial
   record→outcome-class classifier the census harness consumes already shipped in P0/P1; only these
   three tellings wait for P4.)
 - **Verified by:** (a) **re-render** is byte-identical across runs and carries no FP-chaos
@@ -477,7 +482,10 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
   re-render of old records working; (b) **reproduce vs. re-render** cross-check: re-running from the
   **full header** (draw-schema version + constants-content fingerprint + build/platform fingerprint)
   on the same build yields a record bit-identical to the stored one, and both produce the identical
-  tellings; (c) no LLM/network dependency anywhere in the renderer path.
+  tellings; (c) no LLM/network dependency anywhere in the renderer path; (d) the
+  **development-character/archetype label is read verbatim from the core-emitted record field** —
+  asserted by the absence of any renderer-side subgraph classifier and by an unrecognized label
+  still printing verbatim (REQUIREMENTS-TUI N-9a / D-4(a)).
 - **Why here:** tellings consume the record produced by P1–P3; they need real histories to render,
   but they do not block the engines, so they sit after the simulation is complete.
 
@@ -773,12 +781,16 @@ derivation are genuine fixed-point work, not a mechanical type-swap.
   **fixed-capacity arena**: a **fixed-size node array** (length = the versioned live-hypothesis cap
   H) plus a **fixed-size edge array**, with **every reference a small integer index into those
   arrays, never a pointer** — so the graph is determinism- and serialization-safe by construction.
-  Eviction at the cap **overwrites the lowest-scoring eligible leaf slot in stable (canonical-node)
-  order**, and is **dependency-protected** per the spec — a node with live descendants or an in-use
+  Eviction at the cap **overwrites the lowest-scoring eligible leaf slot**, with **score ties broken
+  on the same canonical content-key tuple used for candidate enumeration** (the sorted per-channel
+  `(sense-id, phenomenon-id)` keys, then `relation-type-id`) — **not** a separate node-index order —
+  and is **dependency-protected** per the spec — a node with live descendants or an in-use
   published derived channel is ineligible — so H must be at least the longest dependency chain plus
-  a working-frontier margin (a versioned constant). The **(grid-cells × civs × MAX_NODES) memory
-  product is a real sizing constraint** that bounds the practical grid×civ size of a run, and must
-  be budgeted, not discovered at scale.
+  a working-frontier margin (a versioned constant). The per-(cell, civ) footprint is the node array
+  **plus** the edge array **plus** the derived-channel slots this section names, so the
+  **(grid-cells × civs × (MAX_NODES + MAX_EDGES + MAX_DERIVED_CHANNELS)) memory product is a real
+  sizing constraint** (all three caps versioned) that bounds the practical grid×civ size of a run,
+  and must be budgeted, not discovered at scale.
 - **Biosphere lineage slots and trait axes as arenas (see ../REQUIREMENTS.md, 'Life').** By the same
   discipline, the per-cell biosphere is a **fixed-K array of lineage slots** (K a versioned cap;
   slot-split on speciation, least-distinct-pair merge when full), and each trait axis is a
