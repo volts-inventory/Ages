@@ -392,7 +392,8 @@ which closure is **exact** (zero residual) rather than tolerance-bounded; it is 
 representation for every conserved reservoir for exactly that reason, and where it is adopted the
 tolerance check degenerates to an equality. This global-sum discipline extends to the social layer:
 when a civilization loses people to war, famine, plague, or persecution, that loss is a real
-subtraction from the one conserved population reservoir, not a separate narrative ledger (see Life and
+subtraction from the conserved population invariant (the sum over the cell's lineage-slot reservoirs),
+not a separate narrative ledger (see Life and
 Civilizations); the social engines may move and remove population only through named demographic
 terms, never off-book.
 
