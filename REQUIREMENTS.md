@@ -31,6 +31,14 @@ across deep time. When a civilization collapses its figures are **retired from t
 preserved only as record and event entries, never as ongoing individual-tracked state — so their
 budget is reclaimed and a long run that sees many civilizations rise and fall still affords each its
 own figures rather than starving late ages or letting the cast swell across the whole history.
+Promotion when the global cast is full is **comparative, not first-come**: each figure carries a
+**significance** — a derived scalar over existing state — and a candidate whose significance exceeds
+the **lowest-significance live figure in an already-failing civilization** may trigger a
+**deterministic preemptive retirement** of that figure to make room. The **per-civ cap is reserved**
+so that a crowded epoch can never starve a live civilization below its guaranteed allotment: preemption
+draws only against figures above that floor. When a promotion is deferred rather than granted, the
+candidate's **significance score is emitted on the promotion-deferred event**, so the allocation is
+auditable from the record rather than silent.
 
 Demography is **cohort-based**: a population is described by its age structure and the flows
 between cohorts — births entering, survivors advancing, deaths leaving — rather than by any
@@ -151,7 +159,17 @@ stepping is admissible only across spans that are genuinely quiescent and near-l
 entities, no open catastrophe, no reservoir crossing a stated tipping threshold (runaway, snowball,
 dynamo shutoff, tectonic-regime flip) inside the step, and no integrated flux overshooting a
 reservoir; any of these forces the step to shrink so the crossing lands on a step boundary at fine
-resolution rather than being jumped. A coarse step is also forbidden from **enclosing the onset of a
+resolution rather than being jumped. A stiff tipping crossing is landed on a step boundary by a
+**two-stage rule** that reconciles the boundary requirement with the classifier's hysteresis-banded
+operation. **(1) A pre-shrink** triggered by the classifier's **outer hysteresis band** — a band
+that opens *before* the physical threshold, with margin — drops the world into the fine rate ahead of
+the crossing, so the threshold is approached only inside the fine regime; this outer/pre-shrink band
+is itself among the **versioned hysteresis constants** alongside the inner classifier bands.
+**(2) Within the fine regime**, the step is **bisected on the physical threshold** so the crossing
+lands exactly on a boundary. Bisection is invoked **only after** the pre-shrink has guaranteed a
+**monotone, single-crossing approach** within the (now fine) step: a non-monotone driver that could
+re-cross the threshold within one step is handled by widening the **pre-shrink margin** until the
+approach is monotone at the fine rate, never by asking bisection to resolve multiple crossings. A coarse step is also forbidden from **enclosing the onset of a
 discrete, state-dependent catastrophe** — an impact or large igneous province firing, or an epidemic
 crossing into onset — because such an event would otherwise fall in the interior of a span the
 quiescent fast-forward had already committed over, skipping the very transition the
@@ -253,14 +271,46 @@ leaves through escape, plus whatever exogenous delivery brings in — is invaria
 sum** (biotic burial, oxygen production, and oxidative weathering move quantity between named
 reservoirs, never create or destroy it; only escape is terminal — see Life, Geology and resources), each
 delivery a paired credit into the named reservoir from the declared external source exactly as
-each escape is a debit to the declared sink. Conservation is a hard
+each escape is a debit to the declared sink.
+
+Energy is conserved with the same discipline rather than carried as a free-floating owned scalar.
+Two energy reservoirs are named and balanced. The **interior thermal-energy reservoir** holds the
+planet's primordial heat plus the latent heat released by differentiation plus the accumulated
+radiogenic production, with **surface heat loss as its paired debit** and **tidal heating as a paired
+credit**; **mantle temperature is a stated function of that reservoir**, so the secular cooling that
+runs every world down — weakening tectonics, outgassing, and the dynamo — is **conserved by
+construction rather than asserted**, and the reservoir appears in the conservation-invariant list and
+the tolerance treatment below alongside the volatile reservoirs. The **orbital-and-spin energy
+reservoir** holds the world's orbital and rotational mechanical energy; **tidal heating is a paired
+transfer out of it into the interior thermal reservoir**, so the eccentricity damping and spin-toward-
+resonance evolution it drives are the depletion of a real stock, not a separate bookkeeping (see The
+star, The interior). Conservation is a hard
 constraint — nothing is created or destroyed except through a named source or sink, and a world
 can genuinely run out of what it needs. Conservation is **exact by construction**:
 each flux is a paired debit and credit of the *same* amount between two reservoirs or cells, so
 the global sum closes identically. Over a coarse macro-step a flux is **integrated over the
 longer interval** and the paired debit/credit uses that same integrated amount, so the balance
 holds exactly **regardless of step size**, just as it already holds regardless of how many cells
-the grid uses — step size joins cell count as a dimension the construction is invariant to. This
+the grid uses — step size joins cell count as a dimension the construction is invariant to.
+
+A flux whose paired debit and credit live on **different rate tiers** — the Geology deep-volatile
+slow tier against the Life/Climate fast tier for the O2/carbon and reduced-gas loops, where one arm
+sub-steps and the other advances once per macro-step — cannot be applied as two independent writes,
+since the fast arm's many sub-step debits and the slow arm's single credit would not be the same
+number and the pair would not close. Every such shared cross-tier reservoir is therefore declared
+**fine-tier owned**, and the cross-tier flux is a **deferred paired transfer**: the fast tier
+**accumulates the integrated amount it moved across all N_sub sub-steps**, and the slow-tier
+component applies the **bit-identical matching debit/credit at macro-step commit** so the pair closes
+exactly; equivalently, the slow component contributes only a **once-per-macro-step flux into the fine
+accumulator**, never a direct write to the shared reservoir. The cross-tier shared reservoirs are
+named: the **atmospheric carbon stock** (fast biotic burial/respiration against slow
+subduction/outgassing), the **biogenic O2 stock and its per-cell oxidized-mineral counterpart** (fast
+production against slow oxidative-weathering and subduction return), the **reduced-gas stock** (fast
+O2 consumption against slow outgassing supply), and the **deep mantle volatile/nitrogen stocks** (slow
+outgassing into the fast atmosphere). Each shared flux is assigned a **single integration interval** —
+the fine accumulator's — so no quantity is integrated twice on two clocks.
+
+This
 same step-size-independence is required of **every other accumulated-over-time quantity in the
 world, not the conserved reservoir fluxes alone**: the **leaky-accumulator gates** (the sustained-
 surplus accumulator that fills while surplus is present and drains slowly when it lapses — see Life),
@@ -413,7 +463,15 @@ beyond the star's luminosity evolution — a net brightening across the main seq
 preceded, on low-mass stars, by a luminous pre-main-sequence contraction phase that can dominate
 early atmospheric and volatile loss before the habitable zone even settles — and the carbon loop. The elements vary as a pure,
 bounded function of seed and elapsed sim-time — no new randomness — so the same world paces its
-ice ages the same way every run.
+ice ages the same way every run. Eccentricity is **not defined twice**: it is a slow secular
+**Milankovitch oscillation riding on top of a tidally-evolving mean**, not a second independent
+definition that overwrites the tidal one. The **mean eccentricity is the damped stock** driven by
+tidal dissipation (the orbital-and-spin energy reservoir bleeding into the interior — see The
+interior, Conservation & contingency), while the **seeded Milankovitch oscillator is a bounded
+oscillation about that drifting mean**; the same precedence governs obliquity and precession, whose
+secular means likewise evolve under the tidal and companion torques with the seeded pacemaker
+oscillating about them. Where eccentricity, obliquity, precession, and tidal damping are discussed
+together, this is the resolution: tidal evolution sets the mean, the pacemaker rides it.
 
 The **habitable zone is not a hard gate**. It drifts outward as the star brightens, and
 whether a particular world is habitable at a given moment is decided by the climate
@@ -435,10 +493,10 @@ interaction also feeds a **tidal-heating dissipation pathway** that delivers hea
 interior — a heat source independent of stellar luminosity and XUV (it does not care how brightly
 the star shines), though it is a function of stellar mass, orbital distance, and eccentricity, and
 it adds to the radiogenic and primordial sources rather than substituting for them. Like
-every other source in the world, this one draws on a finite reservoir and runs down: the heat
-is dissipated out of the **orbital and spin energy** that powers it, so tidal heating **damps
-the eccentricity and drives the spin toward resonance** as it works, draining the very orbital
-geometry that feeds it. Which resonance a world is captured into is itself a deterministic consequence of that
+every other source in the world, this one draws on a finite reservoir and runs down: tidal heating is
+a **paired transfer out of the orbital-and-spin energy reservoir into the interior thermal reservoir**
+(see Conservation & contingency), so it **damps the mean eccentricity and drives the spin toward
+resonance** as it works, draining the very orbital geometry that feeds it. Which resonance a world is captured into is itself a deterministic consequence of that
 dissipation rather than a free choice: it depends on the **eccentricity at the moment tidal
 spindown sweeps each commensurability** and on the world's **tidal quality factor Q** (derived
 from its composition and interior): higher eccentricity at the spindown sweep favors capture in a
@@ -448,11 +506,13 @@ accessible rather than spinning through it all the way to 1:1. The resonance is 
 crossing, from those primitives; subsequent tidal evolution then damps the eccentricity from
 within the captured resonance unless a third body re-pumps it. Unless a third body or a fresh
 resonance re-pumps that geometry, the
-tap circularizes the orbit and settles the spin, and the tidal heat wanes — the eccentricity
-and resonance state evolving as a deterministic consequence of the dissipation, in keeping
-with the conservation ethos that every world's heat sources deplete (see Conservation &
-contingency). The same slowly evolving eccentricity is one of the orbital elements the
-Milankovitch pacemaker above walks through deep time.
+tap circularizes the orbit and settles the spin, and the tidal heat wanes — the **mean**
+eccentricity and the resonance state evolving as a deterministic consequence of the dissipation, in
+keeping with the conservation ethos that every world's heat sources deplete (the heat is the paired
+transfer out of the orbital-and-spin energy reservoir into the interior thermal reservoir — see
+Conservation & contingency). This **tidally-evolving mean eccentricity is the stock**, and the
+Milankovitch pacemaker above is the **bounded oscillation riding on top of it**, not a competing
+definition: tidal dissipation drives the mean, the seeded pacemaker oscillates about it.
 
 Observable sky phenomena are part of the world, and they are the raw material later civilizations
 have to explain. The full set of witnessable sky phenomena the world already produces are real,
@@ -467,40 +527,52 @@ only insofar as the lineage has a sense modality that registers it (see The scie
 
 ## The interior and deep time
 
-Beneath the surface, the planet runs down. Its **internal heat budget — radiogenic decay
-plus primordial heat plus any tidal heating (a flux drawn from the orbital-and-spin energy
-reservoir, whose depletion damps eccentricity and drives spin toward resonance, as described
-above), minus surface heat loss** — declines
-over deep
-time (tidal heating can dominate and sustain the engine on close-in or high-eccentricity,
-Io-like worlds long after radiogenic heat wanes), and this decline is
+Beneath the surface, the planet runs down. The interior carries a closed **interior thermal-energy
+reservoir** (see Conservation & contingency): its stock is primordial heat plus the latent heat of
+differentiation plus accumulated radiogenic production, **credited** by ongoing radiogenic decay and
+by **tidal heating** (a paired transfer drawn from the orbital-and-spin energy reservoir, whose
+depletion damps the mean eccentricity and drives spin toward resonance, as described above) and
+**debited** by surface heat loss. **Mantle temperature is a function of that reservoir's stock**, so
+the net of these terms is the world's secular cooling — declining over deep time (tidal heating can
+dominate and sustain the engine on close-in or high-eccentricity, Io-like worlds long after
+radiogenic heat wanes) — and this decline, conserved by construction rather than asserted, is
 the **master driver** of tectonics, volcanism, outgassing, and the magnetic dynamo. As the
 interior cools, all of these weaken together. The rate at which the interior loses heat is itself
 **set by the tectonic regime and summed over crustal area**: a **mobile-lid** world sheds heat
 efficiently, its loss scaling with the rate of crust creation and recycling across cells, while a
-**stagnant-lid** world sheds heat slowly, conducting through a thick, motionless lid. Because this
-regime-dependent loss feeds back into the very mantle temperature that selects the regime, the
-tectonic fork is **self-reinforcing**, with **mobile-lid and stagnant-lid as the two stable poles**
-— once a world settles into mobile or stagnant behavior it tends to stay there, and deep-time
-cooling, waning outgassing, and dynamo decline all follow the regime the world locked into.
-Between those poles lies a third, transient regime — **episodic (overturn)**: periodic foundering
-and resurfacing without sustained plates, the mechanical home for LIP-class volcanic pulses on an
-otherwise stagnant world (see Geology and resources). Episodic behavior is intermediate rather
-than a stable basin: a world can traverse it — a hot stagnant lid building toward an overturn
-pulse, or a cooling world flickering before it locks — without it being a third permanent
-attractor alongside the two poles.
+**stagnant-lid** world sheds heat slowly, conducting through a thick, motionless lid. The regime is
+**not a committed discrete label that is merely biased**; it is governed by a **continuous order
+parameter — an effective lithospheric strength** that is a function of **mantle temperature, solvent
+loading, and sediment** (a hot, hydrated, sediment-loaded lithosphere is weak and yields plates; a
+cold, dry, bare one is strong and locks). **Mobile-lid and stagnant-lid are the two stable fixed
+points of that parameter**, and **episodic (overturn) is the transient** between them. Because the
+regime-dependent heat loss feeds the very mantle temperature that enters the order parameter, the
+fork is **self-reinforcing** — once the parameter settles toward a fixed point it tends to stay
+there, and deep-time cooling, waning outgassing, and dynamo decline all follow the pole the world
+relaxed into. The **separatrix** between the two basins is a named **calibration target** (its
+location in the strength parameter is a versioned constant tuned so both poles, and traversal across
+them, occur at honest rates — see Keep the full range reachable). Episodic overturn — periodic
+foundering and resurfacing without sustained plates, the mechanical home for LIP-class volcanic
+pulses on an otherwise stagnant world (see Geology and resources) — is the transient excursion as the
+parameter moves, never a third permanent attractor: a world can traverse it (a hot stagnant lid
+building toward an overturn pulse, a cooling world flickering before it locks) on its way between the
+two poles.
 
 The fork is not, however, decided purely from below. **Surface conditions feed back into which
 tectonic regime the world can hold**, read from the previous step's committed surface state in
 keeping with the read-old/write-new discipline (so this upward coupling carries the same
 one-step lag as the radiation-dose and disease couplings, never a same-step mutual dependence).
-The decisive surface input is the **presence and loading of the solvent**: a standing ocean
-hydrates and lubricates the lithosphere and is what lets plates stay mobile at all, while its
-mass and the sediment it carries bear on whether crust can subduct. A world that keeps a deep
-ocean is **biased toward the mobile-lid regime**; a world that **loses its solvent to escape**
-(a stated outcome — see Climate) loses that lubrication and is pushed toward, and can lock into,
-the **stagnant-lid regime**, where the carbon loop and resource cycles run down. So the interior
-remains the master driver, but the surface it produces can tip the very regime that drives it.
+The decisive surface input is the **presence and loading of the solvent**, which enters directly
+as a term in the effective-lithospheric-strength order parameter: a standing ocean hydrates and
+lubricates the lithosphere and is what lets plates stay mobile at all, while its mass and the
+sediment it carries bear on whether crust can subduct. A world that keeps a deep ocean holds its
+strength parameter in the **mobile-lid** basin; a world that **loses its solvent to escape** (a
+stated outcome — see Climate) loses that lubrication, and the solvent-loss term moves the strength
+parameter **deterministically across the separatrix into the stagnant-lid basin** — not merely
+biasing a committed regime but driving the continuous parameter over the fixed-point boundary — where
+the carbon loop and resource cycles run down. So the interior remains the master driver, but the
+surface it produces can carry the order parameter across the separatrix and so tip the very regime
+that drives it.
 
 The young planet undergoes **bulk differentiation**, separating into core, mantle, and crust
 and setting up the reservoirs that later geology draws on. From the heat budget follows the
@@ -575,7 +647,13 @@ Life, Tools). The largest dynamic modifier, though, is **cloud cover**: high-hum
 active-convection cells carry a higher cloud albedo that partially offsets greenhouse warming —
 a **negative feedback on a warming world** (more evaporation, more cloud, more reflection) and a
 positive one on a cooling one — folded into the same per-cell albedo state Climate owns rather
-than held as a separate quantity.
+than held as a separate quantity. This cloud-albedo cooling is a **bounded negative term that
+saturates**: cloud fraction cannot exceed a **versioned cloud-fraction ceiling**, so past a forcing
+the cloud-albedo offset stops growing while the water-vapor greenhouse (the positive feedback below)
+does not — which is precisely why, past that forcing, the **vapor feedback necessarily wins and the
+runaway threshold is reached** rather than being held off indefinitely by ever-more cloud. The
+composition of the two near the OLR knee is therefore stated, not left open: bounded, saturating
+cloud cooling against unbounded vapor warming.
 
 The atmosphere does not only set the greenhouse; its **summed gas reservoirs over the surface
 gravity set the per-cell atmospheric pressure** — pressure is the weight of the air column above
@@ -637,7 +715,16 @@ the **hydrological cycle is too weak to deliver significant runoff despite high 
 aridity, not just freezing, can stall the drawdown side **even where carbon remains** — and if the
 carbon loop runs down outright (most plainly on a stagnant-lid world where
 subducted carbon never returns) the thermostat simply has nothing left to work with and the
-feedback fails. It can also be overwhelmed.
+feedback fails. The continental, runoff-and-aridity-limited drawdown is **not the only arm**,
+though: the thermostat also carries a **seafloor / basalt-weathering CO2 drawdown arm**, distinct
+from the continental one and limited by different things. It is keyed to **ocean-floor area** (read
+from the land-ocean partition Climate already owns) and to **bottom-water temperature** rather than
+to runoff and aridity, and its weatherable basalt is **replenished by the crustal production rate**
+(debiting fresh crust, crediting weatherable seafloor). Because it does not need exposed continent or
+liquid runoff, this arm **carries the thermostat on a near-landless waterworld** — where the
+continental arm has almost no exposed silicate to work — so such worlds are **not all forced into
+runaway or snowball** but can hold a regulated climate, preserving that class of alive outcomes. It
+can also be overwhelmed.
 The two great failure modes must both be reachable at honest rates: a **runaway greenhouse** and
 a **global snowball** that freezes it over. The runaway turns on a second, amplifying feedback
 that is **tracked alongside the carbon greenhouse**: as the surface warms, more **solvent
@@ -681,10 +768,14 @@ into ice in a glaciation drops sea level and **exposes land**, while gaining or 
 land back to ocean. The crust beneath the ice also responds: the **lithosphere depresses under an
 ice load and rebounds after the melt** on a mantle-viscosity timescale, so coastlines during and
 after a glaciation reflect a **combined eustatic-and-isostatic signal** rather than sea-level change
-alone — the per-cell elevation carries the rebound as a **slowly relaxing offset**, read with the
-standard previous-step lag. That moving partition feeds back through several channels, all read from the
-previous step's committed state: it changes the **exposed silicate area** that drives weathering
-(and thus the thermostat — see Geology), it changes the **surface albedo** as cells switch
+alone — the per-cell elevation carries the rebound as a **closed-form leaky accumulator** (drain rate
+λ set by the mantle relaxation rate), advanced by the same numerically-safe paired discipline as the
+other accumulators in the world (see Conservation & contingency), **not a one-step-lagged read** of
+the load — so the offset is **step-rate-independent** rather than tracking how finely the glaciation
+happened to be stepped, and it is read with the standard previous-step lag. That moving partition feeds back through several channels, all read from the
+previous step's committed state: it changes the **exposed silicate area** that drives the
+continental weathering arm (together with the continental-area stock, not from sea level alone — see
+Geology), it changes the **surface albedo** as cells switch
 between the ocean, land, and ice baselines above, and it changes the **count of habitable cells**
 and the fraction where the solvent is actually liquid that gates life (see Life). So the solvent
 budget is not merely stored; reshaping it reshapes the surface that climate and life run on.
@@ -714,6 +805,16 @@ reflects, and sediments differently from a sterile one of the same geology.
 **Minerals and resources are held per cell**, distributed unevenly across the grid by the
 world's geological history, and made available or locked away by the tectonic regime. The
 resources a future biosphere or civilization can reach depend on where the geology put them.
+
+Geology also carries a slowly-growing **continental-area stock**, fed by the **felsic
+differentiation flux** that mobile-lid crust-creation drives — buoyant continental crust separating
+from the mantle and accreting over deep time — and **paired against the mantle/crust differentiation
+budget** so the continent grows by debiting that budget rather than appearing from nowhere. The
+**exposed-silicate area that drives the continental weathering arm is therefore a function of both
+continental growth and sea level**, `f(continental growth, sea level)`, not sea level alone: a young
+or low-differentiation world exposes little silicate however low its seas stand, while a mature
+continental world exposes much. (The seafloor-weathering arm above is keyed to ocean-floor area
+instead, so the two arms partition the surface between them — see Climate.)
 
 From this mineral and element inventory geology also maintains a **per-cell available-nutrient
 stock** — the limiting biological elements (such as nitrogen and phosphorus), drawn from the
@@ -782,7 +883,15 @@ rather than unbounded: the reduced species (H2, H2S and the like) are a stated f
 **same outgassing flux that supplies CO2**, debited from the **mantle volatile stock** and credited
 as a **transient atmospheric reduced-gas reservoir**; their reaction with O2 then **debits both
 stoichiometrically** and credits the oxidized product into the oxidized-mineral stock, closing the
-pair. On a **mobile-lid**
+pair. The oxidized-mineral stock is **not fed by biogenic O2 alone**: the **abiotic oxidant left
+behind by hydrogen escape** has the same reservoir to land in. When the solvent is photolysed and its
+hydrogen fraction escapes to space — ordinary water photolysis on any world, and the wholesale
+runaway-steam-atmosphere path where the boiled solvent is dissociated by XUV (see Climate) — the
+**heavier oxidant left behind is credited to the oxidized-mineral stock, paired against the
+solvent-hydrogen debited to the escape sink**. The O2/redox books therefore close as a **redox
+balance — solvent-hydrogen escape against an oxidized-mineral credit** — not merely on the biogenic
+arm: the boiled-world and pre-biotic abiotic-oxidation paths balance exactly, with the oxidant
+accounted rather than vanishing, just as the biogenic path does. On a **mobile-lid**
 world subduction then carries that oxidized crust into the mantle, a slow **return path** that can
 release the bound oxygen over deep time; on a **stagnant-lid** world that return is zero and the
 oxidized-mineral stock only grows. That standing O2 then **gates aerobic metabolism and the larger
@@ -790,11 +899,13 @@ body-energy budgets it permits** (read by Life and by the body/metabolism envelo
 Senses and minds), feeds the **ozone column that shields surface UV** once it accumulates (the
 oxygenation-as-UV-shield transition Climate reads into the surface radiation dose — see Climate, air,
 and ocean), and stands as a **biosignature** the air carries. The O2 reservoir set is thus
-mass-closed: credited by net burial-coupled production, moved by its oxidative sinks into the
-oxidized-mineral stock (and partly returned by subduction on a mobile-lid world), with escape to
-space the only terminal sink, so **total oxygen across the atmospheric stock, the transient
-reduced-gas stock, and the per-cell oxidized-mineral stock — minus cumulative escape, plus
-exogenous delivery — is invariant on the global sum**.
+mass-closed: credited by net burial-coupled production **and by the abiotic oxidant paired with
+solvent-hydrogen escape**, moved by its oxidative sinks into the oxidized-mineral stock (and partly
+returned by subduction on a mobile-lid world), with escape to space the only terminal sink, so
+**total oxidant across the atmospheric O2 stock, the transient reduced-gas stock, and the per-cell
+oxidized-mineral stock — credited by biogenic production and by abiotic photolytic oxidation, minus
+cumulative escape, plus exogenous delivery — is invariant on the global sum**, the redox ledger
+closing on the biogenic, the boiled-world, and the pre-biotic paths alike.
 
 Nitrogen runs its own mass-closed loop with the same discipline but different fluxes: it sits
 mostly in an **atmospheric stock**, is **fixed into the per-cell crustal and biological stock**
@@ -958,14 +1069,23 @@ and the available-nutrient stock — and organisms move between cells as fluxes.
 capacity is **density-dependent and S-shaped**: net growth slows as a cell fills, so a cell
 approaches its carrying capacity on a logistic curve rather than jumping to it instantly or
 climbing without bound. Nor is the climb smooth. **Disease is an explicit per-cell, density-
-dependent process**: the likelihood and severity of an epidemic **rise with population density** as
-crowding makes transmission easy, joined by a **frequency-dependent term proportional to prevalence**
-for contact and aerosol pathogens that persist in a dense core and spread along the dispersal links
-even as density falls — the balance between the density-dependent and frequency-dependent components
-being a **trait of the disease reservoir, not a free parameter** — and the disease **propagates
-across the same cell-to-cell
-dispersal links** that carry organisms, reading the same trait-frequencies — resistance, dispersal
-range, energy needs — that the catastrophe mortality field reads. Where a civilization exists it
+dependent process** carried as the **disease reservoir's own dynamical state** — an infected/recovered
+prevalence stock, not a memoryless function of current density — with a **recovery-and-immunity lag**:
+the infected stock builds, drains into a recovered/immune stock that **wanes back to susceptible only
+slowly**, and so the host-pathogen system **cycles endogenously** without any external forcing. Its
+likelihood and severity **rise with population density** as crowding makes transmission easy, joined
+by a **frequency-dependent term proportional to prevalence** for contact and aerosol pathogens that
+persist in a dense core and spread along the dispersal links even as density falls — the balance
+between the density-dependent and frequency-dependent components being a **trait of the disease
+reservoir, not a free parameter** — and the disease **propagates across the same cell-to-cell
+dispersal links** that carry organisms, reading the same trait-distributions — resistance, dispersal
+range, energy needs — that the catastrophe mortality term reads. Together with the **cohort
+maturation / residence lag** (the delayed density dependence by which births entering today only
+mature into competitors and breeders after the cohort-residence delay — see How it's modeled), this
+gives the biosphere **at least one structural, endogenous boom-bust oscillator**: host-pathogen
+cycles and maturation-lag overshoot arise from the dynamics themselves, so the required boom-bust
+non-monotonicity is **satisfiable on a quiescent, catastrophe-free world**, not only on one shaken by
+exogenous impacts and LIPs. Where a civilization exists it
 **feeds this process the conditions disease thrives on**: its **concentrated per-cell population
 density raises transmission**, and its **long-range contact and trade links open new propagation
 paths** between cells that organic dispersal alone would not connect — so a dense, trade-networked
@@ -979,15 +1099,51 @@ trajectory **non-monotonic: boom, bust, and recovery**, dips followed by trait-f
 rebound, rather than a tidy climb. All of this is **deterministic and qualitative** — density
 dependence, epidemic onset, and transmission are deterministic functions of per-cell density,
 dispersal links, and trait-frequencies, with no new randomness, so the same world and seed
-reproduce the same boom-and-bust history. This same **per-cell mortality field** — which already
-sums environmental, disease, senescent, and catastrophe losses — is also where the social engines
-deposit their deaths: war, famine, and persecution later enter as **additional named terms in this
-one field** (see Civilizations), exactly as the catastrophe term already does, so the population
-reservoir remains the single owner and sink of all death in the world. **Disease itself is owned
+reproduce the same boom-and-bust history. The **per-cell mortality field is a vector of named,
+separately trait-weighted terms** — environmental, disease, senescent, catastrophe, and the social
+terms below (war, famine, persecution) — **not a single pre-summed scalar**. Each term carries its
+**own trait-keyed survival weighting** against the lineage's trait-distributions, and the terms are
+**summed only for the conservation assertion and the reservoir debit** — never summed before that
+per-trait weighting biases which bins survive. This is load-bearing: a **catastrophe and an epidemic
+of equal total magnitude must leave different surviving trait-distributions** (the catastrophe
+weighting on heat tolerance and dormancy, the epidemic weighting on resistance and density), which a
+pre-summed scalar field could not represent. The social engines deposit their deaths into this same
+vectored field: war, famine, and persecution enter as **additional named terms**, each with its own
+trait weighting (see Civilizations), exactly as the catastrophe term does, and only the sum debits the
+**single conserved population reservoir** — so the reservoir remains the single owner and sink of all
+death in the world while the surviving distribution still reflects *which* terms did the killing. **Disease itself is owned
 here, in Life, and computed once**: the civilization engine that treats plague as a collapse
 pressure only *reads* this engine's per-cell disease mortality and never advances disease of its
 own, mirroring how the surface radiation dose is produced by climate and read a second time by
 biology.
+
+The trait representation is fixed at the directive level. Each **trait axis is a fixed-bin frequency
+distribution** — a histogram of **fixed dimension** over that axis's pre-enumerated bins — **not a
+scalar mean**. Selection on an axis is **bin re-weighting by a trait-keyed survival function** (the
+mortality field's per-trait weighting below picks which bins survive), and divergence is a
+**distribution splitting**, never a drift of a single mean — so a population can carry a wide or
+bimodal distribution and a catastrophe can hollow out its middle, which a mean cannot represent. The
+trait axes themselves are a **fixed, versioned basis** — the emergent-trait axes that focal-lineage
+selection keys on (information-integration capacity, sociality, manipulator capability) are
+**pre-enumerated, never created at runtime**; novelty is **bounded recombination of values within
+that fixed basis**, the values radiating across the bins while the axis set stays closed. This is
+sufficient precisely because the required outcome census is itself a **finite enumeration of target
+corners**, each of which must map to a reachable region of the basis; there is no unbounded
+axis-creation anywhere in the model.
+
+The per-cell biosphere is a **fixed-K array of lineage slots** (K a versioned cap), each slot a
+**trait-distribution over the basis plus its own population reservoir**, taggable **empty / wild /
+domesticated**, with **trophic levels as explicit slots** (producer, herbivore, higher consumer)
+rather than an implicit web. **Speciation splits a slot's distribution into two** when an
+isolation-plus-divergence criterion fires (habitability-barrier isolation outpacing the residual
+exchange floor below); **when K is full, the least-distinct pair of live slots merges** — a bounded
+operation mirroring the notable-figures retire-and-reuse pattern, so the slot count is **hard-bounded
+by K and never a growing set of discrete entities**. That hard bound is exactly what satisfies the
+bounded-growth requirement *while* admitting what the spec demands elsewhere: multiple coexisting
+lineages, distinct biospheres in distinct cell bands, branching populations, horizontal gene transfer
+between populations, explicit trophic structure, and land use driving some lineages locally extinct
+or domesticated (see Tools). Distinct biospheres in distinct bands are distinct slot-arrays in
+distinct cells; a branching lineage is a slot-split; an extinction is a slot returning to empty.
 
 Over the long run, life follows a **trajectory from microbes toward a focal species** —
 the simulation begins with simple, broad microbial life and, on the rare worlds where it
@@ -1010,13 +1166,15 @@ never happens. The "sustained" in *sustained surplus* is a
 when surplus lapses, so a single boom-bust dip **dents progress without erasing it** and a
 post-catastrophe surplus spike can top it over the line — the requirement to sustain surplus and the
 required boom-bust history stop being in tension. Second, **diversification as branching
-populations**, whose trait-frequencies diverge once cell clusters are **isolated by habitability
-barriers**, with microbial **horizontal gene transfer modeled as cross-population trait-frequency
-exchange that tapers as complexity rises** — but tapering only to a **low residual floor** above a
-complexity threshold (introgression and endogenous-element exchange, not prokaryotic-scale transfer),
-never to a re-homogenizing flood: below that floor, habitability-barrier isolation produces **stable
-trait-frequency divergence**, the floor set low enough that isolation outpaces exchange so the
-diversification and speciation step is not blocked. Third, **focal-lineage selection keyed on emergent
+populations** — a **slot-split** in the fixed-K lineage array (above): a slot's trait-distribution
+**splits into two** once cell clusters are **isolated by habitability barriers** and the two halves
+diverge past a criterion, the two daughter distributions each carrying their own population
+reservoir. Microbial **horizontal gene transfer is modeled as cross-slot trait-distribution exchange
+that tapers as complexity rises** — but tapering only to a **low residual floor** above a complexity
+threshold (introgression and endogenous-element exchange, not prokaryotic-scale transfer), never to a
+re-homogenizing flood: below that floor, habitability-barrier isolation produces **stable
+distribution divergence**, the floor set low enough that isolation outpaces exchange so the slot-split
+is not blocked. Third, **focal-lineage selection keyed on emergent
 traits** — information-integration capacity, sociality, manipulator capability — **rather than a
 preset body plan**. None of these is a single required spine: where the world allows alternatives —
 multiple per-cell energy-source menus, several qualifying chemistries in distinct cell bands, more
@@ -1115,11 +1273,17 @@ minds, **hive** minds, and **diffuse** (distributed) minds. The type is selected
 bandwidth together with population density** favors information integrated across many bodies
 (hive or diffuse) over information concentrated in one body (solitary) — but that bandwidth is itself
 **bounded by the lineage's realized sense set** (see Senses above), not free: a touch-and-thermo-only
-lineage carries low signaling bandwidth and is biased toward solitary, while chemo- or
-electro-reception permits the higher-bandwidth colony signaling a hive or diffuse mind needs, and a
-**diffuse mind additionally requires direct physical connectivity or dense electrochemical field
-overlap** that the medium and body plan must actually permit; and **reproductive
-strategy and kin structure** shape how far sociality can go. Mind type is encoded as a
+lineage carries low signaling bandwidth and is biased toward solitary, while a **higher-bandwidth
+signalling modality** permits the colony signaling a hive or diffuse mind needs. That high-bandwidth
+signalling is **reachable without electro- or magnetoreception** — **chemoreception alone can carry
+colony signalling** (pheromonal/chemical-trail bandwidth), as can mechano- or visual signalling — so
+mind-type reachability is **not correlated with, and not starved by, a dead-dynamo world** the way it
+would be if the bandwidth route ran only through field senses. The **diffuse-mind condition is a
+parallel OR**, not a single extra AND stacked on the hive condition: a diffuse mind is reachable by
+**direct physical connectivity OR dense electrochemical field overlap OR a chemical-syncytial route**
+(diffusing shared chemistry across a connected body), so it sits in a **wider, independently-reachable
+basin** rather than behind the hardest of those routes. And **reproductive strategy and kin
+structure** shape how far sociality can go. Mind type is encoded as a
 **group-level attribute of the population or cohort**, consistent with the no-individual rule — a
 diffuse mind is naturally a population-level entity. The world's biology, ecology, and sensory
 situation decide which type, if any, can emerge, and all of them must be reachable, not just the
@@ -1169,12 +1333,25 @@ phenomena** — emergent, never authored: nobody writes that a world has a tempe
 thermal modality laid over cells that vary in temperature *produces* a thermal channel, while a
 thermally flat world produces one that carries no usable structure. The channel set is **capped at
 a small maximum count** per cell-civilization, admitted in a deterministic priority order by how
-much structured variation each carries. Each channel keeps only a **bounded rolling summary** — a
-small fixed budget of qualitative descriptors (typical level, spread, trend sign, typical level per
-perceived phase) plus a tiny ring of recent exemplars for anomaly detection — never a growing log,
-so the observation set a hypothesis is scored against has fixed size and **does not grow with deep
-time**. Observations are held at the group level, per cell, as an aggregate stock that spreads
-cell-to-cell along contact links like any other.
+much **structured variation** each carries. "Structured variation" is defined **operationally and
+strictly inside the gate**: **every perceivable (sense × phenomenon) pair produces a gated summary
+regardless of whether it is admitted**, and the admission score is a function of **that summary's own
+descriptors only — never the true field**. The score reads the post-gate summary's spread, trend,
+and per-phase structure (a channel that is flat or pure noise after the gate scores low; one carrying
+a clear level difference, trend, or phase pattern scores high), and the loop **admits the top-K** by
+that score with a **stable-content-key tie-break** (below). Because admission never consults the true
+variable — only the already-degraded summary — the omniscience concern is closed at admission as it
+is at scoring. Each channel keeps a **fixed-size, low-order joint summary** keyed to the candidate's
+own tuple, wide enough to express more than marginal laws: a **small fixed budget of qualitative
+marginal descriptors** (typical level, spread, trend sign, typical level per perceived phase) **plus
+a small fixed contingency grid** — banded level of one channel cross-tabulated against banded level
+of another (bounded bands × bounded arity) — so **threshold and gated laws** are representable, **plus
+a running banded summary of the derived quantity (A⊕B)** once a candidate proposes that combination,
+so **conserved and trade-off laws** are representable — plus a tiny ring of recent exemplars for
+anomaly detection. It is never a growing log: bands and arity are bounded by constants, so the summary
+stays **fixed-size and per-step cost stays flat**, and the observation set a hypothesis is scored
+against **does not grow with deep time**. Observations are held at the group level, per cell, as an
+aggregate stock that spreads cell-to-cell along contact links like any other.
 
 Knowledge itself is an **emergent generate-and-select search** over the model space, not a
 scripted ladder. A **hypothesis is a representable object**: one **relation-type drawn from a
@@ -1202,8 +1379,12 @@ co-periodicity, phase-lock, and eventually a propagating wave expressible. So **
 means no phase channel means a wave is literally unrepresentable** — the data-model realization of
 "no wave without a cyclical sense," by which a missing sense cascades into whole missing regions of
 knowledge. Graph depth and out-degree are capped by constants so derived-variable publication
-cannot run away, and this graph is exactly the object that later fossilizes on collapse (see
-Knowledge across the ages) — no separate knowledge representation is needed. So that the collapse
+cannot run away. A published derived channel has a **defined lifecycle**: it is **live iff its
+publishing node is confirmed**, and on **overturn or eviction of that parent node, the channel and
+every candidate and node that depends on it are retracted in one deterministic pass, in canonical
+node order** — so a phase channel does not outlive the periodicity that justified it, and the graph
+cannot carry orphaned derived variables. This graph is exactly the object that later fossilizes on
+collapse (see Knowledge across the ages) — no separate knowledge representation is needed. So that the collapse
 partition can be a genuine function of computed state, each confirmed node also carries **two
 collapse-relevant scalar tags**, computed when it is confirmed and updated as its downstream graph
 grows: an **institutional-breadth score** (how many cells and institution-types hold it, read from
@@ -1221,10 +1402,18 @@ search expands outward from what is known rather than rescanning the whole space
 candidates-per-step budget. It **scores** each surviving candidate by how well its form, read off
 the bounded summaries, predicts the observations it claims to relate, and **penalizes complexity** —
 a qualitative **Occam pressure** rising with arity, relation elaborateness, and graph depth, under
-which a simpler account beats a needlessly elaborate one at equal fit. Every dimension that could
-blow up is bounded by a stated constant — channels, arity, candidates per step, live hypotheses
-(new candidates evict the lowest-scoring held node when the cap is hit), and graph depth — so cost
-is flat per step and per cell, never combinatorial and never growing with deep time. The loop
+which a simpler account beats a needlessly elaborate one at equal fit. The candidate set carries a
+**total order that is the lexicographic tuple of stable content keys — (sense-id, phenomenon-id,
+relation-type-id) — never allocation or admission order**, so it is stable across channel eviction
+and readmission and the same world reaches the same candidates in the same order every run; score
+ties break on this same content-key order. Every dimension that could blow up is bounded by a stated
+constant — channels, arity, candidates per step, live hypotheses, and graph depth — so cost is flat
+per step and per cell, never combinatorial and never growing with deep time. Eviction at the
+live-hypothesis cap is **dependency-protected**: a node with **live descendants or a published,
+in-use derived channel is ineligible**, and eviction selects the **lowest-scoring eligible leaf**, so
+a deep dependency chain can assemble under the cap instead of thrashing its own foundations. For this
+to work the **live-hypothesis cap H must be at least the longest dependency-chain length plus a
+working-frontier margin**, a constraint the versioned constant H is set to honor. The loop
 carries explicit guards, all of them now structural. **Anti-authoring**: only the grammar of forms
 is ever written down. **Anti-omniscience**: scoring consumes only summaries, the lossy gate is the
 sole one-way bridge from truth, and no model object can hold a quantity. **Anti-stall**: any channel
@@ -1235,8 +1424,15 @@ knowledge. The guarantee is **scoped to a civilization-threshold group whose loo
 active**: a sub-threshold or post-collapse perceiving group that lacks the surplus to run the loop
 accumulates no confirmed hypotheses, which is **correct rather than a stall** — surplus is the gate
 the loop sits behind, and the anti-stall guard covers only groups past that gate, not groups that
-never reach it. **Bounded cost**: the caps above. Between these guards, knowledge is neither handed down
-as a fixed canon nor read off the world — it is searched for and selected.
+never reach it. The anti-stall guard and the dogmatism-raised **entertainment floor** (see Belief and
+culture) would otherwise contend — a high enough floor could dismiss the very candidate anti-stall
+promises. The precedence is resolved one way, explicitly: the **entertainment floor's dogmatism term
+is subject to the same anomaly-pressure relief that decays entrenchment** (see below) — mounting
+anomalies against a dogmatic consensus erode the dogmatism contribution to the floor — so anti-stall
+holds for every active loop and **permanent dogmatic lock-in is not an attractor**. (The alternative,
+scoping anti-stall to a dogmatism ceiling and admitting permanent stall as an intended outcome, is
+**not** taken.) **Bounded cost**: the caps above. Between these guards, knowledge is neither handed
+down as a fixed canon nor read off the world — it is searched for and selected.
 
 A civilization need not only watch and wait. **Passive observation** takes whatever signals the
 world happens to cast; an **experiment** is an institution-level action that **deliberately
@@ -1293,11 +1489,17 @@ independently. This gives the ossification ratchet a counter-force for every lin
 only for peoples rich enough in tools to experiment their way out — keeping the whole thing
 deterministic while never letting lock-in become structurally permanent.
 
-Being wrong is thus part of the story, not a failure of it. Under **sparse observations a
-wrong-but-adequate model can win** — it predicts the little that is actually seen — and **persist**
-through entrenchment until richer data finally overturns it, or until the civilization falls. On
-collapse, surviving fragments of the model stock can **fossilize into myth**, handed down to whoever
-comes after (see Knowledge across the ages).
+Being wrong is thus part of the story, not a failure of it, and "wrong-but-adequate" has an
+operational, falsifiable meaning. Under **sparse observation** the confirmed top node may **disagree
+with the true law's form or sign** — the planted law the acceptance harness holds out of the engine's
+reach — while still **exceeding the entertainment floor**, because the little that is actually seen
+does not yet discriminate the wrong account from the right one; it then **persists** through
+entrenchment until richer data overturns it, or until the civilization falls. Under **dense
+observation the same seed converges toward the true form** via mounting anomaly pressure. Wrongness is
+therefore judged against an **out-of-gate comparator the engine itself cannot read** — the planted
+form lives only in the harness, never in any model object — so this is a checkable property of the
+ensemble, not a self-report. On collapse, surviving fragments of the model stock can **fossilize into
+myth**, handed down to whoever comes after (see Knowledge across the ages).
 
 All of this is carried at the **group and institution level** — what a people collectively
 understands, what its schools and orders hold to be so — never as the insight of any single scholar,
@@ -1342,13 +1544,19 @@ pressure at the frontier it governs whether contact turns to **trade or to war**
 Civilizations). Belief also acts on behavior **beyond that pairwise distance term**: the worldview
 and religion carry a group-level **cooperation-versus-conflict disposition** that tilts a people's
 **war-versus-trade bias** independent of how distant the other party is (a belligerent or insular
-creed leans toward war, an open or mercantile one toward trade) and shapes its **reproductive
-strategy** — pushing the heritable fecundity Life carries toward higher or lower birth output (a
-pronatal or expansionist worldview lifting births, an ascetic or stability-prizing one damping
-them). These are read from the previous step's committed belief state and act through the
-encounter bias and the demographic terms Life already owns — no new finer state — so "identity and
-belonging" is a stated driver of cooperation, conflict, and demography, not merely a label feeding
-the distance term. All of this is carried as **group-level population trait-frequencies** held as
+creed leans toward war, an open or mercantile one toward trade) and shapes **how many children a
+people raises** — but through the **realized birth-inflow term, not the heritable
+reproductive-strategy trait-distribution**. The coupling is **explicitly not Lamarckian**: a pronatal
+or ascetic worldview applies a **bounded multiplier within a stated band** to the realized births
+entering the youngest cohort (a pronatal or expansionist creed lifting the inflow, an ascetic or
+stability-prizing one damping it), and **never writes the heritable fecundity Life carries**, so
+belief does not inscribe itself into the genome. The belief-drift response is tied to **per-capita
+surplus**: a pronatal boom that erodes per-capita surplus **damps its own pronatalism** (the
+worldview drifts back as surplus falls), an explicit **stabilizer against a famine runaway** rather
+than an unbounded push. These are read from the previous step's committed belief state and act through
+the encounter bias and the **realized birth-inflow and other demographic terms Life already owns** —
+no new finer state — so "identity and belonging" is a stated driver of cooperation, conflict, and
+demography, not merely a label feeding the distance term. All of this is carried as **group-level population trait-frequencies** held as
 **per-cell stocks** that propagate cell-to-cell along the same contact and dispersal links that
 carry knowledge — the distribution of belief across a people and across its territory — never as
 the conviction of any individual, per the aggregate rule, and it unfolds deterministically from the
@@ -1358,7 +1566,12 @@ previous step's committed state.
 
 Civilizations arise not from crowding but from **plenty**. The trigger is a **sustained per-cell
 energy/biomass surplus above maintenance** — the very surplus Life already computes after the
-metabolic upkeep cost is paid (see Life) — accumulated across a **contiguous cluster of cells**.
+metabolic upkeep cost is paid (see Life) — accumulated over the **influence-weighted territory**,
+which for a contiguous settled people is just its contiguous cell cluster but for a **low-density,
+mobile, or network-organized people integrates surplus across the influence-weighted territory** it
+holds rather than requiring in-cell contiguity. This lets a sparse or mobile expansion clear the same
+emergence trigger as a dense one without inventing a new outcome class — it is a continuum parameter
+on the existing accumulator, not a named "kind."
 That a focal species also grows **dense enough** is a secondary necessary condition, not the
 trigger; density at capacity is the *famine* condition that ends a civilization, not the one that
 begins it, so emergence and collapse read opposite cell states and no run is funnelled into a
@@ -1383,10 +1596,16 @@ per-cell energy and resource surplus** behind the frontier and **checked by scar
 read from the previous step's committed surplus state. Influence advances out of cells carrying
 spare surplus — the same plenty that founds a civilization now funding its expansion — and stalls or
 recedes where the surplus is exhausted or the destination is barren, so a people grows while it can
-feed the growth and contracts when it cannot, rather than the influence stock drifting on its own. A civilization's **knowledge and belief** ride the same machinery: per-cell
-(or per-territory) trait-frequencies that propagate cell-to-cell along the same contact and
-dispersal links (see The science, Belief and culture). "Two peoples touch" means **grid adjacency
-in the influence stock**, nothing more.
+feed the growth and contracts when it cannot, rather than the influence stock drifting on its own.
+The **sign and shape of that expansion-flux driver are mind-type- and mobility-conditioned**: a
+sedentary high-density people pushes a dense advancing front, while a mobile or low-density people can
+spread influence thinly and even hold a net-dispersive sign, so the flux expresses low-density and
+network expansion as **continuum parameters, not a separate discrete kind**. A civilization's
+**knowledge and belief** ride the same machinery: per-cell (or per-territory) trait-distributions that
+propagate cell-to-cell along the same contact and dispersal links (see The science, Belief and
+culture), and **influence and knowledge flux may also travel established trade-route links**, not only
+grid-adjacent cells — so a trade network carries capability between non-adjacent territories. "Two
+peoples touch" means **grid adjacency in the influence stock or an established trade-route link**.
 
 They run their course, fall, and are succeeded: sometimes **side by side** as rivals sharing a
 world, sometimes **one after another** down the same ground, the way Babylon rose where Sumer had
@@ -1544,9 +1763,19 @@ no periodicity-dependent branch** and forecloses the capabilities that branch wo
 correct consequence of that world, not a discovery failure. So the reachable capability space is
 bounded **jointly by observable phenomena, realized senses, and which grammar branches those channels
 activate**; that joint bound, not a missed rung on a shared ladder, is the mechanically correct
-meaning of "a different road." Nothing here may privilege a **fire-and-industry arc** as the real or
-default path; that privileging is exactly the collapse the non-collapse requirement forbids (see Keep
-the full range reachable).
+meaning of "a different road." "No single ladder" is therefore not left as assertion but made a
+**checkable property** with three teeth. First, a **road-incomparability** requirement on the
+ensemble: across runs, the discovered capability subgraphs must **cluster into at least k clusters
+whose terminal-capability sets are pairwise non-subset** — an **antichain**, so that a late capability
+on one road is genuinely **not** a later rung of another's ladder but a different terminus. Second,
+**per-foundation parity**: each foundation carries **its own census band and rarity floor**, exactly
+as chemistry and mind type do (see Keep the full range reachable), so no foundation can quietly vanish
+or dominate. Third, a **grammar-symmetry** requirement on the relation lattice: **no relation-form may
+be reachable by fewer dependency edges than its channel-relabeling rotations**, so the lattice depth
+itself cannot encode a preferred road by making one form structurally cheaper to reach than its
+symmetric peers. Nothing here may privilege a **fire-and-industry arc** as the real or default path;
+that privileging is exactly the collapse the non-collapse requirement forbids (see Keep the full range
+reachable).
 
 Technology does not only draw on the world — it **acts back on it** as conservative fluxes. A
 civilization's tools impose a per-cell **resource draw-down** that depletes the conserved mineral and
@@ -1590,16 +1819,24 @@ When a civilization falls, **most of what it knew is lost**. What degrades is no
 narrative of "knowledge" but the very **per-cell model/knowledge stock** the science engine built
 (see The science) — the held body of explanation, placed on the grid — so the object that fossilizes
 is exactly the object discovery produced. Knowledge passes **imperfectly**, and the three-way
-partition is a **deterministic function of stated collapse-time state**, not an arbitrary split.
-Each body of knowledge is sorted by the **institutional-breadth and infrastructure-dependence scores
-each node already carries** (computed at confirmation and updated as its graph grows — see The
-science: broadly-held, low-dependency knowledge versus narrow or infrastructure-bound knowledge)
-crossed with the **collapse severity**, the **survivor fraction** (both defined at collapse — see
-Civilizations), and the **time since collapse**. Broadly-held, low-dependency knowledge **survives intact and
-usable**. Narrow or infrastructure-dependent knowledge is **misunderstood or corrupted** in the
-handing-down, half-remembered and half-wrong. The rest **degrades into myth and folklore** — stories
-and observances whose original meaning is gone, carried forward not as understanding but as inherited
-shape. Because the stock is per-cell, what survives and what is lost can differ cell to cell, and a
+partition is a **deterministic function of stated collapse-time state**, not an arbitrary split — and
+**corrupt and mythologize are decoupled operations on two separate axes, not adjacent bins on one
+ranked scale**. Each node's fate is set by **two explicit, versioned, monotone thresholds** carried
+in the header constants. **Mythologize is a function of breadth × severity**: high-breadth,
+high-severity knowledge — the lore everyone held, lost in a hard fall — **survives AS myth** (the
+flood-myth fold, where a real event is remembered only as a story), the breadth being why it is
+remembered at all and the severity why its explanation is gone. **Corrupt is a function of
+infrastructure-dependence**: knowledge whose dependency-ancestors needed a tool-capability that the
+collapse broke is **misunderstood or semantically drifts** as the substrate that made it meaningful
+vanishes, half-remembered and half-wrong, regardless of its breadth. The two thresholds are applied
+**independently** — both reading the node's institutional-breadth and infrastructure-dependence
+scores (see The science), the **collapse severity** and **survivor fraction** (both defined at
+collapse — see Civilizations), and the **time since collapse** — so a node can be broadly mythologized
+without being infrastructure-corrupted, or corrupted without becoming myth. Broadly-held,
+low-dependency knowledge below both thresholds **survives intact and usable**. Because the stock is
+per-cell, what survives and what is lost can differ cell to cell, and a collapse leaves an
+**inheritance deposit** on the cells it vacates for a later succession to re-found upon (see
+Civilizations). Because the stock is per-cell, what survives and what is lost can differ cell to cell, and a
 collapse leaves an **inheritance deposit** on the cells it vacates for a later succession to re-found
 upon (see Civilizations).
 
@@ -1612,8 +1849,19 @@ density against the founding group's own worldview stock**, and the blend is bou
 injection moves any trait-frequency by more than a stated maximum fraction per step**, preserving the
 smooth-drift discipline rather than overwriting a worldview or manufacturing founding dogmatism in one
 step. Where several per-cell deposits conflict, they are **resolved in canonical cell-index order** so
-the outcome is deterministic. The next civilization builds its own knowledge atop that
-uncertain, mythologized foundation, seeded with figures and fears it can no longer explain.
+the outcome is deterministic.
+
+The cross-age loop also carries a **correcting force, not only a lock-in pressure**. Alongside the
+myth deposit, a **small fraction of the predecessor's accumulated anomaly pressure against
+myth-relevant relation-types is carried into the successor**, surviving as a low-dependence
+**"unease"** — a residual doubt attached to the inherited myth rather than a confirmed counter-account.
+This mirrors, across ages, the intra-civ **entrenchment-decay** that runs proportional to standing
+anomaly pressure (see The science): where the within-civ anomaly counter-force otherwise **resets to
+zero on collapse**, this inherited unease keeps a fraction of it alive, so the cross-age loop is not a
+deterministic **mythic-lock-in attractor** — a myth that the predecessor was already straining against
+arrives in the successor pre-loaded with the doubt that will help overturn it. The next civilization
+builds its own knowledge atop that uncertain, mythologized foundation, seeded with figures and fears
+it can no longer explain — but also with the unease that keeps the foundation correctable.
 
 So the **species carries on across the rise and fall of many civilizations**. The species is the
 hero of the long story; the civilizations are its **chapters**, each inheriting a degraded fraction
@@ -1661,18 +1909,31 @@ auditable rather than merely asserted.
 The tellings do not reach into the running simulation. Every renderer — the **live view**, the
 **prose telling**, the **post-run written history** — consumes the **canonical record**, or a
 faithful **streamed projection of it** (a line-by-line event view emitted as the world advances),
-and never the live internal sim state. The feed is therefore the record, in motion or at rest; it
+and never the live internal sim state. The live feed and the on-disk record are **outputs of one
+shared projection function over the single canonical event-and-keyframe stream — never a dual-write**:
+the live channel carries the **identical event objects the record stores**, so "the feed is the record
+in motion" is a **structural guarantee, not an asserted invariant** — there is no second emission path
+that could diverge from the durable one. The feed is therefore the record, in motion or at rest; it
 is **strictly read-only**, and no renderer may ever write back into the world. This is the
 pure-view invariant of the record (see above), restated for the interface layer: a telling is a
 view, never a second source of truth, and a viewer can never perturb the history it is watching.
 
 Because a telling must be re-renderable and verifiable, **any streamed or serialized form of the
 feed carries the record header** — the seed, *all* the run-determining constants (among them the
-grid's cell count and resolution, and the engine evaluation order and version), and the
-**version/build/platform fingerprint** (see What you get out of it). A bare stream of events with
-its header stripped is not a faithful projection. Carrying the header is what lets a telling be
-re-rendered and cross-checked against a reproduce-run, and it scopes determinism per build,
+grid's cell count and resolution, and the engine evaluation order and version), the
+**version/build/platform fingerprint**, and the **constants-content fingerprint** (see What you get
+out of it, How it's modeled). The header also carries a **feed/projection schema version**, a fourth
+identity axis **distinct from the run-constants schema, the constants-content fingerprint, and the
+build fingerprint**: it is bumped when **any event type's field shape or the keyframe payload layout
+changes**, so a consumer can tell a feed-layout change from a run-determining change. A bare stream of
+events with its header stripped is not a faithful projection. Carrying the header is what lets a
+telling be re-rendered and cross-checked against a reproduce-run, and it scopes determinism per build,
 platform, and version for the interface exactly as the rest of the spec scopes it.
+
+The stream's **framing is normative NDJSON**: **one JSON object per newline-terminated UTF-8 line**,
+the **header object leading**, **keyframes carried inline as a typed event** (not a side channel), and
+**events in emit order** — so any consumer can parse the feed line by line without a length prefix or
+out-of-band schema, and the live channel and the on-disk record share this one framing.
 
 This forces a clean split between two kinds of input. Only the **seed and the run-determining
 constants in the header** shape the world and its history; everything a renderer chooses about
@@ -1736,11 +1997,19 @@ would need a **separate, versioned checkpoint format carrying the full scheduler
 from this re-render keyframe.
 
 Finally, the simulation's progress and the record it writes are **independent of any live display's
-pacing**. A slow viewer never corrupts the run and is never allowed to make it buffer without bound:
-where a live channel backs up, the simulation **paces or blocks against it** rather than growing
-memory unboundedly, but the **written record is always complete and canonical** regardless of whether
-anyone is watching or how fast. Display and history are decoupled; the record is the durable truth and
-the live feed is only its fastest telling.
+pacing**, and the two output channels carry **distinct flow-control disciplines** precisely because
+the record is lossless and the live UI need not be. The **canonical record writer applies backpressure
+to the kernel when its sink is slow — it never drops or coalesces, because the record is lossless** —
+and this is acceptable exactly because **wall-clock pace is not run-determining**: blocking the kernel
+on a slow disk changes how fast the history is produced, never *what* history is produced. This is
+**explicitly distinct from the live UI channel, which MAY coalesce or drop display frames** to keep up
+with a viewer, since a dropped display frame loses nothing durable. So a slow viewer never corrupts the
+run and never makes it buffer without bound, and the **written record is always complete and canonical**
+regardless of who is watching or how fast. The kernel also emits, at the record edge before it exits, a
+**terminal failure beat — `RunAborted`, carrying a cause (conservation-residual, admissibility-exhaustion,
+or panic-unwind)** — distinct from the clean **`RunEnd`**, so a consumer of a truncated stream learns
+**why** it ended rather than seeing it merely stop. Display and history are decoupled; the record is the
+durable truth and the live feed is only its fastest telling.
 
 ## Keep the full range reachable — the non-collapse requirement
 
@@ -1763,9 +2032,17 @@ ensemble is *required* to produce, each with a tolerance:
   share *and* a "**≥ once per N seeds**" floor that makes "rare but reachable" a **checkable
   acceptance property** rather than a hope, bounded away from zero by construction.
 
-The census is what makes the distribution real rather than aspirational, and it rests on four
-mechanisms that together **defeat the multiplicative collapse** that would otherwise drive every run
-to all-dead. First, the gate sensitivities (each soft hazard's band center and width, see Life and
+Before any calibration is attempted, the build must clear a **constraint-versus-degrees-of-freedom
+feasibility ledger**. Every census band and rarity floor is enumerated as a **scalar constraint**, and
+every free constant the fit may turn — per-gate band centers and widths, per-fork band constants, the
+seed-prior spreads — is enumerated as a **degree of freedom**; the ledger then **demonstrates on the
+early stub that the feasible region is non-empty** before the full fit is committed to. Calibration is
+thereby posed as a **constrained-feasibility problem — minimize the maximum band violation subject to
+the rarity floors** — and the harness is required to **distinguish "did not converge" from "feasible
+region empty"**: an empty region is a design fault (too many constraints for the free constants) to be
+fixed by adding a lever, not by running the optimizer longer. The census is what makes the distribution
+real rather than aspirational, and it rests on four mechanisms that together **defeat the
+multiplicative collapse** that would otherwise drive every run to all-dead. First, the gate sensitivities (each soft hazard's band center and width, see Life and
 Senses and minds) and the seed-prior spreads (see How it's modeled) are **calibrated once, at build
 time, against the census**: a **large seed ensemble is run, the realized distribution over outcome
 classes is measured**, and these sensitivities and spreads are **tuned as versioned constants** until
@@ -1792,21 +2069,43 @@ never in time" — a silent multiplicative zero — is removed.
 
 Once frozen, the census becomes a **standing acceptance test**, the thing that turns "keep the full
 range reachable" and "no Earth-like-default collapse" from intentions into checkable properties. The
-test is a **run-many-seeds census check**: a large ensemble of seed-addressed runs is executed, the
-realized distribution over outcome classes is tabulated, and the test **fails if that distribution
-drifts outside any target band or if any rarity floor — intelligence and each promised extreme,
-"≥ once per N seeds" — goes unmet**. Any change to the constants must re-pass it, so a drift toward an
-Earth-like default or a quietly vanishing extreme is caught rather than shipped. The census is run
-over **seed-addressed runs**, so it adds **no runtime randomness** and the underlying determinism
-stands: each run in the ensemble is the same exact, reproducible history it would be on its own, and
-the census merely reads across many of them. No-privileged-path is part of what the test checks —
+standing test runs against a **frozen, versioned seed corpus — a distinct artifact from the
+calibration ensemble** — so that pass/fail is **deterministic and does not float as more seeds are
+run**: the corpus is fixed, and a constant change is judged against the same seeds every time. The
+test is a **run-many-seeds census check**: the corpus of seed-addressed runs is executed, the realized
+distribution over outcome classes is tabulated, and the test **fails if that distribution drifts
+outside any target band or if any rarity floor — intelligence and each promised extreme, "≥ once per N
+seeds" — goes unmet**. Each rarity floor must be **certified with margin**, not merely exceeded in
+point estimate: the calibrated rate must clear the 1/N floor by enough that a **one-sided lower
+confidence bound over the standing ensemble still clears it**, which implies the corpus size **M ≫ N**
+(an expected count on the order of **20–30** per floored outcome, so the lower bound is meaningful).
+Because many bands and floors are tested at once, the test applies a **family-wise correction** so the
+aggregate false-fail rate stays controlled rather than growing with the number of checks. Any change to
+the constants must re-pass it, so a drift toward an Earth-like default or a quietly vanishing extreme
+is caught rather than shipped. The census is run over **seed-addressed runs**, so it adds **no runtime
+randomness** and the underlying determinism stands: each run in the ensemble is the same exact,
+reproducible history it would be on its own, and the census merely reads across many of them.
+
+Two further checks are numbered census requirements, not prose hopes. **(a) Active OR-path count per
+gate**: the harness reports, **per gate, the realized number of active OR-paths on the favorable
+sub-ensemble**, and asserts it is **> 1 for every gate that carries a per-path floor** — so a gate's
+redundancy is shown to be real rather than collapsing to a single load-bearing route. **(b) Alive-window
+budget**: the alive-window-versus-gate-chain budget (see Conservation & contingency) is elevated to a
+**quantified census check** — **expected alive-time must exceed the summed expected gate-crossing time,
+with margin, on the favorable sub-ensemble** — so a gate that is "passable in principle but never in
+time" is caught as a numbered failure rather than left implicit. No-privileged-path is part of what the test checks —
 **per-path census parity** below means each named extreme and each mind type must independently clear
 its own band and floor, so the ensemble cannot pass by funnelling worlds onto a single easy route.
 
-No-privileged-path survives this widening because the widening is built to be **path-blind**. Every
-gate's hazard is shaped on the **same family of curve** against a **shared, path-agnostic yardstick**
-(distance into the favorable region, normalized identically for each branch), so no branch is handed
-an easier band by hand. The census enforces **per-path parity**: it lists each named extreme and each
+No-privileged-path survives this widening because the widening is built to be **path-blind**, but
+fairness across paths is ultimately **realized-share parity after conditioning — enforced by the
+per-path census floor on the conditional distribution — not the shared yardstick alone**. The
+shared-yardstick curve is a **necessary-not-sufficient** condition: every gate's hazard is shaped on
+the **same family of curve** against a **shared, path-agnostic yardstick** (distance into the
+favorable region, normalized identically for each branch), so no branch is handed an easier band by
+hand — but a path can still end up starved by upstream conditioning even on an identical curve, which
+is why the realized per-path share, not the curve, is what the test certifies. The census enforces
+**per-path parity**: it lists each named extreme and each
 mind type separately, each with its own small-but-nonzero target the calibration must hit, so the
 overall intelligence budget cannot be satisfied by letting one easy route (solitary, water-based,
 manipulator-rich) dominate — a "loosest gate wins" funnel shows up as a census miss and is corrected
@@ -1815,8 +2114,16 @@ seed-addressed coordinate, so no path inherits another's luck. And the seed prio
 requirement is symmetric about every boundary**: it must place non-trivial mass on *both* sides of
 each gate's band, **including the un-Earth-like side** — low-mass harsh stars, high and low gravity,
 non-water solvents, stagnant-lid heat endowments, eccentric resonance ladders — so a prior that
-quietly concentrates toward the temperate-water-solitary corner is a defect the census catches. The
-widening makes the basins wider without making the Earth-like basin wider faster.
+quietly concentrates toward the temperate-water-solitary corner is a defect the census catches. This
+**marginal** straddle (mass on both sides of each boundary in the prior) is complemented by a
+**conditional (joint) straddle check** to catch the correlated-corner funnel that a marginal check
+cannot see: for each **late gate**, the test verifies that **among the survivors that cross it** there
+is **non-trivial mass on the un-Earth-like side of the upstream scalars** — the straddle measured on
+the **conditional distribution of crossers, not the prior** — so a late gate cannot be crossed only by
+worlds that were Earth-like all the way up. A **time-to-cross straddle** is checked alongside: the
+crossings must **not all concentrate in the longest-alive-window worlds**, so "reachable" does not
+quietly mean "reachable only by the worlds that lived longest." The widening makes the basins wider
+without making the Earth-like basin wider faster.
 
 The straddled primitive priors above cover the **physical** forks, but the late biological and social
 forks the parity floors also demand width on — **which mind type** a lineage reaches (solitary, hive,
@@ -1832,8 +2139,19 @@ not merely the physical boundaries upstream of it. And calibration is given a **
 forks directly**: the **per-path hazard band centers and widths for mind type and foundation are
 themselves versioned calibration constants**, tuned against the census exactly as the physical-gate
 sensitivities and seed-prior spreads are, so the build-time fit can widen an underpopulated path's band
-until its parity floor is met rather than having no constant to turn. The parity floors are thereby
-**reachable by construction**, not asserted against a distribution the calibration cannot reshape.
+until its parity floor is met rather than having no constant to turn. The same own-band treatment
+extends to **every physical extreme**: runaway, snowball, tide-locked, stagnant-lid, and **each
+non-water chemistry** each carries **its own versioned hazard-band constant (center and width)**, the
+way the late forks already do, so each extreme's realized share has a **near-private lever decoupled
+from the shared priors** — its rate can be raised or lowered without dragging the others — rather than
+being a fixed image of the shared yardstick. (The shared path-agnostic yardstick above sets the common
+*shape*; the per-extreme band constant sets that extreme's *position* on it.) This own-band treatment
+is required of **every path that is a deep conditional of the prior — the non-water chemistries
+especially** — since those are the paths most easily starved by an upstream concentration. To keep the
+levers legible, calibration carries a documented **coupling matrix: which seed primitive feeds which
+gate**, so a fit that moves one constant can see which census rows it perturbs. The parity floors are
+thereby **reachable by construction**, not asserted against a distribution the calibration cannot
+reshape.
 
 The same expectation applies to the *shape* of a population's history. Growth must be
 **density-dependent and non-monotonic**: an S-shaped approach toward carrying capacity, broken by
