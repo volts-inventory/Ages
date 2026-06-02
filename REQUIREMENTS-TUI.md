@@ -9,6 +9,19 @@ mutates it. Determinism is scoped to match the core: re-rendering a telling
 a run from its header (seed + run constants) is deterministic per build,
 platform, and version. Same seed + same run constants, on the same build =>
 same world, same history, same narration.
+  BYTE-IDENTITY SCOPING (stated once, here, and relied on throughout). Three
+distinct claims must not be conflated. (1) The NDJSON FEED is byte-identical
+across viewers and across the live-vs-stored form of one run (D-1/D-3, Hook
+H-2): it is the record in motion, independent of any display state. (2) RE-RENDER
+of a telling — the prose/written-history, and the map at a FIXED canvas size —
+is byte-identical for a given record on a given build/platform/version (N-3,
+M-1a, S-4). (3) The LIVE frame is NOT byte-identical across differing view
+states: it is a pure FUNCTION of mirrored event state + view state (terminal
+size / color depth / units / selection / density toggle), so two viewers AT THE
+SAME view state see identical frames, but a different canvas size or color tier
+legitimately yields different bytes without that being non-determinism (D-3).
+Wherever this doc says "byte-identical" or "byte-stable", it means (1) or (2) at
+a fixed canvas size — never the live frame across view states.
 
 ================================================================================
 1. GENERAL / NON-FUNCTIONAL
@@ -180,6 +193,33 @@ L-7  ROW BUDGET. At the default frame the 40 total rows are allocated top-to-
      the last to shrink and never drop below a one-line content height. The minimum
      frame height after a given set of knobs is the sum of the regions still
      present; L-6's banner threshold tracks that reduced minimum.
+
+L-8  COLUMN BUDGET. Mirroring the row budget (L-7), at the default frame the ~74
+     total columns of the MIDDLE BAND are allocated left-to-right and MUST sum to
+     the framed width, each field carrying a MINIMUM width below which it
+     abbreviates or drops:
+       1    left border
+       38   map region = 36-col map canvas (G-3) + 2 cols frame padding (min 36+0)
+       1    vertical rule between map and sidebar (L-1)
+       30   sidebar (S-1..S-4): per-civ name (min 8, then ellipsized) + non-color
+            identifier (1) + capital/swatch (2) + tech-tier label (min 4) + counts
+            (min 6) + trend arrow (1); fields are HARD-TRUNCATED at the panel edge
+            per G-5a, never wrapped into the map column
+       1    right border
+       --
+       ~74  total
+     These are mutually consistent with L-2 (map ~40 incl. padding, sidebar ~30,
+     total ~74) and G-3. COMPACT MODE (<60 columns, the L-6 threshold): the SIDEBAR
+     is the first to give. It first ABBREVIATES (drop the tech-tier label and
+     counts to icons, keep name + identifier + trend), then DROPS entirely below
+     the 60-col threshold; when the sidebar is dropped, CIV INFO moves to the
+     SCROLLING LOG and the selected-civ detail is reachable only via the
+     Civilizations tab (K-7), so no civ information is silently lost. The map
+     canvas and its 36 columns are the LAST to shrink (mirroring L-7's row order),
+     and below 36 columns the TUI clips to the canvas and shows the banner only
+     (L-6). The minimum framed width after compaction is the sum of the regions
+     still present; L-6's banner threshold tracks that reduced minimum just as it
+     does for height.
 
 ================================================================================
 4. WORLD MAP
@@ -475,6 +515,22 @@ K-12 KEYFRAME SEEK (replay mode only — C-15/N-3). When re-rendering a stored
      are unbound. Home / End keep their K-9 focused-scroll meaning in EVERY mode
      (they are never reassigned to keyframe seek), so no focus has two actions on
      one key in either live or replay mode (K-11 holds throughout).
+     SEEK SEMANTICS: a seek SNAPS to the keyframe's reconstructed state — there is
+     NO interpolation between keyframes and the sim is NEVER re-run (re-render
+     only, N-3). Keyframe ordering for the status-line index/total follows FEED
+     ORDER (the emit order the record stores), the same order used for the
+     non-monotonic-timestamp handling (D-4(b), T-L2 below), so the "k / N" status
+     is well-defined even when timestamps are non-monotonic.
+K-12a KEYFRAME CADENCE SUFFICIENCY. The core's keyframe cadence (the record's
+     keyframe index, C-15/D-2) is required to be dense enough that every NARRATED
+     beat (E-1/N-5) has a renderable map state at keyframe resolution — i.e. no
+     significant beat falls in a gap with no reconstructable map. Where a beat
+     nonetheless lands strictly between two keyframes, the RESYNC RULE is: the map
+     shown for that beat is the NEAREST keyframe AT OR BEFORE the beat's feed
+     position (never a later keyframe, never an interpolation), and the status line
+     marks the displayed map as "as of keyframe ‹k›" so the viewer knows the map is
+     a snapshot earlier than the beat. This is deterministic from feed order and is
+     identical in live and replay.
 
 ================================================================================
 9. PERFORMANCE & THREADING
@@ -513,9 +569,12 @@ T-6  The three cadences are independent, composed clocks: the ~30fps UI poll
 ================================================================================
 F-1  When stdout is not a terminal (pipe / CI / file), the dashboard shall fall
      back to a plain frame dump: no alternate screen, no cursor hiding, no ANSI
-     color. It shall emit at a coarser, capped cadence than the live 30fps loop
-     (a documented default, e.g. one frame per snapshot interval, with a
-     final-frame-only option), to bound output volume on long runs. The NDJSON
+     color. CADENCE (NORMATIVE, so the dump is reproducible-by-design): the dump
+     emits EXACTLY ONE FRAME PER SNAPSHOT INTERVAL (the --frame-every-ticks data-
+     freshness boundary, C-7) PLUS A FINAL FRAME at RunEnd/RunAborted, with an
+     opt-in FINAL-FRAME-ONLY mode that emits only the last frame. This caps output
+     volume on long runs and makes the F-1 dump a deterministic function of the
+     feed + the snapshot cadence (no wall-clock-dependent frame count). The NDJSON
      machine record goes to `--out` (C-5); the F-1 dump is a human-readable
      progress artifact, never the canonical feed.
 F-2  The alternate-screen TUI shall be used only on real terminals and shall
@@ -534,7 +593,23 @@ N-3  Replay mode (`--replay-narration <path>`) shall re-render identical prose
      determinism is by construction (a lossless record through a fixed-order
      template pass); the produced prose is identical for a given record on a
      given build/platform/version (the core's determinism scoping), not claimed
-     absolute across builds.
+     absolute across builds. This byte-identity is claim (2) of the scoping note
+     in the header: prose is byte-identical, and a re-rendered MAP is byte-stable
+     at a FIXED canvas size (M-1a); the live frame across differing view states is
+     NOT (claim 3). Keyframe SEEK (K-12) snaps to keyframe-resolution state with NO
+     interpolation and never re-runs the sim — re-render only.
+N-3a STREAMING-VS-REPLAY BYTE-IDENTITY (after-the-fact names). The core's
+     after-the-fact naming (entity names and the development-"character"/archetype
+     labels, N-9a) is carried as its OWN timestamped name beats in the feed, not
+     folded silently into the first event that mentions an entity. So that
+     streaming (N-2) and replay (N-3) prose are byte-identical (a streaming
+     narrator has not yet seen a name the record only fixes later), the STREAMING
+     narrator emits an entity's beats only ONCE that entity's name beat has been
+     seen, OR emits a STABLE deterministic placeholder (e.g. "an unnamed people")
+     that REPLAY also emits for the same pre-name beats — never a name in replay
+     where streaming showed a placeholder. The chosen discipline is fixed in
+     `narration.rs` (N-10) so both modes select the identical token at the
+     identical beat, satisfying N-8.
 N-4  The narrator shall name entities consistently (planet, species, civs,
      figures, daughter species) by mirroring the core's after-the-fact naming,
      and resolve label tables (substrate ranges, planet-type / atmosphere /
@@ -658,6 +733,16 @@ N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
      This pins the one place N-10's prose-formatting carve-out could otherwise let
      deterministic narration (N-8) diverge: phrasing may differ, the numbers may
      not.
+N-12 OUT-OF-PROCESS FEED CONTRACT (`narrate.py`). `narrate.py` is the canonical
+     example of an OUT-OF-PROCESS consumer of the feed contract: it reads the
+     leading header (D-2) and CHECKS the feed/projection schema version, degrading
+     per the banner rule (D-4(f)) on an unrecognized version — best-effort prose
+     plus a one-line "feed schema ‹V›: newer than this script, best-effort" notice,
+     never a crash. It resolves all label tables from the SAME header/metadata
+     (N-4), never re-deriving them, so it cannot diverge from `narration.rs` on
+     event SELECTION, entity NAMES, or causal LINKS (N-10). Being out-of-process,
+     it relies on NO shared in-memory state with the kernel — only the NDJSON file
+     — and therefore depends only on the framing and header guaranteed by D-2.
 
 ================================================================================
 12. RECORD, FEED & DISPLAY-STATE ISOLATION
@@ -668,8 +753,18 @@ D-1  The event feed the TUI/narrator consume is a faithful, possibly-text
      record never disagree on what happened).
 D-2  The feed MUST carry and preserve the record HEADER as a leading record:
      the seed, ALL versioned run constants (including the simulated cell count
-     set by --cells, C-1a), and a version/build/platform fingerprint, plus the
-     keyframe index.
+     set by --cells, C-1a), a version/build/platform fingerprint, the
+     constants-content fingerprint, and a FEED/PROJECTION SCHEMA VERSION, plus the
+     keyframe index. The feed/projection schema version is a FOURTH identity axis,
+     DISTINCT from (i) the run-constants schema, (ii) the constants-content
+     fingerprint, and (iii) the build fingerprint: it is bumped only when an event
+     type's field shape or the keyframe payload LAYOUT changes, so a consumer can
+     tell a feed-layout change from a run-determining change. Framing is NORMATIVE
+     NDJSON: one JSON object per newline-terminated UTF-8 line, the header object
+     leading, keyframes carried INLINE as a typed event (not a side channel), and
+     events in emit order — parseable line by line with no length prefix or
+     out-of-band schema, and the live channel and the on-disk record share this one
+     framing.
      Replay/re-render (C-15, N-3) reads this header; a record is re-renderable
      and reproducible only under the build that produced it.
 D-3  All transient display state — scroll position, selected civ, active tab,
@@ -679,6 +774,13 @@ D-3  All transient display state — scroll position, selected civ, active tab,
      (F-1), or narrated (N-2), guaranteeing G-1 and narration determinism. The
      displayed frame is a pure function of mirrored event state + view state, so
      two viewers at the same tick with the same view state see identical frames.
+     FRAME COALESCING/DROPPING FIREWALL: when the live UI channel falls behind
+     (G-6/T-3), the consumer MAY coalesce or DROP DISPLAY FRAMES to keep up — but
+     this is a UI-CONSUMER property ONLY. It can NEVER affect what the record edge
+     emits or the `--out` projection writes (those are lossless and backpressured,
+     not dropped — H-3a below); a dropped or coalesced display frame loses
+     nothing durable. So which frames a given viewer happened to skip is not part
+     of the feed and not a determinism input.
 D-4  FEED-CONTRACT ROBUSTNESS. The TUI and narrator treat the feed (D-1) as
      append-only and possibly partial/forward-versioned, and never crash or hang
      on a malformed or unexpected record:
@@ -712,6 +814,15 @@ D-4  FEED-CONTRACT ROBUSTNESS. The TUI and narrator treat the feed (D-1) as
            per-cell map data, the map renders as an ALL-UNKNOWN PLACEHOLDER (a
            uniform · or ? fill in mono) with the "empty record" notice overlaid —
            never blank, never broken, and never a default Earth-like map (cf. M-9).
+       (f) UNRECOGNIZED FEED/PROJECTION SCHEMA VERSION (D-2): when the header's
+           feed/projection schema version is one the consumer does not recognize
+           (a newer or unknown layout), the TUI/narrator RENDERS BEST-EFFORT and
+           shows a persistent banner "feed schema ‹V›: layout newer than this build,
+           rendering best-effort" — the same degrade-with-banner discipline as the
+           build-fingerprint mismatch (c), never a silent crash and never a silent
+           assertion of a faithful re-render. Fields it does recognize render
+           normally; unknown event types within the stream still take the (a) path.
+           `narrate.py` (the out-of-process consumer) applies this same rule (N-12).
 
 ================================================================================
 13. RELATIONSHIP TO THE POST-RUN REPORT
@@ -726,3 +837,71 @@ R-2  Both consume the same record/feed; the report's spatial keyframes shall use
      live map, so glyphs and phases agree.
 R-3  The markdown report is monochrome; vegetation/civ coloring is a live-TUI
      concern only (and civ identity must survive in mono via shape, E-5).
+
+================================================================================
+14. TUI ↔ KERNEL INTEGRATION SEAM
+================================================================================
+H-1  LIVE-WATCH SUBSCRIPTION MECHANISM (normative). The kernel emits events to an
+     EDGE marshalling boundary — the RECORD EDGE — which is the single point where
+     the canonical event-and-keyframe stream leaves the kernel. The edge FANS OUT
+     to (i) the canonical record / `--out` writer and (ii) the bounded UI channel
+     (T-1/T-3). The `step()` kernel itself NEVER touches a UI channel and does NO
+     rendering, NO NDJSON serialization, and NO work that could change the
+     floating-point rounding mode on the kernel thread: each step pushes a PURE
+     EVENT VALUE into a queue, and ALL NDJSON serialization plus ALL TUI-crate
+     rendering happen on the CONSUMER side of the edge. The kernel and the TUI run
+     on SEPARATE THREADS, the kernel thread OWNING its FP environment (rounding
+     mode, denormal handling) for the whole run. This thread/value split is exactly
+     what makes the core's per-step rounding-mode discipline SUFFICIENT against
+     in-process TUI crates: no third-party rendering or serialization code runs on
+     the kernel thread where it could perturb FP state mid-step. (Out-of-process
+     consumers — `narrate.py`, an `--out` tail — are isolated by the process
+     boundary and need no further argument here, N-12/H-3.)
+H-2  ONE SHARED PROJECTION, NO DUAL-WRITE. The live NDJSON feed and the on-disk
+     record are OUTPUTS OF ONE SHARED PROJECTION FUNCTION over the single canonical
+     event-and-keyframe stream — never a dual-write (D-1, mirroring the core spec).
+     The live channel carries the IDENTICAL event objects the record stores; there
+     is no second emission path that could diverge from the durable one. The feed
+     carries the feed/projection schema version (D-2); consumer behavior on an
+     unrecognized version is the best-effort-plus-banner degrade of D-4(f).
+     ACCEPTANCE CHECK: the NDJSON emitted LIVE for a run MUST be BYTE-IDENTICAL to
+     the NDJSON RE-PROJECTED from that run's stored record (same shared projection,
+     same framing) — a checkable property that pins "the feed is the record in
+     motion" structurally, not as an asserted invariant.
+H-3  LIVE-ATTACH RESYNC. A live watcher NEED NOT have seen the stream from t0.
+     (a) OUT-OF-PROCESS (tailing `--out`): a watcher attaching mid-run reads the
+     file from BYTE 0 to ingest the leading header (D-2) plus the MOST RECENT
+     keyframe at or before its current read position, then FOLLOWS the tail —
+     keyframe-resync on attach, mirroring replay's keyframe index (K-12). (b)
+     IN-PROCESS (the bounded UI channel): the FIRST item delivered on ANY subscribe
+     is the header plus the LATEST keyframe, so a freshly-attached or re-attached
+     consumer always starts from a complete reconstructable state, never from a
+     mid-event fragment. Either way the watcher resyncs to keyframe resolution and
+     renders a complete map immediately.
+H-3a RECORD-WRITER BACKPRESSURE (distinct from the UI channel). The canonical
+     record writer applies BACKPRESSURE to the kernel when its sink is slow — it
+     NEVER drops and NEVER coalesces, because the record is LOSSLESS — and this is
+     acceptable exactly because WALL-CLOCK PACE IS NOT RUN-DETERMINING: blocking the
+     kernel on a slow disk changes how FAST history is produced, never WHAT history
+     is produced. This is EXPLICITLY DISTINCT from the live UI channel, which MAY
+     coalesce/drop DISPLAY frames (G-6/T-3/D-3): record-writer backpressure is
+     lossless and edge-side; UI coalescing is lossy and consumer-side, and the two
+     paths are serviced INDEPENDENTLY (T-3) so a slow viewer throttles only the
+     display and never the `--out` write.
+H-4  LIVE-WATCHER BEHAVIOR ON KERNEL FAULT. On a fault the kernel emits, AT THE
+     EDGE before exiting, a TERMINAL `RunAborted` BEAT carrying a CAUSE —
+     conservation-residual / admissibility-exhaustion / panic-unwind — DISTINCT
+     from the clean `RunEnd` (T-4). On reading `RunAborted` the live watcher: shows
+     a PERSISTENT banner "run aborted: ‹cause› at year ‹Y›"; KEEPS the last good
+     frame (reusing the partial-record affordance of D-4(d)); STOPS the clock; and
+     the PROCESS EXIT CODE reflects the abort (non-zero), as distinct from a clean
+     `RunEnd` exit. A consumer of a truncated stream thus learns WHY it ended
+     rather than seeing it merely stop. Replay of a record ending in `RunAborted`
+     shows the same banner deterministically at the beat where it is read.
+H-5  SINGLE-STEP IN A LIVE RUN (K-3). The `s` / `.` single-step commands the
+     SCHEDULER to take its NEXT already-determined step — the schedule is a PURE
+     FUNCTION of committed state + run constants — and NEVER injects a tick count,
+     a step size, or any cadence into the run. Single-step changes only WHEN the
+     next committed step is taken (and forces an immediate re-render, K-3), never
+     WHAT that step is, so it cannot perturb the world (G-7) and live single-step
+     and a full run produce the identical record.
