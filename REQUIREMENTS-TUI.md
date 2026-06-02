@@ -160,10 +160,21 @@ L-2  Map area defaults to ~40 columns (a 36-col canvas plus frame padding) and
      design size; the layout recomposes against the live terminal size (L-5).
 L-3  When the planet card is shown, the log may ride alongside it; when hidden,
      the log occupies a dedicated full-width bottom section.
-L-4  The TUI shall present tabbed views — World, Civilizations, Planet —
-     selectable by the number keys 1/2/3 (K-7); Tab/Shift-Tab is reserved for
-     focus-cycle within a tab (K-9a), not view-switch. Tabs share the same frame
-     renderer used by the post-run report.
+L-4  The TUI shall present tabbed views, selectable by number keys (K-7) and shown
+     in a tab bar that highlights the active tab. The tab set is:
+       1 World          map-centric (§4)
+       2 Civilizations  per-civ sidebar + detail (§6)
+       3 Planet         planet + species cards (§5)
+       4 Science        knowledge-state summary (V-2)
+       5 Technology     capability / tool summary (V-3)
+       6 Culture        belief / culture + diplomacy matrix (V-4)
+       7 Life           lineages / ecology / figures summary (V-5)
+     Number keys 1-9 jump DIRECTLY to a tab (1-7 occupied; 8-9 reserved for future
+     tabs; an unbound digit is a no-op). Tabs 4-7 are LIVE SUMMARY views (§15, V-1):
+     scannable summaries + trends, NOT the post-run report's deep tables, which stay
+     in R-1. Tab/Shift-Tab is focus-cycle within a multi-pane tab and tab-cycle only
+     on a single-pane tab (K-9a), never the primary switch. All tabs share the same
+     frame renderer used by the post-run report (R-1/R-2).
 L-5  The TUI shall query terminal size at startup and on every resize (SIGWINCH
      / crossterm resize event, or a per-frame size re-query) and recompose the
      framed layout against the live dimensions, re-rasterizing the map onto the
@@ -499,19 +510,36 @@ K-5  Down / Up (j / k)         : select next / previous civ — active only when
 K-6  [ / ]                     : page the visible civ list — active only when the
                                  sidebar/civ-list holds focus (K-11), matching the
                                  K-5 gating; no-op in other focuses.
-K-7  1 / 2 / 3                  : switch view (World / Civilizations / Planet).
-                                 Tab switching is by number only, so Tab is free
-                                 for focus-cycle (K-9a).
+K-7  1 .. 9                     : switch view DIRECTLY by number — 1 World,
+                                 2 Civilizations, 3 Planet, 4 Science, 5 Technology,
+                                 6 Culture, 7 Life (L-4); 8-9 reserved, an unbound
+                                 digit is a no-op. Direct number access is the
+                                 PRIMARY tab switch; Tab/Shift-Tab is focus-cycle
+                                 within a multi-pane tab and tab-cycle only on a
+                                 single-pane tab (K-9a).
 K-8  d                         : toggle density vs digit-fill map mode.
                                  Focus-independent global key (active in every
                                  focus, like Space and s/. — see K-11).
-K-9  PgUp / PgDn, Home / End   : scroll the FOCUSED scroll region (detail pane
-                                 or event log) per the focus model (K-11).
+K-9  PgUp / PgDn, Home / End   : scroll the FOCUSED scroll region (detail pane,
+                                 event log, or a data tab's list/matrix/detail per
+                                 V-1) per the focus model (K-11). A scrollable pane
+                                 shows a visible SCROLL-POSITION INDICATOR (a
+                                 right-edge scrollbar track + thumb, or a "row r/N"
+                                 marker in the pane header) so long lists and the
+                                 diplomacy matrix (V-4) are navigable; the indicator
+                                 is view-state (D-3), never part of the feed.
 K-9a Tab / Shift-Tab           : cycle input focus forward / backward among the
                                  focusable panes of the CURRENT tab (K-11), e.g.
-                                 Civilizations → sidebar list ⇄ detail pane. Does
-                                 not switch views (that is K-7's 1/2/3) and does
-                                 not drive speed (K-4) or selection (K-5).
+                                 Civilizations → sidebar list ⇄ detail pane, or a
+                                 data tab's list ⇄ detail pane (V-1). When the
+                                 current tab has only ONE focusable pane (nothing to
+                                 focus-cycle, e.g. Planet), Tab / Shift-Tab instead
+                                 cycles to the NEXT / PREVIOUS tab — so the action is
+                                 a deterministic function of the current tab's pane
+                                 count (K-11 "one action per focus" holds: given the
+                                 focus state the action is fixed). Direct number keys
+                                 (K-7) remain the primary tab switch; Tab never drives
+                                 speed (K-4) or selection (K-5).
 K-10 Controls shall take effect live without restarting the run, and every
      interactive action (pause/resume, view/state change, single step) forces a
      redraw so the display always reflects the latest committed tick.
@@ -521,8 +549,10 @@ K-11 The TUI shall maintain an explicit input-focus model across panes/tabs,
      Planet → card), and the focus-cycle key Tab / Shift-Tab (K-9a) moves focus
      among the current tab's focusable panes. The binding table is unambiguous —
      each key maps to exactly one action per focus, and no action has two keys in
-     a given focus: 1/2/3 switch view (K-7); Tab/Shift-Tab cycle focus (K-9a);
-     PgUp/PgDn/Home/End scroll the FOCUSED region only (K-9, E-4); Up/Down (j/k)
+     a given focus: 1-7 switch view directly (K-7; 8-9 reserved); Tab/Shift-Tab
+     cycle focus within a multi-pane tab, else cycle tabs (K-9a, a deterministic
+     function of the current tab's pane count); PgUp/PgDn/Home/End scroll the
+     FOCUSED region only (K-9, E-4); Up/Down (j/k)
      civ-select (K-5) and [ / ] civ-paging (K-6) are active only when the sidebar
      holds focus. A FOCUS-INDEPENDENT GLOBAL set fires the same action in every
      focus: Left/Right (+/-) speed (K-4), Space pause/resume (K-2), s/. single-step
@@ -948,3 +978,79 @@ H-5  SINGLE-STEP IN A LIVE RUN (K-3). The `s` / `.` single-step commands the
      next committed step is taken (and forces an immediate re-render, K-3), never
      WHAT that step is, so it cannot perturb the world (G-7) and live single-step
      and a full run produce the identical record.
+
+================================================================================
+15. LIVE TAB VIEWS (SUMMARIES)
+================================================================================
+V-1  GENERAL. Tabs 4-7 (Science, Technology, Culture, Life — L-4/K-7) are LIVE
+     SUMMARY views: each is a PURE DETERMINISTIC view over mirrored event state
+     (G-1, D-3), rendered as scannable summaries + trends, NEVER the post-run
+     report's deep tables (those stay in R-1). Each is renderer-side templating
+     over the core's GROUP-LEVEL AGGREGATES and after-the-fact naming (N-9/N-9a) —
+     never new typed kernel facts, never per-individual data (except the bounded
+     notable-figures cast, N-9). LAYOUT: a data tab repurposes the MIDDLE BAND (the
+     map+sidebar region, L-1/L-2) as a scrollable content region, normally a left
+     LIST pane and a right DETAIL pane sharing the focus model (K-11, K-9a); the
+     tab-bar/clock, scrolling log, and status rows keep their L-7 allocation; the
+     LEGEND row (S-4) is repurposed as that tab's KEY (status glyphs / band colors);
+     and the planet card may collapse to a one-line context strip on tabs 4-7 (it is
+     not the active subject there), freeing rows for the content region. Long lists
+     and the diplomacy matrix scroll per K-9 with its scroll-position indicator.
+     DETERMINISM: active tab, selection, and scroll offset are display-only view
+     state (D-3, G-7) — they never touch the feed or the run; re-render of a tab from
+     a stored record is byte-stable at a fixed canvas (scoping note claim 2). No data
+     tab introduces a feed field: all of V-2..V-5 render from aggregates the feed
+     already exposes (knowledge-graph status, capability/tool labels, worldview /
+     standing-relations stance, lineage slots, figures).
+V-2  SCIENCE & KNOWLEDGE (tab 4). Summarizes discovery from the knowledge-graph
+     aggregates: global and selected-civ tallies of relations by status (active /
+     confirmed / measured / transmitted / falsified / refined / lapsed /
+     mythologized, cf. N-5/E-1), the most-entrenched confirmed relations (named
+     after-the-fact, N-9a), live hypotheses near confirmation, recent confirmed /
+     falsified beats, and published derived channels. LIST pane: relations (status
+     glyph + after-the-fact name + holding civ), scrollable; DETAIL pane: the
+     selected relation's lineage (dependency parents, a confirming-evidence summary,
+     entrenchment band). Summary-level: counts, top-N, and status — not the full
+     per-cell graph (R-1). The renderer shows only what the feed exposes, consistent
+     with the engine's observation-gate discipline (no model-side true values).
+V-3  TECHNOLOGY & TOOLS (tab 5). Summarizes capability state: per-civ tech-tier
+     label (N-9) + tool count, the capabilities/tools each civ holds (capability =
+     knowledge-subgraph × manipulator × resources, surfaced as after-the-fact
+     labels), and back-action trends (resource draw-down, emissions, land-use).
+     LIST pane: capabilities or civs; DETAIL pane: the selected civ's realized
+     "ROAD" — which foundations it took — so the NO-SINGLE-LADDER property is
+     visible on screen (different civs show different roads, not the same ladder
+     reached late). Summary-level: held/derived capabilities + trends, not the full
+     subgraph (R-1).
+V-4  CULTURE & DIPLOMACY (tab 6). Two stacked panes. CULTURE: per-civ dominant
+     cosmology axis (slow-drift) and religion axis (fast-divergent) and dogmatism
+     band, each shown past a deadband (the S-2 idiom) so noise does not flicker.
+     DIPLOMACY: the STANDING-RELATIONS MATRIX — an N×N grid of civ-pair stance BANDS
+     (ALLIANCE / RIVALRY / TRADE-PARTNER / NEUTRAL, E-1a) as a scrollable matrix
+     (row = civ, col = civ, cell = band glyph + color), with the selected pair's
+     detail (current band, recent stance-change beats, active-war marker ⚔ S-3).
+     Both are RENDERER-SIDE bands over the mirrored stance / worldview aggregates
+     (E-1a, N-9), never typed kernel relation facts. Summary-level: bands and axes,
+     not the underlying leaky-accumulator values.
+V-5  LIFE, LINEAGES & ECOLOGY (tab 7). Summarizes the biosphere from the per-cell
+     aggregates: the cell/world LINEAGE SLOTS (the fixed-K array) with each slot's
+     headline trait-distribution highlights (body-size/tempo envelope, sociality,
+     manipulator capability, cognition topology), trophic structure (producer vs.
+     consumer share), recent speciation / HGT / extinction beats, the focal lineage,
+     and the bounded NOTABLE-FIGURES cast (promoted individuals only, N-9 — never a
+     per-birth stream). LIST pane: lineages or figures; DETAIL pane: the selected
+     lineage's trait highlights + population trend (the S-1 arrow idiom), or a
+     selected figure's memorial-style card (the S-6 idiom). Summary-level: per-
+     lineage one-liners + trends, never full trait histograms (R-1).
+V-6  EMPTY & COMPACT. (a) Each tab 4-7 defines a PLACEHOLDER when its subject does
+     not yet exist — "no relations discovered yet" (V-2), "no tools yet" (V-3), "no
+     civilizations yet" (V-4, cf. S-5), "no inhabitants arose" (V-5, cf. P-4) —
+     rendered over the available state, never blank or broken (mirroring
+     S-5/P-4/M-9/D-4(e)). (b) On narrow terminals the TAB BAR degrades like the
+     sidebar (L-8): full names → abbreviations → active-tab-name-plus-index only
+     (e.g. "6/7 Culture"), with number-key access (K-7) unchanged throughout. (c)
+     Below the compact width threshold (L-6) a data tab drops its DETAIL pane first
+     (list-only), then becomes a single-pane scroll list; the World/map tab is the
+     last to shrink, matching the L-7/L-8 degrade order. The minimum frame after
+     compaction is the sum of the regions still present (L-7), and L-6's banner
+     threshold tracks it.
