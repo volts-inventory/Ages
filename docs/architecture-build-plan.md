@@ -158,7 +158,10 @@ modules every engine sits on top of**:
    granularity', and 'Keep the full range reachable — the non-collapse requirement'), the
    per-event soft-gate draws, the pinned FP conventions, and the canonical reductions (fixed
    reduction tree / compensated or integer accumulator)
-   that every global sum must use. *Discipline owned:* determinism at the bit level. The "version"
+   that every global sum must use. Parallel reductions use a **fixed, header-recorded partition
+   count independent of the detected CPU count**, so the canonical sum is **thread-count-invariant**
+   (a record is byte-identical at 1, 2, or N threads). *Discipline owned:* determinism at the bit
+   level. The "version"
    field of the RNG address tuple is a **draw-schema version** — a small integer bumped only when a
    draw is added, removed, or repurposed across an engine boundary — and is **distinct from the
    record header's version/build/platform fingerprint** that scopes per-build FP determinism (§2.3).
@@ -470,21 +473,33 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
 - **Why here:** tellings consume the record produced by P1–P3; they need real histories to render,
   but they do not block the engines, so they sit after the simulation is complete.
 
-### P5 — Outcome-census calibration + acceptance tests
+### P5 — Full outcome-census calibration + acceptance tests
 
-- **Delivers:** the build-time calibration harness and the standing acceptance test. Runs a large
-  seed ensemble, measures the realized outcome distribution, tunes gate sensitivities (band center
-  and width) and seed-prior spreads as versioned constants against the **target outcome census**,
-  fitting the **joint conditional pass-rate** (conditioned on survivors), then freezes the
-  constants. The census becomes a standing acceptance test.
-- **Verified by:** (a) realized distribution falls inside every target band; (b) every rarity
-  floor met — intelligence and each named extreme appear "≥ once per N seeds"; (c) **per-path
-  parity** — each chemistry, each mind type, each foundation independently clears its band and
-  floor, so the ensemble cannot pass by funnelling onto one easy route; (d) the straddle check —
-  each gate's deciding scalar has non-trivial mass on both sides of its boundary, including the
-  un-Earth-like side; (e) any later constant change must re-pass this test.
-- **Why last:** calibration is meaningful only once the full gate chain (P1–P3) exists and the
-  renderers (P4) can classify outcomes from the record. It is build-time, never a per-run knob.
+- **Delivers:** the **full** build-time calibration over the real gate chain (the thin P1.5 slice
+  already proved the fit feasible). Runs a large seed ensemble, measures the realized outcome
+  distribution via the P0/P1 classifier, tunes gate sensitivities (band center and width), the
+  per-extreme and per-late-fork own-band constants, and seed-prior spreads as versioned constants
+  against the **target outcome census**, posed as a **constrained-feasibility problem (minimize the
+  maximum band violation subject to the rarity floors)** and fitting the **joint conditional
+  pass-rate** (conditioned on survivors), then freezes the constants against a **frozen, versioned
+  seed corpus** distinct from the calibration ensemble. The census becomes a standing acceptance
+  test.
+- **Verified by:** (a) realized distribution falls inside every target band; (b) every rarity floor
+  met **with margin** — intelligence and each named extreme clear "≥ once per N seeds" so a one-sided
+  lower confidence bound over the standing corpus still clears the floor (implying M ≫ N), under a
+  family-wise correction; (c) **per-path parity** — each chemistry, each mind type, each foundation
+  independently clears its band and floor (its own coordinate, its own band lever), so the ensemble
+  cannot pass by funnelling onto one easy route; (d) the **marginal straddle** — each gate's deciding
+  scalar has non-trivial mass on both sides of its boundary, including the un-Earth-like side — **and
+  the conditional (joint) straddle**: among survivors crossing each late gate there is non-trivial
+  mass on the un-Earth-like side of the upstream scalars, plus a time-to-cross straddle; (e) the two
+  numbered census checks — **active OR-path count > 1 per floored gate** and **expected alive-time >
+  summed expected gate-crossing time** on the favorable sub-ensemble; (f) the harness reports
+  **"did not converge" vs "feasible region empty"** distinctly (an empty region is a design fault);
+  (g) any later constant change must re-pass this test.
+- **Why last:** the **full** calibration is meaningful only once the full gate chain (P1–P3) exists
+  and the classifier can label outcomes from the record; feasibility was already probed early in
+  P1.5. It is build-time, never a per-run knob.
 
 ---
 
@@ -502,10 +517,14 @@ properties that are only real if they are *checked*.
 - **Same-build cross-check (reproduce vs. stored record).** A stored record must be bit-identical
   to one produced by re-running from its header alone on the same build and machine class — the
   spec's explicit auditable equality.
-- **Reproduce vs. re-render separation.** Verify that **re-render** (tellings from the stored
-  record, no re-run) is deterministic by construction and order-fixed, while **reproduce**
-  (re-run from header) is deterministic per build/platform/version — and that both produce the
-  identical tellings.
+- **Reproduce vs. re-render separation (split version gate).** Verify that **re-render** (tellings
+  from the stored record, no re-run) is deterministic by construction and order-fixed and gates
+  **only on the record/event-stream (feed/projection) schema version** — a draw-schema bump must
+  leave re-render of old records working, since re-render never re-runs the kernel — while
+  **reproduce** (re-run from the **full header**: draw-schema version + constants-content fingerprint
+  + build/platform fingerprint) is deterministic per build/platform/version. Confirm both produce
+  identical tellings, and that a layout-only feed bump does not block reproduce while a draw-schema
+  or constants bump does not block re-render.
 - **Coordinate-RNG perturbation test.** Insert/remove/reorder a draw in one engine; assert no
   other engine's draws change. This guards the order-independence the RNG scheme promises.
 
@@ -557,23 +576,48 @@ properties that are only real if they are *checked*.
 
 ### 4.5 Isolated harnesses
 
-- **Science engine harness.** Synthetic worlds with *known* laws (a planted periodicity, a planted
-  threshold, a planted conserved combination) to confirm the search recovers the law's shape,
-  respects dependency ordering (no wave before a phase channel), stays within all caps, and can be
-  wrong under sparse data — run independently of the full kernel (the P2 prototype, retained as a
-  regression harness).
+- **Science known-law oracle harness (first-class build item).** Synthetic worlds with *known* laws
+  (a planted periodicity, a planted threshold, a planted conserved combination) to confirm the
+  search recovers the law's shape, respects dependency ordering (no wave before a phase channel),
+  stays within all caps, and can be wrong under sparse data — run independently of the full kernel.
+  These **language-agnostic oracle worlds are the standing regression harness that outlives the
+  retired prototype** (the P2 prototype is design-validation only and is retired after design-lock);
+  the **golden-seed baseline is taken only from the Rust kernel**, never from a prototype-vs-Rust
+  bit comparison. The harness also asserts the **cross-implementation discovery-order parity** (P2):
+  candidate *ordering* by the canonical content-key tuple agrees across implementations.
 - **Multi-rate stepping harness.** **Coarse == fine where it matters:** for a quiescent,
   near-linear span the committed trajectory under a coarse macro-step must match a fine-stepped run
   to within the conservation/FP tolerance; across an active or tipping span the policy must refuse
   coarse and the two must still agree at the resolved fine resolution. This validates that
-  fast-forward never changes outcomes. The accumulators carry the **exact closed form**
-  `A(t+Δt) = A(t)·exp(−λΔt) + r̄·(1−exp(−λΔt))/λ` (r̄ the source rate held at its committed value
-  over the step); **first-order Euler is inadmissible**, and a coarse-quiescent test alone cannot
-  catch an Euler slip, since it only exercises near-linear spans. The harness therefore adds an
-  **accumulator non-linearity regression**: a biospheric-epoch synthetic world driven by a
-  **non-linear (sigmoid) source** over the span, run at **1×, 4×, and 16× sub-step resolution**,
-  asserting the final accumulated value matches across resolutions to **ε_tol** — which the
-  closed-form integrator passes and an Euler integrator fails. This is retained as a standing check.
+  fast-forward never changes outcomes. The accumulators carry the **exact closed form, written in the
+  numerically safe `expm1` form**
+  `A(t+Δt) = A(t)·exp(−λΔt) + r̄·(−expm1(−λΔt))/λ` (r̄ the source rate held at its committed value
+  over the step), degrading **below a versioned λΔt threshold to the series
+  `r̄·Δt·(1 − λΔt/2 + (λΔt)²/6)`** that carries cleanly to the λ=0 limit `A + r̄·Δt`;
+  **first-order Euler is inadmissible**, and a coarse-quiescent test alone cannot catch an Euler
+  slip, since it only exercises near-linear spans. The harness therefore carries six standing arms:
+  - **(0) Accumulator non-linearity regression.** A biospheric-epoch synthetic world driven by a
+    **non-linear (sigmoid) source** over the span, run at **1×, 4×, and 16× sub-step resolution**,
+    asserting the final accumulated value matches across resolutions to **ε_tol** — which the
+    closed-form integrator passes and an Euler integrator fails.
+  - **(a) Accumulator λ→0 cancellation regression.** At **tiny λΔt** (the common slow-drain regime),
+    assert the integrator matches the **series limit** to ε_tol — catching the catastrophic
+    cancellation that the algebraically-equal `(1−exp(−λΔt))` form would suffer (a determinism
+    hazard, since the lost ULPs are libm-dependent).
+  - **(b) Adversarial admissibility audit.** Re-run, at fine resolution, every span the epoch
+    classifier labelled **quiescent** (and therefore fast-forwarded), and assert the fine and coarse
+    committed trajectories agree to tolerance — catching **classifier false-negatives** that
+    fast-forward a span that was not actually quiescent.
+  - **(c) Coupled-source harness case.** An accumulator whose **source depends on a second reservoir
+    updated in the same sub-step**, asserting step-size invariance — this exercises the
+    **operator-splitting error** that the single-accumulator quiescent test (0) cannot see.
+  - **(d) Geology cross-rate closure test.** A **deep-volatile slow-tier debit paired to a
+    surface/atmospheric credit consumed across N fine sub-steps** (the deferred cross-tier paired
+    transfer of the spec) must **close to tolerance** at macro-step commit — the fine accumulator's
+    integrated amount and the slow-tier matching debit are bit-identical.
+  - **(e) Thread-count-invariance test.** The **same seed run at 1, 2, and N threads yields a
+    byte-identical record**; parallel reductions use a **fixed, header-recorded partition count
+    independent of the detected CPU count**, so partitioning never perturbs the canonical sum.
 
 ---
 
