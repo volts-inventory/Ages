@@ -331,46 +331,46 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
 
 ```
   ┌─────────────────────────────────────────────────────────────────────────┐
-  │ 1. AGGREGATE      Unit = population / cohort / reservoir / group, never   │
-  │                   the individual (bounded "notable figures" exception).   │
-  │ 2. CELL-GRID      Stocks per cell (area-normalized); change only via      │
-  │                   conservative cell-to-cell fluxes. Grid is the only      │
-  │                   geography; no resolution below the cell.                │
-  │ 3. CONSERVATION   Named reservoirs + terminal sinks; each flux a paired   │
-  │                   debit/credit of the same amount → global sum closes     │
-  │                   exactly, invariant to cell count AND step size. The     │
-  │                   tolerance check is read-only (never clamps/rescales),   │
-  │                   bound ε·log2(N_cells)·Σ|arms|. ENERGY too is conserved  │
-  │                   on this discipline, not a free scalar: the INTERIOR     │
-  │                   THERMAL-ENERGY reservoir (Interior) and the ORBITAL/SPIN │
-  │                   ENERGY reservoir (Star) join the volatile/solvent/C/N/O2 │
-  │                   reservoirs in the invariant list & tolerance treatment;  │
-  │                   tidal heating is the paired Star→Interior energy flux.   │
-  │ 4. DETERMINISM &  Stateless coordinate-addressed RNG (counter-based hash, │
-  │    EPOCH-STEPPING  collision-free address struct); the RNG SUB-STEP        │
-  │                   COORDINATE is HIERARCHICAL, addressed by the sub-step's  │
-  │                   SIM-TIME FRACTION in the macro-step (schedule-invariant) │
-  │                   NEVER by ordinal index — so the classifier changing      │
-  │                   N_sub does NOT re-index draws or couple the stream to    │
-  │                   the schedule (slow/macro tier + Geology's two sub-       │
-  │                   components carry reserved sentinels). FOUR non-seed       │
-  │                   identity axes: draw-schema version / constants-content   │
-  │                   fingerprint / build fingerprint / FEED-PROJECTION SCHEMA │
-  │                   version (bumped on event-field or keyframe-layout        │
-  │                   change), each keyed to exactly one perturbation.         │
-  │                   Per-tick rule: FIXED ORDER (1→12), READ-OLD / WRITE-NEW  │
-  │                   (no same-step partials), canonical-order reductions +    │
-  │                   stable ties.                                             │
-  │                   MULTI-RATE epochs (sterile-quiescent / biospheric /     │
-  │                   civilizational / catastrophe-active): SLOW engines once │
-  │                   at macro-step start (incl. Geology deep-volatile sub-   │
-  │                   component); then N_sub FINE sub-steps, each firing      │
-  │                   INTERMEDIATE (Climate, Geology-surface) then FAST       │
-  │                   engines in canonical order, reading prev sub-step       │
-  │                   commit; record sees final sub-step. Sterile ⇒ N_sub=1   │
-  │                   and intermediates ride coarse step. Nesting order is a  │
-  │                   header run-constant. Order + read-old/write-new recurse │
-  │                   into sub-steps. Same seed + constants + build ⇒ same    │
-  │                   history.                                                │
+  │ 1. AGGREGATE      Unit = population / cohort / reservoir / group, never │
+  │                   the individual (bounded "notable figures" exception). │
+  │ 2. CELL-GRID      Stocks per cell (area-normalized); change only via    │
+  │                   conservative cell-to-cell fluxes. Grid is the only    │
+  │                   geography; no resolution below the cell.              │
+  │ 3. CONSERVATION   Named reservoirs + terminal sinks; each flux a paired │
+  │                   debit/credit of the same amount → global sum closes   │
+  │                   exactly, invariant to cell count AND step size. The   │
+  │                   tolerance check is read-only (never clamps/rescales), │
+  │                   bound ε·log2(N_cells)·Σ|arms|. ENERGY too is conserved│
+  │                   on this discipline, not a free scalar: the INTERIOR   │
+  │                   THERMAL-ENERGY reservoir (Interior) + the ORBITAL/SPIN│
+  │                   ENERGY reservoir (Star) join the volatile/solvent/CNO │
+  │                   reservoirs in the invariant list & tolerance treatment│
+  │                   too; tidal heating is the paired Star→Interior flux.  │
+  │ 4. DETERMINISM &  Stateless coordinate-addressed RNG (counter-based     │
+  │    EPOCH-STEPPING  hash, collision-free struct); the RNG SUB-STEP       │
+  │                   COORDINATE is HIERARCHICAL, addressed by the sub-step │
+  │                   SIM-TIME FRACTION in the macro-step (schedule-        │
+  │                   invariant), NEVER by ordinal index — so the classifier│
+  │                   changing N_sub does NOT re-index draws or couple the  │
+  │                   stream to the schedule (slow/macro tier + Geology's   │
+  │                   two sub-components carry reserved sentinels). FOUR    │
+  │                   non-seed identity axes: draw-schema version /         │
+  │                   constants-content fingerprint / build fingerprint /   │
+  │                   FEED-PROJECTION SCHEMA version (bumped on event-field │
+  │                   or keyframe-layout change), each keyed to exactly one │
+  │                   perturbation. Per-tick rule: FIXED ORDER (1→12),      │
+  │                   READ-OLD / WRITE-NEW (no same-step partials),         │
+  │                   canonical-order reductions + stable ties.             │
+  │                   MULTI-RATE epochs (sterile-quiescent / biospheric /   │
+  │                   civilizational / catastrophe-active): SLOW engine once│
+  │                   at macro-step start (incl. Geology deep-volatile sub- │
+  │                   component); then N_sub FINE sub-steps, each firing    │
+  │                   INTERMEDIATE (Climate, Geology-surface) then FAST     │
+  │                   engines in canonical order, reading prev sub-step     │
+  │                   commit; record sees final sub-step. Sterile ⇒ N_sub=1 │
+  │                   and intermediates ride coarse step. Nesting order is a│
+  │                   header run-constant. Order + read-old/write-new recur │
+  │                   into sub-steps. Same seed + constants + build ⇒ same  │
+  │                   history.                                              │
   └─────────────────────────────────────────────────────────────────────────┘
 ```
