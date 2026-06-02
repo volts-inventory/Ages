@@ -95,9 +95,13 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
      │      of breadth; below both → survives intact. Per-cell, so fate differs cell-to-cell ]→
      ▼
   (12) THE RECORD
-        ─[ canonical RECORD of every stock & flux; tellings are views only ]
+        ─[ EMITS the in-memory canonical event/keyframe VALUE from the committed transition
+           (event/keyframe-sparse, not a dense per-step dump) — the after-the-fact development-
+           character/archetype LABEL is a core-emitted record field (printed verbatim by
+           renderers); persistence (NDJSON, backpressure) & tellings are pure views at the edge ]
 
-   ── every engine (1–12) also writes →→ THE RECORD each committed step ──
+   ── every engine (1–12) hands its committed transition to engine 12, which emits the
+      in-memory event/keyframe value; persistence and renderers live at the edge as pure views ──
 ```
 
 ## Feedback / back-edges (the loops, not the forward chain)
@@ -126,9 +130,13 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
                              the MEAN is the tidally-damped STOCK (orbital/spin energy bleeding
                              into the interior thermal reservoir), and the seeded Milankovitch
                              oscillator is a bounded oscillation ABOUT that drifting mean
-                             (same precedence for obliquity/precession). Tidal heating is a
-                             PAIRED TRANSFER out of the ORBITAL/SPIN ENERGY reservoir into the
-                             interior thermal reservoir (mean eccentricity damps, spin → resonance).
+                             (same precedence for obliquity/precession). Tidal heating is an
+                             INTERIOR-OWNED paired transfer out of the Star-owned ORBITAL/SPIN
+                             ENERGY reservoir into the Interior-owned interior-thermal reservoir
+                             (mean eccentricity damps, spin → resonance). The SINGLE OWNER of the
+                             transfer is INTERIOR, which evaluates it ONCE from prior-committed
+                             state — so the debit arm (orbital/spin) and the credit arm (interior
+                             thermal) are BIT-IDENTICAL under read-old/write-new.
 
   Climate → Climate          ICE-ALBEDO: freeze → higher albedo → more cooling → snowball
    (intra-engine loops)      (warming/deglaciation converse). CLOUD ALBEDO is a BOUNDED SATURATING
@@ -304,8 +312,8 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
 
 | # | Engine | OWNS (sole producer) | Main INPUTS (consumes) |
 |---|--------|----------------------|------------------------|
-| 1 | Star | per-cell insolation flux; spectral band / eff. temp; XUV & activity; spin-orbit resonance; sky phenomena; **ORBITAL/SPIN ENERGY reservoir** (orbital + rotational mechanical energy — tidal heating is the paired transfer OUT of it into Interior's thermal reservoir, draining the mean eccentricity / spin → resonance) | seed primitives (stellar mass, orbit), consistency rules; **interior tidal coupling (Q, mantle state) on the paired transfer** |
-| 2 | Interior | **CLOSED INTERIOR THERMAL-ENERGY reservoir** (stock = primordial + latent-differentiation + accumulated radiogenic; credit = radiogenic decay + tidal heating paired-transferred from Star's orbital/spin energy; debit = surface heat loss; **mantle temp = f(reservoir)**; **dynamo draws the core's share of the core→surface throughflow, thermal + compositional convection, not a separate exit**); tectonic regime (**lithospheric-strength order parameter: mobile/stagnant fixed points + transient episodic-overturn**); dynamo **per-cell** field; differentiation | stellar XUV/age + orbital/spin energy (tidal coupling), seed heat endowment, gravity, **prev-step surface solvent/loading (Clim)** |
+| 1 | Star | per-cell insolation flux; spectral band / eff. temp; XUV & activity; spin-orbit resonance; sky phenomena; **ORBITAL/SPIN ENERGY reservoir** (orbital + rotational mechanical energy — the source side of tidal heating; the paired transfer OUT of it into Interior's thermal reservoir is INTERIOR-OWNED, draining the mean eccentricity / spin → resonance) | seed primitives (stellar mass, orbit), consistency rules; **interior tidal coupling (Q, mantle state) on the paired transfer** |
+| 2 | Interior | **CLOSED INTERIOR THERMAL-ENERGY reservoir** (stock = primordial + latent-differentiation + accumulated radiogenic; credit = radiogenic decay + **INTERIOR-OWNED tidal heating** (the single owner of the transfer; evaluated ONCE from prior-committed state, paired-transferred from Star's orbital/spin energy — both arms bit-identical under read-old/write-new); debit = surface heat loss; **mantle temp = f(reservoir)**; **dynamo draws the core's share of the core→surface throughflow, thermal + compositional convection, not a separate exit**); tectonic regime (**lithospheric-strength order parameter: mobile/stagnant fixed points + transient episodic-overturn**); dynamo **per-cell** field; differentiation | stellar XUV/age + orbital/spin energy (tidal coupling), seed heat endowment, gravity, **prev-step surface solvent/loading (Clim)** |
 | 3 | Climate | per-cell surface temperature (super-linear OLR); albedo (**incl. cloud**); greenhouse (**realized-species**) + vapor feedback; per-cell pressure (gas reservoirs / gravity, **condensable-aware**); **sea level / land-ocean partition (+ glacio-isostatic rebound)**; biogenic **O2** level; circulation; **two-component surface radiation dose** (UV ↔ column+ozone; charged-particle ↔ dynamo+column); atmospheric escape flux (column-self-shielded **on depth+composition**, species-selective) | insolation+spectrum+orbital pacemaker (Star), dynamo+regime (Interior), volatile/solvent/C/N/O2 reservoirs (Geol) |
 | 4 | Geology | per-cell available-nutrient stock (**+ buried-nutrient P-sink**); minerals/resources; **CONTINENTAL-AREA stock (grown by felsic differentiation, paired against the mantle/crust budget) → exposed-silicate area = f(continental growth, sea level)**; volatile reservoirs (mass-closed C/N **and O2** loop — **O2↔oxidized-mineral (biogenic + abiotic-photolytic credit) + reduced-gas stocks; N↔mantle/biological/crustal stocks**, **exogenous delivery** credit **species-by-species**); sediment transport; impacts/LIPs (deliver exogenous volatiles, **transient dust aerosol, shocked-carbonate CO2**) | tectonic regime + heat (Interior), weathering driven by climate temp/water + ocean-floor area/bottom-water temp, **biotic burial + biotic weathering enhancement + landscape reshaping (Life)** |
 | 5 | Life | per-cell GPP density; biotic carbon burial + free-O2 production (net fluxes); **per-cell BIOSPHERE = FIXED-K ARRAY of LINEAGE SLOTS** (each = trait-DISTRIBUTION over the basis + own POPULATION RESERVOIR; trophic levels = explicit slots; speciation = slot split, merge-on-full) — the population reservoirs are the **single owner of all death**; per-cell **MORTALITY FIELD = VECTOR of named, separately trait-weighted terms** (summed only for the debit); **DISEASE** (own dynamical state: infected/recovered prevalence + recovery/immunity lag → endogenous oscillator); trait-frequencies; body-size/tempo envelope; focal lineage | insolation+spectrum (Star), nutrient/resources (Geol), temp+radiation dose+pressure+light+**O2** (Clim), gravity, **civ density/contact (disease inputs), knowledge→carrying-cap/mortality (Tech), belief→realized-births, land-use→trait-freq (Civ/Tech)** |
@@ -315,7 +323,7 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
 | 9 | Civilizations | per-cell influence/control stock (surplus-driven expansion flux); institutions/cohesion/complexity; trade-or-war + **realized trade resource/knowledge flux**; social-mortality terms; fracture/collapse/succession (incl. **resource-exhaustion** pressure) | sustained surplus (Life), mind-type (S&M), belief distance + dogmatism + disposition (Belief), resources (Geol); reads Life disease & Geol impacts; supplies density/contact inputs to Life disease |
 | 10 | Technology | capabilities (graph-node × manipulator × resources); experiments; back-action fluxes (draw-down, emissions, land-use) | knowledge graph (Science), manipulator/body/mind (S&M), per-cell resources (Geol) |
 | 11 | Knowledge/Inheritance | inheritance deposit; myth/folklore; survive/corrupt/mythologize partition (**two DECOUPLED thresholds: mythologize = breadth×severity, corrupt = infrastructure-dependence**); cross-age inherited-anomaly **"unease"** | knowledge stock + per-node breadth/infrastructure-dependence tags (Science), collapse severity & survivor fraction (Civ) |
-| 12 | Record | canonical record of every stock & flux | committed state of all engines each step |
+| 12 | Record | EMITS the in-memory canonical event/keyframe VALUE from the committed transition (event/keyframe-sparse, not a dense per-step dump; carries the core-emitted development-character/archetype label field) — the EDGE writer persists it (NDJSON, backpressure) and renderers/tellings re-render from it as pure views; **engine 12 does no I/O** | the committed transition each engine (1–11) hands it; its own prior-committed record state |
 
 > Single-owner property: **disease** is owned by Life (Civ only reads it); **surface
 > radiation dose** is owned by Climate (Life reads it); the **population reservoirs** of the
@@ -323,7 +331,8 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
 > *and* social (war/famine/plague/persecution) — so no engine keeps a private death ledger.
 > Every energy/matter reservoir has exactly one owning engine and no dangling producer/consumer:
 > **interior thermal energy** → Interior; **orbital/spin energy** → Star (tidal heating is the
-> one paired Star→Interior transfer); **continental area** → Geology; the **oxidized-mineral
+> one paired Star→Interior transfer, OWNED & evaluated once by Interior from prior-committed
+> state so both arms are bit-identical); **continental area** → Geology; the **oxidized-mineral
 > stock** (taking both the biogenic O2 sink *and* the abiotic photolytic-oxidant credit) → Geology;
 > the **lineage slots** (each with its population reservoir) → Life.
 

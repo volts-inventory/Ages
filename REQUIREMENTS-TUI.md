@@ -17,9 +17,17 @@ of a telling — the prose/written-history, and the map at a FIXED canvas size �
 is byte-identical for a given record on a given build/platform/version (N-3,
 M-1a, S-4). (3) The LIVE frame is NOT byte-identical across differing view
 states: it is a pure FUNCTION of mirrored event state + view state (terminal
-size / color depth / units / selection / density toggle), so two viewers AT THE
-SAME view state see identical frames, but a different canvas size or color tier
-legitimately yields different bytes without that being non-determinism (D-3).
+size / color depth / units / selection / density toggle / mirrored-history depth
+— the available keyframe window), so two viewers AT THE SAME view state see
+identical frames, but a different canvas size or color tier legitimately yields
+different bytes without that being non-determinism (D-3). The mirrored-history
+depth is part of view state because some derived values — notably the trend
+arrow (S-1, N-11(g)) — read over a window of the last W keyframes of mirrored
+HISTORY, so a late-attached viewer's trend arrows read "steady" until W keyframes
+have streamed, then converge to the canonical value. This convergence is a
+property of the LIVE frame across view states only; it NEVER affects the
+re-render / byte-identity claim over a stored record (claim 2), where the full
+history is present.
 Wherever this doc says "byte-identical" or "byte-stable", it means (1) or (2) at
 a fixed canvas size — never the live frame across view states.
 
@@ -349,7 +357,12 @@ S-1  The sidebar shall list active civs (selectable, paginated) with, per civ:
      name (in civ color, plus a non-color identifier per M-5), capital letter +
      population swatch, tech-tier label + tool count, founding year, claimed-cell
      count, and a population trend arrow (rising / falling / steady) computed by
-     the deadband-and-window rule of the number contract (N-11(g)). These are
+     the deadband-and-window rule of the number contract (N-11(g)). Because that
+     arrow reads over a window of the last W keyframes of mirrored history, it is
+     part of the live frame's view state (scoping note, claim 3): a late-attached
+     viewer reads "steady" until W keyframes have streamed, then converges to the
+     canonical arrow — without affecting the byte-identity re-render of a stored
+     record. These are
      rendered as summaries of GROUP-LEVEL AGGREGATES (the core carries civ /
      culture / knowledge as group aggregates and trait-frequencies, and "tech
      tier" is a renderer-side label over that aggregate, not a kernel enumeral —
@@ -811,9 +824,12 @@ D-4  FEED-CONTRACT ROBUSTNESS. The TUI and narrator treat the feed (D-1) as
            distinct from the dead-world M-9, which still carries planetary beats):
            the startup frame renders from the header with an "empty record" notice
            rather than a blank or broken screen. Because the header carries no
-           per-cell map data, the map renders as an ALL-UNKNOWN PLACEHOLDER (a
-           uniform · or ? fill in mono) with the "empty record" notice overlaid —
-           never blank, never broken, and never a default Earth-like map (cf. M-9).
+           per-cell map data, the map renders as an ALL-UNKNOWN PLACEHOLDER — a
+           uniform · fill in mono, pinned to that SINGLE glyph so a re-rendered
+           empty/header-only frame is byte-stable at a fixed canvas (M-1a); the ?
+           glyph is reserved for a field that is PRESENT-BUT-UNPARSEABLE, not for
+           the absent-data fill — with the "empty record" notice overlaid, never
+           blank, never broken, and never a default Earth-like map (cf. M-9).
        (f) UNRECOGNIZED FEED/PROJECTION SCHEMA VERSION (D-2): when the header's
            feed/projection schema version is one the consumer does not recognize
            (a newer or unknown layout), the TUI/narrator RENDERS BEST-EFFORT and
@@ -876,8 +892,12 @@ H-3  LIVE-ATTACH RESYNC. A live watcher NEED NOT have seen the stream from t0.
      IN-PROCESS (the bounded UI channel): the FIRST item delivered on ANY subscribe
      is the header plus the LATEST keyframe, so a freshly-attached or re-attached
      consumer always starts from a complete reconstructable state, never from a
-     mid-event fragment. Either way the watcher resyncs to keyframe resolution and
-     renders a complete map immediately.
+     mid-event fragment. This in-process RESYNC PREFIX (header + latest keyframe
+     synthesized for a late subscriber) is a UI-CHANNEL SUBSCRIBER AFFORDANCE
+     ONLY: it is NOT part of the `--out` byte stream and is OUTSIDE the H-2
+     byte-identity scope, which covers the emit-order feed (the record in motion).
+     Either way the watcher resyncs to keyframe resolution and renders a complete
+     map immediately.
 H-3a RECORD-WRITER BACKPRESSURE (distinct from the UI channel). The canonical
      record writer applies BACKPRESSURE to the kernel when its sink is slow — it
      NEVER drops and NEVER coalesces, because the record is LOSSLESS — and this is
@@ -898,6 +918,13 @@ H-4  LIVE-WATCHER BEHAVIOR ON KERNEL FAULT. On a fault the kernel emits, AT THE
      `RunEnd` exit. A consumer of a truncated stream thus learns WHY it ended
      rather than seeing it merely stop. Replay of a record ending in `RunAborted`
      shows the same banner deterministically at the beat where it is read.
+       PANIC-UNWIND FALLBACK. The `panic-unwind` `RunAborted` is emitted by the
+     edge's `catch_unwind` boundary and is BEST-EFFORT: if the panic prevents the
+     beat from being flushed, no terminal beat reaches the consumer, which then
+     falls back to the D-4(d) "end of stream (partial record)" banner with a
+     non-zero exit. So `RunAborted`-with-cause is the NORMAL path (the fault is
+     named), and truncation is the GUARANTEED-OBSERVABLE FLOOR on a hard panic —
+     either way the consumer never silently treats the run as cleanly ended.
 H-5  SINGLE-STEP IN A LIVE RUN (K-3). The `s` / `.` single-step commands the
      SCHEDULER to take its NEXT already-determined step — the schedule is a PURE
      FUNCTION of committed state + run constants — and NEVER injects a tick count,

@@ -284,7 +284,12 @@ the tolerance treatment below alongside the volatile reservoirs. The **orbital-a
 reservoir** holds the world's orbital and rotational mechanical energy; **tidal heating is a paired
 transfer out of it into the interior thermal reservoir**, so the eccentricity damping and spin-toward-
 resonance evolution it drives are the depletion of a real stock, not a separate bookkeeping (see The
-star, The interior). Conservation is a hard
+star, The interior). Both reservoirs are **slow-tier**, so this is a **same-tier cross-engine
+transfer**, and to keep its two arms from mismatching by a step it is declared **INTERIOR-OWNED**: the
+**Interior engine executes the single paired debit(orbital/spin)/credit(interior-thermal) once per
+macro-step**, reading the **prior-committed orbital/spin energy and mantle state** under the standard
+read-old/write-new discipline, so the debit and credit are computed from the same committed inputs,
+are **bit-identical**, and cannot drift apart — the Star engine never writes the interior arm itself. Conservation is a hard
 constraint — nothing is created or destroyed except through a named source or sink, and a world
 can genuinely run out of what it needs. Conservation is **exact by construction**:
 each flux is a paired debit and credit of the *same* amount between two reservoirs or cells, so
@@ -531,8 +536,13 @@ Beneath the surface, the planet runs down. The interior carries a closed **inter
 reservoir** (see Conservation & contingency): its stock is primordial heat plus the latent heat of
 differentiation plus accumulated radiogenic production, **credited** by ongoing radiogenic decay and
 by **tidal heating** (a paired transfer drawn from the orbital-and-spin energy reservoir, whose
-depletion damps the mean eccentricity and drives spin toward resonance, as described above) and
-**debited** by surface heat loss. **Mantle temperature is a function of that reservoir's stock**, so
+depletion damps the mean eccentricity and drives spin toward resonance, as described above — the
+**Interior engine owns and executes this same-tier transfer once per macro-step** from the prior-
+committed orbital/spin and mantle state, so its debit and credit are bit-identical) and **debited** by
+surface heat loss. The latent heat released by **ongoing inner-core crystallization** is **not a net
+external credit**: it is an **internal repartition within the interior-thermal reservoir** — gravitational
+potential energy converting to heat as the inner core grows — so it moves energy between the reservoir's
+own forms without entering the credit/debit boundary, and the books stay unambiguous. **Mantle temperature is a function of that reservoir's stock**, so
 the net of these terms is the world's secular cooling — declining over deep time (tidal heating can
 dominate and sustain the engine on close-in or high-eccentricity, Io-like worlds long after
 radiogenic heat wanes) — and this decline, conserved by construction rather than asserted, is
@@ -593,8 +603,9 @@ share** of that throughflow and cools the core rather than opening a free passen
 own. The convecting core that sustains the field draws on **both thermal convection**
 (direct secular cooling of the liquid core) and, on sufficiently large and slowly-cooling worlds,
 **compositional convection** driven by inner-core crystallization (latent heat and buoyant
-light-element release as the inner core grows); both channels draw on the core's share of that
-core-to-surface flow. Thermal convection can cease as the core cools toward the adiabat, while
+light-element release as the inner core grows — that latent heat being an **internal repartition of
+the interior-thermal reservoir**, gravitational PE to heat, not a fresh external credit, see above);
+both channels draw on the core's share of that core-to-surface flow. Thermal convection can cease as the core cools toward the adiabat, while
 compositional convection persists as long as the inner core grows, giving larger worlds
 longer-lived fields — the Earth-versus-Mars contrast in field *longevity*, not merely field
 strength. Its strength **directly modulates the
@@ -1399,14 +1410,27 @@ through the gate, then from the current variable set and the grammar **generates
 of candidate hypotheses** — restricted by the arity cap, by **graph-locality** (candidates form
 among variables already linked or near in the graph and from newly-published channels, so the
 search expands outward from what is known rather than rescanning the whole space), and by a fixed
-candidates-per-step budget. It **scores** each surviving candidate by how well its form, read off
+candidates-per-step budget. Graph-locality would otherwise forbid the **first arity-2 candidate over
+two *independent* raw observation channels** — exactly the candidate a conserved/trade-off law needs,
+since its two arms start unlinked — so a **bootstrap-adjacency rule** is stated: **raw observation
+channels co-resident in a cell are mutually adjacent for arity-2 candidate formation**, a complete
+graph over the **capped admitted-channel set** (which stays within the **channel-cap²** bound and so
+adds no unbounded cost). With this seed adjacency the **A⊕B band can populate** and conserved /
+trade-off laws are **recoverable under the candidates-per-step budget** rather than being structurally
+unreachable. It **scores** each surviving candidate by how well its form, read off
 the bounded summaries, predicts the observations it claims to relate, and **penalizes complexity** —
 a qualitative **Occam pressure** rising with arity, relation elaborateness, and graph depth, under
 which a simpler account beats a needlessly elaborate one at equal fit. The candidate set carries a
-**total order that is the lexicographic tuple of stable content keys — (sense-id, phenomenon-id,
-relation-type-id) — never allocation or admission order**, so it is stable across channel eviction
-and readmission and the same world reaches the same candidates in the same order every run; score
-ties break on this same content-key order. Every dimension that could blow up is bounded by a stated
+**total order that is the lexicographic tuple of stable content keys — never allocation or admission
+order**, so it is stable across channel eviction and readmission and the same world reaches the same
+candidates in the same order every run; score ties break on this same content-key order. The key is
+defined for **every arity**, not arity-1 alone: a candidate's key is the **lexicographic sort of its
+per-channel (sense-id, phenomenon-id) keys, followed by the relation-type-id**, with an explicit
+**ordered-vs-unordered convention keyed to the relation-type** — **ordered** (channel positions kept
+as given) for **causal-precedence** forms, **symmetric / sorted** (the per-channel keys sorted before
+the comparison) for **conserved and trade-off** forms — so an arity-1 key is just the degenerate case
+`(sense-id, phenomenon-id)` then relation-type-id. This is exactly the order the **cross-impl parity
+test** relies on. Every dimension that could blow up is bounded by a stated
 constant — channels, arity, candidates per step, live hypotheses, and graph depth — so cost is flat
 per step and per cell, never combinatorial and never growing with deep time. Eviction at the
 live-hypothesis cap is **dependency-protected**: a node with **live descendants or a published,
@@ -1765,9 +1789,14 @@ bounded **jointly by observable phenomena, realized senses, and which grammar br
 activate**; that joint bound, not a missed rung on a shared ladder, is the mechanically correct
 meaning of "a different road." "No single ladder" is therefore not left as assertion but made a
 **checkable property** with three teeth. First, a **road-incomparability** requirement on the
-ensemble: across runs, the discovered capability subgraphs must **cluster into at least k clusters
-whose terminal-capability sets are pairwise non-subset** — an **antichain**, so that a late capability
-on one road is genuinely **not** a later rung of another's ladder but a different terminus. Second,
+ensemble: checked **across the seed ensemble on the shared path-agnostic yardstick**, the discovered
+capability subgraphs must **cluster into at least k clusters whose terminal-capability sets are
+pairwise no-dominance / non-subset** — an **antichain** under that yardstick — so that a late
+capability on one road is genuinely **not** a later rung of another's ladder but a different terminus.
+**k is not unbound**: it is a **versioned census constant** required to be **at least a floor tied to
+the number of distinct realized technological foundations** in the ensemble (`k ≥ k_floor(N_foundations)`),
+so the antichain cannot be satisfied trivially by a single foundation's spread but must witness the
+incomparability of the foundations the worlds actually realized. Second,
 **per-foundation parity**: each foundation carries **its own census band and rarity floor**, exactly
 as chemistry and mind type do (see Keep the full range reachable), so no foundation can quietly vanish
 or dominate. Third, a **grammar-symmetry** requirement on the relation lattice: **no relation-form may
