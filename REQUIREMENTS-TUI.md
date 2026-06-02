@@ -587,7 +587,12 @@ F-1  When stdout is not a terminal (pipe / CI / file), the dashboard shall fall
      freshness boundary, C-7) PLUS A FINAL FRAME at RunEnd/RunAborted, with an
      opt-in FINAL-FRAME-ONLY mode that emits only the last frame. This caps output
      volume on long runs and makes the F-1 dump a deterministic function of the
-     feed + the snapshot cadence (no wall-clock-dependent frame count). The NDJSON
+     feed + the snapshot cadence (no wall-clock-dependent frame count). On a
+     TRUNCATED stream (no RunEnd/RunAborted beat reached, e.g. a hard panic per
+     H-4) the dump emits its last available snapshot as the final frame plus a
+     one-line "end of stream (partial record)" notice (D-4(d)), giving the
+     non-interactive path the same guaranteed-observable truncation floor as the
+     live and replay paths. The NDJSON
      machine record goes to `--out` (C-5); the F-1 dump is a human-readable
      progress artifact, never the canonical feed.
 F-2  The alternate-screen TUI shall be used only on real terminals and shall

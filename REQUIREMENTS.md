@@ -334,18 +334,22 @@ accuracy one**. Below a **versioned λΔt threshold** the source term degrades s
 **r̄·Δt·(1 − λΔt/2 + (λΔt)²/6)**, which carries cleanly to the λ=0 limit **A + r̄·Δt**, so the same
 expression is well-conditioned across the whole range of drain rates. **First-order Euler stepping is
 explicitly inadmissible**, since it would make the accumulated value depend on the step subdivision
-and silently break step-size invariance. Their accumulated value over a span is therefore **invariant
-to how that span is subdivided** — one
-coarse step and N fine steps that cover the same interval yield the same accumulated value, within the
-doc's stated determinism scope (per build, platform, and version). Because the accumulation is itself
-step-size-independent, the answer at any gate — *whether* a gate is crossed and the sim-time *at
-which* it is crossed — does not depend on the step schedule, which closes the otherwise-circular
-coupling between the schedule and the gates: the schedule is chosen from the **committed state at the
-start of each step** by a conservative refining rule (a step that would carry an accumulator across
-its tipping band is shrunk or bisected until the crossing lands on a step boundary), and since
-subdividing the interval cannot change the accumulated total, the crossing time and the crossing
-answer are both **schedule-independent** rather than artifacts of how finely the world happened to be
-stepped. The
+and silently break step-size invariance. For a **decoupled** accumulator — one whose source is a
+function of the accumulator itself plus slow or frozen inputs — the accumulated value over a span is
+therefore **invariant to how that span is subdivided**: one coarse step and N fine steps that cover
+the same interval yield the same accumulated value to ε_tol, within the doc's stated determinism scope
+(per build, platform, and version). For a **coupled** source — one that depends on a second reservoir
+updated in the same sub-step — read-old/write-new holds the source at its committed value over each
+step, so the coarse and fine runs integrate the *same* committed source and agree at the gate to
+ε_tol, with any residual cross-resolution difference (intra-step source drift) bounded **first-order
+(~Δt) within the scheduler's admissible step bound**. Because of this, the answer at any gate —
+*whether* a gate is crossed and the sim-time *at which* it is crossed — is **schedule-independent to
+within the admissible-step tolerance**, which closes the otherwise-circular coupling between the
+schedule and the gates: the schedule is chosen from the **committed state at the start of each step**
+by a conservative refining rule (a step that would carry an accumulator across its tipping band is
+shrunk or bisected until the crossing lands on a step boundary, the admissible-step bound keeping that
+crossing time stable), so the crossing time and the crossing answer are not artifacts of how finely
+the world happened to be stepped. The
 real hazard of a coarse step is overshoot, not leakage. **Positivity is held two distinct ways, and
 the distinction is load-bearing.** Quantities that are **positive by construction** — multiplicative
 ratios and the exp-decay accumulators above — cannot go negative however the step is chosen and need
@@ -960,9 +964,11 @@ derived from the column depth and gravity**, so the cooling interval closes by m
 being a tuned parameter. The impactor's **kinetic and thermal energy** is accounted on the same
 footing as its volatiles, now that interior-thermal energy is a conserved reservoir: the delivery
 machinery carries a **paired energy credit from the declared external kinetic-energy source** — into
-the **interior thermal-energy reservoir** for the buried fraction and into a **transient surface-heat
-term** for the rest — so an impact warms the world by debiting an external source rather than creating
-heat (see Conservation & contingency). Impacts are also the channel
+the **interior thermal-energy reservoir** for the buried fraction and into **Climate's per-cell
+surface energy-balance stock** for the rest (whence it leaves through the super-linear OLR sink Climate
+already owns) — so an impact warms the world by debiting an external source rather than creating heat,
+and every credited arm has a stated path back to the radiate-to-space sink (see Conservation &
+contingency). Impacts are also the channel
 through which the **bounded exogenous volatile delivery** of Conservation & contingency physically
 arrives: an infalling body carries a seeded, deterministic fraction of volatiles from outside the
 system, credited **species by species into the named reservoirs** — water into the **solvent

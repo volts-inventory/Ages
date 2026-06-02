@@ -47,8 +47,10 @@ synthetic known-law oracle worlds** (the planted-law worlds and their out-of-gat
 not the prototype engine itself. To keep the port from silently shifting discovery order, the
 **candidate-ranking / tie-break ordering layer is shared by contract** — a single canonical-ordering
 API whose contract is the spec's stable order: candidate order = the lexicographic stable
-**content-key tuple** `(sense-id, phenomenon-id, relation-type-id)`, never allocation or admission
-order (see ../REQUIREMENTS.md, 'The science — discovery and being wrong'). A **cross-implementation
+**content-key tuple** (shown here in its arity-1 form `(sense-id, phenomenon-id, relation-type-id)`;
+for arity ≥ 2 it is the sorted per-channel `(sense-id, phenomenon-id)` keys then `relation-type-id`,
+with the ordered-vs-unordered convention per relation-type — see §5.3 and the spec), never allocation
+or admission order (see ../REQUIREMENTS.md, 'The science — discovery and being wrong'). A **cross-implementation
 discovery-order parity check** (prototype vs. Rust agree on candidate *ordering*, not on numeric
 scores) is on the P2 verification list.
 
@@ -255,11 +257,11 @@ annotates Geology "(slow: deep volatiles / intermediate: surface)".
 | Component | Responsibility | Owns | Inputs | Key risks |
 |---|---|---|---|---|
 | **Record writer / format** (edge) | Canonical, lossless, event/keyframe-based store; header carries seed + all constants + fingerprints; the **edge writer** serializes engine 12's in-memory value to NDJSON and applies backpressure (on-disk persistence is the edge's job, not the kernel's) | The on-disk canonical product | engine 12's in-memory event/keyframe value | Must be lossless enough to re-render every telling without re-running |
-| **Outcome-class classifier** (P0/P1) | Trivial pure reader over the record that maps a finished run to its **outcome class** (dead/frozen/boiled/microbial/complex-without-minds/each extreme/each mind type) — the only "renderer" the early census harness needs | nothing (read-only) | the record | Class boundaries must be deterministic functions of recorded state, not display heuristics |
+| **Outcome-class classifier** (P0/P1) | Trivial pure reader over the record that maps a finished run to its **outcome class** (dead/frozen/boiled/microbial/complex-without-minds/each extreme/each mind type/each foundation) — emitting a label for every census row the per-path parity check floors, so its output domain provably covers that check's input domain; the only "renderer" the early census harness needs | nothing (read-only) | the record | Class boundaries must be deterministic functions of recorded state, not display heuristics |
 | **Tellings** (history / live / prose, P4) | Pure, deterministic views over the record; prose from templates + grammars; print the **core-emitted development-character/archetype label verbatim** (renderers never classify the subgraph themselves, per REQUIREMENTS-TUI N-9a) | nothing (read-only views) | the record | Re-render must be order-fixed and LLM-free |
 | **CLI** | Terminal-only entry: seed in, run / reproduce / re-render, watch live view | nothing | header, record | Must keep all I/O at the edge of the pure kernel |
 | **Outcome-census ensemble harness** | Build-time **first-class build item** (own effort): run a large seed ensemble, measure realized outcome distribution via the classifier, tune gate sensitivities + prior spreads as versioned constants, freeze; standing acceptance test | The versioned constants table (build-time only) | many seed-addressed runs | **Highest uncertainty**: convergence of the joint conditional fit, or an **empty feasible region** (§5) |
-| **Science known-law oracle harness** | Build-time **first-class build item** (own effort): the language-agnostic synthetic known-law oracle worlds that validate the science search's recovery behavior and stand as its regression test (§5.1.1) | the planted-law worlds + out-of-gate comparators | synthetic worlds | Must stay language-agnostic so it outlives the retired prototype |
+| **Science known-law oracle harness** | Build-time **first-class build item** (own effort): the language-agnostic synthetic known-law oracle worlds that validate the science search's recovery behavior and stand as its regression test (§5.1, item 1) | the planted-law worlds + out-of-gate comparators | synthetic worlds | Must stay language-agnostic so it outlives the retired prototype |
 
 **Header is a schema-versioned struct, not a loose bag of constants.** "The header is the complete
 and only source of run-determining inputs" is made normative by enumerating every run-determining
@@ -600,7 +602,7 @@ properties that are only real if they are *checked*.
   path-agnostic normalized distance-into-favorable-region) and independent per-path seed
   coordinates are verified so no branch is handed an easier band. The classifier feeding this check
   emits a label for **every census row the parity check floors** — explicitly including the
-  **stagnant-lid** late fork, **each non-water chemistry**, and **each mind type** — so the
+  **stagnant-lid** late fork, **each non-water chemistry**, **each mind type**, and **each foundation** — so the
   classifier's output domain provably covers the parity test's input domain (no floored row can be
   silently un-classifiable).
 - **Road-incomparability antichain (one of the "no single ladder" teeth, alongside per-foundation
@@ -700,7 +702,7 @@ highest-uncertainty *engineering* work even though the *design* is now specified
    census table itself as a versioned artifact and the calibration as the build-time loop the spec
    mandates — never a per-run knob, never runtime randomness.
 
-**P1.5 / parallel feasibility track (early calibration probe).** Because §5.1.2 says calibration
+**P1.5 / parallel feasibility track (early calibration probe).** Because §5.1, item 2 says calibration
 feasibility must be probed *as early as a partial gate chain exists* while the full P5 fit stays
 last, a thin **vertical census slice** is promoted to an explicit early milestone running in
 parallel with P2/P3. It uses a **reduced cell grid**, the **real P1 engines**, **crude stubs for
