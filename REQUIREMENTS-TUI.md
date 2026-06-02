@@ -195,6 +195,24 @@ M-1  The map is a fixed, deterministic PROJECTION of the sim's equal-area cell
      cell is chosen deterministically (lowest stable cell index among those
      mapped, with population/territory as a documented tiebreak when overlay
      content must dominate). The map never assumes one sim cell per glyph.
+M-1a PROJECTION RULE (fully specified, identical for the live map, the report
+     keyframes R-2, and re-render). The SOURCE coordinate of each sim cell is its
+     centroid latitude/longitude as carried by the cell-grid module (the equal-area
+     tessellation's per-cell centroid, read from the feed's per-cell map fields, not
+     recomputed by the renderer — G-1). The TARGET projection is the equirectangular
+     (plate carrée) mapping: column = longitude linearly across canvas width,
+     row = latitude linearly across canvas height. Equirectangular is chosen for
+     a stable, cheap, debuggable cell→glyph map; its area distortion toward the
+     poles is ACCEPTED (on-screen equal-area fidelity is NOT a goal — the sim's
+     cells are already equal-area, and the glyph grid is a coarse index display,
+     not a measurement surface). A cell centroid at (lat, long) maps to
+     col = round_half_even((long + 180)/360 · (W−1)) and
+     row = round_half_even((90 − lat)/180 · (H−1)), W/H the canvas size (G-3),
+     using ROUND-HALF-TO-EVEN (N-11) so the integer (row,col) is byte-stable. A
+     glyph cell onto which NO sim cell maps takes the empty-glyph fill — a single
+     space (the canvas background), distinct from the all-unknown placeholder fill
+     of an empty record (D-4(e)). This ONE rule is shared by the live map and the
+     post-run report (R-2); there is no second projection.
      Each glyph is drawn from a fixed terrain alphabet selected by surface phase:
        Earthlike: ~ sea, ≈ deep, ░ coast, ▒ inland, · plain, △ hill, ▲ peak
        Lava (silicate hot): * magma crust, △ outcrop, ▲ peak, · plain
@@ -207,7 +225,8 @@ M-3  Land color shall represent producer life (vegetation), not elevation:
      a per-cell producer-biomass index drives a five-band biome ramp
      (dead -> barren -> sparse -> healthy -> lush), normalized so spatial
      structure of the biosphere is visible; a world with no producers reads
-     barren rather than green.
+     barren rather than green. The banding is part of the number contract
+     (N-11(g)) so the two narrators agree on every cell's band.
 M-4  The vegetation hue shall be keyed to the planet's chemistry: aqueous
      green, ammoniacal teal, hydrocarbon violet, silicate ember (barren bands
      darkening to basalt). Water, peaks, gas-giant cloud bands, and ice keep
@@ -238,7 +257,8 @@ M-5a Civ territory shall carry a NON-COLOR claimed-cell discriminator that
      discriminator. In full color the boundary may be suppressed (color already
      distinguishes territory) and is shown in mono / <16-color tiers (C-9).
 M-6  Default fill encodes per-cell population as a digit 1-9 (fraction of the
-     cell's own carrying capacity). A density mode (toggle `d`) instead shades
+     cell's own carrying capacity), bucketed per the number contract (N-11(g)).
+     A density mode (toggle `d`) instead shades
      the terrain glyph by fill (dim/normal/bold). Composition precedence with
      overlays: in digit-fill mode a claimed cell shows the population digit in
      the civ color, the capital letter at the capital cell, `#` at contested
@@ -272,10 +292,12 @@ P-2  The species card shall show: cognition topology + tier; primary sense +
      primary manipulation mode; lifespan + sociality tier + communication tier
      + biochemistry; and habitat / preferred terrain.
 P-3  Both cards derive from the once-per-run Planet and Species events and stay
-     static for the run. Human-facing categories shown on the cards (archetype
-     names, "tier" labels, habitability badge) are renderer-side templated views
+     static for the run. Human-facing categories shown on the cards ("tier"
+     labels, habitability badge) are renderer-side templated views
      over the aggregate state and after-the-fact naming the core emits — not
-     assumed to arrive as discrete typed kernel facts (see N-9).
+     assumed to arrive as discrete typed kernel facts (see N-9). The
+     development-"character"/archetype label shown on the cards is the core-emitted
+     field printed VERBATIM (N-9a), not a renderer classification.
 P-4  When the world is sterile/dead and no species arose, the species card shall
      show a "no inhabitants arose" line over the planet/biosphere state rather
      than a blank or placeholder card.
@@ -286,7 +308,8 @@ P-4  When the world is sterile/dead and no species arose, the species card shall
 S-1  The sidebar shall list active civs (selectable, paginated) with, per civ:
      name (in civ color, plus a non-color identifier per M-5), capital letter +
      population swatch, tech-tier label + tool count, founding year, claimed-cell
-     count, and a population trend arrow (rising / falling / steady). These are
+     count, and a population trend arrow (rising / falling / steady) computed by
+     the deadband-and-window rule of the number contract (N-11(g)). These are
      rendered as summaries of GROUP-LEVEL AGGREGATES (the core carries civ /
      culture / knowledge as group aggregates and trait-frequencies, and "tech
      tier" is a renderer-side label over that aggregate, not a kernel enumeral —
@@ -312,7 +335,17 @@ S-4  A legend shall explain the current phase's glyph alphabet, recomputed from
      and where the displayed map mixes phases it shall show all glyphs currently
      on screen. In mono / <16-color tiers, the legend shall also key the M-5a
      territory-BOUNDARY glyphs (`│ ─ ┼ ╌`) as the claimed-cell discriminator,
-     since color is unavailable to distinguish territory there.
+     since color is unavailable to distinguish territory there. Legend entry
+     ORDERING is FIXED — a canonical glyph order (terrain alphabet in the M-1/M-4
+     declaration order for the phase, then overlay keys in a fixed declared order:
+     civ / contested `#` / nomad gray / boundary glyphs / fill-mode indicator),
+     NOT the order glyphs were discovered or first appeared on screen — so the
+     legend is stable frame-to-frame and identical across impls. "All glyphs
+     currently on screen" is scoped to the CANVAS SIZE the same way the map is
+     (M-1, D-3): the set of legend entries is a pure function of mirrored event
+     state + canvas size, so the legend block is byte-stable only at a FIXED canvas
+     size (just like the map), and a resize that changes which cells/glyphs land on
+     the canvas may change the legend set without that being non-determinism.
 S-5  When no civ exists yet, the sidebar shall show a "No civilizations yet"
      placeholder; civ-select (K-5) and pagination (K-6) are no-ops; selection
      and page math are defined for 0 and 1 civ (no off-by-one, no division by
@@ -508,7 +541,8 @@ N-4  The narrator shall name entities consistently (planet, species, civs,
      habitability / cognition / sociality / communication labels) from the run's
      header/metadata, with sane defaults for older logs.
 N-5  It shall narrate the meaningful arcs: world sampling; species derivation
-     and developmental archetype; civ founding (incl. parentage), collapse,
+     and developmental archetype (the core-emitted character label, verbatim per
+     N-9a); civ founding (incl. parentage), collapse,
      catastrophes; contact, war, peace, conflict outcomes; STANDING-RELATION
      stance changes — narrated as crossings into the renderer-named ALLIANCE /
      RIVALRY / TRADE-PARTNER / NEUTRAL bands (E-1a), including a civ pair settling
@@ -531,13 +565,26 @@ N-7  A standalone Python storyteller (`narrate.py <log.ndjson>`) shall produce a
 N-8  Narration shall be deterministic and reproducible for a given record under
      the same build/platform/version (matching N-3's scoping).
 N-9  The human-facing categories the narrator and TUI emit — "tech tier",
-     cosmology / religion axes (S-2), archetype names, development "character",
-     entity names — are RENDERER-SIDE templated views over the core's group-level
+     cosmology / religion axes (S-2), archetype names, entity names — are
+     RENDERER-SIDE templated views over the core's group-level
      aggregates and after-the-fact naming, not assumed to be discrete typed
      kernel facts. The civ/culture/knowledge data are group aggregates per the
      core; the sidebar and log render summaries of them. Individuals exist only
      for the core's bounded notable-figures cast; the renderer must not treat
-     figures as a free per-birth stream.
+     figures as a free per-birth stream. The development-"character"/archetype
+     label is the ONE exception (N-9a): it is carried as a CORE-EMITTED record
+     field, not renderer-derived.
+N-9a DEVELOPMENT-"CHARACTER" / ARCHETYPE LABEL. The development-"character"
+     (species developmental archetype) and the civ/world archetype-endpoint labels
+     are CORE-EMITTED record fields — the core's own after-the-fact templated naming
+     over the discovered subgraph and realized history (matching the spec's "mirror
+     the core's after-the-fact naming"). Both narrator implementations and the cards
+     (P-1/P-2/P-3) print the emitted label VERBATIM and NEVER classify the subgraph
+     features themselves, so the two narrators cannot diverge on the label and there
+     is no renderer-side classifier to keep in sync. A renderer that does not
+     recognize a given label still prints it verbatim (forward-compat, D-4(a)). This
+     is consistent with N-4 (mirror the core's naming) and the feed's after-the-fact
+     naming/development-"character" fields.
 N-10 The Rust `narration.rs` is the ONE canonical narration ruleset for
      streaming and replay (label-table resolution N-4, the suppression set N-6 /
      E-2, entity naming, dedup/coalesce E-3). `narrate.py` shall conform to the
@@ -578,6 +625,36 @@ N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
            deep-time leaps read the same prose number byte-for-byte.
        (f) List joining: the same separator and final conjoiner (e.g. `A, B, and C`
            — Oxford comma, ASCII) for coalesced lists (E-3).
+       (g) FP-DERIVED MAP/SIDEBAR REDUCTIONS. Several glyph-/swatch-/arrow-selecting
+           values are floating-point reductions of feed fields and would otherwise
+           sit outside (a)–(f); they are pinned here so the Rust and Python narrators
+           (and the live map) select the identical band/digit/arrow for the same
+           feed state. All comparisons use round-half-to-even (N-11(c)) and the
+           reductions are computed PER KEYFRAME (not per display frame), from the
+           per-cell feed fields, so re-render reproduces them exactly:
+             • BIOME / producer-biomass ramp (M-3): the five bands
+               (dead/barren/sparse/healthy/lush) are selected by FIXED absolute
+               thresholds on the per-cell producer-biomass index as the feed carries
+               it (NOT per-frame min/max normalized — per-frame normalization would
+               make a cell's band depend on the rest of the visible map and break
+               byte-stability). The thresholds are a versioned render constant
+               t1<t2<t3<t4; band = count of thresholds the value is ≥ (so 0→dead …
+               4→lush), value rounded to the contract's fixed decimals before the
+               comparison. "dead" is the index being exactly 0 (no producers, M-3).
+             • PER-CELL POPULATION DIGIT (M-6): let f = population / the cell's own
+               carrying capacity (both from the feed). The cell is BLANK (no digit,
+               terrain only) when population is exactly 0; otherwise the digit is
+               clamp(1, 9, floor(f·9) + 1) — FLOOR, not round, and biased so any
+               nonzero-but-tiny population reads `1` (never `0`, which means
+               uninhabited) and a cell at or above its own capacity reads `9`. f is
+               rounded to the contract's fixed decimals before the floor.
+             • POPULATION TREND ARROW (S-1): compared over a FIXED window of the last
+               W keyframes (W a render constant) — current civ population vs its value
+               W keyframes earlier — with a symmetric relative DEADBAND ±δ (δ a render
+               constant): rising if the relative change > +δ, falling if < −δ, else
+               steady. Fewer than W keyframes of history reads steady. The window is
+               in KEYFRAMES (feed order, K-12/T-L2), never wall-clock or display
+               frames, so live and replay pick the same arrow at the same keyframe.
      This pins the one place N-10's prose-formatting carve-out could otherwise let
      deterministic narration (N-8) diverge: phrasing may differ, the numbers may
      not.

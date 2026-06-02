@@ -20,9 +20,12 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
      │      obliquity/eccentricity/precession) · sky phenomena ]→
      ▼
    (2) INTERIOR & HEAT BUDGET
-     │  ─[ HEAT BUDGET (radiogenic+primordial+tidal − surface loss; DYNAMO = internal
-     │      partition of core→surface flow — draws core's share, not a 2nd exit) ·
-     │      TECTONIC REGIME (mobile/stagnant) · DYNAMO per-cell FIELD · differentiation ]→
+     │  ─[ CLOSED INTERIOR THERMAL-ENERGY RESERVOIR (stock = primordial + latent
+     │      differentiation + accumulated radiogenic; credit = radiogenic decay + TIDAL HEATING
+     │      paired-transferred from orbital/spin energy; debit = surface heat loss; mantle temp =
+     │      f(reservoir)) · DYNAMO = internal partition of core→surface flow — draws core's share,
+     │      not a 2nd exit · TECTONIC REGIME (lithospheric-strength order parameter:
+     │      mobile/stagnant fixed points) · DYNAMO per-cell FIELD · differentiation ]→
      ▼
    (3) CLIMATE, AIR & OCEAN
      │  ─[ per-cell SURFACE TEMPERATURE (energy balance, super-linear OLR) · ALBEDO (+cloud) ·
@@ -34,24 +37,37 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
      ▼
    (4) GEOLOGY & RESOURCES   (slow: deep volatiles / intermediate: surface)
      │  ─[ per-cell AVAILABLE-NUTRIENT STOCK (+ buried-nutrient sink, P-burial) · MINERALS/
-     │      RESOURCES · VOLATILE RESERVOIRS (mass-closed C/N/O2 loop: O2↔oxidized-mineral +
-     │      reduced-gas stocks · N↔atmospheric/biological/crustal/mantle stocks · escape sink + exogenous
-     │      delivery) · sediment transport · impacts/LIPs (deliver exogenous volatiles species-
-     │      by-species; transient dust/ejecta aerosol; shocked-carbonate CO2) ]→
+     │      RESOURCES · CONTINENTAL-AREA STOCK (grown by felsic differentiation flux, paired against
+     │      the mantle/crust budget) → EXPOSED-SILICATE AREA = f(continental growth, sea level) ·
+     │      VOLATILE RESERVOIRS (mass-closed C/N/O2 loop: O2↔oxidized-mineral + reduced-gas stocks ·
+     │      N↔atmospheric/biological/crustal/mantle stocks · escape sink + exogenous delivery) ·
+     │      sediment transport · impacts/LIPs (deliver exogenous volatiles species-by-species;
+     │      transient dust/ejecta aerosol; shocked-carbonate CO2) ]→
      ▼
    (5) LIFE
      │  ─[ per-cell GPP density · biotic CARBON BURIAL + free-O2 production (net fluxes) ·
-     │      POPULATION & COHORT RESERVOIR (single owner of all death) · per-cell MORTALITY
-     │      FIELD · DISEASE (owned here, computed once) · trait-frequencies ·
+     │      per-cell BIOSPHERE = FIXED-K ARRAY OF LINEAGE SLOTS (each = trait-DISTRIBUTION over the
+     │      basis + own POPULATION RESERVOIR; trophic levels as explicit slots; speciation = slot
+     │      SPLIT, merge-on-full) — the population reservoirs are the single owner of all death ·
+     │      per-cell MORTALITY FIELD = VECTOR of named, separately trait-weighted terms (environmental
+     │      · disease · senescent · catastrophe · social) summed ONLY for the debit · DISEASE
+     │      (owned here, computed once; own dynamical state — infected/recovered prevalence with
+     │      recovery/immunity lag → endogenous host-pathogen oscillator) · trait-frequencies ·
      │      BODY-SIZE/TEMPO envelope (reads pressure+O2) · focal lineage ]→
      ▼
    (6) SENSES & MINDS
      │  ─[ SENSE MODALITIES · MANIPULATOR CAPABILITY (cohort trait, may be absent) ·
-     │      MIND TYPE (solitary/hive/diffuse) ]→
+     │      MIND TYPE (solitary/hive/diffuse — parallel paths); DIFFUSE condition = parallel OR
+     │      (physical connectivity OR field overlap OR chemical-syncytial), reachable without
+     │      electro/magnetoreception ]→
      ▼
    (7) THE SCIENCE
-     │  ─[ OBSERVATION CHANNELS (lossy perceptual gate) · per-cell KNOWLEDGE GRAPH
-     │      (hypothesis nodes + dependency edges) · published derived channels ]→
+     │  ─[ OBSERVATION CHANNELS (lossy perceptual gate; each keeps a fixed-size LOW-ORDER JOINT
+     │      summary — marginal descriptors + CONTINGENCY GRID + derived-quantity (A⊕B) band, not
+     │      marginal-only) · per-cell KNOWLEDGE GRAPH (hypothesis nodes + dependency edges;
+     │      DEPENDENCY-PROTECTED leaf eviction — node with live descendants / in-use derived channel
+     │      ineligible) · published DERIVED CHANNELS (lifecycle: live iff parent confirmed; on
+     │      overturn/eviction retract every dependent in CANONICAL node order) ]→
      ▼
    (8) BELIEF & CULTURE
      │  ─[ WORLDVIEW prior (+ entertainment FLOOR) · RELIGION · DOGMATISM ·
@@ -84,21 +100,37 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
 ```
   Geology ↔ Climate          CLIMATE THERMOSTAT: weathering draws CO2 down (Geol),
                              outgassing returns it (Geol); thermostat buffers temp
-                             (Clim). Silicate-weathering rate RISES with temp & runoff
-                             (the negative feedback) and STALLS supply-/runoff-/aridity-limited;
-                             supply-limit is TRANSIENT on mobile-lid (uplift+arc volcanism
-                             replenish exposed silicate), PERMANENT on stagnant-lid.
-                             Stagnant-lid → carbon loop runs down → thermostat
+                             (Clim). TWO drawdown arms, partitioning the surface:
+                             (a) CONTINENTAL arm — silicate-weathering rate RISES with temp &
+                             runoff (the negative feedback) on exposed-silicate area
+                             [= f(continental growth, sea level)], STALLS supply-/runoff-/aridity-
+                             limited; supply-limit is TRANSIENT on mobile-lid (uplift+arc volcanism
+                             replenish exposed silicate), PERMANENT on stagnant-lid; aridity stalls
+                             it even where carbon remains;
+                             (b) SEAFLOOR/BASALT-weathering arm — CO2 drawdown keyed to OCEAN-FLOOR
+                             area + BOTTOM-WATER temp (not runoff/aridity), weatherable basalt
+                             replenished by the CRUSTAL-PRODUCTION rate. This arm CARRIES THE
+                             THERMOSTAT on near-landless waterworlds, so they are not all forced to
+                             runaway/snowball. Stagnant-lid → carbon loop runs down → thermostat
                              fails. (carbonate–silicate loop)
 
   Star → Climate             ORBITAL PACEMAKER: obliquity/eccentricity/precession vary
    (Milankovitch)            slowly & deterministically (seeded) → re-parcel per-cell
                              insolation → walk the energy balance through glacial /
-                             interglacial tipping bands. Tidal heating DEPLETES its
-                             orbital/spin energy (eccentricity damps, spin → resonance).
+                             interglacial tipping bands. ECCENTRICITY is NOT defined twice:
+                             the MEAN is the tidally-damped STOCK (orbital/spin energy bleeding
+                             into the interior thermal reservoir), and the seeded Milankovitch
+                             oscillator is a bounded oscillation ABOUT that drifting mean
+                             (same precedence for obliquity/precession). Tidal heating is a
+                             PAIRED TRANSFER out of the ORBITAL/SPIN ENERGY reservoir into the
+                             interior thermal reservoir (mean eccentricity damps, spin → resonance).
 
   Climate → Climate          ICE-ALBEDO: freeze → higher albedo → more cooling → snowball
-   (intra-engine loops)      (warming/deglaciation converse). VAPOR greenhouse amplifies
+   (intra-engine loops)      (warming/deglaciation converse). CLOUD ALBEDO is a BOUNDED SATURATING
+                             negative term — cloud fraction capped at a versioned CEILING — so past
+                             a forcing the cloud-cooling offset stops growing while VAPOR greenhouse
+                             (positive feedback) does not, so vapor NECESSARILY WINS past the OLR
+                             knee. VAPOR greenhouse amplifies
                              warming; TRUE runaway only past OLR-saturation (steam atm optically
                              thick, no T raises OLR → balance ceases → solvent boils, H escapes
                              via XUV photolysis, oxidant left behind). TIDE-LOCK collapse: PRIMARY
@@ -147,11 +179,19 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
                              weathering & reduced-gas buffer are PAIRED transfers (atm O2 →
                              per-cell OXIDIZED-MINERAL stock; reduced-gas from mantle volatile
                              stock; subduction returns oxidized crust on mobile-lid, 0 on
-                             stagnant), NOT terminal — only escape is. OXYGENATION transition →
+                             stagnant), NOT terminal — only escape is. The OXIDIZED-MINERAL stock is
+                             NOT fed by biogenic O2 alone: the ABIOTIC OXIDANT from HYDROGEN ESCAPE
+                             (ordinary water photolysis + the wholesale RUNAWAY-STEAM-ATMOSPHERE path
+                             where the boiled solvent is XUV-dissociated — see Climate→Climate) is
+                             CREDITED to the oxidized-mineral stock, PAIRED against the solvent-
+                             hydrogen DEBITED to the escape sink. OXYGENATION transition →
                              gates aerobic metabolism & larger bodies, BUILDS the ozone column
-                             that shields surface UV (→ Climate dose), a biosignature. Invariant:
-                             atm O2 + reduced-gas + oxidized-mineral − escape + delivery = const.
-                             Mass-closed, carbon-loop-consistent.
+                             that shields surface UV (→ Climate dose), a biosignature. Invariant
+                             restated as a REDOX BALANCE: atm O2 + reduced-gas + oxidized-mineral
+                             − escape + delivery = const, where the oxidized-mineral arm is credited
+                             by BOTH biogenic production AND abiotic photolytic oxidation, so the
+                             ledger CLOSES on the biogenic, BOILED-WORLD, and PRE-BIOTIC paths alike
+                             (oxidant accounted, never vanishing). Mass-closed, carbon-loop-consistent.
 
   Life → Geol/Clim           LIFE RESHAPES LANDSCAPE (outside civ land-use): soil formation,
    (landscape)               biogenic albedo, biogenic sediment/reefs, bioturbation → alter
