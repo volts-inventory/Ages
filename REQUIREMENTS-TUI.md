@@ -43,7 +43,14 @@ G-3  The dashboard's default MAP DISPLAY canvas is a 36x22 character grid — th
      (see M-1) — occupying the middle map region only, NOT the whole frame. The
      full default frame is ~74 columns x 40 rows (see the row budget L-7), legible
      on a portrait phone terminal in compact mode. The display grid is a render
-     canvas, NOT the sim's cell count and NOT a 1:1 lat-long rectangle.
+     canvas, NOT the sim's cell count and NOT a 1:1 lat-long rectangle. The
+     dependency runs STRICTLY ONE WAY — planet → map: the simulated planet's
+     physical size and its grid resolution (cell count, C-1a) are engineered by
+     the seed and run constants with NO reference whatsoever to the display canvas
+     or its dimensions, and the map is a pure downsampling projection of whatever
+     the planet is. The canvas size never feeds back into the cell count, the
+     tessellation, area-per-cell, or any world quantity; changing the canvas only
+     re-bins how many cells share a glyph (M-1).
 G-4  Rendering shall be flicker-free: each frame is composed off-screen and
      painted with absolute cursor positioning, never by scrolling the screen.
 G-5  Output must be UTF-8 safe on slow/mobile SSH terminals (multi-byte
@@ -67,7 +74,11 @@ G-7  Only the seed and the versioned run constants (carried in the record
      tick-rate-ms, frame-every-ticks, color mode, temperature unit, projection
      size (--grid-width/--grid-height), compact layout, log-lines, density
      toggle, selected view — may alter the run-determining state or the world.
-     Display flags change only what is shown, never what is simulated.
+     Display flags change only what is shown, never what is simulated. The
+     planet → map arrow of G-3 is the normative statement of this for geography
+     specifically: no world quantity (cell count, tessellation, area-per-cell,
+     planet radius) is ever a function of the display canvas; the canvas is always
+     and only a consumer of the engineered planet.
 
 ================================================================================
 2. INVOCATION & CONFIGURATION (CLI)
