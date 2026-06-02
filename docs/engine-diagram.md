@@ -216,10 +216,14 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
                              (ordinary water photolysis + the wholesale RUNAWAY-STEAM-ATMOSPHERE path
                              where the boiled solvent is XUV-dissociated — see Climate→Climate) is
                              CREDITED to the oxidized-mineral stock, PAIRED against the solvent-
-                             hydrogen DEBITED to the escape sink. OXYGENATION transition →
+                             hydrogen DEBITED to the escape sink — this the water/oxidizing case; a
+                             REDUCING solvent (CH4/NH3) yields ZERO oxidant on H-escape and instead
+                             leaves a REDUCED RESIDUE crediting the reduced-gas ledger (the solvent's
+                             oxidant-per-H stoichiometry, in redox/electron-equivalents). OXYGENATION transition →
                              gates aerobic metabolism & larger bodies, BUILDS the ozone column
                              that shields surface UV (→ Climate dose), a biosignature. Invariant
-                             restated as a REDOX BALANCE: atm O2 + reduced-gas + oxidized-mineral
+                             restated as a REDOX BALANCE (in redox/electron-equivalents, oxidant +,
+                             reduced residue −): atm O2 + reduced-gas + oxidized-mineral
                              − escape + delivery = const, where the oxidized-mineral arm is credited
                              by BOTH biogenic production AND abiotic photolytic oxidation, so the
                              ledger CLOSES on the biogenic, BOILED-WORLD, and PRE-BIOTIC paths alike
@@ -238,7 +242,8 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
 
   Civilizations → Life       SOCIAL DEATH (war, zealotry/persecution, famine, plague)
                              returns as named terms in Life's ONE per-cell mortality
-                             field → drains the single POPULATION RESERVOIR. Displacement
+                             field → drains the per-slot POPULATION RESERVOIRS (their sum is the
+                             conserved invariant). Displacement
                              = conserved cell-to-cell flux. (population→civ→population loop)
 
   Civilizations → Life       Plague & disaster READ owned quantities, never re-compute:
@@ -269,8 +274,8 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
    (knowledge → carrying cap) step read): held capability RAISES per-cell carrying capacity
                              (agriculture/husbandry), LOWERS Life's disease/mortality term
                              (medicine), and MITIGATES a named hazard (defense/engineering).
-                             Reshapes Life-owned quantities only; population reservoir stays
-                             the single sink. Knowledge no longer only begets knowledge.
+                             Reshapes Life-owned quantities only; the per-slot population
+                             reservoirs stay the single sink. Knowledge no longer only begets knowledge.
 
   Belief → Civ/Life          BELIEF → BEHAVIOR (beyond cultural-distance term): worldview
    (disposition)             carries a cooperation/conflict disposition tilting war-vs-trade
@@ -280,7 +285,9 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
                              owns), NEVER a write to the heritable reproductive-strategy trait-
                              distribution. PER-CAPITA-SURPLUS STABILIZER: a pronatal boom that erodes
                              per-capita surplus DAMPS its own pronatalism (worldview drifts back as
-                             surplus falls), bounding it against a famine runaway. Prev-step read.
+                             surplus falls), bounding it against a famine runaway; the drift RATE is
+                             also bounded (same max-fraction/step leaky-accumulator discipline), so it
+                             cannot overshoot across the one-step lag. Prev-step read.
 
   Civilizations → Civ        RESOURCE EXHAUSTION (new collapse pressure): Tools' draw-down
    (collapse pressure)       debit on per-cell mineral/resource stocks is READ BACK as a named
