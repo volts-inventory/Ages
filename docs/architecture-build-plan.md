@@ -436,7 +436,13 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
   frontier; (h) **cross-implementation discovery-order parity**: prototype and Rust agree on
   candidate *ordering* — the canonical lexicographic stable content-key tuple
   `(sense-id, phenomenon-id, relation-type-id)` shared by contract — **not on numeric scores**, so
-  the port cannot silently shift discovery order.
+  the port cannot silently shift discovery order; (i) **grammar-symmetry (lattice-symmetry)
+  assertion** — a static, relation-grammar-authoring property checkable on the oracle harness: **no
+  relation-form is reachable by fewer dependency edges than its channel-relabeling rotations**, so
+  the lattice depth itself cannot encode a preferred road by making one form structurally cheaper to
+  reach than its symmetric peers. This is one of the three "no single ladder" teeth (with the
+  road-incomparability antichain in §4.4 and per-foundation parity in P5), and being a property of
+  the authored grammar it is asserted here at grammar-lock rather than over the census ensemble.
 - **Why here:** Science needs Senses/Minds (the modalities that gate observation) and the
   lower-half phenomena (P1) to observe. It is sequenced before the social engines because Belief,
   Technology, and Knowledge all read the knowledge graph.
@@ -450,9 +456,11 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
   terms in Life's one mortality field — no private death ledger; (b) multi-civ resolution is
   invariant to nothing but the stable civilization index and stable cell order; (c) technology
   capability appears only where (subgraph × manipulator × resources) coincide — verified by a
-  world that lacks a foundation taking a *different road*, not climbing the same rungs late; (d)
-  inheritance partition is a deterministic function of collapse-time state, and myth re-enters the
-  successor worldview.
+  world that lacks a foundation taking a *different road*, not climbing the same rungs late, and the
+  discovered terminal-capability sets across the ensemble form a **road-incomparability antichain**
+  (pairwise no-dominance / non-subset, **≥ k clusters** with `k ≥ k_floor(N_foundations)` — §4.4);
+  (d) inheritance partition is a deterministic function of collapse-time state, and myth re-enters
+  the successor worldview.
 - **Why here:** all four read P2's knowledge graph and P1's surplus/population; they close the
   population → civilization → population loop.
 
@@ -483,13 +491,23 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
   maximum band violation subject to the rarity floors)** and fitting the **joint conditional
   pass-rate** (conditioned on survivors), then freezes the constants against a **frozen, versioned
   seed corpus** distinct from the calibration ensemble. The census becomes a standing acceptance
-  test.
+  test. In the feasibility-ledger framing each **rare-endpoint row contributes two distinct
+  terms** — its **floor as a hard constraint** and its (separate, upper-side) **band as an objective
+  term** — which are **not the same scalar**: the floor is a lower-side hard bound, the band penalty
+  is the upper-side miss minimized in the objective. (Equivalently, the floor may be folded into the
+  band as a one-sided hard edge so each row appears exactly once; either form is admissible as long
+  as the floor stays a hard constraint and the band a minimized term.)
 - **Verified by:** (a) realized distribution falls inside every target band; (b) every rarity floor
   met **with margin** — intelligence and each named extreme clear "≥ once per N seeds" so a one-sided
   lower confidence bound over the standing corpus still clears the floor (implying M ≫ N), under a
-  family-wise correction; (c) **per-path parity** — each chemistry, each mind type, each foundation
-  independently clears its band and floor (its own coordinate, its own band lever), so the ensemble
-  cannot pass by funnelling onto one easy route; (d) the **marginal straddle** — each gate's deciding
+  **family-wise correction**: the ~20–30 expected-count target is the **per-check** count **after**
+  the family-wise α-adjustment (the corpus of size M evaluated against the corrected per-check
+  confidence level, not the nominal one), so the corpus size that clears all floors under correction
+  is derivable from N and the number of floored checks; (c) **per-path parity** — each chemistry,
+  each mind type, each foundation independently clears its band and floor (its own coordinate, its
+  own band lever), so the ensemble cannot pass by funnelling onto one easy route, **and the discovered
+  terminal-capability sets across the ensemble form a road-incomparability antichain** (pairwise
+  no-dominance / non-subset, **≥ k clusters**, `k ≥ k_floor(N_foundations)` — §4.4); (d) the **marginal straddle** — each gate's deciding
   scalar has non-trivial mass on both sides of its boundary, including the un-Earth-like side — **and
   the conditional (joint) straddle**: among survivors crossing each late gate there is non-trivial
   mass on the un-Earth-like side of the upstream scalars, plus a time-to-cross straddle; (e) the two
@@ -572,7 +590,21 @@ properties that are only real if they are *checked*.
   own band and floor, so the ensemble cannot pass by funnelling worlds onto a single easy route
   (solitary / water-based / manipulator-rich). The shared-yardstick (same curve family,
   path-agnostic normalized distance-into-favorable-region) and independent per-path seed
-  coordinates are verified so no branch is handed an easier band.
+  coordinates are verified so no branch is handed an easier band. The classifier feeding this check
+  emits a label for **every census row the parity check floors** — explicitly including the
+  **stagnant-lid** late fork, **each non-water chemistry**, and **each mind type** — so the
+  classifier's output domain provably covers the parity test's input domain (no floored row can be
+  silently un-classifiable).
+- **Road-incomparability antichain (one of the "no single ladder" teeth, alongside per-foundation
+  parity and grammar-symmetry).** Across the seed ensemble, on the same path-agnostic yardstick, the
+  discovered terminal-capability sets must form an **antichain**: **pairwise no-dominance /
+  non-subset**, clustering into **at least k clusters** whose terminal-capability sets do not contain
+  one another (so a late capability on one road is a different terminus, not a later rung of another
+  road). **k is a versioned census constant with a floor tied to the number of distinct realized
+  technological foundations** (`k ≥ k_floor(N_foundations)`), so the antichain cannot be satisfied
+  trivially by one foundation's spread but must witness the incomparability of the foundations the
+  worlds actually realized. This is verified alongside the per-path parity checks above (and is
+  asserted in the P3/P5 verification lists).
 
 ### 4.5 Isolated harnesses
 
@@ -609,12 +641,23 @@ properties that are only real if they are *checked*.
     committed trajectories agree to tolerance — catching **classifier false-negatives** that
     fast-forward a span that was not actually quiescent.
   - **(c) Coupled-source harness case.** An accumulator whose **source depends on a second reservoir
-    updated in the same sub-step**, asserting step-size invariance — this exercises the
-    **operator-splitting error** that the single-accumulator quiescent test (0) cannot see.
+    updated in the same sub-step**, exercising the **operator-splitting error** that the
+    single-accumulator quiescent test (0) cannot see. The claim is resolution-dependent on the source
+    structure. For a **decoupled** accumulator — source a function of the accumulator itself plus
+    slow/frozen inputs — **strict step-size invariance to ε_tol** holds. For a **coupled** source,
+    because the spec **holds each source r̄ at its prior-committed value over the step**
+    (read-old/write-new), the coarse and fine runs **integrate the same committed source** and so
+    **agree at the gate to ε_tol**; any residual cross-resolution difference (the source's own
+    intra-step drift, not re-read mid-step) is asserted to converge **first-order (~Δt)** and to stay
+    within the scheduler's **admissible step bound**. The harness does **not** claim ε_tol-exact
+    invariance for a genuinely coupled, intra-step-re-read source — that would contradict the
+    read-old/write-new hold.
   - **(d) Geology cross-rate closure test.** A **deep-volatile slow-tier debit paired to a
     surface/atmospheric credit consumed across N fine sub-steps** (the deferred cross-tier paired
-    transfer of the spec) must **close to tolerance** at macro-step commit — the fine accumulator's
-    integrated amount and the slow-tier matching debit are bit-identical.
+    transfer of the spec) must **close to tolerance** at macro-step commit. These are **two different
+    assertions, not a conflict**: the slow-tier debit equals the fine accumulator's stored integrated
+    amount **bit-identically** (verbatim reuse of the same stored value, exact), while the
+    **per-reservoir closure** check across the rate boundary is to **ε_tol**.
   - **(e) Thread-count-invariance test.** The **same seed run at 1, 2, and N threads yields a
     byte-identical record**; parallel reductions use a **fixed, header-recorded partition count
     independent of the detected CPU count**, so partitioning never perturbs the canonical sum.
