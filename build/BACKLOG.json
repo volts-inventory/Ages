@@ -340,7 +340,7 @@
         "AC-P0-01"
       ],
       "retries_remaining": 3,
-      "status": "in_progress",
+      "status": "done",
       "notes": "D-011 BLOCKING: encapsulate WorldState reservoir arrays; transfer-only access."
     },
     {
@@ -390,7 +390,7 @@
         "AC-P0-07"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P0-EDGE",
@@ -572,7 +572,7 @@
         "AC-P0-03"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M2-PLACEHOLDER",
