@@ -905,6 +905,11 @@ The atmosphere's composition sets the greenhouse, and the **radiatively active s
 realized composition** rather than an assumed CO2-plus-water-vapor pair: methane and ethane warm a
 methane world, ammonia vapor an ammonia world, drawing on **whatever greenhouse-active species the
 atmosphere actually contains** so the greenhouse is not Earth-centred on non-water worlds. The
+biosphere's methane greenhouse contribution is read off the **tracked biogenic-CH4 column** Life
+maintains (an arm of the atmospheric carbon / reduced-gas reservoir — see Life and the redox ledger),
+never an asserted term; its O2-driven collapse — the Huronian methane crisis — is therefore the
+derived consequence of a conserved stock crossing, **gated on the oxic branch** and inert on
+reducing-solvent worlds where O2 never accumulates. The
 solvent stores volatiles and moves heat as above.
 
 The **climate thermostat** is the central contingent feedback, and it runs on the mass-closed
@@ -1129,7 +1134,16 @@ rather than unbounded: the reduced species (H2, H2S and the like) are a stated f
 **same outgassing flux that supplies CO2**, debited from the **mantle volatile stock** and credited
 as a **transient atmospheric reduced-gas reservoir**; their reaction with O2 then **debits both
 stoichiometrically** and credits the oxidized product into the oxidized-mineral stock, closing the
-pair. The oxidized-mineral stock is **not fed by biogenic O2 alone**: the **abiotic residue left
+pair. The reduced-gas arm has a **second declared source — biogenic methane**: methanogen and
+anaerobic-primary-production lineage slots in Life credit a **tracked biogenic-CH4 stock** (an arm of
+the atmospheric carbon reservoir carried alongside the transient reduced-gas reservoir), so its
+greenhouse contribution reads off a named column rather than an asserted term. Its oxidation by free
+O2 is the **stoichiometric paired transfer CH4 + O2 -> CO2 + H2O**: the atmospheric O2 stock and the
+biogenic-CH4 stock are **both debited** (in electron-equivalents) and **CO2 is credited into the
+atmospheric carbon reservoir**, conserving carbon and electron-equivalents and keeping the redox sum
+closed — so the **Huronian methane-greenhouse collapse is a derived consequence of this conserved
+stock crossing, not an asserted forcing**, and it is **conditional on the oxic branch** (inert where
+O2 never accumulates, the reducing-solvent worlds). The oxidized-mineral stock is **not fed by biogenic O2 alone**: the **abiotic residue left
 behind by hydrogen escape** has a reservoir to land in. The whole ledger is kept in **redox /
 electron-equivalents** so the books close whatever the solvent is. When the solvent is photolysed and
 its hydrogen fraction escapes to space — ordinary water photolysis on any world, and the wholesale
@@ -1157,7 +1171,8 @@ reduced gas, per the solvent's oxidant-per-H stoichiometry) paired with solvent-
 moved by its oxidative sinks into the oxidized-mineral stock (drawing down the per-cell reduced-crust
 counterparty until it is EXHAUSTED, and partly returned by subduction on a
 mobile-lid world), with escape to space the only terminal sink, so **total redox in
-electron-equivalents across the atmospheric O2 stock, the transient reduced-gas stock, the per-cell
+electron-equivalents across the atmospheric O2 stock, the transient reduced-gas stock (including its
+biogenic-CH4 arm), the per-cell
 reduced-crust stock, and the per-cell oxidized-mineral stock — credited by biogenic production and by
 abiotic photolysis (positive for water,
 zero-oxidant / reduced-gas for reducing solvents), minus cumulative escape, plus exogenous delivery —
@@ -1275,10 +1290,21 @@ budgets however rich its GPP. But oxygenation is **double-edged, not purely a be
 also a **toxin and selective catastrophe for the anaerobic incumbents**: rising atmospheric O2 enters
 the per-cell mortality field as a **trait-keyed oxygen-toxicity term weighted by an O2-tolerance trait
 axis**, scouring the intolerant bins of the anaerobe slots exactly as the Great Oxidation was a mass
-extinction, while the aerobic-tolerant minority radiates into the vacated reservoir. And the same
-rising O2 **oxidizes the biosphere's methane greenhouse contribution** — collapsing that warming term
-and handing off to the climate section's greenhouse machinery, which can drive the snowball arm
-(the Huronian glaciation) — so oxygenation is simultaneously a metabolic gate, an anaerobe
+extinction, while the aerobic-tolerant minority radiates into the vacated reservoir. The biosphere's
+methane greenhouse contribution is itself a **named, mass-closed reservoir, not an asserted forcing**:
+**methanogen and anaerobic-primary-production lineage slots credit a tracked biogenic-CH4 stock** — an
+arm of the atmospheric carbon reservoir carried alongside the transient reduced-gas reservoir, mass-
+coupled to its biological source exactly as the O2/organic-burial pair is. The methane **greenhouse
+forcing reads off that tracked column** rather than being asserted, consistent with the climate
+section's rule that the greenhouse follows whatever species the atmosphere actually contains. And the
+same rising O2 **oxidizes that biogenic-CH4 stock by a stoichiometric paired transfer** — CH4 + O2 ->
+CO2 + H2O, debiting both the atmospheric O2 stock and the biogenic-CH4 stock and crediting CO2 into the
+atmospheric carbon reservoir (carbon conserved, electron-equivalents conserved) inside the existing
+redox ledger — so the **methane greenhouse term collapses as a derived consequence of a conserved stock
+crossing**, not an asserted forcing, handing off to the climate section's greenhouse machinery, which
+can drive the snowball arm (the Huronian glaciation). This methane-collapse crisis is **conditional on
+the oxygenation transition actually occurring** (the oxic branch): on reducing-solvent worlds where O2
+never accumulates it is inert. So oxygenation is simultaneously a metabolic gate, an anaerobe
 mass-extinction, and a climate crisis. GPP is the gross figure, not the trophic base: an **autotrophic
 respiratory fraction** is consumed by the producers themselves for their own
 maintenance, leaving **net primary production (NPP)** as the energy actually available to anything
@@ -1293,16 +1319,29 @@ the medium and biochemistry, not a universal constant**: roughly **ten percent**
 anchor for aquatic and solvent-immersed webs, but it floors near **one-to-five percent** for surface
 and terrestrial webs whose producers lock energy into poorly-digestible structural biomass, the
 exact value a bounded function of the medium's phase, the dominant biochemistry, and producer
-digestibility. So total heterotroph biomass in a cell is capped and **energetically pinned to its
-NPP after this efficiency** rather than fabricated. That transfer efficiency bounds the *ceiling*, but
+digestibility. So total heterotroph biomass in a cell is **energetically anchored to its
+NPP after this efficiency** rather than fabricated — but this figure is the **carrying-capacity
+ceiling (the long-run attractor) that each consumer slot's flux/maintenance/mortality balance
+relaxes toward, NOT a hard per-step renormalization or clamp of summed heterotroph biomass**. A
+slot's consumption flux may **transiently overshoot its energetic share during a prey boom** and
+the summed reservoir may transiently ride above the NPP-after-efficiency ceiling; that overshoot is
+desirable — it is precisely what creates the predator-prey limit cycle the trophic oscillator below
+needs, and a hard per-step clamp on the summed reservoir would suppress it. The dynamics therefore
+oscillate **around** the ceiling rather than being pinned to it instant by instant. That transfer efficiency bounds the *ceiling*, but
 the per-step transfer is not a one-way top-down energy allocation that fills consumer slots from the
 producers down: it is a **bilateral consumption flux** that simultaneously **credits the consumer
 slot's reservoir and debits the prey slot's reservoir**, conserved as a true predator-prey transfer.
 The flux is a **saturating (Holling-type) functional response of prey density** — rising with prey
 abundance but leveling off as the consumer saturates — so a thin prey reservoir limits offtake while an
 abundant one is grazed near the consumer's handling ceiling, and the efficiency cap merely sets the
-fraction of the debited prey biomass that survives as consumer biomass (the remainder respired and
-recycled). Because consumption **draws the prey level down rather than leaving it untouched**, the web
+fraction of the debited prey biomass that survives as consumer biomass. The remainder — the 90-99%
+lost per transfer, **respired and recycled** — is **not destroyed but a paired credit to the per-cell
+available-nutrient (detrital) stock**, returning to the same nutrient loop that GPP and net production
+draw from: so the consumption flux closes exactly as **prey-debit == consumer-credit +
+nutrient-recycle-credit**, a true paired debit and credit of the same amount, with no mass created or
+destroyed. The per-cell conserved population invariant accordingly **nets this consumption-respiration
+debit** — the lost fraction leaves the lineage-slot sum and lands in the nutrient stock, summed for the
+conservation assertion and the reservoir debit exactly as the mortality field's terms are. Because consumption **draws the prey level down rather than leaving it untouched**, the web
 carries genuine **top-down control** — trophic cascades, keystone predation, and predator-prey limit
 cycles — and the prey-debit/consumer-credit coupling is itself a **second structural, endogenous
 boom-bust oscillator**, the trophic complement to the host-pathogen and maturation-lag cycles below.
@@ -1402,7 +1441,11 @@ death in the world while the surviving distribution still reflects *which* terms
 **conserved population invariant is the sum over all lineage-slot reservoirs in the cell** (the fixed-K
 lineage-slot array below), not a single scalar stock: "single owner and sink" means **Life is the sole
 engine that debits those slot reservoirs**, reconciling the conservation statement with the per-slot
-model. **Disease itself is owned
+model. The invariant **nets the consumption-respiration debit**: biomass lost to per-transfer
+inefficiency leaves the lineage-slot sum but is conserved as the **paired nutrient-recycle credit**
+to the per-cell available-nutrient stock (above), so the consumption flux moves mass between named
+reservoirs rather than destroying it, exactly as the mortality terms debit the population reservoir
+into their named counterparties. **Disease itself is owned
 here, in Life, and computed once**: the civilization engine that treats plague as a collapse
 pressure only *reads* this engine's per-cell disease mortality and never advances disease of its
 own, mirroring how the surface radiation dose is produced by climate and read a second time by
