@@ -470,7 +470,7 @@
         "AC-P0-01"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "P0-HARNESS-RNG-INDEP",

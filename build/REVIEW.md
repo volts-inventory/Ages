@@ -459,3 +459,21 @@ per-phase WorldState clones = P1 perf (the reason default-cells runs are slow); 
 hardening if header values ever become strings.
 Round outcome: **CLEAN — ACCEPT** → **P0-CLI accepted.** M1 now 16/18 done. The integrator binary
 `ages run/reproduce/render` works end-to-end; the P0 substrate is proven at the binary level.
+
+## M1 / Wave 9 — P0-HARNESS-GOLDEN (`harness/determinism/tests/golden_seed.rs`) [∥ THREADCOUNT]
+Crate-scoped gates: build ✓ · clippy -D warnings (forced recompile) ✓ · fmt ✓ · 5 tests ✓ (4 consecutive
+runs, zero flakiness). Integration-test arm (no src/lib.rs edit).
+Critic (fresh, adversarial) ran the vacuous-assertion hunt with INJECTION: copied the predicate logic into
+a throwaway probe and confirmed `assert_real_record` rejects empty/garbage/2-line-stub/no-keyframe records,
+and the `different_seeds_produce_different_records` discriminator collapses the BTreeSet on a constant-record
+regression (caught). Seed lands in the header bytes ("seed":N) so the discriminator can't false-pass.
+INDEPENDENTLY confirmed determinism: release `ages run --seed ... --cells 16` twice → identical SHA-256;
+real record = 197 lines, header-leads, 3 keyframes (genesis+64+128 at DEFAULT_STEPS=192/cadence=64), RunEnd
+terminal. Text scans match the edge's actual compact #[serde(tag)] NDJSON verbatim. Honest scope: reproduce_key
+includes build_platform_fp ⇒ the arm correctly claims P0 SINGLE-BUILD determinism only (D-008), reproduce-
+from-header is the same-build half. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT1** inconsistent .expect() message richness across tests → DISMISSED (cosmetic, integration test).
+- **NIT2** temp filename uses process::id() only (not +nanos) → DISMISSED (single-threaded test binary;
+  best-effort cleanup; total IO, can't panic-mislead).
+Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-GOLDEN accepted.** M1 now 17/18 (only THREADCOUNT remains,
+its stalled arm under recovery).
