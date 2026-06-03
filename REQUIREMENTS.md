@@ -249,7 +249,8 @@ key climate-active volatiles — **carbon (CO2) and nitrogen**, joined once life
 biogenic **free oxygen (O2)** it produces — are themselves named, mass-closed
 reservoir sets, split across an atmospheric stock, a per-cell crustal stock, and a deep mantle
 stock, with weathering, outgassing, and subduction moving carbon among them; oxygen carries a
-**per-cell oxidized-mineral stock** and a transient **reduced-gas stock**, nitrogen a **mantle stock**
+**per-cell oxidized-mineral stock**, a per-cell **reduced-crust stock** (the ferrous/reductant
+counterparty its oxidative sinks consume), and a transient **reduced-gas stock**, nitrogen a **mantle stock**
 and a **biological stock**, and the limiting nutrients a **per-cell buried-nutrient stock**, each a
 named arm of its species' loop (detailed under geology). The most important terminal sink is **atmospheric escape**: volatiles and solvent
 lost to space do not come back. The rate of that escape is not fixed — it is **modulated by the
@@ -265,7 +266,8 @@ already fires physically deliver this exogenous fraction**, not merely shuffle t
 mantle store (see Geology and resources). The conserved invariant is restated to carry both
 boundary terms: **total volatile, solvent, carbon, nitrogen, and redox — each summed
 across all of its named arms (the redox ledger is denominated in **redox / electron-equivalents** and
-sums the atmospheric O2 stock plus the transient reduced-gas stock plus the per-cell oxidized-mineral
+sums the atmospheric O2 stock plus the transient reduced-gas stock plus the per-cell reduced-crust
+stock plus the per-cell oxidized-mineral
 stock, oxidant counted positive and reduced residue negative; for nitrogen, the atmospheric plus
 biological plus crustal plus mantle stocks; for the limiting nutrients, the available plus
 buried-nutrient stocks) — minus whatever leaves through escape, plus whatever exogenous delivery brings
@@ -985,9 +987,11 @@ oxygen is locked into), so oxidative weathering and reduced-gas buffering **move
 named reservoirs rather than destroying it** — only escape to space is terminal. The oxidative-
 weathering sink has its own **named counterparty so oxidant is not over-credited**: each cell carries
 a finite **per-cell reduced-crust stock** (the ferrous/reductant inventory the young crust holds), and
-oxidative weathering is the **paired transfer that debits reduced-crust and credits oxidized-mineral**
-— it consumes a real reduced reservoir rather than drawing on an inexhaustible one, so the air's O2
-draw cannot exceed the reductant actually present. This is the **real great-oxidation gating**: while
+oxidative weathering is the **redox-neutralizing transfer in which the atmospheric-O2 oxidant and the
+reduced-crust reductant are consumed in stoichiometric pair (both debited in electron-equivalents) and
+the redox-neutral oxidized-mineral product is credited** — so the signed redox sum closes and it
+consumes a real reduced reservoir rather than drawing on an inexhaustible one, the air's O2
+draw bounded by the reductant actually present. This is the **real great-oxidation gating**: while
 a cell's reduced-crust stock has capacity, incoming oxidant (biogenic O2 *and* the abiotic residue
 below) is absorbed into the oxidized-mineral stock and the air stays anoxic; **once reduced-crust is
 EXHAUSTED** (its residual retired to the oxidized-mineral stock by the depletion-terminal rule — see
@@ -1005,8 +1009,10 @@ electron-equivalents** so the books close whatever the solvent is. When the solv
 its hydrogen fraction escapes to space — ordinary water photolysis on any world, and the wholesale
 runaway-steam-atmosphere path where the boiled solvent is dissociated by XUV (see Climate) — the
 abiotic credit is **the photolysed solvent's oxidant-per-H stoichiometry**: **positive for water**,
-where the heavier oxidant left behind is credited to the oxidized-mineral stock, paired against the
-solvent-hydrogen debited to the escape sink; and **zero for reducing solvents (CH4, NH3)**, where
+where the heavier oxidant left behind oxidizes the crust — debiting the **per-cell reduced-crust stock**
+and crediting the **oxidized-mineral stock** while that reductant lasts, and accumulating in the
+atmospheric O2 stock once reduced-crust is EXHAUSTED, exactly the gating the biogenic sink obeys —
+paired against the solvent-hydrogen debited to the escape sink; and **zero for reducing solvents (CH4, NH3)**, where
 H-escape instead leaves a **reduced residue** that credits the **reduced-gas ledger**, not the
 oxidized-mineral stock, paired against the same escape debit. Either way the electron-equivalent books
 balance. The redox books therefore close as a **balance — solvent-hydrogen escape against the
@@ -1022,10 +1028,12 @@ oxygenation-as-UV-shield transition Climate reads into the surface radiation dos
 and ocean), and stands as a **biosignature** the air carries. The O2 reservoir set is thus
 mass-closed: credited by net burial-coupled production **and by the abiotic residue (oxidant or
 reduced gas, per the solvent's oxidant-per-H stoichiometry) paired with solvent-hydrogen escape**,
-moved by its oxidative sinks into the oxidized-mineral stock (and partly returned by subduction on a
+moved by its oxidative sinks into the oxidized-mineral stock (drawing down the per-cell reduced-crust
+counterparty until it is EXHAUSTED, and partly returned by subduction on a
 mobile-lid world), with escape to space the only terminal sink, so **total redox in
-electron-equivalents across the atmospheric O2 stock, the transient reduced-gas stock, and the per-cell
-oxidized-mineral stock — credited by biogenic production and by abiotic photolysis (positive for water,
+electron-equivalents across the atmospheric O2 stock, the transient reduced-gas stock, the per-cell
+reduced-crust stock, and the per-cell oxidized-mineral stock — credited by biogenic production and by
+abiotic photolysis (positive for water,
 zero-oxidant / reduced-gas for reducing solvents), minus cumulative escape, plus exogenous delivery —
 is invariant on the global sum**, the redox ledger closing on the water, reducing-solvent, boiled, and
 pre-biotic paths alike.
