@@ -320,3 +320,26 @@ crate gates re-green) → **P0-HARNESS-SCHEDULE accepted.**
 accepted. M1 now 11/18. The pure step kernel, the conservation-watertight engine↔WorldState interface, the
 outcome classifier, and the scheduler/multi-rate harness are done. Next: P0-ENGINE-PLACEHOLDER (first real
 quantity move through transfer_cells) + remaining harnesses + edge + CLI.
+
+## M1 / Wave 7 — P0-ENGINE-PLACEHOLDER (`ages-engines`) [critical-path spine]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · tests ✓ · 100% line cov. The first real quantity move
+through the watertight D-011 transfer_cells/with_reservoirs path.
+Critic R1 (fresh, adversarial — probe-verified AC-P0-01 bit-identity + AC-P0-02 bit-exact Σ=0 paired
+flux, NF-7 totality on 0/1-cell worlds, the let-_ transfer-error discard swallows nothing real
+[NonFiniteAmount unreachable; only IndexOutOfRange<2cells / impossible SelfTransfer], D-011 honored):
+- **M1 [MINOR]** the second coordinate draw was computed then DISCARDED (`_secondary_draw`) — inert, so
+  it enabled no meaningful AC-P0-04 test through advance's output. → **FIXED (critic option a)**: wire
+  the 2nd draw into the emitted Event::Beat archetype_label via `beat_label()` (cast-free to_le_bytes →
+  u16, pure/deterministic). Both draws now OBSERVABLE in advance's output. Removed the unused fixed-label
+  const; added a perturbation-independence test. Logic-bearing → fresh FOCUSED RE-CRITIC on the delta.
+- **N1 [NIT]** FLUX_SCALE=1.0 multiply-by-one → left (documented scale knob).
+- **N2 [NIT]** module-doc lead-in claimed it reads prev nutrient (it doesn't; flux is RNG-only). → FIXED inline.
+Focused re-critic R2 (fresh, delta-only): M1 genuinely resolved — beat_label pure/total/bit-stable
+(no as-cast, no panic), AC-P0-01 byte-identity + AC-P0-02 conservation UNAFFECTED, frozen advance/BeatKind
+contract intact, no new lint/dead-code. Finding:
+- **M2 [MINOR]** the new test's trailing `assert_eq!(draw_unit(amount_addr), draw_unit(amount_addr))` was
+  tautological filler (pure fn on same address). → **FIXED inline** (replaced with load-bearing
+  `assert_ne!` that the amount coordinate is DISTINCT from both the original and perturbed dummy address —
+  the structural basis of stateless-coordinate-RNG independence; would fail on a coordinate collision).
+Round outcome: **CLEAN** (no BLOCKER/MAJOR; M1 logic fix went through a focused re-critic; M2/N2 test/doc
+fixes inline per D-009; gates re-green) → **P0-ENGINE-PLACEHOLDER accepted.** M1 now 12/18 done.

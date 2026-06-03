@@ -429,8 +429,21 @@ mod tests {
             label,
             "perturbing the dummy draw changes its own output"
         );
-        // The amount draw (the flux) is reached by its OWN address, unaffected by the perturbation.
-        assert_eq!(draw_unit(eng.amount_addr()), draw_unit(eng.amount_addr()));
+        // Independence is STRUCTURAL: the amount draw is reached by its OWN coordinate, DISTINCT from
+        // both the original and the perturbed dummy address. Because the coordinate RNG is stateless
+        // (each draw is a pure function of its address), a draw at a distinct address cannot be
+        // affected by the dummy draw's presence/value. These `assert_ne`s are load-bearing — they
+        // would fail if the amount coordinate ever collided with a dummy coordinate.
+        assert_ne!(
+            eng.amount_addr(),
+            eng.secondary_addr(),
+            "amount draw uses a coordinate distinct from the dummy"
+        );
+        assert_ne!(
+            eng.amount_addr(),
+            perturbed,
+            "amount draw uses a coordinate distinct from the perturbed dummy"
+        );
     }
 
     #[test]
