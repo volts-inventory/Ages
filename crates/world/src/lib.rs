@@ -5,8 +5,47 @@
 //! CROSS-CUTTING: the `WorldState` field registry and `Header` are single-owner — every
 //! engine that owns a new quantity edits this crate (ARCHITECTURE §2).
 //!
-//! Frozen contracts: ARCHITECTURE §3.1 (`Header`, `reproduce_key`/`render_key`), §3.2
-//! (`WorldState`, arenas, bounded-growth types §6), §3.8 (`StepError`). Bodies are left
-//! to the P0 implementer; this file is an intentionally empty, documented stub.
+//! # FROZEN vs PROVISIONAL
+//!
+//! FROZEN (ARCHITECTURE §3.1/§3.2/§3.8): the [`Header`] field set + the
+//! [`Header::reproduce_key`]/[`Header::render_key`] **split version gate** (NF-6), the [`WorldState`]
+//! structure-of-arrays SHAPE + the bounded-arena discipline (§6 — ceilings are array bounds, not
+//! counters), the [`Event`] variant set, and the [`StepError`] variant set. PROVISIONAL (single-owner
+//! edits land here in P1+): the concrete per-engine scalar field set on [`WorldState`], the
+//! per-variant payload LAYOUTS of [`Event`] (versioned by `feed_schema_version`), the arena element
+//! payload types, and the numeric constant VALUES inside the embedded `ConstantsTable` (D-006).
+//!
+//! ## Split version gate (NF-6 / LEARNINGS L06)
+//!
+//! [`Header::reproduce_key`] gates a reproduce on the FULL identity (draw-schema +
+//! constants-content fingerprint + build/platform fingerprint); [`Header::render_key`] gates a
+//! re-render on the feed/projection schema version ONLY. The two keys share NO field, so a
+//! layout-only feed bump never blocks reproduce and a draw/constants bump never blocks re-render.
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
+
+mod arena;
+mod error;
+mod event;
+mod header;
+mod state;
+
+pub use arena::{
+    CellArena, DerivedChannel, DerivedChannelId, Edge, EdgeId, FixedCap, KnowledgeArena, Node,
+    NodeId, RecordRef, TraitVec,
+};
+pub use error::{SchemaError, StepError};
+pub use event::{
+    AbortCause, BeatKind, CommittedEpochClass, Diagnostic, Event, Keyframe, RenderState,
+};
+pub use header::{
+    build_platform_fp, EngineOrder, GridParams, Header, ScheduleParams, HEADER_SCHEMA_VERSION,
+};
+pub use state::{
+    FigureSlot, FigureState, LineageSlot, WorldState, FIGURE_CAP, H, K, MAX_DERIVED_CHANNELS,
+    MAX_EDGES, N_BINS,
+};
+
+// Re-export the foundation types the shared schema is expressed in terms of, so downstream crates
+// (engine/record/cli) build the FROZEN signatures against ONE canonical path (ARCHITECTURE §3).
+pub use ages_conserve::{ArmId, Invariant, Stock};
