@@ -379,7 +379,9 @@ boundary terms: **total volatile, solvent, carbon, nitrogen, and redox — each 
 across all of its named arms (the redox ledger is denominated in **redox / electron-equivalents** and
 sums the atmospheric O2 stock plus the transient reduced-gas stock plus the per-cell reduced-crust
 stock plus the per-cell oxidized-mineral
-stock, oxidant counted positive and reduced residue negative; for nitrogen, the atmospheric plus
+stock, oxidant counted positive and reduced residue negative; for carbon, the atmospheric CO2 plus
+the standing organic/biomass carbon arm plus the biogenic-CH4 plus the buried-organic-carbon plus the
+crust/mantle carbonate stocks; for nitrogen, the atmospheric plus
 biological plus crustal plus mantle stocks; for the limiting nutrients, the available plus
 buried-nutrient stocks) — minus whatever leaves through escape, plus whatever exogenous delivery brings
 in — is invariant on the global sum** (biotic burial, oxygen production, and oxidative weathering move quantity between named
@@ -1153,13 +1155,27 @@ piles up in the crust with no way back: the loop runs down, the atmosphere thins
 greenhouse gas, and the world drifts toward a cold trap.
 
 Once life appears it becomes a carbon agent in its own right, and unlike its earlier balanced
-uptake-and-return cycling this is a genuine **net flux**, not a wash. Photoautotrophy **fixes
-atmospheric carbon into biomass**, and while most of that biomass is respired or recycled back to
-the air, a **fraction is buried** — carried down as organic carbon into the per-cell crustal and
-organic stock and removed from circulation for the long term. That burial is a true net debit on
-the atmospheric carbon reservoir paired with a credit to the per-cell crustal/organic stock, so it
-**draws down atmospheric CO2** without creating or destroying carbon — the standing composition of
-the air actually shifts, where the pre-life uptake-and-return left it untouched. Life also
+uptake-and-return cycling this is a genuine **net flux**, not a wash. The pivot of that net flux is
+a named per-cell conserved carbon arm, the **standing organic/biomass carbon stock** — the
+photoautotrophically-fixed CH2O-level carbon held between fixation and its exits — promoted here to an
+explicit member of the carbon invariant alongside the atmospheric CO2, biogenic-CH4,
+buried-organic-carbon, and crust/mantle carbonate arms, with **all of its fates booked as paired
+transfers against it** rather than as atmosphere-to-crust shorthand. Photoautotrophy **fixes
+atmospheric carbon into biomass** — the fixation leg **debits the atmospheric CO2 arm and credits the
+standing-organic arm**. Most of that standing organic carbon is **respired or recycled back to the
+air** — respiration **debits the standing-organic arm and credits atmospheric CO2**, and because that
+recycling is aerobic it is paired on the redox/O2 ledger too: respiration **debits the O2 arm** (it
+consumes the oxygen burial freed), symmetric to the O2 credit burial books below, so the O2 ledger
+closes across the full fix-respire-bury triangle. A **fraction is buried** instead — carried down as
+organic carbon and removed from circulation for the long term; burial **debits the standing-organic
+arm and credits the buried-organic-carbon arm** (organic-to-buried), replacing the earlier
+atmosphere-to-crust net phrasing, and **draws down atmospheric CO2** indirectly — the CO2 was already
+debited at fixation, and burial simply diverts the fixed carbon from the respiratory return that would
+have re-credited it — without creating or destroying carbon, the standing composition of
+the air actually shifting where the pre-life uptake-and-return left it untouched. Riding on that named
+standing-organic-to-buried debit is the redox pairing: the carbon that is buried rather than respired
+**frees the matching O2 as a credit to the O2 arm** (net positive — this is how O2 accumulates), the
+organic carbon itself staying **redox-inert** so only the freed O2 carries the signed charge. Life also
 **enhances silicate weathering** (roots, soils, and biogenic acids accelerating the breakdown of
 exposed rock), strengthening the drawdown side of the thermostat. Between burial and
 weathering-enhancement, a biosphere can cool its world and pull down its greenhouse **long before
@@ -1171,17 +1187,23 @@ episodic regime), debiting per-cell crustal carbonate/organic stock and creditin
 carbon, resetting the drawdown clock without reinstating the full mobile-lid recycling cycle.
 This pulse is triggered deterministically from seed when the **sustained crustal heat flux exceeds
 a threshold**, so the episodic-rebound branch stays in the outcome distribution rather than every
-stagnant world cooling monotonically to a cold trap. Total carbon — minus
-whatever leaves through the escape sink, plus whatever exogenous delivery brings in — is invariant
-on the global sum; biotic burial moves carbon between named reservoirs, it never creates or
+stagnant world cooling monotonically to a cold trap. Total carbon — summed across all its named arms
+(atmospheric CO2, the standing organic/biomass carbon arm, biogenic-CH4, buried-organic-carbon, and
+crust/mantle carbonate), minus whatever leaves through the escape sink, plus whatever exogenous
+delivery brings in — is invariant on the global sum; fixation, respiration, burial, and
+methanogenesis are **sequential paired debits and credits of these named arms** (fixation credits the
+standing-organic arm; respiration, burial, and methanogenesis debit it — sequential draws on one
+stock, never parallel double-counts of the same carbon), so biotic carbon never creates or
 destroys it.
 
 Life's other lasting mark on the air is a reservoir that did not exist before it: a biogenic
 **free-oxygen (O2) atmospheric reservoir**, produced as the **net byproduct of photoautotrophic
 primary production** — the oxygen left over once the carbon that photoautotrophy fixed is buried
-rather than respired back. This is the redox partner of biotic carbon burial: the same buried
-organic carbon that draws CO2 down is what frees the matching oxygen to accumulate, so the two are
-mass-coupled and the carbon loop stays closed. O2 does not build up the moment life starts. It is
+rather than respired back. This is the redox partner of biotic carbon burial: the same
+standing-organic-to-buried debit that draws CO2 down is what **credits the matching oxygen** to the
+O2 arm (net positive, so O2 accumulates), exactly where respiration's aerobic **O2 debit** cancels
+the oxygen it would otherwise have freed — the two legs symmetric across the standing-organic arm, so
+the two are mass-coupled and both the carbon loop and the O2 ledger stay closed. O2 does not build up the moment life starts. It is
 first consumed by its **sinks — oxidative weathering of exposed rock and the buffering of reduced
 volcanic gases** — and only **accumulates once net production outpaces those sinks**, a threshold
 crossing that is a genuine **oxygenation transition** rather than a smooth ramp: while the sinks
@@ -1215,9 +1237,9 @@ anaerobic-primary-production lineage slots in Life credit a **tracked biogenic-C
 the atmospheric carbon reservoir carried alongside the transient reduced-gas reservoir), so its
 greenhouse contribution reads off a named column rather than an asserted term. Production is itself a
 **carbon-closing, redox-self-balancing transfer**: methanogenesis is a **carbon disproportionation,
-2CH2O -> CH4 + CO2**, so it **debits the standing organic/biomass carbon arm** (the photosynthetically-fixed
-CH2O-level organic carbon between CO2-fixation and burial/respiration — the same pool the O2/burial leg
-draws on) by **two carbon** and **credits one carbon to the biogenic-CH4 arm and one carbon to the
+2CH2O -> CH4 + CO2**, so it **debits the named standing organic/biomass carbon arm** (the explicit
+per-cell conserved carbon arm of fixed CH2O-level carbon defined in Life — the same arm
+respiration and the O2/burial leg draw on) by **two carbon** and **credits one carbon to the biogenic-CH4 arm and one carbon to the
 atmospheric CO2 arm** (carbon closes: 2 in = 1 CH4 + 1 CO2 out; the produced CO2 is a **credit** to the
 atmosphere, not a debit). In signed electron-equivalents the disproportionation is **internally
 self-balancing**: one of the two carbons is reduced (C(0) -> C(-4), the **negative-signed CH4** credit) and
@@ -1389,9 +1411,9 @@ methane greenhouse contribution is itself a **named, mass-closed reservoir, not 
 arm of the atmospheric carbon reservoir carried alongside the transient reduced-gas reservoir. Production
 is a **carbon-closing, redox-self-balancing transfer**, not a one-sided credit: because methanogenesis is a
 carbon disproportionation (2CH2O -> CH4 + CO2), every two units of standing organic carbon consumed yield
-**one CH4 and one CO2**, so production **debits the standing organic/biomass carbon arm** — the
-photosynthetically-fixed CH2O-level organic carbon between fixation and burial/respiration, the same pool
-the O2/burial leg draws on — by two carbon and **credits one carbon to the biogenic-CH4 arm and one carbon
+**one CH4 and one CO2**, so production **debits the named standing organic/biomass carbon arm** — the
+explicit per-cell conserved carbon arm of fixed CH2O-level carbon defined above, the same arm
+respiration and the O2/burial leg draw on — by two carbon and **credits one carbon to the biogenic-CH4 arm and one carbon
 to the atmospheric CO2 arm** (carbon closes: 2 in = 1 CH4 + 1 CO2 out; the produced CO2 is a **credit** to the
 air, not a debit). The redox sum is **neutral at production** because the disproportionation is
 **electron-self-balancing within itself**: one carbon is reduced to the negative-signed CH4 and the other
