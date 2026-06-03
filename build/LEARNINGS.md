@@ -363,3 +363,56 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
 - Gates green: `cargo build/clippy(-D warnings)/fmt(-p)/test` all pass; 55 tests. No
   `unwrap/expect/panic/todo` in lib code (`unwrap_or` is total); `#![deny(unsafe_code)]` intact;
   std-only.
+
+## L15 — ages-conserve: the conservation layer (P0-CONSERVE)
+- **The FROZEN `transfer` signature in ARCHITECTURE §3.3 names `Reservoirs`/`ArmId`/`TransferReceipt`,
+  but the JTBD + the pre-existing `stock.rs` stub both want `transfer(from: &mut Stock, to: &mut
+  Stock, amount)`. Resolved: implement the `&mut Stock` form as THE single pub mutator** (returns
+  `Result<TransferReceipt, ConserveError>` per the frozen return type), and model `ArmId`/`Invariant`/
+  `Flux`/`Admissibility` as concrete supporting types for the closure + admissibility paths. `ArmId`
+  is a pure address handle (invariant + index + ArmKind) carrying NO balance — the balance lives in
+  the `Stock`. This keeps the encapsulation discipline strict while honoring the frozen *intent*.
+  A future `Reservoirs` arena (if `ages-world`/`ages-engine` needs index-addressed arms) can wrap
+  these without changing `transfer`'s paired-move core.
+- **The single `amount` BINDING feeds both legs** (`from.debit(amount); to.credit(amount)`), so debit
+  and credit are the identical bit pattern by construction — a paired flux's only residual is the
+  round-off of the two `±amount` adds, always within ε_tol. Test `to_bits()` equality of the receipt
+  and the credited stock to prove bit-pairing, not just `==`.
+- **`transfer` must NOT enforce positivity** — it deliberately lets a stock go negative (e.g.
+  `transfer(1.0→, 3.0)` ⇒ source = −2.0) because positivity is the scheduler's upstream `admissible`
+  concern. A test asserting the negative result + still-closing pair documents this split (it is the
+  #1 thing a reviewer will wrongly "fix").
+- **`assert_closure` takes `(inv, before: &[f64], after: &[f64], n_cells)`** and checks
+  `|Σ_after − Σ_before| <= epsilon_tolerance(after, n_cells)`. The ε_tol is computed over the AFTER
+  arms' ABSOLUTE magnitudes (`ages_numerics::epsilon_tolerance` already does the |·| pairwise sum),
+  so a near-cancelling signed Redox ledger (net≈0) is still bounded by true term magnitude (L13). Do
+  NOT recompute Σ|arms| by hand — delegate to `epsilon_tolerance`.
+- **Injected-residual test is a TEST-ONLY synthesized `after` slice, NOT a public mutator** — you
+  fabricate `after = [100.5, 25.0]` vs `before = [100.0, 25.0]` directly and assert `assert_closure`
+  returns `Err` (proving it catches an off-book delta and never clamps). A separate
+  `closure_never_mutates_its_inputs` test snapshots `after` and asserts bit-identity after a failing
+  check — proving READ-ONLY (no rescale/redistribute).
+- **`N_cells <= 1 ⇒ ε_tol == 0`** (no pairwise add), so a single-cell closure test only passes on an
+  EXACT paired move and fails a `+1e-10` perturbation — a clean way to test the zero-tolerance path
+  without fighting f64 round-off.
+- **Depletion-terminal (AC-P1-02c) is a `depletion_plan(from, sink, balance, r_max, ε_depletion)
+  -> Option<DepletionPlan>` decision + a normal `transfer` execution.** The plan moves the WHOLE
+  remaining balance so the reservoir lands at EXACTLY 0.0 (not clamped), and the global sum still
+  closes because it's a paired move into the (terminal-flagged) sink arm. `ε_depletion`/`step_floor`
+  live in `ConstantsTable` (provisional: 1e-9 / 1e-6). Terminal-ness is an `ArmKind` flag on `ArmId`,
+  not on `Stock` (Stock stays representation-only).
+- **Test-module clippy allows needed:** `#[allow(clippy::float_cmp, clippy::expect_used)]` on every
+  `#[cfg(test)] mod tests` (the crate is `#![deny(clippy::expect_used)]` and conservation tests do
+  exact f64 compares); add `clippy::panic` too for any `match … other => panic!(...)` assertion arm.
+  Receipt's `i64→f64` and `i128→f64` projection casts need a scoped `#[allow(clippy::cast_precision_loss)]`
+  (they're report-only — the pass/fail decision is exact integer equality, never the f64 cast).
+- **AC-P0-06 compile_fail doctests are std-only (no trybuild):** five ```compile_fail blocks on
+  `Stock`'s module doc prove `s.0 = x`, `s += x`, `*s = x`, `s.set_value(x)`, and `Stock(x)` (private
+  tuple field from another crate) all fail to compile. They need a `#[doc(hidden)] pub fn
+  testonly_stock(f64) -> Stock` to build an attackable `Stock` without exposing a real pub constructor
+  — the helper grants NO mutation path so the invariant is intact.
+- Gates green: `cargo build/clippy(-D warnings,pedantic)/fmt(-p)/test` all pass; 32 unit tests + 5
+  compile_fail doctests. Coverage 99.54% line / 100% fn (transfer.rs + closure.rs at 100% lines — the
+  trusted mutator + assertion); the 2 uncovered lines are test-only `panic!` assertion arms.
+  `#![forbid(unsafe_code)]` intact; no `unwrap/expect/panic/todo` in lib (`unwrap_or` is total);
+  std + ages-numerics + ages-constants only. Downstream `ages-world` rebuilds clean against it.
