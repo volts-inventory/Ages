@@ -1,0 +1,15 @@
+error[E0609]: no field `population` on type `&mut LineageSlot`
+  --> tests/ui/population_field_duplicate.rs:11:16
+   |
+11 |         target.population = source.population;
+   |                ^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `traits`, `trophic`
+
+error[E0609]: no field `population` on type `LineageSlot`
+  --> tests/ui/population_field_duplicate.rs:11:36
+   |
+11 |         target.population = source.population;
+   |                                    ^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `traits`, `trophic`

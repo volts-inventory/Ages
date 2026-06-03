@@ -1,0 +1,5 @@
+error[E0616]: field `lineage_population` of struct `WorldState` is private
+ --> tests/ui/population_array_field_private.rs:9:8
+  |
+9 |     ws.lineage_population = Vec::new();
+  |        ^^^^^^^^^^^^^^^^^^ private field

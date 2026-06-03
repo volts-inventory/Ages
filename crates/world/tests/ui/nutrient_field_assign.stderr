@@ -1,0 +1,5 @@
+error[E0616]: field `nutrient` of struct `WorldState` is private
+ --> tests/ui/nutrient_field_assign.rs:5:8
+  |
+5 |     ws.nutrient = Vec::new(); // ERROR: field `nutrient` is private
+  |        ^^^^^^^^ private field

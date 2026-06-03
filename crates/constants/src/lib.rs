@@ -1,0 +1,531 @@
+//! `ages-constants` — THE versioned constants table (DECISIONS D-007).
+//!
+//! Pure data plus the canonical-serialization and constants-content fingerprint.
+//! NO logic, NO dependencies. CROSS-CUTTING: the table struct is single-owner and a
+//! collision hazard — every constant addition touches it (ARCHITECTURE §2).
+//!
+//! # What this crate is
+//!
+//! All run-determining numeric constants live here in ONE versioned table
+//! ([`ConstantsTable`]). The header serializes this table and records a
+//! [`ConstantsTable::constants_content_fingerprint`] over its canonical byte
+//! serialization (ARCHITECTURE §3.1 `constants_content_fp`, LEARNINGS L06). Changing a
+//! value perturbs trajectories but NOT the draw-schema or build identity (the four
+//! identity axes are kept separate — NF-6 split version gate).
+//!
+//! # Provisional values (DECISIONS D-006)
+//!
+//! The numeric *values* are PROVISIONAL placeholders to be frozen at P5 calibration. What
+//! is load-bearing in P0 is the SHAPE of the table, that it is versioned, and that it is
+//! deterministically fingerprintable. The SPEC grades band/floor *membership* and the
+//! antichain property, never specific numbers.
+//!
+//! # Determinism
+//!
+//! The canonical serialization ([`ConstantsTable::canonical_bytes`]) writes the
+//! run-determining values in a FIXED field order to bytes. The fingerprint is a pure
+//! function of those bytes via a hand-rolled FNV-1a hash (std-only, no external crates —
+//! DECISIONS D-003). Same values produce the same fingerprint; one changed value produces
+//! a different one.
+#![forbid(unsafe_code)]
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
+
+/// Number of distinct simulation epochs that carry their own fine sub-step count
+/// (`SterileQuiescent`, `BiosphericQuiescent`, `BiosphericActive`, `Civilizational`,
+/// `CatastropheActive` — ARCHITECTURE §3.6 `EpochClass`). The per-epoch sub-step counts in
+/// [`ConstantsTable::n_sub`] are indexed in this fixed order.
+pub const N_EPOCHS: usize = 5;
+
+/// Number of gate bands carried in the provisional calibration table. The exact membership
+/// is frozen at P5; the array length is the versioned basis for P0 (DECISIONS D-006).
+pub const N_GATE_BANDS: usize = 4;
+
+/// FNV-1a 64-bit offset basis (canonical published constant).
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+/// FNV-1a 64-bit prime (canonical published constant).
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// A single gate band: a center and a half-width over its sensitivity axis (ARCHITECTURE
+/// §3.1 calibration table; SPEC §3.1). Values are PROVISIONAL (D-006).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GateBand {
+    /// Band center on its sensitivity axis.
+    pub center: f64,
+    /// Band half-width (the hysteresis-free band radius).
+    pub half_width: f64,
+}
+
+/// Bounded-growth ceilings, enforced at the type level downstream as array bounds, never
+/// counters (ARCHITECTURE §6, LEARNINGS L05). These values size the fixed-capacity arenas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GrowthCaps {
+    /// `H` — live-hypothesis node capacity of the knowledge arena (`[Node; H]`).
+    pub h_live_hypotheses: u32,
+    /// `K` — fixed lineage-slot count per cell (`CellArena<LineageSlot, K>`).
+    pub k_lineage_slots: u32,
+    /// `MAX_NODES` — total knowledge-graph node capacity.
+    pub max_nodes: u32,
+    /// `MAX_EDGES` — knowledge-graph edge capacity (`[Edge; MAX_EDGES]`).
+    pub max_edges: u32,
+    /// `MAX_DERIVED_CHANNELS` — derived-channel slot capacity.
+    pub max_derived_channels: u32,
+    /// `FIGURE_CAP` — hard cap on the notable-figures cast (`FixedCap<FigureSlot, _>`).
+    pub figure_cap: u32,
+    /// `N_BINS` — fixed trait-frequency bin count over the versioned basis (`[f64; N_BINS]`).
+    pub n_bins: u32,
+}
+
+/// THE single versioned constants table (DECISIONS D-007). All run-determining numeric
+/// constants live here; the header serializes it and fingerprints its canonical bytes.
+///
+/// Field values are PROVISIONAL (D-006); the SHAPE and versioning are FROZEN for P0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConstantsTable {
+    // --- Schema versions (three independent identity / layout axes) ---
+    /// RNG draw-schema version (bump iff a draw is added/removed/repurposed — LEARNINGS L04).
+    pub draw_schema_version: u16,
+    /// Event-field / keyframe-layout version (layout only — NF-6 split gate).
+    pub feed_schema_version: u16,
+    /// Versions THIS table's field layout (bump when fields are added/removed/reordered).
+    pub constants_schema_version: u16,
+
+    // --- Calibration table (PROVISIONAL — frozen at P5) ---
+    /// Gate sensitivity bands (center + half-width), fixed-length versioned basis.
+    pub gate_bands: [GateBand; N_GATE_BANDS],
+    /// Seed-prior spread (quantile-expansion spread placeholder).
+    pub prior_spread: f64,
+
+    // --- Scheduler / accumulator ---
+    /// Accumulator decay rate(s) `λ` (ARCHITECTURE §3.3 `accumulate`). One per epoch tier.
+    pub lambda: [f64; N_EPOCHS],
+    /// `ε_depletion` — depletion floor below which a reservoir arm is treated as exhausted.
+    pub epsilon_depletion: f64,
+    /// Step-floor — the minimum admissible `Δt` before the run aborts (AC-P1-02).
+    pub step_floor: f64,
+    /// Per-epoch fine sub-step counts `N_sub`, indexed by `EpochClass` order (ARCHITECTURE §3.6).
+    pub n_sub: [u32; N_EPOCHS],
+    /// Epoch-classifier hysteresis half-widths (incl. outer/pre-shrink band — AC-P0-03),
+    /// one per gate band, preventing classification chatter.
+    pub hysteresis_widths: [f64; N_GATE_BANDS],
+
+    // --- Reduction / grid ---
+    /// Fixed parallel-reduction partition count (header-recorded, NOT CPU-detected — L02).
+    pub partition_count: u32,
+    /// Default grid cell count `N_cells` (the grid is the only geography — SPEC §3.2).
+    pub n_cells_default: u32,
+
+    // --- Bounded-growth caps (ARCHITECTURE §6) ---
+    /// Type-level ceilings for the fixed-capacity arenas.
+    pub caps: GrowthCaps,
+}
+
+impl ConstantsTable {
+    /// The current schema version of [`ConstantsTable`]'s layout. Bump on ANY layout change —
+    /// reordering/adding/removing a field, AND a change to `N_EPOCHS` or `N_GATE_BANDS`, which
+    /// silently alters `canonical_bytes` length/offsets with no compiler signal (the length-assert
+    /// test recomputes from the same consts, so it would still pass while old fingerprints diverge).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 1;
+
+    /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
+    /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
+    /// fingerprint and round-trip tests exercise every field.
+    #[must_use]
+    pub const fn provisional() -> Self {
+        Self {
+            draw_schema_version: 1,
+            feed_schema_version: 1,
+            constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
+
+            gate_bands: [
+                GateBand {
+                    center: 0.25,
+                    half_width: 0.05,
+                },
+                GateBand {
+                    center: 0.50,
+                    half_width: 0.08,
+                },
+                GateBand {
+                    center: 0.75,
+                    half_width: 0.10,
+                },
+                GateBand {
+                    center: 0.90,
+                    half_width: 0.04,
+                },
+            ],
+            prior_spread: 1.5,
+
+            lambda: [0.0, 0.10, 0.25, 0.40, 1.20],
+            epsilon_depletion: 1.0e-9,
+            step_floor: 1.0e-6,
+            n_sub: [1, 2, 4, 8, 16],
+            hysteresis_widths: [0.01, 0.02, 0.02, 0.015],
+
+            partition_count: 8,
+            n_cells_default: 10_242,
+
+            caps: GrowthCaps {
+                h_live_hypotheses: 256,
+                k_lineage_slots: 64,
+                max_nodes: 1024,
+                max_edges: 4096,
+                max_derived_channels: 128,
+                figure_cap: 512,
+                n_bins: 32,
+            },
+        }
+    }
+
+    /// Canonical, deterministic serialization of the run-determining values: every field in
+    /// a FIXED order, appended big-endian to a byte buffer. `f64` fields are serialized via
+    /// their IEEE-754 bit pattern ([`f64::to_bits`]) so the bytes are an exact, reproducible
+    /// function of the value (no formatting, no locale, no rounding). The byte order here is
+    /// the contract the fingerprint is taken over — appending or reordering a field is a
+    /// schema change and MUST bump `constants_schema_version`.
+    #[must_use]
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        // Buffer sized for the current field set; over-allocation is harmless.
+        let mut out = Vec::with_capacity(256);
+
+        // Schema versions.
+        out.extend_from_slice(&self.draw_schema_version.to_be_bytes());
+        out.extend_from_slice(&self.feed_schema_version.to_be_bytes());
+        out.extend_from_slice(&self.constants_schema_version.to_be_bytes());
+
+        // Calibration table.
+        for band in &self.gate_bands {
+            out.extend_from_slice(&band.center.to_bits().to_be_bytes());
+            out.extend_from_slice(&band.half_width.to_bits().to_be_bytes());
+        }
+        out.extend_from_slice(&self.prior_spread.to_bits().to_be_bytes());
+
+        // Scheduler / accumulator.
+        for l in &self.lambda {
+            out.extend_from_slice(&l.to_bits().to_be_bytes());
+        }
+        out.extend_from_slice(&self.epsilon_depletion.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.step_floor.to_bits().to_be_bytes());
+        for n in &self.n_sub {
+            out.extend_from_slice(&n.to_be_bytes());
+        }
+        for w in &self.hysteresis_widths {
+            out.extend_from_slice(&w.to_bits().to_be_bytes());
+        }
+
+        // Reduction / grid.
+        out.extend_from_slice(&self.partition_count.to_be_bytes());
+        out.extend_from_slice(&self.n_cells_default.to_be_bytes());
+
+        // Bounded-growth caps.
+        out.extend_from_slice(&self.caps.h_live_hypotheses.to_be_bytes());
+        out.extend_from_slice(&self.caps.k_lineage_slots.to_be_bytes());
+        out.extend_from_slice(&self.caps.max_nodes.to_be_bytes());
+        out.extend_from_slice(&self.caps.max_edges.to_be_bytes());
+        out.extend_from_slice(&self.caps.max_derived_channels.to_be_bytes());
+        out.extend_from_slice(&self.caps.figure_cap.to_be_bytes());
+        out.extend_from_slice(&self.caps.n_bins.to_be_bytes());
+
+        out
+    }
+
+    /// The constants-content fingerprint: a hand-rolled deterministic FNV-1a 64-bit hash
+    /// over [`canonical_bytes`](Self::canonical_bytes) (std-only, no external crates —
+    /// DECISIONS D-003). This is the `constants_content_fp` the header records (ARCHITECTURE
+    /// §3.1). It is a PURE function of the constant values: same values ⇒ same fingerprint,
+    /// any changed value ⇒ a different fingerprint with overwhelming probability.
+    #[must_use]
+    pub fn constants_content_fingerprint(&self) -> u64 {
+        fnv1a_64(&self.canonical_bytes())
+    }
+}
+
+impl Default for ConstantsTable {
+    /// The provisional P0 table (DECISIONS D-006).
+    fn default() -> Self {
+        Self::provisional()
+    }
+}
+
+/// Hand-rolled FNV-1a 64-bit hash over a byte slice (std-only, deterministic — D-003).
+///
+/// FNV-1a: start from the offset basis; for each byte, XOR it in then multiply by the FNV
+/// prime (wrapping). Pure function of the input bytes.
+#[must_use]
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash = FNV_OFFSET_BASIS;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fnv1a_empty_is_offset_basis() {
+        // FNV-1a of the empty input is the offset basis by definition.
+        assert_eq!(fnv1a_64(&[]), FNV_OFFSET_BASIS);
+    }
+
+    #[test]
+    fn fnv1a_known_vector() {
+        // Canonical FNV-1a/64 test vector: hash of ASCII "a" == 0xaf63dc4c8601ec8c.
+        assert_eq!(fnv1a_64(b"a"), 0xaf63_dc4c_8601_ec8c);
+    }
+
+    #[test]
+    fn fnv1a_is_deterministic_and_order_sensitive() {
+        assert_eq!(fnv1a_64(b"abc"), fnv1a_64(b"abc"));
+        assert_ne!(fnv1a_64(b"abc"), fnv1a_64(b"cba"));
+    }
+
+    #[test]
+    fn provisional_and_default_agree() {
+        assert_eq!(ConstantsTable::provisional(), ConstantsTable::default());
+    }
+
+    #[test]
+    fn schema_version_is_current() {
+        let c = ConstantsTable::provisional();
+        assert_eq!(
+            c.constants_schema_version,
+            ConstantsTable::CURRENT_SCHEMA_VERSION
+        );
+    }
+
+    #[test]
+    fn fingerprint_is_deterministic_same_values_same_hash() {
+        let a = ConstantsTable::provisional();
+        let b = ConstantsTable::provisional();
+        assert_eq!(
+            a.constants_content_fingerprint(),
+            b.constants_content_fingerprint()
+        );
+    }
+
+    #[test]
+    fn fingerprint_changes_when_a_float_value_changes() {
+        let base = ConstantsTable::provisional();
+        let mut changed = base;
+        changed.epsilon_depletion *= 2.0;
+        assert_ne!(
+            base.constants_content_fingerprint(),
+            changed.constants_content_fingerprint()
+        );
+    }
+
+    #[test]
+    fn fingerprint_changes_when_an_integer_cap_changes() {
+        let base = ConstantsTable::provisional();
+        let mut changed = base;
+        changed.caps.max_edges += 1;
+        assert_ne!(
+            base.constants_content_fingerprint(),
+            changed.constants_content_fingerprint()
+        );
+    }
+
+    #[test]
+    fn fingerprint_changes_when_a_nested_band_value_changes() {
+        let base = ConstantsTable::provisional();
+        let mut changed = base;
+        changed.gate_bands[2].half_width += 1.0e-3;
+        assert_ne!(
+            base.constants_content_fingerprint(),
+            changed.constants_content_fingerprint()
+        );
+    }
+
+    #[test]
+    fn fingerprint_changes_when_an_n_sub_count_changes() {
+        let base = ConstantsTable::provisional();
+        let mut changed = base;
+        changed.n_sub[N_EPOCHS - 1] += 1;
+        assert_ne!(
+            base.constants_content_fingerprint(),
+            changed.constants_content_fingerprint()
+        );
+    }
+
+    #[test]
+    fn schema_versions_are_distinct_axes() {
+        // Bumping each schema-version axis independently changes the fingerprint, proving
+        // the three versions are serialized as distinct fields (NF-6 split gate).
+        let base = ConstantsTable::provisional();
+
+        let mut draw = base;
+        draw.draw_schema_version += 1;
+        let mut feed = base;
+        feed.feed_schema_version += 1;
+        let mut sch = base;
+        sch.constants_schema_version += 1;
+
+        let fp_base = base.constants_content_fingerprint();
+        let fp_draw = draw.constants_content_fingerprint();
+        let fp_feed = feed.constants_content_fingerprint();
+        let fp_sch = sch.constants_content_fingerprint();
+
+        assert_ne!(fp_base, fp_draw);
+        assert_ne!(fp_base, fp_feed);
+        assert_ne!(fp_base, fp_sch);
+        // The three perturbations land at different field offsets, so they differ too.
+        assert_ne!(fp_draw, fp_feed);
+        assert_ne!(fp_draw, fp_sch);
+        assert_ne!(fp_feed, fp_sch);
+    }
+
+    #[test]
+    fn canonical_bytes_is_deterministic() {
+        let a = ConstantsTable::provisional();
+        let b = ConstantsTable::provisional();
+        assert_eq!(a.canonical_bytes(), b.canonical_bytes());
+    }
+
+    #[test]
+    fn canonical_bytes_length_matches_field_layout() {
+        // Exact serialized size of the current field set (the fingerprint contract):
+        //   3 * u16 (schema versions)                                  =  6
+        //   N_GATE_BANDS * 2 * u64 (gate bands: center + half_width)   = 64
+        //   1 * u64 (prior_spread)                                      =  8
+        //   N_EPOCHS * u64 (lambda)                                     = 40
+        //   2 * u64 (epsilon_depletion, step_floor)                    = 16
+        //   N_EPOCHS * u32 (n_sub)                                      = 20
+        //   N_GATE_BANDS * u64 (hysteresis_widths)                     = 32
+        //   2 * u32 (partition_count, n_cells_default)                 =  8
+        //   7 * u32 (caps)                                             = 28
+        let expected = 6
+            + N_GATE_BANDS * 2 * 8
+            + 8
+            + N_EPOCHS * 8
+            + 16
+            + N_EPOCHS * 4
+            + N_GATE_BANDS * 8
+            + 8
+            + 7 * 4;
+        assert_eq!(
+            ConstantsTable::provisional().canonical_bytes().len(),
+            expected
+        );
+    }
+
+    #[test]
+    fn round_trips_its_canonical_serialization() {
+        // The canonical bytes fully determine the table: decoding them back yields an
+        // identical table (the serialization is lossless and order-fixed).
+        let original = ConstantsTable::provisional();
+        let bytes = original.canonical_bytes();
+        let decoded = decode_canonical(&bytes);
+        assert_eq!(original, decoded);
+    }
+
+    #[test]
+    fn round_trip_survives_a_value_change() {
+        let mut table = ConstantsTable::provisional();
+        table.prior_spread = 3.333_25;
+        table.partition_count = 13;
+        table.caps.n_bins = 64;
+        let decoded = decode_canonical(&table.canonical_bytes());
+        assert_eq!(table, decoded);
+    }
+
+    // --- test-only canonical decoder (mirror of `canonical_bytes`, fixed field order) ---
+
+    fn take_u16(bytes: &[u8], at: &mut usize) -> u16 {
+        let v = u16::from_be_bytes([bytes[*at], bytes[*at + 1]]);
+        *at += 2;
+        v
+    }
+
+    fn take_u32(bytes: &[u8], at: &mut usize) -> u32 {
+        let v = u32::from_be_bytes([bytes[*at], bytes[*at + 1], bytes[*at + 2], bytes[*at + 3]]);
+        *at += 4;
+        v
+    }
+
+    fn take_f64(bytes: &[u8], at: &mut usize) -> f64 {
+        let v = f64::from_bits(u64::from_be_bytes([
+            bytes[*at],
+            bytes[*at + 1],
+            bytes[*at + 2],
+            bytes[*at + 3],
+            bytes[*at + 4],
+            bytes[*at + 5],
+            bytes[*at + 6],
+            bytes[*at + 7],
+        ]));
+        *at += 8;
+        v
+    }
+
+    fn decode_canonical(bytes: &[u8]) -> ConstantsTable {
+        let mut at = 0usize;
+
+        let draw_schema_version = take_u16(bytes, &mut at);
+        let feed_schema_version = take_u16(bytes, &mut at);
+        let constants_schema_version = take_u16(bytes, &mut at);
+
+        let mut gate_bands = [GateBand {
+            center: 0.0,
+            half_width: 0.0,
+        }; N_GATE_BANDS];
+        for band in &mut gate_bands {
+            band.center = take_f64(bytes, &mut at);
+            band.half_width = take_f64(bytes, &mut at);
+        }
+        let prior_spread = take_f64(bytes, &mut at);
+
+        let mut lambda = [0.0; N_EPOCHS];
+        for l in &mut lambda {
+            *l = take_f64(bytes, &mut at);
+        }
+        let epsilon_depletion = take_f64(bytes, &mut at);
+        let step_floor = take_f64(bytes, &mut at);
+        let mut n_sub = [0u32; N_EPOCHS];
+        for n in &mut n_sub {
+            *n = take_u32(bytes, &mut at);
+        }
+        let mut hysteresis_widths = [0.0; N_GATE_BANDS];
+        for w in &mut hysteresis_widths {
+            *w = take_f64(bytes, &mut at);
+        }
+
+        let partition_count = take_u32(bytes, &mut at);
+        let n_cells_default = take_u32(bytes, &mut at);
+
+        let caps = GrowthCaps {
+            h_live_hypotheses: take_u32(bytes, &mut at),
+            k_lineage_slots: take_u32(bytes, &mut at),
+            max_nodes: take_u32(bytes, &mut at),
+            max_edges: take_u32(bytes, &mut at),
+            max_derived_channels: take_u32(bytes, &mut at),
+            figure_cap: take_u32(bytes, &mut at),
+            n_bins: take_u32(bytes, &mut at),
+        };
+
+        assert_eq!(
+            at,
+            bytes.len(),
+            "decoder must consume exactly all canonical bytes"
+        );
+
+        ConstantsTable {
+            draw_schema_version,
+            feed_schema_version,
+            constants_schema_version,
+            gate_bands,
+            prior_spread,
+            lambda,
+            epsilon_depletion,
+            step_floor,
+            n_sub,
+            hysteresis_widths,
+            partition_count,
+            n_cells_default,
+            caps,
+        }
+    }
+}

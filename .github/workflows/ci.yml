@@ -1,0 +1,103 @@
+name: CI
+
+# The project's blocking quality gates (DECISIONS D-004/D-005), run on the doc-mandated pinned
+# toolchain (rust-toolchain.toml → 1.94.1). The in-repo `.cargo/config.toml` carries the
+# FP-determinism rustflags (fp-contract=off, target-cpu pinned), so CI builds under the SAME
+# bit-determinism contract as local builds — a divergence here would itself be a determinism bug.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+  # Manual + nightly triggers for the slow mutation-testing gate (see the `mutants` job).
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * *"
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Fail the build on any warning (mirrors the local `-D warnings` gate for rustc warnings too).
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  # ---- Blocking gate: format + lint + test + supply-chain (DECISIONS D-004/D-005). ----
+  gates:
+    name: fmt · clippy · test · deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust-toolchain.toml pins the channel (1.94.1) + components (clippy/rustfmt/llvm-tools).
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Cache cargo registry + target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Format check
+        run: cargo fmt --all --check
+
+      - name: Clippy (-D warnings, all targets)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Build
+        run: cargo build --workspace --locked
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # The conserve AC-P0-06 exact-`.stderr` trybuild fixtures are gated behind the `testonly`
+      # feature (they need a `Stock` instance, which only `testonly` exposes), so the default
+      # `cargo test` skips them — run them explicitly here so the precise compile-fail proofs are
+      # in the blocking gate, not just the default-running doctests + world trybuild.
+      - name: Test (conserve testonly compile-fail proofs)
+        run: cargo test -p ages-conserve --features testonly --locked
+
+      - name: cargo-deny (advisories · bans · licenses · sources)
+        run: |
+          cargo install cargo-deny --locked || true
+          cargo deny check
+
+  # ---- Coverage gate: ≥90% line coverage on the kernel crates (DECISIONS D-005). Non-blocking
+  # report by default; flip to a threshold `--fail-under-lines 90` once the floor is stable. ----
+  coverage:
+    name: llvm-cov (kernel crates)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install cargo-llvm-cov
+        run: cargo install cargo-llvm-cov --locked || true
+      - name: Coverage (kernel crates)
+        run: |
+          cargo llvm-cov --workspace --summary-only \
+            --ignore-filename-regex '(harness|/tests/|/main\.rs)'
+
+  # ---- Mutation gate: ≥80% mutation score on the determinism/conservation core (DECISIONS D-005).
+  # Scoped + scheduled (it is slow) rather than per-push; runs on demand and nightly. ----
+  mutants:
+    name: cargo-mutants (conserve · numerics)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked || true
+      - name: Mutation testing (conservation/determinism core)
+        run: cargo mutants -p ages-conserve -p ages-numerics

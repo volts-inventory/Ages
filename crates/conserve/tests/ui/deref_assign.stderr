@@ -1,0 +1,5 @@
+error[E0614]: type `Stock` cannot be dereferenced
+ --> tests/ui/deref_assign.rs:5:5
+  |
+5 |     *s = 5.0; // ERROR: type `Stock` cannot be dereferenced (no `DerefMut`)
+  |     ^^ can't be dereferenced

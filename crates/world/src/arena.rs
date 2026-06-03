@@ -1,0 +1,349 @@
+//! Bounded-growth, type-level-enforced arenas (ARCHITECTURE §6, SPEC §3.2, LEARNINGS L05/NF-3).
+//!
+//! The single design rule: a growing set of discrete entities must be **uncompilable**. Every
+//! container in this module is backed by a **fixed-size array** (`[T; N]` via a boxed slice with a
+//! const-generic length) — there is **no `push` that reallocates**, no `Vec`-backed growth, and no
+//! runtime length field that could be incremented past a ceiling. The only way to exceed a cap is a
+//! type error (an out-of-bounds index), never a silent realloc. References between entities are
+//! small-integer indices ([`NodeId`] / slot positions), **never pointers** — so the whole state is
+//! relocatable, serializable, and determinism-safe by construction.
+//!
+//! Capacities come from [`ages_constants::GrowthCaps`]. Because Rust const generics cannot read a
+//! runtime table, the cap values are wired as const-generic parameters at the [`WorldState`] arena
+//! field declarations (`state.rs`), and a runtime check ([`super::state::WorldState::caps_match`])
+//! asserts the chosen const generics equal the table's caps — the type system pins the *shape*, the
+//! runtime check pins the *values* against the fingerprinted table.
+//!
+//! [`WorldState`]: super::state::WorldState
+
+use core::ops::Index;
+
+/// A small-integer reference into the knowledge arena's node array — **never a pointer** (§6).
+///
+/// `u16` matches `GrowthCaps::max_nodes` (≤ 65 535 by construction of the cap field's type); the
+/// index addresses a slot in [`KnowledgeArena::nodes`]. Serializable and relocatable by design.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct NodeId(pub u16);
+
+/// A small-integer reference into the knowledge arena's edge array — **never a pointer**.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct EdgeId(pub u16);
+
+/// A small-integer reference into a derived-channel slot — **never a pointer**.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct DerivedChannelId(pub u16);
+
+/// A small-integer reference into the record (a retired figure points to its record entry by index,
+/// **never a pointer**). FROZEN as an integer ref; PROVISIONAL width/meaning (the record lands later).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct RecordRef(pub u32);
+
+/// A fixed-capacity arena of `T` of compile-time length `N`, backed by a **boxed array** (one heap
+/// allocation of exactly `N` elements, sized once at construction; the data lives on the heap only
+/// to keep large `WorldState`s off the stack — the length is still a *type* parameter, not a runtime
+/// field).
+///
+/// There is intentionally **no** `push`, `insert`, `extend`, `reserve`, or `Vec` field. The only
+/// mutators are index-addressed (`get_mut` / `set`), so the element count can never exceed `N` — a
+/// growing set of discrete entities does not compile (LEARNINGS L05, AC-P0-06's bounded-growth
+/// sibling). Occupancy, where a container needs it, is modeled by the element type's own state
+/// (e.g. `FigureSlot::Empty`), never by a length counter that could run past the array bound.
+///
+/// # Bounded growth is type-enforced (`compile_fail` proof — ARCHITECTURE §6, NF-3)
+///
+/// A `Vec`-backed grow route does not compile: `FixedCap` exposes no `push` (the grow operation),
+/// so attempting one is a type error, NOT a runtime overflow. This is the un-regressable form of
+/// "a growing set of discrete entities must be uncompilable" (L05).
+///
+/// ```compile_fail
+/// # use ages_world::{FixedCap, FigureSlot};
+/// let mut cast: FixedCap<FigureSlot, 4> = FixedCap::filled(FigureSlot::Empty);
+/// cast.push(FigureSlot::Empty); // ERROR: no method named `push` on `FixedCap` — growth is uncompilable
+/// ```
+///
+/// Nor is there a `Vec`-style `insert`/`extend`/`reserve`:
+///
+/// ```compile_fail
+/// # use ages_world::{FixedCap, FigureSlot};
+/// let mut cast: FixedCap<FigureSlot, 4> = FixedCap::filled(FigureSlot::Empty);
+/// cast.extend(std::iter::once(FigureSlot::Empty)); // ERROR: no method named `extend`
+/// ```
+///
+/// The slots field is private, so a downstream crate cannot reach a growable backing store:
+///
+/// ```compile_fail
+/// # use ages_world::{FixedCap, FigureSlot};
+/// let cast: FixedCap<FigureSlot, 4> = FixedCap::filled(FigureSlot::Empty);
+/// let _ = cast.slots; // ERROR: field `slots` of `FixedCap` is private
+/// ```
+#[derive(Clone, PartialEq, Debug)]
+pub struct FixedCap<T, const N: usize> {
+    /// Exactly `N` elements. PROVISIONAL: the element *type* `T` grows per engine in P1; the
+    /// **capacity discipline** (fixed `N`, no grow route) is FROZEN.
+    slots: Box<[T]>,
+}
+
+impl<T: Clone, const N: usize> FixedCap<T, N> {
+    /// Build an arena of exactly `N` copies of `fill`. This is the ONLY constructor; it always
+    /// produces a full-length backing store, so no later operation needs to grow it.
+    #[must_use]
+    pub fn filled(fill: T) -> Self {
+        Self {
+            slots: vec![fill; N].into_boxed_slice(),
+        }
+    }
+
+    /// The fixed capacity `N` — a compile-time constant, exposed for callers that size loops.
+    #[must_use]
+    pub const fn capacity(&self) -> usize {
+        N
+    }
+
+    /// Read a slot by index. Out-of-range returns `None` (total / no-panic, NF-7) — there is no
+    /// way to read beyond the cap.
+    #[must_use]
+    pub fn get(&self, i: usize) -> Option<&T> {
+        self.slots.get(i)
+    }
+
+    /// Mutate a slot **in place** by index. Out-of-range returns `None`; an index `>= N` is the
+    /// only "grow" route and it simply yields `None` rather than extending the arena.
+    pub fn get_mut(&mut self, i: usize) -> Option<&mut T> {
+        self.slots.get_mut(i)
+    }
+
+    /// Overwrite slot `i` with `value`, returning `true` on success and `false` (no-op) if `i` is
+    /// out of range. Replacement, never append — the length is invariant.
+    pub fn set(&mut self, i: usize, value: T) -> bool {
+        match self.slots.get_mut(i) {
+            Some(slot) => {
+                *slot = value;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Iterate the slots in stable index order.
+    pub fn iter(&self) -> core::slice::Iter<'_, T> {
+        self.slots.iter()
+    }
+
+    /// CRATE-PRIVATE mutable view of the backing slice, for in-crate transfer-mediated movement of
+    /// a conserved-reservoir arena (D-011). Deliberately NOT `pub`: a public `&mut [Stock]` would be
+    /// an off-book write route (`s[i] = Stock::genesis(..)`). The sole in-crate user is
+    /// [`super::state::WorldState::transfer_population`], which routes every write through the paired
+    /// [`ages_conserve::transfer`] primitive.
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
+        &mut self.slots
+    }
+}
+
+impl<'a, T: Clone, const N: usize> IntoIterator for &'a FixedCap<T, N> {
+    type Item = &'a T;
+    type IntoIter = core::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.slots.iter()
+    }
+}
+
+impl<T: Clone, const N: usize> Index<usize> for FixedCap<T, N> {
+    type Output = T;
+
+    fn index(&self, i: usize) -> &T {
+        &self.slots[i]
+    }
+}
+
+/// One per-cell fixed-`K` lineage-slot array (ARCHITECTURE §6 "Fixed-K lineage slots").
+///
+/// A type alias over [`FixedCap`] so the biosphere is `CellArena<LineageSlot, K>` per cell — the
+/// `K` cap is an array bound; speciation is a slot split and a full cell merges the
+/// least-distinct pair (P1 logic), never a realloc.
+pub type CellArena<T, const N: usize> = FixedCap<T, N>;
+
+/// The fixed-bin trait-frequency vector over a **pre-enumerated, versioned basis** (§6, SPEC §3.2).
+///
+/// The array length `B` (= `GrowthCaps::n_bins`) **is** the basis — there is no runtime-created
+/// axis, so traits cannot become a growing discrete set. PROVISIONAL: the per-bin meaning is fixed
+/// by the versioned basis (constants schema), not here.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TraitVec<const B: usize> {
+    /// Bin frequencies over the versioned basis. Fixed length `B`.
+    pub bins: [f64; B],
+}
+
+impl<const B: usize> TraitVec<B> {
+    /// A zeroed trait vector (all bins 0.0).
+    #[must_use]
+    pub const fn zeroed() -> Self {
+        Self { bins: [0.0; B] }
+    }
+}
+
+/// The per-(cell, civ) fixed-capacity knowledge arena (ARCHITECTURE §6 "Knowledge arena").
+///
+/// `H` = live-hypothesis node cap, `E` = `max_edges`, `D` = `max_derived_channels`. All three are
+/// fixed-size [`FixedCap`] arenas; refs ([`NodeId`]/[`EdgeId`]/[`DerivedChannelId`]) are
+/// small-integer indices, **never pointers** — so eviction (overwrite the lowest-scoring eligible
+/// leaf, P1 logic) replaces a slot rather than allocating. The memory product
+/// `N_cells × N_civ × (H + E + D)` is a real budgeted sizing constraint (§6).
+///
+/// PROVISIONAL: the node/edge/derived-channel payload types are P0 placeholders ([`Node`],
+/// [`Edge`], [`DerivedChannel`]) that grow with the Science engine in P2; the **arena shape** (three
+/// fixed arrays, integer refs) is FROZEN.
+#[derive(Clone, PartialEq, Debug)]
+pub struct KnowledgeArena<const H: usize, const E: usize, const D: usize> {
+    /// The live-hypothesis node array (len `H`). Eviction overwrites a slot; never grows.
+    pub nodes: FixedCap<Node, H>,
+    /// The edge array (len `E`).
+    pub edges: FixedCap<Edge, E>,
+    /// The derived-channel slot array (len `D`).
+    pub derived: FixedCap<DerivedChannel, D>,
+}
+
+impl<const H: usize, const E: usize, const D: usize> KnowledgeArena<H, E, D> {
+    /// An empty knowledge arena: every node/edge/derived slot is its `Empty`/default placeholder.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            nodes: FixedCap::filled(Node::Empty),
+            edges: FixedCap::filled(Edge::Empty),
+            derived: FixedCap::filled(DerivedChannel::Empty),
+        }
+    }
+}
+
+/// PROVISIONAL P0 placeholder for a knowledge-graph hypothesis node (grows in P2, Science engine).
+///
+/// `Empty` models an unoccupied slot — occupancy is the slot's own state, NOT a length counter, so
+/// the node count is capped by the array bound `H` (§6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Node {
+    /// Unoccupied slot.
+    #[default]
+    Empty,
+    /// A live hypothesis node. PROVISIONAL payload: a content-key placeholder.
+    Live {
+        /// Canonical content-key placeholder (P2 fills the real `(sense, phenomenon, relation)`).
+        content_key: u32,
+    },
+}
+
+/// PROVISIONAL P0 placeholder for a knowledge-graph edge (grows in P2).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Edge {
+    /// Unoccupied slot.
+    #[default]
+    Empty,
+    /// A live edge `from -> to` between node slots (integer indices, never pointers).
+    Live {
+        /// Source node index.
+        from: NodeId,
+        /// Destination node index.
+        to: NodeId,
+    },
+}
+
+/// PROVISIONAL P0 placeholder for a derived-channel slot (grows in P2).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum DerivedChannel {
+    /// Unoccupied slot.
+    #[default]
+    Empty,
+    /// A published derived channel sourced from a node slot.
+    Live {
+        /// The node that published this channel.
+        source: NodeId,
+    },
+}
+
+#[cfg(test)]
+#[allow(clippy::float_cmp)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixedcap_is_full_length_at_construction() {
+        let cap: FixedCap<u8, 5> = FixedCap::filled(7);
+        assert_eq!(cap.capacity(), 5);
+        for i in 0..5 {
+            assert_eq!(cap.get(i), Some(&7));
+        }
+        assert!(cap.get(5).is_none(), "no slot beyond the cap");
+    }
+
+    #[test]
+    fn fixedcap_set_replaces_in_place_never_appends() {
+        let mut cap: FixedCap<u8, 3> = FixedCap::filled(0);
+        assert!(cap.set(1, 42));
+        assert_eq!(cap[1], 42);
+        // Out-of-range set is a no-op (false), NOT an append; the length is invariant.
+        assert!(!cap.set(3, 99));
+        assert!(!cap.set(usize::MAX, 99));
+        assert_eq!(cap.capacity(), 3);
+        assert!(cap.get(3).is_none());
+    }
+
+    #[test]
+    fn fixedcap_get_mut_is_index_addressed_only() {
+        let mut cap: FixedCap<u8, 2> = FixedCap::filled(1);
+        if let Some(slot) = cap.get_mut(0) {
+            *slot = 5;
+        }
+        assert_eq!(cap[0], 5);
+        assert!(cap.get_mut(2).is_none());
+    }
+
+    #[test]
+    fn fixedcap_iterates_in_index_order() {
+        let mut cap: FixedCap<u8, 3> = FixedCap::filled(0);
+        cap.set(0, 1);
+        cap.set(1, 2);
+        cap.set(2, 3);
+        let collected: Vec<u8> = (&cap).into_iter().copied().collect();
+        assert_eq!(collected, vec![1, 2, 3]);
+        let via_method: Vec<u8> = cap.iter().copied().collect();
+        assert_eq!(via_method, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn trait_vec_is_fixed_basis_length() {
+        let tv = TraitVec::<8>::zeroed();
+        assert_eq!(tv.bins.len(), 8);
+        assert!(tv.bins.iter().all(|&b| b == 0.0));
+    }
+
+    #[test]
+    fn knowledge_arena_is_three_fixed_arrays_of_empty_slots() {
+        let ka = KnowledgeArena::<4, 8, 2>::empty();
+        assert_eq!(ka.nodes.capacity(), 4);
+        assert_eq!(ka.edges.capacity(), 8);
+        assert_eq!(ka.derived.capacity(), 2);
+        assert_eq!(ka.nodes.get(0), Some(&Node::Empty));
+        assert_eq!(ka.edges.get(0), Some(&Edge::Empty));
+        assert_eq!(ka.derived.get(0), Some(&DerivedChannel::Empty));
+    }
+
+    #[test]
+    fn integer_refs_are_small_int_indices_not_pointers() {
+        // The refs are plain integer newtypes — relocatable / serializable by construction (§6).
+        assert_eq!(NodeId(3).0, 3);
+        assert_eq!(EdgeId(4).0, 4);
+        assert_eq!(DerivedChannelId(5).0, 5);
+        assert_eq!(RecordRef(6).0, 6);
+        // An edge references nodes by index, never a pointer.
+        let e = Edge::Live {
+            from: NodeId(1),
+            to: NodeId(2),
+        };
+        assert_eq!(
+            e,
+            Edge::Live {
+                from: NodeId(1),
+                to: NodeId(2)
+            }
+        );
+    }
+}

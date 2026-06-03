@@ -1,0 +1,116 @@
+//! Integration tests over the `ages_cli::run_cli` top-level dispatch (the binary's real entry
+//! surface): exit codes, stdout/stderr routing, and the end-to-end run → reproduce → render pipeline,
+//! all WITHOUT spawning a process (AC-P0-01 / AC-P0-07).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use ages_cli::{run_cli, EXIT_ERR, EXIT_OK};
+
+fn argv(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|s| (*s).to_string()).collect()
+}
+
+/// Run the CLI capturing (`exit_code`, stdout, stderr).
+fn cli(parts: &[&str]) -> (i32, Vec<u8>, Vec<u8>) {
+    let mut out = Vec::<u8>::new();
+    let mut err = Vec::<u8>::new();
+    let code = run_cli(&argv(parts), &mut out, &mut err);
+    (code, out, err)
+}
+
+#[test]
+fn run_to_stdout_is_ok_and_byte_deterministic() {
+    // A SMALL `--cells` keeps this full-path determinism check fast; AC-P0-01 holds at any fixed
+    // cell count, so byte-identity is asserted just as strongly at 16 cells as at the default.
+    let (c1, o1, _e1) = cli(&["run", "--seed", "12345", "--cells", "16"]);
+    let (c2, o2, _e2) = cli(&["run", "--seed", "12345", "--cells", "16"]);
+    assert_eq!(c1, EXIT_OK);
+    assert_eq!(c2, EXIT_OK);
+    assert_eq!(o1, o2, "AC-P0-01: same args ⇒ byte-identical stdout record");
+    // NDJSON framing: first line is the header object.
+    let text = std::str::from_utf8(&o1).unwrap();
+    let first = text.lines().next().unwrap();
+    assert!(first.contains("\"record\":\"header\""), "header leads");
+    assert!(text.ends_with('\n'));
+}
+
+#[test]
+fn missing_seed_exits_nonzero_with_stderr_message() {
+    let (code, out, err) = cli(&["run"]);
+    assert_eq!(code, EXIT_ERR);
+    assert!(out.is_empty(), "no record on a usage error");
+    let msg = String::from_utf8(err).unwrap();
+    assert!(
+        msg.contains("--seed"),
+        "stderr names the missing flag: {msg}"
+    );
+}
+
+#[test]
+fn unknown_subcommand_exits_nonzero() {
+    let (code, _out, err) = cli(&["wat"]);
+    assert_eq!(code, EXIT_ERR);
+    assert!(String::from_utf8(err)
+        .unwrap()
+        .contains("unknown subcommand"));
+}
+
+#[test]
+fn help_is_ok_and_prints_usage() {
+    let (code, out, _err) = cli(&["help"]);
+    assert_eq!(code, EXIT_OK);
+    assert!(String::from_utf8(out).unwrap().contains("USAGE"));
+}
+
+#[test]
+fn run_then_reproduce_then_render_pipeline() {
+    // Produce a record to a temp file, reproduce it byte-identically, and render its outcome — the
+    // full subcommand surface end to end through the dispatch.
+    let dir = std::env::temp_dir();
+    let rec = dir.join(format!("ages_cli_it_{}.ndjson", std::process::id()));
+    let repro = dir.join(format!("ages_cli_it_repro_{}.ndjson", std::process::id()));
+    let rec_s = rec.to_string_lossy().to_string();
+    let repro_s = repro.to_string_lossy().to_string();
+
+    let (c, _o, _e) = cli(&["run", "--seed", "999", "--cells", "16", "--out", &rec_s]);
+    assert_eq!(c, EXIT_OK);
+
+    // Reproduce to stdout AND to a file; both must equal the original record bytes.
+    let (cr, repro_stdout, _er) = cli(&["reproduce", &rec_s]);
+    assert_eq!(cr, EXIT_OK);
+    let original = std::fs::read(&rec).unwrap();
+    assert_eq!(
+        repro_stdout, original,
+        "reproduce to stdout == original record bytes (AC-P0-01)"
+    );
+
+    // Reproduce path written to a file is identical too (file/stdout parity).
+    let (cr2, _o2, _e2) = cli(&["run", "--seed", "999", "--cells", "16", "--out", &repro_s]);
+    assert_eq!(cr2, EXIT_OK);
+    assert_eq!(std::fs::read(&repro).unwrap(), original);
+
+    // Render the record: a one-line outcome summary, exit OK.
+    let (cd, render_out, _ed) = cli(&["render", &rec_s]);
+    assert_eq!(cd, EXIT_OK);
+    let summary = String::from_utf8(render_out).unwrap();
+    assert!(
+        summary.starts_with("outcome: "),
+        "render summary: {summary}"
+    );
+
+    let _ = std::fs::remove_file(&rec);
+    let _ = std::fs::remove_file(&repro);
+}
+
+#[test]
+fn render_missing_record_exits_nonzero() {
+    let (code, _out, err) = cli(&["render", "/no/such/file.ndjson"]);
+    assert_eq!(code, EXIT_ERR);
+    assert!(!err.is_empty(), "an error message on stderr");
+}
+
+#[test]
+fn reproduce_missing_record_exits_nonzero() {
+    let (code, _out, err) = cli(&["reproduce", "/no/such/file.ndjson"]);
+    assert_eq!(code, EXIT_ERR);
+    assert!(!err.is_empty());
+}

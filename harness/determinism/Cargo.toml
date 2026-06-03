@@ -1,0 +1,32 @@
+[package]
+name = "ages-harness-determinism"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Dev-deps for testing (e.g. proptest) are admissible (DECISIONS D-003) and enter when
+# the harness arms are written; the P0 skeleton is std-only.
+[dependencies]
+ages-world = { path = "../../crates/world" }
+ages-engine = { path = "../../crates/engine" }
+ages-numerics = { path = "../../crates/numerics" }
+
+# Integration-test (harness arm) dependencies. Integration tests are SEPARATE crates, so the
+# crates they touch must be reachable as dev-deps (the normal [dependencies] above feed the lib
+# stub). The RNG-independence arm (AC-P0-04, tests/rng_independence.rs) drives the placeholder
+# engine through `ages_engine::step_with` and addresses the coordinate RNG via `ages_numerics`.
+[dev-dependencies]
+ages-engines = { path = "../../crates/engines" }
+ages-engine = { path = "../../crates/engine" }
+ages-numerics = { path = "../../crates/numerics" }
+ages-world = { path = "../../crates/world" }
+ages-schedule = { path = "../../crates/schedule" }
+ages-constants = { path = "../../crates/constants" }
+# The golden-seed (AC-P0-01) and thread-count (AC-P0-05) arms drive the full record through the CLI
+# library's `run_to_bytes` (the integrator's run path), so the CLI lib is reachable as a dev-dep.
+ages-cli = { path = "../../crates/cli" }

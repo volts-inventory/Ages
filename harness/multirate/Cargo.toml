@@ -1,0 +1,16 @@
+[package]
+name = "ages-harness-multirate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ages-schedule = { path = "../../crates/schedule" }
+ages-world = { path = "../../crates/world" }
+ages-numerics = { path = "../../crates/numerics" }
+ages-constants = { path = "../../crates/constants" }
