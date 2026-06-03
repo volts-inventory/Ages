@@ -161,11 +161,15 @@ modules every engine sits on top of**:
 1. **Numerics / RNG layer.** Owns the coordinate-addressed generator, the seed→prior quantile
    expansion (the named seed prior — see ../REQUIREMENTS.md, 'How it's modeled — scope &
    granularity', and 'Keep the full range reachable — the non-collapse requirement'), the
-   per-event soft-gate draws, the pinned FP conventions, and the canonical reductions (fixed
-   reduction tree / compensated or integer accumulator)
-   that every global sum must use. Parallel reductions use a **fixed, header-recorded partition
-   count independent of the detected CPU count**, so the canonical sum is **thread-count-invariant**
-   (a record is byte-identical at 1, 2, or N threads). *Discipline owned:* determinism at the bit
+   per-event soft-gate draws, the pinned FP conventions, and the canonical reductions that every
+   global sum must use: the f64 path is a **fixed-shape pairwise (binary-tree) sum whose shape is a
+   pure function of `N_cells`** (Kahan-class sequential compensation is **not** partition-count-
+   invariant and is **not** the f64 path), and the recommended path is **integer / fixed-point**,
+   exact and genuinely order-independent. Parallel reductions reconstruct that exact `N_cells`-keyed
+   tree shape (or the exact integer sum), so the canonical f64 sum is **thread-count-invariant
+   because the tree shape is fixed by `N_cells`** — a record is byte-identical at 1, 2, or N threads;
+   the unconditional **"regardless of partition" bit-for-bit claim is reserved for the integer /
+   fixed-point path**. *Discipline owned:* determinism at the bit
    level. The "version"
    field of the RNG address tuple is a **draw-schema version** — a small integer bumped only when a
    draw is added, removed, or repurposed across an engine boundary — and is **distinct from the
@@ -224,7 +228,7 @@ state), and its **key risks**.
 | **Numerics / RNG** | Stateless coordinate-addressed draws; seed→prior quantile expansion; per-event soft-gate quantiles; pinned FP + canonical reductions | The RNG function; the canonical-sum primitive | seed, version, address tuples | FP non-determinism if reductions/FMA/libm not pinned (§5) |
 | **Cell grid** | Equal-area tessellation; stable indices; fixed neighbor order; per-cell area | Cell topology + area | planet radius (from seed prior) | Equal-area scheme must give stable neighbor order at all grid sizes |
 | **Conservation / reservoirs** | The single `pub` `transfer` primitive (paired debit/credit) — the only public reservoir mutator; terminal sinks; read-only tolerance assertion; positivity admissibility test | The named reservoir totals and the closure invariant | all engine fluxes | `transfer` is the one place the type system cannot enforce closure — exhaustively unit-tested; a residual then fails the run (never clamps) |
-| **Scheduler** | Master clock; macro/fine nesting; epoch classifier + hysteresis; step-size policy; drives fixed engine order under read-old/write-new | The step schedule (`Δt_macro`, `N_sub`, epoch class) | committed aggregates (biomass, civ count, open-catastrophe flag), constants | Rate chatter without hysteresis; coarse step jumping a tipping threshold |
+| **Scheduler** | Master clock; macro/fine nesting; epoch classifier + hysteresis; step-size policy (incl. the **coupling-CFL ceiling** — macro-Δt × coupling-rate < versioned cap per tightly-coupled engine pair, bounding the first-order inter-engine splitting lag, parallel to the rΔt ceiling); drives fixed engine order under read-old/write-new | The step schedule (`Δt_macro`, `N_sub`, epoch class) | committed aggregates (biomass, civ count, open-catastrophe flag), constants | Rate chatter without hysteresis; coarse step jumping a tipping threshold; macro-step exceeding the coupling-CFL of a tight pair (climate↔biology, climate↔geology thermostat) |
 
 ### 2.2 The twelve engines (run in this fixed order each macro-step)
 
@@ -369,8 +373,10 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
   trace, with hysteresis preventing chatter on a marginal trace; (d) coordinate-RNG order-
   independence: inserting a dummy draw in the placeholder engine leaves all other draws unchanged;
   (e) **thread-count invariance**: the same seed run at 1, 2, and N threads yields a **byte-identical
-  record**, with parallel reductions using the **fixed, header-recorded partition count** (§4.5),
-  not the detected CPU count.
+  record**, with parallel reductions reconstructing the **fixed `N_cells`-keyed pairwise-tree shape**
+  (or the exact integer sum) under the **fixed, header-recorded partition count** (§4.5), not the
+  detected CPU count — f64 byte-identity holds because the tree shape is fixed by `N_cells`, not
+  because any accumulator is order-independent.
 - **Why first:** everything else is a deterministic function of these. If determinism, the
   paired-flux primitive, and the scheduler are not solid, no engine above can be trusted.
 
@@ -559,12 +565,14 @@ properties that are only real if they are *checked*.
 ### 4.2 Conservation assertions (read-only)
 
 - After every committed transition, the conservation layer computes the global sum for each named
-  reservoir using the **mandated compensated (Kahan-class) fixed reduction tree — or integer /
-  fixed-point accumulation, which is recommended for conserved reservoirs since closure is then
-  exact** — and asserts closure within the documented FP tolerance. The tolerance is **derived from
+  reservoir using the **mandated fixed-shape pairwise (binary-tree) sum whose shape is a pure
+  function of `N_cells` — or integer / fixed-point accumulation, which is recommended for conserved
+  reservoirs since closure is then exact and genuinely order-independent** (Kahan-class sequential
+  compensation is not partition-count-invariant and is not the f64 path) — and asserts closure within
+  the documented FP tolerance. The tolerance is **derived from
   that mandated reduction, not naive summation**: per committed transition,
   **ε_tol = ε · log2(N_cells) · Σ|arms|** — ε the f64 machine epsilon (~2.2×10⁻¹⁶), the
-  **log2(N_cells)** factor the compensated/tree-reduction error growth (not the N_cells of a naive
+  **log2(N_cells)** factor the pairwise-tree-reduction error growth (not the N_cells of a naive
   running sum), and **Σ|arms| the sum of the absolute magnitudes of the reservoir's contributing
   arms** (not a single net |R_max|), so a near-cancelling invariant such as the O2 redox ledger is
   bounded by the true magnitude of its terms rather than by a net that hides them. The check is
@@ -584,7 +592,12 @@ properties that are only real if they are *checked*.
   shrink** (summed mortality over a step would exceed the cohort's standing stock, forcing a shrink),
   and a **depletion-terminal transition at the step-floor** (a reservoir below ε_depletion·R_max is
   retired to its named terminal sink by a paired transfer at the floor — never clamped — and the
-  global sum still closes).
+  global sum still closes). It also covers the **non-depletion floor conflict** (parallel to the
+  EXHAUSTED rule): two boundary constraints — two seeded discrete events, or an event plus a
+  tipping-band crossing — placed **closer than one step-floor width** must land on the **earliest**,
+  with all enclosed events processed at that single boundary in the **canonical event order** (event
+  kind, then cell-index, then civ-index) and a **diagnostic emitted** recording the sub-floor cluster —
+  never a sub-floor step nor an interior enclosure.
 
 ### 4.3 Standing outcome-census acceptance test
 
@@ -659,7 +672,13 @@ properties that are only real if they are *checked*.
     (read-old/write-new), the coarse and fine runs **integrate the same committed source** and so
     **agree at the gate to ε_tol**; any residual cross-resolution difference (the source's own
     intra-step drift, not re-read mid-step) is asserted to converge **first-order (~Δt)** and to stay
-    within the scheduler's **admissible step bound**. The harness does **not** claim ε_tol-exact
+    within the scheduler's **admissible step bound**. This is the same first-order **Lie–Trotter
+    operator-splitting** error that fixed-order read-old/write-new injects at the *inter-engine* level:
+    the harness asserts the cross-engine lag stays within the scheduler's **coupling-CFL ceiling**
+    (macro-Δt × coupling-rate < versioned cap per tight pair), and — for a coupled hazard whose gate is
+    a binary threshold comparison — the **value-margin-aware** bound (the O(Δt) drift provably below
+    the accumulated-value-to-quantile distance) **or** bisection of the coupled-hazard crossing with
+    realization only on a fine step boundary, per the spec. The harness does **not** claim ε_tol-exact
     invariance for a genuinely coupled, intra-step-re-read source — that would contradict the
     read-old/write-new hold.
   - **(d) Geology cross-rate closure test.** A **deep-volatile slow-tier debit paired to a
@@ -669,8 +688,11 @@ properties that are only real if they are *checked*.
     amount **bit-identically** (verbatim reuse of the same stored value, exact), while the
     **per-reservoir closure** check across the rate boundary is to **ε_tol**.
   - **(e) Thread-count-invariance test.** The **same seed run at 1, 2, and N threads yields a
-    byte-identical record**; parallel reductions use a **fixed, header-recorded partition count
-    independent of the detected CPU count**, so partitioning never perturbs the canonical sum.
+    byte-identical record**; parallel reductions reconstruct the **fixed `N_cells`-keyed pairwise-tree
+    shape** (or the exact integer sum) under a **fixed, header-recorded partition count independent of
+    the detected CPU count**, so partitioning never perturbs the canonical sum — f64 byte-identity
+    rides on the `N_cells`-fixed tree shape, the unconditional partition-invariance on the integer path
+    (Kahan-class sequential compensation, being order-dependent, is not the f64 path).
 
 ---
 
@@ -734,9 +756,13 @@ discipline** that the per-build guarantee rests on:
 - **Pin the math library (`libm`)** — use a single, version-locked correctly-or-consistently-
   rounded implementation of transcendentals, not the platform default whose ULPs vary.
 - **Pin reduction order:** every global sum and cross-cell/cross-population/cross-candidate loop
-  uses the canonical order (a fixed reduction tree or a deterministic compensated/integer
-  accumulator); any parallelism uses deterministic partitioning with an order-independent or
-  fixed-order reduction that matches the serial canonical result.
+  uses the canonical reduction — for f64, a **fixed-shape pairwise (binary-tree) sum whose shape is a
+  pure function of `N_cells`** (not Kahan-class sequential compensation, which is order-dependent and
+  not partition-count-invariant); for conserved reservoirs, the recommended **integer / fixed-point**
+  accumulator, exact and order-independent. Any parallelism uses deterministic partitioning that
+  reconstructs that exact `N_cells`-keyed tree shape (or the exact integer sum), so it matches the
+  serial canonical result; the unconditional **partition-invariant bit-for-bit** result is the
+  integer path's, the f64 path's holding because the tree shape is fixed by `N_cells`.
 - **Set and assert the FP environment at kernel entry:** **set** (not merely assert)
   **round-to-nearest-even** at the start of every `step()` kernel entry (`fesetround` /
   `_MM_SET_ROUNDING_MODE` / the Rust equivalent), and **expand the kernel-entry assertion to cover

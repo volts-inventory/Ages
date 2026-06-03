@@ -386,7 +386,14 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
   │                   commit; record sees final sub-step. Sterile ⇒ N_sub=1 │
   │                   and intermediates ride coarse step. Nesting order is a│
   │                   header run-constant. Order + read-old/write-new recur │
-  │                   into sub-steps. Same seed + constants + build ⇒ same  │
+  │                   into sub-steps. Fixed-order read-old/write-new ACROSS │
+  │                   engines = FIRST-ORDER (Lie–Trotter) SPLITTING → O(Δt) │
+  │                   inter-engine lag, bounded by a COUPLING-CFL ceiling   │
+  │                   (macro-Δt × coupling-rate < versioned cap, parallel   │
+  │                   to rΔt) per tightly-coupled pair; tightest pairs      │
+  │                   (climate↔biology, climate↔geology thermostat) may use │
+  │                   Strang / predictor–corrector for O(Δt²).              │
+  │                   Same seed + constants + build ⇒ same                  │
   │                   history.                                              │
   └─────────────────────────────────────────────────────────────────────────┘
 ```

@@ -136,8 +136,18 @@ defined order. Two rules make per-engine determinism compose into system determi
   that every "produced by one engine, read a second time by a later engine" coupling — the surface
   radiation dose produced by climate and read by biology, the per-cell disease mortality owned by
   Life and read as a collapse pressure by civilizations — is likewise a **previous-step read**, so
-  it carries an intrinsic one-step lag rather than seeing the same-step value; the step is fine enough
-  in the active epochs where these couplings matter that the lag is immaterial to the story. The same
+  it carries an intrinsic one-step lag rather than seeing the same-step value. Naming this honestly:
+  fixed-order read-old/write-new across engines is **first-order (Lie–Trotter) operator splitting**,
+  and its inter-engine lag injects an **O(Δt) schedule-dependent error** — the same order this doc
+  forbids for intra-engine accumulators (the inadmissible first-order Euler above). The "step is fine
+  enough that the lag is immaterial" claim is therefore not left to prose but **bounded by a
+  coupling-CFL admissibility constraint**, parallel to the `rΔt` ceiling: for each tightly-coupled
+  engine pair, **macro-Δt × coupling-rate must stay below a versioned ceiling**, so the splitting lag
+  is a stated upper bound on the macro-step rather than an asserted irrelevance — any pair that would
+  exceed its ceiling forces the step to shrink. For the **tightest pairs — climate↔biology and the
+  climate↔geology thermostat** — the split may instead be made **symmetric (Strang) or
+  predictor–corrector** to drop the coupling error to **O(Δt²)**; this is named as the available
+  refinement, the coupling-CFL ceiling being the floor under either choice. The same
   rule applies one level down: where several civilizations act at once, they are resolved in a
   canonical deterministic order (a stable civilization index) and contested cells in a stable
   cell order, all read from the previous step's committed state (see Civilizations).
@@ -253,13 +263,21 @@ breaks on a stable index**: cell loops and global sums in canonical cell-index o
 flux loops in a fixed neighbor order, horizontal gene transfer and knowledge or belief spread in a
 stable population order, multi-civilization and institution iteration in stable index and category
 order, and hypothesis-search candidate enumeration and score ties on a stable candidate index. Every
-conserved-reservoir reduction in particular uses a **mandated fixed reduction tree with a
-compensated (Kahan-class) accumulator** — never a naive sequential running sum — so its rounding
-error grows like log2(N_cells) rather than N_cells and is the same regardless of how the work is
-partitioned; **integer / fixed-point accumulation, under which the reduction is exact, is the
-recommended representation for conserved reservoirs** and makes the closure tolerance below degenerate
-to an equality. Any parallelism uses deterministic partitioning with this same fixed-order or
-order-independent reduction so the result matches the serial canonical order bit-for-bit.
+conserved-reservoir reduction in particular uses a **single canonical f64 reduction: a fixed-shape
+pairwise (binary-tree) sum whose tree shape is a pure function of `N_cells` alone** — independent of
+partition or thread count — never a naive sequential running sum, so its rounding error grows like
+log2(N_cells) rather than N_cells. The shape, not a Kahan running compensation, is what makes the f64
+result reproducible: **Kahan-class sequential summation is *not* partition-count-invariant** (it
+yields a different bit pattern under a different split), so it is **not** the mandated f64 path here. A
+parallel partition combine is admissible only insofar as it **reproduces that exact `N_cells`-keyed
+tree shape**; f64 thread-/partition-invariance holds **because the tree shape is fixed by `N_cells`**,
+not because any accumulator is order-independent. **Integer / fixed-point accumulation, under which
+the reduction is exact and genuinely order-independent, is the recommended representation for conserved
+reservoirs** and makes the closure tolerance below degenerate to an equality. The **bit-for-bit
+"regardless of partition" claim is reserved for that integer/fixed-point path**; the f64 pairwise-tree
+path is bit-reproducible only while the tree shape is held fixed by `N_cells`. Any parallelism uses
+deterministic partitioning that reconstructs the fixed `N_cells`-keyed tree (or the exact integer
+sum), so the result matches the serial canonical order bit-for-bit.
 
 Together these give the load-bearing property: **the same seed and constants produce the same
 history**, independent of how any one engine is implemented, because every input is read at a defined
@@ -472,9 +490,9 @@ canonically-ordered global sum closed to within a **quantified floating-point to
 never clamp, rescale, or redistribute a residual, since any such correction would make state depend on
 summation order and silently reintroduce order-dependence. The bound is **derived from the mandated
 reduction, not from naive sequential summation**: because every reservoir sum uses the mandated
-fixed reduction tree / compensated (Kahan-class) accumulator (see How it's modeled), the per-committed-
+fixed-shape `N_cells`-keyed pairwise tree (see How it's modeled), the per-committed-
 transition tolerance is **ε_tol = ε · log2(N_cells) · Σ|arms|**, where ε is the f64 machine epsilon
-(~2.2×10⁻¹⁶), the **log2(N_cells)** factor is the compensated/tree-reduction error growth (not the
+(~2.2×10⁻¹⁶), the **log2(N_cells)** factor is the pairwise-tree-reduction error growth (not the
 N_cells of naive summation), and **Σ|arms| is the sum of the absolute magnitudes of the reservoir's
 contributing arms** — not a single per-reservoir |R_max|, so a near-cancelling invariant such as the
 O2 redox ledger is bounded by the true magnitude of its terms rather than by a net that hides them.
