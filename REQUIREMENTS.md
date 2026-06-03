@@ -179,21 +179,48 @@ the crossing, so the threshold is approached only inside the fine regime; this o
 is itself among the **versioned hysteresis constants** alongside the inner classifier bands.
 **(2) Within the fine regime**, the step is **bisected on the physical threshold** so the crossing
 lands exactly on a boundary. Bisection is invoked **only after** the pre-shrink has guaranteed a
-**monotone, single-crossing approach** within the (now fine) step: a non-monotone driver that could
-re-cross the threshold within one step is handled by widening the **pre-shrink margin** until the
-approach is monotone at the fine rate, never by asking bisection to resolve multiple crossings. A coarse step is also forbidden from **enclosing the onset of a
+**monotone, single-crossing approach** within the (now fine) step. This presumes a **transient stiff
+crossing** — runaway, snowball onset, dynamo shutoff, inner-core nucleation, tectonic-regime flip —
+whose approach *is* monotone once the pre-shrink has dropped the world into the fine rate; for these,
+a non-monotone driver that could re-cross within one step is handled by widening the **pre-shrink
+margin** until the approach is monotone at the fine rate, never by asking bisection to resolve
+multiple crossings. But a genuinely **oscillatory driver** — orbital/Milankovitch-forced
+glacial–interglacial tipping, where the seeded pacemaker walks a cell's energy balance back and forth
+across its tipping band — has **no finite monotone margin**: widening the pre-shrink only admits more
+oscillation, so these two cases are handled differently rather than forced through the same single
+crossing. A transient stiff crossing **bisects** as above; **oscillatory band-residence** is instead
+**routed to the catastrophe-active fine rate for the entire duration of band residence** — the world
+runs at the finest rate while any cell sits within the tipping band and is released only when it
+clears the band's hysteresis margin — rather than asking bisection to resolve a single crossing that
+does not exist. To keep the widen step finite, the pre-shrink margin is widened by at most a
+**versioned, bounded number of doublings**; if the approach is still non-monotone at the last
+doubling, or the admissible step has reached the **step-floor**, the **floor fallback is forced
+fine-rate band-residence, never bisection** — the monotone-single-crossing precondition is *checked*,
+with fine-rate residence as its defined failure path, so the floor never leaves bisection's
+precondition violated with undefined behavior. A coarse step is also forbidden from **enclosing the onset of a
 discrete, state-dependent catastrophe** — an impact or large igneous province firing, or an epidemic
 crossing into onset — because such an event would otherwise fall in the interior of a span the
 quiescent fast-forward had already committed over, skipping the very transition the
 catastrophe-active class exists to capture. The scheduler may fast-forward across a span only when it
 can **certify that span contains no scheduled or triggerable discrete event**: the firing times of
 seed-addressed events that are pure functions of seed and committed state (impacts, LIPs) are computed
-ahead and used as step-boundary constraints, and the state-dependent trigger (density-driven epidemic
-onset) is bounded by a pre-check on the committed density aggregate that forces the fine rate before
-onset can be reached, mirroring the tipping-line pre-shrink. Any such pending discrete-event time
-**bounds the next step — the step lands on or before it** — so onset is never stepped over. This
+ahead and used as step-boundary constraints. The state-dependent trigger — density-driven epidemic
+onset — is **not** certifiable from a start-of-step density pre-check, because the disease reservoir is
+a fast, lagged, **endogenous host-pathogen oscillator** (see Life): a cell that begins a coarse span
+sub-threshold can cross into onset and run a whole boom-bust pulse *within* the span, so an
+instantaneous committed-density check certifies "quiescent" while the lagged trajectory goes over the
+pulse the span just stepped past. The certificate therefore does **not** rest on that pre-check.
+**Coarse stepping is inadmissible over any span containing a populated cell**: the **biospheric**
+epoch class pulls the fine rate wherever a populated cell exists, independent of any onset pre-check,
+so the boom-bust pulse is always resolved at fine resolution and the density pre-check becomes only a
+**redundant inner guard**. Equivalently, where a tighter bound than whole-biosphere fine-stepping is
+wanted, the onset bound must come from a **forward reachability envelope** — a Lipschitz/interval bound
+on the *maximum attainable* prevalence over the span, not the instantaneous committed density — that
+forces the fine rate before any reachable trajectory can reach onset. Any such pending discrete-event
+time **bounds the next step — the step lands on or before it** — so onset is never stepped over. This
 preserves both the fine-resolution timing of the event and the determinism of the schedule, since the
-bounding times are themselves deterministic functions of committed state.
+bounding times and the reachability envelope are themselves deterministic functions of committed
+state.
 
 All randomness is drawn from a **stateless, coordinate-addressed generator** — there is no shared
 global mutable RNG stream. Every draw is a pure function of an **address struct with pinned field
@@ -380,9 +407,22 @@ the same interval yield the same accumulated value to ε_tol, within the doc's s
 updated in the same sub-step — read-old/write-new holds the source at its committed value over each
 step, so the coarse and fine runs integrate the *same* committed source and agree at the gate to
 ε_tol, with any residual cross-resolution difference (intra-step source drift) bounded **first-order
-(~Δt) within the scheduler's admissible step bound**. Because of this, the answer at any gate —
+(~Δt) within the scheduler's admissible step bound**. That O(Δt) residual is harmless for a *value*
+comparison but not automatically for the gate's realized answer, which is a **binary threshold
+comparison** of the accumulated value against a seed-addressed quantile: at a **near-tangent approach**
+an O(Δt) accumulator difference can land the crossing on **opposite sides** of the draw, a discrete
+divergence the schedule↔gate coupling would not otherwise close for coupled hazards. The coupling is
+therefore closed for coupled hazards **only under a tightened bound**, stated here as load-bearing:
+near any **coupled-hazard band** the admissible step is made **value-margin-aware** — the
+accumulator's O(Δt) cross-resolution drift must be provably **below the distance from the accumulated
+value to its realized quantile** — **or**, equivalently, the scheduler **bisects coupled-hazard
+crossings on the threshold** and **forbids realizing a coupled hazard** (comparing its accumulator to
+its draw) anywhere but **on a fine step boundary**. The schedule-independence guarantee for coupled
+hazards holds **only under this tightened, value-margin-aware bound**; for decoupled hazards the
+ε_tol agreement above already suffices. Because of this, the answer at any gate —
 *whether* a gate is crossed and the sim-time *at which* it is crossed — is **schedule-independent to
-within the admissible-step tolerance**, which closes the otherwise-circular coupling between the
+within the admissible-step tolerance** (the value-margin-aware bound, for a coupled hazard), which
+closes the otherwise-circular coupling between the
 schedule and the gates: the schedule is chosen from the **committed state at the start of each step**
 by a conservative refining rule (a step that would carry an accumulator across its tipping band is
 shrunk or bisected until the crossing lands on a step boundary, the admissible-step bound keeping that
@@ -413,6 +453,19 @@ species can never lose. If the admissible
 step computed by the triggers above would fall **below the step-floor, the transition taken is the
 exhaustion transition — never a clamp**: the reservoir is retired to its terminal sink at the floor
 rather than the state being silently corrected.
+
+The same floor deadlock can arise for **non-depletion triggers**, and is resolved by a parallel rule
+rather than left undefined. When two or more **boundary constraints** — two seeded discrete events
+(impact, LIP firing), or an event together with a tipping-band crossing — fall **closer together than
+one step-floor width**, they cannot all be landed on distinct step boundaries: the only alternatives
+would be a sub-floor step (a floor violation) or enclosing an event in a step interior (the exact
+thing the fast-forward certificate forbids). The resolution is stated explicitly: when multiple
+boundary constraints fall within one floor-width, the step **lands on the EARLIEST** of them and **all
+enclosed events are processed at that single boundary in a stated canonical event order** (a fixed
+ordering over event kind, then cell-index, then civilization-index), and a **diagnostic is emitted**
+recording the sub-floor clustering so it is auditable from the record. This is a **named deterministic
+transition at the floor** — exactly parallel to the EXHAUSTED rule — never a silent sub-floor step nor
+a silent interior enclosure.
 
 The **documented-tolerance check is therefore a read-only validation assertion** — it verifies the
 canonically-ordered global sum closed to within a **quantified floating-point tolerance** and may
