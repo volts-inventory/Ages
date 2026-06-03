@@ -338,6 +338,10 @@ mod tests {
 
         assert_eq!(run_a, run_b, "schedule sequence must be reproducible");
         // Byte-identical dt (FP determinism), not merely PartialEq-equal.
+        // NOTE (P0 scope): in P0 the world carries no committed flux/coupling fields, so `plan_step`
+        // always returns `dt_macro == DT_MACRO_BASE` — the reproducibility claim is genuine on the
+        // `n_sub`/`epoch` axes (which DO vary across the tier sweep) but the dt axis is degenerate
+        // until P1 adds the fields that drive the rΔt / coupling-CFL shrink.
         assert_eq!(run_a.len(), trace.epochs.len());
         for (sa, sb) in run_a.iter().zip(run_b.iter()) {
             assert_eq!(sa.dt_macro.to_bits(), sb.dt_macro.to_bits());
