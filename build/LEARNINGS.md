@@ -117,3 +117,78 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   e/π/etc. when you need a "random-ish" test value.
 - D-006 placeholder values are deliberately all-distinct & non-zero so every field perturbs the
   fingerprint independently (the per-field "changing X changes the hash" tests rely on this).
+
+## L10 — ages-grid: equal-area zonal tessellation + cast-lint discipline (P0-GRID)
+- **Scheme chosen for the FROZEN `Grid` (ARCH §3.5):** recursive-zonal / latitude-band equal-area
+  partition (Leopardi/Beckers-Roosbeek family). Two polar caps (south = cell 0, north = cell n-1,
+  each EXACTLY the target area `4πR²/N`), collar split into equal-area latitude bands, each band into
+  an integer count of equal-area longitude cells. Pros: closed-form, std-only, **stable indices**
+  (south→north bands, west→east slices — pure fn of N), **exact area sum = 4πR²** (areas are
+  arithmetic in stored `cos`-edges so they scale with R² exactly: 2× radius → 4× area bit-checkably),
+  **fixed neighbor role order** (W, E, southward-overlap W→E, northward-overlap W→E; poles = full
+  adjacent ring). Per-cell area is within the mean only up to integer cells-per-band rounding — at the
+  default N=10242 the spread is <±25% of mean; small N (3, 8) is looser, so bound tests by a ratio
+  band that you state, not a tight ε. Store band edges as **cosines of colatitude** (not angles) so
+  `area()` is pure arithmetic — no per-call transcendental, R²-exact, and FP-deterministic.
+- **Neighbor adjacency via longitude-fraction overlap:** two slices in adjacent bands are neighbors
+  iff their `[i/m, (i+1)/m)` longitude intervals overlap with positive measure. Pure integer-derived,
+  so the order is deterministic and the relation comes out **symmetric** (assert it). Use a CSR layout
+  (`offsets: Vec<u32>` + `neighbors_flat: Vec<u32>`) so `neighbors()` returns a `&[u32]` slice with no
+  per-call allocation, matching the FROZEN return type exactly.
+- **No-panic construction (ARCH §5):** clamp `n_cells` up to ≥2 (the two caps) and a non-finite/≤0
+  radius to 1.0 instead of asserting; `area`/`neighbors` return `0.0`/`&[]` for out-of-range indices.
+  Gives a well-formed grid for ANY input with zero `unwrap/expect/panic` in lib code.
+- **clippy::pedantic cast lints are the main friction, mostly in TESTS.** `x as u32` / `x as f64` /
+  `x as usize` trip `cast_possible_truncation` / `cast_precision_loss` / `cast_sign_loss` under
+  `-D clippy::pedantic`. Fixes: (a) `u32::try_from(...).unwrap_or(fallback)` for int→int (NOT
+  `.unwrap()` — that trips `unwrap_used`); (b) one tiny `#[allow(cast_*)]`-annotated `f64_to_u32`
+  helper that range-clamps BEFORE the single `as` cast, for the unavoidable float→int; (c) in tests
+  add helpers `fn nc(g)->u32` and `fn unit_mean_area(g)->f64` instead of inline casts. Watch a
+  global text-replace of `g.n_cells() as u32 → nc(&g)`: it collides with any local `let nc = ...`
+  binding — rename the local (e.g. `count`) first.
+- **`float_cmp` (denied outside conservation tests, ARCH §5) fires on `assert_eq!(area, 0.0)`.** To
+  assert an exact-`0.0` sentinel, compare bit patterns with the sign bit masked:
+  `(x.to_bits() & !(1u64<<63)) == 0`. For exact-equality determinism checks use `a.to_bits() ==
+  b.to_bits()` (also dodges `float_cmp` and proves byte-identity, which is what NF-1 actually wants).
+- **Beware non-finite guard ordering:** `f64::INFINITY.is_finite()` is false, so an `is_finite` guard
+  catches ∞ BEFORE any `>= u32::MAX` saturation branch — ∞ returns the "reject" value (0 here), only a
+  *finite* over-range value hits the saturation path. Test both cases distinctly.
+- Coverage on this crate: 99% line / 100% fn with 17 in-crate tests. The last ~3 uncovered lines are
+  provably-unreachable defensive `None`/`unwrap_or(MAX)` guards + a failure-only `assert` format arg;
+  not worth contorting tests to hit. ≥90% bar cleared with margin.
+
+## L10 — Coordinate RNG + quantile expansion (P0-NUM-RNG, ages-numerics)
+- **`DrawAddr` byte layout (FROZEN, pin with a test):** 8 fields pack into a **31-byte, non-overlapping,
+  big-endian** buffer in this order — `seed`(0..8), `draw_schema_version`(8..10), `macro_tick`(10..18),
+  `sub_step_coord`(18..22), `engine_id`(22), `cell_index`(23..27), `civ_index`(27..29),
+  `purpose_tag`(29..31). Big-endian = host-byte-order independent (NF-1). The hash is a pure fn of this
+  buffer; a `to_bytes_layout_is_pinned` test asserts each offset (mirror of the ages-constants length
+  test, L09). Perturb-each-field tests prove no field aliases another.
+- **`sub_step_coord` is a sim-time FRACTION, not an ordinal:** model it as `floor(k/N_sub * 2^32)` so the
+  same fraction at a different `N_sub` (e.g. 1/4 == 2/8) yields the *same* coordinate → refining sub-steps
+  does NOT re-index draws. `u32::MAX` is reserved as the **slow-tier sentinel** (`SLOW_TIER_SENTINEL`):
+  a real fraction is `< 2^32` so it can never collide with the sentinel.
+- **`draw_unit` MUST use the top-53-bits construction** (`(draw_u64 >> 11) as f64 * 2^-53`), NOT divide by
+  `u64::MAX` (that can round to 1.0). The `as f64` cast there is **lossless** (value < 2^53) — annotate with
+  a scoped `#[allow(clippy::cast_precision_loss)]` + justification, because pedantic denies it crate-wide.
+- **Half-open `[lo, hi)` is NOT free under affine scaling.** Even with `u` clamped `< 1`, `lo + u*(hi-lo)`
+  can **round up to exactly `hi`** (the scaled step lands within half a ulp of `hi`; hit at lo=10,hi=20).
+  Fix: pass the result through an `into_half_open` that nudges any `>= hi` down to `hi`'s f64 predecessor
+  via `f64::from_bits(hi.to_bits() - 1)`. Also: the largest f64 below 1.0 is `1 - 2^-53`; a decimal literal
+  `0.999...9` rounds back to 1.0, so name it as `f64::from_bits(0x3FEF_FFFF_FFFF_FFFF)`.
+- **Quantile (inverse-CDF) is a pure transform that does NOT draw** — caller supplies `u` from its own
+  coordinate (own `purpose_tag`), so no path inherits another's luck (AC-P0-04). Provided `Uniform`,
+  `UniformRange`, `TriangularSymmetric` (single-`sqrt` closed form, no transcendental → bit-reproducible).
+  Keep arms **total/no-panic** (NF-7): clamp out-of-domain `u`, collapse a degenerate/inverted/NaN support
+  to a point at `lo`. `PriorId` carries `f64` params ⇒ it can derive only `Clone,Copy,Debug,PartialEq`
+  (NOT `Eq`/`Hash`).
+- **Pedantic cast lints flood statistical TEST code** (chi-square bucketing: `usize`→`f64`, `f64`→`usize`).
+  Put a scoped `#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation,
+  clippy::cast_sign_loss)]` on the `#[cfg(test)] mod tests` block rather than peppering each line.
+- **The `ages-numerics` crate is split across two serialized tasks editing `lib.rs`:** P0-NUM-RNG owns
+  `rng.rs`+`quantile.rs` and declares ONLY `mod rng; mod quantile;`; P0-NUM-REDUCE later adds
+  `reduce.rs`/`accumulate.rs`/`fpenv.rs`. Leave room — don't reference the later modules.
+- **fmt/clippy are crate-scoped here.** `cargo fmt --all -- --check` may report failures in a *sibling*
+  crate (e.g. an in-flight `crates/grid`) you don't own; verify your own crate with `cargo fmt -p <crate>
+  -- --check` (exit 0) and don't touch the sibling. The `imports_granularity`/`group_imports` nightly
+  warnings (L08) are inert on stable — fmt still exits 0.
