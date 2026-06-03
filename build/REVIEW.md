@@ -572,3 +572,26 @@ NF-7 + honest P1-structure scope. Findings (no BLOCKER/MAJOR/MINOR):
   **D-019**: P1-INTERIOR (first consumer) must persist the deferred ledger in committed WorldState. P1-STAR is
   correct per its stage-don't-execute contract.
 Round outcome: **CLEAN — ACCEPT** → **P1-STAR accepted.** M2 2/10. Next: P1-INTERIOR (carries D-019 seam fix).
+
+## M2 / P1 Wave 1 — P1-INTERIOR (Engine 2, Slow) + D-019 deferred-ledger persistence
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 424 tests ✓ · interior.rs 99.3% cov · D-011 fixtures reject
+· run-twice byte-identical.
+Critic (fresh, EX-GEO/EX-ASTRO/EX-CONS/EX-TEST): D-019 ledger-in-WorldState WATERTIGHT — off-book probes
+fail (E0603 private module / E0616 private field); double-commit + re-commit are NO-OPs (entry drained →
+no double-spend, verified 5-macro-step probe Energy conserved, no leftover entry); cross-firing bit-identity
+PROVEN (Star stages 0.1+0.2 → Interior commits the exact f64 to_bits() across SEPARATE with_reservoirs
+scopes). Single-writer (D-018) HELD (Interior moves only interior-thermal/radiogenic + the tidal commit of
+Star's accrual; never independently writes orbital/AngularMomentum/Phosphorus/Population). Conservation
+closes (host assert_closure authoritative; ε-helper is a sum-level cross-check, NOT masking — per-leg
+to_bits() paired exact). AC-P1-03 fork NON-VACUOUS + deterministic (512-seed sweep: Mobile 133/Stagnant
+218/Episodic 161, 294 mode-change beats; draw-dominant vigor = documented P1-structure reachability choice,
+honest per D-001). Rational-only physics; NF-7 clean; owned-files-only. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT-1** commit_deferred doc said the erroring entry is "left pending" but it is DROPPED (correct — a
+  non-committable amount must not poison later commits; unreachable from Star). → **FIXED inline** (doc
+  corrected to: offending entry dropped, subsequent entries pending).
+- **NIT-2** cli/run.rs still wires the P0 placeholder engine_set, so `ages run` doesn't yet drive Star/
+  Interior. → **TRACKED for P1 completion**: wire the assembled lower-half engine set into the CLI run path
+  before P1 EXIT (harnesses drive engines directly via step_with, so this only gates the end-to-end `ages
+  run` planetary history). Not a per-engine concern.
+Round outcome: **CLEAN — ACCEPT** → **P1-INTERIOR accepted.** M2 3/10. Cross-tier deferred seam now
+end-to-end. Next: Wave 2 — P1-CLIMATE (Intermediate; Volatile escape terminal, runaway/snowball tip).
