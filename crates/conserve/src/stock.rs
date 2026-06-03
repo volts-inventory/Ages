@@ -11,40 +11,52 @@
 //!
 //! The ONLY read path is [`Stock::value`]. The ONLY write path is the crate-private
 //! [`Stock::debit`] / [`Stock::credit`] pair, which is reachable *only* through the single public
-//! [`crate::transfer`] primitive (the debit/credit functions are `pub(crate)`, never `pub`). Any
-//! attempt to mutate a stock by another route is a compile error — proven by the `compile_fail`
-//! doctests below.
+//! [`crate::transfer`] primitive (the debit/credit functions are `pub(crate)`, never `pub`).
+//!
+//! # AC-P0-06 proof, part 1: EXTERNAL CONSTRUCTION is impossible (these doctests)
+//!
+//! From a downstream crate building `ages-conserve` with **default features**, there is no public
+//! way to construct a [`Stock`] *at all* — and that impossibility IS the externally-observable form
+//! of AC-P0-06 ("`transfer` is the only way to create OR change stock quantity"). These
+//! `compile_fail` doctests compile as an external crate against the default (non-`testonly`) build,
+//! need no `Stock` instance, and are std-only. Each fails for the RIGHT reason: there is no public
+//! constructor. (The `testonly_*` helpers are `#[cfg(any(test, feature = "testonly"))]`, so they are
+//! NOT in this build — these blocks never depend on them.)
 //!
 //! ```compile_fail
-//! # use ages_conserve::Stock;
-//! let mut s = ages_conserve::testonly_stock(1.0);
-//! s.0 = 5.0; // ERROR: field `0` of `Stock` is private
+//! let _ = ages_conserve::Stock(5.0); // ERROR: tuple field `0` of `Stock` is private
 //! ```
 //!
 //! ```compile_fail
-//! # use ages_conserve::Stock;
-//! let mut s = ages_conserve::testonly_stock(1.0);
-//! s += 5.0; // ERROR: no `AddAssign` impl — `Stock` cannot be `+=`'d
+//! let _ = ages_conserve::Stock::new(5.0); // ERROR: no associated function `new` on `Stock`
 //! ```
 //!
 //! ```compile_fail
-//! # use ages_conserve::Stock;
-//! let mut s = ages_conserve::testonly_stock(1.0);
-//! *s = 5.0; // ERROR: `Stock` is not `DerefMut` (and not `Deref`)
+//! let _: ages_conserve::Stock = 5.0.into(); // ERROR: no `From<f64>` for `Stock`
 //! ```
 //!
 //! ```compile_fail
-//! # use ages_conserve::Stock;
-//! let mut s = ages_conserve::testonly_stock(1.0);
-//! s.set_value(5.0); // ERROR: no such method — there is NO pub setter
+//! let _ = ages_conserve::StockInt(5); // ERROR: tuple field `0` of `StockInt` is private
 //! ```
 //!
 //! ```compile_fail
-//! # use ages_conserve::Stock;
-//! // `Stock` has no public constructor that takes a raw value either; only the seed path and the
-//! // test-only helper build one. A bare tuple-struct literal does not compile from outside.
-//! let s = Stock(5.0); // ERROR: cannot initialize a private tuple field from another crate
+//! let _ = ages_conserve::StockInt::new(5); // ERROR: no associated function `new` on `StockInt`
 //! ```
+//!
+//! ```compile_fail
+//! let _: ages_conserve::StockInt = 5_i64.into(); // ERROR: no `From<i64>` for `StockInt`
+//! ```
+//!
+//! # AC-P0-06 proof, part 2: the field-MUTATION routes
+//!
+//! The mutation routes (`s.0 = x`, `s += x`, `*s = x`, `s.set_value(x)`) need a `Stock` instance to
+//! attack. Because external construction is impossible (part 1), those routes are already moot in the
+//! shipped API. They are nonetheless proven non-vacuously by the `trybuild` compile-fail harness in
+//! `crates/conserve/tests/compile_fail.rs` (+ `tests/ui/*.rs`), compiled WITH `--features testonly`
+//! so it can build a `Stock` via the feature-gated [`crate::testonly_stock`] helper and then show
+//! each mutation route fails to compile — with the exact compiler error captured in a `.stderr`
+//! fixture so a "wrong reason" failure is caught. Run via
+//! `cargo test -p ages-conserve --features testonly`.
 
 /// A conserved quantity. The inner `f64` is **private**; the only read path is [`Stock::value`] and
 /// the only write path is the `pub(crate)` debit/credit pair reached via [`crate::transfer`]
@@ -60,8 +72,12 @@ impl Stock {
         self.0
     }
 
-    /// Seed-only constructor (crate-private). A stock is created here or by [`crate::transfer`]'s
-    /// machinery; there is no public `new`/`from` so callers cannot fabricate an off-book balance.
+    /// Seed-only constructor (crate-private), itself compiled ONLY under `--cfg test` or the
+    /// non-default `testonly` feature — it has no caller in the shipped default build (only the
+    /// `cfg`-gated [`crate::testonly_stock`] helper uses it), so gating it keeps the default build
+    /// free of dead code while still letting the in-crate tests and the `trybuild` harness build a
+    /// `Stock`. There is no public `new`/`from`, so callers cannot fabricate an off-book balance.
+    #[cfg(any(test, feature = "testonly"))]
     pub(crate) fn seed(value: f64) -> Self {
         Stock(value)
     }
@@ -94,7 +110,9 @@ impl StockInt {
         self.0
     }
 
-    /// Seed-only constructor (crate-private).
+    /// Seed-only constructor (crate-private); gated like [`Stock::seed`] — absent from the shipped
+    /// default build (only the `cfg`-gated [`crate::testonly_stock_int`] helper uses it).
+    #[cfg(any(test, feature = "testonly"))]
     pub(crate) fn seed(value: i64) -> Self {
         StockInt(value)
     }

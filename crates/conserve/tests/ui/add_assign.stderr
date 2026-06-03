@@ -1,0 +1,13 @@
+error[E0368]: binary assignment operation `+=` cannot be applied to type `Stock`
+ --> tests/ui/add_assign.rs:5:5
+  |
+5 |     s += 5.0; // ERROR: no `AddAssign<f64>` (or any arithmetic-assign) for `Stock`
+  |     -^^^^^^^
+  |     |
+  |     cannot use `+=` on type `Stock`
+  |
+note: `Stock` does not implement `AddAssign<{float}>`
+ --> src/stock.rs
+  |
+  | pub struct Stock(f64);
+  | ^^^^^^^^^^^^^^^^ `Stock` is defined in another crate
