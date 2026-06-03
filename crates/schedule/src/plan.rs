@@ -232,7 +232,7 @@ fn proposed_fluxes(_prev: &WorldState) -> Vec<Flux> {
 /// The committed reservoir-arm balances the admissibility probe reads. In P0 this is the per-cell
 /// nutrient stock values (the conserved cell array the placeholder engine moves quantity through).
 fn committed_arms(prev: &WorldState) -> Vec<f64> {
-    prev.nutrient
+    prev.nutrient()
         .iter()
         .map(ages_conserve::Stock::value)
         .collect()

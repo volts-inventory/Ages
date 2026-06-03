@@ -23,7 +23,7 @@
 //! header's table at construction by [`WorldState::caps_match`] — the type pins the *shape*, the
 //! runtime check pins the *values* against the fingerprinted table.
 
-use ages_conserve::Stock;
+use ages_conserve::{transfer, ConserveError, Stock, TransferReceipt};
 
 use crate::arena::{CellArena, FixedCap, KnowledgeArena, RecordRef, TraitVec};
 use crate::header::Header;
@@ -104,7 +104,15 @@ pub struct WorldState {
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
-    pub nutrient: Vec<Stock>,
+    ///
+    /// D-011: this field is **PRIVATE to this module**. A `pub Vec<Stock>` plus `Stock: Copy` would
+    /// let an engine holding `&mut WorldState` move quantity off-book by index-assign
+    /// (`next.nutrient[i] = next.nutrient[j]`), bypassing [`ages_conserve::transfer`]. There is NO
+    /// public write route: reads go through [`WorldState::nutrient`] (`&[Stock]`, unwritable —
+    /// `Stock` has no `pub` mutator), and the ONLY mutation route is the `transfer`-mediated
+    /// [`WorldState::transfer_cells`]. Genesis construction (`with_dims`) is the sole place this array
+    /// is built, via the legitimate `Stock::genesis` ctor (D-010).
+    nutrient: Vec<Stock>,
 
     // --- Bounded-entity arenas (fixed capacity, integer-index refs, never pointers — §6). ---
     /// Per-cell fixed-`K` lineage-slot arena (one [`CellArena`] per cell).
@@ -170,6 +178,176 @@ impl WorldState {
             && caps.figure_cap as usize == FIGURE_CAP
             && caps.n_bins as usize == N_BINS
     }
+
+    /// Read-only view of the per-cell nutrient reservoir array (D-011).
+    ///
+    /// This is the ONLY public READ route to the conserved-reservoir cells. A `&[Stock]` cannot be
+    /// written through (slices grant no element mutation without `&mut`, and [`Stock`] exposes no
+    /// `pub` mutator — AC-P0-06), so handing out a shared slice cannot become an off-book write. The
+    /// only WRITE route is [`WorldState::transfer_cells`] (paired `transfer`).
+    #[must_use]
+    pub fn nutrient(&self) -> &[Stock] {
+        &self.nutrient
+    }
+
+    /// Detach the conserved nutrient reservoir as an opaque [`NutrientCells`] token, leaving `self`'s
+    /// nutrient field empty for the duration (D-011, ARCHITECTURE §3.7 `Reservoirs`).
+    ///
+    /// The engine-host's `advance` signature hands an engine BOTH `next: &mut WorldState` (for the
+    /// non-conserved scalar fields / arenas) AND a transfer-mediated reservoir handle, and Rust forbids
+    /// two `&mut` to the same `WorldState`. To honor the frozen signature WITHOUT aliasing, the host
+    /// detaches the conserved array into an OPAQUE [`NutrientCells`] (no public constructor, no
+    /// index-assign — only the paired [`NutrientCells::transfer`]), passes that as the reservoir handle
+    /// alongside `next`, then re-[`attach_nutrient`](WorldState::attach_nutrient)s it. Because
+    /// `NutrientCells` cannot be constructed or index-written by a downstream crate, there is still no
+    /// off-book route: an engine can only hand back the SAME token it was given, with quantity moved
+    /// only through paired transfers.
+    ///
+    /// Uses [`std::mem::take`] (the empty `Vec` is the cheap, allocation-free `Default`), so it is
+    /// total and panic-free.
+    #[must_use]
+    pub fn detach_nutrient(&mut self) -> NutrientCells {
+        NutrientCells {
+            cells: std::mem::take(&mut self.nutrient),
+            n_cells: self.n_cells,
+        }
+    }
+
+    /// Re-attach a [`NutrientCells`] token previously [`detach_nutrient`](WorldState::detach_nutrient)ed
+    /// from this world, restoring the conserved array. The token carries no off-book route, so a
+    /// round-trip cannot fabricate quantity (D-011).
+    pub fn attach_nutrient(&mut self, cells: NutrientCells) {
+        self.nutrient = cells.cells;
+    }
+
+    /// Move `amount` of conserved quantity from nutrient cell `from` to nutrient cell `to`, routed
+    /// through the single paired [`ages_conserve::transfer`] primitive (D-011).
+    ///
+    /// This is the ONLY public route that mutates a nutrient cell. It obtains two **disjoint**
+    /// `&mut Stock` via [`slice::split_at_mut`] and hands them to `transfer`, so the debit and credit
+    /// are the identical bit pattern (a closed paired flux). There is no index-assign route, so an
+    /// engine cannot duplicate or fabricate quantity off-book.
+    ///
+    /// Total / no-panic (NF-7): out-of-range `from`/`to` and the degenerate `from == to` are returned
+    /// as values, never a panic or a silent self-transfer.
+    ///
+    /// # Errors
+    ///
+    /// - [`CellTransferError::SelfTransfer`] when `from == to` (a cell cannot transfer to itself —
+    ///   that would be an unpaired no-op masquerading as a move).
+    /// - [`CellTransferError::IndexOutOfRange`] when `from` or `to` is `>= self.n_cells`.
+    /// - [`CellTransferError::Conserve`] wrapping any error [`ages_conserve::transfer`] returns
+    ///   (e.g. a non-finite/negative `amount`).
+    pub fn transfer_cells(
+        &mut self,
+        from: usize,
+        to: usize,
+        amount: f64,
+    ) -> Result<TransferReceipt, CellTransferError> {
+        transfer_in_slice(&mut self.nutrient, from, to, amount)
+    }
+}
+
+/// An OPAQUE, owned token over the conserved nutrient reservoir cells, detached from a [`WorldState`]
+/// for the duration of an engine `advance` (D-011, ARCHITECTURE §3.7 `Reservoirs`).
+///
+/// `NutrientCells` is the transfer-mediated reservoir handle the engine-host passes to an engine
+/// alongside `next: &mut WorldState` (the detach/attach pattern avoids aliasing two `&mut WorldState`).
+/// Its `cells` field is PRIVATE and there is NO public constructor, so a downstream crate can neither
+/// fabricate one nor index-assign a cell — the ONLY mutation route is the paired-`transfer`
+/// [`NutrientCells::transfer`]. An engine can therefore only return the SAME token it was handed, with
+/// quantity moved as closed paired fluxes. (Built solely by [`WorldState::detach_nutrient`].)
+pub struct NutrientCells {
+    /// The conserved nutrient cells. PRIVATE — the only reachable write is the paired
+    /// [`NutrientCells::transfer`]; there is no public constructor or index-assign route.
+    cells: Vec<Stock>,
+    /// The committed cell count (`== WorldState::n_cells` of the detaching world).
+    n_cells: usize,
+}
+
+impl NutrientCells {
+    /// Move `amount` of conserved quantity from nutrient cell `from` to nutrient cell `to`, routed
+    /// through the single paired [`ages_conserve::transfer`] primitive (D-011). Same totality and
+    /// semantics as [`WorldState::transfer_cells`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CellTransferError`] on `from == to`, an out-of-range index, or a refused `amount`.
+    pub fn transfer(
+        &mut self,
+        from: usize,
+        to: usize,
+        amount: f64,
+    ) -> Result<TransferReceipt, CellTransferError> {
+        transfer_in_slice(&mut self.cells, from, to, amount)
+    }
+
+    /// Read-only view of the per-cell nutrient reservoir (no write route — D-011).
+    #[must_use]
+    pub fn nutrient(&self) -> &[Stock] {
+        &self.cells
+    }
+
+    /// The committed cell count (`== WorldState::n_cells`).
+    #[must_use]
+    pub fn n_cells(&self) -> usize {
+        self.n_cells
+    }
+}
+
+/// Move `amount` between two distinct, in-range cells of a `Stock` slice via the single paired
+/// [`ages_conserve::transfer`] primitive (D-011). Shared by [`WorldState::transfer_cells`] and
+/// [`ReservoirArm::transfer`] so there is ONE split-and-transfer implementation.
+///
+/// Total / no-panic (NF-7): out-of-range and `from == to` are returned as values.
+fn transfer_in_slice(
+    cells: &mut [Stock],
+    from: usize,
+    to: usize,
+    amount: f64,
+) -> Result<TransferReceipt, CellTransferError> {
+    let len = cells.len();
+    if from >= len || to >= len {
+        return Err(CellTransferError::IndexOutOfRange { from, to, len });
+    }
+    if from == to {
+        return Err(CellTransferError::SelfTransfer { index: from });
+    }
+    // split_at_mut to obtain two disjoint &mut Stock without unsafe and without panicking: the bounds
+    // were checked above, and from != to, so exactly one of the two arms lies on each side of the
+    // split.
+    let (lo, hi) = if from < to {
+        let (left, right) = cells.split_at_mut(to);
+        (&mut left[from], &mut right[0])
+    } else {
+        let (left, right) = cells.split_at_mut(from);
+        (&mut right[0], &mut left[to])
+    };
+    transfer(lo, hi, amount).map_err(CellTransferError::Conserve)
+}
+
+/// A returnable error from [`WorldState::transfer_cells`] (failures-as-values, NF-7 — never a panic).
+///
+/// D-011: the cell-level transfer adds two totality guards (self-transfer, out-of-range) on top of
+/// whatever [`ages_conserve::transfer`] itself can refuse (a non-finite/negative amount).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum CellTransferError {
+    /// `from == to`: a cell cannot transfer to itself (an unpaired no-op, refused as a category bug).
+    SelfTransfer {
+        /// The offending cell index.
+        index: usize,
+    },
+    /// `from` or `to` was out of range for the per-cell array of length `len`.
+    IndexOutOfRange {
+        /// The requested source cell.
+        from: usize,
+        /// The requested destination cell.
+        to: usize,
+        /// The array length (`== n_cells`).
+        len: usize,
+    },
+    /// The underlying paired [`ages_conserve::transfer`] refused the move (e.g. non-finite amount).
+    Conserve(ConserveError),
 }
 
 /// Seed a zero-valued [`Stock`] for the genesis state — the world-init conservation baseline.
@@ -207,7 +385,7 @@ mod tests {
         assert_eq!(ws.n_cells, 42);
         assert_eq!(ws.insolation.len(), 42);
         assert_eq!(ws.surface_temp.len(), 42);
-        assert_eq!(ws.nutrient.len(), 42);
+        assert_eq!(ws.nutrient().len(), 42);
         assert_eq!(ws.biosphere.len(), 42);
         // No civilizations at genesis ⇒ the per-(cell,civ) arena is empty.
         assert_eq!(ws.n_civ, 0);
@@ -246,7 +424,7 @@ mod tests {
         let ws = WorldState::with_dims(5, 3);
         assert_eq!(ws.knowledge.len(), 15);
         assert_eq!(ws.biosphere.len(), 5);
-        assert_eq!(ws.nutrient.len(), 5);
+        assert_eq!(ws.nutrient().len(), 5);
     }
 
     #[test]
@@ -270,7 +448,7 @@ mod tests {
         // The conserved-reservoir cell array holds Stock (never bare f64), seeded to the genesis
         // zero balance — all later change must go through transfer (AC-P0-06 sibling).
         let ws = WorldState::with_dims(3, 0);
-        for s in &ws.nutrient {
+        for s in ws.nutrient() {
             assert_eq!(s.value(), 0.0);
         }
     }

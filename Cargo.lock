@@ -139,6 +139,7 @@ dependencies = [
  "ages-conserve",
  "ages-constants",
  "ages-grid",
+ "trybuild",
 ]
 
 [[package]]

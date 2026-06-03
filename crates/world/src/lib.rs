@@ -42,10 +42,10 @@ pub use header::{
     build_platform_fp, EngineOrder, GridParams, Header, ScheduleParams, HEADER_SCHEMA_VERSION,
 };
 pub use state::{
-    FigureSlot, FigureState, LineageSlot, WorldState, FIGURE_CAP, H, K, MAX_DERIVED_CHANNELS,
-    MAX_EDGES, N_BINS,
+    CellTransferError, FigureSlot, FigureState, LineageSlot, NutrientCells, WorldState, FIGURE_CAP,
+    H, K, MAX_DERIVED_CHANNELS, MAX_EDGES, N_BINS,
 };
 
 // Re-export the foundation types the shared schema is expressed in terms of, so downstream crates
 // (engine/record/cli) build the FROZEN signatures against ONE canonical path (ARCHITECTURE §3).
-pub use ages_conserve::{ArmId, Invariant, Stock};
+pub use ages_conserve::{ArmId, ConserveError, Invariant, Stock, TransferReceipt};
