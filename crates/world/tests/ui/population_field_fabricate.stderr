@@ -1,0 +1,7 @@
+error[E0609]: no field `population` on type `&mut LineageSlot`
+  --> tests/ui/population_field_fabricate.rs:10:14
+   |
+10 |         slot.population = ages_conserve::Stock::genesis(999.0);
+   |              ^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `traits`, `trophic`

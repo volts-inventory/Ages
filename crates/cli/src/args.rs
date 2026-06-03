@@ -1,0 +1,433 @@
+//! Hand-rolled std-only argument parsing for the `ages` binary (D-003: NO `clap`/arg crate — the P0
+//! flag set is tiny). Every malformed input is a returned [`ArgError`] value, never a panic (NF-7).
+
+use std::fmt;
+
+/// The usage text printed for `ages help` / `ages` with no args (and on the stderr of a usage error).
+pub const USAGE: &str = "\
+ages — deterministic world-history kernel (P0)
+
+USAGE:
+    ages run --seed <u64> [--cells <n>] [--out <path>]
+    ages reproduce <record>
+    ages render <record>
+    ages help
+
+SUBCOMMANDS:
+    run         Expand a seed into a run and write its NDJSON record (stdout if --out is omitted).
+    reproduce   Re-run from an existing record's header alone (gated on reproduce_key) and write a
+                byte-identical record.
+    render      Read a record and print its classified outcome (P0 stub; matured in P4).
+
+run FLAGS:
+    --seed <u64>     REQUIRED. The single run seed.
+    --cells <n>      Override the default grid cell count (u32, capped at MAX_CELLS).
+    --out <path>     Write the record to <path> instead of stdout.
+";
+
+/// The upper bound on `--cells` (P0 safety cap, NF-7).
+///
+/// A single P0 [`WorldState`] allocates the biosphere arena eagerly at genesis: 64 `LineageSlot`s per
+/// cell, each carrying a `TraitVec<32>`, so the per-cell cost is on the order of ~16 KiB. Without a
+/// cap a typed-but-huge `--cells` (e.g. `4294967295`) makes `WorldState::with_dims` request tens of GB
+/// up front, which the allocator cannot satisfy and the process ABORTS (exit 134/137) — violating the
+/// crate's contract that every failure is a returned VALUE, never a panic/abort.
+///
+/// This cap is the CLI's own, deliberately TIGHTER than the grid's topological `MAX_CELLS` (64M — at
+/// ~16 KiB/cell that is ~1 TiB and still OOMs). At `131_072` cells the single-`WorldState` allocation
+/// is bounded to ~2 GiB worst-case, which a normal machine can satisfy (and even on a constrained box
+/// the failure is now a clean `ArgError`, not an abort). Any `--cells` above this is rejected up front
+/// with [`ArgError::InvalidValue`] — NO allocation is attempted.
+pub const MAX_CELLS: u32 = 131_072;
+
+/// The FIXED number of macro-steps a `run` executes (P0).
+///
+/// A fixed, documented constant — NOT a run-time flag: the header projection is frozen and carries no
+/// step-count field, so the count must be recoverable from the header alone for the reproduce path to
+/// be byte-identical (AC-P0-01). Any fixed deterministic count satisfies AC-P0-01 (the placeholder
+/// engine does no float work, so the trajectory is constant); 192 spans several keyframe-cadence
+/// periods so the stream is demonstrably sparse (keyframes at the cadence, not one per step).
+pub const DEFAULT_STEPS: u64 = 192;
+
+/// The parsed `run` configuration.
+///
+/// The macro-step count is NOT an argument: it is the fixed [`DEFAULT_STEPS`] constant, a pure
+/// function of nothing (so it is recoverable from the header ALONE for the reproduce path). The
+/// header projection is frozen and carries no step-count field, so making the count a run-time knob
+/// would silently break reproduce-from-header byte-identity for any non-default value — it is fixed
+/// here on purpose (AC-P0-01; any fixed deterministic count satisfies it).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RunArgs {
+    /// The run seed (REQUIRED).
+    pub seed: u64,
+    /// Optional grid cell-count override (`--cells`); `None` ⇒ the constants-table default.
+    pub cells: Option<u32>,
+    /// Optional output path (`--out`); `None` ⇒ write to stdout.
+    pub out: Option<String>,
+}
+
+/// The dispatched subcommand after parsing.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Command {
+    /// `ages run …`.
+    Run(RunArgs),
+    /// `ages reproduce <record>`.
+    Reproduce {
+        /// Path to the existing NDJSON record to reproduce from.
+        record: String,
+    },
+    /// `ages render <record>`.
+    Render {
+        /// Path to the existing NDJSON record to classify.
+        record: String,
+    },
+    /// `ages help` / no args.
+    Help,
+}
+
+/// An argument-parsing / usage failure — a VALUE the binary turns into a non-zero exit + stderr.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ArgError {
+    /// An unrecognized subcommand.
+    UnknownSubcommand(String),
+    /// An unrecognized flag for the given subcommand.
+    UnknownFlag(String),
+    /// A required flag was absent (e.g. `--seed`).
+    MissingFlag(&'static str),
+    /// A flag that takes a value was given without one.
+    MissingValue(&'static str),
+    /// A flag's value failed to parse into its type.
+    InvalidValue {
+        /// The flag whose value was invalid.
+        flag: &'static str,
+        /// The offending raw value.
+        value: String,
+    },
+    /// A positional argument (record path) was absent.
+    MissingPositional(&'static str),
+    /// An unexpected extra positional argument.
+    UnexpectedPositional(String),
+}
+
+impl fmt::Display for ArgError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ArgError::UnknownSubcommand(s) => {
+                write!(f, "unknown subcommand `{s}` (try `ages help`)")
+            }
+            ArgError::UnknownFlag(s) => write!(f, "unknown flag `{s}`"),
+            ArgError::MissingFlag(flag) => write!(f, "missing required flag `{flag}`"),
+            ArgError::MissingValue(flag) => write!(f, "flag `{flag}` requires a value"),
+            ArgError::InvalidValue { flag, value } => {
+                write!(f, "invalid value `{value}` for flag `{flag}`")
+            }
+            ArgError::MissingPositional(name) => write!(f, "missing required argument <{name}>"),
+            ArgError::UnexpectedPositional(s) => write!(f, "unexpected argument `{s}`"),
+        }
+    }
+}
+
+impl std::error::Error for ArgError {}
+
+/// Parse the argument list (everything AFTER the program name) into a [`Command`].
+///
+/// Total / no-panic (NF-7): every malformed input is an [`ArgError`]. The parser is a tiny
+/// hand-rolled scanner (D-003) — sufficient for the fixed P0 flag set.
+///
+/// # Errors
+///
+/// Returns an [`ArgError`] for a missing/unknown subcommand, an unknown flag, a missing required
+/// flag, a missing flag value, a value that fails to parse, or a missing/extra positional.
+pub fn parse(args: &[String]) -> Result<Command, ArgError> {
+    let mut iter = args.iter();
+    let Some(sub) = iter.next() else {
+        // No subcommand at all ⇒ show usage (treated as Help, a clean success path).
+        return Ok(Command::Help);
+    };
+    match sub.as_str() {
+        "run" => parse_run(iter).map(Command::Run),
+        "reproduce" => {
+            parse_one_positional("record", iter).map(|record| Command::Reproduce { record })
+        }
+        "render" => parse_one_positional("record", iter).map(|record| Command::Render { record }),
+        "help" | "--help" | "-h" => Ok(Command::Help),
+        other => Err(ArgError::UnknownSubcommand(other.to_string())),
+    }
+}
+
+/// Parse the `run` flag set from the remaining args.
+fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs, ArgError> {
+    let mut seed: Option<u64> = None;
+    let mut cells: Option<u32> = None;
+    let mut out: Option<String> = None;
+
+    while let Some(flag) = iter.next() {
+        match flag.as_str() {
+            "--seed" => {
+                let v: u64 = parse_value("--seed", &mut iter)?;
+                seed = Some(v);
+            }
+            "--cells" => {
+                let v: u32 = parse_value("--cells", &mut iter)?;
+                // Bound the cell count BEFORE it reaches `WorldState::with_dims`: a typed-but-huge
+                // value would otherwise request tens of GB up front and ABORT the process (NF-7). The
+                // rejection is a returned VALUE — no allocation is attempted.
+                if v > MAX_CELLS {
+                    return Err(ArgError::InvalidValue {
+                        flag: "--cells",
+                        value: v.to_string(),
+                    });
+                }
+                cells = Some(v);
+            }
+            "--out" => out = Some(take_value("--out", &mut iter)?),
+            other => return Err(ArgError::UnknownFlag(other.to_string())),
+        }
+    }
+
+    let seed = seed.ok_or(ArgError::MissingFlag("--seed"))?;
+    Ok(RunArgs { seed, cells, out })
+}
+
+/// Parse exactly one positional argument (a record path) and reject any extras.
+fn parse_one_positional<'a, I: Iterator<Item = &'a String>>(
+    name: &'static str,
+    mut iter: I,
+) -> Result<String, ArgError> {
+    let value = iter
+        .next()
+        .ok_or(ArgError::MissingPositional(name))?
+        .clone();
+    if let Some(extra) = iter.next() {
+        return Err(ArgError::UnexpectedPositional(extra.clone()));
+    }
+    Ok(value)
+}
+
+/// Take the next token as a raw string value for `flag`, erroring if absent.
+fn take_value<'a, I: Iterator<Item = &'a String>>(
+    flag: &'static str,
+    iter: &mut I,
+) -> Result<String, ArgError> {
+    iter.next().cloned().ok_or(ArgError::MissingValue(flag))
+}
+
+/// Take the next token and parse it into `T`, mapping a parse failure to [`ArgError::InvalidValue`].
+fn parse_value<'a, T, I>(flag: &'static str, iter: &mut I) -> Result<T, ArgError>
+where
+    T: std::str::FromStr,
+    I: Iterator<Item = &'a String>,
+{
+    let raw = take_value(flag, iter)?;
+    raw.parse::<T>()
+        .map_err(|_| ArgError::InvalidValue { flag, value: raw })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    fn argv(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn run_parses_all_flags() {
+        let cmd = parse(&argv(&[
+            "run",
+            "--seed",
+            "42",
+            "--cells",
+            "100",
+            "--out",
+            "/tmp/r.ndjson",
+        ]))
+        .unwrap();
+        assert_eq!(
+            cmd,
+            Command::Run(RunArgs {
+                seed: 42,
+                cells: Some(100),
+                out: Some("/tmp/r.ndjson".to_string()),
+            })
+        );
+    }
+
+    #[test]
+    fn run_seed_only_uses_defaults() {
+        let cmd = parse(&argv(&["run", "--seed", "9"])).unwrap();
+        assert_eq!(
+            cmd,
+            Command::Run(RunArgs {
+                seed: 9,
+                cells: None,
+                out: None,
+            })
+        );
+    }
+
+    #[test]
+    fn steps_is_not_a_flag() {
+        // `--steps` was deliberately removed: the count is the fixed DEFAULT_STEPS constant so the
+        // run length is recoverable from the header (reproduce-from-header byte-identity, AC-P0-01).
+        assert_eq!(
+            parse(&argv(&["run", "--seed", "1", "--steps", "7"])),
+            Err(ArgError::UnknownFlag("--steps".to_string()))
+        );
+    }
+
+    #[test]
+    fn run_flags_in_any_order() {
+        let a = parse(&argv(&["run", "--out", "x", "--seed", "1"])).unwrap();
+        let b = parse(&argv(&["run", "--seed", "1", "--out", "x"])).unwrap();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn missing_seed_is_error_not_panic() {
+        assert_eq!(
+            parse(&argv(&["run", "--cells", "5"])),
+            Err(ArgError::MissingFlag("--seed"))
+        );
+    }
+
+    #[test]
+    fn invalid_seed_is_error() {
+        match parse(&argv(&["run", "--seed", "notanumber"])) {
+            Err(ArgError::InvalidValue { flag, value }) => {
+                assert_eq!(flag, "--seed");
+                assert_eq!(value, "notanumber");
+            }
+            other => panic!("expected InvalidValue, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn seed_value_missing_is_error() {
+        assert_eq!(
+            parse(&argv(&["run", "--seed"])),
+            Err(ArgError::MissingValue("--seed"))
+        );
+    }
+
+    #[test]
+    fn unknown_flag_is_error() {
+        assert_eq!(
+            parse(&argv(&["run", "--seed", "1", "--bogus"])),
+            Err(ArgError::UnknownFlag("--bogus".to_string()))
+        );
+    }
+
+    #[test]
+    fn unknown_subcommand_is_error() {
+        assert_eq!(
+            parse(&argv(&["frobnicate"])),
+            Err(ArgError::UnknownSubcommand("frobnicate".to_string()))
+        );
+    }
+
+    #[test]
+    fn no_args_is_help() {
+        assert_eq!(parse(&[]).unwrap(), Command::Help);
+        assert_eq!(parse(&argv(&["help"])).unwrap(), Command::Help);
+    }
+
+    #[test]
+    fn reproduce_and_render_take_one_positional() {
+        assert_eq!(
+            parse(&argv(&["reproduce", "rec.ndjson"])).unwrap(),
+            Command::Reproduce {
+                record: "rec.ndjson".to_string()
+            }
+        );
+        assert_eq!(
+            parse(&argv(&["render", "rec.ndjson"])).unwrap(),
+            Command::Render {
+                record: "rec.ndjson".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn reproduce_missing_path_is_error() {
+        assert_eq!(
+            parse(&argv(&["reproduce"])),
+            Err(ArgError::MissingPositional("record"))
+        );
+    }
+
+    #[test]
+    fn reproduce_extra_positional_is_error() {
+        assert_eq!(
+            parse(&argv(&["render", "a", "b"])),
+            Err(ArgError::UnexpectedPositional("b".to_string()))
+        );
+    }
+
+    #[test]
+    fn cells_invalid_is_error() {
+        match parse(&argv(&["run", "--seed", "1", "--cells", "-3"])) {
+            Err(ArgError::InvalidValue { flag, .. }) => assert_eq!(flag, "--cells"),
+            other => panic!("expected InvalidValue, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cells_above_cap_is_clean_error_not_abort() {
+        // NF-7: a typed-but-huge `--cells` must be REFUSED as a value (no `WorldState::with_dims`
+        // allocation, no abort). The exact `u32::MAX` value is the OOM trigger the cap closes.
+        match parse(&argv(&["run", "--seed", "1", "--cells", "4294967295"])) {
+            Err(ArgError::InvalidValue { flag, value }) => {
+                assert_eq!(flag, "--cells");
+                assert_eq!(value, "4294967295");
+            }
+            other => panic!("expected InvalidValue above cap, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cells_cap_boundary_is_exact() {
+        // At the cap parses; one above is rejected (the boundary is exact).
+        assert_eq!(
+            parse(&argv(&[
+                "run",
+                "--seed",
+                "1",
+                "--cells",
+                &MAX_CELLS.to_string()
+            ])),
+            Ok(Command::Run(RunArgs {
+                seed: 1,
+                cells: Some(MAX_CELLS),
+                out: None,
+            }))
+        );
+        match parse(&argv(&[
+            "run",
+            "--seed",
+            "1",
+            "--cells",
+            &(MAX_CELLS + 1).to_string(),
+        ])) {
+            Err(ArgError::InvalidValue { flag, .. }) => assert_eq!(flag, "--cells"),
+            other => panic!("expected InvalidValue at cap+1, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cells_low_end_parses_cleanly() {
+        // The LOWER end is a clean run/parse, never a panic: 0 and 1 are valid short records (the
+        // placeholder no-ops on <2 cells), so the parser must accept them.
+        for n in [0u32, 1u32] {
+            assert_eq!(
+                parse(&argv(&["run", "--seed", "1", "--cells", &n.to_string()])),
+                Ok(Command::Run(RunArgs {
+                    seed: 1,
+                    cells: Some(n),
+                    out: None,
+                }))
+            );
+        }
+    }
+}

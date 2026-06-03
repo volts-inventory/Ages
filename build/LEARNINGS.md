@@ -1,0 +1,656 @@
+# LEARNINGS — append-only compounding knowledge
+
+> **Every agent reads this file FIRST.** Append a dated `## Lxx` entry when you learn
+> something the next agent should not have to rediscover. Keep entries terse and
+> actionable. A consolidation pass periodically dedupes this file.
+
+## L01 — Environment: Rust toolchain is present and cargo CAN fetch crates
+- `rustc`/`cargo` 1.94.1, `clippy`, `rustfmt` are installed (`/root/.cargo/bin`).
+- A bare `curl https://static.crates.io` returns **403 — this is MISLEADING**. `cargo fetch`
+  works (verified: downloaded `tinyvec`). Cargo's registry path is reachable; do not conclude
+  "offline" from a curl probe.
+- `rustup component add llvm-tools-preview` succeeds → `llvm-cov` + `llvm-profdata` are present
+  under `~/.rustup/toolchains/.../bin/`. Coverage via `-C instrument-coverage` is available
+  even though `cargo-llvm-cov` was not pre-installed (it can be `cargo install`ed).
+- `cargo-deny`, `cargo-llvm-cov`, `cargo-mutants` are NOT pre-installed → `cargo install` them
+  in bootstrap. `cc/gcc/make/git/python3/node` are present.
+
+## L02 — FP-determinism duties (build-plan §5.2) — implementation, not model
+These cannot be expressed in prose-spec; they are build/CI config and kernel-entry code:
+- No `fast-math`, no value-unsafe codegen; FMA contraction pinned OFF (`a*b+c` rounds the same).
+- **Set** (not just assert) round-to-nearest-even AND assert FTZ/DAZ off at every `step()` entry.
+- Pin the math lib; prefer one consistent transcendental impl (std f64 is fine PER-BUILD).
+- Every global sum uses the **canonical reduction**: f64 = **fixed-shape pairwise (binary-tree)
+  sum whose shape is a pure function of `N_cells`** (NOT Kahan sequential — order-dependent, not
+  partition-invariant). For conserved reservoirs prefer **integer/fixed-point** (exact, order-free).
+- Run the kernel on a **dedicated thread** owning its FP env (MXCSR/FPCR is per-thread).
+
+## L03 — Conservation discipline (REQUIREMENTS §Conservation; build-plan §2.1)
+- A reservoir's ONLY public mutator is a single `transfer(from, to, amount)` paired debit/credit.
+  Make it the **only `pub` fn that mutates a stock** so any other mutation route does not compile.
+- read-old via `&` to committed prev arrays; write-new via `&mut` to **disjoint** new arrays.
+- After every committed transition assert closure to **ε_tol = ε · log2(N_cells) · Σ|arms|**
+  (ε≈2.2e-16; Σ|arms| = sum of |contributing arms|, NOT a net |R_max|). Integer path → equality.
+  Applied **per committed transition** (N_sub is not a multiplier). **NEVER clamp/rescale** — a
+  residual past tolerance FAILS the run. Positivity is enforced upstream by the scheduler (shrink
+  the step), never by the assertion.
+- Closed-form accumulator (numerically safe `expm1` form), NOT Euler:
+  `A(t+Δt) = A(t)·exp(−λΔt) + r̄·(−expm1(−λΔt))/λ`; below a versioned λΔt threshold use the series
+  `r̄·Δt·(1 − λΔt/2 + (λΔt)²/6)` (carries to the λ=0 limit `A + r̄·Δt`).
+
+## L04 — Coordinate-addressed RNG (build-plan §1.3)
+- `value = F(seed, draw_schema_version, macro_tick, sub_step_coord, engine_id, cell_index,
+  civ_index, purpose_tag)` — a stateless counter/hash of an address struct with pinned,
+  non-overlapping field widths. **No shared mutable stream.** Adding/removing/reordering a draw in
+  one engine must perturb no other engine's draws (order-independence test).
+
+## L05 — Bounded growth, enforced at the type level (build-plan §5.3)
+- No growing sets of discrete entities. Knowledge graph = fixed-capacity arena (node array len = H,
+  edge array, derived-channel slots; refs are small-int indices, never pointers). Biosphere =
+  fixed-K lineage-slot array. Traits = fixed-bin frequency vectors over a versioned basis. Notable
+  figures = hard-capped array (`Live|Retired`), ceilings enforced by array bounds not counters.
+
+## L06 — Header is the complete & only run-determining input (build-plan §2.3)
+- Schema-versioned struct: seed; gate/prior tables; epoch thresholds+hysteresis; λ values; step-floor
+  + per-epoch sub-step counts; RNG **draw-schema version**; grid cell count; fixed reduction partition
+  count; fixed engine+nesting order; PLUS constants-content fingerprint + build/platform fingerprint
+  + (separate) record/feed schema version.
+- **Split version gate:** re-render gates on the feed/projection schema version ONLY; reproduce gates
+  on the FULL header (draw-schema + constants-content + build/platform). Do not conflate them.
+
+## L07 — Git commit signing is NON-FUNCTIONAL in this container (cosmetic only; do not fight it)
+- `commit.gpgsign=true`, `gpg.format=ssh`, signer `/tmp/code-sign`, key
+  `/home/claude/.ssh/commit_signing_key.pub` — but the key file is **0 bytes** and the shell runs as
+  `root` (key is `claude`'s), so the signer emits **no signature**: every commit is `%G?=N`
+  ("Unverified" on GitHub). Committer email is already correct (`noreply@anthropic.com`).
+- This is **cosmetic and non-blocking**. **DO NOT** `git commit --amend ... --reset-author` to "fix"
+  it — that adds no signature, only churns the hash and forces a push. Commit normally; accept the
+  Unverified badge. The stop-hook nag about signatures is unfixable in this environment.
+
+## L08 — Workspace bootstrap: tooling quirks (P0 skeleton)
+- **`.cargo/config.toml` is WRITE-BLOCKED in this env** (a permission hook denies writes to that
+  exact path; sibling root files like `Cargo.toml`/`rustfmt.toml`/`deny.toml` write fine). The
+  deterministic FP rustflags (`-Cllvm-args=-fp-contract=off`, `-Ctarget-cpu=x86-64-v2`,
+  ARCHITECTURE §4) therefore could NOT be committed by the bootstrap agent — the orchestrator (or a
+  human) must create `.cargo/config.toml` out-of-band. Build/clippy/fmt/deny all pass WITHOUT it
+  (those flags are determinism hardening, not build prerequisites), but the FP-determinism gate is
+  NOT yet wired until that file exists. Flag this for the next agent.
+  - **RESOLVED (orchestrator):** the permission block is **sub-agent-scoped only** — the orchestrator's
+    Write tool created `.cargo/config.toml` successfully with `-Cllvm-args=-fp-contract=off` +
+    `-Ctarget-cpu=x86-64-v2`; workspace build + clippy stay green with it applied. If a sub-agent
+    needs to change `.cargo/config.toml`, it must ask the orchestrator to make the edit. Note: Rust's
+    default codegen already does NOT auto-contract `a*b+c` into FMA (needs explicit `f64::mul_add`),
+    so per-build determinism holds even without the flag; the runtime fesetround-at-`step()`-entry is
+    the strong guarantee. The flag is audit-visible hardening.
+- **rustfmt `imports_granularity`/`group_imports` are nightly-only.** On the pinned stable 1.94.1
+  toolchain, `cargo fmt --check` PASSES (exit 0) but prints a `Warning: can't set ...` per crate for
+  each. They are inert on stable. Kept in `rustfmt.toml` per ARCHITECTURE §5 so a nightly fmt in CI
+  enforces them; do not delete them to silence the warning.
+- **cargo-deny bans flags intra-workspace path deps as `wildcard`.** Path-only members carry no
+  version, which `wildcards = "deny"` rejects. Fix: add `allow-wildcard-paths = true` under `[bans]`
+  — keeps the real-crate wildcard ban while exempting internal path deps. (cargo-deny 0.19.8.)
+- **cargo-deny is PRE-INSTALLED here** (0.19.8) — contra L01's "install in bootstrap". Use the
+  `version = 2` schema for `[advisories]` and `[licenses]`. Unused license-allow entries emit a
+  non-fatal `license-not-encountered` warning when no third-party deps exist yet; harmless, leave the
+  allow-list standing for when edge/TUI deps land.
+- **clippy::pedantic `doc_markdown` fires on bare acronyms in doc comments** (e.g. `SoA`). In module
+  docs, either backtick the token or spell it out (`structure-of-arrays`). Cheap to hit on stubs.
+
+## L09 — ages-constants table: naming + canonical-serialization contract (P0-CONST)
+- ARCHITECTURE §3.1 names the table type **`ConstantsTable`** (Header field `pub constants:
+  ConstantsTable`) and the header field **`constants_content_fp: u64`**. The crate exposes the type as
+  `ConstantsTable` and the method as `ConstantsTable::constants_content_fingerprint() -> u64`. When
+  `ages-world` builds `Header`, populate `constants_content_fp` by calling that method on the table —
+  the fingerprint lives in `ages-constants` (ARCHITECTURE §2: "the canonical-serialization + ...
+  fingerprint" is this crate's responsibility), NOT in world. Resolved ambiguity: docs say "header
+  fingerprints the table"; that means the header *records* a value the constants crate *computes*.
+- **Canonical serialization contract (the fingerprint is taken over this — treat as frozen):** fixed
+  field order, big-endian, `f64` via `to_bits()` (IEEE-754 bit pattern, NOT text formatting). Current
+  serialized length is exactly 222 bytes for the P0 field set; a length-assert test pins the layout.
+  Adding/reordering ANY field changes the bytes ⇒ you MUST bump `constants_schema_version`. A
+  test-only decoder mirrors the field order to prove lossless round-trip — keep it in sync when the
+  table grows.
+- **FNV-1a known-answer test:** `fnv1a_64(b"a") == 0xaf63dc4c8601ec8c`, `fnv1a_64(b"") ==
+  0xcbf29ce484222325` (offset basis). Use these to guard against an accidental hash-constant typo.
+- **clippy::approx_constant** (in `clippy::all`, denied) fires on test literals that approximate a math
+  constant — `2.718_281_828` was rejected as `E`. Pick arbitrary placeholder floats that are NOT near
+  e/π/etc. when you need a "random-ish" test value.
+- D-006 placeholder values are deliberately all-distinct & non-zero so every field perturbs the
+  fingerprint independently (the per-field "changing X changes the hash" tests rely on this).
+
+## L10 — ages-grid: equal-area zonal tessellation + cast-lint discipline (P0-GRID)
+- **Scheme chosen for the FROZEN `Grid` (ARCH §3.5):** recursive-zonal / latitude-band equal-area
+  partition (Leopardi/Beckers-Roosbeek family). Two polar caps (south = cell 0, north = cell n-1,
+  each EXACTLY the target area `4πR²/N`), collar split into equal-area latitude bands, each band into
+  an integer count of equal-area longitude cells. Pros: closed-form, std-only, **stable indices**
+  (south→north bands, west→east slices — pure fn of N), **exact area sum = 4πR²** (areas are
+  arithmetic in stored `cos`-edges so they scale with R² exactly: 2× radius → 4× area bit-checkably),
+  **fixed neighbor role order** (W, E, southward-overlap W→E, northward-overlap W→E; poles = full
+  adjacent ring). Per-cell area is within the mean only up to integer cells-per-band rounding — at the
+  default N=10242 the spread is <±25% of mean; small N (3, 8) is looser, so bound tests by a ratio
+  band that you state, not a tight ε. Store band edges as **cosines of colatitude** (not angles) so
+  `area()` is pure arithmetic — no per-call transcendental, R²-exact, and FP-deterministic.
+- **Neighbor adjacency via longitude-fraction overlap:** two slices in adjacent bands are neighbors
+  iff their `[i/m, (i+1)/m)` longitude intervals overlap with positive measure. Pure integer-derived,
+  so the order is deterministic and the relation comes out **symmetric** (assert it). Use a CSR layout
+  (`offsets: Vec<u32>` + `neighbors_flat: Vec<u32>`) so `neighbors()` returns a `&[u32]` slice with no
+  per-call allocation, matching the FROZEN return type exactly.
+- **No-panic construction (ARCH §5):** clamp `n_cells` up to ≥2 (the two caps) and a non-finite/≤0
+  radius to 1.0 instead of asserting; `area`/`neighbors` return `0.0`/`&[]` for out-of-range indices.
+  Gives a well-formed grid for ANY input with zero `unwrap/expect/panic` in lib code.
+- **clippy::pedantic cast lints are the main friction, mostly in TESTS.** `x as u32` / `x as f64` /
+  `x as usize` trip `cast_possible_truncation` / `cast_precision_loss` / `cast_sign_loss` under
+  `-D clippy::pedantic`. Fixes: (a) `u32::try_from(...).unwrap_or(fallback)` for int→int (NOT
+  `.unwrap()` — that trips `unwrap_used`); (b) one tiny `#[allow(cast_*)]`-annotated `f64_to_u32`
+  helper that range-clamps BEFORE the single `as` cast, for the unavoidable float→int; (c) in tests
+  add helpers `fn nc(g)->u32` and `fn unit_mean_area(g)->f64` instead of inline casts. Watch a
+  global text-replace of `g.n_cells() as u32 → nc(&g)`: it collides with any local `let nc = ...`
+  binding — rename the local (e.g. `count`) first.
+- **`float_cmp` (denied outside conservation tests, ARCH §5) fires on `assert_eq!(area, 0.0)`.** To
+  assert an exact-`0.0` sentinel, compare bit patterns with the sign bit masked:
+  `(x.to_bits() & !(1u64<<63)) == 0`. For exact-equality determinism checks use `a.to_bits() ==
+  b.to_bits()` (also dodges `float_cmp` and proves byte-identity, which is what NF-1 actually wants).
+- **Beware non-finite guard ordering:** `f64::INFINITY.is_finite()` is false, so an `is_finite` guard
+  catches ∞ BEFORE any `>= u32::MAX` saturation branch — ∞ returns the "reject" value (0 here), only a
+  *finite* over-range value hits the saturation path. Test both cases distinctly.
+- Coverage on this crate: 99% line / 100% fn with 17 in-crate tests. The last ~3 uncovered lines are
+  provably-unreachable defensive `None`/`unwrap_or(MAX)` guards + a failure-only `assert` format arg;
+  not worth contorting tests to hit. ≥90% bar cleared with margin.
+
+## L10 — Coordinate RNG + quantile expansion (P0-NUM-RNG, ages-numerics)
+- **`DrawAddr` byte layout (FROZEN, pin with a test):** 8 fields pack into a **31-byte, non-overlapping,
+  big-endian** buffer in this order — `seed`(0..8), `draw_schema_version`(8..10), `macro_tick`(10..18),
+  `sub_step_coord`(18..22), `engine_id`(22), `cell_index`(23..27), `civ_index`(27..29),
+  `purpose_tag`(29..31). Big-endian = host-byte-order independent (NF-1). The hash is a pure fn of this
+  buffer; a `to_bytes_layout_is_pinned` test asserts each offset (mirror of the ages-constants length
+  test, L09). Perturb-each-field tests prove no field aliases another.
+- **`sub_step_coord` is a sim-time FRACTION, not an ordinal:** model it as `floor(k/N_sub * 2^32)` so the
+  same fraction at a different `N_sub` (e.g. 1/4 == 2/8) yields the *same* coordinate → refining sub-steps
+  does NOT re-index draws. `u32::MAX` is reserved as the **slow-tier sentinel** (`SLOW_TIER_SENTINEL`):
+  a real fraction is `< 2^32` so it can never collide with the sentinel.
+- **`draw_unit` MUST use the top-53-bits construction** (`(draw_u64 >> 11) as f64 * 2^-53`), NOT divide by
+  `u64::MAX` (that can round to 1.0). The `as f64` cast there is **lossless** (value < 2^53) — annotate with
+  a scoped `#[allow(clippy::cast_precision_loss)]` + justification, because pedantic denies it crate-wide.
+- **Half-open `[lo, hi)` is NOT free under affine scaling.** Even with `u` clamped `< 1`, `lo + u*(hi-lo)`
+  can **round up to exactly `hi`** (the scaled step lands within half a ulp of `hi`; hit at lo=10,hi=20).
+  Fix: pass the result through an `into_half_open` that nudges any `>= hi` down to `hi`'s f64 predecessor
+  via `f64::from_bits(hi.to_bits() - 1)`. Also: the largest f64 below 1.0 is `1 - 2^-53`; a decimal literal
+  `0.999...9` rounds back to 1.0, so name it as `f64::from_bits(0x3FEF_FFFF_FFFF_FFFF)`.
+- **Quantile (inverse-CDF) is a pure transform that does NOT draw** — caller supplies `u` from its own
+  coordinate (own `purpose_tag`), so no path inherits another's luck (AC-P0-04). Provided `Uniform`,
+  `UniformRange`, `TriangularSymmetric` (single-`sqrt` closed form, no transcendental → bit-reproducible).
+  Keep arms **total/no-panic** (NF-7): clamp out-of-domain `u`, collapse a degenerate/inverted/NaN support
+  to a point at `lo`. `PriorId` carries `f64` params ⇒ it can derive only `Clone,Copy,Debug,PartialEq`
+  (NOT `Eq`/`Hash`).
+- **Pedantic cast lints flood statistical TEST code** (chi-square bucketing: `usize`→`f64`, `f64`→`usize`).
+  Put a scoped `#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation,
+  clippy::cast_sign_loss)]` on the `#[cfg(test)] mod tests` block rather than peppering each line.
+- **The `ages-numerics` crate is split across two serialized tasks editing `lib.rs`:** P0-NUM-RNG owns
+  `rng.rs`+`quantile.rs` and declares ONLY `mod rng; mod quantile;`; P0-NUM-REDUCE later adds
+  `reduce.rs`/`accumulate.rs`/`fpenv.rs`. Leave room — don't reference the later modules.
+- **fmt/clippy are crate-scoped here.** `cargo fmt --all -- --check` may report failures in a *sibling*
+  crate (e.g. an in-flight `crates/grid`) you don't own; verify your own crate with `cargo fmt -p <crate>
+  -- --check` (exit 0) and don't touch the sibling. The `imports_granularity`/`group_imports` nightly
+  warnings (L08) are inert on stable — fmt still exits 0.
+
+## L11 — quantile `into_half_open`: hand-rolled f64 predecessor is NaN at `+0.0` and sign-wrong for `hi<0` (P0-NUM-DEBUG)
+- **Root cause (MAJOR, reachable NaN):** the half-open clamp computed `hi`'s f64 predecessor as
+  `f64::from_bits(hi.to_bits() - 1)`. At `hi == +0.0`, `to_bits() == 0`, so `0 - 1` wraps to
+  `0xFFFF_FFFF_FFFF_FFFF` = **NaN**. The `value >= hi` branch fires whenever the affine map rounds up
+  to `hi`; reachable e.g. via `quantile(UniformRange{lo:-1e-308, hi:0.0}, u)` at the clamped
+  `u = 1 - 2^-53` (the map rounds to exactly `0.0 == hi`). A NaN result breaks the total/in-support/
+  monotone contract. Reproduced standalone: `from_bits(0u64.wrapping_sub(1))` is NaN.
+- **Root cause (MINOR, sign):** for `hi < 0`, decrementing the bit pattern steps the magnitude
+  *toward zero* (less negative) → ~2 ulp ABOVE `hi`, overshooting the true top-of-range. Reproduced:
+  old pred(-2.0) = -1.999...998 (> -2.0, violates half-openness); `next_down()` = -2.000...004 (< hi).
+- **Fix:** use `hi.next_down()` (stable since 1.86; this build is 1.94.1). It is pure bit arithmetic,
+  no transcendental → deterministic/libm-free (NF-1), and is sign-correct + NaN-safe: `+0.0 → -5e-324`,
+  negatives step more negative. Keep `value.min(predecessor_of_hi).max(lo)` so the result stays in
+  `[lo, hi)` and never below `lo`; the degenerate `lo == hi` branch still collapses to the point.
+  Equivalent explicit form `if hi==0.0 {-from_bits(1)} else if hi<0.0 {from_bits(to_bits()+1)} else
+  {from_bits(to_bits()-1)}` works too, but `next_down()` is simplest. Supersedes the L10 note that
+  named `from_bits(hi.to_bits() - 1)` as the predecessor recipe.
+- **Doc nits fixed same crate (no value/golden changes):** `rng.rs` MIX_A/MIX_B (`0xff51afd7ed558ccd`/
+  `0xc4ceb9fe1a85ec53`) are **MurmurHash3 `fmix64`** finalizer constants, NOT SplitMix64
+  (`0xbf58...e5b9`/`0x94d0...11eb`) — relabeled module/const/fn docs. `draw_u64` doc said "five 64-bit
+  lanes"; 31 bytes is `ceil(31/8) = 4` lanes — corrected to four.
+- Regression tests (quantile.rs): `hi == +0.0` w/ tiny-neg lo, `hi < 0` ({-5,-2}) top-of-range below hi
+  & monotone, `lo == hi` point collapse, and a `u`-near-1 sweep over adversarial supports — all assert
+  finite ∧ `>= lo` ∧ `< hi`. 27 tests green; build/clippy(-D warnings)/fmt all pass.
+
+## L12 — ages-grid: 2-cell-band wrap duplicates + the upper clamp must be CHEAP to build, not just bounded-memory (P0-GRID-DEBUG)
+- **Root cause (MAJOR, duplicate neighbors):** in `build_topology`'s intra-band longitude wrap, west
+  `(s + n_lon - 1) % n_lon` and east `(s + 1) % n_lon` collapse to the **same opposite cell** when
+  `n_lon == 2`, so emitting both pushed a duplicate. First manifests at **`n_cells = 4`** (one collar
+  band, `n_lon == 2`): cell 1 → `[2,2,0,3]`, cell 2 → `[1,1,0,3]`. Undetected only because `test_sizes()`
+  skipped n=4. **Fix:** guard the east push on `n_lon >= 3` (structural, order-preserving — NOT a
+  HashSet post-filter which would reorder). `n_lon == 1` emits neither (no intra-band wrap); `n_lon == 2`
+  emits the shared cell once as "west"; `n_lon >= 3` keeps the full W,E,…order so neighbor sequences for
+  existing sizes are byte-unchanged. Regression: explicit `Grid::new(4,1.0)` → `neighbors(1)==[2,0,3]`,
+  `neighbors(2)==[1,0,3]`, plus n∈{4,5,6} added to `test_sizes()` so the no-dup/symmetry/in-range/stable
+  suite actually exercises the degenerate band.
+- **Root cause (MAJOR, the upper clamp turned an abort into a HANG):** the "clamp `n_cells`, don't abort"
+  fix capped at `MAX_CELLS = 64_000_000`, but `push_overlap` scanned the **entire** neighbor band
+  (`O(other.n_lon)`) per slice → whole-grid build was ~`O(N·√N)`. Measured (release): 1M = 10.5s, 10M =
+  335s, so the 64M clamp would take *hours*. `Grid::new(usize::MAX, …)` (the `absurd_n_cells…not_aborted`
+  test) therefore never terminated — a non-bounded "total function" is no better than the abort it
+  replaced. **Fix:** `push_overlap` now computes the small contiguous `other`-slice window that can
+  overlap `[s/m,(s+1)/m)` directly (`floor`/`ceil` of `start·other_n`/`end·other_n`, ±1 slice margin,
+  clamped), then applies the SAME `1e-12` positive-measure float test per candidate → `O(overlap)` not
+  `O(other.n_lon)`. Emitted set + W→E order are byte-identical (verified: 0 dup/range/asymmetry
+  violations brute-forced over n=2..=2000). Now: 1M = 0.06s, **64M = 7.7s** (release); debug grid test
+  suite finishes in ~13s with the 64M clamp test passing. **Lesson:** an upper clamp must be cheap to
+  *construct at*, not merely bounded in memory — benchmark `Grid::new` at the clamp before trusting it.
+- **Doc nit:** module doc claimed "the only transcendental used is `f64::acos`" but no `acos`/`sin` is
+  ever called — area is pure arithmetic over stored `cos` band edges; only `f64::sqrt` (band sizing) +
+  `f64::round` appear. Corrected so a determinism auditor isn't misled.
+- Gates green: `cargo build/clippy(-D warnings, pedantic via workspace lints)/fmt(-p)/test` all pass; 19
+  grid tests. `#![forbid(unsafe_code)]` intact, no unwrap/expect/panic/todo in lib.
+
+## L13 — ages-numerics reduce/accumulate/fpenv (P0-NUM-REDUCE)
+- **`canonical_combine` MUST mirror the INDEX-range midpoint via the boundary vector — NOT the
+  piece COUNT (`n.div_ceil(2)`). The earlier L13 claim that the `div_ceil(2)`-left `combine_range`
+  was the fix was WRONG; that was still the bug (BLOCKER, AC-P0-05 byte-identity).** The
+  single-block tree bisects a range `[lo,hi)` at the INDEX midpoint `lo+(hi-lo)/2`. A combine that
+  recurses on the *piece count* (left group = `ceil(parts/2)` pieces) only coincides with the index
+  midpoint when `parts` is a power of two (or boundaries happen to bisect the index range evenly).
+  For other `parts` the partial groups cover DIFFERENT sub-trees → 1-ULP divergence. **Powers of two
+  MASKED the bug** — the old test set `{1,2,3,4,5,7,8,...}` happened to dodge the divergent cases.
+  Minimal witness **N=13, parts=12** (`bounds=[0,1,3,4,6,7,9,10,11,13]`): piece-count combine groups
+  `((((p0+p1)+p2)+(p3+p4))+((p5+p6)+(p7+p8)))`, index-midpoint tree is
+  `(((p0+p1)+(p2+p3))+((p4+p5)+((p6+p7)+p8)))` → whole `…f06` vs combine `…f05`. Brute force: the
+  piece-count combine diverges on **1619/45150** `(N,parts)` over N=1..=300; the index-midpoint
+  combine has **0** divergences.
+  **Correct fix (signature change):** `canonical_combine(partials, bounds)` where
+  `bounds = canonical_partitions(n, parts)` (length `parts+1`). The private `combine(partials,
+  bounds, plo, phi)` splits at `mid = bounds[plo] + (bounds[phi]-bounds[plo])/2` and locates `mid`
+  in `bounds[plo..=phi]` (always present for valid `canonical_partitions` output — boundaries sit on
+  tree-split points). The flat partials slice ALONE is insufficient; the boundary positions are
+  required. `lib.rs` re-export unchanged (same names); only the arity grew.
+  **Lesson:** pinning partition boundaries to tree nodes is necessary but NOT sufficient — the
+  combine's parenthesization must be the SAME function of the INDEX range as the single-block tree.
+  ALWAYS test non-power-of-two `parts` (sweep `1..=N` for small N + the witness N=13,parts=12);
+  power-of-two-only sweeps give false confidence.
+- **NF-7 totality bug in the combine base case (found + fixed re-doing L13).** The recursive
+  `combine` only had `if phi - plo == 1 { return partials[plo]; }`. The degenerate
+  `canonical_combine(&[], &[0])` (zero partials) routes to the fallback and calls
+  `combine(_, _, 0, 0)`: `phi-plo == 0` skips the base case, `s = 0`, and it self-recurses
+  `combine(0,0)+combine(0,0)` forever → **stack overflow / SIGABRT** (an NF-7 violation that the
+  `combine_malformed_bounds_is_total` test exposed). Fix: add an empty-span guard
+  `if phi <= plo { return 0.0; }` BEFORE the singleton case. This also makes the `unwrap_or(plo+1)`
+  defensive fallback provably-progressing (left = one piece, right = a strictly shorter or empty
+  span). Lesson: a `phi-plo==1`-only base case is not total — the empty span must terminate too.
+- **`accumulate` AC-MR-00 sub-step invariance is about the integrator composing for a CONSTANT
+  committed `r̄`, not about re-sampling a time-varying source.** The closed form is the exact
+  solution of `dA/dt = r̄ − λA`, so for a fixed committed `r̄` over a span, integrating as 1 step vs
+  4 vs 16 sub-steps agrees to ε_tol (only FP rounding of the extra adds separates them). Forward
+  Euler does NOT compose → 1× vs 16× differ by O(Δt) ≫ ε_tol (that IS why Euler is inadmissible).
+  A first draft wrongly re-sampled a sigmoid at each sub-step midpoint and asserted 4×≈16× to ε_tol;
+  that gap is genuine *discretization of a time-varying source* (~2e-3 here), not a numerical error.
+  Hold `r̄` at its committed value (sigmoid sampled ONCE at the span midpoint) for the ε_tol claim.
+- **Branch-continuity at the λΔt threshold is a WHITE-BOX test:** evaluate BOTH branch formulas
+  (series `1−x/2+x²/6` and expm1 `−expm1(−x)/λ`) at the *same* `x = threshold`; the gap is the
+  series truncation error `≈ r̄·Δt·x³/24` (~4e-14 at x=1e-4), bound by that, not ε_tol. Comparing
+  `accumulate` at two *different* λ straddling the seam measures the PHYSICAL slope (≈1.6·Δλ here),
+  not the seam — that was a second draft mistake. Chosen threshold `LAMBDA_DT_SERIES_THRESHOLD =
+  1e-4` (documented module const; the constants table has no versioned λΔt-threshold field at
+  `constants_schema_version=1` — swap to a table field if one is later added).
+- **`ε_tol = ε·log2(N_cells)·Σ|arms|` uses ABSOLUTE arm magnitudes (a signed set netting to 0 still
+  has non-zero tol), and `N_cells ≤ 1 ⇒ tol = 0`** (a single element involves no pairwise add ⇒ no
+  rounding). The Σ|arms| reduction itself uses the canonical pairwise tree (over |arm|) so the
+  tolerance is partition-shape-invariant too.
+- **An associativity-trap test that asserts EXACT recovery is layout-fragile.** `[1e16, 1.0, −1e16]`
+  gives tree=1.0 (exact) vs left-fold=0.0 (the 1.0 is below 1e16's ULP≈2 and absorbed) — robust and
+  rigorous at n=3. But a longer ladder's tree result (e.g. `[1e16, 50×1.0, −1e16]` → 48, not 50)
+  depends on exactly how the balanced tree groups the ones around the 1e16; don't assert exact
+  recovery there — assert (a) tree≠left-fold and (b) tree is far CLOSER to the true sum. Also note
+  the trap only fires when the huge value comes FIRST (so the running sum is already at 1e16 when the
+  ones arrive); ones-first lets them accumulate cleanly and no absorption happens.
+- **MXCSR needs `unsafe`; `#![forbid(unsafe_code)]` cannot be locally relaxed (forbid outranks
+  allow), so the crate uses `#![deny(unsafe_code)]` + one scoped `#[allow(unsafe_code)]` on the
+  `fpenv::arch` submodule.** Every other module still inherits the deny → no stray unsafe compiles.
+  Use `core::arch::asm!` `stmxcsr`/`ldmxcsr` (NOT `_mm_getcsr`/`_mm_setcsr` — those are DEPRECATED and
+  trip `clippy -D warnings`). `enter_kernel_fp_env()` SETS RNE (clears MXCSR RC bits 13..=14),
+  re-reads, and reports FTZ(bit15)/DAZ(bit6) violations as an `FpEnvError` VALUE (no panic, NF-7);
+  the returned `FpGuard` restores the prior control word on Drop so a `step()` can't leak the
+  rounding mode. Tests flip RC/FTZ/DAZ, assert detection, and restore — MXCSR is per-thread so this
+  is self-contained. Non-x86_64 std has no portable MXCSR access → `FpEnvError::Unsupported` (those
+  cfg arms are the only uncovered lines; this crate runs on the pinned x86-64-v2 baseline).
+- **`fpenv` test module needs `#[allow(clippy::expect_used)]`** (asserts/`.expect` in tests trip the
+  crate-level `#![deny(clippy::expect_used)]`); `reduce`/`accumulate` test modules need
+  `cast_lossless` added to the existing cast-lint allow set. Gates green: build, clippy (-D warnings,
+  pedantic), fmt(-p), 52 tests. Coverage: accumulate 100% line/fn, reduce 99.35%, fpenv 95.1% (misses
+  only non-x86_64 cfg arms) — all clear the ≥90% bar; accumulator path is at the 100% bar.
+
+## L14 — ages-numerics `canonical_combine`: NF-7 totality on LENGTH-MATCHING malformed bounds (P0-NUM-DEBUG)
+- **Root cause #1 (BLOCKER, stack overflow / SIGABRT):** `canonical_combine`'s length guard only
+  diverts WRONG-length `bounds` to the well-formed fallback; a malformed `bounds` whose
+  `len()-1 == partials.len()` flows into `combine` on the RAW bounds. There the split index was
+  `let s = (plo..=phi).find(|&k| bounds[k] == mid).unwrap_or(plo + 1)`. The `unwrap_or(plo+1)`
+  progress fallback ONLY fires on `find → None` — but a non-monotonic `bounds` can make `find`
+  SUCCEED at `s == plo` (the located `mid` coincides with `bounds[plo]`), so the right child
+  `combine(_, _, s, phi)` equals the parent `[plo, phi)` → unbounded self-recursion. Reproducer
+  (aborts "stack overflow"): `canonical_combine(&[1.0,2.0,3.0], &[3,7,4,5])` (mid=3 found at
+  bounds[0] → s=0 → loops); also `&[0,9,1,13]`, `&[5,5,5,5]`. **Fix:** add a progress filter so the
+  split index always satisfies `plo < s < phi`:
+  `.find(...).filter(|&k| k > plo && k < phi).unwrap_or(plo + 1)`. `plo+1` provably progresses
+  (`combine` only recurses when `phi-plo >= 2`). STRICT NO-OP on valid input (where `plo < s < phi`
+  already holds) → byte-identity / partition-invariance proof unaffected (the 3 `.to_bits()`
+  invariance sweeps stay bit-identical).
+- **Root cause #2 (the prescribed fix alone was INSUFFICIENT — found by the new test's DESCENDING
+  case):** the midpoint `let mid = bounds[plo] + (bounds[phi] - bounds[plo]) / 2` underflows when
+  `bounds[phi] < bounds[plo]` (a descending vector like `&[8,6,4,2,0]`) → `attempt to subtract with
+  overflow` panic in a checked build = ANOTHER NF-7 violation, on a DIFFERENT line than the recursion
+  loop. The progress filter does not help because the panic happens BEFORE the filter. **Fix:** use
+  `bounds[phi].saturating_sub(bounds[plo])`. On valid monotonic bounds `bounds[phi] >= bounds[plo]`
+  so saturation never triggers → byte-identical; on descending input it yields `mid == bounds[plo]`,
+  which the `plo < s < phi` filter then rejects → falls to `plo+1`. Both totality holes are now
+  closed.
+- **LESSON (the headline): ALWAYS test malformed inputs with a length that PASSES the guard, not
+  just mismatched lengths.** The prior `combine_malformed_bounds_is_total` test only fed
+  length-MISMATCHED bounds (all routed to the well-formed fallback), so it NEVER exercised the raw
+  `combine` path and missed BOTH bugs. The new `combine_length_matching_nonmonotonic_bounds_is_total`
+  feeds non-monotonic vectors with `bounds.len()-1 == partials.len()` (the exact reproducer
+  `[3,7,4,5]`, plus `[0,9,1,13]`, `[5,5,5,5]`, and descending `[8,6,4,2,0]`) and asserts TERMINATION +
+  finiteness. It ABORTS (stack overflow) on the unfiltered code and, once the filter alone was added,
+  PANICS (subtract-overflow) on the descending case — only both fixes together make it pass. A second
+  lesson: a "verified" prescribed fix can still leave a sibling totality hole on a code path it didn't
+  touch; let the regression test (with adversarial cases) be the arbiter, not the fix spec.
+- **Doc nit (same file):** `canonical_partitions` doc said it "returns `parts + 1` boundaries" but it
+  frequently returns FEWER pieces (bisection stops at `hi-lo <= 1`), e.g. `canonical_partitions(13,12)`
+  → 9 pieces `[0,1,3,4,6,7,9,10,11,13]`. Clarified: realized piece count is `bounds.len()-1 <= parts`;
+  `canonical_combine`'s precondition references the ACTUAL returned bounds, not requested `parts`.
+- Gates green: `cargo build/clippy(-D warnings)/fmt(-p)/test` all pass; 55 tests. No
+  `unwrap/expect/panic/todo` in lib code (`unwrap_or` is total); `#![deny(unsafe_code)]` intact;
+  std-only.
+
+## L15 — ages-conserve: the conservation layer (P0-CONSERVE)
+- **The FROZEN `transfer` signature in ARCHITECTURE §3.3 names `Reservoirs`/`ArmId`/`TransferReceipt`,
+  but the JTBD + the pre-existing `stock.rs` stub both want `transfer(from: &mut Stock, to: &mut
+  Stock, amount)`. Resolved: implement the `&mut Stock` form as THE single pub mutator** (returns
+  `Result<TransferReceipt, ConserveError>` per the frozen return type), and model `ArmId`/`Invariant`/
+  `Flux`/`Admissibility` as concrete supporting types for the closure + admissibility paths. `ArmId`
+  is a pure address handle (invariant + index + ArmKind) carrying NO balance — the balance lives in
+  the `Stock`. This keeps the encapsulation discipline strict while honoring the frozen *intent*.
+  A future `Reservoirs` arena (if `ages-world`/`ages-engine` needs index-addressed arms) can wrap
+  these without changing `transfer`'s paired-move core.
+- **The single `amount` BINDING feeds both legs** (`from.debit(amount); to.credit(amount)`), so debit
+  and credit are the identical bit pattern by construction — a paired flux's only residual is the
+  round-off of the two `±amount` adds, always within ε_tol. Test `to_bits()` equality of the receipt
+  and the credited stock to prove bit-pairing, not just `==`.
+- **`transfer` must NOT enforce positivity** — it deliberately lets a stock go negative (e.g.
+  `transfer(1.0→, 3.0)` ⇒ source = −2.0) because positivity is the scheduler's upstream `admissible`
+  concern. A test asserting the negative result + still-closing pair documents this split (it is the
+  #1 thing a reviewer will wrongly "fix").
+- **`assert_closure` takes `(inv, before: &[f64], after: &[f64], n_cells)`** and checks
+  `|Σ_after − Σ_before| <= epsilon_tolerance(after, n_cells)`. The ε_tol is computed over the AFTER
+  arms' ABSOLUTE magnitudes (`ages_numerics::epsilon_tolerance` already does the |·| pairwise sum),
+  so a near-cancelling signed Redox ledger (net≈0) is still bounded by true term magnitude (L13). Do
+  NOT recompute Σ|arms| by hand — delegate to `epsilon_tolerance`.
+- **Injected-residual test is a TEST-ONLY synthesized `after` slice, NOT a public mutator** — you
+  fabricate `after = [100.5, 25.0]` vs `before = [100.0, 25.0]` directly and assert `assert_closure`
+  returns `Err` (proving it catches an off-book delta and never clamps). A separate
+  `closure_never_mutates_its_inputs` test snapshots `after` and asserts bit-identity after a failing
+  check — proving READ-ONLY (no rescale/redistribute).
+- **`N_cells <= 1 ⇒ ε_tol == 0`** (no pairwise add), so a single-cell closure test only passes on an
+  EXACT paired move and fails a `+1e-10` perturbation — a clean way to test the zero-tolerance path
+  without fighting f64 round-off.
+- **Depletion-terminal (AC-P1-02c) is a `depletion_plan(from, sink, balance, r_max, ε_depletion)
+  -> Option<DepletionPlan>` decision + a normal `transfer` execution.** The plan moves the WHOLE
+  remaining balance so the reservoir lands at EXACTLY 0.0 (not clamped), and the global sum still
+  closes because it's a paired move into the (terminal-flagged) sink arm. `ε_depletion`/`step_floor`
+  live in `ConstantsTable` (provisional: 1e-9 / 1e-6). Terminal-ness is an `ArmKind` flag on `ArmId`,
+  not on `Stock` (Stock stays representation-only).
+- **Test-module clippy allows needed:** `#[allow(clippy::float_cmp, clippy::expect_used)]` on every
+  `#[cfg(test)] mod tests` (the crate is `#![deny(clippy::expect_used)]` and conservation tests do
+  exact f64 compares); add `clippy::panic` too for any `match … other => panic!(...)` assertion arm.
+  Receipt's `i64→f64` and `i128→f64` projection casts need a scoped `#[allow(clippy::cast_precision_loss)]`
+  (they're report-only — the pass/fail decision is exact integer equality, never the f64 cast).
+- **AC-P0-06 compile_fail doctests are std-only (no trybuild):** five ```compile_fail blocks on
+  `Stock`'s module doc prove `s.0 = x`, `s += x`, `*s = x`, `s.set_value(x)`, and `Stock(x)` (private
+  tuple field from another crate) all fail to compile. They need a `#[doc(hidden)] pub fn
+  testonly_stock(f64) -> Stock` to build an attackable `Stock` without exposing a real pub constructor
+  — the helper grants NO mutation path so the invariant is intact.
+- Gates green: `cargo build/clippy(-D warnings,pedantic)/fmt(-p)/test` all pass; 32 unit tests + 5
+  compile_fail doctests. Coverage 99.54% line / 100% fn (transfer.rs + closure.rs at 100% lines — the
+  trusted mutator + assertion); the 2 uncovered lines are test-only `panic!` assertion arms.
+  `#![forbid(unsafe_code)]` intact; no `unwrap/expect/panic/todo` in lib (`unwrap_or` is total);
+  std + ages-numerics + ages-constants only. Downstream `ages-world` rebuilds clean against it.
+
+## L16 — ages-conserve: `#[doc(hidden)] pub` ≠ private; gate test-only ctors + split the AC-P0-06 proof (P0-CONSERVE-DEBUG)
+- **Root cause (MAJOR, off-book constructor in the SHIPPED API):** `testonly_stock`/`testonly_stock_int`
+  were `#[doc(hidden)] pub` but NOT cfg-gated. `#[doc(hidden)]` only hides from rustdoc — the fns are
+  fully in the default public API, so any downstream crate could fabricate a `Stock(arbitrary)` with NO
+  `transfer`, i.e. exactly the off-book quantity creation AC-P0-06 forbids. **Fix:** gate both helpers
+  `#[cfg(any(test, feature = "testonly"))]` + add a NON-default `[features] testonly = []`. In-crate unit
+  tests run under `--cfg test` so `crate::testonly_stock` still resolves; the default/production public API
+  no longer contains the helpers (a downstream crate without the feature cannot name them).
+- **The `seed` cascade (the trap THIS task actually hit):** gating only the `testonly_*` helpers left
+  `Stock::seed`/`StockInt::seed` (the `pub(crate)` ctors they call) with NO caller in the default build →
+  `-D dead_code` (workspace `-D warnings`) FAILED the default `cargo build`. The lib has no production
+  Stock constructor at all by design (construction is crate-private), so `seed` is genuinely dead without
+  the feature. **Fix:** gate `seed` with the SAME `#[cfg(any(test, feature = "testonly"))]`. Lesson: when
+  you cfg-gate a helper, chase every now-unused private fn it was the sole caller of — the dead-code lint
+  fires one level down.
+- **AC-P0-06 external proof = TWO complementary parts, neither vacuous:**
+  - **Part 1 — construction-impossibility doctests (std-only, dep-free, need NO instance):** from an
+    external crate there is (correctly) no public way to construct a `Stock` *at all* — that impossibility
+    IS the externally-observable AC-P0-06. Six `compile_fail` doctests on `stock.rs`: `Stock(5.0)` (E0616
+    private field), `Stock::new(5.0)` (no such fn), `5.0.into()` (no `From<f64>`), + the StockInt analogues.
+    They reference ONLY stable public names, so they CANNOT vacuously resolve a `testonly` symbol — the
+    TRAP that naive `#[cfg(test)]`-gating creates (doctests compile as an EXTERNAL crate against the
+    NON-test build, so `ages_conserve::testonly_stock` becomes unresolved and the block fails at
+    name-resolution, reported `compile fail … ok`, WITHOUT reaching the intended mutation line).
+  - **Part 2 — mutation-route `trybuild` harness (feature-gated):** the field-mutation routes
+    (`s.0=`, `s+=`, `*s=`, `s.set_value`) need a `Stock` instance, so they live in
+    `tests/compile_fail.rs` (`#![cfg(feature = "testonly")]`) + `tests/ui/*.rs`, compiled WITH
+    `--features testonly` so they construct a `Stock` via the gated helper. trybuild captures the EXACT
+    error in a committed `.stderr` fixture (E0616 private field, E0599 no method, E0368 no `+=`/AddAssign,
+    E0614 cannot be dereferenced) → a "wrong reason" failure (unresolved name) is caught by the stderr
+    diff. Generate fixtures once with `TRYBUILD=overwrite cargo test -p ages-conserve --features testonly
+    --test compile_fail`, then a normal run diffs against them. trybuild (MIT/Apache-2.0) fetched fine and
+    is covered by `deny.toml`'s allow-list (`licenses ok`).
+- **MINOR fixed:** `transfer_int` rejected a negative `i64` via `NonFiniteAmount{amount: amount as f64}`
+  (a category error — `i64` is always finite). Added `ConserveError::NegativeAmount { amount: i64 }` and
+  return it for the negative-int case; the one test now matches `NegativeAmount`.
+- **NIT fixed:** `testonly_stock` doc no longer claims "AC-P0-06 intact"; it now states it is a
+  test/feature-only ctor ABSENT from the shipped default-feature public API.
+- Gates ALL green: `cargo build -p ages-conserve` · `clippy --all-targets -- -D warnings` (default AND
+  `--features testonly`) · `fmt -p --check` · `test -p` (32 unit + 6 compile_fail doctests) · `test -p
+  --features testonly` (32 unit + 1 trybuild test driving 4 ui cases + 6 doctests) · `build --workspace`
+  (downstream unaffected) · `deny check` (advisories/bans/licenses/sources ok). `#![forbid(unsafe_code)]`
+  intact; no `unwrap/expect/panic/todo` in lib; default public API std-only.
+
+## L17 — ages-world: the shared schema crate — split gate, type-bounded arenas, the Stock-seed gap (P0-WORLD)
+- **The `Header` split version gate works by keeping the two keys FIELD-DISJOINT, and the most
+  faithful split-gate TEST sets `feed_schema_version` ON THE HEADER directly — NOT via the constants
+  table.** `reproduce_key() -> (u16,u64,u64) = (draw_schema_version, constants_content_fp,
+  build_platform_fp)`; `render_key() -> u16 = feed_schema_version`. They share no field, so the gate
+  cannot be conflated (NF-6). TRAP: `ages-constants` serializes `feed_schema_version` INTO the
+  fingerprint (it is a field of the table — L09), so bumping feed *through the table* also moves
+  `constants_content_fp` ⇒ reproduce_key changes too, which would make a "feed bump must not perturb
+  reproduce" test FAIL spuriously. Resolution: the header carries `feed_schema_version` as its own
+  axis-4 field; the layout-only-feed-bump test mutates that header field directly (exactly the
+  re-render-only bump the gate must tolerate). The three legs to prove: (1) constants-content change →
+  reproduce moves, render stable; (2) feed bump → render moves, reproduce stable; (3) draw-schema bump
+  → reproduce moves, render stable. `Header::new(seed, table, radius)` reads draw/feed schema versions
+  FROM the embedded table (their single source of truth) and computes `constants_content_fp` via
+  `table.constants_content_fingerprint()` (the header RECORDS what constants COMPUTES — L09).
+- **`build_platform_fp()` must fold ONLY compile-time `cfg!` info (target_pointer_width, target_endian,
+  target_arch) + a `BUILD_ID` const — never runtime machine state** — so it is identical across two
+  runs of the SAME binary (the reproduce gate needs that; NF-1 is per-build/platform/version, not
+  absolute cross-machine). `cfg!` folds to a constant per build, so the whole fn is a per-build
+  constant. The non-x86_64 / 32-/16-bit `cfg!` fallback arms are the ONLY uncovered lines (provably
+  unreachable on the pinned x86-64-v2 baseline — same pattern as grid L10 / numerics L13 cfg arms);
+  99.2% line / 100% fn cleared the ≥90% bar with margin.
+- **Type-level bounded growth = one `FixedCap<T, const N: usize>` boxed-array primitive with NO
+  `push`/`insert`/`extend`/`reserve` and a PRIVATE `slots` field.** Every discrete-entity container
+  (figures cast, per-cell lineage arena `CellArena<_,K>`, knowledge arena's three arrays, trait vec)
+  is built on it; refs are integer newtypes (`NodeId`/`EdgeId`/`RecordRef`), never pointers. The
+  grow-route is uncompilable: a `compile_fail` doctest (std-only, no trybuild) proves `cast.push(..)`,
+  `cast.extend(..)`, and `cast.slots` (private field) all fail to compile from an external crate.
+  Occupancy is the element type's own state (`FigureSlot::Empty`/`Node::Empty`), NEVER a length
+  counter — so a full cast blocks promotion (→ `PromotionDeferred`) by array bound, not a runtime
+  count. `clippy::pedantic` then DEMANDS `impl IntoIterator for &FixedCap` (iter_without_into_iter) —
+  add it or `iter()` won't lint-pass with `--all-targets`.
+- **The Stock-seed CONTRACT GAP (resolved, but flag for an ages-conserve follow-up):** `WorldState`'s
+  conserved-reservoir cell arrays are `Vec<Stock>` per the FROZEN §3.2 shape, but `ages-conserve`
+  (frozen/accepted) exposes NO production `Stock` constructor — `transfer` is the only public
+  *mutator*, and after L16 the `testonly_stock` seed ctor is `#[cfg(any(test, feature="testonly"))]`,
+  ABSENT from the default API. A reservoir array must EXIST before the first transfer can debit/credit
+  it, so world genuinely needs a genesis-construction door. Resolution that touches only world: enable
+  `ages-conserve`'s non-default `testonly` feature in world's `Cargo.toml` and seed the genesis zero
+  balance via `ages_conserve::testonly_stock(0.0)` in ONE private `seed_zero_stock()` helper. This
+  grants NO mutation path (the returned `Stock` still has no `pub` write route → AC-P0-06 intact), but
+  it DOES pull a "test-only" symbol into a production dependency — the clean long-term fix is a
+  production `Reservoirs::seed`/`Stock::genesis(0.0)` in `ages-conserve`. Documented inline at the
+  helper; this is the single place world fabricates a Stock.
+- **`Event`/`CommittedEpochClass` live in ages-world, and the epoch class must be a world-LOCAL mirror
+  of `ages_schedule::EpochClass`** — `ages-schedule` depends on `ages-world` (§7 DAG), so importing
+  `EpochClass` into the keyframe would be a dependency cycle. Define `CommittedEpochClass` with the
+  same 5 variants locally; the keyframe carries the committed class only (render-determining),
+  EXCLUDING scheduler/pending-integration state ⇒ re-render-only, never a reproduce restart point.
+- Gates ALL green: `cargo build -p ages-world` · `clippy -p ages-world --all-targets -- -D warnings` ·
+  `fmt -p ages-world --check` · `test -p ages-world` (28 unit + 3 compile_fail doctests) · `build
+  --workspace` (engine/record/cli/harness all rebuild clean against the shared schema). Coverage 99.2%
+  line / 100% fn (state.rs 100%). `#![forbid(unsafe_code)]` intact; no `unwrap/expect/panic/todo` in
+  lib; std + the four foundation crates only.
+
+## L18 — D-010 applied: production `Stock::genesis` for world-init baseline; no production crate enables `testonly` (P0-CONSERVE/WORLD-DEBUG)
+- **Root cause (MAJOR, AC-P0-06 re-opened in the SHIPPED binary):** L17's stopgap had `ages-world`
+  enable `ages-conserve`'s non-default `testonly` feature to seed genesis reservoir stocks via the
+  test-only `testonly_stock(0.0)`. Since `ages-cli` depends (transitively) on `ages-world`, that pulled
+  the off-book `testonly_stock`/`testonly_stock_int`/`Stock::seed` constructors INTO the production CLI
+  binary — re-opening the exact AC-P0-06 hole L16 closed. Confirmed by `cargo tree -p ages-cli -e
+  features` showing `ages-conserve` feature `"testonly"` in the production tree.
+- **The decisive distinction (D-010, grounded in build-plan §1.1):** AC-P0-06 forbids off-book
+  **MUTATION** of a *committed* stock mid-run — `transfer` is the only `pub` MUTATOR. It does NOT forbid
+  **CONSTRUCTION**. Genesis construction at world-init (t=0, setting the header/seed-prior-determined
+  initial reservoir value that becomes the "before" of the first per-transition closure check) is
+  legitimate and required — the world cannot be bootstrapped without it. L16's critic over-extended "no
+  off-book creation" to forbid ALL construction, which is impossible.
+- **Fix (spans two crates):** (1) `ages-conserve` gained PRODUCTION, un-gated `Stock::genesis(f64)` /
+  `StockInt::genesis(i64)` ctors — distinct NAMED fns (NOT `new`/`From<f64>`/tuple-pub-field), documented
+  as the world-init endowment / conservation-baseline ctor, explicitly a constructor NOT a mutator (no
+  `pub` setter/`+=`/`DerefMut`/pub field → mutation invariant intact). `testonly_stock*`/`seed` stay
+  `#[cfg(any(test, feature="testonly"))]` for the trybuild harness. (2) `ages-world` dropped
+  `features = ["testonly"]` (plain path dep), repointed `seed_zero_stock()` to `Stock::genesis(0.0)`, and
+  removed the now-unused `ages-numerics` dep (zero refs in src/tests).
+- **The AC-P0-06 proofs stay valid and non-vacuous:** the 6 construction-impossibility compile_fail
+  doctests (`Stock(5.0)` private field, `Stock::new(5.0)` no fn, `5.0.into()` no `From`, + StockInt
+  analogues) remain TRUE because `genesis` is a distinct named fn, not a tuple literal / `new` / `From`.
+  The trybuild mutation-route harness (no setter/`+=`/`DerefMut`) is unaffected (genesis is a ctor). Do
+  NOT add `new`/`From<f64>`/pub-tuple-field — those would break the doctests and aren't needed.
+- **Verify-via-cargo-tree is the gate that proves the leak is closed:** `cargo tree -p ages-cli -e
+  features | grep -i testonly` MUST be EMPTY. A feature can leak silently through a single non-test dep
+  edge; build/clippy/test all stay green WITH the leak (testonly only adds symbols, removes none), so the
+  feature-tree grep is the ONLY gate that catches it. Make it a standing check whenever a crate exposes a
+  test-only feature that a sibling could enable.
+- Gates ALL green: `cargo build -p ages-conserve/-p ages-world/--workspace` · `clippy -p ages-conserve
+  -p ages-world --all-targets -- -D warnings` · `fmt -p … --check` · `test -p ages-conserve` (35 unit
+  [32+3 genesis] + 6 compile_fail doctests) · `test -p ages-conserve --features testonly` (trybuild: 4 ui
+  cases + 6 doctests) · `test -p ages-world` (28 unit + 3 doctests) · `cargo tree -p ages-cli -e features
+  | grep testonly` → **EMPTY** · `cargo deny check` (advisories/bans/licenses/sources ok).
+  `#![forbid(unsafe_code)]` intact in both; no `unwrap/expect/panic/todo` in lib (all hits are inside
+  `#[cfg(test)]` modules); the production default API of ages-conserve has NO mutation route except
+  `transfer` (genesis is construction, not mutation).
+
+## L19 — ages-record: the emission POLICY layer (NOT the Event type) — P0-RECORD
+- **Contract split, resolved & verified:** `ages-world` owns the `Event`/`Keyframe`/`BeatKind`/
+  `Diagnostic`/`CommittedEpochClass`/`AbortCause`/`StepError` **types** (FROZEN, ARCH §3.8) and
+  re-exports `ArmId`/`Invariant` from ages-conserve. `ages-record` does NOT redefine `Event` — it
+  `pub use ages_world::{Event, Keyframe, ...}` and adds ONLY policy: `EmissionContext<'h>` (holds
+  `&Header`), `EmissionContext::emit_transition(&CommittedTransition, &StepSignals) -> Vec<Event>`,
+  `emit_run_end() -> Event`, `emit_run_aborted(&StepError) -> Event`, the free `abort_cause_of`, and
+  the cadence (`keyframe_due`, `KEYFRAME_CADENCE`). The record Cargo.toml already had the
+  `ages-world`+`ages-constants` path deps from the skeleton — no manifest edit was needed.
+- **Keyframe cadence chosen (PROVISIONAL, D-006):** `keyframe_due(prev_epoch, next_epoch, macro_tick)`
+  emits a keyframe iff (a) `macro_tick == 0` (genesis anchor — the record must OPEN with a keyframe so
+  re-render has a starting state), OR (b) `next_epoch != prev_epoch` (committed epoch transition — a
+  render-significant boundary), OR (c) `macro_tick.is_multiple_of(KEYFRAME_CADENCE)` (periodic
+  baseline, `KEYFRAME_CADENCE = 64`). Pure fn of committed state + the versioned const → byte-stable.
+  Over a quiescent run the keyframe count is `1 + (steps-1)/CADENCE` ⇒ SUB-LINEAR (the NF-4 sparsity
+  property AC-P0-07 asserts). Document the const as the migration target: if a `keyframe_cadence`
+  field is later added to `ConstantsTable` the cadence becomes a pure fn of (state + that table field)
+  with NO policy change.
+- **`CommittedTransition` is the policy's INPUT VIEW and is what enforces re-render-only structurally**
+  — it carries macro_tick + prev/next committed `CommittedEpochClass` + committed `RenderState` and
+  has NO scheduler/sub-step/Δt field. The keyframe is built ONLY from those committed fields, and
+  `ages_world::Keyframe` itself has no scheduler field, so "keyframe excludes scheduler state" is a
+  COMPILE-TIME guarantee, not a runtime check. The "excludes scheduler state" test documents the
+  contract (asserts the carried epoch is the NEXT/committed class); absence is enforced by the schema.
+- **Emit order is FIXED & deterministic:** keyframe (iff due) → beats (emit order) → promotion_deferred
+  (per civ, emit order) → diagnostics (emit order). `StepSignals` holds `Vec`s (append-only, NEVER a
+  HashMap) so the order is the kernel's emit order with no nondeterminism. `RunEnd`/`RunAborted` are
+  SEPARATE run-terminal fns (a transition is not a terminal) — do not fold them into `emit_transition`.
+- **`AbortCause` (FROZEN, 3 variants) has no "schema" cause** but `StepError` has a `Schema(_)` variant.
+  Resolved: `abort_cause_of` maps `Schema(_) → AbortCause::PanicUnwind` (the closest FROZEN "unexpected
+  internal abort" cause); `ConservationResidual`/`AdmissibilityExhausted` map to their like-named
+  causes. Documented at the fn + crate docs so a reviewer doesn't read it as a bug.
+- **Feed/split-gate plumbing:** `EmissionContext::feed_schema_version()` returns `header.render_key()`
+  (== `feed_schema_version`) and NOTHING else — the record layout is versioned by the re-render axis
+  only; no reproduce axis (draw-schema/constants-content/build) is folded into a keyframe. Test proves
+  a feed bump moves it and a draw-schema bump does NOT (NF-6). The gate LOGIC stays in world's
+  `render_key`; record just respects the layout-versioning.
+- **clippy quirks hit (stable 1.94.1, pedantic via workspace):** `x % K == 0` trips
+  `clippy::manual_is_multiple_of` (in `clippy::all`) → use `x.is_multiple_of(K)`; `assert!(CONST > 1)`
+  trips `clippy::assertions_on_constants` → wrap as `const { assert!(...) }`. The test module needs
+  `#[allow(clippy::panic)]` (match-arm `panic!` assertions trip the crate `#![deny(clippy::panic)]`);
+  `count() as u64` did NOT trip a cast lint here (small loop). No `float_cmp` issues (the record is all
+  integer/enum/Vec — no f64 compares).
+- **Sibling-crate breakage is NOT yours:** `cargo build --workspace` FAILED in `ages-schedule` (an
+  in-flight crate with uncommitted edits + untracked `classify.rs`/`nesting.rs` by a parallel agent;
+  zero refs to ages-record). Verify YOUR scope with `cargo build -p ages-record` + its dep closure
+  (`-p ages-world -p ages-conserve -p ages-constants -p ages-numerics -p ages-grid`) → all clean. Same
+  pattern as L10's "fmt/clippy are crate-scoped; don't touch the sibling".
+- Gates green: `cargo build -p ages-record` · `clippy -p ages-record --all-targets -- -D warnings` ·
+  `fmt -p ages-record -- --check` (exit 0; the nightly imports_granularity warnings are inert, L08) ·
+  `test -p ages-record` (18 unit tests). Coverage 98.7% line / 100% fn (cadence.rs 100%/100%); the 4
+  missed lines are test-only `panic!` assertion arms (unreachable on green tests). `#![forbid(unsafe_code)]`
+  intact; no `unwrap/expect/panic/todo` in lib; std + ages-world + ages-constants only.
+
+## L21 — Agent stall recovery (P0-SCHED): finalize + gate, don't re-dispatch
+- A background implementer can **stall/die at finalization** — producing substantively complete,
+  gate-passing code (built clean, 36 tests passed) but never running its final `cargo fmt`, never
+  appending LEARNINGS, never sending a completion notification. Signature: stale src mtimes (hours
+  old) + `fmt` exit 1 + no LEARNINGS entry + no task-completion message.
+- **Recovery (orchestrator):** do NOT re-dispatch from scratch (wastes passing work). Sanity-check the
+  API is real (not a stub) via grep, run `cargo fmt -p <crate>` to finalize, re-run ALL gates
+  (build/clippy/fmt/test/coverage + `--workspace`), commit as a gate-green checkpoint, then dispatch a
+  FRESH critic (the dead implementer ≠ critic, so the fresh-eyes rule is preserved). Health checks that
+  compare file mtimes vs. `date` are how you DETECT the stall — add this to periodic health sweeps.
+
+## L22 — D-011 is a WHOLE-WORLDSTATE property: every Stock-bearing reservoir must be private + transfer-mediated, and conserved quantity must not live in a `Copy` struct behind a `pub` arena
+The engine-host's D-011 closure took THREE fresh-eyes rounds, each finding a real off-book route the
+gates (build/clippy/fmt/test) sailed past:
+- **R1**: encapsulating the `Stock` TYPE (no pub mutator — AC-P0-06) is NOT enough at the SYSTEM level.
+  A `pub nutrient: Vec<Stock>` lets `nutrient[i]=nutrient[j]` duplicate quantity off-book (`Stock: Copy`).
+  Fix: PRIVATE array + a `transfer`-mediated accessor only.
+- **R1.5 (the moved-hole trap)**: the first fix exposed `pub detach_nutrient/attach_nutrient/NutrientCells`
+  — an OPAQUE token with a public detach/attach pair is *also* an off-book route (attach a forged token,
+  or move between worlds), and a sum-neutral per-cell redistribution PASSES the global-sum closure check
+  silently. Encapsulation that just relocates the pub write surface fails. Fix: a SCOPED accessor
+  `WorldState::with_reservoirs(|next, arms| ...)` that detaches/reattaches internally (`mem::take`),
+  with `Reservoirs` carrying a PRIVATE ctor — so an engine can neither name nor inject a token. This also
+  resolves the frozen `advance(&mut next, &mut arms)` double-`&mut` aliasing WITHOUT unsafe.
+- **R2**: D-011 named TWO reservoirs; the fix closed only `nutrient`. `LineageSlot.population: pub Stock`
+  inside a `Copy` struct reached via `pub biosphere` + `CellArena::get_mut/set` is off-book-fabricable
+  (`slot.population = Stock::genesis(..)`) AND Copy-duplicable (`b.population = a.population`), uncaught
+  by a nutrient-only closure check. Fix: pull conserved quantity OUT of the `Copy`/freely-mutable slot
+  entirely into its own PRIVATE encapsulated reservoir array; the slot keeps only non-conserved data.
+**Rule for every future engine that holds conserved quantity:** (1) the reservoir array is a PRIVATE
+field, never `pub`; (2) the ONLY public mutator is a paired `conserve::transfer` route (no pub method
+returns `&mut Stock`/`&mut [Stock]`/`get_mut` to it); (3) conserved `Stock` must NOT be a field of any
+`Copy`/`Clone` struct exposed through a `pub` arena (Copy/Clone = a silent duplication route); (4) prove
+each closed with a trybuild compile-fail fixture; (5) closure checks are GLOBAL-SUM and CANNOT catch a
+sum-neutral off-book per-cell move — the compile-time route-closure is the real guarantee, not the runtime
+check. When adding a reservoir, AUDIT all of WorldState (`grep` every `Stock`/`StockInt` + every pub
+`&mut`-to-quantity), don't just encapsulate the one you added.
+
+## L23 — Don't apply cosmetic NITs that churn an already-accepted, determinism-sensitive crate
+A re-critic's cosmetic `Vec::with_capacity` pre-size suggestion, applied inline, provoked a clippy
+redundant-closure error and a rustfmt reflow in `ages-schedule` (already accepted, AC-P0-03-bearing).
+Per D-009 a NIT may be DISMISSED with rationale. Reverted to the byte-identical critic-reviewed form
+rather than fight the toolchain over a no-behavior-change micro-opt. Inline NIT resolution is for edits
+that are genuinely trivial AND gate-clean on the first try; if a "cosmetic" edit starts a clippy/fmt
+cascade in verified code, dismiss it — the value is negative.

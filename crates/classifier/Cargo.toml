@@ -1,0 +1,16 @@
+[package]
+name = "ages-classifier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The classifier is a pure VIEW over the committed record: it consumes the FROZEN event/keyframe
+# types via `ages-record`'s canonical re-export path (which re-exports them from `ages-world`). It
+# does NOT depend on the simulation model / scheduler / kernel crates — that separation is the point.
+ages-record = { path = "../record" }

@@ -1,0 +1,5 @@
+# CROSS-CUTTING (single-owner) — formatting config (ARCHITECTURE §5).
+edition = "2021"
+max_width = 100
+imports_granularity = "Crate"
+group_imports = "StdExternalCrate"

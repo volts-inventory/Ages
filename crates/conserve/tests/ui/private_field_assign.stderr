@@ -1,0 +1,5 @@
+error[E0616]: field `0` of struct `Stock` is private
+ --> tests/ui/private_field_assign.rs:5:7
+  |
+5 |     s.0 = 5.0; // ERROR: field `0` of `Stock` is private
+  |       ^ private field

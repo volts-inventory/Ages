@@ -1,0 +1,26 @@
+[package]
+name = "ages-world"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ages-constants = { path = "../constants" }
+ages-grid = { path = "../grid" }
+# Plain dep (no `testonly` feature): genesis reservoir seeding uses the PRODUCTION `Stock::genesis`
+# ctor (D-010). No production crate enables `testonly`, so the shipped binary has no off-book
+# constructor (verified via `cargo tree -p ages-cli -e features | grep testonly` → empty).
+ages-conserve = { path = "../conserve" }
+
+[dev-dependencies]
+# D-011 off-book-mutation proof: captures the exact compiler error for the forbidden index-assign /
+# field-assign routes into the conserved nutrient reservoir, so a "wrong reason" failure (e.g. an
+# unresolved name) is caught — non-vacuous by construction. Only used by the `compile_fail`
+# integration test. `WorldState` is constructed via the PUBLIC `with_dims`, so no feature gate is
+# needed (unlike conserve, which needs `testonly` to obtain a `Stock` instance).
+trybuild = "1.0"

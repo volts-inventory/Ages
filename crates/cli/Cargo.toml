@@ -1,0 +1,39 @@
+[package]
+name = "ages-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The run logic lives in the library (testable into in-memory sinks — AC-P0-01); `main.rs` is a thin
+# arg-parse + dispatch shell over it (BACKLOG P0-CLI "Structure for testability").
+[lib]
+name = "ages_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ages"
+path = "src/main.rs"
+
+[dependencies]
+ages-edge = { path = "../edge" }
+ages-engine = { path = "../engine" }
+ages-engines = { path = "../engines" }
+ages-classifier = { path = "../classifier" }
+# Added by P0-CLI (the integrator wiring): the seed→header expansion, the scheduler, the constants
+# table the run overrides for `--cells`, and the record-emission policy (all `path` deps, D-003).
+ages-world = { path = "../world" }
+ages-schedule = { path = "../schedule" }
+ages-constants = { path = "../constants" }
+ages-record = { path = "../record" }
+
+# Test-only: parse each NDJSON line back to JSON to assert the AC-P0-07 framing (header leads, one
+# valid JSON object per line, sparse, terminal). A `dev-dependencies` entry ONLY — serde_json does
+# NOT enter the CLI's runtime dep surface (the reproduce path reads the header line with a tiny
+# std-only field reader, D-003). This mirrors the edge crate's dev-dep posture.
+[dev-dependencies]
+serde_json = "1"

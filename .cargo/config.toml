@@ -1,0 +1,12 @@
+# Deterministic FP build configuration (ARCHITECTURE §4 / LEARNINGS L02, L08).
+# Pins compile-time FP behavior so per-build/platform/version bit-identity holds.
+[build]
+rustflags = [
+  # No value-unsafe reassociation / no auto-FMA contraction (Rust default is already
+  # non-contracting for a*b+c; this makes the guarantee explicit and audit-visible).
+  "-Cllvm-args=-fp-contract=off",
+]
+
+# Fixed instruction set for a stable machine class (per-build/platform determinism scope).
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-Ctarget-cpu=x86-64-v2"]

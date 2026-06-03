@@ -1,0 +1,753 @@
+{
+  "smoke": {
+    "p0_sub_smoke": "Placeholder paired-flux engine under the scheduler: `ages run` moves a quantity by a single paired transfer; run twice on the same build => byte-identical NDJSON record (AC-P0-01) AND the conservation tolerance assertion closes (AC-P0-02). This is the substrate gate everything else is built on (SPEC \u00a77.2).",
+    "full_smoke_path": "P1+ end-to-end (SPEC \u00a77.1): `ages run --seed <S> [--cells <N>] [--out record.ndjson]` expands the seed through the named prior into a Header + initial WorldState, runs engines 1->12 under the multi-rate scheduler across deep time (slow once at macro-start; N_sub fine sub-steps intermediate-then-fast in canonical order, read-old/write-new; every flux a paired transfer; conservation asserted per committed transition); engine 12 emits the canonical event/keyframe stream; the edge persists it as NDJSON (header leading). `ages render <record>` re-renders the stored record into the planetary history with no re-run. Pass: a hand-picked seed reaches a defined outcome class (dead/frozen/boiled/microbial), the trivial classifier labels it, and its history renders and re-renders byte-identically (AC-P4-01)."
+  },
+  "milestones": [
+    {
+      "id": "M1",
+      "phase": "P0",
+      "title": "Determinism substrate",
+      "status": "done",
+      "description": "Coordinate RNG, canonical reductions + accumulator + FP-env, equal-area grid, conservation (Stock + single transfer + assert_closure + admissibility), world Header/WorldState/Event/StepError, multi-rate scheduler, engine host + placeholder paired-flux engine, record value + classifier, NDJSON edge, CLI run/reproduce, and the P0 verification harnesses. Gates the P0 sub-smoke (AC-P0-01..07).",
+      "acceptance_criteria": [
+        "AC-P0-01",
+        "AC-P0-02",
+        "AC-P0-03",
+        "AC-P0-04",
+        "AC-P0-05",
+        "AC-P0-06",
+        "AC-P0-07"
+      ]
+    },
+    {
+      "id": "M2",
+      "phase": "P1",
+      "title": "Lower-half world engines (Star, Interior, Climate, Geology, Life)",
+      "status": "open",
+      "description": "Engines 1-5 plus the seven-arm multi-rate harness; conservation closes across the full lower-half run; positivity-admissibility shrink; range smoke (tectonic fork / runaway / snowball); microbial boom-bust.",
+      "acceptance_criteria": [
+        "AC-P1-01",
+        "AC-P1-02",
+        "AC-P1-03",
+        "AC-P1-04",
+        "AC-P1-05",
+        "AC-MR-00",
+        "AC-MR-01"
+      ]
+    },
+    {
+      "id": "M3",
+      "phase": "P1.5",
+      "title": "Parallel feasibility track",
+      "status": "open",
+      "description": "Reduced grid + real P1 engines + crude P2/P3 stubs + abstract late-gate stand-ins; prove the constraint-vs-DoF feasible region is non-empty on the full constraint vector before P5 commits.",
+      "acceptance_criteria": [
+        "AC-P15-01",
+        "AC-P15-02",
+        "AC-P1-06"
+      ]
+    },
+    {
+      "id": "M4",
+      "phase": "P2",
+      "title": "Senses/Minds + Science",
+      "status": "open",
+      "description": "Engines 6-7 (the hardest pieces, prototyped in isolation); known-law oracle harness; lossy observation gate, fixed-capacity knowledge graph, generate-and-select search; can be wrong under sparse data.",
+      "acceptance_criteria": [
+        "AC-P2-01",
+        "AC-P2-02",
+        "AC-P2-03",
+        "AC-P2-04",
+        "AC-P2-05",
+        "AC-P2-06",
+        "AC-P2-07",
+        "AC-P2-08",
+        "AC-P2-09",
+        "AC-P2-10",
+        "AC-P2-11",
+        "AC-P2-12"
+      ]
+    },
+    {
+      "id": "M5",
+      "phase": "P3",
+      "title": "Belief / Civilizations / Technology / Knowledge",
+      "status": "open",
+      "description": "Engines 8-11; social-death terms into Life's one mortality field; multi-civ determinism; capability = subgraph x manipulator x resources; road-incomparability antichain; inheritance/myth partition.",
+      "acceptance_criteria": [
+        "AC-P3-01",
+        "AC-P3-02",
+        "AC-P3-03",
+        "AC-P3-04",
+        "AC-P3-05"
+      ]
+    },
+    {
+      "id": "M6",
+      "phase": "P4",
+      "title": "Tellings (pure views)",
+      "status": "open",
+      "description": "Written history + maps + highlight reel; live view; template/grammar prose; verbatim archetype label; re-render byte-identical and split-gated on feed-schema version only.",
+      "acceptance_criteria": [
+        "AC-P4-01",
+        "AC-P4-02",
+        "AC-P4-03",
+        "AC-P4-04"
+      ]
+    },
+    {
+      "id": "M7",
+      "phase": "P5",
+      "title": "Outcome-census calibration + acceptance",
+      "status": "open",
+      "description": "Build-time outcome-census fit over the real gate chain; freeze versioned constants against a frozen seed corpus; standing acceptance test.",
+      "acceptance_criteria": [
+        "AC-P5-01",
+        "AC-P5-02",
+        "AC-P5-03",
+        "AC-P5-04",
+        "AC-P5-05",
+        "AC-P5-06",
+        "AC-P5-07"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "P0-CONST",
+      "milestone": "M1",
+      "title": "ages-constants: versioned constants table + canonical serialization + content fingerprint",
+      "job_to_be_done": "Implement the single versioned constants table (gate bands, lambda values, epsilon_depletion, step-floor, per-epoch N_sub, hysteresis widths, H/K/MAX_NODES/MAX_EDGES/MAX_DERIVED/FIGURE_CAP/N_BINS caps as symbolic provisional values per D-006/D-007) as pure data with no logic and no deps, plus the canonical serialization and the constants-content fingerprint hash over constant VALUES. Provisional numeric values are pinned here and frozen at P5; downstream tasks depend only on the FROZEN shape of ConstantsTable, not the values.",
+      "files_owned": [
+        "crates/constants/src",
+        "crates/constants/Cargo.toml"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-REC",
+        "EX-SEC"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-01"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-NUM-RNG",
+      "milestone": "M1",
+      "title": "ages-numerics: coordinate-addressed RNG + seed->prior quantile expansion",
+      "job_to_be_done": "Implement the stateless counter-hash coordinate RNG against the FROZEN DrawAddr (pinned non-overlapping field widths; sub_step_coord is a sim-time fraction not an ordinal so changing N_sub does not re-index draws): draw_u64, draw_unit via a pinned deterministic conversion, and quantile(prior,u) seed->prior inverse-CDF under pinned libm. No shared mutable stream; adding/removing/reordering a draw must perturb no other address.",
+      "files_owned": [
+        "crates/numerics/src/rng.rs",
+        "crates/numerics/src/quantile.rs",
+        "crates/numerics/src/lib.rs",
+        "crates/numerics/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-CONST"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-NUM"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P0-04"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-NUM-REDUCE",
+      "milestone": "M1",
+      "title": "ages-numerics: canonical N_cells-keyed pairwise-tree reduction + closed-form accumulator + FP-env helper",
+      "job_to_be_done": "Implement canonical_sum as a fixed-shape pairwise (binary) tree whose shape is a pure function of arms.len()/N_cells (NOT Kahan-sequential), with exact integer/fixed-point arm reduction; the closed-form accumulate (A*exp(-lambda*dt) + r_bar*(-expm1(-lambda*dt))/lambda with the versioned series fallback carrying to the lambda=0 limit, NOT Euler); and enter_kernel_fp_env (SETs round-to-nearest-even, debug-asserts FTZ/DAZ off, restores on drop). Serialized after P0-NUM-RNG because both edit crates/numerics/src/lib.rs.",
+      "files_owned": [
+        "crates/numerics/src/reduce.rs",
+        "crates/numerics/src/accumulate.rs",
+        "crates/numerics/src/fpenv.rs"
+      ],
+      "dependencies": [
+        "P0-NUM-RNG",
+        "P0-CONST"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-NUM"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P0-05",
+        "AC-P0-02"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-GRID",
+      "milestone": "M1",
+      "title": "ages-grid: equal-area tessellation + stable cell index + fixed neighbor order + per-cell area",
+      "job_to_be_done": "Implement the FROZEN Grid: Grid::new(n_cells, planet_radius), n_cells(), area(cell) that rescales with planet size, and neighbors(cell) returning a FIXED, stable order at all grid sizes. Equal-area tessellation is the only geography; no resolution below the cell. std-only; depends only on ages-constants, so it runs in parallel with the numerics tasks (disjoint crate).",
+      "files_owned": [
+        "crates/grid/src",
+        "crates/grid/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-CONST"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-NUM",
+        "EX-RUST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-CONSERVE",
+      "milestone": "M1",
+      "title": "ages-conserve: Stock newtype + single pub transfer + assert_closure + admissibility probe",
+      "job_to_be_done": "Implement the FROZEN conservation layer: Stock(f64) with a PRIVATE inner field and only a read-only value() accessor (no pub setter/DerefMut/+= so any other mutation route does not compile, AC-P0-06); the Invariant enum and typed reservoir arms; the single pub transfer paired debit/credit (the ONLY public stock mutator, terminal-sink arms, returns TransferReceipt); assert_closure to epsilon_tol = eps*log2(N_cells)*sum|arms| applied per committed transition that NEVER clamps/rescales (integer path => exact equality); and the admissible() positivity probe that feeds the scheduler without mutating. Uses ages-numerics canonical_sum for the closure check.",
+      "files_owned": [
+        "crates/conserve/src",
+        "crates/conserve/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-NUM-REDUCE",
+        "P0-CONST"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CONS",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P0-02",
+        "AC-P0-06"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-WORLD",
+      "milestone": "M1",
+      "title": "ages-world: Header + WorldState SoA + bounded arenas + Event + StepError",
+      "job_to_be_done": "Implement the FROZEN, single-owner shared schema crate: the schema-versioned Header with its four identity axes plus reproduce_key()/render_key() (split version gate, NF-6); the WorldState per-cell SoA (Vec per scalar field, reservoir cells held as Stock not bare f64) and the bounded-entity arenas (CellArena<LineageSlot,K>, CivCellArena, FixedCap<FigureSlot,FIGURE_CAP>, TraitVec fixed-bin) with int-index refs never pointers (NF-3); and the StepError enum. The WorldState field set is PROVISIONAL (grows per engine in P1, single-owner edits) but its SoA shape and arena discipline are FROZEN. This crate is a collision hazard: single owner.",
+      "files_owned": [
+        "crates/world/src",
+        "crates/world/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-CONSERVE",
+        "P0-GRID",
+        "P0-NUM-RNG",
+        "P0-CONST"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-REC"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P0-01",
+        "AC-P0-06"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-SCHED",
+      "milestone": "M1",
+      "title": "ages-schedule: epoch classifier + hysteresis + step policy + intra-macro-step nesting + coupling-CFL",
+      "job_to_be_done": "Implement the FROZEN scheduler as a pure fn of committed state + constants: the EpochClass enum; classify() with hysteresis (incl. outer/pre-shrink band) preventing chatter; plan_step() producing dt_macro/n_sub/epoch and shrinking dt for positivity, the rDt ceiling, integrated-mortality, and the coupling-CFL ceiling; and the exact intra-macro-step nesting (slow once at macro-start incl. Geology deep-volatile; then N_sub fine sub-steps firing intermediate then fast in canonical order under read-old/write-new). Thresholds are PROVISIONAL constants; the interface is FROZEN. Positivity is the scheduler's job, never the conservation assertion's.",
+      "files_owned": [
+        "crates/schedule/src",
+        "crates/schedule/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-WORLD",
+        "P0-CONSERVE",
+        "P0-CONST"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-SCHED"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-03"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "F3: add From<EpochClass> for world::CommittedEpochClass (exhaustive match, no wildcard)."
+    },
+    {
+      "id": "P0-RECORD",
+      "milestone": "M1",
+      "title": "ages-record: Event/keyframe value + record-header projection",
+      "job_to_be_done": "Implement the FROZEN in-memory Event enum (Keyframe carrying committed render-state incl. committed epoch class but EXCLUDING scheduler/pending-integration state => re-render only; Beat carrying the core-emitted archetype label field; PromotionDeferred; Diagnostic; RunEnd; RunAborted(AbortCause)) and the record Header projection (engine 12's value type), sparse by construction (NF-4) with NO I/O. Payload layout is PROVISIONAL; the value boundary is FROZEN. Depends on ages-world for Header/Invariant types; parallel-safe with the scheduler (disjoint crate).",
+      "files_owned": [
+        "crates/record/src",
+        "crates/record/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-WORLD"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-REC"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-07"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-ENGINE-HOST",
+      "milestone": "M1",
+      "title": "ages-engine: pure step() kernel host + Engine trait",
+      "job_to_be_done": "Implement the FROZEN pure kernel host: the Engine trait (const ID 1..=12, const RATE, advance(prev:&, next:&mut, arms:&mut, sched, evs:&mut) -> Result<(),StepError>, never panics) and the step(prev,schedule) -> Result<(WorldState,Vec<Event>),StepError> kernel that drives the fixed engine order under read-old &/write-new &mut, calling enter_kernel_fp_env at entry, moving quantity only via transfer, drawing only via DrawAddr. No I/O, no logging, no clock, no global mutable state (NF-7).",
+      "files_owned": [
+        "crates/engine/src",
+        "crates/engine/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-WORLD",
+        "P0-SCHED",
+        "P0-CONSERVE",
+        "P0-NUM-REDUCE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-SCHED"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P0-01"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "D-011 BLOCKING: encapsulate WorldState reservoir arrays; transfer-only access."
+    },
+    {
+      "id": "P0-ENGINE-PLACEHOLDER",
+      "milestone": "M1",
+      "title": "ages-engines: placeholder paired-flux engine",
+      "job_to_be_done": "Implement the placeholder Engine impl that moves a quantity by a single paired flux (one transfer per committed transition) so the substrate can be exercised end-to-end. It reads prev-committed via &, writes its owned disjoint next arrays via &mut, draws via DrawAddr, emits an Event, and never panics. This is the engine the P0 sub-smoke runs twice for byte-identity + closure.",
+      "files_owned": [
+        "crates/engines/src",
+        "crates/engines/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-ENGINE-HOST"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-CONS"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P0-02"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-CLASSIFIER",
+      "milestone": "M1",
+      "title": "ages-classifier: trivial record -> outcome-class reader",
+      "job_to_be_done": "Implement the trivial pure record -> outcome-class classifier (dead/frozen/boiled/microbial) that reads the committed record value only; no FP-chaos exposure, no model-side reads. Depends on ages-record + ages-world; parallel-safe with the placeholder engine (disjoint crate, both depend only on already-frozen modules).",
+      "files_owned": [
+        "crates/classifier/src",
+        "crates/classifier/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-RECORD",
+        "P0-WORLD"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-07"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-EDGE",
+      "milestone": "M1",
+      "title": "ages-edge: NDJSON feed writer + catch_unwind boundary + FP-owning kernel thread spawn",
+      "job_to_be_done": "Implement the ONLY I/O crate: the FeedWriter (write_header leading, write_event in emit order) emitting normative NDJSON (one JSON object per newline-terminated UTF-8 line) via serde_json; the live-feed and on-disk record as ONE shared projection function (no dual-write); the catch_unwind boundary (panic -> RunAborted(PanicUnwind), best-effort flush); and the dedicated FP-owning kernel-thread spawn (per-thread MXCSR), with backpressure here not in the kernel. Adds the first edge-level external dep (serde_json) routed through this crate's own Cargo.toml only.",
+      "files_owned": [
+        "crates/edge/src",
+        "crates/edge/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-RECORD",
+        "P0-WORLD",
+        "P0-ENGINE-HOST"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-SEC",
+        "EX-NUM"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P0-07",
+        "AC-P0-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-CLI",
+      "milestone": "M1",
+      "title": "ages-cli: run / reproduce skeleton (single binary)",
+      "job_to_be_done": "Implement the single binary `ages run --seed [--cells] [--out]` that expands the seed/constants into a Header + initial WorldState, runs the placeholder engine under the scheduler via the edge's FP-owning thread, and persists NDJSON; plus the reproduce path gating on the full header (reproduce_key). `ages render` re-render is a thin stub here (matured in P4). Confirm OQ-1 subcommand naming. Depends on edge + engine + engines + classifier.",
+      "files_owned": [
+        "crates/cli/src",
+        "crates/cli/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-EDGE",
+        "P0-ENGINE-PLACEHOLDER",
+        "P0-CLASSIFIER"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-REC",
+        "EX-SEC"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P0-01",
+        "AC-P0-07"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-HARNESS-GOLDEN",
+      "milestone": "M1",
+      "title": "harness/determinism: golden-seed byte-identity",
+      "job_to_be_done": "Build the determinism harness arm that runs the placeholder sub-smoke twice on the same build and asserts byte-identical state and NDJSON record (AC-P0-01). This is the substrate gate; depends on the full run path (cli/edge/engine/engines).",
+      "files_owned": [
+        "harness/determinism/golden_seed.rs",
+        "harness/determinism/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-CLI"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TEST",
+        "EX-NUM"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-01"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-HARNESS-RNG-INDEP",
+      "milestone": "M1",
+      "title": "harness/determinism: coordinate-RNG perturbation independence",
+      "job_to_be_done": "Build the harness arm that inserts/removes/reorders a dummy draw in the placeholder engine and asserts no other draw changes (coordinate-RNG perturbation independence, AC-P0-04). Exercises ages-numerics DrawAddr + the placeholder engine; disjoint file from the golden-seed arm so it runs in parallel.",
+      "files_owned": [
+        "harness/determinism/rng_independence.rs"
+      ],
+      "dependencies": [
+        "P0-ENGINE-PLACEHOLDER",
+        "P0-NUM-RNG"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TEST",
+        "EX-NUM"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-04"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-HARNESS-THREADCOUNT",
+      "milestone": "M1",
+      "title": "harness/determinism: thread-count invariance",
+      "job_to_be_done": "Build the harness arm that runs the same seed at 1, 2, N threads and asserts byte-identical record, with parallel reductions reconstructing the fixed N_cells-keyed pairwise-tree shape (or exact integer sum) under the header-recorded partition count (NOT detected CPU count) (AC-P0-05). Exercises canonical_sum + the run path; disjoint file from the other determinism arms.",
+      "files_owned": [
+        "harness/determinism/thread_count.rs"
+      ],
+      "dependencies": [
+        "P0-CLI",
+        "P0-NUM-REDUCE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TEST",
+        "EX-NUM"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-HARNESS-CONSERVE",
+      "milestone": "M1",
+      "title": "harness/conservation: closure + positivity-admissibility stress suite",
+      "job_to_be_done": "Build the conservation harness: assert the closure tolerance passes on the placeholder paired fluxes (residual <= epsilon_tol; integer path => exact, AC-P0-02), and stand up the positivity-admissibility stress scaffolding that proves admissible() drives a scheduler step-shrink rather than letting any arm go negative (P0 seeds for the AC-P1-02 family). Exercises ages-conserve + ages-schedule + the placeholder engine.",
+      "files_owned": [
+        "harness/conservation/src",
+        "harness/conservation/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-ENGINE-PLACEHOLDER",
+        "P0-CONSERVE",
+        "P0-SCHED"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CONS",
+        "EX-TEST",
+        "EX-SCHED"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-02"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P0-HARNESS-SCHEDULE",
+      "milestone": "M1",
+      "title": "harness/multirate: reproducible schedule + epoch-classifier hysteresis + coarse==fine seed",
+      "job_to_be_done": "Build the scheduler/multi-rate harness arm: from a synthetic state trace assert the step-size policy + epoch classifier produce a reproducible schedule and that hysteresis prevents chatter on a marginal trace (AC-P0-03), and stand up the multi-rate coarse==fine scaffolding (quiescent near-linear span coarse matches fine; active/tipping span refuses coarse) as the P0 seed for the AC-MR family. Exercises ages-schedule + the accumulator; disjoint crate from the conservation harness.",
+      "files_owned": [
+        "harness/multirate/src",
+        "harness/multirate/Cargo.toml"
+      ],
+      "dependencies": [
+        "P0-SCHED",
+        "P0-NUM-REDUCE",
+        "P0-WORLD"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-SCHED",
+        "EX-TEST",
+        "EX-NUM"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P0-03"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M2-PLACEHOLDER",
+      "milestone": "M2",
+      "title": "P1 lower-half world engines (placeholder \u2014 refine when M2 opens)",
+      "job_to_be_done": "Coarse placeholder for P1: implement engines 1-5 (Star, Interior, Climate, Geology, Life) and the seven-arm multi-rate harness against the FROZEN P0 contracts. To be decomposed into a dependency-ordered task graph when M2 opens.",
+      "files_owned": [
+        "crates/engines/src"
+      ],
+      "dependencies": [
+        "P0-CLI"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-ASTRO",
+        "EX-GEO",
+        "EX-CLIM",
+        "EX-CHEM",
+        "EX-BIO",
+        "EX-SCHED",
+        "EX-CONS",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-01",
+        "AC-P1-02",
+        "AC-P1-03",
+        "AC-P1-04",
+        "AC-P1-05"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "M3-PLACEHOLDER",
+      "milestone": "M3",
+      "title": "P1.5 parallel feasibility track (placeholder \u2014 refine when M3 opens)",
+      "job_to_be_done": "Coarse placeholder for P1.5: reduced grid + real P1 engines + crude P2/P3 stubs + abstract late-gate stand-ins; produce the constraint-vs-DoF feasibility ledger and prove the feasible region non-empty on the full constraint vector. To be decomposed when M3 opens.",
+      "files_owned": [
+        "harness/oracle/src"
+      ],
+      "dependencies": [
+        "M2-PLACEHOLDER"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P15-01",
+        "AC-P15-02",
+        "AC-P1-06"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "M4-PLACEHOLDER",
+      "milestone": "M4",
+      "title": "P2 Senses/Minds + Science (placeholder \u2014 refine when M4 opens)",
+      "job_to_be_done": "Coarse placeholder for P2: engines 6-7 prototyped in isolation, the known-law oracle harness, the lossy observation gate and fixed-capacity knowledge graph. To be decomposed when M4 opens.",
+      "files_owned": [
+        "crates/engines/src",
+        "harness/oracle/src"
+      ],
+      "dependencies": [
+        "M3-PLACEHOLDER"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-COG",
+        "EX-EPI",
+        "EX-TEST",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P2-01",
+        "AC-P2-04",
+        "AC-P2-06",
+        "AC-P2-11"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "M5-PLACEHOLDER",
+      "milestone": "M5",
+      "title": "P3 Belief / Civilizations / Technology / Knowledge (placeholder \u2014 refine when M5 opens)",
+      "job_to_be_done": "Coarse placeholder for P3: engines 8-11 with social-death terms into Life's one mortality field, multi-civ determinism, capability coincidence, road-incomparability antichain, inheritance/myth partition. To be decomposed when M5 opens.",
+      "files_owned": [
+        "crates/engines/src"
+      ],
+      "dependencies": [
+        "M4-PLACEHOLDER"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-ANTH",
+        "EX-POL",
+        "EX-TECH",
+        "EX-CONS",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P3-01",
+        "AC-P3-02",
+        "AC-P3-03",
+        "AC-P3-04",
+        "AC-P3-05"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "M6-PLACEHOLDER",
+      "milestone": "M6",
+      "title": "P4 Tellings (placeholder \u2014 refine when M6 opens)",
+      "job_to_be_done": "Coarse placeholder for P4: written history + maps + highlight reel, live view, template/grammar prose, verbatim archetype label, byte-identical re-render split-gated on feed-schema version only. To be decomposed when M6 opens.",
+      "files_owned": [
+        "crates/cli/src"
+      ],
+      "dependencies": [
+        "M5-PLACEHOLDER"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-TUI",
+        "EX-REC",
+        "EX-SEC"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P4-01",
+        "AC-P4-02",
+        "AC-P4-03",
+        "AC-P4-04"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "M7-PLACEHOLDER",
+      "milestone": "M7",
+      "title": "P5 Outcome-census calibration + acceptance (placeholder \u2014 refine when M7 opens)",
+      "job_to_be_done": "Coarse placeholder for P5: build-time outcome-census fit over the real gate chain, freeze versioned constants against a frozen seed corpus, standing acceptance test. To be decomposed when M7 opens.",
+      "files_owned": [
+        "harness/oracle/src",
+        "crates/constants/src"
+      ],
+      "dependencies": [
+        "M6-PLACEHOLDER"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P5-01",
+        "AC-P5-02",
+        "AC-P5-03",
+        "AC-P5-04",
+        "AC-P5-05",
+        "AC-P5-06",
+        "AC-P5-07"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    }
+  ]
+}

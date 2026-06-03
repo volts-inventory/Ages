@@ -1,0 +1,525 @@
+# REVIEW — append-only critic ledger
+
+Each wave's critic findings + resolution (fixed | dismissed-with-rationale). Objective tool-gate
+results are recorded in PROGRESS.md; this file is the MODEL-CRITIC ledger.
+
+## M1 / Wave 0 — P0-CONST (`ages-constants`)
+Objective gates (orchestrator-verified): build ✓ · clippy -D warnings (exit 0) ✓ · fmt --check
+(exit 0) ✓ · 15 unit tests pass ✓ · coverage 100% line/region/fn ✓ · cargo deny ok ✓.
+Critic (fresh; EX-RUST/EX-REC/EX-SEC + code review): verdict CLEAN — no BLOCKER/MAJOR. Findings:
+- **F1 [MINOR]** `fnv1a_64` was `pub`, widening the cross-cutting crate's API beyond the contract
+  (consumers call the `ConstantsTable::constants_content_fingerprint` method). → **FIXED**: made
+  module-private `fn fnv1a_64`; tests (same module) still pass; gates re-green.
+- **F2 [MINOR]** `CURRENT_SCHEMA_VERSION` doc did not warn that changing `N_EPOCHS`/`N_GATE_BANDS`
+  silently changes the `canonical_bytes` layout with no compiler signal. → **FIXED**: expanded the
+  doc comment to mandate a version bump on array-length changes.
+- **F3 [NIT]** LEARNINGS L09 said "158 bytes"; actual canonical length is 222. → **FIXED** in L09.
+Round outcome: **CLEAN** (all findings MINOR/NIT, resolved inline per DECISIONS D-009; deterministic
+gates re-verified green). P0-CONST accepted → done.
+
+## M1 / Wave 1 — P0-NUM-RNG (`ages-numerics`)
+Objective gates (orchestrator-verified): build ✓ · clippy -D warnings ✓ · fmt ✓ · 23 tests ✓ ·
+coverage 99.73% ✓. Critic (fresh, EX-NUM) round 1 — verified determinism/packing/hash-quality sound;
+findings:
+- **F1 [MAJOR]** `quantile.rs into_half_open`: `hi == +0.0` → predecessor `from_bits(0u64-1)` = **NaN**,
+  reachable via `UniformRange{lo:-tiny, hi:0.0}` at clamped u≈1 → returns NaN (breaks total/in-support
+  contract NF-7). → **fix dispatched** (fresh Debugger): use sign-aware `next_down()`/NaN-safe
+  predecessor clamped to ≥ lo; add regression tests (hi==0.0, hi<0).
+- **F2 [MINOR]** same `into_half_open`: for `hi < 0` the nudge steps AWAY from zero (overshoots the
+  true largest-below-hi) — latent monotonicity hazard; same root-cause fix.
+- **F3 [MINOR]** `rng.rs` doc: `MIX_A/MIX_B` are MurmurHash3 `fmix64` constants, mislabeled
+  "SplitMix64". → fix doc (determinism/quality unaffected).
+- **F4 [NIT]** `draw_u64` doc says "five lanes"; loop processes four (ceil(31/8)). → fix doc.
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh Debugger fixed root cause via `hi.next_down()`
+(NaN-safe, sign-correct, libm-free) + 4 regression tests (hi==+0.0, hi<0, lo==hi, u-near-1 sweeps);
+doc relabeled MurmurHash3 fmix64; lane count corrected. Gates re-green: 27 tests, **100% coverage**.
+**Round 2 (fresh critic, EX-NUM): NO FINDINGS — CLEAN, fix confirmed.** → **P0-NUM-RNG accepted**.
+
+## M1 / Wave 1 — P0-GRID (`ages-grid`)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 17 tests ✓ · coverage 99.08% ✓.
+Critic (fresh, EX-NUM/EX-RUST) round 1 — verified R²/equal-area/neighbor-determinism sound; findings:
+- **F1 [MAJOR]** `build_topology` wrap (n_lon==2, hits at n=4): west `(s+n_lon-1)%n_lon` and east
+  `(s+1)%n_lon` resolve to the SAME cell → **duplicate neighbors** (violates no-dup invariant for
+  arbitrary N; test_sizes omitted n=4). → **fix dispatched**: only emit east when n_lon≥3; add n=4 to
+  test sizes. (Symmetry/in-range/non-isolation hold; downstream determinism unaffected → MAJOR not BLOCKER.)
+- **F2 [MINOR]** module doc says "only transcendental is `acos`" but code uses `sqrt` (band sizing
+  only, never in area path). → fix doc.
+- **F3 [NIT]** area-spread comments/L10 assert ±25% but scheme is near-exact equal-area (ratio≈1.0). 
+- **F4 [NIT]** `n_cells > u32::MAX` saturates → ~17GB `Vec::with_capacity` (process abort, not catchable). → cheap upper clamp.
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh Debugger fixed the dup (east-push guarded
+n_lon≥3, order unchanged) AND found+fixed a 2nd MAJOR in gating: `push_overlap` was O(N·√N) →
+64M clamp hung; rewritten to O(overlap) via a direct candidate window (64M now 7.7s), MAX_CELLS=64M
+clamp added; +n=4/5/6 test coverage. Gates re-green: 19 tests, 98.86% cov.
+**Round 2 (fresh critic, EX-NUM/EX-RUST): NO FINDINGS — CLEAN.** Verified the perf rewrite is
+topology-identical (set + W→E order byte-identical, proven exhaustively over 4.02M band-pair cases),
+duplicate fix sound, clamp tractable, determinism preserved. → **P0-GRID accepted**.
+
+### Wave 1 outcome: CLEAN — both P0-NUM-RNG and P0-GRID accepted (each round-2 clean). 3 real MAJORs
+caught+fixed by fresh fixers this wave (quantile NaN, grid dup-neighbors, grid O(N√N) hang).
+
+## M1 / Wave 2 — P0-NUM-REDUCE (`ages-numerics`: reduce/accumulate/fpenv)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 52 tests ✓ · coverage 99.30% ✓.
+Critic (fresh, EX-NUM) round 1 — accumulator + MXCSR unsafe verified SOUND; findings:
+- **F1 [BLOCKER]** `canonical_combine` is NOT partition-shape-invariant for non-power-of-two `parts`:
+  it recurses on piece count (`div_ceil(2)`) instead of the index-range midpoint the monolithic tree
+  uses → byte divergence (4774/45150 (N,parts) brute-forced; witness N=13,parts=12 → 1 ULP). Breaks
+  AC-P0-05/AC-P0-01 for any non-power-of-2 `reduction_partition_count` (a free header u32). L13's fix
+  was incomplete (top-level odd case only); existing test passed by luck. → **fresh Debugger dispatched**
+  with the critic's verified fix (mirror index-midpoint via boundary vector; 0 divergence over 80,200).
+- **F2 [MINOR]** `canonical_combine(&[f64])` signature can't express the correct combine (needs the
+  bounds) → folded into the F1 fix (signature change; only partitioned callers use it, none built yet).
+- **F3 [MINOR]** `canonical_sum_int` `saturating_add` could mask an overflow that should fail the run
+  (unreachable for i64 arms into i128) → document the provable bound or return Result.
+- **F4 [NIT]** `accumulate::abs_subtree` duplicates the monolithic tree-shape logic → optionally share.
+Round 1 outcome: **NOT CLEAN** (1 BLOCKER) → fresh Debugger; fresh re-critic to follow. (Note: committed
+checkpoint 2e0cb19 is safe at the default partition_count=8 [power of 2] but carries the latent BLOCKER.)
+Round 2 (fresh Debugger fixed F1 via index-midpoint+boundary-vector — partition-invariance now PROVEN
+bit-identical for all N; also fixed an empty-span infinite-recursion). Fresh round-2 critic:
+- F1 partition-invariance: **CONFIRMED FIXED** (analytic proof + 0 to_bits divergence over N=0..500×all parts + random to 200k).
+- **F5 [BLOCKER, NEW — introduced by the rewrite]** `canonical_combine` still infinitely recurses
+  (stack overflow) on a **length-matching non-monotonic** `bounds` vector: `find` can return `s==plo`
+  (no progress) so the right child == parent. Reproducer `canonical_combine(&[1,2,3],&[3,7,4,5])`.
+  Masked because `combine_malformed_bounds_is_total` only fed length-MISMATCHED bounds (all routed to
+  the well-formed fallback). NF-7 (kernel must be total for ANY input). → **fresh fixer dispatched**:
+  add `.filter(|&k| k>plo && k<phi)` progress guard (no-op on valid input, verified) + a length-matching
+  malformed-bounds test.
+- F6 [MINOR] `canonical_partitions` doc says "parts+1 boundaries" but realized piece count ≤ parts. → doc fix.
+Round 2 outcome: **NOT CLEAN** (1 new BLOCKER) → fresh fixer; re-critic to follow.
+Round 3 (fresh fixer added the progress-filter AND found+fixed a 2nd totality hole — subtract-overflow
+panic on descending bounds, fixed via `saturating_sub`; +malformed-bounds totality test, 55 tests).
+**Round 3 critic (fresh, EX-NUM): NO FINDINGS — CLEAN.** Proved `combine` total for ALL inputs
+(no OOB / termination bounded by span / no usize-add overflow even at usize::MAX bounds) and both guards
+provably no-ops on valid input (partition-invariance bit-identity intact). → **P0-NUM-REDUCE accepted**.
+
+### Wave 2 outcome: CLEAN — P0-NUM-REDUCE accepted after 3 critic rounds. Defects caught+fixed by fresh
+critics/fixers on this single determinism-foundation primitive: partition-invariance BLOCKER (1-ULP at
+non-pow2 parts), infinite-recursion BLOCKER, subtract-overflow totality hole. canonical_sum is now
+proven byte-identical across partitions for all N and total for all inputs.
+
+## M1 / Wave 3 — P0-CONSERVE (`ages-conserve`)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 32 unit + 5 doctests ✓ · coverage 99.54% ✓.
+Critic (fresh, EX-CONS/EX-RUST) round 1 — transfer paired-exactness, assert_closure read-only/ε_tol,
+admissibility, and the no-alternate-mutation-route analysis all verified SOUND. Findings:
+- **F1 [MAJOR]** `testonly_stock`/`testonly_stock_int` are `#[doc(hidden)] pub fn` (NOT cfg-gated) →
+  public off-book Stock creation in the shipped API (verified callable from an external crate);
+  undermines AC-P0-06. Trap: naive `#[cfg(test)]` makes the 5 compile_fail doctests VACUOUS (they'd
+  fail at unresolved-name, not the private-field reason). → **fresh fixer dispatched**: gate testonly
+  behind a non-default `testonly` feature (+test) AND rework the AC-P0-06 proof to be non-vacuous
+  without a public backdoor.
+- **F2 [MINOR]** `transfer_int` rejects negative `i64` via `ConserveError::NonFiniteAmount` (category
+  error — i64 is always finite). → add `NegativeAmount`/`InvalidAmount`.
+- **F3 [NIT]** `testonly_stock` doc overclaims "AC-P0-06 intact" (it's an off-book creation route).
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh fixer gated `testonly_*` + the cascaded
+`Stock::seed`/`StockInt::seed` behind a non-default `testonly` feature (shipped API now has NO
+create/mutate route but `transfer`); reworked AC-P0-06 proof = 6 construction-impossibility
+doctests (std-only) + feature-gated trybuild harness (4 mutation-route ui cases, captured `.stderr`
+E0616/E0368/E0614/E0599). MINOR `NegativeAmount` + NIT doc done. Gates green: default + `--features
+testonly` + `--workspace` + deny.
+**Round 2 (fresh critic, EX-CONS/EX-RUST): NO FINDINGS — CLEAN, fix confirmed** (off-book route gone
+from shipped API; proof non-vacuous on both paths; no regression; trybuild stderr-drift noted NIT).
+→ **P0-CONSERVE accepted.**
+
+### Wave 3 outcome: CLEAN — P0-CONSERVE accepted (2 critic rounds). The single trusted `transfer`
+mutator + read-only `assert_closure` + type-enforced "no off-book create/mutate except transfer"
+(AC-P0-06) now genuinely hold, proven non-vacuously. **Foundation tier (constants/numerics/grid/
+conserve) COMPLETE.**
+
+## M1 / Wave 4 — P0-WORLD (`ages-world`)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 28 unit + 3 compile_fail doctests ✓ ·
+coverage 99.20% ✓ · workspace green ✓. Critic (fresh, EX-RUST/EX-REC): split version gate,
+`build_platform_fp` per-build determinism, type-enforced bounded-growth arenas, Event/Keyframe (no
+scheduler-state leak), StepError, no-unsafe/no-panic all verified CLEAN. Findings:
+- **F1 [MAJOR]** `ages-world` enables `ages-conserve/testonly` → off-book `testonly_stock` ctor is in
+  the production CLI binary (cargo-tree-confirmed) — re-opens the AC-P0-06 concern. → **cross-crate
+  fix dispatched per D-010**: add production `Stock::genesis`/`StockInt::genesis` to ages-conserve;
+  ages-world drops the testonly dep + uses genesis. (Genesis = world-init baseline, legitimate
+  construction; transfer stays the only mutator; existing no-mutation proofs remain valid.)
+- **F2 [MINOR]** `ages-numerics` is an unused dep in ages-world → remove (D-003 minimal deps).
+- **F3 [MINOR/obs]** `CommittedEpochClass` (world-local mirror of `ages_schedule::EpochClass`, needed
+  to avoid a DAG cycle) has no mechanical sync guard → add `From<EpochClass> for CommittedEpochClass`
+  with an exhaustive (no-wildcard) match IN `ages-schedule` (dep direction allows it). **Routed to the
+  P0-SCHED task** (Wave 5).
+- **F4 [NIT]** stale `seed_zero_stock` doc → update to reference D-010 (replaced by the genesis fix).
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh fixer (F1/F2/F4; F3 → P0-SCHED); re-critic to follow.
+Round 2 (fresh cross-crate fixer applied D-010: `ages-conserve::Stock::genesis`/`StockInt::genesis`
+production ctors; `ages-world` dropped the `testonly` feature + unused `ages-numerics` dep, seeds via
+`genesis(0.0)`). **Round-2 critic (fresh, EX-CONS/EX-RUST): NO BLOCKING FINDINGS — fix confirmed**
+(`cargo tree -p ages-cli | grep testonly` EMPTY; genesis opens no mutation/injection route; AC-P0-06
+construction-impossibility doctests + trybuild mutation proofs intact; all gates green). Plus:
+- **F5 [MINOR, pre-existing]** `WorldState` reservoir arrays are `pub Vec<Stock>` (Stock: Copy) →
+  off-book cell index-assignment is possible at the array level (build-plan §1.1 guarantee only
+  conventional there). NOT a D-010 regression, NOT an AC-P0-06 (Stock-type) breach. → **DECISIONS
+  D-011: blocking acceptance requirement for P0-ENGINE-HOST** (encapsulate reservoir arrays;
+  transfer-mediated access only).
+### Wave 4 outcome: CLEAN (no blocking findings) — **P0-WORLD accepted.** D-010 testonly-leak closed;
+F3 (epoch-mirror guard) → P0-SCHED; F5 (reservoir encapsulation) → P0-ENGINE-HOST via D-011.
+
+## M1 / Wave 5 — P0-RECORD (`ages-record`)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 18 tests ✓ · coverage 98.7% ✓.
+Critic (fresh, EX-REC): **no BLOCKER/MAJOR** — emission deterministic/byte-stable, keyframes
+sub-linear + re-render-only (no scheduler-state leak), archetype label verbatim, split gate keys on
+render_key only, Event reused not redefined. Findings:
+- **F1 [MINOR]** `Schema(_) → AbortCause::PanicUnwind` mislabels a clean version-rejection as a crash.
+  → **DISMISSED for P0 with rationale** (critic: "acceptable to keep for P0; AbortCause is FROZEN with
+  no schema variant"). TRACKED follow-up: add `AbortCause::SchemaMismatch` to `ages-world` and repoint
+  the mapping when ages-world is next amended (e.g. the D-011 engine-host edit).
+- **F2 [NIT]** `keyframe_due` evaluated twice (capacity hint + guard) → **FIXED inline** (hoisted to one
+  `let due`).
+- **F3 [NIT]** `emit_run_end`/`emit_run_aborted` take unused `&self` → **DISMISSED** (API uniformity per critic).
+- **F4 [NIT]** "macro macro-steps" doc typo → **FIXED inline**.
+Round outcome: **CLEAN** (no BLOCKER/MAJOR; NITs fixed inline / MINOR dismissed-with-rationale per
+D-009; gates re-green) → **P0-RECORD accepted.**
+
+## M1 / Wave 5 — P0-SCHED (`ages-schedule`) [recovered from a stalled agent]
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 36 tests ✓ · coverage 98.69% ✓ · workspace ✓.
+Critic (fresh, EX-SCHED/EX-RUST): LOGIC verified CLEAN — anti-chatter hysteresis (no chatter on the
+marginal trace, AC-P0-03 headline), plan_step shrink/landing, the intra-macro-step nesting (§1.3, with
+intermediates per-fine-sub-step), the From<EpochClass> exhaustive-NO-wildcard guard (F3), determinism,
+no-panic all confirmed. Findings:
+- **F1 [MAJOR — doc/scope, NOT logic]** docs claimed the SPEC's "outer/pre-shrink band" (wider early
+  stiff-crossing detection) is implemented; only anti-chatter hysteresis is. → **resolved inline**:
+  docs corrected to not overclaim; outer band **DEFERRED to P1** (D-012; nothing to pre-detect in P0,
+  needs real tipping bands + a constants field; AC-P0-03 met by anti-chatter hysteresis + boundary_dt).
+- **F2 [MINOR]** positivity shrink (`WouldGoNegative`) over-shrinks (halves) instead of landing exactly
+  on 0 — conserve predicate lacks `current`/`rate`. Safe (never overshoots negative). → doc softened;
+  exact-landing API enhancement = tracked follow-up (D-012).
+- **F3 [NIT]** redundant `.min(dt)` → **DISMISSED** (removing it risks a clippy `assign_op_pattern`
+  rewrite that changes FP order → determinism hazard; harmless defensive code).
+- **F4 [NIT]** Civilizational-demotion loses "active" hysteresis memory (inert in P0, activity≡0) → noted for P1.
+Round outcome: **CLEAN** (MAJOR was a non-logic-bearing doc/scope correction resolved inline per D-009;
+LOGIC critic-verified; gates re-green) → **P0-SCHED accepted.**
+### Wave 5 outcome: CLEAN — P0-RECORD + P0-SCHED accepted. Foundation + shared-schema + scheduler/record
+substrate done (8/18 P0). Workspace compiles WHOLE.
+
+## M1 / Wave 6 — P0-ENGINE-HOST (`ages-engine` + D-011 `ages-world`) — ROUND 1: REJECT
+Objective gates (orchestrator-verified): build ✓ · clippy -D warnings ✓ · fmt ✓ · tests ✓
+(engine 11, world 28 + 1 trybuild compile_fail, schedule 36, workspace all pass). Checkpointed green
+at `3539abc` (critic-review-in-flight) for durability.
+Critic (fresh, adversarial — attacked the detach/attach design + D-011 watertightness):
+- **B1 [BLOCKER]** D-011 NOT met. The impl encapsulated `WorldState.nutrient` (private field; old
+  `nutrient[i]=nutrient[j]` route now fails to compile — trybuild proven) but **reopened an equivalent
+  off-book hole through the PUBLIC `detach_nutrient`/`attach_nutrient`/`NutrientCells` surface**: the
+  critic PROVED (compiling, public-API-only) that an engine holding `&mut WorldState next` can
+  `next.attach_nutrient(forged.detach_nutrient())` — a per-cell off-book replacement with NO `transfer`
+  touching next's cells — and that a sum-neutral redistribution passes the global-sum `assert_closure`
+  SILENTLY. Cross-world `y.attach_nutrient(x.detach_nutrient())` also compiles. Encapsulation moved the
+  hole from a pub field to a pub method pair. → fresh fixer (logic-bearing, D-009): move `Reservoirs`
+  into `ages-world` (private ctor; only `transfer_cells` + reads), add a scoped
+  `WorldState::with_reservoirs(|next, arms| ...)` accessor that detaches/reattaches internally so an
+  engine can neither name `NutrientCells` nor attach a foreign token; make detach/attach non-public;
+  add trybuild regression tests locking the forged-token/cross-world routes out.
+- **M1 [MAJOR]** `attach_nutrient` accepts a token whose len ≠ `self.n_cells` → SoA invariant
+  (`nutrient().len()==n_cells`) corruptible. → dissolves under the scoped-accessor redesign (same-length
+  round-trip by construction); guard + invariant test required.
+- **Mi1 [MINOR]** `EngineSet::register` never rejects duplicate IDs or IDs outside the frozen 1..=12;
+  duplicates then fire in registration order (determinism footgun). → `register` returns a Result;
+  reject dup/out-of-range; document uniqueness+range.
+- **Mi2 [MINOR]** the "read committed nutrient via `prev`/`arms`, never `next.nutrient()` mid-advance"
+  rule (next.nutrient() is empty while detached) is unwritten. → document on `Engine::advance`.
+- **N1 [NIT]** stale doc ref to nonexistent `ReservoirArm::transfer`. → fix reference.
+Verified CLEAN by critic (preserve, do not regress): Err-path reattach, byte-identical determinism,
+sort-by-ID firing independent of registration order, firing order == `MacroStepPlan::firing_order`,
+frozen `step`/`Engine` signatures, closure wiring + `Invariant::Phosphorus` choice, NF-7 purity,
+`transfer_in_slice` totality, `NutrientCells` not Clone/Copy.
+Round outcome: **REJECT** (B1 blocks acceptance) → fresh fixer dispatched; fresh re-critic to follow.
+
+### Wave 6 P0-ENGINE-HOST — ROUND 2 (re-critic of B1 fix): REJECT (B1-RESIDUAL)
+Fix verified: `nutrient` encapsulation now genuinely watertight — `Reservoirs` moved into ages-world
+(private fields/ctor, only `transfer_cells` + reads), `WorldState::with_reservoirs` scoped accessor,
+detach/attach + `NutrientCells` removed; 4 trybuild fixtures fail for the right codes
+(E0616 x2, E0451, E0599 x2). M1 (round-trip len invariant + Err-path reattach), Mi1 (register Result,
+sort-by-ID, cfg(test) from_slots), Mi2 (read-rule documented), N1 — ALL confirmed resolved. No
+determinism/purity/frozen-contract regression. Gates green (engine 15, world 30 + compile_fail).
+- **B1-RESIDUAL [BLOCKER]** D-011 only HALF closed. D-011 (lines 113-115) names TWO conserved reservoirs;
+  the fix encapsulated only `nutrient`. `LineageSlot.population: pub Stock` (reached via `pub biosphere`
+  + `CellArena::get_mut`/`set`, `Stock: Copy`, pub `Stock::genesis`) is still off-book-writable — critic
+  PROVED `slot.population = Stock::genesis(999.0)` (fabricate) and `b.population = a.population`
+  (Copy-duplicate) COMPILE, and the kernel closure check reads only `nutrient` so neither is caught.
+  Population is a tracked conserved invariant ("sole death sink"). → fresh fixer (round 3): pull the
+  conserved population Stock OUT of the freely-Copy LineageSlot into its OWN private encapsulated
+  reservoir array (mirror the nutrient pattern), expose movement only via a transfer-mediated route +
+  trybuild proof; AUDIT for any third off-book Stock/StockInt reservoir.
+- **N-DOC [NIT, pre-existing/out-of-scope]** `cargo doc -p ages-world -D warnings` fails on
+  `header.rs::build_platform_fp` → private `BUILD_ID` intra-doc link (Wave-4 P0-WORLD, not the rework).
+  Tracked for the milestone-completion audit; the rework's own files add no broken links.
+Round outcome: **REJECT** (B1-RESIDUAL) → fresh fixer dispatched; fresh re-critic to follow.
+
+### Wave 6 P0-ENGINE-HOST — ROUND 3 (re-critic of B1-RESIDUAL fix): ACCEPT
+Population reservoir pulled out of the freely-Copy `LineageSlot` (now `{traits, trophic}`) into a
+PRIVATE `WorldState.lineage_population: Vec<CellArena<Stock,K>>`; movement only via
+`WorldState::transfer_population((cell,slot),(cell,slot),amt) -> Result<_, PopTransferError>` (paired
+conserve::transfer, total, same-cell + cross-cell split_at_mut, self/OOR guards); crate-private
+`FixedCap::as_mut_slice` bridge; read via `lineage_population()`. Critic INDEPENDENTLY:
+- attacked every off-book write route → ALL fail to compile for the right code (E0609 field-gone,
+  E0616 private array, E0596 read-slice, E0624 private as_mut_slice, E0308 type-mismatch on forged
+  arena, E0451 private Reservoirs ctor) — 7 trybuild fixtures (4 nutrient + 3 population) verified;
+- re-ran its OWN third-reservoir audit: only nutrient + lineage_population + Reservoirs.cells hold
+  Stock and all THREE are private; StockInt unused in world/engine/schedule; figures/knowledge hold
+  only ints → NO third off-book reservoir;
+- verified transfer_population totality/bit-exactness (both orientations, global Σ→0.0 exact, no panic);
+- confirmed NO regression: nutrient encapsulation + Reservoirs/with_reservoirs untouched (engine/lib.rs
+  byte-identical, git-confirmed), frozen step/advance signatures, determinism, EngineSet validation;
+  `classify.rs::committed_aggregates` read-source swap (population now via lineage_population()) is
+  read-only, same canonical_sum shape/order → byte-identical, AC-P0-03 intact (36 schedule tests pass).
+Gates green: build, clippy -D warnings, fmt; 238 tests pass.
+Findings: NO BLOCKER/MAJOR/MINOR. NITs (both cosmetic): (N1) transfer_population checks cell-range
+before from==to self-guard — error-precedence only, both return errors, no double-count → DISMISSED
+(reordering guards in the conservation-critical primitive is logic-adjacent, risk>value, per D-009).
+(N2) committed_aggregates Vec not pre-sized → attempted inline Vec::with_capacity but it provoked a
+clippy redundant-closure churn in the accepted determinism-sensitive crate → DISMISSED, reverted to the
+exact critic-reviewed form (byte-identical to db01f1b). Pre-existing out-of-scope N-DOC (header.rs
+build_platform_fp → private BUILD_ID doc link) tracked for the milestone-completion audit.
+Round outcome: **CLEAN — ACCEPT** (3 fresh-eyes rounds; D-011 fully closed, compile-enforced) →
+**P0-ENGINE-HOST accepted.** M1 now 9/18 done.
+### Wave 6 (cont.): opening P0-CLASSIFIER ∥ P0-HARNESS-SCHEDULE (parallel-safe, disjoint crates).
+
+## M1 / Wave 6 — P0-CLASSIFIER (`ages-classifier`) [parallel with P0-HARNESS-SCHEDULE]
+Crate-scoped gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 13 tests ✓. (Workspace-scoped gates
+deferred — P0-HARNESS-SCHEDULE was concurrently writing harness/multirate; critic + orchestrator used
+`-p ages-classifier` to avoid racing the in-flight tree.)
+Critic (fresh, EX-REC/EX-TEST): pure/total/panic-free; life axis is an EXHAUSTIVE wildcard-free match
+over all 5 CommittedEpochClass (new variant ⇒ compile error); record-only separation exercised (tests
+build Events directly, no WorldState stepping); thermal split honestly DEFERRED to P1 and isolated in
+`classify_lifeless_thermal` (render_state already threaded); edge-record totality covered. Adjudicated
+the two judgment calls as DEFENSIBLE: CatastropheActive⇒Dead (no committed biospheric signal on the
+record in P0; single-keyframe classification is the contract) and classify_record=last-keyframe
+(RunEnd/RunAborted carry no outcome class — the frozen enum has no "aborted" class). Findings:
+- **F1 [MINOR]** module doc over-claimed a STRUCTURAL no-numerics guarantee; it is API-structural only
+  (numerics transitively links via ages-world, but is not callable). → **FIXED inline** (doc reworded:
+  only ages-record dep ⇒ no model/scheduler/kernel/numerics API reachable; link-tree presence noted).
+- **F2 [NIT]** `last_keyframe` is last-by-position == last-by-macro_tick only by emit-order monotonicity.
+  → **FIXED inline** (doc note: ages-record appends keyframes in monotonic macro_tick order).
+Round outcome: **CLEAN** (no BLOCKER/MAJOR; MINOR+NIT doc-only, fixed inline per D-009; crate gates
+re-green) → **P0-CLASSIFIER accepted.** M1 now 10/18 done.
+
+## M1 / Wave 6 — P0-HARNESS-SCHEDULE (`harness/multirate`) [parallel with P0-CLASSIFIER]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 14 tests ✓ · workspace green. Committed green at
+`44bfd3a` (critic-in-flight) for durability.
+Critic (fresh, EX-SCHED/EX-NUM/EX-TEST) ran a VACUOUS-ASSERTION HUNT with fault injection — all headline
+ACs proven load-bearing: (anti-chatter) marginal trace strictly inside the real deadband [0.24,0.26]
+(gate_bands[0].center=0.25, hysteresis_widths[0]=0.01); a raw >center classifier flips ~23x on the same
+trace while the banded one flips 0x; genuine crossing → exactly 2 transitions. (coarse==fine) real
+accumulate/epsilon_tolerance used; injected Euler fine-path caught by 13 orders of magnitude; n_cells=2^16
+NOT gamed (passes even at n_cells=2; actual quiescent gap exactly 0.0). (reproducibility) dt by to_bits().
+(refuse-coarse) real plan_step_with_boundary lands Δt on the boundary, finest n_sub. Honest scope verified:
+only AC-P0-03 + the AC-MR-01 SEED claimed; AC-MR-0a..0f and the deferred outer/pre-shrink band (D-012)
+explicitly disclaimed. Findings (all test-quality polish, no correctness defect):
+- **F1 [MINOR]** reproducibility dt axis is degenerate in P0 (plan_step always returns DT_MACRO_BASE with
+  no flux/coupling world fields); n_sub/epoch axes DO vary. → **FIXED inline** (comment added noting the dt
+  axis is degenerate until P1 adds the shrink-driving fields).
+- **F2 [MINOR]** `quiescent_passes_while_active_refuses` final assert_ne rests on quiescent.agree (belt-
+  and-suspenders restatement of the dedicated tests). → **DISMISSED** (intentional integration check).
+- **F3 [MINOR]** coarse_vs_fine λ/n_cells are hardcoded literals not read from ConstantsTable. → **DISMISSED**
+  (harness inputs are SYNTHETIC; the test is valid for any small quiescent λ — table-reads not required for
+  validity, and per L23 not worth churning an accepted crate).
+- **F4 [NIT]** refuse-coarse `shrank` assertion is a thin integration check. → **DISMISSED** (calls the real
+  policy; low-information but not tautological).
+Round outcome: **CLEAN** (no BLOCKER/MAJOR; one MINOR fixed inline + rest dismissed-with-rationale per D-009;
+crate gates re-green) → **P0-HARNESS-SCHEDULE accepted.**
+### Wave 6 outcome: CLEAN — P0-ENGINE-HOST (3-round D-011 closure) + P0-CLASSIFIER + P0-HARNESS-SCHEDULE
+accepted. M1 now 11/18. The pure step kernel, the conservation-watertight engine↔WorldState interface, the
+outcome classifier, and the scheduler/multi-rate harness are done. Next: P0-ENGINE-PLACEHOLDER (first real
+quantity move through transfer_cells) + remaining harnesses + edge + CLI.
+
+## M1 / Wave 7 — P0-ENGINE-PLACEHOLDER (`ages-engines`) [critical-path spine]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · tests ✓ · 100% line cov. The first real quantity move
+through the watertight D-011 transfer_cells/with_reservoirs path.
+Critic R1 (fresh, adversarial — probe-verified AC-P0-01 bit-identity + AC-P0-02 bit-exact Σ=0 paired
+flux, NF-7 totality on 0/1-cell worlds, the let-_ transfer-error discard swallows nothing real
+[NonFiniteAmount unreachable; only IndexOutOfRange<2cells / impossible SelfTransfer], D-011 honored):
+- **M1 [MINOR]** the second coordinate draw was computed then DISCARDED (`_secondary_draw`) — inert, so
+  it enabled no meaningful AC-P0-04 test through advance's output. → **FIXED (critic option a)**: wire
+  the 2nd draw into the emitted Event::Beat archetype_label via `beat_label()` (cast-free to_le_bytes →
+  u16, pure/deterministic). Both draws now OBSERVABLE in advance's output. Removed the unused fixed-label
+  const; added a perturbation-independence test. Logic-bearing → fresh FOCUSED RE-CRITIC on the delta.
+- **N1 [NIT]** FLUX_SCALE=1.0 multiply-by-one → left (documented scale knob).
+- **N2 [NIT]** module-doc lead-in claimed it reads prev nutrient (it doesn't; flux is RNG-only). → FIXED inline.
+Focused re-critic R2 (fresh, delta-only): M1 genuinely resolved — beat_label pure/total/bit-stable
+(no as-cast, no panic), AC-P0-01 byte-identity + AC-P0-02 conservation UNAFFECTED, frozen advance/BeatKind
+contract intact, no new lint/dead-code. Finding:
+- **M2 [MINOR]** the new test's trailing `assert_eq!(draw_unit(amount_addr), draw_unit(amount_addr))` was
+  tautological filler (pure fn on same address). → **FIXED inline** (replaced with load-bearing
+  `assert_ne!` that the amount coordinate is DISTINCT from both the original and perturbed dummy address —
+  the structural basis of stateless-coordinate-RNG independence; would fail on a coordinate collision).
+Round outcome: **CLEAN** (no BLOCKER/MAJOR; M1 logic fix went through a focused re-critic; M2/N2 test/doc
+fixes inline per D-009; gates re-green) → **P0-ENGINE-PLACEHOLDER accepted.** M1 now 12/18 done.
+
+## M1 / Wave 7b — P0-HARNESS-RNG-INDEP (`harness/determinism/tests/rng_independence.rs`) [∥ EDGE, CONSERVE]
+Crate-scoped gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 7 tests ✓. Integration-test arm (no
+src/lib.rs edit) so it never races the golden/threadcount arms.
+Critic (fresh, EX-TEST/EX-NUM) ran the vacuous-assertion hunt with INJECTION and empirically DEFEATED
+two traps: (1) coordinate-mirror — drifted reconstructed ENGINE_ID 1→2, the `.to_bits()` cross-check
+(committed flux == draw_unit(amount_addr)) FAILED → the harness coordinate is tied to the kernel's REAL
+committed flux, not a vacuous constant; (2) stateful-leak — injected +1e-12 into amount_with_dummy, the
+exact-bits `assert_eq!` FAILED → sub-ULP perturbation is caught. Tree restored byte-exact both times.
+Verified: insert/remove (via step_with + cross-check), reorder (amount-only == dummy-then-amount ==
+amount-then-dummy), perturb-coordinate (dummy's beat label moves, flux unchanged), and a genuine
+stateful-PRNG (LCG) A/B counterexample (coord RNG assert_eq invariant vs LCG assert_ne shifted). All
+observation through the public API (committed nutrient + Event::Beat label). Other tasks' files untouched.
+- **NIT** reorder/contrast use draw_u64 directly (RNG-address level) not through step_with — fine (the
+  kernel makes one draw per address per step; engine-level reorder is covered by the end-to-end test).
+Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-RNG-INDEP accepted.** M1 now 13/18 done.
+
+## M1 / Wave 7b — P0-EDGE (`ages-edge`) [the sole I/O crate]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 18 tests ✓.
+Critic (fresh, EX-REC/EX-SEC/EX-NUM) ran throwaway probes (run-twice byte-diff, panicking kernel,
+mid-stream failing writer, header-fail) — ALL clean:
+- Byte-stream determinism: DTOs are declaration-order structs + an internally-tagged enum (no
+  HashMap/Map); ryu float formatting stable per build; run-twice byte-identical; live-sink vs
+  on-disk-sink is genuinely ONE projection path (no dual-write).
+- Panic/abort net (NF-7): every exit writes a terminal line + best-effort flush — Ok→RunEnd,
+  Err→RunAborted(mapped), panic→catch_unwind→PanicUnwind, join-error→Panicked; nothing propagates
+  past the edge (probe-confirmed).
+- FP-owning thread (AC-P0-05): enter_kernel_fp_env() is the thread's FIRST act, guard held the whole
+  run; SPSC sync_channel FIFO → in-order delivery.
+- Backpressure/deadlock: failing-writer probe returns BrokenPipe with NO hang (dropping rx unblocks
+  the kernel send → EmitClosed value).
+- serde boundary (D-003): serde/serde_json ONLY in crates/edge; cargo tree --edges normal for
+  world/record/numerics/engine all serde-free.
+Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT(a)** abort_cause_of duplicated in edge vs ages_record (drift risk) → **DISMISSED**: both are
+  3-arm EXHAUSTIVE no-wildcard matches over the frozen StepError set, so adding a variant breaks BOTH
+  at COMPILE time — drift is compile-caught, not silent. (record is already an edge dep; reuse is a
+  possible future tidy, not required.)
+- **NIT(b)** JoinHandle detached (not joined) on a write-error path → **DISMISSED** (harmless; dropping
+  rx unblocks the kernel and the caller already receives the io::Error; critic-confirmed no hang).
+Round outcome: **CLEAN — ACCEPT** (NITs dismissed-with-rationale per D-009) → **P0-EDGE accepted.**
+M1 now 14/18 done.
+
+## M1 / Wave 7b — P0-HARNESS-CONSERVE (`harness/conservation`) [∥ EDGE, RNG-INDEP]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 10 tests ✓ · workspace 314 ✓.
+Critic (fresh, EX-CONS/EX-TEST/EX-SCHED) ran the vacuous-assertion hunt with 5 IN-PLACE INJECTIONS,
+each reverted — every headline assertion FAILS when its property is broken: (1) made unpaired_mutation
+secretly paired → closure-fails test FAILED; (2) shrank off-book bump to 1e-16 (<ε_tol) → bump>tol guard
+tripped; (3) +1 off-book on a REAL committed engine arm → placeholder-closes test FAILED (proves it ties
+to the real kernel flux, not just synthetic vectors); (4) paired the integer off-by-one → assert_closure_int
+is_err FAILED; (5) shifted boundary dt 0.1→0.11 (lands at -1) → admissibility boundary FAILED. AC-P0-02
+PROVEN (real step_with on real PlaceholderEngine + boundary re-derivation on committed nutrient arms +
+integer exact tol==0); AC-P1-02 honestly SEEDED only (admissibility predicate + plan_step floor; the
+synthetic-flux shrink seam is #[cfg(test)]-private to ages-schedule and correctly NOT reached — D-012
+half-shrink noted, exact-zero landing NOT claimed).
+Findings (no BLOCKER/MAJOR):
+- **MINOR(process)** an earlier critic's injection probe (0.05→0.5) was left uncommitted in the working
+  tree; HEAD (73cfd56) is correctly 0.05 and green. → orchestrator dropped the stale stash; working tree
+  == HEAD; workspace 314 green. (Its failure ironically re-confirmed the shrunk.is_admissible assertion.)
+- **NIT1** paired_mutation/_int are pub but test-only consumers today → DISMISSED (documented reusable builders).
+- **NIT2** all-zeros genesis ⇒ Σ=0 boundary; discrimination still real (Probe 3) but a non-trivial ledger
+  would be marginally stronger → DISMISSED (not load-bearing; assert_closure is global-Σ so per-cell
+  non-zero adds nothing to the GLOBAL check; and D-011 means a non-zero ledger needs a transfer anyway).
+Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-CONSERVE accepted.**
+### Wave 7b outcome: CLEAN — P0-EDGE + P0-HARNESS-CONSERVE + P0-HARNESS-RNG-INDEP accepted. M1 now 15/18.
+The I/O edge (NDJSON + FP-thread + panic-net) and the conservation + RNG-independence harnesses are done.
+Next: P0-CLI (integrator), then P0-HARNESS-GOLDEN ∥ P0-HARNESS-THREADCOUNT, then P0 milestone-completion gates.
+
+## M1 / Wave 8 — P0-CLI (`ages-cli`) — ROUND 1: ACCEPT-WITH-MINORS → fix MAJOR before accept
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · cli 39+7 tests ✓ · workspace 360 ✓. Orchestrator
+end-to-end sub-smoke at binary level VERIFIED: run x2 byte-identical (AC-P0-01), RunEnd terminal ⇒
+conservation closed (AC-P0-02), header-leads + sparse NDJSON 192 beats/3 keyframes (AC-P0-07),
+reproduce-from-header byte-identical. Committed green at f4f319f (critic-pending).
+Critic (fresh, EX-TUI/EX-REC/EX-SEC) probe-verified determinism (run-twice at default 10,242 + small
+cells, seeds {0,1,2,999,MAX}, stdout==file) and the reproduce-key gate (forging ANY of
+draw_schema_version/constants_content_fp/build_platform_fp → refused, 0 bytes, exit 1). DEFAULT_STEPS=192
+recoverable-from-header design sound (--steps correctly dropped). Findings:
+- **MAJOR** `--cells` has NO upper bound → typed-but-malformed value OOM-ABORTS the process (4294967295
+  → 34GB alloc fail exit 134; 1e8 → OOM-kill exit 137), violating NF-7 totality ("failures are values,
+  never a panic/abort"). → fresh fixer: bound --cells (return ArgError::InvalidValue above a documented
+  P0 cap).
+- **MINOR** EngineSetError → StepError::Schema(UnsupportedHeaderSchema) mapping is semantically
+  misleading (registration error rendered as schema/PanicUnwind). CONFIRMED unreachable for the
+  placeholder set (ID=1 in-range+unique). → DEFERRED (tracked follow-up: dedicated cause when the real
+  engine set lands; frozen StepError has no clean registration cause at P0).
+- **MINOR** scan_u64 requires no whitespace before ':' — tool-produced records always round-trip (edge
+  never emits that form), robustness gap only. → fixer to add optional-whitespace tolerance (low-risk).
+- **NIT** scan_u64 duplicated in reproduce/render (documented self-containment). Terminal paths
+  (EmitClosed/StepError/clean) each correct + single-terminal (critic-verified).
+- **PERF (root-caused, not a correctness bug)** ~186s cli tests = step_with's ~3 WorldState clones/step
+  × default n_cells_default=10,242 × 192 steps × many full-path tests. WILL bite GOLDEN/THREADCOUNT +
+  sub-smoke + cargo mutants. → fixer: CLI tests use SMALL --cells (determinism holds at any count); keep
+  the realistic default for production. (step_with clone-trim = P1 perf follow-up; not a P0 correctness item.)
+Round outcome: MAJOR present → fresh fixer + focused re-critic (D-009).
+
+## M1 / Wave 8 — P0-CLI: ROUND 2 (MAJOR fix) + ROUND 3 (B1 BLOCKER fix) → ACCEPT
+Round 2 (fixer, focused re-critic): --cells capped at MAX_CELLS=131_072 on the run path (OOM-abort →
+clean exit 1); CLI tests at TEST_CELLS=16 (274s → ~1.7s); scan_u64 whitespace tolerance. Re-critic
+found B1.
+- **B1 [BLOCKER]** the cap was enforced ONLY on the run path; `ages reproduce` read n_cells from the
+  record header and built a WorldState with NO cap re-check. reproduce_key does NOT cover n_cells, so a
+  self-consistent oversized record passed the gate and OOM-aborted (exit 134). The fixer had also
+  committed an exploit example (craft_header.rs w/ unwraps). → orchestrator fixed inline (mechanical
+  security guard): ReproduceError::CellsOutOfRange returned BEFORE any WorldState build; exploit example
+  removed; regression test crafts a self-consistent oversized record → refused cleanly.
+Round 3 (fresh focused re-critic of the B1 closure): ACCEPT — end-to-end verified oversized reproduce
+exits 1 (not 134) at several values incl. cap+1/u32::MAX, no allocation on refusal; INDEPENDENTLY
+enumerated all CLI world-build sites (run capped / reproduce capped / render builds no world) → NO
+sibling bypass; guard is `> MAX_CELLS` (==cap still reproduces), ordered before the key gate; byte-identity
++ forged-key refusal unchanged; exploit artifact gone; no runtime unwrap; gates green (cli 45+7 tests <1s).
+Deferred follow-ups (tracked, NOT P0 blockers): (i) EngineSetError → a dedicated StepError cause when the
+real engine set lands (currently mapped to Schema, unreachable for the placeholder); (ii) step_with's
+per-phase WorldState clones = P1 perf (the reason default-cells runs are slow); (iii) scan_u64 first-find
+hardening if header values ever become strings.
+Round outcome: **CLEAN — ACCEPT** → **P0-CLI accepted.** M1 now 16/18 done. The integrator binary
+`ages run/reproduce/render` works end-to-end; the P0 substrate is proven at the binary level.
+
+## M1 / Wave 9 — P0-HARNESS-GOLDEN (`harness/determinism/tests/golden_seed.rs`) [∥ THREADCOUNT]
+Crate-scoped gates: build ✓ · clippy -D warnings (forced recompile) ✓ · fmt ✓ · 5 tests ✓ (4 consecutive
+runs, zero flakiness). Integration-test arm (no src/lib.rs edit).
+Critic (fresh, adversarial) ran the vacuous-assertion hunt with INJECTION: copied the predicate logic into
+a throwaway probe and confirmed `assert_real_record` rejects empty/garbage/2-line-stub/no-keyframe records,
+and the `different_seeds_produce_different_records` discriminator collapses the BTreeSet on a constant-record
+regression (caught). Seed lands in the header bytes ("seed":N) so the discriminator can't false-pass.
+INDEPENDENTLY confirmed determinism: release `ages run --seed ... --cells 16` twice → identical SHA-256;
+real record = 197 lines, header-leads, 3 keyframes (genesis+64+128 at DEFAULT_STEPS=192/cadence=64), RunEnd
+terminal. Text scans match the edge's actual compact #[serde(tag)] NDJSON verbatim. Honest scope: reproduce_key
+includes build_platform_fp ⇒ the arm correctly claims P0 SINGLE-BUILD determinism only (D-008), reproduce-
+from-header is the same-build half. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT1** inconsistent .expect() message richness across tests → DISMISSED (cosmetic, integration test).
+- **NIT2** temp filename uses process::id() only (not +nanos) → DISMISSED (single-threaded test binary;
+  best-effort cleanup; total IO, can't panic-mislead).
+Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-GOLDEN accepted.** M1 now 17/18 (only THREADCOUNT remains,
+its stalled arm under recovery).
+
+## M1 / Wave 9 — P0-HARNESS-THREADCOUNT (`harness/determinism/tests/thread_count.rs`) [FINAL M1 task]
+NOTE: the original implementer ran long (real threads × repeated runs) and an interim draft (with a
+fragile adversarial-data contrast) is what GOLDEN glimpsed failing; the agent then rewrote the contrast to
+a true-by-construction absorption witness before finalizing. A recovery fixer (dispatched on a mis-read
+stall signal — transcript-mtime lag, L21) confirmed the on-disk file was already the robust version and
+made NO edits. Orchestrator independently re-verified: witness-based, clippy/fmt clean, 3× green.
+Crate-scoped gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 6 tests ✓ (6/6 across 5+ runs, deterministic).
+Critic (fresh, adversarial) — INJECTION-verified the headline is load-bearing: replacing canonical_combine
+with a plain `+` left-fold over partials DIVERGED from serial at K=4/K=8 while the genuine canonical path
+matched at all K → the thread-count-invariance assertion catches a real combine regression. Determinism: both
+canonical_parallel_sum and naive_parallel_sum collect partials in SPAWN/PIECE order (handles.into_iter()),
+NOT completion order — no scheduler dependence; all joins panic-surface. Witness [1.0,1e16,-1e16,1.0]
+verified by independent arithmetic: canonical=0.0 vs naive-left-fold=1.0, bit-for-bit, scheduling-independent.
+Integer arm exact (i128). Record byte-stability arm byte-equal + non-trivial, small cells (0.04s). Honest
+scope (D-001): proves the REDUCTION's thread-count invariance + record byte-stability, NOT a multi-threaded
+engine run (P0 engine is single-FP-thread) — no over-claim. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT** the headline is a combine-SHAPE/parenthesization check; a single-partial 1-ULP perturbation is
+  absorbed (not caught) at K=2/4/8 on N=1009. → NOTED/dismissed (the realistic contract failure mode —
+  wrong combine shape — IS caught; per-partial-bit fuzz is beyond AC-P0-05's scope; critic confirmed this
+  does not weaken acceptance).
+Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-THREADCOUNT accepted.**
+### 🎯 MILESTONE 1 (P0 — determinism/conservation substrate) COMPLETE: 18/18 tasks accepted.
+Next: P0 milestone-completion gates (CODEMAP regen, full suite, cargo mutants ≥80% on P0 crates, runtime
+sub-smoke [the golden harness IS the sub-smoke], CI/observability, audit loop) → then D-013 P0 PR + merge.
+
+## ===== P0 MILESTONE-COMPLETION GATES =====
+- **Full suite:** `cargo test --workspace` → 377 passed / 0 failed. build ✓ · clippy -D warnings ✓ · fmt ✓.
+- **Supply chain:** `cargo deny check` → advisories ok · bans ok · licenses ok · sources ok.
+- **Coverage (D-005 ≥90% kernel line):** `cargo llvm-cov` (excl. harness/tests/main) → **TOTAL 97.34% line,
+  97.76% region, 98.44% function.** Per-crate 95–100% except engine/src/lib.rs (86.13% line — test-fixture +
+  defensive paths; region 94.93%, fn 90.48%). PASS. (Follow-up: harden engine/lib.rs line coverage in P1.)
+- **Mutation (D-005 ≥80% on the determinism/conservation core):** `cargo mutants -p ages-conserve
+  -p ages-numerics` → 322 mutants: **189 caught, 40 missed, 92 unviable, 1 timeout ⇒ 82.2%** (caught/viable).
+  PASS. NOTE: mutants runs each crate's OWN unit tests only; the 40 missed cluster in accumulate.rs/draw_u64
+  is ADDITIONALLY pinned by the multirate harness (AC-MR-00 expm1-vs-Euler) not in this scope — true
+  end-to-end coverage is higher. Follow-up (tracked, P1): add numerics unit tests to kill the accumulate/rng
+  arithmetic-shape mutants directly.
+- **Runtime sub-smoke (SPEC §7.2):** PROVEN — golden_seed harness (AC-P0-01) + orchestrator binary smoke:
+  `ages run --seed 42 --cells 16` twice → byte-identical NDJSON; RunEnd terminal ⇒ conservation closed
+  (AC-P0-02); header-leads + sparse (3 keyframes / 192 beats, AC-P0-07); reproduce-from-header byte-identical.
+- **CI / IaC:** `.github/workflows/ci.yml` (gates on pinned 1.94.1 + FP rustflags; coverage job; scoped
+  mutation job). `rust-toolchain.toml` + `deny.toml` + `.cargo/config.toml` already present. **CODEMAP.md** authored.
+- **Observability:** P0's observable surface is the NDJSON record (header + sparse events) + the structured
+  `Event::Diagnostic` channel (no in-kernel logging — NF-7); documented in CODEMAP + ARCHITECTURE.
+All P0 ACs (AC-P0-01..07) are met by an accepted test/harness. Pending: milestone AUDIT LOOP → then D-013 PR+merge.

@@ -1,0 +1,19 @@
+[package]
+name = "ages-harness-conservation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ages-conserve = { path = "../../crates/conserve" }
+ages-world = { path = "../../crates/world" }
+ages-engine = { path = "../../crates/engine" }
+ages-engines = { path = "../../crates/engines" }
+ages-schedule = { path = "../../crates/schedule" }
+ages-numerics = { path = "../../crates/numerics" }
+ages-constants = { path = "../../crates/constants" }
