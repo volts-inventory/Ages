@@ -99,20 +99,29 @@ fn ordered_support(lo: f64, hi: f64) -> (f64, f64) {
 ///
 /// The clamped input `u` is `< 1`, but `lo + u * (hi - lo)` can still *round up* to exactly
 /// `hi` (the scaled step can fall within half a ulp of `hi`). To keep the support strictly
-/// half-open we replace any result `>= hi` with `hi`'s immediate f64 predecessor, and guard
-/// the `>= lo` side symmetrically. Monotonicity is preserved: only the boundary is nudged.
+/// half-open we clamp the result to lie in `[lo, predecessor_of_hi]`, where
+/// `predecessor_of_hi` is the largest f64 strictly below `hi`. Monotonicity is preserved:
+/// only the boundary is nudged, and only ever downward toward `lo`.
+///
+/// The predecessor is computed with [`f64::next_down`] (stable since Rust 1.86; this build is
+/// 1.94.1). It is pure bit arithmetic with no transcendental call, so it is fully
+/// deterministic / libm-free (NF-1). Crucially it is **sign-correct and NaN-safe** where the
+/// previous hand-rolled `f64::from_bits(hi.to_bits() - 1)` was not:
+/// - at `hi == +0.0`, `to_bits()` is `0`, so `0 - 1` wrapped to all-ones = **NaN**;
+///   `next_down()` correctly yields `-5e-324` (the largest negative subnormal below `+0.0`).
+/// - for `hi < 0`, decrementing the bit pattern steps the magnitude *down* (toward zero,
+///   i.e. ABOVE `hi`), overshooting the range; `next_down()` correctly steps more negative.
 #[must_use]
 fn into_half_open(value: f64, lo: f64, hi: f64) -> f64 {
     if hi <= lo {
         // Degenerate point support: the only representable output is the point itself.
         lo
-    } else if value >= hi {
-        // Largest f64 strictly below `hi` (next-down toward -inf).
-        f64::from_bits(hi.to_bits() - 1)
-    } else if value < lo {
-        lo
     } else {
-        value
+        // Largest f64 strictly below `hi`, sign-correct and NaN-safe (see fn docs). Clamp the
+        // value into `[lo, predecessor_of_hi]`: `.min` enforces strict half-openness, `.max`
+        // keeps it at or above `lo`. (`hi > lo` here, so the predecessor is `>= lo`.)
+        let predecessor_of_hi = hi.next_down();
+        value.min(predecessor_of_hi).max(lo)
     }
 }
 
@@ -302,6 +311,103 @@ mod tests {
             hi: f64::NAN,
         };
         assert!((quantile(nan_hi, 0.5) - 2.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn into_half_open_is_finite_for_hi_at_positive_zero() {
+        // Regression (root cause): the old `from_bits(hi.to_bits() - 1)` predecessor was
+        // NaN at `hi == +0.0` (bits 0 - 1 wrapped to all-ones). With a tiny-negative `lo`,
+        // the affine map at the clamped top of `u` rounds to exactly `hi == 0.0`, firing the
+        // `>= hi` branch. The result must be finite, `< hi`, and `>= lo`.
+        let p = PriorId::UniformRange {
+            lo: -1e-308,
+            hi: 0.0,
+        };
+        for k in 0..=1000u32 {
+            // sweep u near 1.0, the danger zone
+            let u = 1.0 - f64::from(k) / 1_000_000.0;
+            let q = quantile(p, u);
+            assert!(q.is_finite(), "q = {q} not finite at u={u}");
+            assert!(q < 0.0, "q = {q} >= hi(0.0) at u={u}");
+            assert!(q >= -1e-308, "q = {q} < lo at u={u}");
+        }
+        // The clamped-to-1 case specifically (where the map lands on hi == 0.0).
+        let q = quantile(p, 1.0);
+        assert!(q.is_finite(), "boundary q = {q} not finite");
+        assert!(
+            (-1e-308..0.0).contains(&q),
+            "boundary q = {q} out of [lo, hi)"
+        );
+    }
+
+    #[test]
+    fn into_half_open_is_correct_for_negative_hi() {
+        // Regression (root cause, sign): for `hi < 0` the old bit-decrement stepped the
+        // magnitude toward zero (ABOVE hi), overshooting the range. The predecessor of a
+        // negative `hi` must be strictly below it and stay monotone & in [lo, hi).
+        let p = PriorId::UniformRange { lo: -5.0, hi: -2.0 };
+        let mut prev = f64::NEG_INFINITY;
+        for k in 0..=2000u32 {
+            let u = f64::from(k) / 2001.0;
+            let q = quantile(p, u);
+            assert!(q.is_finite(), "q = {q} not finite at u={u}");
+            assert!(q >= -5.0, "q = {q} < lo at u={u}");
+            assert!(q < -2.0, "q = {q} >= hi at u={u}");
+            assert!(q >= prev, "non-monotone at u={u}: {q} < {prev}");
+            prev = q;
+        }
+        // Top of range stays strictly below hi (the predecessor must be the largest f64 < hi).
+        let top = quantile(p, 1.0);
+        assert!(
+            top < -2.0 && top >= (-2.0f64).next_down(),
+            "top of range {top}"
+        );
+    }
+
+    #[test]
+    fn point_support_collapses_without_nan() {
+        // lo == hi collapses to the point, no NaN, for both bounded arms and across u.
+        for hi in [0.0_f64, -2.0, 3.5, 1e-300] {
+            let lo = hi;
+            for p in [
+                PriorId::UniformRange { lo, hi },
+                PriorId::TriangularSymmetric { lo, hi },
+            ] {
+                for k in 0..=100u32 {
+                    let u = f64::from(k) / 100.0;
+                    let q = quantile(p, u);
+                    assert!(q.is_finite(), "q = {q} not finite (lo==hi=={lo})");
+                    assert!((q - lo).abs() < f64::EPSILON, "q = {q} != point {lo}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn adversarial_supports_never_nan_in_u_sweep_near_one() {
+        // A sweep of u near 1.0 across adversarial supports must never produce NaN and must
+        // always land in [lo, hi).
+        let supports = [
+            (-1e-308_f64, 0.0_f64),
+            (-5.0, -2.0),
+            (f64::MIN, 0.0),
+            (-1.0, f64::from_bits(1)), // hi is the smallest positive subnormal
+            (0.0, f64::MIN_POSITIVE),
+        ];
+        for (lo, hi) in supports {
+            for p in [
+                PriorId::UniformRange { lo, hi },
+                PriorId::TriangularSymmetric { lo, hi },
+            ] {
+                for k in 0..=5000u32 {
+                    let u = 1.0 - f64::from(k) / 5_000_000.0;
+                    let q = quantile(p, u);
+                    assert!(q.is_finite(), "q = {q} not finite for ({lo},{hi}) u={u}");
+                    assert!(q >= lo, "q = {q} < lo for ({lo},{hi}) u={u}");
+                    assert!(q < hi, "q = {q} >= hi for ({lo},{hi}) u={u}");
+                }
+            }
+        }
     }
 
     #[test]

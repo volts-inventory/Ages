@@ -31,9 +31,10 @@
 //!
 //! # Hash
 //!
-//! The packed bytes are absorbed with a counter-based mix and finalized with a
-//! `SplitMix64`-style avalanche finalizer (the multiply-xorshift constants are the
-//! published `SplitMix64` values). The construction has strong avalanche — flipping any
+//! The packed bytes are absorbed with a counter-based mix and finalized with a `MurmurHash3`
+//! `fmix64`-style avalanche finalizer (the multiply-xorshift constants are the published
+//! `MurmurHash3` `fmix64` values, NOT the `SplitMix64` ones). The construction has strong
+//! avalanche — flipping any
 //! single input bit flips ~half the output bits — which is exactly what the
 //! field-packing and order-independence guarantees rely on. It is a closed-form integer
 //! computation, so it is identical on every build/platform that shares the toolchain
@@ -49,8 +50,9 @@ const ADDR_BYTES: usize = 31;
 /// slow-tier draw can never collide with a fine-tier fraction coordinate.
 pub const SLOW_TIER_SENTINEL: u32 = u32::MAX;
 
-/// `SplitMix64` finalizer multiply constants (published values). Used both to absorb each
-/// 64-bit lane and as the output avalanche.
+/// `MurmurHash3` `fmix64` finalizer multiply constants (published values). Used both to absorb
+/// each 64-bit lane and as the output avalanche. (These are the `MurmurHash3` `fmix64`
+/// constants, NOT the `SplitMix64` ones `0xbf58_476d_1ce4_e5b9` / `0x94d0_49bb_1331_11eb`.)
 const MIX_A: u64 = 0xff51_afd7_ed55_8ccd;
 const MIX_B: u64 = 0xc4ce_b9fe_1a85_ec53;
 
@@ -128,7 +130,7 @@ impl DrawAddr {
     }
 }
 
-/// `SplitMix64`-style avalanche finalizer: strong bit diffusion over a single `u64`.
+/// `MurmurHash3` `fmix64`-style avalanche finalizer: strong bit diffusion over a single `u64`.
 #[must_use]
 const fn finalize(mut z: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(MIX_A);
@@ -139,15 +141,15 @@ const fn finalize(mut z: u64) -> u64 {
 /// Stateless counter-hash of the packed address: a strong avalanche hash, a **pure**
 /// function of the address bits (ARCHITECTURE §3.4 FROZEN). No shared mutable stream.
 ///
-/// The 31-byte address packs into five 64-bit lanes (the last lane is the trailing
-/// fields, big-endian, zero-padded). Each lane is folded into a running state with a
-/// distinct stream increment so equal lane values still contribute distinctly, then the
-/// state is finalized with the `SplitMix64` avalanche. Closed-form integer math ⇒
-/// identical across builds (NF-1).
+/// The 31-byte address packs into four 64-bit lanes (`ceil(31 / 8) == 4`; the last lane
+/// holds the trailing 7 bytes, big-endian, zero-padded). Each lane is folded into a
+/// running state with a distinct stream increment so equal lane values still contribute
+/// distinctly, then the state is finalized with the `MurmurHash3` `fmix64` avalanche.
+/// Closed-form integer math ⇒ identical across builds (NF-1).
 #[must_use]
 pub fn draw_u64(addr: DrawAddr) -> u64 {
     let bytes = addr.to_bytes();
-    // Pack the 31 bytes into 64-bit lanes (5 lanes cover 40 bytes; the last is padded).
+    // Pack the 31 bytes into 64-bit lanes (4 lanes cover 32 bytes; the last is padded).
     let mut state: u64 = finalize(STREAM_INC);
     let mut counter: u64 = 0;
     let mut offset = 0;
