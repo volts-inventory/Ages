@@ -12,4 +12,5 @@ workspace = true
 [dependencies]
 ages-schedule = { path = "../../crates/schedule" }
 ages-world = { path = "../../crates/world" }
-ages-engine = { path = "../../crates/engine" }
+ages-numerics = { path = "../../crates/numerics" }
+ages-constants = { path = "../../crates/constants" }
