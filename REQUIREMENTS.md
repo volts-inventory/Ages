@@ -1426,7 +1426,11 @@ sees a graded, small-but-nonzero fraction of worlds cross while each single worl
 reproducible outcome. The three mind types below are themselves **parallel paths, not a ranked
 ladder**: solitary, hive, and diffuse each have their own emergence route and their own draw, so a
 world can reach a mind by whichever the lineage's biology and sensory situation make reachable, and
-no type is structurally easier than the others.
+no type is structurally easier than the others. The mind-emergence **hazard-band centers are the
+most-constrained, last-tuned degrees of freedom** in the calibration, so to keep rarity a property
+of the world model rather than a tautology of the fit, the **rarity floor must hold even with the
+upstream gates set at the loose end of their bands** — "intelligence is rare" is required to survive
+the most permissive consistent upstream tuning, not manufactured by tightening it.
 
 Before minds, bodies. **Body size, body plan, metabolic rate, and tolerances are not free
 inventions but bounded functions of per-cell physical state**, carried as population and cohort
@@ -1459,7 +1463,8 @@ to grasp, shape, and work the world with part of its body. Like body size and th
 **not a free invention**: it is a bounded function of per-cell physical state and body plan —
 gravity, medium, body size, and metabolic tempo — carried as a **cohort trait-frequency**, and it
 is **explicitly allowed to be absent or weak** (a lineage may have no fine manipulators at all).
-Manipulator capability is one of the emergent traits focal-lineage selection can key on (see Life),
+Manipulator capability is one of the emergent-trait corners a lineage's slot may *happen* to occupy
+(see Life) — carrying no privileged status as a selection target, no process steering toward it —
 and it is read downstream rather than asserted there: the tools a civilization can build and the
 experiments it can mount both depend on what its bodies can actually manipulate (see Tools, and
 The science).
@@ -1599,7 +1604,15 @@ cannot run away. A published derived channel has a **defined lifecycle**: it is 
 publishing node is confirmed**, and on **overturn or eviction of that parent node, the channel and
 every candidate and node that depends on it are retracted in one deterministic pass, in canonical
 node order** — so a phase channel does not outlive the periodicity that justified it, and the graph
-cannot carry orphaned derived variables. This graph is exactly the object that later fossilizes on
+cannot carry orphaned derived variables.
+
+A confirmed relation does more than publish a channel: it also carries **prohibition semantics** — a
+held form **publishes the observation regions its own grammar declares impossible**, stated strictly
+in gated-channel terms (a confirmed threshold form declares "this channel never exceeds band X"; a
+confirmed conserved form declares "A⊕B stays within band b"; a monotonic form forbids a reversed-sign
+step beyond noise). These forbidden regions are not a new authored attribute but a deterministic
+readout of the relation-type and its fitted bands, recomputed when the node is confirmed. They are
+what give being-wrong a falsification edge rather than only a fit race (below). This graph is exactly the object that later fossilizes on
 collapse (see Knowledge across the ages) — no separate knowledge representation is needed. So that the collapse
 partition can be a genuine function of computed state, each confirmed node also carries **two
 collapse-relevant scalar tags**, computed when it is confirmed and updated as its downstream graph
@@ -1649,16 +1662,34 @@ sole one-way bridge from truth, and no model object can hold a quantity. **Anti-
 carrying structured variation always yields at least a low-arity candidate the loop will confirm,
 and passive observation keeps refreshing anomaly pressure even for a lineage that cannot run
 experiments, so a perceiving, surplus-bearing civilization is never frozen forever at zero
-knowledge. The guarantee is **scoped to a civilization-threshold group whose loop is actually
+knowledge. This guarantees **non-zero confirmed knowledge, not monotonically growing knowledge** —
+the two must not be conflated into a free progress ratchet. The anti-stall floor is "never frozen at
+zero," **not** "always accruing": it **terminates at a gate-saturation fixed point**. Once every
+above-floor candidate within the locality and arity caps is confirmed-or-falsified and **no new
+structured variation arrives** (no new channel, no new published derived channel, no fresh anomaly),
+the loop is **correctly idle, not stalled** — a confident, adequate-but-shallow community that
+discovers nothing more is a legitimate terminal outcome. Different gates thus reach **different
+terminal knowledge breadth**, and the design does not homogenize late outcomes toward a common
+ceiling. The guarantee is **scoped to a civilization-threshold group whose loop is actually
 active**: a sub-threshold or post-collapse perceiving group that lacks the surplus to run the loop
 accumulates no confirmed hypotheses, which is **correct rather than a stall** — surplus is the gate
 the loop sits behind, and the anti-stall guard covers only groups past that gate, not groups that
 never reach it. The anti-stall guard and the dogmatism-raised **entertainment floor** (see Belief and
 culture) would otherwise contend — a high enough floor could dismiss the very candidate anti-stall
-promises. The precedence is resolved one way, explicitly: the **entertainment floor's dogmatism term
-is subject to the same anomaly-pressure relief that decays entrenchment** (see below) — mounting
-anomalies against a dogmatic consensus erode the dogmatism contribution to the floor — so anti-stall
-holds for every active loop and **permanent dogmatic lock-in is not an attractor**. (The alternative,
+promises. Anomaly-pressure relief on the floor's dogmatism term (the **entertainment floor's
+dogmatism term is subject to the same anomaly-pressure relief that decays entrenchment**, see below —
+mounting anomalies against a dogmatic consensus erode the dogmatism contribution to the floor) is
+**necessary but not sufficient**: a candidate dismissed *below the floor is never tested*, casts zero
+observations-against-consensus, and so mounts **zero anomaly pressure**, while the unease counter-force
+is indexed only to nodes that *were* entertained and mythologized — so a worldview that suppresses a
+whole relation-class manufactures a **blind spot the relief can never reach**, and for such classes
+permanent lock-in *would* be an attractor. The resolution therefore adds a guard that **dominates the
+entertainment floor for a rotating minimum quota**: each step a **bounded number of the
+highest-structured-variation candidates currently below the floor are force-entertained** — tested but
+down-weighted — on a deterministic rotation across the below-floor set, so a **suppressed-but-real
+relation-class can accrue genuine anomaly pressure against the very worldview that suppresses it**.
+With this quota in place, anti-stall holds for every active loop and **permanent dogmatic lock-in is
+not an attractor, blind-spot classes included**. (The alternative,
 scoping anti-stall to a dogmatism ceiling and admitting permanent stall as an intended outcome, is
 **not** taken.) **Bounded cost**: the caps above. Between these guards, knowledge is neither handed
 down as a fixed canon nor read off the world — it is searched for and selected.
@@ -1681,7 +1712,15 @@ experiment proposes a manipulation of an **observed-variable channel** it holds,
 **physics layer — which alone owns the true-state mapping** — translates that channel to the
 underlying reservoir for the paired debit, so the civilization never sees or names the reservoir,
 only the observed variable it targeted, and no type-identity omniscience leaks through the
-experiment. The footprint is
+experiment. That map is **many-to-one, lossy, and gate-mediated, never injective**: many true
+reservoirs project onto one channel and the translation runs through the same lossy gate, so the
+civilization can recover only the channel's **observed-equivalence-class**, never the reservoir's true
+identity — an injective map would let it behaviorally reconstruct reservoir identity from its own
+intervention patterns, which is exactly what the lossy map forbids. The distinction is sharp and
+intended: a civilization that **infers hidden structure from how the world answers its interventions**
+is doing *science* (good, and the whole point of experiment); a civilization to which **the engine
+hands reservoir identity** is committing omniscience (forbidden). The experiment delivers the first
+and structurally cannot deliver the second. The footprint is
 bounded and small, but the social→physical pathway is no longer the bulk Tools fluxes alone: an
 experiment leaves a real, conserved mark on the world it interrogates.
 
@@ -1702,14 +1741,27 @@ lets two civilizations facing the **same evidence reach different accounts of it
 **entrenchment**, never a truth flag. Entrenchment is a held quantity that **grows with how long a
 consensus is held and how much downstream knowledge, technology, and institution comes to rest on
 it**, and it **raises the margin a rival account must beat to overturn it**. Correction is therefore
-a **race**: accumulating **anomaly pressure** — observations the consensus predicts poorly — against
-**entrenchment plus the worldview floor**. That anomaly pressure has **two sources, not one**:
+a **race**: accumulating **anomaly pressure** — read against the consensus — versus **entrenchment
+plus the worldview floor**. Anomaly pressure runs in **two distinct channels, not one graded scalar
+under two names**. The first is **graded residual pressure**: observations the consensus predicts
+poorly, the same predictive-fit residual the candidate score reads with opposite sign, accumulating
+slowly. The second is a **hard-violation counter**: it fires whenever a gated observation lands inside
+a region the **held form's prohibition semantics declared impossible** (see above). The two are not
+interchangeable — a residual is a rival merely out-fitting the incumbent (Bayesian out-bidding, a fit
+race), whereas a hard violation is the held form being **caught making a claim the world contradicts**.
+A **single hard violation above the gate's own noise floor can force retirement-to-falsified of a node
+independent of whether any rival yet out-scores it** — producing a genuine **open problem**: a
+consensus known to be wrong and not yet replaced, the held form retired while the search still carries
+no adequate successor. This is the channel by which the design's "being wrong, then self-correcting"
+claim is actually delivered, rather than collapsing into delayed confirmation of a better-fitting
+rival. Both channels mount from **two sources, not one**:
 experiment produces discriminating observations faster, but **passive natural-history observation
 alone also mounts pressure** on a poorly-predicting consensus, just more slowly — so a lineage that
 cannot run experiments (manipulator-poor, hive, or diffuse) still accumulates the counter-force and
 is never structurally frozen into permanent dogma. A lightly entrenched belief under mounting
-anomalies is overturned; a deeply entrenched belief behind a high floor can be carried for ages, or
-never fall at all. Entrenchment is not a one-way ratchet: beyond overturn it also carries a **slow
+residual anomalies is overturned by a better rival; a single hard violation can retire even a deeply
+entrenched belief outright; a deeply entrenched belief behind a high floor, absent either, can be
+carried for ages, or never fall at all. Entrenchment is not a one-way ratchet: beyond overturn it also carries a **slow
 deterministic decay**, and that decay is not a free constant but **anchored to the same observational
 state as anomaly pressure** — it runs **proportional to the currently accumulated anomaly pressure**
 (a consensus that keeps predicting its observations poorly decays faster) plus a **baseline floor
@@ -1719,15 +1771,24 @@ only for peoples rich enough in tools to experiment their way out — keeping th
 deterministic while never letting lock-in become structurally permanent.
 
 Being wrong is thus part of the story, not a failure of it, and "wrong-but-adequate" has an
-operational, falsifiable meaning. Under **sparse observation** the confirmed top node may **disagree
-with the true law's form or sign** — the planted law the acceptance harness holds out of the engine's
-reach — while still **exceeding the entertainment floor**, because the little that is actually seen
+operational, falsifiable meaning — but its comparator must be stated with care, because there is **no
+privileged correct hypothesis over the observed channels** (the no-canon claim above). The harness's
+comparator is defined **strictly over the true-state variables** the planted law relates, never over
+channels; the harness then **pushes those true variables through the same lineage-specific gate** the
+civilization sees through, and derives the **channel-level form a perfectly-informed agent with that
+gate could hold**. This derived form is the **gate-consistent form** — the comparator — and it is
+**gate-relative, not world-absolute**: because observed channels are lossy, biased, lineage-specific
+projections, **two lineages with different gates have different correct answers for the same
+underlying physics**, which strengthens rather than weakens the no-canon claim. Under **sparse
+observation** the confirmed top node may **disagree with the gate-consistent form's shape or sign**
+while still **exceeding the entertainment floor**, because the little that is actually seen
 does not yet discriminate the wrong account from the right one; it then **persists** through
 entrenchment until richer data overturns it, or until the civilization falls. Under **dense
-observation the same seed converges toward the true form** via mounting anomaly pressure. Wrongness is
+observation the same seed converges toward the gate-consistent form** — the best relation any agent
+with that gate could hold, not a world-absolute law — via mounting anomaly pressure. Wrongness is
 therefore judged against an **out-of-gate comparator the engine itself cannot read** — the planted
-form lives only in the harness, never in any model object — so this is a checkable property of the
-ensemble, not a self-report. On collapse, surviving fragments of the model stock can **fossilize into
+true-state form, and the gate-pushed channel form derived from it, live only in the harness, never in
+any model object — so this is a checkable property of the ensemble, not a self-report. On collapse, surviving fragments of the model stock can **fossilize into
 myth**, handed down to whoever comes after (see Knowledge across the ages).
 
 All of this is carried at the **group and institution level** — what a people collectively
