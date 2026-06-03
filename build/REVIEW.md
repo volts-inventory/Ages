@@ -523,3 +523,10 @@ sub-smoke [the golden harness IS the sub-smoke], CI/observability, audit loop) �
 - **Observability:** P0's observable surface is the NDJSON record (header + sparse events) + the structured
   `Event::Diagnostic` channel (no in-kernel logging — NF-7); documented in CODEMAP + ARCHITECTURE.
 All P0 ACs (AC-P0-01..07) are met by an accepted test/harness. Pending: milestone AUDIT LOOP → then D-013 PR+merge.
+
+## ================= P0 EXIT (Milestone 1) — GO, MERGED =================
+Milestone audit: **P0 EXIT: GO** (no BLOCKER/MAJOR; 2 MINORs cleared: M1.status=done, conserve testonly
+trybuild added to CI; 1 NIT engine/lib.rs 86% line tracked to P1). Gates: 377 tests, clippy/fmt/deny clean,
+cov 97.34% line, mutation 82.2%, sub-smoke proven end-to-end. **PR #4 merged to main (09212af)** per D-013.
+P0 = the determinism/conservation substrate is complete, integrated, and verified.
+Next: P1 (the engines) — architecture/planning pass first (compounding), then wave-by-wave implement→critic.
