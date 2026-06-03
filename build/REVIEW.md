@@ -16,3 +16,34 @@ Critic (fresh; EX-RUST/EX-REC/EX-SEC + code review): verdict CLEAN — no BLOCKE
 - **F3 [NIT]** LEARNINGS L09 said "158 bytes"; actual canonical length is 222. → **FIXED** in L09.
 Round outcome: **CLEAN** (all findings MINOR/NIT, resolved inline per DECISIONS D-009; deterministic
 gates re-verified green). P0-CONST accepted → done.
+
+## M1 / Wave 1 — P0-NUM-RNG (`ages-numerics`)
+Objective gates (orchestrator-verified): build ✓ · clippy -D warnings ✓ · fmt ✓ · 23 tests ✓ ·
+coverage 99.73% ✓. Critic (fresh, EX-NUM) round 1 — verified determinism/packing/hash-quality sound;
+findings:
+- **F1 [MAJOR]** `quantile.rs into_half_open`: `hi == +0.0` → predecessor `from_bits(0u64-1)` = **NaN**,
+  reachable via `UniformRange{lo:-tiny, hi:0.0}` at clamped u≈1 → returns NaN (breaks total/in-support
+  contract NF-7). → **fix dispatched** (fresh Debugger): use sign-aware `next_down()`/NaN-safe
+  predecessor clamped to ≥ lo; add regression tests (hi==0.0, hi<0).
+- **F2 [MINOR]** same `into_half_open`: for `hi < 0` the nudge steps AWAY from zero (overshoots the
+  true largest-below-hi) — latent monotonicity hazard; same root-cause fix.
+- **F3 [MINOR]** `rng.rs` doc: `MIX_A/MIX_B` are MurmurHash3 `fmix64` constants, mislabeled
+  "SplitMix64". → fix doc (determinism/quality unaffected).
+- **F4 [NIT]** `draw_u64` doc says "five lanes"; loop processes four (ceil(31/8)). → fix doc.
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh Debugger fixed root cause via `hi.next_down()`
+(NaN-safe, sign-correct, libm-free) + 4 regression tests (hi==+0.0, hi<0, lo==hi, u-near-1 sweeps);
+doc relabeled MurmurHash3 fmix64; lane count corrected. Gates re-green: 27 tests, **100% coverage**.
+**Round 2 (fresh critic, EX-NUM): NO FINDINGS — CLEAN, fix confirmed.** → **P0-NUM-RNG accepted**.
+
+## M1 / Wave 1 — P0-GRID (`ages-grid`)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 17 tests ✓ · coverage 99.08% ✓.
+Critic (fresh, EX-NUM/EX-RUST) round 1 — verified R²/equal-area/neighbor-determinism sound; findings:
+- **F1 [MAJOR]** `build_topology` wrap (n_lon==2, hits at n=4): west `(s+n_lon-1)%n_lon` and east
+  `(s+1)%n_lon` resolve to the SAME cell → **duplicate neighbors** (violates no-dup invariant for
+  arbitrary N; test_sizes omitted n=4). → **fix dispatched**: only emit east when n_lon≥3; add n=4 to
+  test sizes. (Symmetry/in-range/non-isolation hold; downstream determinism unaffected → MAJOR not BLOCKER.)
+- **F2 [MINOR]** module doc says "only transcendental is `acos`" but code uses `sqrt` (band sizing
+  only, never in area path). → fix doc.
+- **F3 [NIT]** area-spread comments/L10 assert ±25% but scheme is near-exact equal-area (ratio≈1.0). 
+- **F4 [NIT]** `n_cells > u32::MAX` saturates → ~17GB `Vec::with_capacity` (process abort, not catchable). → cheap upper clamp.
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh fixer; fresh critic re-review to follow.

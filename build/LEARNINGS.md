@@ -192,3 +192,28 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   crate (e.g. an in-flight `crates/grid`) you don't own; verify your own crate with `cargo fmt -p <crate>
   -- --check` (exit 0) and don't touch the sibling. The `imports_granularity`/`group_imports` nightly
   warnings (L08) are inert on stable — fmt still exits 0.
+
+## L11 — quantile `into_half_open`: hand-rolled f64 predecessor is NaN at `+0.0` and sign-wrong for `hi<0` (P0-NUM-DEBUG)
+- **Root cause (MAJOR, reachable NaN):** the half-open clamp computed `hi`'s f64 predecessor as
+  `f64::from_bits(hi.to_bits() - 1)`. At `hi == +0.0`, `to_bits() == 0`, so `0 - 1` wraps to
+  `0xFFFF_FFFF_FFFF_FFFF` = **NaN**. The `value >= hi` branch fires whenever the affine map rounds up
+  to `hi`; reachable e.g. via `quantile(UniformRange{lo:-1e-308, hi:0.0}, u)` at the clamped
+  `u = 1 - 2^-53` (the map rounds to exactly `0.0 == hi`). A NaN result breaks the total/in-support/
+  monotone contract. Reproduced standalone: `from_bits(0u64.wrapping_sub(1))` is NaN.
+- **Root cause (MINOR, sign):** for `hi < 0`, decrementing the bit pattern steps the magnitude
+  *toward zero* (less negative) → ~2 ulp ABOVE `hi`, overshooting the true top-of-range. Reproduced:
+  old pred(-2.0) = -1.999...998 (> -2.0, violates half-openness); `next_down()` = -2.000...004 (< hi).
+- **Fix:** use `hi.next_down()` (stable since 1.86; this build is 1.94.1). It is pure bit arithmetic,
+  no transcendental → deterministic/libm-free (NF-1), and is sign-correct + NaN-safe: `+0.0 → -5e-324`,
+  negatives step more negative. Keep `value.min(predecessor_of_hi).max(lo)` so the result stays in
+  `[lo, hi)` and never below `lo`; the degenerate `lo == hi` branch still collapses to the point.
+  Equivalent explicit form `if hi==0.0 {-from_bits(1)} else if hi<0.0 {from_bits(to_bits()+1)} else
+  {from_bits(to_bits()-1)}` works too, but `next_down()` is simplest. Supersedes the L10 note that
+  named `from_bits(hi.to_bits() - 1)` as the predecessor recipe.
+- **Doc nits fixed same crate (no value/golden changes):** `rng.rs` MIX_A/MIX_B (`0xff51afd7ed558ccd`/
+  `0xc4ceb9fe1a85ec53`) are **MurmurHash3 `fmix64`** finalizer constants, NOT SplitMix64
+  (`0xbf58...e5b9`/`0x94d0...11eb`) — relabeled module/const/fn docs. `draw_u64` doc said "five 64-bit
+  lanes"; 31 bytes is `ceil(31/8) = 4` lanes — corrected to four.
+- Regression tests (quantile.rs): `hi == +0.0` w/ tiny-neg lo, `hi < 0` ({-5,-2}) top-of-range below hi
+  & monotone, `lo == hi` point collapse, and a `u`-near-1 sweep over adversarial supports — all assert
+  finite ∧ `>= lo` ∧ `< hi`. 27 tests green; build/clippy(-D warnings)/fmt all pass.
