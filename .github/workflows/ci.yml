@@ -59,6 +59,13 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      # The conserve AC-P0-06 exact-`.stderr` trybuild fixtures are gated behind the `testonly`
+      # feature (they need a `Stock` instance, which only `testonly` exposes), so the default
+      # `cargo test` skips them — run them explicitly here so the precise compile-fail proofs are
+      # in the blocking gate, not just the default-running doctests + world trybuild.
+      - name: Test (conserve testonly compile-fail proofs)
+        run: cargo test -p ages-conserve --features testonly --locked
+
       - name: cargo-deny (advisories · bans · licenses · sources)
         run: |
           cargo install cargo-deny --locked || true
