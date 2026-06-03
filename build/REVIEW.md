@@ -95,3 +95,18 @@ provably no-ops on valid input (partition-invariance bit-identity intact). → *
 critics/fixers on this single determinism-foundation primitive: partition-invariance BLOCKER (1-ULP at
 non-pow2 parts), infinite-recursion BLOCKER, subtract-overflow totality hole. canonical_sum is now
 proven byte-identical across partitions for all N and total for all inputs.
+
+## M1 / Wave 3 — P0-CONSERVE (`ages-conserve`)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 32 unit + 5 doctests ✓ · coverage 99.54% ✓.
+Critic (fresh, EX-CONS/EX-RUST) round 1 — transfer paired-exactness, assert_closure read-only/ε_tol,
+admissibility, and the no-alternate-mutation-route analysis all verified SOUND. Findings:
+- **F1 [MAJOR]** `testonly_stock`/`testonly_stock_int` are `#[doc(hidden)] pub fn` (NOT cfg-gated) →
+  public off-book Stock creation in the shipped API (verified callable from an external crate);
+  undermines AC-P0-06. Trap: naive `#[cfg(test)]` makes the 5 compile_fail doctests VACUOUS (they'd
+  fail at unresolved-name, not the private-field reason). → **fresh fixer dispatched**: gate testonly
+  behind a non-default `testonly` feature (+test) AND rework the AC-P0-06 proof to be non-vacuous
+  without a public backdoor.
+- **F2 [MINOR]** `transfer_int` rejects negative `i64` via `ConserveError::NonFiniteAmount` (category
+  error — i64 is always finite). → add `NegativeAmount`/`InvalidAmount`.
+- **F3 [NIT]** `testonly_stock` doc overclaims "AC-P0-06 intact" (it's an off-book creation route).
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh fixer; re-critic to follow.
