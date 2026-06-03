@@ -32,9 +32,21 @@ preserved only as record and event entries, never as ongoing individual-tracked 
 budget is reclaimed and a long run that sees many civilizations rise and fall still affords each its
 own figures rather than starving late ages or letting the cast swell across the whole history.
 Promotion when the global cast is full is **comparative, not first-come**: each figure carries a
-**significance** — a derived scalar over existing state — and a candidate whose significance exceeds
-the **lowest-significance live figure in an already-failing civilization** may trigger a
-**deterministic preemptive retirement** of that figure to make room. The **per-civ cap is reserved**
+**significance** — a derived scalar read **only from contemporaneous, previous-step-committed state**,
+with **no forward-looking term** — and a candidate whose significance exceeds the
+**lowest-significance live figure in an already-failing civilization** may trigger a
+**deterministic preemptive retirement** of that figure to make room. The definition is **explicitly
+non-teleological**: significance is the magnitude of the figure's mark **on state already committed at
+confirmation time** — the influence-stock delta attributable to the figure's institution, the
+knowledge-graph entrenchment of a node at the step it is confirmed, the collapse-severity at a fall —
+and **never** reads downstream consequence (how much later history comes to rest on the figure),
+because such a read would let the **future** decide promotion, break read-old/write-new, and bias the
+cast toward large, long-lived, Earth-like-trajectory civilizations and conquest/founder archetypes,
+privileging one civilizational form against the non-collapse requirement. To the same end the
+comparison is **normalized per mind-type and per civilization-form** before figures contend for the
+shared budget, so the cast budget is **not structurally biased toward conquest-and-founder
+archetypes**: a diffuse-mind or hive lineage's figures are scored against their own form's scale and
+cannot be starved by the larger raw influence deltas a dense conquest-state throws off. The **per-civ cap is reserved**
 so that a crowded epoch can never starve a live civilization below its guaranteed allotment: preemption
 draws only against figures above that floor. When a promotion is deferred rather than granted, the
 candidate's **significance score is emitted on the promotion-deferred event**, so the allocation is
@@ -1817,11 +1829,33 @@ both ways: science names the worldview as an input, and belief names the floor i
 worldview moves a faster-changing **religion** — the layer that supplies identity, belonging, and
 the lines that **divide one group from another**.
 
+The two-speed structure is not a description but a **rate discipline**: worldview and religion are
+**separate per-cell trait-frequency layers**, each drifting under its own **bounded leaky-accumulator
+/ max-fraction-per-step cap**, and the two caps are **distinct versioned constants** —
+`cap_worldview` and `cap_religion` — required to satisfy the ordering **invariant `cap_worldview <<
+cap_religion`**. This invariant is a **checkable property**, asserted over the constants table the way
+the other census floors are: a build may not ship with the two rates equal or inverted, so the
+slowness of the worldview layer relative to the religion layer is guaranteed by construction rather
+than left to prose. The two layers are read by **disjoint downstream consumers**: the **science prior
+and its entertainment floor read only the worldview layer**, while the **cultural-and-belief-distance
+term** that governs trade-or-war (and the war/trade-distance and **group-division** terms generally —
+see Civilizations) **read the religion layer**, so a people's account of the world can hold steady
+across the same generations in which its identity and the lines it draws against its neighbors shift.
+
 How rigid that floor sits is governed by a derived **dogmatism** — a group-level trait-frequency,
 not a flourish. Dogmatism **rises under rigidity-associated conditions** — prolonged stability or
-isolation, repeated external threat, and the entrenching weight of past success — and **falls under
-discrediting shocks** that expose a belief as wrong, all read from the same success, failure, and
-collapse state that drives the rest of belief drift. This one quantity is read in two places at
+isolation, repeated external threat, and the entrenching weight of past success — and **falls** in
+two ways: under **discrediting shocks** that expose a belief as wrong, and under a **complacency
+relief** tied to the success state itself — a **sustained surplus / low realized stress** slowly
+**decays** dogmatism, the un-hardening of a people that faces no threat and feels no need to defend
+its certainties. The past-success rise-driver also **saturates** rather than climbing without
+bound. Together these keep a stable, isolated, successful world — which by construction generates the
+fewest discrediting shocks and the least anomaly pressure — from climbing **monotonically** into
+ossification: the **long-lived, stable, belief-flexible trajectory is a stated non-attractor**, a
+checkable property paralleling the science-floor lock-in guard (see Keep the full range reachable),
+so the very worlds that succeed most are not the ones structurally condemned to zealotry collapse.
+All of these are read from the same success, failure, and collapse state that drives the rest of
+belief drift. This one quantity is read in two places at
 once: it **raises the science entertainment floor** above (a dogmatic people refuses accounts a
 flexible one would weigh), and it feeds the **ossification and zealotry collapse path** in
 Civilizations. A culture that hardens into dogma can refuse the very discoveries that would have
@@ -1844,9 +1878,9 @@ belief does not inscribe itself into the genome. The belief-drift response is ti
 surplus**: a pronatal boom that erodes per-capita surplus **damps its own pronatalism** (the
 worldview drifts back as surplus falls), an explicit **stabilizer against a famine runaway** rather
 than an unbounded push. Its **rate** is bounded as well as its amplitude: the surplus-driven worldview
-drift obeys the same **bounded leaky-accumulator / smooth-drift discipline (a max-fraction-per-step
-cap)** used elsewhere, so the stabilizer cannot itself overshoot into oscillation across the one-step
-lag. These are read from the previous step's committed belief state and act through
+drift obeys the worldview layer's **bounded leaky-accumulator / smooth-drift discipline under
+`cap_worldview`** (above), so the stabilizer cannot itself overshoot into oscillation across the
+one-step lag. These are read from the previous step's committed belief state and act through
 the encounter bias and the **realized birth-inflow and other demographic terms Life already owns** —
 no new finer state — so "identity and belonging" is a stated driver of cooperation, conflict, and
 demography, not merely a label feeding the distance term. All of this is carried as **group-level population trait-frequencies** held as
@@ -1947,7 +1981,15 @@ human-facing band labels a telling puts on this stance — **rivalry**, **neutra
 **alliance**, and "**trade route**" for a sustained trade-partner link — are **renderer-side,
 after-the-fact named bands over the aggregate stance**, the same idiom as the tech-tier and cosmology
 naming (see What you get out of it), **not new typed kernel facts**: the kernel carries one
-continuous stance per pair, and the bands are drawn over it downstream of the record.
+continuous stance per pair, and the bands are drawn over it downstream of the record. These bands are
+**pure narrative labels and nothing more** — the single monotone axis is all the kernel carries, and
+**none of the four band names alters behavior beyond the existing trade/war tilt** already described.
+In particular there is **no triadic coupling**: an "alliance" does not condition a third party's
+encounter (the kernel reads only the two-party stance into a two-party encounter), and "rivalry" is
+**not a separate active-hostility sign** distinct from a pair merely cooling back toward neutral — a
+warm pair and a cold pair sit at two points on the **one** axis, and the renderer names the extremes.
+The scalar is deliberately not asked to distinguish alliance from intense trade, or charged hostility
+from lapsed contact; those distinctions are **labels in the telling**, not dynamics in the kernel.
 
 Civilizations end in three distinct, mechanically separate ways, all expressed as cell-and-group
 changes. A **fracture** is a deterministic split driven by lost cohesion or doctrinal distance: the
@@ -2057,7 +2099,7 @@ correct consequence of that world, not a discovery failure. So the reachable cap
 bounded **jointly by observable phenomena, realized senses, and which grammar branches those channels
 activate**; that joint bound, not a missed rung on a shared ladder, is the mechanically correct
 meaning of "a different road." "No single ladder" is therefore not left as assertion but made a
-**checkable property** with three teeth. First, a **road-incomparability** requirement on the
+**checkable property** with four teeth. First, a **road-incomparability** requirement on the
 ensemble: checked **across the seed ensemble on the shared path-agnostic yardstick**, the discovered
 capability subgraphs must **cluster into at least k clusters whose terminal-capability sets are
 pairwise no-dominance / non-subset** — an **antichain** under that yardstick — so that a late
@@ -2071,7 +2113,15 @@ as chemistry and mind type do (see Keep the full range reachable), so no foundat
 or dominate. Third, a **grammar-symmetry** requirement on the relation lattice: **no relation-form may
 be reachable by fewer dependency edges than its channel-relabeling rotations**, so the lattice depth
 itself cannot encode a preferred road by making one form structurally cheaper to reach than its
-symmetric peers. Nothing here may privilege a **fire-and-industry arc** as the real or default path;
+symmetric peers. Fourth, a **path-divergence** requirement on the **formative phase**: the first three
+teeth check terminal-capability incomparability and per-foundation parity, but many distinct terminal
+foundations can still sit atop **one mandatory early subgraph** — a hidden single ladder for the first
+N rungs that only fans out late. So across the ensemble's realized roads the **dependency-DAGs must
+share no required ancestor beyond a bounded depth**: equivalently, the **set of minimal foundational
+subgraphs must itself be an antichain** — no road's formative prerequisites are a subset of another's
+within the bounded formative depth — so the early phase is **genuinely divergent**, not a universal
+early trunk that all roads climb before branching. Nothing here may privilege a **fire-and-industry
+arc** as the real or default path;
 that privileging is exactly the collapse the non-collapse requirement forbids (see Keep the full range
 reachable).
 
