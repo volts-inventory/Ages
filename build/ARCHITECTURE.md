@@ -666,3 +666,18 @@ or `arms`.
 
 *End of ARCHITECTURE.md. P0 implementers build against §3 (FROZEN); P1 implementers build against §3
 as amended by §4. All decisions trace to SPEC.md, DECISIONS.md, and `docs/architecture-build-plan.md`.*
+
+## §4 — PLAN-CRITIC-MANDATED CORRECTIONS (fold into the §4 contracts before Wave 0)
+
+- **§4.1-B AC-MR-0d bit-identity invariant (M3):** `commit_deferred` transfers the STORED scalar VERBATIM —
+  the fine tier stores the already-integrated amount as a single `f64`, and the slow-tier deferred paired
+  transfer re-uses that exact `f64` binding for both debit and credit (the same one-`amount`-binding rule
+  `conserve::transfer` uses). It NEVER re-derives/re-sums the debit from arm states at commit time (any
+  re-derivation would break bit-identity via canonical_sum ordering). This is what makes AC-MR-0d's
+  "debit equals the fine accumulator's stored amount bit-identically" contractually achievable.
+- **Geology dual-tier (M2 / OQ-P1-B):** TWO distinct `Engine` impls, TWO distinct engine IDs (deep=Slow,
+  surface=Intermediate). `EngineSet::register` is UNCHANGED (unique-ID rule preserved). See DECISIONS D-018.
+- **§3.3 reconciliation (M1):** the §3.3 `transfer`/`assert_closure` signatures shown earlier are STALE vs the
+  as-shipped P0 code; P1-SUBSTRATE-AMEND doc-truths them to `transfer(&mut Stock,&mut Stock,f64)` +
+  `Reservoirs::transfer_cells(from,to,amount)` + `assert_closure(inv,&[f64] before,&[f64] after,n_cells)`
+  BEFORE layering D-015's per-invariant `transfer_arm` on the real `transfer_cells`.

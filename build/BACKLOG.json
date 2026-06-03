@@ -25,20 +25,22 @@
       "phase": "P1",
       "title": "Lower-half world engines (Star, Interior, Climate, Geology, Life)",
       "status": "planned",
-      "description": "Engines 1-5 plus the seven-arm multi-rate harness; conservation closes across the full lower-half run; positivity-admissibility shrink; range smoke (tectonic fork / runaway / snowball); microbial boom-bust. Decomposed by the P1 Architect pass into a 5-wave dependency-ordered task graph: Wave 0 P1-SUBSTRATE-AMEND (single-owner contract amendments D-014..D-018) -> Wave 1 P1-STAR -> P1-INTERIOR (slow tier) -> Wave 2 P1-CLIMATE -> P1-GEOLOGY-DEEP -> P1-GEOLOGY-SURFACE (intermediate/deep) -> Wave 3 P1-LIFE (fast) -> Wave 4 P1-MR-HARNESS + P1-RANGE-CONSERVE + P1-FEASIBILITY-SEED. See build/P1-PLAN.md for the wave grouping, the engine->ID->tier->reservoir->DrawAddr->AC table, the substrate-interface amendments (StepCtx into advance, per-invariant Reservoirs registry, classifier activity/catastrophe/mode fields, floor-conflict ordering), the risk register + honest-scope deferrals (AC-P1-06 -> M3; AC-MR-0f cycle-average borderline -> synthetic arm + possible P5 deferral), and the proposed D-014..D-018 decision texts; the frozen P1 contracts are in ARCHITECTURE.md §4.",
+      "description": "Engines 1-5 plus the seven-arm multi-rate harness; conservation closes across the full lower-half run; positivity-admissibility shrink; range smoke (tectonic fork / runaway / snowball); microbial boom-bust. Decomposed by the P1 Architect pass into a 5-wave dependency-ordered task graph: Wave 0 P1-SUBSTRATE-AMEND (single-owner contract amendments D-014..D-018) -> Wave 1 P1-STAR -> P1-INTERIOR (slow tier) -> Wave 2 P1-CLIMATE -> P1-GEOLOGY-DEEP -> P1-GEOLOGY-SURFACE (intermediate/deep) -> Wave 3 P1-LIFE (fast) -> Wave 4 P1-MR-HARNESS + P1-RANGE-CONSERVE + P1-FEASIBILITY-SEED. See build/P1-PLAN.md for the wave grouping, the engine->ID->tier->reservoir->DrawAddr->AC table, the substrate-interface amendments (StepCtx into advance, per-invariant Reservoirs registry, classifier activity/catastrophe/mode fields, floor-conflict ordering), the risk register + honest-scope deferrals (AC-P1-06 -> M3; AC-MR-0f cycle-average borderline -> synthetic arm + possible P5 deferral), and the proposed D-014..D-018 decision texts; the frozen P1 contracts are in ARCHITECTURE.md \u00a74.",
       "acceptance_criteria": [
-        "AC-P1-01",
-        "AC-P1-02",
-        "AC-P1-03",
-        "AC-P1-04",
-        "AC-P1-05",
         "AC-MR-00",
+        "AC-MR-01",
         "AC-MR-0a",
         "AC-MR-0b",
         "AC-MR-0c",
         "AC-MR-0d",
         "AC-MR-0e",
-        "AC-MR-01"
+        "AC-P0-01",
+        "AC-P0-05",
+        "AC-P1-01",
+        "AC-P1-02",
+        "AC-P1-03",
+        "AC-P1-04",
+        "AC-P1-05"
       ]
     },
     {
@@ -583,7 +585,7 @@
       "id": "P1-SUBSTRATE-AMEND",
       "milestone": "M2",
       "title": "P1 substrate amendments: StepCtx into advance + per-invariant Reservoirs registry + classifier activity/catastrophe/mode fields + floor-conflict ordering",
-      "job_to_be_done": "Wave 0 (single-owner, BLOCKS all P1 engines). Land the deliberate, justified amendments to the FROZEN P0 contracts that P1 needs (ARCHITECTURE \u00a74.1, D-014..D-018): (A/D-014) thread a `&StepCtx { seed, draw_schema_version, macro_tick, sub_step_coord, dt }` into `Engine::advance` so engines make time-addressed coordinate draws (the host holds seed/draw-schema from the Header; engines stop holding them; macro_tick from the committed step counter, sub_step_coord = sim-time fraction or SLOW_TIER_SENTINEL). (B/D-015) generalize `Reservoirs` from nutrient-only to a per-invariant registry over PRIVATE conserved-arm arrays (transfer_arm/arms/accrue_deferred/commit_deferred), still built solely inside with_reservoirs (D-011/AC-P0-06 preserved), and make the host run assert_closure per registered invariant after the committed transition. (C/D-016) add committed `activity: f64`, `catastrophe_open: bool`, `tectonic_mode`, `climate_mode` SoA fields to WorldState and read them in committed_aggregates (un-stub the classifier). (D/D-017) add plan_step_with_boundaries + the host's canonical floor-conflict event ordering (event kind, then cell, then civ) + Diagnostic (AC-P1-02d). Update the placeholder engine + its tests in lockstep (mechanical, advance gains the ctx param). NO engine logic. Keep the workspace green (build/clippy -D warnings/fmt/test/coverage) and golden-seed byte-identity (AC-P0-01/AC-P0-05) intact.",
+      "job_to_be_done": "Wave 0 (single-owner, BLOCKS all P1 engines). Land the deliberate, justified amendments to the FROZEN P0 contracts that P1 needs (ARCHITECTURE \u00a74.1, D-014..D-018): (A/D-014) thread a `&StepCtx { seed, draw_schema_version, macro_tick, sub_step_coord, dt }` into `Engine::advance` so engines make time-addressed coordinate draws (the host holds seed/draw-schema from the Header; engines stop holding them; macro_tick from the committed step counter, sub_step_coord = sim-time fraction or SLOW_TIER_SENTINEL). (B/D-015) generalize `Reservoirs` from nutrient-only to a per-invariant registry over PRIVATE conserved-arm arrays (transfer_arm/arms/accrue_deferred/commit_deferred), still built solely inside with_reservoirs (D-011/AC-P0-06 preserved), and make the host run assert_closure per registered invariant after the committed transition. (C/D-016) add committed `activity: f64`, `catastrophe_open: bool`, `tectonic_mode`, `climate_mode` SoA fields to WorldState and read them in committed_aggregates (un-stub the classifier). (D/D-017) add plan_step_with_boundaries + the host's canonical floor-conflict event ordering (event kind, then cell, then civ) + Diagnostic (AC-P1-02d). Update the placeholder engine + its tests in lockstep (mechanical, advance gains the ctx param). NO engine logic. Keep the workspace green (build/clippy -D warnings/fmt/test/coverage) and golden-seed byte-identity (AC-P0-01/AC-P0-05) intact. [PLAN-CRITIC ADDENDA] (M1) FIRST doc-truth ARCHITECTURE \u00a73.3: reconcile the stale frozen `transfer(&mut Reservoirs, ArmId, ArmId, amount)`/`assert_closure(inv, arms, n_cells)` text to the AS-SHIPPED P0 signatures `transfer(&mut Stock,&mut Stock,f64)` + `Reservoirs::transfer_cells(from,to,amount)` + `assert_closure(inv,&[f64] before,&[f64] after,n_cells)`; THEN layer D-015's per-invariant `transfer_arm` on the REAL `transfer_cells`. (M2/OQ-P1-B) Geology dual-tier = TWO distinct `Engine` impls with TWO distinct engine IDs (deep=Slow, surface=Intermediate); DO NOT amend `EngineSet::register` to allow duplicate IDs (preserves the registration-order determinism guard); record a shared logical geo number in the record only. (Mi2) GENESIS-default the new D-016 committed fields (activity=0.0, catastrophe_open=false, tectonic_mode/climate_mode baseline) in `with_dims` so AC-P0-03 reproducibility of accepted schedule tests is preserved. (Mi1) `StepCtx` references `ages_numerics::SLOW_TIER_SENTINEL` (single source of truth), not a schedule-local copy.",
       "files_owned": [
         "crates/engine/src",
         "crates/world/src",
@@ -719,7 +721,7 @@
       "parallel_safe": false,
       "acceptance_criteria": [
         "AC-P1-01",
-        "AC-MR-00",
+        "AC-MR-0d",
         "AC-P1-05"
       ],
       "retries_remaining": 3,
@@ -779,8 +781,7 @@
         "AC-P1-01",
         "AC-P1-02",
         "AC-P1-04",
-        "AC-P1-05",
-        "AC-MR-00"
+        "AC-P1-05"
       ],
       "retries_remaining": 3,
       "status": "pending",
@@ -808,7 +809,12 @@
       "parallel_safe": true,
       "acceptance_criteria": [
         "AC-MR-00",
-        "AC-MR-01"
+        "AC-MR-01",
+        "AC-MR-0a",
+        "AC-MR-0b",
+        "AC-MR-0c",
+        "AC-MR-0d",
+        "AC-MR-0e"
       ],
       "retries_remaining": 3,
       "status": "pending",

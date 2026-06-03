@@ -148,3 +148,49 @@ boundaries (it overrides the session default of "no PR unless asked"). A phase i
 milestone-completion gates pass (all tasks accepted, mutation/coverage bars met, runtime smoke green,
 audit loop clean) — never merge a phase that has not passed its gates (D-001 honest scope). After merge,
 continue the next phase on the same (or a fresh per-phase) branch.
+
+## D-014 — `Engine::advance` gains `&StepCtx` (time-addressed draws) — P1 substrate amendment (plan-approved)
+**Q:** P0's frozen `advance(&self, prev, next, arms, sched, evs)` passes no tick/sub-step, so the placeholder
+HOLDS the seed and pins `macro_tick=0` — real engines can't make distinct time-addressed draws.
+**R:** Amend the frozen `Engine::advance` to receive `&StepCtx { seed, draw_schema_version, macro_tick,
+sub_step_coord, dt }` (the per-firing coordinate). `Schedule` is unchanged. The host (`step_with`) builds
+`StepCtx` per tier-firing from the Header + the macro/sub-step it is driving. **StepCtx does NOT carry an
+absolute `t`** (OQ-P1-A resolved): engines derive elapsed time from `macro_tick × dt` locally — a carried
+`t += dt` accumulator would be order-sensitive/drifting, a determinism hazard. `StepCtx.sub_step_coord`
+references `ages_numerics::SLOW_TIER_SENTINEL` (single source of truth). Single-owner change in
+P1-SUBSTRATE-AMEND; ripples to `step`/`step_with`/`EngineSet`/the placeholder + tests (acknowledged, scoped
+to that task). Genuinely necessary (plan-critic confirmed) — not a discretionary break of the §3.7 freeze.
+
+## D-015 — `Reservoirs` → per-invariant registry; host runs `assert_closure` per invariant (P1)
+**Q:** P0 wired the conserved handle + closure check to the single nutrient/Phosphorus arm; AC-P1-01 needs
+EVERY invariant to close at all step sizes.
+**R:** Generalize `Reservoirs` to a per-invariant registry exposing `transfer_arm(inv, from, to, amount)`
+**layered on the REAL `Reservoirs::transfer_cells`** (NOT the stale §3.3 ArmId-handle form — see M1 below);
+the host runs `assert_closure` per registered invariant after the committed transition. **D-011 + AC-P0-06
+preserved**: reservoir arrays stay PRIVATE with a PRIVATE ctor and paired-`transfer`-only mutation; the
+registry is a typed view, not a new off-book route (plan-critic confirmed no re-opening). Cross-tier shared
+arms are fine-tier-owned (accrue over N_sub) with the slow tier committing the deferred paired transfer.
+
+## D-016 — committed `activity`/`catastrophe_open`/`tectonic_mode`/`climate_mode` SoA fields (P1)
+**R:** Add these committed render-determining fields to `WorldState`; un-stub `committed_aggregates` (P0
+hardcodes activity=0.0/catastrophe_open=false). **GENESIS-defaulted in `with_dims`** (activity=0.0,
+catastrophe_open=false, modes=baseline) so accepted P0 schedule/classify tests stay byte-identical (AC-P0-03
+reproducibility preserved — plan-critic verified). Feeds AC-P1-03/04 + the deferred pre-shrink band (D-012).
+
+## D-017 — `plan_step_with_boundaries` + canonical floor-conflict event ordering (P1, AC-P1-02d)
+**R:** Extend the step policy to accept multiple imminent boundaries; at the step-floor the host emits the
+declared depletion/boundary actions in a CANONICAL order (by arm kind, then cell, then civ) + a `Diagnostic`,
+so a multi-arm floor conflict is deterministic (AC-P1-02d). Builds on the existing `admissible`/`depletion_plan`.
+
+## D-018 — arm-ownership map frozen (single-writer); Geology dual-tier = TWO engine IDs; no new conservation primitive (P1)
+**R:** (1) NO new `Invariant` variant or conservation primitive — every P1 arm maps to an existing variant;
+`accumulate`/`admissible`/`depletion_plan`/coupling-CFL all exist; P1 only populates SoA arrays + registers
+arms. (2) The per-engine arm-ownership map is FROZEN with a **single writer per arm** (AC-P0-06): Star seeds
+genesis Energy but **Interior is the sole mover of the radiogenic-Energy arm**; Climate owns Volatile-escape;
+Geology owns Carbon/Nitrogen/Redox/Phosphorus loop; Life owns Population (sole death sink). (3) **OQ-P1-B
+resolved (CORRECTING the architect's draft "no contract change"):** the dual-tier Geology is **TWO distinct
+`Engine` impls with TWO distinct engine IDs** (deep=Slow, surface=Intermediate) — the frozen `Engine` trait
+has one `const ID`+`const RATE` and `EngineSet::register` rejects duplicate IDs, so one conceptual engine
+cannot fire at two tiers under one impl. We do NOT amend `register` (that re-opens the registration-order
+determinism footgun L21/the unique-ID guard); the 1..=12 budget has room. A shared logical geo-number may be
+recorded in the keyframe for narrative cohesion only.
