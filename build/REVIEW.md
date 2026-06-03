@@ -56,3 +56,20 @@ duplicate fix sound, clamp tractable, determinism preserved. → **P0-GRID accep
 
 ### Wave 1 outcome: CLEAN — both P0-NUM-RNG and P0-GRID accepted (each round-2 clean). 3 real MAJORs
 caught+fixed by fresh fixers this wave (quantile NaN, grid dup-neighbors, grid O(N√N) hang).
+
+## M1 / Wave 2 — P0-NUM-REDUCE (`ages-numerics`: reduce/accumulate/fpenv)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 52 tests ✓ · coverage 99.30% ✓.
+Critic (fresh, EX-NUM) round 1 — accumulator + MXCSR unsafe verified SOUND; findings:
+- **F1 [BLOCKER]** `canonical_combine` is NOT partition-shape-invariant for non-power-of-two `parts`:
+  it recurses on piece count (`div_ceil(2)`) instead of the index-range midpoint the monolithic tree
+  uses → byte divergence (4774/45150 (N,parts) brute-forced; witness N=13,parts=12 → 1 ULP). Breaks
+  AC-P0-05/AC-P0-01 for any non-power-of-2 `reduction_partition_count` (a free header u32). L13's fix
+  was incomplete (top-level odd case only); existing test passed by luck. → **fresh Debugger dispatched**
+  with the critic's verified fix (mirror index-midpoint via boundary vector; 0 divergence over 80,200).
+- **F2 [MINOR]** `canonical_combine(&[f64])` signature can't express the correct combine (needs the
+  bounds) → folded into the F1 fix (signature change; only partitioned callers use it, none built yet).
+- **F3 [MINOR]** `canonical_sum_int` `saturating_add` could mask an overflow that should fail the run
+  (unreachable for i64 arms into i128) → document the provable bound or return Result.
+- **F4 [NIT]** `accumulate::abs_subtree` duplicates the monolithic tree-shape logic → optionally share.
+Round 1 outcome: **NOT CLEAN** (1 BLOCKER) → fresh Debugger; fresh re-critic to follow. (Note: committed
+checkpoint 2e0cb19 is safe at the default partition_count=8 [power of 2] but carries the latent BLOCKER.)
