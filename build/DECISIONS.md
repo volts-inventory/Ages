@@ -43,3 +43,35 @@ mechanism and record the substitution here rather than dropping the gate.
 mutation score ≥ 80% on changed code per milestone; `clippy -D warnings` clean; `cargo deny` clean;
 zero conservation/determinism test failures. The determinism & conservation harnesses are
 **blocking** gates, not advisory.
+
+## D-006 — Open questions OQ-1..OQ-6, OQ-8 resolved (orchestrator)
+Resolving the SPEC §8 open questions:
+- **OQ-1 (CLI surface):** the canonical CLI follows REQUIREMENTS-TUI.md's C-* requirements
+  (`ages run --seed --out`, reproduce from header, watch/live + replay/re-render via the documented
+  flags). `ages render` in SPEC §7 is shorthand for the documented re-render/replay path; exact
+  subcommand names finalized at the CLI task (P4-adjacent), not now.
+- **OQ-2/OQ-5/OQ-8 (relation grammar, foundation module APIs, science primitives):** DEFER to spec —
+  these are deliberately conceptual. SPEC/ARCH grade only the observable behaviors; concrete
+  signatures are fixed at implementation and locked by the oracle harness (P2).
+- **OQ-3/OQ-4/OQ-6 (`N_foundations`, census fractions/floors, λ/ε_depletion/step-floor/H/K/caps):**
+  DEFER to a single **versioned constants table** module that the header fingerprints
+  (constants-content hash). Provisional values are pinned in P0/P1 and frozen at P5 calibration.
+  SPEC grades band/floor *membership* and the antichain property, never specific numbers.
+
+## D-007 — Constants live in one versioned, fingerprinted table (orchestrator)
+**R:** All run-determining numeric constants live in a single `constants` module serialized into the
+header; the **constants-content fingerprint** is a hash over its canonical serialization (build-plan
+§2.3). Changing a value perturbs trajectories but NOT the draw-schema or build identity (LEARNINGS
+L06). This makes "header is the complete & only run-determining input" auditable.
+
+## D-008 — Conserved-reservoir representation (orchestrator; Architect to finalize per-reservoir)
+**Q (OQ-7):** integer/fixed-point (exact closure) vs f64 pairwise-tree for conserved reservoirs?
+**R:** Build-plan §1.1 is the governing decision: **durable state is f64**, determinism scoped
+per-build/platform/version, and full fixed-point durable state is **explicitly NOT adopted now**
+(a documented future option). Therefore P0 adopts **f64 durable state + the canonical fixed-shape
+`N_cells`-keyed pairwise-tree reduction** with the non-degenerate `ε_tol` closure assertion (§4.2).
+The conservation layer is walled behind newtypes + the single `transfer` primitive so a later
+fixed-point migration is **localized to the numerics layer** (§1.1), and §4.2/§5.2's integer/fixed-point
+recommendation stands as that documented exactness upgrade. The **Architect** may adopt an exact
+integer/fixed-point accumulator for a *specific* reservoir where it is cleanly representable (closure
+then an equality), recording it in ARCHITECTURE.md interface contracts. Not irreversible → no panel.
