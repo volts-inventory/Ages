@@ -194,3 +194,18 @@ has one `const ID`+`const RATE` and `EngineSet::register` rejects duplicate IDs,
 cannot fire at two tiers under one impl. We do NOT amend `register` (that re-opens the registration-order
 determinism footgun L21/the unique-ID guard); the 1..=12 budget has room. A shared logical geo-number may be
 recorded in the keyframe for narrative cohesion only.
+
+## D-019 — Deferred-commit ledger must persist in committed WorldState (cross-firing) — P1 (from P1-STAR critic)
+**Q:** Wave-0's deferred-commit mechanism (`accrue_deferred`/`commit_deferred`) stores the accrual in the
+SCOPE-LOCAL `Reservoirs`, which is dropped at the end of each tier firing's `with_reservoirs` scope. But the
+staging engine (Star, Slow) and the committing engine (Interior, Slow) fire in SEPARATE `with_reservoirs`
+scopes, so a staged amount does NOT survive between them — the AC-MR-0d cross-rate seam is not end-to-end.
+**R:** The deferred ledger must PERSIST beyond a single `with_reservoirs` scope: move it into committed
+`WorldState` (a private, transfer-mediated deferred ledger) so it survives across a macro-step's tier
+firings — accrued by the staging engine, committed by the consuming engine with the stored `f64` transferred
+VERBATIM (one binding both legs → bit-identical, AC-MR-0d). Resolved in **P1-INTERIOR** (the first consumer),
+a single-owner substrate touch (`crates/world` + the `crates/engine` host's per-firing plumbing). P1-STAR is
+correct as-is (it STAGES per D-018; the seam not yet being end-to-end is a substrate gap, not a Star defect).
+NIT (P1-STAR, non-blocking, deferred): Star reuses the companion `DrawAddr` for both the tidal `draw_unit`
+and the beat-label `draw_u64` (deterministic, different extraction fns — harmless); a distinct beat purpose
+tag is a future polish.
