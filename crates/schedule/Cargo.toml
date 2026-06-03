@@ -11,4 +11,6 @@ workspace = true
 
 [dependencies]
 ages-constants = { path = "../constants" }
+ages-conserve = { path = "../conserve" }
+ages-numerics = { path = "../numerics" }
 ages-world = { path = "../world" }

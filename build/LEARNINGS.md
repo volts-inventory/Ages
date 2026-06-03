@@ -608,3 +608,14 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   `test -p ages-record` (18 unit tests). Coverage 98.7% line / 100% fn (cadence.rs 100%/100%); the 4
   missed lines are test-only `panic!` assertion arms (unreachable on green tests). `#![forbid(unsafe_code)]`
   intact; no `unwrap/expect/panic/todo` in lib; std + ages-world + ages-constants only.
+
+## L21 — Agent stall recovery (P0-SCHED): finalize + gate, don't re-dispatch
+- A background implementer can **stall/die at finalization** — producing substantively complete,
+  gate-passing code (built clean, 36 tests passed) but never running its final `cargo fmt`, never
+  appending LEARNINGS, never sending a completion notification. Signature: stale src mtimes (hours
+  old) + `fmt` exit 1 + no LEARNINGS entry + no task-completion message.
+- **Recovery (orchestrator):** do NOT re-dispatch from scratch (wastes passing work). Sanity-check the
+  API is real (not a stub) via grep, run `cargo fmt -p <crate>` to finalize, re-run ALL gates
+  (build/clippy/fmt/test/coverage + `--workspace`), commit as a gate-green checkpoint, then dispatch a
+  FRESH critic (the dead implementer ≠ critic, so the fresh-eyes rule is preserved). Health checks that
+  compare file mtimes vs. `date` are how you DETECT the stall — add this to periodic health sweeps.
