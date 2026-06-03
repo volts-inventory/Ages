@@ -109,4 +109,17 @@ admissibility, and the no-alternate-mutation-route analysis all verified SOUND. 
 - **F2 [MINOR]** `transfer_int` rejects negative `i64` via `ConserveError::NonFiniteAmount` (category
   error — i64 is always finite). → add `NegativeAmount`/`InvalidAmount`.
 - **F3 [NIT]** `testonly_stock` doc overclaims "AC-P0-06 intact" (it's an off-book creation route).
-Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh fixer; re-critic to follow.
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh fixer gated `testonly_*` + the cascaded
+`Stock::seed`/`StockInt::seed` behind a non-default `testonly` feature (shipped API now has NO
+create/mutate route but `transfer`); reworked AC-P0-06 proof = 6 construction-impossibility
+doctests (std-only) + feature-gated trybuild harness (4 mutation-route ui cases, captured `.stderr`
+E0616/E0368/E0614/E0599). MINOR `NegativeAmount` + NIT doc done. Gates green: default + `--features
+testonly` + `--workspace` + deny.
+**Round 2 (fresh critic, EX-CONS/EX-RUST): NO FINDINGS — CLEAN, fix confirmed** (off-book route gone
+from shipped API; proof non-vacuous on both paths; no regression; trybuild stderr-drift noted NIT).
+→ **P0-CONSERVE accepted.**
+
+### Wave 3 outcome: CLEAN — P0-CONSERVE accepted (2 critic rounds). The single trusted `transfer`
+mutator + read-only `assert_closure` + type-enforced "no off-book create/mutate except transfer"
+(AC-P0-06) now genuinely hold, proven non-vacuously. **Foundation tier (constants/numerics/grid/
+conserve) COMPLETE.**

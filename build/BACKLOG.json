@@ -236,7 +236,7 @@
         "AC-P0-06"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P0-WORLD",
@@ -264,7 +264,7 @@
         "AC-P0-06"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P0-SCHED",
