@@ -359,9 +359,12 @@ angular momentum **between spin-L and orbital-L** (and, for a moon, into that co
 arm), conserving the sum, so the sign of semi-major-axis evolution is represented honestly — a moon
 outside the corotation radius **recedes**, its orbital arm *gaining* energy and angular momentum at the
 spin's expense, while a close-in body spirals in. **Tidal heat is the deficit**, not the whole
-transfer: it is the drop in total mechanical kinetic energy (Δ of spin-KE plus orbital-KE) **minus the
-work done against the companion**, and only that deficit is the **paired credit into the interior
-thermal reservoir**. So whether tidal heat waxes or wanes follows from whether the geometry that feeds
+transfer: it is the **total drop in system mechanical energy** (Δ of rotational kinetic energy plus
+orbital energy, the latter **including gravitational potential, −GMm/2a**, summed over all tide-raisers),
+and only that deficit is the **paired credit into the interior
+thermal reservoir** — no separate "work against the companion" is subtracted, since the companion's
+orbital-energy change is already one of the summed terms (its total orbital energy *rises* as it
+recedes, *falls* as a close-in body spirals in). So whether tidal heat waxes or wanes follows from whether the geometry that feeds
 it is being maintained or drained, not asserted. The **orbital-and-spin energy reservoir** holds the
 world's orbital and rotational mechanical energy and is debited/credited consistently with these
 angular-momentum trades; the heat deficit is the **paired transfer out of it into the interior thermal
@@ -462,12 +465,22 @@ cannot be allowed to deadlock against the step-floor: a **depletion-terminal rul
 asymptote. When a reservoir falls below a versioned **ε_depletion · R_max**, it is declared
 **EXHAUSTED** by a **deterministic paired transfer of its residual to that reservoir's own declared
 sink arm** (so the global sum still closes), rather than chasing the asymptote with sub-floor steps.
-That sink arm is **terminal or reservoir, whichever the species declares**: a residual with a genuine
+That sink arm is **terminal or reservoir, whichever the species declares**, and **the declared arm must
+preserve whatever sum that species closes on** — the *signed* electron-equivalent sum for a redox
+species, not merely an unsigned mass total. A residual with a genuine
 escape route (the volatile and solvent species) goes to a **true terminal sink**, but a residual with
 no escape route — per-cell available-phosphorus and the other non-volatile limiting nutrients, whose
 only sinks are other reservoirs — transfers instead to its **buried-nutrient stock**, never to a
 terminal sink, since routing it off-book to a terminal sink would **destroy conserved mass** the
-species can never lose. If the admissible
+species can never lose; here the global sum still closes because available-P and buried-P **share a
+sign**, so moving mass between them is sum-neutral. The **per-cell reduced-crust stock is the one case
+where this matters for sign**: reduced-crust is a **negative-signed reductant** in the electron-equivalent
+ledger while the oxidized-mineral stock is **redox-neutral (zero-signed)**, so retiring the reduced-crust
+residual *unilaterally* into oxidized-mineral would shift the signed sum by +r — a spurious oxidation of
+the books. Its declared depletion-terminal arm is therefore **not** oxidized-mineral but the **redox-escape
+term**: the residual is retired as **escaped reduced-equivalents into the same cumulative-escape sink that
+absorbs the solvent-hydrogen reductant**, so the signed sum's *minus-escape* arm carries it and the
+electron-equivalent books close. If the admissible
 step computed by the triggers above would fall **below the step-floor, the transition taken is the
 exhaustion transition — never a clamp**: the reservoir is retired to its terminal sink at the floor
 rather than the state being silently corrected.
@@ -1105,7 +1118,9 @@ consumes a real reduced reservoir rather than drawing on an inexhaustible one, t
 draw bounded by the reductant actually present. This is the **real great-oxidation gating**: while
 a cell's reduced-crust stock has capacity, incoming oxidant (biogenic O2 *and* the abiotic residue
 below) is absorbed into the oxidized-mineral stock and the air stays anoxic; **once reduced-crust is
-EXHAUSTED** (its residual retired to the oxidized-mineral stock by the depletion-terminal rule — see
+EXHAUSTED** (its sub-floor residual retired by the depletion-terminal rule **into the redox-escape sink
+as escaped reduced-equivalents** — *not* into oxidized-mineral, since reduced-crust is negative-signed
+and oxidized-mineral redox-neutral, so a unilateral transfer there would falsify the signed sum; see
 Conservation & contingency) the cell can no longer buffer, and **excess oxidant accumulates in the
 atmospheric O2 stock** instead. The oxygenation transition is thus the saturation of this named
 reductant sink, not a tuned threshold. The reduced-gas
