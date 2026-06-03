@@ -1,0 +1,19 @@
+[package]
+name = "ages-edge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The ONLY crate that does I/O (ARCHITECTURE §7). NDJSON serialization (serde_json) and
+# the dedicated FP-owning kernel thread land here at implementation; the P0 skeleton is
+# std-only with no I/O logic, so no external dep is pulled yet (DECISIONS D-003: deps
+# enter only at the layer that needs them, with justification).
+[dependencies]
+ages-world = { path = "../world" }
+ages-record = { path = "../record" }
+ages-engine = { path = "../engine" }

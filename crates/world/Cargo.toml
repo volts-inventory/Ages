@@ -1,0 +1,16 @@
+[package]
+name = "ages-world"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ages-constants = { path = "../constants" }
+ages-numerics = { path = "../numerics" }
+ages-grid = { path = "../grid" }
+ages-conserve = { path = "../conserve" }

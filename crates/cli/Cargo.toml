@@ -1,0 +1,20 @@
+[package]
+name = "ages-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ages"
+path = "src/main.rs"
+
+[dependencies]
+ages-edge = { path = "../edge" }
+ages-engine = { path = "../engine" }
+ages-engines = { path = "../engines" }
+ages-classifier = { path = "../classifier" }

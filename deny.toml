@@ -1,0 +1,46 @@
+# CROSS-CUTTING (single-owner) — cargo-deny policy (ARCHITECTURE §5).
+# Gates: advisories=deny, bans (multiple-versions + a fast-math/value-unsafe ban list
+# placeholder ready for the CI FP audit), licenses=allow-list covering a std-only build,
+# sources=crates.io-only. Schema for cargo-deny >= 0.18 (no deprecated top-level keys).
+
+[advisories]
+# Deny on any security advisory or unmaintained/yanked crate.
+version = 2
+yanked = "deny"
+unmaintained = "all"
+
+[licenses]
+# Allow-list per ARCHITECTURE §5. A std-only P0 build pulls no third-party licenses, so
+# this list is the standing policy for when edge/TUI deps land (MIT/Apache-2.0/BSD/
+# Unicode/Zlib). version = 2 makes an empty/clean ledger a hard pass.
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+confidence-threshold = 0.93
+
+[bans]
+# Reproducibility: forbid silent multiple-versions; surface duplicate trees.
+multiple-versions = "warn"
+# Deny version-wildcard deps on crates.io crates, but EXEMPT intra-workspace path deps
+# (path-only members carry no version by design — they are not a supply-chain wildcard).
+wildcards = "deny"
+allow-wildcard-paths = true
+# Ready for the fast-math audit (ARCHITECTURE §4): crates known to compile with
+# value-unsafe FP codegen go here so the supply-chain gate blocks them. Empty in the
+# std-only P0 skeleton.
+deny = []
+
+[sources]
+# crates.io ONLY — no git or alternative registries (reproducible supply chain).
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

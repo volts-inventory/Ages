@@ -66,3 +66,32 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
 - This is **cosmetic and non-blocking**. **DO NOT** `git commit --amend ... --reset-author` to "fix"
   it — that adds no signature, only churns the hash and forces a push. Commit normally; accept the
   Unverified badge. The stop-hook nag about signatures is unfixable in this environment.
+
+## L08 — Workspace bootstrap: tooling quirks (P0 skeleton)
+- **`.cargo/config.toml` is WRITE-BLOCKED in this env** (a permission hook denies writes to that
+  exact path; sibling root files like `Cargo.toml`/`rustfmt.toml`/`deny.toml` write fine). The
+  deterministic FP rustflags (`-Cllvm-args=-fp-contract=off`, `-Ctarget-cpu=x86-64-v2`,
+  ARCHITECTURE §4) therefore could NOT be committed by the bootstrap agent — the orchestrator (or a
+  human) must create `.cargo/config.toml` out-of-band. Build/clippy/fmt/deny all pass WITHOUT it
+  (those flags are determinism hardening, not build prerequisites), but the FP-determinism gate is
+  NOT yet wired until that file exists. Flag this for the next agent.
+  - **RESOLVED (orchestrator):** the permission block is **sub-agent-scoped only** — the orchestrator's
+    Write tool created `.cargo/config.toml` successfully with `-Cllvm-args=-fp-contract=off` +
+    `-Ctarget-cpu=x86-64-v2`; workspace build + clippy stay green with it applied. If a sub-agent
+    needs to change `.cargo/config.toml`, it must ask the orchestrator to make the edit. Note: Rust's
+    default codegen already does NOT auto-contract `a*b+c` into FMA (needs explicit `f64::mul_add`),
+    so per-build determinism holds even without the flag; the runtime fesetround-at-`step()`-entry is
+    the strong guarantee. The flag is audit-visible hardening.
+- **rustfmt `imports_granularity`/`group_imports` are nightly-only.** On the pinned stable 1.94.1
+  toolchain, `cargo fmt --check` PASSES (exit 0) but prints a `Warning: can't set ...` per crate for
+  each. They are inert on stable. Kept in `rustfmt.toml` per ARCHITECTURE §5 so a nightly fmt in CI
+  enforces them; do not delete them to silence the warning.
+- **cargo-deny bans flags intra-workspace path deps as `wildcard`.** Path-only members carry no
+  version, which `wildcards = "deny"` rejects. Fix: add `allow-wildcard-paths = true` under `[bans]`
+  — keeps the real-crate wildcard ban while exempting internal path deps. (cargo-deny 0.19.8.)
+- **cargo-deny is PRE-INSTALLED here** (0.19.8) — contra L01's "install in bootstrap". Use the
+  `version = 2` schema for `[advisories]` and `[licenses]`. Unused license-allow entries emit a
+  non-fatal `license-not-encountered` warning when no third-party deps exist yet; harmless, leave the
+  allow-list standing for when edge/TUI deps land.
+- **clippy::pedantic `doc_markdown` fires on bare acronyms in doc comments** (e.g. `SoA`). In module
+  docs, either backtick the token or spell it out (`structure-of-arrays`). Cheap to hit on stubs.
