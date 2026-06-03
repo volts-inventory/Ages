@@ -515,3 +515,42 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   --workspace` (engine/record/cli/harness all rebuild clean against the shared schema). Coverage 99.2%
   line / 100% fn (state.rs 100%). `#![forbid(unsafe_code)]` intact; no `unwrap/expect/panic/todo` in
   lib; std + the four foundation crates only.
+
+## L18 — D-010 applied: production `Stock::genesis` for world-init baseline; no production crate enables `testonly` (P0-CONSERVE/WORLD-DEBUG)
+- **Root cause (MAJOR, AC-P0-06 re-opened in the SHIPPED binary):** L17's stopgap had `ages-world`
+  enable `ages-conserve`'s non-default `testonly` feature to seed genesis reservoir stocks via the
+  test-only `testonly_stock(0.0)`. Since `ages-cli` depends (transitively) on `ages-world`, that pulled
+  the off-book `testonly_stock`/`testonly_stock_int`/`Stock::seed` constructors INTO the production CLI
+  binary — re-opening the exact AC-P0-06 hole L16 closed. Confirmed by `cargo tree -p ages-cli -e
+  features` showing `ages-conserve` feature `"testonly"` in the production tree.
+- **The decisive distinction (D-010, grounded in build-plan §1.1):** AC-P0-06 forbids off-book
+  **MUTATION** of a *committed* stock mid-run — `transfer` is the only `pub` MUTATOR. It does NOT forbid
+  **CONSTRUCTION**. Genesis construction at world-init (t=0, setting the header/seed-prior-determined
+  initial reservoir value that becomes the "before" of the first per-transition closure check) is
+  legitimate and required — the world cannot be bootstrapped without it. L16's critic over-extended "no
+  off-book creation" to forbid ALL construction, which is impossible.
+- **Fix (spans two crates):** (1) `ages-conserve` gained PRODUCTION, un-gated `Stock::genesis(f64)` /
+  `StockInt::genesis(i64)` ctors — distinct NAMED fns (NOT `new`/`From<f64>`/tuple-pub-field), documented
+  as the world-init endowment / conservation-baseline ctor, explicitly a constructor NOT a mutator (no
+  `pub` setter/`+=`/`DerefMut`/pub field → mutation invariant intact). `testonly_stock*`/`seed` stay
+  `#[cfg(any(test, feature="testonly"))]` for the trybuild harness. (2) `ages-world` dropped
+  `features = ["testonly"]` (plain path dep), repointed `seed_zero_stock()` to `Stock::genesis(0.0)`, and
+  removed the now-unused `ages-numerics` dep (zero refs in src/tests).
+- **The AC-P0-06 proofs stay valid and non-vacuous:** the 6 construction-impossibility compile_fail
+  doctests (`Stock(5.0)` private field, `Stock::new(5.0)` no fn, `5.0.into()` no `From`, + StockInt
+  analogues) remain TRUE because `genesis` is a distinct named fn, not a tuple literal / `new` / `From`.
+  The trybuild mutation-route harness (no setter/`+=`/`DerefMut`) is unaffected (genesis is a ctor). Do
+  NOT add `new`/`From<f64>`/pub-tuple-field — those would break the doctests and aren't needed.
+- **Verify-via-cargo-tree is the gate that proves the leak is closed:** `cargo tree -p ages-cli -e
+  features | grep -i testonly` MUST be EMPTY. A feature can leak silently through a single non-test dep
+  edge; build/clippy/test all stay green WITH the leak (testonly only adds symbols, removes none), so the
+  feature-tree grep is the ONLY gate that catches it. Make it a standing check whenever a crate exposes a
+  test-only feature that a sibling could enable.
+- Gates ALL green: `cargo build -p ages-conserve/-p ages-world/--workspace` · `clippy -p ages-conserve
+  -p ages-world --all-targets -- -D warnings` · `fmt -p … --check` · `test -p ages-conserve` (35 unit
+  [32+3 genesis] + 6 compile_fail doctests) · `test -p ages-conserve --features testonly` (trybuild: 4 ui
+  cases + 6 doctests) · `test -p ages-world` (28 unit + 3 doctests) · `cargo tree -p ages-cli -e features
+  | grep testonly` → **EMPTY** · `cargo deny check` (advisories/bans/licenses/sources ok).
+  `#![forbid(unsafe_code)]` intact in both; no `unwrap/expect/panic/todo` in lib (all hits are inside
+  `#[cfg(test)]` modules); the production default API of ages-conserve has NO mutation route except
+  `transfer` (genesis is construction, not mutation).

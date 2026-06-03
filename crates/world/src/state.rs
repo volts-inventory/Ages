@@ -172,19 +172,18 @@ impl WorldState {
     }
 }
 
-/// Seed a zero-valued [`Stock`] for the genesis state.
+/// Seed a zero-valued [`Stock`] for the genesis state — the world-init conservation baseline.
 ///
-/// CONTRACT GAP RESOLUTION (documented): `ages-conserve` (single-owned, frozen, and accepted)
-/// deliberately exposes NO production `Stock` constructor — `transfer` is the only public *mutator*,
-/// but a reservoir array must exist before the first transfer can debit/credit it. The only
-/// construction door the conserve crate provides is the `testonly`-feature `testonly_stock`. We
-/// enable that feature here ONLY to seed the genesis balance (a zero `Stock`); it grants NO mutation
-/// path (the returned `Stock` still has no `pub` write route, so AC-P0-06 is intact). The clean
-/// long-term fix is a production `Reservoirs::seed` / `Stock::genesis(0.0)` in `ages-conserve`; this
-/// helper is the localized bridge until that lands, and is the single place world fabricates a Stock.
+/// D-010 (decided production path): the genesis reservoir endowment at *t = 0* is constructed via
+/// `ages-conserve`'s PRODUCTION [`ages_conserve::Stock::genesis`] ctor. A reservoir array must EXIST
+/// before the first [`ages_conserve::transfer`] can debit/credit it, and AC-P0-06 forbids off-book
+/// **mutation** mid-run, NOT construction at world-init — so this is the decided, legitimate path
+/// (no `testonly` feature; no production crate enables it). The returned `Stock` still has no `pub`
+/// write route, so the mutation invariant is intact; this is the single place world constructs a
+/// genesis `Stock`, and all later changes go through [`ages_conserve::transfer`].
 #[must_use]
 fn seed_zero_stock() -> Stock {
-    ages_conserve::testonly_stock(0.0)
+    Stock::genesis(0.0)
 }
 
 #[cfg(test)]
