@@ -7,7 +7,6 @@ name = "ages-classifier"
 version = "0.0.0"
 dependencies = [
  "ages-record",
- "ages-world",
 ]
 
 [[package]]
@@ -94,7 +93,8 @@ dependencies = [
 name = "ages-harness-multirate"
 version = "0.0.0"
 dependencies = [
- "ages-engine",
+ "ages-constants",
+ "ages-numerics",
  "ages-schedule",
  "ages-world",
 ]
