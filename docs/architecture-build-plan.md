@@ -593,8 +593,9 @@ properties that are only real if they are *checked*.
   and a **depletion-terminal transition at the step-floor** (a reservoir below ε_depletion·R_max is
   retired to its named terminal sink by a paired transfer at the floor — never clamped — and the
   global sum still closes). It also covers the **non-depletion floor conflict** (parallel to the
-  EXHAUSTED rule): two boundary constraints — two seeded discrete events, or an event plus a
-  tipping-band crossing — placed **closer than one step-floor width** must land on the **earliest**,
+  EXHAUSTED rule): two boundary constraints — two seeded discrete events, an event plus a
+  tipping-band crossing, or **a coupled-hazard gate crossing realized on a fine boundary** (the
+  bisect-on-threshold branch of the coupled-hazard rule) — placed **closer than one step-floor width** must land on the **earliest**,
   with all enclosed events processed at that single boundary in the **canonical event order** (event
   kind, then cell-index, then civ-index) and a **diagnostic emitted** recording the sub-floor cluster —
   never a sub-floor step nor an interior enclosure.
