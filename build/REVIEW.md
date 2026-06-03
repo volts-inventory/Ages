@@ -410,3 +410,30 @@ Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-CONSERVE accepted.**
 ### Wave 7b outcome: CLEAN — P0-EDGE + P0-HARNESS-CONSERVE + P0-HARNESS-RNG-INDEP accepted. M1 now 15/18.
 The I/O edge (NDJSON + FP-thread + panic-net) and the conservation + RNG-independence harnesses are done.
 Next: P0-CLI (integrator), then P0-HARNESS-GOLDEN ∥ P0-HARNESS-THREADCOUNT, then P0 milestone-completion gates.
+
+## M1 / Wave 8 — P0-CLI (`ages-cli`) — ROUND 1: ACCEPT-WITH-MINORS → fix MAJOR before accept
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · cli 39+7 tests ✓ · workspace 360 ✓. Orchestrator
+end-to-end sub-smoke at binary level VERIFIED: run x2 byte-identical (AC-P0-01), RunEnd terminal ⇒
+conservation closed (AC-P0-02), header-leads + sparse NDJSON 192 beats/3 keyframes (AC-P0-07),
+reproduce-from-header byte-identical. Committed green at f4f319f (critic-pending).
+Critic (fresh, EX-TUI/EX-REC/EX-SEC) probe-verified determinism (run-twice at default 10,242 + small
+cells, seeds {0,1,2,999,MAX}, stdout==file) and the reproduce-key gate (forging ANY of
+draw_schema_version/constants_content_fp/build_platform_fp → refused, 0 bytes, exit 1). DEFAULT_STEPS=192
+recoverable-from-header design sound (--steps correctly dropped). Findings:
+- **MAJOR** `--cells` has NO upper bound → typed-but-malformed value OOM-ABORTS the process (4294967295
+  → 34GB alloc fail exit 134; 1e8 → OOM-kill exit 137), violating NF-7 totality ("failures are values,
+  never a panic/abort"). → fresh fixer: bound --cells (return ArgError::InvalidValue above a documented
+  P0 cap).
+- **MINOR** EngineSetError → StepError::Schema(UnsupportedHeaderSchema) mapping is semantically
+  misleading (registration error rendered as schema/PanicUnwind). CONFIRMED unreachable for the
+  placeholder set (ID=1 in-range+unique). → DEFERRED (tracked follow-up: dedicated cause when the real
+  engine set lands; frozen StepError has no clean registration cause at P0).
+- **MINOR** scan_u64 requires no whitespace before ':' — tool-produced records always round-trip (edge
+  never emits that form), robustness gap only. → fixer to add optional-whitespace tolerance (low-risk).
+- **NIT** scan_u64 duplicated in reproduce/render (documented self-containment). Terminal paths
+  (EmitClosed/StepError/clean) each correct + single-terminal (critic-verified).
+- **PERF (root-caused, not a correctness bug)** ~186s cli tests = step_with's ~3 WorldState clones/step
+  × default n_cells_default=10,242 × 192 steps × many full-path tests. WILL bite GOLDEN/THREADCOUNT +
+  sub-smoke + cargo mutants. → fixer: CLI tests use SMALL --cells (determinism holds at any count); keep
+  the realistic default for production. (step_with clone-trim = P1 perf follow-up; not a P0 correctness item.)
+Round outcome: MAJOR present → fresh fixer + focused re-critic (D-009).
