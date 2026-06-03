@@ -248,19 +248,38 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   grid tests. `#![forbid(unsafe_code)]` intact, no unwrap/expect/panic/todo in lib.
 
 ## L13 — ages-numerics reduce/accumulate/fpenv (P0-NUM-REDUCE)
-- **`canonical_combine` MUST mirror the partition recursion, NOT a fresh balanced tree (MAJOR bug
-  in the initial `reduce.rs` draft).** The single-block tree splits `[0,n)` at the RANGE midpoint
-  `n/2` and `canonical_partitions`/`bisect` give the left half `ceil(parts/2)` *pieces* (so the
-  left group covers exactly `[0,n/2)`). But the draft's combine reduced the flat partials via
-  `canonical_subtree_sum`, which splits the partials slice at its OWN midpoint `floor(len/2)`. For
-  odd `parts` these disagree: at `parts=3,n=1000` the tree wants `(p0+p1)+p2` but the slice-midpoint
-  combine did `p0+(p1+p2)` → off by 1 ULP, FAILING partition-shape invariance (AC-P0-05). Fix:
-  `canonical_combine` recurses with `n.div_ceil(2)` on the left (a private `combine_range`), exactly
-  matching `bisect`'s `left_parts`. Lesson: a parallel reduction is byte-identical ONLY if the
-  combine step's parenthesization is the SAME function as how the partition boundaries were nested
-  inside the single-block tree — pinning the boundaries to tree nodes is necessary but not
-  sufficient; the combine ordering must match too. Pin it with an odd-`parts` invariance test (the
-  draft's test used parts={1,2,3,4,5,7,8,...} which is what caught it).
+- **`canonical_combine` MUST mirror the INDEX-range midpoint via the boundary vector — NOT the
+  piece COUNT (`n.div_ceil(2)`). The earlier L13 claim that the `div_ceil(2)`-left `combine_range`
+  was the fix was WRONG; that was still the bug (BLOCKER, AC-P0-05 byte-identity).** The
+  single-block tree bisects a range `[lo,hi)` at the INDEX midpoint `lo+(hi-lo)/2`. A combine that
+  recurses on the *piece count* (left group = `ceil(parts/2)` pieces) only coincides with the index
+  midpoint when `parts` is a power of two (or boundaries happen to bisect the index range evenly).
+  For other `parts` the partial groups cover DIFFERENT sub-trees → 1-ULP divergence. **Powers of two
+  MASKED the bug** — the old test set `{1,2,3,4,5,7,8,...}` happened to dodge the divergent cases.
+  Minimal witness **N=13, parts=12** (`bounds=[0,1,3,4,6,7,9,10,11,13]`): piece-count combine groups
+  `((((p0+p1)+p2)+(p3+p4))+((p5+p6)+(p7+p8)))`, index-midpoint tree is
+  `(((p0+p1)+(p2+p3))+((p4+p5)+((p6+p7)+p8)))` → whole `…f06` vs combine `…f05`. Brute force: the
+  piece-count combine diverges on **1619/45150** `(N,parts)` over N=1..=300; the index-midpoint
+  combine has **0** divergences.
+  **Correct fix (signature change):** `canonical_combine(partials, bounds)` where
+  `bounds = canonical_partitions(n, parts)` (length `parts+1`). The private `combine(partials,
+  bounds, plo, phi)` splits at `mid = bounds[plo] + (bounds[phi]-bounds[plo])/2` and locates `mid`
+  in `bounds[plo..=phi]` (always present for valid `canonical_partitions` output — boundaries sit on
+  tree-split points). The flat partials slice ALONE is insufficient; the boundary positions are
+  required. `lib.rs` re-export unchanged (same names); only the arity grew.
+  **Lesson:** pinning partition boundaries to tree nodes is necessary but NOT sufficient — the
+  combine's parenthesization must be the SAME function of the INDEX range as the single-block tree.
+  ALWAYS test non-power-of-two `parts` (sweep `1..=N` for small N + the witness N=13,parts=12);
+  power-of-two-only sweeps give false confidence.
+- **NF-7 totality bug in the combine base case (found + fixed re-doing L13).** The recursive
+  `combine` only had `if phi - plo == 1 { return partials[plo]; }`. The degenerate
+  `canonical_combine(&[], &[0])` (zero partials) routes to the fallback and calls
+  `combine(_, _, 0, 0)`: `phi-plo == 0` skips the base case, `s = 0`, and it self-recurses
+  `combine(0,0)+combine(0,0)` forever → **stack overflow / SIGABRT** (an NF-7 violation that the
+  `combine_malformed_bounds_is_total` test exposed). Fix: add an empty-span guard
+  `if phi <= plo { return 0.0; }` BEFORE the singleton case. This also makes the `unwrap_or(plo+1)`
+  defensive fallback provably-progressing (left = one piece, right = a strictly shorter or empty
+  span). Lesson: a `phi-plo==1`-only base case is not total — the empty span must terminate too.
 - **`accumulate` AC-MR-00 sub-step invariance is about the integrator composing for a CONSTANT
   committed `r̄`, not about re-sampling a time-varying source.** The closed form is the exact
   solution of `dA/dt = r̄ − λA`, so for a fixed committed `r̄` over a span, integrating as 1 step vs

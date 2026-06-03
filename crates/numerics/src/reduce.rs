@@ -28,8 +28,10 @@
 //!   [`canonical_subtree_sum`]`(arms, lo, hi)`, which sums exactly the canonical subtree rooted
 //!   at that range — byte-identical to the same range's contribution inside a whole-block
 //!   [`canonical_sum`].
-//! - The driver then combines the per-worker partial sums with [`canonical_combine`], which
-//!   reduces the partials using the SAME balanced-tree shape over the *partition boundaries*.
+//! - The driver then combines the per-worker partial sums with [`canonical_combine`], passing the
+//!   same boundary vector. The combine reduces the partials by re-applying the SAME index-range
+//!   midpoint bisection the single-block tree uses, located via the boundary positions (the piece
+//!   COUNT alone is insufficient — see [`canonical_combine`]).
 //! - As long as the partition boundaries are themselves nodes of the canonical tree (they are,
 //!   when chosen by recursive midpoint bisection — see [`canonical_partitions`]), the combined
 //!   result is bit-for-bit identical to the single-block sum at 1, 2, …, N partitions. This is
@@ -117,50 +119,102 @@ fn bisect(lo: usize, hi: usize, parts: usize, bounds: &mut Vec<usize>) {
 
 /// Combine per-partition partial sums into the canonical global sum.
 ///
-/// `partials[i]` must be [`canonical_subtree_sum`]`(arms, bounds[i], bounds[i+1])` for the
-/// `bounds` returned by [`canonical_partitions`]`(n, partials.len())`. The combine reduces the
-/// partials with the **same `div_ceil`-left bisection** that [`canonical_partitions`] used to place
-/// the boundaries, so the resulting parenthesization matches the single-block [`canonical_sum`]
-/// tree exactly and the combined value equals it byte-for-byte.
+/// `partials[i]` must be [`canonical_subtree_sum`]`(arms, bounds[i], bounds[i+1])`, and `bounds`
+/// must be exactly the slice returned by [`canonical_partitions`]`(n, partials.len())` — length
+/// `partials.len() + 1`, with `bounds[0] == 0` and `bounds[partials.len()] == n`. The combine
+/// reduces the partials using the **same index-range midpoint bisection** that [`canonical_sum`]
+/// uses over `[0, n)`, so the resulting parenthesization matches the single-block tree exactly and
+/// the combined value equals it byte-for-byte.
 ///
-/// Critically this is NOT a fresh balanced tree over the flat partials (`canonical_subtree_sum`
-/// splits at the slice midpoint, allocating `floor(len/2)` to the left), because the range tree
-/// allocates `ceil(parts/2)` pieces to the left half `[0, n/2)`. Combining at the slice midpoint
-/// would re-associate the partials and diverge by 1 ULP at odd `parts` (a real bug found in the
-/// initial draft — see LEARNINGS L13). Empty input combines to `0.0`.
+/// ## Why the boundary vector is required (and why the piece COUNT is insufficient)
+///
+/// The single-block tree splits a range `[lo, hi)` at the INDEX midpoint `lo + (hi - lo) / 2`. A
+/// combine that instead recursed on the piece COUNT (splitting the partials slice by `ceil(n/2)`
+/// pieces) only matches the index midpoint when `parts` is a power of two (or the boundaries happen
+/// to bisect the index range evenly). For a general `parts` the two split the partials at DIFFERENT
+/// places and diverge by 1 ULP — e.g. the minimal witness `N = 13, parts = 12`
+/// (`bounds = [0,1,3,4,6,7,9,10,11,13]`, 9 pieces): the piece-count combine groups
+/// `((((p0+p1)+p2)+(p3+p4)) + ((p5+p6)+(p7+p8)))`, but the index-midpoint tree over those same
+/// pieces is `(((p0+p1)+(p2+p3)) + ((p4+p5)+((p6+p7)+p8)))`. Powers of two masked this bug; the
+/// fix is to mirror the index midpoint, which needs the boundary positions, not just the count.
+/// Every such index midpoint is itself a boundary node (because [`canonical_partitions`] places its
+/// boundaries on tree-split points), so the recursion always finds a clean partition point. Empty
+/// input combines to `0.0`.
 #[must_use]
-pub fn canonical_combine(partials: &[f64]) -> f64 {
-    combine_range(partials, 0, partials.len())
+pub fn canonical_combine(partials: &[f64], bounds: &[usize]) -> f64 {
+    // `bounds` carries `parts + 1` entries; the piece span is `bounds.len() - 1`. Defend against a
+    // malformed pairing (NF-7, no panic): if `bounds` does not describe exactly `partials.len()`
+    // pieces, fall back to summing the partials over the bounds we have.
+    if bounds.len() < 2 || bounds.len() - 1 != partials.len() {
+        return combine(
+            partials,
+            &fallback_bounds(partials.len()),
+            0,
+            partials.len(),
+        );
+    }
+    combine(partials, bounds, 0, partials.len())
 }
 
-/// Reduce `partials[lo..hi]` mirroring [`bisect`]'s `div_ceil(2)` left-piece allocation, so the
-/// combine tree's parenthesization is identical to how [`canonical_partitions`] nested the
-/// boundaries inside the single-block [`canonical_sum`] tree.
-fn combine_range(partials: &[f64], lo: usize, hi: usize) -> f64 {
-    let hi = hi.min(partials.len());
-    if lo >= hi {
+/// Reduce `partials[plo..phi]` by splitting at the INDEX-range midpoint of the covered range
+/// `[bounds[plo], bounds[phi])`, mirroring [`canonical_subtree_sum`]'s bisection exactly so the
+/// combine tree's parenthesization is identical to the single-block [`canonical_sum`] tree.
+///
+/// An empty piece span (`phi <= plo`) sums to `0.0` — this guards the degenerate
+/// `canonical_combine(&[], &[0])` call (zero partials), without which the recursion would never
+/// reach a singleton and would self-recurse forever (NF-7: no stack overflow / abort).
+///
+/// `mid` is always a boundary node for a well-formed [`canonical_partitions`] output (the boundaries
+/// are placed on the tree-split points). If — impossibly, for valid input — `mid` is not present in
+/// `bounds[plo..=phi]`, we fall back to splitting off the first piece (`s = plo + 1`), which still
+/// makes strict progress (left = one piece, right = a strictly shorter span) and keeps the function
+/// total and panic-free (NF-7) without ever indexing out of range.
+fn combine(partials: &[f64], bounds: &[usize], plo: usize, phi: usize) -> f64 {
+    if phi <= plo {
         return 0.0;
     }
-    let n = hi - lo;
-    if n == 1 {
-        return partials[lo];
+    if phi - plo == 1 {
+        return partials[plo];
     }
-    // Match `bisect`: the left group takes `ceil(n/2)` pieces, the right group the rest.
-    let left = n.div_ceil(2);
-    combine_range(partials, lo, lo + left) + combine_range(partials, lo + left, hi)
+    // Same midpoint rule as `canonical_subtree_sum`'s bisect over the index range it covers.
+    let mid = bounds[plo] + (bounds[phi] - bounds[plo]) / 2;
+    // `mid` is guaranteed to be a boundary; the defensive `unwrap_or` can never be load-bearing for
+    // valid `canonical_partitions` output, and keeps the path total (no panic) if it ever were not.
+    let s = (plo..=phi).find(|&k| bounds[k] == mid).unwrap_or(plo + 1);
+    combine(partials, bounds, plo, s) + combine(partials, bounds, s, phi)
+}
+
+/// Synthesize a boundary vector for `parts` pieces over the index range `[0, parts)` so the
+/// defensive fallback in [`canonical_combine`] (malformed `bounds`) still combines deterministically
+/// in the canonical tree shape. One index per piece reproduces the single-block midpoint recursion.
+fn fallback_bounds(parts: usize) -> Vec<usize> {
+    (0..=parts).collect()
 }
 
 /// Exact integer/fixed-point arm reduction (D-008).
 ///
 /// Integer addition is associative and exact, so the sum is independent of partition shape and of
 /// element order. Conserved reservoirs that adopt a fixed-point representation use this path; the
-/// closure assertion then degenerates to equality (`ε_tol == 0`). Uses `i128` accumulation so a
-/// long arm list of `i64` magnitudes cannot overflow in practice; the result saturates rather than
-/// wrapping (overflow-checks are on, but saturation keeps the function total — NF-7).
+/// closure assertion then degenerates to equality (`ε_tol == 0`).
+///
+/// ## The `i128` accumulator cannot overflow for any realizable `&[i64]` (proof)
+///
+/// Each term satisfies `|i128::from(a)| <= i64::MAX < 2^63`. After summing `len` terms the partial
+/// magnitude is at most `len * (2^63 - 1) < len * 2^63`. Overflowing `i128` requires the magnitude
+/// to reach `2^127`, i.e. `len > 2^127 / 2^63 = 2^64`. A `&[i64]` slice cannot have more than
+/// `usize::MAX <= 2^64 - 1` elements (and each occupies 8 bytes, so the real bound is far smaller),
+/// so `len > 2^64` is impossible — the accumulator NEVER overflows for any slice the type system can
+/// produce. The `saturating_add` is therefore strictly UNREACHABLE defensive code, present only to
+/// keep the function total without an arithmetic panic (NF-7: prefer a total path over an abort);
+/// the contract's preference for loud failure over silent clamping is satisfied because the clamp
+/// branch is provably dead. (Were a hypothetical wider input ever possible, this would saturate at
+/// `i128::MIN/MAX` rather than wrap — overflow-checks are on, so a plain `+` would panic instead.)
 #[must_use]
 pub fn canonical_sum_int(arms: &[i64]) -> i128 {
     let mut acc: i128 = 0;
     for &a in arms {
+        // UNREACHABLE saturation (see the proof above): for any `&[i64]`, `len <= 2^64` keeps
+        // `|acc| < 2^64 * 2^63 = 2^127`, well inside `i128`. Kept only to stay total (NF-7).
         acc = acc.saturating_add(i128::from(a));
     }
     acc
@@ -185,7 +239,7 @@ mod tests {
             .windows(2)
             .map(|w| canonical_subtree_sum(arms, w[0], w[1]))
             .collect();
-        canonical_combine(&partials)
+        canonical_combine(&partials, &bounds)
     }
 
     #[test]
@@ -196,18 +250,74 @@ mod tests {
 
     #[test]
     fn partition_shape_invariance_f64() {
-        // A length that is not a power of two, so the tree is genuinely unbalanced.
-        let n = 1000usize;
-        let arms: Vec<f64> = (0..n).map(|i| (i as f64) * 1.000_000_3 + 0.25).collect();
-        let whole = canonical_sum(&arms, n);
-        for &parts in &[1usize, 2, 3, 4, 5, 7, 8, 13, 64, n] {
-            let got = partitioned(&arms, parts);
-            assert_eq!(
-                got.to_bits(),
-                whole.to_bits(),
-                "partition count {parts} diverged from single-block"
-            );
+        // Adversarial sweep over MANY non-power-of-two `parts` across several N. The historic bug
+        // (combine recursing on the piece COUNT instead of the index midpoint) is invisible at
+        // powers of two but diverges by 1 ULP for general `parts > ~N/2` — so this MUST include the
+        // minimal witness (N=13, parts=12) and a dense band of odd/non-pow2 counts. On the buggy
+        // combine this test FAILS (e.g. N=13,parts=12 differs by 1 ULP); on the index-midpoint
+        // combine it passes byte-for-byte.
+        for &n in &[13usize, 100, 257, 1000] {
+            let arms: Vec<f64> = (0..n).map(|i| (i as f64) * 1.000_000_3 + 0.25).collect();
+            let whole = canonical_sum(&arms, n);
+            let mut parts_set: Vec<usize> = vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 64, n];
+            parts_set.retain(|&p| p <= n);
+            // The minimal witness must always be present.
+            if n >= 12 {
+                assert!(
+                    parts_set.contains(&12),
+                    "witness parts=12 missing for N={n}"
+                );
+            }
+            for parts in parts_set {
+                let got = partitioned(&arms, parts);
+                assert_eq!(
+                    got.to_bits(),
+                    whole.to_bits(),
+                    "N={n} partition count {parts} diverged from single-block"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn partition_invariance_exhaustive_small_n() {
+        // ZERO divergence over EVERY `parts in 1..=N` for a couple of small N — this is the
+        // strongest form of AC-P0-05 byte-identity and brute-forces the entire combine tree space.
+        for &n in &[13usize, 23, 37, 64] {
+            let arms: Vec<f64> = (0..n)
+                .map(|i| (i as f64) * 0.987_654_3 - 7.5 + ((i % 5) as f64) * 1e-9)
+                .collect();
+            let whole = canonical_sum(&arms, n);
+            for parts in 1..=n {
+                assert_eq!(
+                    partitioned(&arms, parts).to_bits(),
+                    whole.to_bits(),
+                    "N={n} parts={parts} diverged (exhaustive sweep)"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn combine_malformed_bounds_is_total() {
+        // NF-7: a mismatched (partials, bounds) pairing must not panic; it falls back to the
+        // canonical tree over the partials themselves. Mirrors `canonical_partitions(parts, parts)`
+        // (one piece per element) so the fallback is deterministic.
+        let partials = [1.0f64, 2.0, 3.0, 4.0, 5.0];
+        // Too-short bounds, empty bounds, and over-long bounds all route to the fallback path.
+        let fb = canonical_combine(&partials, &[0, 5]);
+        let expect = canonical_sum(&partials, partials.len());
+        assert_eq!(fb.to_bits(), expect.to_bits());
+        assert_eq!(
+            canonical_combine(&partials, &[]).to_bits(),
+            expect.to_bits()
+        );
+        assert_eq!(
+            canonical_combine(&partials, &[0, 1, 2, 3, 4, 5, 6, 7]).to_bits(),
+            expect.to_bits()
+        );
+        // Empty partials still combine to 0.0 with any bounds.
+        assert_eq!(canonical_combine(&[], &[0]).to_bits(), 0.0f64.to_bits());
     }
 
     #[test]
