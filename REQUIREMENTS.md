@@ -2395,6 +2395,10 @@ How it's modeled). Concretely, the feed exposes:
   state: each live slot's trophic level (producer / herbivore / higher consumer), its biomass and
   population, and the aggregate trait distribution over the versioned trait-axis basis, together with the
   **focal lineage** — the group-level life census a telling summarizes, never per-organism;
+- the **per-civilization group-level scalars** a sidebar or summary reads each frame — **cohesion,
+  surplus reserve, life expectancy, founding year, population, claimed-cell count, and tool count** —
+  exposed as the same group aggregates the civilization engine already owns, never recomputed and
+  never per-individual;
 - the **significant timestamped events and beats** — civilization founding and collapse, contact,
   war and peace, the **standing-relations stance between civilization pairs and its significant
   changes** (a pair warming into a durable trade partnership, or cooling into rivalry — over which a
@@ -2404,6 +2408,11 @@ How it's modeled). Concretely, the feed exposes:
   **entrenchment** carried as part of the exposed knowledge-graph state), culture and worldview
   drift (including the group-level **dogmatism** trait), speciation and extinction, and the notable
   figures within the bounded cast;
+- the **committed epoch class** — a RENDER-ONLY aggregate (sterile-quiescent / biospheric /
+  civilizational / catastrophe-active) that is a **pure function of committed state**, carried so a
+  clock can label the age it is showing; it is **not a reproduce restart input** and does NOT turn
+  the keyframe into a checkpoint — it names what the committed state already is, never the scheduler
+  state that produces the next step;
 - the **after-the-fact templated naming and development-"character" labels** applied over the
   discovered subgraph and the realized history (consistent with the no-LLM, template-and-grammar
   rule) — names for the planet, species, civilizations, and figures, and qualitative archetype
@@ -2425,12 +2434,18 @@ enough" means the snapshot carries every aggregate field a telling reads — the
 shows (including the per-cell lineage-slot biosphere composition, focal lineage, and resource-reservoir
 stocks), the per-cell knowledge graph that is the civilizations' accumulated science and capability
 state and its entrenchment, the standing-relations stances, the worldview / dogmatism cultural state,
-and the bounded notable-figures cast — so that seeking to a keyframe reconstructs not just the map but
-the science, relations, biosphere, and cultural state of that moment.
+the per-civilization group-level scalars (cohesion, surplus reserve, life expectancy, founding year,
+population, claimed-cell count, tool count), the **committed epoch class** (the render-only aggregate
+above), and the bounded notable-figures cast — so that seeking to a keyframe reconstructs not just the
+map but the science, relations, biosphere, and cultural state of that moment.
 Anything finer than this aggregate state is never required, since no telling renders below it. A
 keyframe is **sufficient for re-render only, never a reproduce restart point**: it deliberately
-**excludes scheduler state** — the epoch class, the leaky-accumulator and hazard-integral values, the
-pending discrete-event times, the macro/sub-step indices — so it cannot seed a re-run. **Reproduce
+**excludes scheduler state** — the leaky-accumulator and hazard-integral values, the
+pending discrete-event times, the macro/sub-step indices, and the epoch-scheduler stepping state that
+drives the *next* step — so it cannot seed a re-run. (The **committed epoch class** it does carry is a
+render-only label over committed state, not scheduler state: it names the age the snapshot already is
+in, and a reproduce run reconstructs it by re-deriving it from the committed state it reaches, never by
+reading it back as a restart input.) **Reproduce
 always runs from the header**, never from a keyframe; any future reproduce-from-keyframe capability
 would need a **separate, versioned checkpoint format carrying the full scheduler state**, distinct
 from this re-render keyframe.

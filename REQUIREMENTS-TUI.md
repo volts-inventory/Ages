@@ -144,7 +144,11 @@ C-17 `--years`/`--ticks` (C-2/C-3) bound run length in the core's own sim-time
      terms; the TUI never converts ticks to a fixed month count. The displayed
      clock reads sim-time from the event feed's timestamps and shows the current
      epoch class (sterile-quiescent / biospheric / civilizational /
-     catastrophe-active). During fast-forwarded sterile deep time the clock may
+     catastrophe-active), read from the feed's COMMITTED EPOCH CLASS — the render-
+     only aggregate the core exposes and carries in each keyframe (G-1), NOT a
+     renderer classification and NOT the scheduler state the keyframe excludes. On
+     a replay seek (K-12) the class reads "as of keyframe k" from that keyframe's
+     committed epoch class. During fast-forwarded sterile deep time the clock may
      leap by large spans per frame; during fine active epochs it advances slowly.
 
 ================================================================================
@@ -648,19 +652,25 @@ T-1  The sim shall run on a background thread; the UI shall run on the main
      thread and drain events over a bounded channel.
 T-2  A shared pace controller shall mediate pause / step / speed / quit between
      threads.
-T-3  Backpressure: when the channel is full the sim blocks rather than growing
-     memory without bound. UI-channel backpressure (G-6) gates UI UPDATES ONLY and
-     NEVER blocks the --out file write (C-5): the sim services the bounded UI
-     channel and the non-blocking file-write path INDEPENDENTLY, so a slow or
-     stalled viewer can throttle the display without ever stalling the canonical
-     record, which is always written at full speed.
+T-3  Backpressure: the two output paths have DISTINCT disciplines. The bounded UI
+     channel is NON-BLOCKING-WITH-DROP — when it is full the kernel NEVER blocks on
+     it; the consumer-side path MAY coalesce or DROP DISPLAY frames to keep up
+     (G-6, the lossy side, D-3/H-3a) rather than growing memory without bound. Only
+     the canonical record writer applies TRUE backpressure that blocks the kernel
+     (H-3a, lossless): on a full UI send the kernel drops the display frame and
+     proceeds, so UI-channel pressure gates UI UPDATES ONLY and NEVER blocks the
+     --out file write (C-5). The kernel services the non-blocking UI channel and the
+     backpressured file-write path INDEPENDENTLY, so a slow or stalled viewer
+     throttles ONLY the display — the canonical record is never stalled by it and is
+     written at full speed (it stalls only on its own slow sink, H-3a).
 T-4  On quit the UI shall (1) set quit/abort on the shared pace controller; (2)
      switch the channel to drain/discard mode and keep draining (or close the
-     receiver) so a sim blocked in a full-channel send always makes progress —
-     its send path is a select over (channel-has-space, quit-observed) so it
-     wakes on quit, emits its final RunEnd, and disconnects; (3) join only after
-     the channel is observed closed, never while the sim may still be blocked on
-     send; (4) if the sim thread has not exited within a bounded timeout
+     receiver) so a sim blocked on a backpressured sink — the record writer (H-3a),
+     the only path that blocks the kernel; the UI channel is non-blocking-with-drop
+     (T-3) and never wedges the kernel — always makes progress: any such blocking
+     send is a select over (sink-has-space, quit-observed) so it wakes on quit,
+     emits its final RunEnd, and disconnects; (3) join only after the channel is
+     observed closed, never while the sim may still be blocked on send; (4) if the sim thread has not exited within a bounded timeout
      (max(2×tick-rate-ms, 500ms)), the UI FORCE-ABORTS the join, logs "sim thread
      did not exit cleanly", and exits non-zero — so a buggy or wedged sim can never
      hang the UI indefinitely. This protocol cannot deadlock against backpressure (T-3).
@@ -1073,11 +1083,14 @@ V-1  GENERAL. Tabs 4-7 (Science, Technology, Culture, Life — L-4/K-7) are LIVE
      reservoir stocks, atmosphere, and territory from which tool-era resource-drawdown /
      emission / land-use trends are DERIVED (V-3); and the bounded notable-figures cast
      (V-5). The renderer derives bands / labels / tallies from these (N-9/N-9a) and never
-     invents kernel facts. The only fields §15 ADDED to the core render-feed contract —
-     each already MODELLED in the core (Life's fixed-K slot array; Geology's per-cell
-     mineral reservoirs), now stated as feed-exposed — are the lineage-slot composition +
-     focal lineage and the per-cell resource-reservoir stocks; every other aggregate
-     above was already enumerated there.
+     invents kernel facts. The fields §15 surfaced into the core render-feed contract —
+     each already MODELLED in the core, now stated as feed-exposed — are the lineage-slot
+     composition + focal lineage (Life's fixed-K slot array), the per-cell resource-
+     reservoir stocks (Geology's per-cell mineral reservoirs), and the per-civilization
+     group-level scalars the sidebar reads each frame (cohesion, surplus reserve, life
+     expectancy, founding year, population, claimed-cell count, tool count — the
+     civilization engine's own group aggregates); every other aggregate above was already
+     enumerated in that contract.
 V-2  SCIENCE & KNOWLEDGE (tab 4). Summarizes discovery from the knowledge-graph
      aggregates: global and selected-civ tallies of relations by status (active /
      confirmed / measured / transmitted / falsified / refined / lapsed /
