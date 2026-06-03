@@ -95,3 +95,25 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   allow-list standing for when edge/TUI deps land.
 - **clippy::pedantic `doc_markdown` fires on bare acronyms in doc comments** (e.g. `SoA`). In module
   docs, either backtick the token or spell it out (`structure-of-arrays`). Cheap to hit on stubs.
+
+## L09 — ages-constants table: naming + canonical-serialization contract (P0-CONST)
+- ARCHITECTURE §3.1 names the table type **`ConstantsTable`** (Header field `pub constants:
+  ConstantsTable`) and the header field **`constants_content_fp: u64`**. The crate exposes the type as
+  `ConstantsTable` and the method as `ConstantsTable::constants_content_fingerprint() -> u64`. When
+  `ages-world` builds `Header`, populate `constants_content_fp` by calling that method on the table —
+  the fingerprint lives in `ages-constants` (ARCHITECTURE §2: "the canonical-serialization + ...
+  fingerprint" is this crate's responsibility), NOT in world. Resolved ambiguity: docs say "header
+  fingerprints the table"; that means the header *records* a value the constants crate *computes*.
+- **Canonical serialization contract (the fingerprint is taken over this — treat as frozen):** fixed
+  field order, big-endian, `f64` via `to_bits()` (IEEE-754 bit pattern, NOT text formatting). Current
+  serialized length is exactly 222 bytes for the P0 field set; a length-assert test pins the layout.
+  Adding/reordering ANY field changes the bytes ⇒ you MUST bump `constants_schema_version`. A
+  test-only decoder mirrors the field order to prove lossless round-trip — keep it in sync when the
+  table grows.
+- **FNV-1a known-answer test:** `fnv1a_64(b"a") == 0xaf63dc4c8601ec8c`, `fnv1a_64(b"") ==
+  0xcbf29ce484222325` (offset basis). Use these to guard against an accidental hash-constant typo.
+- **clippy::approx_constant** (in `clippy::all`, denied) fires on test literals that approximate a math
+  constant — `2.718_281_828` was rejected as `E`. Pick arbitrary placeholder floats that are NOT near
+  e/π/etc. when you need a "random-ish" test value.
+- D-006 placeholder values are deliberately all-distinct & non-zero so every field perturbs the
+  fingerprint independently (the per-field "changing X changes the hash" tests rely on this).
