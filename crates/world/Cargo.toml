@@ -13,4 +13,8 @@ workspace = true
 ages-constants = { path = "../constants" }
 ages-numerics = { path = "../numerics" }
 ages-grid = { path = "../grid" }
-ages-conserve = { path = "../conserve" }
+# `testonly` enabled to seed the genesis (zero) Stock for reservoir cell arrays: ages-conserve
+# exposes NO production Stock constructor (transfer is the only public *mutator*), so the only
+# construction door for the genesis balance is the testonly-feature `testonly_stock`. It grants no
+# mutation path, so AC-P0-06 is intact. See `state::seed_zero_stock` for the documented contract gap.
+ages-conserve = { path = "../conserve", features = ["testonly"] }

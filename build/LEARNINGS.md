@@ -460,3 +460,58 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   --features testonly` (32 unit + 1 trybuild test driving 4 ui cases + 6 doctests) · `build --workspace`
   (downstream unaffected) · `deny check` (advisories/bans/licenses/sources ok). `#![forbid(unsafe_code)]`
   intact; no `unwrap/expect/panic/todo` in lib; default public API std-only.
+
+## L17 — ages-world: the shared schema crate — split gate, type-bounded arenas, the Stock-seed gap (P0-WORLD)
+- **The `Header` split version gate works by keeping the two keys FIELD-DISJOINT, and the most
+  faithful split-gate TEST sets `feed_schema_version` ON THE HEADER directly — NOT via the constants
+  table.** `reproduce_key() -> (u16,u64,u64) = (draw_schema_version, constants_content_fp,
+  build_platform_fp)`; `render_key() -> u16 = feed_schema_version`. They share no field, so the gate
+  cannot be conflated (NF-6). TRAP: `ages-constants` serializes `feed_schema_version` INTO the
+  fingerprint (it is a field of the table — L09), so bumping feed *through the table* also moves
+  `constants_content_fp` ⇒ reproduce_key changes too, which would make a "feed bump must not perturb
+  reproduce" test FAIL spuriously. Resolution: the header carries `feed_schema_version` as its own
+  axis-4 field; the layout-only-feed-bump test mutates that header field directly (exactly the
+  re-render-only bump the gate must tolerate). The three legs to prove: (1) constants-content change →
+  reproduce moves, render stable; (2) feed bump → render moves, reproduce stable; (3) draw-schema bump
+  → reproduce moves, render stable. `Header::new(seed, table, radius)` reads draw/feed schema versions
+  FROM the embedded table (their single source of truth) and computes `constants_content_fp` via
+  `table.constants_content_fingerprint()` (the header RECORDS what constants COMPUTES — L09).
+- **`build_platform_fp()` must fold ONLY compile-time `cfg!` info (target_pointer_width, target_endian,
+  target_arch) + a `BUILD_ID` const — never runtime machine state** — so it is identical across two
+  runs of the SAME binary (the reproduce gate needs that; NF-1 is per-build/platform/version, not
+  absolute cross-machine). `cfg!` folds to a constant per build, so the whole fn is a per-build
+  constant. The non-x86_64 / 32-/16-bit `cfg!` fallback arms are the ONLY uncovered lines (provably
+  unreachable on the pinned x86-64-v2 baseline — same pattern as grid L10 / numerics L13 cfg arms);
+  99.2% line / 100% fn cleared the ≥90% bar with margin.
+- **Type-level bounded growth = one `FixedCap<T, const N: usize>` boxed-array primitive with NO
+  `push`/`insert`/`extend`/`reserve` and a PRIVATE `slots` field.** Every discrete-entity container
+  (figures cast, per-cell lineage arena `CellArena<_,K>`, knowledge arena's three arrays, trait vec)
+  is built on it; refs are integer newtypes (`NodeId`/`EdgeId`/`RecordRef`), never pointers. The
+  grow-route is uncompilable: a `compile_fail` doctest (std-only, no trybuild) proves `cast.push(..)`,
+  `cast.extend(..)`, and `cast.slots` (private field) all fail to compile from an external crate.
+  Occupancy is the element type's own state (`FigureSlot::Empty`/`Node::Empty`), NEVER a length
+  counter — so a full cast blocks promotion (→ `PromotionDeferred`) by array bound, not a runtime
+  count. `clippy::pedantic` then DEMANDS `impl IntoIterator for &FixedCap` (iter_without_into_iter) —
+  add it or `iter()` won't lint-pass with `--all-targets`.
+- **The Stock-seed CONTRACT GAP (resolved, but flag for an ages-conserve follow-up):** `WorldState`'s
+  conserved-reservoir cell arrays are `Vec<Stock>` per the FROZEN §3.2 shape, but `ages-conserve`
+  (frozen/accepted) exposes NO production `Stock` constructor — `transfer` is the only public
+  *mutator*, and after L16 the `testonly_stock` seed ctor is `#[cfg(any(test, feature="testonly"))]`,
+  ABSENT from the default API. A reservoir array must EXIST before the first transfer can debit/credit
+  it, so world genuinely needs a genesis-construction door. Resolution that touches only world: enable
+  `ages-conserve`'s non-default `testonly` feature in world's `Cargo.toml` and seed the genesis zero
+  balance via `ages_conserve::testonly_stock(0.0)` in ONE private `seed_zero_stock()` helper. This
+  grants NO mutation path (the returned `Stock` still has no `pub` write route → AC-P0-06 intact), but
+  it DOES pull a "test-only" symbol into a production dependency — the clean long-term fix is a
+  production `Reservoirs::seed`/`Stock::genesis(0.0)` in `ages-conserve`. Documented inline at the
+  helper; this is the single place world fabricates a Stock.
+- **`Event`/`CommittedEpochClass` live in ages-world, and the epoch class must be a world-LOCAL mirror
+  of `ages_schedule::EpochClass`** — `ages-schedule` depends on `ages-world` (§7 DAG), so importing
+  `EpochClass` into the keyframe would be a dependency cycle. Define `CommittedEpochClass` with the
+  same 5 variants locally; the keyframe carries the committed class only (render-determining),
+  EXCLUDING scheduler/pending-integration state ⇒ re-render-only, never a reproduce restart point.
+- Gates ALL green: `cargo build -p ages-world` · `clippy -p ages-world --all-targets -- -D warnings` ·
+  `fmt -p ages-world --check` · `test -p ages-world` (28 unit + 3 compile_fail doctests) · `build
+  --workspace` (engine/record/cli/harness all rebuild clean against the shared schema). Coverage 99.2%
+  line / 100% fn (state.rs 100%). `#![forbid(unsafe_code)]` intact; no `unwrap/expect/panic/todo` in
+  lib; std + the four foundation crates only.

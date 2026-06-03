@@ -90,3 +90,21 @@ it matters (substantive defects) without ceremony on polish, keeping the 18-task
 Rationale: the objective gates (100%-covered determinism/conservation tests) are a strong automated
 backstop for trivial edits; fresh-eyes value is in catching the *pattern/substantive* defect, which
 the first critic already did.
+
+## D-010 — AC-P0-06 scope: MUTATION not CONSTRUCTION; genesis ctor is legitimate (orchestrator)
+**Q:** P0-WORLD must build the initial `WorldState` (genesis reservoir values from the seed/header),
+but P0-CONSERVE gated ALL `Stock` constructors behind the `testonly` feature, so `ages-world` enabled
+`ages-conserve/testonly` to seed genesis stocks → the off-book constructor is now transitively in the
+**production CLI binary**, re-opening the AC-P0-06 hole P0-CONSERVE closed.
+**R:** AC-P0-06's real invariant (build-plan §1.1) is "**`transfer` is the only `pub` MUTATOR of a
+committed stock; no off-book quantity change MID-RUN**." **Genesis construction** — world-init at t=0,
+setting the header/seed-prior-determined initial reservoir values that become the conservation
+BASELINE (the "before" of the first per-transition closure check) — is **legitimate and required**,
+and is NOT an off-book mutation. P0-CONSERVE's critic over-extended "no off-book creation" to forbid
+ALL construction, which is impossible (the world cannot be bootstrapped). **Resolution:** `ages-conserve`
+exposes a PRODUCTION genesis constructor (`Stock::genesis(value)` / `StockInt::genesis`), used only at
+world-init; **no production crate enables the `testonly` feature**. The compile_fail/trybuild AC-P0-06
+proofs (no MUTATION route: no setter / `+=` / `DerefMut` / pub field) remain valid and sufficient — they
+already prove the mutation invariant, which is the one that matters. Fix spans `ages-conserve` (add
+genesis ctor) + `ages-world` (use it; drop the `testonly` dep). Not irreversible → no panel; this is a
+spec-scope clarification grounded in build-plan §1.1's "only pub MUTATOR" wording.
