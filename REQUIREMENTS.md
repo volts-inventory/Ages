@@ -1163,10 +1163,11 @@ buried-organic-carbon, and crust/mantle carbonate arms, with **all of its fates 
 transfers against it** rather than as atmosphere-to-crust shorthand. Photoautotrophy **fixes
 atmospheric carbon into biomass** — the fixation leg **debits the atmospheric CO2 arm and credits the
 standing-organic arm**. Most of that standing organic carbon is **respired or recycled back to the
-air** — respiration **debits the standing-organic arm and credits atmospheric CO2**, and because that
-recycling is aerobic it is paired on the redox/O2 ledger too: respiration **debits the O2 arm** (it
-consumes the oxygen burial freed), symmetric to the O2 credit burial books below, so the O2 ledger
-closes across the full fix-respire-bury triangle. A **fraction is buried** instead — carried down as
+air** — respiration **debits the standing-organic arm and credits atmospheric CO2**. On the redox/O2
+ledger the fixed-then-respired fraction is **net O2-neutral**: the O2 that photoautotrophy liberated in
+fixing that carbon is consumed again when the carbon is respired back, the two cancelling, so no O2 is
+booked for carbon that is fixed and then respired — the O2 surplus is booked only for the fraction that
+is buried instead of respired (below). A **fraction is buried** instead — carried down as
 organic carbon and removed from circulation for the long term; burial **debits the standing-organic
 arm and credits the buried-organic-carbon arm** (organic-to-buried), replacing the earlier
 atmosphere-to-crust net phrasing, and **draws down atmospheric CO2** indirectly — the CO2 was already
@@ -1199,11 +1200,12 @@ destroys it.
 Life's other lasting mark on the air is a reservoir that did not exist before it: a biogenic
 **free-oxygen (O2) atmospheric reservoir**, produced as the **net byproduct of photoautotrophic
 primary production** — the oxygen left over once the carbon that photoautotrophy fixed is buried
-rather than respired back. This is the redox partner of biotic carbon burial: the same
-standing-organic-to-buried debit that draws CO2 down is what **credits the matching oxygen** to the
-O2 arm (net positive, so O2 accumulates), exactly where respiration's aerobic **O2 debit** cancels
-the oxygen it would otherwise have freed — the two legs symmetric across the standing-organic arm, so
-the two are mass-coupled and both the carbon loop and the O2 ledger stay closed. O2 does not build up the moment life starts. It is
+rather than respired back. This is the redox partner of biotic carbon burial: only the **buried**
+fraction leaves a net O2 surplus, so O2 is **credited to the O2 arm on the same
+standing-organic-to-buried debit** that draws CO2 down (net positive, so O2 accumulates), while the
+**fixed-then-respired fraction is O2-neutral** — its photosynthetic O2 and respiratory consumption
+cancel, booking no O2 either way. The buried carbon and its freed O2 are thus mass-coupled (net O2 ==
+buried carbon), and both the carbon loop and the O2 ledger stay closed. O2 does not build up the moment life starts. It is
 first consumed by its **sinks — oxidative weathering of exposed rock and the buffering of reduced
 volcanic gases** — and only **accumulates once net production outpaces those sinks**, a threshold
 crossing that is a genuine **oxygenation transition** rather than a smooth ramp: while the sinks
