@@ -343,3 +343,19 @@ contract intact, no new lint/dead-code. Finding:
   the structural basis of stateless-coordinate-RNG independence; would fail on a coordinate collision).
 Round outcome: **CLEAN** (no BLOCKER/MAJOR; M1 logic fix went through a focused re-critic; M2/N2 test/doc
 fixes inline per D-009; gates re-green) → **P0-ENGINE-PLACEHOLDER accepted.** M1 now 12/18 done.
+
+## M1 / Wave 7b — P0-HARNESS-RNG-INDEP (`harness/determinism/tests/rng_independence.rs`) [∥ EDGE, CONSERVE]
+Crate-scoped gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 7 tests ✓. Integration-test arm (no
+src/lib.rs edit) so it never races the golden/threadcount arms.
+Critic (fresh, EX-TEST/EX-NUM) ran the vacuous-assertion hunt with INJECTION and empirically DEFEATED
+two traps: (1) coordinate-mirror — drifted reconstructed ENGINE_ID 1→2, the `.to_bits()` cross-check
+(committed flux == draw_unit(amount_addr)) FAILED → the harness coordinate is tied to the kernel's REAL
+committed flux, not a vacuous constant; (2) stateful-leak — injected +1e-12 into amount_with_dummy, the
+exact-bits `assert_eq!` FAILED → sub-ULP perturbation is caught. Tree restored byte-exact both times.
+Verified: insert/remove (via step_with + cross-check), reorder (amount-only == dummy-then-amount ==
+amount-then-dummy), perturb-coordinate (dummy's beat label moves, flux unchanged), and a genuine
+stateful-PRNG (LCG) A/B counterexample (coord RNG assert_eq invariant vs LCG assert_ne shifted). All
+observation through the public API (committed nutrient + Event::Beat label). Other tasks' files untouched.
+- **NIT** reorder/contrast use draw_u64 directly (RNG-address level) not through step_with — fine (the
+  kernel makes one draw per address per step; engine-level reorder is covered by the end-to-end test).
+Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-RNG-INDEP accepted.** M1 now 13/18 done.
