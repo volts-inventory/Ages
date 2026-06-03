@@ -246,3 +246,59 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   `f64::round` appear. Corrected so a determinism auditor isn't misled.
 - Gates green: `cargo build/clippy(-D warnings, pedantic via workspace lints)/fmt(-p)/test` all pass; 19
   grid tests. `#![forbid(unsafe_code)]` intact, no unwrap/expect/panic/todo in lib.
+
+## L13 — ages-numerics reduce/accumulate/fpenv (P0-NUM-REDUCE)
+- **`canonical_combine` MUST mirror the partition recursion, NOT a fresh balanced tree (MAJOR bug
+  in the initial `reduce.rs` draft).** The single-block tree splits `[0,n)` at the RANGE midpoint
+  `n/2` and `canonical_partitions`/`bisect` give the left half `ceil(parts/2)` *pieces* (so the
+  left group covers exactly `[0,n/2)`). But the draft's combine reduced the flat partials via
+  `canonical_subtree_sum`, which splits the partials slice at its OWN midpoint `floor(len/2)`. For
+  odd `parts` these disagree: at `parts=3,n=1000` the tree wants `(p0+p1)+p2` but the slice-midpoint
+  combine did `p0+(p1+p2)` → off by 1 ULP, FAILING partition-shape invariance (AC-P0-05). Fix:
+  `canonical_combine` recurses with `n.div_ceil(2)` on the left (a private `combine_range`), exactly
+  matching `bisect`'s `left_parts`. Lesson: a parallel reduction is byte-identical ONLY if the
+  combine step's parenthesization is the SAME function as how the partition boundaries were nested
+  inside the single-block tree — pinning the boundaries to tree nodes is necessary but not
+  sufficient; the combine ordering must match too. Pin it with an odd-`parts` invariance test (the
+  draft's test used parts={1,2,3,4,5,7,8,...} which is what caught it).
+- **`accumulate` AC-MR-00 sub-step invariance is about the integrator composing for a CONSTANT
+  committed `r̄`, not about re-sampling a time-varying source.** The closed form is the exact
+  solution of `dA/dt = r̄ − λA`, so for a fixed committed `r̄` over a span, integrating as 1 step vs
+  4 vs 16 sub-steps agrees to ε_tol (only FP rounding of the extra adds separates them). Forward
+  Euler does NOT compose → 1× vs 16× differ by O(Δt) ≫ ε_tol (that IS why Euler is inadmissible).
+  A first draft wrongly re-sampled a sigmoid at each sub-step midpoint and asserted 4×≈16× to ε_tol;
+  that gap is genuine *discretization of a time-varying source* (~2e-3 here), not a numerical error.
+  Hold `r̄` at its committed value (sigmoid sampled ONCE at the span midpoint) for the ε_tol claim.
+- **Branch-continuity at the λΔt threshold is a WHITE-BOX test:** evaluate BOTH branch formulas
+  (series `1−x/2+x²/6` and expm1 `−expm1(−x)/λ`) at the *same* `x = threshold`; the gap is the
+  series truncation error `≈ r̄·Δt·x³/24` (~4e-14 at x=1e-4), bound by that, not ε_tol. Comparing
+  `accumulate` at two *different* λ straddling the seam measures the PHYSICAL slope (≈1.6·Δλ here),
+  not the seam — that was a second draft mistake. Chosen threshold `LAMBDA_DT_SERIES_THRESHOLD =
+  1e-4` (documented module const; the constants table has no versioned λΔt-threshold field at
+  `constants_schema_version=1` — swap to a table field if one is later added).
+- **`ε_tol = ε·log2(N_cells)·Σ|arms|` uses ABSOLUTE arm magnitudes (a signed set netting to 0 still
+  has non-zero tol), and `N_cells ≤ 1 ⇒ tol = 0`** (a single element involves no pairwise add ⇒ no
+  rounding). The Σ|arms| reduction itself uses the canonical pairwise tree (over |arm|) so the
+  tolerance is partition-shape-invariant too.
+- **An associativity-trap test that asserts EXACT recovery is layout-fragile.** `[1e16, 1.0, −1e16]`
+  gives tree=1.0 (exact) vs left-fold=0.0 (the 1.0 is below 1e16's ULP≈2 and absorbed) — robust and
+  rigorous at n=3. But a longer ladder's tree result (e.g. `[1e16, 50×1.0, −1e16]` → 48, not 50)
+  depends on exactly how the balanced tree groups the ones around the 1e16; don't assert exact
+  recovery there — assert (a) tree≠left-fold and (b) tree is far CLOSER to the true sum. Also note
+  the trap only fires when the huge value comes FIRST (so the running sum is already at 1e16 when the
+  ones arrive); ones-first lets them accumulate cleanly and no absorption happens.
+- **MXCSR needs `unsafe`; `#![forbid(unsafe_code)]` cannot be locally relaxed (forbid outranks
+  allow), so the crate uses `#![deny(unsafe_code)]` + one scoped `#[allow(unsafe_code)]` on the
+  `fpenv::arch` submodule.** Every other module still inherits the deny → no stray unsafe compiles.
+  Use `core::arch::asm!` `stmxcsr`/`ldmxcsr` (NOT `_mm_getcsr`/`_mm_setcsr` — those are DEPRECATED and
+  trip `clippy -D warnings`). `enter_kernel_fp_env()` SETS RNE (clears MXCSR RC bits 13..=14),
+  re-reads, and reports FTZ(bit15)/DAZ(bit6) violations as an `FpEnvError` VALUE (no panic, NF-7);
+  the returned `FpGuard` restores the prior control word on Drop so a `step()` can't leak the
+  rounding mode. Tests flip RC/FTZ/DAZ, assert detection, and restore — MXCSR is per-thread so this
+  is self-contained. Non-x86_64 std has no portable MXCSR access → `FpEnvError::Unsupported` (those
+  cfg arms are the only uncovered lines; this crate runs on the pinned x86-64-v2 baseline).
+- **`fpenv` test module needs `#[allow(clippy::expect_used)]`** (asserts/`.expect` in tests trip the
+  crate-level `#![deny(clippy::expect_used)]`); `reduce`/`accumulate` test modules need
+  `cast_lossless` added to the existing cast-lint allow set. Gates green: build, clippy (-D warnings,
+  pedantic), fmt(-p), 52 tests. Coverage: accumulate 100% line/fn, reduce 99.35%, fpenv 95.1% (misses
+  only non-x86_64 cfg arms) — all clear the ≥90% bar; accumulator path is at the 100% bar.
