@@ -25,7 +25,7 @@
 
 use ages_world::CommittedEpochClass;
 
-/// Provisional keyframe cadence (D-006): emit a periodic keyframe every `KEYFRAME_CADENCE` macro
+/// Provisional keyframe cadence (D-006): emit a periodic keyframe every `KEYFRAME_CADENCE`
 /// macro-steps. Chosen `> 1` so the record is strictly sparser than a per-step dump (NF-4); the
 /// concrete value is frozen at P5 calibration alongside the other constants. Must be `>= 1`.
 pub const KEYFRAME_CADENCE: u64 = 64;

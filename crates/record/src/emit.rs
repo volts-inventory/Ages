@@ -148,12 +148,16 @@ impl<'h> EmissionContext<'h> {
         transition: &CommittedTransition,
         signals: &StepSignals,
     ) -> Vec<Event> {
+        // Evaluate the cadence ONCE (pure fn of committed state) and reuse for both the capacity
+        // hint and the emit guard, so the two can never drift.
+        let due = keyframe_due(
+            transition.prev_epoch,
+            transition.next_epoch,
+            transition.macro_tick,
+        );
         let mut out = Vec::with_capacity(
-            usize::from(keyframe_due(
-                transition.prev_epoch,
-                transition.next_epoch,
-                transition.macro_tick,
-            )) + signals.beats.len()
+            usize::from(due)
+                + signals.beats.len()
                 + signals.promotion_deferred.len()
                 + signals.diagnostics.len(),
         );
@@ -161,11 +165,7 @@ impl<'h> EmissionContext<'h> {
         // 1. Keyframe FIRST, only when the cadence is due (sparsity — NF-4). The keyframe carries
         //    committed render-state + committed epoch class; the `Keyframe` type has no scheduler
         //    field, so it is structurally re-render-only (SPEC §3.4).
-        if keyframe_due(
-            transition.prev_epoch,
-            transition.next_epoch,
-            transition.macro_tick,
-        ) {
+        if due {
             out.push(Event::Keyframe(Keyframe {
                 macro_tick: transition.macro_tick,
                 epoch: transition.next_epoch,

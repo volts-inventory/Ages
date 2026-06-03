@@ -153,3 +153,19 @@ construction-impossibility doctests + trybuild mutation proofs intact; all gates
   transfer-mediated access only).
 ### Wave 4 outcome: CLEAN (no blocking findings) — **P0-WORLD accepted.** D-010 testonly-leak closed;
 F3 (epoch-mirror guard) → P0-SCHED; F5 (reservoir encapsulation) → P0-ENGINE-HOST via D-011.
+
+## M1 / Wave 5 — P0-RECORD (`ages-record`)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 18 tests ✓ · coverage 98.7% ✓.
+Critic (fresh, EX-REC): **no BLOCKER/MAJOR** — emission deterministic/byte-stable, keyframes
+sub-linear + re-render-only (no scheduler-state leak), archetype label verbatim, split gate keys on
+render_key only, Event reused not redefined. Findings:
+- **F1 [MINOR]** `Schema(_) → AbortCause::PanicUnwind` mislabels a clean version-rejection as a crash.
+  → **DISMISSED for P0 with rationale** (critic: "acceptable to keep for P0; AbortCause is FROZEN with
+  no schema variant"). TRACKED follow-up: add `AbortCause::SchemaMismatch` to `ages-world` and repoint
+  the mapping when ages-world is next amended (e.g. the D-011 engine-host edit).
+- **F2 [NIT]** `keyframe_due` evaluated twice (capacity hint + guard) → **FIXED inline** (hoisted to one
+  `let due`).
+- **F3 [NIT]** `emit_run_end`/`emit_run_aborted` take unused `&self` → **DISMISSED** (API uniformity per critic).
+- **F4 [NIT]** "macro macro-steps" doc typo → **FIXED inline**.
+Round outcome: **CLEAN** (no BLOCKER/MAJOR; NITs fixed inline / MINOR dismissed-with-rationale per
+D-009; gates re-green) → **P0-RECORD accepted.**
