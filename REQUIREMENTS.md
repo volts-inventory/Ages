@@ -710,15 +710,20 @@ than a signal asserted only at the consumer.
 Climate is the meeting point of insolation, atmosphere, solvent, and interior. Each cell's
 **temperature is the result of an energy balance, not an asserted value**: the cell absorbs a
 share of its incoming insolation — the share set by **one minus its surface albedo** — and
-**radiates heat back to space** at a rate that climbs with its own temperature (the dependence is
-strongly super-linear — the fourth power of absolute temperature in the grey-body limit — so a
-small temperature rise drives a substantially larger increase in outgoing radiation), and the gap
-between energy **absorbed and energy radiated** is what drives the temperature up or down. The
-atmosphere's composition sets the **greenhouse**, which enters not as a fixed damper on outgoing
-flux but as an **effective reduction in the temperature at which the atmosphere radiates to space**,
-lowering outgoing radiation at a given surface temperature and therefore warming the surface until
-balance is restored at a higher temperature; so a thicker greenhouse warms the surface by holding
-heat in. The surface does not jump to its
+**radiates heat back to space** at a rate that depends on **both its surface temperature and the
+column water-vapor optical depth**, OLR(T, tau_vapor): for a fixed vapor column the dependence on
+temperature is strongly super-linear — the fourth power of absolute temperature in the grey-body
+limit — so a small temperature rise drives a substantially larger increase in outgoing radiation,
+and the gap between energy **absorbed and energy radiated** is what drives the temperature up or
+down. The atmosphere's composition sets the **greenhouse**, which enters not as a fixed damper on
+outgoing flux but as an **effective reduction in the temperature at which the atmosphere radiates to
+space**, lowering outgoing radiation at a given surface temperature and therefore warming the surface
+until balance is restored at a higher temperature; so a thicker greenhouse warms the surface by
+holding heat in. Crucially the radiating-temperature offset is **not fixed but grows with the vapor
+column**, so as the surface warms and the column saturates with vapor the radiating level rises in
+step with the surface and **dOLR/dT falls toward zero** — outgoing radiation asymptotes to a
+**versioned runaway ceiling (the OLR limit)** that no further surface warming can lift, the
+qualitative Komabayashi–Ingersoll limit, rather than climbing without bound. The surface does not jump to its
 balance point but lags behind it through **thermal inertia** — the per-cell heat capacity of
 whatever occupies each cell, tying the response to its contents: a deep-ocean cell buffers the
 swing far more than a land or ice cell, so the **land-ocean partition is also the thermal-inertia
@@ -735,21 +740,32 @@ what makes the **ice-albedo feedback** a real mechanism rather than an assertion
 cools enough to freeze its surface, its albedo jumps toward the ice value, so it absorbs less
 insolation and **cools further** — a positive feedback that, once enough of the grid freezes,
 can run away into a **global snowball**, the freeze brightening the world faster than the carbon
-thermostat can warm it back. The converse closes the loop on the way out: warming melts ice back
-to darker ocean or land, which absorbs more, which **warms further**, so a snowball can deglaciate
-once outgassing or the brightening star pushes a margin of cells over the melting line. Albedo is
+thermostat can warm it back. The converse closes the loop on the way out, but the trigger is **not** instantaneous outgassing or
+stellar brightening pushing cells over the melting line directly: under global ice, **liquid runoff
+stops, so the silicate-weathering CO2 sink shuts off** (the runoff-limited weathering arm below)
+while outgassing continues, so atmospheric **CO2 accumulates as a rising greenhouse stock** over a
+long interval (of order 1e6–1e7 yr, which also sets the exit timescale). Deglaciation triggers when
+that **accumulated CO2 forcing** — not the instantaneous outgassing rate — together with insolation
+crosses the ice-margin tipping band; once it does, warming melts ice back to darker ocean or land,
+which absorbs more, which **warms further**, running the albedo feedback in reverse. Without this
+accumulation arm a faint-star or low-outgassing world would be **captured in a permanent snowball**. Albedo is
 also perturbed transiently by impacts and LIPs and, later, by life and land use (see Geology,
-Life, Tools). The largest dynamic modifier, though, is **cloud cover**: high-humidity,
-active-convection cells carry a higher cloud albedo that partially offsets greenhouse warming —
-a **negative feedback on a warming world** (more evaporation, more cloud, more reflection) and a
-positive one on a cooling one — folded into the same per-cell albedo state Climate owns rather
-than held as a separate quantity. This cloud-albedo cooling is a **bounded negative term that
-saturates**: cloud fraction cannot exceed a **versioned cloud-fraction ceiling**, so past a forcing
-the cloud-albedo offset stops growing while the water-vapor greenhouse (the positive feedback below)
-does not — which is precisely why, past that forcing, the **vapor feedback necessarily wins and the
-runaway threshold is reached** rather than being held off indefinitely by ever-more cloud. The
-composition of the two near the OLR knee is therefore stated, not left open: bounded, saturating
-cloud cooling against unbounded vapor warming.
+Life, Tools). The largest dynamic modifier, though, is **cloud cover**, and it carries **two opposed radiative
+arms keyed to convective regime**, not a single cooling term. The first is a **shortwave-albedo
+cooling**: high-humidity cells carry a higher cloud albedo that reflects insolation — folded into
+the same per-cell albedo state Climate owns rather than held as a separate quantity. The second is
+a **longwave-greenhouse warming** carried by **high, deep-convection cloud**, which radiates to
+space at a cold cloud-top temperature and so adds to the greenhouse (entering as a further reduction
+of the radiating temperature, like any greenhouse arm). Their net sign is therefore **regime-dependent
+rather than fixed**: low, shallow-convection cells are net **shortwave-cooling**, while
+**high-convection cells can carry net cloud warming** — so clouds do not uniformly stabilize the
+temperate band and impose no Earth-like default. The shortwave-albedo arm is a **bounded negative
+term that saturates**: cloud fraction cannot exceed a **versioned cloud-fraction ceiling**, so past
+a forcing the cloud-albedo offset stops growing while the water-vapor greenhouse (the positive
+feedback below) does not — which is precisely why, past that forcing, the **vapor feedback
+necessarily wins and the runaway threshold is reached** rather than being held off indefinitely by
+ever-more cloud. The composition near the OLR knee is therefore stated, not left open: bounded,
+saturating cloud shortwave-cooling against unbounded vapor warming.
 
 The atmosphere does not only set the greenhouse; its **summed gas reservoirs over the surface
 gravity set the per-cell atmospheric pressure** — pressure is the weight of the air column above
@@ -759,7 +775,12 @@ divided through by gravity, not an independent dial. Where a major atmospheric c
 contribution to the gas-phase total reflects only the **non-condensed fraction**: gas that has
 rained out or frosted onto the surface does not weigh on the column, so a cold world can lock a
 large share of its CO2 reservoir onto the surface and carry **lower-than-reservoir pressure at the
-poles**, the pressure thus spatially heterogeneous rather than a single column figure. This is the
+poles**, the pressure thus spatially heterogeneous rather than a single column figure. The same
+non-condensed fraction that governs pressure **also governs that species' greenhouse contribution**:
+frosting out the principal greenhouse gas removes it from both the column weight **and** the
+greenhouse at once, so cooling that condenses CO2 (or the solvent) **lowers the greenhouse and
+accelerates further cooling** — a **cold-trap positive feedback** that can collapse the atmosphere,
+stated generally here rather than only for the tide-locked antistellar side below. This is the
 pressure the viability window,
 demography, and the body/metabolism envelope all read (see Life, Senses and minds), so as the
 atmosphere thickens by outgassing or thins by escape the pressure those consumers see moves with
@@ -798,7 +819,12 @@ draws CO2 down faster, cooling the world, while a cold or dry surface weathers s
 outgassed CO2 build back up, warming it. That temperature-and-runoff dependence is the whole
 mechanism by which the loop pushes back against a forcing. Where geology supports it — a
 mobile-lid world with a working volatile cycle — this carbonate-silicate exchange can buffer
-temperature against the brightening star and keep the world's solvent liquid for a long time.
+temperature against the brightening star and keep the world's solvent liquid for a long time. The
+thermostat is a **relaxation process with a versioned relaxation timescale**, not an instantaneous
+clamp: it buffers only forcings **slow compared to that timescale** (the stellar brightening of the
+faint-young-sun problem) and cannot counter ones **fast compared to it** (Milankovitch / orbital
+wobble) — which is precisely why ice ages still cycle through despite the thermostat while the
+faint-young-sun forcing is buffered out.
 But the thermostat is only as strong as the geology beneath it, and it can genuinely **stall or
 saturate**, and the saturation has a stated mechanism too: weathering becomes **supply-limited**
 when there is no fresh exposed silicate left to weather — though on a **mobile-lid** world weatherable
@@ -827,10 +853,12 @@ that is **tracked alongside the carbon greenhouse**: as the surface warms, more 
 evaporates into the air**, and solvent vapor is **itself a greenhouse gas**, so the warming
 drives more vapor, which warms the surface further — a positive loop that, **at moderate warming,
 amplifies the greenhouse but still allows outgoing radiation to rise enough to re-establish
-balance**; but past a critical forcing — **when the steam-laden atmosphere becomes optically thick
-enough that no increase in surface temperature can raise outgoing radiation further** (the
-outgoing-radiation saturation that defines the true runaway) — the balance point ceases to exist,
-the solvent **boils away entirely**, and the vapor, once aloft in a steam atmosphere, is
+balance**; but as the vapor column saturates, outgoing radiation flattens against the **versioned
+runaway ceiling** defined above (where no increase in surface temperature can raise outgoing
+radiation further — the outgoing-radiation saturation that defines the true runaway). The runaway
+condition is therefore stated as a flux comparison, **not a surface-temperature threshold**: when
+**absorbed insolation exceeds that OLR ceiling**, no balance point exists at any surface
+temperature, the solvent **boils away entirely**, and the vapor, once aloft in a steam atmosphere, is
 **dissociated by XUV and the hydrogen fraction escapes, leaving the heavier residue behind** — an
 oxidant for water, a reduced residue for a reducing solvent, credited to the matching redox arm per the
 solvent's oxidant-per-H stoichiometry (see Conservation & contingency).
