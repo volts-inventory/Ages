@@ -57,3 +57,12 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   + (separate) record/feed schema version.
 - **Split version gate:** re-render gates on the feed/projection schema version ONLY; reproduce gates
   on the FULL header (draw-schema + constants-content + build/platform). Do not conflate them.
+
+## L07 — Git commit signing is NON-FUNCTIONAL in this container (cosmetic only; do not fight it)
+- `commit.gpgsign=true`, `gpg.format=ssh`, signer `/tmp/code-sign`, key
+  `/home/claude/.ssh/commit_signing_key.pub` — but the key file is **0 bytes** and the shell runs as
+  `root` (key is `claude`'s), so the signer emits **no signature**: every commit is `%G?=N`
+  ("Unverified" on GitHub). Committer email is already correct (`noreply@anthropic.com`).
+- This is **cosmetic and non-blocking**. **DO NOT** `git commit --amend ... --reset-author` to "fix"
+  it — that adds no signature, only churns the hash and forces a push. Commit normally; accept the
+  Unverified badge. The stop-hook nag about signatures is unfixable in this environment.
