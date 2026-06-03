@@ -128,6 +128,15 @@ impl<T: Clone, const N: usize> FixedCap<T, N> {
     pub fn iter(&self) -> core::slice::Iter<'_, T> {
         self.slots.iter()
     }
+
+    /// CRATE-PRIVATE mutable view of the backing slice, for in-crate transfer-mediated movement of
+    /// a conserved-reservoir arena (D-011). Deliberately NOT `pub`: a public `&mut [Stock]` would be
+    /// an off-book write route (`s[i] = Stock::genesis(..)`). The sole in-crate user is
+    /// [`super::state::WorldState::transfer_population`], which routes every write through the paired
+    /// [`ages_conserve::transfer`] primitive.
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
+        &mut self.slots
+    }
 }
 
 impl<'a, T: Clone, const N: usize> IntoIterator for &'a FixedCap<T, N> {
