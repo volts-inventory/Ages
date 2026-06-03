@@ -1,0 +1,16 @@
+error[E0616]: field `nutrient` of struct `WorldState` is private
+ --> tests/ui/nutrient_index_assign.rs:6:8
+  |
+6 |     ws.nutrient[0] = ws.nutrient[1]; // ERROR: field `nutrient` is private
+  |        ^^^^^^^^ private field
+
+error[E0616]: field `nutrient` of struct `WorldState` is private
+ --> tests/ui/nutrient_index_assign.rs:6:25
+  |
+6 |     ws.nutrient[0] = ws.nutrient[1]; // ERROR: field `nutrient` is private
+  |                         ^^^^^^^^ private field
+  |
+help: a method `nutrient` also exists, call it with parentheses
+  |
+6 |     ws.nutrient[0] = ws.nutrient()[1]; // ERROR: field `nutrient` is private
+  |                                 ++
