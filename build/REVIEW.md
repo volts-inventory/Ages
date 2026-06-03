@@ -222,3 +222,24 @@ sort-by-ID firing independent of registration order, firing order == `MacroStepP
 frozen `step`/`Engine` signatures, closure wiring + `Invariant::Phosphorus` choice, NF-7 purity,
 `transfer_in_slice` totality, `NutrientCells` not Clone/Copy.
 Round outcome: **REJECT** (B1 blocks acceptance) → fresh fixer dispatched; fresh re-critic to follow.
+
+### Wave 6 P0-ENGINE-HOST — ROUND 2 (re-critic of B1 fix): REJECT (B1-RESIDUAL)
+Fix verified: `nutrient` encapsulation now genuinely watertight — `Reservoirs` moved into ages-world
+(private fields/ctor, only `transfer_cells` + reads), `WorldState::with_reservoirs` scoped accessor,
+detach/attach + `NutrientCells` removed; 4 trybuild fixtures fail for the right codes
+(E0616 x2, E0451, E0599 x2). M1 (round-trip len invariant + Err-path reattach), Mi1 (register Result,
+sort-by-ID, cfg(test) from_slots), Mi2 (read-rule documented), N1 — ALL confirmed resolved. No
+determinism/purity/frozen-contract regression. Gates green (engine 15, world 30 + compile_fail).
+- **B1-RESIDUAL [BLOCKER]** D-011 only HALF closed. D-011 (lines 113-115) names TWO conserved reservoirs;
+  the fix encapsulated only `nutrient`. `LineageSlot.population: pub Stock` (reached via `pub biosphere`
+  + `CellArena::get_mut`/`set`, `Stock: Copy`, pub `Stock::genesis`) is still off-book-writable — critic
+  PROVED `slot.population = Stock::genesis(999.0)` (fabricate) and `b.population = a.population`
+  (Copy-duplicate) COMPILE, and the kernel closure check reads only `nutrient` so neither is caught.
+  Population is a tracked conserved invariant ("sole death sink"). → fresh fixer (round 3): pull the
+  conserved population Stock OUT of the freely-Copy LineageSlot into its OWN private encapsulated
+  reservoir array (mirror the nutrient pattern), expose movement only via a transfer-mediated route +
+  trybuild proof; AUDIT for any third off-book Stock/StockInt reservoir.
+- **N-DOC [NIT, pre-existing/out-of-scope]** `cargo doc -p ages-world -D warnings` fails on
+  `header.rs::build_platform_fp` → private `BUILD_ID` intra-doc link (Wave-4 P0-WORLD, not the rework).
+  Tracked for the milestone-completion audit; the rework's own files add no broken links.
+Round outcome: **REJECT** (B1-RESIDUAL) → fresh fixer dispatched; fresh re-critic to follow.
