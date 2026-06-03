@@ -377,9 +377,10 @@ and the **four cross-cutting disciplines** that bind every engine. Derived stric
   │                   perturbation. Per-tick rule: FIXED ORDER (1→12),      │
   │                   READ-OLD / WRITE-NEW (no same-step partials),         │
   │                   canonical-order reductions + stable ties.             │
-  │                   MULTI-RATE epochs (sterile-quiescent / biospheric /   │
-  │                   civilizational / catastrophe-active): SLOW engine once│
-  │                   at macro-step start (incl. Geology deep-volatile sub- │
+  │                   MULTI-RATE epochs (sterile-quiescent / biospheric-    │
+  │                   quiescent / biospheric-active / civilizational /      │
+  │                   catastrophe-active): SLOW engine once at macro-step   │
+  │                   start (incl. Geology deep-volatile sub-              │
   │                   component); then N_sub FINE sub-steps, each firing    │
   │                   INTERMEDIATE (Climate, Geology-surface) then FAST     │
   │                   engines in canonical order, reading prev sub-step     │
