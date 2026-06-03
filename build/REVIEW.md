@@ -291,3 +291,32 @@ record in P0; single-keyframe classification is the contract) and classify_recor
   → **FIXED inline** (doc note: ages-record appends keyframes in monotonic macro_tick order).
 Round outcome: **CLEAN** (no BLOCKER/MAJOR; MINOR+NIT doc-only, fixed inline per D-009; crate gates
 re-green) → **P0-CLASSIFIER accepted.** M1 now 10/18 done.
+
+## M1 / Wave 6 — P0-HARNESS-SCHEDULE (`harness/multirate`) [parallel with P0-CLASSIFIER]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 14 tests ✓ · workspace green. Committed green at
+`44bfd3a` (critic-in-flight) for durability.
+Critic (fresh, EX-SCHED/EX-NUM/EX-TEST) ran a VACUOUS-ASSERTION HUNT with fault injection — all headline
+ACs proven load-bearing: (anti-chatter) marginal trace strictly inside the real deadband [0.24,0.26]
+(gate_bands[0].center=0.25, hysteresis_widths[0]=0.01); a raw >center classifier flips ~23x on the same
+trace while the banded one flips 0x; genuine crossing → exactly 2 transitions. (coarse==fine) real
+accumulate/epsilon_tolerance used; injected Euler fine-path caught by 13 orders of magnitude; n_cells=2^16
+NOT gamed (passes even at n_cells=2; actual quiescent gap exactly 0.0). (reproducibility) dt by to_bits().
+(refuse-coarse) real plan_step_with_boundary lands Δt on the boundary, finest n_sub. Honest scope verified:
+only AC-P0-03 + the AC-MR-01 SEED claimed; AC-MR-0a..0f and the deferred outer/pre-shrink band (D-012)
+explicitly disclaimed. Findings (all test-quality polish, no correctness defect):
+- **F1 [MINOR]** reproducibility dt axis is degenerate in P0 (plan_step always returns DT_MACRO_BASE with
+  no flux/coupling world fields); n_sub/epoch axes DO vary. → **FIXED inline** (comment added noting the dt
+  axis is degenerate until P1 adds the shrink-driving fields).
+- **F2 [MINOR]** `quiescent_passes_while_active_refuses` final assert_ne rests on quiescent.agree (belt-
+  and-suspenders restatement of the dedicated tests). → **DISMISSED** (intentional integration check).
+- **F3 [MINOR]** coarse_vs_fine λ/n_cells are hardcoded literals not read from ConstantsTable. → **DISMISSED**
+  (harness inputs are SYNTHETIC; the test is valid for any small quiescent λ — table-reads not required for
+  validity, and per L23 not worth churning an accepted crate).
+- **F4 [NIT]** refuse-coarse `shrank` assertion is a thin integration check. → **DISMISSED** (calls the real
+  policy; low-information but not tautological).
+Round outcome: **CLEAN** (no BLOCKER/MAJOR; one MINOR fixed inline + rest dismissed-with-rationale per D-009;
+crate gates re-green) → **P0-HARNESS-SCHEDULE accepted.**
+### Wave 6 outcome: CLEAN — P0-ENGINE-HOST (3-round D-011 closure) + P0-CLASSIFIER + P0-HARNESS-SCHEDULE
+accepted. M1 now 11/18. The pure step kernel, the conservation-watertight engine↔WorldState interface, the
+outcome classifier, and the scheduler/multi-rate harness are done. Next: P0-ENGINE-PLACEHOLDER (first real
+quantity move through transfer_cells) + remaining harnesses + edge + CLI.
