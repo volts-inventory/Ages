@@ -123,3 +123,21 @@ from shipped API; proof non-vacuous on both paths; no regression; trybuild stder
 mutator + read-only `assert_closure` + type-enforced "no off-book create/mutate except transfer"
 (AC-P0-06) now genuinely hold, proven non-vacuously. **Foundation tier (constants/numerics/grid/
 conserve) COMPLETE.**
+
+## M1 / Wave 4 — P0-WORLD (`ages-world`)
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 28 unit + 3 compile_fail doctests ✓ ·
+coverage 99.20% ✓ · workspace green ✓. Critic (fresh, EX-RUST/EX-REC): split version gate,
+`build_platform_fp` per-build determinism, type-enforced bounded-growth arenas, Event/Keyframe (no
+scheduler-state leak), StepError, no-unsafe/no-panic all verified CLEAN. Findings:
+- **F1 [MAJOR]** `ages-world` enables `ages-conserve/testonly` → off-book `testonly_stock` ctor is in
+  the production CLI binary (cargo-tree-confirmed) — re-opens the AC-P0-06 concern. → **cross-crate
+  fix dispatched per D-010**: add production `Stock::genesis`/`StockInt::genesis` to ages-conserve;
+  ages-world drops the testonly dep + uses genesis. (Genesis = world-init baseline, legitimate
+  construction; transfer stays the only mutator; existing no-mutation proofs remain valid.)
+- **F2 [MINOR]** `ages-numerics` is an unused dep in ages-world → remove (D-003 minimal deps).
+- **F3 [MINOR/obs]** `CommittedEpochClass` (world-local mirror of `ages_schedule::EpochClass`, needed
+  to avoid a DAG cycle) has no mechanical sync guard → add `From<EpochClass> for CommittedEpochClass`
+  with an exhaustive (no-wildcard) match IN `ages-schedule` (dep direction allows it). **Routed to the
+  P0-SCHED task** (Wave 5).
+- **F4 [NIT]** stale `seed_zero_stock` doc → update to reference D-010 (replaced by the genesis fix).
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh fixer (F1/F2/F4; F3 → P0-SCHED); re-critic to follow.
