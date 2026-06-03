@@ -176,10 +176,16 @@ the macro-step boundary and **recursively within the fine sub-steps**, exactly a
 one level down for multi-civilization resolution.
 
 Which rate runs is chosen by an **epoch classifier** over committed state: the world is always in
-exactly one named epoch class — **sterile-quiescent**, **biospheric**, **civilizational**, or
+exactly one named epoch class — **sterile-quiescent**, **biospheric-quiescent**, **biospheric-active**,
+**civilizational**, or
 **catastrophe-active** (an open impact/LIP interval, an unfolding runaway or snowball tipping, or an
 epidemic in onset, which forces the finest rate for the bounded event regardless of the others).
-Sterile deep time fast-forwards on the coarse rate; interesting epochs resolve finely. The classifier
+The **biospheric** class is split in two because a life-bearing world spends most of its history not at
+the fine rate but cycling endogenously on a bounded attractor (the host-pathogen and trophic limit cycles
+of Life): **biospheric-active** is the fine rate for a biosphere trending toward a regime change, and
+**biospheric-quiescent** is a coarser **fast-tier** macro-step for a biosphere proven to be resting on a
+bounded limit cycle (detailed below). Sterile deep time fast-forwards on the coarse rate, and quiescent
+microbial eras fast-forward on the fast tier; interesting epochs resolve finely. The classifier
 uses stable thresholds on committed aggregates with **hysteresis bands** so a marginal world does not
 chatter between rates. Step size — the macro interval and the number of sub-steps — is a **pure
 function of committed state and versioned constants, never of wall-clock or load** (with hysteresis),
@@ -227,17 +233,38 @@ a fast, lagged, **endogenous host-pathogen oscillator** (see Life): a cell that 
 sub-threshold can cross into onset and run a whole boom-bust pulse *within* the span, so an
 instantaneous committed-density check certifies "quiescent" while the lagged trajectory goes over the
 pulse the span just stepped past. The certificate therefore does **not** rest on that pre-check.
-**Coarse stepping is inadmissible over any span containing a populated cell**: the **biospheric**
-epoch class pulls the fine rate wherever a populated cell exists, independent of any onset pre-check,
-so the boom-bust pulse is always resolved at fine resolution and the density pre-check becomes only a
-**redundant inner guard**. Equivalently, where a tighter bound than whole-biosphere fine-stepping is
-wanted, the onset bound must come from a **forward reachability envelope** — a Lipschitz/interval bound
-on the *maximum attainable* prevalence over the span, not the instantaneous committed density — that
-forces the fine rate before any reachable trajectory can reach onset. Any such pending discrete-event
-time **bounds the next step — the step lands on or before it** — so onset is never stepped over. This
-preserves both the fine-resolution timing of the event and the determinism of the schedule, since the
-bounding times and the reachability envelope are themselves deterministic functions of committed
-state.
+An instantaneous committed-density pre-check therefore cannot license a coarse step over a populated
+cell, and a blanket **"coarse stepping is inadmissible over any span containing a populated cell"**
+would be sound but would defeat the multi-rate architecture exactly where it is most needed: the
+host-pathogen oscillator **cycles endogenously** and is present on a quiescent life-bearing world, so a
+cell above the disease threshold is **perpetually past onset and already cycling** — it never returns
+sub-threshold for a density pre-check to clear, and the forward-reachability escape hatch (which licenses
+a coarse step only when no reachable trajectory can *reach* onset) never fires for an already-oscillating
+cell. Pulling the fine rate wherever a populated cell exists would thus force fine-rate stepping across
+the **entire multi-Gyr microbial era of every life-bearing world** (~1e7–1e8 fine sub-steps), negating
+the deep-time fast-forward this architecture exists to provide for the most common world class
+("permanently microbial"). The certificate is therefore stated as a **positive proof of bounded-attractor
+residence**, not as a density pre-check: a populated cell is **biospheric-quiescent** — and admits the
+coarser **fast-tier** macro-step — only when it is **provably ON its bounded limit-cycle attractor**:
+the oscillator's amplitude and period sit within versioned bounds, with **no monotone trend toward any
+tipping band, no onset of a new regime, and no scheduled or triggerable discrete event reachable in the
+span** (the same forward-reachability envelope — a Lipschitz/interval bound on the *maximum attainable*
+prevalence over the span, not the instantaneous committed density — gating reachability). For such a
+cell the fast-tier step integrates the **cycle-averaged effect of the oscillator in closed form** — a
+closed-form cycle-average accumulator, the exact analogue of the mandated closed-form leaky-accumulator /
+expm1 integration — rather than resolving each individual boom-bust cycle. The instant the cell trends
+toward a tipping band, toward the onset of a new regime, or makes a discrete event reachable, it reverts
+to **biospheric-active** and the fine rate, under the **same pre-shrink / hysteresis discipline** that
+governs tipping-band approach: the outer band opens before the physical crossing, so the revert to fine
+rate precedes the trajectory leaving the attractor. This **restores the deep-time fast-forward over
+quiescent microbial eras while preserving the correctness guarantee** — no boom-bust pulse or threshold
+crossing is ever stepped over, because only a cell verified ON a bounded attractor with **no reachable
+crossing** is coarsened, and its effect over the span is integrated in closed form rather than skipped.
+The coarse step is licensed by the positive bounded-attractor certificate, **never** by "quiescent
+density" alone. Any pending discrete-event time **bounds the next step — the step lands on or before
+it** — so onset is never stepped over. This preserves both the fine-resolution timing of the event and
+the determinism of the schedule, since the bounding times, the attractor-residence certificate, and the
+reachability envelope are themselves deterministic functions of committed state.
 
 All randomness is drawn from a **stateless, coordinate-addressed generator** — there is no shared
 global mutable RNG stream. Every draw is a pure function of an **address struct with pinned field
@@ -494,7 +521,9 @@ rather than the state being silently corrected.
 
 The same floor deadlock can arise for **non-depletion triggers**, and is resolved by a parallel rule
 rather than left undefined. When two or more **boundary constraints** — two seeded discrete events
-(impact, LIP firing), or an event together with a tipping-band crossing — fall **closer together than
+(impact, LIP firing), an event together with a tipping-band crossing, or **a coupled-hazard gate
+crossing realized on a fine boundary** (the bisect-on-threshold branch of the coupled-hazard rule
+above) — fall **closer together than
 one step-floor width**, they cannot all be landed on distinct step boundaries: the only alternatives
 would be a sub-floor step (a floor violation) or enclosing an event in a step interior (the exact
 thing the fast-forward certificate forbids). The resolution is stated explicitly: when multiple

@@ -191,7 +191,7 @@ modules every engine sits on top of**:
    exact by construction.
 
 4. **Scheduler.** Owns the master clock, the macro-step/fine-sub-step nesting, the epoch
-   classifier (sterile-quiescent / biospheric / civilizational / catastrophe-active) with
+   classifier (sterile-quiescent / biospheric-quiescent / biospheric-active / civilizational / catastrophe-active) with
    hysteresis, and the step-size policy — a pure function of committed state + constants (see
    ../REQUIREMENTS.md, 'How it's modeled — scope & granularity', the multi-rate epoch-aware
    stepping). Drives the engines in the fixed inter-engine order
