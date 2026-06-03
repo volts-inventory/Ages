@@ -446,7 +446,7 @@
         "AC-P0-07"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "P0-HARNESS-GOLDEN",
