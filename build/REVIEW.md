@@ -502,3 +502,24 @@ Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-THREADCOUNT accepted.**
 ### 🎯 MILESTONE 1 (P0 — determinism/conservation substrate) COMPLETE: 18/18 tasks accepted.
 Next: P0 milestone-completion gates (CODEMAP regen, full suite, cargo mutants ≥80% on P0 crates, runtime
 sub-smoke [the golden harness IS the sub-smoke], CI/observability, audit loop) → then D-013 P0 PR + merge.
+
+## ===== P0 MILESTONE-COMPLETION GATES =====
+- **Full suite:** `cargo test --workspace` → 377 passed / 0 failed. build ✓ · clippy -D warnings ✓ · fmt ✓.
+- **Supply chain:** `cargo deny check` → advisories ok · bans ok · licenses ok · sources ok.
+- **Coverage (D-005 ≥90% kernel line):** `cargo llvm-cov` (excl. harness/tests/main) → **TOTAL 97.34% line,
+  97.76% region, 98.44% function.** Per-crate 95–100% except engine/src/lib.rs (86.13% line — test-fixture +
+  defensive paths; region 94.93%, fn 90.48%). PASS. (Follow-up: harden engine/lib.rs line coverage in P1.)
+- **Mutation (D-005 ≥80% on the determinism/conservation core):** `cargo mutants -p ages-conserve
+  -p ages-numerics` → 322 mutants: **189 caught, 40 missed, 92 unviable, 1 timeout ⇒ 82.2%** (caught/viable).
+  PASS. NOTE: mutants runs each crate's OWN unit tests only; the 40 missed cluster in accumulate.rs/draw_u64
+  is ADDITIONALLY pinned by the multirate harness (AC-MR-00 expm1-vs-Euler) not in this scope — true
+  end-to-end coverage is higher. Follow-up (tracked, P1): add numerics unit tests to kill the accumulate/rng
+  arithmetic-shape mutants directly.
+- **Runtime sub-smoke (SPEC §7.2):** PROVEN — golden_seed harness (AC-P0-01) + orchestrator binary smoke:
+  `ages run --seed 42 --cells 16` twice → byte-identical NDJSON; RunEnd terminal ⇒ conservation closed
+  (AC-P0-02); header-leads + sparse (3 keyframes / 192 beats, AC-P0-07); reproduce-from-header byte-identical.
+- **CI / IaC:** `.github/workflows/ci.yml` (gates on pinned 1.94.1 + FP rustflags; coverage job; scoped
+  mutation job). `rust-toolchain.toml` + `deny.toml` + `.cargo/config.toml` already present. **CODEMAP.md** authored.
+- **Observability:** P0's observable surface is the NDJSON record (header + sparse events) + the structured
+  `Event::Diagnostic` channel (no in-kernel logging — NF-7); documented in CODEMAP + ARCHITECTURE.
+All P0 ACs (AC-P0-01..07) are met by an accepted test/harness. Pending: milestone AUDIT LOOP → then D-013 PR+merge.
