@@ -378,8 +378,9 @@ mantle store (see Geology and resources). The conserved invariant is restated to
 boundary terms: **total volatile, solvent, carbon, nitrogen, and redox — each summed
 across all of its named arms (the redox ledger is denominated in **redox / electron-equivalents** and
 sums the atmospheric O2 stock plus the transient reduced-gas stock plus the per-cell reduced-crust
-stock plus the per-cell oxidized-mineral
-stock, oxidant counted positive and reduced residue negative; for carbon, the atmospheric CO2 plus
+stock plus the per-cell oxidized-mineral stock plus the **buried-organic-carbon stock** (the biogenic
+reductant minted as O2's conjugate at burial; standing organic carbon cycles redox-neutral),
+oxidant counted positive and reduced residue negative; for carbon, the atmospheric CO2 plus
 the standing organic/biomass carbon arm plus the biogenic-CH4 plus the buried-organic-carbon plus the
 crust/mantle carbonate stocks; for nitrogen, the atmospheric plus
 biological plus crustal plus mantle stocks; for the limiting nutrients, the available plus
@@ -1186,11 +1187,18 @@ transition requires net burial to outpace the O2 sinks (there is no free oxidant
 exposed rock), strengthening the drawdown side of the thermostat. Between burial and
 weathering-enhancement, a biosphere can cool its world and pull down its greenhouse **long before
 any civilization arises**, and on a mobile-lid world the buried carbon can still subduct and
-eventually outgas, while on a stagnant-lid world it locks away for good. That stagnant-lid
+eventually outgas, while on a stagnant-lid world it locks away for good. Either return path **retires
+the conjugate redox pair that burial minted** — the symmetric inverse of the mint: re-oxidizing buried
+organic carbon (reductant, −) back to atmospheric CO2 **debits the equal electron-equivalents of
+atmospheric O2** (the conjugate oxidant is consumed), so buried(−) and O2(+) are retired together,
+signed-sum-neutral per transfer; where the air is too anoxic to supply that O2, the carbon instead
+returns in **reduced form** to the reduced-gas / biogenic-CH4 arm, staying negative-signed so the sign
+is preserved either way. That stagnant-lid
 locking is the dominant tendency but not absolutely irreversible: a thick, hot stagnant lid can
 undergo **episodic partial resurfacing** (a LIP-class overturn pulse — see The interior, the
 episodic regime), debiting per-cell crustal carbonate/organic stock and crediting atmospheric
-carbon, resetting the drawdown clock without reinstating the full mobile-lid recycling cycle.
+carbon — its organic fraction re-oxidized against the same conjugate-O2 debit — resetting the drawdown
+clock without reinstating the full mobile-lid recycling cycle.
 This pulse is triggered deterministically from seed when the **sustained crustal heat flux exceeds
 a threshold**, so the episodic-rebound branch stays in the outcome distribution rather than every
 stagnant world cooling monotonically to a cold trap. Total carbon — summed across all its named arms
