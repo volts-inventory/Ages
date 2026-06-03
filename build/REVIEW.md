@@ -477,3 +477,28 @@ from-header is the same-build half. Findings (no BLOCKER/MAJOR/MINOR):
   best-effort cleanup; total IO, can't panic-mislead).
 Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-GOLDEN accepted.** M1 now 17/18 (only THREADCOUNT remains,
 its stalled arm under recovery).
+
+## M1 / Wave 9 — P0-HARNESS-THREADCOUNT (`harness/determinism/tests/thread_count.rs`) [FINAL M1 task]
+NOTE: the original implementer ran long (real threads × repeated runs) and an interim draft (with a
+fragile adversarial-data contrast) is what GOLDEN glimpsed failing; the agent then rewrote the contrast to
+a true-by-construction absorption witness before finalizing. A recovery fixer (dispatched on a mis-read
+stall signal — transcript-mtime lag, L21) confirmed the on-disk file was already the robust version and
+made NO edits. Orchestrator independently re-verified: witness-based, clippy/fmt clean, 3× green.
+Crate-scoped gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 6 tests ✓ (6/6 across 5+ runs, deterministic).
+Critic (fresh, adversarial) — INJECTION-verified the headline is load-bearing: replacing canonical_combine
+with a plain `+` left-fold over partials DIVERGED from serial at K=4/K=8 while the genuine canonical path
+matched at all K → the thread-count-invariance assertion catches a real combine regression. Determinism: both
+canonical_parallel_sum and naive_parallel_sum collect partials in SPAWN/PIECE order (handles.into_iter()),
+NOT completion order — no scheduler dependence; all joins panic-surface. Witness [1.0,1e16,-1e16,1.0]
+verified by independent arithmetic: canonical=0.0 vs naive-left-fold=1.0, bit-for-bit, scheduling-independent.
+Integer arm exact (i128). Record byte-stability arm byte-equal + non-trivial, small cells (0.04s). Honest
+scope (D-001): proves the REDUCTION's thread-count invariance + record byte-stability, NOT a multi-threaded
+engine run (P0 engine is single-FP-thread) — no over-claim. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT** the headline is a combine-SHAPE/parenthesization check; a single-partial 1-ULP perturbation is
+  absorbed (not caught) at K=2/4/8 on N=1009. → NOTED/dismissed (the realistic contract failure mode —
+  wrong combine shape — IS caught; per-partial-bit fuzz is beyond AC-P0-05's scope; critic confirmed this
+  does not weaken acceptance).
+Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-THREADCOUNT accepted.**
+### 🎯 MILESTONE 1 (P0 — determinism/conservation substrate) COMPLETE: 18/18 tasks accepted.
+Next: P0 milestone-completion gates (CODEMAP regen, full suite, cargo mutants ≥80% on P0 crates, runtime
+sub-smoke [the golden harness IS the sub-smoke], CI/observability, audit loop) → then D-013 P0 PR + merge.
