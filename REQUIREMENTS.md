@@ -2023,16 +2023,23 @@ How it's modeled). Concretely, the feed exposes:
 - the **per-cell aggregate map fields** a spatial view needs — surface phase and temperature, the
   **land-versus-ocean partition and coastline** the solvent budget's sea level sets, surface albedo,
   the **atmospheric composition including the biogenic free-oxygen level** (and the oxygenation
-  transition as a beat), producer biomass, population against carrying capacity, civilization
-  influence and territory, and nomadic presence — read as the same per-cell stocks the engines
-  already own, not recomputed;
+  transition as a beat), producer biomass and the **heterotroph biomass and trophic split** above it,
+  population against carrying capacity, civilization influence and territory, nomadic presence, and the
+  **per-cell mineral and resource-reservoir stocks** a tool-using people draws down — read as the same
+  per-cell stocks the engines already own, not recomputed;
+- the **per-cell biosphere composition** — the fixed-K lineage-slot array (see Life) read as aggregate
+  state: each live slot's trophic level (producer / herbivore / higher consumer), its biomass and
+  population, and the aggregate trait distribution over the versioned trait-axis basis, together with the
+  **focal lineage** — the group-level life census a telling summarizes, never per-organism;
 - the **significant timestamped events and beats** — civilization founding and collapse, contact,
   war and peace, the **standing-relations stance between civilization pairs and its significant
   changes** (a pair warming into a durable trade partnership, or cooling into rivalry — over which a
   telling lays the renderer-side rivalry / neutral / trade-partner / alliance and "trade route"
   bands), catastrophes, technology and capability unlocks, the science-and-knowledge
-  lifecycle (relations confirmed, overturned, transmitted, mythologized), culture and worldview
-  drift, speciation and extinction, and the notable figures within the bounded cast;
+  lifecycle (relations confirmed, overturned, transmitted, mythologized — each relation's
+  **entrenchment** carried as part of the exposed knowledge-graph state), culture and worldview
+  drift (including the group-level **dogmatism** trait), speciation and extinction, and the notable
+  figures within the bounded cast;
 - the **after-the-fact templated naming and development-"character" labels** applied over the
   discovered subgraph and the realized history (consistent with the no-LLM, template-and-grammar
   rule) — names for the planet, species, civilizations, and figures, and qualitative archetype
@@ -2051,9 +2058,11 @@ A keyframe is a complete enough snapshot that any moment can be reconstructed an
 directly — the re-render half of the reproduce-versus-re-render distinction (see above) — so a viewer
 may jump to an age and see its map and state without replaying the history that led there. "Complete
 enough" means the snapshot carries every aggregate field a telling reads — the per-cell stocks the map
-shows, the per-cell knowledge graph that is the civilizations' accumulated science and capability
-state, the standing-relations stances, and the bounded notable-figures cast — so that seeking to a
-keyframe reconstructs not just the map but the science, relations, and cultural state of that moment.
+shows (including the per-cell lineage-slot biosphere composition, focal lineage, and resource-reservoir
+stocks), the per-cell knowledge graph that is the civilizations' accumulated science and capability
+state and its entrenchment, the standing-relations stances, the worldview / dogmatism cultural state,
+and the bounded notable-figures cast — so that seeking to a keyframe reconstructs not just the map but
+the science, relations, biosphere, and cultural state of that moment.
 Anything finer than this aggregate state is never required, since no telling renders below it. A
 keyframe is **sufficient for re-render only, never a reproduce restart point**: it deliberately
 **excludes scheduler state** — the epoch class, the leaky-accumulator and hazard-integral values, the

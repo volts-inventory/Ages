@@ -1061,25 +1061,29 @@ V-1  GENERAL. Tabs 4-7 (Science, Technology, Culture, Life — L-4/K-7) are LIVE
      selection follows the S-6 idiom (one-beat memorial where applicable, then
      re-clamp to the same ordinal or None), identically in live and replay. FEED
      DEPENDENCY: the data tabs introduce NO per-individual data and NO new typed
-     kernel facts; they render from GROUP-LEVEL AGGREGATES the core feed carries
-     (G-1/N-9). Some are first required here and are a STATED DEPENDENCY on the core
-     feed/event spec — the core must expose, per cell/civ/world as applicable:
-     knowledge-relation status + entrenchment-evidence counts, derived-channel
-     publications, capability/tool labels, per-civ resource/emission/land-use
-     back-action, worldview axes + dogmatism, standing-relations stance, the fixed-K
-     lineage-slot trait-frequency + trophic (producer/consumer) aggregates and focal
-     lineage, and the bounded notable-figures cast. (Already established elsewhere:
-     knowledge status N-5, tech/capability labels N-9, stance E-1a, worldview S-2,
-     producer-biomass M-3, figures N-9; the remainder — entrenchment-evidence,
-     derived channels, back-action, dogmatism, lineage-slot trait-frequencies,
-     consumer share, focal lineage — are required ADDITIONS to the feed vocabulary,
-     not renderer inventions.)
+     kernel facts; they render only from the GROUP-LEVEL AGGREGATES the core OWNS and
+     exposes in its render-feed contract (REQUIREMENTS.md, "The render feed — what the
+     simulation exposes to its tellings"). Mapped to the core's own vocabulary, all in
+     that contract: knowledge-graph relation status + entrenchment (V-2); technology /
+     capability unlocks + after-the-fact labels (V-3); the standing-relations stance and
+     its rivalry / neutral / trade-partner / alliance bands (V-4 — the CORE's term, not a
+     TUI coinage); worldview / culture drift including the group-level dogmatism trait
+     (V-4); the fixed-K lineage-slot biosphere composition — per-slot trophic level,
+     biomass, trait distribution — and the focal lineage (V-5); the per-cell resource-
+     reservoir stocks, atmosphere, and territory from which tool-era resource-drawdown /
+     emission / land-use trends are DERIVED (V-3); and the bounded notable-figures cast
+     (V-5). The renderer derives bands / labels / tallies from these (N-9/N-9a) and never
+     invents kernel facts. The only fields §15 ADDED to the core render-feed contract —
+     each already MODELLED in the core (Life's fixed-K slot array; Geology's per-cell
+     mineral reservoirs), now stated as feed-exposed — are the lineage-slot composition +
+     focal lineage and the per-cell resource-reservoir stocks; every other aggregate
+     above was already enumerated there.
 V-2  SCIENCE & KNOWLEDGE (tab 4). Summarizes discovery from the knowledge-graph
      aggregates: global and selected-civ tallies of relations by status (active /
      confirmed / measured / transmitted / falsified / refined / lapsed /
      mythologized, cf. N-5/E-1), the most-entrenched confirmed relations (named
      after-the-fact, N-9/N-4), live hypotheses near confirmation, recent confirmed /
-     falsified beats, and published derived channels. LIST pane: relations (status
+     falsified beats. LIST pane: relations (status
      glyph + after-the-fact name + holding civ), scrollable; DETAIL pane: the
      selected relation's lineage (dependency parents, a confirming-evidence summary,
      entrenchment band). Summary-level: counts, top-N, and status — not the full
@@ -1088,8 +1092,9 @@ V-2  SCIENCE & KNOWLEDGE (tab 4). Summarizes discovery from the knowledge-graph
 V-3  TECHNOLOGY & TOOLS (tab 5). Summarizes capability state: per-civ tech-tier
      label (N-9) + tool count, the capabilities/tools each civ holds (capability =
      knowledge-subgraph × manipulator × resources, surfaced as after-the-fact
-     labels), and back-action trends (resource draw-down, emissions, land-use).
-     LIST pane: capabilities or civs; DETAIL pane: the selected civ's realized
+     labels), and back-action trends (resource draw-down, emissions, land-use)
+     DERIVED from the feed's per-cell resource-reservoir stocks, atmosphere, and
+     territory (V-1). LIST pane: capabilities or civs; DETAIL pane: the selected civ's realized
      "ROAD" — which foundations it took — so the NO-SINGLE-LADDER property is
      visible on screen (different civs show different roads, not the same ladder
      reached late). Summary-level: held/derived capabilities + trends, not the full
