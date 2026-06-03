@@ -279,7 +279,7 @@ governs tipping-band approach: the outer band opens before the physical crossing
 rate precedes the trajectory leaving the attractor. This **restores the deep-time fast-forward over
 quiescent microbial eras while preserving the correctness guarantee** — no boom-bust pulse or threshold
 crossing is ever stepped over, because only a cell verified ON a bounded attractor with **no reachable
-crossing** is coarsened, and its effect over the span is integrated in closed form rather than skipped.
+crossing** is coarsened, and its effect over the span is applied via the precomputed cycle-average accumulator rather than skipped.
 The coarse step is licensed by the positive bounded-attractor certificate, **never** by "quiescent
 density" alone. Any pending discrete-event time **bounds the next step — the step lands on or before
 it** — so onset is never stepped over. This preserves both the fine-resolution timing of the event and
