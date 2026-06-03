@@ -1,0 +1,18 @@
+[package]
+name = "ages-engines"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ages-constants = { path = "../constants" }
+ages-numerics = { path = "../numerics" }
+ages-conserve = { path = "../conserve" }
+ages-world = { path = "../world" }
+ages-schedule = { path = "../schedule" }
+ages-engine = { path = "../engine" }

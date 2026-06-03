@@ -1,0 +1,56 @@
+# CROSS-CUTTING (single-owner) — the workspace manifest. ARCHITECTURE §2 layout.
+# Lists ALL member crates so later P0 tasks touch only their own crate. Shared
+# [workspace.package] metadata, the [workspace.lints] clippy ruleset (§5), and the
+# [profile.*] FP-determinism codegen settings (§4) live here and ONLY here.
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/constants",
+    "crates/numerics",
+    "crates/grid",
+    "crates/conserve",
+    "crates/schedule",
+    "crates/world",
+    "crates/engine",
+    "crates/engines",
+    "crates/record",
+    "crates/classifier",
+    "crates/edge",
+    "crates/cli",
+    "harness/determinism",
+    "harness/conservation",
+    "harness/multirate",
+    "harness/oracle",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# --- Lints applied to every member via `[lints] workspace = true` (ARCHITECTURE §5). ---
+# clippy::all + pedantic, warnings denied. Kernel crates add their own per-crate
+# `#![deny(clippy::unwrap_used, ...)]` since those Clippy lints are not yet stable as
+# workspace-lint keys; this table holds the universally-applicable ruleset.
+[workspace.lints.rust]
+warnings = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+
+# --- FP-determinism profiles (ARCHITECTURE §4, build-plan §5.2, NF-1). ---
+# Rust's default codegen does NOT enable fast-math, FMA contraction, or value-unsafe
+# reassociation; we keep it that way and pin the deterministic knobs. No fast-math here.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1          # deterministic codegen; no cross-unit reordering surprises
+panic = "unwind"           # the edge's catch_unwind boundary needs unwinding
+overflow-checks = true     # arithmetic bugs fail loudly, never wrap silently
+
+[profile.dev]
+overflow-checks = true

@@ -1,0 +1,17 @@
+[package]
+name = "ages-harness-determinism"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Dev-deps for testing (e.g. proptest) are admissible (DECISIONS D-003) and enter when
+# the harness arms are written; the P0 skeleton is std-only.
+[dependencies]
+ages-world = { path = "../../crates/world" }
+ages-engine = { path = "../../crates/engine" }
+ages-numerics = { path = "../../crates/numerics" }

@@ -1,0 +1,6 @@
+# CROSS-CUTTING (single-owner) — pins the toolchain for every agent on the project.
+# Doc-mandated (ARCHITECTURE §1, DECISIONS D-002): toolchain is NOT discretionary.
+[toolchain]
+channel = "1.94.1"
+components = ["clippy", "rustfmt", "llvm-tools-preview"]
+profile = "minimal"
