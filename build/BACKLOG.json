@@ -545,7 +545,7 @@
         "AC-P0-02"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "P0-HARNESS-SCHEDULE",
