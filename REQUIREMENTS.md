@@ -507,14 +507,23 @@ no escape route — per-cell available-phosphorus and the other non-volatile lim
 only sinks are other reservoirs — transfers instead to its **buried-nutrient stock**, never to a
 terminal sink, since routing it off-book to a terminal sink would **destroy conserved mass** the
 species can never lose; here the global sum still closes because available-P and buried-P **share a
-sign**, so moving mass between them is sum-neutral. The **per-cell reduced-crust stock is the one case
+sign**, so moving mass between them is sum-neutral. This physical-escape-route criterion is the
+**default**; the reduced-crust case below is the one routed to a terminal sink on a **different
+criterion** — signed-sum preservation, not physical escape route — and the two are reconciled there,
+not in conflict. The **per-cell reduced-crust stock is the one case
 where this matters for sign**: reduced-crust is a **negative-signed reductant** in the electron-equivalent
 ledger while the oxidized-mineral stock is **redox-neutral (zero-signed)**, so retiring the reduced-crust
 residual *unilaterally* into oxidized-mineral would shift the signed sum by +r — a spurious oxidation of
 the books. Its declared depletion-terminal arm is therefore **not** oxidized-mineral but the **redox-escape
 term**: the residual is retired as **escaped reduced-equivalents into the same cumulative-escape sink that
 absorbs the solvent-hydrogen reductant**, so the signed sum's *minus-escape* arm carries it and the
-electron-equivalent books close. If the admissible
+electron-equivalent books close. Reduced-crust is a solid crustal reductant with **no physical escape
+route**, so this routing is governed by the **signed-sum-preservation criterion, not the physical-escape-route
+criterion** — the redox-escape arm is the only sign-compatible arm that preserves the signed redox sum, the
+residual is **sub-ε by construction**, and reduced-crust carries **no separate mass invariant** that the
+"escape" labeling could falsify (only the signed electron-equivalent sum, which the escape arm preserves
+exactly). The two criteria are thus **reconciled, not contradictory**: physical-escape-route governs the
+default volatile/non-volatile split, signed-sum-preservation governs this sign-bearing residual. If the admissible
 step computed by the triggers above would fall **below the step-floor, the transition taken is the
 exhaustion transition — never a clamp**: the reservoir is retired to its terminal sink at the floor
 rather than the state being silently corrected.
@@ -1173,7 +1182,12 @@ stoichiometrically** and credits the oxidized product into the oxidized-mineral 
 pair. The reduced-gas arm has a **second declared source — biogenic methane**: methanogen and
 anaerobic-primary-production lineage slots in Life credit a **tracked biogenic-CH4 stock** (an arm of
 the atmospheric carbon reservoir carried alongside the transient reduced-gas reservoir), so its
-greenhouse contribution reads off a named column rather than an asserted term. Its oxidation by free
+greenhouse contribution reads off a named column rather than an asserted term. Production is itself a
+**paired transfer symmetric with oxidation in both ledgers**: methanogenesis (a carbon disproportionation,
+2CH2O -> CH4 + CO2) **debits the atmospheric CO2 arm** by the same carbon it credits to the CH4 arm
+(carbon sum-neutral) and **debits the organic-carbon reductant of the detrital/available-nutrient loop
+fed by net primary production** by the same electron-equivalents it credits as negative-signed CH4, so
+the signed redox sum is **neutral at production**, not merely re-closing at oxidation. Its oxidation by free
 O2 is the **stoichiometric paired transfer CH4 + O2 -> CO2 + H2O**: the atmospheric O2 stock and the
 biogenic-CH4 stock are **both debited** (in electron-equivalents) and **CO2 is credited into the
 atmospheric carbon reservoir**, conserving carbon and electron-equivalents and keeping the redox sum
@@ -1209,7 +1223,9 @@ counterparty until it is EXHAUSTED, and partly returned by subduction on a
 mobile-lid world), with escape to space the only terminal sink, so **total redox in
 electron-equivalents across the atmospheric O2 stock, the transient reduced-gas stock (including its
 biogenic-CH4 arm), the per-cell
-reduced-crust stock, and the per-cell oxidized-mineral stock — credited by biogenic production and by
+reduced-crust stock, and the per-cell oxidized-mineral stock — credited by biogenic production (the
+burial-coupled O2 arm; biogenic-CH4 production is sum-neutral within this set, its CH4 credit matched
+by an equal organic-carbon reductant debit) and by
 abiotic photolysis (positive for water,
 zero-oxidant / reduced-gas for reducing solvents), minus cumulative escape, plus exogenous delivery —
 is invariant on the global sum**, the redox ledger closing on the water, reducing-solvent, boiled, and
@@ -1329,8 +1345,15 @@ axis**, scouring the intolerant bins of the anaerobe slots exactly as the Great 
 extinction, while the aerobic-tolerant minority radiates into the vacated reservoir. The biosphere's
 methane greenhouse contribution is itself a **named, mass-closed reservoir, not an asserted forcing**:
 **methanogen and anaerobic-primary-production lineage slots credit a tracked biogenic-CH4 stock** — an
-arm of the atmospheric carbon reservoir carried alongside the transient reduced-gas reservoir, mass-
-coupled to its biological source exactly as the O2/organic-burial pair is. The methane **greenhouse
+arm of the atmospheric carbon reservoir carried alongside the transient reduced-gas reservoir. Production
+is a **paired transfer, not a one-sided credit**, symmetric with the oxidation leg below in both ledgers:
+because methanogenesis is a carbon disproportionation (2CH2O -> CH4 + CO2), every unit of biogenic CH4
+credited **debits the same carbon out of the atmospheric CO2 arm** of that reservoir (carbon sum-neutral,
+mirroring the available-P/buried-P shared-sign move) and **debits the same electron-equivalents out of the
+organic-carbon reductant of the detrital/available-nutrient loop fed by net primary production** (the
+reductant whose oxidation state CH4-formation lowers), so the **signed redox sum is neutral at production
+exactly as the O2/organic-burial pair is neutral at burial** — the negative-signed CH4 credited is matched
+step-for-step by an equal reductant debit, not left to re-close only later at oxidation. The methane **greenhouse
 forcing reads off that tracked column** rather than being asserted, consistent with the climate
 section's rule that the greenhouse follows whatever species the atmosphere actually contains. And the
 same rising O2 **oxidizes that biogenic-CH4 stock by a stoichiometric paired transfer** — CH4 + O2 ->
