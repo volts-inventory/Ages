@@ -169,3 +169,24 @@ render_key only, Event reused not redefined. Findings:
 - **F4 [NIT]** "macro macro-steps" doc typo → **FIXED inline**.
 Round outcome: **CLEAN** (no BLOCKER/MAJOR; NITs fixed inline / MINOR dismissed-with-rationale per
 D-009; gates re-green) → **P0-RECORD accepted.**
+
+## M1 / Wave 5 — P0-SCHED (`ages-schedule`) [recovered from a stalled agent]
+Objective gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 36 tests ✓ · coverage 98.69% ✓ · workspace ✓.
+Critic (fresh, EX-SCHED/EX-RUST): LOGIC verified CLEAN — anti-chatter hysteresis (no chatter on the
+marginal trace, AC-P0-03 headline), plan_step shrink/landing, the intra-macro-step nesting (§1.3, with
+intermediates per-fine-sub-step), the From<EpochClass> exhaustive-NO-wildcard guard (F3), determinism,
+no-panic all confirmed. Findings:
+- **F1 [MAJOR — doc/scope, NOT logic]** docs claimed the SPEC's "outer/pre-shrink band" (wider early
+  stiff-crossing detection) is implemented; only anti-chatter hysteresis is. → **resolved inline**:
+  docs corrected to not overclaim; outer band **DEFERRED to P1** (D-012; nothing to pre-detect in P0,
+  needs real tipping bands + a constants field; AC-P0-03 met by anti-chatter hysteresis + boundary_dt).
+- **F2 [MINOR]** positivity shrink (`WouldGoNegative`) over-shrinks (halves) instead of landing exactly
+  on 0 — conserve predicate lacks `current`/`rate`. Safe (never overshoots negative). → doc softened;
+  exact-landing API enhancement = tracked follow-up (D-012).
+- **F3 [NIT]** redundant `.min(dt)` → **DISMISSED** (removing it risks a clippy `assign_op_pattern`
+  rewrite that changes FP order → determinism hazard; harmless defensive code).
+- **F4 [NIT]** Civilizational-demotion loses "active" hysteresis memory (inert in P0, activity≡0) → noted for P1.
+Round outcome: **CLEAN** (MAJOR was a non-logic-bearing doc/scope correction resolved inline per D-009;
+LOGIC critic-verified; gates re-green) → **P0-SCHED accepted.**
+### Wave 5 outcome: CLEAN — P0-RECORD + P0-SCHED accepted. Foundation + shared-schema + scheduler/record
+substrate done (8/18 P0). Workspace compiles WHOLE.

@@ -13,8 +13,9 @@
 //!
 //! - [`EpochClass`] — the 5 epoch classes, in the canonical order the per-epoch constant arrays
 //!   ([`ages_constants::ConstantsTable::n_sub`] / `lambda`) are indexed by ([`EpochClass::INDEX_ORDER`]).
-//! - [`classify`] — epoch classification with **hysteresis** (incl. the outer / pre-shrink band) so a
-//!   marginal trace does not chatter between classes.
+//! - [`classify`] — epoch classification with **anti-chatter double-edged hysteresis** so a marginal
+//!   trace does not chatter between classes. (The SPEC's separate wider **outer / pre-shrink band**
+//!   for early stiff-crossing detection is DEFERRED to P1 — see `classify` docs + DECISIONS D-012.)
 //! - [`plan_step`] — the step-size policy: per-epoch `n_sub` from constants, shrinking `dt_macro` for
 //!   positivity-admissibility (the rΔt ceiling + integrated-mortality, consumed from
 //!   [`ages_conserve::admissible`]) and the **coupling-CFL ceiling** (macro-Δt × coupling-rate < a

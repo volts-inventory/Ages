@@ -8,12 +8,21 @@
 //! # Why a previous class is required: hysteresis
 //!
 //! A raw threshold classifier *chatters* — a marginal trace whose deciding scalar wobbles by a few
-//! ULP around a boundary flips class every step. The fix (AC-P0-03, "incl. the outer/pre-shrink
-//! band") is **double-banded hysteresis**: each class boundary is widened by a per-band hysteresis
-//! half-width drawn from [`ConstantsTable::hysteresis_widths`]. A transition *up* into a more active
-//! class requires crossing the boundary plus the half-width; a transition *down* requires dropping
-//! below the boundary minus the half-width. Inside the resulting deadband the class is **held at its
+//! ULP around a boundary flips class every step. The fix (AC-P0-03) is **anti-chatter
+//! double-edged hysteresis**: each class boundary is widened by a per-band hysteresis half-width
+//! drawn from [`ConstantsTable::hysteresis_widths`]. A transition *up* into a more active class
+//! requires crossing the boundary plus the half-width; a transition *down* requires dropping below
+//! the boundary minus the half-width. Inside the resulting deadband the class is **held at its
 //! previous value**, so a scalar oscillating within the band cannot drive a class flip.
+//!
+//! NOTE — the SPEC's separate **"outer / pre-shrink band"** (a *wider* early-warning band that
+//! pre-detects an *approaching* stiff crossing so [`crate::plan_step`] shrinks Δt early, distinct
+//! from this anti-chatter band) is **NOT yet implemented** here — it is **DEFERRED to P1**
+//! (DECISIONS D-012). It has nothing to pre-detect in P0 (the placeholder engine has no tipping
+//! reservoirs), needs real tipping bands plus a versioned outer-band-width constants-table field,
+//! and the frozen `classify -> EpochClass` signature carries no "approaching" flag. P0 pre-shrink is
+//! served only by `plan_step`'s explicit `boundary_dt` ceiling (a known boundary lands on a step
+//! edge); the *early-warning* widening is the deferred piece.
 //!
 //! The classification axes are committed aggregates read off the world (see [`CommittedAggregates`]):
 //! total live biomass, civilization count, and an open-catastrophe flag. These are the

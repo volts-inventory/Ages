@@ -125,3 +125,16 @@ method), so direct off-book cell mutation does NOT compile. The P0-WORLD schema 
 engine-host task to encapsulate those fields (single-owner crate; the change is additive to the access
 API). Not a P0-WORLD blocker (the Header/arenas/Event/StepError schema is clean and accepted); tracked
 here so the §1.1 guarantee is completed before any real engine moves quantity.
+
+## D-012 — Scheduler outer/pre-shrink band → P1; exact positivity-landing API → follow-up (orchestrator)
+**Q:** P0-SCHED docs overclaimed the SPEC's "outer/pre-shrink band" (a wider early-warning band that
+pre-detects an approaching stiff crossing for early Δt shrink) as implemented — only anti-chatter
+hysteresis is. Also `plan_step`'s positivity shrink (`WouldGoNegative`) halves rather than landing
+exactly on the zero-boundary, because conserve's predicate exposes only `projected`.
+**R:** (1) outer/pre-shrink band **DEFERRED to P1** — nothing to pre-detect in P0 (placeholder engine,
+no tipping reservoirs), needs real tipping bands + a versioned outer-band-width constants field, and the
+frozen `classify -> EpochClass` carries no "approaching" flag. P0 satisfies AC-P0-03 via anti-chatter
+hysteresis (verified) + the explicit `boundary_dt` ceiling (known boundary lands on a step edge). Docs
+corrected. (2) exact positivity landing = tracked follow-up: surface `current`+`rate` from conserve's
+`WouldGoNegative` so plan_step lands `dt=current/|rate|` exactly (currently shrinks safely by halving).
+Both P1-class; neither fails a P0 AC.
