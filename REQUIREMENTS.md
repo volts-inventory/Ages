@@ -2021,7 +2021,13 @@ surplus and NPP fail and the climate turns against them (see Life and Climate); 
 resource stocks it depends on (see Tools) below the level its institutions and population need — the
 debit Tools already takes from the conserved stocks, now **read back as a named collapse pressure**
 in its own right, so a people that mines the ground beneath it to nothing feels it as stress rather
-than only indirectly through famine; and **disaster** when an impact or large igneous province
+than only indirectly through famine. This pressure — like the carrying-capacity ceilings and draw-down
+debits — legitimately reads the **true** per-cell mineral stock, and that is **no contradiction** with
+the observation-gated capability unlock (see Tools): the omniscience firewall is "**the model may not
+read truth**," not "no engine may read truth." Only the model's unlock **condition** is
+observation-gated; the physical and Life layers read true state for **consequences** — collapse stress,
+carrying-capacity ceilings, draw-down debits — exactly as the experiment-debit resolution argues
+elsewhere, so a civilization can be ground down by a resource it never learned to see. And **disaster** when an impact or large igneous province
 reshapes their cells (see Geology and resources). Two of these read a single owning engine rather than running their own copy: **plague**
 *reads* the per-cell disease mortality that Life owns and computes once (the civilization engine
 advances no disease of its own), and **disaster** reads the existing impact/LIP path — exactly as
