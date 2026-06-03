@@ -1924,6 +1924,11 @@ prematurely promoted to consensus on the strength of a quota slot — and **neve
 it contributes against the incumbent**: that pressure is measured at **full strength**, undamped by the
 floor. Otherwise a dogmatic-enough floor would scale the force-entertained candidate's pressure to
 negligibility and re-open a merely softened blind spot, leaving the quota anti-lock-in in name only.
+This force-entertained full-strength anomaly pressure writes to the **same anomaly-pressure state** the
+fixed-point "no fresh anomaly" clause already inspects for above-floor observations — so the
+gate-saturation clause and the force-entertainment-termination clause are **one condition, not two**: a
+single fixed-point test over a single anomaly-pressure state, fed by both above-floor and force-entertained
+below-floor observations.
 The "deterministic rotation" is bound to the candidate set's **content-key total order** to stay
 reproducible under churn: the rotation iterates the below-floor set in **content-key order using the
 same tie-break** (structured-variation ties resolve on content key, exactly as score ties do above), and
@@ -1938,7 +1943,15 @@ That exhaustion-without-pressure is **part of the gate-saturation fixed-point co
 fixed point requires the above-floor set resolved *and* the below-floor set rotated to exhaustion
 without fresh pressure — so a force-entertained candidate that finds nothing cannot keep an otherwise
 saturated loop accruing work forever; only a candidate that *does* mount pressure reopens the loop, and
-that is exactly the "fresh anomaly" the fixed point already excludes from idleness.
+that is exactly the "fresh anomaly" the fixed point already excludes from idleness. Because the cursor
+advances over content keys, a candidate that drops below the floor *after* the cursor has passed its
+content-key position is inserted **behind** the advancing cursor and would be skipped within the current
+cycle; to avoid declaring exhaustion in a step where a genuinely untested suppressed candidate exists, the
+exhaustion / gate-saturation test requires a full cycle across which **no key entered the below-floor set
+behind the cursor** — i.e. below-floor membership was **stable** for the completed cycle — so any
+mid-cycle (behind-cursor) arrival **defers idleness by one more cycle**. This is consistent with the
+fixed point already treating a candidate crossing the floor as new structured variation that disqualifies
+idleness; it just makes the behind-cursor-insertion case explicit.
 With this quota in place, anti-stall holds for every active loop and **permanent dogmatic lock-in is
 not an attractor, blind-spot classes included**. (The alternative,
 scoping anti-stall to a dogmatism ceiling and admitting permanent stall as an intended outcome, is
