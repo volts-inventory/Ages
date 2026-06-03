@@ -651,7 +651,7 @@ properties that are only real if they are *checked*.
   over the step), degrading **below a versioned λΔt threshold to the series
   `r̄·Δt·(1 − λΔt/2 + (λΔt)²/6)`** that carries cleanly to the λ=0 limit `A + r̄·Δt`;
   **first-order Euler is inadmissible**, and a coarse-quiescent test alone cannot catch an Euler
-  slip, since it only exercises near-linear spans. The harness therefore carries six standing arms:
+  slip, since it only exercises near-linear spans. The harness therefore carries seven standing arms:
   - **(0) Accumulator non-linearity regression.** A biospheric-epoch synthetic world driven by a
     **non-linear (sigmoid) source** over the span, run at **1×, 4×, and 16× sub-step resolution**,
     asserting the final accumulated value matches across resolutions to **ε_tol** — which the
@@ -694,6 +694,19 @@ properties that are only real if they are *checked*.
     the detected CPU count**, so partitioning never perturbs the canonical sum — f64 byte-identity
     rides on the `N_cells`-fixed tree shape, the unconditional partition-invariance on the integer path
     (Kahan-class sequential compensation, being order-dependent, is not the f64 path).
+  - **(f) Cycle-average accumulator conservation + invariance test.** A **biospheric-quiescent**
+    synthetic world resting on a certified bounded attractor (host-pathogen / trophic limit cycle),
+    whose fast-tier span is fast-forwarded via the **cycle-average accumulator**, must **(i)** reproduce
+    the fine-resolution committed trajectory's aggregates to **ε_tol** — one coarse fast-tier macro-step
+    equals the N fine sub-steps it replaces, with the **partial-period boundary residual** of a
+    non-integer-period span bounded by ε_tol — and **(ii)** **close the population/nutrient conservation
+    invariant**: the precomputed cycle-averaged net effect is applied as a **paired transfer**
+    (prey-debit == consumer-credit + nutrient-recycle-credit), so the global sum closes. This is the
+    regression a **non-conservative cycle-average shortcut** would silently break — a tabulated net
+    effect applied as a one-sided credit, or one that drifts from the fine trajectory across a
+    non-integer-period span. The accumulator is **not** an exact closed-form `expm1` integral (its
+    oscillator is a nonlinear limit cycle), so arm (0)'s closed-form-vs-Euler check does not cover it;
+    this arm asserts the paired-transfer closure and step-size invariance directly.
 
 ---
 
