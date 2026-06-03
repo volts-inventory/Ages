@@ -9,6 +9,18 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# Non-default: exposes the `testonly_*` Stock constructors (otherwise `#[cfg(test)]`-only) so the
+# AC-P0-06 mutation-route `trybuild` compile-fail harness in `tests/` can build a `Stock` to attack.
+# NEVER enabled by the default/production build → the shipped public API has no off-book constructor.
+testonly = []
+
 [dependencies]
 ages-constants = { path = "../constants" }
 ages-numerics = { path = "../numerics" }
+
+[dev-dependencies]
+# AC-P0-06 mutation-route proof: captures the exact compiler error for each forbidden mutation so a
+# "wrong reason" failure (e.g. unresolved name) is caught — non-vacuous by construction. Only used by
+# the `compile_fail` integration test, which is itself gated behind the `testonly` feature.
+trybuild = "1.0"

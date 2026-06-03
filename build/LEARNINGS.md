@@ -416,3 +416,47 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   trusted mutator + assertion); the 2 uncovered lines are test-only `panic!` assertion arms.
   `#![forbid(unsafe_code)]` intact; no `unwrap/expect/panic/todo` in lib (`unwrap_or` is total);
   std + ages-numerics + ages-constants only. Downstream `ages-world` rebuilds clean against it.
+
+## L16 — ages-conserve: `#[doc(hidden)] pub` ≠ private; gate test-only ctors + split the AC-P0-06 proof (P0-CONSERVE-DEBUG)
+- **Root cause (MAJOR, off-book constructor in the SHIPPED API):** `testonly_stock`/`testonly_stock_int`
+  were `#[doc(hidden)] pub` but NOT cfg-gated. `#[doc(hidden)]` only hides from rustdoc — the fns are
+  fully in the default public API, so any downstream crate could fabricate a `Stock(arbitrary)` with NO
+  `transfer`, i.e. exactly the off-book quantity creation AC-P0-06 forbids. **Fix:** gate both helpers
+  `#[cfg(any(test, feature = "testonly"))]` + add a NON-default `[features] testonly = []`. In-crate unit
+  tests run under `--cfg test` so `crate::testonly_stock` still resolves; the default/production public API
+  no longer contains the helpers (a downstream crate without the feature cannot name them).
+- **The `seed` cascade (the trap THIS task actually hit):** gating only the `testonly_*` helpers left
+  `Stock::seed`/`StockInt::seed` (the `pub(crate)` ctors they call) with NO caller in the default build →
+  `-D dead_code` (workspace `-D warnings`) FAILED the default `cargo build`. The lib has no production
+  Stock constructor at all by design (construction is crate-private), so `seed` is genuinely dead without
+  the feature. **Fix:** gate `seed` with the SAME `#[cfg(any(test, feature = "testonly"))]`. Lesson: when
+  you cfg-gate a helper, chase every now-unused private fn it was the sole caller of — the dead-code lint
+  fires one level down.
+- **AC-P0-06 external proof = TWO complementary parts, neither vacuous:**
+  - **Part 1 — construction-impossibility doctests (std-only, dep-free, need NO instance):** from an
+    external crate there is (correctly) no public way to construct a `Stock` *at all* — that impossibility
+    IS the externally-observable AC-P0-06. Six `compile_fail` doctests on `stock.rs`: `Stock(5.0)` (E0616
+    private field), `Stock::new(5.0)` (no such fn), `5.0.into()` (no `From<f64>`), + the StockInt analogues.
+    They reference ONLY stable public names, so they CANNOT vacuously resolve a `testonly` symbol — the
+    TRAP that naive `#[cfg(test)]`-gating creates (doctests compile as an EXTERNAL crate against the
+    NON-test build, so `ages_conserve::testonly_stock` becomes unresolved and the block fails at
+    name-resolution, reported `compile fail … ok`, WITHOUT reaching the intended mutation line).
+  - **Part 2 — mutation-route `trybuild` harness (feature-gated):** the field-mutation routes
+    (`s.0=`, `s+=`, `*s=`, `s.set_value`) need a `Stock` instance, so they live in
+    `tests/compile_fail.rs` (`#![cfg(feature = "testonly")]`) + `tests/ui/*.rs`, compiled WITH
+    `--features testonly` so they construct a `Stock` via the gated helper. trybuild captures the EXACT
+    error in a committed `.stderr` fixture (E0616 private field, E0599 no method, E0368 no `+=`/AddAssign,
+    E0614 cannot be dereferenced) → a "wrong reason" failure (unresolved name) is caught by the stderr
+    diff. Generate fixtures once with `TRYBUILD=overwrite cargo test -p ages-conserve --features testonly
+    --test compile_fail`, then a normal run diffs against them. trybuild (MIT/Apache-2.0) fetched fine and
+    is covered by `deny.toml`'s allow-list (`licenses ok`).
+- **MINOR fixed:** `transfer_int` rejected a negative `i64` via `NonFiniteAmount{amount: amount as f64}`
+  (a category error — `i64` is always finite). Added `ConserveError::NegativeAmount { amount: i64 }` and
+  return it for the negative-int case; the one test now matches `NegativeAmount`.
+- **NIT fixed:** `testonly_stock` doc no longer claims "AC-P0-06 intact"; it now states it is a
+  test/feature-only ctor ABSENT from the shipped default-feature public API.
+- Gates ALL green: `cargo build -p ages-conserve` · `clippy --all-targets -- -D warnings` (default AND
+  `--features testonly`) · `fmt -p --check` · `test -p` (32 unit + 6 compile_fail doctests) · `test -p
+  --features testonly` (32 unit + 1 trybuild test driving 4 ui cases + 6 doctests) · `build --workspace`
+  (downstream unaffected) · `deny check` (advisories/bans/licenses/sources ok). `#![forbid(unsafe_code)]`
+  intact; no `unwrap/expect/panic/todo` in lib; default public API std-only.

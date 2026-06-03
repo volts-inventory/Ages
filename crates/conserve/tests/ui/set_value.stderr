@@ -1,0 +1,11 @@
+error[E0599]: no method named `set_value` found for struct `Stock` in the current scope
+ --> tests/ui/set_value.rs:5:7
+  |
+5 |     s.set_value(5.0); // ERROR: no method `set_value` on `Stock`
+  |       ^^^^^^^^^
+  |
+help: there is a method `value` with a similar name, but with different arguments
+ --> src/stock.rs
+  |
+  |     pub fn value(&self) -> f64 {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^

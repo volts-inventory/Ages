@@ -42,19 +42,24 @@ pub use reservoir::{ArmId, ArmKind, Invariant, SpeciesId};
 pub use stock::{Stock, StockInt};
 pub use transfer::{transfer, transfer_int, ConserveError, TransferReceipt};
 
-/// Test-only constructor for a [`Stock`] with a chosen raw value.
+/// Test/feature-only constructor for a [`Stock`] with a chosen raw value.
 ///
-/// This exists ONLY so the crate's own tests and the `compile_fail` doctests can build a `Stock`
-/// to attack; it is deliberately NOT a general public constructor (it is named `testonly_*` and
-/// documented as such). It does NOT provide a mutation path — the returned `Stock` still has no
-/// `pub` write route, so the encapsulation invariant (AC-P0-06) is intact.
+/// **Absent from the shipped (default-feature) public API.** It is compiled ONLY under `--cfg test`
+/// (the crate's own unit tests) or the non-default `testonly` Cargo feature (the `trybuild`
+/// compile-fail harness in `tests/`). A downstream crate building `ages-conserve` with default
+/// features cannot name or call this function, so there is no off-book route to fabricate a
+/// [`Stock`] in production — `transfer` remains the only way to create or change a stock quantity
+/// (AC-P0-06). It also grants NO mutation path: the returned `Stock` still has no `pub` write route.
+#[cfg(any(test, feature = "testonly"))]
 #[must_use]
 #[doc(hidden)]
 pub fn testonly_stock(value: f64) -> Stock {
     Stock::seed(value)
 }
 
-/// Test-only constructor for a [`StockInt`]. See [`testonly_stock`].
+/// Test/feature-only constructor for a [`StockInt`]. See [`testonly_stock`]; same gating — absent
+/// from the shipped default-feature public API.
+#[cfg(any(test, feature = "testonly"))]
 #[must_use]
 #[doc(hidden)]
 pub fn testonly_stock_int(value: i64) -> StockInt {

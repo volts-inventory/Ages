@@ -15,6 +15,13 @@ pub enum ConserveError {
         /// The offending amount.
         amount: f64,
     },
+    /// An integer move requested a negative `amount`. `transfer_int` moves an *integrated quantity*
+    /// which is non-negative by construction; an `i64` is always finite, so a negative count is its
+    /// own category error (NOT a [`ConserveError::NonFiniteAmount`], which is for the f64 path).
+    NegativeAmount {
+        /// The offending amount.
+        amount: i64,
+    },
     /// An integer move would overflow the `i64` arm (checked arithmetic refused it). The stocks are
     /// left UNCHANGED — the move is atomic-or-nothing so no half-applied debit can break closure.
     IntegerOverflow {
@@ -73,21 +80,19 @@ pub fn transfer(
 ///
 /// # Errors
 ///
-/// Returns [`ConserveError::NonFiniteAmount`] if `amount` is negative (an integrated quantity is
-/// non-negative), or [`ConserveError::IntegerOverflow`] if the move would overflow either `i64`
-/// arm; in both cases neither stock is modified.
+/// Returns [`ConserveError::NegativeAmount`] if `amount` is negative (an integrated quantity is
+/// non-negative; an `i64` is always finite, so this is a distinct variant from the f64 path's
+/// [`ConserveError::NonFiniteAmount`]), or [`ConserveError::IntegerOverflow`] if the move would
+/// overflow either `i64` arm; in both cases neither stock is modified.
 pub fn transfer_int(
     from: &mut StockInt,
     to: &mut StockInt,
     amount: i64,
 ) -> Result<TransferReceipt, ConserveError> {
     if amount < 0 {
-        // Mirror the f64 contract: an integrated quantity is non-negative. Reuse the
-        // non-finite-amount variant's spirit via the integer-overflow-free negative guard by
-        // reporting it as a non-finite (out-of-contract) amount.
-        return Err(ConserveError::NonFiniteAmount {
-            amount: integer_amount_as_f64(amount),
-        });
+        // An `i64` is always finite, so a negative count is a category error of its own — reported
+        // as `NegativeAmount`, NOT the f64 path's `NonFiniteAmount`.
+        return Err(ConserveError::NegativeAmount { amount });
     }
     // Apply to scratch copies so a failure on the SECOND leg cannot leave the first leg applied.
     let mut from_scratch = *from;
@@ -235,7 +240,7 @@ mod tests {
         let mut a = testonly_stock_int(5);
         let mut b = testonly_stock_int(5);
         let err = transfer_int(&mut a, &mut b, -3).expect_err("negative rejected");
-        assert!(matches!(err, ConserveError::NonFiniteAmount { .. }));
+        assert_eq!(err, ConserveError::NegativeAmount { amount: -3 });
         assert_eq!(a.value(), 5);
         assert_eq!(b.value(), 5);
     }
