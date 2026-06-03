@@ -36,9 +36,13 @@ version = "0.0.0"
 name = "ages-edge"
 version = "0.0.0"
 dependencies = [
+ "ages-constants",
  "ages-engine",
+ "ages-numerics",
  "ages-record",
  "ages-world",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -76,7 +80,11 @@ name = "ages-harness-conservation"
 version = "0.0.0"
 dependencies = [
  "ages-conserve",
+ "ages-constants",
  "ages-engine",
+ "ages-engines",
+ "ages-numerics",
+ "ages-schedule",
  "ages-world",
 ]
 
@@ -84,8 +92,11 @@ dependencies = [
 name = "ages-harness-determinism"
 version = "0.0.0"
 dependencies = [
+ "ages-constants",
  "ages-engine",
+ "ages-engines",
  "ages-numerics",
+ "ages-schedule",
  "ages-world",
 ]
 
@@ -207,6 +218,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]

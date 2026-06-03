@@ -15,3 +15,15 @@ workspace = true
 ages-world = { path = "../../crates/world" }
 ages-engine = { path = "../../crates/engine" }
 ages-numerics = { path = "../../crates/numerics" }
+
+# Integration-test (harness arm) dependencies. Integration tests are SEPARATE crates, so the
+# crates they touch must be reachable as dev-deps (the normal [dependencies] above feed the lib
+# stub). The RNG-independence arm (AC-P0-04, tests/rng_independence.rs) drives the placeholder
+# engine through `ages_engine::step_with` and addresses the coordinate RNG via `ages_numerics`.
+[dev-dependencies]
+ages-engines = { path = "../../crates/engines" }
+ages-engine = { path = "../../crates/engine" }
+ages-numerics = { path = "../../crates/numerics" }
+ages-world = { path = "../../crates/world" }
+ages-schedule = { path = "../../crates/schedule" }
+ages-constants = { path = "../../crates/constants" }
