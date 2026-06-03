@@ -85,3 +85,13 @@ bit-identical for all N; also fixed an empty-span infinite-recursion). Fresh rou
   malformed-bounds test.
 - F6 [MINOR] `canonical_partitions` doc says "parts+1 boundaries" but realized piece count ≤ parts. → doc fix.
 Round 2 outcome: **NOT CLEAN** (1 new BLOCKER) → fresh fixer; re-critic to follow.
+Round 3 (fresh fixer added the progress-filter AND found+fixed a 2nd totality hole — subtract-overflow
+panic on descending bounds, fixed via `saturating_sub`; +malformed-bounds totality test, 55 tests).
+**Round 3 critic (fresh, EX-NUM): NO FINDINGS — CLEAN.** Proved `combine` total for ALL inputs
+(no OOB / termination bounded by span / no usize-add overflow even at usize::MAX bounds) and both guards
+provably no-ops on valid input (partition-invariance bit-identity intact). → **P0-NUM-REDUCE accepted**.
+
+### Wave 2 outcome: CLEAN — P0-NUM-REDUCE accepted after 3 critic rounds. Defects caught+fixed by fresh
+critics/fixers on this single determinism-foundation primitive: partition-invariance BLOCKER (1-ULP at
+non-pow2 parts), infinite-recursion BLOCKER, subtract-overflow totality hole. canonical_sum is now
+proven byte-identical across partitions for all N and total for all inputs.
