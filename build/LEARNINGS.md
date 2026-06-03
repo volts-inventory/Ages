@@ -1,0 +1,59 @@
+# LEARNINGS — append-only compounding knowledge
+
+> **Every agent reads this file FIRST.** Append a dated `## Lxx` entry when you learn
+> something the next agent should not have to rediscover. Keep entries terse and
+> actionable. A consolidation pass periodically dedupes this file.
+
+## L01 — Environment: Rust toolchain is present and cargo CAN fetch crates
+- `rustc`/`cargo` 1.94.1, `clippy`, `rustfmt` are installed (`/root/.cargo/bin`).
+- A bare `curl https://static.crates.io` returns **403 — this is MISLEADING**. `cargo fetch`
+  works (verified: downloaded `tinyvec`). Cargo's registry path is reachable; do not conclude
+  "offline" from a curl probe.
+- `rustup component add llvm-tools-preview` succeeds → `llvm-cov` + `llvm-profdata` are present
+  under `~/.rustup/toolchains/.../bin/`. Coverage via `-C instrument-coverage` is available
+  even though `cargo-llvm-cov` was not pre-installed (it can be `cargo install`ed).
+- `cargo-deny`, `cargo-llvm-cov`, `cargo-mutants` are NOT pre-installed → `cargo install` them
+  in bootstrap. `cc/gcc/make/git/python3/node` are present.
+
+## L02 — FP-determinism duties (build-plan §5.2) — implementation, not model
+These cannot be expressed in prose-spec; they are build/CI config and kernel-entry code:
+- No `fast-math`, no value-unsafe codegen; FMA contraction pinned OFF (`a*b+c` rounds the same).
+- **Set** (not just assert) round-to-nearest-even AND assert FTZ/DAZ off at every `step()` entry.
+- Pin the math lib; prefer one consistent transcendental impl (std f64 is fine PER-BUILD).
+- Every global sum uses the **canonical reduction**: f64 = **fixed-shape pairwise (binary-tree)
+  sum whose shape is a pure function of `N_cells`** (NOT Kahan sequential — order-dependent, not
+  partition-invariant). For conserved reservoirs prefer **integer/fixed-point** (exact, order-free).
+- Run the kernel on a **dedicated thread** owning its FP env (MXCSR/FPCR is per-thread).
+
+## L03 — Conservation discipline (REQUIREMENTS §Conservation; build-plan §2.1)
+- A reservoir's ONLY public mutator is a single `transfer(from, to, amount)` paired debit/credit.
+  Make it the **only `pub` fn that mutates a stock** so any other mutation route does not compile.
+- read-old via `&` to committed prev arrays; write-new via `&mut` to **disjoint** new arrays.
+- After every committed transition assert closure to **ε_tol = ε · log2(N_cells) · Σ|arms|**
+  (ε≈2.2e-16; Σ|arms| = sum of |contributing arms|, NOT a net |R_max|). Integer path → equality.
+  Applied **per committed transition** (N_sub is not a multiplier). **NEVER clamp/rescale** — a
+  residual past tolerance FAILS the run. Positivity is enforced upstream by the scheduler (shrink
+  the step), never by the assertion.
+- Closed-form accumulator (numerically safe `expm1` form), NOT Euler:
+  `A(t+Δt) = A(t)·exp(−λΔt) + r̄·(−expm1(−λΔt))/λ`; below a versioned λΔt threshold use the series
+  `r̄·Δt·(1 − λΔt/2 + (λΔt)²/6)` (carries to the λ=0 limit `A + r̄·Δt`).
+
+## L04 — Coordinate-addressed RNG (build-plan §1.3)
+- `value = F(seed, draw_schema_version, macro_tick, sub_step_coord, engine_id, cell_index,
+  civ_index, purpose_tag)` — a stateless counter/hash of an address struct with pinned,
+  non-overlapping field widths. **No shared mutable stream.** Adding/removing/reordering a draw in
+  one engine must perturb no other engine's draws (order-independence test).
+
+## L05 — Bounded growth, enforced at the type level (build-plan §5.3)
+- No growing sets of discrete entities. Knowledge graph = fixed-capacity arena (node array len = H,
+  edge array, derived-channel slots; refs are small-int indices, never pointers). Biosphere =
+  fixed-K lineage-slot array. Traits = fixed-bin frequency vectors over a versioned basis. Notable
+  figures = hard-capped array (`Live|Retired`), ceilings enforced by array bounds not counters.
+
+## L06 — Header is the complete & only run-determining input (build-plan §2.3)
+- Schema-versioned struct: seed; gate/prior tables; epoch thresholds+hysteresis; λ values; step-floor
+  + per-epoch sub-step counts; RNG **draw-schema version**; grid cell count; fixed reduction partition
+  count; fixed engine+nesting order; PLUS constants-content fingerprint + build/platform fingerprint
+  + (separate) record/feed schema version.
+- **Split version gate:** re-render gates on the feed/projection schema version ONLY; reproduce gates
+  on the FULL header (draw-schema + constants-content + build/platform). Do not conflate them.
