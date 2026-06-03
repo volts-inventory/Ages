@@ -74,10 +74,12 @@ const GATE_BIOSPHERIC_ACTIVE: usize = 1;
 #[must_use]
 pub fn committed_aggregates(prev: &WorldState) -> CommittedAggregates {
     // Sum every live lineage slot's population across all cells via the canonical pairwise tree.
+    // Population now lives in the encapsulated `lineage_population` reservoir array (D-011), read
+    // through the read-only accessor and index-aligned with `biosphere`.
     let mut populations: Vec<f64> = Vec::new();
-    for cell in &prev.biosphere {
-        for slot in cell {
-            populations.push(slot.population.value());
+    for cell in prev.lineage_population() {
+        for stock in cell {
+            populations.push(stock.value());
         }
     }
     let biomass = ages_numerics::canonical_sum(&populations, prev.n_cells);

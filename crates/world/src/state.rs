@@ -47,15 +47,24 @@ pub const N_BINS: usize = 32;
 
 /// One per-cell fixed-`K` lineage slot (ARCHITECTURE §3.2 / §6).
 ///
-/// FROZEN shape: a fixed-bin trait vector + its OWN population reservoir ([`Stock`], never bare
-/// `f64`) + a trophic level. PROVISIONAL: the trait basis and trophic encoding are versioned
-/// placeholders (the Life engine fills them in P1).
+/// FROZEN shape: a fixed-bin trait vector + a trophic level. These are purely NON-conserved
+/// descriptors, so the slot is freely engine-mutable (`Copy`/`Clone`, public
+/// [`CellArena::get_mut`]/[`CellArena::set`]). PROVISIONAL: the trait basis and trophic encoding
+/// are versioned placeholders (the Life engine fills them in P1).
+///
+/// D-011 (schema amendment authorized by the engine-host task): the slot's conserved `population`
+/// reservoir ([`Stock`], the sole death sink — SPEC §) was PULLED OUT of this struct into
+/// [`WorldState`]'s own encapsulated `lineage_population` array. A `pub population: Stock` field on
+/// a `Copy` slot reachable via `CellArena::get_mut`/`set` would let an engine holding
+/// `&mut WorldState` fabricate (`slot.population = Stock::genesis(999.0)`) or duplicate
+/// (`target.population = source.population`) conserved quantity off-book, bypassing
+/// [`ages_conserve::transfer`]. With `population` gone from the slot, those routes no longer name a
+/// field; quantity moves ONLY via [`WorldState::transfer_population`] (paired `transfer`). The slot
+/// itself, holding no conserved quantity, may stay `Copy`/`Clone` and freely mutable.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct LineageSlot {
     /// Fixed-bin trait-frequency vector over the versioned basis (length `N_BINS`).
     pub traits: TraitVec<N_BINS>,
-    /// This slot's own population reservoir (paired-transfer-only; the sole death sink).
-    pub population: Stock,
     /// Trophic level (PROVISIONAL placeholder encoding).
     pub trophic: u8,
 }
@@ -116,8 +125,27 @@ pub struct WorldState {
     /// legitimate `Stock::genesis` ctor (D-010).
     nutrient: Vec<Stock>,
 
+    /// Per-(cell, slot) lineage population reservoir — one fixed-`K` [`CellArena`] of [`Stock`]
+    /// (NEVER bare `f64`) per cell, index-aligned with `biosphere` (cell `c`, slot `s` ↔
+    /// `lineage_population[c][s]`). This is the conserved-reservoir cell array the lineage death
+    /// sink moves quantity through (SPEC §: "sole sink for ALL death").
+    ///
+    /// D-011: this field is **PRIVATE to this module** — pulled OUT of [`LineageSlot`] precisely so
+    /// it is no longer index-assignable through the `pub biosphere` arena. A `pub population` on a
+    /// `Copy` slot would let an engine holding `&mut WorldState` fabricate
+    /// (`slot.population = Stock::genesis(999.0)`) or duplicate (`a.population = b.population`)
+    /// quantity off-book, bypassing [`ages_conserve::transfer`]. There is NO public write route:
+    /// reads go through [`WorldState::lineage_population`] (`&[CellArena<Stock, K>]`, unwritable —
+    /// [`CellArena::get`] yields `&Stock`, and `Stock` has no `pub` mutator), and the ONLY mutation
+    /// route is the `transfer`-mediated [`WorldState::transfer_population`]. Genesis construction
+    /// (`with_dims`) is the sole place this array is built, via the legitimate `Stock::genesis`
+    /// ctor (D-010), seeded to zero.
+    lineage_population: Vec<CellArena<Stock, K>>,
+
     // --- Bounded-entity arenas (fixed capacity, integer-index refs, never pointers — §6). ---
-    /// Per-cell fixed-`K` lineage-slot arena (one [`CellArena`] per cell).
+    /// Per-cell fixed-`K` lineage-slot arena (one [`CellArena`] per cell). Holds ONLY the
+    /// non-conserved slot descriptors (`traits`, `trophic`); the conserved population reservoir
+    /// lives in the encapsulated `lineage_population` array (D-011).
     pub biosphere: Vec<CellArena<LineageSlot, K>>,
     /// Per-(cell, civ) fixed-capacity knowledge arena. Indexed `cell * n_civ + civ` (stable).
     pub knowledge: Vec<KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>>,
@@ -150,7 +178,6 @@ impl WorldState {
         let zero = seed_zero_stock();
         let lineage_proto = LineageSlot {
             traits: TraitVec::zeroed(),
-            population: zero,
             trophic: 0,
         };
         let knowledge_len = n_cells.saturating_mul(n_civ);
@@ -160,6 +187,9 @@ impl WorldState {
             insolation: vec![0.0; n_cells],
             surface_temp: vec![0.0; n_cells],
             nutrient: vec![zero; n_cells],
+            // Per-(cell, slot) population reservoir: one fixed-K arena per cell, every slot seeded
+            // to the genesis zero balance (all later change goes through `transfer_population`).
+            lineage_population: vec![CellArena::filled(zero); n_cells],
             biosphere: vec![CellArena::filled(lineage_proto); n_cells],
             knowledge: vec![KnowledgeArena::empty(); knowledge_len],
             figures: FixedCap::filled(FigureSlot::Empty),
@@ -244,6 +274,130 @@ impl WorldState {
         );
         self.nutrient = reservoirs.cells;
         out
+    }
+
+    /// Read-only view of the per-(cell, slot) lineage population reservoir array (D-011).
+    ///
+    /// This is the ONLY public READ route to the conserved population cells. Each element is a
+    /// fixed-`K` [`CellArena<Stock, K>`] for one cell, index-aligned with [`WorldState::biosphere`]
+    /// (`lineage_population()[c]` slot `s` ↔ `biosphere[c]` slot `s`). A `&[CellArena<Stock, K>]`
+    /// cannot be written through ([`CellArena::get`] yields `&Stock`, and [`Stock`] exposes no `pub`
+    /// mutator — AC-P0-06), so handing out a shared slice cannot become an off-book write. The only
+    /// WRITE route is [`WorldState::transfer_population`] (paired `transfer`).
+    #[must_use]
+    pub fn lineage_population(&self) -> &[CellArena<Stock, K>] {
+        &self.lineage_population
+    }
+
+    /// Move `amount` of conserved population from `(from_cell, from_slot)` to `(to_cell, to_slot)`,
+    /// routed through the single paired [`ages_conserve::transfer`] primitive (D-011).
+    ///
+    /// This is the ONLY route that mutates a lineage population cell. Population moves are per
+    /// `(cell, slot)` and MAY be cross-cell. It obtains two **disjoint** `&mut Stock` (handling the
+    /// same-cell and cross-cell cases via [`slice::split_at_mut`], with no `unsafe`) and hands them
+    /// to `transfer` with a single `amount` binding, so the debit and credit are the identical bit
+    /// pattern (a closed paired flux). There is no index-assign route, so an engine cannot duplicate
+    /// or fabricate population off-book.
+    ///
+    /// Total / no-panic (NF-7): out-of-range cell/slot indices and the degenerate
+    /// `from == to` are returned as values, never a panic or a silent self-transfer.
+    ///
+    /// # Errors
+    ///
+    /// - [`PopTransferError::SelfTransfer`] when `from == to` (same cell AND same slot — an unpaired
+    ///   no-op masquerading as a move).
+    /// - [`PopTransferError::CellOutOfRange`] when `from_cell` or `to_cell` is `>= n_cells`.
+    /// - [`PopTransferError::SlotOutOfRange`] when `from_slot`/`to_slot` is `>= K` for its cell.
+    /// - [`PopTransferError::Conserve`] wrapping any error [`ages_conserve::transfer`] returns
+    ///   (e.g. a non-finite/negative `amount`).
+    pub fn transfer_population(
+        &mut self,
+        from: (usize, usize),
+        to: (usize, usize),
+        amount: f64,
+    ) -> Result<TransferReceipt, PopTransferError> {
+        let (from_cell, from_slot) = from;
+        let (to_cell, to_slot) = to;
+        let n_cells = self.lineage_population.len();
+        if from_cell >= n_cells || to_cell >= n_cells {
+            return Err(PopTransferError::CellOutOfRange {
+                from_cell,
+                to_cell,
+                n_cells,
+            });
+        }
+        if from == to {
+            return Err(PopTransferError::SelfTransfer {
+                cell: from_cell,
+                slot: from_slot,
+            });
+        }
+        if from_cell == to_cell {
+            // Same cell: both slots live in one arena — reuse the shared split-and-transfer helper.
+            let slice = self.lineage_population[from_cell].as_mut_slice();
+            return transfer_in_slice(slice, from_slot, to_slot, amount)
+                .map_err(pop_err_from_cell(from_cell, to_cell));
+        }
+        // Cross-cell: the two arenas are distinct elements of the outer Vec — split it so the two
+        // `&mut CellArena` do not alias, then obtain one `&mut Stock` from each.
+        let (lo_cell, hi_cell, lo_slot, hi_slot) = if from_cell < to_cell {
+            (from_cell, to_cell, from_slot, to_slot)
+        } else {
+            (to_cell, from_cell, to_slot, from_slot)
+        };
+        let (left, right) = self.lineage_population.split_at_mut(hi_cell);
+        let lo_arena = left[lo_cell].as_mut_slice();
+        let hi_arena = right[0].as_mut_slice();
+        // Bounds-check both slots (returning a value, never panicking on index).
+        let lo = lo_arena
+            .get_mut(lo_slot)
+            .ok_or(PopTransferError::SlotOutOfRange {
+                cell: lo_cell,
+                slot: lo_slot,
+                cap: K,
+            })?;
+        let hi = hi_arena
+            .get_mut(hi_slot)
+            .ok_or(PopTransferError::SlotOutOfRange {
+                cell: hi_cell,
+                slot: hi_slot,
+                cap: K,
+            })?;
+        // Orient debit (from) / credit (to) regardless of which side of the split each landed on.
+        let (debit, credit) = if from_cell < to_cell {
+            (lo, hi)
+        } else {
+            (hi, lo)
+        };
+        transfer(debit, credit, amount).map_err(PopTransferError::Conserve)
+    }
+}
+
+/// Map a [`CellTransferError`] (the per-slice helper's error) into the population-level
+/// [`PopTransferError`] for a same-cell transfer, tagging which cell/slots were involved.
+fn pop_err_from_cell(
+    from_cell: usize,
+    to_cell: usize,
+) -> impl Fn(CellTransferError) -> PopTransferError {
+    move |e| match e {
+        CellTransferError::SelfTransfer { index } => PopTransferError::SelfTransfer {
+            cell: from_cell,
+            slot: index,
+        },
+        CellTransferError::IndexOutOfRange { from, to, len } => {
+            // `from`/`to` here are SLOT indices within the single (same) cell.
+            let (cell, slot) = if from >= len {
+                (from_cell, from)
+            } else {
+                (to_cell, to)
+            };
+            PopTransferError::SlotOutOfRange {
+                cell,
+                slot,
+                cap: len,
+            }
+        }
+        CellTransferError::Conserve(c) => PopTransferError::Conserve(c),
     }
 }
 
@@ -365,6 +519,45 @@ pub enum CellTransferError {
     Conserve(ConserveError),
 }
 
+/// A returnable error from [`WorldState::transfer_population`] (failures-as-values, NF-7 — never a
+/// panic).
+///
+/// D-011: the per-(cell, slot) population transfer adds totality guards (self-transfer, cell- and
+/// slot-out-of-range) on top of whatever [`ages_conserve::transfer`] itself can refuse (a
+/// non-finite/negative amount).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PopTransferError {
+    /// `from == to` (same cell AND same slot): a slot cannot transfer to itself (an unpaired no-op,
+    /// refused as a category bug).
+    SelfTransfer {
+        /// The offending cell index.
+        cell: usize,
+        /// The offending slot index.
+        slot: usize,
+    },
+    /// `from_cell` or `to_cell` was out of range for the per-cell population array of length
+    /// `n_cells`.
+    CellOutOfRange {
+        /// The requested source cell.
+        from_cell: usize,
+        /// The requested destination cell.
+        to_cell: usize,
+        /// The cell count (`== n_cells`).
+        n_cells: usize,
+    },
+    /// A slot index was out of range for its cell's fixed-`K` population arena.
+    SlotOutOfRange {
+        /// The cell whose slot was out of range.
+        cell: usize,
+        /// The offending slot index.
+        slot: usize,
+        /// The per-cell slot cap (`== K`).
+        cap: usize,
+    },
+    /// The underlying paired [`ages_conserve::transfer`] refused the move (e.g. non-finite amount).
+    Conserve(ConserveError),
+}
+
 /// Seed a zero-valued [`Stock`] for the genesis state — the world-init conservation baseline.
 ///
 /// D-010 (decided production path): the genesis reservoir endowment at *t = 0* is constructed via
@@ -466,6 +659,101 @@ mod tests {
         for s in ws.nutrient() {
             assert_eq!(s.value(), 0.0);
         }
+    }
+
+    #[test]
+    fn population_cells_are_stocks_seeded_to_zero() {
+        // D-011: the per-(cell, slot) population reservoir is its OWN encapsulated array (pulled out
+        // of LineageSlot), one fixed-K arena per cell, every slot seeded to the genesis zero balance.
+        let ws = WorldState::with_dims(3, 0);
+        assert_eq!(ws.lineage_population().len(), 3);
+        for cell in ws.lineage_population() {
+            assert_eq!(cell.capacity(), K);
+            for stock in cell {
+                assert_eq!(stock.value(), 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn transfer_population_moves_and_conserves_cross_cell() {
+        // D-011: the ONLY write route moves quantity per (cell, slot), possibly cross-cell, via a
+        // single paired `transfer` (debit == credit). Seed a non-zero source via genesis, then move.
+        let mut ws = WorldState::with_dims(2, 0);
+        // Seed slot (0,3) to 10.0 by moving from a fresh genesis donor through the only write route,
+        // then verify a cross-cell move conserves the global total.
+        ws.lineage_population[0].set(3, Stock::genesis(10.0));
+        let before: f64 = ws
+            .lineage_population()
+            .iter()
+            .flat_map(|c| c.iter())
+            .map(Stock::value)
+            .sum();
+        let r = ws.transfer_population((0, 3), (1, 7), 4.0);
+        assert!(r.is_ok(), "in-range paired move must succeed: {r:?}");
+        assert_eq!(ws.lineage_population()[0][3].value(), 6.0);
+        assert_eq!(ws.lineage_population()[1][7].value(), 4.0);
+        let after: f64 = ws
+            .lineage_population()
+            .iter()
+            .flat_map(|c| c.iter())
+            .map(Stock::value)
+            .sum();
+        assert_eq!(before, after, "paired transfer conserves the global total");
+    }
+
+    #[test]
+    fn transfer_population_moves_and_conserves_same_cell() {
+        // Same-cell move: both slots live in one arena, routed through the shared slice helper.
+        let mut ws = WorldState::with_dims(1, 0);
+        ws.lineage_population[0].set(0, Stock::genesis(5.0));
+        assert!(ws.transfer_population((0, 0), (0, 2), 2.0).is_ok());
+        assert_eq!(ws.lineage_population()[0][0].value(), 3.0);
+        assert_eq!(ws.lineage_population()[0][2].value(), 2.0);
+    }
+
+    #[test]
+    fn transfer_population_rejects_self_transfer_and_out_of_range() {
+        // NF-7: the degenerate `from == to` and out-of-range cell/slot are returned as values.
+        let mut ws = WorldState::with_dims(2, 0);
+        assert_eq!(
+            ws.transfer_population((0, 1), (0, 1), 1.0),
+            Err(PopTransferError::SelfTransfer { cell: 0, slot: 1 })
+        );
+        assert_eq!(
+            ws.transfer_population((0, 0), (2, 0), 1.0),
+            Err(PopTransferError::CellOutOfRange {
+                from_cell: 0,
+                to_cell: 2,
+                n_cells: 2,
+            })
+        );
+        // Slot out of range, same-cell path (routed through the per-slice helper's mapping).
+        assert_eq!(
+            ws.transfer_population((0, 0), (0, K), 1.0),
+            Err(PopTransferError::SlotOutOfRange {
+                cell: 0,
+                slot: K,
+                cap: K,
+            })
+        );
+        // Slot out of range, cross-cell path (the explicit `get_mut` bounds check).
+        assert_eq!(
+            ws.transfer_population((0, K), (1, 0), 1.0),
+            Err(PopTransferError::SlotOutOfRange {
+                cell: 0,
+                slot: K,
+                cap: K,
+            })
+        );
+    }
+
+    #[test]
+    fn transfer_population_rejects_non_finite_amount() {
+        // A non-finite/negative amount is refused by the underlying `transfer`, surfaced as Conserve.
+        let mut ws = WorldState::with_dims(2, 0);
+        let r = ws.transfer_population((0, 0), (1, 0), f64::NAN);
+        assert!(matches!(r, Err(PopTransferError::Conserve(_))));
     }
 
     #[test]
