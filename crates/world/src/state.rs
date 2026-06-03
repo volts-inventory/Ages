@@ -155,6 +155,13 @@ pub struct WorldState {
     // PROVISIONAL field set (grows per engine in P1+, single-owner). P0 carries the minimum.
     /// Per-cell insolation (Star engine, P1). Plain `f64` scalar field.
     pub insolation: Vec<f64>,
+    /// Per-cell stellar XUV / extreme-UV spectral flux (Star engine, P1; `AC-P1-01` owned `SoA` field).
+    /// Plain `f64` scalar field. Genesis default `0.0`; the Star engine writes it (Wave 1).
+    pub spectrum_xuv: Vec<f64>,
+    /// Per-cell orbital phase in `[0, 1)` (Star engine, P1; `AC-P1-01` owned `SoA` field). The fractional
+    /// orbital pacemaker phase the Star engine advances deterministically. Plain `f64` scalar field.
+    /// Genesis default `0.0`; the Star engine writes it (Wave 1).
+    pub orbital_phase: Vec<f64>,
     /// Per-cell surface temperature (Climate engine, P1). Plain `f64` scalar field.
     pub surface_temp: Vec<f64>,
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
@@ -171,6 +178,30 @@ pub struct WorldState {
     /// handle). Genesis construction (`with_dims`) is the sole place this array is built, via the
     /// legitimate `Stock::genesis` ctor (D-010).
     nutrient: Vec<Stock>,
+
+    /// The conserved **Energy** invariant arm array (Star engine, P1; D-015/D-018). A SMALL
+    /// fixed-shape arm vector (NOT per-cell) — its arm indices are the named Energy reservoirs in
+    /// [`ENERGY_ARM_COUNT`] (`ENERGY_ARM_ORBITAL` / `ENERGY_ARM_SPIN` / `ENERGY_ARM_INTERIOR_THERMAL`
+    /// / `ENERGY_ARM_RADIOGENIC`). Star OWNS the orbital/spin arms and SEEDS the radiogenic arm at
+    /// genesis; Interior is the sole MOVER of the radiogenic and the once-per-macro tidal
+    /// orbital→interior-thermal transfer (D-018).
+    ///
+    /// D-011: this field is **PRIVATE to this module** (like `nutrient`) — there is NO public write
+    /// route. Reads go through [`WorldState::energy_arms`] (`&[Stock]`, unwritable), and the ONLY
+    /// mutation route is the `transfer`-mediated [`Reservoirs::transfer_arm`] /
+    /// [`Reservoirs::accrue_deferred`]+[`Reservoirs::commit_deferred`], reachable solely inside
+    /// [`WorldState::with_reservoirs`]. Genesis construction (`with_dims`) is the sole place this
+    /// array is built, via the legitimate `Stock::genesis` ctor (D-010), seeded to zero.
+    energy_arms: Vec<Stock>,
+
+    /// The conserved **`AngularMomentum`** invariant arm array (Star engine, P1; D-015/D-018). A SMALL
+    /// fixed-shape arm vector (NOT per-cell) — its arm indices are the named `AngularMomentum`
+    /// reservoirs in [`ANGMOM_ARM_COUNT`] (`ANGMOM_ARM_SPIN` / `ANGMOM_ARM_ORBITAL` /
+    /// `ANGMOM_ARM_COMPANION`). Star OWNS all `AngularMomentum` arms this wave (single-writer, D-018).
+    ///
+    /// D-011: this field is **PRIVATE to this module** — same encapsulation as `energy_arms` /
+    /// `nutrient`. Genesis construction (`with_dims`) is the sole place it is built, seeded to zero.
+    angular_momentum_arms: Vec<Stock>,
 
     /// Per-(cell, slot) lineage population reservoir — one fixed-`K` [`CellArena`] of [`Stock`]
     /// (NEVER bare `f64`) per cell, index-aligned with `biosphere` (cell `c`, slot `s` ↔
@@ -240,8 +271,15 @@ impl WorldState {
             tectonic_mode: TectonicMode::Stagnant,
             climate_mode: ClimateMode::Temperate,
             insolation: vec![0.0; n_cells],
+            spectrum_xuv: vec![0.0; n_cells],
+            orbital_phase: vec![0.0; n_cells],
             surface_temp: vec![0.0; n_cells],
             nutrient: vec![zero; n_cells],
+            // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
+            // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
+            // the deferred accumulator). NOT sized to n_cells — these are global named reservoirs.
+            energy_arms: vec![zero; ENERGY_ARM_COUNT],
+            angular_momentum_arms: vec![zero; ANGMOM_ARM_COUNT],
             // Per-(cell, slot) population reservoir: one fixed-K arena per cell, every slot seeded
             // to the genesis zero balance (all later change goes through `transfer_population`).
             lineage_population: vec![CellArena::filled(zero); n_cells],
@@ -280,6 +318,12 @@ impl WorldState {
     #[must_use]
     pub fn conserved_arm_magnitudes(&self) -> Vec<(Invariant, Vec<f64>)> {
         let phosphorus: Vec<f64> = self.nutrient.iter().map(Stock::value).collect();
+        let energy: Vec<f64> = self.energy_arms.iter().map(Stock::value).collect();
+        let angular_momentum: Vec<f64> = self
+            .angular_momentum_arms
+            .iter()
+            .map(Stock::value)
+            .collect();
         let population: Vec<f64> = self
             .lineage_population
             .iter()
@@ -287,6 +331,8 @@ impl WorldState {
             .collect();
         vec![
             (NUTRIENT_INVARIANT, phosphorus),
+            (Invariant::Energy, energy),
+            (Invariant::AngularMomentum, angular_momentum),
             (Invariant::Population, population),
         ]
     }
@@ -306,6 +352,26 @@ impl WorldState {
     #[must_use]
     pub fn nutrient(&self) -> &[Stock] {
         &self.nutrient
+    }
+
+    /// Read-only view of the [`Invariant::Energy`] arm array (D-011/D-015). The ONLY public READ
+    /// route to the Energy reservoirs; a `&[Stock]` cannot be written through (`Stock` has no `pub`
+    /// mutator — AC-P0-06). The only WRITE route is the paired-`transfer` [`Reservoirs::transfer_arm`]
+    /// (and the deferred accumulator), reachable solely inside [`WorldState::with_reservoirs`].
+    ///
+    /// NOTE: while inside [`WorldState::with_reservoirs`] the arms are detached into the [`Reservoirs`]
+    /// handle, so a `&mut WorldState` observed there reports an EMPTY slice. Read committed Energy via
+    /// `prev.energy_arms()` or `arms.arms(Invariant::Energy)`, NEVER via `next.energy_arms()` mid-advance.
+    #[must_use]
+    pub fn energy_arms(&self) -> &[Stock] {
+        &self.energy_arms
+    }
+
+    /// Read-only view of the [`Invariant::AngularMomentum`] arm array (D-011/D-015). Same
+    /// encapsulation contract as [`WorldState::energy_arms`].
+    #[must_use]
+    pub fn angular_momentum_arms(&self) -> &[Stock] {
+        &self.angular_momentum_arms
     }
 
     /// Run `f` with a transfer-mediated [`Reservoirs`] handle over this world's conserved nutrient
@@ -344,28 +410,60 @@ impl WorldState {
         // a per-invariant registry; Wave-1+ engines register more arms through the SAME mechanism, all
         // built SOLELY here (private ctor — D-011 / AC-P0-06 preserved).
         let mut reservoirs = Reservoirs {
-            arms: vec![ArmEntry {
-                inv: NUTRIENT_INVARIANT,
-                cells: std::mem::take(&mut self.nutrient),
-            }],
+            arms: vec![
+                ArmEntry {
+                    inv: NUTRIENT_INVARIANT,
+                    cells: std::mem::take(&mut self.nutrient),
+                },
+                // Wave-1 (Star) arms registered the SAME private + transfer-only way (D-015/D-018):
+                // detach the Energy + AngularMomentum arm vectors into the registry for the duration
+                // and re-attach the SAME cells below. Built SOLELY here (private ctor — D-011 / AC-P0-06
+                // preserved); the only mutation route remains the paired `transfer_arm` / deferred.
+                ArmEntry {
+                    inv: Invariant::Energy,
+                    cells: std::mem::take(&mut self.energy_arms),
+                },
+                ArmEntry {
+                    inv: Invariant::AngularMomentum,
+                    cells: std::mem::take(&mut self.angular_momentum_arms),
+                },
+            ],
             deferred: Vec::new(),
             n_cells: self.n_cells,
         };
         let out = f(self, &mut reservoirs);
         // Re-attach the SAME cells before returning, on every return path of `f` (no panic path).
-        // Round-trip is same-length by construction, preserving the SoA invariant (M1). Find the
-        // nutrient entry by invariant (it is the sole registered arm in P0).
-        let nutrient_cells = reservoirs
-            .arms
-            .into_iter()
-            .find(|a| a.inv == NUTRIENT_INVARIANT)
-            .map_or_else(Vec::new, |a| a.cells);
+        // Round-trip is same-length by construction, preserving the SoA invariant (M1). Find each
+        // entry by invariant (the registry order is fixed but we key by invariant, not position).
+        let mut nutrient_cells = Vec::new();
+        let mut energy_cells = Vec::new();
+        let mut angmom_cells = Vec::new();
+        for arm in reservoirs.arms {
+            match arm.inv {
+                NUTRIENT_INVARIANT => nutrient_cells = arm.cells,
+                Invariant::Energy => energy_cells = arm.cells,
+                Invariant::AngularMomentum => angmom_cells = arm.cells,
+                _ => {}
+            }
+        }
         debug_assert_eq!(
             nutrient_cells.len(),
             self.n_cells,
             "with_reservoirs round-trip must preserve nutrient().len() == n_cells"
         );
+        debug_assert_eq!(
+            energy_cells.len(),
+            ENERGY_ARM_COUNT,
+            "with_reservoirs round-trip must preserve the Energy arm count"
+        );
+        debug_assert_eq!(
+            angmom_cells.len(),
+            ANGMOM_ARM_COUNT,
+            "with_reservoirs round-trip must preserve the AngularMomentum arm count"
+        );
         self.nutrient = nutrient_cells;
+        self.energy_arms = energy_cells;
+        self.angular_momentum_arms = angmom_cells;
         out
     }
 
@@ -507,6 +605,35 @@ fn pop_err_from_cell(
 /// buried-nutrient stocks" reservoir maps onto [`Invariant::Phosphorus`]). The registry keys the
 /// detached nutrient array under this invariant — no new variant is invented (D-018).
 pub const NUTRIENT_INVARIANT: Invariant = Invariant::Phosphorus;
+
+// --- Star-owned conserved-arm layout (D-015/D-018). The Energy + AngularMomentum invariants are
+//     carried as SMALL fixed-shape arm vectors (a few named reservoirs each, NOT per-cell). The arm
+//     indices below are STABLE positions in those vectors; the Star engine moves quantity between
+//     them via the paired `transfer_arm`, and stages the Star→Interior tidal forcing via the
+//     deferred accumulator (Interior commits it, D-018). ---
+
+/// Number of named arms in the [`Invariant::Energy`] arm array.
+pub const ENERGY_ARM_COUNT: usize = 4;
+/// Energy arm index: the stellar/orbital mechanical-energy reservoir (Star-owned).
+pub const ENERGY_ARM_ORBITAL: usize = 0;
+/// Energy arm index: the spin (rotational) energy reservoir (Star-owned).
+pub const ENERGY_ARM_SPIN: usize = 1;
+/// Energy arm index: the interior-thermal reservoir the once-per-macro tidal transfer credits.
+/// Star STAGES the forcing into this destination (via the deferred accumulator); **Interior**
+/// executes the commit (D-018) — Star never moves quantity into it directly.
+pub const ENERGY_ARM_INTERIOR_THERMAL: usize = 2;
+/// Energy arm index: the radiogenic-inventory reservoir. Star SEEDS it at genesis; **Interior** is
+/// the sole MOVER of radiogenic energy thereafter (D-018) — Star never debits/credits it post-genesis.
+pub const ENERGY_ARM_RADIOGENIC: usize = 3;
+
+/// Number of named arms in the [`Invariant::AngularMomentum`] arm array.
+pub const ANGMOM_ARM_COUNT: usize = 3;
+/// `AngularMomentum` arm index: spin angular momentum (Star-owned).
+pub const ANGMOM_ARM_SPIN: usize = 0;
+/// `AngularMomentum` arm index: orbital angular momentum (Star-owned).
+pub const ANGMOM_ARM_ORBITAL: usize = 1;
+/// `AngularMomentum` arm index: per-companion source/sink angular momentum (Star-owned).
+pub const ANGMOM_ARM_COMPANION: usize = 2;
 
 /// One registered conserved arm array inside a [`Reservoirs`] handle: the invariant it contributes to
 /// and its detached per-cell [`Stock`] cells. PRIVATE — only reachable via the paired-`transfer`
@@ -1078,7 +1205,16 @@ mod tests {
         // and the Phosphorus specialization `transfer_cells` move the SAME array.
         let mut ws = WorldState::with_dims(4, 0);
         ws.with_reservoirs(|_next, arms| {
-            assert_eq!(arms.invariants(), vec![NUTRIENT_INVARIANT]);
+            // The registry now carries the nutrient/Phosphorus arm plus the Star-owned Energy +
+            // AngularMomentum arms (D-015/D-018), in deterministic registration order.
+            assert_eq!(
+                arms.invariants(),
+                vec![
+                    NUTRIENT_INVARIANT,
+                    Invariant::Energy,
+                    Invariant::AngularMomentum
+                ]
+            );
             assert_eq!(arms.arms(NUTRIENT_INVARIANT).len(), 4);
             // The Phosphorus specialization and the generalized route agree (same array).
             assert_eq!(arms.arms(NUTRIENT_INVARIANT).len(), arms.nutrient().len());
@@ -1098,14 +1234,15 @@ mod tests {
         // engine cannot silently mis-key a transfer to a non-present arm).
         let mut ws = WorldState::with_dims(2, 0);
         ws.with_reservoirs(|_next, arms| {
+            // Carbon is NOT registered this wave (only Phosphorus + Energy + AngularMomentum are).
             assert!(matches!(
-                arms.transfer_arm(Invariant::Energy, 0, 1, 1.0),
+                arms.transfer_arm(Invariant::Carbon, 0, 1, 1.0),
                 Err(CellTransferError::UnregisteredInvariant {
-                    inv: Invariant::Energy
+                    inv: Invariant::Carbon
                 })
             ));
             // An unregistered invariant reads as an empty arm slice (total, no panic).
-            assert!(arms.arms(Invariant::Energy).is_empty());
+            assert!(arms.arms(Invariant::Carbon).is_empty());
         });
     }
 
@@ -1151,11 +1288,13 @@ mod tests {
         // error as a value (never a panic), and leaves the registered arms untouched.
         let mut ws = WorldState::with_dims(2, 0);
         ws.with_reservoirs(|_next, arms| {
-            arms.accrue_deferred(Invariant::Energy, 0, 1, 5.0);
+            // Carbon is NOT registered this wave, so accrue+commit against it surfaces the registry
+            // error as a value (never a panic).
+            arms.accrue_deferred(Invariant::Carbon, 0, 1, 5.0);
             assert!(matches!(
-                arms.commit_deferred(Invariant::Energy),
+                arms.commit_deferred(Invariant::Carbon),
                 Err(CellTransferError::UnregisteredInvariant {
-                    inv: Invariant::Energy
+                    inv: Invariant::Carbon
                 })
             ));
         });
@@ -1178,14 +1317,25 @@ mod tests {
 
     #[test]
     fn conserved_arm_magnitudes_keys_phosphorus_and_population() {
-        // D-015: the host reads per-invariant magnitudes for its closure check. P0 carries the
-        // nutrient (Phosphorus) and lineage population (Population) reservoirs.
+        // D-015: the host reads per-invariant magnitudes for its closure check. The world now carries
+        // the nutrient (Phosphorus), Star-owned Energy + AngularMomentum, and lineage Population arms.
         let ws = WorldState::with_dims(3, 0);
         let mags = ws.conserved_arm_magnitudes();
         let invs: Vec<Invariant> = mags.iter().map(|(i, _)| *i).collect();
-        assert_eq!(invs, vec![Invariant::Phosphorus, Invariant::Population]);
-        // Phosphorus has one magnitude per cell; Population one per (cell, slot).
+        assert_eq!(
+            invs,
+            vec![
+                Invariant::Phosphorus,
+                Invariant::Energy,
+                Invariant::AngularMomentum,
+                Invariant::Population
+            ]
+        );
+        // Phosphorus has one magnitude per cell; Energy/AngularMomentum are small fixed-shape arm
+        // vectors; Population one per (cell, slot).
         assert_eq!(mags[0].1.len(), 3);
-        assert_eq!(mags[1].1.len(), 3 * K);
+        assert_eq!(mags[1].1.len(), ENERGY_ARM_COUNT);
+        assert_eq!(mags[2].1.len(), ANGMOM_ARM_COUNT);
+        assert_eq!(mags[3].1.len(), 3 * K);
     }
 }

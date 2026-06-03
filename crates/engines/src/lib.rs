@@ -17,5 +17,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
 mod placeholder;
+mod star;
 
 pub use placeholder::{engine_set, PlaceholderEngine};
+pub use star::{engine_set as star_engine_set, StarEngine};
