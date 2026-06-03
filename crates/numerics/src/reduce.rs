@@ -93,7 +93,13 @@ pub fn canonical_subtree_sum(arms: &[f64], lo: usize, hi: usize) -> f64 {
 /// single-block tree byte-identically. `parts` is clamped to `[1, n]` (a degenerate request yields
 /// the whole range as one piece, or one piece per element).
 ///
-/// Returns `parts + 1` boundaries: `[0, b1, b2, …, n]`.
+/// Returns a monotonic non-decreasing boundary vector `[0, b1, b2, …, n]`. The realized piece count
+/// is `bounds.len() - 1`, which is `<= parts` (NOT necessarily exactly `parts`): the recursive
+/// bisection stops subdividing a span once `hi - lo <= 1`, so a request for more pieces than the
+/// range can be split into yields FEWER pieces. For example `canonical_partitions(13, 12)` returns 9
+/// pieces (`[0,1,3,4,6,7,9,10,11,13]`), not 12. [`canonical_combine`]'s precondition is stated in
+/// terms of the ACTUAL returned bounds (`bounds.len() - 1 == partials.len()`), not the requested
+/// `parts`.
 #[must_use]
 pub fn canonical_partitions(n: usize, parts: usize) -> Vec<usize> {
     let parts = parts.clamp(1, n.max(1));
@@ -120,8 +126,10 @@ fn bisect(lo: usize, hi: usize, parts: usize, bounds: &mut Vec<usize>) {
 /// Combine per-partition partial sums into the canonical global sum.
 ///
 /// `partials[i]` must be [`canonical_subtree_sum`]`(arms, bounds[i], bounds[i+1])`, and `bounds`
-/// must be exactly the slice returned by [`canonical_partitions`]`(n, partials.len())` — length
-/// `partials.len() + 1`, with `bounds[0] == 0` and `bounds[partials.len()] == n`. The combine
+/// must be exactly the slice RETURNED by [`canonical_partitions`] (NOT keyed to the requested
+/// `parts`, which may exceed the realized piece count — see [`canonical_partitions`]): its length is
+/// `partials.len() + 1` (one more than the actual number of pieces), monotonic non-decreasing, with
+/// `bounds[0] == 0` and `bounds[partials.len()] == n`. The combine
 /// reduces the partials using the **same index-range midpoint bisection** that [`canonical_sum`]
 /// uses over `[0, n)`, so the resulting parenthesization matches the single-block tree exactly and
 /// the combined value equals it byte-for-byte.
@@ -165,10 +173,16 @@ pub fn canonical_combine(partials: &[f64], bounds: &[usize]) -> f64 {
 /// reach a singleton and would self-recurse forever (NF-7: no stack overflow / abort).
 ///
 /// `mid` is always a boundary node for a well-formed [`canonical_partitions`] output (the boundaries
-/// are placed on the tree-split points). If — impossibly, for valid input — `mid` is not present in
-/// `bounds[plo..=phi]`, we fall back to splitting off the first piece (`s = plo + 1`), which still
-/// makes strict progress (left = one piece, right = a strictly shorter span) and keeps the function
-/// total and panic-free (NF-7) without ever indexing out of range.
+/// are placed on the tree-split points), and for such input the located split index `s` already
+/// satisfies `plo < s < phi`. If — impossibly, for valid input — `mid` is not present in
+/// `bounds[plo..=phi]`, OR (for MALFORMED non-monotonic `bounds` that slip past the length guard in
+/// [`canonical_combine`]) the located `s` does not strictly lie inside `(plo, phi)`, we fall back to
+/// splitting off the first piece (`s = plo + 1`). That fallback still makes strict progress (left =
+/// one piece, right = a strictly shorter span — `combine` only recurses when `phi - plo >= 2`, so
+/// `plo < plo + 1 < phi`), keeping the function total and panic-free (NF-7: no stack overflow /
+/// abort) without ever indexing out of range. The `plo < s < phi` progress filter on the `find`
+/// result is the load-bearing guard against non-monotonic `bounds`: without it, `find` could succeed
+/// at `s == plo`, yielding a right child identical to the parent and self-recursing forever.
 fn combine(partials: &[f64], bounds: &[usize], plo: usize, phi: usize) -> f64 {
     if phi <= plo {
         return 0.0;
@@ -177,10 +191,32 @@ fn combine(partials: &[f64], bounds: &[usize], plo: usize, phi: usize) -> f64 {
         return partials[plo];
     }
     // Same midpoint rule as `canonical_subtree_sum`'s bisect over the index range it covers.
-    let mid = bounds[plo] + (bounds[phi] - bounds[plo]) / 2;
+    // `saturating_sub` keeps `mid` total for MALFORMED non-monotonic `bounds` where
+    // `bounds[phi] < bounds[plo]` (a plain `-` would panic on overflow in a checked build — itself
+    // an NF-7 violation). For a valid (monotonic) `canonical_partitions` output `bounds[phi] >=
+    // bounds[plo]` always holds, so the saturation never triggers and this is byte-identical to the
+    // plain subtraction — the partition-invariance proof is unaffected. A saturated `mid` (which can
+    // only equal `bounds[plo]` for descending input) is in turn rejected by the `plo < s < phi`
+    // progress filter below, so it cannot cause a non-progressing split.
+    let mid = bounds[plo] + (bounds[phi].saturating_sub(bounds[plo])) / 2;
     // `mid` is guaranteed to be a boundary; the defensive `unwrap_or` can never be load-bearing for
     // valid `canonical_partitions` output, and keeps the path total (no panic) if it ever were not.
-    let s = (plo..=phi).find(|&k| bounds[k] == mid).unwrap_or(plo + 1);
+    //
+    // PROGRESS FILTER (NF-7 totality): `find` returns the FIRST `k` with `bounds[k] == mid`. For a
+    // valid (monotonic) `canonical_partitions` output that `k` always satisfies `plo < k < phi`, so
+    // both children are strictly shorter spans and the recursion terminates. For MALFORMED,
+    // non-monotonic `bounds` whose length still matches `partials.len()` (so it bypasses the
+    // `canonical_combine` length guard), `mid` can coincide with `bounds[plo]` or `bounds[phi]`,
+    // making `find` succeed at `k == plo` (or `k == phi`) → a child span equal to the parent →
+    // unbounded self-recursion (stack overflow / SIGABRT). The `.filter(plo < k < phi)` rejects any
+    // non-progressing split point and falls through to `plo + 1`. Since `combine` only reaches this
+    // code when `phi - plo >= 2`, `plo + 1` always satisfies `plo < plo + 1 < phi`, so the fallback
+    // is provably progressing. On valid input `plo < s < phi` already holds, so the filter is a
+    // strict no-op there and the partition-invariance / byte-identity proof is unaffected.
+    let s = (plo..=phi)
+        .find(|&k| bounds[k] == mid)
+        .filter(|&k| k > plo && k < phi)
+        .unwrap_or(plo + 1);
     combine(partials, bounds, plo, s) + combine(partials, bounds, s, phi)
 }
 
@@ -318,6 +354,50 @@ mod tests {
         );
         // Empty partials still combine to 0.0 with any bounds.
         assert_eq!(canonical_combine(&[], &[0]).to_bits(), 0.0f64.to_bits());
+    }
+
+    #[test]
+    fn combine_length_matching_nonmonotonic_bounds_is_total() {
+        // NF-7 totality BLOCKER regression. A MALFORMED, non-monotonic `bounds` whose length still
+        // matches `partials.len()` (so `bounds.len() - 1 == partials.len()`) BYPASSES the
+        // `canonical_combine` length guard and flows straight into `combine` on the raw bounds.
+        // Without the `plo < s < phi` progress filter, the index-midpoint `find` can succeed at
+        // `s == plo` (no progress) and the right child `combine(_, _, s, phi)` equals the parent
+        // `[plo, phi)` → unbounded self-recursion → stack overflow / SIGABRT. This test FAILS
+        // (aborts) on the unfixed code and PASSES (terminates, finite) on the fixed code.
+        //
+        // Each case must TERMINATE and return a finite f64; the exact value is unspecified for
+        // malformed input (the only contract is totality — no panic, no abort, NF-7).
+
+        // Exact reproducer from the blocker report: len-1 == 3 == partials.len();
+        // mid hits bounds[0] → s would be plo with no progress; filter forces plo+1.
+        let r1 = canonical_combine(&[1.0, 2.0, 3.0], &[3, 7, 4, 5]);
+        assert!(
+            r1.is_finite(),
+            "non-monotonic bounds [3,7,4,5] must terminate finite, got {r1}"
+        );
+
+        // Another non-monotonic length-matching vector (3 partials, 4 bounds).
+        let r2 = canonical_combine(&[1.0, 2.0, 3.0], &[0, 9, 1, 13]);
+        assert!(
+            r2.is_finite(),
+            "non-monotonic bounds [0,9,1,13] must terminate finite, got {r2}"
+        );
+
+        // All-equal bounds: every midpoint equals every boundary, so the unfiltered `find` always
+        // lands on `plo` (zero progress) — the worst case for the old code.
+        let r3 = canonical_combine(&[1.0, 2.0, 3.0], &[5, 5, 5, 5]);
+        assert!(
+            r3.is_finite(),
+            "constant bounds [5,5,5,5] must terminate finite, got {r3}"
+        );
+
+        // A descending vector — also non-monotonic, length-matching.
+        let r4 = canonical_combine(&[10.0, 20.0, 30.0, 40.0], &[8, 6, 4, 2, 0]);
+        assert!(
+            r4.is_finite(),
+            "descending bounds must terminate finite, got {r4}"
+        );
     }
 
     #[test]
