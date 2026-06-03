@@ -1,0 +1,301 @@
+//! The `reproduce` subcommand: prove a run reproduces from its recorded header ALONE.
+//!
+//! Reads the LEADING header line of an existing NDJSON record, reconstructs the run inputs from it,
+//! gates on [`Header::reproduce_key`] (the recorded reproduce identity must equal the reconstructed
+//! header's — a mismatch is REFUSED as a value, never a panic), re-runs, and writes a byte-identical
+//! record (AC-P0-01).
+//!
+//! Per D-003 the header line is read with a tiny std-only scalar-field reader (no `serde` in the
+//! CLI's runtime dep surface) — the header projection is a flat object of scalar fields, so a small
+//! key→value scan suffices. The fields we read are exactly the run inputs (`seed`, `n_cells`) plus
+//! the three reproduce-key axes the gate compares.
+
+use std::fmt;
+use std::fs;
+use std::io::{self, Write};
+
+use ages_edge::FeedWriter;
+use ages_world::Header;
+
+use crate::run::{header_for, run_to_writer_for, DEFAULT_STEPS};
+
+/// A `reproduce` failure — every variant is a returned VALUE (NF-7).
+#[derive(Debug)]
+pub enum ReproduceError {
+    /// Failed to read the record file.
+    Read {
+        /// The record path that could not be read.
+        path: String,
+        /// The underlying I/O error.
+        source: io::Error,
+    },
+    /// The record had no leading header line.
+    NoHeader,
+    /// A required scalar field was absent from / unparseable in the header line.
+    MalformedHeader {
+        /// The missing/unparseable field name.
+        field: &'static str,
+    },
+    /// The reconstructed header's `reproduce_key` does not match the recorded one — REFUSED (NF-6).
+    ReproduceKeyMismatch {
+        /// The reproduce identity recorded in the file's header.
+        recorded: (u16, u64, u64),
+        /// The reproduce identity the reconstruction produced.
+        reconstructed: (u16, u64, u64),
+    },
+    /// Writing the reproduced record failed.
+    Write(io::Error),
+}
+
+impl fmt::Display for ReproduceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReproduceError::Read { path, source } => {
+                write!(f, "cannot read record `{path}`: {source}")
+            }
+            ReproduceError::NoHeader => write!(f, "record has no leading header line"),
+            ReproduceError::MalformedHeader { field } => {
+                write!(f, "header line missing/invalid field `{field}`")
+            }
+            ReproduceError::ReproduceKeyMismatch {
+                recorded,
+                reconstructed,
+            } => write!(
+                f,
+                "reproduce refused: recorded reproduce_key {recorded:?} != reconstructed {reconstructed:?}"
+            ),
+            ReproduceError::Write(e) => write!(f, "writing reproduced record failed: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for ReproduceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            ReproduceError::Read { source, .. } => Some(source),
+            ReproduceError::Write(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+/// The run inputs + recorded reproduce identity read back from a record's header line.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct RecordedHeader {
+    seed: u64,
+    n_cells: u32,
+    /// The recorded `(draw_schema_version, constants_content_fp, build_platform_fp)` triple.
+    reproduce_key: (u16, u64, u64),
+}
+
+/// Reproduce the record at `path` into `writer` (the generic-sink core — testable into a `Vec<u8>`).
+///
+/// Reads the header, reconstructs the run from it, gates on the `reproduce_key`, and re-runs. On a
+/// `reproduce_key` mismatch it returns [`ReproduceError::ReproduceKeyMismatch`] WITHOUT writing
+/// anything (the refusal is a value).
+///
+/// # Errors
+///
+/// Returns a [`ReproduceError`] for an I/O failure, a missing/malformed header line, or a
+/// `reproduce_key` mismatch (refusal).
+pub fn reproduce_to_writer<W: Write>(
+    path: &str,
+    n_steps: u64,
+    writer: &mut FeedWriter<W>,
+) -> Result<(), ReproduceError> {
+    let text = fs::read_to_string(path).map_err(|source| ReproduceError::Read {
+        path: path.to_string(),
+        source,
+    })?;
+    let header_line = text.lines().next().ok_or(ReproduceError::NoHeader)?;
+    let recorded = parse_header_line(header_line)?;
+
+    // Reconstruct the header from the recorded run inputs ALONE (seed + cell-count override).
+    let reconstructed: Header = header_for(recorded.seed, Some(recorded.n_cells));
+
+    // GATE on the reproduce_key: the reconstruction must carry the SAME reproduce identity the record
+    // recorded, else a draw-schema / constants-content / build-platform drift would silently produce
+    // a different trajectory. A mismatch is refused as a value (NF-6 / NF-7).
+    if reconstructed.reproduce_key() != recorded.reproduce_key {
+        return Err(ReproduceError::ReproduceKeyMismatch {
+            recorded: recorded.reproduce_key,
+            reconstructed: reconstructed.reproduce_key(),
+        });
+    }
+
+    // The key matches ⇒ re-run from the reconstructed header. Same inputs ⇒ byte-identical record.
+    run_to_writer_for(recorded.seed, Some(recorded.n_cells), n_steps, writer)
+        .map_err(ReproduceError::Write)
+}
+
+/// Reproduce a record entirely into an in-memory `Vec<u8>` (the test/determinism handle).
+///
+/// # Errors
+///
+/// Returns a [`ReproduceError`] (see [`reproduce_to_writer`]).
+pub fn reproduce_record(path: &str, n_steps: u64) -> Result<Vec<u8>, ReproduceError> {
+    let mut writer = FeedWriter::new(Vec::<u8>::new());
+    reproduce_to_writer(path, n_steps, &mut writer)?;
+    Ok(writer.into_inner())
+}
+
+/// Execute the `reproduce` subcommand at the default step count, writing the record to `out`.
+///
+/// # Errors
+///
+/// Returns a [`ReproduceError`] (see [`reproduce_to_writer`]).
+pub fn execute<O: Write>(record: &str, out: &mut O) -> Result<(), ReproduceError> {
+    let mut writer = FeedWriter::new(out);
+    reproduce_to_writer(record, DEFAULT_STEPS, &mut writer)
+}
+
+/// Parse the flat header line into its run inputs + reproduce identity (std-only — D-003).
+///
+/// The header projection (`ages_edge::project_header`) is a flat JSON object of scalar fields with no
+/// nesting, so a per-key value scan is sufficient and avoids a runtime `serde` dependency.
+fn parse_header_line(line: &str) -> Result<RecordedHeader, ReproduceError> {
+    let seed = scan_u64(line, "seed").ok_or(ReproduceError::MalformedHeader { field: "seed" })?;
+    let n_cells = scan_u64(line, "n_cells")
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or(ReproduceError::MalformedHeader { field: "n_cells" })?;
+    let draw_schema_version = scan_u64(line, "draw_schema_version")
+        .and_then(|v| u16::try_from(v).ok())
+        .ok_or(ReproduceError::MalformedHeader {
+            field: "draw_schema_version",
+        })?;
+    let constants_content_fp =
+        scan_u64(line, "constants_content_fp").ok_or(ReproduceError::MalformedHeader {
+            field: "constants_content_fp",
+        })?;
+    let build_platform_fp =
+        scan_u64(line, "build_platform_fp").ok_or(ReproduceError::MalformedHeader {
+            field: "build_platform_fp",
+        })?;
+    Ok(RecordedHeader {
+        seed,
+        n_cells,
+        reproduce_key: (draw_schema_version, constants_content_fp, build_platform_fp),
+    })
+}
+
+/// Scan a `"key":<digits>` integer field out of a flat JSON object line (std-only).
+///
+/// Finds `"<key>"`, skips the `:` and whitespace, and reads the contiguous decimal digits. Returns
+/// `None` if the key is absent or no digits follow (e.g. a non-integer value). Total / no-panic.
+/// Matches only the exact quoted key, so `"n_cells"` does not collide with a longer key containing it
+/// (the scan anchors on the closing quote + colon).
+fn scan_u64(line: &str, key: &str) -> Option<u64> {
+    let needle = format!("\"{key}\":");
+    let start = line.find(&needle)? + needle.len();
+    let rest = &line[start..];
+    let digits: String = rest
+        .chars()
+        .skip_while(|c| c.is_whitespace())
+        .take_while(char::is_ascii_digit)
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<u64>().ok()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::run::run_to_bytes;
+
+    /// Write a fresh record to a temp file and return its path.
+    fn write_record(seed: u64, cells: Option<u32>, steps: u64, tag: &str) -> String {
+        let bytes = run_to_bytes(seed, cells, steps).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("ages_repro_{}_{tag}.ndjson", std::process::id()));
+        std::fs::write(&path, &bytes).unwrap();
+        path.to_string_lossy().to_string()
+    }
+
+    #[test]
+    fn reproduce_is_byte_identical_to_original() {
+        // AC-P0-01: reproduce from the header alone yields the IDENTICAL bytes.
+        let original = run_to_bytes(0x1357_9bdf_2468_ace0, None, DEFAULT_STEPS).unwrap();
+        let path = write_record(0x1357_9bdf_2468_ace0, None, DEFAULT_STEPS, "ident");
+        let reproduced = reproduce_record(&path, DEFAULT_STEPS).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(original, reproduced, "reproduce == original bytes");
+    }
+
+    #[test]
+    fn reproduce_honours_recorded_cells_override() {
+        let original = run_to_bytes(42, Some(99), DEFAULT_STEPS).unwrap();
+        let path = write_record(42, Some(99), DEFAULT_STEPS, "cells");
+        let reproduced = reproduce_record(&path, DEFAULT_STEPS).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(original, reproduced);
+    }
+
+    #[test]
+    fn scan_u64_reads_exact_keys() {
+        let line = r#"{"record":"header","seed":7,"n_cells":10242,"draw_schema_version":1}"#;
+        assert_eq!(scan_u64(line, "seed"), Some(7));
+        assert_eq!(scan_u64(line, "n_cells"), Some(10242));
+        assert_eq!(scan_u64(line, "draw_schema_version"), Some(1));
+        assert_eq!(scan_u64(line, "absent"), None);
+    }
+
+    #[test]
+    fn parse_header_line_extracts_inputs_and_key() {
+        let bytes = run_to_bytes(123, Some(50), 2).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        let header_line = text.lines().next().unwrap();
+        let recorded = parse_header_line(header_line).unwrap();
+        assert_eq!(recorded.seed, 123);
+        assert_eq!(recorded.n_cells, 50);
+        // The recorded reproduce_key equals the live header's reproduce_key for the same inputs.
+        let live = header_for(123, Some(50));
+        assert_eq!(recorded.reproduce_key, live.reproduce_key());
+    }
+
+    #[test]
+    fn no_header_line_is_error() {
+        let path = std::env::temp_dir().join(format!("ages_empty_{}.ndjson", std::process::id()));
+        std::fs::write(&path, b"").unwrap();
+        let res = reproduce_record(&path.to_string_lossy(), 1);
+        let _ = std::fs::remove_file(&path);
+        assert!(matches!(res, Err(ReproduceError::NoHeader)));
+    }
+
+    #[test]
+    fn malformed_header_is_error_not_panic() {
+        let path = std::env::temp_dir().join(format!("ages_bad_{}.ndjson", std::process::id()));
+        std::fs::write(&path, b"{\"record\":\"header\"}\n").unwrap();
+        let res = reproduce_record(&path.to_string_lossy(), 1);
+        let _ = std::fs::remove_file(&path);
+        assert!(matches!(res, Err(ReproduceError::MalformedHeader { .. })));
+    }
+
+    #[test]
+    fn missing_file_is_read_error() {
+        let res = reproduce_record("/no/such/record.ndjson", 1);
+        assert!(matches!(res, Err(ReproduceError::Read { .. })));
+    }
+
+    #[test]
+    fn reproduce_key_mismatch_is_refused() {
+        // Forge a header line whose reproduce-key axes do not match the build's reconstructed key,
+        // proving the gate refuses (NF-6) rather than silently producing a divergent record.
+        let path =
+            std::env::temp_dir().join(format!("ages_mismatch_{}.ndjson", std::process::id()));
+        // Real seed/n_cells but a bogus build_platform_fp ⇒ reconstructed key differs.
+        let forged = r#"{"record":"header","header_schema_version":1,"seed":5,"n_cells":10242,"planet_radius":6371000.0,"step_floor":1e-6,"reduction_partition_count":8,"engine_order_version":1,"draw_schema_version":1,"constants_content_fp":0,"build_platform_fp":0,"feed_schema_version":1}"#;
+        std::fs::write(&path, format!("{forged}\n")).unwrap();
+        let res = reproduce_record(&path.to_string_lossy(), 1);
+        let _ = std::fs::remove_file(&path);
+        match res {
+            Err(ReproduceError::ReproduceKeyMismatch {
+                recorded,
+                reconstructed,
+            }) => assert_ne!(recorded, reconstructed),
+            other => panic!("expected ReproduceKeyMismatch, got {other:?}"),
+        }
+    }
+}
