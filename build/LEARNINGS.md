@@ -217,3 +217,32 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
 - Regression tests (quantile.rs): `hi == +0.0` w/ tiny-neg lo, `hi < 0` ({-5,-2}) top-of-range below hi
   & monotone, `lo == hi` point collapse, and a `u`-near-1 sweep over adversarial supports — all assert
   finite ∧ `>= lo` ∧ `< hi`. 27 tests green; build/clippy(-D warnings)/fmt all pass.
+
+## L12 — ages-grid: 2-cell-band wrap duplicates + the upper clamp must be CHEAP to build, not just bounded-memory (P0-GRID-DEBUG)
+- **Root cause (MAJOR, duplicate neighbors):** in `build_topology`'s intra-band longitude wrap, west
+  `(s + n_lon - 1) % n_lon` and east `(s + 1) % n_lon` collapse to the **same opposite cell** when
+  `n_lon == 2`, so emitting both pushed a duplicate. First manifests at **`n_cells = 4`** (one collar
+  band, `n_lon == 2`): cell 1 → `[2,2,0,3]`, cell 2 → `[1,1,0,3]`. Undetected only because `test_sizes()`
+  skipped n=4. **Fix:** guard the east push on `n_lon >= 3` (structural, order-preserving — NOT a
+  HashSet post-filter which would reorder). `n_lon == 1` emits neither (no intra-band wrap); `n_lon == 2`
+  emits the shared cell once as "west"; `n_lon >= 3` keeps the full W,E,…order so neighbor sequences for
+  existing sizes are byte-unchanged. Regression: explicit `Grid::new(4,1.0)` → `neighbors(1)==[2,0,3]`,
+  `neighbors(2)==[1,0,3]`, plus n∈{4,5,6} added to `test_sizes()` so the no-dup/symmetry/in-range/stable
+  suite actually exercises the degenerate band.
+- **Root cause (MAJOR, the upper clamp turned an abort into a HANG):** the "clamp `n_cells`, don't abort"
+  fix capped at `MAX_CELLS = 64_000_000`, but `push_overlap` scanned the **entire** neighbor band
+  (`O(other.n_lon)`) per slice → whole-grid build was ~`O(N·√N)`. Measured (release): 1M = 10.5s, 10M =
+  335s, so the 64M clamp would take *hours*. `Grid::new(usize::MAX, …)` (the `absurd_n_cells…not_aborted`
+  test) therefore never terminated — a non-bounded "total function" is no better than the abort it
+  replaced. **Fix:** `push_overlap` now computes the small contiguous `other`-slice window that can
+  overlap `[s/m,(s+1)/m)` directly (`floor`/`ceil` of `start·other_n`/`end·other_n`, ±1 slice margin,
+  clamped), then applies the SAME `1e-12` positive-measure float test per candidate → `O(overlap)` not
+  `O(other.n_lon)`. Emitted set + W→E order are byte-identical (verified: 0 dup/range/asymmetry
+  violations brute-forced over n=2..=2000). Now: 1M = 0.06s, **64M = 7.7s** (release); debug grid test
+  suite finishes in ~13s with the 64M clamp test passing. **Lesson:** an upper clamp must be cheap to
+  *construct at*, not merely bounded in memory — benchmark `Grid::new` at the clamp before trusting it.
+- **Doc nit:** module doc claimed "the only transcendental used is `f64::acos`" but no `acos`/`sin` is
+  ever called — area is pure arithmetic over stored `cos` band edges; only `f64::sqrt` (band sizing) +
+  `f64::round` appear. Corrected so a determinism auditor isn't misled.
+- Gates green: `cargo build/clippy(-D warnings, pedantic via workspace lints)/fmt(-p)/test` all pass; 19
+  grid tests. `#![forbid(unsafe_code)]` intact, no unwrap/expect/panic/todo in lib.
