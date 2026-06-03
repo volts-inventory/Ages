@@ -1173,18 +1173,41 @@ carbon is buried is what feeds the biogenic O2 reservoir and its oxygenation tra
 standing O2, once it has accumulated, **gates aerobic metabolism** — only past the oxygenation
 threshold can a lineage run the higher-yield aerobic energy budget that supports larger bodies and
 costlier trophic structure, so a pre-oxygenation biosphere is held to lower per-organism energy
-budgets however rich its GPP. GPP is the gross figure, not the trophic base: an **autotrophic
-respiratory fraction (on the order of half)** is consumed by the producers themselves for their own
+budgets however rich its GPP. But oxygenation is **double-edged, not purely a benefit**. Free O2 is
+also a **toxin and selective catastrophe for the anaerobic incumbents**: rising atmospheric O2 enters
+the per-cell mortality field as a **trait-keyed oxygen-toxicity term weighted by an O2-tolerance trait
+axis**, scouring the intolerant bins of the anaerobe slots exactly as the Great Oxidation was a mass
+extinction, while the aerobic-tolerant minority radiates into the vacated reservoir. And the same
+rising O2 **oxidizes the biosphere's methane greenhouse contribution** — collapsing that warming term
+and handing off to the climate section's greenhouse machinery, which can drive the snowball arm
+(the Huronian glaciation) — so oxygenation is simultaneously a metabolic gate, an anaerobe
+mass-extinction, and a climate crisis. GPP is the gross figure, not the trophic base: an **autotrophic
+respiratory fraction** is consumed by the producers themselves for their own
 maintenance, leaving **net primary production (NPP)** as the energy actually available to anything
 that eats them — so the trophic base, and the carrying capacity built on it, is denominated in NPP,
-not GPP. Above that base, each higher trophic level draws from the level below it at a **bounded
+not GPP. That respiratory fraction is **not fixed at ~half but rises with the cell's thermal
+regime**, exactly as heterotroph maintenance does: autotrophic respiration climbs with temperature
+faster than gross photosynthesis, so carbon-use efficiency falls in warm cells and a hot biosphere is
+**NPP-poor at equal GPP** — burning a larger share of its gross production on producer upkeep — rather
+than respiration-pinned at one value across all worlds. Above that base, each higher trophic level draws from the level below it at a **bounded
 per-level transfer efficiency applied to net production**, and that efficiency is **conditioned on
 the medium and biochemistry, not a universal constant**: roughly **ten percent** is the qualitative
 anchor for aquatic and solvent-immersed webs, but it floors near **one-to-five percent** for surface
 and terrestrial webs whose producers lock energy into poorly-digestible structural biomass, the
 exact value a bounded function of the medium's phase, the dominant biochemistry, and producer
 digestibility. So total heterotroph biomass in a cell is capped and **energetically pinned to its
-NPP after this efficiency** rather than fabricated.
+NPP after this efficiency** rather than fabricated. That transfer efficiency bounds the *ceiling*, but
+the per-step transfer is not a one-way top-down energy allocation that fills consumer slots from the
+producers down: it is a **bilateral consumption flux** that simultaneously **credits the consumer
+slot's reservoir and debits the prey slot's reservoir**, conserved as a true predator-prey transfer.
+The flux is a **saturating (Holling-type) functional response of prey density** — rising with prey
+abundance but leveling off as the consumer saturates — so a thin prey reservoir limits offtake while an
+abundant one is grazed near the consumer's handling ceiling, and the efficiency cap merely sets the
+fraction of the debited prey biomass that survives as consumer biomass (the remainder respired and
+recycled). Because consumption **draws the prey level down rather than leaving it untouched**, the web
+carries genuine **top-down control** — trophic cascades, keystone predation, and predator-prey limit
+cycles — and the prey-debit/consumer-credit coupling is itself a **second structural, endogenous
+boom-bust oscillator**, the trophic complement to the host-pathogen and maturation-lag cycles below.
 
 Births have a biological source. Each population carries a **heritable reproductive-strategy
 trait-frequency**: a per-cell-area **fecundity** (clutch or brood size combined with reproductive
@@ -1293,9 +1316,9 @@ scalar mean**. Selection on an axis is **bin re-weighting by a trait-keyed survi
 mortality field's per-trait weighting below picks which bins survive), and divergence is a
 **distribution splitting**, never a drift of a single mean — so a population can carry a wide or
 bimodal distribution and a catastrophe can hollow out its middle, which a mean cannot represent. The
-trait axes themselves are a **fixed, versioned basis** — the emergent-trait axes that focal-lineage
-selection keys on (information-integration capacity, sociality, manipulator capability) are
-**pre-enumerated, never created at runtime**; novelty is **bounded recombination of values within
+trait axes themselves are a **fixed, versioned basis** — the emergent-trait axes whose corners a
+slot may *happen* to occupy (information-integration capacity, sociality, manipulator capability) are
+**pre-enumerated, never created at runtime** and carry **no privileged status as selection targets**; novelty is **bounded recombination of values within
 that fixed basis**, the values radiating across the bins while the axis set stays closed. This is
 sufficient precisely because the required outcome census is itself a **finite enumeration of target
 corners**, each of which must map to a reachable region of the basis; there is no unbounded
@@ -1306,20 +1329,31 @@ The per-cell biosphere is a **fixed-K array of lineage slots** (K a versioned ca
 domesticated**, with **trophic levels as explicit slots** (producer, herbivore, higher consumer)
 rather than an implicit web. **Speciation splits a slot's distribution into two** when an
 isolation-plus-divergence criterion fires (habitability-barrier isolation outpacing the residual
-exchange floor below); **when K is full, the least-distinct pair of live slots merges** — a bounded
-operation mirroring the notable-figures retire-and-reuse pattern, so the slot count is **hard-bounded
-by K and never a growing set of discrete entities**. That hard bound is exactly what satisfies the
+exchange floor below); **when K is full and a split must be honored, slot exhaustion resolves as
+competitive exclusion, not fusion**: of the least-distinct pair of live slots, the **weaker — lower
+fitness / smaller reservoir — goes extinct, returning to empty, and its biomass redistributes to the
+competitors** that excluded it. Lineages are never merged into a chimeric trait-distribution (real
+lineages do not fuse); the bounded operation is an **extinction** that frees the slot, mirroring the
+notable-figures retire-and-reuse pattern, so the slot count is **hard-bounded
+by K and never a growing set of discrete entities**. Because exclusion removes the *loser* rather than
+collapsing the most-similar sisters, an adaptive radiation can fill K with close relatives without the
+cap perversely erasing the youngest sisters first. That hard bound is exactly what satisfies the
 bounded-growth requirement *while* admitting what the spec demands elsewhere: multiple coexisting
 lineages, distinct biospheres in distinct cell bands, branching populations, horizontal gene transfer
 between populations, explicit trophic structure, and land use driving some lineages locally extinct
 or domesticated (see Tools). Distinct biospheres in distinct bands are distinct slot-arrays in
 distinct cells; a branching lineage is a slot-split; an extinction is a slot returning to empty.
 
-Over the long run, life follows a **trajectory from microbes toward a focal species** —
-the simulation begins with simple, broad microbial life and, on the rare worlds where it
-happens, narrows toward the lineage that may eventually carry complexity and mind. This trajectory
+Over the long run, life **does not climb a ladder toward mind**. The simulation begins with simple,
+broad microbial life, and any increase in maximal complexity is **passive diffusion against a left
+wall** — a lineage can lose complexity or stay simple far more easily than it gains it, so the
+*ceiling* of the distribution drifts upward over an age while the mode stays microbial, with **no axis
+that pulls selection toward integration capacity or mind**. There is no privileged trajectory and no
+narrowing toward a mind-bearing lineage; on the rare world where a slot does land in the mind-bearing
+corner of the trait basis, that is **one emergent outcome among many, not the destination** the
+dynamics were aiming at. This all
 runs entirely at the population and lineage level, never the individual, and turns on three
-contingent steps. Like abiogenesis, each is a **soft hazard integrated over alive-time** — a graded
+contingent steps whose **product is what makes mind rare** — not any directional bias. Like abiogenesis, each is a **soft hazard integrated over alive-time** — a graded
 slope across a band around the old threshold, not a cliff — so marginal worlds yield a real fraction
 that cross rather than a clean line with nothing complexifying beside it. First, a **complexity
 transition** toward multicellular or aggregate organization, **gated by sustained per-cell energy
@@ -1344,9 +1378,19 @@ that tapers as complexity rises** — but tapering only to a **low residual floo
 threshold (introgression and endogenous-element exchange, not prokaryotic-scale transfer), never to a
 re-homogenizing flood: below that floor, habitability-barrier isolation produces **stable
 distribution divergence**, the floor set low enough that isolation outpaces exchange so the slot-split
-is not blocked. Third, **focal-lineage selection keyed on emergent
-traits** — information-integration capacity, sociality, manipulator capability — **rather than a
-preset body plan**. None of these is a single required spine: where the world allows alternatives —
+is not blocked. The exchange rate is **gated on inter-slot trait-distribution distance as well as
+complexity**: real HGT falls steeply with divergence regardless of complexity, so **distant slots
+exchange little and similar slots exchange more**. This keeps very divergent microbial slots from
+freely re-homogenizing two independently diverging lineages — preserving microbial speciation even
+among low-complexity slots where the complexity taper alone would leave exchange high. Third, ordinary **environment-keyed selection on the fixed trait basis** — the same neutral,
+local bin re-weighting that runs everywhere, with **no axis that privileges
+information-integration capacity, sociality, or manipulator capability as a selection target**. Those
+emergent-trait corners of the basis are reachable like any other, and on a **rare** world this neutral
+selection happens to land a slot in the mind-bearing corner as **one outcome among many** — never
+because the dynamics steer toward it. The rarity is not a teleological narrowing but **falls out of the
+gate-and-hazard product**: complexity, oxidant, isolation, and the soft mind-emergence hazard
+multiplied together, exactly as abiogenesis is a soft hazard, so the mind-bearing corner is occupied on
+only a thin fraction of worlds without any pull making it the goal. None of these is a single required spine: where the world allows alternatives —
 multiple per-cell energy-source menus, several qualifying chemistries in distinct cell bands, more
 than one route to complexity or to a focal lineage — they stand as **parallel OR-paths**, redundant
 routes any one of which advances the world, rather than one fragile AND-chain whose every link must
@@ -1366,8 +1410,10 @@ interspecific interference drops, together with an **effective near-term surplus
 producers recover ahead of the higher trophic levels, and the surviving lineages' trait-frequencies
 **diverge to refill the vacated niches**. This
 boom-after-bust, expressed entirely at the trait-frequency and per-cell-density level, is a
-primary accelerant of the long biography and of the slow narrowing toward a focal species —
-contingent, as always, on survivors existing at all.
+primary accelerant of the long biography — reshuffling which corners of the trait basis get explored,
+without steering the exploration toward any particular one — and so it widens the diffusion that may,
+on a rare world, happen to reach the mind-bearing corner, contingent, as always, on survivors existing
+at all.
 
 ## Senses and minds
 
