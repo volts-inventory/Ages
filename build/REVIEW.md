@@ -359,3 +359,29 @@ observation through the public API (committed nutrient + Event::Beat label). Oth
 - **NIT** reorder/contrast use draw_u64 directly (RNG-address level) not through step_with — fine (the
   kernel makes one draw per address per step; engine-level reorder is covered by the end-to-end test).
 Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-RNG-INDEP accepted.** M1 now 13/18 done.
+
+## M1 / Wave 7b — P0-EDGE (`ages-edge`) [the sole I/O crate]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 18 tests ✓.
+Critic (fresh, EX-REC/EX-SEC/EX-NUM) ran throwaway probes (run-twice byte-diff, panicking kernel,
+mid-stream failing writer, header-fail) — ALL clean:
+- Byte-stream determinism: DTOs are declaration-order structs + an internally-tagged enum (no
+  HashMap/Map); ryu float formatting stable per build; run-twice byte-identical; live-sink vs
+  on-disk-sink is genuinely ONE projection path (no dual-write).
+- Panic/abort net (NF-7): every exit writes a terminal line + best-effort flush — Ok→RunEnd,
+  Err→RunAborted(mapped), panic→catch_unwind→PanicUnwind, join-error→Panicked; nothing propagates
+  past the edge (probe-confirmed).
+- FP-owning thread (AC-P0-05): enter_kernel_fp_env() is the thread's FIRST act, guard held the whole
+  run; SPSC sync_channel FIFO → in-order delivery.
+- Backpressure/deadlock: failing-writer probe returns BrokenPipe with NO hang (dropping rx unblocks
+  the kernel send → EmitClosed value).
+- serde boundary (D-003): serde/serde_json ONLY in crates/edge; cargo tree --edges normal for
+  world/record/numerics/engine all serde-free.
+Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT(a)** abort_cause_of duplicated in edge vs ages_record (drift risk) → **DISMISSED**: both are
+  3-arm EXHAUSTIVE no-wildcard matches over the frozen StepError set, so adding a variant breaks BOTH
+  at COMPILE time — drift is compile-caught, not silent. (record is already an edge dep; reuse is a
+  possible future tidy, not required.)
+- **NIT(b)** JoinHandle detached (not joined) on a write-error path → **DISMISSED** (harmless; dropping
+  rx unblocks the kernel and the caller already receives the io::Error; critic-confirmed no hang).
+Round outcome: **CLEAN — ACCEPT** (NITs dismissed-with-rationale per D-009) → **P0-EDGE accepted.**
+M1 now 14/18 done.

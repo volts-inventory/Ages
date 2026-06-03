@@ -418,7 +418,7 @@
         "AC-P0-05"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "P0-CLI",
