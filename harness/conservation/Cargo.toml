@@ -13,3 +13,7 @@ workspace = true
 ages-conserve = { path = "../../crates/conserve" }
 ages-world = { path = "../../crates/world" }
 ages-engine = { path = "../../crates/engine" }
+ages-engines = { path = "../../crates/engines" }
+ages-schedule = { path = "../../crates/schedule" }
+ages-numerics = { path = "../../crates/numerics" }
+ages-constants = { path = "../../crates/constants" }

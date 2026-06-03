@@ -9,11 +9,22 @@ publish = false
 [lints]
 workspace = true
 
-# The ONLY crate that does I/O (ARCHITECTURE §7). NDJSON serialization (serde_json) and
-# the dedicated FP-owning kernel thread land here at implementation; the P0 skeleton is
-# std-only with no I/O logic, so no external dep is pulled yet (DECISIONS D-003: deps
-# enter only at the layer that needs them, with justification).
+# The ONLY crate that does I/O (ARCHITECTURE §7). This is the documented home of the first
+# edge-level external dep: `serde_json` (DECISIONS D-003 — deps enter only at the layer that
+# needs them, with justification). `serde` (derive) is used for the edge-local serializable
+# DTOs ONLY; serde is deliberately kept OUT of the kernel crates (ages-world/-record), which
+# stay serde-free — the single projection fn (Header/Event -> DTO) is the documented seam.
+# ages-numerics is pulled in for the dedicated FP-owning kernel thread's `enter_kernel_fp_env`.
 [dependencies]
 ages-world = { path = "../world" }
 ages-record = { path = "../record" }
 ages-engine = { path = "../engine" }
+ages-numerics = { path = "../numerics" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Test-only: the canonical `ConstantsTable` to build a real `Header` for the run/NDJSON tests. This
+# is a `dev-dependencies` entry ONLY — it does NOT enter the edge's runtime dep surface (the CLI
+# builds the Header and hands it in), and it keeps serde OUT of the kernel crates regardless.
+[dev-dependencies]
+ages-constants = { path = "../constants" }
