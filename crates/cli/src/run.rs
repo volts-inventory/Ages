@@ -11,8 +11,8 @@ use std::io::{self, BufWriter, Write};
 
 use ages_constants::ConstantsTable;
 use ages_edge::{run_to_writer, EventSink, FeedWriter};
-use ages_engine::step_with;
-use ages_engines::engine_set_from_header;
+use ages_engine::{step_with, RunCtx};
+use ages_engines::engine_set;
 use ages_record::{CommittedTransition, EmissionContext, StepSignals};
 use ages_schedule::{classify, plan_step, EpochClass};
 use ages_world::{Event, Header, RenderState, SchemaError, StepError, WorldState};
@@ -119,7 +119,7 @@ fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepErr
     // be a VALUE (NF-7), never a panic — surface it as an internal-abort `StepError::Schema` (the
     // edge maps it to the `PanicUnwind` "unexpected internal abort" terminal). The carried version is
     // the header's own schema version (the closest schema datum to the failed construction).
-    let engines = engine_set_from_header(header).map_err(|_e| {
+    let engines = engine_set().map_err(|_e| {
         StepError::Schema(SchemaError::UnsupportedHeaderSchema {
             found: header.header_schema_version,
         })
@@ -137,8 +137,11 @@ fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepErr
         let next_epoch = classify(&world, epoch, constants);
         // 2. plan the macro-step under that epoch.
         let schedule = plan_step(&world, next_epoch, constants);
-        // 3. step the placeholder engine (a StepError aborts the run via the edge terminal).
-        let (next_world, events) = step_with(&world, &schedule, &engines)?;
+        // 3. step the placeholder engine (a StepError aborts the run via the edge terminal). The host
+        //    threads its run coordinate (seed/draw-schema from the Header + this committed macro tick)
+        //    so the engine makes time-addressed draws (D-014); the engine no longer holds the seed.
+        let run = RunCtx::from_header(header, macro_tick);
+        let (next_world, events) = step_with(&world, &schedule, &engines, run)?;
         // 4. extract the engine-emitted beats into the per-step signals (in emit order).
         let beats = events
             .iter()

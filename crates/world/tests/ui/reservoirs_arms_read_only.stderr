@@ -1,0 +1,5 @@
+error[E0594]: cannot assign to data in a `&` reference
+  --> tests/ui/reservoirs_arms_read_only.rs:11:9
+   |
+11 |         arms.arms(ages_world::NUTRIENT_INVARIANT)[0] = arms.arms(ages_world::NUTRIENT_INVARIANT)[1];
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ cannot assign
