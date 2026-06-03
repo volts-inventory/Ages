@@ -138,3 +138,13 @@ hysteresis (verified) + the explicit `boundary_dt` ceiling (known boundary lands
 corrected. (2) exact positivity landing = tracked follow-up: surface `current`+`rate` from conserve's
 `WouldGoNegative` so plan_step lands `dt=current/|rate|` exactly (currently shrinks safely by halving).
 Both P1-class; neither fails a P0 AC.
+
+## D-013 — Phase-boundary PR + merge protocol (user directive, 2026-06-03)
+**Q:** When does the branch get integrated to the default branch?
+**R (user-directed):** At the END of each PHASE (P0 EXIT, then P1 EXIT, … P5 EXIT), the orchestrator
+**creates a PR** from the working branch (`claude/expert-agents-code-review-wyT5F`) to the repo's default
+branch **and MERGES it**. This is explicit, durable authorization to open AND merge PRs at phase
+boundaries (it overrides the session default of "no PR unless asked"). A phase is EXITed only after its
+milestone-completion gates pass (all tasks accepted, mutation/coverage bars met, runtime smoke green,
+audit loop clean) — never merge a phase that has not passed its gates (D-001 honest scope). After merge,
+continue the next phase on the same (or a fresh per-phase) branch.
