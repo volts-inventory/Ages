@@ -210,7 +210,7 @@
         "AC-P0-05"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P0-CONSERVE",
