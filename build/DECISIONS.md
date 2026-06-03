@@ -75,3 +75,18 @@ fixed-point migration is **localized to the numerics layer** (§1.1), and §4.2/
 recommendation stands as that documented exactness upgrade. The **Architect** may adopt an exact
 integer/fixed-point accumulator for a *specific* reservoir where it is cleanly representable (closure
 then an equality), recording it in ARCHITECTURE.md interface contracts. Not irreversible → no panel.
+
+## D-009 — Critic-loop efficiency rule for MINOR/NIT-only rounds (orchestrator)
+**Q:** Must every round, even one whose fresh critic returns only MINOR/NIT findings on already-
+gate-green code, spin a full fresh re-review round after the trivial fix?
+**R:** No. When a fresh critic's round contains **no BLOCKER/MAJOR** findings, the orchestrator
+resolves the MINOR/NIT items **inline** (trivial mechanical edits to the already-reviewed code +
+state files — not new feature logic), **re-runs the deterministic objective gates** (build, clippy
+-D warnings, fmt, tests+coverage) as the safety net, and records the findings+resolutions in
+REVIEW.md. The round is then CLEAN. A **fresh re-review round with new critics is REQUIRED** whenever
+a round contains a BLOCKER/MAJOR finding or a non-trivial/logic-bearing fix (those go to a fresh
+fixer/Debugger and a new critic round, per the Critic Loop). This preserves fresh-eyes review where
+it matters (substantive defects) without ceremony on polish, keeping the 18-task P0 loop tractable.
+Rationale: the objective gates (100%-covered determinism/conservation tests) are a strong automated
+backstop for trivial edits; fresh-eyes value is in catching the *pattern/substantive* defect, which
+the first critic already did.
