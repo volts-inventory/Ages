@@ -8,7 +8,7 @@
       "id": "M1",
       "phase": "P0",
       "title": "Determinism substrate",
-      "status": "open",
+      "status": "done",
       "description": "Coordinate RNG, canonical reductions + accumulator + FP-env, equal-area grid, conservation (Stock + single transfer + assert_closure + admissibility), world Header/WorldState/Event/StepError, multi-rate scheduler, engine host + placeholder paired-flux engine, record value + classifier, NDJSON edge, CLI run/reproduce, and the P0 verification harnesses. Gates the P0 sub-smoke (AC-P0-01..07).",
       "acceptance_criteria": [
         "AC-P0-01",
