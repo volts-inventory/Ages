@@ -2589,21 +2589,29 @@ above), and the bounded notable-figures cast — so that seeking to a keyframe r
 map but the science, relations, biosphere, and cultural state of that moment.
 Anything finer than this aggregate state is never required, since no telling renders below it. A
 keyframe is **sufficient for re-render only, never a reproduce restart point**: it deliberately
-**excludes scheduler state** — the leaky-accumulator and hazard-integral values, the
-pending discrete-event times, the macro/sub-step indices, and the epoch-scheduler stepping state that
-drives the *next* step — so it cannot seed a re-run. (The **committed epoch class** it does carry is a
-render-only label over committed state, not scheduler state: it names the age the snapshot already is
-in, and a reproduce run reconstructs it by re-deriving it from the committed state it reaches, never by
-reading it back as a restart input.) **Reproduce
+**excludes scheduler state** — the pending discrete-event times, the macro/sub-step indices, the
+epoch-scheduler stepping state, the hazard-**integral** values, and any accumulator state whose
+**role is to drive the *next* step's timing/onset** (the scheduler's pending-integration cursor) — so
+it cannot seed a re-run. The discriminator is **not** "is it a leaky accumulator" but the same axis
+already drawn for the committed epoch class: **"drives the next step" is excluded; "committed
+render-state the snapshot already IS" is carried**. Accordingly, the **committed value** of a leaky
+accumulator that is itself committed render-state — the standing-relations stance, the per-civilization
+surplus reserve, the worldview / dogmatism levels — **IS carried** by the keyframe, exactly as the
+committed epoch class is: each is a **pure function of committed state** read by tellings, not a restart
+input. What stays excluded is only the scheduler's pending-integration state proper (pending event
+times, step indices, the hazard-integration cursor), never every leaky accumulator. (The **committed
+epoch class** it does carry is, likewise, a render-only label over committed state, not scheduler
+state: it names the age the snapshot already is in, and a reproduce run reconstructs it by re-deriving
+it from the committed state it reaches, never by reading it back as a restart input.) **Reproduce
 always runs from the header**, never from a keyframe; any future reproduce-from-keyframe capability
 would need a **separate, versioned checkpoint format carrying the full scheduler state**, distinct
-from this re-render keyframe. Excluding those accumulators from the keyframe is **safe precisely
-because reproduce re-runs from the header**: the leaky-accumulator and hazard-integral values are
-**reconstructed deterministically** by replaying from the seed and constants, and **no accumulator
-carries durable cross-keyframe state** that a from-header re-run would reconstruct differently — every
-such value is a pure function of the committed trajectory the re-run reproduces — which is exactly why
-a future reproduce-from-keyframe restart is correctly flagged as needing the separate checkpoint
-format above rather than this re-render keyframe.
+from this re-render keyframe. Excluding the scheduler's pending-integration state from the keyframe is
+**safe precisely because reproduce re-runs from the header**: the hazard-integral and pending-onset
+values are **reconstructed deterministically** by replaying from the seed and constants, and **no such
+scheduler accumulator carries durable cross-keyframe state** that a from-header re-run would
+reconstruct differently — every such value is a pure function of the committed trajectory the re-run
+reproduces — which is exactly why a future reproduce-from-keyframe restart is correctly flagged as
+needing the separate checkpoint format above rather than this re-render keyframe.
 
 Finally, the simulation's progress and the record it writes are **independent of any live display's
 pacing**, and the two output channels carry **distinct flow-control disciplines** precisely because
