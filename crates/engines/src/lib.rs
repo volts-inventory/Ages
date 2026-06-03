@@ -1,7 +1,21 @@
 //! `ages-engines` — engine implementations (placeholder in P0; Star..Knowledge in P1+).
 //!
 //! One module per engine, collision-managed per-engine (ARCHITECTURE §2). Engines depend
-//! only DOWNWARD on foundations + the host (§7 DAG). Impls are left to the P0/P1
-//! implementers; this file is an intentionally empty, documented stub.
+//! only DOWNWARD on foundations + the host (§7 DAG).
+//!
+//! # P0: the placeholder engine
+//!
+//! [`PlaceholderEngine`] is the single P0 engine (BACKLOG P0-ENGINE-PLACEHOLDER, AC-P0-02). It
+//! exercises the substrate end-to-end: it draws via the coordinate RNG ([`DrawAddr`]), moves ONE
+//! paired flux through the [`Reservoirs`] handle (so it conserves by construction), and emits one
+//! [`Event::Beat`] per committed transition. It NEVER panics — every failure is a returned value or a
+//! total no-op (NF-7).
+//!
+//! It is the engine the P0 sub-smoke runs twice for byte-identity (AC-P0-01) + conservation closure
+//! (AC-P0-02), and the engine the RNG-independence harness (AC-P0-04) perturbs.
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
+
+mod placeholder;
+
+pub use placeholder::{engine_set, engine_set_from_header, PlaceholderEngine};
