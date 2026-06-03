@@ -620,6 +620,12 @@ impl Reservoirs {
     /// re-derived from arm states (re-derivation would break bit-identity through `canonical_sum`
     /// ordering). Total / no-panic: a non-finite `amount` is ignored (the commit refuses non-finite).
     pub fn accrue_deferred(&mut self, inv: Invariant, from: usize, to: usize, amount: f64) {
+        // Match the documented contract: a non-finite amount is IGNORED here (a no-op), so a NaN/∞
+        // cannot poison the accumulator and fail a LATER legitimate commit. (A non-finite move is also
+        // refused at commit time by `transfer`, but filtering at accrual keeps the stored scalar clean.)
+        if !amount.is_finite() {
+            return;
+        }
         if let Some(e) = self
             .deferred
             .iter_mut()

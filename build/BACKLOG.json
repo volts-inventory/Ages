@@ -610,7 +610,7 @@
         "AC-P1-02"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "done",
       "notes": "Single-owner crate set (collision hazard: engine trait + world schema + schedule). FROZEN contract text in ARCHITECTURE \u00a74.1. D-014 (StepCtx), D-015 (registry), D-016 (classifier fields), D-017 (floor-conflict), D-018 (no new Invariant; arm-ownership map). OQ-P1-A (carry absolute t?) and OQ-P1-B (Geology dual-tier engine-ID) must be resolved here or escalated before Wave 2."
     },
     {
