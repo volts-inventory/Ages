@@ -42,8 +42,8 @@ pub use header::{
     build_platform_fp, EngineOrder, GridParams, Header, ScheduleParams, HEADER_SCHEMA_VERSION,
 };
 pub use state::{
-    CellTransferError, ClimateMode, FigureSlot, FigureState, LineageSlot, PopTransferError,
-    Reservoirs, TectonicMode, WorldState, ANGMOM_ARM_COMPANION, ANGMOM_ARM_COUNT,
+    CellTransferError, ClimateMode, DynamoState, FigureSlot, FigureState, LineageSlot,
+    PopTransferError, Reservoirs, TectonicMode, WorldState, ANGMOM_ARM_COMPANION, ANGMOM_ARM_COUNT,
     ANGMOM_ARM_ORBITAL, ANGMOM_ARM_SPIN, ENERGY_ARM_COUNT, ENERGY_ARM_INTERIOR_THERMAL,
     ENERGY_ARM_ORBITAL, ENERGY_ARM_RADIOGENIC, ENERGY_ARM_SPIN, FIGURE_CAP, H, K,
     MAX_DERIVED_CHANNELS, MAX_EDGES, NUTRIENT_INVARIANT, N_BINS,

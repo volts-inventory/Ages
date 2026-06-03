@@ -109,6 +109,20 @@ pub enum TectonicMode {
     Episodic,
 }
 
+/// The committed planetary dynamo state (Interior engine, P1). A render-determining committed scalar
+/// (the magnetic-dynamo on/off order parameter — a dynamo shields the surface; its loss is a
+/// habitability transition the Interior emits a [`crate::Diagnostic`] on). FROZEN variant set; the
+/// Interior engine writes it in Wave 1 (P0 / genesis default = [`DynamoState::Off`], the cold-start
+/// baseline — a genesis-zero interior has no convecting dynamo until heat builds).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum DynamoState {
+    /// No active core dynamo (the genesis cold-start baseline / a dead, frozen-out core).
+    #[default]
+    Off,
+    /// An active, convecting core dynamo (a protective magnetic field).
+    On,
+}
+
 /// The committed climate mode (Climate engine, P1; AC-P1-03 runaway/snowball). A render-determining
 /// committed scalar a keyframe carries (D-016). FROZEN variant set; the Climate engine writes it in
 /// Wave 2 (P0 / genesis default = [`ClimateMode::Temperate`], the baseline).
@@ -150,6 +164,10 @@ pub struct WorldState {
     /// Committed climate mode (Climate engine, AC-P1-03 runaway/snowball). Genesis default
     /// [`ClimateMode::Temperate`]. Render-determining (keyframe-carried).
     pub climate_mode: ClimateMode,
+    /// Committed planetary dynamo state (Interior engine, P1). Genesis default [`DynamoState::Off`]
+    /// (a genesis-zero, cold-start interior has no convecting dynamo). Render-determining. A NON-conserved
+    /// scalar order parameter (freely engine-writable — it holds no conserved quantity).
+    pub dynamo_state: DynamoState,
 
     // --- Per-cell SoA: one array per scalar field, len == n_cells, stable cell index. ---
     // PROVISIONAL field set (grows per engine in P1+, single-owner). P0 carries the minimum.
@@ -164,6 +182,12 @@ pub struct WorldState {
     pub orbital_phase: Vec<f64>,
     /// Per-cell surface temperature (Climate engine, P1). Plain `f64` scalar field.
     pub surface_temp: Vec<f64>,
+    /// Per-cell interior heat flux (Interior engine, P1; ARCHITECTURE §4.2 owned `SoA` field). The
+    /// committed surface heat flow (radiogenic + primordial + tidal − loss, qualitative / bounded /
+    /// rational-only — NO transcendental, for FP-determinism). A NON-conserved diagnostic scalar
+    /// (Climate reads it as a forcing). Plain `f64` field; genesis default `0.0`; the Interior engine
+    /// writes it (Wave 1).
+    pub heat_flux: Vec<f64>,
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
@@ -229,6 +253,38 @@ pub struct WorldState {
     pub knowledge: Vec<KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>>,
     /// The single global hard-capped notable-figures cast (ceiling = array bound `FIGURE_CAP`).
     pub figures: FixedCap<FigureSlot, FIGURE_CAP>,
+
+    /// The PERSISTED deferred cross-tier commit ledger (D-019, AC-MR-0d). A deterministic `Vec` of
+    /// pending paired-`(from → to)` accruals, one per `(inv, from, to)` triple, that SURVIVES across
+    /// the macro-step's tier firings — accrued by the STAGING engine (e.g. Star, in its own
+    /// [`WorldState::with_reservoirs`] scope) and COMMITTED by the CONSUMING engine (e.g. Interior, in
+    /// a SEPARATE later scope) with the stored `f64` transferred VERBATIM (one binding, both legs →
+    /// bit-identical, AC-MR-0d).
+    ///
+    /// # Why it lives on committed `WorldState` (D-019)
+    ///
+    /// Before D-019 the ledger was a SCOPE-LOCAL field of [`Reservoirs`], built fresh in every
+    /// [`WorldState::with_reservoirs`] firing and DROPPED when that scope ended — so a staged amount
+    /// did NOT survive between the staging engine's firing and the consuming engine's firing (the
+    /// AC-MR-0d cross-rate seam was not end-to-end). Persisting it as a committed `WorldState` field
+    /// fixes that: the host's read-old/write-new clone carries it forward (`next = committed.clone()`),
+    /// and [`WorldState::with_reservoirs`] LENDS it to the handle for the firing and writes the
+    /// (possibly-grown / possibly-drained) ledger back on reattach.
+    ///
+    /// # D-011 preserved
+    ///
+    /// This field is **PRIVATE to this module** with a PRIVATE entry type ([`DeferredEntry`]). There is
+    /// NO `pub` mutator that forges quantity: the only write routes are
+    /// [`Reservoirs::accrue_deferred`] (records an integrated `f64` — moves NO quantity) and
+    /// [`Reservoirs::commit_deferred`] (the paired `transfer` — the sole quantity-moving route),
+    /// reachable solely inside [`WorldState::with_reservoirs`]. Genesis-defaulted EMPTY in
+    /// [`WorldState::with_dims`] so accepted byte-identity tests stay unchanged.
+    ///
+    /// # Determinism
+    ///
+    /// A `Vec` (NOT a `HashMap`) so iteration / commit order is canonical (insertion order, scanned
+    /// linearly), preserving per-build bit-determinism.
+    deferred: Vec<DeferredEntry>,
 }
 
 impl WorldState {
@@ -270,10 +326,14 @@ impl WorldState {
             catastrophe_open: false,
             tectonic_mode: TectonicMode::Stagnant,
             climate_mode: ClimateMode::Temperate,
+            // D-016 / Interior (Wave 1): the dynamo is OFF at genesis (a cold-start interior). The
+            // Interior engine writes it; this baseline keeps accepted byte-identity tests unchanged.
+            dynamo_state: DynamoState::Off,
             insolation: vec![0.0; n_cells],
             spectrum_xuv: vec![0.0; n_cells],
             orbital_phase: vec![0.0; n_cells],
             surface_temp: vec![0.0; n_cells],
+            heat_flux: vec![0.0; n_cells],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -286,6 +346,9 @@ impl WorldState {
             biosphere: vec![CellArena::filled(lineage_proto); n_cells],
             knowledge: vec![KnowledgeArena::empty(); knowledge_len],
             figures: FixedCap::filled(FigureSlot::Empty),
+            // D-019: the persisted deferred cross-tier commit ledger starts EMPTY at genesis, so the
+            // accepted P0/P1 byte-identity tests stay unchanged (no genesis-staged amount).
+            deferred: Vec::new(),
         }
     }
 
@@ -428,7 +491,12 @@ impl WorldState {
                     cells: std::mem::take(&mut self.angular_momentum_arms),
                 },
             ],
-            deferred: Vec::new(),
+            // D-019: LEND the world's PERSISTED deferred ledger to the handle for this firing (detach
+            // it the SAME allocation-free `mem::take` way as the arm arrays). The handle accrues into /
+            // reads / commits / drains it; the (possibly-updated) ledger is written back below, so a
+            // staged amount SURVIVES to a later separate firing within the macro step. NOT rebuilt
+            // empty per firing (that was the D-019 bug).
+            deferred: std::mem::take(&mut self.deferred),
             n_cells: self.n_cells,
         };
         let out = f(self, &mut reservoirs);
@@ -464,6 +532,11 @@ impl WorldState {
         self.nutrient = nutrient_cells;
         self.energy_arms = energy_cells;
         self.angular_momentum_arms = angmom_cells;
+        // D-019: write the (possibly-grown by accrue / possibly-drained by commit) deferred ledger
+        // back into the committed world so it PERSISTS to the next tier firing. On the host's
+        // read-old/write-new path `next = committed.clone()` then carries it forward to the consuming
+        // engine's separate `with_reservoirs` scope.
+        self.deferred = reservoirs.deferred;
         out
     }
 
@@ -647,6 +720,11 @@ struct ArmEntry {
 /// integrated `f64` amount for a paired `(from → to)` move within `inv`; the slow tier COMMITS it as
 /// a paired transfer using this EXACT stored `f64` binding VERBATIM (never re-derived from arm
 /// states). PRIVATE — built and grown only through [`Reservoirs::accrue_deferred`].
+///
+/// Derives `Clone`/`PartialEq`/`Debug` so it can live on the (Clone/PartialEq/Debug) [`WorldState`]
+/// as the PERSISTED ledger (D-019): the host's read-old/write-new `next = committed.clone()` carries
+/// it forward across tier firings, and `WorldState`'s structural equality covers it.
+#[derive(Clone, PartialEq, Debug)]
 struct DeferredEntry {
     inv: Invariant,
     from: usize,
@@ -679,8 +757,12 @@ pub struct Reservoirs {
     /// write is the paired [`Reservoirs::transfer_arm`]; there is no public constructor or index-
     /// assign route. Kept in a deterministic insertion order (P0: nutrient/Phosphorus only).
     arms: Vec<ArmEntry>,
-    /// Pending cross-tier deferred accumulators (AC-MR-0d). PRIVATE — grown via
-    /// [`Reservoirs::accrue_deferred`], drained by [`Reservoirs::commit_deferred`].
+    /// Pending cross-tier deferred accumulators (AC-MR-0d / D-019). PRIVATE — grown via
+    /// [`Reservoirs::accrue_deferred`], drained by [`Reservoirs::commit_deferred`]. This is LENT from
+    /// the committed [`WorldState::deferred`] ledger for the duration of the firing (detached via
+    /// `mem::take` and written back on reattach by [`WorldState::with_reservoirs`]), so an accrual
+    /// PERSISTS across tier firings within one macro step (the D-019 fix — it is NO LONGER rebuilt
+    /// empty per firing).
     deferred: Vec<DeferredEntry>,
     /// The committed cell count (`== WorldState::n_cells` of the lending world).
     n_cells: usize,
@@ -1279,6 +1361,76 @@ mod tests {
             let after: f64 = arms.arms(NUTRIENT_INVARIANT).iter().map(Stock::value).sum();
             assert_eq!(before, after);
             assert!(arms.deferred_amount(NUTRIENT_INVARIANT, 0, 2).is_none());
+        });
+    }
+
+    #[test]
+    fn d019_deferred_ledger_persists_across_separate_with_reservoirs_scopes() {
+        // D-019 (the substrate fix): a deferred accrual made in ONE `with_reservoirs` scope SURVIVES
+        // into a SEPARATE later scope on the SAME committed `WorldState` (the ledger lives on
+        // `WorldState`, not scope-local in `Reservoirs`). This is the world-layer proof that Star's
+        // staged forcing reaches Interior; the end-to-end `step_with` proof lives in `interior.rs`.
+        let mut ws = WorldState::with_dims(3, 0);
+
+        // FIRING 1 (the "staging" scope): accrue a deferred Energy orbital→interior-thermal amount,
+        // then the scope ENDS (the handle is dropped). Pre-D-019 this dropped the accrual.
+        ws.with_reservoirs(|_next, arms| {
+            arms.accrue_deferred(
+                Invariant::Energy,
+                ENERGY_ARM_ORBITAL,
+                ENERGY_ARM_INTERIOR_THERMAL,
+                0.1 + 0.2,
+            );
+        });
+
+        // FIRING 2 (a SEPARATE "consuming" scope): the staged amount is STILL pending (it persisted on
+        // the committed world), is exactly the stored f64, and commits VERBATIM as a paired transfer.
+        ws.with_reservoirs(|_next, arms| {
+            let stored = arms
+                .deferred_amount(
+                    Invariant::Energy,
+                    ENERGY_ARM_ORBITAL,
+                    ENERGY_ARM_INTERIOR_THERMAL,
+                )
+                .expect("the staged amount survived to the separate consuming scope (D-019)");
+            assert_eq!(
+                stored.to_bits(),
+                (0.1_f64 + 0.2_f64).to_bits(),
+                "the persisted amount is the stored f64 VERBATIM"
+            );
+            let before: f64 = arms.arms(Invariant::Energy).iter().map(Stock::value).sum();
+            arms.commit_deferred(Invariant::Energy)
+                .expect("commit is a paired transfer");
+            // Bit-identical credit into interior-thermal; debit out of orbital; global sum unchanged.
+            assert_eq!(
+                arms.arms(Invariant::Energy)[ENERGY_ARM_INTERIOR_THERMAL]
+                    .value()
+                    .to_bits(),
+                stored.to_bits(),
+                "committed credit == stored f64 bit-identically (AC-MR-0d)"
+            );
+            let after: f64 = arms.arms(Invariant::Energy).iter().map(Stock::value).sum();
+            assert_eq!(before, after, "paired => Energy sum conserved");
+            // Drained: a THIRD scope sees nothing pending (commit-once semantics).
+            assert!(arms
+                .deferred_amount(
+                    Invariant::Energy,
+                    ENERGY_ARM_ORBITAL,
+                    ENERGY_ARM_INTERIOR_THERMAL,
+                )
+                .is_none());
+        });
+
+        // The committed world's ledger is now empty (the entry was drained), and Energy still sums to
+        // the genesis zero (the move was paired).
+        ws.with_reservoirs(|_next, arms| {
+            assert!(arms
+                .deferred_amount(
+                    Invariant::Energy,
+                    ENERGY_ARM_ORBITAL,
+                    ENERGY_ARM_INTERIOR_THERMAL,
+                )
+                .is_none());
         });
     }
 
