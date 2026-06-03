@@ -1828,7 +1828,27 @@ permanent lock-in *would* be an attractor. The resolution therefore adds a guard
 entertainment floor for a rotating minimum quota**: each step a **bounded number of the
 highest-structured-variation candidates currently below the floor are force-entertained** — tested but
 down-weighted — on a deterministic rotation across the below-floor set, so a **suppressed-but-real
-relation-class can accrue genuine anomaly pressure against the very worldview that suppresses it**.
+relation-class can accrue genuine anomaly pressure against the very worldview that suppresses it**. The
+down-weight applies to the force-entertained candidate's **selection weight only** — so it cannot be
+prematurely promoted to consensus on the strength of a quota slot — and **never to the anomaly pressure
+it contributes against the incumbent**: that pressure is measured at **full strength**, undamped by the
+floor. Otherwise a dogmatic-enough floor would scale the force-entertained candidate's pressure to
+negligibility and re-open a merely softened blind spot, leaving the quota anti-lock-in in name only.
+The "deterministic rotation" is bound to the candidate set's **content-key total order** to stay
+reproducible under churn: the rotation iterates the below-floor set in **content-key order using the
+same tie-break** (structured-variation ties resolve on content key, exactly as score ties do above), and
+the **rotation cursor is a content-key position, never an array index**. Because the cursor advances over
+content keys rather than slots, **readmission and eviction churn in the below-floor set cannot perturb the
+rotation** — a candidate dropping below or rising above the floor between steps shifts which keys are
+present but never which key the cursor resumes from — closing the most likely determinism-regression
+hiding spot.
+This quota does **not** make the loop perpetually live: force-entertainment **also terminates** once
+the rotation has **cycled the entire below-floor set with no candidate accruing anomaly pressure**.
+That exhaustion-without-pressure is **part of the gate-saturation fixed-point condition itself** — the
+fixed point requires the above-floor set resolved *and* the below-floor set rotated to exhaustion
+without fresh pressure — so a force-entertained candidate that finds nothing cannot keep an otherwise
+saturated loop accruing work forever; only a candidate that *does* mount pressure reopens the loop, and
+that is exactly the "fresh anomaly" the fixed point already excludes from idleness.
 With this quota in place, anti-stall holds for every active loop and **permanent dogmatic lock-in is
 not an attractor, blind-spot classes included**. (The alternative,
 scoping anti-stall to a dogmatism ceiling and admitting permanent stall as an intended outcome, is
@@ -1886,12 +1906,19 @@ a **race**: accumulating **anomaly pressure** — read against the consensus —
 plus the worldview floor**. Anomaly pressure runs in **two distinct channels, not one graded scalar
 under two names**. The first is **graded residual pressure**: observations the consensus predicts
 poorly, the same predictive-fit residual the candidate score reads with opposite sign, accumulating
-slowly. The second is a **hard-violation counter**: it fires whenever a gated observation lands inside
-a region the **held form's prohibition semantics declared impossible** (see above). The two are not
+slowly. The second is a **hard-violation counter**: it **accumulates** a count of gated observations
+that land inside a region the **held form's prohibition semantics declared impossible** (see above),
+each counted only when it exceeds the **gate noise floor**. The two are not
 interchangeable — a residual is a rival merely out-fitting the incumbent (Bayesian out-bidding, a fit
 race), whereas a hard violation is the held form being **caught making a claim the world contradicts**.
-A **single hard violation above the gate's own noise floor can force retirement-to-falsified of a node
-independent of whether any rival yet out-scores it** — producing a genuine **open problem**: a
+The firing rule is a **small accumulated count above the noise floor, not a single event**: a deterministic
+banded gate will occasionally emit a legitimate above-band observation from gate lag or sign artifacts,
+so a **lone gate artifact cannot retire an entrenched consensus**, but a **persistent contradiction —
+the count crossing its small threshold — can force retirement-to-falsified of a node
+independent of whether any rival yet out-scores it**. The **gate noise floor is a computed quantity**,
+not an adjective: it is **derived from the banded gate's own resolution** (the band width that fixes how
+finely that gate can place an observation), so what counts as "above noise" is fixed by the gate's
+discrimination rather than tuned by hand. This produces a genuine **open problem**: a
 consensus known to be wrong and not yet replaced, the held form retired while the search still carries
 no adequate successor. This is the channel by which the design's "being wrong, then self-correcting"
 claim is actually delivered, rather than collapsing into delayed confirmation of a better-fitting
@@ -1900,7 +1927,8 @@ experiment produces discriminating observations faster, but **passive natural-hi
 alone also mounts pressure** on a poorly-predicting consensus, just more slowly — so a lineage that
 cannot run experiments (manipulator-poor, hive, or diffuse) still accumulates the counter-force and
 is never structurally frozen into permanent dogma. A lightly entrenched belief under mounting
-residual anomalies is overturned by a better rival; a single hard violation can retire even a deeply
+residual anomalies is overturned by a better rival; a persistent hard violation — the accumulated count
+above the gate noise floor crossing its small threshold — can retire even a deeply
 entrenched belief outright; a deeply entrenched belief behind a high floor, absent either, can be
 carried for ages, or never fall at all. Entrenchment is not a one-way ratchet: beyond overturn it also carries a **slow
 deterministic decay**, and that decay is not a free constant but **anchored to the same observational
