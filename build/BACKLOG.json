@@ -289,7 +289,7 @@
         "AC-P0-03"
       ],
       "retries_remaining": 3,
-      "status": "in_progress",
+      "status": "done",
       "notes": "F3: add From<EpochClass> for world::CommittedEpochClass (exhaustive match, no wildcard)."
     },
     {
@@ -340,7 +340,7 @@
         "AC-P0-01"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "in_progress",
       "notes": "D-011 BLOCKING: encapsulate WorldState reservoir arrays; transfer-only access."
     },
     {

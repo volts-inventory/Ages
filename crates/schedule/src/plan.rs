@@ -177,9 +177,13 @@ fn admissibility_ceiling(candidate: f64, arms: &[f64], fluxes: &[Flux], floor: f
                 }
             }
             Admissibility::WouldGoNegative { projected, .. } => {
-                // projected = current + rate*dt < 0. Shrink toward the dt that lands the arm at 0.
-                // We do not know `current`/`rate` here, so shrink proportionally by how far over we
-                // are: scale by current/(current - projected) is unavailable, so halve (bounded).
+                // projected = current + rate*dt < 0. We CANNOT land the arm exactly on 0 here: the
+                // conserve `WouldGoNegative` predicate exposes only `projected`, not `current`/`rate`
+                // (so the exact landing dt = current/|rate| is not computable). We therefore shrink
+                // CONSERVATIVELY — halve and re-probe — which is safe (the arm lands strictly ABOVE 0,
+                // never overshoots negative) and terminating, but does NOT land exactly on the
+                // boundary the way the explicit `boundary_dt` ceiling does. Exact positivity landing
+                // is a tracked follow-up (D-012): surface `current`+`rate` from the conserve predicate.
                 let _ = projected;
                 dt *= 0.5;
             }
