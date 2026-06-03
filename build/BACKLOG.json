@@ -696,7 +696,7 @@
         "AC-P1-05"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "done",
       "notes": "HIGH RISK (P1-PLAN \u00a74): stiffest term + bifurcation. Land climate_mode + the rDt-ceiling Flux + coupling-CFL participation early."
     },
     {
