@@ -2081,7 +2081,15 @@ collapse** — the same compounding stresses (the named pressures above) over th
 (surplus reserve, cohesion and complexity, and belief-flexibility, as defined above) that drove the
 collapse, frozen at the collapse step. The **survivor fraction** is the **post-collapse per-cell
 population remaining in the vacated cell-set relative to its pre-collapse population**, read from
-the conserved Life population reservoir after the collapse has written its mortality terms. Both are
+the conserved Life population reservoir after the collapse has written its mortality terms. Because
+collapse has **no single sufficient cause**, the record does not write one: it writes the
+**ranked dominant-pressure vector** — the named pressures above (famine, war, stagnation, zealotry,
+plague, resource exhaustion, disaster) **ordered by their accumulated stress contribution at the
+collapse step**, with ties broken by the fixed pressure-enumeration order so the ranking is
+**deterministic** — so a telling can name the **dominant pressure(s)** that brought a civilization
+down without pretending to a singular cause. The collapse also carries the **final population** at
+the collapse step. Severity, survivor fraction, the ranked dominant-pressure vector, and final
+population are all
 deterministic functions of stated collapse-time state, and the knowledge-inheritance partition reads
 them rather than re-inventing any split (see Knowledge across the ages).
 
@@ -2382,7 +2390,9 @@ aggregate fact, with the single exception of the deliberately **bounded notable-
 How it's modeled). Concretely, the feed exposes:
 
 - the **once-per-run world and planet description** — including the planet's **moon count and the
-  gross characteristics** of its moons — and the **species description**, the static framing a
+  gross characteristics** of its moons, and the **planet-card scalars** a framing telling reports:
+  **rotation / day length, orbital period, obliquity / axial tilt, magnetosphere / dynamo state, and
+  the top atmospheric constituents** — and the **species description**, the static framing a
   telling sets the scene with;
 - the **per-cell aggregate map fields** a spatial view needs — surface phase and temperature, the
   **land-versus-ocean partition and coastline** the solvent budget's sea level sets, surface albedo,
@@ -2399,7 +2409,10 @@ How it's modeled). Concretely, the feed exposes:
   surplus reserve, life expectancy, founding year, population, claimed-cell count, and tool count** —
   exposed as the same group aggregates the civilization engine already owns, never recomputed and
   never per-individual;
-- the **significant timestamped events and beats** — civilization founding and collapse, contact,
+- the **significant timestamped events and beats** — civilization founding and collapse (the
+  **collapse beat carrying its severity, survivor fraction, final population, and the ranked
+  dominant-pressure vector** defined above, so a memorial can name the dominant pressure(s) rather
+  than a singular cause), contact,
   war and peace, the **standing-relations stance between civilization pairs and its significant
   changes** (a pair warming into a durable trade partnership, or cooling into rivalry — over which a
   telling lays the renderer-side rivalry / neutral / trade-partner / alliance and "trade route"
@@ -2448,7 +2461,13 @@ in, and a reproduce run reconstructs it by re-deriving it from the committed sta
 reading it back as a restart input.) **Reproduce
 always runs from the header**, never from a keyframe; any future reproduce-from-keyframe capability
 would need a **separate, versioned checkpoint format carrying the full scheduler state**, distinct
-from this re-render keyframe.
+from this re-render keyframe. Excluding those accumulators from the keyframe is **safe precisely
+because reproduce re-runs from the header**: the leaky-accumulator and hazard-integral values are
+**reconstructed deterministically** by replaying from the seed and constants, and **no accumulator
+carries durable cross-keyframe state** that a from-header re-run would reconstruct differently — every
+such value is a pure function of the committed trajectory the re-run reproduces — which is exactly why
+a future reproduce-from-keyframe restart is correctly flagged as needing the separate checkpoint
+format above rather than this re-render keyframe.
 
 Finally, the simulation's progress and the record it writes are **independent of any live display's
 pacing**, and the two output channels carry **distinct flow-control disciplines** precisely because

@@ -360,8 +360,13 @@ P-1  The planet card shall show: archetype + habitability badge; atmosphere +
      characteristics. The moon count (and any moon characteristics shown) are read
      from the core's once-per-run WORLD / PLANET description in the feed — the core
      promotes moons into that description — and are NOT assumed or invented by the
-     renderer (G-1); they share the source of day length / orbital period / axial
-     tilt and stay static for the run (P-3). When the world description carries no
+     renderer (G-1). The day length / orbital period / axial tilt, the magnetosphere
+     / dynamo state, and the top atmospheric constituents share that same source:
+     ALL planet-card scalars are read from the once-per-run world / planet
+     description the feed enumerates (the core carries rotation / day length, orbital
+     period, obliquity / axial tilt, magnetosphere / dynamo state, and top
+     atmospheric constituents there), never computed or invented renderer-side (G-1),
+     and stay static for the run (P-3). When the world description carries no
      moons, the card reads "moons: none" rather than omitting the field.
 P-2  The species card shall show: cognition topology + tier; primary sense +
      primary manipulation mode; lifespan + sociality tier + communication tier
@@ -433,7 +438,10 @@ S-5  When no civ exists yet, the sidebar shall show a "No civilizations yet"
 S-6  When the SELECTED civ (K-5) dies/collapses, the selection transition is
      defined for both live and replay: (a) the detail pane shows a one-beat
      read-only "‹civ› collapsed in ‹year›" memorial (founding/collapse years,
-     final population, cause) — never a live detail pane for a civ no longer in
+     final population, collapse SEVERITY, and the DOMINANT PRESSURE(S) — the
+     top-ranked named pressure(s) from the collapse beat's deterministically-ordered
+     ranked pressure vector, NOT a singular "cause," since the core writes no single
+     sufficient cause) — never a live detail pane for a civ no longer in
      the active set, and the trend arrow (S-1) and war status (S-3) read from the
      final committed state, not as live values; (b) on the next selection move, or
      after a bounded memorial interval — the memorial is shown until the next
@@ -632,7 +640,7 @@ K-12 KEYFRAME SEEK (replay mode only — C-15/N-3). When re-rendering a stored
      NO interpolation between keyframes and the sim is NEVER re-run (re-render
      only, N-3). Keyframe ordering for the status-line index/total follows FEED
      ORDER (the emit order the record stores), the same order used for the
-     non-monotonic-timestamp handling (D-4(b), T-L2 below), so the "k / N" status
+     non-monotonic-timestamp handling (D-4(b)), so the "k / N" status
      is well-defined even when timestamps are non-monotonic.
 K-12a KEYFRAME CADENCE SUFFICIENCY. The core's keyframe cadence (the record's
      keyframe index, C-15/D-2) is required to be dense enough that every NARRATED
@@ -852,7 +860,7 @@ N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
                W keyframes earlier — with a symmetric relative DEADBAND ±δ (δ a render
                constant): rising if the relative change > +δ, falling if < −δ, else
                steady. Fewer than W keyframes of history reads steady. The window is
-               in KEYFRAMES (feed order, K-12/T-L2), never wall-clock or display
+               in KEYFRAMES (feed order, K-12/D-4(b)), never wall-clock or display
                frames, so live and replay pick the same arrow at the same keyframe.
      This pins the one place N-10's prose-formatting carve-out could otherwise let
      deterministic narration (N-8) diverge: phrasing may differ, the numbers may
@@ -1001,15 +1009,21 @@ H-3  LIVE-ATTACH RESYNC. A live watcher NEED NOT have seen the stream from t0.
      file from BYTE 0 to ingest the leading header (D-2) plus the MOST RECENT
      keyframe at or before its current read position, then FOLLOWS the tail —
      keyframe-resync on attach, mirroring replay's keyframe index (K-12). (b)
-     IN-PROCESS (the bounded UI channel): the FIRST item delivered on ANY subscribe
-     is the header plus the LATEST keyframe, so a freshly-attached or re-attached
+     IN-PROCESS (the bounded UI channel): the FIRST items delivered on ANY subscribe
+     are the header, the LATEST keyframe, AND THEN THE EVENTS FROM THAT KEYFRAME
+     FORWARD TO THE LIVE CURSOR — the same "header + keyframe + events since" prefix
+     an out-of-process tailer (a) reconstructs — so a freshly-attached or re-attached
      consumer always starts from a complete reconstructable state, never from a
-     mid-event fragment. This in-process RESYNC PREFIX (header + latest keyframe
+     mid-event fragment, AND never misses the beats (e.g. a collapse beat or a
+     stance change) that fell between the latest keyframe and the next live event.
+     Replaying the gap forward — not the keyframe alone — is what keeps beat-driven
+     panes (the event log, stance-change history) CONSISTENT across the two attach
+     paths. This in-process RESYNC PREFIX (header + latest keyframe + events since,
      synthesized for a late subscriber) is a UI-CHANNEL SUBSCRIBER AFFORDANCE
      ONLY: it is NOT part of the `--out` byte stream and is OUTSIDE the H-2
      byte-identity scope, which covers the emit-order feed (the record in motion).
-     Either way the watcher resyncs to keyframe resolution and renders a complete
-     map immediately.
+     Either way the watcher resyncs to keyframe resolution plus the since-keyframe
+     beats and renders a complete map and a consistent log immediately.
 H-3a RECORD-WRITER BACKPRESSURE (distinct from the UI channel). The canonical
      record writer applies BACKPRESSURE to the kernel when its sink is slow — it
      NEVER drops and NEVER coalesces, because the record is LOSSLESS — and this is
