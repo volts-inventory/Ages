@@ -1291,17 +1291,20 @@ counterparty until it is EXHAUSTED, and partly returned by subduction on a
 mobile-lid world), with escape to space the only terminal sink, so **total redox in
 electron-equivalents across the atmospheric O2 stock (oxidant, +), the transient reduced-gas stock
 (reductant, −, including its biogenic-CH4 arm), the per-cell reduced-crust stock (reductant, −), the
-per-cell oxidized-mineral stock (0), and the standing- and buried-organic-carbon stocks (reductant, −,
-carbon held below its CO2 oxidation level) — is invariant on the global sum**. Biogenic O2 production is
-**not a one-sided credit**: photoautotrophy splits CO2 and solvent into a **conjugate redox pair** of
-equal electron-equivalents — reduced organic carbon (−) and free O2 (+) — produced together (net zero)
-and recombined by respiration (net zero). **Burial separates the pair spatially** — the reductant
-(organic carbon) sequestered to the crust, the oxidant (O2) left in the air — but the global signed sum
-is **unchanged**: atmospheric O2 accumulation is exactly **balanced by the growing buried-reduced-carbon
-pool** (and other buried reductants), so "the O2 arm rises" means O2 climbs relative to its pre-life
-level as a **redistribution** of the signed sum (oxidant to air, reductant to crust), never a net
-creation — which is why the oxygenation transition requires net burial to **outpace the O2 sinks**
-(oxidative weathering debiting O2 + reduced-crust, reduced-gas buffering), not a free oxidant source.
+per-cell oxidized-mineral stock (0), and the **buried**-organic-carbon stock (reductant, −, carbon
+sequestered below its CO2 oxidation level; standing organic carbon cycles **redox-neutral**, its
+fix/respire O2 washing) — is invariant on the global sum**. Biogenic O2 production is **not a one-sided
+credit**: photoautotrophy makes a **conjugate redox pair** — reduced organic carbon and free O2 in equal
+electron-equivalents — and respiration recombines them, so carbon that is fixed and then respired is a
+**wash** and its standing organic carbon is booked **redox-neutral** (no net O2 while it cycles). Only
+the **buried** fraction leaves a lasting pair: at burial the sequestered carbon is booked as a
+**reductant (−)** and its conjugate **O2 (+) credited to the air**, the two **minted together** so each
+transfer is signed-sum-neutral. The global sum is therefore **unchanged** — atmospheric O2 accumulation
+is exactly **balanced by the growing buried-reduced-carbon pool** (and other buried reductants), so "the
+O2 arm rises" means O2 climbs relative to its pre-life level as a **redistribution** (oxidant to air,
+reductant to crust), never a net creation — which is why the oxygenation transition requires net burial
+to **outpace the O2 sinks** (oxidative weathering debiting O2 + reduced-crust, reduced-gas buffering),
+not a free oxidant source.
 Biogenic-CH4 production likewise conserves the signed sum by the carbon species' oxidation states (two
 reductant organic carbons → one more-reduced CH4 plus one oxidized CO2, balanced within the
 disproportionation). Together with abiotic photolysis (oxidant credit paired against solvent-H debited
