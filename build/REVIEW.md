@@ -554,3 +554,21 @@ minimal/correct. No P0 regression; NF-7 + forbid-unsafe intact. Findings (no BLO
   **FIXED inline**: non-finite amount is now a no-op at accrual (matches the doc; commit still refuses too).
 Round outcome: **CLEAN — ACCEPT** (MINOR/NIT inline per D-009; logic fixes gate-verified, no byte-change) →
 **P1-SUBSTRATE-AMEND accepted.** Substrate is P1-ready. Wave 1 (P1-STAR → P1-INTERIOR) opens next.
+
+## M2 / P1 Wave 1 — P1-STAR (Engine 1, Star, Slow) [`engines/star.rs` + `world` arms]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 407 tests ✓ · star.rs 99.52% cov · D-011 fixtures reject ·
+run-twice byte-identical.
+Critic (fresh, EX-ASTRO/EX-CONS/EX-TEST): the 4 MODIFIED Wave-0 world tests verified line-by-line as
+LEGITIMATE truth-updates (registry now genuinely includes Energy+AngularMomentum; "unregistered" negative
+tests retargeted Energy→Carbon preserving coverage; bit-identity + genesis tests UNTOUCHED) — NO
+regression-masking. Single-writer (D-018) HELD: Star moves only Energy(orbital/spin)+AngularMomentum, never
+touches radiogenic/interior-thermal (probe-confirmed bit-untouched); STAGES via accrue_deferred (not a move).
+Conservation closes (paired transfer_arm); determinism held (rational-only physics, no transcendental/mul_add;
+time-addressed draws; frozen purpose tags 0-3); D-011 preserved (private arms, off-book probes E0616/E0594).
+NF-7 + honest P1-structure scope. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT-1** companion DrawAddr reused for tidal draw_unit + beat-label draw_u64 (deterministic; harmless) → noted.
+- **NIT-2 (architectural, tracked)** the staged deferred forcing is DROPPED at end of the Slow-tier
+  with_reservoirs scope — the deferred ledger is scope-local, so Star→Interior hand-off is NOT end-to-end. →
+  **D-019**: P1-INTERIOR (first consumer) must persist the deferred ledger in committed WorldState. P1-STAR is
+  correct per its stage-don't-execute contract.
+Round outcome: **CLEAN — ACCEPT** → **P1-STAR accepted.** M2 2/10. Next: P1-INTERIOR (carries D-019 seam fix).

@@ -637,14 +637,14 @@
         "AC-P1-05"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "done",
       "notes": "Owns Energy(orbital/spin) + AngularMomentum arms. Edits ages-world SoA (single-owner with the wave); serialize world edits across Wave1/2/3 engines."
     },
     {
       "id": "P1-INTERIOR",
       "milestone": "M2",
       "title": "Engine 2 Interior (Slow): heat budget + tectonic order parameter + dynamo + once-per-macro tidal Energy transfer",
-      "job_to_be_done": "Wave 1. Implement Engine 2 (const ID=2, RATE=Slow) against ARCHITECTURE \u00a74.2: heat budget (radiogenic + primordial + tidal \u2212 loss); writes owned `tectonic_mode` (Mobile/Stagnant/Episodic \u2014 the AC-P1-03 fork), `heat_flux`, `dynamo_state`; EXECUTES the once-per-macro tidal Star\u2192Interior paired transfer on the Energy interior-thermal arm (\u00a73.3 Interior-owned, evaluated once) and radiogenic decay into interior-thermal. Reads Star's staged tidal forcing + Energy arms. Emits a Beat on a tectonic-mode change; sets catastrophe/activity contributions where a mode flip is stiff. Time-addressed draws (INTERIOR_TECTONIC/INTERIOR_DYNAMO/INTERIOR_RADIOGENIC). Closes the Energy invariant per transition.",
+      "job_to_be_done": "Wave 1. Implement Engine 2 (const ID=2, RATE=Slow) against ARCHITECTURE \u00a74.2: heat budget (radiogenic + primordial + tidal \u2212 loss); writes owned `tectonic_mode` (Mobile/Stagnant/Episodic \u2014 the AC-P1-03 fork), `heat_flux`, `dynamo_state`; EXECUTES the once-per-macro tidal Star\u2192Interior paired transfer on the Energy interior-thermal arm (\u00a73.3 Interior-owned, evaluated once) and radiogenic decay into interior-thermal. Reads Star's staged tidal forcing + Energy arms. Emits a Beat on a tectonic-mode change; sets catastrophe/activity contributions where a mode flip is stiff. Time-addressed draws (INTERIOR_TECTONIC/INTERIOR_DYNAMO/INTERIOR_RADIOGENIC). Closes the Energy invariant per transition. [D-019 ADDENDUM \u2014 deferred-seam persistence] P1-STAR's critic found the deferred accrual (`accrue_deferred`) lives SCOPE-LOCAL in `Reservoirs` and is DROPPED at the end of each tier firing's `with_reservoirs` scope \u2014 so Star's staged tidal-Energy forcing currently does NOT survive to Interior's firing. As the FIRST cross-firing deferred consumer, P1-INTERIOR MUST make the deferred-commit seam end-to-end: PERSIST deferred accruals beyond a single `with_reservoirs` scope (the clean fix: move the deferred ledger into committed `WorldState` so it survives across the macro-step's tier firings, accrued by the staging engine and committed by Interior with the stored f64 VERBATIM \u2014 AC-MR-0d bit-identity). This is a single-owner substrate touch (`crates/world` + `crates/engine` host). Add a test proving Star-stages \u2192 Interior-commits closes bit-identically across firings within one macro-step.",
       "files_owned": [
         "crates/engines/src/interior.rs",
         "crates/world/src"
