@@ -190,3 +190,35 @@ Round outcome: **CLEAN** (MAJOR was a non-logic-bearing doc/scope correction res
 LOGIC critic-verified; gates re-green) → **P0-SCHED accepted.**
 ### Wave 5 outcome: CLEAN — P0-RECORD + P0-SCHED accepted. Foundation + shared-schema + scheduler/record
 substrate done (8/18 P0). Workspace compiles WHOLE.
+
+## M1 / Wave 6 — P0-ENGINE-HOST (`ages-engine` + D-011 `ages-world`) — ROUND 1: REJECT
+Objective gates (orchestrator-verified): build ✓ · clippy -D warnings ✓ · fmt ✓ · tests ✓
+(engine 11, world 28 + 1 trybuild compile_fail, schedule 36, workspace all pass). Checkpointed green
+at `3539abc` (critic-review-in-flight) for durability.
+Critic (fresh, adversarial — attacked the detach/attach design + D-011 watertightness):
+- **B1 [BLOCKER]** D-011 NOT met. The impl encapsulated `WorldState.nutrient` (private field; old
+  `nutrient[i]=nutrient[j]` route now fails to compile — trybuild proven) but **reopened an equivalent
+  off-book hole through the PUBLIC `detach_nutrient`/`attach_nutrient`/`NutrientCells` surface**: the
+  critic PROVED (compiling, public-API-only) that an engine holding `&mut WorldState next` can
+  `next.attach_nutrient(forged.detach_nutrient())` — a per-cell off-book replacement with NO `transfer`
+  touching next's cells — and that a sum-neutral redistribution passes the global-sum `assert_closure`
+  SILENTLY. Cross-world `y.attach_nutrient(x.detach_nutrient())` also compiles. Encapsulation moved the
+  hole from a pub field to a pub method pair. → fresh fixer (logic-bearing, D-009): move `Reservoirs`
+  into `ages-world` (private ctor; only `transfer_cells` + reads), add a scoped
+  `WorldState::with_reservoirs(|next, arms| ...)` accessor that detaches/reattaches internally so an
+  engine can neither name `NutrientCells` nor attach a foreign token; make detach/attach non-public;
+  add trybuild regression tests locking the forged-token/cross-world routes out.
+- **M1 [MAJOR]** `attach_nutrient` accepts a token whose len ≠ `self.n_cells` → SoA invariant
+  (`nutrient().len()==n_cells`) corruptible. → dissolves under the scoped-accessor redesign (same-length
+  round-trip by construction); guard + invariant test required.
+- **Mi1 [MINOR]** `EngineSet::register` never rejects duplicate IDs or IDs outside the frozen 1..=12;
+  duplicates then fire in registration order (determinism footgun). → `register` returns a Result;
+  reject dup/out-of-range; document uniqueness+range.
+- **Mi2 [MINOR]** the "read committed nutrient via `prev`/`arms`, never `next.nutrient()` mid-advance"
+  rule (next.nutrient() is empty while detached) is unwritten. → document on `Engine::advance`.
+- **N1 [NIT]** stale doc ref to nonexistent `ReservoirArm::transfer`. → fix reference.
+Verified CLEAN by critic (preserve, do not regress): Err-path reattach, byte-identical determinism,
+sort-by-ID firing independent of registration order, firing order == `MacroStepPlan::firing_order`,
+frozen `step`/`Engine` signatures, closure wiring + `Invariant::Phosphorus` choice, NF-7 purity,
+`transfer_in_slice` totality, `NutrientCells` not Clone/Copy.
+Round outcome: **REJECT** (B1 blocks acceptance) → fresh fixer dispatched; fresh re-critic to follow.
