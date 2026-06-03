@@ -867,8 +867,12 @@ impl Reservoirs {
     /// slow-tier debit equals the fine-tier accumulator's stored amount BIT-IDENTICALLY.
     ///
     /// Total / no-panic (NF-7): an unregistered invariant or out-of-range arm index is returned as a
-    /// value; on the FIRST error the remaining (not-yet-applied) entries for `inv` are left pending
-    /// (atomic-per-entry: each committed entry is a closed paired flux).
+    /// value. Atomic-per-entry: each SUCCESSFULLY committed entry is a closed paired flux. On the FIRST
+    /// error the offending entry is DROPPED (its staged amount discarded — a non-committable amount,
+    /// e.g. non-finite/negative, is not retried, so it cannot poison later commits), and the remaining
+    /// not-yet-applied entries for `inv` are left PENDING (the loop stops at the first error). The
+    /// erroring case is unreachable from the current staging path (Star stages a finite non-negative
+    /// tidal amount; non-finite is already filtered at `accrue_deferred`).
     ///
     /// # Errors
     ///

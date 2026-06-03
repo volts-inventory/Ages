@@ -666,7 +666,7 @@
         "AC-P1-05"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "done",
       "notes": "Executes the tidal Energy transfer ONCE per macro (not per sub-step). Tectonic fork is the AC-P1-03 deliverable for Interior."
     },
     {
