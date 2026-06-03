@@ -39,10 +39,11 @@
 //!
 //! ## Determinism (LEARNINGS L02)
 //!
-//! Construction is canonical: band counts come from exact integer arithmetic and
-//! `f64::round`; the only transcendental used is `f64::acos` (std `f64`, deterministic
-//! per-build). Areas are computed from `cos` of the stored band edges so they rescale with
-//! `R²` exactly. No `unwrap`/`expect`/`panic` in library code (ARCHITECTURE §5).
+//! Construction is canonical: band counts come from exact integer arithmetic, `f64::sqrt`
+//! (band sizing only; never in the area path), plus `f64::round`. The area path is fully
+//! arithmetic — areas are computed from the stored `cos` band edges so they rescale with `R²`
+//! exactly, with no per-call transcendental (so a determinism auditor sees no `acos`/`sin`
+//! anywhere). No `unwrap`/`expect`/`panic` in library code (ARCHITECTURE §5).
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
@@ -104,18 +105,28 @@ pub struct Grid {
 }
 
 impl Grid {
+    /// Upper clamp on `n_cells` (see [`Grid::new`]). A sane ceiling well below `u32::MAX`: at
+    /// this size the CSR neighbor arrays are on the order of tens of MB, so construction stays
+    /// bounded. Any larger request is clamped down to this value rather than aborting, which
+    /// prevents an absurd `n_cells` (e.g. `> u32::MAX`) from triggering a ~17 GB allocation.
+    pub const MAX_CELLS: u32 = 64_000_000;
+
     /// Build the equal-area grid of `n_cells` cells on a sphere of radius `planet_radius`.
     ///
-    /// `n_cells` is clamped up to a minimum of `2` (the two polar caps) so the topology is
-    /// always well-formed; `planet_radius` is clamped to be strictly positive and finite so
-    /// areas are finite and positive. The construction is a pure function of the (clamped)
-    /// arguments — two calls with the same inputs produce identical indices, areas, and
-    /// neighbor sequences (deterministic construction, LEARNINGS L02).
+    /// `n_cells` is clamped up to a minimum of `2` (the two polar caps) and down to
+    /// [`Grid::MAX_CELLS`] so the topology is always well-formed and construction cannot
+    /// request an absurd allocation; `planet_radius` is clamped to be strictly positive and
+    /// finite so areas are finite and positive. The construction is a pure function of the
+    /// (clamped) arguments — two calls with the same inputs produce identical indices, areas,
+    /// and neighbor sequences (deterministic construction, LEARNINGS L02).
     #[must_use]
     pub fn new(n_cells: usize, planet_radius: f64) -> Self {
         // Clamp to a well-formed domain WITHOUT panicking (ARCHITECTURE §5): at least the two
-        // polar caps, and a strictly-positive finite radius so every area is finite & > 0.
-        let n = u32::try_from(n_cells.max(2)).unwrap_or(u32::MAX);
+        // polar caps, at most MAX_CELLS, and a strictly-positive finite radius so every area is
+        // finite & > 0. The upper clamp (contract says clamp, not abort) keeps an absurd
+        // `n_cells > u32::MAX` from forcing a multi-gigabyte `Vec::with_capacity` process-abort.
+        let n =
+            u32::try_from(n_cells.clamp(2, Self::MAX_CELLS as usize)).unwrap_or(Self::MAX_CELLS);
         let radius = if planet_radius.is_finite() && planet_radius > 0.0 {
             planet_radius
         } else {
@@ -310,12 +321,20 @@ impl Grid {
         // --- Collar cells, band by band, slice by slice. ---
         for (bi, band) in bands.iter().enumerate() {
             for s in 0..band.n_lon {
-                // West / East wrap within the same band (skip self-degenerate single-cell band).
+                // West / East wrap within the same band.
+                //   n_lon == 1: no intra-band wrap (west == east == self) — emit neither.
+                //   n_lon == 2: the longitude wrap makes west == east (both resolve to the one
+                //               other slice) — emit it exactly ONCE (as the west neighbor) to
+                //               avoid a duplicate entry (degenerate 2-cell band).
+                //   n_lon >= 3: west and east are distinct — emit both, preserving the fixed
+                //               role order (west, then east).
                 if band.n_lon > 1 {
                     let west = band.first_cell + (s + band.n_lon - 1) % band.n_lon;
-                    let east = band.first_cell + (s + 1) % band.n_lon;
                     flat.push(west);
-                    flat.push(east);
+                    if band.n_lon >= 3 {
+                        let east = band.first_cell + (s + 1) % band.n_lon;
+                        flat.push(east);
+                    }
                 }
 
                 // Southward neighbors: the previous band (or the south cap for band 0),
@@ -351,13 +370,32 @@ impl Grid {
     /// in ascending longitude index. Two slices overlap iff their `[start, end)` longitude
     /// fractions intersect with positive measure. This is a pure function of the integer
     /// slice counts, so the neighbor order is deterministic and stable.
+    ///
+    /// Only the small contiguous window of `other` slices that *can* overlap `[s/m, (s+1)/m)`
+    /// is examined — derived directly from the integer slice counts — so this is `O(overlap)`,
+    /// not `O(other.n_lon)`. That keeps whole-grid construction near-linear in `N` even at the
+    /// `MAX_CELLS` clamp (a full-band rescan per slice would make `Grid::new` ~`O(N·√N)`, which
+    /// turns the "clamp, not abort" guarantee into an effective hang at large `n_cells`). The
+    /// emitted set and W→E order are identical to a full scan: the same positive-measure float
+    /// test gates each candidate, and the candidate window is widened by one slice on each side
+    /// to absorb any boundary float-rounding.
     fn push_overlap(flat: &mut Vec<u32>, band: &Band, s: u32, other: &Band) {
         let this_n = f64::from(band.n_lon);
         let other_n = f64::from(other.n_lon);
         let this_start = f64::from(s) / this_n;
         let this_end = f64::from(s + 1) / this_n;
 
-        for o in 0..other.n_lon {
+        // Candidate `other` window: an `o` slice can overlap only if `o < this_end·other_n`
+        // and `o + 1 > this_start·other_n`. Take a one-slice margin on each side for float
+        // rounding, then clamp into `[0, other.n_lon)`; the per-candidate test below is exact.
+        let lo_idx = (this_start * other_n).floor();
+        let hi_idx = (this_end * other_n).ceil();
+        let o_lo = f64_to_u32_clamped(lo_idx).saturating_sub(1);
+        let o_hi = f64_to_u32_clamped(hi_idx)
+            .saturating_add(1)
+            .min(other.n_lon);
+
+        for o in o_lo..o_hi {
             let o_start = f64::from(o) / other_n;
             let o_end = f64::from(o + 1) / other_n;
             // Positive-measure overlap on the [0,1) longitude circle (no wrap split needed:
@@ -381,6 +419,12 @@ mod tests {
         vec![
             2,
             3,
+            // n == 4 is a single collar band with n_lon == 2 (the degenerate 2-cell band where
+            // the longitude wrap makes west == east). Including it exercises the no-duplicate /
+            // symmetry / in-range tests against that degenerate band (root cause of L11).
+            4,
+            5,
+            6,
             8,
             12,
             42,
@@ -430,6 +474,14 @@ mod tests {
         // Below-minimum and zero clamp up to 2 (no panic, well-formed topology).
         assert_eq!(Grid::new(0, 1.0).n_cells(), 2);
         assert_eq!(Grid::new(1, 1.0).n_cells(), 2);
+    }
+
+    #[test]
+    fn absurd_n_cells_is_clamped_not_aborted() {
+        // An absurd `n_cells` (well past u32::MAX) is clamped down to MAX_CELLS instead of
+        // forcing a multi-gigabyte allocation / process-abort (contract: clamp, not abort).
+        let g = Grid::new(usize::MAX, 1.0);
+        assert_eq!(g.n_cells(), Grid::MAX_CELLS as usize);
     }
 
     #[test]
@@ -628,6 +680,30 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn two_cell_band_has_no_duplicate_neighbors() {
+        // Regression for L11: n == 4 is a single collar band with n_lon == 2, where the
+        // longitude wrap makes west == east. The east neighbor must be emitted only when it is
+        // distinct from west (n_lon >= 3), so the 2-cell band yields a duplicate-free list.
+        let g = Grid::new(4, 1.0);
+        assert_eq!(g.n_cells(), 4);
+        for c in 0..nc(&g) {
+            let nbs = g.neighbors(c);
+            for i in 0..nbs.len() {
+                for j in (i + 1)..nbs.len() {
+                    assert_ne!(
+                        nbs[i], nbs[j],
+                        "n=4 cell={c} duplicate neighbor {} in {nbs:?}",
+                        nbs[i]
+                    );
+                }
+            }
+        }
+        // The two collar cells (1, 2) are each other's single zonal neighbor, plus the two caps.
+        assert_eq!(g.neighbors(1), &[2, 0, 3]);
+        assert_eq!(g.neighbors(2), &[1, 0, 3]);
     }
 
     #[test]
