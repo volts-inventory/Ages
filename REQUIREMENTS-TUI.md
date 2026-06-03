@@ -474,8 +474,9 @@ E-2  The log shall suppress per-tick chatter (ticks, snapshots, territory
 E-3  It shall deduplicate/coalesce floods: one line per (winner,loser) war
      defeat; first-only per relation/template confirmation/falsification/lapse;
      same-tick contacts merged (e.g. "A, B met C").
-E-4  The log shall be independently scrollable (PgUp/PgDn, Home/End) when it
-     holds input focus (K-11), without pausing the sim.
+E-4  The log shall be independently scrollable as the ACTIVE pane — PgUp/PgDn,
+     Home/End page it whenever it is highlighted-or-engaged, Up/Down scroll it
+     line-by-line only when ENGAGED (K-9/K-9b) — without pausing the sim.
 E-5  Map glyphs and civ identity shall remain distinguishable by SHAPE, not
      color alone. Capitals and the contested `#` carry per-civ identity without
      color, and interior claimed cells carry CLAIMED-vs-unclaimed status without
@@ -517,6 +518,11 @@ K-5  Down / Up (j / k)         : when the civ-list is the ACTIVE pane and ENGAGE
 K-6  [ / ]                     : page the visible civ list — active only when the
                                  civ-list is the ACTIVE pane (K-11), matching the
                                  K-5 gating; no-op elsewhere.
+K-6a f                         : set the highlighted/selected subject as FOCAL —
+                                 focal civ when the Civilizations list is the active
+                                 pane, focal lineage when the Life list is active
+                                 (V-5); no-op where there is no focal concept and at
+                                 the NAV level. Not a global key (K-11).
 K-7  1 .. 9                     : switch view DIRECTLY by number — 1 World,
                                  2 Civilizations, 3 Planet, 4 Science, 5 Technology,
                                  6 Culture, 7 Life (L-4); 8-9 reserved, an unbound
@@ -550,15 +556,28 @@ K-9b PANE FOCUS — TWO-LEVEL (Enter / Esc / Up / Down). Within a tab, input is
                    highlighted pane.
        ENGAGED   : Up / Down (and j / k) act INSIDE the active pane — move the
                    SELECTION in a list pane (detail pane updating live, K-5) or
-                   scroll LINES in a text / detail pane; PgUp/PgDn/Home/End page it
-                   (K-9); Esc DISENGAGES back to the NAV level.
+                   scroll LINES in a text / detail pane. In an ENGAGED MATRIX pane
+                   (the V-4 diplomacy grid) Up / Down move the ROW and h / l (the
+                   horizontal complement to j / k) move the COLUMN; Left / Right stay
+                   global speed (K-4) and never move the matrix cursor. Esc
+                   DISENGAGES back to the NAV level.
+     (PgUp/PgDn/Home/End page the ACTIVE pane in BOTH levels per K-9, independent of
+     engagement — paging has no NAV-level meaning, so it is unambiguous either way.)
      A SINGLE-PANE tab (Planet, or a data tab narrowed to one pane, V-6) is
      PERMANENTLY ENGAGED: there is nothing to pick, so Up/Down scroll it immediately
      and Esc is a no-op there. Engagement applies only when a tab has >= 2 focusable
-     panes. The default on first entering a multi-pane tab is NAV level with the
-     PRIMARY pane highlighted (World -> log; Civilizations -> civ list; data tabs ->
-     list). Tab/number switching (K-7/K-9a) and the global keys (K-11) work in BOTH
-     levels. Esc PRECEDENCE: an open overlay (help / confirm) closes first; else Esc
+     panes; a tab with ZERO focusable panes (placeholder state, V-6a/S-5) treats
+     Up/Down/Enter/Esc as no-ops. ENTER EDGE CASES: Enter on a non-engageable
+     highlighted pane (e.g. a static context strip) is a no-op; Enter while already
+     ENGAGED is a no-op (selection is live, K-5 — there is no separate row-commit)
+     unless a tab documents a drill-in. The default on first entering a multi-pane
+     tab is NAV level with the PRIMARY pane highlighted; the NAV highlight cycles
+     panes in a FIXED canonical order per tab (primary first, the S-4 fixed-ordering
+     discipline): World log -> map -> sidebar; Civilizations list -> detail; Culture
+     culture -> diplomacy-matrix; Science / Technology / Life data tabs list ->
+     detail. Tab/number switching (K-7/K-9a) and the global keys (K-11) work in BOTH
+     levels and PRESERVE each tab's NAV/ENGAGED + highlight + selection state (D-3).
+     Esc PRECEDENCE: an open overlay (help / confirm) closes first; else Esc
      disengages an engaged pane; else (NAV level, nothing open) Esc is a no-op —
      quit is q / Ctrl-C / Ctrl-D (K-1). The engagement bit is part of the focus
      state, so Up/Down still map to exactly one action per focus state (K-11).
@@ -572,26 +591,35 @@ K-11 The TUI shall maintain an explicit TWO-LEVEL input-focus model across
      the status line (NAV: "Up/Down pick . Enter engage"; ENGAGED: "Up/Down scroll .
      Esc back"). A default highlighted pane is defined per tab (World -> log;
      Civilizations -> civ list w/ detail; Planet -> card, permanently engaged as a
-     single-pane tab). The binding table is unambiguous — each key maps to exactly
-     one action per FOCUS STATE (tab + highlighted pane + engaged bit), and no action
-     has two keys in a given state:
+     single-pane tab; Science -> relations list; Technology -> capabilities/civs
+     list; Culture -> culture pane; Life -> lineages/figures list). The binding
+     table is unambiguous — each key maps to exactly one action per FOCUS STATE
+     (tab + highlighted pane + engaged bit), and no two keys collide on one action
+     in a state (documented vi-synonyms — Up/Down == j/k for in-pane select/scroll,
+     h/l for matrix columns — are intentional aliases, not collisions):
        . 1-7 / Tab / Shift-Tab change TAB only (K-7/K-9a; 8-9 reserved);
        . Enter ENGAGES the highlighted pane, Esc DISENGAGES / cancels (K-9b);
        . Up/Down (j/k) move the pane HIGHLIGHT at NAV level, else select / scroll the
-         ACTIVE pane when ENGAGED (K-9b/K-5);
+         ACTIVE pane when ENGAGED; h/l move the matrix COLUMN when a matrix pane is
+         engaged (K-9b/K-5);
        . PgUp/PgDn/Home/End page-scroll the ACTIVE pane (K-9, E-4);
-       . [ / ] page the civ list when it is the active pane (K-6).
+       . [ / ] page the civ list, and f sets the FOCAL subject, when the relevant
+         list is the active pane (K-6/K-6a).
      A FOCUS-INDEPENDENT GLOBAL set fires the same action in every state: Left/Right
      (+/-) speed (K-4), Space pause/resume (K-2), s/. single-step (K-3), d density
      toggle (K-8), and q/Ctrl-C/Ctrl-D quit (K-1) — none is gated by the focus state,
-     satisfying "exactly one action per focus". No key is claimed by two actions at
-     once.
+     satisfying "exactly one action per focus". The mode-aware hint shares the single
+     status row (L-7) with the replay keyframe index (K-12); under width pressure the
+     hint abbreviates first (G-5a). No key is claimed by two conflicting actions.
 K-12 KEYFRAME SEEK (replay mode only — C-15/N-3). When re-rendering a stored
      record, the TUI supports keyframe seeking over the record-header keyframe
      index (C-15): `<` / `>` step backward / forward one keyframe; `g` / `G`
      seek to the first / last keyframe. The current keyframe index and the total
-     are shown in the status/key-hint line. Seeking RE-RENDERS the map + sidebar
-     from the keyframe state deterministically (re-render, never re-run). These
+     are shown in the status/key-hint line. Seeking RE-RENDERS the active view (map +
+     sidebar, or the active data tab V-1) from the keyframe state deterministically
+     (re-render, never re-run); per-tab focus / engagement / selection / scroll
+     (K-9a/K-9b) is viewer view-state (D-3), is NOT in the record, and is preserved
+     across a seek (a claim-3, not claim-2, concern). These
      keys are active only in replay mode; in a live run `<` / `>` and `g` / `G`
      are unbound. Home / End keep their K-9 active-pane page-scroll meaning in EVERY
      mode (they are never reassigned to keyframe seek), so no focus state has two
@@ -853,8 +881,9 @@ D-2  The feed MUST carry and preserve the record HEADER as a leading record:
      framing.
      Replay/re-render (C-15, N-3) reads this header; a record is re-renderable
      and reproducible only under the build that produced it.
-D-3  All transient display state — scroll position, selected civ, active tab,
-     density toggle, color mode, temperature unit, projection size — is
+D-3  All transient display state — scroll position, selected civ, active tab, the
+     pane HIGHLIGHT and per-tab NAV/ENGAGED bit (K-9b), density toggle, color mode,
+     temperature unit, projection size — is
      display-only and MUST NOT influence the NDJSON feed, the narration, or the
      run. The NDJSON feed is byte-identical whether the run is watched, piped
      (F-1), or narrated (N-2), guaranteeing G-1 and narration determinism. The
@@ -1025,15 +1054,31 @@ V-1  GENERAL. Tabs 4-7 (Science, Technology, Culture, Life — L-4/K-7) are LIVE
      and the diplomacy matrix scroll per K-9 with its scroll-position indicator.
      DETERMINISM: active tab, selection, and scroll offset are display-only view
      state (D-3, G-7) — they never touch the feed or the run; re-render of a tab from
-     a stored record is byte-stable at a fixed canvas (scoping note claim 2). No data
-     tab introduces a feed field: all of V-2..V-5 render from aggregates the feed
-     already exposes (knowledge-graph status, capability/tool labels, worldview /
-     standing-relations stance, lineage slots, figures).
+     a stored record is byte-stable at a fixed canvas (scoping note claim 2); per-tab
+     focus/selection state is viewer-only (D-3), never in the record. SELECTION
+     LIFECYCLE: when a data tab's selected subject leaves the active set — a relation
+     lapses, a civ-pair dissolves, a lineage goes extinct, a figure exits — the
+     selection follows the S-6 idiom (one-beat memorial where applicable, then
+     re-clamp to the same ordinal or None), identically in live and replay. FEED
+     DEPENDENCY: the data tabs introduce NO per-individual data and NO new typed
+     kernel facts; they render from GROUP-LEVEL AGGREGATES the core feed carries
+     (G-1/N-9). Some are first required here and are a STATED DEPENDENCY on the core
+     feed/event spec — the core must expose, per cell/civ/world as applicable:
+     knowledge-relation status + entrenchment-evidence counts, derived-channel
+     publications, capability/tool labels, per-civ resource/emission/land-use
+     back-action, worldview axes + dogmatism, standing-relations stance, the fixed-K
+     lineage-slot trait-frequency + trophic (producer/consumer) aggregates and focal
+     lineage, and the bounded notable-figures cast. (Already established elsewhere:
+     knowledge status N-5, tech/capability labels N-9, stance E-1a, worldview S-2,
+     producer-biomass M-3, figures N-9; the remainder — entrenchment-evidence,
+     derived channels, back-action, dogmatism, lineage-slot trait-frequencies,
+     consumer share, focal lineage — are required ADDITIONS to the feed vocabulary,
+     not renderer inventions.)
 V-2  SCIENCE & KNOWLEDGE (tab 4). Summarizes discovery from the knowledge-graph
      aggregates: global and selected-civ tallies of relations by status (active /
      confirmed / measured / transmitted / falsified / refined / lapsed /
      mythologized, cf. N-5/E-1), the most-entrenched confirmed relations (named
-     after-the-fact, N-9a), live hypotheses near confirmation, recent confirmed /
+     after-the-fact, N-9/N-4), live hypotheses near confirmation, recent confirmed /
      falsified beats, and published derived channels. LIST pane: relations (status
      glyph + after-the-fact name + holding civ), scrollable; DETAIL pane: the
      selected relation's lineage (dependency parents, a confirming-evidence summary,
@@ -1073,11 +1118,16 @@ V-6  EMPTY & COMPACT. (a) Each tab 4-7 defines a PLACEHOLDER when its subject do
      not yet exist — "no relations discovered yet" (V-2), "no tools yet" (V-3), "no
      civilizations yet" (V-4, cf. S-5), "no inhabitants arose" (V-5, cf. P-4) —
      rendered over the available state, never blank or broken (mirroring
-     S-5/P-4/M-9/D-4(e)). (b) On narrow terminals the TAB BAR degrades like the
+     S-5/P-4/M-9/D-4(e)). On a header-only feed (D-4(e)) the same placeholders render
+     and are byte-stable at a fixed canvas, like the all-unknown map fill. (b) On narrow terminals the TAB BAR degrades like the
      sidebar (L-8): full names → abbreviations → active-tab-name-plus-index only
      (e.g. "6/7 Culture"), with number-key access (K-7) unchanged throughout. (c)
      Below the compact width threshold (L-6) a data tab drops its DETAIL pane first
      (list-only), then becomes a single-pane scroll list; the World/map tab is the
-     last to shrink, matching the L-7/L-8 degrade order. The minimum frame after
-     compaction is the sum of the regions still present (L-7), and L-6's banner
-     threshold tracks it.
+     last to shrink, matching the L-7/L-8 degrade order. When compaction drops the
+     ENGAGED pane, focus re-clamps to the surviving pane per the S-6(c) idiom and the
+     now-single-pane tab becomes PERMANENTLY ENGAGED (scroll clamped to range); at
+     NAV level the collapsed tab auto-engages its sole pane, and on re-expansion it
+     returns to NAV level with the primary pane highlighted (K-9b/K-11). The minimum
+     frame after compaction is the sum of the regions still present (L-7), and L-6's
+     banner threshold tracks it.
