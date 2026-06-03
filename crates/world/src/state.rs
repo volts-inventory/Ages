@@ -23,7 +23,7 @@
 //! header's table at construction by [`WorldState::caps_match`] — the type pins the *shape*, the
 //! runtime check pins the *values* against the fingerprinted table.
 
-use ages_conserve::{transfer, ConserveError, Invariant, Stock, TransferReceipt};
+use ages_conserve::{transfer, ConserveError, Invariant, SpeciesId, Stock, TransferReceipt};
 
 use crate::arena::{CellArena, FixedCap, KnowledgeArena, RecordRef, TraitVec};
 use crate::header::Header;
@@ -182,6 +182,23 @@ pub struct WorldState {
     pub orbital_phase: Vec<f64>,
     /// Per-cell surface temperature (Climate engine, P1). Plain `f64` scalar field.
     pub surface_temp: Vec<f64>,
+    /// Per-cell planetary albedo in `[0, 1]` (Climate engine, P1; ARCHITECTURE §4.2 owned `SoA`
+    /// field). The committed reflectivity (ice/cloud raise it; a dark/hot surface lowers it). A
+    /// NON-conserved diagnostic scalar. Genesis default `0.0`; the Climate engine writes it (Wave 2).
+    pub albedo: Vec<f64>,
+    /// Per-cell atmospheric pressure (Climate engine, P1; ARCHITECTURE §4.2 owned `SoA` field). A
+    /// bounded qualitative pressure scalar (rises with retained volatiles + greenhouse load). A
+    /// NON-conserved diagnostic scalar. Genesis default `0.0`; the Climate engine writes it (Wave 2).
+    pub pressure: Vec<f64>,
+    /// Per-cell sea level (Climate engine, P1; ARCHITECTURE §4.2 owned `SoA` field). A bounded
+    /// qualitative scalar (high when liquid volatiles are abundant + temperate; falls toward 0 when
+    /// frozen/boiled-off). A NON-conserved diagnostic scalar. Genesis default `0.0`; written Wave 2.
+    pub sea_level: Vec<f64>,
+    /// Per-cell two-component radiation dose (Climate engine, P1; ARCHITECTURE §4.2 owned `SoA`
+    /// field). The committed surface radiation exposure — a bounded sum of a stellar-XUV component
+    /// (atmosphere-shielded) and a cosmic/secondary component (dynamo-shielded). A NON-conserved
+    /// diagnostic scalar. Genesis default `0.0`; the Climate engine writes it (Wave 2).
+    pub radiation_dose: Vec<f64>,
     /// Per-cell interior heat flux (Interior engine, P1; ARCHITECTURE §4.2 owned `SoA` field). The
     /// committed surface heat flow (radiogenic + primordial + tidal − loss, qualitative / bounded /
     /// rational-only — NO transcendental, for FP-determinism). A NON-conserved diagnostic scalar
@@ -226,6 +243,20 @@ pub struct WorldState {
     /// D-011: this field is **PRIVATE to this module** — same encapsulation as `energy_arms` /
     /// `nutrient`. Genesis construction (`with_dims`) is the sole place it is built, seeded to zero.
     angular_momentum_arms: Vec<Stock>,
+
+    /// The conserved **`Volatile`** invariant arm array (Climate engine, P1; D-015/D-018). A SMALL
+    /// fixed-shape arm vector (NOT per-cell) for the primary volatile species
+    /// ([`CLIMATE_VOLATILE_SPECIES`]) — its arm indices are the named reservoirs in
+    /// [`VOLATILE_ARM_COUNT`] (`VOLATILE_ARM_ATMOSPHERE` / `VOLATILE_ARM_ESCAPE`, the TERMINAL escape
+    /// sink). Climate is the SOLE MOVER of this arm (single-writer, D-018): it transfers atmospheric
+    /// volatile into the terminal escape sink (atmospheric escape to space), paired so Volatile closes.
+    ///
+    /// D-011: this field is **PRIVATE to this module** — same encapsulation as `energy_arms`. There is
+    /// NO public write route; reads go through [`WorldState::volatile_arms`] (`&[Stock]`, unwritable),
+    /// and the ONLY mutation route is the paired-`transfer` [`Reservoirs::transfer_arm`], reachable
+    /// solely inside [`WorldState::with_reservoirs`]. Genesis construction (`with_dims`) is the sole
+    /// place it is built, via the legitimate `Stock::genesis` ctor (D-010), seeded to zero.
+    volatile_arms: Vec<Stock>,
 
     /// Per-(cell, slot) lineage population reservoir — one fixed-`K` [`CellArena`] of [`Stock`]
     /// (NEVER bare `f64`) per cell, index-aligned with `biosphere` (cell `c`, slot `s` ↔
@@ -333,6 +364,12 @@ impl WorldState {
             spectrum_xuv: vec![0.0; n_cells],
             orbital_phase: vec![0.0; n_cells],
             surface_temp: vec![0.0; n_cells],
+            // Climate-owned NON-conserved SoA fields (Wave 2), genesis-defaulted to 0.0 so the
+            // accepted byte-identity tests stay unchanged; the Climate engine writes them.
+            albedo: vec![0.0; n_cells],
+            pressure: vec![0.0; n_cells],
+            sea_level: vec![0.0; n_cells],
+            radiation_dose: vec![0.0; n_cells],
             heat_flux: vec![0.0; n_cells],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
@@ -340,6 +377,10 @@ impl WorldState {
             // the deferred accumulator). NOT sized to n_cells — these are global named reservoirs.
             energy_arms: vec![zero; ENERGY_ARM_COUNT],
             angular_momentum_arms: vec![zero; ANGMOM_ARM_COUNT],
+            // Climate-owned conserved Volatile arm array (D-015/D-018): a small fixed-shape vector
+            // (atmosphere + terminal escape sink), every arm seeded to the genesis zero balance (all
+            // later change goes through `transfer_arm`). NOT sized to n_cells — a global named reservoir.
+            volatile_arms: vec![zero; VOLATILE_ARM_COUNT],
             // Per-(cell, slot) population reservoir: one fixed-K arena per cell, every slot seeded
             // to the genesis zero balance (all later change goes through `transfer_population`).
             lineage_population: vec![CellArena::filled(zero); n_cells],
@@ -387,6 +428,7 @@ impl WorldState {
             .iter()
             .map(Stock::value)
             .collect();
+        let volatile: Vec<f64> = self.volatile_arms.iter().map(Stock::value).collect();
         let population: Vec<f64> = self
             .lineage_population
             .iter()
@@ -396,6 +438,7 @@ impl WorldState {
             (NUTRIENT_INVARIANT, phosphorus),
             (Invariant::Energy, energy),
             (Invariant::AngularMomentum, angular_momentum),
+            (CLIMATE_VOLATILE_INVARIANT, volatile),
             (Invariant::Population, population),
         ]
     }
@@ -435,6 +478,18 @@ impl WorldState {
     #[must_use]
     pub fn angular_momentum_arms(&self) -> &[Stock] {
         &self.angular_momentum_arms
+    }
+
+    /// Read-only view of the [`Invariant::Volatile`] arm array (D-011/D-015) for the primary volatile
+    /// species ([`CLIMATE_VOLATILE_SPECIES`]). Same encapsulation contract as
+    /// [`WorldState::energy_arms`]: a `&[Stock]` cannot be written through (`Stock` has no `pub`
+    /// mutator — AC-P0-06); the only WRITE route is the paired-`transfer` [`Reservoirs::transfer_arm`],
+    /// reachable solely inside [`WorldState::with_reservoirs`]. Read committed Volatile via
+    /// `prev.volatile_arms()` or `arms.arms(Invariant::Volatile(CLIMATE_VOLATILE_SPECIES))`, NEVER via
+    /// `next.volatile_arms()` mid-advance (it is detached/empty inside `with_reservoirs`).
+    #[must_use]
+    pub fn volatile_arms(&self) -> &[Stock] {
+        &self.volatile_arms
     }
 
     /// Run `f` with a transfer-mediated [`Reservoirs`] handle over this world's conserved nutrient
@@ -490,6 +545,13 @@ impl WorldState {
                     inv: Invariant::AngularMomentum,
                     cells: std::mem::take(&mut self.angular_momentum_arms),
                 },
+                // Wave-2 (Climate) arm registered the SAME private + transfer-only way (D-015/D-018):
+                // the Climate-owned Volatile escape arm. Built SOLELY here (private ctor — D-011 /
+                // AC-P0-06 preserved); the only mutation route is the paired `transfer_arm`.
+                ArmEntry {
+                    inv: CLIMATE_VOLATILE_INVARIANT,
+                    cells: std::mem::take(&mut self.volatile_arms),
+                },
             ],
             // D-019: LEND the world's PERSISTED deferred ledger to the handle for this firing (detach
             // it the SAME allocation-free `mem::take` way as the arm arrays). The handle accrues into /
@@ -506,11 +568,13 @@ impl WorldState {
         let mut nutrient_cells = Vec::new();
         let mut energy_cells = Vec::new();
         let mut angmom_cells = Vec::new();
+        let mut volatile_cells = Vec::new();
         for arm in reservoirs.arms {
             match arm.inv {
                 NUTRIENT_INVARIANT => nutrient_cells = arm.cells,
                 Invariant::Energy => energy_cells = arm.cells,
                 Invariant::AngularMomentum => angmom_cells = arm.cells,
+                CLIMATE_VOLATILE_INVARIANT => volatile_cells = arm.cells,
                 _ => {}
             }
         }
@@ -529,9 +593,15 @@ impl WorldState {
             ANGMOM_ARM_COUNT,
             "with_reservoirs round-trip must preserve the AngularMomentum arm count"
         );
+        debug_assert_eq!(
+            volatile_cells.len(),
+            VOLATILE_ARM_COUNT,
+            "with_reservoirs round-trip must preserve the Volatile arm count"
+        );
         self.nutrient = nutrient_cells;
         self.energy_arms = energy_cells;
         self.angular_momentum_arms = angmom_cells;
+        self.volatile_arms = volatile_cells;
         // D-019: write the (possibly-grown by accrue / possibly-drained by commit) deferred ledger
         // back into the committed world so it PERSISTS to the next tier firing. On the host's
         // read-old/write-new path `next = committed.clone()` then carries it forward to the consuming
@@ -707,6 +777,28 @@ pub const ANGMOM_ARM_SPIN: usize = 0;
 pub const ANGMOM_ARM_ORBITAL: usize = 1;
 /// `AngularMomentum` arm index: per-companion source/sink angular momentum (Star-owned).
 pub const ANGMOM_ARM_COMPANION: usize = 2;
+
+// --- Climate-owned conserved Volatile-arm layout (D-015/D-018). Climate is the SOLE MOVER of the
+//     per-species Volatile escape arm: it transfers atmospheric volatile into the TERMINAL escape
+//     sink (atmospheric escape to space), paired so Volatile closes per transition (AC-P1-01). ---
+
+/// The primary volatile species index the Climate engine owns this wave (e.g. the principal
+/// atmospheric volatile / solvent). A single named species suffices to exercise the per-species
+/// Volatile escape arm pre-calibration (D-006); more species are a later (single-owner) extension.
+pub const CLIMATE_VOLATILE_SPECIES: SpeciesId = SpeciesId(0);
+
+/// The conserved [`Invariant`] the Climate Volatile escape arm contributes to — the primary volatile
+/// species (no new variant is invented — D-018; `Invariant::Volatile(SpeciesId)` already exists).
+pub const CLIMATE_VOLATILE_INVARIANT: Invariant = Invariant::Volatile(CLIMATE_VOLATILE_SPECIES);
+
+/// Number of named arms in the Climate-owned [`Invariant::Volatile`] arm array.
+pub const VOLATILE_ARM_COUNT: usize = 2;
+/// Volatile arm index: the atmospheric volatile reservoir (Climate-owned). The escape flux debits it.
+pub const VOLATILE_ARM_ATMOSPHERE: usize = 0;
+/// Volatile arm index: the TERMINAL escape sink (atmospheric escape to space — [`ArmKind::Terminal`]).
+/// Climate credits this destination with the escape flux (a paired move out of the atmosphere arm),
+/// so the Volatile invariant closes (the terminal sink still participates in the global sum — D-018).
+pub const VOLATILE_ARM_ESCAPE: usize = 1;
 
 /// One registered conserved arm array inside a [`Reservoirs`] handle: the invariant it contributes to
 /// and its detached per-cell [`Stock`] cells. PRIVATE — only reachable via the paired-`transfer`
@@ -1292,13 +1384,15 @@ mod tests {
         let mut ws = WorldState::with_dims(4, 0);
         ws.with_reservoirs(|_next, arms| {
             // The registry now carries the nutrient/Phosphorus arm plus the Star-owned Energy +
-            // AngularMomentum arms (D-015/D-018), in deterministic registration order.
+            // AngularMomentum arms and the Climate-owned Volatile arm (D-015/D-018), in deterministic
+            // registration order.
             assert_eq!(
                 arms.invariants(),
                 vec![
                     NUTRIENT_INVARIANT,
                     Invariant::Energy,
-                    Invariant::AngularMomentum
+                    Invariant::AngularMomentum,
+                    CLIMATE_VOLATILE_INVARIANT
                 ]
             );
             assert_eq!(arms.arms(NUTRIENT_INVARIANT).len(), 4);
@@ -1329,6 +1423,63 @@ mod tests {
             ));
             // An unregistered invariant reads as an empty arm slice (total, no panic).
             assert!(arms.arms(Invariant::Carbon).is_empty());
+        });
+    }
+
+    #[test]
+    fn registry_registers_the_climate_volatile_escape_arm() {
+        // D-015/D-018: the Climate-owned Volatile arm (atmosphere + TERMINAL escape sink) is registered
+        // and paired-transfer-only. A paired atmosphere→escape move conserves the Volatile sum
+        // bit-identically (AC-P1-01), and the terminal sink participates in the global sum.
+        let mut ws = WorldState::with_dims(3, 0);
+        // Seed the atmosphere arm by debiting the escape sink (positivity is upstream).
+        ws.with_reservoirs(|_next, arms| {
+            arms.transfer_arm(
+                CLIMATE_VOLATILE_INVARIANT,
+                VOLATILE_ARM_ESCAPE,
+                VOLATILE_ARM_ATMOSPHERE,
+                10.0,
+            )
+            .expect("seed atmosphere");
+        });
+        assert_eq!(ws.volatile_arms().len(), VOLATILE_ARM_COUNT);
+        assert_eq!(
+            ws.volatile_arms()[VOLATILE_ARM_ATMOSPHERE].value(),
+            10.0,
+            "atmosphere seeded"
+        );
+        ws.with_reservoirs(|_next, arms| {
+            let before: f64 = arms
+                .arms(CLIMATE_VOLATILE_INVARIANT)
+                .iter()
+                .map(Stock::value)
+                .sum();
+            // The escape flux: atmosphere → terminal escape sink (paired).
+            arms.transfer_arm(
+                CLIMATE_VOLATILE_INVARIANT,
+                VOLATILE_ARM_ATMOSPHERE,
+                VOLATILE_ARM_ESCAPE,
+                4.0,
+            )
+            .expect("paired escape move conserves");
+            let after: f64 = arms
+                .arms(CLIMATE_VOLATILE_INVARIANT)
+                .iter()
+                .map(Stock::value)
+                .sum();
+            assert_eq!(before.to_bits(), after.to_bits(), "Volatile sum conserved");
+            // The atmosphere arm was debited the escape amount (10 - 4 = 6); the terminal escape sink
+            // was credited the SAME amount (it started at -10 from the seeding debit, so -10 + 4 = -6).
+            assert_eq!(
+                arms.arms(CLIMATE_VOLATILE_INVARIANT)[VOLATILE_ARM_ATMOSPHERE].value(),
+                6.0,
+                "atmosphere debited the escape amount"
+            );
+            assert_eq!(
+                arms.arms(CLIMATE_VOLATILE_INVARIANT)[VOLATILE_ARM_ESCAPE].value(),
+                -6.0,
+                "terminal escape sink credited the escape amount (paired)"
+            );
         });
     }
 
@@ -1474,7 +1625,8 @@ mod tests {
     #[test]
     fn conserved_arm_magnitudes_keys_phosphorus_and_population() {
         // D-015: the host reads per-invariant magnitudes for its closure check. The world now carries
-        // the nutrient (Phosphorus), Star-owned Energy + AngularMomentum, and lineage Population arms.
+        // the nutrient (Phosphorus), Star-owned Energy + AngularMomentum, the Climate-owned Volatile,
+        // and lineage Population arms.
         let ws = WorldState::with_dims(3, 0);
         let mags = ws.conserved_arm_magnitudes();
         let invs: Vec<Invariant> = mags.iter().map(|(i, _)| *i).collect();
@@ -1484,14 +1636,16 @@ mod tests {
                 Invariant::Phosphorus,
                 Invariant::Energy,
                 Invariant::AngularMomentum,
+                CLIMATE_VOLATILE_INVARIANT,
                 Invariant::Population
             ]
         );
-        // Phosphorus has one magnitude per cell; Energy/AngularMomentum are small fixed-shape arm
-        // vectors; Population one per (cell, slot).
+        // Phosphorus has one magnitude per cell; Energy/AngularMomentum/Volatile are small fixed-shape
+        // arm vectors; Population one per (cell, slot).
         assert_eq!(mags[0].1.len(), 3);
         assert_eq!(mags[1].1.len(), ENERGY_ARM_COUNT);
         assert_eq!(mags[2].1.len(), ANGMOM_ARM_COUNT);
-        assert_eq!(mags[3].1.len(), 3 * K);
+        assert_eq!(mags[3].1.len(), VOLATILE_ARM_COUNT);
+        assert_eq!(mags[4].1.len(), 3 * K);
     }
 }

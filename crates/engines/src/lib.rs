@@ -16,10 +16,12 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
+mod climate;
 mod interior;
 mod placeholder;
 mod star;
 
+pub use climate::{engine_set as climate_engine_set, star_interior_climate_set, ClimateEngine};
 pub use interior::{engine_set as interior_engine_set, star_interior_set, InteriorEngine};
 pub use placeholder::{engine_set, PlaceholderEngine};
 pub use star::{engine_set as star_engine_set, StarEngine};
