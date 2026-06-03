@@ -67,10 +67,10 @@ const GATE_BIOSPHERIC_ACTIVE: usize = 1;
 /// Pure and read-only. Biomass is the sum of every live lineage slot's population over every cell,
 /// reduced with the canonical fixed-shape pairwise tree (a pure function of the element count —
 /// LEARNINGS L02) so the aggregate is partition-invariant and FP-deterministic. The civilization
-/// count is the committed `n_civ`. The activity scalar and catastrophe flag are surfaced from the
-/// committed world; in P0 the world carries no dedicated activity/catastrophe field yet, so they are
-/// derived conservatively (activity `0.0`, no open catastrophe) — the SHAPE is frozen and tests drive
-/// the marginal cases through [`classify_aggregates`] directly.
+/// count is the committed `n_civ`. The activity scalar and catastrophe flag are now READ from the
+/// committed [`WorldState`]'s D-016 fields (un-stubbed — P0 hardcoded them; they are genesis-defaulted
+/// to `activity = 0.0` / `catastrophe_open = false`, so the accepted P0 classify tests stay
+/// byte-identical until an engine populates them in P1).
 #[must_use]
 pub fn committed_aggregates(prev: &WorldState) -> CommittedAggregates {
     // Sum every live lineage slot's population across all cells via the canonical pairwise tree.
@@ -87,10 +87,10 @@ pub fn committed_aggregates(prev: &WorldState) -> CommittedAggregates {
     CommittedAggregates {
         biomass,
         civ_count: prev.n_civ as u64,
-        // P0 world carries no committed activity/catastrophe field; default to quiescent / no
-        // catastrophe. The classifier SHAPE consumes these axes; tests exercise them directly.
-        catastrophe_open: false,
-        activity: 0.0,
+        // D-016: read the committed activity / catastrophe fields off the world (no longer stubbed).
+        // Genesis-defaulted to false / 0.0, so behavior on the P0 genesis world is unchanged.
+        catastrophe_open: prev.catastrophe_open,
+        activity: prev.activity,
     }
 }
 
@@ -355,6 +355,33 @@ mod tests {
         // Then drop clear below the lower edge -> one demotion.
         let down = classify_aggregates(agg(center - w - 1.0, 0, false, 0.0), up, &c);
         assert_eq!(down, EpochClass::SterileQuiescent);
+    }
+
+    #[test]
+    fn committed_aggregates_reads_the_d016_world_fields() {
+        // D-016: committed_aggregates now READS activity / catastrophe_open off the world (un-stubbed).
+        // Genesis defaults reproduce the old behavior; setting the fields drives the classifier.
+        let c = consts();
+        // Genesis world: quiescent defaults => sterile-quiescent.
+        let mut ws = WorldState::with_dims(8, 0);
+        let agg0 = committed_aggregates(&ws);
+        assert_eq!(agg0.activity, 0.0);
+        assert!(!agg0.catastrophe_open);
+
+        // Set the committed catastrophe flag => the classifier short-circuits to CatastropheActive,
+        // proving the read path is live (not stubbed false).
+        ws.catastrophe_open = true;
+        let agg1 = committed_aggregates(&ws);
+        assert!(agg1.catastrophe_open);
+        assert_eq!(
+            classify(&ws, EpochClass::SterileQuiescent, &c),
+            EpochClass::CatastropheActive
+        );
+
+        // Set a high committed activity (and clear the catastrophe): it surfaces into the aggregate.
+        ws.catastrophe_open = false;
+        ws.activity = 0.9;
+        assert_eq!(committed_aggregates(&ws).activity, 0.9);
     }
 
     #[test]

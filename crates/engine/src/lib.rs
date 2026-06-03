@@ -32,9 +32,87 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
-use ages_conserve::{assert_closure, ClosureResidual, Invariant, Stock};
+use ages_conserve::{assert_closure, ClosureResidual, Invariant};
+use ages_numerics::SLOW_TIER_SENTINEL;
 use ages_schedule::{MacroStepPlan, RateTier, Schedule, SubStepPlan};
 use ages_world::{Event, StepError, WorldState};
+
+/// The per-(sub-)step coordinate the host threads into every [`Engine::advance`] so an engine can
+/// build a **time-addressed** [`ages_numerics::DrawAddr`] without HOLDING the run seed (D-014,
+/// ARCHITECTURE §4.1-A).
+///
+/// The host owns `seed` + `draw_schema_version` (from the run [`ages_world::Header`]) and builds a
+/// fresh `StepCtx` for EACH tier firing, setting `macro_tick` from its committed macro-step counter
+/// and `sub_step_coord` from the firing's position in the macro-step nesting:
+/// - the **slow** tier fires once at macro-start → `sub_step_coord = SLOW_TIER_SENTINEL`
+///   ([`ages_numerics::SLOW_TIER_SENTINEL`], the single source of truth — Mi1),
+/// - each **fine** sub-step → its [`ages_schedule::SubStepPlan::sub_step_coord`] (the schedule-
+///   invariant sim-time fraction).
+///
+/// # No absolute `t` (OQ-P1-A resolved — D-014)
+///
+/// `StepCtx` deliberately carries NO absolute simulation time. An engine derives elapsed time
+/// LOCALLY from `macro_tick × dt`; a host-carried `t += dt` accumulator would be order-sensitive and
+/// drift (a determinism hazard). `dt` is the current (sub-)step size (from [`Schedule::dt_macro`]);
+/// `r̄ · dt` is the integrated amount a closed-form `accumulate` consumes.
+///
+/// Determinism (AC-P0-01) and perturbation independence (AC-P0-04) are preserved: each draw is still
+/// a pure function of a distinct address (the coordinate RNG is stateless).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct StepCtx {
+    /// The run seed (the single addressing primitive — from the [`ages_world::Header`], host-held).
+    pub seed: u64,
+    /// The RNG draw-schema version (from the [`ages_world::Header`], host-held).
+    pub draw_schema_version: u16,
+    /// The committed macro-step index (monotone). Engines derive stellar/elapsed time from this × `dt`.
+    pub macro_tick: u64,
+    /// The sim-time FRACTION coordinate within the macro-step, or [`ages_numerics::SLOW_TIER_SENTINEL`]
+    /// for the once-per-macro slow-tier firing (NOT an ordinal sub-step index — L10).
+    pub sub_step_coord: u32,
+    /// The current (sub-)step size (`Schedule::dt_macro`); `r̄ · dt` is the integrated amount.
+    pub dt: f64,
+}
+
+/// The run-level coordinate the host needs to build a [`StepCtx`] for each firing: the seed +
+/// draw-schema version (from the [`ages_world::Header`]) and the committed macro-step tick.
+///
+/// `step_with` takes a `RunCtx` so the host — NOT the engine — holds the run seed (D-014). The CLI /
+/// harness already has the seed + draw-schema version from the Header and the macro tick from its
+/// committed step loop, so threading it costs them one small `Copy` value at the call site.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RunCtx {
+    /// The run seed (from the [`ages_world::Header`]).
+    pub seed: u64,
+    /// The RNG draw-schema version (from the [`ages_world::Header`]).
+    pub draw_schema_version: u16,
+    /// The committed macro-step index this `step_with` call is driving (the host's loop counter).
+    pub macro_tick: u64,
+}
+
+impl RunCtx {
+    /// Build a [`RunCtx`] from a run [`ages_world::Header`] and the current committed macro tick.
+    #[must_use]
+    pub fn from_header(header: &ages_world::Header, macro_tick: u64) -> Self {
+        Self {
+            seed: header.seed,
+            draw_schema_version: header.draw_schema_version,
+            macro_tick,
+        }
+    }
+
+    /// Build the [`StepCtx`] for one tier firing: this run coordinate, the firing's `sub_step_coord`,
+    /// and the (sub-)step size `dt`.
+    #[must_use]
+    fn step_ctx(self, sub_step_coord: u32, dt: f64) -> StepCtx {
+        StepCtx {
+            seed: self.seed,
+            draw_schema_version: self.draw_schema_version,
+            macro_tick: self.macro_tick,
+            sub_step_coord,
+            dt,
+        }
+    }
+}
 
 /// The transfer-mediated reservoir handle an engine uses to move conserved quantity between nutrient
 /// cells of the `next` [`WorldState`] (ARCHITECTURE §3.7 `Reservoirs`).
@@ -77,12 +155,18 @@ pub trait Engine {
     /// move conserved quantity ONLY through `arms` (the [`Reservoirs`] paired-`transfer` handle), and
     /// emit any events into `evs`.
     ///
+    /// `ctx` (D-014) is the per-firing time-address coordinate: the engine builds a
+    /// [`ages_numerics::DrawAddr`] from `ctx.seed` / `ctx.draw_schema_version` / `ctx.macro_tick` /
+    /// `ctx.sub_step_coord` plus its own `engine_id` / `cell_index` / `purpose_tag`. The engine does
+    /// NOT hold the seed; it reads it from `ctx`.
+    ///
     /// # Errors
     ///
     /// Returns a [`StepError`] value to abort the step (failures-as-values, NF-7); the host
     /// propagates it up unchanged.
     fn advance(
         &self,
+        ctx: &StepCtx,
         prev: &WorldState,
         next: &mut WorldState,
         arms: &mut Reservoirs,
@@ -102,6 +186,7 @@ struct EngineSlot {
     #[allow(clippy::type_complexity)]
     advance: Box<
         dyn Fn(
+            &StepCtx,
             &WorldState,
             &mut WorldState,
             &mut Reservoirs,
@@ -117,8 +202,8 @@ impl EngineSlot {
         Self {
             id: E::ID,
             rate: E::RATE,
-            advance: Box::new(move |prev, next, arms, sched, evs| {
-                engine.advance(prev, next, arms, sched, evs)
+            advance: Box::new(move |ctx, prev, next, arms, sched, evs| {
+                engine.advance(ctx, prev, next, arms, sched, evs)
             }),
         }
     }
@@ -205,8 +290,12 @@ impl EngineSet {
 
     /// Fire every registered engine whose tier matches `tier`, in canonical ascending-`ID` order,
     /// under read-old / write-new. Propagates the first engine error as a value.
+    ///
+    /// `ctx` is the [`StepCtx`] the host built for THIS firing (the slow-tier-once firing carries
+    /// `sub_step_coord = SLOW_TIER_SENTINEL`; a fine sub-step carries its own sim-time fraction).
     fn fire_tier(
         &self,
+        ctx: &StepCtx,
         tier: RateClass,
         prev: &WorldState,
         next: &mut WorldState,
@@ -221,8 +310,9 @@ impl EngineSet {
                 // SAME cells on every return path — on success AND on error — so `next` is never left
                 // with an empty reservoir. This is the ONLY path that hands an engine a `Reservoirs`,
                 // so the only route to move quantity is the paired-`transfer` `arms.transfer_cells`.
-                let result =
-                    next.with_reservoirs(|next, arms| (slot.advance)(prev, next, arms, sched, evs));
+                let result = next.with_reservoirs(|next, arms| {
+                    (slot.advance)(ctx, prev, next, arms, sched, evs)
+                });
                 result?;
             }
         }
@@ -243,8 +333,21 @@ impl EngineSet {
 /// Returns the [`StepError`] an engine returned, or [`StepError::ConservationResidual`] if the
 /// committed transition's nutrient closure exceeded tolerance (NEVER clamped).
 pub fn step(prev: &WorldState, schedule: &Schedule) -> Result<(WorldState, Vec<Event>), StepError> {
-    step_with(prev, schedule, &EngineSet::new())
+    // The empty P0 engine set fires NO engine, so no `StepCtx` is ever built/consumed — the run
+    // coordinate is irrelevant to behavior here. We pass the documented run-origin default
+    // (`seed = 0`, `draw_schema_version = 0`, `macro_tick = 0`); a real run uses `step_with` with the
+    // `RunCtx` built from the Header (`RunCtx::from_header`). This keeps `step`'s frozen signature.
+    step_with(prev, schedule, &EngineSet::new(), RUN_CTX_DEFAULT)
 }
+
+/// The documented run-origin default [`RunCtx`] used by the empty-set [`step`] entry (it fires no
+/// engine, so the value is never observed). A real run threads `RunCtx::from_header` through
+/// [`step_with`].
+const RUN_CTX_DEFAULT: RunCtx = RunCtx {
+    seed: 0,
+    draw_schema_version: 0,
+    macro_tick: 0,
+};
 
 /// The pure deterministic step kernel driving a registered [`EngineSet`] (ARCHITECTURE §3.7).
 ///
@@ -260,36 +363,61 @@ pub fn step_with(
     prev: &WorldState,
     schedule: &Schedule,
     engines: &EngineSet,
+    run: RunCtx,
 ) -> Result<(WorldState, Vec<Event>), StepError> {
     let plan = MacroStepPlan::new(schedule.n_sub);
     let mut evs: Vec<Event> = Vec::new();
 
-    // Capture the conserved nutrient arm magnitudes BEFORE the committed transition (from `prev`).
-    let before: Vec<f64> = arm_magnitudes(prev);
+    // Capture the conserved arm magnitudes BEFORE the committed transition, PER invariant (D-015):
+    // P0 carries nutrient (Phosphorus) + lineage population (Population); Wave-1+ arms extend
+    // `WorldState::conserved_arm_magnitudes` and the host's per-invariant check generalizes for free.
+    let before: Vec<(Invariant, Vec<f64>)> = prev.conserved_arm_magnitudes();
 
     // read-old / write-new: the running committed intermediate state. Each (sub-)step reads this by
     // `&` and writes a fresh clone; on success the clone replaces it as the new committed state.
     let mut committed = prev.clone();
 
-    // Slow tier fires ONCE at macro-step start, in canonical ascending-ID order.
+    // Slow tier fires ONCE at macro-step start, in canonical ascending-ID order. Its `StepCtx`
+    // carries the slow-tier sentinel coordinate (D-014 / Mi1: the once-per-macro firing is addressed
+    // by `SLOW_TIER_SENTINEL`, distinct from every fine sub-step fraction).
     {
         let mut next = committed.clone();
-        engines.fire_tier(RateTier::Slow, &committed, &mut next, schedule, &mut evs)?;
+        let ctx = run.step_ctx(SLOW_TIER_SENTINEL, schedule.dt_macro);
+        engines.fire_tier(
+            &ctx,
+            RateTier::Slow,
+            &committed,
+            &mut next,
+            schedule,
+            &mut evs,
+        )?;
         committed = next;
     }
 
     // Then `n_sub` fine sub-steps: each fires Intermediate then Fast, reading the previous committed
     // intermediate state and writing a fresh one (read-old / write-new recurses into the sub-steps).
+    // Each sub-step's `StepCtx` carries ITS sim-time fraction coordinate (`sub.sub_step_coord`).
     for sub in &plan.sub_steps {
-        drive_sub_step(sub, &mut committed, schedule, engines, &mut evs)?;
+        drive_sub_step(sub, &mut committed, schedule, engines, run, &mut evs)?;
     }
 
     // The committed `next` is now the macro-step transition (the final sub-step). Run the read-only
-    // conservation closure check on the nutrient reservoir: BEFORE from `prev`, AFTER from `committed`.
-    let after: Vec<f64> = arm_magnitudes(&committed);
+    // conservation closure check PER registered invariant (D-015): BEFORE from `prev`, AFTER from
+    // `committed`. A residual past tolerance on ANY invariant FAILS the run (NEVER clamped). The
+    // invariant order is the deterministic `conserved_arm_magnitudes` order; the AFTER magnitudes are
+    // matched to the BEFORE ones by invariant (the per-invariant arrays are positionally aligned).
+    let after: Vec<(Invariant, Vec<f64>)> = committed.conserved_arm_magnitudes();
     let n_cells = committed.n_cells;
-    assert_closure(P0_NUTRIENT_INVARIANT, &before, &after, n_cells)
-        .map_err(closure_residual_to_step_error)?;
+    for (inv, before_arms) in &before {
+        // Find the AFTER magnitudes for this invariant (positional/keyed match; both come from the
+        // same `conserved_arm_magnitudes` shape, so the lookup is total).
+        let after_arms = after
+            .iter()
+            .find(|(i, _)| i == inv)
+            .map_or(&[][..], |(_, a)| a.as_slice());
+        assert_closure(*inv, before_arms, after_arms, n_cells)
+            .map_err(closure_residual_to_step_error)?;
+    }
 
     Ok((committed, evs))
 }
@@ -302,19 +430,17 @@ fn drive_sub_step(
     committed: &mut WorldState,
     schedule: &Schedule,
     engines: &EngineSet,
+    run: RunCtx,
     evs: &mut Vec<Event>,
 ) -> Result<(), StepError> {
+    // Every tier firing in this fine sub-step is addressed by the sub-step's sim-time fraction.
+    let ctx = run.step_ctx(sub.sub_step_coord, schedule.dt_macro);
     for phase in &sub.phases {
         let mut next = committed.clone();
-        engines.fire_tier(phase.tier, committed, &mut next, schedule, evs)?;
+        engines.fire_tier(&ctx, phase.tier, committed, &mut next, schedule, evs)?;
         *committed = next;
     }
     Ok(())
-}
-
-/// The conserved nutrient arm magnitudes of a world: the per-cell reservoir values (read-only).
-fn arm_magnitudes(ws: &WorldState) -> Vec<f64> {
-    ws.nutrient().iter().map(Stock::value).collect()
 }
 
 /// Map a conserve-layer [`ClosureResidual`] onto the world-layer [`StepError::ConservationResidual`]
@@ -331,6 +457,7 @@ fn closure_residual_to_step_error(r: ClosureResidual) -> StepError {
 #[allow(clippy::float_cmp, clippy::expect_used)]
 mod tests {
     use super::*;
+    use ages_conserve::Stock;
     use ages_schedule::EpochClass;
     use ages_world::CellTransferError;
     use std::cell::RefCell;
@@ -348,6 +475,14 @@ mod tests {
         WorldState::with_dims(n_cells, 0)
     }
 
+    /// A fixed run coordinate for the in-crate step tests (the fixtures ignore `ctx`, so the exact
+    /// values are immaterial — they just satisfy the `step_with` signature, D-014).
+    const TEST_RUN: RunCtx = RunCtx {
+        seed: 0x0123_4567_89ab_cdef,
+        draw_schema_version: 1,
+        macro_tick: 0,
+    };
+
     // --- A no-op fixture engine: touches nothing, emits nothing. Closure trivially holds. ---
     struct NoOp;
     impl Engine for NoOp {
@@ -355,6 +490,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
+            _ctx: &StepCtx,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -373,6 +509,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
+            _ctx: &StepCtx,
             _prev: &WorldState,
             _next: &mut WorldState,
             arms: &mut Reservoirs,
@@ -401,6 +538,7 @@ mod tests {
                 const RATE: RateClass = $rate;
                 fn advance(
                     &self,
+                    _ctx: &StepCtx,
                     _prev: &WorldState,
                     _next: &mut WorldState,
                     _arms: &mut Reservoirs,
@@ -424,6 +562,7 @@ mod tests {
         const RATE: RateClass = RateClass::Intermediate;
         fn advance(
             &self,
+            _ctx: &StepCtx,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -452,8 +591,8 @@ mod tests {
         let prev = world(6);
         let set = || EngineSet::from_slots(vec![EngineSlot::of(PairedMover), EngineSlot::of(NoOp)]);
         let sched = schedule(4);
-        let a = step_with(&prev, &sched, &set()).expect("a");
-        let b = step_with(&prev, &sched, &set()).expect("b");
+        let a = step_with(&prev, &sched, &set(), TEST_RUN).expect("a");
+        let b = step_with(&prev, &sched, &set(), TEST_RUN).expect("b");
         assert_eq!(a.0, b.0, "world states must be byte-identical");
         assert_eq!(a.1, b.1, "event vectors must be byte-identical");
     }
@@ -471,7 +610,7 @@ mod tests {
         let prev_cell0 = prev.nutrient()[0].value();
 
         let set = EngineSet::from_slots(vec![EngineSlot::of(PairedMover)]);
-        let (next, evs) = step_with(&prev, &schedule(1), &set).expect("conserves");
+        let (next, evs) = step_with(&prev, &schedule(1), &set, TEST_RUN).expect("conserves");
         let after_sum: f64 = next.nutrient().iter().map(Stock::value).sum();
         // The global nutrient sum is conserved (paired flux), and the engine did move quantity.
         assert_eq!(before_sum, after_sum);
@@ -491,7 +630,7 @@ mod tests {
             EngineSlot::of(RecSlow { log: log.clone() }),
         ]);
         let sched = schedule(2);
-        let _ = step_with(&world(4), &sched, &set).expect("recording step conserves");
+        let _ = step_with(&world(4), &sched, &set, TEST_RUN).expect("recording step conserves");
 
         let observed: Vec<RateClass> = log.borrow().clone();
         let expected = MacroStepPlan::new(sched.n_sub).firing_order();
@@ -502,7 +641,7 @@ mod tests {
     fn engine_error_aborts_the_step_unchanged() {
         // An engine returning Err aborts the step with that exact value (failures-as-values).
         let set = EngineSet::from_slots(vec![EngineSlot::of(Failing)]);
-        let err = step_with(&world(4), &schedule(1), &set).expect_err("must abort");
+        let err = step_with(&world(4), &schedule(1), &set, TEST_RUN).expect_err("must abort");
         assert_eq!(
             err,
             StepError::AdmissibilityExhausted {
@@ -540,7 +679,7 @@ mod tests {
         // The end-to-end closure check passes when every move is paired (PairedMover conserves).
         let prev = world(3);
         let set = EngineSet::from_slots(vec![EngineSlot::of(PairedMover)]);
-        let res = step_with(&prev, &schedule(3), &set);
+        let res = step_with(&prev, &schedule(3), &set, TEST_RUN);
         assert!(
             res.is_ok(),
             "a fully-paired step must pass closure: {res:?}"
@@ -594,6 +733,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
+            _ctx: &StepCtx,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -609,6 +749,7 @@ mod tests {
         const RATE: RateClass = RateClass::Slow;
         fn advance(
             &self,
+            _ctx: &StepCtx,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -624,6 +765,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
+            _ctx: &StepCtx,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -639,6 +781,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
+            _ctx: &StepCtx,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,

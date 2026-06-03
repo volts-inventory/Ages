@@ -18,4 +18,4 @@
 
 mod placeholder;
 
-pub use placeholder::{engine_set, engine_set_from_header, PlaceholderEngine};
+pub use placeholder::{engine_set, PlaceholderEngine};

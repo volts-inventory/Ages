@@ -23,20 +23,23 @@
 //! - the SECONDARY/dummy draw sets the emitted `Event::Beat`'s `archetype_label`.
 //!
 //! The engine's private `amount_addr` / `secondary_addr` are NOT reachable from an integration
-//! test, so we reconstruct the SAME pinned coordinates here via `ages_numerics::DrawAddr` (the
-//! engine's honest P0 scope: `macro_tick = 0`, the slow-tier sentinel `sub_step_coord`, engine id
-//! 1, with the amount draw at cell 0 / purpose 0 and the secondary draw at cell 1 / purpose 1).
-//! The first assertion CROSS-CHECKS the reconstructed amount draw against the value the kernel
-//! actually committed, so if the pinned coordinates ever drift from the engine's, the test fails
-//! (it does not silently assert against a wrong constant).
+//! test, so we reconstruct the SAME coordinates here via `ages_numerics::DrawAddr`. Under D-014 the
+//! host (`step_with`) threads a `RunCtx`/`StepCtx` into the engine, so the coordinates are the ones
+//! the host builds for the placeholder's FAST-tier firing on the `n_sub == 1` sub-smoke schedule:
+//! `macro_tick = 0` (the [`ages_engine::RunCtx`] tick), `sub_step_coord = 0` (the single fine
+//! sub-step's sim-time
+//! fraction `floor(0/1 * 2^32)`), engine id 1, with the amount draw at cell 0 / purpose 0 and the
+//! secondary draw at cell 1 / purpose 1. The first assertion CROSS-CHECKS the reconstructed amount
+//! draw against the value the kernel actually committed, so if these coordinates ever drift from
+//! the engine's, the test fails (it does not silently assert against a wrong constant).
 
 // Test code: float comparisons here are EXACT bit-reproducibility checks (the whole point), so the
 // float_cmp lint is allowed, matching the precedent in the engine/numerics crate test modules.
 #![allow(clippy::float_cmp)]
 
-use ages_engine::step_with;
+use ages_engine::{step_with, RunCtx};
 use ages_engines::engine_set;
-use ages_numerics::{draw_u64, draw_unit, DrawAddr, SLOW_TIER_SENTINEL};
+use ages_numerics::{draw_u64, draw_unit, DrawAddr};
 use ages_schedule::{EpochClass, Schedule};
 use ages_world::{Event, Stock, WorldState};
 
@@ -61,17 +64,28 @@ const TEST_DSV: u16 = 1;
 /// The placeholder's flux scale (`flux_amount` multiplies the unit draw by `1.0`).
 const FLUX_SCALE: f64 = 1.0;
 
-/// Build the placeholder's base address at the pinned P0 coordinates.
+/// Build the placeholder's base address at the coordinates the host threads in for the FAST-tier
+/// firing on the `n_sub == 1` sub-smoke schedule (D-014): `macro_tick = 0`, `sub_step_coord = 0`
+/// (the single fine sub-step's sim-time fraction). These mirror the host's `StepCtx`.
 fn base_addr() -> DrawAddr {
     DrawAddr {
         seed: TEST_SEED,
         draw_schema_version: TEST_DSV,
         macro_tick: 0,
-        sub_step_coord: SLOW_TIER_SENTINEL,
+        sub_step_coord: 0,
         engine_id: ENGINE_ID,
         cell_index: 0,
         civ_index: 0,
         purpose_tag: 0,
+    }
+}
+
+/// The run coordinate the host builds for the sub-smoke (seed/draw-schema + macro tick 0).
+fn run_ctx() -> RunCtx {
+    RunCtx {
+        seed: TEST_SEED,
+        draw_schema_version: TEST_DSV,
+        macro_tick: 0,
     }
 }
 
@@ -119,8 +133,9 @@ fn world(n_cells: usize) -> WorldState {
 /// Run the placeholder once and return `(committed dst-cell flux, beat label)` — the two observable
 /// draw effects through the PUBLIC kernel API.
 fn run_observe() -> (f64, u16) {
-    let set = engine_set(TEST_SEED, TEST_DSV).expect("placeholder id 1 registers");
-    let (next, evs) = step_with(&world(2), &schedule(), &set).expect("paired flux conserves");
+    let set = engine_set().expect("placeholder id 1 registers");
+    let (next, evs) =
+        step_with(&world(2), &schedule(), &set, run_ctx()).expect("paired flux conserves");
     let committed_flux = next.nutrient()[SECONDARY_CELL as usize].value();
     assert_eq!(evs.len(), 1, "the placeholder emits exactly one event");
     let Event::Beat(beat) = &evs[0] else {
@@ -374,10 +389,10 @@ fn end_to_end_perturbation_independence_through_the_kernel() {
     assert_eq!(label_a, label_b, "beat label is byte-stable");
 
     // Conservation closure holds (the dummy draw does not corrupt the paired flux).
-    let set = engine_set(TEST_SEED, TEST_DSV).expect("registers");
+    let set = engine_set().expect("registers");
     let prev = world(2);
     let before = nutrient_sum(&prev);
-    let (next, _evs) = step_with(&prev, &schedule(), &set).expect("conserves");
+    let (next, _evs) = step_with(&prev, &schedule(), &set, run_ctx()).expect("conserves");
     assert_eq!(
         before,
         nutrient_sum(&next),

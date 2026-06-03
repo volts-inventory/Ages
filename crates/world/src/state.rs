@@ -23,7 +23,7 @@
 //! header's table at construction by [`WorldState::caps_match`] — the type pins the *shape*, the
 //! runtime check pins the *values* against the fingerprinted table.
 
-use ages_conserve::{transfer, ConserveError, Stock, TransferReceipt};
+use ages_conserve::{transfer, ConserveError, Invariant, Stock, TransferReceipt};
 
 use crate::arena::{CellArena, FixedCap, KnowledgeArena, RecordRef, TraitVec};
 use crate::header::Header;
@@ -95,6 +95,36 @@ pub struct FigureState {
     pub content_key: u32,
 }
 
+/// The committed planetary tectonic mode (Interior engine, P1; AC-P1-03 fork). A render-determining
+/// committed scalar a keyframe carries (D-016). FROZEN variant set; the Interior engine writes it in
+/// Wave 1 (P0 / genesis default = [`TectonicMode::Stagnant`], the quiescent baseline).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum TectonicMode {
+    /// Plate-mobile (active) tectonics.
+    Mobile,
+    /// Stagnant-lid (the quiescent genesis baseline).
+    #[default]
+    Stagnant,
+    /// Episodic / intermittent overturn.
+    Episodic,
+}
+
+/// The committed climate mode (Climate engine, P1; AC-P1-03 runaway/snowball). A render-determining
+/// committed scalar a keyframe carries (D-016). FROZEN variant set; the Climate engine writes it in
+/// Wave 2 (P0 / genesis default = [`ClimateMode::Temperate`], the baseline).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ClimateMode {
+    /// A temperate, clement climate (the genesis baseline).
+    #[default]
+    Temperate,
+    /// A runaway-greenhouse climate (boiled).
+    Runaway,
+    /// A snowball / globally-glaciated climate (frozen).
+    Snowball,
+    /// A tidally-locked climate (one face permanently lit).
+    TideLocked,
+}
+
 /// The structure-of-arrays world state keyed by stable indices, with bounded entities as arenas
 /// (ARCHITECTURE §3.2, NF-3). FROZEN shape; PROVISIONAL field set.
 #[derive(Clone, PartialEq, Debug)]
@@ -103,6 +133,23 @@ pub struct WorldState {
     pub n_cells: usize,
     /// Number of civilizations (stable per-civ index). 0 until the Civilizations engine seeds them.
     pub n_civ: usize,
+
+    // --- Committed render-determining mode / activity fields (D-016). GENESIS-defaulted in
+    //     `with_dims` so the accepted P0 schedule/classify tests stay byte-identical (AC-P0-03);
+    //     no P0 engine populates them (Climate/Life/Interior do, Waves 1-3). The classifier reads
+    //     `activity` / `catastrophe_open`; a keyframe carries the modes as committed render-state. ---
+    /// Committed dynamical-activity scalar in `[0, 1]` (the biospheric-active axis — boom-bust
+    /// demography / fast transients drive it up). Genesis default `0.0`. Read by `committed_aggregates`.
+    pub activity: f64,
+    /// Committed open-catastrophe flag (a stiff tipping crossing in progress — the catastrophe axis).
+    /// Genesis default `false`. Read by `committed_aggregates` (dominates the epoch classification).
+    pub catastrophe_open: bool,
+    /// Committed tectonic mode (Interior engine, AC-P1-03 fork). Genesis default
+    /// [`TectonicMode::Stagnant`]. Render-determining (keyframe-carried).
+    pub tectonic_mode: TectonicMode,
+    /// Committed climate mode (Climate engine, AC-P1-03 runaway/snowball). Genesis default
+    /// [`ClimateMode::Temperate`]. Render-determining (keyframe-carried).
+    pub climate_mode: ClimateMode,
 
     // --- Per-cell SoA: one array per scalar field, len == n_cells, stable cell index. ---
     // PROVISIONAL field set (grows per engine in P1+, single-owner). P0 carries the minimum.
@@ -184,6 +231,14 @@ impl WorldState {
         Self {
             n_cells,
             n_civ,
+            // D-016 GENESIS defaults: quiescent / no catastrophe / baseline modes — chosen so the
+            // accepted P0 classify/schedule tests stay BYTE-IDENTICAL (activity 0.0 + no catastrophe
+            // is exactly what P0's `committed_aggregates` hardcoded; the modes are render-only and do
+            // not feed `classify`). No P0 engine populates these (Waves 1-3 do).
+            activity: 0.0,
+            catastrophe_open: false,
+            tectonic_mode: TectonicMode::Stagnant,
+            climate_mode: ClimateMode::Temperate,
             insolation: vec![0.0; n_cells],
             surface_temp: vec![0.0; n_cells],
             nutrient: vec![zero; n_cells],
@@ -209,6 +264,31 @@ impl WorldState {
             && caps.k_lineage_slots as usize == K
             && caps.figure_cap as usize == FIGURE_CAP
             && caps.n_bins as usize == N_BINS
+    }
+
+    /// The committed conserved-arm magnitudes, keyed by [`Invariant`], for the host's per-invariant
+    /// closure check (D-015). Returns one `(invariant, magnitudes)` entry per conserved reservoir the
+    /// world carries, in a deterministic order. The host captures this BEFORE (from `prev`) and AFTER
+    /// (from the committed `next`) the transition and runs `assert_closure` per invariant.
+    ///
+    /// P0 carries two conserved reservoirs: the nutrient array ([`Invariant::Phosphorus`]) and the
+    /// per-(cell, slot) lineage population ([`Invariant::Population`], flattened). Wave-1+ engines that
+    /// add Energy/Carbon/Nitrogen/Redox/Volatile arrays extend this method (single-owner) so the
+    /// host's per-invariant check generalizes automatically.
+    ///
+    /// Read-only: it only reads the encapsulated arrays through their read accessors.
+    #[must_use]
+    pub fn conserved_arm_magnitudes(&self) -> Vec<(Invariant, Vec<f64>)> {
+        let phosphorus: Vec<f64> = self.nutrient.iter().map(Stock::value).collect();
+        let population: Vec<f64> = self
+            .lineage_population
+            .iter()
+            .flat_map(|cell| cell.iter().map(Stock::value))
+            .collect();
+        vec![
+            (NUTRIENT_INVARIANT, phosphorus),
+            (Invariant::Population, population),
+        ]
     }
 
     /// Read-only view of the per-cell nutrient reservoir array (D-011).
@@ -259,20 +339,33 @@ impl WorldState {
         &mut self,
         f: impl FnOnce(&mut WorldState, &mut Reservoirs) -> R,
     ) -> R {
-        // Detach the conserved cells so `self` and the handle do not alias the same array.
+        // Detach the conserved cells so `self` and the handle do not alias the same array, and
+        // register them under their invariant (P0: nutrient → Phosphorus). D-015 generalizes this to
+        // a per-invariant registry; Wave-1+ engines register more arms through the SAME mechanism, all
+        // built SOLELY here (private ctor — D-011 / AC-P0-06 preserved).
         let mut reservoirs = Reservoirs {
-            cells: std::mem::take(&mut self.nutrient),
+            arms: vec![ArmEntry {
+                inv: NUTRIENT_INVARIANT,
+                cells: std::mem::take(&mut self.nutrient),
+            }],
+            deferred: Vec::new(),
             n_cells: self.n_cells,
         };
         let out = f(self, &mut reservoirs);
         // Re-attach the SAME cells before returning, on every return path of `f` (no panic path).
-        // Round-trip is same-length by construction, preserving the SoA invariant (M1).
+        // Round-trip is same-length by construction, preserving the SoA invariant (M1). Find the
+        // nutrient entry by invariant (it is the sole registered arm in P0).
+        let nutrient_cells = reservoirs
+            .arms
+            .into_iter()
+            .find(|a| a.inv == NUTRIENT_INVARIANT)
+            .map_or_else(Vec::new, |a| a.cells);
         debug_assert_eq!(
-            reservoirs.cells.len(),
+            nutrient_cells.len(),
             self.n_cells,
             "with_reservoirs round-trip must preserve nutrient().len() == n_cells"
         );
-        self.nutrient = reservoirs.cells;
+        self.nutrient = nutrient_cells;
         out
     }
 
@@ -380,6 +473,15 @@ fn pop_err_from_cell(
     to_cell: usize,
 ) -> impl Fn(CellTransferError) -> PopTransferError {
     move |e| match e {
+        // The population path passes a concrete slice to `transfer_in_slice`, which never produces a
+        // registry-level `UnregisteredInvariant` (that arises only in `Reservoirs::transfer_arm`). It
+        // is mapped here for exhaustiveness/totality (NF-7) — structurally unreachable on this path —
+        // to the closest population category (a slot category bug), never a panic.
+        CellTransferError::UnregisteredInvariant { .. } => PopTransferError::SlotOutOfRange {
+            cell: from_cell,
+            slot: 0,
+            cap: K,
+        },
         CellTransferError::SelfTransfer { index } => PopTransferError::SelfTransfer {
             cell: from_cell,
             slot: index,
@@ -401,60 +503,197 @@ fn pop_err_from_cell(
     }
 }
 
-/// The transfer-mediated handle over a [`WorldState`]'s conserved nutrient reservoir cells, lent to
-/// an engine for the duration of an `advance` (D-011, ARCHITECTURE §3.7 `Reservoirs`).
+/// The conserved invariant the P0 `nutrient` cell array contributes to (the "Per-cell available +
+/// buried-nutrient stocks" reservoir maps onto [`Invariant::Phosphorus`]). The registry keys the
+/// detached nutrient array under this invariant — no new variant is invented (D-018).
+pub const NUTRIENT_INVARIANT: Invariant = Invariant::Phosphorus;
+
+/// One registered conserved arm array inside a [`Reservoirs`] handle: the invariant it contributes to
+/// and its detached per-cell [`Stock`] cells. PRIVATE — only reachable via the paired-`transfer`
+/// [`Reservoirs::transfer_arm`] (D-011).
+struct ArmEntry {
+    inv: Invariant,
+    cells: Vec<Stock>,
+}
+
+/// One deferred cross-tier accumulator (AC-MR-0d, ARCHITECTURE §4.1-B): the fine tier ACCRUES an
+/// integrated `f64` amount for a paired `(from → to)` move within `inv`; the slow tier COMMITS it as
+/// a paired transfer using this EXACT stored `f64` binding VERBATIM (never re-derived from arm
+/// states). PRIVATE — built and grown only through [`Reservoirs::accrue_deferred`].
+struct DeferredEntry {
+    inv: Invariant,
+    from: usize,
+    to: usize,
+    /// The accumulated integrated amount — stored verbatim and committed bit-identically.
+    amount: f64,
+}
+
+/// The transfer-mediated handle over a [`WorldState`]'s conserved reservoir arm arrays, lent to an
+/// engine for the duration of an `advance` (D-011 / D-015, ARCHITECTURE §3.7 / §4.1-B `Reservoirs`).
 ///
-/// `Reservoirs` is fundamentally a transfer-mediated VIEW over `WorldState`'s conserved arrays. Both
-/// its `cells` field and its constructor are PRIVATE to this module, and it is built SOLELY inside
+/// `Reservoirs` is fundamentally a transfer-mediated VIEW over `WorldState`'s conserved arrays. It is
+/// a **per-invariant registry** (D-015): a private list of [`ArmEntry`]s, one per conserved invariant
+/// present (P0 registers only the nutrient / [`Invariant::Phosphorus`] array; Wave-1+ engines will
+/// register Energy/Carbon/Nitrogen/Redox/Volatile arms through the SAME mechanism). Both the registry
+/// fields and the constructor are PRIVATE to this module, and a handle is built SOLELY inside
 /// [`WorldState::with_reservoirs`]. A downstream crate (e.g. an engine) can therefore neither name the
-/// inner cells, construct a `Reservoirs`, nor inject a foreign/forged token. The ONLY mutation route
-/// it exposes is the paired-`transfer`-mediated [`Reservoirs::transfer_cells`]; reads go through
-/// [`Reservoirs::nutrient`] (`&[Stock]`, unwritable). There is no index-assign / off-book write route,
-/// so the only way quantity moves is a closed paired flux through [`ages_conserve::transfer`] (D-011).
+/// inner cells, construct a `Reservoirs`, nor inject a foreign/forged token. The ONLY mutation routes
+/// it exposes are the paired-`transfer`-mediated [`Reservoirs::transfer_arm`] (and its Phosphorus
+/// specialization [`Reservoirs::transfer_cells`]) and the deferred [`Reservoirs::commit_deferred`];
+/// reads go through [`Reservoirs::arms`] / [`Reservoirs::nutrient`] (`&[Stock]`, unwritable). There is
+/// no index-assign / off-book write route, so the only way quantity moves is a closed paired flux
+/// through [`ages_conserve::transfer`] (D-011 / AC-P0-06 preserved — the registry is a typed view, NOT
+/// a new off-book route).
 ///
 /// It is deliberately NOT `Clone`/`Copy`: the host lends exactly one handle per `advance` and takes it
 /// back, so no engine can squirrel away a second copy to mutate after the closure check.
 pub struct Reservoirs {
-    /// The conserved nutrient cells, detached from a [`WorldState`] for the duration of an advance.
-    /// PRIVATE — the only reachable write is the paired [`Reservoirs::transfer_cells`]; there is no
-    /// public constructor or index-assign route.
-    cells: Vec<Stock>,
+    /// The registered conserved arm arrays, one per live invariant. PRIVATE — the only reachable
+    /// write is the paired [`Reservoirs::transfer_arm`]; there is no public constructor or index-
+    /// assign route. Kept in a deterministic insertion order (P0: nutrient/Phosphorus only).
+    arms: Vec<ArmEntry>,
+    /// Pending cross-tier deferred accumulators (AC-MR-0d). PRIVATE — grown via
+    /// [`Reservoirs::accrue_deferred`], drained by [`Reservoirs::commit_deferred`].
+    deferred: Vec<DeferredEntry>,
     /// The committed cell count (`== WorldState::n_cells` of the lending world).
     n_cells: usize,
 }
 
 impl Reservoirs {
-    /// Move `amount` of conserved quantity from nutrient cell `from` to nutrient cell `to`, routed
-    /// through the single paired [`ages_conserve::transfer`] primitive (D-011).
+    /// Index of the registered [`ArmEntry`] for `inv`, if present (linear scan over the small
+    /// per-invariant registry — deterministic, no `HashMap` iteration order).
+    fn arm_index(&self, inv: Invariant) -> Option<usize> {
+        self.arms.iter().position(|a| a.inv == inv)
+    }
+
+    /// Move `amount` of conserved quantity from arm cell `from` to arm cell `to` WITHIN one
+    /// invariant's registered array, routed through the single paired [`ages_conserve::transfer`]
+    /// primitive (D-011 / D-015). This is the generalized [`Reservoirs::transfer_cells`].
     ///
-    /// This is the ONLY route that mutates a nutrient cell. It obtains two **disjoint** `&mut Stock`
-    /// via [`slice::split_at_mut`] and hands them to `transfer`, so the debit and credit are the
-    /// identical bit pattern (a closed paired flux). There is no index-assign route, so an engine
-    /// cannot duplicate or fabricate quantity off-book.
+    /// It obtains two **disjoint** `&mut Stock` via [`slice::split_at_mut`] and hands them to
+    /// `transfer`, so the debit and credit are the identical bit pattern (a closed paired flux). There
+    /// is no index-assign route, so an engine cannot duplicate or fabricate quantity off-book.
     ///
-    /// Total / no-panic (NF-7): out-of-range `from`/`to` and the degenerate `from == to` are returned
-    /// as values, never a panic or a silent self-transfer.
+    /// Total / no-panic (NF-7): an unregistered invariant, out-of-range `from`/`to`, and the
+    /// degenerate `from == to` are returned as values, never a panic.
     ///
     /// # Errors
     ///
-    /// - [`CellTransferError::SelfTransfer`] when `from == to` (a cell cannot transfer to itself —
-    ///   that would be an unpaired no-op masquerading as a move).
-    /// - [`CellTransferError::IndexOutOfRange`] when `from` or `to` is `>= self.n_cells`.
-    /// - [`CellTransferError::Conserve`] wrapping any error [`ages_conserve::transfer`] returns
-    ///   (e.g. a non-finite/negative `amount`).
+    /// - [`CellTransferError::UnregisteredInvariant`] when `inv` has no registered arm array.
+    /// - [`CellTransferError::SelfTransfer`] when `from == to`.
+    /// - [`CellTransferError::IndexOutOfRange`] when `from` or `to` is `>=` the arm length.
+    /// - [`CellTransferError::Conserve`] wrapping any error [`ages_conserve::transfer`] returns.
+    pub fn transfer_arm(
+        &mut self,
+        inv: Invariant,
+        from: usize,
+        to: usize,
+        amount: f64,
+    ) -> Result<TransferReceipt, CellTransferError> {
+        let idx = self
+            .arm_index(inv)
+            .ok_or(CellTransferError::UnregisteredInvariant { inv })?;
+        transfer_in_slice(&mut self.arms[idx].cells, from, to, amount)
+    }
+
+    /// Read-only view of one invariant's registered arm array (no write route — D-011). Returns an
+    /// empty slice for an unregistered invariant (total, no panic).
+    #[must_use]
+    pub fn arms(&self, inv: Invariant) -> &[Stock] {
+        match self.arm_index(inv) {
+            Some(idx) => &self.arms[idx].cells,
+            None => &[],
+        }
+    }
+
+    /// The registered invariants, in deterministic registry order (the host iterates these to run the
+    /// per-invariant closure check — D-015).
+    #[must_use]
+    pub fn invariants(&self) -> Vec<Invariant> {
+        self.arms.iter().map(|a| a.inv).collect()
+    }
+
+    /// ACCRUE an integrated `f64` `amount` for a deferred cross-tier paired `(from → to)` move within
+    /// `inv` (AC-MR-0d, ARCHITECTURE §4.1-B). The fine tier calls this over the macro-step's sub-steps;
+    /// repeated accruals for the same `(inv, from, to)` add to ONE stored accumulator. The slow tier
+    /// later commits the EXACT stored `f64` VERBATIM via [`Reservoirs::commit_deferred`] — it is NEVER
+    /// re-derived from arm states (re-derivation would break bit-identity through `canonical_sum`
+    /// ordering). Total / no-panic: a non-finite `amount` is ignored (the commit refuses non-finite).
+    pub fn accrue_deferred(&mut self, inv: Invariant, from: usize, to: usize, amount: f64) {
+        if let Some(e) = self
+            .deferred
+            .iter_mut()
+            .find(|e| e.inv == inv && e.from == from && e.to == to)
+        {
+            e.amount += amount;
+        } else {
+            self.deferred.push(DeferredEntry {
+                inv,
+                from,
+                to,
+                amount,
+            });
+        }
+    }
+
+    /// The pending deferred accrual for a `(inv, from, to)` triple, if any (read-only — lets the slow
+    /// tier inspect the EXACT stored amount it will commit; AC-MR-0d bit-identity check).
+    #[must_use]
+    pub fn deferred_amount(&self, inv: Invariant, from: usize, to: usize) -> Option<f64> {
+        self.deferred
+            .iter()
+            .find(|e| e.inv == inv && e.from == from && e.to == to)
+            .map(|e| e.amount)
+    }
+
+    /// COMMIT every pending deferred accrual for `inv` as a paired [`ages_conserve::transfer`] using
+    /// the EXACT stored `f64` binding VERBATIM (AC-MR-0d, ARCHITECTURE §4.1-B). The committed deferred
+    /// entries for `inv` are drained. The stored amount feeds BOTH legs of `transfer`, so the
+    /// slow-tier debit equals the fine-tier accumulator's stored amount BIT-IDENTICALLY.
+    ///
+    /// Total / no-panic (NF-7): an unregistered invariant or out-of-range arm index is returned as a
+    /// value; on the FIRST error the remaining (not-yet-applied) entries for `inv` are left pending
+    /// (atomic-per-entry: each committed entry is a closed paired flux).
+    ///
+    /// # Errors
+    ///
+    /// Returns the first [`CellTransferError`] a committed entry produces (see [`transfer_arm`]).
+    pub fn commit_deferred(&mut self, inv: Invariant) -> Result<(), CellTransferError> {
+        // Drain the matching entries in deterministic order; apply each VERBATIM.
+        let mut i = 0;
+        while i < self.deferred.len() {
+            if self.deferred[i].inv == inv {
+                let e = self.deferred.remove(i);
+                // The STORED `e.amount` feeds the paired transfer VERBATIM (one binding, both legs).
+                self.transfer_arm(e.inv, e.from, e.to, e.amount)?;
+            } else {
+                i += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Move `amount` of conserved quantity from nutrient cell `from` to nutrient cell `to`, routed
+    /// through the single paired [`ages_conserve::transfer`] primitive (D-011). The Phosphorus
+    /// specialization of [`Reservoirs::transfer_arm`] — the P0 nutrient write route.
+    ///
+    /// # Errors
+    ///
+    /// As [`Reservoirs::transfer_arm`] for [`NUTRIENT_INVARIANT`] (Phosphorus).
     pub fn transfer_cells(
         &mut self,
         from: usize,
         to: usize,
         amount: f64,
     ) -> Result<TransferReceipt, CellTransferError> {
-        transfer_in_slice(&mut self.cells, from, to, amount)
+        self.transfer_arm(NUTRIENT_INVARIANT, from, to, amount)
     }
 
-    /// Read-only view of the per-cell nutrient reservoir (no write route — D-011).
+    /// Read-only view of the per-cell nutrient reservoir (no write route — D-011). The Phosphorus
+    /// specialization of [`Reservoirs::arms`].
     #[must_use]
     pub fn nutrient(&self) -> &[Stock] {
-        &self.cells
+        self.arms(NUTRIENT_INVARIANT)
     }
 
     /// The committed cell count (`== WorldState::n_cells`).
@@ -501,6 +740,13 @@ fn transfer_in_slice(
 /// whatever [`ages_conserve::transfer`] itself can refuse (a non-finite/negative amount).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum CellTransferError {
+    /// The requested [`Invariant`] has no registered arm array in this [`Reservoirs`] handle (D-015).
+    /// A move/commit against an invariant the world does not carry is a category bug, surfaced as a
+    /// value (NF-7), never a silent no-op that could hide a mis-keyed transfer.
+    UnregisteredInvariant {
+        /// The invariant with no registered arm array.
+        inv: Invariant,
+    },
     /// `from == to`: a cell cannot transfer to itself (an unpaired no-op, refused as a category bug).
     SelfTransfer {
         /// The offending cell index.
@@ -573,7 +819,7 @@ fn seed_zero_stock() -> Stock {
 }
 
 #[cfg(test)]
-#[allow(clippy::float_cmp)]
+#[allow(clippy::float_cmp, clippy::expect_used)]
 mod tests {
     use super::*;
     use ages_constants::ConstantsTable;
@@ -816,5 +1062,124 @@ mod tests {
         assert_eq!(cell0.capacity(), K);
         // Out-of-range read past the cap is None, never an extend.
         assert!(cell0.get(K).is_none());
+    }
+
+    // --- D-015: the per-invariant Reservoirs registry + deferred cross-tier commit. ---
+
+    #[test]
+    fn registry_registers_the_nutrient_phosphorus_arm() {
+        // D-015: P0's nutrient array is registered under Phosphorus; the generalized `transfer_arm`
+        // and the Phosphorus specialization `transfer_cells` move the SAME array.
+        let mut ws = WorldState::with_dims(4, 0);
+        ws.with_reservoirs(|_next, arms| {
+            assert_eq!(arms.invariants(), vec![NUTRIENT_INVARIANT]);
+            assert_eq!(arms.arms(NUTRIENT_INVARIANT).len(), 4);
+            // The Phosphorus specialization and the generalized route agree (same array).
+            assert_eq!(arms.arms(NUTRIENT_INVARIANT).len(), arms.nutrient().len());
+            // A generalized paired move within Phosphorus conserves the pair.
+            let before: f64 = arms.arms(NUTRIENT_INVARIANT).iter().map(Stock::value).sum();
+            arms.transfer_arm(NUTRIENT_INVARIANT, 0, 1, 2.5)
+                .expect("paired arm move conserves");
+            let after: f64 = arms.arms(NUTRIENT_INVARIANT).iter().map(Stock::value).sum();
+            assert_eq!(before, after);
+            assert_eq!(arms.arms(NUTRIENT_INVARIANT)[1].value(), 2.5);
+        });
+    }
+
+    #[test]
+    fn transfer_arm_rejects_unregistered_invariant() {
+        // NF-7: a move against an invariant with no registered arm array is a returned value (an
+        // engine cannot silently mis-key a transfer to a non-present arm).
+        let mut ws = WorldState::with_dims(2, 0);
+        ws.with_reservoirs(|_next, arms| {
+            assert!(matches!(
+                arms.transfer_arm(Invariant::Energy, 0, 1, 1.0),
+                Err(CellTransferError::UnregisteredInvariant {
+                    inv: Invariant::Energy
+                })
+            ));
+            // An unregistered invariant reads as an empty arm slice (total, no panic).
+            assert!(arms.arms(Invariant::Energy).is_empty());
+        });
+    }
+
+    #[test]
+    fn deferred_commit_transfers_the_stored_scalar_bit_identically() {
+        // AC-MR-0d: the fine tier ACCRUES an integrated f64; the slow tier COMMITS it VERBATIM as a
+        // paired transfer (one binding, both legs) — the committed debit equals the stored amount
+        // BIT-IDENTICALLY, never re-derived from arm states.
+        let mut ws = WorldState::with_dims(3, 0);
+        ws.with_reservoirs(|_next, arms| {
+            // Accrue over two "sub-steps" — the stored accumulator is the fine tier's own f64 sum.
+            arms.accrue_deferred(NUTRIENT_INVARIANT, 0, 2, 0.1);
+            arms.accrue_deferred(NUTRIENT_INVARIANT, 0, 2, 0.2);
+            let stored = arms
+                .deferred_amount(NUTRIENT_INVARIANT, 0, 2)
+                .expect("a stored deferred accumulator");
+            // The accumulator is the fine tier's f64 sum (0.1 + 0.2), stored verbatim.
+            assert_eq!(stored.to_bits(), (0.1_f64 + 0.2_f64).to_bits());
+
+            let before: f64 = arms.arms(NUTRIENT_INVARIANT).iter().map(Stock::value).sum();
+            arms.commit_deferred(NUTRIENT_INVARIANT)
+                .expect("deferred commit is a paired transfer");
+            // The committed credit equals the STORED scalar bit-identically (verbatim, not re-summed).
+            assert_eq!(
+                arms.arms(NUTRIENT_INVARIANT)[2].value().to_bits(),
+                stored.to_bits(),
+                "the committed amount is the stored f64 VERBATIM (AC-MR-0d bit-identity)"
+            );
+            assert_eq!(
+                arms.arms(NUTRIENT_INVARIANT)[0].value().to_bits(),
+                (-stored).to_bits()
+            );
+            // Paired => global sum unchanged; the deferred entry was drained.
+            let after: f64 = arms.arms(NUTRIENT_INVARIANT).iter().map(Stock::value).sum();
+            assert_eq!(before, after);
+            assert!(arms.deferred_amount(NUTRIENT_INVARIANT, 0, 2).is_none());
+        });
+    }
+
+    #[test]
+    fn commit_deferred_on_unregistered_invariant_with_pending_is_a_value() {
+        // NF-7: accruing against an unregistered invariant then committing surfaces the registry
+        // error as a value (never a panic), and leaves the registered arms untouched.
+        let mut ws = WorldState::with_dims(2, 0);
+        ws.with_reservoirs(|_next, arms| {
+            arms.accrue_deferred(Invariant::Energy, 0, 1, 5.0);
+            assert!(matches!(
+                arms.commit_deferred(Invariant::Energy),
+                Err(CellTransferError::UnregisteredInvariant {
+                    inv: Invariant::Energy
+                })
+            ));
+        });
+    }
+
+    #[test]
+    fn d016_committed_mode_activity_fields_genesis_default() {
+        // D-016 (Mi2): the new committed fields are genesis-defaulted to the quiescent baseline so
+        // the accepted P0 classify/schedule tests stay byte-identical (activity 0.0, no catastrophe,
+        // baseline modes). No P0 engine populates them.
+        let ws = WorldState::with_dims(4, 0);
+        assert_eq!(ws.activity, 0.0);
+        assert!(!ws.catastrophe_open);
+        assert_eq!(ws.tectonic_mode, TectonicMode::Stagnant);
+        assert_eq!(ws.climate_mode, ClimateMode::Temperate);
+        // The enum defaults agree with the genesis defaults (single source of the baseline).
+        assert_eq!(TectonicMode::default(), TectonicMode::Stagnant);
+        assert_eq!(ClimateMode::default(), ClimateMode::Temperate);
+    }
+
+    #[test]
+    fn conserved_arm_magnitudes_keys_phosphorus_and_population() {
+        // D-015: the host reads per-invariant magnitudes for its closure check. P0 carries the
+        // nutrient (Phosphorus) and lineage population (Population) reservoirs.
+        let ws = WorldState::with_dims(3, 0);
+        let mags = ws.conserved_arm_magnitudes();
+        let invs: Vec<Invariant> = mags.iter().map(|(i, _)| *i).collect();
+        assert_eq!(invs, vec![Invariant::Phosphorus, Invariant::Population]);
+        // Phosphorus has one magnitude per cell; Population one per (cell, slot).
+        assert_eq!(mags[0].1.len(), 3);
+        assert_eq!(mags[1].1.len(), 3 * K);
     }
 }

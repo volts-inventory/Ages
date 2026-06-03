@@ -40,7 +40,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
 use ages_conserve::{ArmId, Invariant, Stock};
-use ages_engine::step_with;
+use ages_engine::{step_with, RunCtx};
 use ages_engines::engine_set;
 use ages_schedule::{EpochClass, Schedule};
 use ages_world::WorldState;
@@ -107,9 +107,16 @@ pub fn run_placeholder_step(
     draw_schema_version: u16,
 ) -> Result<(WorldState, WorldState), String> {
     let prev = genesis_world(n_cells);
-    let set = engine_set(seed, draw_schema_version)
-        .map_err(|e| format!("placeholder engine set failed to register: {e:?}"))?;
-    let (next, _evs) = step_with(&prev, &unit_schedule(1), &set)
+    let set =
+        engine_set().map_err(|e| format!("placeholder engine set failed to register: {e:?}"))?;
+    // The host supplies the run coordinate (seed/draw-schema) via RunCtx (D-014); the engine no
+    // longer holds the seed. The macro tick is 0 (a single committed transition for this harness).
+    let run = RunCtx {
+        seed,
+        draw_schema_version,
+        macro_tick: 0,
+    };
+    let (next, _evs) = step_with(&prev, &unit_schedule(1), &set, run)
         .map_err(|e| format!("kernel step_with returned a failure value: {e:?}"))?;
     Ok((prev, next))
 }

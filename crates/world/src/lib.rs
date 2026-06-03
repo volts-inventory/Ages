@@ -42,8 +42,9 @@ pub use header::{
     build_platform_fp, EngineOrder, GridParams, Header, ScheduleParams, HEADER_SCHEMA_VERSION,
 };
 pub use state::{
-    CellTransferError, FigureSlot, FigureState, LineageSlot, PopTransferError, Reservoirs,
-    WorldState, FIGURE_CAP, H, K, MAX_DERIVED_CHANNELS, MAX_EDGES, N_BINS,
+    CellTransferError, ClimateMode, FigureSlot, FigureState, LineageSlot, PopTransferError,
+    Reservoirs, TectonicMode, WorldState, FIGURE_CAP, H, K, MAX_DERIVED_CHANNELS, MAX_EDGES,
+    NUTRIENT_INVARIANT, N_BINS,
 };
 
 // Re-export the foundation types the shared schema is expressed in terms of, so downstream crates

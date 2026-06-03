@@ -161,8 +161,9 @@ may adopt an exact integer accumulator, where closure degenerates to equality.
 
 ```rust
 /// ages-conserve. The conserved quantity. Inner value is PRIVATE — no pub mutator outside transfer.
+/// Genesis-only ctor `Stock::genesis(f64)` builds the world-init baseline (D-010); NO pub write path.
 #[derive(Clone, Copy, PartialEq)]
-pub struct Stock(f64);                     // private field; constructed only via Reservoirs::seed
+pub struct Stock(f64);                     // private field; mutated only via the paired `transfer`
 impl Stock { pub fn value(&self) -> f64 { self.0 } }   // read-only accessor; NO pub write path
 
 /// The named reservoir set (build-plan §2.1 / SPEC §3.3). Each invariant = sum over its arms.
@@ -171,12 +172,16 @@ pub enum Invariant {
     Volatile(SpeciesId), Phosphorus, Population,
 }
 
-/// THE ONLY public stock mutator: paired debit/credit of the identical amount (LEARNINGS L03).
-/// `from`/`to` are typed reservoir-arm handles; amount is the integrated quantity (non-negative).
-/// A terminal sink is an arm flagged terminal (escape/buried); positivity is enforced UPSTREAM by
-/// the scheduler (shrink the step), never here. Returns the move for the record; closure is asserted
-/// separately after the committed transition.
-pub fn transfer(arms: &mut Reservoirs, from: ArmId, to: ArmId, amount: f64)
+/// THE ONLY public stock mutator: paired debit/credit of the IDENTICAL `amount` binding (LEARNINGS
+/// L03). As SHIPPED in P0 it takes two `&mut Stock` handles (NOT `&mut Reservoirs` + `ArmId` — that
+/// earlier sketch is doc-truthed here, M1). One `amount` feeds both legs, so debit == credit
+/// bit-for-bit. Positivity is enforced UPSTREAM by the scheduler (shrink the step), never here; the
+/// only refusal is a non-finite/negative `amount`. `transfer_int(&mut StockInt,&mut StockInt,i64)` is
+/// the exact-integer sibling (D-008). The world layer routes cell/slot/arm moves through `transfer`
+/// via `Reservoirs::transfer_cells(from,to,amount)` / `transfer_arm(inv,from,to,amount)` and
+/// `WorldState::transfer_population(from,to,amount)` (the index-aware paired-transfer accessors that
+/// obtain two disjoint `&mut Stock` and hand them to `transfer` — D-011).
+pub fn transfer(from: &mut Stock, to: &mut Stock, amount: f64)
     -> Result<TransferReceipt, ConserveError>;
 
 /// Canonical reduction: fixed-shape N_cells-keyed pairwise (binary) tree — pure fn of arms.len().
@@ -184,10 +189,14 @@ pub fn transfer(arms: &mut Reservoirs, from: ArmId, to: ArmId, amount: f64)
 pub fn canonical_sum(arms: &[f64], n_cells: usize) -> f64;
 
 /// Read-only closure check after EVERY committed transition. NEVER clamps/rescales/redistributes.
-/// ε_tol = ε · log2(N_cells) · Σ|arms|  (ε≈2.2e-16; Σ|arms| = sum of absolute arm magnitudes,
-/// NOT a net |R_max|). Integer path ⇒ exact equality (tol == 0). Applied PER committed transition
-/// (N_sub is not a multiplier). A residual past tolerance => Err, which FAILS the run. (NF-2)
-pub fn assert_closure(inv: Invariant, arms: &[f64], n_cells: usize) -> Result<(), ClosureResidual>;
+/// As SHIPPED it takes the BEFORE and AFTER arm magnitude slices explicitly (doc-truthed here, M1 —
+/// it does NOT take a single `arms` slice): `assert_closure(inv, before: &[f64], after: &[f64],
+/// n_cells)`. ε_tol = ε · log2(N_cells) · Σ|arms_after|  (ε≈2.2e-16; Σ|arms| = sum of absolute arm
+/// magnitudes, NOT a net |R_max|). `assert_closure_int(inv, &[i64], &[i64])` is the exact-integer
+/// sibling (tol == 0). Applied PER committed transition (N_sub is not a multiplier). A residual past
+/// tolerance => Err, which FAILS the run. (NF-2)
+pub fn assert_closure(inv: Invariant, before: &[f64], after: &[f64], n_cells: usize)
+    -> Result<(), ClosureResidual>;
 
 /// Positivity admissibility probe — feeds the scheduler, does not mutate. True iff the proposed
 /// fluxes keep every arm >= 0 over the step (else the scheduler shrinks Δt). (AC-P1-02)
