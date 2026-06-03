@@ -321,3 +321,45 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   `cast_lossless` added to the existing cast-lint allow set. Gates green: build, clippy (-D warnings,
   pedantic), fmt(-p), 52 tests. Coverage: accumulate 100% line/fn, reduce 99.35%, fpenv 95.1% (misses
   only non-x86_64 cfg arms) — all clear the ≥90% bar; accumulator path is at the 100% bar.
+
+## L14 — ages-numerics `canonical_combine`: NF-7 totality on LENGTH-MATCHING malformed bounds (P0-NUM-DEBUG)
+- **Root cause #1 (BLOCKER, stack overflow / SIGABRT):** `canonical_combine`'s length guard only
+  diverts WRONG-length `bounds` to the well-formed fallback; a malformed `bounds` whose
+  `len()-1 == partials.len()` flows into `combine` on the RAW bounds. There the split index was
+  `let s = (plo..=phi).find(|&k| bounds[k] == mid).unwrap_or(plo + 1)`. The `unwrap_or(plo+1)`
+  progress fallback ONLY fires on `find → None` — but a non-monotonic `bounds` can make `find`
+  SUCCEED at `s == plo` (the located `mid` coincides with `bounds[plo]`), so the right child
+  `combine(_, _, s, phi)` equals the parent `[plo, phi)` → unbounded self-recursion. Reproducer
+  (aborts "stack overflow"): `canonical_combine(&[1.0,2.0,3.0], &[3,7,4,5])` (mid=3 found at
+  bounds[0] → s=0 → loops); also `&[0,9,1,13]`, `&[5,5,5,5]`. **Fix:** add a progress filter so the
+  split index always satisfies `plo < s < phi`:
+  `.find(...).filter(|&k| k > plo && k < phi).unwrap_or(plo + 1)`. `plo+1` provably progresses
+  (`combine` only recurses when `phi-plo >= 2`). STRICT NO-OP on valid input (where `plo < s < phi`
+  already holds) → byte-identity / partition-invariance proof unaffected (the 3 `.to_bits()`
+  invariance sweeps stay bit-identical).
+- **Root cause #2 (the prescribed fix alone was INSUFFICIENT — found by the new test's DESCENDING
+  case):** the midpoint `let mid = bounds[plo] + (bounds[phi] - bounds[plo]) / 2` underflows when
+  `bounds[phi] < bounds[plo]` (a descending vector like `&[8,6,4,2,0]`) → `attempt to subtract with
+  overflow` panic in a checked build = ANOTHER NF-7 violation, on a DIFFERENT line than the recursion
+  loop. The progress filter does not help because the panic happens BEFORE the filter. **Fix:** use
+  `bounds[phi].saturating_sub(bounds[plo])`. On valid monotonic bounds `bounds[phi] >= bounds[plo]`
+  so saturation never triggers → byte-identical; on descending input it yields `mid == bounds[plo]`,
+  which the `plo < s < phi` filter then rejects → falls to `plo+1`. Both totality holes are now
+  closed.
+- **LESSON (the headline): ALWAYS test malformed inputs with a length that PASSES the guard, not
+  just mismatched lengths.** The prior `combine_malformed_bounds_is_total` test only fed
+  length-MISMATCHED bounds (all routed to the well-formed fallback), so it NEVER exercised the raw
+  `combine` path and missed BOTH bugs. The new `combine_length_matching_nonmonotonic_bounds_is_total`
+  feeds non-monotonic vectors with `bounds.len()-1 == partials.len()` (the exact reproducer
+  `[3,7,4,5]`, plus `[0,9,1,13]`, `[5,5,5,5]`, and descending `[8,6,4,2,0]`) and asserts TERMINATION +
+  finiteness. It ABORTS (stack overflow) on the unfiltered code and, once the filter alone was added,
+  PANICS (subtract-overflow) on the descending case — only both fixes together make it pass. A second
+  lesson: a "verified" prescribed fix can still leave a sibling totality hole on a code path it didn't
+  touch; let the regression test (with adversarial cases) be the arbiter, not the fix spec.
+- **Doc nit (same file):** `canonical_partitions` doc said it "returns `parts + 1` boundaries" but it
+  frequently returns FEWER pieces (bisection stops at `hi-lo <= 1`), e.g. `canonical_partitions(13,12)`
+  → 9 pieces `[0,1,3,4,6,7,9,10,11,13]`. Clarified: realized piece count is `bounds.len()-1 <= parts`;
+  `canonical_combine`'s precondition references the ACTUAL returned bounds, not requested `parts`.
+- Gates green: `cargo build/clippy(-D warnings)/fmt(-p)/test` all pass; 55 tests. No
+  `unwrap/expect/panic/todo` in lib code (`unwrap_or` is total); `#![deny(unsafe_code)]` intact;
+  std-only.
