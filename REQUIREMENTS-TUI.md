@@ -172,8 +172,9 @@ L-4  The TUI shall present tabbed views, selectable by number keys (K-7) and sho
      Number keys 1-9 jump DIRECTLY to a tab (1-7 occupied; 8-9 reserved for future
      tabs; an unbound digit is a no-op). Tabs 4-7 are LIVE SUMMARY views (§15, V-1):
      scannable summaries + trends, NOT the post-run report's deep tables, which stay
-     in R-1. Tab/Shift-Tab is focus-cycle within a multi-pane tab and tab-cycle only
-     on a single-pane tab (K-9a), never the primary switch. All tabs share the same
+     in R-1. Tab / Shift-Tab cycle to the next / previous tab (K-9a); pane focus is a
+     separate TWO-LEVEL model (Enter / Esc / arrows, K-9b), never tied to tab keys.
+     All tabs share the same
      frame renderer used by the post-run report (R-1/R-2).
 L-5  The TUI shall query terminal size at startup and on every resize (SIGWINCH
      / crossterm resize event, or a per-frame size re-query) and recompose the
@@ -438,8 +439,8 @@ S-6  When the SELECTED civ (K-5) dies/collapses, the selection transition is
      position in the new active list (the civ that shifted into that slot), or to
      None if the list is now empty (then the S-5 "No civilizations yet" / no-op
      path applies); (c) the page index (K-6) is re-clamped so it never points past
-     the shrunk list, and the focused-scroll offset (K-9) is re-clamped to the new
-     pane's range. In replay the same transition fires at the tick the collapse
+     the shrunk list, and the active-pane scroll offset (K-9) is re-clamped to the
+     new pane's range. In replay the same transition fires at the tick the collapse
      beat is read, deterministically from the feed.
 
 ================================================================================
@@ -492,9 +493,11 @@ E-5  Map glyphs and civ identity shall remain distinguishable by SHAPE, not
 ================================================================================
 8. INTERACTION / CONTROLS
 ================================================================================
-K-1  q / Esc / Ctrl-C / Ctrl-D : quit (clean shutdown of sim thread, T-4).
+K-1  q / Ctrl-C / Ctrl-D       : quit (clean shutdown of sim thread, T-4).
                                  Focus-independent global key (active in every
-                                 focus, like Left/Right speed — see K-11).
+                                 focus, like Left/Right speed — see K-11). Esc is
+                                 NOT a quit key — it is the cancel / disengage key
+                                 (K-9b), so a stray Esc never exits the run.
 K-2  Space                     : pause / resume. Focus-independent global key
                                  (active in every focus, like Left/Right — K-11).
 K-3  s (or .)                  : single-step one tick (then auto-pause). A
@@ -505,60 +508,84 @@ K-3  s (or .)                  : single-step one tick (then auto-pause). A
 K-4  Left / Right (+ / -)      : speed up / slow down along a fixed ladder
                                  (0.1x .. max). Left/Right always drive speed,
                                  in every view.
-K-5  Down / Up (j / k)         : select next / previous civ — active only when
-                                 the sidebar/civ-list holds focus (K-11).
+K-5  Down / Up (j / k)         : when the civ-list is the ACTIVE pane and ENGAGED
+                                 (K-9b), select next / previous civ — the detail pane
+                                 updates live as the selection moves; j / k are a
+                                 direct shortcut for the same. At the NAV level these
+                                 keys instead move the pane HIGHLIGHT (K-9b), so the
+                                 action is fixed per focus state (K-11).
 K-6  [ / ]                     : page the visible civ list — active only when the
-                                 sidebar/civ-list holds focus (K-11), matching the
-                                 K-5 gating; no-op in other focuses.
+                                 civ-list is the ACTIVE pane (K-11), matching the
+                                 K-5 gating; no-op elsewhere.
 K-7  1 .. 9                     : switch view DIRECTLY by number — 1 World,
                                  2 Civilizations, 3 Planet, 4 Science, 5 Technology,
                                  6 Culture, 7 Life (L-4); 8-9 reserved, an unbound
-                                 digit is a no-op. Direct number access is the
-                                 PRIMARY tab switch; Tab/Shift-Tab is focus-cycle
-                                 within a multi-pane tab and tab-cycle only on a
-                                 single-pane tab (K-9a).
+                                 digit is a no-op. Direct number access and
+                                 Tab / Shift-Tab (K-9a) are the two ways to change
+                                 TAB; neither ever moves pane focus (that is K-9b).
 K-8  d                         : toggle density vs digit-fill map mode.
                                  Focus-independent global key (active in every
                                  focus, like Space and s/. — see K-11).
-K-9  PgUp / PgDn, Home / End   : scroll the FOCUSED scroll region (detail pane,
-                                 event log, or a data tab's list/matrix/detail per
-                                 V-1) per the focus model (K-11). A scrollable pane
-                                 shows a visible SCROLL-POSITION INDICATOR (a
-                                 right-edge scrollbar track + thumb, or a "row r/N"
-                                 marker in the pane header) so long lists and the
-                                 diplomacy matrix (V-4) are navigable; the indicator
-                                 is view-state (D-3), never part of the feed.
-K-9a Tab / Shift-Tab           : cycle input focus forward / backward among the
-                                 focusable panes of the CURRENT tab (K-11), e.g.
-                                 Civilizations → sidebar list ⇄ detail pane, or a
-                                 data tab's list ⇄ detail pane (V-1). When the
-                                 current tab has only ONE focusable pane (nothing to
-                                 focus-cycle, e.g. Planet), Tab / Shift-Tab instead
-                                 cycles to the NEXT / PREVIOUS tab — so the action is
-                                 a deterministic function of the current tab's pane
-                                 count (K-11 "one action per focus" holds: given the
-                                 focus state the action is fixed). Direct number keys
-                                 (K-7) remain the primary tab switch; Tab never drives
-                                 speed (K-4) or selection (K-5).
+K-9  PgUp / PgDn, Home / End   : page-scroll the ACTIVE pane — the engaged pane, or
+                                 if none is engaged the highlighted pane (paging has
+                                 no NAV-level meaning, so it is unambiguous in either
+                                 state, K-9b). The active pane may be a detail pane,
+                                 the event log, or a data tab's list / matrix / detail
+                                 (V-1). A scrollable pane shows a visible
+                                 SCROLL-POSITION INDICATOR (a right-edge scrollbar
+                                 track + thumb, or a "row r/N" marker in the pane
+                                 header) so long lists and the diplomacy matrix (V-4)
+                                 are navigable; the indicator is view-state (D-3),
+                                 never part of the feed.
+K-9a Tab / Shift-Tab           : cycle to the NEXT / PREVIOUS tab (L-4), wrapping.
+                                 Always a TAB switch — in every focus and engagement
+                                 state, never pane focus. A more fluid equivalent of
+                                 the number keys (K-7); switching tabs carries each
+                                 tab's own NAV/ENGAGED + highlight state (D-3, K-9b).
+                                 Tab never drives speed (K-4) or selection (K-5).
+K-9b PANE FOCUS — TWO-LEVEL (Enter / Esc / Up / Down). Within a tab, input is
+     either at the NAVIGATION level or ENGAGED in one pane:
+       NAV level : Up / Down move the pane HIGHLIGHT among the tab's focusable panes
+                   in a fixed cyclic order (not spatial); Enter ENGAGES the
+                   highlighted pane.
+       ENGAGED   : Up / Down (and j / k) act INSIDE the active pane — move the
+                   SELECTION in a list pane (detail pane updating live, K-5) or
+                   scroll LINES in a text / detail pane; PgUp/PgDn/Home/End page it
+                   (K-9); Esc DISENGAGES back to the NAV level.
+     A SINGLE-PANE tab (Planet, or a data tab narrowed to one pane, V-6) is
+     PERMANENTLY ENGAGED: there is nothing to pick, so Up/Down scroll it immediately
+     and Esc is a no-op there. Engagement applies only when a tab has >= 2 focusable
+     panes. The default on first entering a multi-pane tab is NAV level with the
+     PRIMARY pane highlighted (World -> log; Civilizations -> civ list; data tabs ->
+     list). Tab/number switching (K-7/K-9a) and the global keys (K-11) work in BOTH
+     levels. Esc PRECEDENCE: an open overlay (help / confirm) closes first; else Esc
+     disengages an engaged pane; else (NAV level, nothing open) Esc is a no-op —
+     quit is q / Ctrl-C / Ctrl-D (K-1). The engagement bit is part of the focus
+     state, so Up/Down still map to exactly one action per focus state (K-11).
 K-10 Controls shall take effect live without restarting the run, and every
      interactive action (pause/resume, view/state change, single step) forces a
      redraw so the display always reflects the latest committed tick.
-K-11 The TUI shall maintain an explicit input-focus model across panes/tabs,
-     with a visible focus indicator. A default focused pane is defined per tab
-     (World → log; Civilizations → sidebar/civ list with detail pane;
-     Planet → card), and the focus-cycle key Tab / Shift-Tab (K-9a) moves focus
-     among the current tab's focusable panes. The binding table is unambiguous —
-     each key maps to exactly one action per focus, and no action has two keys in
-     a given focus: 1-7 switch view directly (K-7; 8-9 reserved); Tab/Shift-Tab
-     cycle focus within a multi-pane tab, else cycle tabs (K-9a, a deterministic
-     function of the current tab's pane count); PgUp/PgDn/Home/End scroll the
-     FOCUSED region only (K-9, E-4); Up/Down (j/k)
-     civ-select (K-5) and [ / ] civ-paging (K-6) are active only when the sidebar
-     holds focus. A FOCUS-INDEPENDENT GLOBAL set fires the same action in every
-     focus: Left/Right (+/-) speed (K-4), Space pause/resume (K-2), s/. single-step
-     (K-3), d density toggle (K-8), and q/Esc/Ctrl-C/Ctrl-D quit (K-1) — none of
-     these is gated by the focused pane, satisfying "exactly one action per focus".
-     No key is claimed by two actions at once.
+K-11 The TUI shall maintain an explicit TWO-LEVEL input-focus model across
+     panes/tabs (K-9b), with a visible indicator that distinguishes the NAV-level
+     pane HIGHLIGHT (a thin highlight on the picked pane) from an ENGAGED pane (a
+     bold / colored border + a "scrolling" marker), plus a mode-aware key hint in
+     the status line (NAV: "Up/Down pick . Enter engage"; ENGAGED: "Up/Down scroll .
+     Esc back"). A default highlighted pane is defined per tab (World -> log;
+     Civilizations -> civ list w/ detail; Planet -> card, permanently engaged as a
+     single-pane tab). The binding table is unambiguous — each key maps to exactly
+     one action per FOCUS STATE (tab + highlighted pane + engaged bit), and no action
+     has two keys in a given state:
+       . 1-7 / Tab / Shift-Tab change TAB only (K-7/K-9a; 8-9 reserved);
+       . Enter ENGAGES the highlighted pane, Esc DISENGAGES / cancels (K-9b);
+       . Up/Down (j/k) move the pane HIGHLIGHT at NAV level, else select / scroll the
+         ACTIVE pane when ENGAGED (K-9b/K-5);
+       . PgUp/PgDn/Home/End page-scroll the ACTIVE pane (K-9, E-4);
+       . [ / ] page the civ list when it is the active pane (K-6).
+     A FOCUS-INDEPENDENT GLOBAL set fires the same action in every state: Left/Right
+     (+/-) speed (K-4), Space pause/resume (K-2), s/. single-step (K-3), d density
+     toggle (K-8), and q/Ctrl-C/Ctrl-D quit (K-1) — none is gated by the focus state,
+     satisfying "exactly one action per focus". No key is claimed by two actions at
+     once.
 K-12 KEYFRAME SEEK (replay mode only — C-15/N-3). When re-rendering a stored
      record, the TUI supports keyframe seeking over the record-header keyframe
      index (C-15): `<` / `>` step backward / forward one keyframe; `g` / `G`
@@ -566,9 +593,9 @@ K-12 KEYFRAME SEEK (replay mode only — C-15/N-3). When re-rendering a stored
      are shown in the status/key-hint line. Seeking RE-RENDERS the map + sidebar
      from the keyframe state deterministically (re-render, never re-run). These
      keys are active only in replay mode; in a live run `<` / `>` and `g` / `G`
-     are unbound. Home / End keep their K-9 focused-scroll meaning in EVERY mode
-     (they are never reassigned to keyframe seek), so no focus has two actions on
-     one key in either live or replay mode (K-11 holds throughout).
+     are unbound. Home / End keep their K-9 active-pane page-scroll meaning in EVERY
+     mode (they are never reassigned to keyframe seek), so no focus state has two
+     actions on one key in either live or replay mode (K-11 holds throughout).
      SEEK SEMANTICS: a seek SNAPS to the keyframe's reconstructed state — there is
      NO interpolation between keyframes and the sim is NEVER re-run (re-render
      only, N-3). Keyframe ordering for the status-line index/total follows FEED
@@ -990,7 +1017,7 @@ V-1  GENERAL. Tabs 4-7 (Science, Technology, Culture, Life — L-4/K-7) are LIVE
      never new typed kernel facts, never per-individual data (except the bounded
      notable-figures cast, N-9). LAYOUT: a data tab repurposes the MIDDLE BAND (the
      map+sidebar region, L-1/L-2) as a scrollable content region, normally a left
-     LIST pane and a right DETAIL pane sharing the focus model (K-11, K-9a); the
+     LIST pane and a right DETAIL pane sharing the two-level focus model (K-11, K-9b); the
      tab-bar/clock, scrolling log, and status rows keep their L-7 allocation; the
      LEGEND row (S-4) is repurposed as that tab's KEY (status glyphs / band colors);
      and the planet card may collapse to a one-line context strip on tabs 4-7 (it is
