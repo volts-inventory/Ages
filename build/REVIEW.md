@@ -385,3 +385,28 @@ Findings (no BLOCKER/MAJOR/MINOR):
   rx unblocks the kernel and the caller already receives the io::Error; critic-confirmed no hang).
 Round outcome: **CLEAN — ACCEPT** (NITs dismissed-with-rationale per D-009) → **P0-EDGE accepted.**
 M1 now 14/18 done.
+
+## M1 / Wave 7b — P0-HARNESS-CONSERVE (`harness/conservation`) [∥ EDGE, RNG-INDEP]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 10 tests ✓ · workspace 314 ✓.
+Critic (fresh, EX-CONS/EX-TEST/EX-SCHED) ran the vacuous-assertion hunt with 5 IN-PLACE INJECTIONS,
+each reverted — every headline assertion FAILS when its property is broken: (1) made unpaired_mutation
+secretly paired → closure-fails test FAILED; (2) shrank off-book bump to 1e-16 (<ε_tol) → bump>tol guard
+tripped; (3) +1 off-book on a REAL committed engine arm → placeholder-closes test FAILED (proves it ties
+to the real kernel flux, not just synthetic vectors); (4) paired the integer off-by-one → assert_closure_int
+is_err FAILED; (5) shifted boundary dt 0.1→0.11 (lands at -1) → admissibility boundary FAILED. AC-P0-02
+PROVEN (real step_with on real PlaceholderEngine + boundary re-derivation on committed nutrient arms +
+integer exact tol==0); AC-P1-02 honestly SEEDED only (admissibility predicate + plan_step floor; the
+synthetic-flux shrink seam is #[cfg(test)]-private to ages-schedule and correctly NOT reached — D-012
+half-shrink noted, exact-zero landing NOT claimed).
+Findings (no BLOCKER/MAJOR):
+- **MINOR(process)** an earlier critic's injection probe (0.05→0.5) was left uncommitted in the working
+  tree; HEAD (73cfd56) is correctly 0.05 and green. → orchestrator dropped the stale stash; working tree
+  == HEAD; workspace 314 green. (Its failure ironically re-confirmed the shrunk.is_admissible assertion.)
+- **NIT1** paired_mutation/_int are pub but test-only consumers today → DISMISSED (documented reusable builders).
+- **NIT2** all-zeros genesis ⇒ Σ=0 boundary; discrimination still real (Probe 3) but a non-trivial ledger
+  would be marginally stronger → DISMISSED (not load-bearing; assert_closure is global-Σ so per-cell
+  non-zero adds nothing to the GLOBAL check; and D-011 means a non-zero ledger needs a transfer anyway).
+Round outcome: **CLEAN — ACCEPT** → **P0-HARNESS-CONSERVE accepted.**
+### Wave 7b outcome: CLEAN — P0-EDGE + P0-HARNESS-CONSERVE + P0-HARNESS-RNG-INDEP accepted. M1 now 15/18.
+The I/O edge (NDJSON + FP-thread + panic-net) and the conservation + RNG-independence harnesses are done.
+Next: P0-CLI (integrator), then P0-HARNESS-GOLDEN ∥ P0-HARNESS-THREADCOUNT, then P0 milestone-completion gates.
