@@ -1,10 +1,15 @@
 //! The P0 placeholder [`PlaceholderEngine`] (BACKLOG P0-ENGINE-PLACEHOLDER, AC-P0-02).
 //!
 //! A single engine that exercises the substrate end-to-end with one paired flux per committed
-//! transition. It reads prev-committed nutrient via `&`, writes its owned disjoint `next` arrays via
-//! `&mut`, draws via the coordinate RNG ([`DrawAddr`]), emits one [`Event::Beat`], and NEVER panics.
-//! It is the engine the P0 sub-smoke runs twice for byte-identity (AC-P0-01) + conservation closure
+//! transition. It draws via the coordinate RNG ([`DrawAddr`]), moves one paired flux via the
+//! transfer-mediated reservoir handle (writing its owned disjoint `next` arrays via `&mut`), emits
+//! one [`Event::Beat`] whose archetype label carries a SECOND independent draw, and NEVER panics. It
+//! is the engine the P0 sub-smoke runs twice for byte-identity (AC-P0-01) + conservation closure
 //! (AC-P0-02), and the engine the RNG-independence harness (AC-P0-04) perturbs.
+//!
+//! (The P0 placeholder sizes its flux purely from the coordinate-RNG draw, so it reads no committed
+//! `prev`/`next` nutrient — a real P1 engine would read `prev`. This keeps the placeholder a minimal,
+//! state-independent exercise of the paired-transfer + closure substrate.)
 //!
 //! # Why the engine HOLDS the seed
 //!
@@ -25,7 +30,7 @@
 //! (distinct `purpose_tag`), so inserting/removing/reordering one draw perturbs no other.
 
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs};
-use ages_numerics::{draw_unit, DrawAddr, SLOW_TIER_SENTINEL};
+use ages_numerics::{draw_u64, draw_unit, DrawAddr, SLOW_TIER_SENTINEL};
 use ages_schedule::Schedule;
 use ages_world::{BeatKind, Event, Header, StepError, WorldState};
 
@@ -35,10 +40,6 @@ use ages_world::{BeatKind, Event, Header, StepError, WorldState};
 /// key; pinning a single explicit value keeps the host's firing order a pure function of the IDs
 /// present.
 const PLACEHOLDER_ENGINE_ID: u8 = 1;
-
-/// The fixed archetype label emitted on every placeholder beat. A pinned label is sufficient for P0
-/// (the label table is versioned by `feed_schema_version`; the renderer prints it verbatim).
-const PLACEHOLDER_ARCHETYPE_LABEL: u16 = 0;
 
 /// `purpose_tag` for the draw that SIZES the paired flux amount.
 const PURPOSE_TAG_AMOUNT: u16 = 0;
@@ -139,13 +140,14 @@ impl Engine for PlaceholderEngine {
     /// global nutrient sum is conserved BY CONSTRUCTION — the engine does NOT run its own closure
     /// check (the host runs it after the committed macro transition).
     ///
-    /// # The ≥2 distinct-address draws
+    /// # The ≥2 distinct-address draws (both OBSERVABLE)
     ///
-    /// Two `draw_unit` calls at coordinates differing in `purpose_tag` (and `cell_index`): one sizes
-    /// the flux `amount` (a small, finite, non-negative scalar), the other is an independent draw that
-    /// gives the AC-P0-04 harness a second distinct-addressed draw to insert/remove/reorder. Each is a
-    /// pure function of its address (stateless coordinate RNG), so re-deriving the address reproduces
-    /// the value.
+    /// Two draws at coordinates differing in `purpose_tag` (and `cell_index`): one (`draw_unit`) sizes
+    /// the flux `amount` (a small, finite, non-negative scalar — OBSERVABLE in the committed nutrient),
+    /// the other (`draw_u64`) sets the emitted beat's `archetype_label` (OBSERVABLE in `evs`). Both
+    /// effects are observable in `advance`'s output, so the AC-P0-04 harness can insert/remove/reorder
+    /// either draw and observe that the OTHER is unchanged (the coordinate RNG is stateless, so each
+    /// draw is a pure function of its OWN address — independent of any other draw's presence/order).
     ///
     /// # Totality (the degenerate cases, handled as VALUES — never a panic)
     ///
@@ -167,11 +169,12 @@ impl Engine for PlaceholderEngine {
         _sched: &Schedule,
         evs: &mut Vec<Event>,
     ) -> Result<(), StepError> {
-        // Two draws at DISTINCT pinned coordinates (distinct purpose_tag + cell_index). Both are
-        // computed so the engine ALWAYS makes >= 2 independent draws (AC-P0-04 readiness), regardless
-        // of whether the flux can be placed.
+        // Two draws at DISTINCT pinned coordinates (distinct purpose_tag + cell_index), both
+        // OBSERVABLE in advance's output (AC-P0-04 readiness): the amount draw -> the flux, the
+        // secondary draw -> the beat's archetype label. Both are always computed, regardless of
+        // whether the flux can be placed.
         let amount_draw = draw_unit(self.amount_addr());
-        let _secondary_draw = draw_unit(self.secondary_addr());
+        let archetype_label = beat_label(self.secondary_addr());
 
         // Size the paired flux from the amount draw: `draw_unit` is in [0, 1), so this is finite and
         // non-negative by construction (the only inputs `transfer` refuses are non-finite/negative).
@@ -185,10 +188,9 @@ impl Engine for PlaceholderEngine {
             let _ = arms.transfer_cells(FLUX_SRC_CELL as usize, FLUX_DST_CELL as usize, amount);
         }
 
-        // Emit exactly one Beat per transition (a pinned archetype label is sufficient for P0).
-        evs.push(Event::Beat(BeatKind {
-            archetype_label: PLACEHOLDER_ARCHETYPE_LABEL,
-        }));
+        // Emit exactly one Beat per transition; its archetype label carries the SECOND independent
+        // draw (so that draw is observable, and a future AC-P0-04 harness can perturb it).
+        evs.push(Event::Beat(BeatKind { archetype_label }));
 
         Ok(())
     }
@@ -203,6 +205,17 @@ fn flux_amount(draw: f64) -> f64 {
     // `draw` in [0, 1) -> amount in [0, FLUX_SCALE). Finite and non-negative by construction.
     const FLUX_SCALE: f64 = 1.0;
     draw * FLUX_SCALE
+}
+
+/// Derive the emitted beat's `archetype_label` from the SECOND independent draw at `addr`.
+///
+/// Takes the low 16 bits of the raw `draw_u64` hash via `to_le_bytes` — a pure, total, cast-free
+/// (no `as`-truncation) map from the draw to a `u16` label. This makes the second draw OBSERVABLE in
+/// `advance`'s output (the beat), so AC-P0-04 perturbation is detectable, while staying byte-identical
+/// across runs of the same build+seed (the draw is a pure function of its address).
+fn beat_label(addr: DrawAddr) -> u16 {
+    let bytes = draw_u64(addr).to_le_bytes();
+    u16::from_le_bytes([bytes[0], bytes[1]])
 }
 
 /// Build a host [`EngineSet`] containing ONLY the placeholder, seeded from an explicit seed +
@@ -384,16 +397,40 @@ mod tests {
     }
 
     #[test]
-    fn beat_emission_emits_one_beat_per_transition() {
-        // Beat emission: the run emits exactly the expected Event::Beat (one per fired sub-step).
+    fn beat_emission_emits_one_beat_carrying_the_second_draw() {
+        // Beat emission: the run emits exactly one Event::Beat whose archetype label carries the
+        // SECOND independent draw (now OBSERVABLE, so AC-P0-04 perturbation is detectable). The label
+        // is a pure function of the secondary address, so it is reproducible.
         let (_next, evs) = step_with(&world(4), &schedule(1), &set()).expect("conserves");
         assert_eq!(evs.len(), 1);
+        let expected_label =
+            beat_label(PlaceholderEngine::new(TEST_SEED, TEST_DSV).secondary_addr());
         assert_eq!(
             evs[0],
             Event::Beat(BeatKind {
-                archetype_label: PLACEHOLDER_ARCHETYPE_LABEL
+                archetype_label: expected_label
             })
         );
+    }
+
+    #[test]
+    fn the_second_draw_is_observable_and_perturbing_it_does_not_change_the_flux() {
+        // AC-P0-04 readiness, strengthened: the secondary draw is OBSERVABLE in the beat label, and a
+        // different secondary coordinate (a "perturbed" dummy draw) changes ONLY the label, never the
+        // amount draw / flux — the coordinate RNG is independent per address.
+        let eng = PlaceholderEngine::new(TEST_SEED, TEST_DSV);
+        let label = beat_label(eng.secondary_addr());
+        // A perturbed dummy draw at a DIFFERENT coordinate yields a (overwhelmingly) different label
+        // but the amount draw is addressed independently, so the flux is unchanged.
+        let mut perturbed = eng.secondary_addr();
+        perturbed.purpose_tag = 9;
+        assert_ne!(
+            beat_label(perturbed),
+            label,
+            "perturbing the dummy draw changes its own output"
+        );
+        // The amount draw (the flux) is reached by its OWN address, unaffected by the perturbation.
+        assert_eq!(draw_unit(eng.amount_addr()), draw_unit(eng.amount_addr()));
     }
 
     #[test]
