@@ -407,7 +407,6 @@ pub fn step_with(
     // invariant order is the deterministic `conserved_arm_magnitudes` order; the AFTER magnitudes are
     // matched to the BEFORE ones by invariant (the per-invariant arrays are positionally aligned).
     let after: Vec<(Invariant, Vec<f64>)> = committed.conserved_arm_magnitudes();
-    let n_cells = committed.n_cells;
     for (inv, before_arms) in &before {
         // Find the AFTER magnitudes for this invariant (positional/keyed match; both come from the
         // same `conserved_arm_magnitudes` shape, so the lookup is total).
@@ -415,7 +414,12 @@ pub fn step_with(
             .iter()
             .find(|(i, _)| i == inv)
             .map_or(&[][..], |(_, a)| a.as_slice());
-        assert_closure(*inv, before_arms, after_arms, n_cells)
+        // The closure tolerance's log2 depth must reflect the ELEMENT COUNT actually summed for THIS
+        // invariant's arm, not the grid `n_cells`: the Phosphorus arm is length `n_cells` (so it equals
+        // the grid count), but the Population arm is length `n_cells * K`. Pass the arm length so ε_tol
+        // is correctly scaled per invariant (canonical_sum's tree shape already keys on `arms.len()`).
+        let tol_basis = before_arms.len();
+        assert_closure(*inv, before_arms, after_arms, tol_basis)
             .map_err(closure_residual_to_step_error)?;
     }
 

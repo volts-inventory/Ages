@@ -530,3 +530,27 @@ trybuild added to CI; 1 NIT engine/lib.rs 86% line tracked to P1). Gates: 377 te
 cov 97.34% line, mutation 82.2%, sub-smoke proven end-to-end. **PR #4 merged to main (09212af)** per D-013.
 P0 = the determinism/conservation substrate is complete, integrated, and verified.
 Next: P1 (the engines) — architecture/planning pass first (compounding), then wave-by-wave implement→critic.
+
+## M2 / P1 Wave 0 — P1-SUBSTRATE-AMEND (`engine`/`world`/`schedule`/`engines` + cli call-site)
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 388 tests ✓ (up from 377); D-011 trybuild fixtures still
+fail-to-compile; run-twice + reproduce byte-identical on the new build.
+Critic (fresh, adversarial) wrote 6 off-book-route probes against the public ages-world API — ALL fail to
+compile (E0594/E0451/E0596/E0616; double-commit is a safe no-op) → **D-011 HELD through the per-invariant
+registry generalization**; no third off-book reservoir (new pub fields carry no Stock). Determinism HELD
+(Vec registry, no HashMap; fixed [Phosphorus,Population] order; total canonical_boundary_order). StepCtx
+threading CORRECT per firing (slow→SLOW_TIER_SENTINEL; sub-step→its sub_step_coord; macro_tick/dt/seed from
+RunCtx). Deferred-commit verbatim-scalar CORRECT (one f64 binding both legs, never re-derived). cli edit
+minimal/correct. No P0 regression; NF-7 + forbid-unsafe intact. Findings (no BLOCKER/MAJOR):
+- **MINOR-1** per-invariant closure passed grid `n_cells` (not the arm element count) → under-scaled ε_tol
+  for the Population arm (len n_cells*K). → **FIXED inline**: closure now uses `before_arms.len()` as the
+  tolerance basis (== n_cells for Phosphorus, so no change there; correctly scales Population). Gate-green;
+  no byte-output change (tolerance is not emitted).
+- **MINOR-2 (report accuracy)** the implementer's report claimed the record is "byte-identical to P0" — it is
+  NOT, and correctly so: the P1 Fast-tier placeholder fires at `sub_step_coord=0` vs P0's SLOW_TIER_SENTINEL,
+  so its draws/flux/beats changed (an intended D-014 consequence; P0's value was an explicit placeholder).
+  The BINDING guarantee — two runs of the NEW build byte-identical + reproduce-from-header identical — holds
+  (orchestrator-verified). No frozen P0 golden vector exists; recorded for honest accuracy.
+- **NIT** `accrue_deferred` doc said non-finite is ignored but the code accumulated it (NaN-poison risk). →
+  **FIXED inline**: non-finite amount is now a no-op at accrual (matches the doc; commit still refuses too).
+Round outcome: **CLEAN — ACCEPT** (MINOR/NIT inline per D-009; logic fixes gate-verified, no byte-change) →
+**P1-SUBSTRATE-AMEND accepted.** Substrate is P1-ready. Wave 1 (P1-STAR → P1-INTERIOR) opens next.
