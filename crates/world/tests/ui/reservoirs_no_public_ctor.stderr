@@ -1,0 +1,9 @@
+error[E0451]: fields `cells` and `n_cells` of struct `Reservoirs` are private
+ --> tests/ui/reservoirs_no_public_ctor.rs:8:9
+  |
+7 |     let _forged = ages_world::Reservoirs {
+  |                   ---------------------- in this type
+8 |         cells: Vec::new(),
+  |         ^^^^^ private field
+9 |         n_cells: 0,
+  |         ^^^^^^^ private field

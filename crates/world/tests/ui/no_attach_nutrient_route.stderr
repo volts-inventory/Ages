@@ -1,0 +1,23 @@
+error[E0599]: no method named `detach_nutrient` found for struct `WorldState` in the current scope
+ --> tests/ui/no_attach_nutrient_route.rs:9:24
+  |
+9 |     let token = forged.detach_nutrient();
+  |                        ^^^^^^^^^^^^^^^
+  |
+help: there is a method `nutrient` with a similar name
+  |
+9 -     let token = forged.detach_nutrient();
+9 +     let token = forged.nutrient();
+  |
+
+error[E0599]: no method named `attach_nutrient` found for struct `WorldState` in the current scope
+  --> tests/ui/no_attach_nutrient_route.rs:11:10
+   |
+11 |     next.attach_nutrient(token);
+   |          ^^^^^^^^^^^^^^^
+   |
+help: there is a method `nutrient` with a similar name, but with different arguments
+  --> src/state.rs
+   |
+   |     pub fn nutrient(&self) -> &[Stock] {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

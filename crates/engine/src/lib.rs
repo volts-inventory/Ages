@@ -6,8 +6,9 @@
 //! [`step`] is the pure deterministic kernel: NO I/O, NO logging / `eprintln`, NO clock, NO global
 //! mutable state, and NO threads spawned inside it. Every failure is a returned VALUE
 //! ([`StepError`]), never a panic. Quantity moves ONLY through `ages_conserve::transfer` (here,
-//! through [`ages_world::WorldState::transfer_cells`], wrapped by [`Reservoirs`]); nothing in the
-//! host fabricates or duplicates quantity off-book.
+//! through [`Reservoirs::transfer_cells`], reachable solely inside the scoped
+//! [`ages_world::WorldState::with_reservoirs`] accessor); nothing in the host fabricates or
+//! duplicates quantity off-book.
 //!
 //! The kernel is meant to run on a dedicated FP-env-owning thread (`ages_numerics::fpenv`) wired at
 //! the EDGE / CLI layer (P0-CLI), NOT here — [`step`] itself spawns no thread and touches no FP
@@ -33,7 +34,17 @@
 
 use ages_conserve::{assert_closure, ClosureResidual, Invariant, Stock};
 use ages_schedule::{MacroStepPlan, RateTier, Schedule, SubStepPlan};
-use ages_world::{CellTransferError, Event, NutrientCells, StepError, TransferReceipt, WorldState};
+use ages_world::{Event, StepError, WorldState};
+
+/// The transfer-mediated reservoir handle an engine uses to move conserved quantity between nutrient
+/// cells of the `next` [`WorldState`] (ARCHITECTURE §3.7 `Reservoirs`).
+///
+/// Re-exported from `ages-world` (where it lives as a transfer-mediated view over `WorldState`'s
+/// conserved arrays) so the frozen `advance` signature and `ages_engine::Reservoirs` are unchanged.
+/// It has a PRIVATE constructor and is built solely inside [`ages_world::WorldState::with_reservoirs`]
+/// (the host's only path to lend one), so an engine can neither fabricate nor inject a token. The only
+/// mutation route is the paired-`transfer` `Reservoirs::transfer_cells` (D-011).
+pub use ages_world::Reservoirs;
 
 /// The rate tier of an engine — the canonical phase ordering within the macro-step (ARCHITECTURE
 /// §3.7 `RateClass`). This is the SAME concept as the scheduler's [`ages_schedule::RateTier`]; it is
@@ -48,63 +59,6 @@ pub use ages_schedule::RateTier as RateClass;
 /// We reuse that existing variant — we do NOT invent a new one — and check closure against it after
 /// the committed macro transition.
 pub const P0_NUTRIENT_INVARIANT: Invariant = Invariant::Phosphorus;
-
-/// The transfer-mediated handle an engine uses to move conserved quantity between nutrient cells of
-/// the `next` [`WorldState`] (ARCHITECTURE §3.7 `Reservoirs`).
-///
-/// `Reservoirs` wraps the OPAQUE [`NutrientCells`] token the host detaches from `next` for the
-/// duration of `advance`. It exposes ONLY the paired-`transfer`-mediated mutator
-/// [`Reservoirs::transfer_cells`] (delegating to [`NutrientCells::transfer`]) plus read accessors.
-/// There is no index-assign / off-book write route through it (D-011) — the only way quantity moves
-/// is a closed paired flux through `ages_conserve::transfer`. The detach/attach split lets the engine
-/// hold this conserved handle WITHOUT aliasing the `next: &mut WorldState` it is also handed.
-pub struct Reservoirs {
-    cells: NutrientCells,
-}
-
-impl Reservoirs {
-    /// Wrap a detached [`NutrientCells`] token for an engine to move quantity through.
-    fn new(cells: NutrientCells) -> Self {
-        Self { cells }
-    }
-
-    /// Move `amount` of conserved nutrient quantity from cell `from` to cell `to`, routed through the
-    /// single paired [`ages_conserve::transfer`] primitive (delegates to [`NutrientCells::transfer`]).
-    ///
-    /// Total / no-panic (NF-7): `from == to` and out-of-range indices are returned as
-    /// [`CellTransferError`] values, never a panic.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CellTransferError`] if the cells coincide, an index is out of range, or the
-    /// underlying paired transfer refuses the `amount` (non-finite / negative).
-    pub fn transfer_cells(
-        &mut self,
-        from: usize,
-        to: usize,
-        amount: f64,
-    ) -> Result<TransferReceipt, CellTransferError> {
-        self.cells.transfer(from, to, amount)
-    }
-
-    /// Read-only view of the per-cell nutrient reservoir array (no write route — D-011).
-    #[must_use]
-    pub fn nutrient(&self) -> &[Stock] {
-        self.cells.nutrient()
-    }
-
-    /// The committed cell count of the `next` world (`== n_cells`).
-    #[must_use]
-    pub fn n_cells(&self) -> usize {
-        self.cells.n_cells()
-    }
-
-    /// Consume the handle, returning the (now transfer-updated) [`NutrientCells`] token so the host
-    /// can re-attach it to `next`.
-    fn into_cells(self) -> NutrientCells {
-        self.cells
-    }
-}
 
 /// An engine plugged into the host (ARCHITECTURE §3.7, frozen signature).
 ///
@@ -181,6 +135,25 @@ pub struct EngineSet {
     engines: Vec<EngineSlot>,
 }
 
+/// A returnable error from [`EngineSet::register`] (failures-as-values, NF-7 — never a panic).
+///
+/// Rejecting these at registration keeps the host's firing order a function of the IDs present only,
+/// never of registration order (the determinism contract — ARCHITECTURE §3.6 / §3.7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EngineSetError {
+    /// `Engine::ID` fell outside the frozen `1..=12` engine-number range.
+    IdOutOfRange {
+        /// The offending out-of-range ID.
+        id: u8,
+    },
+    /// An engine with this `ID` is already registered (duplicate IDs would fire in registration
+    /// order — a determinism footgun).
+    DuplicateId {
+        /// The duplicated ID.
+        id: u8,
+    },
+}
+
 impl EngineSet {
     /// An empty engine set (no registered engines).
     #[must_use]
@@ -190,15 +163,37 @@ impl EngineSet {
         }
     }
 
-    /// Register a concrete [`Engine`], keeping the set in canonical ascending-`ID` order. Returns
-    /// `self` for chaining (a small builder).
-    #[must_use]
-    pub fn register<E: Engine + 'static>(mut self, engine: E) -> Self {
+    /// Register a concrete [`Engine`], keeping the set in canonical ascending-`ID` order.
+    ///
+    /// # Contract: unique IDs in the frozen `1..=12` range
+    ///
+    /// `Engine::ID` is BOTH the engine number and the canonical intra-tier ordering key, so the host's
+    /// firing order must depend ONLY on the IDs present — never on registration order. To make that a
+    /// type-system-adjacent guarantee rather than a footgun, `register` rejects:
+    /// - an `ID` outside the frozen `1..=12` range ([`EngineSetError::IdOutOfRange`]), and
+    /// - a duplicate `ID` already in the set ([`EngineSetError::DuplicateId`]) — two engines with the
+    ///   same `ID` would otherwise fire in registration order (a determinism footgun).
+    ///
+    /// On success returns the extended set (a small builder) kept sorted by `ID`. Total / no-panic
+    /// (NF-7): a rejection is a returned [`EngineSetError`] value, never a panic.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineSetError::IdOutOfRange`] if `E::ID` is not in `1..=12`, or
+    /// [`EngineSetError::DuplicateId`] if `E::ID` is already registered.
+    pub fn register<E: Engine + 'static>(mut self, engine: E) -> Result<Self, EngineSetError> {
+        let id = E::ID;
+        if !(1..=12).contains(&id) {
+            return Err(EngineSetError::IdOutOfRange { id });
+        }
+        if self.engines.iter().any(|e| e.id == id) {
+            return Err(EngineSetError::DuplicateId { id });
+        }
         self.engines.push(EngineSlot::of(engine));
         // Stable sort by ID — the canonical intra-tier ordering key (ARCHITECTURE §3.6). Determinism:
         // a total integer key, no address-dependence, no HashMap iteration.
         self.engines.sort_by_key(|e| e.id);
-        self
+        Ok(self)
     }
 
     /// Build a set directly from type-erased slots (test helper), canonically sorted.
@@ -220,13 +215,14 @@ impl EngineSet {
     ) -> Result<(), StepError> {
         for slot in &self.engines {
             if slot.rate == tier {
-                // Detach the conserved nutrient array as an opaque token so the engine can hold the
-                // reservoir handle WITHOUT aliasing `next` (which it also gets for non-conserved
-                // fields). Re-attach it afterward — on success AND on error — so `next` is never left
-                // with an empty reservoir.
-                let mut arms = Reservoirs::new(next.detach_nutrient());
-                let result = (slot.advance)(prev, next, &mut arms, sched, evs);
-                next.attach_nutrient(arms.into_cells());
+                // Drive the engine THROUGH the scoped `with_reservoirs` accessor: it detaches `next`'s
+                // conserved nutrient cells into a `Reservoirs` handle for the duration (so the engine
+                // gets a non-aliasing `(&mut WorldState, &mut Reservoirs)` pair) and re-attaches the
+                // SAME cells on every return path — on success AND on error — so `next` is never left
+                // with an empty reservoir. This is the ONLY path that hands an engine a `Reservoirs`,
+                // so the only route to move quantity is the paired-`transfer` `arms.transfer_cells`.
+                let result =
+                    next.with_reservoirs(|next, arms| (slot.advance)(prev, next, arms, sched, evs));
                 result?;
             }
         }
@@ -336,6 +332,7 @@ fn closure_residual_to_step_error(r: ClosureResidual) -> StepError {
 mod tests {
     use super::*;
     use ages_schedule::EpochClass;
+    use ages_world::CellTransferError;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -466,8 +463,9 @@ mod tests {
         // (d) D-011 positive: the paired transfer moves quantity and the closure check passes.
         let mut prev = world(2);
         // Seed cell 0 with quantity via a paired transfer from cell 1 (which goes negative —
-        // positivity is upstream). This constructs a scenario where a move is observable.
-        prev.transfer_cells(1, 0, 10.0)
+        // positivity is upstream), routed through the scoped `with_reservoirs` accessor (the only
+        // mutation path). This constructs a scenario where a move is observable.
+        prev.with_reservoirs(|_next, arms| arms.transfer_cells(1, 0, 10.0))
             .expect("seed move conserves");
         let before_sum: f64 = prev.nutrient().iter().map(Stock::value).sum();
         let prev_cell0 = prev.nutrient()[0].value();
@@ -559,31 +557,131 @@ mod tests {
 
     #[test]
     fn reservoirs_view_exposes_read_and_n_cells() {
-        // The Reservoirs handle's read accessors agree with the wrapped world.
+        // The Reservoirs handle's read accessors agree with the wrapped world (observed through the
+        // scoped `with_reservoirs` accessor — the only path to obtain a handle).
         let mut ws = world(5);
-        let arms = Reservoirs::new(ws.detach_nutrient());
-        assert_eq!(arms.n_cells(), 5);
-        assert_eq!(arms.nutrient().len(), 5);
+        ws.with_reservoirs(|_next, arms| {
+            assert_eq!(arms.n_cells(), 5);
+            assert_eq!(arms.nutrient().len(), 5);
+        });
     }
 
     #[test]
     fn reservoirs_transfer_cells_is_total_on_bad_indices() {
         // The Reservoirs mutator is total: out-of-range and self-transfer return values, never panic.
         let mut ws = world(2);
-        let mut arms = Reservoirs::new(ws.detach_nutrient());
-        assert!(matches!(
-            arms.transfer_cells(0, 0, 1.0),
-            Err(CellTransferError::SelfTransfer { .. })
-        ));
-        assert!(matches!(
-            arms.transfer_cells(0, 9, 1.0),
-            Err(CellTransferError::IndexOutOfRange { .. })
-        ));
-        // A valid paired move conserves the pair.
-        let before: f64 = arms.nutrient().iter().map(Stock::value).sum();
-        arms.transfer_cells(0, 1, 0.0).expect("zero paired move");
-        let after: f64 = arms.nutrient().iter().map(Stock::value).sum();
-        assert_eq!(before, after);
+        ws.with_reservoirs(|_next, arms| {
+            assert!(matches!(
+                arms.transfer_cells(0, 0, 1.0),
+                Err(CellTransferError::SelfTransfer { .. })
+            ));
+            assert!(matches!(
+                arms.transfer_cells(0, 9, 1.0),
+                Err(CellTransferError::IndexOutOfRange { .. })
+            ));
+            // A valid paired move conserves the pair.
+            let before: f64 = arms.nutrient().iter().map(Stock::value).sum();
+            arms.transfer_cells(0, 1, 0.0).expect("zero paired move");
+            let after: f64 = arms.nutrient().iter().map(Stock::value).sum();
+            assert_eq!(before, after);
+        });
+    }
+
+    // --- Mi1 fixtures: engines that collide on ID / sit outside the frozen 1..=12 range. ---
+    struct IdOne;
+    impl Engine for IdOne {
+        const ID: u8 = 1;
+        const RATE: RateClass = RateClass::Fast;
+        fn advance(
+            &self,
+            _prev: &WorldState,
+            _next: &mut WorldState,
+            _arms: &mut Reservoirs,
+            _sched: &Schedule,
+            _evs: &mut Vec<Event>,
+        ) -> Result<(), StepError> {
+            Ok(())
+        }
+    }
+    struct AlsoIdOne;
+    impl Engine for AlsoIdOne {
+        const ID: u8 = 1; // collides with IdOne
+        const RATE: RateClass = RateClass::Slow;
+        fn advance(
+            &self,
+            _prev: &WorldState,
+            _next: &mut WorldState,
+            _arms: &mut Reservoirs,
+            _sched: &Schedule,
+            _evs: &mut Vec<Event>,
+        ) -> Result<(), StepError> {
+            Ok(())
+        }
+    }
+    struct IdZero;
+    impl Engine for IdZero {
+        const ID: u8 = 0; // below the frozen 1..=12 range
+        const RATE: RateClass = RateClass::Fast;
+        fn advance(
+            &self,
+            _prev: &WorldState,
+            _next: &mut WorldState,
+            _arms: &mut Reservoirs,
+            _sched: &Schedule,
+            _evs: &mut Vec<Event>,
+        ) -> Result<(), StepError> {
+            Ok(())
+        }
+    }
+    struct IdThirteen;
+    impl Engine for IdThirteen {
+        const ID: u8 = 13; // above the frozen 1..=12 range
+        const RATE: RateClass = RateClass::Fast;
+        fn advance(
+            &self,
+            _prev: &WorldState,
+            _next: &mut WorldState,
+            _arms: &mut Reservoirs,
+            _sched: &Schedule,
+            _evs: &mut Vec<Event>,
+        ) -> Result<(), StepError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn register_accepts_distinct_in_range_ids_and_sorts() {
+        // Mi1: distinct, in-range IDs register, and the set is kept canonically sorted by ID
+        // regardless of registration order (PairedMover ID 2 registered before NoOp ID 1).
+        // `.expect` needs only `EngineSetError: Debug` (the Err type), not `EngineSet: Debug`.
+        let after_first = EngineSet::new()
+            .register(PairedMover)
+            .expect("id 2 in range"); // ID 2
+        let valid = after_first.register(NoOp).expect("id 1 in range"); // ID 1
+        let ids: Vec<u8> = valid.engines.iter().map(|e| e.id).collect();
+        assert_eq!(ids, vec![1, 2], "set is kept canonically sorted by ID");
+    }
+
+    #[test]
+    fn register_rejects_duplicate_id() {
+        // Mi1: a second engine with an already-registered ID is rejected as a value (no panic).
+        let first = EngineSet::new().register(IdOne).expect("first id 1 ok");
+        let err = first.register(AlsoIdOne);
+        assert!(matches!(err, Err(EngineSetError::DuplicateId { id: 1 })));
+    }
+
+    #[test]
+    fn register_rejects_id_below_range() {
+        // Mi1: an ID below the frozen 1..=12 range is rejected as a value.
+        let err = EngineSet::new().register(IdZero);
+        assert!(matches!(err, Err(EngineSetError::IdOutOfRange { id: 0 })));
+    }
+
+    #[test]
+    fn register_rejects_id_above_range() {
+        // Mi1: an ID above the frozen 1..=12 range is rejected as a value.
+        let err = EngineSet::new().register(IdThirteen);
+        assert!(matches!(err, Err(EngineSetError::IdOutOfRange { id: 13 })));
     }
 
     #[test]

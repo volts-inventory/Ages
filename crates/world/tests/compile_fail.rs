@@ -1,8 +1,10 @@
 //! D-011 off-book-mutation proof: the conserved nutrient reservoir cells of a `WorldState` have NO
 //! public write route. The ONLY mutation route is the paired-`transfer`-mediated
-//! `WorldState::transfer_cells`; a direct index-assign (`ws.nutrient[i] = ws.nutrient[j]`) or a
-//! field-assign (`ws.nutrient = ..`) must FAIL to compile (completing build-plan §1.1's system
-//! guarantee — an engine holding `&mut WorldState` cannot move quantity off-book).
+//! `Reservoirs::transfer_cells`, reachable solely inside the scoped `WorldState::with_reservoirs`
+//! accessor. A direct index-assign (`ws.nutrient[i] = ws.nutrient[j]`) or a field-assign
+//! (`ws.nutrient = ..`) must FAIL to compile; and an engine-like context (holding only
+//! `&mut WorldState`) can neither name `Reservoirs`/its inner cells, construct a `Reservoirs`, nor
+//! reach an attach route — so it cannot move quantity off-book (build-plan §1.1's system guarantee).
 //!
 //! `trybuild` captures the EXACT compiler error for each forbidden route in a committed `.stderr`
 //! fixture, so a "wrong reason" failure (e.g. an unresolved name) is caught — the proof is
