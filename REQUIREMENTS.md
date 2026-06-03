@@ -1214,11 +1214,19 @@ pair. The reduced-gas arm has a **second declared source — biogenic methane**:
 anaerobic-primary-production lineage slots in Life credit a **tracked biogenic-CH4 stock** (an arm of
 the atmospheric carbon reservoir carried alongside the transient reduced-gas reservoir), so its
 greenhouse contribution reads off a named column rather than an asserted term. Production is itself a
-**paired transfer symmetric with oxidation in both ledgers**: methanogenesis (a carbon disproportionation,
-2CH2O -> CH4 + CO2) **debits the atmospheric CO2 arm** by the same carbon it credits to the CH4 arm
-(carbon sum-neutral) and **debits the organic-carbon reductant of the detrital/available-nutrient loop
-fed by net primary production** by the same electron-equivalents it credits as negative-signed CH4, so
-the signed redox sum is **neutral at production**, not merely re-closing at oxidation. Its oxidation by free
+**carbon-closing, redox-self-balancing transfer**: methanogenesis is a **carbon disproportionation,
+2CH2O -> CH4 + CO2**, so it **debits the standing organic/biomass carbon arm** (the photosynthetically-fixed
+CH2O-level organic carbon between CO2-fixation and burial/respiration — the same pool the O2/burial leg
+draws on) by **two carbon** and **credits one carbon to the biogenic-CH4 arm and one carbon to the
+atmospheric CO2 arm** (carbon closes: 2 in = 1 CH4 + 1 CO2 out; the produced CO2 is a **credit** to the
+atmosphere, not a debit). In signed electron-equivalents the disproportionation is **internally
+self-balancing**: one of the two carbons is reduced (C(0) -> C(-4), the **negative-signed CH4** credit) and
+the other is oxidized (C(0) -> C(+4), the produced CO2, **positive-signed**), and those two internal half-credits
+cancel within the reaction, so the **signed redox sum is neutral at production within the four-arm set with no
+out-of-set debit** — the organic carbon stays **redox-inert** (consistent with the O2/burial leg's treatment of
+the same pool), and the only arms touched are the CH4 credit and the produced CO2 (carbon-bearing but
+redox-neutral/zero-signed), the positive-signed produced carbon carrying the +balance that matches the
+negative-signed CH4 **inside the disproportionation itself**, not via any external reductant. Its oxidation by free
 O2 is the **stoichiometric paired transfer CH4 + O2 -> CO2 + H2O**: the atmospheric O2 stock and the
 biogenic-CH4 stock are **both debited** (in electron-equivalents) and **CO2 is credited into the
 atmospheric carbon reservoir**, conserving carbon and electron-equivalents and keeping the redox sum
@@ -1255,8 +1263,10 @@ mobile-lid world), with escape to space the only terminal sink, so **total redox
 electron-equivalents across the atmospheric O2 stock, the transient reduced-gas stock (including its
 biogenic-CH4 arm), the per-cell
 reduced-crust stock, and the per-cell oxidized-mineral stock — credited by biogenic production (the
-burial-coupled O2 arm; biogenic-CH4 production is sum-neutral within this set, its CH4 credit matched
-by an equal organic-carbon reductant debit) and by
+burial-coupled O2 arm nets **positive**, as it must for O2 to accumulate and the oxygenation transition to
+register; biogenic-CH4 production is sum-neutral within this set, its negative-signed CH4(-) credit matched
+by the positive-signed produced CO2(+) within the disproportionation itself, the organic carbon staying
+redox-inert) and by
 abiotic photolysis (positive for water,
 zero-oxidant / reduced-gas for reducing solvents), minus cumulative escape, plus exogenous delivery —
 is invariant on the global sum**, the redox ledger closing on the water, reducing-solvent, boiled, and
@@ -1377,14 +1387,17 @@ extinction, while the aerobic-tolerant minority radiates into the vacated reserv
 methane greenhouse contribution is itself a **named, mass-closed reservoir, not an asserted forcing**:
 **methanogen and anaerobic-primary-production lineage slots credit a tracked biogenic-CH4 stock** — an
 arm of the atmospheric carbon reservoir carried alongside the transient reduced-gas reservoir. Production
-is a **paired transfer, not a one-sided credit**, symmetric with the oxidation leg below in both ledgers:
-because methanogenesis is a carbon disproportionation (2CH2O -> CH4 + CO2), every unit of biogenic CH4
-credited **debits the same carbon out of the atmospheric CO2 arm** of that reservoir (carbon sum-neutral,
-mirroring the available-P/buried-P shared-sign move) and **debits the same electron-equivalents out of the
-organic-carbon reductant of the detrital/available-nutrient loop fed by net primary production** (the
-reductant whose oxidation state CH4-formation lowers), so the **signed redox sum is neutral at production
-exactly as the O2/organic-burial pair is neutral at burial** — the negative-signed CH4 credited is matched
-step-for-step by an equal reductant debit, not left to re-close only later at oxidation. The methane **greenhouse
+is a **carbon-closing, redox-self-balancing transfer**, not a one-sided credit: because methanogenesis is a
+carbon disproportionation (2CH2O -> CH4 + CO2), every two units of standing organic carbon consumed yield
+**one CH4 and one CO2**, so production **debits the standing organic/biomass carbon arm** — the
+photosynthetically-fixed CH2O-level organic carbon between fixation and burial/respiration, the same pool
+the O2/burial leg draws on — by two carbon and **credits one carbon to the biogenic-CH4 arm and one carbon
+to the atmospheric CO2 arm** (carbon closes: 2 in = 1 CH4 + 1 CO2 out; the produced CO2 is a **credit** to the
+air, not a debit). The redox sum is **neutral at production** because the disproportionation is
+**electron-self-balancing within itself**: one carbon is reduced to the negative-signed CH4 and the other
+oxidized to the positive-signed produced CO2, the two internal half-credits cancelling, so the organic carbon
+stays **redox-inert** (consistent with the O2/burial leg) and the negative-signed CH4 is matched by the
+produced CO2 inside the reaction, not by any external reductant debit. The methane **greenhouse
 forcing reads off that tracked column** rather than being asserted, consistent with the climate
 section's rule that the greenhouse follows whatever species the atmosphere actually contains. And the
 same rising O2 **oxidizes that biogenic-CH4 stock by a stoichiometric paired transfer** — CH4 + O2 ->
