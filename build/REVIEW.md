@@ -46,4 +46,13 @@ Critic (fresh, EX-NUM/EX-RUST) round 1 — verified R²/equal-area/neighbor-dete
   only, never in area path). → fix doc.
 - **F3 [NIT]** area-spread comments/L10 assert ±25% but scheme is near-exact equal-area (ratio≈1.0). 
 - **F4 [NIT]** `n_cells > u32::MAX` saturates → ~17GB `Vec::with_capacity` (process abort, not catchable). → cheap upper clamp.
-Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh fixer; fresh critic re-review to follow.
+Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh Debugger fixed the dup (east-push guarded
+n_lon≥3, order unchanged) AND found+fixed a 2nd MAJOR in gating: `push_overlap` was O(N·√N) →
+64M clamp hung; rewritten to O(overlap) via a direct candidate window (64M now 7.7s), MAX_CELLS=64M
+clamp added; +n=4/5/6 test coverage. Gates re-green: 19 tests, 98.86% cov.
+**Round 2 (fresh critic, EX-NUM/EX-RUST): NO FINDINGS — CLEAN.** Verified the perf rewrite is
+topology-identical (set + W→E order byte-identical, proven exhaustively over 4.02M band-pair cases),
+duplicate fix sound, clamp tractable, determinism preserved. → **P0-GRID accepted**.
+
+### Wave 1 outcome: CLEAN — both P0-NUM-RNG and P0-GRID accepted (each round-2 clean). 3 real MAJORs
+caught+fixed by fresh fixers this wave (quantile NaN, grid dup-neighbors, grid O(N√N) hang).
