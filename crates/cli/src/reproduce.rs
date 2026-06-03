@@ -180,15 +180,18 @@ fn parse_header_line(line: &str) -> Result<RecordedHeader, ReproduceError> {
 
 /// Scan a `"key":<digits>` integer field out of a flat JSON object line (std-only).
 ///
-/// Finds `"<key>"`, skips the `:` and whitespace, and reads the contiguous decimal digits. Returns
-/// `None` if the key is absent or no digits follow (e.g. a non-integer value). Total / no-panic.
-/// Matches only the exact quoted key, so `"n_cells"` does not collide with a longer key containing it
-/// (the scan anchors on the closing quote + colon).
+/// Finds the quoted `"<key>"`, tolerates OPTIONAL whitespace around the `:` (so a spec-legal
+/// `"seed" : 5` scans, not just the edge's own no-whitespace form), then reads the contiguous decimal
+/// digits. Returns `None` if the key is absent, the colon is missing, or no digits follow (e.g. a
+/// non-integer value). Total / no-panic. Matches only the exact quoted key, so `"n_cells"` does not
+/// collide with a longer key containing it (the scan anchors on the closing quote).
 fn scan_u64(line: &str, key: &str) -> Option<u64> {
-    let needle = format!("\"{key}\":");
+    let needle = format!("\"{key}\"");
     let start = line.find(&needle)? + needle.len();
-    let rest = &line[start..];
-    let digits: String = rest
+    let rest = line[start..].trim_start();
+    // A colon must separate the key from its value (after any whitespace).
+    let after_colon = rest.strip_prefix(':')?;
+    let digits: String = after_colon
         .chars()
         .skip_while(|c| c.is_whitespace())
         .take_while(char::is_ascii_digit)
@@ -217,8 +220,8 @@ mod tests {
     #[test]
     fn reproduce_is_byte_identical_to_original() {
         // AC-P0-01: reproduce from the header alone yields the IDENTICAL bytes.
-        let original = run_to_bytes(0x1357_9bdf_2468_ace0, None, DEFAULT_STEPS).unwrap();
-        let path = write_record(0x1357_9bdf_2468_ace0, None, DEFAULT_STEPS, "ident");
+        let original = run_to_bytes(0x1357_9bdf_2468_ace0, Some(16), DEFAULT_STEPS).unwrap();
+        let path = write_record(0x1357_9bdf_2468_ace0, Some(16), DEFAULT_STEPS, "ident");
         let reproduced = reproduce_record(&path, DEFAULT_STEPS).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(original, reproduced, "reproduce == original bytes");
@@ -240,6 +243,15 @@ mod tests {
         assert_eq!(scan_u64(line, "n_cells"), Some(10242));
         assert_eq!(scan_u64(line, "draw_schema_version"), Some(1));
         assert_eq!(scan_u64(line, "absent"), None);
+    }
+
+    #[test]
+    fn scan_u64_tolerates_whitespace_around_colon() {
+        // A spec-legal header with padding around the `:` scans correctly (robustness). The edge
+        // never emits this form, so the round-trip guarantee is unaffected.
+        let line = r#"{"record" : "header" , "seed" : 5 , "n_cells":  10242 }"#;
+        assert_eq!(scan_u64(line, "seed"), Some(5));
+        assert_eq!(scan_u64(line, "n_cells"), Some(10242));
     }
 
     #[test]

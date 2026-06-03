@@ -136,11 +136,13 @@ fn epoch_from_tag(tag: &str) -> Option<CommittedEpochClass> {
 }
 
 /// Scan a `"key":<digits>` integer field out of a flat JSON object line (std-only). See
-/// `reproduce::scan_u64` — duplicated here to keep each subcommand module self-contained.
+/// `reproduce::scan_u64` — duplicated here to keep each subcommand module self-contained. Tolerates
+/// OPTIONAL whitespace around the `:` for robustness against spec-legal padded headers.
 fn scan_u64(line: &str, key: &str) -> Option<u64> {
-    let needle = format!("\"{key}\":");
+    let needle = format!("\"{key}\"");
     let start = line.find(&needle)? + needle.len();
-    let digits: String = line[start..]
+    let after_colon = line[start..].trim_start().strip_prefix(':')?;
+    let digits: String = after_colon
         .chars()
         .skip_while(|c| c.is_whitespace())
         .take_while(char::is_ascii_digit)
@@ -153,10 +155,12 @@ fn scan_u64(line: &str, key: &str) -> Option<u64> {
 
 /// Scan a `"key":"<value>"` string field out of a flat JSON object line (std-only). Returns the value
 /// between the quotes (the P0 tags contain no escapes), or `None` if the key/quoted value is absent.
+/// Tolerates OPTIONAL whitespace around the `:` for robustness against spec-legal padded headers.
 fn scan_str<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    let needle = format!("\"{key}\":\"");
+    let needle = format!("\"{key}\"");
     let start = line.find(&needle)? + needle.len();
-    let rest = &line[start..];
+    let after_colon = line[start..].trim_start().strip_prefix(':')?;
+    let rest = after_colon.trim_start().strip_prefix('"')?;
     let end = rest.find('"')?;
     Some(&rest[..end])
 }
@@ -176,7 +180,7 @@ mod tests {
 
     #[test]
     fn render_runs_over_a_record_without_panicking() {
-        let bytes = run_to_bytes(7, None, DEFAULT_STEPS).unwrap();
+        let bytes = run_to_bytes(7, Some(16), DEFAULT_STEPS).unwrap();
         let path = write_record(&bytes, "ok");
         let mut out = Vec::<u8>::new();
         render_record(&path, &mut out).unwrap();
@@ -194,6 +198,15 @@ mod tests {
         assert_eq!(scan_str(line, "epoch"), Some("sterile_quiescent"));
         assert_eq!(scan_u64(line, "macro_tick"), Some(3));
         assert_eq!(scan_str(line, "absent"), None);
+    }
+
+    #[test]
+    fn scans_tolerate_whitespace_around_colon() {
+        // Spec-legal padding around the `:` still scans (robustness); the edge never emits this form.
+        let line = r#"{"type" : "Keyframe" , "macro_tick" :  3 , "epoch": "sterile_quiescent"}"#;
+        assert_eq!(scan_str(line, "type"), Some("Keyframe"));
+        assert_eq!(scan_str(line, "epoch"), Some("sterile_quiescent"));
+        assert_eq!(scan_u64(line, "macro_tick"), Some(3));
     }
 
     #[test]

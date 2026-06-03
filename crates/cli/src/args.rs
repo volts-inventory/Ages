@@ -21,9 +21,24 @@ SUBCOMMANDS:
 
 run FLAGS:
     --seed <u64>     REQUIRED. The single run seed.
-    --cells <n>      Override the default grid cell count (u32).
+    --cells <n>      Override the default grid cell count (u32, capped at MAX_CELLS).
     --out <path>     Write the record to <path> instead of stdout.
 ";
+
+/// The upper bound on `--cells` (P0 safety cap, NF-7).
+///
+/// A single P0 [`WorldState`] allocates the biosphere arena eagerly at genesis: 64 `LineageSlot`s per
+/// cell, each carrying a `TraitVec<32>`, so the per-cell cost is on the order of ~16 KiB. Without a
+/// cap a typed-but-huge `--cells` (e.g. `4294967295`) makes `WorldState::with_dims` request tens of GB
+/// up front, which the allocator cannot satisfy and the process ABORTS (exit 134/137) — violating the
+/// crate's contract that every failure is a returned VALUE, never a panic/abort.
+///
+/// This cap is the CLI's own, deliberately TIGHTER than the grid's topological `MAX_CELLS` (64M — at
+/// ~16 KiB/cell that is ~1 TiB and still OOMs). At `131_072` cells the single-`WorldState` allocation
+/// is bounded to ~2 GiB worst-case, which a normal machine can satisfy (and even on a constrained box
+/// the failure is now a clean `ArgError`, not an abort). Any `--cells` above this is rejected up front
+/// with [`ArgError::InvalidValue`] — NO allocation is attempted.
+pub const MAX_CELLS: u32 = 131_072;
 
 /// The FIXED number of macro-steps a `run` executes (P0).
 ///
@@ -154,6 +169,15 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
             }
             "--cells" => {
                 let v: u32 = parse_value("--cells", &mut iter)?;
+                // Bound the cell count BEFORE it reaches `WorldState::with_dims`: a typed-but-huge
+                // value would otherwise request tens of GB up front and ABORT the process (NF-7). The
+                // rejection is a returned VALUE — no allocation is attempted.
+                if v > MAX_CELLS {
+                    return Err(ArgError::InvalidValue {
+                        flag: "--cells",
+                        value: v.to_string(),
+                    });
+                }
                 cells = Some(v);
             }
             "--out" => out = Some(take_value("--out", &mut iter)?),
@@ -346,6 +370,64 @@ mod tests {
         match parse(&argv(&["run", "--seed", "1", "--cells", "-3"])) {
             Err(ArgError::InvalidValue { flag, .. }) => assert_eq!(flag, "--cells"),
             other => panic!("expected InvalidValue, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cells_above_cap_is_clean_error_not_abort() {
+        // NF-7: a typed-but-huge `--cells` must be REFUSED as a value (no `WorldState::with_dims`
+        // allocation, no abort). The exact `u32::MAX` value is the OOM trigger the cap closes.
+        match parse(&argv(&["run", "--seed", "1", "--cells", "4294967295"])) {
+            Err(ArgError::InvalidValue { flag, value }) => {
+                assert_eq!(flag, "--cells");
+                assert_eq!(value, "4294967295");
+            }
+            other => panic!("expected InvalidValue above cap, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cells_cap_boundary_is_exact() {
+        // At the cap parses; one above is rejected (the boundary is exact).
+        assert_eq!(
+            parse(&argv(&[
+                "run",
+                "--seed",
+                "1",
+                "--cells",
+                &MAX_CELLS.to_string()
+            ])),
+            Ok(Command::Run(RunArgs {
+                seed: 1,
+                cells: Some(MAX_CELLS),
+                out: None,
+            }))
+        );
+        match parse(&argv(&[
+            "run",
+            "--seed",
+            "1",
+            "--cells",
+            &(MAX_CELLS + 1).to_string(),
+        ])) {
+            Err(ArgError::InvalidValue { flag, .. }) => assert_eq!(flag, "--cells"),
+            other => panic!("expected InvalidValue at cap+1, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cells_low_end_parses_cleanly() {
+        // The LOWER end is a clean run/parse, never a panic: 0 and 1 are valid short records (the
+        // placeholder no-ops on <2 cells), so the parser must accept them.
+        for n in [0u32, 1u32] {
+            assert_eq!(
+                parse(&argv(&["run", "--seed", "1", "--cells", &n.to_string()])),
+                Ok(Command::Run(RunArgs {
+                    seed: 1,
+                    cells: Some(n),
+                    out: None,
+                }))
+            );
         }
     }
 }

@@ -213,6 +213,13 @@ pub fn execute<O: Write>(args: &RunArgs, stdout: &mut O) -> Result<(), RunError>
 mod tests {
     use super::*;
 
+    /// A SMALL cell count for the test suite (perf, not a constants change). Determinism (AC-P0-01)
+    /// holds at ANY fixed cell count, and the per-cell `WorldState` allocation is ~16 KiB, so the
+    /// full-path tests run a handful of cells instead of the production `n_cells_default` (`10_242`) to
+    /// keep the suite in the SECONDS range. `DEFAULT_STEPS` is unchanged (reproduce-from-header- and
+    /// sparsity-critical), so keyframe sparsity still has its full step span.
+    const TEST_CELLS: u32 = 16;
+
     fn lines(bytes: &[u8]) -> Vec<serde_json::Value> {
         let text = std::str::from_utf8(bytes).expect("utf-8");
         text.lines()
@@ -223,25 +230,25 @@ mod tests {
     #[test]
     fn same_seed_is_byte_identical() {
         // AC-P0-01: two runs of the SAME seed produce byte-identical records.
-        let a = run_to_bytes(0xABCD_EF01_2345_6789, None, DEFAULT_STEPS).unwrap();
-        let b = run_to_bytes(0xABCD_EF01_2345_6789, None, DEFAULT_STEPS).unwrap();
+        let a = run_to_bytes(0xABCD_EF01_2345_6789, Some(TEST_CELLS), DEFAULT_STEPS).unwrap();
+        let b = run_to_bytes(0xABCD_EF01_2345_6789, Some(TEST_CELLS), DEFAULT_STEPS).unwrap();
         assert_eq!(a, b, "same seed ⇒ byte-identical record");
     }
 
     #[test]
     fn different_seed_or_cells_changes_header() {
-        let a = run_to_bytes(1, None, 4).unwrap();
-        let b = run_to_bytes(2, None, 4).unwrap();
+        let a = run_to_bytes(1, Some(TEST_CELLS), 4).unwrap();
+        let b = run_to_bytes(2, Some(TEST_CELLS), 4).unwrap();
         // The header line carries the seed, so different seeds differ at minimum there.
         assert_ne!(a, b);
-        let c = run_to_bytes(1, Some(42), 4).unwrap();
+        let c = run_to_bytes(1, Some(TEST_CELLS + 1), 4).unwrap();
         assert_ne!(a, c, "a --cells override changes the header n_cells");
     }
 
     #[test]
     fn ndjson_header_leads_and_terminal_ends() {
         // AC-P0-07: header line 1, every later line a valid JSON object, ends with a terminal.
-        let bytes = run_to_bytes(7, None, DEFAULT_STEPS).unwrap();
+        let bytes = run_to_bytes(7, Some(TEST_CELLS), DEFAULT_STEPS).unwrap();
         assert_eq!(bytes.last(), Some(&b'\n'), "every line newline-terminated");
         let parsed = lines(&bytes);
         assert!(parsed.len() >= 2);
@@ -259,7 +266,7 @@ mod tests {
     fn stream_is_sparse_keyframes_not_one_per_step() {
         // AC-P0-07 sparsity: keyframe count is far below the step count (cadence, not per-step).
         let n_steps = DEFAULT_STEPS;
-        let bytes = run_to_bytes(123, None, n_steps).unwrap();
+        let bytes = run_to_bytes(123, Some(TEST_CELLS), n_steps).unwrap();
         let parsed = lines(&bytes);
         let keyframes = parsed.iter().filter(|l| l["type"] == "Keyframe").count() as u64;
         assert!(
@@ -280,14 +287,14 @@ mod tests {
 
     #[test]
     fn steps_count_affects_record_length_monotonically() {
-        let short = lines(&run_to_bytes(9, None, 4).unwrap()).len();
-        let long = lines(&run_to_bytes(9, None, 64).unwrap()).len();
+        let short = lines(&run_to_bytes(9, Some(TEST_CELLS), 4).unwrap()).len();
+        let long = lines(&run_to_bytes(9, Some(TEST_CELLS), 64).unwrap()).len();
         assert!(long >= short);
     }
 
     #[test]
     fn zero_steps_is_header_plus_terminal_only() {
-        let bytes = run_to_bytes(3, None, 0).unwrap();
+        let bytes = run_to_bytes(3, Some(TEST_CELLS), 0).unwrap();
         let parsed = lines(&bytes);
         assert_eq!(parsed.len(), 2, "header + RunEnd only");
         assert_eq!(parsed[0]["record"], "header");
@@ -298,13 +305,13 @@ mod tests {
     fn execute_to_stdout_sink_matches_core_bytes() {
         let args = RunArgs {
             seed: 77,
-            cells: None,
+            cells: Some(TEST_CELLS),
             out: None,
         };
         let mut out = Vec::<u8>::new();
         execute(&args, &mut out).unwrap();
         // `execute` runs at the fixed DEFAULT_STEPS, so the core comparison uses it too.
-        let direct = run_to_bytes(77, None, DEFAULT_STEPS).unwrap();
+        let direct = run_to_bytes(77, Some(TEST_CELLS), DEFAULT_STEPS).unwrap();
         assert_eq!(out, direct, "stdout path == core path bytes");
     }
 
@@ -315,7 +322,7 @@ mod tests {
         let path_str = path.to_string_lossy().to_string();
         let args = RunArgs {
             seed: 88,
-            cells: None,
+            cells: Some(TEST_CELLS),
             out: Some(path_str.clone()),
         };
         let mut sink = Vec::<u8>::new();
@@ -323,7 +330,7 @@ mod tests {
         assert!(sink.is_empty(), "the file path writes nothing to stdout");
         let file_bytes = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);
-        let stdout_bytes = run_to_bytes(88, None, DEFAULT_STEPS).unwrap();
+        let stdout_bytes = run_to_bytes(88, Some(TEST_CELLS), DEFAULT_STEPS).unwrap();
         assert_eq!(file_bytes, stdout_bytes, "file and stdout are byte-equal");
     }
 
