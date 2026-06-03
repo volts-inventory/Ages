@@ -595,3 +595,31 @@ honest per D-001). Rational-only physics; NF-7 clean; owned-files-only. Findings
   run` planetary history). Not a per-engine concern.
 Round outcome: **CLEAN — ACCEPT** → **P1-INTERIOR accepted.** M2 3/10. Cross-tier deferred seam now
 end-to-end. Next: Wave 2 — P1-CLIMATE (Intermediate; Volatile escape terminal, runaway/snowball tip).
+
+## M2 / P1 Wave 2 — P1-CLIMATE (Engine 3, Climate, Intermediate) [highest-risk engine]
+(Recovered: a prior attempt crashed on an infra socket error after only world-side prep; reverted to
+b5daadd, re-dispatched fresh.) Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 444 tests ✓ · climate.rs
+98.7% cov · D-011 fixtures reject · no transcendental · run-twice byte-identical.
+Critic (fresh, EX-CLIM/EX-CONS/EX-SCHED/EX-TEST): ALL high-risk surfaces watertight —
+- Single-writer (D-018) CLEAN: sole production conserved move = paired transfer_arm(Volatile, atm→escape
+  terminal) at line 383; Carbon/Nitrogen READ-ONLY via arms.arms; Energy/AngularMomentum/Phosphorus/
+  Population never written.
+- Volatile closure (AC-P1-01) NON-VACUOUS + host-enforced (registered + in conserved_arm_magnitudes →
+  host assert_closure covers it); 512-seed probe Σ_before==Σ_after bit-exact; closes at n_sub=1 AND 4.
+- Modified 2 world registry tests = legitimate truth-updates (Volatile added to expected order; Population
+  magnitude index shifted with a real VOLATILE_ARM_COUNT assert) — no masking.
+- AC-P1-03 NON-VACUOUS: 512-seed sweep runaway 141 / snowball 221 / temperate 150, mode-tip Beat asserted;
+  pure fn of climate-state + time-addressed forcing draw (deterministic); draw-modulated forcing honestly
+  scoped P1-structure reachability (TideLocked reserved/documented).
+- AC-P1-02a stiff greenhouse REAL+bounded (quadratic vapor term, slope rises with T; x/(x+SCALE) saturation,
+  no exp blow-up; stiff-term test load-bearing). rΔt-ceiling shrink itself harness-verified (out of scope).
+- Determinism CLEAN: integer t^4 OLR + fixed-24-iter bisection inversion; no transcendental/mul_add; distinct
+  frozen tags; defensive Carbon/Nitrogen read (baseline on empty). NF-7/totality clean.
+Findings (no BLOCKER/MAJOR):
+- **MINOR M1** cli `ages run` still wires the placeholder, so binary run-twice doesn't exercise Climate
+  (covered by step_with unit test). → SAME tracked item as Star/Interior NIT-2: wire the real lower-half
+  engine set into cli at P1 completion. (Harnesses drive engines directly via step_with.)
+- **NIT N1** CLIMATE_DOSE coordinate reused for the global forcing draw + cell-0 dose-secondary (correlated
+  but deterministic + documented) — SAME accepted pattern as Star's D-019 DrawAddr-reuse NIT. → deferred polish.
+Round outcome: **CLEAN — ACCEPT** (both items pre-existing tracked patterns) → **P1-CLIMATE accepted.**
+M2 4/10. Next: Wave 2 cont. — P1-GEOLOGY-DEEP (Slow; commits the deep-volatile cross-rate deferred transfer).
