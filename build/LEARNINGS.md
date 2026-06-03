@@ -554,3 +554,57 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   `#![forbid(unsafe_code)]` intact in both; no `unwrap/expect/panic/todo` in lib (all hits are inside
   `#[cfg(test)]` modules); the production default API of ages-conserve has NO mutation route except
   `transfer` (genesis is construction, not mutation).
+
+## L19 — ages-record: the emission POLICY layer (NOT the Event type) — P0-RECORD
+- **Contract split, resolved & verified:** `ages-world` owns the `Event`/`Keyframe`/`BeatKind`/
+  `Diagnostic`/`CommittedEpochClass`/`AbortCause`/`StepError` **types** (FROZEN, ARCH §3.8) and
+  re-exports `ArmId`/`Invariant` from ages-conserve. `ages-record` does NOT redefine `Event` — it
+  `pub use ages_world::{Event, Keyframe, ...}` and adds ONLY policy: `EmissionContext<'h>` (holds
+  `&Header`), `EmissionContext::emit_transition(&CommittedTransition, &StepSignals) -> Vec<Event>`,
+  `emit_run_end() -> Event`, `emit_run_aborted(&StepError) -> Event`, the free `abort_cause_of`, and
+  the cadence (`keyframe_due`, `KEYFRAME_CADENCE`). The record Cargo.toml already had the
+  `ages-world`+`ages-constants` path deps from the skeleton — no manifest edit was needed.
+- **Keyframe cadence chosen (PROVISIONAL, D-006):** `keyframe_due(prev_epoch, next_epoch, macro_tick)`
+  emits a keyframe iff (a) `macro_tick == 0` (genesis anchor — the record must OPEN with a keyframe so
+  re-render has a starting state), OR (b) `next_epoch != prev_epoch` (committed epoch transition — a
+  render-significant boundary), OR (c) `macro_tick.is_multiple_of(KEYFRAME_CADENCE)` (periodic
+  baseline, `KEYFRAME_CADENCE = 64`). Pure fn of committed state + the versioned const → byte-stable.
+  Over a quiescent run the keyframe count is `1 + (steps-1)/CADENCE` ⇒ SUB-LINEAR (the NF-4 sparsity
+  property AC-P0-07 asserts). Document the const as the migration target: if a `keyframe_cadence`
+  field is later added to `ConstantsTable` the cadence becomes a pure fn of (state + that table field)
+  with NO policy change.
+- **`CommittedTransition` is the policy's INPUT VIEW and is what enforces re-render-only structurally**
+  — it carries macro_tick + prev/next committed `CommittedEpochClass` + committed `RenderState` and
+  has NO scheduler/sub-step/Δt field. The keyframe is built ONLY from those committed fields, and
+  `ages_world::Keyframe` itself has no scheduler field, so "keyframe excludes scheduler state" is a
+  COMPILE-TIME guarantee, not a runtime check. The "excludes scheduler state" test documents the
+  contract (asserts the carried epoch is the NEXT/committed class); absence is enforced by the schema.
+- **Emit order is FIXED & deterministic:** keyframe (iff due) → beats (emit order) → promotion_deferred
+  (per civ, emit order) → diagnostics (emit order). `StepSignals` holds `Vec`s (append-only, NEVER a
+  HashMap) so the order is the kernel's emit order with no nondeterminism. `RunEnd`/`RunAborted` are
+  SEPARATE run-terminal fns (a transition is not a terminal) — do not fold them into `emit_transition`.
+- **`AbortCause` (FROZEN, 3 variants) has no "schema" cause** but `StepError` has a `Schema(_)` variant.
+  Resolved: `abort_cause_of` maps `Schema(_) → AbortCause::PanicUnwind` (the closest FROZEN "unexpected
+  internal abort" cause); `ConservationResidual`/`AdmissibilityExhausted` map to their like-named
+  causes. Documented at the fn + crate docs so a reviewer doesn't read it as a bug.
+- **Feed/split-gate plumbing:** `EmissionContext::feed_schema_version()` returns `header.render_key()`
+  (== `feed_schema_version`) and NOTHING else — the record layout is versioned by the re-render axis
+  only; no reproduce axis (draw-schema/constants-content/build) is folded into a keyframe. Test proves
+  a feed bump moves it and a draw-schema bump does NOT (NF-6). The gate LOGIC stays in world's
+  `render_key`; record just respects the layout-versioning.
+- **clippy quirks hit (stable 1.94.1, pedantic via workspace):** `x % K == 0` trips
+  `clippy::manual_is_multiple_of` (in `clippy::all`) → use `x.is_multiple_of(K)`; `assert!(CONST > 1)`
+  trips `clippy::assertions_on_constants` → wrap as `const { assert!(...) }`. The test module needs
+  `#[allow(clippy::panic)]` (match-arm `panic!` assertions trip the crate `#![deny(clippy::panic)]`);
+  `count() as u64` did NOT trip a cast lint here (small loop). No `float_cmp` issues (the record is all
+  integer/enum/Vec — no f64 compares).
+- **Sibling-crate breakage is NOT yours:** `cargo build --workspace` FAILED in `ages-schedule` (an
+  in-flight crate with uncommitted edits + untracked `classify.rs`/`nesting.rs` by a parallel agent;
+  zero refs to ages-record). Verify YOUR scope with `cargo build -p ages-record` + its dep closure
+  (`-p ages-world -p ages-conserve -p ages-constants -p ages-numerics -p ages-grid`) → all clean. Same
+  pattern as L10's "fmt/clippy are crate-scoped; don't touch the sibling".
+- Gates green: `cargo build -p ages-record` · `clippy -p ages-record --all-targets -- -D warnings` ·
+  `fmt -p ages-record -- --check` (exit 0; the nightly imports_granularity warnings are inert, L08) ·
+  `test -p ages-record` (18 unit tests). Coverage 98.7% line / 100% fn (cadence.rs 100%/100%); the 4
+  missed lines are test-only `panic!` assertion arms (unreachable on green tests). `#![forbid(unsafe_code)]`
+  intact; no `unwrap/expect/panic/todo` in lib; std + ages-world + ages-constants only.
