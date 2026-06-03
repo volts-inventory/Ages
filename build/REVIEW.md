@@ -437,3 +437,25 @@ recoverable-from-header design sound (--steps correctly dropped). Findings:
   sub-smoke + cargo mutants. → fixer: CLI tests use SMALL --cells (determinism holds at any count); keep
   the realistic default for production. (step_with clone-trim = P1 perf follow-up; not a P0 correctness item.)
 Round outcome: MAJOR present → fresh fixer + focused re-critic (D-009).
+
+## M1 / Wave 8 — P0-CLI: ROUND 2 (MAJOR fix) + ROUND 3 (B1 BLOCKER fix) → ACCEPT
+Round 2 (fixer, focused re-critic): --cells capped at MAX_CELLS=131_072 on the run path (OOM-abort →
+clean exit 1); CLI tests at TEST_CELLS=16 (274s → ~1.7s); scan_u64 whitespace tolerance. Re-critic
+found B1.
+- **B1 [BLOCKER]** the cap was enforced ONLY on the run path; `ages reproduce` read n_cells from the
+  record header and built a WorldState with NO cap re-check. reproduce_key does NOT cover n_cells, so a
+  self-consistent oversized record passed the gate and OOM-aborted (exit 134). The fixer had also
+  committed an exploit example (craft_header.rs w/ unwraps). → orchestrator fixed inline (mechanical
+  security guard): ReproduceError::CellsOutOfRange returned BEFORE any WorldState build; exploit example
+  removed; regression test crafts a self-consistent oversized record → refused cleanly.
+Round 3 (fresh focused re-critic of the B1 closure): ACCEPT — end-to-end verified oversized reproduce
+exits 1 (not 134) at several values incl. cap+1/u32::MAX, no allocation on refusal; INDEPENDENTLY
+enumerated all CLI world-build sites (run capped / reproduce capped / render builds no world) → NO
+sibling bypass; guard is `> MAX_CELLS` (==cap still reproduces), ordered before the key gate; byte-identity
++ forged-key refusal unchanged; exploit artifact gone; no runtime unwrap; gates green (cli 45+7 tests <1s).
+Deferred follow-ups (tracked, NOT P0 blockers): (i) EngineSetError → a dedicated StepError cause when the
+real engine set lands (currently mapped to Schema, unreachable for the placeholder); (ii) step_with's
+per-phase WorldState clones = P1 perf (the reason default-cells runs are slow); (iii) scan_u64 first-find
+hardening if header values ever become strings.
+Round outcome: **CLEAN — ACCEPT** → **P0-CLI accepted.** M1 now 16/18 done. The integrator binary
+`ages run/reproduce/render` works end-to-end; the P0 substrate is proven at the binary level.
