@@ -46,7 +46,14 @@ privileging one civilizational form against the non-collapse requirement. To the
 comparison is **normalized per mind-type and per civilization-form** before figures contend for the
 shared budget, so the cast budget is **not structurally biased toward conquest-and-founder
 archetypes**: a diffuse-mind or hive lineage's figures are scored against their own form's scale and
-cannot be starved by the larger raw influence deltas a dense conquest-state throws off. The **per-civ cap is reserved**
+cannot be starved by the larger raw influence deltas a dense conquest-state throws off. The
+normalization denominator is a **versioned per-form constant** — fixed exactly like the census
+per-form bands, **not the form's contemporaneous realized distribution** — so that normalization
+removes the conquest bias **without** introducing an inverted, live-composition-dependent counter-bias
+(a flourishing-epoch form deflating its own figures against a large live denominator, coupling
+promotion to the ensemble's current composition). Reading a versioned constant also keeps the
+normalization cleanly within the previous-step-committed / read-old discipline rather than reading a
+live realized scale. The **per-civ cap is reserved**
 so that a crowded epoch can never starve a live civilization below its guaranteed allotment: preemption
 draws only against figures above that floor. When a promotion is deferred rather than granted, the
 candidate's **significance score is emitted on the promotion-deferred event**, so the allocation is
@@ -2006,11 +2013,18 @@ two ways: under **discrediting shocks** that expose a belief as wrong, and under
 relief** tied to the success state itself — a **sustained surplus / low realized stress** slowly
 **decays** dogmatism, the un-hardening of a people that faces no threat and feels no need to defend
 its certainties. The past-success rise-driver also **saturates** rather than climbing without
-bound. Together these keep a stable, isolated, successful world — which by construction generates the
-fewest discrediting shocks and the least anomaly pressure — from climbing **monotonically** into
-ossification: the **long-lived, stable, belief-flexible trajectory is a stated non-attractor**, a
-checkable property paralleling the science-floor lock-in guard (see Keep the full range reachable),
-so the very worlds that succeed most are not the ones structurally condemned to zealotry collapse.
+bound. The complacency relief is itself **bounded in magnitude** so it **cannot overpower a
+sustained-threat or sustained-past-success rise driver**: it decays dogmatism only in the **genuine
+absence of active stress**, and a people under sustained external threat still hardens. This keeps
+**ossification reachable under threat** — the zealotry-under-threat collapse mode stays a stated,
+checkable outcome rather than being suppressed by an unconditional relief, exactly as the science-floor
+guard's force-entertainment quota is bounded so it cannot abolish permanent stall (see Keep the full
+range reachable). Together these keep a stable, isolated, successful world — which by construction
+generates the fewest discrediting shocks and the least anomaly pressure — from climbing
+**monotonically** into ossification: the **long-lived, stable, belief-flexible trajectory is a stated
+non-attractor**, a checkable property paralleling the science-floor lock-in guard (see Keep the full
+range reachable), so the very worlds that succeed most are not the ones structurally condemned to
+zealotry collapse.
 All of these are read from the same success, failure, and collapse state that drives the rest of
 belief drift. This one quantity is read in two places at
 once: it **raises the science entertainment floor** above (a dogmatic people refuses accounts a
@@ -2291,7 +2305,14 @@ N rungs that only fans out late. So across the ensemble's realized roads the **d
 share no required ancestor beyond a bounded depth**: equivalently, the **set of minimal foundational
 subgraphs must itself be an antichain** — no road's formative prerequisites are a subset of another's
 within the bounded formative depth — so the early phase is **genuinely divergent**, not a universal
-early trunk that all roads climb before branching. Nothing here may privilege a **fire-and-industry
+early trunk that all roads climb before branching. The **"required ancestor" relation here is computed
+over confirmed relation-nodes** — the graph content a road actually built — and **explicitly excludes
+the universal channel-adjacency seeding step** (the bootstrap-adjacency rule that makes co-resident raw
+observation channels mutually adjacent for arity-2 candidate formation, see The science): that
+seed-adjacency is **universal by construction** — every road's first arity-2 law passes through it — so
+it is **not a road-distinguishing prerequisite** and **must not be counted as a shared required
+ancestor**. Counting it would make the antichain trivially unsatisfiable, since every pair of roads
+shares the seeding step by definition. Nothing here may privilege a **fire-and-industry
 arc** as the real or default path;
 that privileging is exactly the collapse the non-collapse requirement forbids (see Keep the full range
 reachable).
