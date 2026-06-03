@@ -17,6 +17,7 @@ use std::io::{self, Write};
 use ages_edge::FeedWriter;
 use ages_world::Header;
 
+use crate::args::MAX_CELLS;
 use crate::run::{header_for, run_to_writer_for, DEFAULT_STEPS};
 
 /// A `reproduce` failure — every variant is a returned VALUE (NF-7).
@@ -43,6 +44,17 @@ pub enum ReproduceError {
         /// The reproduce identity the reconstruction produced.
         reconstructed: (u16, u64, u64),
     },
+    /// The record's recorded `n_cells` exceeds [`MAX_CELLS`] — REFUSED as a VALUE *before* any
+    /// `WorldState` is allocated. The `reproduce_key` does NOT cover `n_cells` (it derives from the
+    /// draw-schema / constants-content / build-platform), so a self-consistent record can carry an
+    /// arbitrarily large `n_cells`; without this guard `reproduce` would eagerly allocate it and
+    /// abort the process (the same OOM-abort the `run` path's `--cells` cap closes — NF-7).
+    CellsOutOfRange {
+        /// The oversized `n_cells` read from the record header.
+        n_cells: u32,
+        /// The maximum admissible cell count ([`MAX_CELLS`]).
+        max: u32,
+    },
     /// Writing the reproduced record failed.
     Write(io::Error),
 }
@@ -63,6 +75,10 @@ impl fmt::Display for ReproduceError {
             } => write!(
                 f,
                 "reproduce refused: recorded reproduce_key {recorded:?} != reconstructed {reconstructed:?}"
+            ),
+            ReproduceError::CellsOutOfRange { n_cells, max } => write!(
+                f,
+                "reproduce refused: record n_cells {n_cells} exceeds the maximum {max}"
             ),
             ReproduceError::Write(e) => write!(f, "writing reproduced record failed: {e}"),
         }
@@ -109,6 +125,17 @@ pub fn reproduce_to_writer<W: Write>(
     })?;
     let header_line = text.lines().next().ok_or(ReproduceError::NoHeader)?;
     let recorded = parse_header_line(header_line)?;
+
+    // Cap `n_cells` BEFORE constructing any `WorldState` (NF-7). The reproduce_key does not cover
+    // `n_cells`, so a self-consistent record can carry an arbitrarily large count; reject an oversized
+    // one as a VALUE here rather than letting `with_dims` eagerly allocate it and abort the process —
+    // the same bound the `run` path's `--cells` flag enforces.
+    if recorded.n_cells > MAX_CELLS {
+        return Err(ReproduceError::CellsOutOfRange {
+            n_cells: recorded.n_cells,
+            max: MAX_CELLS,
+        });
+    }
 
     // Reconstruct the header from the recorded run inputs ALONE (seed + cell-count override).
     let reconstructed: Header = header_for(recorded.seed, Some(recorded.n_cells));
@@ -309,5 +336,32 @@ mod tests {
             }) => assert_ne!(recorded, reconstructed),
             other => panic!("expected ReproduceKeyMismatch, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn oversized_recorded_n_cells_is_refused_before_allocation() {
+        // B1 regression (NF-7): the reproduce_key does NOT cover n_cells, so a SELF-CONSISTENT record
+        // can carry an arbitrarily large n_cells. Without a cap, reproduce would eagerly allocate it
+        // and ABORT the process (OOM). Craft such a record — a real build's header line with n_cells
+        // rewritten far above MAX_CELLS — and assert it is REFUSED as a VALUE (CellsOutOfRange) BEFORE
+        // any WorldState is built and BEFORE the reproduce_key gate, never an abort.
+        let bytes = run_to_bytes(7, Some(16), 2).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        let header_line = text.lines().next().unwrap();
+        let huge = 4_000_000_000u32; // > MAX_CELLS (131_072), still a valid u32.
+        let crafted = header_line.replace("\"n_cells\":16", &format!("\"n_cells\":{huge}"));
+        assert!(
+            crafted.contains(&format!("\"n_cells\":{huge}")),
+            "craft must rewrite n_cells"
+        );
+        let path =
+            std::env::temp_dir().join(format!("ages_oversized_{}.ndjson", std::process::id()));
+        std::fs::write(&path, format!("{crafted}\n")).unwrap();
+        let res = reproduce_record(&path.to_string_lossy(), 1);
+        let _ = std::fs::remove_file(&path);
+        assert!(
+            matches!(res, Err(ReproduceError::CellsOutOfRange { n_cells, max }) if n_cells == huge && max == MAX_CELLS),
+            "oversized n_cells must be refused as CellsOutOfRange, got {res:?}"
+        );
     }
 }
