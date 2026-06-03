@@ -73,3 +73,15 @@ Critic (fresh, EX-NUM) round 1 — accumulator + MXCSR unsafe verified SOUND; fi
 - **F4 [NIT]** `accumulate::abs_subtree` duplicates the monolithic tree-shape logic → optionally share.
 Round 1 outcome: **NOT CLEAN** (1 BLOCKER) → fresh Debugger; fresh re-critic to follow. (Note: committed
 checkpoint 2e0cb19 is safe at the default partition_count=8 [power of 2] but carries the latent BLOCKER.)
+Round 2 (fresh Debugger fixed F1 via index-midpoint+boundary-vector — partition-invariance now PROVEN
+bit-identical for all N; also fixed an empty-span infinite-recursion). Fresh round-2 critic:
+- F1 partition-invariance: **CONFIRMED FIXED** (analytic proof + 0 to_bits divergence over N=0..500×all parts + random to 200k).
+- **F5 [BLOCKER, NEW — introduced by the rewrite]** `canonical_combine` still infinitely recurses
+  (stack overflow) on a **length-matching non-monotonic** `bounds` vector: `find` can return `s==plo`
+  (no progress) so the right child == parent. Reproducer `canonical_combine(&[1,2,3],&[3,7,4,5])`.
+  Masked because `combine_malformed_bounds_is_total` only fed length-MISMATCHED bounds (all routed to
+  the well-formed fallback). NF-7 (kernel must be total for ANY input). → **fresh fixer dispatched**:
+  add `.filter(|&k| k>plo && k<phi)` progress guard (no-op on valid input, verified) + a length-matching
+  malformed-bounds test.
+- F6 [MINOR] `canonical_partitions` doc says "parts+1 boundaries" but realized piece count ≤ parts. → doc fix.
+Round 2 outcome: **NOT CLEAN** (1 new BLOCKER) → fresh fixer; re-critic to follow.
