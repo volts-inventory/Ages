@@ -27,3 +27,6 @@ ages-numerics = { path = "../../crates/numerics" }
 ages-world = { path = "../../crates/world" }
 ages-schedule = { path = "../../crates/schedule" }
 ages-constants = { path = "../../crates/constants" }
+# The golden-seed (AC-P0-01) and thread-count (AC-P0-05) arms drive the full record through the CLI
+# library's `run_to_bytes` (the integrator's run path), so the CLI lib is reachable as a dev-dep.
+ages-cli = { path = "../../crates/cli" }

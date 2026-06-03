@@ -97,6 +97,7 @@ dependencies = [
 name = "ages-harness-determinism"
 version = "0.0.0"
 dependencies = [
+ "ages-cli",
  "ages-constants",
  "ages-engine",
  "ages-engines",
