@@ -141,3 +141,15 @@ scheduler-state leak), StepError, no-unsafe/no-panic all verified CLEAN. Finding
   P0-SCHED task** (Wave 5).
 - **F4 [NIT]** stale `seed_zero_stock` doc → update to reference D-010 (replaced by the genesis fix).
 Round 1 outcome: **NOT CLEAN** (1 MAJOR) → fresh fixer (F1/F2/F4; F3 → P0-SCHED); re-critic to follow.
+Round 2 (fresh cross-crate fixer applied D-010: `ages-conserve::Stock::genesis`/`StockInt::genesis`
+production ctors; `ages-world` dropped the `testonly` feature + unused `ages-numerics` dep, seeds via
+`genesis(0.0)`). **Round-2 critic (fresh, EX-CONS/EX-RUST): NO BLOCKING FINDINGS — fix confirmed**
+(`cargo tree -p ages-cli | grep testonly` EMPTY; genesis opens no mutation/injection route; AC-P0-06
+construction-impossibility doctests + trybuild mutation proofs intact; all gates green). Plus:
+- **F5 [MINOR, pre-existing]** `WorldState` reservoir arrays are `pub Vec<Stock>` (Stock: Copy) →
+  off-book cell index-assignment is possible at the array level (build-plan §1.1 guarantee only
+  conventional there). NOT a D-010 regression, NOT an AC-P0-06 (Stock-type) breach. → **DECISIONS
+  D-011: blocking acceptance requirement for P0-ENGINE-HOST** (encapsulate reservoir arrays;
+  transfer-mediated access only).
+### Wave 4 outcome: CLEAN (no blocking findings) — **P0-WORLD accepted.** D-010 testonly-leak closed;
+F3 (epoch-mirror guard) → P0-SCHED; F5 (reservoir encapsulation) → P0-ENGINE-HOST via D-011.

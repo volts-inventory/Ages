@@ -108,3 +108,20 @@ proofs (no MUTATION route: no setter / `+=` / `DerefMut` / pub field) remain val
 already prove the mutation invariant, which is the one that matters. Fix spans `ages-conserve` (add
 genesis ctor) + `ages-world` (use it; drop the `testonly` dep). Not irreversible → no panel; this is a
 spec-scope clarification grounded in build-plan §1.1's "only pub MUTATOR" wording.
+
+## D-011 — Reservoir-array encapsulation: transfer-only at the WorldState level (orchestrator)
+**Q:** The P0-WORLD critic noted `WorldState.nutrient: Vec<Stock>` (and `LineageSlot.population: Stock`)
+are `pub` and `Stock: Copy`, so an engine with `&mut WorldState` can move/duplicate quantity off-book
+by index-assignment (`ws.nutrient[i] = ws.nutrient[j]`) — bypassing `transfer`. The `Stock` TYPE's API
+is intact (AC-P0-06 proven), but build-plan §1.1's SYSTEM guarantee ("an engine that tries to move
+quantity by any other route genuinely does not compile") is only *conventional* at the array level.
+**R:** This is a real gap in the §1.1 guarantee, but it is the **engine↔WorldState interface's**
+responsibility and is best resolved where that interface is defined: **P0-ENGINE-HOST**. Make it a
+**BLOCKING acceptance requirement for P0-ENGINE-HOST**: WorldState's conserved-reservoir cell arrays
+must be **encapsulated** (not directly index-assignable `pub Vec<Stock>`); engines move quantity ONLY
+via a `conserve::transfer`-mediated accessor (e.g. the engine's `advance()` receives reservoir cells
+as `&mut Stock` pairs routed through `transfer`, or a `WorldState::transfer_cells(from,to,amount)`
+method), so direct off-book cell mutation does NOT compile. The P0-WORLD schema may be amended by the
+engine-host task to encapsulate those fields (single-owner crate; the change is additive to the access
+API). Not a P0-WORLD blocker (the Header/arenas/Event/StepError schema is clean and accepted); tracked
+here so the §1.1 guarantee is completed before any real engine moves quantity.

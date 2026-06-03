@@ -264,7 +264,7 @@
         "AC-P0-06"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P0-SCHED",
@@ -289,7 +289,8 @@
         "AC-P0-03"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress",
+      "notes": "F3: add From<EpochClass> for world::CommittedEpochClass (exhaustive match, no wildcard)."
     },
     {
       "id": "P0-RECORD",
@@ -312,7 +313,7 @@
         "AC-P0-07"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P0-ENGINE-HOST",
@@ -339,7 +340,8 @@
         "AC-P0-01"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "pending",
+      "notes": "D-011 BLOCKING: encapsulate WorldState reservoir arrays; transfer-only access."
     },
     {
       "id": "P0-ENGINE-PLACEHOLDER",
