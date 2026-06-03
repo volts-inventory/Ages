@@ -189,8 +189,14 @@ microbial eras fast-forward on the fast tier; interesting epochs resolve finely.
 uses stable thresholds on committed aggregates with **hysteresis bands** so a marginal world does not
 chatter between rates. Step size — the macro interval and the number of sub-steps — is a **pure
 function of committed state and versioned constants, never of wall-clock or load** (with hysteresis),
-so the whole step schedule is itself a reproducible artifact replayable from the header. Coarse
-stepping is admissible only across spans that are genuinely quiescent and near-linear: no live fast
+so the whole step schedule is itself a reproducible artifact replayable from the header. Two distinct coarsenings must not be conflated: the **coarse RATE** is the sterile fast-forward,
+licensed by **no live fast entities**, while the **fast-TIER coarsened macro-step** is the
+biospheric-quiescent fast-forward, licensed instead by the **bounded-attractor certificate** (detailed
+below). The "no live fast entities" gate governs the coarse rate **only**, and must not be misread as
+forbidding the biospheric-quiescent class — a biospheric-quiescent world by definition **has** a live
+fast entity (the endogenous oscillator), and is coarsened on the fast tier precisely because that
+oscillator is certified ON a bounded attractor, not because it is absent. The coarse RATE
+is admissible only across spans that are genuinely quiescent and near-linear: no live fast
 entities, no open catastrophe, no reservoir crossing a stated tipping threshold (runaway, snowball,
 dynamo shutoff, tectonic-regime flip) inside the step, and no integrated flux overshooting a
 reservoir; any of these forces the step to shrink so the crossing lands on a step boundary at fine
@@ -250,9 +256,23 @@ the oscillator's amplitude and period sit within versioned bounds, with **no mon
 tipping band, no onset of a new regime, and no scheduled or triggerable discrete event reachable in the
 span** (the same forward-reachability envelope — a Lipschitz/interval bound on the *maximum attainable*
 prevalence over the span, not the instantaneous committed density — gating reachability). For such a
-cell the fast-tier step integrates the **cycle-averaged effect of the oscillator in closed form** — a
-closed-form cycle-average accumulator, the exact analogue of the mandated closed-form leaky-accumulator /
-expm1 integration — rather than resolving each individual boom-bust cycle. The instant the cell trends
+cell the fast-tier step applies the **precomputed cycle-averaged net effect of the oscillator** —
+a **cycle-average accumulator** — rather than resolving each individual boom-bust cycle. This is
+**not** an exact closed-form `expm1` analogue of the leaky-accumulator: the leaky-accumulator closed
+form is exact only because it is a **linear constant-coefficient ODE**, whereas the host-pathogen
+(SIRS-type) and trophic (Holling / Lotka–Volterra) oscillators are **nonlinear limit cycles with no
+closed-form cycle-average in the expm1 family**. Instead the bounded-attractor certificate establishes
+that the cell rests on a bounded attractor whose **amplitude and period lie within versioned bounds**,
+and over a coarsened fast-tier span the accumulator applies a **deterministic, versioned,
+tabulated/precomputed cycle-averaged net effect** — a deterministic function of the **certified
+attractor parameters (amplitude, period) and the cell's aggregate state**, evaluated from the versioned
+amplitude–period bounds of the certified bounded attractor, not from a closed-form expm1 expression.
+A coarsened span is generally a **non-integer number of periods**, so the **partial-period boundary
+residual is bounded by the admissibility discipline (to ε_tol)**, exactly as for the other
+step-size-invariant accumulators. The integrated effect is applied as a **paired transfer** of the
+conserved per-cell population invariant (prey-debit == consumer-credit + nutrient-recycle-credit)
+whose **amount is step-size-invariant** — one coarse fast-tier step equals the N fine sub-steps it
+replaces to ε_tol (see Conservation & contingency). The instant the cell trends
 toward a tipping band, toward the onset of a new regime, or makes a discrete event reachable, it reverts
 to **biospheric-active** and the fine rate, under the **same pre-shrink / hysteresis discipline** that
 governs tipping-band approach: the outer band opens before the physical crossing, so the revert to fine
@@ -441,9 +461,20 @@ same step-size-independence is required of **every other accumulated-over-time q
 world, not the conserved reservoir fluxes alone**: the **leaky-accumulator gates** (the sustained-
 surplus accumulator that fills while surplus is present and drains slowly when it lapses — see Life),
 the **soft-hazard integrals** (abiogenesis, complexity, focal-lineage, and mind-emergence hazards
-accumulated over alive-time — see Life and Senses and minds), and the **standing-relations**
-accumulator between civilization pairs (see Civilizations) are each integrated over the step interval
-by the **same paired, closed-form discipline** as a conserved flux, including the slow drain term.
+accumulated over alive-time — see Life and Senses and minds), the **standing-relations**
+accumulator between civilization pairs (see Civilizations), and the **cycle-average accumulator**
+(the biospheric-quiescent fast-tier macro-step over a certified bounded-attractor cell — see How it's
+modeled) are each integrated over the step interval
+by the **same paired, step-size-invariant discipline** as a conserved flux, including the slow drain term.
+The cycle-average accumulator is the one member of this list whose per-step amount is **not** an exact
+closed-form `expm1` integral — its oscillator is a **nonlinear limit cycle with no closed-form
+cycle-average** — but it is held to the **identical paired-transfer / step-size-invariance discipline**:
+its precomputed cycle-averaged net moved (a deterministic, versioned function of the certified attractor's
+amplitude, period, and the cell's aggregate state) is applied as a **paired transfer** of the conserved
+per-cell population invariant (prey-debit == consumer-credit + nutrient-recycle-credit), and **one coarse
+fast-tier step equals the N fine sub-steps it replaces to ε_tol**, with the **partial-period boundary
+residual** of a non-integer-period span **bounded by ε_tol within the admissible-step bound**, exactly
+as the leaky-accumulator, soft-hazard-integral, and standing-relations accumulators are.
 That closed form is stated, not left to the implementer, and stated in the numerically safe algebraic
 form rather than the naive one: a leaky accumulator with drain rate λ and a source rate held at its
 committed value r̄ over the step advances by **A(t+Δt) = A(t)·exp(−λΔt) + r̄·(−expm1(−λΔt))/λ**, the
