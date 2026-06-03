@@ -281,15 +281,39 @@ radiogenic production, with **surface heat loss as its paired debit** and **tida
 credit**; **mantle temperature is a stated function of that reservoir**, so the secular cooling that
 runs every world down — weakening tectonics, outgassing, and the dynamo — is **conserved by
 construction rather than asserted**, and the reservoir appears in the conservation-invariant list and
-the tolerance treatment below alongside the volatile reservoirs. The **orbital-and-spin energy
-reservoir** holds the world's orbital and rotational mechanical energy; **tidal heating is a paired
-transfer out of it into the interior thermal reservoir**, so the eccentricity damping and spin-toward-
-resonance evolution it drives are the depletion of a real stock, not a separate bookkeeping (see The
-star, The interior). Both reservoirs are **slow-tier**, so this is a **same-tier cross-engine
-transfer**, and to keep its two arms from mismatching by a step it is declared **INTERIOR-OWNED**: the
-**Interior engine executes the single paired debit(orbital/spin)/credit(interior-thermal) once per
-macro-step**, reading the **prior-committed orbital/spin energy and mantle state** under the standard
-read-old/write-new discipline, so the debit and credit are computed from the same committed inputs,
+the tolerance treatment below alongside the volatile reservoirs. Its radiogenic credit is **not heat
+from nothing**: a named **radiogenic-inventory reservoir**, seeded once from the world's primordial
+endowment of heat-producing isotopes, is the counterparty, and radiogenic heating is a **paired
+transfer that debits the radiogenic inventory and credits the interior thermal reservoir**, integrated
+over the step by the **same closed-form exp-decay accumulator** (the `expm1` form below, the decay
+constant standing in for λ), so the interior's only otherwise-unbounded internal source is itself a
+finite, depleting stock and the books pair like every other flux.
+
+Mechanical evolution is conserved not as a single draining energy scalar but as **two conserved
+quantities tracked together — orbital-and-spin energy and angular momentum** — because tidal
+despinning, eccentricity damping, and resonance are governed by **angular-momentum exchange between
+spin and orbit** (mediated by the lag of the tidal bulge), of which only the non-conserved part
+dissipates as heat. **Total angular momentum is a named conserved quantity**, partitioned into a
+**spin-L arm** and an **orbital-L arm**, with each **tide-raising companion (the star and every seeded
+moon)** an **explicit source/sink arm** that the partition trades against: the tidal torque moves
+angular momentum **between spin-L and orbital-L** (and, for a moon, into that companion's own orbital
+arm), conserving the sum, so the sign of semi-major-axis evolution is represented honestly — a moon
+outside the corotation radius **recedes**, its orbital arm *gaining* energy and angular momentum at the
+spin's expense, while a close-in body spirals in. **Tidal heat is the deficit**, not the whole
+transfer: it is the drop in total mechanical kinetic energy (Δ of spin-KE plus orbital-KE) **minus the
+work done against the companion**, and only that deficit is the **paired credit into the interior
+thermal reservoir**. So whether tidal heat waxes or wanes follows from whether the geometry that feeds
+it is being maintained or drained, not asserted. The **orbital-and-spin energy reservoir** holds the
+world's orbital and rotational mechanical energy and is debited/credited consistently with these
+angular-momentum trades; the heat deficit is the **paired transfer out of it into the interior thermal
+reservoir**, so the eccentricity damping and spin-toward-resonance evolution it drives are the
+depletion of a real stock, not a separate bookkeeping (see The star, The interior). Both the energy
+and angular-momentum reservoirs are **slow-tier**, so this is a **same-tier cross-engine
+transfer**, and to keep its arms from mismatching by a step it is declared **INTERIOR-OWNED**: the
+**Interior engine executes the single paired angular-momentum trade and the matching debit(orbital/spin
+energy)/credit(interior-thermal heat-deficit) once per macro-step**, reading the **prior-committed
+orbital/spin state, companion arms, and mantle state** under the standard
+read-old/write-new discipline, so debits and credits are computed from the same committed inputs,
 are **bit-identical**, and cannot drift apart — the Star engine never writes the interior arm itself. Conservation is a hard
 constraint — nothing is created or destroyed except through a named source or sink, and a world
 can genuinely run out of what it needs. Conservation is **exact by construction**:
@@ -364,8 +388,14 @@ cohort's standing stock — mirroring the flux-overshoot check that forbids any 
 pulling a reservoir, cohort, or stock below zero or jumping a stated tipping threshold. Step-shrink
 cannot be allowed to deadlock against the step-floor: a **depletion-terminal rule** governs the
 asymptote. When a reservoir falls below a versioned **ε_depletion · R_max**, it is declared
-**EXHAUSTED** by a **deterministic paired transfer of its residual to a named terminal sink** (so the
-global sum still closes), rather than chasing the asymptote with sub-floor steps. If the admissible
+**EXHAUSTED** by a **deterministic paired transfer of its residual to that reservoir's own declared
+sink arm** (so the global sum still closes), rather than chasing the asymptote with sub-floor steps.
+That sink arm is **terminal or reservoir, whichever the species declares**: a residual with a genuine
+escape route (the volatile and solvent species) goes to a **true terminal sink**, but a residual with
+no escape route — per-cell available-phosphorus and the other non-volatile limiting nutrients, whose
+only sinks are other reservoirs — transfers instead to its **buried-nutrient stock**, never to a
+terminal sink, since routing it off-book to a terminal sink would **destroy conserved mass** the
+species can never lose. If the admissible
 step computed by the triggers above would fall **below the step-floor, the transition taken is the
 exhaustion transition — never a clamp**: the reservoir is retired to its terminal sink at the floor
 rather than the state being silently corrected.
@@ -484,6 +514,20 @@ secular means likewise evolve under the tidal and companion torques with the see
 oscillating about them. Where eccentricity, obliquity, precession, and tidal damping are discussed
 together, this is the resolution: tidal evolution sets the mean, the pacemaker rides it.
 
+The **amplitude and stability of the obliquity oscillation are themselves a function of the seeded
+moon system**, not a fixed property of the planet alone. A sufficiently massive, close-in moon raises
+the precession rate enough to **detune the spin axis from the orbital resonances that would otherwise
+drive it chaotic**, so a large-moon world holds a **bounded, gently oscillating obliquity** about its
+secular mean. A **moonless world (or one with only minor moons) has no such stabilizer**: its obliquity
+is **unbounded by the small-amplitude pacemaker and instead executes large, chaotic excursions** —
+swinging across a wide band of tilts over deep time as the spin axis wanders through overlapping
+secular resonances. This is a **distinct climate-forcing outcome the census needs**: the same seeded
+moon census that drives despinning and tidal heat (above) sets whether a world enjoys a stable seasonal
+regime or suffers the climate whiplash of a tumbling axis. The chaotic excursion is still **seeded and
+bounded-by-construction** — its envelope and pacing are pure functions of seed and elapsed sim-time, no
+new randomness — so a moonless world tumbles the same way every run; it is the *width* of the band, not
+its randomness, that distinguishes it from the moon-stabilized case.
+
 The **habitable zone is not a hard gate**. It drifts outward as the star brightens, and
 whether a particular world is habitable at a given moment is decided by the climate
 thermostat and the world's own state, not by a binary in-or-out test. A world can be
@@ -502,20 +546,36 @@ and solvent attempting to transport heat across them. Keeping the whole resonanc
 reachable keeps the slow-day climates it permits inside the outcome distribution. Tidal
 interaction also feeds a **tidal-heating dissipation pathway** that delivers heat into the
 interior — a heat source independent of stellar luminosity and XUV (it does not care how brightly
-the star shines), though it is a function of stellar mass, orbital distance, and eccentricity, and
-it adds to the radiogenic and primordial sources rather than substituting for them. Like
+the star shines). It is **a sum over every tide-raiser the world carries — the star and each
+seeded moon** — not the star alone: each raiser contributes with the standard qualitative scaling
+**∝ (m_raiser/M)²·(R/d)⁶·e²/Q**, so a close-in massive moon can dominate the despinning, the
+obliquity torque, and the Io-like heating even around a modest star, and the seeded moon system is an
+actual driver of spin, heat, and eccentricity rather than scenery. It
+adds to the radiogenic and primordial sources rather than substituting for them. Like
 every other source in the world, this one draws on a finite reservoir and runs down: tidal heating is
-a **paired transfer out of the orbital-and-spin energy reservoir into the interior thermal reservoir**
-(see Conservation & contingency), so it **damps the mean eccentricity and drives the spin toward
-resonance** as it works, draining the very orbital geometry that feeds it. Which resonance a world is captured into is itself a deterministic consequence of that
+the **heat-deficit of a paired angular-momentum-and-energy trade out of the orbital-and-spin
+reservoir into the interior thermal reservoir** (see Conservation & contingency) — angular momentum is
+conserved by trading spin-L against the orbital-L of whichever raiser raised the bulge, only the
+non-conserved part dissipating — so it **damps the mean eccentricity and drives the spin toward
+resonance** as it works, draining the very orbital geometry that feeds it; a moon outside corotation
+**recedes** (gaining orbital energy and angular momentum at the spin's expense) rather than feeding the
+heat, so the sign of the semi-major-axis evolution and whether the heat waxes or wanes are read off the
+angular-momentum trade, not assumed. Which resonance a world is captured into is itself a deterministic consequence of that
 dissipation rather than a free choice: it depends on the **eccentricity at the moment tidal
 spindown sweeps each commensurability** and on the world's **tidal quality factor Q** (derived
 from its composition and interior): higher eccentricity at the spindown sweep favors capture in a
 higher resonance (each resonance's capture zone widens with eccentricity), while higher Q slows the
 overall spindown, raising the probability of capture into whichever resonance the eccentricity makes
-accessible rather than spinning through it all the way to 1:1. The resonance is fixed once, at the spindown
-crossing, from those primitives; subsequent tidal evolution then damps the eccentricity from
-within the captured resonance unless a third body re-pumps it. Unless a third body or a fresh
+accessible rather than spinning through it all the way to 1:1. Capture across a commensurability is
+intrinsically **probabilistic** — the chaotic separatrix gives a true capture *probability*, not a hard
+outcome — but determinism is kept the same way every other contingent fork is: the **capture
+probability is computed deterministically from e and Q at the crossing**, and whether this world is
+captured is decided by **comparing it against a per-event, seed-addressed quantile** (a fixed draw
+pulled from the world's seed at that commensurability — no mid-run randomness, exactly the
+quantile-addressing discipline used for impacts, abiogenesis, and the other contingent forks; see
+Conservation & contingency, How it's modeled). The resonance is fixed once, at the spindown
+crossing, from those primitives and that one seed-addressed draw; subsequent tidal evolution then damps
+the eccentricity from within the captured resonance unless a third body re-pumps it. Unless a third body or a fresh
 resonance re-pumps that geometry, the
 tap circularizes the orbit and settles the spin, and the tidal heat wanes — the **mean**
 eccentricity and the resonance state evolving as a deterministic consequence of the dissipation, in
@@ -540,15 +600,25 @@ only insofar as the lineage has a sense modality that registers it (see The scie
 
 Beneath the surface, the planet runs down. The interior carries a closed **interior thermal-energy
 reservoir** (see Conservation & contingency): its stock is primordial heat plus the latent heat of
-differentiation plus accumulated radiogenic production, **credited** by ongoing radiogenic decay and
-by **tidal heating** (a paired transfer drawn from the orbital-and-spin energy reservoir, whose
+differentiation plus accumulated radiogenic production, **credited** by ongoing radiogenic decay —
+itself a **paired transfer debiting a named radiogenic-inventory reservoir** seeded once from the
+world's primordial isotope endowment and decaying by the closed-form `expm1` accumulator, so the
+radiogenic credit draws on a finite, depleting stock rather than appearing from nothing — and
+by **tidal heating** (the heat-deficit of a paired angular-momentum-and-energy trade out of the
+orbital-and-spin reservoir, whose
 depletion damps the mean eccentricity and drives spin toward resonance, as described above — the
 **Interior engine owns and executes this same-tier transfer once per macro-step** from the prior-
-committed orbital/spin and mantle state, so its debit and credit are bit-identical) and **debited** by
-surface heat loss. The latent heat released by **ongoing inner-core crystallization** is **not a net
-external credit**: it is an **internal repartition within the interior-thermal reservoir** — gravitational
-potential energy converting to heat as the inner core grows — so it moves energy between the reservoir's
-own forms without entering the credit/debit boundary, and the books stay unambiguous. **Mantle temperature is a function of that reservoir's stock**, so
+committed orbital/spin, companion, and mantle state, so its debit and credit are bit-identical) and **debited** by
+surface heat loss. The energy released by **ongoing inner-core crystallization** is **not a net
+external credit**: it is an **internal repartition within the interior-thermal reservoir** that the
+books keep unambiguous by **splitting it into its two physically distinct terms**, not conflating them
+under one label. The **latent heat of crystallization** is a **thermal** term — heat released as core
+liquid freezes — that drives **thermal convection**; the **gravitational/compositional energy of
+light-element release** is a separate term — buoyant light elements segregating upward as the inner
+core grows, gravitational potential energy converting to heat — that drives **compositional
+convection**. Both are internal to the interior-thermal reservoir and move energy between its own forms
+without crossing the credit/debit boundary, but only the segregation term is gravitational, so labelling
+the whole as "gravitational PE → heat" is corrected here. **Mantle temperature is a function of that reservoir's stock**, so
 the net of these terms is the world's secular cooling — declining over deep time (tidal heating can
 dominate and sustain the engine on close-in or high-eccentricity, Io-like worlds long after
 radiogenic heat wanes) — and this decline, conserved by construction rather than asserted, is
@@ -608,13 +678,20 @@ transiently stored and then dissipated back to heat), so running the dynamo draw
 share** of that throughflow and cools the core rather than opening a free passenger exit of its
 own. The convecting core that sustains the field draws on **both thermal convection**
 (direct secular cooling of the liquid core) and, on sufficiently large and slowly-cooling worlds,
-**compositional convection** driven by inner-core crystallization (latent heat and buoyant
-light-element release as the inner core grows — that latent heat being an **internal repartition of
-the interior-thermal reservoir**, gravitational PE to heat, not a fresh external credit, see above);
+**compositional convection** driven by inner-core crystallization (buoyant
+light-element release as the inner core grows — the **gravitational/compositional** term of the
+crystallization repartition above, distinct from the **latent heat** term that feeds thermal
+convection; both are an **internal repartition of the interior-thermal reservoir**, not a fresh
+external credit, see above);
 both channels draw on the core's share of that core-to-surface flow. Thermal convection can cease as the core cools toward the adiabat, while
 compositional convection persists as long as the inner core grows, giving larger worlds
 longer-lived fields — the Earth-versus-Mars contrast in field *longevity*, not merely field
-strength. Its strength **directly modulates the
+strength. The **inner-core-crystallization onset** — the core-adiabat crossing where the inner core
+first nucleates, switching the dynamo's drive from thermal to compositional convection and stepping
+the per-cell field — is itself a **stated tipping band the conservative step-refiner honors**,
+alongside runaway, snowball, dynamo shutoff, and the tectonic-regime flip: a macro-step may not
+straddle it, so the field does not jump discontinuously across an unrefined span but lands the
+onset on a step boundary at fine resolution. Its strength **directly modulates the
 non-thermal, stellar-wind component of atmospheric escape**: while the field is present it
 suppresses stellar-wind stripping, and when the field weakens or shuts off as the interior cools
 the stripping is enhanced. This is the Mars-versus-Earth contrast, and a deterministic route to
@@ -848,9 +925,15 @@ sink is escape**; **phosphorus and the other non-volatile limiting elements have
 so their sink is long-term burial** in deep sedimentary and metamorphic sequences. Each such burial
 is a **paired transfer** — a debit from the available-nutrient stock, a credit to a named **per-cell
 buried-nutrient stock** — never a vanishing: on a **mobile-lid** world uplift and weathering return
-buried phosphorus to circulation, while on a **stagnant-lid** world it is locked away and the
-available phosphorus **declines monotonically** as the fresh mineral sources exhaust, so a stagnant
-world can genuinely starve its biosphere of a co-limiting nutrient. It is the geological handoff to the biosphere — the nutrient that
+buried phosphorus to circulation, while on a **stagnant-lid** world that uplift/recycling return is
+weak or absent. The available phosphorus therefore declines only when **net burial flux exceeds the
+recycling return** — it is the *imbalance* of the two named arms, not burial alone, that starves the
+stock, since recycling returns buried P to the available stock losslessly. A low-sedimentation
+stagnant-lid world can sit in a **long quasi-steady plateau** — burial and what little return it
+musters in near-balance — before the fresh/uplift replenishment runs down and the deficit opens; the
+starvation mechanism is the **lack of fresh-mineral and uplift replenishment**, not a guaranteed
+monotone drain. Once replenishment can no longer match net burial the available phosphorus declines and
+a stagnant world can genuinely starve its biosphere of a co-limiting nutrient. It is the geological handoff to the biosphere — the nutrient that
 **co-limits primary production** alongside the available energy source (see Life), so where the
 geology delivers little nutrient, production stays low however much energy a cell receives.
 
@@ -899,7 +982,18 @@ dominate the air stays anoxic however long life has been fixing carbon, and once
 saturated free oxygen climbs. Those sinks are not terminal: each is a **paired transfer**, debiting
 atmospheric O2 and crediting a named **per-cell oxidized-mineral stock** (the oxidized crust the
 oxygen is locked into), so oxidative weathering and reduced-gas buffering **move oxygen between
-named reservoirs rather than destroying it** — only escape to space is terminal. The reduced-gas
+named reservoirs rather than destroying it** — only escape to space is terminal. The oxidative-
+weathering sink has its own **named counterparty so oxidant is not over-credited**: each cell carries
+a finite **per-cell reduced-crust stock** (the ferrous/reductant inventory the young crust holds), and
+oxidative weathering is the **paired transfer that debits reduced-crust and credits oxidized-mineral**
+— it consumes a real reduced reservoir rather than drawing on an inexhaustible one, so the air's O2
+draw cannot exceed the reductant actually present. This is the **real great-oxidation gating**: while
+a cell's reduced-crust stock has capacity, incoming oxidant (biogenic O2 *and* the abiotic residue
+below) is absorbed into the oxidized-mineral stock and the air stays anoxic; **once reduced-crust is
+EXHAUSTED** (its residual retired to the oxidized-mineral stock by the depletion-terminal rule — see
+Conservation & contingency) the cell can no longer buffer, and **excess oxidant accumulates in the
+atmospheric O2 stock** instead. The oxygenation transition is thus the saturation of this named
+reductant sink, not a tuned threshold. The reduced-gas
 sink in particular has a **declared source** so its O2 draw is bounded by the conserved inventory
 rather than unbounded: the reduced species (H2, H2S and the like) are a stated fraction of the
 **same outgassing flux that supplies CO2**, debited from the **mantle volatile stock** and credited
