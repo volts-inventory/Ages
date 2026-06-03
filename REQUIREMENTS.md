@@ -1174,9 +1174,14 @@ atmosphere-to-crust net phrasing, and **draws down atmospheric CO2** indirectly 
 debited at fixation, and burial simply diverts the fixed carbon from the respiratory return that would
 have re-credited it — without creating or destroying carbon, the standing composition of
 the air actually shifting where the pre-life uptake-and-return left it untouched. Riding on that named
-standing-organic-to-buried debit is the redox pairing: the carbon that is buried rather than respired
-**frees the matching O2 as a credit to the O2 arm** (net positive — this is how O2 accumulates), the
-organic carbon itself staying **redox-inert** so only the freed O2 carries the signed charge. Life also
+standing-organic-to-buried debit is the redox pairing, and it is a genuine **conjugate pair**:
+photoautotrophy split CO2 and solvent into reduced organic carbon and free O2 — redox partners of equal
+electron-equivalents — so the buried organic carbon is itself the **negative-signed reductant
+counterparty** of the **positive-signed O2** the burial leaves in the air. Burial therefore
+**redistributes** the signed redox sum (reductant sequestered to the crust, oxidant left in the air)
+rather than creating it: the global redox sum is conserved, and O2 accumulates relative to its pre-life
+level **balanced by the growing buried-reduced-carbon pool** — which is exactly why the oxygenation
+transition requires net burial to outpace the O2 sinks (there is no free oxidant). Life also
 **enhances silicate weathering** (roots, soils, and biogenic acids accelerating the breakdown of
 exposed rock), strengthening the drawdown side of the thermostat. Between burial and
 weathering-enhancement, a biosphere can cool its world and pull down its greenhouse **long before
@@ -1246,10 +1251,10 @@ atmospheric CO2 arm** (carbon closes: 2 in = 1 CH4 + 1 CO2 out; the produced CO2
 atmosphere, not a debit). In signed electron-equivalents the disproportionation is **internally
 self-balancing**: one of the two carbons is reduced (C(0) -> C(-4), the **negative-signed CH4** credit) and
 the other is oxidized (C(0) -> C(+4), the produced CO2, **positive-signed**), and those two internal half-credits
-cancel within the reaction, so the **signed redox sum is neutral at production within the four-arm set with no
-out-of-set debit** — the organic carbon stays **redox-inert** (consistent with the O2/burial leg's treatment of
-the same pool), and the only arms touched are the CH4 credit and the produced CO2 (carbon-bearing but
-redox-neutral/zero-signed), the positive-signed produced carbon carrying the +balance that matches the
+cancel within the reaction, so the **signed redox sum is neutral at production with no
+out-of-set debit**. Unlike the burial leg (where the organic carbon's reduction relative to CO2 is the
+conjugate of the freed O2, so burial redistributes the signed sum), methanogenesis **neither frees nor
+consumes a net oxidant**: the positive-signed produced carbon carries the +balance that matches the
 negative-signed CH4 **inside the disproportionation itself**, not via any external reductant. Its oxidation by free
 O2 is the **stoichiometric paired transfer CH4 + O2 -> CO2 + H2O**: the atmospheric O2 stock and the
 biogenic-CH4 stock are **both debited** (in electron-equivalents) and **CO2 is credited into the
@@ -1284,17 +1289,25 @@ reduced gas, per the solvent's oxidant-per-H stoichiometry) paired with solvent-
 moved by its oxidative sinks into the oxidized-mineral stock (drawing down the per-cell reduced-crust
 counterparty until it is EXHAUSTED, and partly returned by subduction on a
 mobile-lid world), with escape to space the only terminal sink, so **total redox in
-electron-equivalents across the atmospheric O2 stock, the transient reduced-gas stock (including its
-biogenic-CH4 arm), the per-cell
-reduced-crust stock, and the per-cell oxidized-mineral stock — credited by biogenic production (the
-burial-coupled O2 arm nets **positive**, as it must for O2 to accumulate and the oxygenation transition to
-register; biogenic-CH4 production is sum-neutral within this set, its negative-signed CH4(-) credit matched
-by the positive-signed produced CO2(+) within the disproportionation itself, the organic carbon staying
-redox-inert) and by
-abiotic photolysis (positive for water,
-zero-oxidant / reduced-gas for reducing solvents), minus cumulative escape, plus exogenous delivery —
-is invariant on the global sum**, the redox ledger closing on the water, reducing-solvent, boiled, and
-pre-biotic paths alike.
+electron-equivalents across the atmospheric O2 stock (oxidant, +), the transient reduced-gas stock
+(reductant, −, including its biogenic-CH4 arm), the per-cell reduced-crust stock (reductant, −), the
+per-cell oxidized-mineral stock (0), and the standing- and buried-organic-carbon stocks (reductant, −,
+carbon held below its CO2 oxidation level) — is invariant on the global sum**. Biogenic O2 production is
+**not a one-sided credit**: photoautotrophy splits CO2 and solvent into a **conjugate redox pair** of
+equal electron-equivalents — reduced organic carbon (−) and free O2 (+) — produced together (net zero)
+and recombined by respiration (net zero). **Burial separates the pair spatially** — the reductant
+(organic carbon) sequestered to the crust, the oxidant (O2) left in the air — but the global signed sum
+is **unchanged**: atmospheric O2 accumulation is exactly **balanced by the growing buried-reduced-carbon
+pool** (and other buried reductants), so "the O2 arm rises" means O2 climbs relative to its pre-life
+level as a **redistribution** of the signed sum (oxidant to air, reductant to crust), never a net
+creation — which is why the oxygenation transition requires net burial to **outpace the O2 sinks**
+(oxidative weathering debiting O2 + reduced-crust, reduced-gas buffering), not a free oxidant source.
+Biogenic-CH4 production likewise conserves the signed sum by the carbon species' oxidation states (two
+reductant organic carbons → one more-reduced CH4 plus one oxidized CO2, balanced within the
+disproportionation). Together with abiotic photolysis (oxidant credit paired against solvent-H debited
+to the escape sink — positive for water, zero-oxidant / reduced-gas for reducing solvents), minus
+cumulative escape, plus exogenous delivery, the redox ledger **closes on the global sum** across the
+water, reducing-solvent, boiled, and pre-biotic paths alike.
 
 Nitrogen runs its own mass-closed loop with the same discipline but different fluxes: it sits
 mostly in an **atmospheric stock**, is **fixed into the per-cell crustal and biological stock**
@@ -1419,9 +1432,10 @@ respiration and the O2/burial leg draw on — by two carbon and **credits one ca
 to the atmospheric CO2 arm** (carbon closes: 2 in = 1 CH4 + 1 CO2 out; the produced CO2 is a **credit** to the
 air, not a debit). The redox sum is **neutral at production** because the disproportionation is
 **electron-self-balancing within itself**: one carbon is reduced to the negative-signed CH4 and the other
-oxidized to the positive-signed produced CO2, the two internal half-credits cancelling, so the organic carbon
-stays **redox-inert** (consistent with the O2/burial leg) and the negative-signed CH4 is matched by the
-produced CO2 inside the reaction, not by any external reductant debit. The methane **greenhouse
+oxidized to the positive-signed produced CO2, the two internal half-credits cancelling. Unlike the
+O2/burial leg (where the organic carbon's reduction is the conjugate of the freed O2, so burial
+redistributes the signed sum), methanogenesis **neither frees nor consumes a net oxidant** — the
+negative-signed CH4 is matched by the produced CO2 inside the reaction, not by any external reductant debit. The methane **greenhouse
 forcing reads off that tracked column** rather than being asserted, consistent with the climate
 section's rule that the greenhouse follows whatever species the atmosphere actually contains. And the
 same rising O2 **oxidizes that biogenic-CH4 stock by a stoichiometric paired transfer** — CH4 + O2 ->
