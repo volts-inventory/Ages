@@ -1,0 +1,343 @@
+//! The `run` subcommand: expand a seed into a `Header` + initial `WorldState`, drive the placeholder
+//! engine under the scheduler via the edge's FP-owning thread, and write the NDJSON record.
+//!
+//! The run loop lives in [`run_to_writer_for`] over a generic `impl Write`, so tests drive a seed
+//! into an in-memory `Vec<u8>` ([`run_to_bytes`]) and assert on bytes (AC-P0-01). `execute` is the
+//! thin file-or-stdout sink choice.
+
+use std::fmt;
+use std::fs::File;
+use std::io::{self, BufWriter, Write};
+
+use ages_constants::ConstantsTable;
+use ages_edge::{run_to_writer, EventSink, FeedWriter};
+use ages_engine::step_with;
+use ages_engines::engine_set_from_header;
+use ages_record::{CommittedTransition, EmissionContext, StepSignals};
+use ages_schedule::{classify, plan_step, EpochClass};
+use ages_world::{Event, Header, RenderState, SchemaError, StepError, WorldState};
+
+use crate::args::RunArgs;
+
+pub use crate::args::DEFAULT_STEPS;
+
+/// The fixed P0 planet radius (Earth radius, metres) the seed expands into the `Header`'s grid.
+///
+/// PROVISIONAL (DECISIONS D-006): `planet_radius` is a seed-prior-expanded value in P1+; P0 pins it
+/// to a single documented constant so the run is fully determined by `(seed, n_cells, n_steps)` and a
+/// reproduce from the header alone is exact. Matches the value used across the workspace's tests.
+pub const PLANET_RADIUS: f64 = 6.371e6;
+
+/// A `run` failure — a returned VALUE (NF-7). The only failure mode here is I/O (opening the output
+/// file or writing the feed); a kernel `StepError` is NOT an error here — the edge records it as a
+/// `RunAborted` line and the run is considered written.
+#[derive(Debug)]
+pub enum RunError {
+    /// Failed to create/open the `--out` file.
+    OpenOutput {
+        /// The path that could not be opened.
+        path: String,
+        /// The underlying I/O error.
+        source: io::Error,
+    },
+    /// Failed while writing the NDJSON feed (header, an event line, or the terminal).
+    Write(io::Error),
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RunError::OpenOutput { path, source } => {
+                write!(f, "cannot open output `{path}`: {source}")
+            }
+            RunError::Write(e) => write!(f, "writing record failed: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for RunError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            RunError::OpenOutput { source, .. } => Some(source),
+            RunError::Write(e) => Some(e),
+        }
+    }
+}
+
+/// Build the canonical P0 [`Header`] for a run from its `(seed, cells)` inputs.
+///
+/// Starts from the provisional constants table and overrides `n_cells_default` when `--cells` is
+/// given, then expands via [`Header::new`]. Pure / total. This is the SINGLE place a run's header is
+/// constructed, so the `run` and `reproduce` paths agree by construction (AC-P0-01).
+#[must_use]
+pub fn header_for(seed: u64, cells: Option<u32>) -> Header {
+    let mut constants = ConstantsTable::provisional();
+    if let Some(n) = cells {
+        constants.n_cells_default = n;
+    }
+    Header::new(seed, constants, PLANET_RADIUS)
+}
+
+/// Drive a full run into `writer` (the generic-sink core — AC-P0-01).
+///
+/// Builds the header from `(seed, cells)`, the initial `WorldState` from that header, the placeholder
+/// `EngineSet` from the header, and runs `n_steps` macro-steps through the edge's FP-owning thread
+/// ([`run_to_writer`]). The edge writes the leading header line and the run-terminal itself; the
+/// kernel closure (below) only emits the per-transition events.
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if writing the feed fails. A kernel `StepError` is written as a
+/// `RunAborted` line by the edge and is NOT returned as an error (the run was recorded).
+pub fn run_to_writer_for<W: Write>(
+    seed: u64,
+    cells: Option<u32>,
+    n_steps: u64,
+    writer: &mut FeedWriter<W>,
+) -> io::Result<()> {
+    let header = header_for(seed, cells);
+    // The closure must be `Send + 'static`, so it owns its own clones of everything it reads. The
+    // header is also borrowed by `run_to_writer` for the leading line — clone it into the kernel.
+    let kernel_header = header.clone();
+    run_to_writer(&header, writer, move |sink| {
+        kernel(&kernel_header, n_steps, sink)
+    })
+}
+
+/// The pure step loop, run ON the edge's FP-owning thread (`FnOnce(&EventSink) -> Result<(),
+/// StepError>`).
+///
+/// For each macro-step `0..n_steps`: classify → plan → step → emit. An `EmitClosed` from the sink
+/// means the edge tore down (its own write error is already recorded) ⇒ stop emitting and return
+/// `Ok(())` (do NOT map it to a `StepError`). A `StepError` from `step_with` returns `Err` so the
+/// edge writes `RunAborted` with the mapped cause.
+fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepError> {
+    let constants = &header.constants;
+    // Build the placeholder engine set from the header (its trait-object slots are not `Send`, so it
+    // is constructed HERE on the FP thread, not moved in). `engine_set_from_header` only fails on a
+    // registration bug that the placeholder set cannot trigger (documented), but a failure must still
+    // be a VALUE (NF-7), never a panic — surface it as an internal-abort `StepError::Schema` (the
+    // edge maps it to the `PanicUnwind` "unexpected internal abort" terminal). The carried version is
+    // the header's own schema version (the closest schema datum to the failed construction).
+    let engines = engine_set_from_header(header).map_err(|_e| {
+        StepError::Schema(SchemaError::UnsupportedHeaderSchema {
+            found: header.header_schema_version,
+        })
+    })?;
+
+    let mut world = WorldState::from_header(header);
+    let mut epoch = EpochClass::SterileQuiescent;
+
+    let context = EmissionContext::new(header);
+
+    // `macro_tick` IS the iteration index here (one committed transition per macro-step), so it reads
+    // directly off the loop variable — the committed coordinate, not a side-counter.
+    for macro_tick in 0..n_steps {
+        // 1. classify the committed world into its next epoch.
+        let next_epoch = classify(&world, epoch, constants);
+        // 2. plan the macro-step under that epoch.
+        let schedule = plan_step(&world, next_epoch, constants);
+        // 3. step the placeholder engine (a StepError aborts the run via the edge terminal).
+        let (next_world, events) = step_with(&world, &schedule, &engines)?;
+        // 4. extract the engine-emitted beats into the per-step signals (in emit order).
+        let beats = events
+            .iter()
+            .filter_map(|ev| match ev {
+                Event::Beat(beat) => Some(*beat),
+                _ => None,
+            })
+            .collect();
+        let signals = StepSignals {
+            beats,
+            ..StepSignals::default()
+        };
+        // 5. build the committed-transition view (epoch → CommittedEpochClass via `From`).
+        let transition = CommittedTransition::new(
+            macro_tick,
+            epoch.into(),
+            next_epoch.into(),
+            RenderState::default(),
+        );
+        // 6. emit the policy's events in emit order; a closed sink means the edge tore down.
+        for ev in context.emit_transition(&transition, &signals) {
+            if sink.emit(ev).is_err() {
+                return Ok(());
+            }
+        }
+        // 7. advance.
+        world = next_world;
+        epoch = next_epoch;
+    }
+    // Clean end — the edge writes `RunEnd`.
+    Ok(())
+}
+
+/// Run a seed entirely into an in-memory `Vec<u8>` (the test/determinism handle — AC-P0-01).
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] only if the in-memory write fails (it does not in practice); kept as a
+/// `Result` so the core and the file path share one signature.
+pub fn run_to_bytes(seed: u64, cells: Option<u32>, n_steps: u64) -> io::Result<Vec<u8>> {
+    let mut writer = FeedWriter::new(Vec::<u8>::new());
+    run_to_writer_for(seed, cells, n_steps, &mut writer)?;
+    Ok(writer.into_inner())
+}
+
+/// Execute the `run` subcommand: pick the sink (file when `--out` is set, else `stdout`) and drive
+/// the run. The SAME projection serves both sinks (edge invariant), so stdout and file are byte-equal.
+///
+/// # Errors
+///
+/// Returns a [`RunError`] if the output file cannot be opened or the feed write fails.
+pub fn execute<O: Write>(args: &RunArgs, stdout: &mut O) -> Result<(), RunError> {
+    // The step count is the FIXED `DEFAULT_STEPS` constant (not an arg), so the run length is
+    // recoverable from the header alone and the reproduce path is byte-identical (AC-P0-01).
+    if let Some(path) = &args.out {
+        let file = File::create(path).map_err(|source| RunError::OpenOutput {
+            path: path.clone(),
+            source,
+        })?;
+        let mut writer = FeedWriter::new(BufWriter::new(file));
+        run_to_writer_for(args.seed, args.cells, DEFAULT_STEPS, &mut writer)
+            .map_err(RunError::Write)
+    } else {
+        let mut writer = FeedWriter::new(stdout);
+        run_to_writer_for(args.seed, args.cells, DEFAULT_STEPS, &mut writer)
+            .map_err(RunError::Write)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    fn lines(bytes: &[u8]) -> Vec<serde_json::Value> {
+        let text = std::str::from_utf8(bytes).expect("utf-8");
+        text.lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("each line is valid JSON"))
+            .collect()
+    }
+
+    #[test]
+    fn same_seed_is_byte_identical() {
+        // AC-P0-01: two runs of the SAME seed produce byte-identical records.
+        let a = run_to_bytes(0xABCD_EF01_2345_6789, None, DEFAULT_STEPS).unwrap();
+        let b = run_to_bytes(0xABCD_EF01_2345_6789, None, DEFAULT_STEPS).unwrap();
+        assert_eq!(a, b, "same seed ⇒ byte-identical record");
+    }
+
+    #[test]
+    fn different_seed_or_cells_changes_header() {
+        let a = run_to_bytes(1, None, 4).unwrap();
+        let b = run_to_bytes(2, None, 4).unwrap();
+        // The header line carries the seed, so different seeds differ at minimum there.
+        assert_ne!(a, b);
+        let c = run_to_bytes(1, Some(42), 4).unwrap();
+        assert_ne!(a, c, "a --cells override changes the header n_cells");
+    }
+
+    #[test]
+    fn ndjson_header_leads_and_terminal_ends() {
+        // AC-P0-07: header line 1, every later line a valid JSON object, ends with a terminal.
+        let bytes = run_to_bytes(7, None, DEFAULT_STEPS).unwrap();
+        assert_eq!(bytes.last(), Some(&b'\n'), "every line newline-terminated");
+        let parsed = lines(&bytes);
+        assert!(parsed.len() >= 2);
+        assert_eq!(parsed[0]["record"], "header", "header LEADS");
+        assert_eq!(parsed[0]["seed"], 7u64);
+        let terminal = parsed.last().unwrap();
+        let ty = terminal["type"].as_str().unwrap();
+        assert!(
+            ty == "RunEnd" || ty == "RunAborted",
+            "stream ends with a run-terminal, got {ty}"
+        );
+    }
+
+    #[test]
+    fn stream_is_sparse_keyframes_not_one_per_step() {
+        // AC-P0-07 sparsity: keyframe count is far below the step count (cadence, not per-step).
+        let n_steps = DEFAULT_STEPS;
+        let bytes = run_to_bytes(123, None, n_steps).unwrap();
+        let parsed = lines(&bytes);
+        let keyframes = parsed.iter().filter(|l| l["type"] == "Keyframe").count() as u64;
+        assert!(
+            keyframes < n_steps,
+            "sparse: {keyframes} keyframes for {n_steps} steps"
+        );
+    }
+
+    #[test]
+    fn every_non_header_line_is_one_json_object() {
+        let bytes = run_to_bytes(55, Some(50), 16).unwrap();
+        // `lines()` already parses each line via serde_json; reaching here means all parsed.
+        let parsed = lines(&bytes);
+        for line in &parsed[1..] {
+            assert!(line.get("type").is_some(), "each event line has a `type`");
+        }
+    }
+
+    #[test]
+    fn steps_count_affects_record_length_monotonically() {
+        let short = lines(&run_to_bytes(9, None, 4).unwrap()).len();
+        let long = lines(&run_to_bytes(9, None, 64).unwrap()).len();
+        assert!(long >= short);
+    }
+
+    #[test]
+    fn zero_steps_is_header_plus_terminal_only() {
+        let bytes = run_to_bytes(3, None, 0).unwrap();
+        let parsed = lines(&bytes);
+        assert_eq!(parsed.len(), 2, "header + RunEnd only");
+        assert_eq!(parsed[0]["record"], "header");
+        assert_eq!(parsed[1]["type"], "RunEnd");
+    }
+
+    #[test]
+    fn execute_to_stdout_sink_matches_core_bytes() {
+        let args = RunArgs {
+            seed: 77,
+            cells: None,
+            out: None,
+        };
+        let mut out = Vec::<u8>::new();
+        execute(&args, &mut out).unwrap();
+        // `execute` runs at the fixed DEFAULT_STEPS, so the core comparison uses it too.
+        let direct = run_to_bytes(77, None, DEFAULT_STEPS).unwrap();
+        assert_eq!(out, direct, "stdout path == core path bytes");
+    }
+
+    #[test]
+    fn execute_to_file_matches_stdout_bytes() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("ages_run_test_{}.ndjson", std::process::id()));
+        let path_str = path.to_string_lossy().to_string();
+        let args = RunArgs {
+            seed: 88,
+            cells: None,
+            out: Some(path_str.clone()),
+        };
+        let mut sink = Vec::<u8>::new();
+        execute(&args, &mut sink).unwrap();
+        assert!(sink.is_empty(), "the file path writes nothing to stdout");
+        let file_bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let stdout_bytes = run_to_bytes(88, None, DEFAULT_STEPS).unwrap();
+        assert_eq!(file_bytes, stdout_bytes, "file and stdout are byte-equal");
+    }
+
+    #[test]
+    fn open_output_error_is_value_not_panic() {
+        let args = RunArgs {
+            seed: 1,
+            cells: None,
+            out: Some("/this/path/should/not/exist/r.ndjson".to_string()),
+        };
+        let mut out = Vec::<u8>::new();
+        match execute(&args, &mut out) {
+            Err(RunError::OpenOutput { .. }) => {}
+            other => panic!("expected OpenOutput error, got {other:?}"),
+        }
+    }
+}

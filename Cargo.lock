@@ -14,9 +14,14 @@ name = "ages-cli"
 version = "0.0.0"
 dependencies = [
  "ages-classifier",
+ "ages-constants",
  "ages-edge",
  "ages-engine",
  "ages-engines",
+ "ages-record",
+ "ages-schedule",
+ "ages-world",
+ "serde_json",
 ]
 
 [[package]]
