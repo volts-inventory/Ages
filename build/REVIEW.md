@@ -272,3 +272,22 @@ build_platform_fp → private BUILD_ID doc link) tracked for the milestone-compl
 Round outcome: **CLEAN — ACCEPT** (3 fresh-eyes rounds; D-011 fully closed, compile-enforced) →
 **P0-ENGINE-HOST accepted.** M1 now 9/18 done.
 ### Wave 6 (cont.): opening P0-CLASSIFIER ∥ P0-HARNESS-SCHEDULE (parallel-safe, disjoint crates).
+
+## M1 / Wave 6 — P0-CLASSIFIER (`ages-classifier`) [parallel with P0-HARNESS-SCHEDULE]
+Crate-scoped gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 13 tests ✓. (Workspace-scoped gates
+deferred — P0-HARNESS-SCHEDULE was concurrently writing harness/multirate; critic + orchestrator used
+`-p ages-classifier` to avoid racing the in-flight tree.)
+Critic (fresh, EX-REC/EX-TEST): pure/total/panic-free; life axis is an EXHAUSTIVE wildcard-free match
+over all 5 CommittedEpochClass (new variant ⇒ compile error); record-only separation exercised (tests
+build Events directly, no WorldState stepping); thermal split honestly DEFERRED to P1 and isolated in
+`classify_lifeless_thermal` (render_state already threaded); edge-record totality covered. Adjudicated
+the two judgment calls as DEFENSIBLE: CatastropheActive⇒Dead (no committed biospheric signal on the
+record in P0; single-keyframe classification is the contract) and classify_record=last-keyframe
+(RunEnd/RunAborted carry no outcome class — the frozen enum has no "aborted" class). Findings:
+- **F1 [MINOR]** module doc over-claimed a STRUCTURAL no-numerics guarantee; it is API-structural only
+  (numerics transitively links via ages-world, but is not callable). → **FIXED inline** (doc reworded:
+  only ages-record dep ⇒ no model/scheduler/kernel/numerics API reachable; link-tree presence noted).
+- **F2 [NIT]** `last_keyframe` is last-by-position == last-by-macro_tick only by emit-order monotonicity.
+  → **FIXED inline** (doc note: ages-record appends keyframes in monotonic macro_tick order).
+Round outcome: **CLEAN** (no BLOCKER/MAJOR; MINOR+NIT doc-only, fixed inline per D-009; crate gates
+re-green) → **P0-CLASSIFIER accepted.** M1 now 10/18 done.
