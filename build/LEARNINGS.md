@@ -619,3 +619,38 @@ These cannot be expressed in prose-spec; they are build/CI config and kernel-ent
   (build/clippy/fmt/test/coverage + `--workspace`), commit as a gate-green checkpoint, then dispatch a
   FRESH critic (the dead implementer ≠ critic, so the fresh-eyes rule is preserved). Health checks that
   compare file mtimes vs. `date` are how you DETECT the stall — add this to periodic health sweeps.
+
+## L22 — D-011 is a WHOLE-WORLDSTATE property: every Stock-bearing reservoir must be private + transfer-mediated, and conserved quantity must not live in a `Copy` struct behind a `pub` arena
+The engine-host's D-011 closure took THREE fresh-eyes rounds, each finding a real off-book route the
+gates (build/clippy/fmt/test) sailed past:
+- **R1**: encapsulating the `Stock` TYPE (no pub mutator — AC-P0-06) is NOT enough at the SYSTEM level.
+  A `pub nutrient: Vec<Stock>` lets `nutrient[i]=nutrient[j]` duplicate quantity off-book (`Stock: Copy`).
+  Fix: PRIVATE array + a `transfer`-mediated accessor only.
+- **R1.5 (the moved-hole trap)**: the first fix exposed `pub detach_nutrient/attach_nutrient/NutrientCells`
+  — an OPAQUE token with a public detach/attach pair is *also* an off-book route (attach a forged token,
+  or move between worlds), and a sum-neutral per-cell redistribution PASSES the global-sum closure check
+  silently. Encapsulation that just relocates the pub write surface fails. Fix: a SCOPED accessor
+  `WorldState::with_reservoirs(|next, arms| ...)` that detaches/reattaches internally (`mem::take`),
+  with `Reservoirs` carrying a PRIVATE ctor — so an engine can neither name nor inject a token. This also
+  resolves the frozen `advance(&mut next, &mut arms)` double-`&mut` aliasing WITHOUT unsafe.
+- **R2**: D-011 named TWO reservoirs; the fix closed only `nutrient`. `LineageSlot.population: pub Stock`
+  inside a `Copy` struct reached via `pub biosphere` + `CellArena::get_mut/set` is off-book-fabricable
+  (`slot.population = Stock::genesis(..)`) AND Copy-duplicable (`b.population = a.population`), uncaught
+  by a nutrient-only closure check. Fix: pull conserved quantity OUT of the `Copy`/freely-mutable slot
+  entirely into its own PRIVATE encapsulated reservoir array; the slot keeps only non-conserved data.
+**Rule for every future engine that holds conserved quantity:** (1) the reservoir array is a PRIVATE
+field, never `pub`; (2) the ONLY public mutator is a paired `conserve::transfer` route (no pub method
+returns `&mut Stock`/`&mut [Stock]`/`get_mut` to it); (3) conserved `Stock` must NOT be a field of any
+`Copy`/`Clone` struct exposed through a `pub` arena (Copy/Clone = a silent duplication route); (4) prove
+each closed with a trybuild compile-fail fixture; (5) closure checks are GLOBAL-SUM and CANNOT catch a
+sum-neutral off-book per-cell move — the compile-time route-closure is the real guarantee, not the runtime
+check. When adding a reservoir, AUDIT all of WorldState (`grep` every `Stock`/`StockInt` + every pub
+`&mut`-to-quantity), don't just encapsulate the one you added.
+
+## L23 — Don't apply cosmetic NITs that churn an already-accepted, determinism-sensitive crate
+A re-critic's cosmetic `Vec::with_capacity` pre-size suggestion, applied inline, provoked a clippy
+redundant-closure error and a rustfmt reflow in `ages-schedule` (already accepted, AC-P0-03-bearing).
+Per D-009 a NIT may be DISMISSED with rationale. Reverted to the byte-identical critic-reviewed form
+rather than fight the toolchain over a no-behavior-change micro-opt. Inline NIT resolution is for edits
+that are genuinely trivial AND gate-clean on the first try; if a "cosmetic" edit starts a clippy/fmt
+cascade in verified code, dismiss it — the value is negative.

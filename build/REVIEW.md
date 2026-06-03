@@ -243,3 +243,32 @@ determinism/purity/frozen-contract regression. Gates green (engine 15, world 30 
   `header.rs::build_platform_fp` → private `BUILD_ID` intra-doc link (Wave-4 P0-WORLD, not the rework).
   Tracked for the milestone-completion audit; the rework's own files add no broken links.
 Round outcome: **REJECT** (B1-RESIDUAL) → fresh fixer dispatched; fresh re-critic to follow.
+
+### Wave 6 P0-ENGINE-HOST — ROUND 3 (re-critic of B1-RESIDUAL fix): ACCEPT
+Population reservoir pulled out of the freely-Copy `LineageSlot` (now `{traits, trophic}`) into a
+PRIVATE `WorldState.lineage_population: Vec<CellArena<Stock,K>>`; movement only via
+`WorldState::transfer_population((cell,slot),(cell,slot),amt) -> Result<_, PopTransferError>` (paired
+conserve::transfer, total, same-cell + cross-cell split_at_mut, self/OOR guards); crate-private
+`FixedCap::as_mut_slice` bridge; read via `lineage_population()`. Critic INDEPENDENTLY:
+- attacked every off-book write route → ALL fail to compile for the right code (E0609 field-gone,
+  E0616 private array, E0596 read-slice, E0624 private as_mut_slice, E0308 type-mismatch on forged
+  arena, E0451 private Reservoirs ctor) — 7 trybuild fixtures (4 nutrient + 3 population) verified;
+- re-ran its OWN third-reservoir audit: only nutrient + lineage_population + Reservoirs.cells hold
+  Stock and all THREE are private; StockInt unused in world/engine/schedule; figures/knowledge hold
+  only ints → NO third off-book reservoir;
+- verified transfer_population totality/bit-exactness (both orientations, global Σ→0.0 exact, no panic);
+- confirmed NO regression: nutrient encapsulation + Reservoirs/with_reservoirs untouched (engine/lib.rs
+  byte-identical, git-confirmed), frozen step/advance signatures, determinism, EngineSet validation;
+  `classify.rs::committed_aggregates` read-source swap (population now via lineage_population()) is
+  read-only, same canonical_sum shape/order → byte-identical, AC-P0-03 intact (36 schedule tests pass).
+Gates green: build, clippy -D warnings, fmt; 238 tests pass.
+Findings: NO BLOCKER/MAJOR/MINOR. NITs (both cosmetic): (N1) transfer_population checks cell-range
+before from==to self-guard — error-precedence only, both return errors, no double-count → DISMISSED
+(reordering guards in the conservation-critical primitive is logic-adjacent, risk>value, per D-009).
+(N2) committed_aggregates Vec not pre-sized → attempted inline Vec::with_capacity but it provoked a
+clippy redundant-closure churn in the accepted determinism-sensitive crate → DISMISSED, reverted to the
+exact critic-reviewed form (byte-identical to db01f1b). Pre-existing out-of-scope N-DOC (header.rs
+build_platform_fp → private BUILD_ID doc link) tracked for the milestone-completion audit.
+Round outcome: **CLEAN — ACCEPT** (3 fresh-eyes rounds; D-011 fully closed, compile-enforced) →
+**P0-ENGINE-HOST accepted.** M1 now 9/18 done.
+### Wave 6 (cont.): opening P0-CLASSIFIER ∥ P0-HARNESS-SCHEDULE (parallel-safe, disjoint crates).
