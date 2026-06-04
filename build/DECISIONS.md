@@ -354,3 +354,18 @@ enrichment (touches `ages-world` RenderState + `ages-record` emission + `ages-ed
 concern, not the P1 physics-harness wave. The classifier keeps its P0 life-axis (dead/microbial); frozen/boiled
 lands when the feed render-state is built (P4 or a dedicated feed task). P1-RANGE-CONSERVE drops the classifier
 clause + the crates/classifier scope, verifying AC-P1-01..05 over the full engine-1..5 run only. Honest scope (D-001).
+
+## D-025 — LIFT the D-023 pause; resume run-to-completion, deliver per-milestone via PR+merge (user go-ahead, 2026-06-04)
+**Q:** D-023 paused the build after the P1 merge "awaiting further instruction; P2+ resumes only on a new go-ahead."
+A fresh session re-invoked the orchestrator. Reconciliation confirmed the recorded P1 EXIT state is genuinely real:
+`origin/main...HEAD` = 0/0 (HEAD byte-identical to origin/main at de5a6ff, the merged PR #5), `cargo build`
+clean, `cargo test --workspace` = 517 pass / 0 fail, clippy `-D warnings` clean, `fmt --check` clean. Nothing is
+outstanding to PR/merge in the current tree. Asked the user how to proceed at the D-023 boundary.
+**R (user-directed, "PR and merge"):** The only coherent reading — since the current tree is already merged into
+main — is FORWARD: resume the build, produce the next increment, and DELIVER it via PR+merge, matching the
+established phase cadence (P0→PR #4, P1→PR #5). This is the "new go-ahead" D-023 required. Therefore: LIFT D-023,
+restore the standing run-to-completion mandate, and resume the BUILD LOOP at M3 (P1.5 feasibility track). Each
+milestone is delivered as its own PR (head `claude/autonomous-delivery-orchestrator-U40UT` → base `main`) which
+the orchestrator merges once that milestone's EXIT/audit gates pass — giving the user a natural merged-PR
+checkpoint per phase to redirect if desired. No further mid-build pauses unless a true HALT condition (real
+credentials, irreducible business choice, contradictory hard requirements, all-work-blocked) is hit.
