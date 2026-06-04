@@ -773,3 +773,40 @@ untouched). Both regimes reachable + NON-VACUOUS two-sided (re-flood probe → q
 RUNAWAY_TEMP 3.0→2.2 keeps band edges sensible; standard-world gain = P5). No regression (492 tests; closures/
 determinism/single-writer/D-011; constants_content_fp UNCHANGED — table untouched). **CLEAN — ACCEPT.** M2 9/12.
 Quiescent spans now reachable → harness wave (MR ∥ RANGE-CONSERVE ∥ FEASIBILITY-SEED) unblocked.
+
+## M2 / P1 — Harness wave + P1-EXIT completion gates (M2 12/12)
+Fresh-eyes critics (implementer ≠ critic) on the Wave-4 harness tasks + NIT-2 CLI wiring:
+- **P1-MR-HARNESS** → VERDICT NIT (resolved inline): 8 AC-MR arms (00/0a/0b/0c/0d/0e/0f/01) driving the REAL
+  full_life_set via step_with + closed-form substrate. AC-MR-0d surface→deep commit BIT-IDENTICAL (to_bits)
+  to the fine accumulator (D-011/D-019 verbatim, no recompute) — load-bearing, critic-verified. Every arm
+  non-vacuous (Euler/naive-cancellation/injected-false-negative/naive-parallel-fold discriminators, all
+  exceeding floored tol by orders of magnitude). AC-MR-0f synthetic oscillator; full-Life attractor DEFERRED
+  to P5 (D-001/D-006). Inline fixes: epsilon_tolerance-derived bound (was one hand-rolled tol); dropped unused
+  ages-conserve dev-dep. 22 tests, determinism stable ×3. Commit 228610b.
+- **P1-RANGE-CONSERVE** → VERDICT ACCEPT (NIT-only, inline): AC-P1-01..05 over the REAL full_life_set.
+  Key call — the coarse==fine narrowing (cohort-path → conserved-invariant SUMS) is a CORRECT honest reading,
+  NOT a weakening: the D-022 hand-seed span is classifier-ACTIVE (activity saturates ≈1.0), so per AC-MR-01
+  "active span: policy refuses coarse"; conserved sums ARE n_sub-invariant (NF-2) and close at every
+  resolution. D-010 testonly invariant holds (ages-cli testonly = empty). 02b binding-cell ranking +
+  02c sign-coherent ESCAPE routing verified NON-regressed. 13+4 tests. Commit 0ab2233.
+- **P1-FEASIBILITY-SEED** → orchestrator-verified (doc-only §5 DoF/constraint ledger seed; AC-P1-06 honestly
+  DEFERRED to M3). Commit 6ff5ce9.
+- **NIT-2 (wire real lower-half set into `ages run`)** → fresh critic VERDICT ACCEPT: kernel() drives
+  full_life_set; run-twice BYTE-IDENTITY holds (real binary sha + AC-P0-01); render-class "dead" GENUINELY
+  true (production genesis world has no testonly biosphere → biomass 0 → no biospheric epoch → classifier
+  Dead), not masked; RenderState::default() kept (P4 enrichment deferred D-024); D-010 intact; scope =
+  crates/cli/src only. Commit 1e52188.
+
+P1-EXIT quality gates (orchestrator-run, mirroring CI):
+- cargo build/clippy -D warnings/fmt --check/test --workspace: ALL GREEN (zero failures, 42 test-result-ok).
+- Coverage (cargo llvm-cov, kernel crates): **97.97% lines / 98.30% regions** (≥90% floor). conserve 98–100%,
+  numerics 99–100%, every engine 97–99%.
+- Mutation (cargo mutants, conserve+numerics core): **322 mutants → 189 caught / 40 missed / 92 unviable /
+  1 timeout ≈ 82% caught** (≥80% floor, D-005). The 2 conserve misses are BENIGN/equivalent — closure.rs
+  i128_diff_as_f64 only formats a *failed*-closure diagnostic residual (verdict is exact integer equality),
+  and reservoir.rs is_terminal has ZERO production consumers (forward-looking predicate; sole caller is a
+  test). numerics misses are P0-frozen internal-bit equivalent-ish (RNG finalize mixing, bisection internals,
+  quantile) where determinism tests pin reproducibility not exact internal bit values. TRACKED hardening:
+  golden internal-bit vectors for rng/reduce/quantile + a non-terminal is_terminal assertion — non-blocking,
+  to land when those predicates gain production consumers (L23: no churn of accepted determinism crates now).
+- CODEMAP refreshed to P1 (commit 326c1cd).
