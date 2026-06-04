@@ -205,6 +205,18 @@ pub struct WorldState {
     /// (Climate reads it as a forcing). Plain `f64` field; genesis default `0.0`; the Interior engine
     /// writes it (Wave 1).
     pub heat_flux: Vec<f64>,
+    /// Per-cell deep volatile inventory (Geology-deep engine, P1; ARCHITECTURE §4.2 owned `SoA`
+    /// field). A bounded qualitative scalar tracking the committed deep (mantle) volatile content
+    /// the slow tier maintains as it commits the cross-tier deferred exchange. A NON-conserved
+    /// DIAGNOSTIC scalar (the conserved quantity lives in the `deep_volatile_arms` arm array; this is
+    /// a render/diagnostic projection, freely engine-writable). Genesis default `0.0`; the
+    /// Geology-deep engine writes it (Wave 2). Rational-only (no transcendental — NF-1).
+    pub deep_volatile_inventory: Vec<f64>,
+    /// Per-cell deep mineral inventory (Geology-deep engine, P1; ARCHITECTURE §4.2 owned `SoA`
+    /// field). A bounded qualitative scalar tracking the committed deep mineral content (carbonate +
+    /// other crystallized deep stocks the slow tier shapes from the committed Carbon/Nitrogen mantle
+    /// arms). A NON-conserved DIAGNOSTIC scalar. Genesis default `0.0`; written Wave 2. Rational-only.
+    pub mineral_inventory: Vec<f64>,
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
@@ -257,6 +269,34 @@ pub struct WorldState {
     /// solely inside [`WorldState::with_reservoirs`]. Genesis construction (`with_dims`) is the sole
     /// place it is built, via the legitimate `Stock::genesis` ctor (D-010), seeded to zero.
     volatile_arms: Vec<Stock>,
+
+    /// The conserved **Carbon** invariant arm array (Geology-deep engine, P1; D-015/D-018,
+    /// ARCHITECTURE §4.2). A SMALL fixed-shape arm vector (NOT per-cell) — its arm indices are the
+    /// named reservoirs in [`CARBON_ARM_COUNT`] (`CARBON_ARM_CRUST` / `CARBON_ARM_MANTLE_CARBONATE`).
+    /// The Geology-deep (slow) sub-component is the SOLE COMMITTER of the cross-tier deferred Carbon
+    /// transfer the (intermediate) surface sub-component accrues (D-018 — the deep tier COMMITS, it
+    /// does not independently move the surface's intra-tier arms).
+    ///
+    /// D-011: this field is **PRIVATE to this module** — same encapsulation as `energy_arms`. There
+    /// is NO public write route; reads go through [`WorldState::carbon_arms`] (`&[Stock]`,
+    /// unwritable), and the ONLY mutation route is the paired-`transfer` [`Reservoirs::transfer_arm`]
+    /// / [`Reservoirs::commit_deferred`], reachable solely inside [`WorldState::with_reservoirs`].
+    /// Genesis construction (`with_dims`) is the sole place it is built, seeded to the zero balance.
+    carbon_arms: Vec<Stock>,
+
+    /// The conserved **Nitrogen** invariant arm array (Geology-deep engine, P1; D-015/D-018,
+    /// ARCHITECTURE §4.2). A SMALL fixed-shape arm vector (NOT per-cell) — its arm indices are the
+    /// named reservoirs in [`NITROGEN_ARM_COUNT`] (`NITROGEN_ARM_CRUST` / `NITROGEN_ARM_MANTLE`). Same
+    /// commit-only ownership + encapsulation contract as `carbon_arms`.
+    nitrogen_arms: Vec<Stock>,
+
+    /// The conserved **deep `Volatile`** invariant arm array (Geology-deep engine, P1; D-015/D-018,
+    /// ARCHITECTURE §4.2) for the DEEP volatile species ([`DEEP_VOLATILE_SPECIES`] — `SpeciesId(1)`,
+    /// DISTINCT from Climate's `SpeciesId(0)` so the registry does not collide). A SMALL fixed-shape
+    /// arm vector (NOT per-cell) — its arm indices are the named reservoirs in
+    /// [`DEEP_VOLATILE_ARM_COUNT`] (`DEEP_VOLATILE_ARM_SURFACE` / `DEEP_VOLATILE_ARM_MANTLE`). Same
+    /// commit-only ownership + encapsulation contract as `carbon_arms`.
+    deep_volatile_arms: Vec<Stock>,
 
     /// Per-(cell, slot) lineage population reservoir — one fixed-`K` [`CellArena`] of [`Stock`]
     /// (NEVER bare `f64`) per cell, index-aligned with `biosphere` (cell `c`, slot `s` ↔
@@ -371,6 +411,11 @@ impl WorldState {
             sea_level: vec![0.0; n_cells],
             radiation_dose: vec![0.0; n_cells],
             heat_flux: vec![0.0; n_cells],
+            // Geology-deep-owned NON-conserved diagnostic SoA fields (Wave 2), genesis-defaulted to
+            // 0.0 so the accepted byte-identity tests stay unchanged; the Geology-deep engine writes
+            // them from the committed Carbon/Nitrogen/deep-Volatile mantle arms.
+            deep_volatile_inventory: vec![0.0; n_cells],
+            mineral_inventory: vec![0.0; n_cells],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -381,6 +426,15 @@ impl WorldState {
             // (atmosphere + terminal escape sink), every arm seeded to the genesis zero balance (all
             // later change goes through `transfer_arm`). NOT sized to n_cells — a global named reservoir.
             volatile_arms: vec![zero; VOLATILE_ARM_COUNT],
+            // Geology-deep-owned conserved arm arrays (D-015/D-018, ARCHITECTURE §4.2): small
+            // fixed-shape vectors (Carbon crust/mantle-carbonate, Nitrogen crust/mantle, deep
+            // Volatile surface/mantle), every arm seeded to the genesis zero balance (all later
+            // change goes through `transfer_arm` / the deferred accumulator). NOT sized to n_cells —
+            // these are global named reservoirs. The deep Volatile species is SpeciesId(1) (distinct
+            // from Climate's SpeciesId(0)); genesis-empty so accepted byte-identity tests stay unchanged.
+            carbon_arms: vec![zero; CARBON_ARM_COUNT],
+            nitrogen_arms: vec![zero; NITROGEN_ARM_COUNT],
+            deep_volatile_arms: vec![zero; DEEP_VOLATILE_ARM_COUNT],
             // Per-(cell, slot) population reservoir: one fixed-K arena per cell, every slot seeded
             // to the genesis zero balance (all later change goes through `transfer_population`).
             lineage_population: vec![CellArena::filled(zero); n_cells],
@@ -429,6 +483,9 @@ impl WorldState {
             .map(Stock::value)
             .collect();
         let volatile: Vec<f64> = self.volatile_arms.iter().map(Stock::value).collect();
+        let carbon: Vec<f64> = self.carbon_arms.iter().map(Stock::value).collect();
+        let nitrogen: Vec<f64> = self.nitrogen_arms.iter().map(Stock::value).collect();
+        let deep_volatile: Vec<f64> = self.deep_volatile_arms.iter().map(Stock::value).collect();
         let population: Vec<f64> = self
             .lineage_population
             .iter()
@@ -439,8 +496,33 @@ impl WorldState {
             (Invariant::Energy, energy),
             (Invariant::AngularMomentum, angular_momentum),
             (CLIMATE_VOLATILE_INVARIANT, volatile),
+            // Geology-deep-owned conserved invariants (D-015/D-018, ARCHITECTURE §4.2). The deep
+            // Volatile species (SpeciesId(1)) is a DISTINCT `Invariant::Volatile` value from Climate's
+            // SpeciesId(0), so it is its OWN entry with its OWN per-transition closure check.
+            (Invariant::Carbon, carbon),
+            (Invariant::Nitrogen, nitrogen),
+            (DEEP_VOLATILE_INVARIANT, deep_volatile),
             (Invariant::Population, population),
         ]
+    }
+
+    /// Read-only committed value of one named arm (`arm` index) of a global conserved invariant
+    /// (`inv`), or `0.0` if `inv` carries no global arm array here or `arm` is out of range (total, no
+    /// panic — NF-7). A convenience over the per-invariant accessors for tests/diagnostics; covers the
+    /// global named-reservoir invariants (Energy / `AngularMomentum` / the two Volatile species /
+    /// Carbon / Nitrogen). Phosphorus / Population are per-cell and are read via their own accessors.
+    #[must_use]
+    pub fn conserved_arm_value(&self, inv: Invariant, arm: usize) -> f64 {
+        let arms: &[Stock] = match inv {
+            Invariant::Energy => &self.energy_arms,
+            Invariant::AngularMomentum => &self.angular_momentum_arms,
+            CLIMATE_VOLATILE_INVARIANT => &self.volatile_arms,
+            DEEP_VOLATILE_INVARIANT => &self.deep_volatile_arms,
+            Invariant::Carbon => &self.carbon_arms,
+            Invariant::Nitrogen => &self.nitrogen_arms,
+            _ => &[],
+        };
+        arms.get(arm).map_or(0.0, Stock::value)
     }
 
     /// Read-only view of the per-cell nutrient reservoir array (D-011).
@@ -490,6 +572,35 @@ impl WorldState {
     #[must_use]
     pub fn volatile_arms(&self) -> &[Stock] {
         &self.volatile_arms
+    }
+
+    /// Read-only view of the [`Invariant::Carbon`] arm array (D-011/D-015) — the Geology-deep-owned
+    /// crust/mantle-carbonate reservoirs. Same encapsulation contract as [`WorldState::energy_arms`]:
+    /// a `&[Stock]` cannot be written through (`Stock` has no `pub` mutator — AC-P0-06); the only
+    /// WRITE route is the paired-`transfer` [`Reservoirs::transfer_arm`] / [`Reservoirs::commit_deferred`],
+    /// reachable solely inside [`WorldState::with_reservoirs`]. Read committed Carbon via
+    /// `prev.carbon_arms()` or `arms.arms(Invariant::Carbon)`, NEVER via `next.carbon_arms()`
+    /// mid-advance (it is detached/empty inside `with_reservoirs`).
+    #[must_use]
+    pub fn carbon_arms(&self) -> &[Stock] {
+        &self.carbon_arms
+    }
+
+    /// Read-only view of the [`Invariant::Nitrogen`] arm array (D-011/D-015) — the Geology-deep-owned
+    /// crustal/mantle nitrogen reservoirs. Same encapsulation contract as [`WorldState::carbon_arms`].
+    #[must_use]
+    pub fn nitrogen_arms(&self) -> &[Stock] {
+        &self.nitrogen_arms
+    }
+
+    /// Read-only view of the DEEP [`Invariant::Volatile`] arm array (D-011/D-015) for the deep
+    /// volatile species ([`DEEP_VOLATILE_SPECIES`] = `SpeciesId(1)`, DISTINCT from Climate's
+    /// `SpeciesId(0)`) — the Geology-deep-owned surface/mantle volatile reservoirs. Same encapsulation
+    /// contract as [`WorldState::carbon_arms`]. Read committed deep Volatile via
+    /// `prev.deep_volatile_arms()` or `arms.arms(DEEP_VOLATILE_INVARIANT)`.
+    #[must_use]
+    pub fn deep_volatile_arms(&self) -> &[Stock] {
+        &self.deep_volatile_arms
     }
 
     /// Run `f` with a transfer-mediated [`Reservoirs`] handle over this world's conserved nutrient
@@ -552,6 +663,26 @@ impl WorldState {
                     inv: CLIMATE_VOLATILE_INVARIANT,
                     cells: std::mem::take(&mut self.volatile_arms),
                 },
+                // Wave-2 (Geology-deep) arms registered the SAME private + transfer-only way
+                // (D-015/D-018, ARCHITECTURE §4.2): the Carbon (crust ↔ mantle-carbonate), Nitrogen
+                // (crustal ↔ mantle), and DEEP Volatile (surface ↔ mantle) cross-tier arms. The deep
+                // (slow) sub-component is the SOLE COMMITTER of the deferred cross-rate the surface
+                // (intermediate) sub-component accrues — it COMMITS via `commit_deferred`, it does NOT
+                // independently move the surface's intra-tier arms (D-018). The deep Volatile species
+                // ([`DEEP_VOLATILE_SPECIES`] = SpeciesId(1)) is DISTINCT from Climate's SpeciesId(0),
+                // so the registry (keyed by `Invariant`) does NOT collide with Climate's escape arm.
+                ArmEntry {
+                    inv: Invariant::Carbon,
+                    cells: std::mem::take(&mut self.carbon_arms),
+                },
+                ArmEntry {
+                    inv: Invariant::Nitrogen,
+                    cells: std::mem::take(&mut self.nitrogen_arms),
+                },
+                ArmEntry {
+                    inv: DEEP_VOLATILE_INVARIANT,
+                    cells: std::mem::take(&mut self.deep_volatile_arms),
+                },
             ],
             // D-019: LEND the world's PERSISTED deferred ledger to the handle for this firing (detach
             // it the SAME allocation-free `mem::take` way as the arm arrays). The handle accrues into /
@@ -569,12 +700,18 @@ impl WorldState {
         let mut energy_cells = Vec::new();
         let mut angmom_cells = Vec::new();
         let mut volatile_cells = Vec::new();
+        let mut carbon_cells = Vec::new();
+        let mut nitrogen_cells = Vec::new();
+        let mut deep_volatile_cells = Vec::new();
         for arm in reservoirs.arms {
             match arm.inv {
                 NUTRIENT_INVARIANT => nutrient_cells = arm.cells,
                 Invariant::Energy => energy_cells = arm.cells,
                 Invariant::AngularMomentum => angmom_cells = arm.cells,
                 CLIMATE_VOLATILE_INVARIANT => volatile_cells = arm.cells,
+                Invariant::Carbon => carbon_cells = arm.cells,
+                Invariant::Nitrogen => nitrogen_cells = arm.cells,
+                DEEP_VOLATILE_INVARIANT => deep_volatile_cells = arm.cells,
                 _ => {}
             }
         }
@@ -598,10 +735,28 @@ impl WorldState {
             VOLATILE_ARM_COUNT,
             "with_reservoirs round-trip must preserve the Volatile arm count"
         );
+        debug_assert_eq!(
+            carbon_cells.len(),
+            CARBON_ARM_COUNT,
+            "with_reservoirs round-trip must preserve the Carbon arm count"
+        );
+        debug_assert_eq!(
+            nitrogen_cells.len(),
+            NITROGEN_ARM_COUNT,
+            "with_reservoirs round-trip must preserve the Nitrogen arm count"
+        );
+        debug_assert_eq!(
+            deep_volatile_cells.len(),
+            DEEP_VOLATILE_ARM_COUNT,
+            "with_reservoirs round-trip must preserve the deep Volatile arm count"
+        );
         self.nutrient = nutrient_cells;
         self.energy_arms = energy_cells;
         self.angular_momentum_arms = angmom_cells;
         self.volatile_arms = volatile_cells;
+        self.carbon_arms = carbon_cells;
+        self.nitrogen_arms = nitrogen_cells;
+        self.deep_volatile_arms = deep_volatile_cells;
         // D-019: write the (possibly-grown by accrue / possibly-drained by commit) deferred ledger
         // back into the committed world so it PERSISTS to the next tier firing. On the host's
         // read-old/write-new path `next = committed.clone()` then carries it forward to the consuming
@@ -799,6 +954,54 @@ pub const VOLATILE_ARM_ATMOSPHERE: usize = 0;
 /// Climate credits this destination with the escape flux (a paired move out of the atmosphere arm),
 /// so the Volatile invariant closes (the terminal sink still participates in the global sum — D-018).
 pub const VOLATILE_ARM_ESCAPE: usize = 1;
+
+// --- Geology-DEEP-owned conserved-arm layout (D-015/D-018, ARCHITECTURE §4.2 "Engine 4 Geology —
+//     deep (Slow)"). The Geology deep (slow) sub-component (Engine 4) is the SOLE COMMITTER of the
+//     cross-tier deferred transfers the (intermediate) Geology surface sub-component ACCRUES over the
+//     macro-step's fine sub-steps: Carbon (crust ↔ mantle-carbonate), Nitrogen (crustal ↔ mantle),
+//     and a DEEP Volatile (surface ↔ mantle) exchange. Each is a SMALL fixed-shape arm vector (a few
+//     named reservoirs, NOT per-cell). The arm indices below are STABLE positions in those vectors;
+//     quantity moves between them ONLY via the paired `transfer_arm` / the deferred accumulator. No
+//     new `Invariant` variant is invented (D-018 — Carbon / Nitrogen / Volatile(SpeciesId) already
+//     exist in the frozen enum). ---
+
+/// Number of named arms in the [`Invariant::Carbon`] arm array (Geology-deep-owned).
+pub const CARBON_ARM_COUNT: usize = 2;
+/// Carbon arm index: the crustal-carbon reservoir (surface-accessible carbon — e.g. crustal carbonate
+/// + sedimentary organic carbon, the SURFACE side of the deep exchange).
+pub const CARBON_ARM_CRUST: usize = 0;
+/// Carbon arm index: the mantle-carbonate reservoir (deep carbon, subducted/outgassed across the
+/// crust↔mantle boundary by the deferred cross-rate the slow tier COMMITS — AC-MR-0d).
+pub const CARBON_ARM_MANTLE_CARBONATE: usize = 1;
+
+/// Number of named arms in the [`Invariant::Nitrogen`] arm array (Geology-deep-owned).
+pub const NITROGEN_ARM_COUNT: usize = 2;
+/// Nitrogen arm index: the crustal-nitrogen reservoir (surface side of the deep exchange).
+pub const NITROGEN_ARM_CRUST: usize = 0;
+/// Nitrogen arm index: the mantle-nitrogen reservoir (deep side, exchanged across the boundary by the
+/// deferred cross-rate the slow tier COMMITS — AC-MR-0d).
+pub const NITROGEN_ARM_MANTLE: usize = 1;
+
+/// The DEEP volatile species index the Geology-deep sub-component owns — DISTINCT from Climate's
+/// [`CLIMATE_VOLATILE_SPECIES`] (`SpeciesId(0)`) so the per-invariant registry (keyed by [`Invariant`])
+/// does NOT collide: Climate's atmospheric/escape arm is `Volatile(SpeciesId(0))`, the deep
+/// surface↔mantle volatile exchange is `Volatile(SpeciesId(1))`. Two distinct registry entries, two
+/// distinct invariants, two distinct closure checks — no shared arm, no second writer (D-018).
+pub const DEEP_VOLATILE_SPECIES: SpeciesId = SpeciesId(1);
+
+/// The conserved [`Invariant`] the Geology-deep volatile arm contributes to — the DEEP volatile
+/// species (no new variant is invented — D-018; `Invariant::Volatile(SpeciesId)` already exists).
+/// Distinct from [`CLIMATE_VOLATILE_INVARIANT`] (`Volatile(SpeciesId(0))`).
+pub const DEEP_VOLATILE_INVARIANT: Invariant = Invariant::Volatile(DEEP_VOLATILE_SPECIES);
+
+/// Number of named arms in the Geology-deep [`Invariant::Volatile`] arm array.
+pub const DEEP_VOLATILE_ARM_COUNT: usize = 2;
+/// Deep-volatile arm index: the SURFACE volatile reservoir (the side the surface tier accrues FROM —
+/// e.g. surface/ocean volatile available for subduction into the mantle).
+pub const DEEP_VOLATILE_ARM_SURFACE: usize = 0;
+/// Deep-volatile arm index: the MANTLE volatile reservoir (the deep side, exchanged across the
+/// boundary by the deferred cross-rate the slow tier COMMITS bit-identically — AC-MR-0d).
+pub const DEEP_VOLATILE_ARM_MANTLE: usize = 1;
 
 /// One registered conserved arm array inside a [`Reservoirs`] handle: the invariant it contributes to
 /// and its detached per-cell [`Stock`] cells. PRIVATE — only reachable via the paired-`transfer`
@@ -1384,15 +1587,18 @@ mod tests {
         let mut ws = WorldState::with_dims(4, 0);
         ws.with_reservoirs(|_next, arms| {
             // The registry now carries the nutrient/Phosphorus arm plus the Star-owned Energy +
-            // AngularMomentum arms and the Climate-owned Volatile arm (D-015/D-018), in deterministic
-            // registration order.
+            // AngularMomentum arms, the Climate-owned Volatile arm, and the Geology-deep-owned Carbon /
+            // Nitrogen / deep-Volatile arms (D-015/D-018), in deterministic registration order.
             assert_eq!(
                 arms.invariants(),
                 vec![
                     NUTRIENT_INVARIANT,
                     Invariant::Energy,
                     Invariant::AngularMomentum,
-                    CLIMATE_VOLATILE_INVARIANT
+                    CLIMATE_VOLATILE_INVARIANT,
+                    Invariant::Carbon,
+                    Invariant::Nitrogen,
+                    DEEP_VOLATILE_INVARIANT,
                 ]
             );
             assert_eq!(arms.arms(NUTRIENT_INVARIANT).len(), 4);
@@ -1414,15 +1620,16 @@ mod tests {
         // engine cannot silently mis-key a transfer to a non-present arm).
         let mut ws = WorldState::with_dims(2, 0);
         ws.with_reservoirs(|_next, arms| {
-            // Carbon is NOT registered this wave (only Phosphorus + Energy + AngularMomentum are).
+            // Redox is NOT registered this wave (Phosphorus/Energy/AngularMomentum/Volatile/Carbon/
+            // Nitrogen/deep-Volatile are; Redox lands with Geology-surface, a later task).
             assert!(matches!(
-                arms.transfer_arm(Invariant::Carbon, 0, 1, 1.0),
+                arms.transfer_arm(Invariant::Redox, 0, 1, 1.0),
                 Err(CellTransferError::UnregisteredInvariant {
-                    inv: Invariant::Carbon
+                    inv: Invariant::Redox
                 })
             ));
             // An unregistered invariant reads as an empty arm slice (total, no panic).
-            assert!(arms.arms(Invariant::Carbon).is_empty());
+            assert!(arms.arms(Invariant::Redox).is_empty());
         });
     }
 
@@ -1595,13 +1802,13 @@ mod tests {
         // error as a value (never a panic), and leaves the registered arms untouched.
         let mut ws = WorldState::with_dims(2, 0);
         ws.with_reservoirs(|_next, arms| {
-            // Carbon is NOT registered this wave, so accrue+commit against it surfaces the registry
+            // Redox is NOT registered this wave, so accrue+commit against it surfaces the registry
             // error as a value (never a panic).
-            arms.accrue_deferred(Invariant::Carbon, 0, 1, 5.0);
+            arms.accrue_deferred(Invariant::Redox, 0, 1, 5.0);
             assert!(matches!(
-                arms.commit_deferred(Invariant::Carbon),
+                arms.commit_deferred(Invariant::Redox),
                 Err(CellTransferError::UnregisteredInvariant {
-                    inv: Invariant::Carbon
+                    inv: Invariant::Redox
                 })
             ));
         });
@@ -1623,10 +1830,11 @@ mod tests {
     }
 
     #[test]
-    fn conserved_arm_magnitudes_keys_phosphorus_and_population() {
+    fn conserved_arm_magnitudes_keys_all_registered_invariants() {
         // D-015: the host reads per-invariant magnitudes for its closure check. The world now carries
         // the nutrient (Phosphorus), Star-owned Energy + AngularMomentum, the Climate-owned Volatile,
-        // and lineage Population arms.
+        // the Geology-deep-owned Carbon / Nitrogen / deep-Volatile arms, and lineage Population. Each
+        // Volatile species is a DISTINCT entry (Climate SpeciesId(0), deep SpeciesId(1)).
         let ws = WorldState::with_dims(3, 0);
         let mags = ws.conserved_arm_magnitudes();
         let invs: Vec<Invariant> = mags.iter().map(|(i, _)| *i).collect();
@@ -1637,15 +1845,21 @@ mod tests {
                 Invariant::Energy,
                 Invariant::AngularMomentum,
                 CLIMATE_VOLATILE_INVARIANT,
+                Invariant::Carbon,
+                Invariant::Nitrogen,
+                DEEP_VOLATILE_INVARIANT,
                 Invariant::Population
             ]
         );
-        // Phosphorus has one magnitude per cell; Energy/AngularMomentum/Volatile are small fixed-shape
-        // arm vectors; Population one per (cell, slot).
+        // Phosphorus has one magnitude per cell; Energy/AngularMomentum/Volatile/Carbon/Nitrogen/
+        // deep-Volatile are small fixed-shape arm vectors; Population one per (cell, slot).
         assert_eq!(mags[0].1.len(), 3);
         assert_eq!(mags[1].1.len(), ENERGY_ARM_COUNT);
         assert_eq!(mags[2].1.len(), ANGMOM_ARM_COUNT);
         assert_eq!(mags[3].1.len(), VOLATILE_ARM_COUNT);
-        assert_eq!(mags[4].1.len(), 3 * K);
+        assert_eq!(mags[4].1.len(), CARBON_ARM_COUNT);
+        assert_eq!(mags[5].1.len(), NITROGEN_ARM_COUNT);
+        assert_eq!(mags[6].1.len(), DEEP_VOLATILE_ARM_COUNT);
+        assert_eq!(mags[7].1.len(), 3 * K);
     }
 }

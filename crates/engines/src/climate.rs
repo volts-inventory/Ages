@@ -861,35 +861,36 @@ mod tests {
     }
 
     #[test]
-    fn defensive_carbon_nitrogen_read_runs_ok_unregistered() {
-        // (d) Carbon/Nitrogen are GEOLOGY-owned and NOT registered this wave: Climate reads them
-        // DEFENSIVELY (baseline fallback) and the run is Ok regardless. We confirm `arms(Carbon)` is
-        // empty (unregistered) yet the engine runs + closes, and Climate moved NO Carbon/Nitrogen.
+    fn defensive_carbon_nitrogen_read_runs_ok() {
+        // (d) Carbon/Nitrogen are GEOLOGY-owned: Climate reads them DEFENSIVELY (read-only, never
+        // moving them) and the run is Ok. As of the Geology-deep wave the Carbon/Nitrogen arms ARE
+        // registered (genesis-zero), so the defensive reader returns their summed value (0.0), not the
+        // baseline; the baseline fallback still covers a genuinely-empty/unregistered slice. Either way
+        // Climate runs + closes and moves NO Carbon/Nitrogen.
         let mut prev = world(4);
         seed_volatile(&mut prev);
-        // Confirm Carbon/Nitrogen are genuinely unregistered (the defensive path is exercised).
         prev.clone().with_reservoirs(|_n, arms| {
-            assert!(
-                arms.arms(Invariant::Carbon).is_empty(),
-                "Carbon is unregistered this wave"
-            );
-            assert!(
-                arms.arms(Invariant::Nitrogen).is_empty(),
-                "Nitrogen is unregistered this wave"
-            );
-            // The defensive readers return the baseline, never panicking on the empty slice.
+            // The Carbon/Nitrogen arms are now registered (genesis-zero) — the defensive reader sums
+            // them (0.0) rather than falling back to the baseline. It NEVER panics on the slice.
             assert_eq!(
                 atmospheric_total(arms, Invariant::Carbon, CARBON_BASELINE),
-                CARBON_BASELINE
+                0.0
             );
             assert_eq!(
                 atmospheric_total(arms, Invariant::Nitrogen, NITROGEN_BASELINE),
-                NITROGEN_BASELINE
+                0.0
+            );
+            // The baseline fallback path still works for a GENUINELY unregistered invariant (Redox is
+            // not registered this wave), proving the defensive `is_empty` guard is still exercised.
+            assert!(arms.arms(Invariant::Redox).is_empty());
+            assert_eq!(
+                atmospheric_total(arms, Invariant::Redox, CARBON_BASELINE),
+                CARBON_BASELINE
             );
         });
         let (next, _evs) =
             step_with(&prev, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 1)).expect("Ok");
-        // Surface temperature was written (the defensive baseline drove a non-degenerate balance).
+        // Surface temperature was written (a non-degenerate balance).
         assert!(next.surface_temp.iter().all(|t| t.is_finite()));
     }
 
