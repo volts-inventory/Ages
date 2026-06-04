@@ -764,3 +764,12 @@ removed; Climate Flux::growth(arm,0.0,r) correct (only relative_rate feeds the r
 (non-blocking, file 98%). Round outcome: **CLEAN — ACCEPT** → **P1-FLUX-CHANNEL accepted.** M2 8/12.
 AC-P1-02 (a/b/c) admissibility-shrink genuinely realized across engines. Next: P1-QUIESCENCE-TUNE (D-022, ITEM 2),
 then the harness wave (MR + RANGE-CONSERVE + FEASIBILITY-SEED) → completion gates → PR+merge.
+
+## M2 / P1 — P1-QUIESCENCE-TUNE (D-022/ITEM2): ACCEPT (empty ledger)
+Critic: threshold-ONLY confirmed (6 const values; life.rs 100% test-only; catastrophe-trip CONDITION shapes
+untouched). Both regimes reachable + NON-VACUOUS two-sided (re-flood probe → quiescent test FAILS; zeroed probe
+→ reachability test FAILS; 38% quiescent w/ 3.8x margin over the 10% floor). Catastrophes still draw-gated
+(rarer not zeroed). Runaway-on-greenhouse-world ACCEPTABLE for AC-P1-03 (hand-picked SEED, not world-constrained;
+RUNAWAY_TEMP 3.0→2.2 keeps band edges sensible; standard-world gain = P5). No regression (492 tests; closures/
+determinism/single-writer/D-011; constants_content_fp UNCHANGED — table untouched). **CLEAN — ACCEPT.** M2 9/12.
+Quiescent spans now reachable → harness wave (MR ∥ RANGE-CONSERVE ∥ FEASIBILITY-SEED) unblocked.

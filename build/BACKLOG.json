@@ -838,7 +838,7 @@
       "parallel_safe": false,
       "acceptance_criteria": [],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "done",
       "notes": "D-022. Prereq for the harness wave's quiescent-span ACs (AC-P1-01 coarse==fine, AC-P1-04 full-set). PROVISIONAL thresholds (D-006), final at P5."
     },
     {
