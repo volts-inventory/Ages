@@ -57,15 +57,23 @@
 //! saturating to capacity. Integrated deterministically by [`accumulate`]; reachable on a hand-picked
 //! seed on a QUIESCENT, catastrophe-free world (verified by `ac_p1_04_*` tests).
 //!
-//! # AC-P1-02b — integrated-mortality shrink + non-negativity
+//! # AC-P1-02b — non-negativity (realized) + the integrated-mortality shrink (DEFERRED to D-021)
 //!
-//! When the integrated mortality over a step would EXCEED the standing Population stock, Life:
-//! (1) CLAMPS the realized death move to the available standing stock so [`WorldState::transfer_population`]
-//! never over-debits (Population never goes negative — an over-debit is refused as a VALUE, NF-7), and
-//! (2) reports the mortality as an admissibility-relevant [`Flux`] (a negative rate on the Population
-//! cohort arm) via [`LifeEngine::mortality_flux`], which [`ages_conserve::admissible`] resolves to
-//! [`ages_conserve::Admissibility::WouldGoNegative`] — forcing the scheduler's step-shrink (the actual
-//! shrink is harness-verified; here the rate is expressed admissibly + the stock stays `>= 0`).
+//! What Life GENUINELY guarantees today: when the integrated mortality over a step would EXCEED the
+//! standing Population stock, Life CLAMPS the realized death move to the available standing stock so
+//! [`WorldState::transfer_population`] never over-debits — **Population never goes negative** (an
+//! over-debit is also refused as a VALUE, NF-7). This non-negativity is the real, tested safety here.
+//!
+//! What is NOT yet wired (HONEST SCOPE, D-021): the "integrated mortality FORCES the scheduler's
+//! step-shrink" half of AC-P1-02b is NOT realized in P1 — the frozen `Engine::advance` signature has
+//! NO Flux out-channel, and `ages_schedule::plan_step`'s `proposed_fluxes` is empty, so no engine's
+//! [`Flux`] reaches the admissibility/rΔt step-shrink policy ANYWHERE in the workspace yet. This is a
+//! SUBSTRATE gap (shared with Climate's AC-P1-02a stiff term), tracked as **DECISIONS D-021** and built
+//! by the dedicated `P1-FLUX-CHANNEL` task (engine→scheduler proposed-flux out-channel), which is where
+//! AC-P1-02a/b are genuinely realized + harness-verified. [`LifeEngine::mortality_flux`] is the
+//! admissibility-`Flux` this engine WILL report through that future channel; today it is a pure
+//! READINESS helper (its value is not consumed by the scheduler). Life therefore claims only AC-P1-01 /
+//! AC-P1-04 / AC-P1-05 / AC-MR-00/0a; AC-P1-02b is owned by `P1-FLUX-CHANNEL` (D-021).
 //!
 //! # Time-addressed draws (D-014, AC-P0-04)
 //!
@@ -194,12 +202,13 @@ impl LifeEngine {
         }
     }
 
-    /// The admissibility-relevant mortality [`Flux`] (AC-P1-02b) for a standing cohort of `standing`
-    /// integrating an outflow at rate `mortality_rate` (≥ 0) over the step: a NEGATIVE additive rate on
-    /// the [`Invariant::Population`] cohort arm. Fed to [`ages_conserve::admissible`], an integrated
-    /// outflow exceeding `standing` resolves to [`ages_conserve::Admissibility::WouldGoNegative`],
-    /// forcing the scheduler's step-shrink. Pure: it PRODUCES the rate; the actual move is clamped to
-    /// the standing stock in `advance` so Population never goes negative.
+    /// READINESS helper for AC-P1-02b (NOT yet wired to the scheduler — see the module-doc D-021 note):
+    /// the admissibility-relevant mortality [`Flux`] for a cohort integrating an outflow at rate
+    /// `mortality_rate` (≥ 0) over the step — a NEGATIVE additive rate on the [`Invariant::Population`]
+    /// cohort arm. When the future engine→scheduler Flux out-channel (D-021 / `P1-FLUX-CHANNEL`) exists,
+    /// Life will report this so [`ages_conserve::admissible`] resolves an over-standing outflow to
+    /// [`ages_conserve::Admissibility::WouldGoNegative`], forcing the step-shrink. TODAY no channel
+    /// consumes it; Population non-negativity is instead enforced by the pre-clamp in `advance`. Pure.
     #[must_use]
     pub fn mortality_flux(mortality_rate: f64) -> Flux {
         // The cohort arm addressed within the Population invariant (the live cohort, index 0). The
@@ -270,10 +279,12 @@ impl Engine for LifeEngine {
         let n = next.n_cells;
         let mut activity_accum = 0.0_f64;
         let mut cells_with_life = 0usize;
-        // AC-P1-02b: track the worst per-cell mortality RATE whose integrated outflow over the step would
-        // EXCEED the standing stock (deaths clamped below `rate·dt·standing`). Such a step is inadmissible
-        // — `mortality_flux(worst)` resolves to `WouldGoNegative`, forcing the scheduler's step-shrink. A
-        // `Diagnostic` flags the over-mortality landing (the actual shrink is harness-verified).
+        // AC-P1-02b READINESS (the shrink wire is DEFERRED — D-021 / module doc): track the worst per-cell
+        // mortality RATE whose integrated outflow over the step would exceed the standing stock. Today the
+        // realized death is pre-clamped (Population never goes negative — the REAL guarantee); `mortality_flux`
+        // + the over-mortality `Diagnostic` are readiness for the future engine→scheduler Flux channel that
+        // will force the step-shrink. (Note: with `accumulate` decay the realized survivors are always > 0,
+        // so this rate is rarely tripped in practice — non-negativity does not depend on it.)
         let mut worst_over_mortality_rate = 0.0_f64;
         for cell in 0..n {
             let coord = u32::try_from(cell).unwrap_or(u32::MAX);
@@ -388,13 +399,13 @@ impl Engine for LifeEngine {
             next.activity = (prev.activity.max(0.0) + mean).clamp(0.0, 1.0);
         }
 
-        // AC-P1-02b: an over-mortality step (integrated mortality exceeding the standing stock) is
-        // inadmissible — `mortality_flux(worst_over_mortality_rate)` resolves to `WouldGoNegative` in
-        // `ages_conserve::admissible`, forcing the scheduler's step-shrink. Population stayed `>= 0` (the
-        // death was pre-clamped). Emit a Diagnostic flagging the over-mortality landing (the shrink itself
-        // is harness-verified; here the rate is expressed as the admissibility-relevant Flux).
+        // AC-P1-02b READINESS (shrink wire DEFERRED — D-021): on an over-mortality step Population still
+        // stayed `>= 0` (the death was PRE-CLAMPED — the real guarantee). `mortality_flux(worst)` is the
+        // admissibility-relevant Flux Life WILL report once the engine→scheduler Flux out-channel exists
+        // (P1-FLUX-CHANNEL); today nothing consumes it, so we build it (proving it is well-formed) and emit a
+        // Diagnostic flagging the landing. The actual step-shrink is realized + harness-verified in D-021.
         if worst_over_mortality_rate > 0.0 {
-            let _ = LifeEngine::mortality_flux(worst_over_mortality_rate);
+            let _ready = LifeEngine::mortality_flux(worst_over_mortality_rate);
             evs.push(Event::Diagnostic(Diagnostic {
                 code: OVER_MORTALITY_CODE,
             }));
@@ -1001,11 +1012,14 @@ mod tests {
     }
 
     #[test]
-    fn ac_p1_02b_over_mortality_keeps_population_nonnegative_and_reports_shrink_flux() {
-        // AC-P1-02b: when integrated mortality over a step would EXCEED the standing stock, (1) Population
-        // never goes negative (the death is pre-clamped; transfer_population refuses an over-debit as a
-        // value), and (2) Life reports a mortality `Flux` that `admissible` resolves to WouldGoNegative —
-        // forcing the scheduler's step-shrink. We construct a high mortality rate over a large dt.
+    fn ac_p1_02b_population_nonnegative_and_mortality_flux_well_formed_readiness() {
+        // AC-P1-02b — what is REALIZED today: Population never goes negative (the death is pre-clamped;
+        // transfer_population refuses an over-debit as a value) — see the end-to-end non-negativity test.
+        // READINESS (the shrink WIRE is DEFERRED to D-021 / P1-FLUX-CHANNEL — the Engine::advance signature
+        // has no Flux out-channel + plan_step's proposed_fluxes is empty, so nothing consumes this Flux in
+        // P1): this checks `mortality_flux` is WELL-FORMED — a negative outflow that `admissible` resolves
+        // to WouldGoNegative when the integrated outflow exceeds the standing stock (so it is the correct
+        // Flux to report once the channel exists). It does NOT assert an end-to-end scheduler shrink.
         let standing = 10.0_f64;
         let big_rate = 12.0_f64; // integrated outflow rate·dt = 24 ≫ standing 10
         let dt = 2.0_f64;

@@ -303,3 +303,22 @@ SUPERSEDED by this decision: Life does NOT move Carbon/Redox/Phosphorus; those b
 Geology-surface's (the SOLE mover). §4.2 is corrected to match (see ARCHITECTURE §4.2 note). Life MOVES ONLY
 Population + produces the demographic drivers surface consumes. AC-P1-02c remains surface's (reduced-crust →
 redox-escape). This deviation is a SINGLE-WRITER + no-double-count resolution, not a scope cut.
+
+## D-021 — Engine→scheduler proposed-flux out-channel is a substrate gap; build it as P1-FLUX-CHANNEL (from P1-LIFE critic)
+**Q:** AC-P1-02 (the admissibility step-shrink family) requires engines' proposed fluxes (Climate's stiff
+greenhouse term — AC-P1-02a; Life's integrated mortality — AC-P1-02b) to drive `ages_schedule::plan_step`'s
+rΔt / WouldGoNegative step-shrink. The P1-LIFE critic found the WIRE DOES NOT EXIST: the frozen
+`Engine::advance` has no Flux out-channel, `mortality_flux`/the stiff term are built but DISCARDED (`let _`),
+and `plan_step`'s `proposed_fluxes` returns an empty Vec — so no engine flux reaches the scheduler anywhere
+in the workspace. Climate + Life PRODUCE their terms but the "forces the step-shrink" half of AC-P1-02a/b is
+unrealized. (Net safety holds: Population non-negativity is enforced by Life's pre-clamp; Geology's AC-P1-02c
+depletion-terminal IS realized via depletion_plan at the step-floor.)
+**R:** This is a SUBSTRATE gap, not an engine defect. (1) Life is ACCEPTED for what it genuinely delivers
+(AC-P1-01/04/05 + AC-MR-00/0a); its AC-P1-02b prose/test were DOWN-SCOPED to honest "readiness" (the shrink
+wire is deferred; non-negativity via pre-clamp is the real guarantee). AC-P1-02 removed from P1-LIFE's claimed
+ACs. (2) Add a dedicated **P1-FLUX-CHANNEL** task (D-021): an ADDITIVE, deterministic engine→scheduler
+proposed-flux out-channel (engines declare proposed Fluxes as a pure fn of committed state; the host feeds
+them to `plan_step`), wiring Climate's stiff term + Life's `mortality_flux` (the readiness helpers already
+built) so AC-P1-02a/b are genuinely realized + harness-verified. Single-owner change to crates/engine +
+crates/schedule + the engines' propose_fluxes; preserves the frozen step()/Engine semantics + determinism.
+Discovered by front-loaded fresh-eyes review BEFORE the harness wave (which depends on the shrink existing).

@@ -701,3 +701,32 @@ gates report green) BUT it re-opened a D-011/AC-P0-06 hole:
   quiescent spans). Not the Life fixer's to tune (it doesn't own those engines) → TRACK for the harness wave
   / a threshold-calibration decision; re-critic to confirm the Life-alone AC-P1-04 proof is sound + honestly scoped.
 Committed Life as a flagged WIP checkpoint (unmerged branch) for durability; B1 fix + re-critic next.
+
+## M2 / P1 Wave 3 — P1-LIFE: ROUND 2 (full critic of engine + D-011 fix): ACCEPT-WITH-MINORS → engine ACCEPTED, AC-P1-02b reassigned
+Full critic (fresh, after the orchestrator-caught D-011 BLOCKER was gated): independently RE-VERIFIED all
+substantive properties — D-020 single-writer (Population-only; C/R/P byte-identical with vs without Life),
+D-011 gating WATERTIGHT (seeder absent from default surface, both cargo tree checks EMPTY, fixture-proven, no
+other off-book route), Population closure non-vacuous (host assert_closure, n_sub=4, never negative),
+AC-P1-04 endogenous boom-bust (16/16 seeds non-monotonic, deterministic, catastrophe-free), AC-MR-00/0a
+accumulate-not-Euler, determinism + byte-identity. Findings:
+- **MAJOR** AC-P1-02b OVER-CLAIMED: the over-mortality branch is dead code (accumulate-decay is always > 0 so
+  deaths < standing always), `mortality_flux` is built then DISCARDED (`let _`), and the FROZEN Engine::advance
+  has NO Flux out-channel + plan_step's proposed_fluxes is EMPTY — so NO engine flux reaches the scheduler
+  shrink ANYWHERE (a SUBSTRATE gap, also blocking Climate's AC-P1-02a). Net non-negativity IS safe (pre-clamp),
+  but "forces the step-shrink" is unwired. → ORCHESTRATOR RESOLUTION (honest down-scope + substrate task,
+  grounded in the critic finding + spec): (1) corrected life.rs AC-P1-02b prose + test to honest "readiness;
+  the shrink wire is deferred (D-021); non-negativity via pre-clamp is the real guarantee"; renamed the test
+  `..._mortality_flux_well_formed_readiness` (proves the Flux is well-formed/admissible-resolvable in
+  ISOLATION, NOT an end-to-end shrink); (2) removed AC-P1-02 from P1-LIFE's claimed ACs; (3) added
+  **P1-FLUX-CHANNEL** (D-021) — the engine→scheduler proposed-flux out-channel that realizes + harness-verifies
+  AC-P1-02a/b. Life engine logic UNCHANGED (verified correct); AC-P1-02b's real realization gets full
+  implementer→critic at P1-FLUX-CHANNEL.
+- **MINOR** AC-P1-04 full-set quiescent span unreachable (catastrophe engines tip every seed) — Life-alone is a
+  SOUND/stronger endogeneity proof; honestly tracked (ITEM 2, cross-engine threshold-calibration for the harness wave).
+- **NIT** the default-surface absence-proof runs only under `cargo test -p ages-world` (resolver-v2 unifies the
+  dev-dep testonly onto the workspace test build); the cargo-tree D-010 check is the real guarantee. → CI must
+  run the per-crate test (already added a conserve testonly CI step at P0; add ages-world too at P1 completion).
+Round outcome: engine **ACCEPTED** (AC-P1-01/04/05); AC-P1-02b → P1-FLUX-CHANNEL (D-021). M2 7/11.
+### Wave 3 done: all 6 lower-half engines (Star/Interior/Climate/Geology-deep/Geology-surface/Life) accepted.
+Next: P1-FLUX-CHANNEL (D-021 substrate, realizes AC-P1-02a/b shrink) → harness wave (MR/RANGE-CONSERVE + ITEM-2
+threshold tuning so quiescent spans are reachable) → FEASIBILITY-SEED → P1 completion gates → PR+merge.
