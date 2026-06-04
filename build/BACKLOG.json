@@ -999,7 +999,7 @@
         "AC-P15-01"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P15-DRIVER",
@@ -1021,7 +1021,7 @@
       "parallel_safe": false,
       "acceptance_criteria": [],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P15-SOLVER",
