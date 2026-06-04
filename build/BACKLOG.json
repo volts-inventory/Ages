@@ -871,8 +871,8 @@
         "AC-MR-0e"
       ],
       "retries_remaining": 3,
-      "status": "pending",
-      "notes": "AC-MR-0f cycle-average is the single most-likely P1 partial (P1-PLAN \u00a74): synthetic-attractor arm is verifiable; full-engine arm may defer to P5. Orchestrator must accept the synthetic arm + record the deferral."
+      "status": "done",
+      "notes": "AC-MR-0f cycle-average is the single most-likely P1 partial (P1-PLAN \u00a74): synthetic-attractor arm is verifiable; full-engine arm may defer to P5. Orchestrator must accept the synthetic arm + record the deferral. DONE at 228610b (commit) + inline-NIT fixes: AC-MR-0f synthetic-oscillator arm asserted, full-Life attractor cert deferred to P5 (D-001/D-006). Fresh-eyes critic VERDICT NIT (resolved inline: epsilon_tolerance-derived bound, dropped unused dev-dep). 8 arms, 22 tests pass; AC-MR-0d bit-identity verbatim verified."
     },
     {
       "id": "P1-RANGE-CONSERVE",
@@ -904,8 +904,8 @@
         "AC-P1-05"
       ],
       "retries_remaining": 3,
-      "status": "pending",
-      "notes": "Hand-picked seeds are pre-calibration (AC-P1-03 is existence on chosen seeds, NOT a census \u2014 census is P5). Classifier thermal split (frozen/boiled) was P0-deferred; lands here against climate_mode."
+      "status": "done",
+      "notes": "Hand-picked seeds are pre-calibration (AC-P1-03 is existence on chosen seeds, NOT a census \u2014 census is P5). Classifier thermal split (frozen/boiled) DEFERRED to P4 per D-024 (NOT done here). DONE at 0ab2233: AC-P1-01..05 over the real full_life_set; coarse==fine narrowed to conserved sums (critic-confirmed honest reading per AC-MR-01 active-span semantics); 02b/02c non-regressed; D-010 testonly invariant holds. Fresh-eyes critic VERDICT ACCEPT (NIT-only, resolved inline). 13+4 tests pass."
     },
     {
       "id": "P1-FEASIBILITY-SEED",
