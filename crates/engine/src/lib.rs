@@ -32,7 +32,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
-use ages_conserve::{assert_closure, ClosureResidual, Invariant};
+use ages_conserve::{assert_closure, ClosureResidual, Flux, Invariant};
 use ages_numerics::SLOW_TIER_SENTINEL;
 use ages_schedule::{MacroStepPlan, RateTier, Schedule, SubStepPlan};
 use ages_world::{Event, StepError, WorldState};
@@ -102,8 +102,12 @@ impl RunCtx {
 
     /// Build the [`StepCtx`] for one tier firing: this run coordinate, the firing's `sub_step_coord`,
     /// and the (sub-)step size `dt`.
+    ///
+    /// Public so the flux-channel host (D-021) can build the per-firing `StepCtx` to pass to
+    /// [`EngineSet::proposed_fluxes`] when sizing `dt` for admissibility (e.g. the macro-start firing
+    /// uses `sub_step_coord = SLOW_TIER_SENTINEL` and the candidate macro `dt`).
     #[must_use]
-    fn step_ctx(self, sub_step_coord: u32, dt: f64) -> StepCtx {
+    pub fn step_ctx(self, sub_step_coord: u32, dt: f64) -> StepCtx {
         StepCtx {
             seed: self.seed,
             draw_schema_version: self.draw_schema_version,
@@ -173,6 +177,33 @@ pub trait Engine {
         sched: &Schedule,
         evs: &mut Vec<Event>,
     ) -> Result<(), StepError>;
+
+    /// Declare the conserved [`Flux`]es this engine PROPOSES to apply over the upcoming (sub-)step, as
+    /// a PURE function of the COMMITTED `prev` [`WorldState`] + the per-firing [`StepCtx`] (the §3.7
+    /// amendment — D-021).
+    ///
+    /// # Why a separate channel (additive, default-empty)
+    ///
+    /// The scheduler must size `dt` for admissibility (the rΔt ceiling, AC-P1-02a; the
+    /// integrated-mortality positivity floor, AC-P1-02b) BEFORE `advance` runs — `advance` already
+    /// COMMITS the move, so by then it is too late to shrink. `propose_fluxes` is therefore a
+    /// read-only DECLARATION the host collects ([`EngineSet::proposed_fluxes`]) and feeds to
+    /// [`ages_schedule::plan_step_with_fluxes`], which probes [`ages_conserve::admissible`] and shrinks
+    /// the step. It mutates nothing, moves no quantity, and emits no events.
+    ///
+    /// # Additive / determinism
+    ///
+    /// The default returns an EMPTY `Vec`, so every existing engine is UNAFFECTED (they propose no
+    /// flux and behave exactly as before — the amendment is purely additive). Climate (its stiff
+    /// greenhouse growth term, AC-P1-02a) and Life (its integrated mortality, AC-P1-02b) override it.
+    /// It MUST be a pure deterministic function of `prev` + `ctx` (no clock, no I/O, no
+    /// nondeterministic iteration) so the collected flux set — and thus the planned `dt` — is
+    /// byte-identical run-to-run (AC-P1-05).
+    #[must_use]
+    fn propose_fluxes(&self, prev: &WorldState, ctx: &StepCtx) -> Vec<Flux> {
+        let _ = (prev, ctx);
+        Vec::new()
+    }
 }
 
 /// A type-erased, canonically-ordered engine in the host's registered set.
@@ -194,17 +225,31 @@ struct EngineSlot {
             &mut Vec<Event>,
         ) -> Result<(), StepError>,
     >,
+    /// The engine's proposed-flux DECLARATION (D-021): a pure read-only fn of committed `prev` + the
+    /// per-firing `ctx`. The host collects these in canonical ID order ([`EngineSet::proposed_fluxes`])
+    /// and feeds them to the step policy so the scheduler sizes `dt` for admissibility BEFORE the
+    /// `advance` commit. The default-empty trait method means non-overriding engines contribute none.
+    #[allow(clippy::type_complexity)]
+    propose_fluxes: Box<dyn Fn(&WorldState, &StepCtx) -> Vec<Flux>>,
 }
 
 impl EngineSlot {
     /// Adapt a concrete [`Engine`] into a type-erased, canonically-keyed slot.
+    ///
+    /// The engine is shared (via [`std::rc::Rc`]) between the `advance` and `propose_fluxes` closures
+    /// so BOTH frozen-trait methods are reachable from the type-erased slot without requiring the
+    /// engine to be `Clone`. The host is single-threaded (the kernel spawns no thread — `step` doc),
+    /// so a non-atomic `Rc` is sufficient and adds no synchronization.
     fn of<E: Engine + 'static>(engine: E) -> Self {
+        let engine = std::rc::Rc::new(engine);
+        let advance_engine = std::rc::Rc::clone(&engine);
         Self {
             id: E::ID,
             rate: E::RATE,
             advance: Box::new(move |ctx, prev, next, arms, sched, evs| {
-                engine.advance(ctx, prev, next, arms, sched, evs)
+                advance_engine.advance(ctx, prev, next, arms, sched, evs)
             }),
+            propose_fluxes: Box::new(move |prev, ctx| engine.propose_fluxes(prev, ctx)),
         }
     }
 }
@@ -279,6 +324,32 @@ impl EngineSet {
         // a total integer key, no address-dependence, no HashMap iteration.
         self.engines.sort_by_key(|e| e.id);
         Ok(self)
+    }
+
+    /// Collect every registered engine's PROPOSED [`Flux`]es (D-021), in canonical ascending-`ID`
+    /// order, as a pure read-only function of the committed `prev` [`WorldState`] + the per-firing
+    /// [`StepCtx`].
+    ///
+    /// This is the deterministic engine→scheduler proposed-flux out-channel: the host calls it BEFORE
+    /// the `advance` commit and feeds the result to [`ages_schedule::plan_step_with_fluxes`], which
+    /// probes [`ages_conserve::admissible`] and shrinks `dt` so a stiff growth term (AC-P1-02a) or an
+    /// over-standing mortality outflow (AC-P1-02b) cannot overshoot.
+    ///
+    /// # Determinism (AC-P1-05)
+    ///
+    /// The set is kept sorted by `ID` ([`EngineSet::register`]), so the iteration order is the
+    /// canonical ascending-`ID` order — a function of the IDs present ONLY, never of registration
+    /// order, and never a `HashMap` traversal. Each engine's `propose_fluxes` is itself a pure fn of
+    /// committed state. The concatenated flux `Vec` is therefore byte-identical run-to-run. The
+    /// admissibility probe is order-independent anyway (it takes the worst ceiling / first negative
+    /// projection), but the fixed order makes the channel deterministic regardless.
+    #[must_use]
+    pub fn proposed_fluxes(&self, prev: &WorldState, ctx: &StepCtx) -> Vec<Flux> {
+        let mut fluxes = Vec::new();
+        for slot in &self.engines {
+            fluxes.extend((slot.propose_fluxes)(prev, ctx));
+        }
+        fluxes
     }
 
     /// Build a set directly from type-erased slots (test helper), canonically sorted.

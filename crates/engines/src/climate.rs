@@ -42,8 +42,13 @@
 //! load: a small warming evaporates volatile, which raises the greenhouse forcing, which warms further
 //! — a positive feedback whose local growth rate `r` rises with temperature. Over a step, the realized
 //! `r · dt` is the STIFF signal the scheduler's rΔt ceiling ([`ages_schedule::R_DT_CEILING`]) must
-//! shrink the step below rather than overshoot. Climate PRODUCES that stiff feedback here and documents
-//! the connection; the ceiling-shrink itself is VERIFIED in the multi-rate harness wave (not here). The
+//! shrink the step below rather than overshoot. Climate PRODUCES that stiff feedback here AND, as of the
+//! P1-FLUX-CHANNEL wave (D-021), REPORTS it to the scheduler through the additive
+//! [`Engine::propose_fluxes`] out-channel: [`ClimateEngine::propose_fluxes`] declares the stiff local
+//! growth rate ([`greenhouse_growth_rate`]) as a [`Flux::growth`], the host collects it
+//! ([`ages_engine::EngineSet::proposed_fluxes`]) and feeds it to
+//! [`ages_schedule::plan_step_with_fluxes`], which shrinks `dt` so `r · dt` stays below the ceiling
+//! (AC-P1-02a — VERIFIED by the `ac_p1_02a_*` tests here + the multi-rate harness wave). The
 //! per-firing coupling magnitude (`dt · coupling_rate`, AC-MR-0c) is checked against
 //! [`ages_schedule::COUPLING_CFL_CAP`]; a step that would exceed it emits a [`Event::Diagnostic`].
 //!
@@ -53,11 +58,12 @@
 //! FROZEN `purpose_tag` per draw purpose. The enum→`u16` mapping is pinned as explicit consts so a
 //! reorder can never perturb a draw.
 
+use ages_conserve::{ArmId, Flux};
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
 use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::{Schedule, COUPLING_CFL_CAP};
 use ages_world::{
-    BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, WorldState,
+    BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
     CLIMATE_VOLATILE_INVARIANT, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
 };
 
@@ -285,6 +291,47 @@ impl Engine for ClimateEngine {
 
         Ok(())
     }
+
+    /// Declare Climate's STIFF greenhouse/water-vapor growth term as a proposed [`Flux`] (the §3.7
+    /// amendment — D-021 / AC-P1-02a). A PURE function of the COMMITTED `prev` (the previous surface
+    /// temperature + the committed atmospheric volatile load) — it reads no `arms` handle, mutates
+    /// nothing, moves no quantity.
+    ///
+    /// The reported `relative_rate` is the LOCAL growth rate of the positive feedback
+    /// ([`greenhouse_growth_rate`]); over the candidate step the scheduler's rΔt ceiling
+    /// ([`ages_schedule::R_DT_CEILING`]) shrinks `dt` so `relative_rate · dt` stays below the ceiling
+    /// rather than overshooting (the stiff term FORCES the step-shrink). The `rate` is NON-negative (a
+    /// greenhouse INFLOW proxy), so the positivity probe never trips on it — only the rΔt ceiling does,
+    /// which is exactly the AC-P1-02a discriminator. A benign (cold / vapor-poor) committed state yields
+    /// `relative_rate ≈ 0`, so it does NOT shrink the step (non-vacuous).
+    ///
+    /// The flux is reported against the committed atmospheric Volatile arm Climate already owns
+    /// ([`VOLATILE_ARM_ATMOSPHERE`] of [`CLIMATE_VOLATILE_INVARIANT`]); the `arm` is a LABEL for the
+    /// rΔt ceiling (the growth term has no positivity leg), so this does NOT make Climate a writer of any
+    /// new arm (single-writer / D-018 preserved — `propose_fluxes` moves nothing).
+    fn propose_fluxes(&self, prev: &WorldState, _ctx: &StepCtx) -> Vec<Flux> {
+        // Representative committed temperature (cell 0, mirroring the `advance` mode fork) and the
+        // committed atmospheric volatile load — both pure reads of `prev`. A 0-cell world has no
+        // temperature ⇒ a zero growth rate ⇒ no proposed flux (total, no shrink).
+        let temp = prev.surface_temp.first().copied().unwrap_or(0.0);
+        let atm_volatile = prev
+            .volatile_arms()
+            .get(VOLATILE_ARM_ATMOSPHERE)
+            .map_or(0.0, Stock::value)
+            .max(0.0);
+        let r = greenhouse_growth_rate(atm_volatile, temp);
+        if r <= 0.0 {
+            // A cold / vapor-poor committed state is NOT stiff — propose nothing (benign ⇒ no shrink).
+            return Vec::new();
+        }
+        // The arm label for the rΔt ceiling: the atmospheric Volatile arm. A non-negative `rate` (a
+        // greenhouse inflow proxy) keeps the positivity leg satisfied so ONLY the rΔt ceiling can fire.
+        let arm = ArmId::reservoir(
+            CLIMATE_VOLATILE_INVARIANT,
+            u32::try_from(VOLATILE_ARM_ATMOSPHERE).unwrap_or(0),
+        );
+        vec![Flux::growth(arm, r.max(0.0), r)]
+    }
 }
 
 /// Write the Climate's owned per-cell `SoA` fields and return a REPRESENTATIVE committed surface
@@ -469,6 +516,27 @@ fn greenhouse_forcing(carbon: f64, nitrogen: f64, atm_volatile: f64, prev_temp: 
     // super-linear `t²` term dominates and the growth rate RISES (genuine stiffness), yet the forcing
     // stays finite (never an `exp` blow-up). NO transcendental / `mul_add`.
     GREENHOUSE_GAIN * (total / (total + GREENHOUSE_SAT_SCALE))
+}
+
+/// The LOCAL multiplicative growth rate `r = d(forcing)/dT` of the STIFF greenhouse/water-vapor
+/// feedback at the committed temperature + volatile load (AC-P1-02a). Differentiating
+/// [`greenhouse_forcing`]'s super-linear vapor term `VAPOR_FEEDBACK_GAIN · t² · v/(1+v)` w.r.t. `t`
+/// gives `r = 2 · VAPOR_FEEDBACK_GAIN · t · v/(1+v)` — a rate that RISES with temperature (the positive
+/// feedback). The saturating `x/(x+SCALE)` envelope only attenuates it slightly within the operating
+/// band, so the bare super-linear slope is a faithful (and conservatively LARGER) stiffness proxy. This
+/// is the `relative_rate` Climate reports to the scheduler's rΔt ceiling so a stiff step is SHRUNK
+/// rather than overshot. Pure / RATIONAL / total: non-finite or negative inputs clamp to `0.0` (NF-7).
+#[must_use]
+fn greenhouse_growth_rate(atm_volatile: f64, temp: f64) -> f64 {
+    let v = finite_nonneg(atm_volatile);
+    let t = finite_nonneg(temp);
+    let vapor_availability = v / (1.0 + v);
+    let r = 2.0 * VAPOR_FEEDBACK_GAIN * t * vapor_availability;
+    if r.is_finite() {
+        r.max(0.0)
+    } else {
+        0.0
+    }
 }
 
 /// The instantaneous radiative-equilibrium surface temperature from the net absorbed forcing, found by
@@ -989,6 +1057,89 @@ mod tests {
         );
         // And it is bounded (the rational saturation keeps it finite — never an `exp` blow-up).
         assert!(g(1e9).is_finite() && g(1e9) < GREENHOUSE_GAIN);
+    }
+
+    #[test]
+    fn ac_p1_02a_stiff_greenhouse_term_shrinks_the_step_via_the_flux_channel() {
+        // AC-P1-02a (the realized shrink — D-021): a committed world with a STRONG stiff greenhouse term
+        // (hot + vapor-rich) makes Climate propose a Flux::growth whose realized r·dt exceeds the rΔt
+        // ceiling, so plan_step_with_fluxes shrinks dt below DT_MACRO_BASE and the shrunk dt is admissible
+        // (r·dt <= ceiling). A BENIGN (cold, vapor-poor) world proposes ~no growth ⇒ NO shrink (non-vacuous).
+        use ages_conserve::{admissible, Admissibility};
+        use ages_constants::ConstantsTable;
+        use ages_schedule::{plan_step_with_fluxes, DT_MACRO_BASE, R_DT_CEILING};
+
+        let c = ConstantsTable::provisional();
+        let set = climate_only();
+        // The host builds the per-firing StepCtx (macro-start: slow-tier sentinel coord + candidate dt).
+        let ctx = sub_ctx(TEST_SEED, 1);
+
+        // --- STIFF case: a hot, vapor-rich committed world. ---
+        let mut stiff = world(4);
+        seed_volatile(&mut stiff); // ~100 atmospheric volatile (vapor_availability ~ 1)
+        for t in &mut stiff.surface_temp {
+            *t = TEMP_MAX; // hottest committed temperature ⇒ steepest growth rate
+        }
+        let stiff_fluxes = set.proposed_fluxes(&stiff, &ctx);
+        assert!(
+            !stiff_fluxes.is_empty(),
+            "a hot, vapor-rich world proposes a stiff growth flux"
+        );
+        // The reported relative_rate is large (2·1.5·4·~1 ≈ 12), so r·dt at the base step >> ceiling.
+        let r = stiff_fluxes[0].relative_rate;
+        assert!(
+            r * DT_MACRO_BASE > R_DT_CEILING,
+            "the stiff r·dt at the base step exceeds the ceiling (r={r})"
+        );
+        // The growth flux has a NON-negative rate, so the positivity leg is satisfied (only the rΔt
+        // ceiling fires). No live-cohort balance is needed for a growth-only flux; pass an empty slice.
+        let stiff_sched =
+            plan_step_with_fluxes(&stiff, EpochClass::BiosphericActive, &stiff_fluxes, &[], &c);
+        assert!(
+            stiff_sched.dt_macro < DT_MACRO_BASE,
+            "the stiff greenhouse term SHRANK the step: dt={}",
+            stiff_sched.dt_macro
+        );
+        // The realized r·dt at the shrunk step stays at/below the ceiling (the step no longer overshoots).
+        assert!(
+            r * stiff_sched.dt_macro <= R_DT_CEILING + 1e-9,
+            "shrunk r·dt must be <= ceiling: r·dt={}",
+            r * stiff_sched.dt_macro
+        );
+        assert!(matches!(
+            admissible(&[], &stiff_fluxes, stiff_sched.dt_macro, R_DT_CEILING),
+            Admissibility::Admissible
+        ));
+
+        // --- BENIGN case: a cold world (no warming, so no super-linear vapor feedback). ---
+        let mut benign = world(4);
+        seed_volatile(&mut benign);
+        // surface_temp left at genesis 0.0 ⇒ growth rate 2·GAIN·0·… = 0 ⇒ no stiff flux.
+        let benign_fluxes = set.proposed_fluxes(&benign, &ctx);
+        assert!(
+            benign_fluxes.is_empty(),
+            "a cold world is NOT stiff — proposes no growth flux (non-vacuous discriminator)"
+        );
+        let benign_sched = plan_step_with_fluxes(
+            &benign,
+            EpochClass::BiosphericActive,
+            &benign_fluxes,
+            &[],
+            &c,
+        );
+        assert_eq!(
+            benign_sched.dt_macro, DT_MACRO_BASE,
+            "a benign term does NOT shrink the step"
+        );
+
+        // Determinism (AC-P1-05): the proposed-flux collection + plan are a pure fn of committed state.
+        let again = set.proposed_fluxes(&stiff, &ctx);
+        assert_eq!(stiff_fluxes.len(), again.len());
+        assert_eq!(
+            stiff_fluxes[0].relative_rate.to_bits(),
+            again[0].relative_rate.to_bits(),
+            "proposed flux is byte-identical run-to-run"
+        );
     }
 
     #[test]
