@@ -1,0 +1,11 @@
+error[E0599]: no method named `seed_lineage_population` found for struct `WorldState` in the current scope
+  --> tests/ui/default_surface/no_seed_population_route.rs:12:8
+   |
+12 |     ws.seed_lineage_population(0, 0, 1000.0);
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: there is a method `lineage_population` with a similar name, but with different arguments
+  --> src/state.rs
+   |
+   |     pub fn lineage_population(&self) -> &[CellArena<Stock, K>] {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

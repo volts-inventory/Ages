@@ -654,3 +654,12 @@ Per D-009 a NIT may be DISMISSED with rationale. Reverted to the byte-identical 
 rather than fight the toolchain over a no-behavior-change micro-opt. Inline NIT resolution is for edits
 that are genuinely trivial AND gate-clean on the first try; if a "cosmetic" edit starts a clippy/fmt
 cascade in verified code, dismiss it — the value is negative.
+
+## L24 — Critics must clean up probe scaffolding; orchestrator verifies tree-clean before each commit
+A prior critic session left an untracked `crates/engines/tests/zz_critic_probe.rs` in the repo. An untracked
+file under a crate's `tests/` dir is compiled by `cargo clippy/test --all-targets`, so a leftover probe can
+break the NEXT task's `--all-targets` gate (and `git add -A` would silently COMMIT it into a deliverable).
+Mitigations now standard: (1) critic briefs say "use /tmp, delete probes, leave tree clean"; (2) the
+orchestrator checks `git status` and inspects any untracked file BEFORE committing — never blindly `git add -A`
+a critic's stray scaffolding; (3) prefer path-scoped `git add <owned paths>` for acceptance commits when a
+read-only critic is/was active. Caught here (the stray was never committed; a later critic removed it).

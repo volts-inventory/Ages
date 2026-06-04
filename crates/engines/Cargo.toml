@@ -13,6 +13,15 @@ workspace = true
 ages-constants = { path = "../constants" }
 ages-numerics = { path = "../numerics" }
 ages-conserve = { path = "../conserve" }
+# Plain dep (no `testonly` feature): the production `ages-engines` → `ages-world` edge does NOT pull
+# the t=0 `seed_lineage_population` genesis seeder, so it stays off the shipped public surface (D-011).
 ages-world = { path = "../world" }
 ages-schedule = { path = "../schedule" }
 ages-engine = { path = "../engine" }
+
+[dev-dependencies]
+# D-010/D-011 dev-only: P1-LIFE's `#[cfg(test)]` tests seed an initial biosphere via the testonly
+# `WorldState::seed_lineage_population` genesis route. Enabling the feature here (a DEV edge only)
+# makes it callable in tests WITHOUT putting it on the normal `ages-engines` → `ages-world` build, so
+# no production crate enables `testonly` (verified: `cargo tree -p ages-cli -e features` has none).
+ages-world = { path = "../world", features = ["testonly"] }

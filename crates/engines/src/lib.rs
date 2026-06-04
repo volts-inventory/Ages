@@ -16,6 +16,22 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
+mod climate;
+mod geology_deep;
+mod geology_surface;
+mod interior;
+mod life;
 mod placeholder;
+mod star;
 
-pub use placeholder::{engine_set, engine_set_from_header, PlaceholderEngine};
+pub use climate::{engine_set as climate_engine_set, star_interior_climate_set, ClimateEngine};
+pub use geology_deep::{
+    engine_set as geology_deep_engine_set, full_geology_deep_set, GeologyDeepEngine,
+};
+pub use geology_surface::{
+    engine_set as geology_surface_engine_set, full_geology_surface_set, GeologySurfaceEngine,
+};
+pub use interior::{engine_set as interior_engine_set, star_interior_set, InteriorEngine};
+pub use life::{engine_set as life_engine_set, full_life_set, LifeEngine};
+pub use placeholder::{engine_set, PlaceholderEngine};
+pub use star::{engine_set as star_engine_set, StarEngine};

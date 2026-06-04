@@ -42,10 +42,20 @@ pub use header::{
     build_platform_fp, EngineOrder, GridParams, Header, ScheduleParams, HEADER_SCHEMA_VERSION,
 };
 pub use state::{
-    CellTransferError, FigureSlot, FigureState, LineageSlot, PopTransferError, Reservoirs,
-    WorldState, FIGURE_CAP, H, K, MAX_DERIVED_CHANNELS, MAX_EDGES, N_BINS,
+    CellTransferError, ClimateMode, DynamoState, FigureSlot, FigureState, LineageSlot,
+    PopTransferError, Reservoirs, TectonicMode, WorldState, ANGMOM_ARM_COMPANION, ANGMOM_ARM_COUNT,
+    ANGMOM_ARM_ORBITAL, ANGMOM_ARM_SPIN, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS,
+    CARBON_ARM_BURIED_ORGANIC, CARBON_ARM_COUNT, CARBON_ARM_CRUST, CARBON_ARM_MANTLE_CARBONATE,
+    CLIMATE_VOLATILE_INVARIANT, CLIMATE_VOLATILE_SPECIES, DEEP_VOLATILE_ARM_COUNT,
+    DEEP_VOLATILE_ARM_MANTLE, DEEP_VOLATILE_ARM_SURFACE, DEEP_VOLATILE_INVARIANT,
+    DEEP_VOLATILE_SPECIES, ENERGY_ARM_COUNT, ENERGY_ARM_INTERIOR_THERMAL, ENERGY_ARM_ORBITAL,
+    ENERGY_ARM_RADIOGENIC, ENERGY_ARM_SPIN, FIGURE_CAP, H, K, MAX_DERIVED_CHANNELS, MAX_EDGES,
+    NITROGEN_ARM_COUNT, NITROGEN_ARM_CRUST, NITROGEN_ARM_MANTLE, NUTRIENT_INVARIANT, N_BINS,
+    REDOX_ARM_ATM_O2, REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_COUNT, REDOX_ARM_ESCAPE,
+    REDOX_ARM_OXIDIZED_MINERAL, REDOX_ARM_REDUCED_CRUST, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
+    VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_COUNT, VOLATILE_ARM_ESCAPE,
 };
 
 // Re-export the foundation types the shared schema is expressed in terms of, so downstream crates
 // (engine/record/cli) build the FROZEN signatures against ONE canonical path (ARCHITECTURE §3).
-pub use ages_conserve::{ArmId, ConserveError, Invariant, Stock, TransferReceipt};
+pub use ages_conserve::{ArmId, ConserveError, Invariant, SpeciesId, Stock, TransferReceipt};

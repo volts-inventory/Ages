@@ -7,8 +7,8 @@
 //! # Subcommand surface (OQ-1, DECISIONS D-006; REQUIREMENTS-TUI C-*)
 //!
 //! - `ages run --seed <u64> [--cells <n>] [--out <path>]` — expand the seed into a
-//!   `Header` + initial `WorldState`, run the placeholder engine under the scheduler via the edge's
-//!   FP-owning thread, and persist the NDJSON record (stdout when `--out` is omitted).
+//!   `Header` + initial `WorldState`, run the real lower-half engine set under the scheduler via the
+//!   edge's FP-owning thread, and persist the NDJSON record (stdout when `--out` is omitted).
 //! - `ages reproduce <record>` — read the header from an existing record, reconstruct the run from
 //!   THAT header alone (gated on `Header::reproduce_key`), re-run, and emit a byte-identical record.
 //! - `ages render <record>` — a THIN P0 stub (matured in P4): run `ages_classifier` over the record

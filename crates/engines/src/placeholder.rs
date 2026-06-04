@@ -11,28 +11,25 @@
 //! `prev`/`next` nutrient — a real P1 engine would read `prev`. This keeps the placeholder a minimal,
 //! state-independent exercise of the paired-transfer + closure substrate.)
 //!
-//! # Why the engine HOLDS the seed
+//! # Time-addressed draws read from `StepCtx` (D-014 enrichment)
 //!
-//! The FROZEN [`Engine::advance`] signature passes NO seed / `macro_tick` / `sub_step_coord`, and the
-//! P0 [`WorldState`] carries no committed tick. So the engine HOLDS the run seed + draw-schema version
-//! (the CLI/harness builds it from the [`Header`]) and addresses its draws with PINNED coordinate
-//! fields.
+//! P0 had the placeholder HOLD the run seed and pin `macro_tick = 0` because the frozen
+//! `Engine::advance` passed no tick / sub-step coordinate. P1's D-014 amendment threads a
+//! [`StepCtx`] into `advance`, so the placeholder is now a ZERO-SIZED engine that reads
+//! `ctx.seed` / `ctx.draw_schema_version` / `ctx.macro_tick` / `ctx.sub_step_coord` from the host
+//! and addresses its draws with the REAL per-firing coordinate. The host (`step_with`) holds the
+//! seed/draw-schema (from the [`Header`]) and the macro tick (from its committed loop) — the engine
+//! no longer holds them.
 //!
-//! # Honest P0 scope (the fixed coordinate fields)
-//!
-//! The draw coordinates use `macro_tick = 0` and a FIXED `sub_step_coord`
-//! ([`ages_numerics::SLOW_TIER_SENTINEL`]) because `advance` does not receive the tick / sub-step
-//! coord and the P0 world carries no committed time. Proper time-addressed draws are a P1 host-
-//! interface enrichment (the host will thread `macro_tick` / `sub_step_coord` then). For P0 this is
-//! sufficient AND CORRECT: determinism (AC-P0-01) holds because each draw is a pure function of
-//! `(build, seed, pinned addr)`, so two runs on the same build+seed produce byte-identical draws,
-//! flux, and beats. AC-P0-04 holds because each draw is reached by its OWN distinct coordinate
+//! Determinism (AC-P0-01) still holds: each draw is a pure function of `(build, ctx-coordinate,
+//! engine fields)`, so two runs on the same build with the same `RunCtx` produce byte-identical
+//! draws, flux, and beats. AC-P0-04 still holds: each draw is reached by its OWN distinct coordinate
 //! (distinct `purpose_tag`), so inserting/removing/reordering one draw perturbs no other.
 
-use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs};
-use ages_numerics::{draw_u64, draw_unit, DrawAddr, SLOW_TIER_SENTINEL};
+use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
+use ages_numerics::{draw_u64, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
-use ages_world::{BeatKind, Event, Header, StepError, WorldState};
+use ages_world::{BeatKind, Event, StepError, WorldState};
 
 /// The engine number (`1..=12`) chosen for the placeholder. We pin `1`: it is the lowest free engine
 /// number, and no real engine has claimed it at P0 (the Star..Knowledge engines land in P1+ and will
@@ -55,48 +52,32 @@ const FLUX_SRC_CELL: u32 = 0;
 /// The destination cell of the single paired flux (see [`FLUX_SRC_CELL`]).
 const FLUX_DST_CELL: u32 = 1;
 
-/// The placeholder engine (BACKLOG P0-ENGINE-PLACEHOLDER). It HOLDS the run seed + draw-schema
-/// version so it can address the coordinate RNG (the FROZEN `advance` signature passes neither).
+/// The placeholder engine (BACKLOG P0-ENGINE-PLACEHOLDER). It is ZERO-SIZED: the run seed +
+/// draw-schema version + macro tick + sub-step coordinate all arrive per-firing in the [`StepCtx`]
+/// the host threads into [`Engine::advance`] (D-014), so the engine HOLDS no run state.
 ///
-/// Build one with [`PlaceholderEngine::new`] or [`PlaceholderEngine::from_header`], then register it
-/// into a host [`EngineSet`] (directly, or via [`engine_set`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PlaceholderEngine {
-    /// The run seed (the single addressing primitive for the coordinate RNG — LEARNINGS L04). Held
-    /// here because the FROZEN `advance` signature passes no seed.
-    seed: u64,
-    /// The RNG draw-schema version (an identity axis — bump iff a draw is added/removed/repurposed).
-    /// Held alongside the seed so every [`DrawAddr`] this engine builds pins it.
-    draw_schema_version: u16,
-}
+/// Build one with [`PlaceholderEngine::new`], then register it into a host [`EngineSet`] (directly,
+/// or via [`engine_set`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct PlaceholderEngine;
 
 impl PlaceholderEngine {
-    /// Build the placeholder from an explicit seed + draw-schema version.
+    /// Build the placeholder engine (zero-sized — all run coordinates arrive via [`StepCtx`]).
     #[must_use]
-    pub fn new(seed: u64, draw_schema_version: u16) -> Self {
-        Self {
-            seed,
-            draw_schema_version,
-        }
+    pub fn new() -> Self {
+        Self
     }
 
-    /// Build the placeholder from a run [`Header`] (the CLI/harness path): the seed + draw-schema
-    /// version are read from the header (their single source of truth — NF-6 / LEARNINGS L06).
-    #[must_use]
-    pub fn from_header(header: &Header) -> Self {
-        Self::new(header.seed, header.draw_schema_version)
-    }
-
-    /// The pinned base [`DrawAddr`] for this engine's draws: the held seed + draw-schema version, with
-    /// the coordinate fields fixed to the P0 run-origin (`macro_tick = 0`, the slow-tier sentinel
-    /// `sub_step_coord`, this engine's id, cell/civ 0). Callers vary `purpose_tag` / `cell_index` from
-    /// here to reach DISTINCT coordinates (see the module-doc honest-scope note).
-    fn base_addr(&self) -> DrawAddr {
+    /// The pinned base [`DrawAddr`] for this engine's draws, built from the per-firing [`StepCtx`]:
+    /// the host-supplied seed + draw-schema version + macro tick + sub-step coordinate, with this
+    /// engine's id and cell/civ 0. Callers vary `purpose_tag` / `cell_index` from here to reach
+    /// DISTINCT coordinates.
+    fn base_addr(ctx: &StepCtx) -> DrawAddr {
         DrawAddr {
-            seed: self.seed,
-            draw_schema_version: self.draw_schema_version,
-            macro_tick: 0,
-            sub_step_coord: SLOW_TIER_SENTINEL,
+            seed: ctx.seed,
+            draw_schema_version: ctx.draw_schema_version,
+            macro_tick: ctx.macro_tick,
+            sub_step_coord: ctx.sub_step_coord,
             engine_id: Self::ID,
             cell_index: 0,
             civ_index: 0,
@@ -105,20 +86,20 @@ impl PlaceholderEngine {
     }
 
     /// The [`DrawAddr`] sizing the paired flux amount (the source cell + the amount purpose tag).
-    fn amount_addr(&self) -> DrawAddr {
+    fn amount_addr(ctx: &StepCtx) -> DrawAddr {
         DrawAddr {
             cell_index: FLUX_SRC_CELL,
             purpose_tag: PURPOSE_TAG_AMOUNT,
-            ..self.base_addr()
+            ..Self::base_addr(ctx)
         }
     }
 
     /// The SECOND, independent draw's [`DrawAddr`] (distinct `purpose_tag` — AC-P0-04 readiness).
-    fn secondary_addr(&self) -> DrawAddr {
+    fn secondary_addr(ctx: &StepCtx) -> DrawAddr {
         DrawAddr {
             cell_index: FLUX_DST_CELL,
             purpose_tag: PURPOSE_TAG_SECONDARY,
-            ..self.base_addr()
+            ..Self::base_addr(ctx)
         }
     }
 }
@@ -130,8 +111,8 @@ impl Engine for PlaceholderEngine {
     /// pin Fast as a defensible default (the fine-tier phase nearest the committed transition).
     const RATE: RateClass = RateClass::Fast;
 
-    /// Advance one (sub-)step: make ≥2 distinct-address coordinate draws, move ONE paired flux that
-    /// conserves by construction, and emit one [`Event::Beat`]. NEVER panics.
+    /// Advance one (sub-)step: make ≥2 distinct-address coordinate draws (addressed from `ctx`), move
+    /// ONE paired flux that conserves by construction, and emit one [`Event::Beat`]. NEVER panics.
     ///
     /// # The paired flux
     ///
@@ -163,18 +144,19 @@ impl Engine for PlaceholderEngine {
     /// nutrient, so no `prev`/`arms` read is even required.
     fn advance(
         &self,
+        ctx: &StepCtx,
         _prev: &WorldState,
         _next: &mut WorldState,
         arms: &mut Reservoirs,
         _sched: &Schedule,
         evs: &mut Vec<Event>,
     ) -> Result<(), StepError> {
-        // Two draws at DISTINCT pinned coordinates (distinct purpose_tag + cell_index), both
+        // Two draws at DISTINCT per-firing coordinates (distinct purpose_tag + cell_index), both
         // OBSERVABLE in advance's output (AC-P0-04 readiness): the amount draw -> the flux, the
         // secondary draw -> the beat's archetype label. Both are always computed, regardless of
         // whether the flux can be placed.
-        let amount_draw = draw_unit(self.amount_addr());
-        let archetype_label = beat_label(self.secondary_addr());
+        let amount_draw = draw_unit(Self::amount_addr(ctx));
+        let archetype_label = beat_label(Self::secondary_addr(ctx));
 
         // Size the paired flux from the amount draw: `draw_unit` is in [0, 1), so this is finite and
         // non-negative by construction (the only inputs `transfer` refuses are non-finite/negative).
@@ -218,33 +200,26 @@ fn beat_label(addr: DrawAddr) -> u16 {
     u16::from_le_bytes([bytes[0], bytes[1]])
 }
 
-/// Build a host [`EngineSet`] containing ONLY the placeholder, seeded from an explicit seed +
-/// draw-schema version (the CLI/harness convenience path).
+/// Build a host [`EngineSet`] containing ONLY the placeholder.
+///
+/// The run seed / draw-schema version are no longer injected into the engine — the host supplies
+/// them per-firing via [`StepCtx`] (D-014). The CLI / harness builds an [`ages_engine::RunCtx`] from
+/// the [`ages_world::Header`] and threads it through `step_with`.
 ///
 /// # Errors
 ///
 /// Returns the [`EngineSetError`] from [`EngineSet::register`] (it cannot trigger here — the
 /// placeholder's `ID` is the in-range, non-duplicated `1` — but the result is surfaced honestly
 /// rather than swallowed, NF-7).
-pub fn engine_set(seed: u64, draw_schema_version: u16) -> Result<EngineSet, EngineSetError> {
-    EngineSet::new().register(PlaceholderEngine::new(seed, draw_schema_version))
-}
-
-/// Build a host [`EngineSet`] containing ONLY the placeholder, seeded from a run [`Header`].
-///
-/// # Errors
-///
-/// Returns the [`EngineSetError`] from [`EngineSet::register`] (see [`engine_set`]).
-pub fn engine_set_from_header(header: &Header) -> Result<EngineSet, EngineSetError> {
-    EngineSet::new().register(PlaceholderEngine::from_header(header))
+pub fn engine_set() -> Result<EngineSet, EngineSetError> {
+    EngineSet::new().register(PlaceholderEngine::new())
 }
 
 #[cfg(test)]
 #[allow(clippy::float_cmp, clippy::expect_used)]
 mod tests {
     use super::*;
-    use ages_constants::ConstantsTable;
-    use ages_engine::step_with;
+    use ages_engine::{step_with, RunCtx};
     use ages_schedule::EpochClass;
     use ages_world::Stock;
 
@@ -261,11 +236,6 @@ mod tests {
         WorldState::with_dims(n_cells, 0)
     }
 
-    /// A header carrying a known seed (drives `from_header` / `engine_set_from_header`).
-    fn header(seed: u64) -> Header {
-        Header::new(seed, ConstantsTable::provisional(), 1.0)
-    }
-
     fn nutrient_sum(ws: &WorldState) -> f64 {
         ws.nutrient().iter().map(Stock::value).sum()
     }
@@ -273,8 +243,31 @@ mod tests {
     const TEST_SEED: u64 = 0x0123_4567_89ab_cdef;
     const TEST_DSV: u16 = 1;
 
+    /// The run coordinate the tests drive `step_with` with (the host's role under D-014).
+    fn run_ctx(seed: u64) -> RunCtx {
+        RunCtx {
+            seed,
+            draw_schema_version: TEST_DSV,
+            macro_tick: 0,
+        }
+    }
+
     fn set() -> EngineSet {
-        engine_set(TEST_SEED, TEST_DSV).expect("placeholder id 1 registers")
+        engine_set().expect("placeholder id 1 registers")
+    }
+
+    /// The `StepCtx` the host builds for the placeholder's FAST-tier firing on an `n_sub == 1`
+    /// schedule: the single fine sub-step's coordinate is fraction `0` (`floor(0/1 * 2^32)`), dt = 1.
+    /// Tests reconstruct the engine's draw coordinates against this — matching what `step_with`
+    /// threads in — so a drift between the engine and the host is caught.
+    fn fast_ctx(seed: u64) -> StepCtx {
+        StepCtx {
+            seed,
+            draw_schema_version: TEST_DSV,
+            macro_tick: 0,
+            sub_step_coord: 0,
+            dt: 1.0,
+        }
     }
 
     #[test]
@@ -283,7 +276,8 @@ mod tests {
         // closure PASSES (the paired flux conserves). The global nutrient sum before == after.
         let prev = world(8);
         let before = nutrient_sum(&prev);
-        let (next, _evs) = step_with(&prev, &schedule(1), &set()).expect("paired flux conserves");
+        let (next, _evs) = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED))
+            .expect("paired flux conserves");
         let after = nutrient_sum(&next);
         assert_eq!(
             before, after,
@@ -293,12 +287,12 @@ mod tests {
 
     #[test]
     fn ac_p0_01_step_with_is_byte_identical_on_repeat() {
-        // AC-P0-01: step_with run TWICE on the same prev+schedule+engine yields structurally equal
-        // (WorldState, Vec<Event>), and bit-identical nutrient cell values.
+        // AC-P0-01: step_with run TWICE on the same prev+schedule+engine+RunCtx yields structurally
+        // equal (WorldState, Vec<Event>), and bit-identical nutrient cell values.
         let prev = world(6);
         let sched = schedule(1);
-        let a = step_with(&prev, &sched, &set()).expect("a");
-        let b = step_with(&prev, &sched, &set()).expect("b");
+        let a = step_with(&prev, &sched, &set(), run_ctx(TEST_SEED)).expect("a");
+        let b = step_with(&prev, &sched, &set(), run_ctx(TEST_SEED)).expect("b");
         assert_eq!(a.0, b.0, "world states must be structurally equal");
         assert_eq!(a.1, b.1, "event vectors must be structurally equal");
         // Bit-identical nutrient cells (FP determinism, not just structural ==).
@@ -314,11 +308,13 @@ mod tests {
     #[test]
     fn ac_p0_02_flux_actually_moves_quantity() {
         // The paired flux is OBSERVABLE: cell 1 gains, cell 0 loses (and the pair still conserves).
+        // The amount is reconstructed at the SAME coordinate the host threads in (`fast_ctx`).
         let prev = world(2);
-        let (next, _evs) = step_with(&prev, &schedule(1), &set()).expect("conserves");
-        let amount = flux_amount(draw_unit(
-            PlaceholderEngine::new(TEST_SEED, TEST_DSV).amount_addr(),
-        ));
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED)).expect("conserves");
+        let amount = flux_amount(draw_unit(PlaceholderEngine::amount_addr(&fast_ctx(
+            TEST_SEED,
+        ))));
         assert!(
             amount > 0.0,
             "test seed must yield a positive flux to observe a move"
@@ -339,9 +335,9 @@ mod tests {
     fn ac_p0_04_makes_two_distinct_address_reproducible_draws() {
         // AC-P0-04 readiness: the engine makes >= 2 draws at DISTINCT DrawAddr, and each value is a
         // pure function of its address (re-deriving the address reproduces the value).
-        let eng = PlaceholderEngine::new(TEST_SEED, TEST_DSV);
-        let a1 = eng.amount_addr();
-        let a2 = eng.secondary_addr();
+        let ctx = fast_ctx(TEST_SEED);
+        let a1 = PlaceholderEngine::amount_addr(&ctx);
+        let a2 = PlaceholderEngine::secondary_addr(&ctx);
         assert_ne!(a1, a2, "the two draws must use DISTINCT coordinates");
         assert_ne!(a1.purpose_tag, a2.purpose_tag, "distinct purpose_tag");
         // Distinct coordinates yield distinct values (overwhelmingly), and each is reproducible.
@@ -352,34 +348,45 @@ mod tests {
         );
         assert_eq!(
             draw_unit(a1),
-            draw_unit(eng.amount_addr()),
+            draw_unit(PlaceholderEngine::amount_addr(&ctx)),
             "draw is a pure fn of its address"
         );
         assert_eq!(
             draw_unit(a2),
-            draw_unit(eng.secondary_addr()),
+            draw_unit(PlaceholderEngine::secondary_addr(&ctx)),
             "draw is a pure fn of its address"
         );
     }
 
     #[test]
-    fn ac_p0_04_pinned_coordinate_fields_are_the_p0_scope() {
-        // Honest P0 scope: the pinned coordinate fields are macro_tick = 0 and the slow-tier sentinel
-        // sub_step_coord (advance receives neither; P0 world carries no committed time).
-        let eng = PlaceholderEngine::new(TEST_SEED, TEST_DSV);
-        let a = eng.amount_addr();
-        assert_eq!(a.macro_tick, 0);
-        assert_eq!(a.sub_step_coord, SLOW_TIER_SENTINEL);
+    fn ac_p0_04_draw_coordinates_come_from_the_step_ctx() {
+        // D-014: the draw coordinates are READ from the host-supplied StepCtx (seed, macro_tick,
+        // sub_step_coord), not held by the engine. A different macro_tick / sub_step_coord moves the
+        // coordinate (proving the ctx fields are load-bearing).
+        let ctx = fast_ctx(TEST_SEED);
+        let a = PlaceholderEngine::amount_addr(&ctx);
+        assert_eq!(a.macro_tick, ctx.macro_tick);
+        assert_eq!(a.sub_step_coord, ctx.sub_step_coord);
         assert_eq!(a.engine_id, PlaceholderEngine::ID);
         assert_eq!(a.seed, TEST_SEED);
         assert_eq!(a.draw_schema_version, TEST_DSV);
+
+        // A later macro tick reaches a DISTINCT coordinate -> a distinct draw (time-addressed).
+        let mut later = ctx;
+        later.macro_tick = 7;
+        assert_ne!(
+            draw_unit(a),
+            draw_unit(PlaceholderEngine::amount_addr(&later)),
+            "a different macro_tick must move the draw (time-addressed)"
+        );
     }
 
     #[test]
     fn totality_zero_cell_world_is_a_noop_ok() {
         // A 0-cell world: the flux is a total no-op, the run returns Ok, never panics.
         let prev = world(0);
-        let (next, evs) = step_with(&prev, &schedule(1), &set()).expect("0-cell is a no-op Ok");
+        let (next, evs) = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED))
+            .expect("0-cell is a no-op Ok");
         assert_eq!(next, prev, "no cells -> no move");
         // The beat is still emitted on the single fine sub-step.
         assert_eq!(evs.len(), 1);
@@ -390,7 +397,8 @@ mod tests {
         // A 1-cell world: < 2 cells -> total no-op flux, Ok, never panics. The single cell is unchanged.
         let prev = world(1);
         let before = nutrient_sum(&prev);
-        let (next, evs) = step_with(&prev, &schedule(1), &set()).expect("1-cell is a no-op Ok");
+        let (next, evs) = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED))
+            .expect("1-cell is a no-op Ok");
         assert_eq!(nutrient_sum(&next), before, "no move on a single cell");
         assert_eq!(next.nutrient()[0].value(), prev.nutrient()[0].value());
         assert_eq!(evs.len(), 1);
@@ -401,10 +409,10 @@ mod tests {
         // Beat emission: the run emits exactly one Event::Beat whose archetype label carries the
         // SECOND independent draw (now OBSERVABLE, so AC-P0-04 perturbation is detectable). The label
         // is a pure function of the secondary address, so it is reproducible.
-        let (_next, evs) = step_with(&world(4), &schedule(1), &set()).expect("conserves");
+        let (_next, evs) =
+            step_with(&world(4), &schedule(1), &set(), run_ctx(TEST_SEED)).expect("conserves");
         assert_eq!(evs.len(), 1);
-        let expected_label =
-            beat_label(PlaceholderEngine::new(TEST_SEED, TEST_DSV).secondary_addr());
+        let expected_label = beat_label(PlaceholderEngine::secondary_addr(&fast_ctx(TEST_SEED)));
         assert_eq!(
             evs[0],
             Event::Beat(BeatKind {
@@ -418,11 +426,11 @@ mod tests {
         // AC-P0-04 readiness, strengthened: the secondary draw is OBSERVABLE in the beat label, and a
         // different secondary coordinate (a "perturbed" dummy draw) changes ONLY the label, never the
         // amount draw / flux — the coordinate RNG is independent per address.
-        let eng = PlaceholderEngine::new(TEST_SEED, TEST_DSV);
-        let label = beat_label(eng.secondary_addr());
+        let ctx = fast_ctx(TEST_SEED);
+        let label = beat_label(PlaceholderEngine::secondary_addr(&ctx));
         // A perturbed dummy draw at a DIFFERENT coordinate yields a (overwhelmingly) different label
         // but the amount draw is addressed independently, so the flux is unchanged.
-        let mut perturbed = eng.secondary_addr();
+        let mut perturbed = PlaceholderEngine::secondary_addr(&ctx);
         perturbed.purpose_tag = 9;
         assert_ne!(
             beat_label(perturbed),
@@ -435,12 +443,12 @@ mod tests {
         // affected by the dummy draw's presence/value. These `assert_ne`s are load-bearing — they
         // would fail if the amount coordinate ever collided with a dummy coordinate.
         assert_ne!(
-            eng.amount_addr(),
-            eng.secondary_addr(),
+            PlaceholderEngine::amount_addr(&ctx),
+            PlaceholderEngine::secondary_addr(&ctx),
             "amount draw uses a coordinate distinct from the dummy"
         );
         assert_ne!(
-            eng.amount_addr(),
+            PlaceholderEngine::amount_addr(&ctx),
             perturbed,
             "amount draw uses a coordinate distinct from the perturbed dummy"
         );
@@ -448,13 +456,11 @@ mod tests {
 
     #[test]
     fn different_seeds_yield_different_flux_and_draws() {
-        // The flux/draws depend on the held seed: two engines with different seeds produce different
-        // committed worlds (the seed is load-bearing).
+        // The flux/draws depend on the host-supplied seed: two runs with different RunCtx seeds
+        // produce different committed worlds (the seed is load-bearing, threaded via StepCtx).
         let prev = world(2);
-        let set_a = engine_set(1, TEST_DSV).expect("a");
-        let set_b = engine_set(2, TEST_DSV).expect("b");
-        let a = step_with(&prev, &schedule(1), &set_a).expect("a");
-        let b = step_with(&prev, &schedule(1), &set_b).expect("b");
+        let a = step_with(&prev, &schedule(1), &set(), run_ctx(1)).expect("a");
+        let b = step_with(&prev, &schedule(1), &set(), run_ctx(2)).expect("b");
         // Overwhelmingly the two seeds yield different flux magnitudes -> different committed cells.
         assert_ne!(
             a.0.nutrient()[FLUX_DST_CELL as usize].value().to_bits(),
@@ -475,22 +481,13 @@ mod tests {
     }
 
     #[test]
-    fn from_header_and_new_agree() {
-        // from_header reads the seed + draw-schema version from the header; it equals the explicit ctor.
-        let h = header(TEST_SEED);
-        let from_h = PlaceholderEngine::from_header(&h);
-        let explicit = PlaceholderEngine::new(h.seed, h.draw_schema_version);
-        assert_eq!(from_h, explicit);
-    }
-
-    #[test]
-    fn engine_set_from_header_drives_a_conserving_step() {
-        // The header convenience path builds a registerable set that drives a conserving step_with.
-        let h = header(TEST_SEED);
+    fn engine_set_drives_a_conserving_step() {
+        // The convenience path builds a registerable set that drives a conserving step_with.
         let prev = world(4);
         let before = nutrient_sum(&prev);
-        let es = engine_set_from_header(&h).expect("registers");
-        let (next, evs) = step_with(&prev, &schedule(1), &es).expect("conserves");
+        let es = engine_set().expect("registers");
+        let (next, evs) =
+            step_with(&prev, &schedule(1), &es, run_ctx(TEST_SEED)).expect("conserves");
         assert_eq!(before, nutrient_sum(&next));
         assert_eq!(evs.len(), 1);
     }
@@ -501,7 +498,8 @@ mod tests {
         // (every flux is paired) and emits one beat per fired fast-tier sub-step.
         let prev = world(5);
         let before = nutrient_sum(&prev);
-        let (next, evs) = step_with(&prev, &schedule(4), &set()).expect("conserves");
+        let (next, evs) =
+            step_with(&prev, &schedule(4), &set(), run_ctx(TEST_SEED)).expect("conserves");
         assert_eq!(before, nutrient_sum(&next), "every paired flux conserves");
         assert_eq!(evs.len(), 4, "one beat per fast-tier sub-step");
     }

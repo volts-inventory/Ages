@@ -523,3 +523,302 @@ sub-smoke [the golden harness IS the sub-smoke], CI/observability, audit loop) �
 - **Observability:** P0's observable surface is the NDJSON record (header + sparse events) + the structured
   `Event::Diagnostic` channel (no in-kernel logging — NF-7); documented in CODEMAP + ARCHITECTURE.
 All P0 ACs (AC-P0-01..07) are met by an accepted test/harness. Pending: milestone AUDIT LOOP → then D-013 PR+merge.
+
+## ================= P0 EXIT (Milestone 1) — GO, MERGED =================
+Milestone audit: **P0 EXIT: GO** (no BLOCKER/MAJOR; 2 MINORs cleared: M1.status=done, conserve testonly
+trybuild added to CI; 1 NIT engine/lib.rs 86% line tracked to P1). Gates: 377 tests, clippy/fmt/deny clean,
+cov 97.34% line, mutation 82.2%, sub-smoke proven end-to-end. **PR #4 merged to main (09212af)** per D-013.
+P0 = the determinism/conservation substrate is complete, integrated, and verified.
+Next: P1 (the engines) — architecture/planning pass first (compounding), then wave-by-wave implement→critic.
+
+## M2 / P1 Wave 0 — P1-SUBSTRATE-AMEND (`engine`/`world`/`schedule`/`engines` + cli call-site)
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 388 tests ✓ (up from 377); D-011 trybuild fixtures still
+fail-to-compile; run-twice + reproduce byte-identical on the new build.
+Critic (fresh, adversarial) wrote 6 off-book-route probes against the public ages-world API — ALL fail to
+compile (E0594/E0451/E0596/E0616; double-commit is a safe no-op) → **D-011 HELD through the per-invariant
+registry generalization**; no third off-book reservoir (new pub fields carry no Stock). Determinism HELD
+(Vec registry, no HashMap; fixed [Phosphorus,Population] order; total canonical_boundary_order). StepCtx
+threading CORRECT per firing (slow→SLOW_TIER_SENTINEL; sub-step→its sub_step_coord; macro_tick/dt/seed from
+RunCtx). Deferred-commit verbatim-scalar CORRECT (one f64 binding both legs, never re-derived). cli edit
+minimal/correct. No P0 regression; NF-7 + forbid-unsafe intact. Findings (no BLOCKER/MAJOR):
+- **MINOR-1** per-invariant closure passed grid `n_cells` (not the arm element count) → under-scaled ε_tol
+  for the Population arm (len n_cells*K). → **FIXED inline**: closure now uses `before_arms.len()` as the
+  tolerance basis (== n_cells for Phosphorus, so no change there; correctly scales Population). Gate-green;
+  no byte-output change (tolerance is not emitted).
+- **MINOR-2 (report accuracy)** the implementer's report claimed the record is "byte-identical to P0" — it is
+  NOT, and correctly so: the P1 Fast-tier placeholder fires at `sub_step_coord=0` vs P0's SLOW_TIER_SENTINEL,
+  so its draws/flux/beats changed (an intended D-014 consequence; P0's value was an explicit placeholder).
+  The BINDING guarantee — two runs of the NEW build byte-identical + reproduce-from-header identical — holds
+  (orchestrator-verified). No frozen P0 golden vector exists; recorded for honest accuracy.
+- **NIT** `accrue_deferred` doc said non-finite is ignored but the code accumulated it (NaN-poison risk). →
+  **FIXED inline**: non-finite amount is now a no-op at accrual (matches the doc; commit still refuses too).
+Round outcome: **CLEAN — ACCEPT** (MINOR/NIT inline per D-009; logic fixes gate-verified, no byte-change) →
+**P1-SUBSTRATE-AMEND accepted.** Substrate is P1-ready. Wave 1 (P1-STAR → P1-INTERIOR) opens next.
+
+## M2 / P1 Wave 1 — P1-STAR (Engine 1, Star, Slow) [`engines/star.rs` + `world` arms]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 407 tests ✓ · star.rs 99.52% cov · D-011 fixtures reject ·
+run-twice byte-identical.
+Critic (fresh, EX-ASTRO/EX-CONS/EX-TEST): the 4 MODIFIED Wave-0 world tests verified line-by-line as
+LEGITIMATE truth-updates (registry now genuinely includes Energy+AngularMomentum; "unregistered" negative
+tests retargeted Energy→Carbon preserving coverage; bit-identity + genesis tests UNTOUCHED) — NO
+regression-masking. Single-writer (D-018) HELD: Star moves only Energy(orbital/spin)+AngularMomentum, never
+touches radiogenic/interior-thermal (probe-confirmed bit-untouched); STAGES via accrue_deferred (not a move).
+Conservation closes (paired transfer_arm); determinism held (rational-only physics, no transcendental/mul_add;
+time-addressed draws; frozen purpose tags 0-3); D-011 preserved (private arms, off-book probes E0616/E0594).
+NF-7 + honest P1-structure scope. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT-1** companion DrawAddr reused for tidal draw_unit + beat-label draw_u64 (deterministic; harmless) → noted.
+- **NIT-2 (architectural, tracked)** the staged deferred forcing is DROPPED at end of the Slow-tier
+  with_reservoirs scope — the deferred ledger is scope-local, so Star→Interior hand-off is NOT end-to-end. →
+  **D-019**: P1-INTERIOR (first consumer) must persist the deferred ledger in committed WorldState. P1-STAR is
+  correct per its stage-don't-execute contract.
+Round outcome: **CLEAN — ACCEPT** → **P1-STAR accepted.** M2 2/10. Next: P1-INTERIOR (carries D-019 seam fix).
+
+## M2 / P1 Wave 1 — P1-INTERIOR (Engine 2, Slow) + D-019 deferred-ledger persistence
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 424 tests ✓ · interior.rs 99.3% cov · D-011 fixtures reject
+· run-twice byte-identical.
+Critic (fresh, EX-GEO/EX-ASTRO/EX-CONS/EX-TEST): D-019 ledger-in-WorldState WATERTIGHT — off-book probes
+fail (E0603 private module / E0616 private field); double-commit + re-commit are NO-OPs (entry drained →
+no double-spend, verified 5-macro-step probe Energy conserved, no leftover entry); cross-firing bit-identity
+PROVEN (Star stages 0.1+0.2 → Interior commits the exact f64 to_bits() across SEPARATE with_reservoirs
+scopes). Single-writer (D-018) HELD (Interior moves only interior-thermal/radiogenic + the tidal commit of
+Star's accrual; never independently writes orbital/AngularMomentum/Phosphorus/Population). Conservation
+closes (host assert_closure authoritative; ε-helper is a sum-level cross-check, NOT masking — per-leg
+to_bits() paired exact). AC-P1-03 fork NON-VACUOUS + deterministic (512-seed sweep: Mobile 133/Stagnant
+218/Episodic 161, 294 mode-change beats; draw-dominant vigor = documented P1-structure reachability choice,
+honest per D-001). Rational-only physics; NF-7 clean; owned-files-only. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT-1** commit_deferred doc said the erroring entry is "left pending" but it is DROPPED (correct — a
+  non-committable amount must not poison later commits; unreachable from Star). → **FIXED inline** (doc
+  corrected to: offending entry dropped, subsequent entries pending).
+- **NIT-2** cli/run.rs still wires the P0 placeholder engine_set, so `ages run` doesn't yet drive Star/
+  Interior. → **TRACKED for P1 completion**: wire the assembled lower-half engine set into the CLI run path
+  before P1 EXIT (harnesses drive engines directly via step_with, so this only gates the end-to-end `ages
+  run` planetary history). Not a per-engine concern.
+Round outcome: **CLEAN — ACCEPT** → **P1-INTERIOR accepted.** M2 3/10. Cross-tier deferred seam now
+end-to-end. Next: Wave 2 — P1-CLIMATE (Intermediate; Volatile escape terminal, runaway/snowball tip).
+
+## M2 / P1 Wave 2 — P1-CLIMATE (Engine 3, Climate, Intermediate) [highest-risk engine]
+(Recovered: a prior attempt crashed on an infra socket error after only world-side prep; reverted to
+b5daadd, re-dispatched fresh.) Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 444 tests ✓ · climate.rs
+98.7% cov · D-011 fixtures reject · no transcendental · run-twice byte-identical.
+Critic (fresh, EX-CLIM/EX-CONS/EX-SCHED/EX-TEST): ALL high-risk surfaces watertight —
+- Single-writer (D-018) CLEAN: sole production conserved move = paired transfer_arm(Volatile, atm→escape
+  terminal) at line 383; Carbon/Nitrogen READ-ONLY via arms.arms; Energy/AngularMomentum/Phosphorus/
+  Population never written.
+- Volatile closure (AC-P1-01) NON-VACUOUS + host-enforced (registered + in conserved_arm_magnitudes →
+  host assert_closure covers it); 512-seed probe Σ_before==Σ_after bit-exact; closes at n_sub=1 AND 4.
+- Modified 2 world registry tests = legitimate truth-updates (Volatile added to expected order; Population
+  magnitude index shifted with a real VOLATILE_ARM_COUNT assert) — no masking.
+- AC-P1-03 NON-VACUOUS: 512-seed sweep runaway 141 / snowball 221 / temperate 150, mode-tip Beat asserted;
+  pure fn of climate-state + time-addressed forcing draw (deterministic); draw-modulated forcing honestly
+  scoped P1-structure reachability (TideLocked reserved/documented).
+- AC-P1-02a stiff greenhouse REAL+bounded (quadratic vapor term, slope rises with T; x/(x+SCALE) saturation,
+  no exp blow-up; stiff-term test load-bearing). rΔt-ceiling shrink itself harness-verified (out of scope).
+- Determinism CLEAN: integer t^4 OLR + fixed-24-iter bisection inversion; no transcendental/mul_add; distinct
+  frozen tags; defensive Carbon/Nitrogen read (baseline on empty). NF-7/totality clean.
+Findings (no BLOCKER/MAJOR):
+- **MINOR M1** cli `ages run` still wires the placeholder, so binary run-twice doesn't exercise Climate
+  (covered by step_with unit test). → SAME tracked item as Star/Interior NIT-2: wire the real lower-half
+  engine set into cli at P1 completion. (Harnesses drive engines directly via step_with.)
+- **NIT N1** CLIMATE_DOSE coordinate reused for the global forcing draw + cell-0 dose-secondary (correlated
+  but deterministic + documented) — SAME accepted pattern as Star's D-019 DrawAddr-reuse NIT. → deferred polish.
+Round outcome: **CLEAN — ACCEPT** (both items pre-existing tracked patterns) → **P1-CLIMATE accepted.**
+M2 4/10. Next: Wave 2 cont. — P1-GEOLOGY-DEEP (Slow; commits the deep-volatile cross-rate deferred transfer).
+
+## M2 / P1 Wave 2 — P1-GEOLOGY-DEEP (Engine 4 deep, Slow) [AC-MR-0d consumer]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 460 tests ✓ · geology_deep.rs 99.8% cov · D-011 reject ·
+run-twice byte-identical · no transcendental.
+Critic (fresh, EX-GEO/EX-CHEM/EX-CONS/EX-TEST): **AC-MR-0d bit-identity SOUND** — independently probed a
+NON-zero source arm (pre-seeded 987654.321, accrue 1/3+1/7 over 4 sub-steps): the transfer is bit-identical
+REGARDLESS of balance (source/dest land at exact `pre ∓ stored` bits via the one-amount-binding rule); the
+genesis-zero in the unit test only cleans up the subtraction-RECONSTRUCTION check, NOT the transfer — so the
+contract holds beyond genesis-zero. Multi-sub-step (1/4/16) commits the SAME stored scalar verbatim; ledger
+drained (no double-spend). Single-writer CLEAN (production = commit_deferred ONLY; no transfer_arm/accrue
+outside tests; no-accrual firing leaves arms byte-identical). Climate test edit LEGITIMATE (the now-false
+`is_empty()` asserts updated; Climate CODE unchanged; defensive-read/baseline-fallback re-proven via Redox;
+Climate single-writer independently covered). 4 world registry edits LEGITIMATE (truth-updates; the keys test
+TIGHTENED to all 8 entries + exact arm counts). Volatile species 0(Climate)/1(deep) NO alias (distinct Eq
+enum keys → distinct registry/closure). Conservation: Carbon/Nitrogen/deep-Volatile close + Energy/AngMom/
+Volatile(0) still close (full set, no regression). Determinism + NF-7 clean. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT** LIP gate draw + LIP beat-label draw share a DrawAddr but slice DISJOINT bit-ranges (53-bit unit vs
+  bottom 4 bits) — deterministic, no alias; same documented Star-pacemaker pattern. → fine.
+- **NIT (process)** the critic found+removed a leftover untracked `crates/engines/tests/zz_critic_probe.rs`
+  from a PRIOR critic session that broke `clippy --all-targets`. Not in commit 119d10d (verified: git ls-files
+  clean). → cleaned; LEARNINGS L24 added.
+Round outcome: **CLEAN — ACCEPT** → **P1-GEOLOGY-DEEP accepted.** M2 5/10. Next: P1-GEOLOGY-SURFACE
+(Intermediate; weathering + mass-closed C/N/O2 redox loop; ACCRUES the deferred deep commits).
+
+## M2 / P1 Wave 2 — P1-GEOLOGY-SURFACE (Engine 4 surface, Intermediate, ID=5) — ROUND 1: ACCEPT-WITH-MINORS → fix MAJOR
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 476 tests ✓ · geology_surface.rs 99.8% cov · D-011 reject ·
+run-twice byte-identical. Committed green at 1afe859 (critic-pending).
+Critic (fresh, EX-CHEM/EX-GEO/EX-CONS/EX-TEST) verified WATERTIGHT: single-writer per Carbon CELL (deep 0/1
+commit-only; surface 2/3/4; no cross-writer), signed-Redox closure host-enforced + non-vacuous, AC-MR-0d REAL
+cross-rate bit-identical (deep commit-only / surface accrue-only / ledger drains), determinism + rational-only
++ NF-7 clean, the 3 cross-file test edits LEGITIMATE truth-updates. Findings:
+- **MAJOR** AC-P1-02c depletion routing is wired for the WRONG SIGN + its happy-path test is production-
+  unreachable. reduced-crust is documented "reducing (−)" (surface) yet "non-negative magnitude" (state.rs)
+  — CONTRADICTORY. The only production move (reduced-crust→buried-organic) is a pure debit, so from genesis-
+  zero reduced-crust only goes NEGATIVE (never positive). `route_depleted_reduced_crust` uses
+  depletion_plan(|balance|) + transfers FROM reduced-crust → for the reachable negative near-zero regime it
+  moves AWAY from zero (opposite of "retire to 0"). The passing AC-P1-02c test seeds reduced-crust POSITIVE
+  (production-unreachable) ⇒ vacuous-by-reachability. Signed sum/closure always hold (paired) ⇒ NOT a BLOCKER,
+  but the depletion-terminal deliverable is semantically wrong for its own convention + effectively untested
+  against reachable state. → fresh fixer.
+- **MINOR** Phosphorus "available↔buried" maps to SPATIAL cells 0→1 of the per-cell nutrient array (mislabeled
+  as reservoir-type on multi-cell worlds); conserves + single-writer + never-terminal hold; `move_phosphorus`'s
+  `_prev` is dead. → fixer: model available/buried as dedicated arm cells OR document honestly + drop dead param.
+- **NIT** reduced-crust sign-convention doc internally contradictory (root of the MAJOR). → fixer reconciles.
+Round outcome: MAJOR present → fresh fixer + focused re-critic (D-009).
+
+### P1-GEOLOGY-SURFACE — ROUND 2 (MAJOR fix, recovered from stalled fixer): RE-CRITIC ACCEPT (empty ledger)
+The fixer stalled at finalization (L21); work was complete+compiling → orchestrator finalized gates + did the
+residual Phosphorus MINOR cleanup. Re-critic (fresh, focused on the delta 1afe859→8a70e03): EMPTY findings
+ledger. Sign-coherence REAL (probe 40 seeds × 60 ticks: reduced-crust stays >=0, reaches the [0,floor]
+depletion regime; production debit CLAMPED at 0; state.rs + surface docs AGREE). AC-P1-02c routing correct +
+NON-VACUOUS (depletion_plan on the raw non-negative balance lands at exactly 0, credits redox-ESCAPE,
+oxidized-mineral UNCHANGED, signed sum preserved, step-floor, Diagnostic; MUTATION tests confirm the test
+FAILS on wrong-destination / reversed-direction / non-zero-landing). NO regression (full set closes; AC-MR-0d
+bit-identical; single-writer; byte-determinism). Phosphorus _prev removed + honest spatial-proxy doc. Hygiene
+clean; geology_surface.rs 99.8% cov. Round outcome: **CLEAN — ACCEPT** → **P1-GEOLOGY-SURFACE accepted.**
+M2 6/10. Wave 2 complete (Climate + Geology deep+surface). Next: P1-LIFE (last lower-half engine, Fast).
+
+## M2 / P1 Wave 3 — P1-LIFE (Engine 5 / register ID=6, Fast) — ROUND 1: REJECT (D-011 BLOCKER)
+Orchestrator independent assessment (pre-critic): the engine itself is strong (Population-only moves via
+paired transfer_population, accumulate-based cohort, endogenous boom-bust, AC-P1-02b mortality Flux,
+gates report green) BUT it re-opened a D-011/AC-P0-06 hole:
+- **B1 [BLOCKER]** `WorldState::seed_lineage_population(&mut self, cell, slot, value) -> bool` is an UNGATED
+  `pub fn` doing `arena.set(slot, Stock::genesis(value))` — an OFF-BOOK Population mutator (no pairing, no
+  transfer, callable mid-run by ANY &mut WorldState holder incl. an engine's advance). Re-opens the exact
+  hole the 3-round D-011 saga + D-010 closed; existing trybuild fixtures don't catch it (they test
+  field-assign, not this method). Production Life only uses it in #[cfg(test)] (all 4 calls > line 617);
+  production advance() is conservation-clean (transfer_population only). → fix = D-010 pattern: gate behind
+  `testonly` feature, ages-engines enables it as a DEV-dep only, verify cli has no testonly, add a
+  compile-fail fixture. Fresh fixer (D-009).
+- **ITEM 2 [to assess]** AC-P1-04 boom-bust is demonstrated with Life ALONE, not the full set, because the
+  catastrophe engines (Climate forcing-swing, Geology-deep LIP, Interior episodic-flip) tip catastrophe_open
+  on EVERY seed in a multi-step run (20000-seed scan) → no quiescent catastrophe-free world is reachable with
+  the full set. Life-alone is a defensible endogeneity proof, but "no quiescent seed reachable" is a
+  CROSS-ENGINE provisional-threshold concern that also threatens the harness wave (AC-P1-01/MR-01 need
+  quiescent spans). Not the Life fixer's to tune (it doesn't own those engines) → TRACK for the harness wave
+  / a threshold-calibration decision; re-critic to confirm the Life-alone AC-P1-04 proof is sound + honestly scoped.
+Committed Life as a flagged WIP checkpoint (unmerged branch) for durability; B1 fix + re-critic next.
+
+## M2 / P1 Wave 3 — P1-LIFE: ROUND 2 (full critic of engine + D-011 fix): ACCEPT-WITH-MINORS → engine ACCEPTED, AC-P1-02b reassigned
+Full critic (fresh, after the orchestrator-caught D-011 BLOCKER was gated): independently RE-VERIFIED all
+substantive properties — D-020 single-writer (Population-only; C/R/P byte-identical with vs without Life),
+D-011 gating WATERTIGHT (seeder absent from default surface, both cargo tree checks EMPTY, fixture-proven, no
+other off-book route), Population closure non-vacuous (host assert_closure, n_sub=4, never negative),
+AC-P1-04 endogenous boom-bust (16/16 seeds non-monotonic, deterministic, catastrophe-free), AC-MR-00/0a
+accumulate-not-Euler, determinism + byte-identity. Findings:
+- **MAJOR** AC-P1-02b OVER-CLAIMED: the over-mortality branch is dead code (accumulate-decay is always > 0 so
+  deaths < standing always), `mortality_flux` is built then DISCARDED (`let _`), and the FROZEN Engine::advance
+  has NO Flux out-channel + plan_step's proposed_fluxes is EMPTY — so NO engine flux reaches the scheduler
+  shrink ANYWHERE (a SUBSTRATE gap, also blocking Climate's AC-P1-02a). Net non-negativity IS safe (pre-clamp),
+  but "forces the step-shrink" is unwired. → ORCHESTRATOR RESOLUTION (honest down-scope + substrate task,
+  grounded in the critic finding + spec): (1) corrected life.rs AC-P1-02b prose + test to honest "readiness;
+  the shrink wire is deferred (D-021); non-negativity via pre-clamp is the real guarantee"; renamed the test
+  `..._mortality_flux_well_formed_readiness` (proves the Flux is well-formed/admissible-resolvable in
+  ISOLATION, NOT an end-to-end shrink); (2) removed AC-P1-02 from P1-LIFE's claimed ACs; (3) added
+  **P1-FLUX-CHANNEL** (D-021) — the engine→scheduler proposed-flux out-channel that realizes + harness-verifies
+  AC-P1-02a/b. Life engine logic UNCHANGED (verified correct); AC-P1-02b's real realization gets full
+  implementer→critic at P1-FLUX-CHANNEL.
+- **MINOR** AC-P1-04 full-set quiescent span unreachable (catastrophe engines tip every seed) — Life-alone is a
+  SOUND/stronger endogeneity proof; honestly tracked (ITEM 2, cross-engine threshold-calibration for the harness wave).
+- **NIT** the default-surface absence-proof runs only under `cargo test -p ages-world` (resolver-v2 unifies the
+  dev-dep testonly onto the workspace test build); the cargo-tree D-010 check is the real guarantee. → CI must
+  run the per-crate test (already added a conserve testonly CI step at P0; add ages-world too at P1 completion).
+Round outcome: engine **ACCEPTED** (AC-P1-01/04/05); AC-P1-02b → P1-FLUX-CHANNEL (D-021). M2 7/11.
+### Wave 3 done: all 6 lower-half engines (Star/Interior/Climate/Geology-deep/Geology-surface/Life) accepted.
+Next: P1-FLUX-CHANNEL (D-021 substrate, realizes AC-P1-02a/b shrink) → harness wave (MR/RANGE-CONSERVE + ITEM-2
+threshold tuning so quiescent spans are reachable) → FEASIBILITY-SEED → P1 completion gates → PR+merge.
+
+## M2 / P1 Wave 3.5 — P1-FLUX-CHANNEL (D-021, AC-P1-02a/b) — ROUND 1: ACCEPT-WITH-MINORS → fix MAJOR
+Gates: build/clippy/fmt clean · 490 tests · AC-P1-02a/b/c pass · D-011 reject · cli byte-identical. Committed
+green at c250476 (critic-pending).
+Critic verified WATERTIGHT: flux-collection determinism (ascending-ID Vec, no HashMap, byte-identical
+re-collection), additive default-empty trait (only Climate/Life override; 4 engines + P0 unchanged),
+single-writer preserved (propose_fluxes moves nothing; Climate growth-arm is a pure ceiling label),
+**proposed-rate == realized-rate** (both route through cohort_state_at+integrate_cohort; diff ~1e-14 FP),
+AC-P1-02a non-vacuous (hot shrinks, cold + tiny-rate don't). Findings:
+- **MAJOR** Life `worst_mortality` ranks cells by `rate·standing` (EXPOSURE) but the positivity ceiling binds
+  on the cell with smallest `standing/rate` (soonest dt-to-negative) — OPPOSITE weighting. Probe (2-cell:
+  std 1000/rate-moderate vs std 0.05/rate-high): it reports the std-1000 cell (admissible at base → NO shrink)
+  while the std-0.05 cell's summed mortality vastly exceeds its stock → AC-P1-02b shrink MISSED for the actual
+  offending cohort in a heterogeneous world. Population non-negativity NEVER violated (accumulate decay +
+  pre-clamp) + channel not yet run-loop-wired ⇒ MAJOR not BLOCKER, but it's the wrong invariant in the helper
+  the harness wave consumes; the uniform-cell test can't catch it. → fresh fixer: rank by smallest
+  `standing/rate` (the binding cell) OR report per-cell fluxes; add a heterogeneous-world test.
+- **MINOR** over-mortality Diagnostic branch effectively dead (accumulate decay always < standing). Honestly
+  documented. → fixer: remove or keep clearly documented.
+- **NIT** Climate growth `Flux::growth(arm, r, r)` sets the additive `rate` = r as a non-physical placeholder
+  (only relative_rate is consumed). → fixer: set additive rate 0.0 for clarity.
+Round outcome: MAJOR present → fresh fixer + focused re-critic (D-009).
+
+## M2 / P1 Wave 3.5 — P1-FLUX-CHANNEL: ROUND 2 (MAJOR fix re-critic): ACCEPT (clean)
+Re-critic (fresh, focused on 0029b21 vs c250476): binding-cell key CORRECT (smallest standing/rate via sound
+cross-multiplication — overflow→inf comparisons total, no div/NaN/panic; only finite-positive cells enter);
+the heterogeneous test is NON-VACUOUS + distinguishing (asserts the binding cohort != the max-exposure cohort,
+the OLD key's flux IS admissible at base → would NOT shrink, the fixed channel shrinks dt<base, Population >=0);
+proposed==realized rate PRESERVED (dt-independent rate, same integrate_cohort); dead Diagnostic cleanly+honestly
+removed; Climate Flux::growth(arm,0.0,r) correct (only relative_rate feeds the rDt ceiling). No regression
+(491 tests, all closures, AC-P1-02a/c, determinism, cli byte-identical). NIT: 2 defensive guard lines uncovered
+(non-blocking, file 98%). Round outcome: **CLEAN — ACCEPT** → **P1-FLUX-CHANNEL accepted.** M2 8/12.
+AC-P1-02 (a/b/c) admissibility-shrink genuinely realized across engines. Next: P1-QUIESCENCE-TUNE (D-022, ITEM 2),
+then the harness wave (MR + RANGE-CONSERVE + FEASIBILITY-SEED) → completion gates → PR+merge.
+
+## M2 / P1 — P1-QUIESCENCE-TUNE (D-022/ITEM2): ACCEPT (empty ledger)
+Critic: threshold-ONLY confirmed (6 const values; life.rs 100% test-only; catastrophe-trip CONDITION shapes
+untouched). Both regimes reachable + NON-VACUOUS two-sided (re-flood probe → quiescent test FAILS; zeroed probe
+→ reachability test FAILS; 38% quiescent w/ 3.8x margin over the 10% floor). Catastrophes still draw-gated
+(rarer not zeroed). Runaway-on-greenhouse-world ACCEPTABLE for AC-P1-03 (hand-picked SEED, not world-constrained;
+RUNAWAY_TEMP 3.0→2.2 keeps band edges sensible; standard-world gain = P5). No regression (492 tests; closures/
+determinism/single-writer/D-011; constants_content_fp UNCHANGED — table untouched). **CLEAN — ACCEPT.** M2 9/12.
+Quiescent spans now reachable → harness wave (MR ∥ RANGE-CONSERVE ∥ FEASIBILITY-SEED) unblocked.
+
+## M2 / P1 — Harness wave + P1-EXIT completion gates (M2 12/12)
+Fresh-eyes critics (implementer ≠ critic) on the Wave-4 harness tasks + NIT-2 CLI wiring:
+- **P1-MR-HARNESS** → VERDICT NIT (resolved inline): 8 AC-MR arms (00/0a/0b/0c/0d/0e/0f/01) driving the REAL
+  full_life_set via step_with + closed-form substrate. AC-MR-0d surface→deep commit BIT-IDENTICAL (to_bits)
+  to the fine accumulator (D-011/D-019 verbatim, no recompute) — load-bearing, critic-verified. Every arm
+  non-vacuous (Euler/naive-cancellation/injected-false-negative/naive-parallel-fold discriminators, all
+  exceeding floored tol by orders of magnitude). AC-MR-0f synthetic oscillator; full-Life attractor DEFERRED
+  to P5 (D-001/D-006). Inline fixes: epsilon_tolerance-derived bound (was one hand-rolled tol); dropped unused
+  ages-conserve dev-dep. 22 tests, determinism stable ×3. Commit 228610b.
+- **P1-RANGE-CONSERVE** → VERDICT ACCEPT (NIT-only, inline): AC-P1-01..05 over the REAL full_life_set.
+  Key call — the coarse==fine narrowing (cohort-path → conserved-invariant SUMS) is a CORRECT honest reading,
+  NOT a weakening: the D-022 hand-seed span is classifier-ACTIVE (activity saturates ≈1.0), so per AC-MR-01
+  "active span: policy refuses coarse"; conserved sums ARE n_sub-invariant (NF-2) and close at every
+  resolution. D-010 testonly invariant holds (ages-cli testonly = empty). 02b binding-cell ranking +
+  02c sign-coherent ESCAPE routing verified NON-regressed. 13+4 tests. Commit 0ab2233.
+- **P1-FEASIBILITY-SEED** → orchestrator-verified (doc-only §5 DoF/constraint ledger seed; AC-P1-06 honestly
+  DEFERRED to M3). Commit 6ff5ce9.
+- **NIT-2 (wire real lower-half set into `ages run`)** → fresh critic VERDICT ACCEPT: kernel() drives
+  full_life_set; run-twice BYTE-IDENTITY holds (real binary sha + AC-P0-01); render-class "dead" GENUINELY
+  true (production genesis world has no testonly biosphere → biomass 0 → no biospheric epoch → classifier
+  Dead), not masked; RenderState::default() kept (P4 enrichment deferred D-024); D-010 intact; scope =
+  crates/cli/src only. Commit 1e52188.
+
+P1-EXIT quality gates (orchestrator-run, mirroring CI):
+- cargo build/clippy -D warnings/fmt --check/test --workspace: ALL GREEN (zero failures, 42 test-result-ok).
+- Coverage (cargo llvm-cov, kernel crates): **97.97% lines / 98.30% regions** (≥90% floor). conserve 98–100%,
+  numerics 99–100%, every engine 97–99%.
+- Mutation (cargo mutants, conserve+numerics core): **322 mutants → 189 caught / 40 missed / 92 unviable /
+  1 timeout ≈ 82% caught** (≥80% floor, D-005). The 2 conserve misses are BENIGN/equivalent — closure.rs
+  i128_diff_as_f64 only formats a *failed*-closure diagnostic residual (verdict is exact integer equality),
+  and reservoir.rs is_terminal has ZERO production consumers (forward-looking predicate; sole caller is a
+  test). numerics misses are P0-frozen internal-bit equivalent-ish (RNG finalize mixing, bisection internals,
+  quantile) where determinism tests pin reproducibility not exact internal bit values. TRACKED hardening:
+  golden internal-bit vectors for rng/reduce/quantile + a non-terminal is_terminal assertion — non-blocking,
+  to land when those predicates gain production consumers (L23: no churn of accepted determinism crates now).
+- CODEMAP refreshed to P1 (commit 326c1cd).
+
+## P1 EXIT — independent milestone audit: GO (mergeable)
+Fresh-eyes auditor (did not build any P1 code) independently re-ran gates and verified the deliverable:
+cargo build/clippy -D warnings/fmt --check/test --workspace = **517 passed / 0 failed**; D-010 testonly leak
+EMPTY; trybuild off-book (conserve 4/4 + world population/reservoir fixtures) fail-to-compile correctly; CLI
+`ages run`/`reproduce`/`render` work end-to-end, run-twice byte-identical. Per-AC table confirmed every claimed
+AC-P1-01..05 + AC-MR-00..0e/0f/01 is met by a real non-vacuous test driving the real engines where required;
+all 12 M2 tasks done-with-acceptance; honest-scope deferrals (AC-P1-06→M3, thermal split→P4, AC-MR-0f→P5,
+coarse==fine narrowing) recorded and NOT falsely claimed; scope = engines 1–6 only (no 7–12, no P4/P5 smuggling).
+Findings: one MINOR (bookkeeping — flip M2 milestone status to done; done at merge) + one observation (no
+premature EXIT line — correct). **VERDICT: GO — P1 complete-and-verified, may merge to main.** → proceeding to
+P1 PR + merge (D-013), then PAUSE (D-023).

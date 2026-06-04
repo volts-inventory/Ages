@@ -115,6 +115,152 @@ pub fn plan_step_with_boundary(
     }
 }
 
+/// The step-size policy WITH engine-proposed fluxes fed in from the host (D-021, AC-P1-02a/b).
+///
+/// This is the realized engine→scheduler proposed-flux out-channel: the host collects every
+/// registered engine's proposed [`Flux`]es ([`ages_engine::EngineSet::proposed_fluxes`]) in canonical
+/// ascending-`ID` order and the committed balances the positivity probe reads, then calls this. The
+/// SAME `shrink_dt`/`admissibility_ceiling` machinery [`plan_step`] uses runs against the REAL fluxes:
+///
+/// - a stiff multiplicative growth term (Climate's greenhouse feedback) whose realized `r·dt` would
+///   exceed [`R_DT_CEILING`] shrinks the step so it stays below the ceiling (AC-P1-02a);
+/// - an integrated outflow (Life's mortality) that would drive a Population arm below `0` shrinks the
+///   step so the projected balance stays non-negative (AC-P1-02b).
+///
+/// `arm_balances[i]` is the committed balance the probe reads for a flux whose `arm.index == i` (the
+/// positivity check projects `arm_balances[idx] + rate·dt >= 0`); the host builds it from the
+/// committed `prev` (e.g. the standing Population stock for Life's mortality arm). `plan_step` (no
+/// fluxes) stays the back-compat path for callers that pass none.
+///
+/// Pure / read-only / deterministic: a fixed flux order + a pure shrink ⇒ byte-identical run-to-run
+/// (AC-P1-05).
+#[must_use]
+pub fn plan_step_with_fluxes(
+    prev: &WorldState,
+    epoch: EpochClass,
+    fluxes: &[Flux],
+    arm_balances: &[f64],
+    c: &ConstantsTable,
+) -> Schedule {
+    let n_sub = c.n_sub[epoch.index()];
+    let coupling = coupling_pairs(prev);
+    let dt_macro = shrink_dt(DT_MACRO_BASE, arm_balances, fluxes, &coupling, None, c);
+    Schedule {
+        dt_macro,
+        n_sub,
+        epoch,
+    }
+}
+
+/// One imminent boundary the step policy must consider (D-017, AC-P1-02d). A `(kind, cell, civ)`-
+/// tagged tipping/depletion threshold lying `dt_to_boundary` sim-time ahead of the committed state.
+///
+/// When SEVERAL boundaries fall within (or closer than one step-floor of) the candidate step, the
+/// step lands on the EARLIEST and the host processes all the enclosed boundary actions AT that single
+/// landed boundary, in the **canonical order `(kind, cell, civ)`** ([`canonical_boundary_order`]),
+/// emitting a [`ages_world::Diagnostic`] — never a sub-floor step nor an interior enclosure.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct BoundaryRequest {
+    /// Sim-time distance from the committed state to this boundary (`> 0` to be considered).
+    pub dt_to_boundary: f64,
+    /// The boundary/arm KIND (the primary canonical-ordering key — e.g. an arm-kind discriminant).
+    pub kind: u16,
+    /// The cell index the boundary is at (the secondary canonical-ordering key).
+    pub cell: u32,
+    /// The civ index the boundary is at (the tertiary canonical-ordering key).
+    pub civ: u16,
+}
+
+/// The step-size policy WITH MULTIPLE imminent boundaries (D-017, AC-P1-02d). Generalizes
+/// [`plan_step_with_boundary`]: the step is shrunk to land on the EARLIEST in-range boundary (the
+/// minimum positive `dt_to_boundary`), in parallel with every other ceiling, floored at
+/// `step_floor`. Boundaries that are non-finite or non-positive are ignored (total).
+///
+/// The host then processes the enclosed boundary actions at the single landed edge in
+/// [`canonical_boundary_order`] and emits a [`ages_world::Diagnostic`] (the seam below). This is the
+/// multi-arm floor-conflict determinism guarantee P1-RANGE-CONSERVE verifies for AC-P1-02d; it does
+/// NOT regress [`plan_step`] / [`plan_step_with_boundary`] (those remain the no-/single-boundary cases).
+#[must_use]
+pub fn plan_step_with_boundaries(
+    prev: &WorldState,
+    epoch: EpochClass,
+    boundaries: &[BoundaryRequest],
+    c: &ConstantsTable,
+) -> Schedule {
+    let n_sub = c.n_sub[epoch.index()];
+    let fluxes = proposed_fluxes(prev);
+    let arms = committed_arms(prev);
+    let coupling = coupling_pairs(prev);
+    // The earliest in-range boundary is the binding one (the step lands ON it; the rest are processed
+    // at that same landed edge by the host in canonical order). A non-finite/non-positive distance is
+    // not a constraint.
+    let earliest = earliest_boundary_dt(boundaries);
+    let dt_macro = shrink_dt(DT_MACRO_BASE, &arms, &fluxes, &coupling, earliest, c);
+    Schedule {
+        dt_macro,
+        n_sub,
+        epoch,
+    }
+}
+
+/// The minimum positive, finite `dt_to_boundary` over the requests, or `None` if none is in range.
+#[must_use]
+fn earliest_boundary_dt(boundaries: &[BoundaryRequest]) -> Option<f64> {
+    boundaries
+        .iter()
+        .filter(|b| b.dt_to_boundary.is_finite() && b.dt_to_boundary > 0.0)
+        .map(|b| b.dt_to_boundary)
+        .fold(None, |acc, d| Some(acc.map_or(d, |a: f64| a.min(d))))
+}
+
+/// The CANONICAL floor-conflict processing order (D-017, AC-P1-02d): sort the boundary requests by
+/// `(kind, cell, civ)` — arm kind first, then cell index, then civ index — with the `dt_to_boundary`
+/// as the final tiebreak (by bit pattern) so the order is TOTAL and deterministic regardless of the
+/// requests' input order. The host processes the enclosed boundary actions in this order at the
+/// single landed edge, so a multi-arm step-floor conflict resolves identically on every run.
+///
+/// Pure / total: returns a fresh sorted `Vec` (does not mutate the input); a stable total key (no
+/// float comparison in the primary keys, the `dt` tiebreak compares `to_bits`), so no NaN-ordering
+/// hazard.
+#[must_use]
+pub fn canonical_boundary_order(boundaries: &[BoundaryRequest]) -> Vec<BoundaryRequest> {
+    let mut sorted = boundaries.to_vec();
+    sorted.sort_by(|a, b| {
+        (a.kind, a.cell, a.civ, a.dt_to_boundary.to_bits()).cmp(&(
+            b.kind,
+            b.cell,
+            b.civ,
+            b.dt_to_boundary.to_bits(),
+        ))
+    });
+    sorted
+}
+
+/// The host's floor-conflict DIAGNOSTIC (D-017, AC-P1-02d): the [`ages_world::Diagnostic`] emitted
+/// when multiple boundary actions are processed at one landed step-floor edge. The code is a frozen
+/// provisional constant ([`FLOOR_CONFLICT_DIAGNOSTIC_CODE`]); the host emits exactly one per landed
+/// multi-boundary edge. This is the testable emission seam (the real engine-host wires it into its
+/// event stream in P1-RANGE-CONSERVE).
+#[must_use]
+pub fn floor_conflict_diagnostic(boundaries: &[BoundaryRequest]) -> Option<ages_world::Diagnostic> {
+    // Only a genuine CONFLICT (≥ 2 in-range boundaries landing together) emits the diagnostic.
+    let in_range = boundaries
+        .iter()
+        .filter(|b| b.dt_to_boundary.is_finite() && b.dt_to_boundary > 0.0)
+        .count();
+    if in_range >= 2 {
+        Some(ages_world::Diagnostic {
+            code: FLOOR_CONFLICT_DIAGNOSTIC_CODE,
+        })
+    } else {
+        None
+    }
+}
+
+/// The PROVISIONAL diagnostic code for a multi-arm floor-conflict landing (D-017, AC-P1-02d). A
+/// versioned module constant (like the other policy constants) until a future constants-schema field.
+pub const FLOOR_CONFLICT_DIAGNOSTIC_CODE: u16 = 1;
+
 /// Shrink a candidate `dt` to the minimum that satisfies every ceiling, floored at `step_floor`.
 ///
 /// Each ceiling produces a maximum admissible `dt`; the result is the smallest of them, clamped to
@@ -454,6 +600,114 @@ mod tests {
         let sched = plan_step_with_boundary(&prev, EpochClass::CatastropheActive, Some(0.05), &c);
         assert_eq!(sched.dt_macro, 0.05);
         assert_eq!(sched.n_sub, c.n_sub[EpochClass::CatastropheActive.index()]);
+    }
+
+    // --- D-017: multi-boundary floor-conflict ordering (AC-P1-02d seam). ---
+
+    fn boundary(dt: f64, kind: u16, cell: u32, civ: u16) -> BoundaryRequest {
+        BoundaryRequest {
+            dt_to_boundary: dt,
+            kind,
+            cell,
+            civ,
+        }
+    }
+
+    #[test]
+    fn plan_step_with_boundaries_lands_on_the_earliest() {
+        // D-017: with several imminent boundaries the step lands on the EARLIEST (min positive dt).
+        let c = consts();
+        let prev = WorldState::with_dims(4, 0);
+        let bs = [
+            boundary(0.30, 2, 1, 0),
+            boundary(0.05, 1, 0, 0), // earliest
+            boundary(0.20, 0, 3, 1),
+        ];
+        let sched = plan_step_with_boundaries(&prev, EpochClass::CatastropheActive, &bs, &c);
+        assert_eq!(sched.dt_macro, 0.05, "lands on the earliest boundary");
+        assert_eq!(sched.n_sub, c.n_sub[EpochClass::CatastropheActive.index()]);
+    }
+
+    #[test]
+    fn plan_step_with_boundaries_ignores_non_positive_and_floors() {
+        // Non-finite / non-positive distances are not constraints; no in-range boundary => base step.
+        let c = consts();
+        let prev = WorldState::with_dims(4, 0);
+        let none_in_range = [boundary(f64::NAN, 0, 0, 0), boundary(-1.0, 1, 0, 0)];
+        let sched =
+            plan_step_with_boundaries(&prev, EpochClass::BiosphericQuiescent, &none_in_range, &c);
+        assert_eq!(sched.dt_macro, DT_MACRO_BASE);
+        // Empty boundary set behaves exactly like plan_step (no regression).
+        let sched_empty =
+            plan_step_with_boundaries(&prev, EpochClass::BiosphericQuiescent, &[], &c);
+        assert_eq!(
+            sched_empty,
+            plan_step(&prev, EpochClass::BiosphericQuiescent, &c)
+        );
+    }
+
+    #[test]
+    fn canonical_boundary_order_is_kind_then_cell_then_civ() {
+        // D-017 / AC-P1-02d: the canonical floor-conflict order is (kind, cell, civ). The same set in
+        // ANY input order sorts to the same deterministic sequence.
+        let unsorted = [
+            boundary(0.1, 2, 0, 0),
+            boundary(0.1, 1, 5, 1),
+            boundary(0.1, 1, 5, 0),
+            boundary(0.1, 1, 2, 9),
+            boundary(0.1, 0, 9, 9),
+        ];
+        let order: Vec<(u16, u32, u16)> = canonical_boundary_order(&unsorted)
+            .iter()
+            .map(|b| (b.kind, b.cell, b.civ))
+            .collect();
+        assert_eq!(
+            order,
+            vec![(0, 9, 9), (1, 2, 9), (1, 5, 0), (1, 5, 1), (2, 0, 0)],
+            "sorted by kind, then cell, then civ"
+        );
+        // Order-independent: a shuffled input yields the SAME canonical order.
+        let shuffled = [
+            unsorted[3],
+            unsorted[0],
+            unsorted[4],
+            unsorted[2],
+            unsorted[1],
+        ];
+        assert_eq!(
+            canonical_boundary_order(&unsorted),
+            canonical_boundary_order(&shuffled),
+            "canonical order is independent of input order"
+        );
+    }
+
+    #[test]
+    fn floor_conflict_diagnostic_only_on_a_genuine_conflict() {
+        // The Diagnostic is emitted only when >= 2 in-range boundaries land together (a real
+        // conflict); a single boundary (the plain plan_step_with_boundary case) emits none.
+        let two = [boundary(0.1, 0, 0, 0), boundary(0.2, 1, 0, 0)];
+        assert_eq!(
+            floor_conflict_diagnostic(&two),
+            Some(ages_world::Diagnostic {
+                code: FLOOR_CONFLICT_DIAGNOSTIC_CODE
+            })
+        );
+        let one = [boundary(0.1, 0, 0, 0)];
+        assert_eq!(floor_conflict_diagnostic(&one), None);
+        // Out-of-range boundaries do not count toward a conflict.
+        let one_in_range = [boundary(0.1, 0, 0, 0), boundary(-1.0, 1, 0, 0)];
+        assert_eq!(floor_conflict_diagnostic(&one_in_range), None);
+    }
+
+    #[test]
+    fn plan_step_with_boundaries_matches_single_boundary_form_for_one() {
+        // No regression: a single in-range boundary lands identically to plan_step_with_boundary.
+        let c = consts();
+        let prev = WorldState::with_dims(4, 0);
+        let one = [boundary(0.07, 3, 2, 0)];
+        let multi = plan_step_with_boundaries(&prev, EpochClass::CatastropheActive, &one, &c);
+        let single = plan_step_with_boundary(&prev, EpochClass::CatastropheActive, Some(0.07), &c);
+        assert_eq!(multi, single);
     }
 
     #[test]

@@ -148,3 +148,209 @@ boundaries (it overrides the session default of "no PR unless asked"). A phase i
 milestone-completion gates pass (all tasks accepted, mutation/coverage bars met, runtime smoke green,
 audit loop clean) — never merge a phase that has not passed its gates (D-001 honest scope). After merge,
 continue the next phase on the same (or a fresh per-phase) branch.
+
+## D-014 — `Engine::advance` gains `&StepCtx` (time-addressed draws) — P1 substrate amendment (plan-approved)
+**Q:** P0's frozen `advance(&self, prev, next, arms, sched, evs)` passes no tick/sub-step, so the placeholder
+HOLDS the seed and pins `macro_tick=0` — real engines can't make distinct time-addressed draws.
+**R:** Amend the frozen `Engine::advance` to receive `&StepCtx { seed, draw_schema_version, macro_tick,
+sub_step_coord, dt }` (the per-firing coordinate). `Schedule` is unchanged. The host (`step_with`) builds
+`StepCtx` per tier-firing from the Header + the macro/sub-step it is driving. **StepCtx does NOT carry an
+absolute `t`** (OQ-P1-A resolved): engines derive elapsed time from `macro_tick × dt` locally — a carried
+`t += dt` accumulator would be order-sensitive/drifting, a determinism hazard. `StepCtx.sub_step_coord`
+references `ages_numerics::SLOW_TIER_SENTINEL` (single source of truth). Single-owner change in
+P1-SUBSTRATE-AMEND; ripples to `step`/`step_with`/`EngineSet`/the placeholder + tests (acknowledged, scoped
+to that task). Genuinely necessary (plan-critic confirmed) — not a discretionary break of the §3.7 freeze.
+
+## D-015 — `Reservoirs` → per-invariant registry; host runs `assert_closure` per invariant (P1)
+**Q:** P0 wired the conserved handle + closure check to the single nutrient/Phosphorus arm; AC-P1-01 needs
+EVERY invariant to close at all step sizes.
+**R:** Generalize `Reservoirs` to a per-invariant registry exposing `transfer_arm(inv, from, to, amount)`
+**layered on the REAL `Reservoirs::transfer_cells`** (NOT the stale §3.3 ArmId-handle form — see M1 below);
+the host runs `assert_closure` per registered invariant after the committed transition. **D-011 + AC-P0-06
+preserved**: reservoir arrays stay PRIVATE with a PRIVATE ctor and paired-`transfer`-only mutation; the
+registry is a typed view, not a new off-book route (plan-critic confirmed no re-opening). Cross-tier shared
+arms are fine-tier-owned (accrue over N_sub) with the slow tier committing the deferred paired transfer.
+
+## D-016 — committed `activity`/`catastrophe_open`/`tectonic_mode`/`climate_mode` SoA fields (P1)
+**R:** Add these committed render-determining fields to `WorldState`; un-stub `committed_aggregates` (P0
+hardcodes activity=0.0/catastrophe_open=false). **GENESIS-defaulted in `with_dims`** (activity=0.0,
+catastrophe_open=false, modes=baseline) so accepted P0 schedule/classify tests stay byte-identical (AC-P0-03
+reproducibility preserved — plan-critic verified). Feeds AC-P1-03/04 + the deferred pre-shrink band (D-012).
+
+## D-017 — `plan_step_with_boundaries` + canonical floor-conflict event ordering (P1, AC-P1-02d)
+**R:** Extend the step policy to accept multiple imminent boundaries; at the step-floor the host emits the
+declared depletion/boundary actions in a CANONICAL order (by arm kind, then cell, then civ) + a `Diagnostic`,
+so a multi-arm floor conflict is deterministic (AC-P1-02d). Builds on the existing `admissible`/`depletion_plan`.
+
+## D-018 — arm-ownership map frozen (single-writer); Geology dual-tier = TWO engine IDs; no new conservation primitive (P1)
+**R:** (1) NO new `Invariant` variant or conservation primitive — every P1 arm maps to an existing variant;
+`accumulate`/`admissible`/`depletion_plan`/coupling-CFL all exist; P1 only populates SoA arrays + registers
+arms. (2) The per-engine arm-ownership map is FROZEN with a **single writer per arm** (AC-P0-06): Star seeds
+genesis Energy but **Interior is the sole mover of the radiogenic-Energy arm**; Climate owns Volatile-escape;
+Geology owns Carbon/Nitrogen/Redox/Phosphorus loop; Life owns Population (sole death sink). (3) **OQ-P1-B
+resolved (CORRECTING the architect's draft "no contract change"):** the dual-tier Geology is **TWO distinct
+`Engine` impls with TWO distinct engine IDs** (deep=Slow, surface=Intermediate) — the frozen `Engine` trait
+has one `const ID`+`const RATE` and `EngineSet::register` rejects duplicate IDs, so one conceptual engine
+cannot fire at two tiers under one impl. We do NOT amend `register` (that re-opens the registration-order
+determinism footgun L21/the unique-ID guard); the 1..=12 budget has room. A shared logical geo-number may be
+recorded in the keyframe for narrative cohesion only.
+
+## D-019 — Deferred-commit ledger must persist in committed WorldState (cross-firing) — P1 (from P1-STAR critic)
+**Q:** Wave-0's deferred-commit mechanism (`accrue_deferred`/`commit_deferred`) stores the accrual in the
+SCOPE-LOCAL `Reservoirs`, which is dropped at the end of each tier firing's `with_reservoirs` scope. But the
+staging engine (Star, Slow) and the committing engine (Interior, Slow) fire in SEPARATE `with_reservoirs`
+scopes, so a staged amount does NOT survive between them — the AC-MR-0d cross-rate seam is not end-to-end.
+**R:** The deferred ledger must PERSIST beyond a single `with_reservoirs` scope: move it into committed
+`WorldState` (a private, transfer-mediated deferred ledger) so it survives across a macro-step's tier
+firings — accrued by the staging engine, committed by the consuming engine with the stored `f64` transferred
+VERBATIM (one binding both legs → bit-identical, AC-MR-0d). Resolved in **P1-INTERIOR** (the first consumer),
+a single-owner substrate touch (`crates/world` + the `crates/engine` host's per-firing plumbing). P1-STAR is
+correct as-is (it STAGES per D-018; the seam not yet being end-to-end is a substrate gap, not a Star defect).
+NIT (P1-STAR, non-blocking, deferred): Star reuses the companion `DrawAddr` for both the tidal `draw_unit`
+and the beat-label `draw_u64` (deterministic, different extraction fns — harmless); a distinct beat purpose
+tag is a future polish.
+
+## D-020 — Biological-vs-abiotic flux ownership across Geology-surface (Engine 4/ID 5) and Life (Engine 5/ID 6); Life's register ID — decision-agent (pre-P1-LIFE)
+**Q:** ARCHITECTURE §4.2 double-lists the BIOLOGICAL Carbon/Redox/Phosphorus coupling on BOTH the ACCEPTED
+Geology-surface engine (Intermediate, register ID 5) AND the not-yet-built Life engine (Fast). Geology-surface
+ALREADY moves — accepted, tested, closing — the biological Carbon loop (`ATM_CO2↔BIOMASS` photosynthesis,
+`BIOMASS→ATM_CO2` respiration, `BIOMASS→BURIED_ORGANIC` burial), the biogenic Redox-O2 production
+(`REDUCED_GAS→ATM_O2`) + the burial reducing shadow (`REDUCED_CRUST→BURIED_ORGANIC`), and the surface
+Phosphorus `available↔buried` move. §4.2 ALSO says "Engine 5 Life MOVES … Carbon (biomass↔organic), Redox
+(biogenic O2), Phosphorus (nutrient uptake)" + the Population reservoir. Naïvely building Life as-written would
+either DOUBLE-COUNT the biological loop (photosynthesis applied twice — physically wrong) or create a SECOND
+WRITER on the biomass/redox/phosphorus cells (violates D-018 single-writer-per-arm). Each conserved biological
+flux must be applied EXACTLY ONCE. Separately: Life's draft `const ID = 5` COLLIDES with the accepted
+Geology-surface register ID 5 (the dual-tier Geology consumed register slot 5 — D-018), which
+`EngineSet::register` rejects.
+
+**R (Option B — surface KEEPS the biological loop; Life moves ONLY Population + produces the demographic
+DRIVERS; NO surface re-open):**
+
+1. **Flux ownership (single-writer-per-cell — D-018 preserved). Ownership table:**
+
+   | Flux (conserved) | Cells | Owning engine | Tier |
+   |---|---|---|---|
+   | Photosynthesis Carbon drawdown | `Carbon: ATM_CO2 → BIOMASS` | **Geology-surface** (ID 5) | Intermediate |
+   | Respiration return | `Carbon: BIOMASS → ATM_CO2` | **Geology-surface** (ID 5) | Intermediate |
+   | Organic burial | `Carbon: BIOMASS → BURIED_ORGANIC` | **Geology-surface** (ID 5) | Intermediate |
+   | Silicate-weathering drawdown (abiotic) | `Carbon: ATM_CO2 → BURIED_ORGANIC` | **Geology-surface** (ID 5) | Intermediate |
+   | Cross-tier subduction accrual (abiotic) | `Carbon: CRUST → MANTLE_CARBONATE` (accrued; deep commits) | **Geology-surface** accrues / **Geology-deep** (ID 4) commits | Inter / Slow |
+   | Biogenic O2 production | `Redox: REDUCED_GAS → ATM_O2` | **Geology-surface** (ID 5) | Intermediate |
+   | Burial reducing shadow | `Redox: REDUCED_CRUST → BURIED_ORGANIC` | **Geology-surface** (ID 5) | Intermediate |
+   | Reduced-crust depletion terminal | `Redox: REDUCED_CRUST → ESCAPE` | **Geology-surface** (ID 5) | Intermediate |
+   | Phosphorus available↔buried | `Phosphorus: cell 0 ↔ cell 1` | **Geology-surface** (ID 5) | Intermediate |
+   | Cohort growth/death (sole death sink) | `Population: lineage_population` (per cell/slot, via `transfer_population`) | **Life** (ID 6) | Fast |
+
+   Geology-surface stays the SOLE MOVER of Carbon (all surface cells), Redox, and Phosphorus — UNCHANGED.
+   Life is the SOLE MOVER of Population — the sole death sink (D-018). The biological coupling is therefore
+   applied EXACTLY ONCE (by surface), and NO cell has two writers.
+
+2. **Life writes DRIVERS, not conserved fluxes.** Life WRITES its owned NON-conserved `SoA`/arena fields:
+   `gpp` (gross primary productivity driver), `mortality` (the ONE mortality field), per-slot demographic
+   state in `biosphere`, and contributes `activity` (boom-bust drives it up). It MOVES ONLY the **Population**
+   reservoir via `WorldState::transfer_population`. It does NOT call `transfer_arm` on Carbon/Redox/Phosphorus.
+
+3. **The coupling is operator-split with a one-sub-step lag.** Geology-surface (Intermediate) fires BEFORE
+   Life (Fast) within each fine sub-step (host firing order, §3.6: Slow once at macro-start, then per sub-step
+   Intermediate then Fast in ascending ID). So in a given sub-step surface reads the PREVIOUS sub-step's
+   committed Life demographic state, and Life reads the CURRENT sub-step's committed surface state. The
+   biological Carbon/Redox/Phosphorus loop in surface is gated by `climate_mode` today; the precise committed
+   fields Life writes for surface to read as the biological forcing are **`gpp`** (primary-productivity scalar)
+   and the per-slot demographic state (standing biomass proxy) in `biosphere`, plus `activity`. Surface MAY
+   read these as a productivity modulation of its photosynthesis/burial amounts (a follow-up refinement; today
+   surface gates on `climate_mode` only, which remains correct and conservation-closing). This is a deliberate
+   **one-sub-step operator-split coupling lag** (Lie-Trotter, first-order ~Δt within the coupling-CFL ceiling —
+   consistent with AC-MR-0c); it is NOT a determinism or conservation hazard because every conserved move is
+   still a single paired `transfer`/`transfer_population` owned by one engine.
+
+4. **Life's register `const ID = 6`** (NOT 5). Register IDs 1..5 are taken: 1 Star, 2 Interior, 3 Climate,
+   4 Geology-deep, 5 Geology-surface. ID 6 is the next unused in the 1..=12 budget; `EngineSet::register`
+   enforces uniqueness. **Conceptual-vs-register numbering note:** ARCHITECTURE §4.2 narrates Life as the
+   "Engine 5" CONCEPT, but the dual-tier Geology family (D-018 / OQ-P1-B) consumed an EXTRA register slot
+   (deep=4 Slow, surface=5 Intermediate as two distinct `Engine` impls), so the conceptual "engine 5 = Life"
+   takes **register slot 6**. The conceptual engine number is narrative; the register `const ID` is 6.
+
+**Surface is NOT re-opened.** P1-LIFE makes ZERO edits to `crates/engines/src/geology_surface.rs` and ZERO
+edits to its tests. The accepted surface `move_carbon`/`move_redox`/`move_phosphorus` calls + the
+`carbon_loop_actually_moves_quantity` / `biological_loop_suppressed_in_snowball` /
+`ac_p1_01_carbon_redox_phosphorus_close_per_transition` / `phosphorus_move_is_within_array_never_terminal`
+tests STAND AS-IS. The only `crates/world/src` touch P1-LIFE owns is adding Life's owned NON-conserved SoA
+fields (`gpp`, `mortality`) genesis-defaulted in `with_dims` (D-016 pattern — keeps accepted byte-identity
+tests unchanged); the Population reservoir (`lineage_population` + `transfer_population`) already exists.
+
+**Rationale (why B over A):**
+- **Correctness / no double-count:** the biological loop is applied exactly once (by surface). Option A
+  (move biology→Life, surface relinquishes) would also be correct but requires DELETING accepted, tested,
+  closing surface moves + rewriting four accepted surface tests — a forced re-open of an ACCEPTED engine, with
+  real regression risk to the signed-Redox pairing and the AC-MR-0d cross-rate that are already proven.
+- **Single-writer / determinism (D-018):** B keeps every conserved cell with exactly one writer and adds no
+  new writer; the operator-split lag is deterministic (each engine reads only committed state).
+- **Honest scope (D-001):** B is the minimal change — Life builds NEW (Population + drivers), touches no
+  accepted code. A spends effort re-litigating shipped work.
+- **AC coverage is fully met by Life-on-Population-alone:** AC-P1-04 (boom-bust) is a NON-MONOTONIC shape on
+  the **Population** reservoir — the host-pathogen/maturation-lag oscillator drives Population, not the Carbon
+  biomass cell. AC-MR-00/0a (closed-form `accumulate`, NOT Euler) is the cohort integration of the **Population**
+  cohort under λ (growth/decay) — `accumulate` operates on the Population stock; it does not require Life to
+  move Carbon. AC-P1-02b (integrated-mortality shrink) is the `Flux` Life reports on its **Population**
+  mortality. AC-P1-01 (closure) holds because Population closes per transition via paired `transfer_population`
+  AND Carbon/Redox/Phosphorus continue to close in surface. So NONE of Life's ACs require Life to own the
+  biological Carbon/Redox/Phosphorus fluxes.
+
+**Deviation recorded (the one §4.2 literal-text deviation):** §4.2's Engine-5-Life line "MOVES … paired
+uptake/release coupling Carbon (biomass↔organic), Redox (biogenic O2), Phosphorus (nutrient uptake)" is
+SUPERSEDED by this decision: Life does NOT move Carbon/Redox/Phosphorus; those biological fluxes remain
+Geology-surface's (the SOLE mover). §4.2 is corrected to match (see ARCHITECTURE §4.2 note). Life MOVES ONLY
+Population + produces the demographic drivers surface consumes. AC-P1-02c remains surface's (reduced-crust →
+redox-escape). This deviation is a SINGLE-WRITER + no-double-count resolution, not a scope cut.
+
+## D-021 — Engine→scheduler proposed-flux out-channel is a substrate gap; build it as P1-FLUX-CHANNEL (from P1-LIFE critic)
+**Q:** AC-P1-02 (the admissibility step-shrink family) requires engines' proposed fluxes (Climate's stiff
+greenhouse term — AC-P1-02a; Life's integrated mortality — AC-P1-02b) to drive `ages_schedule::plan_step`'s
+rΔt / WouldGoNegative step-shrink. The P1-LIFE critic found the WIRE DOES NOT EXIST: the frozen
+`Engine::advance` has no Flux out-channel, `mortality_flux`/the stiff term are built but DISCARDED (`let _`),
+and `plan_step`'s `proposed_fluxes` returns an empty Vec — so no engine flux reaches the scheduler anywhere
+in the workspace. Climate + Life PRODUCE their terms but the "forces the step-shrink" half of AC-P1-02a/b is
+unrealized. (Net safety holds: Population non-negativity is enforced by Life's pre-clamp; Geology's AC-P1-02c
+depletion-terminal IS realized via depletion_plan at the step-floor.)
+**R:** This is a SUBSTRATE gap, not an engine defect. (1) Life is ACCEPTED for what it genuinely delivers
+(AC-P1-01/04/05 + AC-MR-00/0a); its AC-P1-02b prose/test were DOWN-SCOPED to honest "readiness" (the shrink
+wire is deferred; non-negativity via pre-clamp is the real guarantee). AC-P1-02 removed from P1-LIFE's claimed
+ACs. (2) Add a dedicated **P1-FLUX-CHANNEL** task (D-021): an ADDITIVE, deterministic engine→scheduler
+proposed-flux out-channel (engines declare proposed Fluxes as a pure fn of committed state; the host feeds
+them to `plan_step`), wiring Climate's stiff term + Life's `mortality_flux` (the readiness helpers already
+built) so AC-P1-02a/b are genuinely realized + harness-verified. Single-owner change to crates/engine +
+crates/schedule + the engines' propose_fluxes; preserves the frozen step()/Engine semantics + determinism.
+Discovered by front-loaded fresh-eyes review BEFORE the harness wave (which depends on the shrink existing).
+
+## D-022 — Catastrophe thresholds too aggressive; tune for quiescent-span reachability (P1-QUIESCENCE-TUNE; from P1-LIFE critic ITEM 2)
+**Q:** The full lower-half engine set tips `catastrophe_open` on EVERY seed in a multi-step run (20000-seed scan)
+— Climate runaway/snowball, Geology-deep LIP, Interior episodic flip each fire too readily under PROVISIONAL P1
+thresholds. So no quiescent, catastrophe-free span is reachable with the full set, blocking AC-P1-01 (coarse==fine
+on quiescent spans; conservation across quiescent spans) and the full-set AC-P1-04 (boom-bust on a quiescent world).
+**R:** Add **P1-QUIESCENCE-TUNE**: tune the provisional catastrophe thresholds (Climate/Interior/Geology-deep) so a
+meaningful fraction of seeds yield a long quiescent catastrophe-free span over a multi-macro-step run, while
+catastrophes STILL occur on other seeds (AC-P1-03 range-smoke stays reachable). PROVISIONAL pre-calibration
+structural values (D-006; final at P5) — the goal is REACHABILITY of BOTH regimes, not calibrated rates.
+Threshold-only changes (preserve conservation/determinism/single-writer/D-011). Prereq for the harness wave's
+quiescent-span ACs. Discovered by front-loaded fresh-eyes review before the harness depended on it.
+
+## D-023 — PAUSE after P1 PR+merge (user directive, 2026-06-04)
+**R (user-directed):** Run the remaining P1 work to completion — finish P1-QUIESCENCE-TUNE + the harness wave
+(P1-MR-HARNESS, P1-RANGE-CONSERVE, P1-FEASIBILITY-SEED) + the P1 milestone-completion gates (mutation/coverage,
+runtime smoke, wire the real engine set into the CLI, audit loop) — then per D-013 open the P1 PR
+(claude/expert-agents-code-review-wyT5F → main) and MERGE it. **Then PAUSE**: do NOT auto-start P2. Report the
+P1 EXIT summary and stop, awaiting further instruction. (Overrides the "run continuously into P1+" standing
+directive at the P1 boundary; P2+ resumes only on a new go-ahead.)
+
+## D-024 — Classifier thermal split (frozen/boiled) deferred to the feed/render phase (P4) — pre-harness-wave
+**Q:** P1-RANGE-CONSERVE was to "integrate the classifier's deferred thermal split now that Climate writes
+climate_mode." But the classifier is a RECORD-ONLY view (D-001) and the record's `Keyframe.render_state` is
+still empty (`reserved: ()`) — Climate writes `climate_mode` to `WorldState`, NOT to the emitted record. So a
+thermal split CANNOT be done record-only without first enriching the feed render-state.
+**R:** DEFER the thermal split. Carrying `climate_mode`/temperature in `Keyframe.render_state` is a FEED-payload
+enrichment (touches `ages-world` RenderState + `ages-record` emission + `ages-edge` projection + a
+`feed_schema_version`/render_key bump — NF-6) and is fundamentally what the RENDERER consumes — a P4 (TUI/feed)
+concern, not the P1 physics-harness wave. The classifier keeps its P0 life-axis (dead/microbial); frozen/boiled
+lands when the feed render-state is built (P4 or a dedicated feed task). P1-RANGE-CONSERVE drops the classifier
+clause + the crates/classifier scope, verifying AC-P1-01..05 over the full engine-1..5 run only. Honest scope (D-001).
