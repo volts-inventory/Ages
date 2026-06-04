@@ -14,3 +14,10 @@ ages-schedule = { path = "../../crates/schedule" }
 ages-world = { path = "../../crates/world" }
 ages-numerics = { path = "../../crates/numerics" }
 ages-constants = { path = "../../crates/constants" }
+
+[dev-dependencies]
+# The seven-arm MR harness drives the REAL P1 engine set (full_life_set) through the
+# pure step kernel (step_with) for the cross-rate / admissibility / population arms.
+# Production crates, used read-only.
+ages-engine = { path = "../../crates/engine" }
+ages-engines = { path = "../../crates/engines" }

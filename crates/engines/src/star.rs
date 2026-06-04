@@ -1,0 +1,811 @@
+//! Engine 1 — the **Star** engine (Slow tier), BACKLOG `P1-STAR`, ARCHITECTURE §4.2 / D-018.
+//!
+//! The first real engine on the P1-ready substrate. It is the slow-tier stellar pacemaker: it READS
+//! the committed orbital/companion state from `prev` plus the stellar age (`ctx.macro_tick × ctx.dt`),
+//! WRITES its OWNED per-cell `SoA` fields ([`WorldState::insolation`] / `spectrum_xuv` / `orbital_phase`),
+//! MOVES conserved quantity ONLY via the paired [`Reservoirs::transfer_arm`] (every flux debit==credit,
+//! so conservation closes by construction), STAGES — but does NOT execute — the Star→Interior tidal
+//! Energy forcing via the deferred accumulator ([`Reservoirs::accrue_deferred`]; Interior commits it
+//! once per macro, D-018), and EMITS one pacemaker [`Event::Beat`] per firing. It NEVER panics —
+//! degenerate worlds (no cells, no companion) are total no-ops returning `Ok(())` (NF-7).
+//!
+//! # Honest scope (D-001): P1 STRUCTURE, not P5 calibration
+//!
+//! The physics here is QUALITATIVE / placeholder-grade: it is DIRECTIONALLY sensible (a star brightens
+//! on the main sequence, XUV declines with age, the orbital phase advances and wraps, tides drain
+//! orbital mechanical energy/angular momentum into spin and into interior heat) but the numeric
+//! constants are PROVISIONAL (D-006) — they are NOT calibrated stellar-evolution values. The point of
+//! this wave is the STRUCTURE: owned-field writes, paired conserving transfers, the staged tidal
+//! hand-off to Interior, time-addressed draws, and pacemaker beats — all bit-deterministic per build.
+//!
+//! # Single-writer ownership (D-018)
+//!
+//! This wave, the Star engine is the SOLE writer of the [`Invariant::Energy`] orbital/spin arms and
+//! ALL [`Invariant::AngularMomentum`] arms. It SEEDS the radiogenic-Energy arm at genesis (it is
+//! genesis-zero in [`WorldState::with_dims`]) but is NOT the mover of it — Interior is the sole mover
+//! of radiogenic Energy and the sole EXECUTOR of the tidal orbital→interior-thermal Energy transfer.
+//! The Star only STAGES that move's amount via the deferred accumulator; it never debits/credits the
+//! interior-thermal or radiogenic arms itself.
+//!
+//! # Time-addressed draws (D-014, AC-P0-04)
+//!
+//! Every draw is a pure function of a [`DrawAddr`] built from `ctx` (seed / draw-schema / `macro_tick` /
+//! `sub_step_coord`) + this engine's id + a DISTINCT, FROZEN `purpose_tag` per draw purpose. The
+//! enum→`u16` mapping is pinned as explicit consts so a reorder can never perturb a draw. A different
+//! `macro_tick` reaches a distinct coordinate (time-addressed); the same coordinate reproduces the
+//! same draw (determinism).
+
+use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
+use ages_numerics::{draw_u64, draw_unit, DrawAddr};
+use ages_schedule::Schedule;
+use ages_world::{
+    BeatKind, Event, Invariant, StepError, WorldState, ANGMOM_ARM_COMPANION, ANGMOM_ARM_ORBITAL,
+    ANGMOM_ARM_SPIN, ENERGY_ARM_INTERIOR_THERMAL, ENERGY_ARM_ORBITAL, ENERGY_ARM_SPIN,
+};
+
+/// The engine number (`1..=12`). The Star engine is canonical Engine 1 (ARCHITECTURE §4.2).
+const STAR_ENGINE_ID: u8 = 1;
+
+// --- Frozen `purpose_tag` consts (AC-P0-04). Each draw purpose gets its OWN distinct coordinate so
+//     inserting/removing/reordering one draw perturbs no other. The enum→u16 mapping is FROZEN: the
+//     explicit values below are pinned forever (a draw-schema bump, not a silent reorder, is the only
+//     way to change them) so the same `(build, seed, cells)` is byte-identical. ---
+
+/// `purpose_tag` for the stellar-luminosity / insolation jitter draw.
+const STAR_LUMINOSITY: u16 = 0;
+/// `purpose_tag` for the stellar XUV / extreme-UV spectral-flux jitter draw.
+const STAR_XUV: u16 = 1;
+/// `purpose_tag` for the orbital-phase jitter draw.
+const STAR_ORBITAL_PHASE: u16 = 2;
+/// `purpose_tag` for the companion (tidal-coupling) draw that sizes the tidal flux fraction.
+const STAR_COMPANION: u16 = 3;
+
+// --- Provisional qualitative-physics constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated. ---
+
+/// Baseline insolation floor (the genesis-epoch stellar brightness, arbitrary units).
+const INSOLATION_BASE: f64 = 1.0;
+/// Per-unit-time main-sequence brightening rate (a star slowly brightens with age). Bounded by the
+/// saturating map below, so insolation can never run away.
+const BRIGHTENING_RATE: f64 = 0.01;
+/// Small per-cell stochastic insolation jitter amplitude (deterministic from the coordinate draw).
+const INSOLATION_JITTER: f64 = 0.05;
+
+/// Baseline (young-star) XUV flux — high at genesis, decaying with age.
+const XUV_BASE: f64 = 1.0;
+/// XUV decay rate with stellar age (young stars are XUV-active; XUV declines as the star settles).
+const XUV_DECAY_RATE: f64 = 0.02;
+/// Small per-cell XUV jitter amplitude.
+const XUV_JITTER: f64 = 0.05;
+
+/// Orbital-phase advance per unit time (the orbital-pacemaker angular rate, cycles per unit time).
+const ORBITAL_RATE: f64 = 0.25;
+/// Small orbital-phase jitter amplitude (deterministic from the coordinate draw), in phase units.
+const ORBITAL_JITTER: f64 = 0.01;
+
+/// The fraction of the available orbital mechanical-energy arm tides drain into spin per firing (a
+/// small, bounded coupling). Paired with an equal `AngularMomentum` orbital→spin move.
+const TIDAL_ENERGY_FRACTION: f64 = 0.001;
+/// The fraction of the orbital angular-momentum arm tides move into spin per firing (bounded).
+const TIDAL_ANGMOM_FRACTION: f64 = 0.001;
+/// The fraction of the (post-tide) orbital Energy arm the Star STAGES for Interior to commit as the
+/// once-per-macro tidal orbital→interior-thermal transfer (Interior executes it — D-018).
+const TIDAL_STAGE_FRACTION: f64 = 0.0005;
+
+/// The pacemaker beat archetype-label band: stellar phase beats carry a label in `[0, BEAT_LABELS)`,
+/// derived from a draw so it is observable yet bit-deterministic.
+const BEAT_LABELS: u64 = 256;
+
+/// Engine 1 — the Star engine (ARCHITECTURE §4.2). ZERO-SIZED: all run coordinates arrive per-firing
+/// in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
+///
+/// Build one with [`StarEngine::new`], then register it into a host [`EngineSet`] (directly, or via
+/// [`engine_set`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct StarEngine;
+
+impl StarEngine {
+    /// Build the Star engine (zero-sized — all run coordinates arrive via [`StepCtx`]).
+    #[must_use]
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// The base [`DrawAddr`] for this engine's draws, built from the per-firing [`StepCtx`]. Callers
+    /// vary `cell_index` / `purpose_tag` from here to reach DISTINCT coordinates.
+    fn base_addr(ctx: &StepCtx) -> DrawAddr {
+        DrawAddr {
+            seed: ctx.seed,
+            draw_schema_version: ctx.draw_schema_version,
+            macro_tick: ctx.macro_tick,
+            sub_step_coord: ctx.sub_step_coord,
+            engine_id: Self::ID,
+            cell_index: 0,
+            civ_index: 0,
+            purpose_tag: 0,
+        }
+    }
+
+    /// The per-cell [`DrawAddr`] for purpose `tag` at cell `cell` (a distinct coordinate per
+    /// (cell, purpose) pair — AC-P0-04).
+    fn cell_addr(ctx: &StepCtx, cell: u32, tag: u16) -> DrawAddr {
+        DrawAddr {
+            cell_index: cell,
+            purpose_tag: tag,
+            ..Self::base_addr(ctx)
+        }
+    }
+
+    /// The companion (tidal) [`DrawAddr`] — a single per-firing coordinate (cell 0, the companion
+    /// purpose tag) that sizes the tidal flux fraction.
+    fn companion_addr(ctx: &StepCtx) -> DrawAddr {
+        DrawAddr {
+            cell_index: 0,
+            purpose_tag: STAR_COMPANION,
+            ..Self::base_addr(ctx)
+        }
+    }
+}
+
+impl Engine for StarEngine {
+    /// Engine number `1` — the Star engine (ARCHITECTURE §4.2).
+    const ID: u8 = STAR_ENGINE_ID;
+    /// Slow tier: the stellar pacemaker fires once at macro-step start (ARCHITECTURE §3.6 / §4.2).
+    const RATE: RateClass = RateClass::Slow;
+
+    /// Advance one slow-tier firing (ARCHITECTURE §4.2):
+    ///
+    /// 1. Derive the stellar age from `ctx.macro_tick × ctx.dt` (NO absolute `t` — D-014).
+    /// 2. WRITE the owned per-cell `SoA` fields (`insolation` / `spectrum_xuv` / `orbital_phase`) as
+    ///    bounded, deterministic functions of the age + a time-addressed per-cell jitter draw.
+    /// 3. MOVE conserved quantity via the paired [`Reservoirs::transfer_arm`]: tidal orbital→spin on
+    ///    BOTH the Energy and `AngularMomentum` arms (every flux paired, so conservation closes).
+    /// 4. STAGE — not execute — the Star→Interior tidal Energy forcing via
+    ///    [`Reservoirs::accrue_deferred`] (Interior commits the orbital→interior-thermal move, D-018).
+    /// 5. EMIT one pacemaker [`Event::Beat`].
+    ///
+    /// # Totality (NF-7)
+    ///
+    /// A `0`-cell world skips all `SoA` writes; any [`ages_world::CellTransferError`] from a transfer is
+    /// a total no-op for that flux (NOT a [`StepError`] — "nothing to move" is not a kernel failure).
+    /// The beat is always emitted. The function NEVER panics.
+    ///
+    /// # Mid-advance read rule (Mi2)
+    ///
+    /// Committed reservoir state is read via `arms.arms(..)` (the detached, lent handle), NEVER via
+    /// `next`'s arm arrays (which are empty inside `with_reservoirs`). The `SoA` writes read `prev`'s
+    /// `orbital_phase` (the committed previous phase) and `next`'s OWN cell count for sizing.
+    fn advance(
+        &self,
+        ctx: &StepCtx,
+        prev: &WorldState,
+        next: &mut WorldState,
+        arms: &mut Reservoirs,
+        _sched: &Schedule,
+        evs: &mut Vec<Event>,
+    ) -> Result<(), StepError> {
+        // Stellar age derived LOCALLY from the committed tick × step size (no carried absolute t).
+        // `macro_tick` is u64; the cast to f64 is intentional and bounded by the saturating maps below.
+        #[allow(clippy::cast_precision_loss)]
+        let age = ctx.macro_tick as f64 * ctx.dt;
+
+        // --- 1. Owned `SoA` writes: bounded, deterministic, per-cell. ---
+        write_owned_fields(ctx, prev, next, age);
+
+        // --- 2 + 3 + 4. Conserved arm moves + tidal staging (only if the arms carry quantity to
+        //     move; on a genesis-zero world every fraction-of-zero move is a zero paired flux, still
+        //     conserving). Sized by a single companion draw so the coupling is time-addressed. ---
+        move_tidal_fluxes(ctx, arms);
+
+        // --- 5. One pacemaker Beat per firing; its label carries a time-addressed draw (observable). ---
+        let beat = beat_label(Self::companion_addr(ctx));
+        evs.push(Event::Beat(BeatKind {
+            archetype_label: beat,
+        }));
+
+        Ok(())
+    }
+}
+
+/// Write the Star's owned per-cell `SoA` fields (`insolation` / `spectrum_xuv` / `orbital_phase`) as
+/// bounded, deterministic functions of the stellar `age` + a per-cell time-addressed jitter draw.
+///
+/// Reads `prev.orbital_phase` (the committed previous phase) so the phase advances monotonically;
+/// writes are clamped/wrapped so the fields are always finite and in-band. A `0`-cell world is a
+/// total no-op. The number of cells written is `next.n_cells` (the owned arrays are length `n_cells`).
+fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, age: f64) {
+    let n = next.n_cells;
+    // The brightening / decay multipliers are shared across cells (a star-global signal); the per-cell
+    // jitter is the only per-cell-varying term. Bounded by the saturating maps in the helpers.
+    let luminosity = main_sequence_luminosity(age);
+    let xuv = xuv_flux(age);
+    for cell in 0..n {
+        // `cell` indexes length-`n` arrays; the `u32` cast is for the draw coordinate (cell indices
+        // are bounded by the grid's `u32` cell count). On the rare `cell > u32::MAX` we saturate the
+        // coordinate (still total / deterministic), never panic.
+        let coord = u32::try_from(cell).unwrap_or(u32::MAX);
+
+        let lum_jitter = jitter(draw_unit(StarEngine::cell_addr(
+            ctx,
+            coord,
+            STAR_LUMINOSITY,
+        )));
+        next.insolation[cell] =
+            clamp_unit_band(luminosity * (1.0 + INSOLATION_JITTER * lum_jitter));
+
+        let xuv_jitter = jitter(draw_unit(StarEngine::cell_addr(ctx, coord, STAR_XUV)));
+        next.spectrum_xuv[cell] = (xuv * (1.0 + XUV_JITTER * xuv_jitter)).max(0.0);
+
+        // Orbital phase advances from the committed previous phase (read from `prev`, length-checked),
+        // wrapped into [0, 1). A genesis phase of 0.0 is used when `prev` has fewer cells (defensive).
+        let prev_phase = prev.orbital_phase.get(cell).copied().unwrap_or(0.0);
+        let phase_jitter = jitter(draw_unit(StarEngine::cell_addr(
+            ctx,
+            coord,
+            STAR_ORBITAL_PHASE,
+        )));
+        let advanced = prev_phase + ORBITAL_RATE * ctx.dt + ORBITAL_JITTER * phase_jitter;
+        next.orbital_phase[cell] = wrap_unit(advanced);
+    }
+}
+
+/// Move the tidal conserved fluxes via the paired [`Reservoirs::transfer_arm`] and STAGE the
+/// Star→Interior tidal Energy forcing via the deferred accumulator (Interior commits it — D-018).
+///
+/// Every transfer is a CLOSED paired flux (debit==credit), so conservation closes by construction;
+/// the engine does NOT run its own closure check (the host runs it after the committed transition).
+/// Any [`ages_world::CellTransferError`] is a TOTAL no-op for that flux (NF-7) — never a `StepError`.
+fn move_tidal_fluxes(ctx: &StepCtx, arms: &mut Reservoirs) {
+    // A single time-addressed companion draw scales the coupling this firing (a stand-in for a real
+    // companion's tidal forcing). In [0, 1), so the sized fractions stay bounded and non-negative.
+    let coupling = draw_unit(StarEngine::companion_addr(ctx));
+
+    // Tidal Energy: drain a small fraction of the orbital mechanical-energy arm into spin (paired).
+    let orbital_energy = arm_value(arms, Invariant::Energy, ENERGY_ARM_ORBITAL);
+    let tidal_energy = (orbital_energy * TIDAL_ENERGY_FRACTION * coupling).max(0.0);
+    // orbital -> spin (Star-owned Energy arms). A zero amount is still a valid closed paired flux.
+    let _ = arms.transfer_arm(
+        Invariant::Energy,
+        ENERGY_ARM_ORBITAL,
+        ENERGY_ARM_SPIN,
+        tidal_energy,
+    );
+
+    // Tidal AngularMomentum: move a small fraction of orbital-L into spin-L (paired). Star owns all
+    // AngularMomentum arms this wave (single-writer — D-018).
+    let orbital_l = arm_value(arms, Invariant::AngularMomentum, ANGMOM_ARM_ORBITAL);
+    let tidal_l = (orbital_l * TIDAL_ANGMOM_FRACTION * coupling).max(0.0);
+    let _ = arms.transfer_arm(
+        Invariant::AngularMomentum,
+        ANGMOM_ARM_ORBITAL,
+        ANGMOM_ARM_SPIN,
+        tidal_l,
+    );
+    // Companion source/sink: balance a matching amount from the per-companion arm into orbital-L so
+    // the companion arm is also exercised as a closed paired flux (companion -> orbital).
+    let _ = arms.transfer_arm(
+        Invariant::AngularMomentum,
+        ANGMOM_ARM_COMPANION,
+        ANGMOM_ARM_ORBITAL,
+        tidal_l,
+    );
+
+    // STAGE (do NOT execute) the Star→Interior tidal Energy forcing: accrue the amount for Interior
+    // to COMMIT once per macro as the orbital→interior-thermal paired transfer (D-018). The Star
+    // never debits/credits the interior-thermal arm itself; it only records the amount. The deferred
+    // accumulator stores this f64 VERBATIM (AC-MR-0d bit-identity).
+    let post_tide_orbital =
+        (orbital_energy - tidal_energy).max(0.0) * TIDAL_STAGE_FRACTION * coupling;
+    arms.accrue_deferred(
+        Invariant::Energy,
+        ENERGY_ARM_ORBITAL,
+        ENERGY_ARM_INTERIOR_THERMAL,
+        post_tide_orbital.max(0.0),
+    );
+}
+
+/// Read the committed value of one arm of `inv` from the lent [`Reservoirs`] handle (Mi2-correct:
+/// reads `arms`, never `next`). Returns `0.0` for an unregistered invariant / out-of-range arm
+/// (total, no panic).
+fn arm_value(arms: &Reservoirs, inv: Invariant, arm: usize) -> f64 {
+    arms.arms(inv)
+        .get(arm)
+        .map_or(0.0, ages_world::Stock::value)
+}
+
+/// Main-sequence luminosity as a bounded, deterministic function of stellar age: a slow brightening
+/// that SATURATES (never runs away), so insolation stays finite and in-band. Pure / no transcendentals
+/// on the hot path beyond the saturating ratio (FP-deterministic — NF-1).
+fn main_sequence_luminosity(age: f64) -> f64 {
+    // INSOLATION_BASE * (1 + r·age / (1 + r·age)) folds a monotone-increasing, saturating brightening:
+    // at age 0 it is BASE; as age → ∞ it approaches 2·BASE. Always finite and >= BASE.
+    let x = (BRIGHTENING_RATE * age).max(0.0);
+    INSOLATION_BASE * (1.0 + x / (1.0 + x))
+}
+
+/// XUV flux as a bounded, deterministic function of stellar age: high when young, decaying toward 0
+/// (young stars are XUV-active). Uses a rational decay (no `exp`) so it is FP-deterministic and never
+/// negative.
+fn xuv_flux(age: f64) -> f64 {
+    // XUV_BASE / (1 + r·age): monotone-decreasing from BASE toward 0, always finite and non-negative.
+    let x = (XUV_DECAY_RATE * age).max(0.0);
+    XUV_BASE / (1.0 + x)
+}
+
+/// Map a unit draw in `[0, 1)` to a centered jitter in `[-1, 1)` (deterministic, finite).
+fn jitter(draw: f64) -> f64 {
+    2.0 * draw - 1.0
+}
+
+/// Wrap a phase into `[0, 1)` (the orbital-pacemaker phase band). Total / finite: a non-finite input
+/// maps to `0.0` (defensive — the inputs here are always finite, but never panic).
+fn wrap_unit(x: f64) -> f64 {
+    if !x.is_finite() {
+        return 0.0;
+    }
+    let f = x - x.floor();
+    // `floor` keeps `f` in [0, 1); clamp defensively against any FP edge so it never reaches 1.0.
+    if f >= 1.0 {
+        0.0
+    } else {
+        f
+    }
+}
+
+/// Clamp insolation into a finite positive band `[0, 4·INSOLATION_BASE]` so the owned field is always
+/// bounded and finite regardless of the (bounded) jitter (defensive — the maps already bound it).
+fn clamp_unit_band(x: f64) -> f64 {
+    if !x.is_finite() {
+        return INSOLATION_BASE;
+    }
+    x.clamp(0.0, 4.0 * INSOLATION_BASE)
+}
+
+/// Derive the pacemaker beat's `archetype_label` from a time-addressed draw, in `[0, BEAT_LABELS)`.
+/// A pure function of the address (reproducible / bit-deterministic), observable in the emitted beat.
+fn beat_label(addr: DrawAddr) -> u16 {
+    // `draw_u64 % BEAT_LABELS` is in [0, 256), so the `u16` cast is lossless.
+    let v = draw_u64(addr) % BEAT_LABELS;
+    // `v < 256`, so this never truncates.
+    u16::try_from(v).unwrap_or(0)
+}
+
+/// Build a host [`EngineSet`] containing ONLY the Star engine.
+///
+/// # Errors
+///
+/// Returns the [`EngineSetError`] from [`EngineSet::register`] (it cannot trigger here — the Star's
+/// `ID` is the in-range, non-duplicated `1` — but the result is surfaced honestly, NF-7).
+pub fn engine_set() -> Result<EngineSet, EngineSetError> {
+    EngineSet::new().register(StarEngine::new())
+}
+
+#[cfg(test)]
+#[allow(clippy::float_cmp, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use ages_engine::{step_with, RunCtx};
+    use ages_schedule::EpochClass;
+    use ages_world::Stock;
+
+    const TEST_SEED: u64 = 0x0123_4567_89ab_cdef;
+    const TEST_DSV: u16 = 1;
+
+    /// A sterile-quiescent schedule (slow tier fires once at macro start). `n_sub == 1`.
+    fn schedule(n_sub: u32) -> Schedule {
+        Schedule {
+            dt_macro: 1.0,
+            n_sub,
+            epoch: EpochClass::SterileQuiescent,
+        }
+    }
+
+    fn world(n_cells: usize) -> WorldState {
+        WorldState::with_dims(n_cells, 0)
+    }
+
+    fn run_ctx(seed: u64, macro_tick: u64) -> RunCtx {
+        RunCtx {
+            seed,
+            draw_schema_version: TEST_DSV,
+            macro_tick,
+        }
+    }
+
+    fn set() -> EngineSet {
+        engine_set().expect("star id 1 registers")
+    }
+
+    /// The `StepCtx` the host builds for the Star's SLOW-tier firing: the slow-tier sentinel
+    /// sub-step coordinate, dt = 1. Tests reconstruct draws against this to catch host/engine drift.
+    fn slow_ctx(seed: u64, macro_tick: u64) -> StepCtx {
+        StepCtx {
+            seed,
+            draw_schema_version: TEST_DSV,
+            macro_tick,
+            sub_step_coord: ages_numerics::SLOW_TIER_SENTINEL,
+            dt: 1.0,
+        }
+    }
+
+    /// Sum of the absolute magnitudes of an invariant's arm array (matches the host's closure basis).
+    fn arm_sum(ws: &WorldState, inv: Invariant) -> f64 {
+        let arms = match inv {
+            Invariant::Energy => ws.energy_arms(),
+            Invariant::AngularMomentum => ws.angular_momentum_arms(),
+            _ => &[],
+        };
+        arms.iter().map(Stock::value).sum()
+    }
+
+    /// Seed the Star's arms with non-zero quantity so the tidal moves are OBSERVABLE. Routed through
+    /// the only mutation path (`with_reservoirs` + paired transfer): we credit the orbital/companion
+    /// arms by debiting spin/interior arms (which legitimately go negative — positivity is upstream).
+    fn seed_arms(ws: &mut WorldState) {
+        ws.with_reservoirs(|_next, arms| {
+            // spin -> orbital: gives the orbital Energy arm +100 (spin goes to -100).
+            arms.transfer_arm(
+                Invariant::Energy,
+                ENERGY_ARM_SPIN,
+                ENERGY_ARM_ORBITAL,
+                100.0,
+            )
+            .expect("seed energy orbital");
+            arms.transfer_arm(
+                Invariant::AngularMomentum,
+                ANGMOM_ARM_SPIN,
+                ANGMOM_ARM_ORBITAL,
+                100.0,
+            )
+            .expect("seed angmom orbital");
+            arms.transfer_arm(
+                Invariant::AngularMomentum,
+                ANGMOM_ARM_SPIN,
+                ANGMOM_ARM_COMPANION,
+                50.0,
+            )
+            .expect("seed angmom companion");
+        });
+    }
+
+    #[test]
+    fn star_registers_with_id_one_slow() {
+        assert_eq!(StarEngine::ID, 1);
+        assert_eq!(StarEngine::RATE, RateClass::Slow);
+        assert!(engine_set().is_ok());
+    }
+
+    #[test]
+    fn ac_p1_01_energy_and_angular_momentum_close_per_transition() {
+        // AC-P1-01: a step_with run returns Ok (the host's per-invariant closure check PASSED for
+        // EVERY registered invariant, incl. Energy + AngularMomentum) and the global per-invariant
+        // sums are conserved before == after (every flux is paired). Seed the arms so the moves are
+        // non-trivial.
+        let mut prev = world(8);
+        seed_arms(&mut prev);
+        let e_before = arm_sum(&prev, Invariant::Energy);
+        let l_before = arm_sum(&prev, Invariant::AngularMomentum);
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 3)).expect("closure passes");
+        assert_eq!(
+            e_before,
+            arm_sum(&next, Invariant::Energy),
+            "Energy sum conserved"
+        );
+        assert_eq!(
+            l_before,
+            arm_sum(&next, Invariant::AngularMomentum),
+            "AngularMomentum sum conserved"
+        );
+    }
+
+    #[test]
+    fn tidal_flux_actually_moves_energy_and_angular_momentum() {
+        // The tidal moves are OBSERVABLE: with seeded arms, orbital loses and spin gains (Energy),
+        // and the pairs still conserve.
+        let mut prev = world(4);
+        seed_arms(&mut prev);
+        let orbital_before = prev.energy_arms()[ENERGY_ARM_ORBITAL].value();
+        let spin_before = prev.energy_arms()[ENERGY_ARM_SPIN].value();
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("ok");
+        assert!(
+            next.energy_arms()[ENERGY_ARM_ORBITAL].value() < orbital_before,
+            "orbital Energy drained by tides"
+        );
+        assert!(
+            next.energy_arms()[ENERGY_ARM_SPIN].value() > spin_before,
+            "spin Energy gained from tides"
+        );
+    }
+
+    #[test]
+    fn stages_tidal_forcing_for_interior_without_executing_it() {
+        // (e) D-018: the Star STAGES the tidal forcing (a pending deferred Energy
+        // orbital→interior-thermal accrual) but does NOT execute it: the interior-thermal arm is
+        // UNCHANGED after the Star's firing (Interior would commit it). We observe the staged amount
+        // inside the lent handle and confirm interior-thermal is untouched in the committed world.
+        let mut prev = world(2);
+        seed_arms(&mut prev);
+        let interior_before = prev.energy_arms()[ENERGY_ARM_INTERIOR_THERMAL].value();
+
+        // Inspect the staged amount through the engine's own move (the only path that builds a handle).
+        let mut staged = None;
+        {
+            let mut ws = prev.clone();
+            ws.with_reservoirs(|_n, arms| {
+                move_tidal_fluxes(&slow_ctx(TEST_SEED, 1), arms);
+                staged = arms.deferred_amount(
+                    Invariant::Energy,
+                    ENERGY_ARM_ORBITAL,
+                    ENERGY_ARM_INTERIOR_THERMAL,
+                );
+            });
+        }
+        let staged = staged.expect("a deferred tidal forcing was staged");
+        assert!(staged >= 0.0, "staged forcing is a non-negative amount");
+
+        // Through the host, the committed interior-thermal arm is UNCHANGED (Star did not execute it).
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("ok");
+        assert_eq!(
+            next.energy_arms()[ENERGY_ARM_INTERIOR_THERMAL].value(),
+            interior_before,
+            "Star must NOT move quantity into interior-thermal (Interior executes it)"
+        );
+    }
+
+    #[test]
+    fn ac_p1_05_step_with_is_byte_identical_on_repeat() {
+        // AC-P1-05 / AC-P0-01: step_with twice on the same prev+ctx+schedule yields byte-identical
+        // (WorldState, Vec<Event>), incl. to_bits() on the moved arms + the written `SoA` fields.
+        let mut prev = world(6);
+        seed_arms(&mut prev);
+        let sched = schedule(1);
+        let a = step_with(&prev, &sched, &set(), run_ctx(TEST_SEED, 5)).expect("a");
+        let b = step_with(&prev, &sched, &set(), run_ctx(TEST_SEED, 5)).expect("b");
+        assert_eq!(a.0, b.0, "world states structurally equal");
+        assert_eq!(a.1, b.1, "event vectors structurally equal");
+        // Bit-identical owned `SoA` fields.
+        for (x, y) in a.0.insolation.iter().zip(&b.0.insolation) {
+            assert_eq!(x.to_bits(), y.to_bits(), "insolation bit-identical");
+        }
+        for (x, y) in a.0.spectrum_xuv.iter().zip(&b.0.spectrum_xuv) {
+            assert_eq!(x.to_bits(), y.to_bits(), "spectrum_xuv bit-identical");
+        }
+        for (x, y) in a.0.orbital_phase.iter().zip(&b.0.orbital_phase) {
+            assert_eq!(x.to_bits(), y.to_bits(), "orbital_phase bit-identical");
+        }
+        // Bit-identical moved arms.
+        for (x, y) in a.0.energy_arms().iter().zip(b.0.energy_arms()) {
+            assert_eq!(
+                x.value().to_bits(),
+                y.value().to_bits(),
+                "energy bit-identical"
+            );
+        }
+        for (x, y) in
+            a.0.angular_momentum_arms()
+                .iter()
+                .zip(b.0.angular_momentum_arms())
+        {
+            assert_eq!(
+                x.value().to_bits(),
+                y.value().to_bits(),
+                "angmom bit-identical"
+            );
+        }
+    }
+
+    #[test]
+    fn draws_are_time_addressed_distinct_per_macro_tick() {
+        // (c) Different macro_tick => different draws; same => same. We compare the committed owned
+        // fields (a pure function of the draws) at two distinct ticks.
+        let prev = world(4);
+        let t1 = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("t1");
+        let t2 = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 2)).expect("t2");
+        // Insolation jitter is time-addressed, so a different tick perturbs it (overwhelmingly).
+        assert_ne!(
+            t1.0.insolation[0].to_bits(),
+            t2.0.insolation[0].to_bits(),
+            "a different macro_tick must move the time-addressed draw"
+        );
+        // Same tick reproduces the same field (determinism).
+        let t1b = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("t1b");
+        assert_eq!(t1.0.insolation[0].to_bits(), t1b.0.insolation[0].to_bits());
+    }
+
+    #[test]
+    fn draws_use_distinct_coordinates_per_purpose() {
+        // AC-P0-04: the four purpose tags reach DISTINCT coordinates (no cross-perturbation).
+        let ctx = slow_ctx(TEST_SEED, 1);
+        let lum = StarEngine::cell_addr(&ctx, 0, STAR_LUMINOSITY);
+        let xuv = StarEngine::cell_addr(&ctx, 0, STAR_XUV);
+        let orb = StarEngine::cell_addr(&ctx, 0, STAR_ORBITAL_PHASE);
+        let comp = StarEngine::companion_addr(&ctx);
+        let all = [lum, xuv, orb, comp];
+        for (i, a) in all.iter().enumerate() {
+            for b in all.iter().skip(i + 1) {
+                assert_ne!(a, b, "purpose coordinates must be distinct");
+                assert_ne!(
+                    draw_u64(*a),
+                    draw_u64(*b),
+                    "distinct coords -> distinct draws"
+                );
+            }
+        }
+        // The frozen purpose-tag values are pinned (a reorder would change these).
+        assert_eq!(STAR_LUMINOSITY, 0);
+        assert_eq!(STAR_XUV, 1);
+        assert_eq!(STAR_ORBITAL_PHASE, 2);
+        assert_eq!(STAR_COMPANION, 3);
+    }
+
+    #[test]
+    fn owned_fields_are_written_bounded_and_in_band() {
+        // The owned `SoA` fields are written, finite, and in their documented bands.
+        let prev = world(5);
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 10)).expect("ok");
+        for &v in &next.insolation {
+            assert!(
+                v.is_finite() && (0.0..=4.0 * INSOLATION_BASE).contains(&v),
+                "insolation band"
+            );
+        }
+        for &v in &next.spectrum_xuv {
+            assert!(v.is_finite() && v >= 0.0, "xuv non-negative");
+        }
+        for &v in &next.orbital_phase {
+            assert!(
+                v.is_finite() && (0.0..1.0).contains(&v),
+                "orbital phase in [0,1)"
+            );
+        }
+    }
+
+    #[test]
+    fn orbital_phase_advances_from_prev() {
+        // The orbital phase advances from the committed previous phase (pacemaker progression).
+        let prev = world(3);
+        let p1 = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 0)).expect("p1");
+        // Feed the committed world back in at the next tick; the phase advances further.
+        let p2 = step_with(&p1.0, &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("p2");
+        // With ORBITAL_RATE = 0.25 per dt and small jitter, the phase visibly moves between ticks.
+        assert_ne!(
+            p1.0.orbital_phase[0].to_bits(),
+            p2.0.orbital_phase[0].to_bits(),
+            "orbital phase advances across ticks"
+        );
+    }
+
+    #[test]
+    fn emits_one_pacemaker_beat() {
+        // The Star emits exactly one Beat per firing (slow tier fires once at macro start).
+        let (_next, evs) =
+            step_with(&world(4), &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("ok");
+        assert_eq!(evs.len(), 1, "one pacemaker beat per macro firing");
+        let expected = beat_label(StarEngine::companion_addr(&slow_ctx(TEST_SEED, 1)));
+        assert_eq!(
+            evs[0],
+            Event::Beat(BeatKind {
+                archetype_label: expected
+            })
+        );
+    }
+
+    #[test]
+    fn totality_zero_cell_world_is_ok() {
+        // (d) Degenerate: a 0-cell world writes no `SoA` fields, moves no quantity (genesis-zero arms),
+        // returns Ok, and still emits the beat. Never panics.
+        let prev = world(0);
+        let (next, evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("0-cell Ok");
+        assert!(next.insolation.is_empty());
+        assert_eq!(evs.len(), 1);
+        // Genesis-zero arms: every fraction-of-zero move is a zero paired flux (still conserves).
+        assert_eq!(arm_sum(&next, Invariant::Energy), 0.0);
+        assert_eq!(arm_sum(&next, Invariant::AngularMomentum), 0.0);
+    }
+
+    #[test]
+    fn totality_one_cell_world_is_ok() {
+        // A 1-cell world: the single cell's owned fields are written; Ok; one beat; never panics.
+        let prev = world(1);
+        let (next, evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("1-cell Ok");
+        assert_eq!(next.insolation.len(), 1);
+        assert!(next.insolation[0].is_finite());
+        assert_eq!(evs.len(), 1);
+    }
+
+    #[test]
+    fn genesis_zero_world_conserves_with_zero_fluxes() {
+        // An UN-seeded (genesis-zero) world: every tidal move is a fraction of zero == zero, so the
+        // run conserves trivially and closure passes (a defensive baseline for AC-P1-01).
+        let prev = world(8);
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 2)).expect("closure passes");
+        assert_eq!(arm_sum(&next, Invariant::Energy), 0.0);
+        assert_eq!(arm_sum(&next, Invariant::AngularMomentum), 0.0);
+    }
+
+    #[test]
+    fn different_seeds_yield_different_owned_fields() {
+        // The owned fields depend on the host-supplied seed (load-bearing via StepCtx).
+        let prev = world(4);
+        let a = step_with(&prev, &schedule(1), &set(), run_ctx(1, 1)).expect("a");
+        let b = step_with(&prev, &schedule(1), &set(), run_ctx(2, 1)).expect("b");
+        assert_ne!(
+            a.0.insolation[0].to_bits(),
+            b.0.insolation[0].to_bits(),
+            "distinct seeds perturb the owned field"
+        );
+    }
+
+    #[test]
+    fn luminosity_brightens_and_saturates() {
+        // The luminosity map is monotone-increasing, bounded in [BASE, 2·BASE).
+        let young = main_sequence_luminosity(0.0);
+        let old = main_sequence_luminosity(1.0e6);
+        assert_eq!(young, INSOLATION_BASE, "age 0 == base");
+        assert!(old > young, "brightens with age");
+        assert!(old < 2.0 * INSOLATION_BASE, "saturates below 2·base");
+    }
+
+    #[test]
+    fn xuv_decays_with_age() {
+        // The XUV map is monotone-decreasing from BASE toward 0, always non-negative.
+        let young = xuv_flux(0.0);
+        let old = xuv_flux(1.0e6);
+        assert_eq!(young, XUV_BASE, "age 0 == base");
+        assert!(old < young && old >= 0.0, "decays toward 0");
+    }
+
+    #[test]
+    fn wrap_unit_and_jitter_are_total() {
+        // wrap_unit always lands in [0, 1) (incl. non-finite -> 0); jitter is centered in [-1, 1).
+        for x in [
+            -3.7_f64,
+            -0.0,
+            0.0,
+            0.25,
+            0.999,
+            1.0,
+            2.5,
+            f64::NAN,
+            f64::INFINITY,
+        ] {
+            let w = wrap_unit(x);
+            assert!((0.0..1.0).contains(&w), "wrap({x}) = {w} out of band");
+        }
+        assert_eq!(jitter(0.0), -1.0);
+        assert!(jitter(0.999) < 1.0 && jitter(0.999) > 0.9);
+        assert_eq!(clamp_unit_band(f64::NAN), INSOLATION_BASE);
+        assert_eq!(clamp_unit_band(1.0e9), 4.0 * INSOLATION_BASE);
+    }
+
+    #[test]
+    fn beat_label_in_band_and_reproducible() {
+        // The beat label is in [0, BEAT_LABELS) and a pure function of the address.
+        let a = StarEngine::companion_addr(&slow_ctx(TEST_SEED, 1));
+        let l = beat_label(a);
+        assert!(u64::from(l) < BEAT_LABELS);
+        assert_eq!(l, beat_label(a), "pure fn of address");
+    }
+
+    #[test]
+    fn multi_sub_step_still_fires_star_once() {
+        // The slow tier fires ONCE at macro start regardless of n_sub: one beat, and closure holds.
+        let mut prev = world(5);
+        seed_arms(&mut prev);
+        let e_before = arm_sum(&prev, Invariant::Energy);
+        let (next, evs) =
+            step_with(&prev, &schedule(4), &set(), run_ctx(TEST_SEED, 1)).expect("ok");
+        assert_eq!(evs.len(), 1, "slow tier fires once per macro step");
+        assert_eq!(
+            e_before,
+            arm_sum(&next, Invariant::Energy),
+            "Energy conserved"
+        );
+    }
+}

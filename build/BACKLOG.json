@@ -24,16 +24,23 @@
       "id": "M2",
       "phase": "P1",
       "title": "Lower-half world engines (Star, Interior, Climate, Geology, Life)",
-      "status": "open",
-      "description": "Engines 1-5 plus the seven-arm multi-rate harness; conservation closes across the full lower-half run; positivity-admissibility shrink; range smoke (tectonic fork / runaway / snowball); microbial boom-bust.",
+      "status": "done",
+      "description": "Engines 1-5 plus the seven-arm multi-rate harness; conservation closes across the full lower-half run; positivity-admissibility shrink; range smoke (tectonic fork / runaway / snowball); microbial boom-bust. Decomposed by the P1 Architect pass into a 5-wave dependency-ordered task graph: Wave 0 P1-SUBSTRATE-AMEND (single-owner contract amendments D-014..D-018) -> Wave 1 P1-STAR -> P1-INTERIOR (slow tier) -> Wave 2 P1-CLIMATE -> P1-GEOLOGY-DEEP -> P1-GEOLOGY-SURFACE (intermediate/deep) -> Wave 3 P1-LIFE (fast) -> Wave 4 P1-MR-HARNESS + P1-RANGE-CONSERVE + P1-FEASIBILITY-SEED. See build/P1-PLAN.md for the wave grouping, the engine->ID->tier->reservoir->DrawAddr->AC table, the substrate-interface amendments (StepCtx into advance, per-invariant Reservoirs registry, classifier activity/catastrophe/mode fields, floor-conflict ordering), the risk register + honest-scope deferrals (AC-P1-06 -> M3; AC-MR-0f cycle-average borderline -> synthetic arm + possible P5 deferral), and the proposed D-014..D-018 decision texts; the frozen P1 contracts are in ARCHITECTURE.md \u00a74.",
       "acceptance_criteria": [
+        "AC-MR-00",
+        "AC-MR-01",
+        "AC-MR-0a",
+        "AC-MR-0b",
+        "AC-MR-0c",
+        "AC-MR-0d",
+        "AC-MR-0e",
+        "AC-P0-01",
+        "AC-P0-05",
         "AC-P1-01",
         "AC-P1-02",
         "AC-P1-03",
         "AC-P1-04",
-        "AC-P1-05",
-        "AC-MR-00",
-        "AC-MR-01"
+        "AC-P1-05"
       ]
     },
     {
@@ -575,28 +582,320 @@
       "status": "done"
     },
     {
-      "id": "M2-PLACEHOLDER",
+      "id": "P1-SUBSTRATE-AMEND",
       "milestone": "M2",
-      "title": "P1 lower-half world engines (placeholder \u2014 refine when M2 opens)",
-      "job_to_be_done": "Coarse placeholder for P1: implement engines 1-5 (Star, Interior, Climate, Geology, Life) and the seven-arm multi-rate harness against the FROZEN P0 contracts. To be decomposed into a dependency-ordered task graph when M2 opens.",
+      "title": "P1 substrate amendments: StepCtx into advance + per-invariant Reservoirs registry + classifier activity/catastrophe/mode fields + floor-conflict ordering",
+      "job_to_be_done": "Wave 0 (single-owner, BLOCKS all P1 engines). Land the deliberate, justified amendments to the FROZEN P0 contracts that P1 needs (ARCHITECTURE \u00a74.1, D-014..D-018): (A/D-014) thread a `&StepCtx { seed, draw_schema_version, macro_tick, sub_step_coord, dt }` into `Engine::advance` so engines make time-addressed coordinate draws (the host holds seed/draw-schema from the Header; engines stop holding them; macro_tick from the committed step counter, sub_step_coord = sim-time fraction or SLOW_TIER_SENTINEL). (B/D-015) generalize `Reservoirs` from nutrient-only to a per-invariant registry over PRIVATE conserved-arm arrays (transfer_arm/arms/accrue_deferred/commit_deferred), still built solely inside with_reservoirs (D-011/AC-P0-06 preserved), and make the host run assert_closure per registered invariant after the committed transition. (C/D-016) add committed `activity: f64`, `catastrophe_open: bool`, `tectonic_mode`, `climate_mode` SoA fields to WorldState and read them in committed_aggregates (un-stub the classifier). (D/D-017) add plan_step_with_boundaries + the host's canonical floor-conflict event ordering (event kind, then cell, then civ) + Diagnostic (AC-P1-02d). Update the placeholder engine + its tests in lockstep (mechanical, advance gains the ctx param). NO engine logic. Keep the workspace green (build/clippy -D warnings/fmt/test/coverage) and golden-seed byte-identity (AC-P0-01/AC-P0-05) intact. [PLAN-CRITIC ADDENDA] (M1) FIRST doc-truth ARCHITECTURE \u00a73.3: reconcile the stale frozen `transfer(&mut Reservoirs, ArmId, ArmId, amount)`/`assert_closure(inv, arms, n_cells)` text to the AS-SHIPPED P0 signatures `transfer(&mut Stock,&mut Stock,f64)` + `Reservoirs::transfer_cells(from,to,amount)` + `assert_closure(inv,&[f64] before,&[f64] after,n_cells)`; THEN layer D-015's per-invariant `transfer_arm` on the REAL `transfer_cells`. (M2/OQ-P1-B) Geology dual-tier = TWO distinct `Engine` impls with TWO distinct engine IDs (deep=Slow, surface=Intermediate); DO NOT amend `EngineSet::register` to allow duplicate IDs (preserves the registration-order determinism guard); record a shared logical geo number in the record only. (Mi2) GENESIS-default the new D-016 committed fields (activity=0.0, catastrophe_open=false, tectonic_mode/climate_mode baseline) in `with_dims` so AC-P0-03 reproducibility of accepted schedule tests is preserved. (Mi1) `StepCtx` references `ages_numerics::SLOW_TIER_SENTINEL` (single source of truth), not a schedule-local copy.",
       "files_owned": [
-        "crates/engines/src"
+        "crates/engine/src",
+        "crates/world/src",
+        "crates/schedule/src",
+        "crates/engines/src/placeholder.rs"
       ],
       "dependencies": [
         "P0-CLI"
       ],
       "role": "implementer",
       "required_experts": [
-        "EX-ASTRO",
-        "EX-GEO",
-        "EX-CLIM",
-        "EX-CHEM",
-        "EX-BIO",
+        "EX-RUST",
         "EX-SCHED",
         "EX-CONS",
         "EX-TEST"
       ],
       "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P0-01",
+        "AC-P0-05",
+        "AC-P1-01",
+        "AC-P1-02"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "Single-owner crate set (collision hazard: engine trait + world schema + schedule). FROZEN contract text in ARCHITECTURE \u00a74.1. D-014 (StepCtx), D-015 (registry), D-016 (classifier fields), D-017 (floor-conflict), D-018 (no new Invariant; arm-ownership map). OQ-P1-A (carry absolute t?) and OQ-P1-B (Geology dual-tier engine-ID) must be resolved here or escalated before Wave 2."
+    },
+    {
+      "id": "P1-STAR",
+      "milestone": "M2",
+      "title": "Engine 1 Star (Slow): stellar evolution + insolation/spectrum/XUV + orbital pacemaker + Energy/AngularMomentum arms",
+      "job_to_be_done": "Wave 1. Implement Engine 1 (const ID=1, RATE=Slow) against ARCHITECTURE \u00a74.2: writes owned SoA fields `insolation` (exists), `spectrum_xuv`, `orbital_phase`; owns the Energy orbital/spin-energy arm + radiogenic-inventory seed and the AngularMomentum spin-L/orbital-L/per-companion arms (PRIVATE, transfer-only via the registry \u2014 D-011/D-015). Stages the tidal forcing the Interior executes once per macro. Time-addressed draws via StepCtx (purpose tags STAR_LUMINOSITY/STAR_XUV/STAR_ORBITAL_PHASE/STAR_COMPANION). Emits pacemaker Beats. Never panics; every flux paired; conservation closes per transition.",
+      "files_owned": [
+        "crates/engines/src/star.rs",
+        "crates/world/src"
+      ],
+      "dependencies": [
+        "P1-SUBSTRATE-AMEND"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-ASTRO",
+        "EX-CONS",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-01",
+        "AC-P1-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "Owns Energy(orbital/spin) + AngularMomentum arms. Edits ages-world SoA (single-owner with the wave); serialize world edits across Wave1/2/3 engines."
+    },
+    {
+      "id": "P1-INTERIOR",
+      "milestone": "M2",
+      "title": "Engine 2 Interior (Slow): heat budget + tectonic order parameter + dynamo + once-per-macro tidal Energy transfer",
+      "job_to_be_done": "Wave 1. Implement Engine 2 (const ID=2, RATE=Slow) against ARCHITECTURE \u00a74.2: heat budget (radiogenic + primordial + tidal \u2212 loss); writes owned `tectonic_mode` (Mobile/Stagnant/Episodic \u2014 the AC-P1-03 fork), `heat_flux`, `dynamo_state`; EXECUTES the once-per-macro tidal Star\u2192Interior paired transfer on the Energy interior-thermal arm (\u00a73.3 Interior-owned, evaluated once) and radiogenic decay into interior-thermal. Reads Star's staged tidal forcing + Energy arms. Emits a Beat on a tectonic-mode change; sets catastrophe/activity contributions where a mode flip is stiff. Time-addressed draws (INTERIOR_TECTONIC/INTERIOR_DYNAMO/INTERIOR_RADIOGENIC). Closes the Energy invariant per transition. [D-019 ADDENDUM \u2014 deferred-seam persistence] P1-STAR's critic found the deferred accrual (`accrue_deferred`) lives SCOPE-LOCAL in `Reservoirs` and is DROPPED at the end of each tier firing's `with_reservoirs` scope \u2014 so Star's staged tidal-Energy forcing currently does NOT survive to Interior's firing. As the FIRST cross-firing deferred consumer, P1-INTERIOR MUST make the deferred-commit seam end-to-end: PERSIST deferred accruals beyond a single `with_reservoirs` scope (the clean fix: move the deferred ledger into committed `WorldState` so it survives across the macro-step's tier firings, accrued by the staging engine and committed by Interior with the stored f64 VERBATIM \u2014 AC-MR-0d bit-identity). This is a single-owner substrate touch (`crates/world` + `crates/engine` host). Add a test proving Star-stages \u2192 Interior-commits closes bit-identically across firings within one macro-step.",
+      "files_owned": [
+        "crates/engines/src/interior.rs",
+        "crates/world/src"
+      ],
+      "dependencies": [
+        "P1-STAR"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-GEO",
+        "EX-ASTRO",
+        "EX-CONS",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-01",
+        "AC-P1-03",
+        "AC-P1-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "Executes the tidal Energy transfer ONCE per macro (not per sub-step). Tectonic fork is the AC-P1-03 deliverable for Interior."
+    },
+    {
+      "id": "P1-CLIMATE",
+      "milestone": "M2",
+      "title": "Engine 3 Climate (Intermediate): super-linear OLR + greenhouse/vapor + escape + runaway/snowball/tide-lock tipping",
+      "job_to_be_done": "Wave 2. Implement Engine 3 (const ID=3, RATE=Intermediate) against ARCHITECTURE \u00a74.2: surface temperature (super-linear OLR), albedo+cloud, greenhouse+vapor, pressure, sea level, two-component radiation dose; writes owned `surface_temp` (exists), `albedo`, `pressure`, `sea_level`, `radiation_dose`, `climate_mode` (Temperate/Runaway/Snowball/TideLocked), and contributes `activity`/`catastrophe_open` on a tip (AC-P1-03 runaway/snowball). Owns the per-species Volatile TERMINAL escape arm (paired credit to escape). Reads Star insolation + Interior heat_flux + atm Carbon/Nitrogen (read-only). Its greenhouse feedback is the stiff term driving the rDt-ceiling shrink (AC-P1-02a); coupled to biology+geology (AC-MR-0c). Time-addressed draws (CLIMATE_CLOUD/CLIMATE_ESCAPE/CLIMATE_DOSE). Closes Volatile per transition.",
+      "files_owned": [
+        "crates/engines/src/climate.rs",
+        "crates/world/src"
+      ],
+      "dependencies": [
+        "P1-INTERIOR"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CLIM",
+        "EX-CONS",
+        "EX-SCHED",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-01",
+        "AC-P1-02",
+        "AC-P1-03",
+        "AC-P1-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "HIGH RISK (P1-PLAN \u00a74): stiffest term + bifurcation. Land climate_mode + the rDt-ceiling Flux + coupling-CFL participation early."
+    },
+    {
+      "id": "P1-GEOLOGY-DEEP",
+      "milestone": "M2",
+      "title": "Engine 4 Geology deep sub-component (Slow): deep-volatile inventory + the AC-MR-0d cross-rate deferred transfer",
+      "job_to_be_done": "Wave 2. Implement the Geology DEEP (slow) sub-component (engine number 4, slow tier; OQ-P1-B dual-tier resolution from P1-SUBSTRATE-AMEND): deep volatile/mineral inventory; COMMITS the cross-rate deferred transfer at macro-commit \u2014 the slow-tier debit equals the fine-tier (surface) accumulator's stored amount BIT-IDENTICALLY (AC-MR-0d) \u2014 on Carbon crust/mantle-carbonate, Nitrogen crustal/mantle, and the deep Volatile arm (all PRIVATE, registry-mediated). Reads Interior tectonic mode + mantle inventory. Emits a Beat on a LIP/large impact (a catastrophe source). Land this against a SYNTHETIC surface accumulator FIRST (before P1-GEOLOGY-SURFACE) to de-risk the deferred-transfer bit-identity.",
+      "files_owned": [
+        "crates/engines/src/geology_deep.rs",
+        "crates/world/src"
+      ],
+      "dependencies": [
+        "P1-CLIMATE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-GEO",
+        "EX-CHEM",
+        "EX-CONS",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-01",
+        "AC-MR-0d",
+        "AC-P1-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "Owns Carbon/Nitrogen/deep-Volatile arms. The deferred-transfer bit-identity (AC-MR-0d) is verified fully by P1-MR-HARNESS; this task lands the commit_deferred mechanism. Part of the HIGHEST-RISK Geology engine."
+    },
+    {
+      "id": "P1-GEOLOGY-SURFACE",
+      "milestone": "M2",
+      "title": "Engine 4 Geology surface sub-component (Intermediate): weathering + mass-closed C/N/O2 redox loop + sediment + depletion-terminal",
+      "job_to_be_done": "Wave 2. Implement the Geology SURFACE (intermediate) sub-component (engine number 4, intermediate tier): nutrient/mineral stocks; continental\u2192exposed-silicate area; the mass-closed C/N/O2 loop; weathering (continental + seafloor arms); sediment; impacts/LIPs + species-by-species delivery. Writes owned `exposed_silicate_area`, `continental_area`, `sediment`, `mineral_stocks`. Moves Carbon (atm-CO2 \u2194 buried-organic \u2194 biomass), Redox (atm-O2(+)/reduced-gas/reduced-crust(\u2212)/oxidized-mineral(0)/buried-organic(\u2212)), Phosphorus (available \u2194 buried-nutrient, NEVER terminal) via the registry; ACCRUES the deep-volatile deferred amount for P1-GEOLOGY-DEEP to commit. Depletion-terminal (AC-P1-02c): a reduced-crust below epsilon_depletion*R_max routes to the redox-ESCAPE arm (not oxidized-mineral), preserving the signed sum, at the step-floor, via depletion_plan + a paired transfer. Time-addressed draws (GEO_WEATHER/GEO_SEDIMENT/GEO_DELIVERY). Closes Carbon/Nitrogen/Redox/Phosphorus per transition.",
+      "files_owned": [
+        "crates/engines/src/geology_surface.rs",
+        "crates/world/src"
+      ],
+      "dependencies": [
+        "P1-GEOLOGY-DEEP"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CHEM",
+        "EX-GEO",
+        "EX-CONS",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-01",
+        "AC-P1-02",
+        "AC-P1-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "HIGHEST RISK (P1-PLAN \u00a74): most arms + signed Redox loop. Lean on the Sigma|arms| ep_tol (L15) for the near-cancelling Redox ledger. AC-P1-02c depletion-terminal routes reduced-crust to redox-escape, NOT oxidized-mineral."
+    },
+    {
+      "id": "P1-LIFE",
+      "milestone": "M2",
+      "title": "Engine 5 Life (Fast): cohort demography + trophic cap + host-pathogen boom-bust oscillator + the one mortality field (sole death sink)",
+      "job_to_be_done": "Wave 3. Implement the conceptual Engine 5 'Life' (REGISTER const ID=6, NOT 5 \u2014 register slot 5 is the accepted Geology-surface; the dual-tier Geology consumed an extra register slot per D-018/D-020, so conceptual-engine-5 takes register-id 6; RATE=Fast) against ARCHITECTURE \u00a74.2 as CORRECTED by D-020: cohort demography; GPP/trophic cap; reproductive traits; dispersal; the endogenous disease/host-pathogen / maturation-lag oscillator (AC-P1-04 boom-bust on a quiescent catastrophe-free world \u2014 NOT an exogenous impact); abiogenesis/complexity soft hazards. WRITES owned NON-conserved fields: `mortality` (the ONE mortality field), `gpp`, per-slot demographic state in `biosphere`; contributes `activity` (boom-bust drives it up). MOVES ONLY the Population reservoir via WorldState::transfer_population (the SOLE sink for ALL death) \u2014 it does NOT call transfer_arm on Carbon/Redox/Phosphorus (D-020: the biological Carbon biomass\u2194organic loop, biogenic Redox-O2, and Phosphorus available\u2194buried fluxes are OWNED BY Geology-surface, the single writer of those cells \u2014 applied exactly once there; Life writes the demographic DRIVERS `gpp`/biomass-demographic-state/`activity` that Geology-surface (Intermediate, fires BEFORE Life within a sub-step) reads as the biological forcing, a one-sub-step operator-split coupling lag). Cohort integration uses the closed-form accumulate on the Population cohort (expm1, NOT Euler \u2014 AC-MR-00/0a). Integrated mortality exceeding standing stock forces the scheduler step-shrink (AC-P1-02b) via the Flux it reports. Time-addressed draws (LIFE_REPRO/LIFE_DISPERSAL/LIFE_DISEASE/LIFE_ABIOGENESIS/LIFE_MORTALITY) under register engine_id 6. Closes Population per transition (AC-P1-01); Carbon/Redox/Phosphorus continue to close in Geology-surface. MUST NOT edit crates/engines/src/geology_surface.rs or its tests (D-020 \u2014 surface is NOT re-opened); the only crates/world/src touch is adding Life's owned NON-conserved `gpp`/`mortality` SoA fields genesis-defaulted in with_dims (D-016 pattern), Population reservoir already exists.",
+      "files_owned": [
+        "crates/engines/src/life.rs",
+        "crates/world/src"
+      ],
+      "dependencies": [
+        "P1-GEOLOGY-SURFACE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-BIO",
+        "EX-CONS",
+        "EX-NUM",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-01",
+        "AC-P1-04",
+        "AC-P1-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "HIGH RISK (P1-PLAN \u00a74): the boom-bust oscillator must be non-monotonic AND conservative AND admissible pre-calibration. Sole death owner (Population). AC-P3-01 social-death terms are P3, NOT here."
+    },
+    {
+      "id": "P1-FLUX-CHANNEL",
+      "milestone": "M2",
+      "title": "Engine->scheduler proposed-flux out-channel (admissibility step-shrink, AC-P1-02a/b)",
+      "job_to_be_done": "D-021 substrate amendment. The frozen Engine::advance has NO Flux out-channel and ages_schedule::plan_step's proposed_fluxes is empty, so NO engine flux reaches the admissibility/rDt step-shrink policy \u2014 AC-P1-02a (Climate stiff greenhouse term) and AC-P1-02b (Life integrated mortality) are PRODUCED but their 'forces the scheduler step-shrink' half is unwired (found by the P1-LIFE critic). Build a deterministic engine->scheduler proposed-flux out-channel: engines DECLARE their proposed Fluxes as a pure fn of committed state (a `propose_fluxes(&prev,&ctx)->Vec<Flux>` trait method or a host pre-pass), the host feeds them to plan_step so dt is shrunk to keep every arm non-negative (rDt ceiling + WouldGoNegative). Wire Climate's stiff term + Life's mortality_flux (the readiness helpers already built). VERIFY AC-P1-02a (stiff greenhouse shrinks dt) + AC-P1-02b (over-mortality shrinks dt, Population non-negative end-to-end). Single-owner change to crates/engine (the trait/host) + crates/schedule (plan_step consume) + the engines' propose_fluxes. Preserve determinism + the frozen step()/Engine semantics; this is an ADDITIVE channel.",
+      "files_owned": [
+        "crates/engine/src",
+        "crates/schedule/src",
+        "crates/engines/src"
+      ],
+      "dependencies": [
+        "P1-LIFE",
+        "P1-CLIMATE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-SCHED",
+        "EX-CONS",
+        "EX-NUM",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-02"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "D-021. Realizes the AC-P1-02 admissibility step-shrink across engines; AC-P1-02c (Geology depletion-terminal) already realized."
+    },
+    {
+      "id": "P1-QUIESCENCE-TUNE",
+      "milestone": "M2",
+      "title": "Tune provisional catastrophe thresholds so quiescent catastrophe-free spans are reachable (ITEM 2 / D-022)",
+      "job_to_be_done": "D-022 / ITEM 2 (from the P1-LIFE critic). The full lower-half engine set currently tips catastrophe_open on EVERY seed within a multi-step run (20000-seed scan) \u2014 Climate (runaway/snowball forcing swing), Geology-deep (LIP/large-impact), Interior (episodic tectonic flip) are each too trigger-happy under their PROVISIONAL P1 thresholds (D-006). So NO quiescent, catastrophe-free span is reachable with the full set \u2014 which AC-P1-01 (conservation closes across quiescent spans; coarse==fine on quiescent near-linear spans) and AC-P1-04 (full-set quiescent boom-bust) REQUIRE. TUNE the provisional catastrophe thresholds (lower the per-firing catastrophe PROBABILITY / raise the trip thresholds) so that a MEANINGFUL FRACTION of seeds yield a long quiescent catastrophe-free span over a multi-macro-step run, WHILE catastrophes (runaway, snowball, tectonic fork, LIP) STILL occur on OTHER seeds (AC-P1-03 range-smoke must stay reachable). These are PROVISIONAL pre-calibration structural values (final at P5); the goal is REACHABILITY of BOTH regimes, not calibrated rates. Prove with a seed scan: report the fraction quiescent vs catastrophe, and exhibit at least one seed with a >=N-step quiescent catastrophe-free full-set run + at least one of each catastrophe class. Preserve conservation/determinism/single-writer/D-011 (threshold-only changes); update the affected engines' accepted catastrophe-reachability tests if their seeds shift.",
+      "files_owned": [
+        "crates/engines/src/climate.rs",
+        "crates/engines/src/interior.rs",
+        "crates/engines/src/geology_deep.rs"
+      ],
+      "dependencies": [
+        "P1-FLUX-CHANNEL"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CLIM",
+        "EX-GEO",
+        "EX-BIO",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "D-022. Prereq for the harness wave's quiescent-span ACs (AC-P1-01 coarse==fine, AC-P1-04 full-set). PROVISIONAL thresholds (D-006), final at P5."
+    },
+    {
+      "id": "P1-MR-HARNESS",
+      "milestone": "M2",
+      "title": "harness/multirate: the seven-arm multi-rate stepping harness driving the real engines (AC-MR-00/0a/0b/0c/0d/0e/0f/01)",
+      "job_to_be_done": "Wave 4. Build the full seven-arm multi-rate harness against the real P1 engines as worlds-under-test, extending the P0 multirate seed: AC-MR-00 (accumulator non-linearity, sigmoid source 1x/4x/16x to ep_tol; Euler fails), AC-MR-0a (lambda->0 cancellation series limit), AC-MR-0b (adversarial admissibility audit: re-run every quiescent-labelled span at fine resolution, catch classifier false-negatives), AC-MR-0c (coupled-source Lie-Trotter: decoupled => step-size invariance; coupled => first-order ~Dt residual within the coupling-CFL ceiling), AC-MR-0d (geology cross-rate closure: slow-tier debit == fine accumulator's stored amount BIT-IDENTICALLY, per-reservoir closure to ep_tol), AC-MR-0e (thread-count invariance under multi-rate), AC-MR-0f (cycle-average accumulator \u2014 BORDERLINE: attempt against a SYNTHETIC bounded-oscillator world; if the full-Life attractor cannot be certified pre-calibration, assert the synthetic arm and record the full-engine deferral to P5), AC-MR-01 (coarse==fine quiescent / refuse-coarse active).",
+      "files_owned": [
+        "harness/multirate/src",
+        "harness/multirate/tests"
+      ],
+      "dependencies": [
+        "P1-LIFE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-SCHED",
+        "EX-NUM",
+        "EX-CONS",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-MR-00",
+        "AC-MR-01",
+        "AC-MR-0a",
+        "AC-MR-0b",
+        "AC-MR-0c",
+        "AC-MR-0d",
+        "AC-MR-0e"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "AC-MR-0f cycle-average is the single most-likely P1 partial (P1-PLAN \u00a74): synthetic-attractor arm is verifiable; full-engine arm may defer to P5. Orchestrator must accept the synthetic arm + record the deferral. DONE at 228610b (commit) + inline-NIT fixes: AC-MR-0f synthetic-oscillator arm asserted, full-Life attractor cert deferred to P5 (D-001/D-006). Fresh-eyes critic VERDICT NIT (resolved inline: epsilon_tolerance-derived bound, dropped unused dev-dep). 8 arms, 22 tests pass; AC-MR-0d bit-identity verbatim verified."
+    },
+    {
+      "id": "P1-RANGE-CONSERVE",
+      "milestone": "M2",
+      "title": "harness: full lower-half conservation closure + positivity-admissibility + range smoke (tectonic fork/runaway/snowball) + microbial boom-bust + golden-seed byte-identity",
+      "job_to_be_done": "Wave 4. Build the headline-P1 acceptance harness over the full engine 1-5 run: AC-P1-01 (conservation closes across the full lower-half run at ALL step sizes; coarse==fine to ep_tol on quiescent spans), AC-P1-02 family (02a rDt-ceiling shrink, 02b integrated-mortality shrink, 02c depletion-terminal-at-floor routed to the declared sink preserving the signed/unsigned sum, 02d non-depletion floor-conflict landing on the earliest boundary in canonical event order with a diagnostic), AC-P1-03 (hand-pick seeds where tectonic-fork, runaway, snowball each occur pre-calibration), AC-P1-04 (a microbial biosphere shows endogenous boom-bust non-monotonic population on a quiescent catastrophe-free world), AC-P1-05 (golden-seed byte-identity end-to-end through the full run). [D-024] The classifier thermal split (frozen/boiled) is DEFERRED \u2014 the classifier is a RECORD-ONLY view and the record's Keyframe.render_state is still empty (`reserved: ()`), so a thermal split needs the FEED render-state to carry climate_mode (a world+record-emission+edge-projection + feed_schema_version-bump enrichment), which is a feed/render concern for P4 \u2014 NOT this harness. Do NOT touch crates/classifier here; verify AC-P1-01..05 over the full engine-1..5 run only.",
+      "files_owned": [
+        "harness/conservation/src",
+        "harness/conservation/tests",
+        "harness/determinism/tests"
+      ],
+      "dependencies": [
+        "P1-LIFE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CONS",
+        "EX-SCHED",
+        "EX-CLIM",
+        "EX-BIO",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
       "acceptance_criteria": [
         "AC-P1-01",
         "AC-P1-02",
@@ -605,18 +904,43 @@
         "AC-P1-05"
       ],
       "retries_remaining": 3,
-      "status": "deferred"
+      "status": "done",
+      "notes": "Hand-picked seeds are pre-calibration (AC-P1-03 is existence on chosen seeds, NOT a census \u2014 census is P5). Classifier thermal split (frozen/boiled) DEFERRED to P4 per D-024 (NOT done here). DONE at 0ab2233: AC-P1-01..05 over the real full_life_set; coarse==fine narrowed to conserved sums (critic-confirmed honest reading per AC-MR-01 active-span semantics); 02b/02c non-regressed; D-010 testonly invariant holds. Fresh-eyes critic VERDICT ACCEPT (NIT-only, resolved inline). 13+4 tests pass."
+    },
+    {
+      "id": "P1-FEASIBILITY-SEED",
+      "milestone": "M2",
+      "title": "Per-engine DoF + per-gate scalar metadata for the P1.5 feasibility ledger (AC-P1-06 runs in M3, not here)",
+      "job_to_be_done": "Wave 4. Pure metadata/documentation task (NO engine logic): for each P1 engine, enumerate (a) its tunable constants (the DoF the feasibility ledger varies) and (b) the census-relevant deciding scalar each gate produces (the constraint axis). This is the INPUT to the constraint-vs-DoF feasibility ledger; AC-P1-06 itself runs in P1.5 (M3) with the crude P2/P3 stubs + abstract late-gate stand-ins. Record the DoF/constraint table in build/P1-PLAN.md (append a \u00a75) so M3 consumes it. Honest scope (D-001): do NOT claim AC-P1-06 in P1.",
+      "files_owned": [
+        "build/P1-PLAN.md"
+      ],
+      "dependencies": [
+        "P1-LIFE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "done",
+      "notes": "AC-P1-06 is DEFERRED to M3 (P1-PLAN \u00a74). This task only produces the ledger INPUT metadata, not the ledger. DONE: build/P1-PLAN.md \u00a75 (+179) at 6ff5ce9; orchestrator-verified const values against accepted engine code (doc-only, no critic needed)."
     },
     {
       "id": "M3-PLACEHOLDER",
       "milestone": "M3",
       "title": "P1.5 parallel feasibility track (placeholder \u2014 refine when M3 opens)",
-      "job_to_be_done": "Coarse placeholder for P1.5: reduced grid + real P1 engines + crude P2/P3 stubs + abstract late-gate stand-ins; produce the constraint-vs-DoF feasibility ledger and prove the feasible region non-empty on the full constraint vector. To be decomposed when M3 opens.",
+      "job_to_be_done": "Coarse placeholder for P1.5: reduced grid + real P1 engines + crude P2/P3 stubs + abstract late-gate stand-ins; produce the constraint-vs-DoF feasibility ledger (AC-P1-06) and prove the feasible region non-empty on the full constraint vector. Consumes the per-engine DoF/constraint metadata seeded by P1-FEASIBILITY-SEED. To be decomposed when M3 opens.",
       "files_owned": [
         "harness/oracle/src"
       ],
       "dependencies": [
-        "M2-PLACEHOLDER"
+        "P1-MR-HARNESS",
+        "P1-RANGE-CONSERVE",
+        "P1-FEASIBILITY-SEED"
       ],
       "role": "implementer",
       "required_experts": [

@@ -11,7 +11,12 @@ workspace = true
 
 [dependencies]
 ages-conserve = { path = "../../crates/conserve" }
-ages-world = { path = "../../crates/world" }
+# `testonly` exposes the genesis-only `seed_lineage_population` biosphere seeder (D-010/D-011) the
+# full-set quiescent hand-seed builder (`quiescent_biosphere`) uses to plant a starter cohort +
+# reproduction reservoir. This is a HARNESS (publish = false, non-production) crate, so enabling the
+# t=0 constructor feature here introduces no off-book mutator into any shipped binary (no production
+# crate enables it — `cargo tree -p ages-cli -e features | grep testonly` is empty).
+ages-world = { path = "../../crates/world", features = ["testonly"] }
 ages-engine = { path = "../../crates/engine" }
 ages-engines = { path = "../../crates/engines" }
 ages-schedule = { path = "../../crates/schedule" }

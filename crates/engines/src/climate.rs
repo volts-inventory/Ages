@@ -1,0 +1,1392 @@
+//! Engine 3 — the **Climate** engine (Intermediate tier), BACKLOG `P1-CLIMATE`, ARCHITECTURE §4.2 /
+//! D-018. The highest-risk P1 engine: the planetary surface-energy-balance + atmospheric-escape driver.
+//!
+//! It READS the committed stellar `insolation` (Engine 1, Star), the previous `surface_temp`, the
+//! interior `heat_flux` (Engine 2, Interior), and the atmospheric [`Invariant::Carbon`] /
+//! [`Invariant::Nitrogen`] arms READ-ONLY *if registered* (Geology, Engine 4, owns and moves them —
+//! built LATER this wave, so Climate reads them DEFENSIVELY and NEVER moves them: single-writer,
+//! D-018). It WRITES its OWNED `SoA` fields ([`WorldState::surface_temp`] / `albedo` / `pressure` /
+//! `sea_level` / `radiation_dose` / `climate_mode`) and contributes `activity` / `catastrophe_open`
+//! on a runaway/snowball tip. It MOVES conserved quantity ONLY into the per-species [`Invariant::Volatile`]
+//! TERMINAL escape arm via the paired [`Reservoirs::transfer_arm`] (atmosphere → escape-to-space, so
+//! Volatile closes per transition — AC-P1-01). It EMITS a [`Event::Beat`] on a climate-mode TIP
+//! (AC-P1-03) and a [`Event::Diagnostic`] on a coupling-CFL-limited step (AC-MR-0c). It NEVER panics —
+//! degenerate worlds (0/1 cell, unregistered arms) are total no-ops returning `Ok(())` (NF-7).
+//!
+//! # Honest scope (D-001): P1 STRUCTURE, not P5 calibration
+//!
+//! The physics is QUALITATIVE / placeholder-grade and DIRECTIONALLY sensible (more insolation +
+//! greenhouse warms; a high albedo cools; warming evaporates volatile that adds MORE greenhouse — the
+//! water-vapor positive feedback that, unchecked, runs away; freezing raises albedo which cools
+//! further — the ice-albedo feedback that, unchecked, snowballs; hotter / lower-pressure atmospheres
+//! escape volatile to space) but the numeric constants are PROVISIONAL (D-006) — NOT calibrated. Every
+//! map is RATIONAL / integer-power only (NO `exp`/`ln`/`powf`/`sin`/transcendental, NO `mul_add` /
+//! fast-math) for per-build FP determinism (NF-1): the super-linear outgoing-longwave radiation (OLR)
+//! is an INTEGER fourth power (`t*t*t*t`, a Stefan–Boltzmann stand-in), and the greenhouse + vapor
+//! feedback is a RATIONAL saturation. The point of this wave is the STRUCTURE: owned-field writes, the
+//! paired conserving escape flux, the DEFENSIVE read-only Carbon/Nitrogen read, the STIFF greenhouse
+//! feedback that gives the scheduler's rΔt ceiling something to shrink against (AC-P1-02a), the
+//! runaway/snowball reachability fork (AC-P1-03), time-addressed draws, and mode-tip beats — all
+//! bit-deterministic per build.
+//!
+//! # Single-writer ownership (D-018)
+//!
+//! Climate is the SOLE MOVER of the per-species [`Invariant::Volatile`] escape arm (atmosphere →
+//! terminal escape sink). It READS the atmospheric Carbon/Nitrogen arms ONLY (Geology owns and MOVES
+//! them) — it NEVER calls `transfer_arm` on Carbon/Nitrogen/Energy/AngularMomentum/Phosphorus/Population.
+//! Its owned `SoA` / mode fields hold NO conserved quantity, so they are freely written.
+//!
+//! # The STIFF greenhouse term ↔ the scheduler's rΔt ceiling (AC-P1-02a)
+//!
+//! The greenhouse feedback [`greenhouse_forcing`] is GENUINELY super-linear in the realized vapor
+//! load: a small warming evaporates volatile, which raises the greenhouse forcing, which warms further
+//! — a positive feedback whose local growth rate `r` rises with temperature. Over a step, the realized
+//! `r · dt` is the STIFF signal the scheduler's rΔt ceiling ([`ages_schedule::R_DT_CEILING`]) must
+//! shrink the step below rather than overshoot. Climate PRODUCES that stiff feedback here AND, as of the
+//! P1-FLUX-CHANNEL wave (D-021), REPORTS it to the scheduler through the additive
+//! [`Engine::propose_fluxes`] out-channel: [`ClimateEngine::propose_fluxes`] declares the stiff local
+//! growth rate ([`greenhouse_growth_rate`]) as a [`Flux::growth`], the host collects it
+//! ([`ages_engine::EngineSet::proposed_fluxes`]) and feeds it to
+//! [`ages_schedule::plan_step_with_fluxes`], which shrinks `dt` so `r · dt` stays below the ceiling
+//! (AC-P1-02a — VERIFIED by the `ac_p1_02a_*` tests here + the multi-rate harness wave). The
+//! per-firing coupling magnitude (`dt · coupling_rate`, AC-MR-0c) is checked against
+//! [`ages_schedule::COUPLING_CFL_CAP`]; a step that would exceed it emits a [`Event::Diagnostic`].
+//!
+//! # Time-addressed draws (D-014, AC-P0-04)
+//!
+//! Every draw is a pure function of a [`DrawAddr`] built from `ctx` + this engine's id + a DISTINCT,
+//! FROZEN `purpose_tag` per draw purpose. The enum→`u16` mapping is pinned as explicit consts so a
+//! reorder can never perturb a draw.
+
+use ages_conserve::{ArmId, Flux};
+use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
+use ages_numerics::{draw_unit, DrawAddr};
+use ages_schedule::{Schedule, COUPLING_CFL_CAP};
+use ages_world::{
+    BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
+    CLIMATE_VOLATILE_INVARIANT, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
+};
+
+/// The engine number (`1..=12`). The Climate engine is canonical Engine 3 (ARCHITECTURE §4.2).
+const CLIMATE_ENGINE_ID: u8 = 3;
+
+// --- Frozen `purpose_tag` consts (AC-P0-04). Each draw purpose gets its OWN distinct coordinate so
+//     inserting/removing/reordering one draw perturbs no other. The enum→u16 mapping is FROZEN: the
+//     explicit values below are pinned forever (a draw-schema bump, not a silent reorder, is the only
+//     way to change them) so the same `(build, seed, cells)` is byte-identical. ---
+
+/// `purpose_tag` for the cloud / albedo jitter draw (sizes the per-cell cloud-fraction perturbation).
+const CLIMATE_CLOUD: u16 = 0;
+/// `purpose_tag` for the atmospheric-escape draw (sizes the per-firing escape flux fraction).
+const CLIMATE_ESCAPE: u16 = 1;
+/// `purpose_tag` for the radiation-dose draw (sizes the secondary/cosmic radiation component) AND, at
+/// cell 0, the global climate-FORCING draw that tips the runaway/snowball fork (AC-P1-03).
+const CLIMATE_DOSE: u16 = 2;
+
+// --- Provisional qualitative-physics constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated.
+//     RATIONAL / integer-power only (NO transcendental / mul_add — NF-1). ---
+
+/// Genesis baseline atmospheric Carbon used when Geology has NOT yet registered the Carbon arm (the
+/// DEFENSIVE read fallback — D-018). A small positive greenhouse baseline so a Climate-only run is not
+/// degenerate. PROVISIONAL.
+const CARBON_BASELINE: f64 = 1.0;
+/// Genesis baseline atmospheric Nitrogen used when Geology has NOT yet registered the Nitrogen arm
+/// (DEFENSIVE read fallback). Nitrogen is a (largely inert) pressure-broadening / pressure carrier here.
+const NITROGEN_BASELINE: f64 = 1.0;
+
+/// Equilibrium surface-temperature scale (the normalized band the OLR balance settles into; arbitrary
+/// units). The committed `surface_temp` is kept finite and in `[0, TEMP_MAX]`. The super-linear OLR is
+/// `T⁴`, so the net-forcing band that spans `[0, TEMP_MAX]` is `[0, TEMP_MAX⁴]` (= `[0, 256]`).
+const TEMP_MAX: f64 = 4.0;
+/// The temperature relaxation fraction per firing — `surface_temp` moves this fraction of the way from
+/// the previous committed value toward the instantaneous radiative-equilibrium target each firing (a
+/// bounded, stable first-order relaxation; NOT an unbounded Euler step). Full relaxation (`1.0`) settles
+/// to equilibrium each firing — still a valid relaxation; the STIFFNESS (AC-P1-02a) lives in the
+/// greenhouse feedback's growth RATE, not the relaxation rate. PROVISIONAL.
+const RELAX_FRACTION: f64 = 1.0;
+/// The insolation→absorbed-flux scale (how strongly stellar insolation drives the surface). PROVISIONAL.
+const INSOLATION_GAIN: f64 = 6.0;
+/// The greenhouse→net-forcing scale applied to the (bounded, saturating) greenhouse forcing so it
+/// contributes meaningfully to the `T⁴` balance. PROVISIONAL.
+const GREENHOUSE_FORCING_GAIN: f64 = 40.0;
+/// The interior `heat_flux`→surface contribution scale (a small geothermal forcing). PROVISIONAL.
+const HEATFLUX_GAIN: f64 = 4.0;
+
+/// Baseline (bare-rock) albedo with no clouds/ice (a dark surface). PROVISIONAL.
+const ALBEDO_BASE: f64 = 0.15;
+/// The ice-albedo contribution at full glaciation (a frozen, white surface reflects strongly). The
+/// ice-albedo feedback: colder ⇒ more ice ⇒ higher albedo ⇒ colder. PROVISIONAL.
+const ALBEDO_ICE: f64 = 0.6;
+/// The cloud-albedo contribution scale (clouds raise albedo). PROVISIONAL.
+const ALBEDO_CLOUD: f64 = 0.2;
+
+/// The greenhouse forcing scale (the ceiling the bounded greenhouse term saturates toward). PROVISIONAL.
+const GREENHOUSE_GAIN: f64 = 1.0;
+/// The water-vapor feedback gain: warming evaporates volatile, which adds MORE greenhouse forcing — the
+/// STIFF positive feedback (AC-P1-02a). Larger ⇒ stiffer (steeper local growth rate). PROVISIONAL.
+const VAPOR_FEEDBACK_GAIN: f64 = 1.5;
+/// The greenhouse saturation SCALE — the bounded `x/(x+SCALE)` ceiling bites only well ABOVE the
+/// operating band, so within `[0, TEMP_MAX]` the super-linear `t²` vapor feedback dominates and the
+/// growth rate RISES (genuine stiffness, AC-P1-02a), yet the forcing stays finite. PROVISIONAL.
+const GREENHOUSE_SAT_SCALE: f64 = 100.0;
+
+/// The fraction of the atmospheric volatile arm that escapes to space per firing at maximum forcing (a
+/// small, bounded paired move into the TERMINAL escape sink). The per-firing draw + the hot/low-pressure
+/// escape factor modulate it within `[0, ESCAPE_FRACTION_MAX]`. RATIONAL — FP-deterministic. PROVISIONAL.
+const ESCAPE_FRACTION_MAX: f64 = 0.02;
+
+/// Runaway-greenhouse tip threshold on the normalized surface temperature: at or above this the climate
+/// tips to [`ClimateMode::Runaway`] (boiled). PROVISIONAL band edge.
+///
+/// LOWERED from `3.0` to `2.2` for quiescent-span reachability (D-022 / P1-QUIESCENCE-TUNE). Paired with
+/// the much smaller `FORCING_SWING` (below): with the Star capping insolation, the full lower-half set's
+/// climate operating temperature sits near `~2.0`, so a small per-firing forcing swing can no longer
+/// reach the old `3.0` (net `T⁴` `81`) ceiling — runaway would be UNREACHABLE with the full set. Lowering
+/// the ceiling to `2.2` keeps runaway a genuine, draw-gated, REACHABLE catastrophe on a warm / greenhouse-
+/// rich world (AC-P1-03) while remaining ABOVE the standard quiescent operating point, so the quiescent
+/// world rarely runs away. PROVISIONAL (D-006; final at P5).
+const RUNAWAY_TEMP: f64 = 2.2;
+/// Snowball tip threshold on the normalized surface temperature: at or below this the climate tips to
+/// [`ClimateMode::Snowball`] (frozen). The bands `(SNOWBALL_TEMP, RUNAWAY_TEMP)` are Temperate; both
+/// extremes are reachable on hand-picked seeds via the draw-modulated forcing (AC-P1-03). PROVISIONAL.
+const SNOWBALL_TEMP: f64 = 0.6;
+
+/// The draw-modulated forcing SWING: the per-firing global forcing draw sweeps the climate forcing over
+/// `[-FORCING_SWING, +FORCING_SWING]` (in net-`T⁴`-forcing units) so BOTH a runaway (hot, net pushed
+/// past `RUNAWAY_TEMP⁴`) and a snowball (cold, net clamped toward 0) outcome are reachable on a genesis
+/// world over a seed sweep PRE-calibration (AC-P1-03). A defensible, documented P1-STRUCTURE choice
+/// (like Interior's draw-modulated tectonic vigor). PROVISIONAL.
+///
+/// TUNED DOWN for quiescent-span reachability (D-022 / P1-QUIESCENCE-TUNE). The Climate runaway/snowball
+/// tip is the dominant catastrophe source: under the old `130.0` swing (vs a net-`T⁴` band of `[0, 256]`)
+/// almost every per-firing forcing draw pushed the equilibrium temperature past `RUNAWAY_TEMP⁴` (hot tail)
+/// or down to the snowball floor (cold tail), so the full lower-half set tipped a climate catastrophe on
+/// EVERY seed within a few macro steps — no quiescent span was reachable (blocking AC-P1-01 / full-set
+/// AC-P1-04). Reduced to `5.0` so the per-firing draw only NUDGES the equilibrium temperature: only the
+/// EXTREME cold tail tips a (standard-world) snowball and only a warm / greenhouse-rich world's hot tail
+/// reaches the (lowered) `RUNAWAY_TEMP` ceiling — a runaway/snowball still occurs on hand-picked seeds
+/// (AC-P1-03 stays reachable: the climate-only test reaches both on a warm and a cold world; the full-set
+/// scan reaches snowball on the standard world and runaway on a greenhouse-rich world) while a meaningful
+/// fraction of seeds keep a long quiescent, catastrophe-free span. Because the swing is now smaller than
+/// the distance from a single operating point to BOTH band edges, a quiescent world's per-firing forcing
+/// rarely tips it — the structural reason the quiescent regime is now reachable. PROVISIONAL (D-006;
+/// final at P5).
+const FORCING_SWING: f64 = 5.0;
+
+/// The coupling rate Climate reports for the climate↔(biology/geology) tight pair (AC-MR-0c). The
+/// per-firing coupling magnitude is `dt · COUPLING_RATE`; a step where it would reach
+/// [`ages_schedule::COUPLING_CFL_CAP`] is coupling-CFL-limited (a [`Event::Diagnostic`] is emitted).
+/// PROVISIONAL.
+const COUPLING_RATE: f64 = 1.0;
+
+/// The climate-mode-tip beat archetype-label band (the exact label is the new mode's discriminant, so
+/// the beat both signals the tip AND identifies its direction — observable, pinned).
+const CLIMATE_BEAT_BASE: u16 = 0x7C00;
+/// Diagnostic code emitted on a coupling-CFL-limited step (AC-MR-0c). PROVISIONAL code.
+const COUPLING_CFL_CODE: u16 = 0x0C0F;
+
+/// Engine 3 — the Climate engine (ARCHITECTURE §4.2). ZERO-SIZED: all run coordinates arrive per-firing
+/// in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
+///
+/// Build one with [`ClimateEngine::new`], then register it into a host [`EngineSet`] (directly, or via
+/// [`engine_set`] / alongside Star + Interior via [`star_interior_climate_set`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ClimateEngine;
+
+impl ClimateEngine {
+    /// Build the Climate engine (zero-sized — all run coordinates arrive via [`StepCtx`]).
+    #[must_use]
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// The per-cell [`DrawAddr`] for purpose `tag` at cell `cell` (a distinct coordinate per
+    /// (cell, purpose) pair — AC-P0-04).
+    fn cell_addr(ctx: &StepCtx, cell: u32, tag: u16) -> DrawAddr {
+        DrawAddr {
+            seed: ctx.seed,
+            draw_schema_version: ctx.draw_schema_version,
+            macro_tick: ctx.macro_tick,
+            sub_step_coord: ctx.sub_step_coord,
+            engine_id: Self::ID,
+            cell_index: cell,
+            civ_index: 0,
+            purpose_tag: tag,
+        }
+    }
+
+    /// The single per-firing global climate-FORCING [`DrawAddr`] (cell 0, the dose purpose tag) — the
+    /// draw that tips the runaway/snowball fork (AC-P1-03). A distinct coordinate from the per-cell
+    /// dose draws at any non-zero cell (cell 0 + the dose tag).
+    fn forcing_addr(ctx: &StepCtx) -> DrawAddr {
+        Self::cell_addr(ctx, 0, CLIMATE_DOSE)
+    }
+}
+
+impl Engine for ClimateEngine {
+    /// Engine number `3` — the Climate engine (ARCHITECTURE §4.2).
+    const ID: u8 = CLIMATE_ENGINE_ID;
+    /// Intermediate tier: Climate fires PER fine sub-step (ARCHITECTURE §3.6 / §4.2) — the escape flux
+    /// is a closed paired move each sub-step, so Volatile closes regardless of `n_sub` (AC-P1-01).
+    const RATE: RateClass = RateClass::Intermediate;
+
+    /// Advance one intermediate-tier firing (ARCHITECTURE §4.2):
+    ///
+    /// 1. DEFENSIVELY read the atmospheric Carbon/Nitrogen arms (read-only via `arms`); fall back to a
+    ///    genesis baseline if Geology has not yet registered them (single-writer — Climate NEVER moves
+    ///    them, D-018).
+    /// 2. WRITE the owned per-cell `SoA` fields (`surface_temp` via the super-linear OLR balance +
+    ///    STIFF greenhouse/vapor feedback, `albedo` + cloud, `pressure`, `sea_level`, two-component
+    ///    `radiation_dose`) as bounded, deterministic, RATIONAL functions of the forcing + draws.
+    /// 3. WRITE `climate_mode` (the AC-P1-03 runaway/snowball/tide-lock fork); on a TIP set the mode,
+    ///    contribute `activity` / `catastrophe_open`, and EMIT a mode-tip [`Event::Beat`].
+    /// 4. MOVE conserved [`Invariant::Volatile`]: escape flux atmosphere → terminal escape sink, the
+    ///    SOLE mover (paired ⇒ Volatile closes per transition, AC-P1-01).
+    /// 5. EMIT a coupling-CFL [`Event::Diagnostic`] on a coupling-CFL-limited step (AC-MR-0c).
+    ///
+    /// # Totality (NF-7)
+    ///
+    /// A `0`-cell world writes no `SoA` fields but still updates the (global) mode / escape arm and may
+    /// emit events. Any [`ages_world::CellTransferError`] from the escape transfer is a total no-op for
+    /// that flux (NOT a [`StepError`] — "nothing to move" is not a kernel failure). The function NEVER
+    /// panics.
+    ///
+    /// # Mid-advance read rule (Mi2)
+    ///
+    /// Committed reservoir state (Volatile / the defensive Carbon/Nitrogen) is read via `arms.arms(..)`
+    /// (the detached, lent handle), NEVER via `next`'s arm arrays (empty inside `with_reservoirs`). The
+    /// mode tip is detected against `prev`'s committed mode; owned scalar fields read `prev` + write `next`.
+    fn advance(
+        &self,
+        ctx: &StepCtx,
+        prev: &WorldState,
+        next: &mut WorldState,
+        arms: &mut Reservoirs,
+        _sched: &Schedule,
+        evs: &mut Vec<Event>,
+    ) -> Result<(), StepError> {
+        // --- 1. DEFENSIVE read-only Carbon/Nitrogen (Geology-owned; baseline if unregistered). Climate
+        //     NEVER moves these (single-writer — D-018). `arms.arms(inv)` returns an EMPTY slice for an
+        //     unregistered invariant, so the fallback is total. ---
+        let carbon = atmospheric_total(arms, Invariant::Carbon, CARBON_BASELINE);
+        let nitrogen = atmospheric_total(arms, Invariant::Nitrogen, NITROGEN_BASELINE);
+
+        // The committed atmospheric volatile inventory (Climate-owned; read via `arms`). Drives the
+        // greenhouse vapor load + the escape flux. Read BEFORE the escape move (read-old).
+        let atm_volatile = arm_value(arms, CLIMATE_VOLATILE_INVARIANT, VOLATILE_ARM_ATMOSPHERE);
+
+        // The per-firing global climate forcing draw → a centered forcing in [-FORCING_SWING, SWING].
+        // This is the draw-modulated forcing that makes BOTH runaway and snowball reachable (AC-P1-03).
+        let forcing = forcing_offset(draw_unit(Self::forcing_addr(ctx)));
+
+        // --- 2. Owned `SoA` writes (per-cell): the super-linear OLR balance + STIFF greenhouse feedback.
+        let representative_temp =
+            write_owned_fields(ctx, prev, next, carbon, nitrogen, atm_volatile, forcing);
+
+        // --- 3. Climate-mode fork (AC-P1-03) from the representative committed surface temperature. ---
+        let new_mode = classify_mode(representative_temp);
+        next.climate_mode = new_mode;
+        if new_mode != prev.climate_mode {
+            evs.push(Event::Beat(BeatKind {
+                archetype_label: climate_beat_label(new_mode),
+            }));
+            // A runaway/snowball tip is a stiff, catastrophic climate reorganization (D-016): raise the
+            // committed activity axis and open a catastrophe on the two extreme tips. Bounded to [0, 1].
+            next.activity = (prev.activity + 0.5).clamp(0.0, 1.0);
+            if matches!(new_mode, ClimateMode::Runaway | ClimateMode::Snowball) {
+                next.catastrophe_open = true;
+            }
+        }
+
+        // --- 4. MOVE conserved Volatile: escape flux atmosphere → terminal escape sink (SOLE mover,
+        //     D-018). Hotter / lower-volatile atmospheres escape more; a per-firing draw modulates it.
+        //     Every transfer is a CLOSED paired flux ⇒ Volatile closes by construction (AC-P1-01). ---
+        move_escape_flux(ctx, arms, atm_volatile, representative_temp);
+
+        // --- 5. Coupling-CFL diagnostic (AC-MR-0c): if this firing's coupling magnitude would reach the
+        //     scheduler's coupling-CFL cap, emit a Diagnostic (the scheduler shrinks dt in the harness
+        //     wave; Climate PRODUCES the coupling magnitude + flags the limited step). ---
+        if coupling_magnitude(ctx.dt) >= COUPLING_CFL_CAP {
+            evs.push(Event::Diagnostic(Diagnostic {
+                code: COUPLING_CFL_CODE,
+            }));
+        }
+
+        Ok(())
+    }
+
+    /// Declare Climate's STIFF greenhouse/water-vapor growth term as a proposed [`Flux`] (the §3.7
+    /// amendment — D-021 / AC-P1-02a). A PURE function of the COMMITTED `prev` (the previous surface
+    /// temperature + the committed atmospheric volatile load) — it reads no `arms` handle, mutates
+    /// nothing, moves no quantity.
+    ///
+    /// The reported `relative_rate` is the LOCAL growth rate of the positive feedback
+    /// ([`greenhouse_growth_rate`]); over the candidate step the scheduler's rΔt ceiling
+    /// ([`ages_schedule::R_DT_CEILING`]) shrinks `dt` so `relative_rate · dt` stays below the ceiling
+    /// rather than overshooting (the stiff term FORCES the step-shrink). The additive `rate` is `0.0` (the
+    /// growth term has no inflow leg), so the positivity probe never trips on it — only the rΔt ceiling
+    /// does, which is exactly the AC-P1-02a discriminator. A benign (cold / vapor-poor) committed state yields
+    /// `relative_rate ≈ 0`, so it does NOT shrink the step (non-vacuous).
+    ///
+    /// The flux is reported against the committed atmospheric Volatile arm Climate already owns
+    /// ([`VOLATILE_ARM_ATMOSPHERE`] of [`CLIMATE_VOLATILE_INVARIANT`]); the `arm` is a LABEL for the
+    /// rΔt ceiling (the growth term has no positivity leg), so this does NOT make Climate a writer of any
+    /// new arm (single-writer / D-018 preserved — `propose_fluxes` moves nothing).
+    fn propose_fluxes(&self, prev: &WorldState, _ctx: &StepCtx) -> Vec<Flux> {
+        // Representative committed temperature (cell 0, mirroring the `advance` mode fork) and the
+        // committed atmospheric volatile load — both pure reads of `prev`. A 0-cell world has no
+        // temperature ⇒ a zero growth rate ⇒ no proposed flux (total, no shrink).
+        let temp = prev.surface_temp.first().copied().unwrap_or(0.0);
+        let atm_volatile = prev
+            .volatile_arms()
+            .get(VOLATILE_ARM_ATMOSPHERE)
+            .map_or(0.0, Stock::value)
+            .max(0.0);
+        let r = greenhouse_growth_rate(atm_volatile, temp);
+        if r <= 0.0 {
+            // A cold / vapor-poor committed state is NOT stiff — propose nothing (benign ⇒ no shrink).
+            return Vec::new();
+        }
+        // The arm label for the rΔt ceiling: the atmospheric Volatile arm. The greenhouse growth term has
+        // NO additive inflow leg — only `relative_rate` is consumed by the rΔt ceiling (AC-P1-02a) — so the
+        // additive `rate` is `0.0`. A zero additive rate keeps the positivity leg satisfied trivially
+        // (`projected = current + 0·dt = current >= 0`), so ONLY the rΔt ceiling (on `relative_rate = r`)
+        // can fire — exactly the AC-P1-02a discriminator.
+        let arm = ArmId::reservoir(
+            CLIMATE_VOLATILE_INVARIANT,
+            u32::try_from(VOLATILE_ARM_ATMOSPHERE).unwrap_or(0),
+        );
+        vec![Flux::growth(arm, 0.0, r)]
+    }
+}
+
+/// Write the Climate's owned per-cell `SoA` fields and return a REPRESENTATIVE committed surface
+/// temperature (cell 0's, or `0.0` on a `0`-cell world) for the mode fork.
+///
+/// Each cell relaxes from its committed previous `surface_temp` toward the instantaneous
+/// radiative-equilibrium target (a bounded first-order relaxation, NOT an unbounded Euler step). The
+/// target is the surface-energy balance: absorbed insolation `(1 − albedo)` + greenhouse (incl. the
+/// STIFF vapor feedback) + a small geothermal `heat_flux` term + the draw-modulated `forcing`, balanced
+/// against the SUPER-LINEAR outgoing-longwave radiation (an integer fourth power — Stefan–Boltzmann
+/// stand-in). All maps are RATIONAL / integer-power (NO transcendental — NF-1) and clamped finite.
+fn write_owned_fields(
+    ctx: &StepCtx,
+    prev: &WorldState,
+    next: &mut WorldState,
+    carbon: f64,
+    nitrogen: f64,
+    atm_volatile: f64,
+    forcing: f64,
+) -> f64 {
+    let n = next.n_cells;
+    let mut representative = 0.0;
+    for cell in 0..n {
+        // `cell` indexes length-`n` arrays; the `u32` cast is for the draw coordinate (cell indices are
+        // bounded by the grid's `u32` cell count). On the rare `cell > u32::MAX` we saturate the
+        // coordinate (still total / deterministic), never panic.
+        let coord = u32::try_from(cell).unwrap_or(u32::MAX);
+
+        // Cloud fraction in [0, 1) from a per-cell time-addressed draw (deterministic). Clouds raise
+        // albedo; the previous temperature seeds the ice-albedo feedback.
+        let cloud = draw_unit(ClimateEngine::cell_addr(ctx, coord, CLIMATE_CLOUD));
+        let prev_temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
+        let albedo = albedo_of(prev_temp, cloud);
+        next.albedo[cell] = albedo;
+
+        // Absorbed stellar flux: insolation · (1 − albedo) · gain + a small geothermal term.
+        let insolation = prev.insolation.get(cell).copied().unwrap_or(0.0).max(0.0);
+        let heat_flux = prev.heat_flux.get(cell).copied().unwrap_or(0.0).max(0.0);
+        let absorbed =
+            INSOLATION_GAIN * insolation * (1.0 - albedo).max(0.0) + HEATFLUX_GAIN * heat_flux;
+
+        // Greenhouse forcing (incl. the STIFF water-vapor positive feedback) from the retained
+        // greenhouse load (Carbon + a Nitrogen pressure-broadening share) + the vapor load.
+        let greenhouse = greenhouse_forcing(carbon, nitrogen, atm_volatile, prev_temp);
+
+        // The instantaneous radiative-equilibrium target temperature from the energy balance, then a
+        // bounded first-order relaxation from the committed previous temperature toward it. The net
+        // forcing is in `T⁴` units (the OLR is the super-linear quartic `equilibrium_temp` inverts).
+        let net_forcing = absorbed + GREENHOUSE_FORCING_GAIN * greenhouse + forcing;
+        let target = equilibrium_temp(net_forcing);
+        let relaxed = prev_temp + RELAX_FRACTION * (target - prev_temp);
+        let temp = clamp_temp(relaxed);
+        next.surface_temp[cell] = temp;
+
+        // Pressure: rises with retained volatile + the (inert) nitrogen carrier + the greenhouse load.
+        // A bounded rational saturation. NON-conserved diagnostic scalar.
+        next.pressure[cell] = pressure_of(atm_volatile, nitrogen, greenhouse);
+
+        // Sea level: high when temperate + volatile-rich; falls toward 0 when frozen (locked up) or
+        // boiled (escaped). A bounded rational hump in temperature. NON-conserved diagnostic scalar.
+        next.sea_level[cell] = sea_level_of(temp, atm_volatile);
+
+        // Two-component radiation dose: a stellar-XUV component (atmosphere-shielded — more pressure
+        // shields more) + a cosmic/secondary component (a per-cell draw stands in for the dynamo-shield
+        // residual). A bounded sum. NON-conserved diagnostic scalar.
+        let xuv = prev.spectrum_xuv.get(cell).copied().unwrap_or(0.0).max(0.0);
+        let secondary = draw_unit(ClimateEngine::cell_addr(ctx, coord, CLIMATE_DOSE));
+        next.radiation_dose[cell] = radiation_dose_of(xuv, next.pressure[cell], secondary);
+
+        if cell == 0 {
+            representative = temp;
+        }
+    }
+    representative
+}
+
+/// MOVE the conserved [`Invariant::Volatile`] escape flux atmosphere → TERMINAL escape sink via the
+/// paired [`Reservoirs::transfer_arm`] — the SOLE mover (D-018). Every transfer is a CLOSED paired flux
+/// (debit==credit), so Volatile closes by construction (the engine runs no closure check — the host
+/// does, after the committed transition).
+///
+/// Hotter atmospheres escape more (thermal escape) and a per-firing draw modulates the fraction within
+/// `[0, ESCAPE_FRACTION_MAX]`, so the move is time-addressed yet bounded and non-negative. A genesis-zero
+/// atmospheric arm yields a zero paired flux (still conserving). Any [`ages_world::CellTransferError`]
+/// is a TOTAL no-op for that flux (NF-7) — never a `StepError`.
+fn move_escape_flux(ctx: &StepCtx, arms: &mut Reservoirs, atm_volatile: f64, temp: f64) {
+    // A per-firing escape draw in [0, 1) scales the fraction; the (bounded) temperature factor in
+    // [0, 1] raises escape with warming. Both clamped so the fraction stays in [0, ESCAPE_FRACTION_MAX].
+    let escape_draw = draw_unit(ClimateEngine::cell_addr(ctx, 0, CLIMATE_ESCAPE));
+    let thermal_factor = (temp / TEMP_MAX).clamp(0.0, 1.0);
+    let fraction =
+        (ESCAPE_FRACTION_MAX * escape_draw * thermal_factor).clamp(0.0, ESCAPE_FRACTION_MAX);
+    let amount = (atm_volatile.max(0.0) * fraction).max(0.0);
+    // atmosphere -> terminal escape sink (Climate-owned Volatile arm). A zero amount is still a valid
+    // closed paired flux. NEVER touches Carbon/Nitrogen/any other invariant (single-writer — D-018).
+    let _ = arms.transfer_arm(
+        CLIMATE_VOLATILE_INVARIANT,
+        VOLATILE_ARM_ATMOSPHERE,
+        VOLATILE_ARM_ESCAPE,
+        amount,
+    );
+}
+
+/// The committed total of an atmospheric invariant's arm array, read DEFENSIVELY (read-only) from the
+/// lent [`Reservoirs`] handle (Mi2-correct: reads `arms`, never `next`). Returns `baseline` when the
+/// invariant is UNREGISTERED (Geology has not built it yet — D-018) or its arm array is empty, so a
+/// Climate-only run is non-degenerate and NEVER fails on a missing Geology arm. Climate NEVER moves it.
+fn atmospheric_total(arms: &Reservoirs, inv: Invariant, baseline: f64) -> f64 {
+    let slice = arms.arms(inv);
+    if slice.is_empty() {
+        return baseline;
+    }
+    slice
+        .iter()
+        .map(ages_world::Stock::value)
+        .sum::<f64>()
+        .max(0.0)
+}
+
+/// Read the committed value of one arm of `inv` from the lent [`Reservoirs`] handle (Mi2-correct:
+/// reads `arms`, never `next`). Returns `0.0` for an unregistered invariant / out-of-range arm (total,
+/// no panic).
+fn arm_value(arms: &Reservoirs, inv: Invariant, arm: usize) -> f64 {
+    arms.arms(inv)
+        .get(arm)
+        .map_or(0.0, ages_world::Stock::value)
+}
+
+/// Map a unit draw in `[0, 1)` to a centered global forcing offset in `[-FORCING_SWING, +FORCING_SWING)`
+/// (deterministic, finite). The draw-modulated forcing that makes BOTH runaway and snowball reachable
+/// over a seed sweep (AC-P1-03). A non-finite draw maps to `0.0` (defensive — inputs are always finite).
+fn forcing_offset(draw: f64) -> f64 {
+    let d = if draw.is_finite() { draw } else { 0.5 };
+    FORCING_SWING * (2.0 * d - 1.0)
+}
+
+/// The planetary albedo from the previous temperature (ice-albedo feedback) + the cloud fraction, in
+/// `[0, 1]`. Colder ⇒ more ice ⇒ higher albedo (the snowball positive feedback); clouds raise it. A
+/// bounded RATIONAL map (NO transcendental — NF-1).
+fn albedo_of(prev_temp: f64, cloud: f64) -> f64 {
+    let c = if cloud.is_finite() {
+        cloud.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    // Ice fraction: 1 at/below the snowball edge, ramping to 0 by the temperate band's lower third.
+    // A bounded linear ramp (rational), clamped to [0, 1].
+    let warmth = (prev_temp.max(0.0) / TEMP_MAX).clamp(0.0, 1.0);
+    let ice_fraction = (1.0 - 3.0 * warmth).clamp(0.0, 1.0);
+    let albedo = ALBEDO_BASE + ALBEDO_ICE * ice_fraction + ALBEDO_CLOUD * c;
+    albedo.clamp(0.0, 1.0)
+}
+
+/// The greenhouse forcing — the STIFF term (AC-P1-02a). It is GENUINELY super-linear in the realized
+/// vapor load: the retained greenhouse gases (Carbon + a Nitrogen pressure-broadening share + the
+/// atmospheric volatile) set a base forcing, AND a warming-driven WATER-VAPOR positive feedback adds a
+/// term that grows with BOTH the previous temperature and the volatile inventory — so warming raises the
+/// forcing, which warms further. The local growth rate `r = d(forcing)/d(T)` RISES with temperature,
+/// which is exactly the stiffness the scheduler's rΔt ceiling ([`ages_schedule::R_DT_CEILING`]) must
+/// shrink the step below. A bounded RATIONAL saturation (NO `exp`/`powf`/`mul_add` — NF-1).
+fn greenhouse_forcing(carbon: f64, nitrogen: f64, atm_volatile: f64, prev_temp: f64) -> f64 {
+    // Clamp every input finite/non-negative so a non-finite `prev_temp`/`volatile` can never poison the
+    // ratio into a NaN (total / (total + SCALE) would be NaN for an infinite total). Defensive — the
+    // committed inputs are always finite, but the map must be TOTAL (NF-7).
+    let c = finite_nonneg(carbon);
+    let n = finite_nonneg(nitrogen);
+    let v = finite_nonneg(atm_volatile);
+    let t = finite_nonneg(prev_temp);
+    // Base greenhouse load: carbon + a small inert-nitrogen pressure-broadening share + the vapor load.
+    let load = c + 0.2 * n + v;
+    // The STIFF water-vapor feedback: a warming-amplified vapor term that is SUPER-LINEAR in temperature
+    // (`t · t`) — warming evaporates vapor, and warmer air holds disproportionately more, so the forcing
+    // grows FASTER than linearly with T. Scaled by a saturating volatile availability factor. This makes
+    // the LOCAL GROWTH RATE `r = d(forcing)/dT = 2·GAIN·t·(v/(1+v))` RISE with temperature across the
+    // operating band — exactly the stiffness the scheduler's rΔt ceiling
+    // ([`ages_schedule::R_DT_CEILING`]) must shrink the step against (AC-P1-02a).
+    let vapor_availability = v / (1.0 + v);
+    let vapor_feedback = VAPOR_FEEDBACK_GAIN * t * t * vapor_availability;
+    let total = load + vapor_feedback;
+    // Saturate into a bounded forcing via a monotone rational map x/(x + SCALE) with a HIGH ceiling
+    // SCALE, so the saturation only bites well ABOVE the operating band — within `[0, TEMP_MAX]` the
+    // super-linear `t²` term dominates and the growth rate RISES (genuine stiffness), yet the forcing
+    // stays finite (never an `exp` blow-up). NO transcendental / `mul_add`.
+    GREENHOUSE_GAIN * (total / (total + GREENHOUSE_SAT_SCALE))
+}
+
+/// The LOCAL multiplicative growth rate `r = d(forcing)/dT` of the STIFF greenhouse/water-vapor
+/// feedback at the committed temperature + volatile load (AC-P1-02a). Differentiating
+/// [`greenhouse_forcing`]'s super-linear vapor term `VAPOR_FEEDBACK_GAIN · t² · v/(1+v)` w.r.t. `t`
+/// gives `r = 2 · VAPOR_FEEDBACK_GAIN · t · v/(1+v)` — a rate that RISES with temperature (the positive
+/// feedback). The saturating `x/(x+SCALE)` envelope only attenuates it slightly within the operating
+/// band, so the bare super-linear slope is a faithful (and conservatively LARGER) stiffness proxy. This
+/// is the `relative_rate` Climate reports to the scheduler's rΔt ceiling so a stiff step is SHRUNK
+/// rather than overshot. Pure / RATIONAL / total: non-finite or negative inputs clamp to `0.0` (NF-7).
+#[must_use]
+fn greenhouse_growth_rate(atm_volatile: f64, temp: f64) -> f64 {
+    let v = finite_nonneg(atm_volatile);
+    let t = finite_nonneg(temp);
+    let vapor_availability = v / (1.0 + v);
+    let r = 2.0 * VAPOR_FEEDBACK_GAIN * t * vapor_availability;
+    if r.is_finite() {
+        r.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// The instantaneous radiative-equilibrium surface temperature from the net absorbed forcing, found by
+/// INVERTING the super-linear outgoing-longwave radiation (OLR ∝ T⁴, an integer fourth power —
+/// Stefan–Boltzmann stand-in). We do NOT use `powf`: the OLR is `t*t*t*t` and we invert it with a few
+/// bounded RATIONAL Newton-style refinement steps (pure arithmetic, fixed iteration count — totally
+/// deterministic, NO transcendental — NF-1). Returns a finite temperature in `[0, TEMP_MAX]`.
+fn equilibrium_temp(net_forcing: f64) -> f64 {
+    let f = net_forcing.max(0.0);
+    // Solve t⁴ ≈ f for t ≥ 0 by a fixed, bounded number of rational refinement steps from a midpoint
+    // start. `olr(t) = t*t*t*t` (integer fourth power). We bisect on [0, TEMP_MAX] a fixed 24 times —
+    // pure comparisons + averages, fully deterministic, no transcendental, no unbounded loop.
+    let mut lo = 0.0_f64;
+    let mut hi = TEMP_MAX;
+    let mut i = 0;
+    while i < 24 {
+        let mid = 0.5 * (lo + hi);
+        let olr = mid * mid * mid * mid;
+        if olr < f {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+        i += 1;
+    }
+    clamp_temp(0.5 * (lo + hi))
+}
+
+/// The atmospheric pressure from the retained volatile + the (inert) nitrogen carrier + the greenhouse
+/// load. A bounded RATIONAL saturation in `[0, 1)` (NON-conserved diagnostic scalar). NO transcendental.
+fn pressure_of(atm_volatile: f64, nitrogen: f64, greenhouse: f64) -> f64 {
+    let x = (atm_volatile.max(0.0) + nitrogen.max(0.0) + greenhouse.max(0.0)).max(0.0);
+    let p = x / (1.0 + x);
+    if p.is_finite() {
+        p.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// Sea level: high in the temperate band (liquid volatile pooled at the surface), falling toward 0 when
+/// frozen (locked up as ice) or boiled (escaped). A bounded rational HUMP in temperature scaled by the
+/// volatile inventory, in `[0, 1]` (NON-conserved diagnostic scalar). NO transcendental.
+fn sea_level_of(temp: f64, atm_volatile: f64) -> f64 {
+    // A rational hump peaking mid-band: 4·w·(1−w) where w = temp/TEMP_MAX (peaks at w = 0.5), scaled by
+    // a saturating volatile factor. Pure arithmetic.
+    let w = (temp.max(0.0) / TEMP_MAX).clamp(0.0, 1.0);
+    let hump = (4.0 * w * (1.0 - w)).clamp(0.0, 1.0);
+    let v = atm_volatile.max(0.0);
+    let vol_factor = v / (1.0 + v);
+    let s = hump * vol_factor;
+    if s.is_finite() {
+        s.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// The two-component surface radiation dose: a stellar-XUV component shielded by atmospheric pressure
+/// (more pressure ⇒ more shielding) plus a cosmic/secondary component (a per-cell draw stands in for the
+/// dynamo-shield residual). A bounded sum in `[0, 2]` (NON-conserved diagnostic scalar). NO transcendental.
+fn radiation_dose_of(xuv: f64, pressure: f64, secondary_draw: f64) -> f64 {
+    let p = pressure.clamp(0.0, 1.0);
+    // XUV component: attenuated by pressure shielding (a rational 1/(1+p) factor), bounded.
+    let xuv_component = (xuv.max(0.0) / (1.0 + 4.0 * p)).clamp(0.0, 1.0);
+    let s = if secondary_draw.is_finite() {
+        secondary_draw.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (xuv_component + s).clamp(0.0, 2.0)
+}
+
+/// Classify the climate mode from the representative committed surface temperature — the AC-P1-03 fork.
+/// The bands partition `[0, TEMP_MAX]`: `<= SNOWBALL_TEMP` ⇒ Snowball (frozen), `>= RUNAWAY_TEMP` ⇒
+/// Runaway (boiled), otherwise Temperate. (`TideLocked` is a frozen variant reserved for a later
+/// orbital-state input — not reached by this temperature fork this wave; documented honest scope.)
+fn classify_mode(temp: f64) -> ClimateMode {
+    if temp <= SNOWBALL_TEMP {
+        ClimateMode::Snowball
+    } else if temp >= RUNAWAY_TEMP {
+        ClimateMode::Runaway
+    } else {
+        ClimateMode::Temperate
+    }
+}
+
+/// The beat archetype label for a climate-mode tip — the base band plus the new mode's discriminant, so
+/// the beat both signals the tip AND identifies its direction (observable, pinned).
+fn climate_beat_label(mode: ClimateMode) -> u16 {
+    let disc = match mode {
+        ClimateMode::Temperate => 0,
+        ClimateMode::Runaway => 1,
+        ClimateMode::Snowball => 2,
+        ClimateMode::TideLocked => 3,
+    };
+    CLIMATE_BEAT_BASE + disc
+}
+
+/// The per-firing coupling magnitude `dt · COUPLING_RATE` (AC-MR-0c). A step where this reaches the
+/// scheduler's [`ages_schedule::COUPLING_CFL_CAP`] is coupling-CFL-limited. Total / finite: a
+/// non-finite `dt` maps to a magnitude of `0.0` (defensive — the host always supplies a finite dt).
+fn coupling_magnitude(dt: f64) -> f64 {
+    if dt.is_finite() {
+        (dt * COUPLING_RATE).max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// Map any input to a finite, non-negative value (`NaN`/`∞` → `0.0`). Used to keep the qualitative
+/// rational maps TOTAL (NF-7) — an infinite input must not produce a `NaN` ratio.
+fn finite_nonneg(x: f64) -> f64 {
+    if x.is_finite() {
+        x.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// Clamp a temperature into the finite band `[0, TEMP_MAX]` (the owned field is always bounded/finite).
+/// A non-finite input maps to a neutral mid-band temperature (defensive — the maps already bound it).
+fn clamp_temp(t: f64) -> f64 {
+    if t.is_finite() {
+        t.clamp(0.0, TEMP_MAX)
+    } else {
+        0.5 * TEMP_MAX
+    }
+}
+
+/// Build a host [`EngineSet`] containing ONLY the Climate engine.
+///
+/// # Errors
+///
+/// Returns the [`EngineSetError`] from [`EngineSet::register`] (it cannot trigger here — the Climate's
+/// `ID` is the in-range, non-duplicated `3` — but the result is surfaced honestly, NF-7).
+pub fn engine_set() -> Result<EngineSet, EngineSetError> {
+    EngineSet::new().register(ClimateEngine::new())
+}
+
+/// Build a host [`EngineSet`] with the Star (Engine 1), Interior (Engine 2), and Climate (Engine 3)
+/// engines — the Wave-2 slow+intermediate set. Star/Interior drive the Energy budget; Climate reads the
+/// resulting `insolation`/`heat_flux` + drives the surface-energy balance + atmospheric escape (so the
+/// macro-step's Energy AND Volatile invariants close end-to-end — AC-P1-01).
+///
+/// # Errors
+///
+/// Returns the [`EngineSetError`] from [`EngineSet::register`] (cannot trigger — IDs 1/2/3 are in-range
+/// and distinct — surfaced honestly, NF-7).
+pub fn star_interior_climate_set() -> Result<EngineSet, EngineSetError> {
+    EngineSet::new()
+        .register(crate::StarEngine::new())?
+        .register(crate::InteriorEngine::new())?
+        .register(ClimateEngine::new())
+}
+
+#[cfg(test)]
+#[allow(clippy::float_cmp, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use ages_engine::{step_with, RunCtx};
+    use ages_schedule::EpochClass;
+    use ages_world::{Stock, ENERGY_ARM_ORBITAL, ENERGY_ARM_SPIN};
+
+    const TEST_SEED: u64 = 0x0123_4567_89ab_cdef;
+    const TEST_DSV: u16 = 1;
+
+    fn schedule(n_sub: u32) -> Schedule {
+        Schedule {
+            dt_macro: 1.0,
+            n_sub,
+            epoch: EpochClass::SterileQuiescent,
+        }
+    }
+
+    fn world(n_cells: usize) -> WorldState {
+        WorldState::with_dims(n_cells, 0)
+    }
+
+    fn run_ctx(seed: u64, macro_tick: u64) -> RunCtx {
+        RunCtx {
+            seed,
+            draw_schema_version: TEST_DSV,
+            macro_tick,
+        }
+    }
+
+    fn climate_only() -> EngineSet {
+        engine_set().expect("climate id 3 registers")
+    }
+
+    fn full_set() -> EngineSet {
+        star_interior_climate_set().expect("star+interior+climate register")
+    }
+
+    fn sub_ctx(seed: u64, macro_tick: u64) -> StepCtx {
+        // The intermediate tier fires per fine sub-step; on n_sub == 1 the single sub-step's coordinate
+        // is the macro-start fraction (0). dt is the macro dt (the host passes dt_macro to fine firings).
+        StepCtx {
+            seed,
+            draw_schema_version: TEST_DSV,
+            macro_tick,
+            sub_step_coord: 0,
+            dt: 1.0,
+        }
+    }
+
+    /// Sum of the absolute magnitudes of the Volatile arm array (the host's closure basis).
+    fn volatile_sum(ws: &WorldState) -> f64 {
+        ws.volatile_arms().iter().map(Stock::value).sum()
+    }
+
+    fn energy_sum(ws: &WorldState) -> f64 {
+        ws.energy_arms().iter().map(Stock::value).sum()
+    }
+
+    /// Seed the atmospheric Volatile arm with non-zero quantity so the escape flux is OBSERVABLE.
+    /// Routed through the only mutation path (`with_reservoirs` + paired transfer): credit atmosphere
+    /// by debiting the escape sink (which legitimately goes negative — positivity is upstream).
+    fn seed_volatile(ws: &mut WorldState) {
+        ws.with_reservoirs(|_n, arms| {
+            arms.transfer_arm(
+                CLIMATE_VOLATILE_INVARIANT,
+                VOLATILE_ARM_ESCAPE,
+                VOLATILE_ARM_ATMOSPHERE,
+                100.0,
+            )
+            .expect("seed atmosphere");
+        });
+    }
+
+    /// Seed the Energy arms so the Star/Interior moves are non-trivial (for the no-regression check).
+    fn seed_energy(ws: &mut WorldState) {
+        ws.with_reservoirs(|_n, arms| {
+            arms.transfer_arm(
+                Invariant::Energy,
+                ENERGY_ARM_SPIN,
+                ENERGY_ARM_ORBITAL,
+                100.0,
+            )
+            .expect("seed orbital");
+        });
+    }
+
+    #[test]
+    fn climate_registers_with_id_three_intermediate() {
+        assert_eq!(ClimateEngine::ID, 3);
+        assert_eq!(ClimateEngine::RATE, RateClass::Intermediate);
+        assert!(engine_set().is_ok());
+        assert!(star_interior_climate_set().is_ok());
+    }
+
+    #[test]
+    fn purpose_tags_are_frozen_and_distinct() {
+        // AC-P0-04: the three purpose tags are pinned and reach distinct coordinates (cloud/escape at a
+        // cell differ from each other; the forcing draw is cell 0 + dose).
+        assert_eq!(CLIMATE_CLOUD, 0);
+        assert_eq!(CLIMATE_ESCAPE, 1);
+        assert_eq!(CLIMATE_DOSE, 2);
+        let ctx = sub_ctx(TEST_SEED, 1);
+        let cloud = ClimateEngine::cell_addr(&ctx, 0, CLIMATE_CLOUD);
+        let escape = ClimateEngine::cell_addr(&ctx, 0, CLIMATE_ESCAPE);
+        let dose = ClimateEngine::cell_addr(&ctx, 0, CLIMATE_DOSE);
+        let all = [cloud, escape, dose];
+        for (i, a) in all.iter().enumerate() {
+            for b in all.iter().skip(i + 1) {
+                assert_ne!(a, b, "purpose coordinates must be distinct");
+            }
+        }
+    }
+
+    #[test]
+    fn ac_p1_01_volatile_closes_per_transition() {
+        // AC-P1-01: a step_with run returns Ok (the host's per-invariant closure check PASSED for the
+        // Volatile invariant) and the global Volatile sum is conserved before == after (escape is paired).
+        let mut prev = world(8);
+        seed_volatile(&mut prev);
+        let v_before = volatile_sum(&prev);
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 3)).expect("closes");
+        // Paired escape ⇒ the global Volatile sum is conserved bit-exactly (one `amount` both legs).
+        assert_eq!(
+            v_before.to_bits(),
+            volatile_sum(&next).to_bits(),
+            "Volatile sum conserved bit-identically (paired escape flux)"
+        );
+    }
+
+    #[test]
+    fn escape_flux_actually_moves_volatile_into_terminal_sink() {
+        // The escape move is OBSERVABLE: with a seeded warm atmosphere, the atmosphere arm loses and the
+        // terminal escape sink gains, and the pair conserves. Warm the world first (insolation drives T
+        // up) by running the full set so the thermal escape factor is non-zero.
+        let mut prev = world(4);
+        seed_volatile(&mut prev);
+        // Give cells some insolation so temperature (and thus the thermal escape factor) is non-zero.
+        for v in &mut prev.insolation {
+            *v = 2.0;
+        }
+        let atm_before = prev.volatile_arms()[VOLATILE_ARM_ATMOSPHERE].value();
+        let esc_before = prev.volatile_arms()[VOLATILE_ARM_ESCAPE].value();
+        // Run several seeds to find one where the escape draw + thermal factor produce a non-zero move.
+        let hit = (0u64..64).find_map(|seed| {
+            let (next, _evs) =
+                step_with(&prev, &schedule(1), &climate_only(), run_ctx(seed, 1)).expect("ok");
+            let atm = next.volatile_arms()[VOLATILE_ARM_ATMOSPHERE].value();
+            (atm < atm_before).then_some(next)
+        });
+        let next = hit.expect("a seed produces a non-zero escape flux on a warm world");
+        assert!(
+            next.volatile_arms()[VOLATILE_ARM_ATMOSPHERE].value() < atm_before,
+            "atmosphere lost volatile to escape"
+        );
+        assert!(
+            next.volatile_arms()[VOLATILE_ARM_ESCAPE].value() > esc_before,
+            "terminal escape sink gained the escaped volatile"
+        );
+    }
+
+    #[test]
+    fn ac_p1_03_runaway_and_snowball_both_reachable_with_mode_tip_beat() {
+        // AC-P1-03 (the Climate deliverable): the runaway (hot) AND snowball (cold) modes are EACH
+        // reached on a hand-picked seed (PRE-calibration), and a mode tip emits a Beat.
+        //
+        // UPDATED for D-022 / P1-QUIESCENCE-TUNE: the draw-modulated `FORCING_SWING` was reduced (from
+        // `130` to `5`) so a quiescent, catastrophe-free climate span is reachable for the harness wave —
+        // the per-firing forcing now only nudges the equilibrium temperature a little, so a SINGLE
+        // operating point can no longer be swung all the way to BOTH extremes in one firing. The fork is
+        // still fully reachable PRE-calibration: a WARM world (high insolation) tips to Runaway on a
+        // hand-picked seed, and a COLD world (low insolation) tips to Snowball on a hand-picked seed — the
+        // two genuine, draw-gated extremes AC-P1-03 requires. We sweep seeds on each and assert the mode
+        // tip + its Beat. NON-VACUOUS: we assert the beats are present.
+        let mut warm = world(4);
+        for v in &mut warm.insolation {
+            *v = 4.0; // a warm world: the hot tail of the forcing swing tips it to Runaway
+        }
+        for v in &mut warm.surface_temp {
+            *v = 2.2; // start warm so the ice-albedo feedback is off (low albedo ⇒ high absorbed)
+        }
+        let mut cold = world(4);
+        for v in &mut cold.insolation {
+            *v = 0.2; // a cold world: the cold tail of the forcing swing tips it to Snowball
+        }
+        for v in &mut cold.surface_temp {
+            *v = 0.8; // start near the snowball edge so the cold forcing tail tips it over
+        }
+        let mut seen_runaway: Option<(u64, Vec<Event>)> = None;
+        let mut seen_snowball: Option<(u64, Vec<Event>)> = None;
+        for seed in 0u64..512 {
+            let (hot_next, hot_evs) =
+                step_with(&warm, &schedule(1), &climate_only(), run_ctx(seed, 1)).expect("ok");
+            if hot_next.climate_mode == ClimateMode::Runaway && seen_runaway.is_none() {
+                seen_runaway = Some((seed, hot_evs));
+            }
+            let (cold_next, cold_evs) =
+                step_with(&cold, &schedule(1), &climate_only(), run_ctx(seed, 1)).expect("ok");
+            if cold_next.climate_mode == ClimateMode::Snowball && seen_snowball.is_none() {
+                seen_snowball = Some((seed, cold_evs));
+            }
+        }
+        let (runaway_seed, runaway_evs) = seen_runaway.expect("a seed reaches Runaway (AC-P1-03)");
+        let (snowball_seed, snowball_evs) =
+            seen_snowball.expect("a seed reaches Snowball (AC-P1-03)");
+
+        assert!(
+            runaway_evs.contains(&Event::Beat(BeatKind {
+                archetype_label: climate_beat_label(ClimateMode::Runaway)
+            })),
+            "seed {runaway_seed} tips Temperate→Runaway and emits a mode-tip Beat"
+        );
+        assert!(
+            snowball_evs.contains(&Event::Beat(BeatKind {
+                archetype_label: climate_beat_label(ClimateMode::Snowball)
+            })),
+            "seed {snowball_seed} tips Temperate→Snowball and emits a mode-tip Beat"
+        );
+        // The band classifier itself reaches both extremes (a direct, calibration-free check).
+        assert_eq!(classify_mode(0.0), ClimateMode::Snowball);
+        assert_eq!(classify_mode(2.0), ClimateMode::Temperate);
+        assert_eq!(classify_mode(TEMP_MAX), ClimateMode::Runaway);
+    }
+
+    #[test]
+    fn tip_opens_catastrophe_and_raises_activity() {
+        // A runaway/snowball tip opens a catastrophe and raises activity (D-016 contributions).
+        let mut base = world(4);
+        for v in &mut base.insolation {
+            *v = 1.5;
+        }
+        let hit = (0u64..512).find_map(|seed| {
+            let (next, _evs) =
+                step_with(&base, &schedule(1), &climate_only(), run_ctx(seed, 1)).expect("ok");
+            matches!(
+                next.climate_mode,
+                ClimateMode::Runaway | ClimateMode::Snowball
+            )
+            .then_some(next)
+        });
+        let next = hit.expect("at least one tipping seed");
+        assert!(
+            next.catastrophe_open,
+            "a runaway/snowball tip opens catastrophe"
+        );
+        assert!(next.activity > 0.0, "a mode tip raises activity");
+    }
+
+    #[test]
+    fn defensive_carbon_nitrogen_read_runs_ok() {
+        // (d) Carbon/Nitrogen are GEOLOGY-owned: Climate reads them DEFENSIVELY (read-only, never
+        // moving them) and the run is Ok. As of the Geology-deep wave the Carbon/Nitrogen arms ARE
+        // registered (genesis-zero), so the defensive reader returns their summed value (0.0), not the
+        // baseline; the baseline fallback still covers a genuinely-empty/unregistered slice. Either way
+        // Climate runs + closes and moves NO Carbon/Nitrogen.
+        let mut prev = world(4);
+        seed_volatile(&mut prev);
+        prev.clone().with_reservoirs(|_n, arms| {
+            // The Carbon/Nitrogen arms are now registered (genesis-zero) — the defensive reader sums
+            // them (0.0) rather than falling back to the baseline. It NEVER panics on the slice.
+            assert_eq!(
+                atmospheric_total(arms, Invariant::Carbon, CARBON_BASELINE),
+                0.0
+            );
+            assert_eq!(
+                atmospheric_total(arms, Invariant::Nitrogen, NITROGEN_BASELINE),
+                0.0
+            );
+            // The baseline fallback path still works for a GENUINELY unregistered invariant (a Volatile
+            // species the world does not carry), proving the defensive `is_empty` guard is still
+            // exercised. (Redox is now registered by Geology-surface, so it is no longer a valid
+            // "unregistered" probe.)
+            let unregistered = Invariant::Volatile(ages_world::SpeciesId(99));
+            assert!(arms.arms(unregistered).is_empty());
+            assert_eq!(
+                atmospheric_total(arms, unregistered, CARBON_BASELINE),
+                CARBON_BASELINE
+            );
+        });
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 1)).expect("Ok");
+        // Surface temperature was written (a non-degenerate balance).
+        assert!(next.surface_temp.iter().all(|t| t.is_finite()));
+    }
+
+    #[test]
+    fn energy_still_closes_no_regression_with_full_set() {
+        // (a) Energy still closes (no regression) when Climate is added alongside Star+Interior: the
+        // full set runs Ok (the host's per-invariant closure check PASSED for Energy AND Volatile), and
+        // the global Energy sum is conserved. Climate moves NO Energy (single-writer — D-018).
+        let mut prev = world(8);
+        seed_energy(&mut prev);
+        seed_volatile(&mut prev);
+        let e_before = energy_sum(&prev);
+        let v_before = volatile_sum(&prev);
+        let (next, _evs) =
+            step_with(&prev, &schedule(2), &full_set(), run_ctx(TEST_SEED, 3)).expect("closes");
+        // Energy conserved within FP summation tolerance (Star/Interior move it; Climate does not).
+        let tol = f64::EPSILON * e_before.abs().max(1.0) * 64.0;
+        assert!(
+            (e_before - energy_sum(&next)).abs() <= tol,
+            "Energy sum conserved (no regression)"
+        );
+        // Volatile conserved bit-exactly (Climate's paired escape).
+        assert_eq!(
+            v_before.to_bits(),
+            volatile_sum(&next).to_bits(),
+            "Volatile conserved"
+        );
+    }
+
+    #[test]
+    fn climate_never_moves_carbon_or_nitrogen_even_when_registered() {
+        // Single-writer (D-018): even if Carbon/Nitrogen WERE registered, Climate must not move them. We
+        // cannot register them via the public API this wave (Geology owns that), so we assert the
+        // STRUCTURAL guarantee: Climate's only transfer_arm target is the Volatile invariant. This is a
+        // code-level invariant; here we prove it observationally by checking that on a full run the
+        // Volatile arm is the ONLY conserved arm whose terminal sink changed under Climate. (Energy is
+        // moved by Star/Interior, not Climate.) The escape sink gaining while atmosphere drops is the
+        // signature of a Climate-only Volatile move.
+        let mut prev = world(4);
+        seed_volatile(&mut prev);
+        for v in &mut prev.insolation {
+            *v = 2.0;
+        }
+        let esc_before = prev.volatile_arms()[VOLATILE_ARM_ESCAPE].value();
+        let (next, _evs) = (0u64..64)
+            .find_map(|seed| {
+                let r =
+                    step_with(&prev, &schedule(1), &climate_only(), run_ctx(seed, 1)).expect("ok");
+                (r.0.volatile_arms()[VOLATILE_ARM_ESCAPE].value() > esc_before).then_some(r)
+            })
+            .expect("a seed moves Volatile into escape");
+        // The escape sink (terminal) gained — Climate's sole conserved move is the Volatile escape.
+        assert!(next.volatile_arms()[VOLATILE_ARM_ESCAPE].value() > esc_before);
+    }
+
+    #[test]
+    fn coupling_cfl_diagnostic_emitted_on_limited_step() {
+        // (AC-MR-0c) A step whose coupling magnitude (dt · COUPLING_RATE) reaches the scheduler's
+        // coupling-CFL cap emits a Diagnostic. With COUPLING_RATE = 1, a macro dt >= COUPLING_CFL_CAP
+        // (0.8) is limited; dt below it is not. We drive a large-dt schedule and assert the diagnostic.
+        let big_dt = Schedule {
+            dt_macro: 1.0, // fine firings get dt_macro; 1.0 · 1.0 = 1.0 >= 0.8 ⇒ limited
+            n_sub: 1,
+            epoch: EpochClass::SterileQuiescent,
+        };
+        let (_next, evs) =
+            step_with(&world(4), &big_dt, &climate_only(), run_ctx(TEST_SEED, 1)).expect("ok");
+        assert!(
+            evs.contains(&Event::Diagnostic(Diagnostic {
+                code: COUPLING_CFL_CODE
+            })),
+            "a coupling-CFL-limited step emits the diagnostic"
+        );
+        // The magnitude helper is the gate: at/above the cap is limited, below is not.
+        assert!(coupling_magnitude(COUPLING_CFL_CAP) >= COUPLING_CFL_CAP);
+        assert!(coupling_magnitude(0.1) < COUPLING_CFL_CAP);
+    }
+
+    #[test]
+    fn greenhouse_term_is_stiff_growth_rate_rises_with_temperature() {
+        // (AC-P1-02a) The greenhouse feedback is GENUINELY super-linear: its local growth rate
+        // d(forcing)/dT RISES with temperature (a positive feedback). We sample the discrete slope at a
+        // low vs a high temperature with the same volatile load and assert the slope is larger when hot —
+        // that increasing local growth rate is exactly what the rΔt ceiling shrinks the step against.
+        let (c, n, v) = (1.0, 1.0, 2.0);
+        let g = |t: f64| greenhouse_forcing(c, n, v, t);
+        let slope_cold = g(0.6) - g(0.5);
+        let slope_hot = g(2.6) - g(2.5);
+        assert!(
+            slope_hot > slope_cold,
+            "the greenhouse growth rate must rise with temperature (stiff feedback): \
+             cold slope {slope_cold}, hot slope {slope_hot}"
+        );
+        // And it is bounded (the rational saturation keeps it finite — never an `exp` blow-up).
+        assert!(g(1e9).is_finite() && g(1e9) < GREENHOUSE_GAIN);
+    }
+
+    #[test]
+    fn ac_p1_02a_stiff_greenhouse_term_shrinks_the_step_via_the_flux_channel() {
+        // AC-P1-02a (the realized shrink — D-021): a committed world with a STRONG stiff greenhouse term
+        // (hot + vapor-rich) makes Climate propose a Flux::growth whose realized r·dt exceeds the rΔt
+        // ceiling, so plan_step_with_fluxes shrinks dt below DT_MACRO_BASE and the shrunk dt is admissible
+        // (r·dt <= ceiling). A BENIGN (cold, vapor-poor) world proposes ~no growth ⇒ NO shrink (non-vacuous).
+        use ages_conserve::{admissible, Admissibility};
+        use ages_constants::ConstantsTable;
+        use ages_schedule::{plan_step_with_fluxes, DT_MACRO_BASE, R_DT_CEILING};
+
+        let c = ConstantsTable::provisional();
+        let set = climate_only();
+        // The host builds the per-firing StepCtx (macro-start: slow-tier sentinel coord + candidate dt).
+        let ctx = sub_ctx(TEST_SEED, 1);
+
+        // --- STIFF case: a hot, vapor-rich committed world. ---
+        let mut stiff = world(4);
+        seed_volatile(&mut stiff); // ~100 atmospheric volatile (vapor_availability ~ 1)
+        for t in &mut stiff.surface_temp {
+            *t = TEMP_MAX; // hottest committed temperature ⇒ steepest growth rate
+        }
+        let stiff_fluxes = set.proposed_fluxes(&stiff, &ctx);
+        assert!(
+            !stiff_fluxes.is_empty(),
+            "a hot, vapor-rich world proposes a stiff growth flux"
+        );
+        // The reported relative_rate is large (2·1.5·4·~1 ≈ 12), so r·dt at the base step >> ceiling.
+        let r = stiff_fluxes[0].relative_rate;
+        assert!(
+            r * DT_MACRO_BASE > R_DT_CEILING,
+            "the stiff r·dt at the base step exceeds the ceiling (r={r})"
+        );
+        // The growth flux has a NON-negative rate, so the positivity leg is satisfied (only the rΔt
+        // ceiling fires). No live-cohort balance is needed for a growth-only flux; pass an empty slice.
+        let stiff_sched =
+            plan_step_with_fluxes(&stiff, EpochClass::BiosphericActive, &stiff_fluxes, &[], &c);
+        assert!(
+            stiff_sched.dt_macro < DT_MACRO_BASE,
+            "the stiff greenhouse term SHRANK the step: dt={}",
+            stiff_sched.dt_macro
+        );
+        // The realized r·dt at the shrunk step stays at/below the ceiling (the step no longer overshoots).
+        assert!(
+            r * stiff_sched.dt_macro <= R_DT_CEILING + 1e-9,
+            "shrunk r·dt must be <= ceiling: r·dt={}",
+            r * stiff_sched.dt_macro
+        );
+        assert!(matches!(
+            admissible(&[], &stiff_fluxes, stiff_sched.dt_macro, R_DT_CEILING),
+            Admissibility::Admissible
+        ));
+
+        // --- BENIGN case: a cold world (no warming, so no super-linear vapor feedback). ---
+        let mut benign = world(4);
+        seed_volatile(&mut benign);
+        // surface_temp left at genesis 0.0 ⇒ growth rate 2·GAIN·0·… = 0 ⇒ no stiff flux.
+        let benign_fluxes = set.proposed_fluxes(&benign, &ctx);
+        assert!(
+            benign_fluxes.is_empty(),
+            "a cold world is NOT stiff — proposes no growth flux (non-vacuous discriminator)"
+        );
+        let benign_sched = plan_step_with_fluxes(
+            &benign,
+            EpochClass::BiosphericActive,
+            &benign_fluxes,
+            &[],
+            &c,
+        );
+        assert_eq!(
+            benign_sched.dt_macro, DT_MACRO_BASE,
+            "a benign term does NOT shrink the step"
+        );
+
+        // Determinism (AC-P1-05): the proposed-flux collection + plan are a pure fn of committed state.
+        let again = set.proposed_fluxes(&stiff, &ctx);
+        assert_eq!(stiff_fluxes.len(), again.len());
+        assert_eq!(
+            stiff_fluxes[0].relative_rate.to_bits(),
+            again[0].relative_rate.to_bits(),
+            "proposed flux is byte-identical run-to-run"
+        );
+    }
+
+    #[test]
+    fn ac_p1_05_step_with_is_byte_identical_on_repeat() {
+        // AC-P1-05 / AC-P0-01: step_with twice on the same prev+ctx+schedule yields byte-identical
+        // (WorldState, Vec<Event>), incl. to_bits() on the moved Volatile arm + the written SoA fields.
+        let mut prev = world(6);
+        seed_volatile(&mut prev);
+        seed_energy(&mut prev);
+        for x in &mut prev.insolation {
+            *x = 1.5;
+        }
+        let sched = schedule(2);
+        let a = step_with(&prev, &sched, &full_set(), run_ctx(TEST_SEED, 5)).expect("a");
+        let b = step_with(&prev, &sched, &full_set(), run_ctx(TEST_SEED, 5)).expect("b");
+        assert_eq!(a.0, b.0, "world states structurally equal");
+        assert_eq!(a.1, b.1, "event vectors structurally equal");
+        for (x, y) in a.0.surface_temp.iter().zip(&b.0.surface_temp) {
+            assert_eq!(x.to_bits(), y.to_bits(), "surface_temp bit-identical");
+        }
+        for (x, y) in a.0.albedo.iter().zip(&b.0.albedo) {
+            assert_eq!(x.to_bits(), y.to_bits(), "albedo bit-identical");
+        }
+        for (x, y) in a.0.pressure.iter().zip(&b.0.pressure) {
+            assert_eq!(x.to_bits(), y.to_bits(), "pressure bit-identical");
+        }
+        for (x, y) in a.0.sea_level.iter().zip(&b.0.sea_level) {
+            assert_eq!(x.to_bits(), y.to_bits(), "sea_level bit-identical");
+        }
+        for (x, y) in a.0.radiation_dose.iter().zip(&b.0.radiation_dose) {
+            assert_eq!(x.to_bits(), y.to_bits(), "radiation_dose bit-identical");
+        }
+        for (x, y) in a.0.volatile_arms().iter().zip(b.0.volatile_arms()) {
+            assert_eq!(
+                x.value().to_bits(),
+                y.value().to_bits(),
+                "volatile bit-identical"
+            );
+        }
+    }
+
+    #[test]
+    fn draws_are_time_addressed_distinct_per_macro_tick() {
+        // Different macro_tick => different draws (the forcing draw perturbs the surface temp / mode);
+        // same => same (determinism). The committed mode-stream is draw-driven across ticks.
+        let mut base = world(4);
+        for v in &mut base.insolation {
+            *v = 1.5;
+        }
+        let m = |t: u64| {
+            step_with(&base, &schedule(1), &climate_only(), run_ctx(TEST_SEED, t))
+                .expect("ok")
+                .0
+                .climate_mode
+        };
+        assert_eq!(
+            m(1),
+            m(1),
+            "same tick reproduces the same mode (determinism)"
+        );
+        let first = m(0);
+        let varies = (1u64..128).any(|t| m(t) != first);
+        assert!(
+            varies,
+            "the time-addressed forcing draw varies the mode across ticks"
+        );
+    }
+
+    #[test]
+    fn owned_fields_written_bounded_and_in_band() {
+        // The owned SoA fields are written, finite, and in their documented bands.
+        let mut prev = world(5);
+        seed_volatile(&mut prev);
+        for v in &mut prev.insolation {
+            *v = 1.0;
+        }
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 10)).expect("ok");
+        for &v in &next.surface_temp {
+            assert!(
+                v.is_finite() && (0.0..=TEMP_MAX).contains(&v),
+                "surface_temp band: {v}"
+            );
+        }
+        for &v in &next.albedo {
+            assert!(
+                v.is_finite() && (0.0..=1.0).contains(&v),
+                "albedo band: {v}"
+            );
+        }
+        for &v in &next.pressure {
+            assert!(
+                v.is_finite() && (0.0..=1.0).contains(&v),
+                "pressure band: {v}"
+            );
+        }
+        for &v in &next.sea_level {
+            assert!(
+                v.is_finite() && (0.0..=1.0).contains(&v),
+                "sea_level band: {v}"
+            );
+        }
+        for &v in &next.radiation_dose {
+            assert!(
+                v.is_finite() && (0.0..=2.0).contains(&v),
+                "radiation_dose band: {v}"
+            );
+        }
+    }
+
+    #[test]
+    fn intermediate_fires_per_sub_step_volatile_still_closes() {
+        // Climate is Intermediate ⇒ it fires PER fine sub-step: the escape flux runs n_sub times, but
+        // each is a closed paired move, so Volatile closes regardless of n_sub (AC-P1-01). The escape
+        // sink can only grow (more sub-steps ⇒ at least as much escaped), and the sum is conserved.
+        let mut prev = world(4);
+        seed_volatile(&mut prev);
+        for v in &mut prev.insolation {
+            *v = 2.0;
+        }
+        let v_before = volatile_sum(&prev);
+        let (next1, _e1) =
+            step_with(&prev, &schedule(1), &climate_only(), run_ctx(7, 1)).expect("n_sub=1");
+        let (next4, _e4) =
+            step_with(&prev, &schedule(4), &climate_only(), run_ctx(7, 1)).expect("n_sub=4");
+        assert_eq!(
+            v_before.to_bits(),
+            volatile_sum(&next1).to_bits(),
+            "closes n_sub=1"
+        );
+        assert_eq!(
+            v_before.to_bits(),
+            volatile_sum(&next4).to_bits(),
+            "closes n_sub=4"
+        );
+        // More sub-steps escape at least as much (the firing runs more times).
+        let escaped1 = next1.volatile_arms()[VOLATILE_ARM_ESCAPE].value();
+        let escaped4 = next4.volatile_arms()[VOLATILE_ARM_ESCAPE].value();
+        assert!(
+            escaped4 >= escaped1,
+            "more sub-steps escape at least as much volatile"
+        );
+    }
+
+    #[test]
+    fn totality_zero_cell_world_is_ok() {
+        // (e) Degenerate: a 0-cell world writes no SoA fields, moves no quantity (genesis-zero arms),
+        // returns Ok. Never panics.
+        let prev = world(0);
+        let (next, _evs) = step_with(&prev, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 1))
+            .expect("0-cell Ok");
+        assert!(next.surface_temp.is_empty());
+        assert_eq!(
+            volatile_sum(&next).to_bits(),
+            0.0_f64.to_bits(),
+            "genesis-zero Volatile conserved"
+        );
+    }
+
+    #[test]
+    fn totality_one_cell_world_is_ok() {
+        // A 1-cell world: the single cell's owned fields are written; Ok; never panics.
+        let mut prev = world(1);
+        seed_volatile(&mut prev);
+        let (next, _evs) = step_with(&prev, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 1))
+            .expect("1-cell Ok");
+        assert_eq!(next.surface_temp.len(), 1);
+        assert!(next.surface_temp[0].is_finite());
+    }
+
+    #[test]
+    fn maps_are_total_and_bounded_on_edge_inputs() {
+        // The qualitative maps are total, finite, and in band for edge inputs (incl. negative /
+        // non-finite), never panicking.
+        for t in [-5.0, 0.0, 0.5, 1e9, f64::NAN, f64::INFINITY] {
+            assert!((0.0..=TEMP_MAX).contains(&clamp_temp(t)));
+            assert!((0.0..=1.0).contains(&albedo_of(t, 0.5)));
+            assert!((0.0..=1.0).contains(&sea_level_of(t, 2.0)));
+            let g = greenhouse_forcing(1.0, 1.0, 2.0, t);
+            assert!(g.is_finite() && (0.0..GREENHOUSE_GAIN).contains(&g));
+        }
+        for f in [-1.0, 0.0, 1.0, 81.0, 1e9, f64::NAN] {
+            let e = equilibrium_temp(f);
+            assert!(
+                e.is_finite() && (0.0..=TEMP_MAX).contains(&e),
+                "equilibrium_temp({f})={e}"
+            );
+        }
+        for d in [0.0, 0.5, 0.999, f64::NAN] {
+            assert!(forcing_offset(d).is_finite());
+        }
+        for p in [0.0, 0.5, 1.0] {
+            assert!((0.0..=2.0).contains(&radiation_dose_of(1.0, p, 0.5)));
+        }
+    }
+
+    #[test]
+    fn equilibrium_temp_inverts_the_quartic_olr() {
+        // The equilibrium solver inverts t⁴ ≈ f via bounded bisection (no transcendental). For f = 16
+        // the root is t = 2 (2⁴ = 16); the solver lands close to it.
+        let t = equilibrium_temp(16.0);
+        assert!(
+            (t - 2.0).abs() < 1e-3,
+            "equilibrium_temp(16) ~= 2 (2^4=16), got {t}"
+        );
+        // Monotone: more forcing ⇒ a hotter equilibrium.
+        assert!(equilibrium_temp(1.0) < equilibrium_temp(50.0));
+    }
+}

@@ -161,8 +161,9 @@ may adopt an exact integer accumulator, where closure degenerates to equality.
 
 ```rust
 /// ages-conserve. The conserved quantity. Inner value is PRIVATE — no pub mutator outside transfer.
+/// Genesis-only ctor `Stock::genesis(f64)` builds the world-init baseline (D-010); NO pub write path.
 #[derive(Clone, Copy, PartialEq)]
-pub struct Stock(f64);                     // private field; constructed only via Reservoirs::seed
+pub struct Stock(f64);                     // private field; mutated only via the paired `transfer`
 impl Stock { pub fn value(&self) -> f64 { self.0 } }   // read-only accessor; NO pub write path
 
 /// The named reservoir set (build-plan §2.1 / SPEC §3.3). Each invariant = sum over its arms.
@@ -171,12 +172,16 @@ pub enum Invariant {
     Volatile(SpeciesId), Phosphorus, Population,
 }
 
-/// THE ONLY public stock mutator: paired debit/credit of the identical amount (LEARNINGS L03).
-/// `from`/`to` are typed reservoir-arm handles; amount is the integrated quantity (non-negative).
-/// A terminal sink is an arm flagged terminal (escape/buried); positivity is enforced UPSTREAM by
-/// the scheduler (shrink the step), never here. Returns the move for the record; closure is asserted
-/// separately after the committed transition.
-pub fn transfer(arms: &mut Reservoirs, from: ArmId, to: ArmId, amount: f64)
+/// THE ONLY public stock mutator: paired debit/credit of the IDENTICAL `amount` binding (LEARNINGS
+/// L03). As SHIPPED in P0 it takes two `&mut Stock` handles (NOT `&mut Reservoirs` + `ArmId` — that
+/// earlier sketch is doc-truthed here, M1). One `amount` feeds both legs, so debit == credit
+/// bit-for-bit. Positivity is enforced UPSTREAM by the scheduler (shrink the step), never here; the
+/// only refusal is a non-finite/negative `amount`. `transfer_int(&mut StockInt,&mut StockInt,i64)` is
+/// the exact-integer sibling (D-008). The world layer routes cell/slot/arm moves through `transfer`
+/// via `Reservoirs::transfer_cells(from,to,amount)` / `transfer_arm(inv,from,to,amount)` and
+/// `WorldState::transfer_population(from,to,amount)` (the index-aware paired-transfer accessors that
+/// obtain two disjoint `&mut Stock` and hand them to `transfer` — D-011).
+pub fn transfer(from: &mut Stock, to: &mut Stock, amount: f64)
     -> Result<TransferReceipt, ConserveError>;
 
 /// Canonical reduction: fixed-shape N_cells-keyed pairwise (binary) tree — pure fn of arms.len().
@@ -184,10 +189,14 @@ pub fn transfer(arms: &mut Reservoirs, from: ArmId, to: ArmId, amount: f64)
 pub fn canonical_sum(arms: &[f64], n_cells: usize) -> f64;
 
 /// Read-only closure check after EVERY committed transition. NEVER clamps/rescales/redistributes.
-/// ε_tol = ε · log2(N_cells) · Σ|arms|  (ε≈2.2e-16; Σ|arms| = sum of absolute arm magnitudes,
-/// NOT a net |R_max|). Integer path ⇒ exact equality (tol == 0). Applied PER committed transition
-/// (N_sub is not a multiplier). A residual past tolerance => Err, which FAILS the run. (NF-2)
-pub fn assert_closure(inv: Invariant, arms: &[f64], n_cells: usize) -> Result<(), ClosureResidual>;
+/// As SHIPPED it takes the BEFORE and AFTER arm magnitude slices explicitly (doc-truthed here, M1 —
+/// it does NOT take a single `arms` slice): `assert_closure(inv, before: &[f64], after: &[f64],
+/// n_cells)`. ε_tol = ε · log2(N_cells) · Σ|arms_after|  (ε≈2.2e-16; Σ|arms| = sum of absolute arm
+/// magnitudes, NOT a net |R_max|). `assert_closure_int(inv, &[i64], &[i64])` is the exact-integer
+/// sibling (tol == 0). Applied PER committed transition (N_sub is not a multiplier). A residual past
+/// tolerance => Err, which FAILS the run. (NF-2)
+pub fn assert_closure(inv: Invariant, before: &[f64], after: &[f64], n_cells: usize)
+    -> Result<(), ClosureResidual>;
 
 /// Positivity admissibility probe — feeds the scheduler, does not mutate. True iff the proposed
 /// fluxes keep every arm >= 0 over the step (else the scheduler shrinks Δt). (AC-P1-02)
@@ -481,5 +490,227 @@ edge-I/O split be a structural property rather than a convention.
 
 ---
 
-*End of ARCHITECTURE.md. P0 implementers build against §3 (FROZEN). All decisions trace to
-SPEC.md, DECISIONS.md, and `docs/architecture-build-plan.md`.*
+## 4. P1 ENGINE CONTRACTS (the lower-half engines build against this)
+
+> Added by the P1 Architect pass (Milestone 2). §3 stays FROZEN as P0 shipped it; §4.1 records the
+> **deliberate, single-owner amendments** P1 makes to a small number of §3 contracts (each justified,
+> none a silent break), and §4.2 freezes the per-engine `advance` responsibilities. Governed by
+> `build/P1-PLAN.md` (waves, risk register, deferrals) and proposed decisions D-014..D-018. Numeric
+> constant values stay PROVISIONAL (D-006); the *shapes* below are FROZEN for P1 parallel work.
+
+### 4.1 Deliberate amendments to the §3 FROZEN contracts (single-owner, justified)
+
+Each amendment is owned by exactly one crate/task (P1-SUBSTRATE-AMEND, Wave 0) and lands BEFORE any
+engine. They extend §3, they do not contradict it.
+
+#### A — `Engine::advance` gains `&StepCtx` (the time-address enrichment) — **D-014**
+
+The §3.7 `advance` signature passes no `macro_tick` / `sub_step_coord`, so the P0 placeholder had to
+HOLD the seed and pin `macro_tick = 0`, `sub_step_coord = SLOW_TIER_SENTINEL` (it flags this in its
+own module doc as the P1 enrichment). Real engines need **time-addressed coordinate draws**. P1 adds
+a step-context value the host builds from the macro-step walk and threads by `&`:
+
+```rust
+/// ages-schedule. The committed step-coordinate the host threads into every `advance` so engines
+/// can build a time-addressed `DrawAddr` (seed + draw_schema_version come from the Header, held by
+/// the host — engines no longer hold them). FROZEN for P1.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct StepCtx {
+    pub seed: u64,                 // from Header (host-held, threaded down — engines stop holding it)
+    pub draw_schema_version: u16,  // from Header
+    pub macro_tick: u64,           // committed macro-step index (monotone)
+    pub sub_step_coord: u32,       // sim-time FRACTION in the macro-step (SLOW_TIER_SENTINEL for slow)
+    pub dt: f64,                   // the current (sub-)step size; r̄·dt is the integrated amount
+}
+
+/// AMENDED §3.7 trait (the ONLY change: a trailing `&StepCtx` parameter).
+pub trait Engine {
+    const ID: u8;
+    const RATE: RateClass;
+    fn advance(
+        &self,
+        prev: &WorldState,
+        next: &mut WorldState,
+        arms: &mut Reservoirs,
+        sched: &Schedule,
+        ctx: &StepCtx,        // NEW (D-014): time-address + step size, host-built per (sub-)step
+        evs: &mut Vec<Event>,
+    ) -> Result<(), StepError>;
+}
+```
+
+The host sets `macro_tick` from its committed step counter and `sub_step_coord` from the sub-step's
+sim-time fraction (`floor(k/N_sub · 2^32)`, matching `DrawAddr`'s schedule-invariant fraction, L10), or
+`SLOW_TIER_SENTINEL` for the slow-tier-once firing. Engines build a `DrawAddr` from `ctx` + their own
+`engine_id` + `cell_index` + per-engine `purpose_tag`. Determinism (AC-P0-01) and perturbation
+independence (AC-P0-04) are preserved because each draw is still a pure function of a distinct address.
+`Schedule` is UNCHANGED (it stays `dt_macro/n_sub/epoch`); `StepCtx` is the per-firing coordinate.
+
+#### B — `Reservoirs` becomes a per-invariant registry; host checks closure per invariant — **D-015**
+
+§3.7 / D-011 froze `Reservoirs` as a transfer-mediated view; P0 wired it to the `nutrient`
+(Phosphorus) array ONLY, and the host (`ages-engine::step_with`) runs `assert_closure` on Phosphorus
+alone. AC-P1-01 needs **every** conserved invariant to close per transition. P1 generalizes the
+handle WITHOUT weakening D-011:
+
+```rust
+/// ages-world. AMENDED Reservoirs (D-015): a registry over the world's PRIVATE conserved-arm arrays,
+/// one entry per Invariant present. Still built SOLELY inside `with_reservoirs` (private ctor), still
+/// the ONLY paired-transfer mutation route (no index-assign), so D-011 / AC-P0-06 hold unchanged.
+impl Reservoirs {
+    /// Paired-transfer move within ONE invariant's arm array (the generalized transfer_cells).
+    pub fn transfer_arm(&mut self, inv: Invariant, from: usize, to: usize, amount: f64)
+        -> Result<TransferReceipt, CellTransferError>;
+    /// Read-only view of one invariant's arms (unwritable &[Stock]).
+    pub fn arms(&self, inv: Invariant) -> &[Stock];
+    /// The deferred cross-tier accumulator (AC-MR-0d): the fine tier records an integrated amount the
+    /// slow tier commits bit-identically at macro-commit. The stored amount is the EXACT debit.
+    pub fn accrue_deferred(&mut self, inv: Invariant, arm: usize, amount: f64);
+    pub fn commit_deferred(&mut self, inv: Invariant) -> Result<(), CellTransferError>;
+}
+```
+
+The host (`step_with`) iterates the registered invariants and runs `assert_closure(inv, before, after,
+n_cells)` per invariant after the committed transition (Population via the existing per-(cell,slot)
+path; Energy/Carbon/Nitrogen/Redox/Volatile/Phosphorus via the registry). The deferred cross-tier
+arms are committed at macro-commit and the closure check sees the bit-identical pair (AC-MR-0d). The
+existing nutrient `transfer_cells` / `transfer_population` stay as the Phosphorus / Population
+specializations.
+
+#### C — committed activity / catastrophe / mode fields on `WorldState` — **D-016**
+
+`schedule::classify` is frozen but P0's `committed_aggregates` stubs `activity = 0.0`,
+`catastrophe_open = false` (the P0 world has no such field). P1 adds the committed render-determining
+fields the classifier already consumes (and a keyframe carries):
+
+```rust
+// ages-world WorldState SoA growth (single-owner, PROVISIONAL field set per §3.2):
+pub activity: f64,                 // committed dynamical-activity scalar in [0,1] (biospheric active axis)
+pub catastrophe_open: bool,        // committed open-catastrophe flag (the catastrophe axis)
+pub tectonic_mode: TectonicMode,   // Mobile | Stagnant | Episodic (Interior; AC-P1-03 fork)
+pub climate_mode: ClimateMode,     // Temperate | Runaway | Snowball | TideLocked (Climate; AC-P1-03)
+```
+
+`committed_aggregates` reads `activity` / `catastrophe_open` from the committed world instead of
+stubbing them. The classifier read path is unchanged; the pre-shrink band (D-012, deferred to P1) now
+has a real tipping signal to widen against. The keyframe (re-render-only) carries `tectonic_mode` /
+`climate_mode` as committed render-state (it already carries `CommittedEpochClass`).
+
+#### D — canonical floor-conflict event ordering (AC-P1-02d) — **D-017**
+
+`plan_step_with_boundary` lands ONE known boundary on a step edge. AC-P1-02d requires that when
+multiple boundary constraints fall closer than one step-floor width, the step lands on the EARLIEST
+and all enclosed events are processed at that single boundary in **canonical event order (event kind,
+then cell-index, then civ-index)**, with a `Diagnostic` emitted — never a sub-floor step nor an
+interior enclosure. P1 amends:
+
+```rust
+// ages-schedule: plan_step collects boundary requests and returns the earliest-landing step.
+pub struct BoundaryRequest { pub dt_to_boundary: f64, pub kind: u16, pub cell: u32, pub civ: u16 }
+pub fn plan_step_with_boundaries(prev: &WorldState, epoch: EpochClass,
+    boundaries: &[BoundaryRequest], c: &ConstantsTable) -> Schedule; // earliest, floored
+```
+
+The host sorts the enclosed events by `(kind, cell, civ)` (the frozen canonical event order), processes
+them at the single landed boundary, and emits a `Diagnostic`. Single-owner: scheduler (the
+multi-boundary `plan_step`) + host (the canonical-order processing + diagnostic).
+
+#### E — no new conservation primitive / no new `Invariant` (confirmation) — **D-018**
+
+The frozen `Invariant` enum (Energy / AngularMomentum / Carbon / Nitrogen / Redox / Volatile(SpeciesId)
+/ Phosphorus / Population) already names every P1 arm; `ArmKind::Terminal` already models escape/buried
+sinks; `depletion_plan`, `accumulate`, `admissible`, `canonical_sum`/`canonical_sum_int` already exist.
+P1 introduces NO new conservation API — it only **populates** the private arm arrays and **registers**
+which invariants are live. The per-engine arm-ownership map (single-writer per arm, fine-tier-owned
+cross-tier arms) is frozen in P1-PLAN §2 and recorded as D-018.
+
+### 4.2 Per-engine `advance` responsibilities (FROZEN for P1 parallel work)
+
+For each engine: what it READS from `prev` (and `ctx`), the OWNED `next` fields it WRITES, the
+reservoir arms it MOVES via paired `transfer`/`transfer_population`/`transfer_arm`, and the `Event`s it
+emits. All draws use `ctx`-derived `DrawAddr` with the engine's own `purpose_tag` enum. No engine reads
+`next`'s detached reservoir arrays mid-advance (Mi2 rule); committed reservoir state is read via `prev`
+or `arms`.
+
+- **Engine 1 Star (Slow).** READS: `prev` orbital/companion state, `ctx.macro_tick` (stellar age).
+  WRITES (owned): `insolation`, `spectrum_xuv`, `orbital_phase`. MOVES: stages the tidal forcing on the
+  **Energy** orbital/spin arm and the **AngularMomentum** spin/orbital/per-companion arms (the actual
+  Star→Interior tidal Energy transfer is EXECUTED by Interior, once per macro — §3.3 "Interior-owned,
+  evaluated once"). EMITS: `Beat` (stellar-phase / pacemaker beats), keyframe contributions.
+- **Engine 2 Interior (Slow).** READS: `prev` Energy arms, Star's staged tidal forcing, `ctx`. WRITES
+  (owned): `tectonic_mode`, `heat_flux`, `dynamo_state`. MOVES: the **once-per-macro tidal paired
+  transfer** Star-orbital→interior-thermal (**Energy**); radiogenic decay into interior-thermal.
+  EMITS: `Beat` on a tectonic-mode change (the AC-P1-03 fork); `Diagnostic` on dynamo on/off.
+- **Engine 3 Climate (Intermediate).** READS: `prev.insolation`, `prev.surface_temp`, interior
+  `heat_flux`, atmospheric Carbon/Nitrogen arms (read-only via `arms`), `ctx`. WRITES (owned):
+  `surface_temp`, `albedo`, `pressure`, `sea_level`, `radiation_dose`, `climate_mode`, and contributes
+  `activity` / `catastrophe_open` on a runaway/snowball tip. MOVES: escape flux into the **Volatile**
+  per-species TERMINAL arm (paired credit to escape). EMITS: `Beat` on a climate-mode tip (AC-P1-03);
+  `Diagnostic` on a coupling-CFL-limited step.
+- **Engine 4 Geology — deep (Slow).** READS: `prev` mantle volatile inventory, Interior tectonic mode,
+  `ctx`. WRITES (owned): deep volatile/mineral inventory scalars. MOVES: **commits** the deep-volatile
+  cross-rate **deferred transfer** (the slow-tier bit-identical match of the fine-tier accumulator —
+  AC-MR-0d) on **Carbon** crust/mantle-carbonate, **Nitrogen** crustal/mantle, and the deep **Volatile**
+  arm. EMITS: `Beat` on a LIP / large impact (a catastrophe source).
+- **Engine 4 Geology — surface (Intermediate).** READS: `prev.surface_temp`, `climate_mode`,
+  continental/exposed-silicate area, the **Phosphorus** nutrient arms + **Carbon**/**Redox** arms (via
+  `arms`), `ctx`. WRITES (owned): `exposed_silicate_area`, `continental_area`, `sediment`,
+  `mineral_stocks`. MOVES: weathering (continental + seafloor arms) and the mass-closed C/N/O2 redox
+  loop — **Carbon** (atm-CO2 ↔ buried-organic ↔ biomass), **Redox** (atm-O2(+), reduced-gas,
+  reduced-crust(−), oxidized-mineral(0), buried-organic(−)), **Phosphorus** (available ↔ buried-nutrient,
+  NEVER terminal); **accrues** the deep-volatile deferred amount for the slow tier to commit. The
+  depletion-terminal transition (AC-P1-02c) routes a reduced-crust below floor → **redox-escape** arm
+  (not oxidized-mineral), preserving the signed sum. EMITS: `Diagnostic` on a depletion-terminal landing.
+- **Engine 5 Life (Fast).** **REGISTER `const ID = 6` (NOT 5) — D-020.** Register slot 5 is the
+  ACCEPTED Geology-surface engine; the dual-tier Geology family (D-018) consumed an extra register slot
+  (deep=4 Slow, surface=5 Intermediate), so the conceptual "engine 5 = Life" takes register-id **6**
+  (the next unused in the 1..=12 budget; `EngineSet::register` enforces uniqueness). The "Engine 5"
+  here is the CONCEPTUAL number; the register `const ID` is 6.
+  READS: `prev.surface_temp`, `radiation_dose`, GPP drivers, the
+  **Phosphorus** nutrient arms + **Population** `lineage_population` (via `arms` / `lineage_population()`),
+  `ctx`. WRITES (owned): `mortality` (the one mortality field), `gpp`, per-slot demographic state in
+  `biosphere`, and contributes `activity` (boom-bust drives it up). MOVES: cohort growth/death on the
+  **Population** reservoir via `transfer_population` (the sole death sink — ALL death routes here) —
+  and **ONLY** Population.
+  **D-020 CORRECTION (supersedes this line's original "MOVES … Carbon (biomass↔organic), Redox (biogenic
+  O2), Phosphorus (nutrient uptake)"):** Life does **NOT** move Carbon/Redox/Phosphorus. The biological
+  Carbon biomass↔organic loop, the biogenic Redox-O2 production, and the Phosphorus available↔buried
+  fluxes are OWNED BY **Geology-surface** (the SOLE writer of those cells — applied EXACTLY ONCE there),
+  so there is no double-count and no second writer (single-writer-per-cell, D-018). Instead Life writes
+  the demographic DRIVERS (`gpp`, per-slot biomass-demographic state, `activity`) that Geology-surface
+  (Intermediate, fires BEFORE Life within a sub-step) MAY read as the biological forcing — a deliberate
+  one-sub-step operator-split coupling lag (Lie-Trotter, first-order ~Δt within the coupling-CFL ceiling).
+  Cohort integration uses the closed-form `accumulate` on the **Population** cohort (NOT Euler —
+  AC-MR-00/0a); the disease/host-pathogen oscillator produces the endogenous boom-bust on Population
+  (AC-P1-04). EMITS:
+  `Beat` on an abiogenesis / complexity-threshold crossing; `PromotionDeferred` is NOT a Life concern
+  (figures cast is P3). Integrated mortality over a step that would exceed standing stock forces the
+  scheduler's step-shrink (AC-P1-02b) via the `Flux` it reports. AC-P1-02c (reduced-crust → redox-escape)
+  remains Geology-surface's, NOT Life's.
+
+*End of ARCHITECTURE.md. P0 implementers build against §3 (FROZEN); P1 implementers build against §3
+as amended by §4. All decisions trace to SPEC.md, DECISIONS.md, and `docs/architecture-build-plan.md`.*
+
+## §4 — PLAN-CRITIC-MANDATED CORRECTIONS (fold into the §4 contracts before Wave 0)
+
+- **§4.1-B AC-MR-0d bit-identity invariant (M3):** `commit_deferred` transfers the STORED scalar VERBATIM —
+  the fine tier stores the already-integrated amount as a single `f64`, and the slow-tier deferred paired
+  transfer re-uses that exact `f64` binding for both debit and credit (the same one-`amount`-binding rule
+  `conserve::transfer` uses). It NEVER re-derives/re-sums the debit from arm states at commit time (any
+  re-derivation would break bit-identity via canonical_sum ordering). This is what makes AC-MR-0d's
+  "debit equals the fine accumulator's stored amount bit-identically" contractually achievable.
+- **Geology dual-tier (M2 / OQ-P1-B):** TWO distinct `Engine` impls, TWO distinct engine IDs (deep=Slow,
+  surface=Intermediate). `EngineSet::register` is UNCHANGED (unique-ID rule preserved). See DECISIONS D-018.
+- **Biological-flux ownership: Geology-surface, NOT Life (D-020).** §4.2 originally double-listed the
+  BIOLOGICAL Carbon (biomass loop) / biogenic Redox-O2 / Phosphorus-uptake coupling on BOTH Engine-4
+  Geology-surface AND Engine-5 Life. That overlap is RESOLVED: those biological fluxes are owned by
+  **Geology-surface alone** (the accepted, tested, closing single writer of the surface Carbon/Redox/
+  Phosphorus cells); **Life MOVES ONLY Population** (sole death sink) and writes the demographic DRIVERS
+  (`gpp`/biomass-demographic-state/`activity`) surface consumes (one-sub-step operator-split lag). Each
+  biological flux is applied EXACTLY ONCE; no cell has two writers (D-018 single-writer preserved). This
+  AVOIDS double-counting photosynthesis and avoids re-opening the accepted Geology-surface engine. Life's
+  register `const ID = 6` (NOT 5 — the dual-tier Geology consumed register slot 5). See DECISIONS D-020.
+- **§3.3 reconciliation (M1):** the §3.3 `transfer`/`assert_closure` signatures shown earlier are STALE vs the
+  as-shipped P0 code; P1-SUBSTRATE-AMEND doc-truths them to `transfer(&mut Stock,&mut Stock,f64)` +
+  `Reservoirs::transfer_cells(from,to,amount)` + `assert_closure(inv,&[f64] before,&[f64] after,n_cells)`
+  BEFORE layering D-015's per-invariant `transfer_arm` on the real `transfer_cells`.
