@@ -1,0 +1,22 @@
+[package]
+name = "ages-feasibility"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# A leaf consumer (DECISIONS D-026): depends DOWN on the kernel/engine crates; nothing depends
+# on it, so it cannot perturb the DAG. The build-time solver/driver run the REAL engine set, so
+# these are normal runtime deps (not dev-deps). std + these path deps only (D-003) — no external
+# crates.
+ages-constants = { path = "../constants" }
+ages-numerics = { path = "../numerics" }
+ages-world = { path = "../world" }
+ages-schedule = { path = "../schedule" }
+ages-engine = { path = "../engine" }
+ages-engines = { path = "../engines" }

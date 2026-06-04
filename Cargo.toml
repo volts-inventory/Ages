@@ -18,10 +18,12 @@ members = [
     "crates/classifier",
     "crates/edge",
     "crates/cli",
+    "crates/feasibility",
     "harness/determinism",
     "harness/conservation",
     "harness/multirate",
     "harness/oracle",
+    "harness/feasibility",
 ]
 
 [workspace.package]

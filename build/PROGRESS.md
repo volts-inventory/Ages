@@ -31,3 +31,13 @@
 - P1 EXIT gates all green: 517 workspace tests, coverage 97.97% line, mutation ≈82% on conserve+numerics
   (2 conserve misses benign/equivalent), trybuild off-book + testonly-leak checks clean. Independent
   fresh-eyes milestone audit returned **GO**. Per D-023 the build PAUSES after the P1 PR+merge.
+
+## M3 — P1.5 feasibility track (OPEN)
+- Resumed on user go-ahead (D-025, lifting the D-023 pause). Planner decomposed M3 into 6 tasks (D-026):
+  new `crates/feasibility` lib + `harness/feasibility` test crate; LiveDof/FrozenDof honesty split; AC-P15-02
+  empty-vs-converge realized as a structural 3-variant `Verdict` enum.
+- **Wave A — P15-CRATE-SCAFFOLD done.** Compiling skeleton: both crates + workspace wiring, doc-only module
+  stubs pre-declared so later waves don't collide on lib.rs. Orchestrator's independent gate re-run caught a
+  fmt mis-report (rustfmt reorder_modules, L26); fresh critic CLEAN with one MINOR (missing per-crate clippy
+  header, L25) fixed inline. Gates: build/clippy -D warnings/fmt/deny green, 518 tests pass. Milestone tooling
+  (deny/llvm-cov/mutants) installed and ready for the M3 completion gates.
