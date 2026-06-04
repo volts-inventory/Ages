@@ -373,6 +373,10 @@ mod tests {
             population_trace: &[],
             activity_trace: &[],
             stub_params,
+            // D-029: ScalarInput gained the additive `conservation_residual` carrier (the 9 arm-balance
+            // closure readers consume it). Stub readers ignore it; this `#[cfg(test)]` helper supplies
+            // the empty default to keep compiling (the only mechanical touch the additive field forces).
+            conservation_residual: &[],
         }
     }
 

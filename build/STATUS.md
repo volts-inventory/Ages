@@ -39,7 +39,13 @@
   (3) critic count scaled to risk (2 for logic/contract, 1 for scaffold/doc); (4) one in_progress commit per WAVE
   not per task; (5) trust in-turn gate results, don't re-run a just-green gate. Fresh-eyes + objective gates +
   milestone mutation/audit UNCHANGED.
-- **Exit status:** M3 Wave C done (clean round), pushed. **NEXT-ACTION:** dispatch Wave D = `P15-SOLVER`
+- **Wave D `P15-SOLVER` = DONE** (clean round; + in-loop D-029 arm-balance→closure reframe; AC-P15-01 Feasible on
+  full 23-constraint vector, AC-P15-02 empty/converge proven, adversarial critic CLEAN). M3 tasks done **5/6**.
+- **Exit status:** M3 Wave D done, clean round. **NEXT-ACTION:** dispatch FINAL M3 task `P15-HARNESS` (owns
+  harness/feasibility/{src,tests}; seed biosphere via testonly dev-dep; end-to-end AC-P15-01 Feasible-with-margin +
+  AC-P15-02 synthetic empty/converge + AC-P1-06 ledger-produced + determinism re-run). Then M3 MILESTONE GATES:
+  regenerate CODEMAP, FULL workspace suite, mutation (scoped to feasibility), runtime smoke, LEARNINGS dedup
+  (L01-L33 long), fresh-eyes AUDIT loop, PR+merge. SUPERSEDED-NEXT was: dispatch Wave D = `P15-SOLVER`
   (build full constraint vector p1_seed⧺stubs=23; realize candidates by BRANCHING on actuation
   [LiveTableField→perturb table; LiveStubParam→write stub_params]; deterministic coordinate-descent over the
   ACTIVE lever set {run-epoch n_sub + 5 stub k_*}; `Verdict::{Feasible|DidNotConverge|EmptyRegion}`; AC-P15-01/02)

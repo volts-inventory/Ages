@@ -1048,7 +1048,7 @@
         "AC-P15-02"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P15-HARNESS",

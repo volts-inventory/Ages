@@ -477,6 +477,18 @@ pub struct ScalarInput<'a> {
     /// `stub_params.get(index)` and falls back to its documented default when the slot is absent, so
     /// every reader stays total (NF-7). Existing (non-stub) readers ignore this field — additive.
     pub stub_params: &'a [f64],
+    /// The driver-supplied per-invariant conservation CLOSURE residual across the reduced-grid run
+    /// (DECISIONS D-029): for each conserved invariant, `signed_total(final) − signed_total(initial)`
+    /// (the SIGNED net sum, NOT Σ|arms| — conservation preserves the signed total; Σ|arms| is
+    /// throughput, L15). The 9 `*ArmSum` arm-balance readers look THIS up by [`Invariant`] (via
+    /// [`ScalarSource::invariant`]) and return `|residual|` — the closure axis their constraints grade.
+    ///
+    /// POPULATED BY P15-DRIVER ([`crate::driver::ReducedOutcome::conservation_residual`]); the SOLVER
+    /// always supplies it. Empty by default ([`ScalarInput::from_state`]), in which case an arm-balance
+    /// reader returns its documented default `0.0` (closure-clean — an absent residual means "not
+    /// driver-supplied", e.g. a bare membership probe over a static state, which is treated as having
+    /// closed). Every reader stays total (NF-7). Non-arm-balance readers ignore this field — additive.
+    pub conservation_residual: &'a [(Invariant, f64)],
 }
 
 impl<'a> ScalarInput<'a> {
@@ -489,6 +501,7 @@ impl<'a> ScalarInput<'a> {
             population_trace: &[],
             activity_trace: &[],
             stub_params: &[],
+            conservation_residual: &[],
         }
     }
 }
@@ -600,15 +613,20 @@ impl ScalarSource {
             ScalarSource::TectonicMobile => indicator(st.tectonic_mode == TectonicMode::Mobile),
             ScalarSource::Activity => st.activity,
             ScalarSource::CatastropheRate => indicator(st.catastrophe_open),
-            ScalarSource::EnergyArmSum => abs_sum(st.energy_arms()),
-            ScalarSource::AngularMomentumArmSum => abs_sum(st.angular_momentum_arms()),
-            ScalarSource::VolatileArmSum => abs_sum(st.volatile_arms()),
-            ScalarSource::CarbonArmSum => abs_sum(st.carbon_arms()),
-            ScalarSource::NitrogenArmSum => abs_sum(st.nitrogen_arms()),
-            ScalarSource::DeepVolatileArmSum => abs_sum(st.deep_volatile_arms()),
-            ScalarSource::RedoxArmSum => abs_sum(st.redox_arms()),
-            ScalarSource::PhosphorusArmSum => abs_sum(st.nutrient()),
-            ScalarSource::PopulationArmSum => population_arm_sum(st),
+            // The 9 arm-balance readers grade conservation CLOSURE (D-029): they return the absolute
+            // per-invariant closure residual the driver supplies (`|signed_total(final) − initial|`),
+            // NOT the Σ|arms| inventory magnitude. The closure residual is ≈ 0 for any COMPLETED run
+            // (NF-2). The absolute Σ|arms| magnitude is still available via `abs_sum` (used by the
+            // membership tests / a P5 magnitude-calibration consumer) — but the CONSTRAINT grades closure.
+            ScalarSource::EnergyArmSum
+            | ScalarSource::AngularMomentumArmSum
+            | ScalarSource::VolatileArmSum
+            | ScalarSource::CarbonArmSum
+            | ScalarSource::NitrogenArmSum
+            | ScalarSource::DeepVolatileArmSum
+            | ScalarSource::RedoxArmSum
+            | ScalarSource::PhosphorusArmSum
+            | ScalarSource::PopulationArmSum => closure_residual_magnitude(self, input),
             ScalarSource::MinLineagePopulation => min_lineage_population(st),
             ScalarSource::BoomBustAmplitude => trace_amplitude(input.population_trace),
             ScalarSource::QuiescentSpan => quiescent_span(input),
@@ -618,6 +636,31 @@ impl ScalarSource {
             ScalarSource::IntelligenceRarity => crate::stubs::intelligence_rarity(input),
             ScalarSource::RoadAntichainClusters => crate::stubs::road_antichain_clusters(input),
             ScalarSource::PerPathParityStraddle => crate::stubs::per_path_parity_straddle(input),
+        }
+    }
+
+    /// The ABSOLUTE Σ|arms| inventory MAGNITUDE this arm-balance reader's invariant carries on the
+    /// committed state (`Σ|Stock::value()|` over its arms), or `None` for a non-arm-balance reader.
+    ///
+    /// This is the OLD arm-balance scalar (throughput/inventory, L15). Per DECISIONS D-029 the
+    /// arm-balance CONSTRAINTS no longer grade this magnitude (its calibrated bands are a P5
+    /// outcome-census concern, deferred); they grade conservation CLOSURE instead (see
+    /// [`ScalarSource::evaluate`]). This accessor is RETAINED so a P5 magnitude-calibration consumer
+    /// (or a test) can still read the inventory directly. Pure + total (NF-7).
+    #[must_use]
+    pub fn arm_magnitude(self, input: &ScalarInput) -> Option<f64> {
+        let st = input.state;
+        match self {
+            ScalarSource::EnergyArmSum => Some(abs_sum(st.energy_arms())),
+            ScalarSource::AngularMomentumArmSum => Some(abs_sum(st.angular_momentum_arms())),
+            ScalarSource::VolatileArmSum => Some(abs_sum(st.volatile_arms())),
+            ScalarSource::CarbonArmSum => Some(abs_sum(st.carbon_arms())),
+            ScalarSource::NitrogenArmSum => Some(abs_sum(st.nitrogen_arms())),
+            ScalarSource::DeepVolatileArmSum => Some(abs_sum(st.deep_volatile_arms())),
+            ScalarSource::RedoxArmSum => Some(abs_sum(st.redox_arms())),
+            ScalarSource::PhosphorusArmSum => Some(abs_sum(st.nutrient())),
+            ScalarSource::PopulationArmSum => Some(population_arm_sum(st)),
+            _ => None,
         }
     }
 
@@ -664,6 +707,30 @@ fn indicator(flag: bool) -> f64 {
 /// `epsilon_tolerance` is elsewhere; this is only a scalar projection for band membership).
 fn abs_sum(arms: &[Stock]) -> f64 {
     arms.iter().map(|s| s.value().abs()).sum()
+}
+
+/// The conservation CLOSURE residual MAGNITUDE for an arm-balance reader (DECISIONS D-029): the
+/// absolute per-invariant closure residual the driver supplied for `source`'s [`Invariant`], looked up
+/// in [`ScalarInput::conservation_residual`] by invariant.
+///
+/// `source` must be one of the 9 `*ArmSum` arm-balance readers (it has an [`ScalarSource::invariant`]);
+/// the look-up returns `|residual|` for that invariant. Returns the documented default `0.0`
+/// (closure-clean) when EITHER the reader is not an arm-balance reader (no invariant — never reached
+/// from `evaluate`'s arm-balance arms) OR the driver supplied no residual for it (an absent residual
+/// means "not driver-supplied", e.g. a bare membership probe over a static state — treated as closed).
+/// This is what makes the arm-balance constraints grade CLOSURE (residual ≈ 0, the NF-2 property a
+/// completed run satisfies by construction; a non-closing run never produces a `ReducedOutcome` at all
+/// so it cannot reach here with a residual — but an INJECTED non-zero residual yields a positive
+/// magnitude → a band violation, proving the check is non-vacuous). Pure + total (NF-7).
+fn closure_residual_magnitude(source: ScalarSource, input: &ScalarInput) -> f64 {
+    let Some(inv) = source.invariant() else {
+        return 0.0;
+    };
+    input
+        .conservation_residual
+        .iter()
+        .find_map(|&(r_inv, r)| (r_inv == inv).then_some(r.abs()))
+        .unwrap_or(0.0)
 }
 
 /// Minimum committed lineage-population reservoir value across all (cell, slot), or `0.0` if there
@@ -1177,18 +1244,35 @@ pub fn p1_seed_constraints() -> Vec<Constraint> {
     out
 }
 
-/// The conserved-arm-balance closure constraints (the Σ|arms| axis, L15) — one per invariant
+/// The conserved-arm-balance CONSERVATION-CLOSURE constraints (DECISIONS D-029) — one per invariant
 /// (Energy / `AngularMomentum` / Volatile / Carbon / Nitrogen / deep-Volatile / Redox / Phosphorus /
-/// Population). Genesis-seeded reservoirs sum to the zero balance; the closure axis must stay near 0
-/// over the lattice, so each is a `center 0 ± ARM_BALANCE_HALF_WIDTH` band — MEMBERSHIP, not a
-/// calibrated magnitude (D-006). The per-transition `assert_closure` ε_tol check (L15) is a SEPARATE
-/// runtime guarantee distinct from this membership axis.
+/// Population).
+///
+/// # These grade conservation CLOSURE, not Σ|arms| magnitude (DECISIONS D-029)
+///
+/// Each constraint's deciding scalar is the per-invariant conservation CLOSURE residual the driver
+/// supplies (`|signed_total(final) − signed_total(initial)|` over the reduced-grid run — see
+/// [`ScalarSource::evaluate`] / [`crate::driver::ReducedOutcome::conservation_residual`]). A conserved
+/// "balance" is about whether the invariant's SIGNED/net conserved total is PRESERVED across the
+/// run (the NF-2 property), NOT whether the absolute Σ|arms| inventory is near zero. So the band is a
+/// small CLOSURE-tolerance band `center 0 ± CONSERVATION_CLOSURE_TOL`: the residual is ≈ 0 for ANY
+/// COMPLETED run (`step_with` asserts closure per committed transition or returns a `StepError` →
+/// `DriverError` and never produces an outcome, L15/NF-2), so a tight band is correct and meaningful.
+/// These are honestly SATISFIED-BY-CONSTRUCTION for a completed run — but NOT a tautology: the probe
+/// genuinely verifies the seeded deep-time run CLOSES conservation, and a non-closing run (an INJECTED
+/// non-zero residual) yields a residual past the band → a violation (proven in tests).
+///
+/// The ABSOLUTE Σ|arms| inventory MAGNITUDE (what the inventory SHOULD be) is a SEPARATE axis whose
+/// calibrated bands are DEFERRED to P5 outcome-census calibration (D-006/D-029-style deferral) — NOT
+/// graded here. It is still readable via [`ScalarSource::arm_magnitude`] for a P5 consumer. The
+/// per-transition `assert_closure` ε_tol check (L15) is the underlying runtime guarantee this design-
+/// space axis grades the run-level result of.
 ///
 /// Phosphorus reads [`WorldState::nutrient`] (available↔buried, §5.5, NEVER terminal); Population sums
 /// [`WorldState::lineage_population`] across all `(cell, slot)` (the conserved "one mortality field"
-/// sole-death-owner closure, §5.6) — both grade the SAME Σ|arms| closure axis as the other invariants.
+/// sole-death-owner closure, §5.6) — both grade the SAME closure axis as the other invariants.
 fn arm_balance_constraints() -> Vec<Constraint> {
-    let b = || Band::center(0.0, ARM_BALANCE_HALF_WIDTH);
+    let b = || Band::center(0.0, CONSERVATION_CLOSURE_TOL);
     vec![
         con("energy_arm_balance", ScalarSource::EnergyArmSum, b()),
         con(
@@ -1249,11 +1333,20 @@ fn reach(id: &'static str, deciding_scalar: ScalarSource) -> Constraint {
     )
 }
 
-/// Provisional half-width of the conserved-arm-balance bands (D-006). The arm SUMS the readers
-/// project are the genesis-seeded reservoir totals; a small, defensible tolerance band around the
-/// zero balance grades closure MEMBERSHIP (the per-transition `assert_closure` ε_tol check, L15, is a
-/// SEPARATE runtime guarantee — this band is the design-space feasibility axis, not that check).
-const ARM_BALANCE_HALF_WIDTH: f64 = 1.0;
+/// The conservation-CLOSURE tolerance band half-width for the arm-balance constraints (DECISIONS
+/// D-029; PROVISIONAL, D-006 — grades band MEMBERSHIP, not a calibrated number; tightened at P5).
+///
+/// The arm-balance constraints grade the per-invariant conservation closure residual
+/// (`|signed_total(final) − signed_total(initial)|` over the reduced-grid run), which is ≈ 0 for any
+/// COMPLETED run: `step_with` asserts closure per committed transition to its `ε_tol` (L15/NF-2) or
+/// aborts → the run never produces an outcome. The run-level residual is therefore the accumulation of
+/// the per-transition round-off over `MACRO_TICK_BUDGET` committed steps, which sits FAR below this
+/// band. `1e-3` is a defensible small CLOSURE tolerance at the throughput scale (the seeded biosphere's
+/// per-tick conserved totals are O(1e3); `1e-3` is ~1e-6 RELATIVE) — tight enough that an INJECTED
+/// non-closing residual (the non-vacuity test) FAILS the band, loose enough to absorb honest f64
+/// round-off across the deep-time run. Distinct from the OLD `ARM_BALANCE_HALF_WIDTH = 1.0` Σ|arms|
+/// magnitude band (the magnitude axis is deferred to P5 — D-029).
+const CONSERVATION_CLOSURE_TOL: f64 = 1.0e-3;
 
 #[cfg(test)]
 #[allow(clippy::float_cmp)]
@@ -1653,6 +1746,7 @@ mod tests {
             population_trace: &trace,
             activity_trace: &[],
             stub_params: &[],
+            conservation_residual: &[],
         };
         // amplitude = max - min = 8 - 1 = 7.
         assert_eq!(ScalarSource::BoomBustAmplitude.evaluate(&input), 7.0);
@@ -1672,6 +1766,7 @@ mod tests {
             population_trace: &[],
             activity_trace: &trace,
             stub_params: &[],
+            conservation_residual: &[],
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input), 1.0);
 
@@ -1683,6 +1778,7 @@ mod tests {
             population_trace: &[],
             activity_trace: &edge,
             stub_params: &[],
+            conservation_residual: &[],
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_edge), 1.0);
 
@@ -1695,6 +1791,7 @@ mod tests {
             population_trace: &[],
             activity_trace: &busy,
             stub_params: &[],
+            conservation_residual: &[],
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_busy), 0.0);
 
@@ -1706,6 +1803,7 @@ mod tests {
             population_trace: &[],
             activity_trace: &with_nan,
             stub_params: &[],
+            conservation_residual: &[],
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_nan), 0.0);
 
@@ -1802,10 +1900,140 @@ mod tests {
             pop.and_then(|c| c.deciding_scalar.invariant()),
             Some(Invariant::Population)
         );
-        // Both new arm-balances use the SAME provisional center-0 membership band as the others.
+        // All arm-balances use the SAME conservation-CLOSURE band (D-029): center 0 ± closure tol.
         for c in &arms {
-            assert_eq!(c.band, Band::center(0.0, ARM_BALANCE_HALF_WIDTH));
+            assert_eq!(c.band, Band::center(0.0, CONSERVATION_CLOSURE_TOL));
         }
+    }
+
+    // ---------------- Arm-balance closure semantics (DECISIONS D-029) ----------------
+
+    #[test]
+    fn arm_balance_readers_grade_closure_residual_not_magnitude() {
+        // D-029: the 9 *ArmSum readers return the |closure residual| the driver supplies, NOT the
+        // Σ|arms| inventory magnitude. With a SUPPLIED zero residual the reader is 0.0 even when the
+        // state's inventory magnitude is large — proving the constraint axis is closure, not magnitude.
+        let st = WorldState::with_dims(4, 0);
+        let zero_residual = [
+            (Invariant::Carbon, 0.0_f64),
+            (Invariant::Population, 0.0_f64),
+        ];
+        let input = ScalarInput {
+            state: &st,
+            population_trace: &[],
+            activity_trace: &[],
+            stub_params: &[],
+            conservation_residual: &zero_residual,
+        };
+        // A closed run ⇒ residual 0 ⇒ the closure scalar is 0 (satisfies the tight closure band).
+        assert_eq!(ScalarSource::CarbonArmSum.evaluate(&input), 0.0);
+        assert_eq!(ScalarSource::PopulationArmSum.evaluate(&input), 0.0);
+        // The magnitude axis (DEFERRED to P5) is read SEPARATELY via `arm_magnitude` — at genesis the
+        // inventory is also 0, but it is a DISTINCT accessor (non-arm-balance readers return None).
+        assert_eq!(ScalarSource::CarbonArmSum.arm_magnitude(&input), Some(0.0));
+        assert_eq!(ScalarSource::Activity.arm_magnitude(&input), None);
+    }
+
+    #[test]
+    fn injected_non_closing_residual_violates_the_closure_band() {
+        // NON-VACUITY (D-029 / the critic's honesty check): a NON-CLOSING run — modeled by an INJECTED
+        // non-zero closure residual for an invariant — yields a POSITIVE deciding scalar that lands
+        // OUTSIDE the tight closure band ⇒ the constraint is VIOLATED (violation_magnitude > 0, NOT
+        // is_satisfied). This proves the closure reframe is a REAL property the probe verifies, not a
+        // constant-true tautology.
+        let st = WorldState::with_dims(4, 0);
+        // A residual of 0.05 (≫ CONSERVATION_CLOSURE_TOL = 1e-3) for Carbon: conservation did NOT close.
+        let bad_residual = [(Invariant::Carbon, 0.05_f64)];
+        let input = ScalarInput {
+            state: &st,
+            population_trace: &[],
+            activity_trace: &[],
+            stub_params: &[],
+            conservation_residual: &bad_residual,
+        };
+        // The reader returns |residual| = 0.05.
+        assert_eq!(ScalarSource::CarbonArmSum.evaluate(&input), 0.05);
+        // The carbon arm-balance constraint is now VIOLATED.
+        let carbon = arm_balance_constraints()
+            .into_iter()
+            .find(|c| c.id == "carbon_arm_balance")
+            .unwrap_or_else(|| {
+                con(
+                    "carbon_arm_balance",
+                    ScalarSource::CarbonArmSum,
+                    Band::center(0.0, CONSERVATION_CLOSURE_TOL),
+                )
+            });
+        assert!(
+            !carbon.is_satisfied(&input),
+            "a non-closing carbon residual must FAIL the closure band (non-vacuous)"
+        );
+        assert!(
+            carbon.violation_magnitude(&input) > 0.0,
+            "the descent objective is positive for a non-closing residual"
+        );
+        // A NEGATIVE residual of the same magnitude also fails (|·| is what's graded — direction-free).
+        let neg_residual = [(Invariant::Carbon, -0.05_f64)];
+        let neg_input = ScalarInput {
+            state: &st,
+            population_trace: &[],
+            activity_trace: &[],
+            stub_params: &[],
+            conservation_residual: &neg_residual,
+        };
+        assert_eq!(ScalarSource::CarbonArmSum.evaluate(&neg_input), 0.05);
+        assert!(!carbon.is_satisfied(&neg_input));
+    }
+
+    #[test]
+    fn arm_magnitude_reads_inventory_for_every_arm_balance_reader() {
+        // The retained P5-deferred magnitude accessor (D-029) is total over all 9 arm-balance readers
+        // (each returns Some(Σ|arms|), genesis-zero ⇒ 0.0) and None for a non-arm-balance reader.
+        let st = WorldState::with_dims(4, 0);
+        let input = ScalarInput::from_state(&st);
+        for src in [
+            ScalarSource::EnergyArmSum,
+            ScalarSource::AngularMomentumArmSum,
+            ScalarSource::VolatileArmSum,
+            ScalarSource::CarbonArmSum,
+            ScalarSource::NitrogenArmSum,
+            ScalarSource::DeepVolatileArmSum,
+            ScalarSource::RedoxArmSum,
+            ScalarSource::PhosphorusArmSum,
+            ScalarSource::PopulationArmSum,
+        ] {
+            assert_eq!(
+                src.arm_magnitude(&input),
+                Some(0.0),
+                "arm_magnitude must read the (genesis-zero) inventory for {src:?}"
+            );
+        }
+        // Non-arm-balance readers have no magnitude axis.
+        assert_eq!(ScalarSource::RunawayFraction.arm_magnitude(&input), None);
+        assert_eq!(ScalarSource::BoomBustAmplitude.arm_magnitude(&input), None);
+    }
+
+    #[test]
+    fn closure_residual_absent_defaults_to_clean() {
+        // An ABSENT residual (no driver-supplied entry for the invariant, e.g. a bare membership probe
+        // over a static state) defaults to 0.0 closure-clean — so a `from_state` membership probe still
+        // satisfies the closure constraints (the SOLVER path always supplies the residual; this is the
+        // documented fallback for the non-driver path).
+        let st = WorldState::with_dims(4, 0);
+        // Residual supplied for Carbon only; Population is absent ⇒ defaults clean.
+        let partial = [(Invariant::Carbon, 0.0_f64)];
+        let input = ScalarInput {
+            state: &st,
+            population_trace: &[],
+            activity_trace: &[],
+            stub_params: &[],
+            conservation_residual: &partial,
+        };
+        assert_eq!(ScalarSource::PopulationArmSum.evaluate(&input), 0.0);
+        // Completely empty residual (the `from_state` default) ⇒ all closure readers clean.
+        let bare = ScalarInput::from_state(&st);
+        assert_eq!(ScalarSource::CarbonArmSum.evaluate(&bare), 0.0);
+        assert_eq!(ScalarSource::RedoxArmSum.evaluate(&bare), 0.0);
     }
 
     #[test]
