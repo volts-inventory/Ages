@@ -663,3 +663,24 @@ Mitigations now standard: (1) critic briefs say "use /tmp, delete probes, leave 
 orchestrator checks `git status` and inspects any untracked file BEFORE committing — never blindly `git add -A`
 a critic's stray scaffolding; (3) prefer path-scoped `git add <owned paths>` for acceptance commits when a
 read-only critic is/was active. Caught here (the stray was never committed; a later critic removed it).
+
+## L25 — Scaffold a multi-task crate as pre-declared doc-only module stubs + the FULL per-crate lint header
+For a crate split across serialized waves (P15 ledger/stubs/driver/solver), the Wave-A scaffold should: (1)
+pre-declare EVERY `pub mod` in `lib.rs` and create each module file as a doc-only (`//!`-only) compiling stub —
+a file with just a doc comment is a valid empty module, so later tasks edit ONLY their own file and never collide
+on the crate root (the ages-numerics L10 discipline); (2) carry the SAME per-crate lint header every other lib
+crate has — `#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]` (these are not yet
+stable as workspace-lint keys, so each lib sets them locally; all 12 kernel libs carry it). Adding it in the
+scaffold means every later wave inherits the no-unwrap/panic/todo discipline for free instead of each re-adding or
+silently diverging. A `publish=false` integration-test harness crate needs a real test target: one trivial
+`#[test] fn scaffold_compiles(){}` is the minimal way. `cargo build` auto-regenerates `Cargo.lock` with the new
+members — expected churn, not a stray artifact.
+
+## L26 — Re-run fmt/clippy YOURSELF; rustfmt `reorder_modules` re-sorts `pub mod` lists
+P15-CRATE-SCAFFOLD's implementer self-reported "fmt green" but `cargo fmt --check` actually exited 1: rustfmt's
+default `reorder_modules` alphabetically sorts a `pub mod a; pub mod b; ...` block, and the implementer had
+written them in dependency-narrative order (ledger, stubs, driver, solver), which rustfmt rewrites to
+driver/ledger/solver/stubs. Caught ONLY because the orchestrator independently re-ran the objective gates rather
+than trusting the agent's report — exactly the critic-loop rule "OBJECTIVE TOOL CHECKS FIRST, verified by the
+orchestrator." Lesson: the order you write `pub mod`/`use` lists is irrelevant (rustfmt owns it); and never accept
+an implementer's gate claim without re-running build+clippy+fmt+test yourself before invoking model critics.

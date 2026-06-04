@@ -822,3 +822,24 @@ coarse==fine narrowing) recorded and NOT falsely claimed; scope = engines 1–6 
 Findings: one MINOR (bookkeeping — flip M2 milestone status to done; done at merge) + one observation (no
 premature EXIT line — correct). **VERDICT: GO — P1 complete-and-verified, may merge to main.** → proceeding to
 P1 PR + merge (D-013), then PAUSE (D-023).
+
+## M3 / Wave A — P15-CRATE-SCAFFOLD (round 1)
+### Objective-gate findings (orchestrator independent re-run)
+- **[MINOR — FIXED] fmt:** `cargo fmt --check` exit 1. The implementer pre-declared `pub mod ledger;
+  pub mod stubs; pub mod driver; pub mod solver;` in `crates/feasibility/src/lib.rs`, but rustfmt's
+  default `reorder_modules` sorts them; the implementer's self-reported "fmt green" was WRONG (caught
+  only by the orchestrator's independent re-run — the reason gates are re-verified, not trusted).
+  Resolution: ran `cargo fmt` → modules sorted to driver/ledger/solver/stubs (semantically inert).
+  Re-verified ALL gates: build clean · clippy -D warnings exit 0 · fmt exit 0 · test 518/0 · deny ok.
+
+### Model-critic round (fresh structural critic — did NOT implement)
+- **VERDICT: CLEAN** (all 8 D-026-adherence checks PASS: leaf DAG / dep direction, harness/oracle untouched,
+  cross-cutting Cargo.toml members-only, manifest idiom, module pre-declaration, honest-scope zero-logic stubs,
+  tree clean).
+- **[MINOR — FIXED] missing per-crate clippy header:** `crates/feasibility/src/lib.rs` had only
+  `#![forbid(unsafe_code)]`, missing the `#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic,
+  clippy::todo)]` that all 12 other lib crates carry. Added in the scaffold (compounding: Wave B–D inherit it).
+  Re-verified: clippy -D warnings exit 0, fmt exit 0, feasibility tests pass. (L25/L26 codified.)
+- **[NIT — noted]** harness/feasibility dev-deps are pre-provisioned for Wave D; prune to actual `tests/` usage
+  in P15-HARNESS. No action now.
+- **Round outcome:** CLEAN (no BLOCKER/MAJOR; both MINORs resolved inline per D-009 + objective gates re-green).

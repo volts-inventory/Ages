@@ -1,0 +1,21 @@
+[package]
+name = "ages-harness-feasibility"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# The AC-P15-01/02 + AC-P1-06 + determinism harness drives the P1.5 ledger + build-time solver
+# (`ages-feasibility`) and the REAL engine set it runs, read-only. Lands in Wave D (P15-HARNESS).
+ages-feasibility = { path = "../../crates/feasibility" }
+ages-engine = { path = "../../crates/engine" }
+ages-engines = { path = "../../crates/engines" }
+ages-world = { path = "../../crates/world" }
+ages-schedule = { path = "../../crates/schedule" }
+ages-constants = { path = "../../crates/constants" }
+ages-numerics = { path = "../../crates/numerics" }

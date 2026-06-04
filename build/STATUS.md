@@ -22,6 +22,8 @@
   makes AC-P15-02 structural. LiveDof (ConstantsTable levers) vs FrozenDof (engine consts, P5 hand-off).
 - **Milestone tooling:** cargo-deny / llvm-cov / mutants installing in a detached background chain
   (fresh container had none); needed only at M3 milestone-completion. Re-verify before gating.
-- **Exit status:** RESUMED, M3 OPEN. **NEXT-ACTION:** dispatch Wave A = `P15-CRATE-SCAFFOLD`
-  (single-owner: scaffold both crates + wire workspace Cargo.toml; compiling skeleton only), run the
-  CRITIC LOOP, then Wave B (`P15-LEDGER-CORE`).
+- **Wave A `P15-CRATE-SCAFFOLD` = DONE** (critic CLEAN; 2 MINORs fixed: rustfmt mod-reorder L26 +
+  missing per-crate clippy header L25). Both crates scaffolded, workspace wired, 518 tests green.
+- **Exit status:** M3 Wave A done. **NEXT-ACTION:** dispatch Wave B = `P15-LEDGER-CORE` (DoF/Constraint/
+  Band/ScalarSource data model + hand-transcribed P1-PLAN §5 71-DoF seed; owns crates/feasibility/src/ledger.rs;
+  AC-P1-06), run CRITIC LOOP, then `P15-STUBS`.
