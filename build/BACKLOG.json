@@ -725,7 +725,7 @@
         "AC-P1-05"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "done",
       "notes": "Owns Carbon/Nitrogen/deep-Volatile arms. The deferred-transfer bit-identity (AC-MR-0d) is verified fully by P1-MR-HARNESS; this task lands the commit_deferred mechanism. Part of the HIGHEST-RISK Geology engine."
     },
     {
