@@ -342,3 +342,15 @@ runtime smoke, wire the real engine set into the CLI, audit loop) — then per D
 (claude/expert-agents-code-review-wyT5F → main) and MERGE it. **Then PAUSE**: do NOT auto-start P2. Report the
 P1 EXIT summary and stop, awaiting further instruction. (Overrides the "run continuously into P1+" standing
 directive at the P1 boundary; P2+ resumes only on a new go-ahead.)
+
+## D-024 — Classifier thermal split (frozen/boiled) deferred to the feed/render phase (P4) — pre-harness-wave
+**Q:** P1-RANGE-CONSERVE was to "integrate the classifier's deferred thermal split now that Climate writes
+climate_mode." But the classifier is a RECORD-ONLY view (D-001) and the record's `Keyframe.render_state` is
+still empty (`reserved: ()`) — Climate writes `climate_mode` to `WorldState`, NOT to the emitted record. So a
+thermal split CANNOT be done record-only without first enriching the feed render-state.
+**R:** DEFER the thermal split. Carrying `climate_mode`/temperature in `Keyframe.render_state` is a FEED-payload
+enrichment (touches `ages-world` RenderState + `ages-record` emission + `ages-edge` projection + a
+`feed_schema_version`/render_key bump — NF-6) and is fundamentally what the RENDERER consumes — a P4 (TUI/feed)
+concern, not the P1 physics-harness wave. The classifier keeps its P0 life-axis (dead/microbial); frozen/boiled
+lands when the feed render-state is built (P4 or a dedicated feed task). P1-RANGE-CONSERVE drops the classifier
+clause + the crates/classifier scope, verifying AC-P1-01..05 over the full engine-1..5 run only. Honest scope (D-001).
