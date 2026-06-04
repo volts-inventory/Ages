@@ -334,3 +334,11 @@ catastrophes STILL occur on other seeds (AC-P1-03 range-smoke stays reachable). 
 structural values (D-006; final at P5) — the goal is REACHABILITY of BOTH regimes, not calibrated rates.
 Threshold-only changes (preserve conservation/determinism/single-writer/D-011). Prereq for the harness wave's
 quiescent-span ACs. Discovered by front-loaded fresh-eyes review before the harness depended on it.
+
+## D-023 — PAUSE after P1 PR+merge (user directive, 2026-06-04)
+**R (user-directed):** Run the remaining P1 work to completion — finish P1-QUIESCENCE-TUNE + the harness wave
+(P1-MR-HARNESS, P1-RANGE-CONSERVE, P1-FEASIBILITY-SEED) + the P1 milestone-completion gates (mutation/coverage,
+runtime smoke, wire the real engine set into the CLI, audit loop) — then per D-013 open the P1 PR
+(claude/expert-agents-code-review-wyT5F → main) and MERGE it. **Then PAUSE**: do NOT auto-start P2. Report the
+P1 EXIT summary and stop, awaiting further instruction. (Overrides the "run continuously into P1+" standing
+directive at the P1 boundary; P2+ resumes only on a new go-ahead.)
