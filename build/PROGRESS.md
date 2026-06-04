@@ -76,3 +76,11 @@
   run fails the band (non-vacuous). One fresh adversarial critic: CLEAN (reframe honest, not gaming). Gates green,
   88 crate tests, coverage solver 96.53/ledger 98.99/driver 99.60, decide() 100%, firewall clean. L32/L33 codified.
   M3 tasks done 5/6. Next (final M3 task): P15-HARNESS — end-to-end AC-P15-01/02 + AC-P1-06 + determinism.
+
+- **Wave E — P15-HARNESS done.** End-to-end acceptance harness (harness/feasibility, publish=false): 16 tests across
+  AC-P15-01 (seeded-biosphere Feasible on full 23-constraint vector + independent re-eval + margin + non-vacuity
+  guard), AC-P15-02 (EmptyRegion + DidNotConverge both arms, distinct + actionable), AC-P1-06 (76-DoF ledger
+  produced + dump), NF-1 determinism (byte-identical). Biosphere seeded via ages-world/testonly DEV-dep
+  (AC-P0-06 firewall clean; L34 tests/common/mod.rs visibility workaround). Fresh critic CLEAN (non-vacuous).
+  Gates: build/clippy/fmt green, full workspace 621/0. **M3 tasks 6/6 — all P1.5 ACs demonstrated.** Next:
+  M3 MILESTONE COMPLETION — CODEMAP, mutation (feasibility), runtime smoke, CI/obs refresh, LEARNINGS dedup, AUDIT, PR/merge.
