@@ -217,6 +217,26 @@ pub struct WorldState {
     /// other crystallized deep stocks the slow tier shapes from the committed Carbon/Nitrogen mantle
     /// arms). A NON-conserved DIAGNOSTIC scalar. Genesis default `0.0`; written Wave 2. Rational-only.
     pub mineral_inventory: Vec<f64>,
+    /// Per-cell exposed-silicate area (Geology-SURFACE engine, P1; ARCHITECTURE §4.2 owned `SoA`
+    /// field). A bounded qualitative scalar in `[0, 1]` — the fraction of continental area with fresh
+    /// silicate exposed to weathering (rises with tectonic uplift / continental area; the weathering
+    /// drawdown of atm-CO2 scales with it). A NON-conserved diagnostic scalar. Genesis default `0.0`;
+    /// the Geology-surface engine writes it (Wave 2). Rational-only (no transcendental — NF-1).
+    pub exposed_silicate_area: Vec<f64>,
+    /// Per-cell continental area (Geology-SURFACE engine, P1; ARCHITECTURE §4.2 owned `SoA` field). A
+    /// bounded qualitative scalar in `[0, 1]` — the emergent continental fraction (a sea-level /
+    /// tectonic function). A NON-conserved diagnostic scalar. Genesis default `0.0`; written Wave 2.
+    pub continental_area: Vec<f64>,
+    /// Per-cell sediment load (Geology-SURFACE engine, P1; ARCHITECTURE §4.2 owned `SoA` field). A
+    /// bounded qualitative scalar in `[0, 1]` — accumulated weathering/erosion product. A NON-conserved
+    /// diagnostic scalar (the conserved buried quantity lives in the buried-organic / buried-nutrient
+    /// arms; this is a render/diagnostic projection). Genesis default `0.0`; written Wave 2. Rational-only.
+    pub sediment: Vec<f64>,
+    /// Per-cell surface mineral stocks (Geology-SURFACE engine, P1; ARCHITECTURE §4.2 owned `SoA`
+    /// field). A bounded qualitative scalar in `[0, 1]` — the committed surface oxidized/precipitated
+    /// mineral content (a projection of the committed Redox oxidized-mineral arm + sediment). A
+    /// NON-conserved diagnostic scalar. Genesis default `0.0`; written Wave 2. Rational-only.
+    pub mineral_stocks: Vec<f64>,
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
@@ -297,6 +317,22 @@ pub struct WorldState {
     /// [`DEEP_VOLATILE_ARM_COUNT`] (`DEEP_VOLATILE_ARM_SURFACE` / `DEEP_VOLATILE_ARM_MANTLE`). Same
     /// commit-only ownership + encapsulation contract as `carbon_arms`.
     deep_volatile_arms: Vec<Stock>,
+
+    /// The conserved **Redox** invariant arm array (Geology-SURFACE engine, P1; D-015/D-018,
+    /// ARCHITECTURE §4.2). A SMALL fixed-shape arm vector (NOT per-cell) holding the SIGNED
+    /// electron-equivalent ledger — its arm indices are the named reservoirs in [`REDOX_ARM_COUNT`]
+    /// (atm-O2(+), reduced-gas(−), reduced-crust(−), oxidized-mineral(0), buried-organic(−), and the
+    /// TERMINAL [`REDOX_ARM_ESCAPE`] sink). The intermediate SURFACE sub-component is the SOLE MOVER of
+    /// this arm (single-writer, D-018): each redox transition is a paired `transfer_arm` so the SIGNED
+    /// sum closes per transition (AC-P1-01), and a depleting reduced-crust routes to the escape sink at
+    /// the step-floor (AC-P1-02c).
+    ///
+    /// D-011: this field is **PRIVATE to this module** — same encapsulation as `carbon_arms`. There is
+    /// NO public write route; reads go through [`WorldState::redox_arms`] (`&[Stock]`, unwritable), and
+    /// the ONLY mutation route is the paired-`transfer` [`Reservoirs::transfer_arm`], reachable solely
+    /// inside [`WorldState::with_reservoirs`]. Genesis construction (`with_dims`) is the sole place it is
+    /// built, via the legitimate `Stock::genesis` ctor (D-010), seeded to the zero (genesis) balance.
+    redox_arms: Vec<Stock>,
 
     /// Per-(cell, slot) lineage population reservoir — one fixed-`K` [`CellArena`] of [`Stock`]
     /// (NEVER bare `f64`) per cell, index-aligned with `biosphere` (cell `c`, slot `s` ↔
@@ -416,6 +452,13 @@ impl WorldState {
             // them from the committed Carbon/Nitrogen/deep-Volatile mantle arms.
             deep_volatile_inventory: vec![0.0; n_cells],
             mineral_inventory: vec![0.0; n_cells],
+            // Geology-surface-owned NON-conserved diagnostic SoA fields (Wave 2), genesis-defaulted to
+            // 0.0 so the accepted byte-identity tests stay unchanged; the Geology-surface engine writes
+            // them from the committed surface_temp / climate_mode / area + the committed surface arms.
+            exposed_silicate_area: vec![0.0; n_cells],
+            continental_area: vec![0.0; n_cells],
+            sediment: vec![0.0; n_cells],
+            mineral_stocks: vec![0.0; n_cells],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -435,6 +478,12 @@ impl WorldState {
             carbon_arms: vec![zero; CARBON_ARM_COUNT],
             nitrogen_arms: vec![zero; NITROGEN_ARM_COUNT],
             deep_volatile_arms: vec![zero; DEEP_VOLATILE_ARM_COUNT],
+            // Geology-surface-owned conserved Redox arm array (D-015/D-018, ARCHITECTURE §4.2): the
+            // signed electron-equivalent ledger (atm-O2 / reduced-gas / reduced-crust / oxidized-mineral
+            // / buried-organic + the TERMINAL escape sink), every arm seeded to the genesis zero balance
+            // (all later change goes through `transfer_arm`). NOT sized to n_cells — a global named
+            // reservoir. Genesis-empty so accepted byte-identity tests stay unchanged.
+            redox_arms: vec![zero; REDOX_ARM_COUNT],
             // Per-(cell, slot) population reservoir: one fixed-K arena per cell, every slot seeded
             // to the genesis zero balance (all later change goes through `transfer_population`).
             lineage_population: vec![CellArena::filled(zero); n_cells],
@@ -486,6 +535,7 @@ impl WorldState {
         let carbon: Vec<f64> = self.carbon_arms.iter().map(Stock::value).collect();
         let nitrogen: Vec<f64> = self.nitrogen_arms.iter().map(Stock::value).collect();
         let deep_volatile: Vec<f64> = self.deep_volatile_arms.iter().map(Stock::value).collect();
+        let redox: Vec<f64> = self.redox_arms.iter().map(Stock::value).collect();
         let population: Vec<f64> = self
             .lineage_population
             .iter()
@@ -502,6 +552,10 @@ impl WorldState {
             (Invariant::Carbon, carbon),
             (Invariant::Nitrogen, nitrogen),
             (DEEP_VOLATILE_INVARIANT, deep_volatile),
+            // Geology-surface-owned conserved Redox invariant (D-015/D-018, ARCHITECTURE §4.2). The
+            // SIGNED electron-equivalent ledger — its arms include negative (reducing) cells, so the
+            // host's `assert_closure` Σ|arms| tolerance (L15) bounds the near-cancelling sum correctly.
+            (Invariant::Redox, redox),
             (Invariant::Population, population),
         ]
     }
@@ -520,6 +574,7 @@ impl WorldState {
             DEEP_VOLATILE_INVARIANT => &self.deep_volatile_arms,
             Invariant::Carbon => &self.carbon_arms,
             Invariant::Nitrogen => &self.nitrogen_arms,
+            Invariant::Redox => &self.redox_arms,
             _ => &[],
         };
         arms.get(arm).map_or(0.0, Stock::value)
@@ -603,6 +658,18 @@ impl WorldState {
         &self.deep_volatile_arms
     }
 
+    /// Read-only view of the [`Invariant::Redox`] arm array (D-011/D-015) — the Geology-surface-owned
+    /// SIGNED electron-equivalent ledger (atm-O2 / reduced-gas / reduced-crust / oxidized-mineral /
+    /// buried-organic + the TERMINAL escape sink). Same encapsulation contract as
+    /// [`WorldState::carbon_arms`]: a `&[Stock]` cannot be written through (`Stock` has no `pub`
+    /// mutator — AC-P0-06); the only WRITE route is the paired-`transfer` [`Reservoirs::transfer_arm`],
+    /// reachable solely inside [`WorldState::with_reservoirs`]. Read committed Redox via
+    /// `prev.redox_arms()` or `arms.arms(Invariant::Redox)`, NEVER via `next.redox_arms()` mid-advance.
+    #[must_use]
+    pub fn redox_arms(&self) -> &[Stock] {
+        &self.redox_arms
+    }
+
     /// Run `f` with a transfer-mediated [`Reservoirs`] handle over this world's conserved nutrient
     /// cells, detached from `self` for the duration so `f` receives a non-aliasing
     /// `(&mut WorldState, &mut Reservoirs)` pair (D-011, ARCHITECTURE §3.7 `Reservoirs`).
@@ -683,6 +750,17 @@ impl WorldState {
                     inv: DEEP_VOLATILE_INVARIANT,
                     cells: std::mem::take(&mut self.deep_volatile_arms),
                 },
+                // Wave-2 (Geology-SURFACE) arm registered the SAME private + transfer-only way
+                // (D-015/D-018, ARCHITECTURE §4.2): the SIGNED Redox electron-equivalent ledger
+                // (atm-O2 / reduced-gas / reduced-crust / oxidized-mineral / buried-organic + the
+                // TERMINAL escape sink). The intermediate SURFACE sub-component is the SOLE MOVER of
+                // this arm (single-writer, D-018). The surface Carbon cells (ATM_CO2/BURIED_ORGANIC/
+                // BIOMASS) live in the SHARED Carbon arm above (already detached) — deep owns the
+                // CRUST/MANTLE cells, surface owns the three new cells (disjoint single-writer sets).
+                ArmEntry {
+                    inv: Invariant::Redox,
+                    cells: std::mem::take(&mut self.redox_arms),
+                },
             ],
             // D-019: LEND the world's PERSISTED deferred ledger to the handle for this firing (detach
             // it the SAME allocation-free `mem::take` way as the arm arrays). The handle accrues into /
@@ -694,8 +772,18 @@ impl WorldState {
         };
         let out = f(self, &mut reservoirs);
         // Re-attach the SAME cells before returning, on every return path of `f` (no panic path).
-        // Round-trip is same-length by construction, preserving the SoA invariant (M1). Find each
-        // entry by invariant (the registry order is fixed but we key by invariant, not position).
+        self.reattach_reservoirs(reservoirs);
+        out
+    }
+
+    /// Re-attach the detached arm cells + the deferred ledger from a [`Reservoirs`] handle back into
+    /// `self`, on every return path of `with_reservoirs`'s `f` (no panic path). The round-trip is
+    /// same-length by construction (each arm is `mem::take`-detached and matched back by invariant),
+    /// preserving the `SoA` invariant (M1). Split out of [`WorldState::with_reservoirs`] purely to keep
+    /// each function within the line-length lint; the encapsulation is unchanged (private, only reached
+    /// from `with_reservoirs`).
+    fn reattach_reservoirs(&mut self, reservoirs: Reservoirs) {
+        // Find each entry by invariant (the registry order is fixed but we key by invariant).
         let mut nutrient_cells = Vec::new();
         let mut energy_cells = Vec::new();
         let mut angmom_cells = Vec::new();
@@ -703,6 +791,7 @@ impl WorldState {
         let mut carbon_cells = Vec::new();
         let mut nitrogen_cells = Vec::new();
         let mut deep_volatile_cells = Vec::new();
+        let mut redox_cells = Vec::new();
         for arm in reservoirs.arms {
             match arm.inv {
                 NUTRIENT_INVARIANT => nutrient_cells = arm.cells,
@@ -712,6 +801,7 @@ impl WorldState {
                 Invariant::Carbon => carbon_cells = arm.cells,
                 Invariant::Nitrogen => nitrogen_cells = arm.cells,
                 DEEP_VOLATILE_INVARIANT => deep_volatile_cells = arm.cells,
+                Invariant::Redox => redox_cells = arm.cells,
                 _ => {}
             }
         }
@@ -720,36 +810,29 @@ impl WorldState {
             self.n_cells,
             "with_reservoirs round-trip must preserve nutrient().len() == n_cells"
         );
-        debug_assert_eq!(
-            energy_cells.len(),
-            ENERGY_ARM_COUNT,
-            "with_reservoirs round-trip must preserve the Energy arm count"
-        );
+        debug_assert_eq!(energy_cells.len(), ENERGY_ARM_COUNT, "Energy arm count");
         debug_assert_eq!(
             angmom_cells.len(),
             ANGMOM_ARM_COUNT,
-            "with_reservoirs round-trip must preserve the AngularMomentum arm count"
+            "AngularMomentum arm count"
         );
         debug_assert_eq!(
             volatile_cells.len(),
             VOLATILE_ARM_COUNT,
-            "with_reservoirs round-trip must preserve the Volatile arm count"
+            "Volatile arm count"
         );
-        debug_assert_eq!(
-            carbon_cells.len(),
-            CARBON_ARM_COUNT,
-            "with_reservoirs round-trip must preserve the Carbon arm count"
-        );
+        debug_assert_eq!(carbon_cells.len(), CARBON_ARM_COUNT, "Carbon arm count");
         debug_assert_eq!(
             nitrogen_cells.len(),
             NITROGEN_ARM_COUNT,
-            "with_reservoirs round-trip must preserve the Nitrogen arm count"
+            "Nitrogen arm count"
         );
         debug_assert_eq!(
             deep_volatile_cells.len(),
             DEEP_VOLATILE_ARM_COUNT,
-            "with_reservoirs round-trip must preserve the deep Volatile arm count"
+            "deep Volatile arm count"
         );
+        debug_assert_eq!(redox_cells.len(), REDOX_ARM_COUNT, "Redox arm count");
         self.nutrient = nutrient_cells;
         self.energy_arms = energy_cells;
         self.angular_momentum_arms = angmom_cells;
@@ -757,12 +840,12 @@ impl WorldState {
         self.carbon_arms = carbon_cells;
         self.nitrogen_arms = nitrogen_cells;
         self.deep_volatile_arms = deep_volatile_cells;
+        self.redox_arms = redox_cells;
         // D-019: write the (possibly-grown by accrue / possibly-drained by commit) deferred ledger
         // back into the committed world so it PERSISTS to the next tier firing. On the host's
         // read-old/write-new path `next = committed.clone()` then carries it forward to the consuming
         // engine's separate `with_reservoirs` scope.
         self.deferred = reservoirs.deferred;
-        out
     }
 
     /// Read-only view of the per-(cell, slot) lineage population reservoir array (D-011).
@@ -965,14 +1048,26 @@ pub const VOLATILE_ARM_ESCAPE: usize = 1;
 //     new `Invariant` variant is invented (D-018 — Carbon / Nitrogen / Volatile(SpeciesId) already
 //     exist in the frozen enum). ---
 
-/// Number of named arms in the [`Invariant::Carbon`] arm array (Geology-deep-owned).
-pub const CARBON_ARM_COUNT: usize = 2;
-/// Carbon arm index: the crustal-carbon reservoir (surface-accessible carbon — e.g. crustal carbonate
-/// + sedimentary organic carbon, the SURFACE side of the deep exchange).
+/// Number of named arms in the [`Invariant::Carbon`] arm array (Geology dual-tier: deep OWNS+commits
+/// the `CRUST`/`MANTLE_CARBONATE` cells, the intermediate SURFACE sub-component OWNS+moves the
+/// `ATM_CO2`/`BURIED_ORGANIC`/`BIOMASS` surface cells — DISJOINT single-writer cell sets per D-018).
+/// Bumped from 2 → 5 by `P1-GEOLOGY-SURFACE`: deep's two cells + the three surface cells.
+pub const CARBON_ARM_COUNT: usize = 5;
+/// Carbon arm index: the crustal-carbon reservoir (DEEP-owned side of the crust↔mantle exchange — the
+/// deep slow tier commits the cross-tier deferred Carbon transfer against this cell).
 pub const CARBON_ARM_CRUST: usize = 0;
 /// Carbon arm index: the mantle-carbonate reservoir (deep carbon, subducted/outgassed across the
-/// crust↔mantle boundary by the deferred cross-rate the slow tier COMMITS — AC-MR-0d).
+/// crust↔mantle boundary by the deferred cross-rate the slow tier COMMITS — AC-MR-0d). DEEP-owned.
 pub const CARBON_ARM_MANTLE_CARBONATE: usize = 1;
+/// Carbon arm index: the atmospheric CO2 reservoir (SURFACE-owned). The surface Carbon loop moves
+/// quantity atm-CO2 ↔ buried-organic ↔ biomass (photosynthetic drawdown / burial / outgassing).
+pub const CARBON_ARM_ATM_CO2: usize = 2;
+/// Carbon arm index: the buried-organic-carbon reservoir (SURFACE-owned). Organic carbon sequestered
+/// out of the active surface loop (sedimentary burial). The Redox buried-organic arm shadows it (−).
+pub const CARBON_ARM_BURIED_ORGANIC: usize = 3;
+/// Carbon arm index: the standing-biomass reservoir (SURFACE-owned). Carbon held in living biomass —
+/// fixed FROM atm-CO2, returned to atm-CO2 (respiration) or routed to buried-organic (burial).
+pub const CARBON_ARM_BIOMASS: usize = 4;
 
 /// Number of named arms in the [`Invariant::Nitrogen`] arm array (Geology-deep-owned).
 pub const NITROGEN_ARM_COUNT: usize = 2;
@@ -1002,6 +1097,44 @@ pub const DEEP_VOLATILE_ARM_SURFACE: usize = 0;
 /// Deep-volatile arm index: the MANTLE volatile reservoir (the deep side, exchanged across the
 /// boundary by the deferred cross-rate the slow tier COMMITS bit-identically — AC-MR-0d).
 pub const DEEP_VOLATILE_ARM_MANTLE: usize = 1;
+
+// --- Geology-SURFACE-owned conserved-arm layout (D-015/D-018, ARCHITECTURE §4.2 "Engine 4 Geology —
+//     surface (Intermediate)", SPEC §3.3). The intermediate SURFACE sub-component (`P1-GEOLOGY-SURFACE`,
+//     a DISTINCT Engine ID from deep — OQ-P1-B / D-018) registers + moves the signed Redox loop. The
+//     Carbon surface cells are appended to the SHARED Carbon arm above (deep owns CRUST/MANTLE, surface
+//     owns ATM_CO2/BURIED_ORGANIC/BIOMASS — disjoint single-writer cell sets). Phosphorus available ↔
+//     buried-nutrient moves WITHIN the existing per-cell `nutrient` array (registered Phosphorus —
+//     NEVER terminal). No new `Invariant` variant is invented (D-018 — Carbon / Redox / Phosphorus
+//     already exist in the frozen enum). ---
+
+/// The conserved [`Invariant`] the Geology-surface signed redox loop contributes to (electron-
+/// equivalents, SIGNED). No new variant is invented (D-018 — `Invariant::Redox` already exists).
+pub const REDOX_INVARIANT: Invariant = Invariant::Redox;
+
+/// Number of named arms in the [`Invariant::Redox`] arm array (Geology-surface-owned). The signed
+/// electron-equivalent ledger: oxidizing (+), neutral (0), reducing (−) cells + a TERMINAL escape sink.
+pub const REDOX_ARM_COUNT: usize = 6;
+/// Redox arm index: atmospheric O2 — the OXIDIZING (+) reservoir. Sign convention: a POSITIVE balance
+/// is oxidizing-equivalents. Biogenic O2 production credits this; oxidation of reduced species debits it.
+pub const REDOX_ARM_ATM_O2: usize = 0;
+/// Redox arm index: reduced gas (e.g. CH4 / H2) — a REDUCING (−) reservoir (held as a non-negative
+/// magnitude of reducing-equivalents; the SIGN is carried by the convention, see `geology_surface`).
+pub const REDOX_ARM_REDUCED_GAS: usize = 1;
+/// Redox arm index: reduced crust — a REDUCING (−) reservoir (ferrous/sulfide crustal equivalents).
+/// The AC-P1-02c depletion-terminal source: a depleting reduced-crust routes to [`REDOX_ARM_ESCAPE`].
+pub const REDOX_ARM_REDUCED_CRUST: usize = 2;
+/// Redox arm index: oxidized mineral — the NEUTRAL (0) reservoir (the oxidized counterpart store). The
+/// AC-P1-02c routing deliberately does NOT send depleted reduced-crust here (it goes to escape instead),
+/// so the signed sum is preserved (oxidized-mineral is neutral, escape carries the reducing sign out).
+pub const REDOX_ARM_OXIDIZED_MINERAL: usize = 3;
+/// Redox arm index: buried organic — a REDUCING (−) reservoir shadowing [`CARBON_ARM_BURIED_ORGANIC`]
+/// (buried organic carbon is reducing-equivalent stored out of the active loop).
+pub const REDOX_ARM_BURIED_ORGANIC: usize = 4;
+/// Redox arm index: the TERMINAL redox-escape sink ([`ages_conserve::ArmKind::Terminal`]) — the
+/// declared destination of a depleted reduced-crust at the step-floor (AC-P1-02c). It participates in
+/// the global SIGNED sum, so routing a reducing reservoir here PRESERVES the signed sum (vs sending it
+/// to the neutral oxidized-mineral arm, which would NOT).
+pub const REDOX_ARM_ESCAPE: usize = 5;
 
 /// One registered conserved arm array inside a [`Reservoirs`] handle: the invariant it contributes to
 /// and its detached per-cell [`Stock`] cells. PRIVATE — only reachable via the paired-`transfer`
@@ -1599,6 +1732,7 @@ mod tests {
                     Invariant::Carbon,
                     Invariant::Nitrogen,
                     DEEP_VOLATILE_INVARIANT,
+                    Invariant::Redox,
                 ]
             );
             assert_eq!(arms.arms(NUTRIENT_INVARIANT).len(), 4);
@@ -1620,16 +1754,17 @@ mod tests {
         // engine cannot silently mis-key a transfer to a non-present arm).
         let mut ws = WorldState::with_dims(2, 0);
         ws.with_reservoirs(|_next, arms| {
-            // Redox is NOT registered this wave (Phosphorus/Energy/AngularMomentum/Volatile/Carbon/
-            // Nitrogen/deep-Volatile are; Redox lands with Geology-surface, a later task).
+            // A Volatile species the world does NOT carry is unregistered (Phosphorus/Energy/
+            // AngularMomentum/the two registered Volatile species/Carbon/Nitrogen/Redox ARE registered;
+            // an out-of-range species id is not).
+            let unregistered = Invariant::Volatile(SpeciesId(99));
             assert!(matches!(
-                arms.transfer_arm(Invariant::Redox, 0, 1, 1.0),
-                Err(CellTransferError::UnregisteredInvariant {
-                    inv: Invariant::Redox
-                })
+                arms.transfer_arm(unregistered, 0, 1, 1.0),
+                Err(CellTransferError::UnregisteredInvariant { inv })
+                    if inv == unregistered
             ));
             // An unregistered invariant reads as an empty arm slice (total, no panic).
-            assert!(arms.arms(Invariant::Redox).is_empty());
+            assert!(arms.arms(unregistered).is_empty());
         });
     }
 
@@ -1802,14 +1937,14 @@ mod tests {
         // error as a value (never a panic), and leaves the registered arms untouched.
         let mut ws = WorldState::with_dims(2, 0);
         ws.with_reservoirs(|_next, arms| {
-            // Redox is NOT registered this wave, so accrue+commit against it surfaces the registry
-            // error as a value (never a panic).
-            arms.accrue_deferred(Invariant::Redox, 0, 1, 5.0);
+            // A Volatile species the world does NOT carry is unregistered, so accrue+commit against it
+            // surfaces the registry error as a value (never a panic).
+            let unregistered = Invariant::Volatile(SpeciesId(99));
+            arms.accrue_deferred(unregistered, 0, 1, 5.0);
             assert!(matches!(
-                arms.commit_deferred(Invariant::Redox),
-                Err(CellTransferError::UnregisteredInvariant {
-                    inv: Invariant::Redox
-                })
+                arms.commit_deferred(unregistered),
+                Err(CellTransferError::UnregisteredInvariant { inv })
+                    if inv == unregistered
             ));
         });
     }
@@ -1848,11 +1983,12 @@ mod tests {
                 Invariant::Carbon,
                 Invariant::Nitrogen,
                 DEEP_VOLATILE_INVARIANT,
+                Invariant::Redox,
                 Invariant::Population
             ]
         );
         // Phosphorus has one magnitude per cell; Energy/AngularMomentum/Volatile/Carbon/Nitrogen/
-        // deep-Volatile are small fixed-shape arm vectors; Population one per (cell, slot).
+        // deep-Volatile/Redox are small fixed-shape arm vectors; Population one per (cell, slot).
         assert_eq!(mags[0].1.len(), 3);
         assert_eq!(mags[1].1.len(), ENERGY_ARM_COUNT);
         assert_eq!(mags[2].1.len(), ANGMOM_ARM_COUNT);
@@ -1860,6 +1996,7 @@ mod tests {
         assert_eq!(mags[4].1.len(), CARBON_ARM_COUNT);
         assert_eq!(mags[5].1.len(), NITROGEN_ARM_COUNT);
         assert_eq!(mags[6].1.len(), DEEP_VOLATILE_ARM_COUNT);
-        assert_eq!(mags[7].1.len(), 3 * K);
+        assert_eq!(mags[7].1.len(), REDOX_ARM_COUNT);
+        assert_eq!(mags[8].1.len(), 3 * K);
     }
 }

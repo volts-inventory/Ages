@@ -482,8 +482,12 @@ mod tests {
         assert_eq!(GeologyDeepEngine::RATE, RateClass::Slow);
         assert!(engine_set().is_ok());
         assert!(full_geology_deep_set().is_ok());
-        // The arm arrays the substrate registered have the documented shapes.
-        assert_eq!(CARBON_ARM_COUNT, 2);
+        // The arm arrays the substrate registered have the documented shapes. NOTE (stale-test update
+        // flagged by P1-GEOLOGY-SURFACE): the Carbon arm grew from 2 → 5 when the surface sub-component
+        // appended its three surface cells (ATM_CO2/BURIED_ORGANIC/BIOMASS) to the SHARED Carbon arm;
+        // deep still owns the CRUST/MANTLE_CARBONATE cells (indices 0/1, unchanged). Nitrogen/deep-Vol
+        // are unchanged (deep-only).
+        assert_eq!(CARBON_ARM_COUNT, 5);
         assert_eq!(NITROGEN_ARM_COUNT, 2);
         assert_eq!(DEEP_VOLATILE_ARM_COUNT, 2);
     }

@@ -18,6 +18,7 @@
 
 mod climate;
 mod geology_deep;
+mod geology_surface;
 mod interior;
 mod placeholder;
 mod star;
@@ -25,6 +26,9 @@ mod star;
 pub use climate::{engine_set as climate_engine_set, star_interior_climate_set, ClimateEngine};
 pub use geology_deep::{
     engine_set as geology_deep_engine_set, full_geology_deep_set, GeologyDeepEngine,
+};
+pub use geology_surface::{
+    engine_set as geology_surface_engine_set, full_geology_surface_set, GeologySurfaceEngine,
 };
 pub use interior::{engine_set as interior_engine_set, star_interior_set, InteriorEngine};
 pub use placeholder::{engine_set, PlaceholderEngine};
