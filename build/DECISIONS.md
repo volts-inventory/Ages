@@ -322,3 +322,15 @@ them to `plan_step`), wiring Climate's stiff term + Life's `mortality_flux` (the
 built) so AC-P1-02a/b are genuinely realized + harness-verified. Single-owner change to crates/engine +
 crates/schedule + the engines' propose_fluxes; preserves the frozen step()/Engine semantics + determinism.
 Discovered by front-loaded fresh-eyes review BEFORE the harness wave (which depends on the shrink existing).
+
+## D-022 — Catastrophe thresholds too aggressive; tune for quiescent-span reachability (P1-QUIESCENCE-TUNE; from P1-LIFE critic ITEM 2)
+**Q:** The full lower-half engine set tips `catastrophe_open` on EVERY seed in a multi-step run (20000-seed scan)
+— Climate runaway/snowball, Geology-deep LIP, Interior episodic flip each fire too readily under PROVISIONAL P1
+thresholds. So no quiescent, catastrophe-free span is reachable with the full set, blocking AC-P1-01 (coarse==fine
+on quiescent spans; conservation across quiescent spans) and the full-set AC-P1-04 (boom-bust on a quiescent world).
+**R:** Add **P1-QUIESCENCE-TUNE**: tune the provisional catastrophe thresholds (Climate/Interior/Geology-deep) so a
+meaningful fraction of seeds yield a long quiescent catastrophe-free span over a multi-macro-step run, while
+catastrophes STILL occur on other seeds (AC-P1-03 range-smoke stays reachable). PROVISIONAL pre-calibration
+structural values (D-006; final at P5) — the goal is REACHABILITY of BOTH regimes, not calibrated rates.
+Threshold-only changes (preserve conservation/determinism/single-writer/D-011). Prereq for the harness wave's
+quiescent-span ACs. Discovered by front-loaded fresh-eyes review before the harness depended on it.
