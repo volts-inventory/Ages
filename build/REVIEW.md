@@ -668,3 +668,15 @@ cross-rate bit-identical (deep commit-only / surface accrue-only / ledger drains
   `_prev` is dead. → fixer: model available/buried as dedicated arm cells OR document honestly + drop dead param.
 - **NIT** reduced-crust sign-convention doc internally contradictory (root of the MAJOR). → fixer reconciles.
 Round outcome: MAJOR present → fresh fixer + focused re-critic (D-009).
+
+### P1-GEOLOGY-SURFACE — ROUND 2 (MAJOR fix, recovered from stalled fixer): RE-CRITIC ACCEPT (empty ledger)
+The fixer stalled at finalization (L21); work was complete+compiling → orchestrator finalized gates + did the
+residual Phosphorus MINOR cleanup. Re-critic (fresh, focused on the delta 1afe859→8a70e03): EMPTY findings
+ledger. Sign-coherence REAL (probe 40 seeds × 60 ticks: reduced-crust stays >=0, reaches the [0,floor]
+depletion regime; production debit CLAMPED at 0; state.rs + surface docs AGREE). AC-P1-02c routing correct +
+NON-VACUOUS (depletion_plan on the raw non-negative balance lands at exactly 0, credits redox-ESCAPE,
+oxidized-mineral UNCHANGED, signed sum preserved, step-floor, Diagnostic; MUTATION tests confirm the test
+FAILS on wrong-destination / reversed-direction / non-zero-landing). NO regression (full set closes; AC-MR-0d
+bit-identical; single-writer; byte-determinism). Phosphorus _prev removed + honest spatial-proxy doc. Hygiene
+clean; geology_surface.rs 99.8% cov. Round outcome: **CLEAN — ACCEPT** → **P1-GEOLOGY-SURFACE accepted.**
+M2 6/10. Wave 2 complete (Climate + Geology deep+surface). Next: P1-LIFE (last lower-half engine, Fast).
