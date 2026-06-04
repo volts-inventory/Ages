@@ -684,3 +684,77 @@ driver/ledger/solver/stubs. Caught ONLY because the orchestrator independently r
 than trusting the agent's report — exactly the critic-loop rule "OBJECTIVE TOOL CHECKS FIRST, verified by the
 orchestrator." Lesson: the order you write `pub mod`/`use` lists is irrelevant (rustfmt owns it); and never accept
 an implementer's gate claim without re-running build+clippy+fmt+test yourself before invoking model critics.
+
+## L27 — ages-feasibility ledger core: the LiveDof/SourceConst split is REAL, and the §5 "71" needs a documented 1-row-per-table-line convention (P15-LEDGER-CORE)
+- **`ages-feasibility` does NOT depend on `ages-conserve` directly** — it has `ages-world` (+ constants/
+  numerics/schedule/engine/engines). `Stock`/`Invariant`/`SpeciesId` and the mode enums
+  (`ClimateMode`/`TectonicMode`/`WorldState`) are all RE-EXPORTED at the `ages_world` crate ROOT
+  (`pub use ages_world::{...}`), NOT at `ages_world::state::` (the `state` module is private). Import from
+  `ages_world::{...}`; `use ages_conserve::...` fails to compile (unresolved crate). A wrong import cascades
+  into spurious E0282 "type annotations needed" on `Stock::value()` closures — fix the import first, the
+  inference errors evaporate.
+- **The honesty split (D-026/D-001) lands cleanly as `Actuation::LiveTableField(TableField)` vs
+  `SourceConst`.** Make `TableField` an enum of the genuine `ConstantsTable` scalar slots (array fields
+  carry a `usize` index variant; the 7 `caps.*` via a nested `CapField`) with `read(&table)->f64` +
+  `perturbed(&table, value)->ConstantsTable` (pure, returns a fresh table) — that IS the "produce a
+  perturbed ConstantsTable from a candidate" operation P15-SOLVER needs, with no boxed closure (so the
+  ledger stays `Clone`/`Debug`/`PartialEq` and trivially deterministic). The seed's LiveTableField subset
+  is EXACTLY the §5.0 substrate rows (8); a test asserts `is_live() == (owner == Substrate)` for every DoF.
+- **Transcribing "71 DoF" needs a stated 1-row-per-§5-TABLE-LINE convention, because several §5 lines are
+  paired/triple consts** (`DYNAMO_ON_CODE`/`OFF_CODE`, `CARBON_BASELINE`/`NITROGEN_BASELINE`, the albedo
+  triple, `LIP_BEAT_BASE`/`LABELS`, `gate_bands[0..4]`). I transcribed ONE DoF per §5 table LINE (collapsing
+  a paired const to one DoF on the representative value), which makes the per-owner counts land EXACTLY on
+  §5.7's 8/12/9/17/5/10/10 = 71. Pin BOTH the total (`len()==71`) AND the per-owner counts (L09 discipline) —
+  the per-owner test is what catches a mis-collapsed pair. Tuned consts: I used the post-D-022 engine-source
+  values (RUNAWAY_TEMP=2.2, SNOWBALL_TEMP=0.6, FORCING_SWING=5.0, LIP_THRESHOLD=0.993,
+  LIP_TECTONIC_BIAS=0.005), spot-verified against `crates/engines/src/{climate,geology_deep}.rs` — they match §5.
+- **`search_bounds` convention (documented, defensible — D-006 grades MEMBERSHIP not numbers):** symmetric
+  `±50%` multiplicative around the provisional value, ordered for either sign (a swap branch for `v<0`),
+  CLAMPED to `[0,1]` for fraction/probability-valued consts, and a one-sided `(0, 0.5)` for the single
+  `0.0`-valued lever. A test asserts `lo <= provisional <= hi` for all 71.
+- **Windowed deciding scalars (boom-bust amplitude, quiescent span) need a driver-supplied TRACE, not just
+  `&WorldState`.** Resolved with a `ScalarInput<'a> { state, population_trace, activity_trace }` carrier (the
+  driver populates the traces; `ScalarInput::from_state` gives empty traces). Windowed readers return a
+  documented default (0 / single-sample fallback) on an empty trace, so EVERY reader is a total pure fn
+  (NF-1/NF-7). `ScalarSource` is a `Copy` enum of named readers (not a boxed `Fn`) → deterministic + dumpable.
+- **clippy `-D pedantic` friction on a doc-heavy ledger:** `doc_markdown` floods on domain jargon
+  (`DoF`/`DoFs`, `P15-*`, `P1-PLAN`, `ε_tol`, `center/half_width`) — a module-scoped
+  `#![allow(clippy::doc_markdown)]` (with a rationale comment) is the right call vs backticking every prose
+  acronym (L08/L23). `format!()`-into-`push_str` trips `format_push_string` → use `writeln!(out, ...)` with
+  `use std::fmt::Write` and `let _ =` the infallible Result (no `.unwrap()` — the crate denies it). Two
+  100-line `pub fn` seeds trip `too_many_lines` + `vec_init_then_push` → split into per-§5-section helper
+  fns returning `vec![...]` and `.extend()` them (also more readable). `&CellArena` IS `IntoIterator` (L17),
+  so `for slot in cell.iter()` trips `explicit_iter_loop` → `for slot in cell`.
+- Gates ALL green: `cargo build/clippy(-D warnings, pedantic)/fmt --check/test -p ages-feasibility`
+  (29 unit tests) · `cargo test --workspace` (543 passed = prior 518 + 25, nothing broken). Coverage 99.73%
+  line / 100% fn on ledger.rs (2 uncovered = a defensive all-infinite reservoir fallback + a test-only
+  failure-path format arg). Only `crates/feasibility/src/ledger.rs` modified; did NOT touch lib.rs/stubs/
+  driver/solver. `#![forbid(unsafe_code)]` (inherited) intact; no unwrap/expect/panic/todo in lib.
+
+## L28 — A partially-applied fixer landing: lib migrated, tests NOT — `cargo build -p` is GREEN but `--all-targets` fails (P15-LEDGER-CORE re-fix)
+- **Symptom:** the ledger.rs working tree had the M1/MINOR-2/MINOR-3/m1/m2/n3 resolutions ALREADY applied in
+  the LIB body (the `MeanActivity`→`Activity` variant rename, the `PhosphorusArmSum`/`PopulationArmSum` readers
+  + their two `arm_balance_constraints`, the `violation_magnitude` method + tightened docs), but the
+  `#[cfg(test)]` module still referenced the OLD API (`ScalarSource::MeanActivity` ×3) and asserted the OLD
+  totals (`constraints.len() == 16`, "7 arm-balance"). `cargo build -p ages-feasibility` was GREEN (lib only) —
+  the breakage ONLY surfaced under `--all-targets` (E0599 no variant `MeanActivity`). LESSON: when a rename /
+  count-changing edit is "already applied", grep the WHOLE file (lib AND tests) for the OLD name + the OLD
+  magic numbers before declaring done; `build -p` does not compile the test target, so always run
+  `build -p <crate> --all-targets` (or `clippy --all-targets`) as the real "does it compile" gate.
+- **The two new readers are covered by the EXISTING genesis test for free:** `WorldState::with_dims(n_cells, n_civ)`
+  seeds `nutrient: vec![zero; n_cells]` AND `lineage_population: vec![CellArena::filled(zero); n_cells]` (K slots
+  per cell, INDEPENDENT of `n_civ`), so at `with_dims(8, 0)` both the `abs_sum(nutrient())` loop and the
+  `population_arm_sum` cell×slot loop bodies execute (over zero values) — adding two asserts to the genesis-readers
+  test covers the new `evaluate` arms without a populated-state fixture.
+- **M1 trap test = assert all THREE agree on infeasibility while the raw residual is negative:** for an
+  `AtLeast`/`Floor` band with a scalar BELOW the region, `signed_residual() < 0` (and `<= 0`, the misleading
+  predicate) AND `is_satisfied()/contains() == false` AND `violation_magnitude() > 0`. The `<= 0` assert makes the
+  "a solver using `residual <= 0` would silently PASS this" trap explicit in the test, not just the doc.
+- **Test-module clippy:** the module carries ONLY `#[allow(clippy::float_cmp)]`; the crate denies `expect_used`,
+  so a `.expect(...)` in a new test FAILS clippy even though the lib is fine. Keep new test assertions to
+  `assert!`/`assert_eq!` over `Option` (`x.map(...)`/`x.and_then(...)` then `assert_eq!(_, Some(_))`) rather than
+  `.expect()`/`.unwrap()` to stay inside the existing allow set (no new allow needed).
+- Re-fix gates ALL green: `cargo build -p ages-feasibility --all-targets` · `clippy --all-targets -- -D warnings` ·
+  `fmt --check` (after `cargo fmt`, L26) · `test -p ages-feasibility` (33 unit = prior 29 + 4) · `test --workspace`
+  (all green, 0 fail) · `llvm-cov -p` 99.76% line / 100% fn on ledger.rs (2 uncovered = the same defensive
+  fallback + test-only format arg, L27). Only `crates/feasibility/src/ledger.rs` + this LEARNINGS line modified.

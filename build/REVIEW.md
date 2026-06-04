@@ -843,3 +843,37 @@ P1 PR + merge (D-013), then PAUSE (D-023).
 - **[NIT — noted]** harness/feasibility dev-deps are pre-provisioned for Wave D; prune to actual `tests/` usage
   in P15-HARNESS. No action now.
 - **Round outcome:** CLEAN (no BLOCKER/MAJOR; both MINORs resolved inline per D-009 + objective gates re-green).
+
+## M3 / Wave B — P15-LEDGER-CORE (round 1, two fresh critics)
+Objective gates (orchestrator-verified): build · clippy -D warnings(pedantic) · fmt · 547 workspace tests/0 ·
+deny ok · coverage 99.73% line / 100% fn on ledger.rs. Then two fresh model critics:
+### EX-CONS transcription-audit critic — VERDICT: CLEAN on fidelity (3 MINOR coverage gaps)
+- Transcription CLEAN: all 71 values/ids/owners, the 8-LiveTableField/63-SourceConst split, and all 7
+  arm-balance readers (Energy/AngMom/Volatile/Carbon/Nitrogen/deepVolatile/**Redox**, signed Σ|arms| L15)
+  verified correct against P1-PLAN §5 + engine source + ConstantsTable::provisional(). Count-pins genuine.
+- [MINOR-1] greenhouse growth-rate `r` (AC-P1-02a) has no constraint → DEFER (D-027; no committed-state aggregate).
+- [MINOR-2] Phosphorus arm-balance has no constraint (reader `WorldState::nutrient()`/Invariant::Phosphorus exists) → FIX (add).
+- [MINOR-3] Population conserved-arm CLOSURE not represented (only MinLineagePopulation floor + BoomBust) → FIX (add).
+### EX-CAL correctness/contract critic — VERDICT: FINDINGS 7 (1 MAJOR, 3 MINOR, 3 NIT)
+- [MAJOR M1] `signed_residual` is "0 iff inside, signed distance outside" — a solver using `residual ≤ 0` would
+  silently PASS AtLeast/Floor violations (8/16 constraints). Code is internally consistent (contains/is_satisfied
+  use exact-zero). FIX: tighten the doc + add `violation_magnitude()->residual.abs()`; solver uses is_satisfied()
+  for membership + |residual| for descent. (Confirmed: LiveDof split real, all 17 readers bind real APIs,
+  perturb/read exact inverses, f64_to_u32 total, is_live⟺Substrate does NOT fight P15-STUBS.)
+- [MINOR m1] `MeanActivity` reads one scalar not a mean → rename/doc. [MINOR m2] `activity_trace` half-wired
+  (driver-reserved) → doc. [MINOR m3] greenhouse-r/mortality-flux no constraint → D-027 deferral note (dup of MINOR-1).
+- [NIT n1] lip_catastrophe_rate band 0.5±0.5 is currently un-failable → doc as provisional/tighten-at-P5.
+  [NIT n2] reach() uses Center{0.5,0.5,AtLeast} == Floor(0.0) → unify/doc. [NIT n3] BoomBust amplitude order-invariant → doc.
+### Resolution plan: fresh fixer applies M1 (doc+helper), adds Phosphorus + Population arm-balance constraints
+(MINOR-2/3), applies the MINOR/NIT doc-clarity fixes; greenhouse-`r` deferred (D-027). Then a fresh re-review round.
+
+### Round 2 (fresh critic, empty context — verifying the fixer's resolutions)
+- **VERDICT: CLEAN.** Independently verified every round-1 finding's resolution + the 2 new constraints against
+  ground truth (`ages_world` state/arena, `Stock`): M1 `violation_magnitude == signed_residual.abs()` + tightened
+  docs + trap tests (residual<0 ∧ !is_satisfied ∧ vm>0 on AtLeast/Floor); PhosphorusArmSum reads committed
+  `nutrient()` (Σ|arms|, Invariant::Phosphorus); PopulationArmSum sums |value| over lineage_population cells×slots
+  in stored order (Invariant::Population), distinct from MinLineagePopulation/BoomBust; counts 18 constraints /
+  9 arm-balances pinned; 71-DoF unchanged (no lever crept in); D-027 deferral honest; all MINOR/NIT docs present;
+  no regression, crate stays forbid(unsafe)+no-unwrap/panic, NF-1 determinism intact.
+- **Wave B P15-LEDGER-CORE: CLEAN ROUND — accepted.** (Round 1 had 1 MAJOR + 5 MINOR + 3 NIT across two fresh
+  critics; fixer resolved all, greenhouse-`r` deferred per D-027; round 2 fresh critic CLEAN.)

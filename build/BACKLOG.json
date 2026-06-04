@@ -975,7 +975,7 @@
         "AC-P1-06"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P15-STUBS",

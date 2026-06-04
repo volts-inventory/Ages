@@ -392,3 +392,18 @@ for the P5 hand-off, fixed this milestone). The empty-vs-converge distinction (A
 3-variant `Verdict` enum (`Feasible | DidNotConverge | EmptyRegion`), not a numeric heuristic — empty = a single
 constraint's attainable interval over the whole lattice never intersects its band (a design fault, fix by adding
 a lever). M3 task graph: P15-CRATE-SCAFFOLD → P15-LEDGER-CORE → P15-STUBS → P15-DRIVER → P15-SOLVER → P15-HARNESS.
+
+## D-027 — Greenhouse growth-rate `r` + scheduler rΔt/CFL axes are NOT real-P1 feasibility constraints (deferred; orchestrator, 2026-06-04)
+**Q:** Two fresh Wave-B critics flagged that §5.7 lists the STIFF greenhouse growth rate `r` (AC-P1-02a) and the
+scheduler step-floor/rΔt/coupling-CFL axes as census-relevant deciding scalars, but the P15-LEDGER-CORE seed has
+no constraint grading them. Add a constraint, or defer?
+**R:** DEFER (not a real-P1 feasibility-ledger constraint). The ledger's `ScalarSource` reads COMMITTED
+`WorldState` aggregates; `greenhouse_growth_rate` (`climate.rs:556`) and the proposed-flux rates are surfaced via
+`propose_fluxes` (the scheduler admissibility channel, D-021), NOT committed to `WorldState`, so there is no
+committed-state aggregate to read. More fundamentally these are scheduler-SHRINK READINESS axes (rΔt-ceiling,
+integrated-mortality, coupling-CFL) already exercised by the accepted P1 multi-rate harness (AC-P1-02a/b, AC-MR-0c)
+— a feasibility ledger over census deciding scalars (modes, activity, arm-balance closures, boom-bust, depletion)
+is the wrong instrument for them. If P5 calibration later needs `r` graded, P15-DRIVER can expose a committed
+flux-rate aggregate; for P1.5 the gap is intentional and documented in ledger.rs. **In-scope additions ordered
+instead:** Phosphorus arm-balance + Population conserved-arm closure (both HAVE committed readers —
+`WorldState::nutrient()`/`Invariant::Phosphorus` and the Population arms — so omitting them was a genuine gap, now fixed).

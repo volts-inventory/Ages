@@ -41,3 +41,14 @@
   fmt mis-report (rustfmt reorder_modules, L26); fresh critic CLEAN with one MINOR (missing per-crate clippy
   header, L25) fixed inline. Gates: build/clippy -D warnings/fmt/deny green, 518 tests pass. Milestone tooling
   (deny/llvm-cov/mutants) installed and ready for the M3 completion gates.
+
+- **Wave B — P15-LEDGER-CORE done.** Feasibility-ledger data model (`Dof`/`Actuation`(LiveTableField|SourceConst)/
+  `TableField`/`Band`/`BandSense`/`ScalarSource`/`ScalarInput`/`Constraint`/`Ledger`) + the hand-transcribed 71-DoF
+  §5 seed (8 LiveTableField substrate levers / 63 SourceConst engine consts — the honest D-026/D-001 split) +
+  18 census constraints (9 conserved-arm closures incl. Phosphorus + Population, mode/fork reachability,
+  LIP-catastrophe, boom-bust, depletion). Two fresh critics (round 1): EX-CONS transcription audit CLEAN on
+  fidelity + all 71 values/ids/owners/arm-readers; EX-CAL found 1 MAJOR (residual/membership contract → added
+  `violation_magnitude`, solver uses is_satisfied/|residual| not residual≤0) + coverage gaps (Phosphorus +
+  Population added; greenhouse-`r` deferred D-027). Fixer resolved all; round-2 fresh critic CLEAN. Gates:
+  build/clippy --all-targets -D pedantic/fmt/deny green, 551 workspace tests, coverage 99.76% line on ledger.rs.
+  L27/L28 codified. Next: Wave C = P15-STUBS ∥ P15-DRIVER (disjoint files, both consume the accepted ledger).
