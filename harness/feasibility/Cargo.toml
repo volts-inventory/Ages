@@ -11,11 +11,11 @@ workspace = true
 
 [dev-dependencies]
 # The AC-P15-01/02 + AC-P1-06 + determinism harness drives the P1.5 ledger + build-time solver
-# (`ages-feasibility`) and the REAL engine set it runs, read-only. Lands in Wave D (P15-HARNESS).
+# (`ages-feasibility`) PUBLIC API and seeds a genesis biosphere via `ages-world`'s `testonly` feature.
 ages-feasibility = { path = "../../crates/feasibility" }
-ages-engine = { path = "../../crates/engine" }
-ages-engines = { path = "../../crates/engines" }
-ages-world = { path = "../../crates/world" }
-ages-schedule = { path = "../../crates/schedule" }
 ages-constants = { path = "../../crates/constants" }
-ages-numerics = { path = "../../crates/numerics" }
+# `testonly` enables `WorldState::seed_lineage_population` (the genesis biosphere seeder, the AC-P0-06
+# firewall — D-010/L18/L29). It is a DEV-dependency on this `publish = false` test crate, so the
+# PRODUCTION `ages-cli` tree does NOT gain `testonly` — verified by the milestone gate
+# `cargo tree -p ages-cli -e features | grep -c testonly` == 0 (L18/L32).
+ages-world = { path = "../../crates/world", features = ["testonly"] }

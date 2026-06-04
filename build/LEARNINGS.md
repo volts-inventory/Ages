@@ -1013,3 +1013,57 @@ an implementer's gate claim without re-running build+clippy+fmt+test yourself be
   testonly` = 0. Modified `crates/feasibility/src/{ledger,driver,solver}.rs` + the one stubs.rs test literal +
   this entry. (driver.rs `ReducedOutcome.conservation_residual` + `signed_conserved_totals`/`closure_residual`
   were pre-landed by the same wave; this fix completed the ledger reader + band + solver test.)
+
+## L34 — ages-harness-feasibility (P15-HARNESS): drive the PUBLIC API from a SEPARATE crate; a harness LIB target cannot see `[dev-dependencies]`, so seeding helpers live in `tests/common/mod.rs`
+- **The PUBLIC `ages-feasibility` surface is SUFFICIENT for the full end-to-end harness — no missing
+  `pub` item.** AC-P15-02's synthetic `Ledger`s are constructible directly because `Ledger`/`Constraint`/
+  `Dof`/`Band`/`ScalarInput` all have `pub` FIELDS (struct literals work cross-crate), and
+  `ScalarSource`/`BandSense`/`Owner`/`StubParam`/`Verdict`/`Assignment` are `pub` enums. The harness
+  MIRRORS the solver's own `#[cfg(test)]` fixtures (`seeded_biosphere`, `independent_eval`, the
+  empty/converge/relax synthetic ledgers) from the harness crate via the public free fns
+  (`full_ledger`/`solve`/`run_reduced_from_state`/`reduced_header`/`stub_dofs`/`p1_seed_dofs`/
+  `Ledger::dump`). Did NOT touch `crates/feasibility/**`.
+- **THE structural trap (cost a rebuild): a `publish=false` harness crate's `src/lib.rs` is the LIBRARY
+  target and CANNOT use `[dev-dependencies]`.** I first put the biosphere-seeding helpers (which need
+  `ages-world/testonly`'s `seed_lineage_population`) in `src/lib.rs` → E0432/E0433 "unresolved crate
+  `ages_world`/`ages_feasibility`" because those are dev-deps. The `testonly` seeder is a DEV feature
+  (AC-P0-06 firewall, L18/L29) and MUST stay dev-only, so the helpers belong in the TEST target.
+  **Fix:** shared seeding fixtures live in `tests/common/mod.rs` (a non-`#[test]` module each `tests/*.rs`
+  declares via `mod common;`), which IS compiled into the integration-test target and sees the dev-deps.
+  `src/lib.rs` stays a documented stub (promoting the dev-deps to runtime `[dependencies]` would pull
+  `testonly` into the lib target — the exact AC-P0-06 leak we must avoid). Each test file that uses only
+  SOME helpers needs `#[allow(dead_code)]` on the unused ones (a `tests/common` mod is recompiled per
+  test target, so a helper unused by one file is dead there).
+- **`mod common;` ordering vs the `#![allow(...)]` inner attribute:** integration-test inner attributes
+  (`#![allow(clippy::doc_markdown)]`, `#![allow(clippy::float_cmp)]`) must precede ALL items incl. the
+  `mod common;` declaration — put them right after the `//!` module doc, before any `use`/`mod`.
+- **Clippy pedantic on a doc-heavy harness (same as L27/L32):** `doc_markdown` floods on `DoF`/`AC-P*`/
+  `NF-*`/`Verdict`-variant prose → module-scoped `#![allow(clippy::doc_markdown)]` per file (the lib +
+  every `tests/*.rs` is its OWN crate root, so each needs its own inner allow). `assert_eq!` on an exact
+  f64 band-center we set ourselves trips `float_cmp` → `#![allow(clippy::float_cmp)]` on that test file
+  (L15 test discipline). `for x in v.iter_mut()` trips `explicit_iter_loop` → `for x in &mut v`. A
+  `let _x = con.field;` no-effect binding trips `no_effect_underscore_binding` → read the field
+  MEANINGFULLY (evaluate the scalar over a `ScalarInput::from_state`) instead of a throwaway bind.
+- **The independent-evaluator NON-VACUITY guard is the critic's #1 check + a real test:** `independent_
+  eval` re-runs the engine + readers from scratch (does NOT trust `solve`'s verdict — the AC-P15-01
+  discipline); a companion test drives a DELIBERATELY infeasible assignment (all stub `k_*` = −50) and
+  asserts the independent eval REPORTS a failure, proving the evaluator isn't a rubber-stamp. AC-P15-01's
+  margin check uses a `band_margin(band, scalar)` helper (positive = inside-with-slack, per band sense)
+  asserted `> 0` on the 5 stub axes + the 9 closure axes — the non-vacuous-demonstration standard (D-028).
+- **OBSERVED VERDICTS (the milestone result, re-proven end-to-end from the harness):** seeded full
+  ledger → `Feasible` (all 23 constraints independently satisfied incl. the 9 arm-balance closure axes at
+  residual ≈ 0, D-029); seeded late-gate stub axes clear bands WITH MARGIN; AC-P15-02 synthetic
+  EmptyRegion (band@1000 vs Activity≈<10) → `EmptyRegion{SYNTH:activity_unreachable_band}`, relaxed →
+  `Feasible`; jointly-hard straddle → `DidNotConverge`, widened → `Feasible`; `solve` twice → field-equal
+  `Verdict` (NF-1); `run_reduced` byte-identical across two runs. genesis-zero full ledger → EmptyRegion
+  on a demographic axis (the honest D-028 signal — NOT exercised as a harness AC, the seeded path is).
+- **Gates ALL green:** `build -p` · `clippy --all-targets -D warnings` · `rustfmt --check` (per-file rc=0;
+  `cargo fmt -p --check` exits 1 ONLY on the inert nightly `imports_granularity`/`group_imports` warnings,
+  L08/L26/L31 — stdout has ZERO diff) · `test -p` 16 (4 per AC file × ac_p15_01/02/p1_06/determinism) ·
+  `test --workspace` 621 pass / 0 fail · `cargo tree -p ages-cli -e features | grep -c testonly` = **0**
+  (the `testonly` DEV-dep on this publish=false crate does NOT leak to the production tree). `Cargo.lock`
+  churn is expected (the prior scaffold lockfile listed 4 stale unused deps — engine/engines/numerics/
+  schedule — that the real Cargo.toml never declared; the build regenerated it to the actual 3 dev-deps).
+  Created `tests/{ac_p15_01,ac_p15_02,ac_p1_06,determinism}.rs` + `tests/common/mod.rs`; replaced the
+  trivial `tests/scaffold.rs` (DELETED, L24 tree-clean); `src/lib.rs` documented stub; Cargo.toml carries
+  the `ages-world/testonly` dev-dep. Did NOT touch `crates/feasibility/**` or any other crate.

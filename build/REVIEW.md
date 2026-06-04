@@ -943,3 +943,15 @@ Objective gates (orchestrator-verified): build · clippy --all-targets -D warnin
   (5 stub + ≤1 table lever active, 7 inert dropped), engine-run cache, actuation branch, NF-7, NF-1 determinism.
 - **Wave D P15-SOLVER: CLEAN ROUND — accepted.** AC-P15-01 + AC-P15-02 genuinely demonstrated at the unit level;
   the harness re-proves them end-to-end next.
+
+## M3 / Wave E — P15-HARNESS (1 round, fresh critic — milestone gate)
+Objective gates (orchestrator-verified): build · clippy --all-targets -D warnings · fmt · 16 harness tests ·
+FULL workspace 621/0 · firewall testonly==0 · tree clean (scaffold.rs replaced by 4 AC files + common/mod.rs).
+- **Fresh critic — VERDICT: CLEAN.** Every AC genuinely + NON-VACUOUSLY asserted end-to-end via the public API:
+  AC-P15-01 (seeded biosphere → Feasible on the full 23-constraint vector, INDEPENDENT re-evaluator re-running the
+  engine, margin>0 on the 5 stub + 9 closure axes, + a non-vacuity GUARD proving the evaluator can REJECT an
+  infeasible assignment); AC-P15-02 (EmptyRegion band genuinely outside attainable + relax→Feasible; DidNotConverge
+  jointly-hard-individually-attainable, asserted DISTINCT from EmptyRegion, wider budget→Feasible); AC-P1-06 (76 DoF
+  = 71 seed+5 stub, every constraint has scalar+band, dump renders); determinism (solve twice field-equal; run_reduced
+  byte-identical via to_bits). Seeding via testonly DEV-dep (firewall clean); L34 common/mod.rs workaround sound.
+- **Wave E P15-HARNESS: CLEAN ROUND — accepted. M3 tasks 6/6.**
