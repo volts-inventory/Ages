@@ -623,3 +623,26 @@ Findings (no BLOCKER/MAJOR):
   but deterministic + documented) — SAME accepted pattern as Star's D-019 DrawAddr-reuse NIT. → deferred polish.
 Round outcome: **CLEAN — ACCEPT** (both items pre-existing tracked patterns) → **P1-CLIMATE accepted.**
 M2 4/10. Next: Wave 2 cont. — P1-GEOLOGY-DEEP (Slow; commits the deep-volatile cross-rate deferred transfer).
+
+## M2 / P1 Wave 2 — P1-GEOLOGY-DEEP (Engine 4 deep, Slow) [AC-MR-0d consumer]
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 460 tests ✓ · geology_deep.rs 99.8% cov · D-011 reject ·
+run-twice byte-identical · no transcendental.
+Critic (fresh, EX-GEO/EX-CHEM/EX-CONS/EX-TEST): **AC-MR-0d bit-identity SOUND** — independently probed a
+NON-zero source arm (pre-seeded 987654.321, accrue 1/3+1/7 over 4 sub-steps): the transfer is bit-identical
+REGARDLESS of balance (source/dest land at exact `pre ∓ stored` bits via the one-amount-binding rule); the
+genesis-zero in the unit test only cleans up the subtraction-RECONSTRUCTION check, NOT the transfer — so the
+contract holds beyond genesis-zero. Multi-sub-step (1/4/16) commits the SAME stored scalar verbatim; ledger
+drained (no double-spend). Single-writer CLEAN (production = commit_deferred ONLY; no transfer_arm/accrue
+outside tests; no-accrual firing leaves arms byte-identical). Climate test edit LEGITIMATE (the now-false
+`is_empty()` asserts updated; Climate CODE unchanged; defensive-read/baseline-fallback re-proven via Redox;
+Climate single-writer independently covered). 4 world registry edits LEGITIMATE (truth-updates; the keys test
+TIGHTENED to all 8 entries + exact arm counts). Volatile species 0(Climate)/1(deep) NO alias (distinct Eq
+enum keys → distinct registry/closure). Conservation: Carbon/Nitrogen/deep-Volatile close + Energy/AngMom/
+Volatile(0) still close (full set, no regression). Determinism + NF-7 clean. Findings (no BLOCKER/MAJOR/MINOR):
+- **NIT** LIP gate draw + LIP beat-label draw share a DrawAddr but slice DISJOINT bit-ranges (53-bit unit vs
+  bottom 4 bits) — deterministic, no alias; same documented Star-pacemaker pattern. → fine.
+- **NIT (process)** the critic found+removed a leftover untracked `crates/engines/tests/zz_critic_probe.rs`
+  from a PRIOR critic session that broke `clippy --all-targets`. Not in commit 119d10d (verified: git ls-files
+  clean). → cleaned; LEARNINGS L24 added.
+Round outcome: **CLEAN — ACCEPT** → **P1-GEOLOGY-DEEP accepted.** M2 5/10. Next: P1-GEOLOGY-SURFACE
+(Intermediate; weathering + mass-closed C/N/O2 redox loop; ACCRUES the deferred deep commits).
