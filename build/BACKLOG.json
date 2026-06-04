@@ -926,8 +926,8 @@
       "parallel_safe": true,
       "acceptance_criteria": [],
       "retries_remaining": 3,
-      "status": "pending",
-      "notes": "AC-P1-06 is DEFERRED to M3 (P1-PLAN \u00a74). This task only produces the ledger INPUT metadata, not the ledger."
+      "status": "done",
+      "notes": "AC-P1-06 is DEFERRED to M3 (P1-PLAN \u00a74). This task only produces the ledger INPUT metadata, not the ledger. DONE: build/P1-PLAN.md \u00a75 (+179) at 6ff5ce9; orchestrator-verified const values against accepted engine code (doc-only, no critic needed)."
     },
     {
       "id": "M3-PLACEHOLDER",
