@@ -324,8 +324,10 @@ pub struct WorldState {
     /// (atm-O2(+), reduced-gas(−), reduced-crust(−), oxidized-mineral(0), buried-organic(−), and the
     /// TERMINAL [`REDOX_ARM_ESCAPE`] sink). The intermediate SURFACE sub-component is the SOLE MOVER of
     /// this arm (single-writer, D-018): each redox transition is a paired `transfer_arm` so the SIGNED
-    /// sum closes per transition (AC-P1-01), and a depleting reduced-crust routes to the escape sink at
-    /// the step-floor (AC-P1-02c).
+    /// sum closes per transition (AC-P1-01). Reduced-crust + reduced-gas are held as NON-NEGATIVE
+    /// magnitudes of reducing-equivalents (the reducing sign is the convention, not the balance);
+    /// production CONSUMES (debits) reduced-crust toward `0`, so a depleting reduced-crust below the
+    /// floor routes its remaining non-negative balance to the escape sink at the step-floor (AC-P1-02c).
     ///
     /// D-011: this field is **PRIVATE to this module** — same encapsulation as `carbon_arms`. There is
     /// NO public write route; reads go through [`WorldState::redox_arms`] (`&[Stock]`, unwritable), and
@@ -1120,8 +1122,15 @@ pub const REDOX_ARM_ATM_O2: usize = 0;
 /// Redox arm index: reduced gas (e.g. CH4 / H2) — a REDUCING (−) reservoir (held as a non-negative
 /// magnitude of reducing-equivalents; the SIGN is carried by the convention, see `geology_surface`).
 pub const REDOX_ARM_REDUCED_GAS: usize = 1;
-/// Redox arm index: reduced crust — a REDUCING (−) reservoir (ferrous/sulfide crustal equivalents).
-/// The AC-P1-02c depletion-terminal source: a depleting reduced-crust routes to [`REDOX_ARM_ESCAPE`].
+/// Redox arm index: reduced crust — a REDUCING reservoir (ferrous/sulfide crustal equivalents), held
+/// (like [`REDOX_ARM_REDUCED_GAS`]) as a NON-NEGATIVE MAGNITUDE of reducing-equivalents; the reducing
+/// SIGN is carried by the convention, NOT by a negative balance. SIGN CONVENTION (frozen, identical in
+/// `geology_surface`): reduced-crust is a non-negative STOCK of reducing crustal material that the
+/// surface tier CONSUMES (oxidizes) by DEBITING it toward `0` — i.e. production DEPLETES it. Because the
+/// stored balance stays `>= 0` and is drawn DOWN toward `0`, the "below `ε_depletion · R_max`" regime is
+/// genuinely REACHABLE by the engine's own production moves (it is not an artefact of seeding it
+/// negative). The AC-P1-02c depletion-terminal source: a reduced-crust drawn below the floor routes its
+/// remaining (non-negative) balance to [`REDOX_ARM_ESCAPE`], landing at exactly `0`.
 pub const REDOX_ARM_REDUCED_CRUST: usize = 2;
 /// Redox arm index: oxidized mineral — the NEUTRAL (0) reservoir (the oxidized counterpart store). The
 /// AC-P1-02c routing deliberately does NOT send depleted reduced-crust here (it goes to escape instead),

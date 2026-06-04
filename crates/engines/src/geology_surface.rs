@@ -32,10 +32,15 @@
 //!   biomass), respiration/return (biomass → atm-CO2), and burial (biomass → buried-organic). Each a
 //!   paired Carbon move; deep's `CRUST`/`MANTLE_CARBONATE` cells are NEVER touched here (disjoint
 //!   single-writer cell sets — D-018).
-//! - **The SIGNED Redox loop.** SIGN CONVENTION (documented, frozen): each Redox arm holds a SIGNED
-//!   electron-equivalent balance — atm-O2 is OXIDIZING (positive-leaning), reduced-gas / reduced-crust /
-//!   buried-organic are REDUCING (negative-leaning), oxidized-mineral is NEUTRAL. The invariant the
-//!   substrate sums is the SIGNED total Σ(arm values). Because EVERY redox transition is a PAIRED
+//! - **The SIGNED Redox loop.** SIGN CONVENTION (documented, frozen — IDENTICAL to `state.rs`): each
+//!   Redox arm contributes to a SIGNED electron-equivalent ledger. atm-O2 is OXIDIZING, oxidized-mineral
+//!   is NEUTRAL, and reduced-gas / reduced-crust / buried-organic are REDUCING — held as NON-NEGATIVE
+//!   MAGNITUDES of reducing-equivalents (the reducing SIGN is the convention, NOT a negative balance).
+//!   In particular **reduced-crust is a non-negative STOCK of reducing crustal material that production
+//!   CONSUMES (oxidizes) by DEBITING it toward `0`** — so it DEPLETES (is drawn DOWN toward `0`), and the
+//!   "below `ε · R_max`" depletion regime is genuinely REACHABLE by the engine's own production moves.
+//!   The invariant the substrate sums is the SIGNED total Σ(arm values). Because EVERY redox transition
+//!   is a PAIRED
 //!   transfer (debit == credit, one `amount` binding), the SIGNED sum is conserved BIT-EXACTLY by
 //!   construction — the pairing IS what preserves the electron balance. A redox transition is encoded as
 //!   a single paired `transfer_arm(Redox, src, dst, amount)`: e.g. biogenic O2 production pairs an
@@ -58,12 +63,15 @@
 //!
 //! # AC-P1-02c depletion-terminal (reduced-crust → redox-ESCAPE, signed-sum preserved)
 //!
-//! When the reducing reduced-crust arm's MAGNITUDE drops below `EPSILON_DEPLETION · R_MAX`, the engine
-//! retires it to the TERMINAL [`REDOX_ARM_ESCAPE`] sink (NOT the neutral oxidized-mineral arm) via
+//! Production CONSUMES (debits) the non-negative reduced-crust balance toward `0` (oxidation of crustal
+//! reducing material — the buried-organic reducing shadow draws from reduced-crust). When that
+//! non-negative balance falls to/below `EPSILON_DEPLETION · R_MAX`, the engine retires its WHOLE
+//! remaining balance to the TERMINAL [`REDOX_ARM_ESCAPE`] sink (NOT the neutral oxidized-mineral arm) via
 //! [`ages_conserve::depletion_plan`] + a paired [`Reservoirs::transfer_arm`] at the step-floor — the
-//! reducing-equivalent leaves the system as escape, PRESERVING the signed sum (paired) AND the correct
-//! semantics (a reducing reservoir does not become a neutral mineral; it escapes). A [`Event::Diagnostic`]
-//! marks the landing.
+//! reducing-equivalent leaves the system as escape, landing reduced-crust at EXACTLY `0`, PRESERVING the
+//! signed sum (paired) AND the correct semantics (a reducing reservoir does not become a neutral mineral;
+//! it escapes). A [`Event::Diagnostic`] marks the landing. Because production debits a non-negative
+//! balance toward `0`, this regime is REACHABLE by the engine itself (not just by artificial seeding).
 //!
 //! # Honest scope (D-001): P1 STRUCTURE, not P5 calibration
 //!
@@ -287,20 +295,26 @@ impl Engine for GeologySurfaceEngine {
             move_carbon(arms, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC, buried);
             // The buried organic carbon's reducing-equivalent shadows into the Redox buried-organic arm,
             // pulled from reduced-crust (the reducing-equivalent originates in the crust). Paired ⇒
-            // signed sum conserved. DIRECTION: reduced-crust (−) → buried-organic (−) (both reducing;
-            // the magnitude relocates within the reducing pool).
+            // signed sum conserved. DIRECTION: reduced-crust → buried-organic, a DEBIT of reduced-crust:
+            // production CONSUMES (draws DOWN) the non-negative reduced-crust STOCK toward 0, which is
+            // EXACTLY what makes the AC-P1-02c depletion regime reachable. The debit is CLAMPED to the
+            // available non-negative reduced-crust balance so production depletes it toward EXACTLY 0 (the
+            // floor) and NEVER overshoots negative — keeping the stored balance `>= 0` per the frozen
+            // convention, so the depletion-terminal sees a genuinely-near-empty non-negative balance.
+            let reduced_crust = arm_value(arms, REDOX_INVARIANT, REDOX_ARM_REDUCED_CRUST).max(0.0);
+            let redox_buried = buried.min(reduced_crust);
             move_redox(
                 arms,
                 REDOX_ARM_REDUCED_CRUST,
                 REDOX_ARM_BURIED_ORGANIC,
-                buried,
+                redox_buried,
             );
         }
 
         // 2c. Surface Phosphorus: available ↔ buried-nutrient (NEVER terminal — SPEC §3.3). A paired
         //     move WITHIN the registered per-cell Phosphorus (`nutrient`) array between two distinct
         //     cells (weathering release vs burial). Only on a >= 2-cell world (needs two distinct cells).
-        move_phosphorus(ctx, arms, prev);
+        move_phosphorus(ctx, arms);
 
         // --- 3. ACCRUE the cross-tier deferred amounts for the DEEP slow tier to COMMIT (AC-MR-0d). The
         //     stored f64 persists (D-019) and is committed VERBATIM at the next macro-start. The surface
@@ -397,7 +411,13 @@ fn move_redox(arms: &mut Reservoirs, from: usize, to: usize, amount: f64) {
 /// terminal (SPEC §3.3). A paired move ⇒ Phosphorus closes per transition (AC-P1-01). Requires a
 /// `>= 2`-cell world (two distinct cells); a 0/1-cell world is a no-op. The amount is a draw-modulated
 /// fraction of cell 0's available stock. Any [`ages_world::CellTransferError`] is a TOTAL no-op (NF-7).
-fn move_phosphorus(ctx: &StepCtx, arms: &mut Reservoirs, _prev: &WorldState) {
+///
+/// P1-STRUCTURE NOTE (honest scope, D-001): available/buried are modelled here as the two SPATIAL cells
+/// 0/1 of the single registered Phosphorus array — a deterministic, conserving, never-terminal PLACEHOLDER
+/// proxy, not yet distinct reservoir-species cells. Distinct `available`/`buried` arm cells (like Carbon's
+/// cell split) are a future refinement; the conservation + single-writer + never-terminal contract holds
+/// for the proxy as-is.
+fn move_phosphorus(ctx: &StepCtx, arms: &mut Reservoirs) {
     let nutrient = arms.arms(Invariant::Phosphorus);
     if nutrient.len() < 2 {
         return;
@@ -451,22 +471,24 @@ fn accrue_cross_tier(ctx: &StepCtx, arms: &mut Reservoirs) {
 /// preserving the SIGNED sum. Returns `true` iff a depletion-terminal landing occurred (so the caller
 /// emits a Diagnostic).
 ///
-/// The reduced-crust arm holds a SIGNED reducing balance; the depletion floor is evaluated on its
-/// MAGNITUDE relative to `R_MAX` (a reducing reservoir near empty in magnitude is retired). The plan
-/// moves the WHOLE remaining (non-negative) magnitude to escape, so it lands at exactly the floor and the
-/// reducing-equivalent leaves the system via escape (signed-sum preserved by the pairing AND the routing
-/// — escape participates in the sum, oxidized-mineral would too but is the WRONG semantic destination per
-/// AC-P1-02c). Total / no-panic: a non-depleted or out-of-range arm is a no-op returning `false`.
+/// Per the FROZEN sign convention (identical in `state.rs`), reduced-crust is a NON-NEGATIVE STOCK of
+/// reducing-equivalents that production DEBITS toward `0` (it DEPLETES). The depletion plan is evaluated
+/// on its RAW (non-negative) balance — `depletion_plan` itself only fires for `0 <= balance <= floor`
+/// (a NEGATIVE balance returns `None`, never retired). The plan moves the WHOLE remaining balance to
+/// escape, so reduced-crust lands at EXACTLY `0` (drawn DOWN to its floor, in the SAME direction
+/// production drives it) and the reducing-equivalent leaves the system via escape (signed-sum preserved
+/// by the pairing AND the routing — escape participates in the sum; oxidized-mineral would too but is the
+/// WRONG semantic destination per AC-P1-02c, and is left UNTOUCHED). Total / no-panic: a non-depleted
+/// (above-floor or negative) or out-of-range arm is a no-op returning `false`.
 fn route_depleted_reduced_crust(arms: &mut Reservoirs) -> bool {
+    // The RAW (non-negative) balance — NOT its magnitude. Using `abs()` would (a) defeat the
+    // `balance >= 0` guard and (b) for a negative balance transfer reduced-crust FURTHER from 0 (the
+    // wrong direction). The convention guarantees production only ever DEBITS a non-negative stock toward
+    // 0, so the genuinely-reachable depleting regime is `0 <= balance <= floor`, exactly what fires here.
     let balance = arm_value(arms, REDOX_INVARIANT, REDOX_ARM_REDUCED_CRUST);
-    // The depletion plan operates on a non-negative balance near the floor. The reduced-crust magnitude
-    // (its absolute reducing-equivalent content) is what is "near empty"; we evaluate the plan on that
-    // magnitude. A genuinely-negative-but-large reducing balance is NOT depleted (it is full of reducing
-    // equivalents); only a near-zero magnitude is retired.
-    let magnitude = balance.abs();
     let from = ArmId::reservoir(REDOX_INVARIANT, redox_arm_u32(REDOX_ARM_REDUCED_CRUST));
     let sink = ArmId::terminal(REDOX_INVARIANT, redox_arm_u32(REDOX_ARM_ESCAPE));
-    let Some(plan) = depletion_plan(from, sink, magnitude, R_MAX, EPSILON_DEPLETION) else {
+    let Some(plan) = depletion_plan(from, sink, balance, R_MAX, EPSILON_DEPLETION) else {
         return false;
     };
     if !is_movable(plan.amount) {
