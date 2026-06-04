@@ -821,24 +821,22 @@ mod tests {
             .sum()
     }
 
-    /// The QUIESCENT engine set for AC-P1-04: **Life ALONE**, driven through the host `step_with`. The
-    /// three catastrophe-driving engines — Climate (its draw-modulated forcing swing always tips a
-    /// multi-step run; see `climate_always_tips_a_multistep_run`), Geology-deep (LIP/impact), and
-    /// Interior (episodic tectonic flip) — are OMITTED so the world stays genuinely QUIESCENT and
-    /// catastrophe-free across the whole run (`catastrophe_open` / `climate_mode` stay at their quiescent
-    /// genesis baseline). Running Life ALONE is the STRONGEST proof the boom-bust is ENDOGENOUS: with NO
-    /// exogenous forcing whatsoever, the Population oscillation STILL happens — it can ONLY come from
-    /// Life's internal host-pathogen / maturation-lag oscillator (AC-P1-04), never any catastrophe.
+    /// The QUIESCENT engine set for the AC-P1-04 ENDOGENEITY proof: **Life ALONE**, driven through the
+    /// host `step_with`. The three catastrophe-driving engines (Climate, Geology-deep, Interior) are
+    /// OMITTED so the world stays genuinely QUIESCENT and catastrophe-free across the whole run
+    /// (`catastrophe_open` / `climate_mode` stay at their quiescent genesis baseline). Running Life ALONE
+    /// is the STRONGEST proof the boom-bust is ENDOGENOUS: with NO exogenous forcing whatsoever, the
+    /// Population oscillation STILL happens — it can ONLY come from Life's internal host-pathogen /
+    /// maturation-lag oscillator (AC-P1-04), never any catastrophe.
     ///
-    /// TRACKED CROSS-ENGINE / CALIBRATION ITEM (NOT a P1-LIFE blocker, NOT fixable here — Life does not
-    /// own the catastrophe engines): the COMPLEMENTARY full-engine-set quiescent-SPAN demonstration —
-    /// where the FULL set (incl. Climate / Geology-deep / Interior) stays catastrophe-free long enough to
-    /// exhibit the SAME endogenous boom-bust (the AC-P1-01 "coarse==fine on quiescent spans" surface) — is
-    /// currently UNREACHABLE because those three engines tip `catastrophe_open` on EVERY seed under their
-    /// PROVISIONAL (pre-P5) thresholds (proven by the sibling `climate_always_tips_…` test). Achieving a
-    /// genuinely quiescent full-set span is a cross-engine threshold-calibration follow-up (provisional
-    /// constants are frozen at P5, D-006); it is owned by Climate/Geology-deep/Interior + calibration, NOT
-    /// by Life. The Life-ALONE proof below is the correct, honest P1 demonstration of AC-P1-04 endogeneity.
+    /// COMPLEMENTARY full-set quiescent SPAN (resolved by D-022 / P1-QUIESCENCE-TUNE): after the Climate /
+    /// Geology-deep / Interior PROVISIONAL catastrophe thresholds were tuned, the FULL set
+    /// (Star+Interior+Climate+GeoDeep+GeoSurface+Life) now DOES stay catastrophe-free for a long span on a
+    /// meaningful fraction of seeds — see `d022_full_set_quiescent_span_is_reachable_for_a_meaningful_fraction`
+    /// (the AC-P1-01 "coarse==fine on quiescent spans" surface for the harness wave), while catastrophes
+    /// STILL occur on other seeds (`d022_each_catastrophe_class_still_reachable_with_the_full_set`). The
+    /// Life-ALONE proof here remains the correct, honest demonstration of AC-P1-04 ENDOGENEITY (no
+    /// exogenous forcing at all).
     fn quiescent_set() -> EngineSet {
         life_only()
     }
@@ -860,33 +858,152 @@ mod tests {
         (traj, states)
     }
 
+    /// Documented quiescent-span length N for the full-set seed scan (D-022 / AC-P1-01 / AC-P1-04): a
+    /// catastrophe-free span of at least this many consecutive committed macro steps with the FULL set.
+    const QUIESCENT_SPAN_N: u64 = 24;
+    /// The number of seeds the scan sweeps.
+    const SCAN_SEEDS: u64 = 2000;
+
+    /// Run the FULL lower-half set for `steps` macro steps on a quiescent biospheric world with `seed`,
+    /// returning how many consecutive committed steps stayed catastrophe-free before the first tip (the
+    /// quiescent span length; `steps` if it never tipped) and whether it stayed quiescent the whole run.
+    fn full_set_quiescent_span(set: &EngineSet, seed: u64, steps: u64) -> (u64, bool) {
+        let mut ws = quiescent_biosphere(4);
+        let mut span = 0u64;
+        for t in 0..steps {
+            let (next, _evs) =
+                step_with(&ws, &schedule(1), set, run_ctx(seed, t + 1)).expect("full step closes");
+            if next.catastrophe_open {
+                return (span, false);
+            }
+            span += 1;
+            ws = next;
+        }
+        (span, true)
+    }
+
     #[test]
-    fn climate_always_tips_a_multistep_run_justifying_its_omission() {
-        // Justifies why the AC-P1-04 quiescent set OMITS Climate (+ the other catastrophe sources): the
-        // full Climate engine's draw-modulated forcing swing ALWAYS tips `catastrophe_open` within a
-        // multi-step run on this world (across a seed sweep), so a genuinely QUIESCENT, catastrophe-free
-        // multi-step world cannot include it. Running Life ALONE is therefore the correct + strongest
-        // ENDOGENOUS-oscillator demonstration (no exogenous forcing at all). This guards the rationale.
+    fn d022_full_set_quiescent_span_is_reachable_for_a_meaningful_fraction() {
+        // D-022 / P1-QUIESCENCE-TUNE (AC-P1-01 / full-set AC-P1-04): after tuning the PROVISIONAL
+        // catastrophe thresholds (Climate FORCING_SWING / RUNAWAY_TEMP, Interior episodic band,
+        // Geology-deep LIP), a MEANINGFUL FRACTION of seeds now yield a LONG quiescent, catastrophe-free
+        // span over a multi-macro-step run with the FULL Star+Interior+Climate+GeoDeep+GeoSurface+Life
+        // set — so the harness wave can pick a hand seed with a quiescent span. (Before tuning the full
+        // set tipped `catastrophe_open` on EVERY seed within a few steps; the sibling reachability test
+        // proves catastrophes STILL occur.) The exact fraction is PROVISIONAL (D-006; final at P5) — we
+        // assert REACHABILITY, not a calibrated rate.
+        // A documented quiescent HAND-SEED: a full QUIESCENT_SPAN_N-step catastrophe-free span.
+        const QUIESCENT_HAND_SEED: u64 = 0x78dd_e6e5_fd29_f054;
+
         let set = full_set();
-        let any_quiescent_full_run = (0u64..32).any(|s| {
-            let seed = s.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+
+        // (a) The quiescent hand-seed stays catastrophe-free for the whole documented span.
+        let (span, fully_quiescent) =
+            full_set_quiescent_span(&set, QUIESCENT_HAND_SEED, QUIESCENT_SPAN_N);
+        assert!(
+            fully_quiescent && span == QUIESCENT_SPAN_N,
+            "the quiescent hand-seed stays catastrophe-free for the full {QUIESCENT_SPAN_N}-step span \
+             (got span={span})"
+        );
+
+        // (b) A MEANINGFUL FRACTION of seeds keep a full quiescent span over the scan.
+        let quiescent = u64::try_from(
+            (0..SCAN_SEEDS)
+                .filter(|s| {
+                    let seed = s.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                    full_set_quiescent_span(&set, seed, QUIESCENT_SPAN_N).1
+                })
+                .count(),
+        )
+        .unwrap_or(SCAN_SEEDS);
+        // Observed at authoring: 762/2000 (~38 %). We assert a conservative floor (>= 10 %) so the
+        // PROVISIONAL constants can drift at P5 without making the quiescent regime unreachable, while
+        // still failing loudly if a future change re-floods catastrophes onto every seed.
+        assert!(
+            quiescent * 10 >= SCAN_SEEDS,
+            "a meaningful fraction of seeds keep a full quiescent span (got {quiescent}/{SCAN_SEEDS})"
+        );
+    }
+
+    #[test]
+    fn d022_each_catastrophe_class_still_reachable_with_the_full_set() {
+        // D-022 / AC-P1-03 (range-smoke stays satisfiable): catastrophes STILL occur on OTHER seeds with
+        // the FULL set — the tuning made them RARER, not removed. We demonstrate each class is reachable
+        // on a hand-picked seed within a multi-step full-set run:
+        //   - Snowball, tectonic-Episodic, and LIP on the STANDARD quiescent world (their cold/tectonic/
+        //     impact tails are reachable there);
+        //   - Runaway on a GREENHOUSE-RICH world (CO2 + atmospheric volatile loaded ⇒ a high operating
+        //     temperature ⇒ the hot tail of the (now smaller) forcing swing reaches RUNAWAY_TEMP). The
+        //     Star caps insolation on the full set, so the standard world's operating temperature sits
+        //     well below RUNAWAY_TEMP; a greenhouse-rich world is the genuine, draw-gated runaway regime.
+        use ages_world::{ClimateMode, TectonicMode};
+
+        // Snowball / Episodic / LIP hand-seeds on the standard quiescent world.
+        const SNOWBALL_HAND_SEED: u64 = 0x2e2a_c13e_f8e8_d8d2;
+        const EPISODIC_HAND_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
+        const LIP_HAND_SEED: u64 = 0x0;
+
+        let set = full_set();
+        let reaches = |seed: u64, which: u8| -> bool {
             let mut ws = quiescent_biosphere(4);
-            let mut quiescent = true;
-            for t in 0..24u64 {
-                let (next, _e) = step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1))
-                    .expect("full step closes");
-                if next.catastrophe_open {
-                    quiescent = false;
-                    break;
+            for t in 0..QUIESCENT_SPAN_N {
+                let (next, evs) =
+                    step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1)).expect("step closes");
+                let hit = match which {
+                    0 => next.climate_mode == ClimateMode::Snowball,
+                    1 => next.tectonic_mode == TectonicMode::Episodic && next.catastrophe_open,
+                    _ => evs.iter().any(|e| {
+                        matches!(e, Event::Beat(b) if (0x7D00..0x7D10).contains(&b.archetype_label))
+                    }),
+                };
+                if hit {
+                    return true;
                 }
                 ws = next;
             }
-            quiescent
+            false
+        };
+        assert!(
+            reaches(SNOWBALL_HAND_SEED, 0),
+            "snowball reachable with the full set"
+        );
+        assert!(
+            reaches(EPISODIC_HAND_SEED, 1),
+            "tectonic-episodic reachable with the full set"
+        );
+        assert!(reaches(LIP_HAND_SEED, 2), "LIP reachable with the full set");
+
+        // Runaway on a greenhouse-rich full-set world. We sweep a few seeds; at least one tips to Runaway.
+        let runaway_reached = (0u64..32).any(|s| {
+            let seed = s.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut ws = quiescent_biosphere(4);
+            ws.with_reservoirs(|_n, arms| {
+                let _ = arms.transfer_arm(
+                    Invariant::Carbon,
+                    ages_world::CARBON_ARM_CRUST,
+                    ages_world::CARBON_ARM_ATM_CO2,
+                    50.0,
+                );
+                let _ = arms.transfer_arm(
+                    ages_world::CLIMATE_VOLATILE_INVARIANT,
+                    ages_world::VOLATILE_ARM_ESCAPE,
+                    ages_world::VOLATILE_ARM_ATMOSPHERE,
+                    50.0,
+                );
+            });
+            for t in 0..QUIESCENT_SPAN_N {
+                let (next, _e) =
+                    step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1)).expect("step closes");
+                if next.climate_mode == ClimateMode::Runaway {
+                    return true;
+                }
+                ws = next;
+            }
+            false
         });
         assert!(
-            !any_quiescent_full_run,
-            "the full set (with Climate) tips a catastrophe on every seed — so AC-P1-04 omits Climate \
-             to demonstrate the ENDOGENOUS boom-bust on a genuinely quiescent world"
+            runaway_reached,
+            "runaway reachable with the full set on a greenhouse-rich world (AC-P1-03)"
         );
     }
 

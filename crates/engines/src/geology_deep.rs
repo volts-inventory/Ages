@@ -97,10 +97,21 @@ const GEODEEP_OUTGAS: u16 = 1;
 /// above this fires a catastrophe Beat (a rare, stiff resurfacing/impact event). PROVISIONAL band edge
 /// (chosen so the event is REACHABLE on a seed sweep pre-calibration, yet rare per firing). A mobile /
 /// episodic interior is MORE prone (lower effective threshold) — tectonic vigor biases it.
-const LIP_THRESHOLD: f64 = 0.85;
+///
+/// TUNED UP for quiescent-span reachability (D-022 / P1-QUIESCENCE-TUNE). The old `0.85` (≈15 % per
+/// firing on a stagnant interior, ≈30 % on an active one) made the LIP catastrophe fire on almost every
+/// seed within a few macro steps, contributing — alongside the Climate and Interior sources — to
+/// EVERY-seed tipping and thus no reachable quiescent span (blocking AC-P1-01 / full-set AC-P1-04).
+/// Raised to `0.993` (≈0.7 % per firing on a stagnant interior) so the LIP stays a draw-gated,
+/// deterministic, REACHABLE catastrophe (AC-P1-03 — a seed sweep still fires it) but rare enough that a
+/// meaningful fraction of seeds keep a long quiescent span. PROVISIONAL (D-006; final at P5).
+const LIP_THRESHOLD: f64 = 0.993;
 /// The downward bias a tectonically-active (Mobile / Episodic) interior applies to the LIP threshold
-/// (an active mantle outgasses / resurfaces more — LIPs are more likely). Bounded; rational. PROVISIONAL.
-const LIP_TECTONIC_BIAS: f64 = 0.15;
+/// (an active mantle outgasses / resurfaces more — LIPs are more likely). Bounded; rational. Lowered
+/// from `0.15` to `0.005` alongside the higher `LIP_THRESHOLD` (D-022) so even an active interior keeps
+/// the per-firing LIP probability low (≈1.2 %) while preserving the directional ordering (active >
+/// stagnant). PROVISIONAL.
+const LIP_TECTONIC_BIAS: f64 = 0.005;
 
 /// The fraction of the (bounded) mantle-volatile signal the deep-outgassing draw modulates into the
 /// owned `deep_volatile_inventory` shaping. A small bounded share — the inventory is a DIAGNOSTIC
