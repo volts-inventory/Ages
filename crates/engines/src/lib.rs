@@ -20,6 +20,7 @@ mod climate;
 mod geology_deep;
 mod geology_surface;
 mod interior;
+mod life;
 mod placeholder;
 mod star;
 
@@ -31,5 +32,6 @@ pub use geology_surface::{
     engine_set as geology_surface_engine_set, full_geology_surface_set, GeologySurfaceEngine,
 };
 pub use interior::{engine_set as interior_engine_set, star_interior_set, InteriorEngine};
+pub use life::{engine_set as life_engine_set, full_life_set, LifeEngine};
 pub use placeholder::{engine_set, PlaceholderEngine};
 pub use star::{engine_set as star_engine_set, StarEngine};

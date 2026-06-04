@@ -67,6 +67,21 @@ pub struct LineageSlot {
     pub traits: TraitVec<N_BINS>,
     /// Trophic level (PROVISIONAL placeholder encoding).
     pub trophic: u8,
+    /// Per-slot **pathogen load** — the "predator" state of the endogenous host-pathogen oscillator
+    /// the Life engine integrates (D-020, AC-P1-04). NON-conserved demographic state (a `f64` order
+    /// parameter, NOT a conserved reservoir — quantity moves only via `transfer_population`). The
+    /// pathogen grows when the host population is abundant and decays otherwise; its load drives the
+    /// per-step mortality up, so a boom (high population) breeds a pathogen wave that forces a bust,
+    /// after which the pathogen starves and the population recovers — a NON-MONOTONIC trajectory on a
+    /// catastrophe-free world. Genesis default `0.0`; the Life engine writes it (Wave 3). PROVISIONAL.
+    pub pathogen: f64,
+    /// Per-slot **maturation backlog** — the lagged-recruitment state of the oscillator (the
+    /// maturation-LAG half of the host-pathogen / maturation-lag coupling, AC-P1-04). Reproduction in
+    /// a step does not recruit to the standing cohort instantly; it accumulates here and matures in
+    /// with a one-firing delay, so the feedback is DELAYED (a delayed-feedback oscillator overshoots
+    /// and rings rather than monotonically saturating). NON-conserved demographic state. Genesis
+    /// default `0.0`; the Life engine writes it (Wave 3). PROVISIONAL.
+    pub maturation_backlog: f64,
 }
 
 /// A slot in the hard-capped notable-figures cast (ARCHITECTURE §3.2 / §6).
@@ -237,6 +252,24 @@ pub struct WorldState {
     /// mineral content (a projection of the committed Redox oxidized-mineral arm + sediment). A
     /// NON-conserved diagnostic scalar. Genesis default `0.0`; written Wave 2. Rational-only.
     pub mineral_stocks: Vec<f64>,
+    /// Per-cell **gross primary productivity** driver (Life engine, P1; ARCHITECTURE §4.2 / D-020
+    /// owned `SoA` field). A bounded qualitative scalar in `[0, 1]` — the committed photosynthetic /
+    /// chemosynthetic productivity Life derives from `surface_temp` + `radiation_dose` + Phosphorus
+    /// nutrient availability; it sets the cohort's carrying capacity (the reproduction source). A
+    /// NON-conserved DRIVER scalar (Geology-surface MAY read it as the biological forcing for its own
+    /// Carbon/Redox/Phosphorus moves — the one-sub-step operator-split coupling lag, D-020; Life does
+    /// NOT move those fluxes). Genesis default `0.0`; the Life engine writes it (Wave 3). Rational-only
+    /// (no transcendental — NF-1).
+    pub gpp: Vec<f64>,
+    /// Per-cell **mortality** field (Life engine, P1; ARCHITECTURE §4.2 / D-020 owned `SoA` field —
+    /// THE ONE mortality field, the sole death owner, SPEC §3.5 / AC-P3-01). A bounded qualitative
+    /// scalar `>= 0` — the committed integrated death magnitude the Life engine realized this step
+    /// across the cell's lineage slots (baseline senescence + the endogenous pathogen-driven wave).
+    /// A NON-conserved DIAGNOSTIC scalar (the actual conserved death move is a paired
+    /// `transfer_population` into a death-sink slot; this records the realized magnitude for render /
+    /// the admissibility-relevant mortality `Flux`, AC-P1-02b). Genesis default `0.0`; the Life engine
+    /// writes it (Wave 3). Rational-only (no transcendental — NF-1).
+    pub mortality: Vec<f64>,
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
@@ -422,6 +455,10 @@ impl WorldState {
         let lineage_proto = LineageSlot {
             traits: TraitVec::zeroed(),
             trophic: 0,
+            // Life-owned NON-conserved demographic oscillator state (Wave 3), genesis-defaulted to
+            // 0.0 so the accepted byte-identity tests stay unchanged; the Life engine writes them.
+            pathogen: 0.0,
+            maturation_backlog: 0.0,
         };
         let knowledge_len = n_cells.saturating_mul(n_civ);
         Self {
@@ -461,6 +498,11 @@ impl WorldState {
             continental_area: vec![0.0; n_cells],
             sediment: vec![0.0; n_cells],
             mineral_stocks: vec![0.0; n_cells],
+            // Life-owned NON-conserved driver/diagnostic SoA fields (Wave 3), genesis-defaulted to
+            // 0.0 so the accepted byte-identity tests stay unchanged; the Life engine writes them
+            // from the committed surface_temp / radiation_dose / Phosphorus + the cohort oscillator.
+            gpp: vec![0.0; n_cells],
+            mortality: vec![0.0; n_cells],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -944,6 +986,24 @@ impl WorldState {
             (hi, lo)
         };
         transfer(debit, credit, amount).map_err(PopTransferError::Conserve)
+    }
+
+    /// GENESIS-seed the lineage population cell `(cell, slot)` to `value` — the world-init baseline that
+    /// becomes the conservation BASELINE (the "before" of the first per-transition closure check). This
+    /// is a LEGITIMATE genesis constructor (D-010), NOT a mid-run off-book mutation: it builds the t=0
+    /// reservoir values (like [`ages_conserve::Stock::genesis`] does for the arm arrays), so the
+    /// biosphere is non-empty at genesis (abiogenesis seeds the reproduction reservoir / initial cohort).
+    /// It OVERWRITES the slot's genesis stock (it does NOT pair a transfer — there is no "before" to
+    /// conserve against at genesis). Returns `false` (a total no-op) for an out-of-range `cell`/`slot`
+    /// (NF-7); the only mid-RUN write route remains the paired [`WorldState::transfer_population`].
+    ///
+    /// Intended for world-init / abiogenesis genesis seeding and tests; it is the per-(cell, slot)
+    /// analogue of the arm arrays' genesis-zero seed in [`WorldState::with_dims`].
+    pub fn seed_lineage_population(&mut self, cell: usize, slot: usize, value: f64) -> bool {
+        match self.lineage_population.get_mut(cell) {
+            Some(arena) => arena.set(slot, Stock::genesis(value)),
+            None => false,
+        }
     }
 }
 
