@@ -241,21 +241,50 @@ pub enum Actuation {
     /// append-only for the P5 hand-off, NOT solver-actuatable (changing it requires recompiling the
     /// engine). The solver MUST skip these when searching the live lattice.
     SourceConst,
+    /// A LIVE lever of a crude-stub MODEL (P15-STUBS), NOT a `ConstantsTable` field. It indexes into
+    /// the solver's stub-parameter vector (parallel to [`Actuation::LiveTableField`]): the value at
+    /// `stub_params[index]` is the current `k_*` lever fed to the stub's deciding-scalar reader via
+    /// [`ScalarInput::stub_params`]. Solver-actuatable (so [`Actuation::is_live`] is true) but
+    /// distinct from a table field — a stub lever is a parameter of an abstract stand-in model
+    /// (D-001), not a genuine constants slot. The solver sweeps it like any other live DoF, but
+    /// realizes a candidate by writing `stub_params[index]` rather than by perturbing the table.
+    LiveStubParam {
+        /// Index into the solver's stub-parameter vector (`0..stub_param_count()`).
+        index: usize,
+    },
 }
 
 impl Actuation {
-    /// True iff this DoF is a genuine, solver-actuatable `ConstantsTable` lever.
+    /// True iff this DoF is solver-actuatable on the live lattice — either a genuine `ConstantsTable`
+    /// lever ([`Actuation::LiveTableField`]) OR a crude-stub model parameter
+    /// ([`Actuation::LiveStubParam`], P15-STUBS). Both are swept by the solver; they differ only in
+    /// how a candidate value is REALIZED (perturb the table vs. write `stub_params[index]`).
     #[must_use]
     pub fn is_live(self) -> bool {
-        matches!(self, Actuation::LiveTableField(_))
+        matches!(
+            self,
+            Actuation::LiveTableField(_) | Actuation::LiveStubParam { .. }
+        )
     }
 
-    /// The backing [`TableField`] selector if this is a live lever, else `None`.
+    /// The backing [`TableField`] selector if this is a live TABLE lever, else `None`. A
+    /// [`Actuation::LiveStubParam`] is live but has NO table field (it actuates a stub-param slot,
+    /// not a constants slot) → `None`; use [`Actuation::stub_param_index`] for it.
     #[must_use]
     pub fn table_field(self) -> Option<TableField> {
         match self {
             Actuation::LiveTableField(f) => Some(f),
-            Actuation::SourceConst => None,
+            Actuation::SourceConst | Actuation::LiveStubParam { .. } => None,
+        }
+    }
+
+    /// The stub-parameter vector index if this is a [`Actuation::LiveStubParam`] lever, else `None`.
+    /// The solver writes its candidate into `stub_params[index]` to realize this DoF.
+    #[must_use]
+    pub fn stub_param_index(self) -> Option<usize> {
+        match self {
+            Actuation::LiveStubParam { index } => Some(index),
+            Actuation::LiveTableField(_) | Actuation::SourceConst => None,
         }
     }
 }
@@ -442,6 +471,12 @@ pub struct ScalarInput<'a> {
     /// off [`WorldState`], NOT this trace — the trace is the windowed channel, the scalar is the
     /// point-in-time committed value.
     pub activity_trace: &'a [f64],
+    /// The solver's current stub-parameter vector (the `k_*` levers of the crude P15-STUBS models,
+    /// indexed by [`Actuation::LiveStubParam`]). Empty by default ([`ScalarInput::from_state`]); the
+    /// solver fills it when sweeping a stub lever. A stub reader reads its lever via
+    /// `stub_params.get(index)` and falls back to its documented default when the slot is absent, so
+    /// every reader stays total (NF-7). Existing (non-stub) readers ignore this field — additive.
+    pub stub_params: &'a [f64],
 }
 
 impl<'a> ScalarInput<'a> {
@@ -453,6 +488,7 @@ impl<'a> ScalarInput<'a> {
             state,
             population_trace: &[],
             activity_trace: &[],
+            stub_params: &[],
         }
     }
 }
@@ -516,10 +552,39 @@ pub enum ScalarSource {
     /// driver-supplied `population_trace` (AC-P1-04 non-monotonicity). Returns `0.0` (no oscillation
     /// observed) when the trace is empty / shorter than two samples.
     BoomBustAmplitude,
-    /// Quiescent-span reachability: `1.0` if at least one window sample had NO catastrophe open
-    /// (`activity_trace` present and some entry is `0.0`), else `0.0`. With an empty trace, falls back
-    /// to `1.0 - CatastropheRate` on the committed state (a single-sample quiescence indicator).
+    /// Quiescent-span reachability: `1.0` if the MINIMUM committed `activity` over the
+    /// `activity_trace` window sits within the small quiescent band (`<= QUIESCENT_ACTIVITY_MAX`,
+    /// provisional `0.1`) — a quiescent (catastrophe-free, near-linear) span was reachable — else
+    /// `0.0`. Reads the trace's MIN (not a `<= 0` sample) because committed `activity` is
+    /// monotonically non-decreasing and sampled post-step, so `0` is never in the trace (MINOR-1 /
+    /// D-028). With an empty trace, falls back to `1.0 - CatastropheRate` on the committed state.
     QuiescentSpan,
+    // --- Crude P2/P3 + abstract late-gate STUB readers (P15-STUBS) -------------------------------
+    // Each dispatches to a pure stub-MODEL free function in `crate::stubs` (the sigmoid / cluster-count
+    // MATH lives there; the data-model enum stays here where `ScalarSource` lives). Each is an ABSTRACT
+    // parametric scalar stand-in — NOT a real engine (D-001). They read a reduced-grid aggregate from
+    // the committed state × their own `k_*` lever (`input.stub_params[index]`).
+    /// STUB (crude P2 mind-type reachability, AC-P2 family): `P(mind) = sigmoid(k_mind ·
+    /// activity_integral)`. Dispatches to [`crate::stubs::mind_reachability`]. NOT a real
+    /// civilization engine (D-001).
+    MindReachability,
+    /// STUB (crude P2 science-discovery gate, AC-P2 family): `P(discovery) = sigmoid(k_sci ·
+    /// biosphere_complexity)`. Dispatches to [`crate::stubs::science_discovery`]. NOT a real
+    /// observation/knowledge engine (D-001).
+    ScienceDiscovery,
+    /// STUB (abstract intelligence-rarity floor, crude AC-P5-02): a rarity scalar `k_intel ·
+    /// biosphere_complexity` that must clear a "≥ once per N" floor. Dispatches to
+    /// [`crate::stubs::intelligence_rarity`]. NOT a real rarity census (D-001).
+    IntelligenceRarity,
+    /// STUB (abstract road-incomparability antichain cluster-count, crude AC-P3-04 / AC-P5-03): an
+    /// abstract cluster-count scalar growing with `k_road · activity_integral`. Dispatches to
+    /// [`crate::stubs::road_antichain_clusters`]. NOT a real foundation-antichain engine (D-001).
+    RoadAntichainClusters,
+    /// STUB (abstract per-path-parity straddle, crude AC-P5-04): a signed scalar
+    /// `k_straddle · (activity_integral − biosphere_complexity)` that must STRADDLE a gate (a
+    /// two-sided band centered on the gate). Dispatches to [`crate::stubs::per_path_parity_straddle`].
+    /// NOT a real per-path parity engine (D-001).
+    PerPathParityStraddle,
 }
 
 impl ScalarSource {
@@ -547,6 +612,12 @@ impl ScalarSource {
             ScalarSource::MinLineagePopulation => min_lineage_population(st),
             ScalarSource::BoomBustAmplitude => trace_amplitude(input.population_trace),
             ScalarSource::QuiescentSpan => quiescent_span(input),
+            // Crude P15-STUBS readers — the sigmoid / cluster-count MATH lives in `crate::stubs`.
+            ScalarSource::MindReachability => crate::stubs::mind_reachability(input),
+            ScalarSource::ScienceDiscovery => crate::stubs::science_discovery(input),
+            ScalarSource::IntelligenceRarity => crate::stubs::intelligence_rarity(input),
+            ScalarSource::RoadAntichainClusters => crate::stubs::road_antichain_clusters(input),
+            ScalarSource::PerPathParityStraddle => crate::stubs::per_path_parity_straddle(input),
         }
     }
 
@@ -656,20 +727,39 @@ fn trace_amplitude(trace: &[f64]) -> f64 {
     }
 }
 
+/// The quiescent-activity band: the committed dynamical-`activity` scalar is considered "quiescent"
+/// (a catastrophe-free, near-linear span) when it sits at-or-below this small band edge (PROVISIONAL,
+/// D-006 — grades band MEMBERSHIP, not a calibrated number; tightened at P5).
+///
+/// Why a BAND, not `<= 0` (MINOR-1 / D-028 item 2(c)): the committed `activity` axis is
+/// MONOTONICALLY non-decreasing within a run and is sampled by the driver AFTER each committed step,
+/// so the genesis-0 value is never in the trace and a world that tips even slightly at tick 0 is
+/// permanently above 0 — the `<= 0` predicate would make a quiescent window structurally
+/// unsatisfiable on any tip-at-tick-0 seed. A small band (`<= 0.1`) instead asks "did the MINIMUM
+/// activity over the window stay below the quiescent band" — robust on the monotone axis and the
+/// production "the world spends an early span quiescent before it ramps" reality.
+const QUIESCENT_ACTIVITY_MAX: f64 = 0.1;
+
 /// Quiescent-span reachability indicator. If the driver supplied an `activity_trace`, returns `1.0`
-/// when ANY sampled step had zero activity (a quiescent window was reachable); otherwise falls back to
-/// the single-sample committed quiescence `1 - catastrophe_rate`. Total (NF-7).
+/// when the MINIMUM activity over the trace sits BELOW the quiescent band ([`QUIESCENT_ACTIVITY_MAX`])
+/// — i.e. the window contained a quiescent (catastrophe-free, near-linear) span — else `0.0`. With an
+/// empty trace, falls back to the single-sample committed quiescence `1 - catastrophe_rate`. Total
+/// (NF-7), order-invariant (the min is permutation-independent), and panic-free.
 fn quiescent_span(input: &ScalarInput) -> f64 {
     if input.activity_trace.is_empty() {
         return 1.0 - indicator(input.state.catastrophe_open);
     }
-    let any_quiet = input
-        .activity_trace
-        .iter()
-        // A sample is "quiescent" iff its activity is at/below zero (no transient). `<=` avoids a
-        // float `==` (clippy::float_cmp) while accepting the exact-zero baseline.
-        .any(|&a| a <= 0.0);
-    indicator(any_quiet)
+    // The MINIMUM activity over the window. A non-finite sample (NaN) does not lower the min (the
+    // `<` comparison is false), so it can neither spuriously mark the window quiescent nor panic.
+    let mut min_activity = f64::INFINITY;
+    for &a in input.activity_trace {
+        if a < min_activity {
+            min_activity = a;
+        }
+    }
+    // Quiescent iff the trace's minimum activity is within the small quiescent band. A trace of all
+    // non-finite samples leaves `min_activity == +∞`, which is NOT `<= MAX` ⇒ correctly non-quiescent.
+    indicator(min_activity <= QUIESCENT_ACTIVITY_MAX)
 }
 
 /// A single feasibility constraint: a deciding scalar that must land inside its band.
@@ -765,6 +855,7 @@ impl Ledger {
             let kind = match d.actuation {
                 Actuation::LiveTableField(f) => format!("LIVE {f:?}"),
                 Actuation::SourceConst => "source-const".to_string(),
+                Actuation::LiveStubParam { index } => format!("LIVE-STUB stub_params[{index}]"),
             };
             let owner = format!("{:?}", d.owner);
             let _ = writeln!(
@@ -1561,6 +1652,7 @@ mod tests {
             state: &st,
             population_trace: &trace,
             activity_trace: &[],
+            stub_params: &[],
         };
         // amplitude = max - min = 8 - 1 = 7.
         assert_eq!(ScalarSource::BoomBustAmplitude.evaluate(&input), 7.0);
@@ -1570,25 +1662,54 @@ mod tests {
     }
 
     #[test]
-    fn quiescent_span_uses_trace_then_falls_back() {
+    fn quiescent_span_uses_min_activity_band_then_falls_back() {
         let st = WorldState::with_dims(2, 0);
-        // With a trace containing a zero-activity sample → reachable.
-        let trace = [0.7_f64, 0.0, 0.3];
+        // The window's MINIMUM activity sits within the quiescent band (a sample below 0.1, even
+        // though the world later ramps up) ⇒ a quiescent span was reachable.
+        let trace = [0.7_f64, 0.05, 0.3];
         let input = ScalarInput {
             state: &st,
             population_trace: &[],
             activity_trace: &trace,
+            stub_params: &[],
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input), 1.0);
-        // With a trace that is never quiescent → 0.
+
+        // A monotone-non-decreasing trace whose MIN is exactly the band edge is still quiescent
+        // (`<=`) — the key robustness fix: `0.1` (the band edge), never `0.0`, can mark quiescence.
+        let edge = [QUIESCENT_ACTIVITY_MAX, 0.4, 1.0];
+        let input_edge = ScalarInput {
+            state: &st,
+            population_trace: &[],
+            activity_trace: &edge,
+            stub_params: &[],
+        };
+        assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_edge), 1.0);
+
+        // A trace that tipped at tick 0 and stayed above the band (the OLD `<= 0` reader would have
+        // declared this PERMANENTLY non-quiescent even at activity 0.5; the band agrees here that it
+        // is non-quiescent, but the EDGE case above proves the band — not `0` — is what matters).
         let busy = [0.7_f64, 0.5, 0.3];
         let input_busy = ScalarInput {
             state: &st,
             population_trace: &[],
             activity_trace: &busy,
+            stub_params: &[],
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_busy), 0.0);
-        // Empty trace → single-sample fallback (genesis is quiescent ⇒ 1.0).
+
+        // A non-finite sample neither lowers the min nor panics (total — NF-7): min over {NaN, 0.5}
+        // is 0.5 (> band) ⇒ non-quiescent.
+        let with_nan = [f64::NAN, 0.5_f64];
+        let input_nan = ScalarInput {
+            state: &st,
+            population_trace: &[],
+            activity_trace: &with_nan,
+            stub_params: &[],
+        };
+        assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_nan), 0.0);
+
+        // Empty trace → single-sample fallback (genesis is catastrophe-free ⇒ 1.0).
         let input_fallback = ScalarInput::from_state(&st);
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_fallback), 1.0);
     }

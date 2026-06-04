@@ -877,3 +877,49 @@ deny ok · coverage 99.73% line / 100% fn on ledger.rs. Then two fresh model cri
   no regression, crate stays forbid(unsafe)+no-unwrap/panic, NF-1 determinism intact.
 - **Wave B P15-LEDGER-CORE: CLEAN ROUND — accepted.** (Round 1 had 1 MAJOR + 5 MINOR + 3 NIT across two fresh
   critics; fixer resolved all, greenhouse-`r` deferred per D-027; round 2 fresh critic CLEAN.)
+
+## M3 / Wave C — P15-STUBS ∥ P15-DRIVER (round 1, two fresh critics)
+Objective gates (orchestrator-verified): build · clippy --all-targets -D warnings · fmt · 576 workspace tests/0 ·
+deny ok · coverage driver 99.25% / ledger 99.54% / stubs 99.67% line. ledger.rs edits confirmed ADDITIVE
+(is_live/table_field extended for LiveStubParam; 71-DoF seed + 18 constraints untouched). Cargo.toml = dev-dep
+testonly only (AC-P0-06 intact). No stray probe files.
+### EX-CAL critic (STUBS + additive ledger) — FINDINGS 6 (0 BLOCKER, 0 MAJOR, 4 MINOR, 2 NIT)
+- Stubs honest (D-001 labelled), additive-only, total, Copy-enum, non-vacuous levers; contract clean.
+- [MINOR-1] Under genesis-zero biosphere, science+intel stub levers are VACUOUS (scalar pinned at band edge,
+  no k_* recourse) and straddle is one-sided → a NON-VACUOUS AC-P15-01 demo REQUIRES a testonly-seeded biosphere.
+  Region still non-empty (on-edge feasible, NOT EmptyRegion). → HARNESS must seed biosphere.
+- [MINOR-3] nothing concatenates stub_dofs/constraints into a full Ledger yet → SOLVER owns building the full
+  vector (p1_seed ⧺ stubs). [MINOR-4] LiveStubParam DoF is is_live()==true but table_field()==None → SOLVER
+  realization MUST branch on actuation (LiveTableField→perturb; LiveStubParam→write stub_params[index]).
+- [MINOR-2] science/intel on-edge knife-edge at genesis-zero → harness assert margin only under seeded biosphere.
+  [NIT-1/2] activity trace intentionally unused by stubs (doc); straddle two-sidedness needs biosphere>activity.
+### EX-SCHED critic (DRIVER) — FINDINGS 6 (1 MAJOR, 2 MINOR, 3 NIT)
+- Driver CODE correct/deterministic/total/honest; L30 verified TRUE (engines hardcode consts; table reaches the
+  run ONLY via Schedule: plan_step reads n_sub[epoch] + step_floor, nothing else).
+- [MAJOR-1] As wired, ZERO of the 8 substrate LiveDofs move run_reduced: 7 are read by nothing (engines hardcode);
+  step_floor never binds (empty-flux genesis); and the ONE live lever is n_sub at the RUN epoch (index 1,
+  BiosphericQuiescent) while the seed exposes NSub(4) — a DIFFERENT index. The responsiveness test passes only
+  by perturbing NSub(1), not in p1_seed_dofs(). → solver sweeping the seed sees a BIT-FLAT outcome; AC-P15-01
+  not demonstrable until the live n_sub index aligns with the swept DoF AND a biosphere is seeded.
+- [MINOR-1] QuiescentSpan reader (1.0 iff some activity sample <=0) is fragile on a MONOTONE-non-decreasing,
+  post-step-sampled activity axis (genesis 0 never sampled) → reachability may be structurally unsatisfiable on
+  tip-at-tick-0 seeds. → adjust to "quiescent = below a small band" and/or sample genesis.
+- [MINOR-2] run_reduced has NO injection point (always builds from from_header) → harness can't seed a biosphere
+  "for free"; add a pre-seeded-WorldState entry point (harness seeds via testonly dev-dep, library stays clean).
+- [NIT-1] step_floor docs overstate liveness; [NIT-2] 48-tick "enough" contingent on non-degenerate biosphere;
+  [NIT-3] a finite-arms test touches ages-conserve (harmless).
+### Resolution: D-028 (actuation strategy) + a fresh driver-fix wave; stub-side MINORs fold into SOLVER/HARNESS briefs.
+
+### Round 2 (fresh critic, empty context — verifying the D-028 driver fix)
+- **VERDICT: effectively CLEAN — 1 MINOR (doc-only), no BLOCKER/MAJOR.** MAJOR-1 GENUINELY resolved &
+  non-tautological: driver re-classifies each tick via the real `ages_schedule::classify` (CLI path,
+  deterministic); a seeded biosphere reliably visits CatastropheActive(4) so the seed's `NSub(4)` DoF is
+  live; the proving test perturbs the ACTUAL p1_seed n_sub DoF via TableField::perturbed and compares two
+  distinct outcomes (39/40 seeds respond — robust, not seed-fragile). Injection point + AC-P0-06 firewall
+  (testonly==0) confirmed; live-slot boom-bust honest (conserved PopulationArmSum unchanged); QuiescentSpan
+  min-band semantics correct/total; NIT docs corrected. No regression (71-DoF seed + 18 constraints untouched).
+- [MINOR — FIXED inline] driver.rs:574 + L31 claimed "genesis-zero is inert / no n_sub lever moves it" —
+  empirically FALSE (abiotic trajectory responds on 35/40 genesis-zero seeds; only population_trace is flat).
+  Softened the doc + corrected L31. Re-verified: fmt/clippy clean, 62 crate tests pass.
+- **Wave C (P15-STUBS ∥ P15-DRIVER): CLEAN ROUND — accepted.** (Round 1: EX-CAL 0BLK/0MAJ/4MIN/2NIT on stubs
+  [forward-to-brief], EX-SCHED 1 MAJOR + 2 MIN + 3 NIT on driver; D-028 actuation strategy; fix wave; round-2 CLEAN.)

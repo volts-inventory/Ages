@@ -30,8 +30,19 @@
   (data model + 71-DoF seed + 18 constraints; round 1: 1 MAJOR + 5 MINOR + 3 NIT across 2 fresh critics,
   fixer resolved all incl. +Phosphorus +Population arm-balance, greenhouse-`r` deferred D-027; round 2 CLEAN;
   coverage 99.76% on ledger.rs, 551 tests). M3 tasks done 2/6.
-- **Exit status:** M3 Wave B done (clean round). **NEXT-ACTION:** dispatch Wave C = `P15-STUBS` ∥ `P15-DRIVER`
-  IN PARALLEL (disjoint files stubs.rs / driver.rs; both consume the now-frozen accepted ledger.rs). NOTE: STUBS
-  may make an ADDITIVE extension to `Actuation` in ledger.rs for stub k_* levers (a ConstantsTable field can't
-  represent a stub param) — permitted, DRIVER doesn't touch ledger.rs so no collision. Then `P15-SOLVER`, then
+- **Wave C `P15-STUBS ∥ P15-DRIVER` = DONE** (parallel; round 1: EX-SCHED MAJOR-1 → D-028 actuation strategy
+  [only run-epoch n_sub + stub k_* actuatable; engines hardcode consts]; driver-fix wave + round-2 CLEAN). M3
+  tasks done **4/6**. 580 tests, coverage 99.5%+.
+- **SPEED POLICY (user request, 2026-06-04):** faster-without-losing-coverage — (1) per-wave tests = changed
+  crate(s) only, FULL workspace suite at milestone boundary; (2) ONE round of parallel fresh critics per wave,
+  inline-resolve MINOR/NIT + re-run objective gates = CLEAN, fresh re-review round ONLY on a round-1 BLOCKER/MAJOR;
+  (3) critic count scaled to risk (2 for logic/contract, 1 for scaffold/doc); (4) one in_progress commit per WAVE
+  not per task; (5) trust in-turn gate results, don't re-run a just-green gate. Fresh-eyes + objective gates +
+  milestone mutation/audit UNCHANGED.
+- **Exit status:** M3 Wave C done (clean round), pushed. **NEXT-ACTION:** dispatch Wave D = `P15-SOLVER`
+  (build full constraint vector p1_seed⧺stubs=23; realize candidates by BRANCHING on actuation
+  [LiveTableField→perturb table; LiveStubParam→write stub_params]; deterministic coordinate-descent over the
+  ACTIVE lever set {run-epoch n_sub + 5 stub k_*}; `Verdict::{Feasible|DidNotConverge|EmptyRegion}`; AC-P15-01/02)
+  — then `P15-HARNESS` (seed biosphere via testonly dev-dep; AC-P15-01 Feasible-with-margin + AC-P15-02 synthetic
+  empty/non-converge), then M3 milestone gates (mutation + smoke + audit) + LEARNINGS dedup + PR/merge. Then
   `P15-HARNESS`, then M3 milestone-completion (mutation/smoke/audit) + PR+merge.

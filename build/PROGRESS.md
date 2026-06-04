@@ -52,3 +52,15 @@
   Population added; greenhouse-`r` deferred D-027). Fixer resolved all; round-2 fresh critic CLEAN. Gates:
   build/clippy --all-targets -D pedantic/fmt/deny green, 551 workspace tests, coverage 99.76% line on ledger.rs.
   L27/L28 codified. Next: Wave C = P15-STUBS ∥ P15-DRIVER (disjoint files, both consume the accepted ledger).
+
+- **Wave C — P15-STUBS ∥ P15-DRIVER done (parallel).** STUBS: 5 crude labelled P2/P3 stub stand-ins
+  (mind/science/intel/road/straddle), each a `k_*` LiveStubParam lever + own band (additive ledger hooks:
+  Actuation::LiveStubParam, ScalarInput.stub_params, 5 ScalarSource variants). DRIVER: deterministic reduced-grid
+  full_life_set runner (run_reduced / run_reduced_from_state, REDUCED_N_CELLS=8, 48 ticks, per-tick epoch
+  re-classification). Two fresh critics (round 1): EX-CAL CLEAN on stubs (4 MIN/2 NIT forward to SOLVER/HARNESS
+  briefs); EX-SCHED found MAJOR-1 — the P1 engines hardcode consts so only run-epoch n_sub + stub k_* are
+  actuatable (D-028 actuation strategy). Driver-fix wave: per-tick re-classification aligns the live NSub(4)
+  lever, pre-seeded-WorldState injection (harness seeds biosphere via testonly dev-dep, AC-P0-06 firewall intact),
+  QuiescentSpan→min-band, doc fixes. Round-2 critic CLEAN (1 doc MINOR fixed inline). Gates: build/clippy
+  --all-targets/fmt/deny green, 580 workspace tests, coverage driver 99.55% / ledger 99.55% / stubs 99.67%.
+  L29/L30/L31 codified. M3 tasks done 4/6. Next: P15-SOLVER → P15-HARNESS.
