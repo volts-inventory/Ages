@@ -24,9 +24,14 @@ ages-numerics = { path = "../../crates/numerics" }
 ages-engines = { path = "../../crates/engines" }
 ages-engine = { path = "../../crates/engine" }
 ages-numerics = { path = "../../crates/numerics" }
-ages-world = { path = "../../crates/world" }
 ages-schedule = { path = "../../crates/schedule" }
 ages-constants = { path = "../../crates/constants" }
+ages-conserve = { path = "../../crates/conserve" }
+# `testonly` exposes the genesis-only `seed_lineage_population` biosphere seeder (D-010/D-011) the
+# AC-P1-05 full-set golden arm uses to plant a starter cohort on the D-022 quiescent hand-seed. This
+# is a dev-dependency of a HARNESS crate (publish = false), so it adds no off-book mutator to any
+# shipped binary (no production crate enables `testonly`).
+ages-world = { path = "../../crates/world", features = ["testonly"] }
 # The golden-seed (AC-P0-01) and thread-count (AC-P0-05) arms drive the full record through the CLI
 # library's `run_to_bytes` (the integrator's run path), so the CLI lib is reachable as a dev-dep.
 ages-cli = { path = "../../crates/cli" }

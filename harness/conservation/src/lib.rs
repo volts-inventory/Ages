@@ -40,10 +40,103 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
 use ages_conserve::{ArmId, Invariant, Stock};
-use ages_engine::{step_with, RunCtx};
-use ages_engines::engine_set;
+use ages_engine::{step_with, EngineSet, RunCtx};
+use ages_engines::{engine_set, full_life_set};
 use ages_schedule::{EpochClass, Schedule};
 use ages_world::WorldState;
+
+// --------------------------------------------------------------------------------------------
+// FULL lower-half engine-set (engines 1..5 = Star/Interior/Climate/Geology-deep+surface/Life)
+// drivers for the P1-RANGE-CONSERVE acceptance arms (AC-P1-01..04). These reuse the SAME public
+// `full_life_set()` the engine crate's own tests assemble (Star+Interior+Climate+GeoDeep+
+// GeoSurface+Life, in canonical ID order) and the SAME D-022 hand-seeds documented in
+// `crates/engines/src/life.rs`. The harness drives the REAL engines end-to-end — never a stub.
+// --------------------------------------------------------------------------------------------
+
+/// The D-022 QUIESCENT hand-seed (documented in `crates/engines/src/life.rs`'s
+/// `d022_full_set_quiescent_span_is_reachable_for_a_meaningful_fraction`): on the standard quiescent
+/// biosphere world the FULL lower-half set stays catastrophe-free for the whole documented span. Used
+/// by the AC-P1-01 closure arm and the AC-P1-04 endogeneity arm.
+pub const QUIESCENT_HAND_SEED: u64 = 0x78dd_e6e5_fd29_f054;
+
+/// A documented quiescent-span length (consecutive catastrophe-free committed macro steps) the
+/// full-set arms drive — matches the engine crate's `QUIESCENT_SPAN_N`.
+pub const QUIESCENT_SPAN_N: u64 = 24;
+
+/// `LIVE_SLOT` / `SEED_SLOT` lineage indices (must match the Life engine's frozen layout, where
+/// `LIVE_SLOT = 0`, `SEED_SLOT = 1`). The standing live cohort is slot 0; the reproduction reservoir
+/// births draw from is slot 1.
+pub const LIVE_SLOT: usize = 0;
+/// The reproduction reservoir slot (uninstantiated capacity births draw from).
+pub const SEED_SLOT: usize = 1;
+
+/// Assemble the FULL lower-half engine set (Star 1, Interior 2, Climate 3, Geology-deep 4,
+/// Geology-surface 5, Life 6 in canonical ID order) via the engine crate's public `full_life_set`.
+///
+/// # Errors
+///
+/// Returns the [`String`]-rendered [`ages_engine::EngineSetError`] if assembly fails (it cannot — IDs
+/// 1..=6 are in-range and distinct — but surfaced as a value, NF-7).
+pub fn full_set() -> Result<EngineSet, String> {
+    full_life_set().map_err(|e| format!("full lower-half engine set failed to register: {e:?}"))
+}
+
+/// The standard QUIESCENT, catastrophe-free biosphere hand-seed world (reproduced from the engine
+/// crate's `quiescent_biosphere`): clement Temperate climate, warm + low-radiation cells, a small
+/// starter live cohort + a large reproduction reservoir so the boom is reachable. NO catastrophe flag.
+#[must_use]
+pub fn quiescent_biosphere(n_cells: usize) -> WorldState {
+    let mut ws = WorldState::with_dims(n_cells, 0);
+    ws.climate_mode = ages_world::ClimateMode::Temperate;
+    for c in 0..n_cells {
+        ws.surface_temp[c] = 1.5;
+        ws.radiation_dose[c] = 0.1;
+        ws.seed_lineage_population(c, LIVE_SLOT, 0.2);
+        ws.seed_lineage_population(c, SEED_SLOT, 1000.0);
+    }
+    ws
+}
+
+/// A schedule at `n_sub` fine sub-steps on a biospheric-quiescent epoch (the full-set quiescent
+/// driver). `dt_macro = 1.0` is the base step.
+#[must_use]
+pub fn quiescent_schedule(n_sub: u32) -> Schedule {
+    Schedule {
+        dt_macro: 1.0,
+        n_sub,
+        epoch: EpochClass::BiosphericQuiescent,
+    }
+}
+
+/// The total standing LIVE population across all cells (the boom-bust trajectory observable).
+#[must_use]
+pub fn standing_population(ws: &WorldState) -> f64 {
+    ws.lineage_population()
+        .iter()
+        .map(|arena| arena.get(LIVE_SLOT).map_or(0.0, Stock::value))
+        .sum()
+}
+
+/// The total Population across ALL slots/cells (the conserved Population quantity — must be invariant).
+#[must_use]
+pub fn population_total(ws: &WorldState) -> f64 {
+    ws.lineage_population()
+        .iter()
+        .flat_map(|arena| arena.iter().map(Stock::value))
+        .sum()
+}
+
+/// Sum of one named global invariant's arm magnitudes (a `Σ arms` over the named reservoir), read from
+/// the world's `conserved_arm_magnitudes`. Used by AC-P1-01 to INDEPENDENTLY confirm a couple of
+/// invariants close before/after a transition (non-vacuous: the host's `assert_closure` Ok is the
+/// closure proof; this is the second, harness-owned witness).
+#[must_use]
+pub fn invariant_sum(ws: &WorldState, inv: Invariant) -> f64 {
+    ws.conserved_arm_magnitudes()
+        .iter()
+        .find(|(i, _)| *i == inv)
+        .map_or(0.0, |(_, arms)| arms.iter().sum())
+}
 
 // --------------------------------------------------------------------------------------------
 // Reusable helpers (the synthetic-scenario builders the assertions consume).
