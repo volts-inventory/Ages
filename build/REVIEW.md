@@ -646,3 +646,25 @@ Volatile(0) still close (full set, no regression). Determinism + NF-7 clean. Fin
   clean). → cleaned; LEARNINGS L24 added.
 Round outcome: **CLEAN — ACCEPT** → **P1-GEOLOGY-DEEP accepted.** M2 5/10. Next: P1-GEOLOGY-SURFACE
 (Intermediate; weathering + mass-closed C/N/O2 redox loop; ACCRUES the deferred deep commits).
+
+## M2 / P1 Wave 2 — P1-GEOLOGY-SURFACE (Engine 4 surface, Intermediate, ID=5) — ROUND 1: ACCEPT-WITH-MINORS → fix MAJOR
+Gates: build ✓ · clippy -D warnings ✓ · fmt ✓ · 476 tests ✓ · geology_surface.rs 99.8% cov · D-011 reject ·
+run-twice byte-identical. Committed green at 1afe859 (critic-pending).
+Critic (fresh, EX-CHEM/EX-GEO/EX-CONS/EX-TEST) verified WATERTIGHT: single-writer per Carbon CELL (deep 0/1
+commit-only; surface 2/3/4; no cross-writer), signed-Redox closure host-enforced + non-vacuous, AC-MR-0d REAL
+cross-rate bit-identical (deep commit-only / surface accrue-only / ledger drains), determinism + rational-only
++ NF-7 clean, the 3 cross-file test edits LEGITIMATE truth-updates. Findings:
+- **MAJOR** AC-P1-02c depletion routing is wired for the WRONG SIGN + its happy-path test is production-
+  unreachable. reduced-crust is documented "reducing (−)" (surface) yet "non-negative magnitude" (state.rs)
+  — CONTRADICTORY. The only production move (reduced-crust→buried-organic) is a pure debit, so from genesis-
+  zero reduced-crust only goes NEGATIVE (never positive). `route_depleted_reduced_crust` uses
+  depletion_plan(|balance|) + transfers FROM reduced-crust → for the reachable negative near-zero regime it
+  moves AWAY from zero (opposite of "retire to 0"). The passing AC-P1-02c test seeds reduced-crust POSITIVE
+  (production-unreachable) ⇒ vacuous-by-reachability. Signed sum/closure always hold (paired) ⇒ NOT a BLOCKER,
+  but the depletion-terminal deliverable is semantically wrong for its own convention + effectively untested
+  against reachable state. → fresh fixer.
+- **MINOR** Phosphorus "available↔buried" maps to SPATIAL cells 0→1 of the per-cell nutrient array (mislabeled
+  as reservoir-type on multi-cell worlds); conserves + single-writer + never-terminal hold; `move_phosphorus`'s
+  `_prev` is dead. → fixer: model available/buried as dedicated arm cells OR document honestly + drop dead param.
+- **NIT** reduced-crust sign-convention doc internally contradictory (root of the MAJOR). → fixer reconciles.
+Round outcome: MAJOR present → fresh fixer + focused re-critic (D-009).
