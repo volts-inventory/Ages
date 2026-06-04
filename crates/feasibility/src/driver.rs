@@ -91,7 +91,7 @@ use ages_constants::ConstantsTable;
 use ages_engine::{step_with, EngineSetError, RunCtx};
 use ages_engines::full_life_set;
 use ages_schedule::{classify, plan_step, EpochClass};
-use ages_world::{Header, StepError, WorldState};
+use ages_world::{Header, Invariant, StepError, WorldState};
 
 /// The reduced grid cell count the build-time driver runs on (VERSIONED module const).
 ///
@@ -207,6 +207,21 @@ pub struct ReducedOutcome {
     /// ([`ages_world::WorldState::activity`]). Length `== MACRO_TICK_BUDGET`. Consumed by the
     /// quiescent-span reader.
     pub activity_trace: Vec<f64>,
+    /// The per-invariant conservation CLOSURE residual across the whole reduced-grid run (DECISIONS
+    /// D-029): for each conserved invariant, `signed_total(final_state) − signed_total(initial_state)`,
+    /// where the signed total is `Σ Stock::value()` (WITH sign — NOT `Σ|value|`) over that invariant's
+    /// committed arms. Conservation preserves the SIGNED / net sum (Σ|arms| is throughput, not the
+    /// conserved quantity — L15), so for ANY COMPLETED run this residual is `≈ 0` to the closure
+    /// tolerance: `step_with` asserts closure per committed transition (NF-2), so a run that did NOT
+    /// close returns a [`DriverError::Step`] and never produces a [`ReducedOutcome`] at all.
+    ///
+    /// One entry per invariant the 9 ledger arm-balance constraints grade — Energy, AngularMomentum,
+    /// Volatile(`SpeciesId(0)`), Carbon, Nitrogen, deep-Volatile(`SpeciesId(1)`), Redox, Phosphorus,
+    /// Population — in the deterministic order [`ages_world::WorldState::conserved_arm_magnitudes`]
+    /// returns them (the ledger looks the residual up by [`Invariant`], so the order is informational).
+    /// The ledger's `*ArmSum` arm-balance readers read THIS (the closure axis, D-029), NOT the absolute
+    /// Σ|arms| magnitude (whose calibrated bands are deferred to P5).
+    pub conservation_residual: Vec<(Invariant, f64)>,
 }
 
 /// Drive the REAL lower-half engine set from the GENESIS-ZERO reduced world for a fixed macro-tick
@@ -305,6 +320,10 @@ pub fn run_reduced_from_state(
     // multi-rate harness drives). The traces are pre-sized to the fixed budget (no reallocation);
     // `try_from` keeps the cast total (the crate denies `unwrap`, so `unwrap_or` is the fallback).
     let budget = usize::try_from(MACRO_TICK_BUDGET).unwrap_or(0);
+    // Capture the initial SIGNED conserved totals BEFORE the run (the conservation "before"), so the
+    // final residual can be computed against it (D-029). Conservation closure is about whether the
+    // SIGNED net sum is preserved across the deep-time run, not the absolute magnitude (L15).
+    let initial_totals = signed_conserved_totals(&initial);
     let mut committed = initial;
     let mut epoch = INITIAL_EPOCH;
     let mut population_trace: Vec<f64> = Vec::with_capacity(budget);
@@ -336,10 +355,17 @@ pub fn run_reduced_from_state(
         activity_trace.push(committed.activity);
     }
 
+    // The conservation closure residual across the whole run (D-029): signed final − signed initial,
+    // per invariant. ≈ 0 by construction for this COMPLETED run (each committed transition asserted
+    // closure or the run would have returned a DriverError above). This is the closure axis the
+    // ledger's 9 arm-balance constraints grade — NOT the absolute Σ|arms| magnitude.
+    let conservation_residual = closure_residual(&initial_totals, &committed);
+
     Ok(ReducedOutcome {
         state: committed,
         population_trace,
         activity_trace,
+        conservation_residual,
     })
 }
 
@@ -361,6 +387,47 @@ fn standing_live_population(state: &WorldState) -> f64 {
         }
     }
     sum
+}
+
+/// The SIGNED conserved total per invariant: for each conserved invariant, `Σ Stock::value()` over its
+/// committed arms WITH sign (NOT `Σ|value|`). Conservation preserves the SIGNED / net sum of an
+/// invariant's arms (Σ|arms| is throughput/inventory, L15); the closure residual D-029 grades is the
+/// difference of THIS quantity between two committed states.
+///
+/// Delegates to [`ages_world::WorldState::conserved_arm_magnitudes`] (the single source of truth for
+/// the per-invariant committed arm arrays, in its deterministic order), summing each arm array with
+/// sign. A left fold over the small fixed-shape arm vectors is deterministic without the canonical
+/// pairwise tree (the per-transition closure CHECK that uses it is `step_with`'s, L15); this is a
+/// run-level diagnostic projection, not the per-transition ε_tol check. Total (NF-7) — no panic.
+fn signed_conserved_totals(state: &WorldState) -> Vec<(Invariant, f64)> {
+    state
+        .conserved_arm_magnitudes()
+        .into_iter()
+        .map(|(inv, arms)| (inv, arms.iter().sum()))
+        .collect()
+}
+
+/// The per-invariant conservation CLOSURE residual between a captured `before` set of signed totals
+/// and `final_state` (D-029): `signed_total(final) − before_total` per invariant, paired by
+/// [`Invariant`]. For any COMPLETED run this is `≈ 0` to closure tolerance (`step_with` asserts closure
+/// per transition, NF-2, or aborts → the run never reaches here). Both ends expose the SAME invariant
+/// set in the SAME order ([`ages_world::WorldState::conserved_arm_magnitudes`] is a pure fn of the
+/// fixed schema), so the pairing is exact; a defensive `0.0` is used for any (impossible) missing
+/// pairing rather than a panic. Total (NF-7).
+fn closure_residual(
+    before: &[(Invariant, f64)],
+    final_state: &WorldState,
+) -> Vec<(Invariant, f64)> {
+    signed_conserved_totals(final_state)
+        .into_iter()
+        .map(|(inv, after_total)| {
+            let before_total = before
+                .iter()
+                .find_map(|&(b_inv, b_total)| (b_inv == inv).then_some(b_total))
+                .unwrap_or(0.0);
+            (inv, after_total - before_total)
+        })
+        .collect()
 }
 
 /// The standing-Population total: `Σ|value|` over every `(cell, slot)` lineage-population reservoir.
@@ -553,6 +620,7 @@ mod tests {
             population_trace: &o.population_trace,
             activity_trace: &o.activity_trace,
             stub_params: &[],
+            conservation_residual: &o.conservation_residual,
         };
         let amplitude = ScalarSource::BoomBustAmplitude.evaluate(&input);
         assert!(

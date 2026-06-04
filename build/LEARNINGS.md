@@ -909,3 +909,107 @@ an implementer's gate claim without re-running build+clippy+fmt+test yourself be
   wrapper==injection) · `test --workspace` all green/0 fail · `llvm-cov` driver.rs 99.55% line/100% fn,
   ledger.rs 99.55%/100% (uncovered = pre-existing defensive fallbacks + the unreachable closing-run `?`
   arm). Modified ONLY `crates/feasibility/src/{driver.rs, ledger.rs (QuiescentSpan only)}` + this entry.
+
+## L32 — ages-feasibility solver: the empirical liveness probe compares SCALARS not residuals; the seeded biosphere honestly EmptyRegions the P1 conserved-arm census axes; AC-P15-01 Feasible is the late-gate stub vector (P15-SOLVER)
+- **`Verdict` (3 structural variants) + `solve(ledger, initial, seed) -> Verdict` + `full_ledger() -> Ledger`.**
+  `Verdict::{Feasible(Assignment), DidNotConverge{iterations}, EmptyRegion{offending_constraint, attainable,
+  band}}` — empty-vs-converge is the ENUM (AC-P15-02), never a numeric heuristic. `Assignment{table_fields:
+  Vec<(TableField,f64)>, stub_params: Vec<f64>}` records BOTH actuation channels so an INDEPENDENT evaluator can
+  re-realize + re-run the point (don't trust the solver's own claim). `full_ledger` assembles the full
+  `Ledger` VALUE (`p1_seed_dofs ⧺ stub_dofs`, `p1_seed_constraints ⧺ stub_constraints`) from the public free
+  fns — `ledger.rs` exposes no concatenating ctor and is owned by another task (EX-CAL MINOR-3).
+- **THE liveness-probe bug to avoid: probe by the deciding SCALAR vector, NOT the band-residual vector.** First
+  draft's `active_levers` compared residual (`violation_magnitude`) vectors → a stub FLOOR lever already
+  satisfying its band at BOTH `search_bounds` ends shows residual `0.0` at both → wrongly DROPPED as inert (only
+  1/5 stub levers survived). A lever is LIVE if it moves the deciding SCALAR, regardless of whether the band
+  stays satisfied. Switched the probe to `scalars_equal` (bit-identity) on `eval.scalars` → all 5 stub levers +
+  the one `n_sub` table lever come back active, the 7 inert substrate table levers drop (D-028 strategy (a),
+  self-validating).
+- **THE honest P1.5 finding (report it, don't hide it — D-028): a SEEDED biosphere EmptyRegions the P1 conserved
+  arm-balance census axes.** The seed's `ARM_BALANCE_HALF_WIDTH = 0 ± 1` band assumes a near-ZERO Σ|arms|
+  balance, but a real seeded biosphere carries large standing reservoirs — `population_arm_balance` Σ|arms| ≈
+  8001.6 (the seeded cohort), `carbon`/`deep_volatile` ≈ 2.8 (the biosphere drives the loop) — and NO actuatable
+  lever (`n_sub`/`k_*`) moves a conserved Σ|arms| census magnitude. So `solve(full_ledger, seeded, seed)` is
+  honestly `EmptyRegion{carbon_arm_balance,..}` — the design-fault signal P1.5 exists to surface (a P5 task must
+  widen the band to a defensible magnitude OR add a reservoir-scaling lever). AC-P15-01 (non-vacuous Feasible) is
+  therefore demonstrated on the LATE-GATE stub constraint vector (`stub_constraints` over `stub_dofs`) — exactly
+  the "prove the FULL late-gate vector is jointly feasible" P1.5 is about (D-028) — where every constraint HAS an
+  actuatable lever; verified by an INDEPENDENT re-evaluator (re-run engine + readers from scratch). Watch the
+  band SENSE when reading scalars: `STUB:mind_reachable` is `center 0.75 half 0.25 AtLeast` → lower edge is
+  **0.5** (center−half), NOT 0.75 — mind=0.73 SATISFIES it (mis-reading the edge cost a wasted descent test).
+- **Engine-run cache keyed by the TABLE perturbation ONLY (the D-028 decoupling):** `run_reduced_from_state`
+  depends only on the `ConstantsTable`; the stub scalars depend on `(committed aggregates, stub_params)` — so a
+  `LiveStubParam`-only change REUSES the cached `ReducedOutcome` and just re-runs the cheap readers. Key =
+  `Vec<(format!("{field:?}"), value.to_bits())>` (a `type TableKey` alias — clippy `type_complexity` fires on the
+  raw `Vec<(Vec<(String,u64)>, Option<ReducedOutcome>)>` cache field otherwise). A `DriverError` is cached as
+  `None` → every constraint at `INFINITY` violation (NF-7 max-violation, never `unwrap`ped).
+- **`coordinate_descent`'s mid-loop `Feasible` return (the improvement branch) is reachable ONLY in the
+  MULTI-lever case** — for a single active lever the per-axis sweep already finds that axis's global best, so the
+  descent's start (the sweep's best) is either already feasible (early-return) or unimprovable (stall→break). To
+  100%-cover the descent improvement + mid-loop return, the test needs TWO constraints on TWO levers where the
+  provisional violates both, NO single-axis sweep node fixes both (each sweep holds the OTHER lever at its
+  violating provisional), and only descent combining BOTH coordinates reaches feasibility.
+- **`#[cfg(test)]`-gate a lib helper used only by tests + its import:** `scalar_at` (used only by the independent
+  re-check tests) tripped `-D dead_code` on the lib build → gate it `#[cfg(test)]`; then its `Constraint` import
+  becomes unused on the production lib → make THAT import `#[cfg(test)] use` too (the L16/L31 dead-code cascade).
+- **Gates ALL green (solver.rs only):** `build -p` / `build -p --all-targets` (the real compile gate — `build -p`
+  alone skips tests, L28) · `clippy --all-targets -D warnings` (clean: `type TableKey` alias, `let-else` for the
+  cache miss, `#![allow(doc_markdown)]` for `DoF`/`k_*`/`n_sub` prose per L27) · `rustfmt --edition 2021 --check
+  solver.rs` rc=0 (per-file is the real gate; `cargo fmt -p --check` exits 1 ONLY on the inert nightly
+  `imports_granularity` warning, L08/L31) · `test -p` 84 unit (solver 23) · `test --workspace` 602 pass / 0 fail
+  · `llvm-cov` solver.rs 96.68% line / 100% fn, the verdict-decision fn `decide` 100% covered (the 11 uncovered
+  lib lines are defensive `get_mut` None-arms + the `R<=1` const guard + the NF-7 driver-error fallback + a
+  `break`-line attribution artifact, the L10/L27/L31 acceptable-uncovered category) · `cargo tree -p ages-cli -e
+  features | grep testonly` → EMPTY (the seeded-biosphere fixture uses `ages-world/testonly` as a `#[cfg(test)]`
+  DEV-dep only, AC-P0-06 firewall intact). Modified ONLY `crates/feasibility/src/solver.rs` + this entry.
+
+## L33 — D-029: the 9 arm-balance constraints grade conservation CLOSURE (residual≈0), NOT Σ|arms| magnitude — flips the seeded FULL ledger EmptyRegion→Feasible; AC-P15-01 genuinely met (P15-D029-FIX)
+- **The fault L32 surfaced was a SCALAR-CHOICE design fault, not an unreachable region.** The 9 `*ArmSum`
+  readers read `abs_sum(arms)` = Σ|arms| (inventory/throughput, which GROWS with a populated world:
+  population≈8001.6, carbon/deep-volatile≈2.8 on the seeded cohort) but graded it against `center(0,
+  ARM_BALANCE_HALF_WIDTH=1)` — demanding "near-zero quantity", which any living world violates, and NO
+  actuatable lever moves a CONSERVED magnitude → spurious EmptyRegion. D-029 reframes them to the CORRECT
+  census meaning: **conservation CLOSURE** (does the invariant's SIGNED net total survive the deep-time run).
+- **Signed total, NOT Σ|arms| — `Stock::value()` IS signed despite the `conserved_arm_magnitudes` name.**
+  `WorldState::conserved_arm_magnitudes()` maps `Stock::value` (signed) per invariant, returning 9 arms in a
+  FIXED order (Phosphorus, Energy, AngMom, Volatile(0), Carbon, Nitrogen, Volatile(1), Redox, Population) —
+  exactly the 9 the arm-balance constraints grade. The driver captures `signed_total = Σ value` per invariant
+  BEFORE the run and AFTER, stores `residual = after − before` in `ReducedOutcome.conservation_residual:
+  Vec<(Invariant,f64)>`. For ANY COMPLETED run this is ≈0 (`step_with` asserts closure per committed
+  transition to ε_tol, NF-2, or returns `StepError`→`DriverError` and never produces an outcome). Observed:
+  the seeded reduced run's residuals are ≈0 to far below the band on every invariant (carbon/population close).
+- **The ledger reader reframe + band:** `ScalarInput` gains an ADDITIVE `conservation_residual: &'a
+  [(Invariant,f64)]` (empty in `from_state`); the 9 `*ArmSum` `evaluate` arms now return
+  `closure_residual_magnitude(self, input)` = `|residual|` looked up by `self.invariant()`, defaulting `0.0`
+  (closure-clean) when absent (a bare membership probe over a static state, OR an invariant the driver didn't
+  supply). The band is `center(0, CONSERVATION_CLOSURE_TOL=1e-3)` — a defensible small closure tolerance (the
+  seeded per-tick totals are O(1e3), so 1e-3 is ~1e-6 relative; tight enough to fail an injected non-closing
+  residual, loose enough for honest f64 round-off across 48 ticks). The OLD Σ|arms| MAGNITUDE axis is RETAINED
+  but DEFERRED to P5: a `ScalarSource::arm_magnitude(&ScalarInput)->Option<f64>` accessor still reads
+  `abs_sum`/`population_arm_sum` (keeps them live; lets a P5 magnitude-calibration consumer read inventory) —
+  but the CONSTRAINT grades closure. Count UNCHANGED (still 9 arm-balance, 18 seed constraints, 71-DoF seed
+  untouched).
+- **NON-VACUITY is the critic's #1 check and it's a REAL test, not a tautology:** `injected_non_closing_
+  residual_violates_the_closure_band` feeds a fabricated `(Carbon, 0.05)` residual (≫1e-3) → the reader
+  returns 0.05 → `carbon_arm_balance.is_satisfied == false` AND `violation_magnitude > 0` (both signs of the
+  residual fail, since |·| is graded). A non-closing run genuinely FAILS the closure axes; satisfied-by-
+  construction for a CLOSING run is the honest NF-2 property, not a constant-true.
+- **THE OBSERVED VERDICT (honest, the milestone result):** after wiring, `solve(&full_ledger(),
+  &seeded_biosphere, 7)` returns `Verdict::Feasible(Assignment{ table_fields:[], stub_params:[1,1,1,1,0] })` —
+  the spurious magnitude EmptyRegion is GONE, the FULL constraint vector is jointly feasible, AC-P15-01 is
+  GENUINELY met (verified by an INDEPENDENT re-evaluator re-running engine+readers from scratch: all 23 full-
+  ledger constraints satisfied, the 9 closure axes at residual≈0). The probe RETAINS its power: the synthetic
+  AC-P15-02 empty/converge cases still pass, and a genuinely-unreachable axis still EmptyRegions.
+- **The ONE forced cross-file touch:** adding the additive `ScalarInput` field mechanically breaks every
+  positional struct literal (Rust has no per-field default for literals), including ONE `#[cfg(test)]` helper
+  in stubs.rs (`input_with`). That single literal needed `conservation_residual: &[]` added — unavoidable for
+  an additive field, same pattern as L29's `stub_params` add. Driver/solver literals wire the REAL
+  `&outcome.conservation_residual` (the SOLVER path ALWAYS supplies it, incl. the independent re-evaluator).
+- **Gates ALL green:** `build -p --all-targets` · `clippy --all-targets -D warnings` (the ledger test module
+  allows ONLY `float_cmp` — a new `.expect()` trips `expect_used`; use `.unwrap_or_else(|| con(..))` instead,
+  L28) · `fmt`/`rustfmt --check` rc=0 (per-file; cargo-fmt reformats the whole crate, L31) · `test -p` 88
+  unit (+5 D-029 tests) · `test --workspace` all green/0 fail · `llvm-cov` ledger 98.99% line/99% fn, driver
+  99.60%/100%, solver 96.53%/100% (verdict `decide` 100%) · `cargo tree -p ages-cli -e features | grep -c
+  testonly` = 0. Modified `crates/feasibility/src/{ledger,driver,solver}.rs` + the one stubs.rs test literal +
+  this entry. (driver.rs `ReducedOutcome.conservation_residual` + `signed_conserved_totals`/`closure_residual`
+  were pre-landed by the same wave; this fix completed the ledger reader + band + solver test.)

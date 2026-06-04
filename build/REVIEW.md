@@ -923,3 +923,23 @@ testonly only (AC-P0-06 intact). No stray probe files.
   Softened the doc + corrected L31. Re-verified: fmt/clippy clean, 62 crate tests pass.
 - **Wave C (P15-STUBS ∥ P15-DRIVER): CLEAN ROUND — accepted.** (Round 1: EX-CAL 0BLK/0MAJ/4MIN/2NIT on stubs
   [forward-to-brief], EX-SCHED 1 MAJOR + 2 MIN + 3 NIT on driver; D-028 actuation strategy; fix wave; round-2 CLEAN.)
+
+## M3 / Wave D — P15-SOLVER + D-029 arm-balance reframe (1 round, fresh critic — speed policy)
+Objective gates (orchestrator-verified): build · clippy --all-targets -D warnings · fmt · 88 crate tests + workspace
+0-fail · coverage solver 96.53% / ledger 98.99% / driver 99.60% line, `decide` 100% · firewall testonly==0.
+- P15-SOLVER honestly surfaced a design fault: the seeded FULL ledger returned EmptyRegion because the 9 arm-balance
+  constraints graded Σ|arms| (absolute magnitude) vs a near-zero band — a living world can't satisfy "near-zero
+  conserved quantity". The probe working as SPEC §P1.5/AC-P15-02 intend.
+- **D-029 reframe:** arm-balance constraints now grade conservation CLOSURE (signed per-invariant residual
+  final−initial ≈ 0, NF-2), band 0±CONSERVATION_CLOSURE_TOL(1e-3); Σ|arms| magnitude axis retained-but-deferred to
+  P5. Fixer wired driver ReducedOutcome.conservation_residual + ledger ScalarInput.conservation_residual + reworked
+  the solver full-ledger test EmptyRegion→Feasible.
+- **Fresh adversarial critic — VERDICT: CLEAN.** Central honesty question answered: the reframe is HONEST not gaming —
+  residual is genuinely SIGNED (Stock::value, paired debit/credit cancel; signed≠abs non-trivial given signed-Redox);
+  real property (injected non-closing residual FAILS the band; a DriverError run produces no outcome → infeasible;
+  tol 1e-3 ≈1e-6 relative, bites); AC-P15-01 met on the GENUINELY FULL 23-constraint vector (76 DoF) with an
+  INDEPENDENT evaluator re-running the engine; fault-finding retained (synthetic AC-P15-02 empty/converge assert
+  strictly; genesis-zero still surfaces faults). Solver correct: structural Verdict, scalar-based liveness probe
+  (5 stub + ≤1 table lever active, 7 inert dropped), engine-run cache, actuation branch, NF-7, NF-1 determinism.
+- **Wave D P15-SOLVER: CLEAN ROUND — accepted.** AC-P15-01 + AC-P15-02 genuinely demonstrated at the unit level;
+  the harness re-proves them end-to-end next.

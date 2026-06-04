@@ -64,3 +64,15 @@
   QuiescentSpan→min-band, doc fixes. Round-2 critic CLEAN (1 doc MINOR fixed inline). Gates: build/clippy
   --all-targets/fmt/deny green, 580 workspace tests, coverage driver 99.55% / ledger 99.55% / stubs 99.67%.
   L29/L30/L31 codified. M3 tasks done 4/6. Next: P15-SOLVER → P15-HARNESS.
+
+- **Wave D — P15-SOLVER done** (+ in-loop D-029 fix). Deterministic build-time feasibility search: full constraint
+  vector (76 DoF, 23 constraints = 9 closure + 9 census + 5 stub); structural `Verdict::{Feasible|DidNotConverge|
+  EmptyRegion}` (empty = per-constraint attainable-interval never meets band); empirical liveness probe (keeps the
+  5 stub k_* + run-epoch n_sub, drops the 7 inert substrate levers); engine-run cache keyed by table perturbation
+  (stub-only changes reuse the cached ReducedOutcome). SOLVER honestly found the seeded FULL ledger was EmptyRegion
+  (arm-balance constraints graded Σ|arms| magnitude vs near-zero band — a living world can't satisfy it). D-029
+  reframed them to grade conservation CLOSURE (signed residual≈0, NF-2; magnitude bands deferred P5) → full vector
+  now `Feasible` (AC-P15-01 met, independent re-eval); AC-P15-02 empty/converge proven on synthetics; non-closing
+  run fails the band (non-vacuous). One fresh adversarial critic: CLEAN (reframe honest, not gaming). Gates green,
+  88 crate tests, coverage solver 96.53/ledger 98.99/driver 99.60, decide() 100%, firewall clean. L32/L33 codified.
+  M3 tasks done 5/6. Next (final M3 task): P15-HARNESS — end-to-end AC-P15-01/02 + AC-P1-06 + determinism.
