@@ -730,3 +730,25 @@ Round outcome: engine **ACCEPTED** (AC-P1-01/04/05); AC-P1-02b → P1-FLUX-CHANN
 ### Wave 3 done: all 6 lower-half engines (Star/Interior/Climate/Geology-deep/Geology-surface/Life) accepted.
 Next: P1-FLUX-CHANNEL (D-021 substrate, realizes AC-P1-02a/b shrink) → harness wave (MR/RANGE-CONSERVE + ITEM-2
 threshold tuning so quiescent spans are reachable) → FEASIBILITY-SEED → P1 completion gates → PR+merge.
+
+## M2 / P1 Wave 3.5 — P1-FLUX-CHANNEL (D-021, AC-P1-02a/b) — ROUND 1: ACCEPT-WITH-MINORS → fix MAJOR
+Gates: build/clippy/fmt clean · 490 tests · AC-P1-02a/b/c pass · D-011 reject · cli byte-identical. Committed
+green at c250476 (critic-pending).
+Critic verified WATERTIGHT: flux-collection determinism (ascending-ID Vec, no HashMap, byte-identical
+re-collection), additive default-empty trait (only Climate/Life override; 4 engines + P0 unchanged),
+single-writer preserved (propose_fluxes moves nothing; Climate growth-arm is a pure ceiling label),
+**proposed-rate == realized-rate** (both route through cohort_state_at+integrate_cohort; diff ~1e-14 FP),
+AC-P1-02a non-vacuous (hot shrinks, cold + tiny-rate don't). Findings:
+- **MAJOR** Life `worst_mortality` ranks cells by `rate·standing` (EXPOSURE) but the positivity ceiling binds
+  on the cell with smallest `standing/rate` (soonest dt-to-negative) — OPPOSITE weighting. Probe (2-cell:
+  std 1000/rate-moderate vs std 0.05/rate-high): it reports the std-1000 cell (admissible at base → NO shrink)
+  while the std-0.05 cell's summed mortality vastly exceeds its stock → AC-P1-02b shrink MISSED for the actual
+  offending cohort in a heterogeneous world. Population non-negativity NEVER violated (accumulate decay +
+  pre-clamp) + channel not yet run-loop-wired ⇒ MAJOR not BLOCKER, but it's the wrong invariant in the helper
+  the harness wave consumes; the uniform-cell test can't catch it. → fresh fixer: rank by smallest
+  `standing/rate` (the binding cell) OR report per-cell fluxes; add a heterogeneous-world test.
+- **MINOR** over-mortality Diagnostic branch effectively dead (accumulate decay always < standing). Honestly
+  documented. → fixer: remove or keep clearly documented.
+- **NIT** Climate growth `Flux::growth(arm, r, r)` sets the additive `rate` = r as a non-physical placeholder
+  (only relative_rate is consumed). → fixer: set additive rate 0.0 for clarity.
+Round outcome: MAJOR present → fresh fixer + focused re-critic (D-009).
