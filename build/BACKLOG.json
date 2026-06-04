@@ -24,7 +24,7 @@
       "id": "M2",
       "phase": "P1",
       "title": "Lower-half world engines (Star, Interior, Climate, Geology, Life)",
-      "status": "planned",
+      "status": "done",
       "description": "Engines 1-5 plus the seven-arm multi-rate harness; conservation closes across the full lower-half run; positivity-admissibility shrink; range smoke (tectonic fork / runaway / snowball); microbial boom-bust. Decomposed by the P1 Architect pass into a 5-wave dependency-ordered task graph: Wave 0 P1-SUBSTRATE-AMEND (single-owner contract amendments D-014..D-018) -> Wave 1 P1-STAR -> P1-INTERIOR (slow tier) -> Wave 2 P1-CLIMATE -> P1-GEOLOGY-DEEP -> P1-GEOLOGY-SURFACE (intermediate/deep) -> Wave 3 P1-LIFE (fast) -> Wave 4 P1-MR-HARNESS + P1-RANGE-CONSERVE + P1-FEASIBILITY-SEED. See build/P1-PLAN.md for the wave grouping, the engine->ID->tier->reservoir->DrawAddr->AC table, the substrate-interface amendments (StepCtx into advance, per-invariant Reservoirs registry, classifier activity/catastrophe/mode fields, floor-conflict ordering), the risk register + honest-scope deferrals (AC-P1-06 -> M3; AC-MR-0f cycle-average borderline -> synthetic arm + possible P5 deferral), and the proposed D-014..D-018 decision texts; the frozen P1 contracts are in ARCHITECTURE.md \u00a74.",
       "acceptance_criteria": [
         "AC-MR-00",

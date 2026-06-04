@@ -15,3 +15,19 @@
 ## M1 / Wave 0 — P0-CONST done
 - `ages-constants`: versioned table + deterministic FNV-1a content fingerprint + 7 bounded-growth caps; provisional values (D-006). Gates: build/clippy-Dwarn/fmt/15 tests/100%% cov/deny all green. Critic (fresh): CLEAN, 2 MINOR+1 NIT resolved inline (D-009). Accepted.
 - Wave 1 opened: P0-NUM-RNG ∥ P0-GRID (disjoint crates, parallel).
+
+## M2 — P1 lower-half engines: COMPLETE & VERIFIED (audit GO)
+- Built the six lower-half engines through the fresh-eyes loop across 4 waves: Wave 0 P1-SUBSTRATE-AMEND
+  (D-014..D-018 single-owner contract amendments), Wave 1 Star+Interior (slow tier), Wave 2 Climate +
+  Geology-deep + Geology-surface (intermediate/deep), Wave 3 Life (fast) + P1-FLUX-CHANNEL (engine→scheduler
+  proposed-flux admissibility, D-021), then P1-QUIESCENCE-TUNE (D-022) and Wave 4 the harness wave
+  (P1-MR-HARNESS ∥ P1-RANGE-CONSERVE ∥ P1-FEASIBILITY-SEED), then NIT-2 (wire full_life_set into `ages run`).
+- The loop caught real defects gates alone missed: a D-011 re-opening (ungated population seeder), wrong-cell
+  mortality shrink (exposure vs binding-cell ranking), an unwired admissibility channel, a no-quiescent-world
+  structural gap (catastrophe thresholds), and an AC-P1-02c depletion sign incoherence — all closed before merge.
+- Honest-scope deferrals recorded (not faked): AC-P1-06→M3, classifier thermal split + render enrichment→P4
+  (D-024), AC-MR-0f full-Life attractor→P5. The coarse==fine claim was narrowed to conserved sums on the
+  classifier-active D-022 span — an honest reading matching AC-MR-01, confirmed by the RANGE-CONSERVE critic.
+- P1 EXIT gates all green: 517 workspace tests, coverage 97.97% line, mutation ≈82% on conserve+numerics
+  (2 conserve misses benign/equivalent), trybuild off-book + testonly-leak checks clean. Independent
+  fresh-eyes milestone audit returned **GO**. Per D-023 the build PAUSES after the P1 PR+merge.

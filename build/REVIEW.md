@@ -810,3 +810,15 @@ P1-EXIT quality gates (orchestrator-run, mirroring CI):
   golden internal-bit vectors for rng/reduce/quantile + a non-terminal is_terminal assertion — non-blocking,
   to land when those predicates gain production consumers (L23: no churn of accepted determinism crates now).
 - CODEMAP refreshed to P1 (commit 326c1cd).
+
+## P1 EXIT — independent milestone audit: GO (mergeable)
+Fresh-eyes auditor (did not build any P1 code) independently re-ran gates and verified the deliverable:
+cargo build/clippy -D warnings/fmt --check/test --workspace = **517 passed / 0 failed**; D-010 testonly leak
+EMPTY; trybuild off-book (conserve 4/4 + world population/reservoir fixtures) fail-to-compile correctly; CLI
+`ages run`/`reproduce`/`render` work end-to-end, run-twice byte-identical. Per-AC table confirmed every claimed
+AC-P1-01..05 + AC-MR-00..0e/0f/01 is met by a real non-vacuous test driving the real engines where required;
+all 12 M2 tasks done-with-acceptance; honest-scope deferrals (AC-P1-06→M3, thermal split→P4, AC-MR-0f→P5,
+coarse==fine narrowing) recorded and NOT falsely claimed; scope = engines 1–6 only (no 7–12, no P4/P5 smuggling).
+Findings: one MINOR (bookkeeping — flip M2 milestone status to done; done at merge) + one observation (no
+premature EXIT line — correct). **VERDICT: GO — P1 complete-and-verified, may merge to main.** → proceeding to
+P1 PR + merge (D-013), then PAUSE (D-023).
