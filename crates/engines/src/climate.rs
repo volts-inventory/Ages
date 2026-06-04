@@ -300,9 +300,9 @@ impl Engine for ClimateEngine {
     /// The reported `relative_rate` is the LOCAL growth rate of the positive feedback
     /// ([`greenhouse_growth_rate`]); over the candidate step the scheduler's rΔt ceiling
     /// ([`ages_schedule::R_DT_CEILING`]) shrinks `dt` so `relative_rate · dt` stays below the ceiling
-    /// rather than overshooting (the stiff term FORCES the step-shrink). The `rate` is NON-negative (a
-    /// greenhouse INFLOW proxy), so the positivity probe never trips on it — only the rΔt ceiling does,
-    /// which is exactly the AC-P1-02a discriminator. A benign (cold / vapor-poor) committed state yields
+    /// rather than overshooting (the stiff term FORCES the step-shrink). The additive `rate` is `0.0` (the
+    /// growth term has no inflow leg), so the positivity probe never trips on it — only the rΔt ceiling
+    /// does, which is exactly the AC-P1-02a discriminator. A benign (cold / vapor-poor) committed state yields
     /// `relative_rate ≈ 0`, so it does NOT shrink the step (non-vacuous).
     ///
     /// The flux is reported against the committed atmospheric Volatile arm Climate already owns
@@ -324,13 +324,16 @@ impl Engine for ClimateEngine {
             // A cold / vapor-poor committed state is NOT stiff — propose nothing (benign ⇒ no shrink).
             return Vec::new();
         }
-        // The arm label for the rΔt ceiling: the atmospheric Volatile arm. A non-negative `rate` (a
-        // greenhouse inflow proxy) keeps the positivity leg satisfied so ONLY the rΔt ceiling can fire.
+        // The arm label for the rΔt ceiling: the atmospheric Volatile arm. The greenhouse growth term has
+        // NO additive inflow leg — only `relative_rate` is consumed by the rΔt ceiling (AC-P1-02a) — so the
+        // additive `rate` is `0.0`. A zero additive rate keeps the positivity leg satisfied trivially
+        // (`projected = current + 0·dt = current >= 0`), so ONLY the rΔt ceiling (on `relative_rate = r`)
+        // can fire — exactly the AC-P1-02a discriminator.
         let arm = ArmId::reservoir(
             CLIMATE_VOLATILE_INVARIANT,
             u32::try_from(VOLATILE_ARM_ATMOSPHERE).unwrap_or(0),
         );
-        vec![Flux::growth(arm, r.max(0.0), r)]
+        vec![Flux::growth(arm, 0.0, r)]
     }
 }
 
