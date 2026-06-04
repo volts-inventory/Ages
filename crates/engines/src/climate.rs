@@ -137,7 +137,15 @@ const ESCAPE_FRACTION_MAX: f64 = 0.02;
 
 /// Runaway-greenhouse tip threshold on the normalized surface temperature: at or above this the climate
 /// tips to [`ClimateMode::Runaway`] (boiled). PROVISIONAL band edge.
-const RUNAWAY_TEMP: f64 = 3.0;
+///
+/// LOWERED from `3.0` to `2.2` for quiescent-span reachability (D-022 / P1-QUIESCENCE-TUNE). Paired with
+/// the much smaller `FORCING_SWING` (below): with the Star capping insolation, the full lower-half set's
+/// climate operating temperature sits near `~2.0`, so a small per-firing forcing swing can no longer
+/// reach the old `3.0` (net `T⁴` `81`) ceiling — runaway would be UNREACHABLE with the full set. Lowering
+/// the ceiling to `2.2` keeps runaway a genuine, draw-gated, REACHABLE catastrophe on a warm / greenhouse-
+/// rich world (AC-P1-03) while remaining ABOVE the standard quiescent operating point, so the quiescent
+/// world rarely runs away. PROVISIONAL (D-006; final at P5).
+const RUNAWAY_TEMP: f64 = 2.2;
 /// Snowball tip threshold on the normalized surface temperature: at or below this the climate tips to
 /// [`ClimateMode::Snowball`] (frozen). The bands `(SNOWBALL_TEMP, RUNAWAY_TEMP)` are Temperate; both
 /// extremes are reachable on hand-picked seeds via the draw-modulated forcing (AC-P1-03). PROVISIONAL.
@@ -148,7 +156,22 @@ const SNOWBALL_TEMP: f64 = 0.6;
 /// past `RUNAWAY_TEMP⁴`) and a snowball (cold, net clamped toward 0) outcome are reachable on a genesis
 /// world over a seed sweep PRE-calibration (AC-P1-03). A defensible, documented P1-STRUCTURE choice
 /// (like Interior's draw-modulated tectonic vigor). PROVISIONAL.
-const FORCING_SWING: f64 = 130.0;
+///
+/// TUNED DOWN for quiescent-span reachability (D-022 / P1-QUIESCENCE-TUNE). The Climate runaway/snowball
+/// tip is the dominant catastrophe source: under the old `130.0` swing (vs a net-`T⁴` band of `[0, 256]`)
+/// almost every per-firing forcing draw pushed the equilibrium temperature past `RUNAWAY_TEMP⁴` (hot tail)
+/// or down to the snowball floor (cold tail), so the full lower-half set tipped a climate catastrophe on
+/// EVERY seed within a few macro steps — no quiescent span was reachable (blocking AC-P1-01 / full-set
+/// AC-P1-04). Reduced to `5.0` so the per-firing draw only NUDGES the equilibrium temperature: only the
+/// EXTREME cold tail tips a (standard-world) snowball and only a warm / greenhouse-rich world's hot tail
+/// reaches the (lowered) `RUNAWAY_TEMP` ceiling — a runaway/snowball still occurs on hand-picked seeds
+/// (AC-P1-03 stays reachable: the climate-only test reaches both on a warm and a cold world; the full-set
+/// scan reaches snowball on the standard world and runaway on a greenhouse-rich world) while a meaningful
+/// fraction of seeds keep a long quiescent, catastrophe-free span. Because the swing is now smaller than
+/// the distance from a single operating point to BOTH band edges, a quiescent world's per-firing forcing
+/// rarely tips it — the structural reason the quiescent regime is now reachable. PROVISIONAL (D-006;
+/// final at P5).
+const FORCING_SWING: f64 = 5.0;
 
 /// The coupling rate Climate reports for the climate↔(biology/geology) tight pair (AC-MR-0c). The
 /// per-firing coupling magnitude is `dt · COUPLING_RATE`; a step where it would reach
@@ -862,27 +885,42 @@ mod tests {
     #[test]
     fn ac_p1_03_runaway_and_snowball_both_reachable_with_mode_tip_beat() {
         // AC-P1-03 (the Climate deliverable): the runaway (hot) AND snowball (cold) modes are EACH
-        // reached on a hand-picked seed (PRE-calibration), and a mode tip emits a Beat. We sweep seeds
-        // on a fresh (genesis-Temperate) world with some insolation and collect which modes appear; BOTH
-        // extremes must be reachable, and a tip away from the Temperate genesis baseline emits exactly
-        // one climate-tip Beat with the new mode's label. NON-VACUOUS: we assert the beats are present.
-        let mut base = world(4);
-        for v in &mut base.insolation {
-            *v = 1.5;
+        // reached on a hand-picked seed (PRE-calibration), and a mode tip emits a Beat.
+        //
+        // UPDATED for D-022 / P1-QUIESCENCE-TUNE: the draw-modulated `FORCING_SWING` was reduced (from
+        // `130` to `5`) so a quiescent, catastrophe-free climate span is reachable for the harness wave —
+        // the per-firing forcing now only nudges the equilibrium temperature a little, so a SINGLE
+        // operating point can no longer be swung all the way to BOTH extremes in one firing. The fork is
+        // still fully reachable PRE-calibration: a WARM world (high insolation) tips to Runaway on a
+        // hand-picked seed, and a COLD world (low insolation) tips to Snowball on a hand-picked seed — the
+        // two genuine, draw-gated extremes AC-P1-03 requires. We sweep seeds on each and assert the mode
+        // tip + its Beat. NON-VACUOUS: we assert the beats are present.
+        let mut warm = world(4);
+        for v in &mut warm.insolation {
+            *v = 4.0; // a warm world: the hot tail of the forcing swing tips it to Runaway
+        }
+        for v in &mut warm.surface_temp {
+            *v = 2.2; // start warm so the ice-albedo feedback is off (low albedo ⇒ high absorbed)
+        }
+        let mut cold = world(4);
+        for v in &mut cold.insolation {
+            *v = 0.2; // a cold world: the cold tail of the forcing swing tips it to Snowball
+        }
+        for v in &mut cold.surface_temp {
+            *v = 0.8; // start near the snowball edge so the cold forcing tail tips it over
         }
         let mut seen_runaway: Option<(u64, Vec<Event>)> = None;
         let mut seen_snowball: Option<(u64, Vec<Event>)> = None;
         for seed in 0u64..512 {
-            let (next, evs) =
-                step_with(&base, &schedule(1), &climate_only(), run_ctx(seed, 1)).expect("ok");
-            match next.climate_mode {
-                ClimateMode::Runaway if seen_runaway.is_none() => {
-                    seen_runaway = Some((seed, evs.clone()));
-                }
-                ClimateMode::Snowball if seen_snowball.is_none() => {
-                    seen_snowball = Some((seed, evs.clone()));
-                }
-                _ => {}
+            let (hot_next, hot_evs) =
+                step_with(&warm, &schedule(1), &climate_only(), run_ctx(seed, 1)).expect("ok");
+            if hot_next.climate_mode == ClimateMode::Runaway && seen_runaway.is_none() {
+                seen_runaway = Some((seed, hot_evs));
+            }
+            let (cold_next, cold_evs) =
+                step_with(&cold, &schedule(1), &climate_only(), run_ctx(seed, 1)).expect("ok");
+            if cold_next.climate_mode == ClimateMode::Snowball && seen_snowball.is_none() {
+                seen_snowball = Some((seed, cold_evs));
             }
         }
         let (runaway_seed, runaway_evs) = seen_runaway.expect("a seed reaches Runaway (AC-P1-03)");

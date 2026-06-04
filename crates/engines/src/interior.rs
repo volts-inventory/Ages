@@ -76,11 +76,23 @@ const RADIOGENIC_DECAY_FRACTION: f64 = 0.01;
 const SURFACE_LOSS_FRACTION: f64 = 0.3;
 
 /// Lower vigor band edge: vigor `< STAGNANT_CEIL` ⇒ stagnant-lid (cold / sluggish interior).
-const STAGNANT_CEIL: f64 = 0.34;
+///
+/// TUNED for quiescent-span reachability (D-022 / P1-QUIESCENCE-TUNE). The Episodic band
+/// `[STAGNANT_CEIL, MOBILE_FLOOR)` is the catastrophe source (a flip INTO Episodic opens
+/// `catastrophe_open`). Under the old wide band (`[0.34, 0.67)`, ≈33 % of a near-uniform draw) the
+/// full lower-half set tipped a catastrophe on EVERY seed within a few macro steps, so no quiescent
+/// catastrophe-free span was reachable (blocking AC-P1-01 / full-set AC-P1-04). The band is NARROWED
+/// to a small interval centered on the fork mid-point (`[0.49, 0.51)`, ≈2 % of a near-uniform draw per
+/// firing) so the episodic tectonic catastrophe stays a draw-gated, deterministic, REACHABLE event
+/// (AC-P1-03 — a seed sweep still hits it) yet a meaningful fraction of seeds now yield a long quiescent
+/// span. Stagnant (low) and Mobile (high) remain the bulk of the band, so all three modes stay
+/// reachable. PROVISIONAL (D-006; final at P5).
+const STAGNANT_CEIL: f64 = 0.49;
 /// Upper vigor band edge: vigor `>= MOBILE_FLOOR` ⇒ mobile-lid (hot / vigorous interior); the band
 /// `[STAGNANT_CEIL, MOBILE_FLOOR)` is episodic overturn. The three bands partition `[0, 1)` so all
-/// three modes are reachable pre-calibration (AC-P1-03) across hand-picked seeds.
-const MOBILE_FLOOR: f64 = 0.67;
+/// three modes are reachable pre-calibration (AC-P1-03) across hand-picked seeds. NARROWED with
+/// `STAGNANT_CEIL` for quiescent-span reachability (D-022) — see `STAGNANT_CEIL`. PROVISIONAL.
+const MOBILE_FLOOR: f64 = 0.51;
 
 /// Dynamo-on threshold on the dynamo-vigor signal: at or above this the core convects (dynamo ON);
 /// below it the dynamo is OFF. A bounded order-parameter threshold (PROVISIONAL).
