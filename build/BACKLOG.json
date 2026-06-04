@@ -754,7 +754,7 @@
         "AC-P1-05"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "done",
       "notes": "HIGHEST RISK (P1-PLAN \u00a74): most arms + signed Redox loop. Lean on the Sigma|arms| ep_tol (L15) for the near-cancelling Redox ledger. AC-P1-02c depletion-terminal routes reduced-crust to redox-escape, NOT oxidized-mineral."
     },
     {
