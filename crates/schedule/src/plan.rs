@@ -115,6 +115,43 @@ pub fn plan_step_with_boundary(
     }
 }
 
+/// The step-size policy WITH engine-proposed fluxes fed in from the host (D-021, AC-P1-02a/b).
+///
+/// This is the realized engine→scheduler proposed-flux out-channel: the host collects every
+/// registered engine's proposed [`Flux`]es ([`ages_engine::EngineSet::proposed_fluxes`]) in canonical
+/// ascending-`ID` order and the committed balances the positivity probe reads, then calls this. The
+/// SAME `shrink_dt`/`admissibility_ceiling` machinery [`plan_step`] uses runs against the REAL fluxes:
+///
+/// - a stiff multiplicative growth term (Climate's greenhouse feedback) whose realized `r·dt` would
+///   exceed [`R_DT_CEILING`] shrinks the step so it stays below the ceiling (AC-P1-02a);
+/// - an integrated outflow (Life's mortality) that would drive a Population arm below `0` shrinks the
+///   step so the projected balance stays non-negative (AC-P1-02b).
+///
+/// `arm_balances[i]` is the committed balance the probe reads for a flux whose `arm.index == i` (the
+/// positivity check projects `arm_balances[idx] + rate·dt >= 0`); the host builds it from the
+/// committed `prev` (e.g. the standing Population stock for Life's mortality arm). `plan_step` (no
+/// fluxes) stays the back-compat path for callers that pass none.
+///
+/// Pure / read-only / deterministic: a fixed flux order + a pure shrink ⇒ byte-identical run-to-run
+/// (AC-P1-05).
+#[must_use]
+pub fn plan_step_with_fluxes(
+    prev: &WorldState,
+    epoch: EpochClass,
+    fluxes: &[Flux],
+    arm_balances: &[f64],
+    c: &ConstantsTable,
+) -> Schedule {
+    let n_sub = c.n_sub[epoch.index()];
+    let coupling = coupling_pairs(prev);
+    let dt_macro = shrink_dt(DT_MACRO_BASE, arm_balances, fluxes, &coupling, None, c);
+    Schedule {
+        dt_macro,
+        n_sub,
+        epoch,
+    }
+}
+
 /// One imminent boundary the step policy must consider (D-017, AC-P1-02d). A `(kind, cell, civ)`-
 /// tagged tipping/depletion threshold lying `dt_to_boundary` sim-time ahead of the committed state.
 ///

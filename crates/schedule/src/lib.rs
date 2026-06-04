@@ -50,8 +50,8 @@ pub use classify::{classify, classify_aggregates, committed_aggregates, Committe
 pub use nesting::{MacroStepPlan, RateTier, SubStepPlan, TierPhase};
 pub use plan::{
     canonical_boundary_order, floor_conflict_diagnostic, plan_step, plan_step_with_boundaries,
-    plan_step_with_boundary, BoundaryRequest, CouplingPair, Schedule, COUPLING_CFL_CAP,
-    DT_MACRO_BASE, FLOOR_CONFLICT_DIAGNOSTIC_CODE, R_DT_CEILING,
+    plan_step_with_boundary, plan_step_with_fluxes, BoundaryRequest, CouplingPair, Schedule,
+    COUPLING_CFL_CAP, DT_MACRO_BASE, FLOOR_CONFLICT_DIAGNOSTIC_CODE, R_DT_CEILING,
 };
 
 /// The five epoch classes the scheduler classifies a committed world into (ARCHITECTURE §3.6).

@@ -57,23 +57,28 @@
 //! saturating to capacity. Integrated deterministically by [`accumulate`]; reachable on a hand-picked
 //! seed on a QUIESCENT, catastrophe-free world (verified by `ac_p1_04_*` tests).
 //!
-//! # AC-P1-02b — non-negativity (realized) + the integrated-mortality shrink (DEFERRED to D-021)
+//! # AC-P1-02b — integrated-mortality shrink (WIRED via the D-021 flux channel) + non-negativity
 //!
-//! What Life GENUINELY guarantees today: when the integrated mortality over a step would EXCEED the
-//! standing Population stock, Life CLAMPS the realized death move to the available standing stock so
-//! [`WorldState::transfer_population`] never over-debits — **Population never goes negative** (an
-//! over-debit is also refused as a VALUE, NF-7). This non-negativity is the real, tested safety here.
+//! Two complementary guarantees, BOTH realized:
 //!
-//! What is NOT yet wired (HONEST SCOPE, D-021): the "integrated mortality FORCES the scheduler's
-//! step-shrink" half of AC-P1-02b is NOT realized in P1 — the frozen `Engine::advance` signature has
-//! NO Flux out-channel, and `ages_schedule::plan_step`'s `proposed_fluxes` is empty, so no engine's
-//! [`Flux`] reaches the admissibility/rΔt step-shrink policy ANYWHERE in the workspace yet. This is a
-//! SUBSTRATE gap (shared with Climate's AC-P1-02a stiff term), tracked as **DECISIONS D-021** and built
-//! by the dedicated `P1-FLUX-CHANNEL` task (engine→scheduler proposed-flux out-channel), which is where
-//! AC-P1-02a/b are genuinely realized + harness-verified. [`LifeEngine::mortality_flux`] is the
-//! admissibility-`Flux` this engine WILL report through that future channel; today it is a pure
-//! READINESS helper (its value is not consumed by the scheduler). Life therefore claims only AC-P1-01 /
-//! AC-P1-04 / AC-P1-05 / AC-MR-00/0a; AC-P1-02b is owned by `P1-FLUX-CHANNEL` (D-021).
+//! 1. **The step-shrink (now WIRED — D-021 / `P1-FLUX-CHANNEL`):** Life REPORTS its integrated-mortality
+//!    outflow through the additive [`Engine::propose_fluxes`] out-channel — [`LifeEngine::propose_fluxes`]
+//!    declares the worst per-cell mortality RATE as a negative [`Flux`] ([`LifeEngine::mortality_flux`]),
+//!    a PURE function of the committed `prev`. The host collects it
+//!    ([`ages_engine::EngineSet::proposed_fluxes`]), pairs it with the standing-stock balances
+//!    ([`LifeEngine::mortality_arm_balances`]), and feeds both to
+//!    [`ages_schedule::plan_step_with_fluxes`]. When the integrated outflow `rate · dt` would exceed the
+//!    standing Population stock, [`ages_conserve::admissible`] reports
+//!    [`ages_conserve::Admissibility::WouldGoNegative`] and the scheduler SHRINKS `dt` so the projected
+//!    Population stays non-negative (AC-P1-02b — VERIFIED by the `ac_p1_02b_*` tests here).
+//! 2. **Non-negativity (defence in depth):** independently, when the integrated mortality over a step
+//!    would EXCEED the standing stock, `advance` CLAMPS the realized death move to the available standing
+//!    stock so [`WorldState::transfer_population`] never over-debits — **Population never goes negative**
+//!    even before any shrink (an over-debit is also refused as a VALUE, NF-7).
+//!
+//! Life therefore claims AC-P1-01 / AC-P1-02b / AC-P1-04 / AC-P1-05 / AC-MR-00/0a. The shrink wire that
+//! D-021 added (`crates/engine` + `crates/schedule`) is the substrate; Life's `propose_fluxes` override
+//! feeds it.
 //!
 //! # Time-addressed draws (D-014, AC-P0-04)
 //!
@@ -202,13 +207,14 @@ impl LifeEngine {
         }
     }
 
-    /// READINESS helper for AC-P1-02b (NOT yet wired to the scheduler — see the module-doc D-021 note):
-    /// the admissibility-relevant mortality [`Flux`] for a cohort integrating an outflow at rate
+    /// The admissibility-relevant mortality [`Flux`] for a cohort integrating an outflow at rate
     /// `mortality_rate` (≥ 0) over the step — a NEGATIVE additive rate on the [`Invariant::Population`]
-    /// cohort arm. When the future engine→scheduler Flux out-channel (D-021 / `P1-FLUX-CHANNEL`) exists,
-    /// Life will report this so [`ages_conserve::admissible`] resolves an over-standing outflow to
-    /// [`ages_conserve::Admissibility::WouldGoNegative`], forcing the step-shrink. TODAY no channel
-    /// consumes it; Population non-negativity is instead enforced by the pre-clamp in `advance`. Pure.
+    /// live-cohort arm ([`LIVE_SLOT`], index 0). Reported through the engine→scheduler proposed-flux
+    /// out-channel (D-021 / `P1-FLUX-CHANNEL`) by [`LifeEngine::propose_fluxes`] so
+    /// [`ages_conserve::admissible`] resolves an over-standing outflow to
+    /// [`ages_conserve::Admissibility::WouldGoNegative`], forcing the scheduler's step-shrink (AC-P1-02b).
+    /// Population non-negativity is ALSO enforced defensively by the pre-clamp in `advance` (the realized
+    /// death never over-debits even before the shrink). Pure.
     #[must_use]
     pub fn mortality_flux(mortality_rate: f64) -> Flux {
         // The cohort arm addressed within the Population invariant (the live cohort, index 0). The
@@ -216,6 +222,58 @@ impl LifeEngine {
         // `WouldGoNegative` when the integrated outflow exceeds the standing stock (AC-P1-02b).
         let arm = ArmId::reservoir(Invariant::Population, u32::try_from(LIVE_SLOT).unwrap_or(0));
         Flux::additive(arm, -mortality_rate.max(0.0))
+    }
+
+    /// The WORST per-cell integrated-mortality `(rate, standing)` over the committed world (D-021,
+    /// AC-P1-02b) — a PURE function of `prev` + `ctx`. Scans cells in ascending order, derives each
+    /// committed [`CohortState`] ([`cohort_state_at`], reading the committed Phosphorus availability from
+    /// `prev.nutrient()`), and re-runs the SAME [`integrate_cohort`] `advance` uses; returns the
+    /// `(mortality_rate, standing)` of the cell whose `rate · standing` exposure is largest (ties keep
+    /// the first / lowest cell index — deterministic). `None` when no cell has a positive mortality rate
+    /// on a positive standing stock. Used by [`LifeEngine::propose_fluxes`] +
+    /// [`LifeEngine::mortality_arm_balances`].
+    #[must_use]
+    fn worst_mortality(prev: &WorldState, ctx: &StepCtx) -> Option<(f64, f64)> {
+        let phosphorus = prev.nutrient().first().map_or(0.0, Stock::value).max(0.0);
+        let n = prev.n_cells;
+        let mut best: Option<(f64, f64)> = None;
+        for cell in 0..n {
+            let coord = u32::try_from(cell).unwrap_or(u32::MAX);
+            let state = cohort_state_at(prev, cell, phosphorus);
+            if state.standing <= 0.0 {
+                continue;
+            }
+            let step = integrate_cohort(ctx, coord, state);
+            if step.mortality_rate <= 0.0 {
+                continue;
+            }
+            // Rank by the outflow EXPOSURE `rate · standing` (the larger, the more likely to exceed the
+            // stock over a step). A fixed scan + a strict `>` keeps the first/lowest cell on ties.
+            let exposure = step.mortality_rate * state.standing;
+            if best.is_none_or(|(br, bs)| exposure > br * bs) {
+                best = Some((step.mortality_rate, state.standing));
+            }
+        }
+        best
+    }
+
+    /// The committed Population arm BALANCES the host pairs with [`LifeEngine::propose_fluxes`] when it
+    /// calls [`ages_schedule::plan_step_with_fluxes`] (D-021, AC-P1-02b). The mortality [`Flux`] is on the
+    /// live-cohort arm ([`LIVE_SLOT`], index 0), so `balances[0]` is the standing stock the positivity
+    /// probe projects against (`standing + rate · dt >= 0`); higher indices are `0.0` (only the live arm
+    /// is proposed). A PURE function of `prev` + `ctx`. Empty when no over-mortality flux is proposed.
+    #[must_use]
+    pub fn mortality_arm_balances(prev: &WorldState, ctx: &StepCtx) -> Vec<f64> {
+        match Self::worst_mortality(prev, ctx) {
+            Some((rate, standing)) if rate > 0.0 => {
+                // index 0 == LIVE_SLOT (the proposed arm); positions up to and including it carry the
+                // standing stock at LIVE_SLOT and 0.0 elsewhere (LIVE_SLOT is 0, so a single entry).
+                let mut balances = vec![0.0; LIVE_SLOT + 1];
+                balances[LIVE_SLOT] = standing;
+                balances
+            }
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -279,12 +337,13 @@ impl Engine for LifeEngine {
         let n = next.n_cells;
         let mut activity_accum = 0.0_f64;
         let mut cells_with_life = 0usize;
-        // AC-P1-02b READINESS (the shrink wire is DEFERRED — D-021 / module doc): track the worst per-cell
-        // mortality RATE whose integrated outflow over the step would exceed the standing stock. Today the
-        // realized death is pre-clamped (Population never goes negative — the REAL guarantee); `mortality_flux`
-        // + the over-mortality `Diagnostic` are readiness for the future engine→scheduler Flux channel that
-        // will force the step-shrink. (Note: with `accumulate` decay the realized survivors are always > 0,
-        // so this rate is rarely tripped in practice — non-negativity does not depend on it.)
+        // AC-P1-02b: track the worst per-cell mortality RATE whose integrated outflow over the step would
+        // exceed the standing stock. The shrink that PREVENTS this is WIRED through the D-021 flux channel
+        // (`propose_fluxes` reports it to the scheduler BEFORE the commit); here `advance` ALSO pre-clamps
+        // the realized death (Population never goes negative — defence in depth) and emits an
+        // over-mortality `Diagnostic` flagging the landing. (Note: with `accumulate` decay the realized
+        // survivors are always > 0, so this branch is rarely tripped at the realized dt — the SHRINK keeps
+        // it under the floor; non-negativity does not depend on it.)
         let mut worst_over_mortality_rate = 0.0_f64;
         for cell in 0..n {
             let coord = u32::try_from(cell).unwrap_or(u32::MAX);
@@ -399,19 +458,40 @@ impl Engine for LifeEngine {
             next.activity = (prev.activity.max(0.0) + mean).clamp(0.0, 1.0);
         }
 
-        // AC-P1-02b READINESS (shrink wire DEFERRED — D-021): on an over-mortality step Population still
-        // stayed `>= 0` (the death was PRE-CLAMPED — the real guarantee). `mortality_flux(worst)` is the
-        // admissibility-relevant Flux Life WILL report once the engine→scheduler Flux out-channel exists
-        // (P1-FLUX-CHANNEL); today nothing consumes it, so we build it (proving it is well-formed) and emit a
-        // Diagnostic flagging the landing. The actual step-shrink is realized + harness-verified in D-021.
+        // AC-P1-02b: on an over-mortality step Population still stayed `>= 0` (the death was PRE-CLAMPED —
+        // defence in depth). The step-shrink that prevents reaching this regime at the realized dt is
+        // WIRED through `propose_fluxes` (D-021); here `advance` emits a Diagnostic flagging the landing.
         if worst_over_mortality_rate > 0.0 {
-            let _ready = LifeEngine::mortality_flux(worst_over_mortality_rate);
             evs.push(Event::Diagnostic(Diagnostic {
                 code: OVER_MORTALITY_CODE,
             }));
         }
 
         Ok(())
+    }
+
+    /// Declare Life's integrated-mortality outflow as a proposed [`Flux`] (the §3.7 amendment — D-021 /
+    /// AC-P1-02b). A PURE function of the COMMITTED `prev` + the per-firing `ctx`: it derives each cell's
+    /// committed [`CohortState`] ([`cohort_state_at`]) and re-runs the SAME closed-form
+    /// [`integrate_cohort`] `advance` uses, so the reported mortality RATE is exactly the one `advance`
+    /// will realize (no divergence). It reads no `arms` handle, mutates nothing, moves no Population.
+    ///
+    /// The WORST per-cell mortality rate is reported as a NEGATIVE additive [`Flux`]
+    /// ([`LifeEngine::mortality_flux`]) on the live-cohort Population arm. The host pairs it with the
+    /// standing-stock balances ([`LifeEngine::mortality_arm_balances`]) and feeds both to
+    /// [`ages_schedule::plan_step_with_fluxes`]: when the integrated outflow `rate · dt` would exceed the
+    /// standing stock, [`ages_conserve::admissible`] reports
+    /// [`ages_conserve::Admissibility::WouldGoNegative`] and the scheduler SHRINKS `dt` so the projected
+    /// Population stays non-negative (AC-P1-02b). A benign (low-mortality) committed state yields a small
+    /// rate that does NOT exceed the stock at the base step ⇒ no shrink (non-vacuous).
+    ///
+    /// Determinism (AC-P1-05): a fixed per-cell scan + a pure `integrate_cohort` ⇒ the same flux set
+    /// every run. At most ONE flux (the worst arm) is reported, so the flux `Vec` order is trivially fixed.
+    fn propose_fluxes(&self, prev: &WorldState, ctx: &StepCtx) -> Vec<Flux> {
+        match Self::worst_mortality(prev, ctx) {
+            Some((rate, _standing)) if rate > 0.0 => vec![Self::mortality_flux(rate)],
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -508,6 +588,44 @@ fn integrate_cohort(ctx: &StepCtx, cell: u32, s: CohortState) -> CohortStep {
         births,
         deaths,
         mortality_rate,
+        pathogen,
+        backlog,
+    }
+}
+
+/// Read one cell's COMMITTED [`CohortState`] from `prev` (the inputs [`integrate_cohort`] consumes), as
+/// a PURE function of the committed world + the global committed `phosphorus` availability. Both
+/// [`LifeEngine::advance`] (via inline reads) and [`LifeEngine::propose_fluxes`] (the D-021 channel)
+/// derive the same committed state, so the proposed mortality flux is the SAME rate `advance` realizes.
+/// Total: missing cells / slots read `0.0` (NF-7).
+fn cohort_state_at(prev: &WorldState, cell: usize, phosphorus: f64) -> CohortState {
+    let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
+    let dose = prev.radiation_dose.get(cell).copied().unwrap_or(0.0);
+    let gpp = productivity(temp, dose, phosphorus);
+    let capacity = (gpp * CAPACITY_SCALE).max(0.0);
+    let standing = prev
+        .lineage_population()
+        .get(cell)
+        .and_then(|arena| arena.get(LIVE_SLOT))
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let reservoir = prev
+        .lineage_population()
+        .get(cell)
+        .and_then(|arena| arena.get(SEED_SLOT))
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let (pathogen, backlog) = prev
+        .biosphere
+        .get(cell)
+        .and_then(|arena| arena.get(LIVE_SLOT))
+        .map_or((0.0, 0.0), |s| {
+            (s.pathogen.max(0.0), s.maturation_backlog.max(0.0))
+        });
+    CohortState {
+        standing,
+        reservoir,
+        capacity,
         pathogen,
         backlog,
     }
@@ -1012,50 +1130,133 @@ mod tests {
     }
 
     #[test]
-    fn ac_p1_02b_population_nonnegative_and_mortality_flux_well_formed_readiness() {
-        // AC-P1-02b — what is REALIZED today: Population never goes negative (the death is pre-clamped;
-        // transfer_population refuses an over-debit as a value) — see the end-to-end non-negativity test.
-        // READINESS (the shrink WIRE is DEFERRED to D-021 / P1-FLUX-CHANNEL — the Engine::advance signature
-        // has no Flux out-channel + plan_step's proposed_fluxes is empty, so nothing consumes this Flux in
-        // P1): this checks `mortality_flux` is WELL-FORMED — a negative outflow that `admissible` resolves
-        // to WouldGoNegative when the integrated outflow exceeds the standing stock (so it is the correct
-        // Flux to report once the channel exists). It does NOT assert an end-to-end scheduler shrink.
+    fn ac_p1_02b_mortality_flux_well_formed() {
+        // AC-P1-02b unit: `mortality_flux` is the correct shrink-forcing Flux — a NEGATIVE outflow that
+        // `admissible` resolves to WouldGoNegative when the integrated outflow exceeds the standing stock.
         let standing = 10.0_f64;
         let big_rate = 12.0_f64; // integrated outflow rate·dt = 24 ≫ standing 10
         let dt = 2.0_f64;
-        // The shrink-forcing Flux Life reports for this rate:
         let flux = LifeEngine::mortality_flux(big_rate);
         assert!(flux.rate < 0.0, "mortality is a NEGATIVE outflow rate");
-        // `admissible` with the standing stock as the arm balance reports WouldGoNegative (forces shrink).
         let arms = [standing];
         let verdict = admissible(&arms, &[flux], dt, 1.0e30);
         assert!(
             matches!(verdict, Admissibility::WouldGoNegative { .. }),
             "an over-mortality rate forces the scheduler's step-shrink (AC-P1-02b): {verdict:?}"
         );
+    }
 
-        // End-to-end: a world with a tiny standing cohort but a high disease load drives an over-mortality
-        // firing; Population stays >= 0 across the committed transition (step_with returns Ok) and an
-        // over-mortality Diagnostic is emitted on at least one firing somewhere in a multi-step run.
-        let mut prev = quiescent_biosphere(4);
-        for c in 0..prev.n_cells {
-            // Pre-load a high pathogen load so this firing's mortality is over-mortality.
-            if let Some(s) = prev.biosphere[c].get_mut(LIVE_SLOT) {
-                s.pathogen = 5.0;
+    #[test]
+    fn ac_p1_02b_integrated_mortality_shrinks_the_step_via_the_flux_channel() {
+        // AC-P1-02b (the REALIZED end-to-end shrink — D-021): a committed world whose integrated mortality
+        // over the base step would EXCEED the standing Population stock makes Life propose a negative Flux;
+        // plan_step_with_fluxes shrinks dt below DT_MACRO_BASE, the shrunk step is ADMISSIBLE, and driving
+        // step_with at the shrunk dt keeps Population non-negative. A BENIGN (low-mortality) world does NOT
+        // shrink (non-vacuous discriminator).
+        use ages_constants::ConstantsTable;
+        use ages_schedule::{plan_step_with_fluxes, DT_MACRO_BASE, R_DT_CEILING};
+
+        let c = ConstantsTable::provisional();
+        let set = life_only();
+
+        // --- OVER-MORTALITY case: a tiny standing cohort + a high pre-loaded pathogen load ⇒ a large
+        //     mortality rate whose integrated outflow over the base step exceeds the standing stock. ---
+        let mut over = quiescent_biosphere(4);
+        for cell in 0..over.n_cells {
+            if let Some(s) = over.biosphere[cell].get_mut(LIVE_SLOT) {
+                s.pathogen = 5.0; // high pathogen ⇒ DISEASE_MORTALITY_GAIN·5 ≈ 7/unit mortality rate
             }
-            prev.seed_lineage_population(c, LIVE_SLOT, 1.0);
+            // A small standing cohort so the integrated outflow over dt=1 exceeds it.
+            over.seed_lineage_population(cell, LIVE_SLOT, 0.8);
         }
-        let (next, _evs) =
-            step_with(&prev, &schedule(1), &full_set(), run_ctx(0x0D1E, 1)).expect("closes Ok");
-        // Population never negative: every slot is >= 0 (transfer never over-debited).
+        let ctx = sub_ctx(0x0D1E, 1);
+        let over_fluxes = set.proposed_fluxes(&over, &ctx);
+        let over_balances = LifeEngine::mortality_arm_balances(&over, &ctx);
+        assert!(
+            !over_fluxes.is_empty(),
+            "an over-mortality world proposes a mortality flux"
+        );
+        // At the base step the proposed outflow would drive the standing stock negative.
+        assert!(
+            matches!(
+                admissible(&over_balances, &over_fluxes, DT_MACRO_BASE, R_DT_CEILING),
+                Admissibility::WouldGoNegative { .. }
+            ),
+            "the base step is inadmissible (integrated mortality exceeds the standing stock)"
+        );
+        let sched = plan_step_with_fluxes(
+            &over,
+            EpochClass::BiosphericActive,
+            &over_fluxes,
+            &over_balances,
+            &c,
+        );
+        assert!(
+            sched.dt_macro < DT_MACRO_BASE,
+            "the over-mortality term SHRANK the step: dt={}",
+            sched.dt_macro
+        );
+        // The shrunk step is admissible (or at the floor — never a sub-floor step).
+        let shrunk = admissible(&over_balances, &over_fluxes, sched.dt_macro, R_DT_CEILING);
+        assert!(
+            shrunk.is_admissible() || sched.dt_macro <= c.step_floor.max(f64::MIN_POSITIVE),
+            "shrunk dt must be admissible or at the floor: {shrunk:?}"
+        );
+
+        // Driving step_with AT the shrunk dt keeps Population non-negative end-to-end.
+        let shrunk_sched = Schedule {
+            dt_macro: sched.dt_macro,
+            n_sub: 1,
+            epoch: EpochClass::BiosphericActive,
+        };
+        let (next, _evs) = step_with(&over, &shrunk_sched, &set, run_ctx(0x0D1E, 1))
+            .expect("shrunk step closes Ok");
         for arena in next.lineage_population() {
             for s in arena {
                 assert!(
                     s.value() >= 0.0,
-                    "Population never goes negative (clamped death)"
+                    "Population non-negative at the shrunk dt (AC-P1-02b)"
                 );
             }
         }
+
+        // --- BENIGN case: a healthy cohort (no pathogen, large standing stock) ⇒ a small mortality rate
+        //     whose integrated outflow does NOT exceed the stock at the base step ⇒ NO shrink. ---
+        let mut benign = quiescent_biosphere(4);
+        for cell in 0..benign.n_cells {
+            benign.seed_lineage_population(cell, LIVE_SLOT, 1000.0); // a large healthy cohort
+        }
+        let benign_fluxes = set.proposed_fluxes(&benign, &ctx);
+        let benign_balances = LifeEngine::mortality_arm_balances(&benign, &ctx);
+        // Whether or not a (small) flux is proposed, the base step stays admissible (no over-mortality).
+        assert!(
+            admissible(
+                &benign_balances,
+                &benign_fluxes,
+                DT_MACRO_BASE,
+                R_DT_CEILING
+            )
+            .is_admissible(),
+            "a benign cohort's mortality does NOT exceed the stock at the base step"
+        );
+        let benign_sched = plan_step_with_fluxes(
+            &benign,
+            EpochClass::BiosphericActive,
+            &benign_fluxes,
+            &benign_balances,
+            &c,
+        );
+        assert_eq!(
+            benign_sched.dt_macro, DT_MACRO_BASE,
+            "a benign mortality does NOT shrink the step (non-vacuous discriminator)"
+        );
+
+        // Determinism (AC-P1-05): the proposed-flux collection + balances are a pure fn of committed state.
+        assert_eq!(set.proposed_fluxes(&over, &ctx), over_fluxes);
+        assert_eq!(
+            LifeEngine::mortality_arm_balances(&over, &ctx),
+            over_balances
+        );
     }
 
     #[test]
