@@ -878,12 +878,11 @@
       "id": "P1-RANGE-CONSERVE",
       "milestone": "M2",
       "title": "harness: full lower-half conservation closure + positivity-admissibility + range smoke (tectonic fork/runaway/snowball) + microbial boom-bust + golden-seed byte-identity",
-      "job_to_be_done": "Wave 4. Build the headline-P1 acceptance harness over the full engine 1-5 run: AC-P1-01 (conservation closes across the full lower-half run at ALL step sizes; coarse==fine to ep_tol on quiescent spans), AC-P1-02 family (02a rDt-ceiling shrink, 02b integrated-mortality shrink, 02c depletion-terminal-at-floor routed to the declared sink preserving the signed/unsigned sum, 02d non-depletion floor-conflict landing on the earliest boundary in canonical event order with a diagnostic), AC-P1-03 (hand-pick seeds where tectonic-fork, runaway, snowball each occur pre-calibration), AC-P1-04 (a microbial biosphere shows endogenous boom-bust non-monotonic population on a quiescent catastrophe-free world), AC-P1-05 (golden-seed byte-identity end-to-end through the full run). Also integrate the classifier's deferred thermal split (frozen/boiled) now that Climate writes climate_mode (CODEMAP classifier note).",
+      "job_to_be_done": "Wave 4. Build the headline-P1 acceptance harness over the full engine 1-5 run: AC-P1-01 (conservation closes across the full lower-half run at ALL step sizes; coarse==fine to ep_tol on quiescent spans), AC-P1-02 family (02a rDt-ceiling shrink, 02b integrated-mortality shrink, 02c depletion-terminal-at-floor routed to the declared sink preserving the signed/unsigned sum, 02d non-depletion floor-conflict landing on the earliest boundary in canonical event order with a diagnostic), AC-P1-03 (hand-pick seeds where tectonic-fork, runaway, snowball each occur pre-calibration), AC-P1-04 (a microbial biosphere shows endogenous boom-bust non-monotonic population on a quiescent catastrophe-free world), AC-P1-05 (golden-seed byte-identity end-to-end through the full run). [D-024] The classifier thermal split (frozen/boiled) is DEFERRED \u2014 the classifier is a RECORD-ONLY view and the record's Keyframe.render_state is still empty (`reserved: ()`), so a thermal split needs the FEED render-state to carry climate_mode (a world+record-emission+edge-projection + feed_schema_version-bump enrichment), which is a feed/render concern for P4 \u2014 NOT this harness. Do NOT touch crates/classifier here; verify AC-P1-01..05 over the full engine-1..5 run only.",
       "files_owned": [
         "harness/conservation/src",
         "harness/conservation/tests",
-        "harness/determinism/tests",
-        "crates/classifier/src"
+        "harness/determinism/tests"
       ],
       "dependencies": [
         "P1-LIFE"
