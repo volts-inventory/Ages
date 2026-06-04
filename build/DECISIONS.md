@@ -369,3 +369,26 @@ milestone is delivered as its own PR (head `claude/autonomous-delivery-orchestra
 the orchestrator merges once that milestone's EXIT/audit gates pass — giving the user a natural merged-PR
 checkpoint per phase to redirect if desired. No further mid-build pauses unless a true HALT condition (real
 credentials, irreducible business choice, contradictory hard requirements, all-work-blocked) is hit.
+
+## D-026 — M3 (P1.5) crate layout: new `crates/feasibility` lib + `harness/feasibility` test crate (planner, 2026-06-04)
+**Q:** Where does the P1.5 feasibility ledger + solver live? The `M3-PLACEHOLDER` parked on `harness/oracle/src`,
+but `harness/oracle` is RESERVED for P2 known-law worlds (EX-EPI, M4) and `M4-PLACEHOLDER` also claims it —
+leaving M3 there is a cross-milestone collision and a concern-mismatch.
+**R:** Create a new library crate **`crates/feasibility` (`ages-feasibility`)** holding the reusable ledger
+data model (DoF/Constraint/Band/ScalarSource), the deterministic build-time solver, and the `Verdict` enum;
+plus a thin **`harness/feasibility` (`ages-harness-feasibility`, publish=false)** integration-test crate for the
+AC-P15-01/02 + AC-P1-06 + determinism gates. Rationale: (1) the ledger+solver is reusable LIBRARY code that
+P5/M7 consumes directly (AC-P5-06 converge-vs-empty == AC-P15-02; AC-P5-03 per-path parity reuses band
+membership) — a harness-only home forces P5 to re-implement it; (2) matches the established lib-vs-tests split
+(`ages-numerics` lib ↔ `harness/multirate` tests) and lets the lib carry the §5 ≥90% coverage / ≥80% mutation
+bar while the harness crate is publish=false tests; (3) `ages-feasibility` is a leaf consumer (depends DOWN on
+constants/world/schedule/engine/engines/numerics; nothing depends on it) so it cannot perturb the kernel DAG;
+(4) moves M3 entirely OFF `harness/oracle`, leaving it clean for M4. Cross-cutting `Cargo.toml`
+`[workspace.members]` edit is confined to the single-owner Wave-A scaffold task. **Key honesty finding (drives
+the data model):** the P1-PLAN §5 "71 DoF" are mostly engine MODULE-SCOPE `const`s (not `ConstantsTable`
+fields) and thus NOT build-time-varyable without recompiling engine source — so the ledger splits `LiveDof`
+(genuine `ConstantsTable` levers the solver actuates) from `FrozenDof`/`SourceConst` (encoded full + append-only
+for the P5 hand-off, fixed this milestone). The empty-vs-converge distinction (AC-P15-02) is a STRUCTURAL
+3-variant `Verdict` enum (`Feasible | DidNotConverge | EmptyRegion`), not a numeric heuristic — empty = a single
+constraint's attainable interval over the whole lattice never intersects its band (a design fault, fix by adding
+a lever). M3 task graph: P15-CRATE-SCAFFOLD → P15-LEDGER-CORE → P15-STUBS → P15-DRIVER → P15-SOLVER → P15-HARNESS.

@@ -16,6 +16,12 @@
   decomposed into a real dependency-ordered task graph.
 - **Decisions/Learnings:** D-001..D-025 · L01..L24 (append-only).
 - **Toolchain:** Rust 1.94.1; FP-determinism rustflags wired; coverage+mutation reachable.
-- **Exit status:** RESUMED. **NEXT-ACTION:** dispatch a fresh Planning agent to decompose
-  `M3-PLACEHOLDER` (P1.5 feasibility) into milestone-M3 tasks in BACKLOG.json (ids, files_owned,
-  deps, acceptance_criteria, parallel_safe, experts), then run the BUILD LOOP wave-by-wave.
+- **M3 task graph (decomposed, D-026):** `P15-CRATE-SCAFFOLD` → `P15-LEDGER-CORE` → `P15-STUBS`
+  → `P15-DRIVER` → `P15-SOLVER` → `P15-HARNESS`. New crates `crates/feasibility` (`ages-feasibility`
+  lib) + `harness/feasibility` (tests). Verdict enum `Feasible | DidNotConverge | EmptyRegion`
+  makes AC-P15-02 structural. LiveDof (ConstantsTable levers) vs FrozenDof (engine consts, P5 hand-off).
+- **Milestone tooling:** cargo-deny / llvm-cov / mutants installing in a detached background chain
+  (fresh container had none); needed only at M3 milestone-completion. Re-verify before gating.
+- **Exit status:** RESUMED, M3 OPEN. **NEXT-ACTION:** dispatch Wave A = `P15-CRATE-SCAFFOLD`
+  (single-owner: scaffold both crates + wire workspace Cargo.toml; compiling skeleton only), run the
+  CRITIC LOOP, then Wave B (`P15-LEDGER-CORE`).
