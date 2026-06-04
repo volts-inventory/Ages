@@ -661,17 +661,32 @@ or `arms`.
   NEVER terminal); **accrues** the deep-volatile deferred amount for the slow tier to commit. The
   depletion-terminal transition (AC-P1-02c) routes a reduced-crust below floor → **redox-escape** arm
   (not oxidized-mineral), preserving the signed sum. EMITS: `Diagnostic` on a depletion-terminal landing.
-- **Engine 5 Life (Fast).** READS: `prev.surface_temp`, `radiation_dose`, GPP drivers, the
+- **Engine 5 Life (Fast).** **REGISTER `const ID = 6` (NOT 5) — D-020.** Register slot 5 is the
+  ACCEPTED Geology-surface engine; the dual-tier Geology family (D-018) consumed an extra register slot
+  (deep=4 Slow, surface=5 Intermediate), so the conceptual "engine 5 = Life" takes register-id **6**
+  (the next unused in the 1..=12 budget; `EngineSet::register` enforces uniqueness). The "Engine 5"
+  here is the CONCEPTUAL number; the register `const ID` is 6.
+  READS: `prev.surface_temp`, `radiation_dose`, GPP drivers, the
   **Phosphorus** nutrient arms + **Population** `lineage_population` (via `arms` / `lineage_population()`),
   `ctx`. WRITES (owned): `mortality` (the one mortality field), `gpp`, per-slot demographic state in
   `biosphere`, and contributes `activity` (boom-bust drives it up). MOVES: cohort growth/death on the
-  **Population** reservoir via `transfer_population` (the sole death sink — ALL death routes here);
-  paired uptake/release coupling **Carbon** (biomass↔organic), **Redox** (biogenic O2), **Phosphorus**
-  (nutrient uptake) via the registry. Cohort integration uses the closed-form `accumulate` (NOT Euler —
-  AC-MR-00/0a); the disease/host-pathogen oscillator produces the endogenous boom-bust (AC-P1-04). EMITS:
+  **Population** reservoir via `transfer_population` (the sole death sink — ALL death routes here) —
+  and **ONLY** Population.
+  **D-020 CORRECTION (supersedes this line's original "MOVES … Carbon (biomass↔organic), Redox (biogenic
+  O2), Phosphorus (nutrient uptake)"):** Life does **NOT** move Carbon/Redox/Phosphorus. The biological
+  Carbon biomass↔organic loop, the biogenic Redox-O2 production, and the Phosphorus available↔buried
+  fluxes are OWNED BY **Geology-surface** (the SOLE writer of those cells — applied EXACTLY ONCE there),
+  so there is no double-count and no second writer (single-writer-per-cell, D-018). Instead Life writes
+  the demographic DRIVERS (`gpp`, per-slot biomass-demographic state, `activity`) that Geology-surface
+  (Intermediate, fires BEFORE Life within a sub-step) MAY read as the biological forcing — a deliberate
+  one-sub-step operator-split coupling lag (Lie-Trotter, first-order ~Δt within the coupling-CFL ceiling).
+  Cohort integration uses the closed-form `accumulate` on the **Population** cohort (NOT Euler —
+  AC-MR-00/0a); the disease/host-pathogen oscillator produces the endogenous boom-bust on Population
+  (AC-P1-04). EMITS:
   `Beat` on an abiogenesis / complexity-threshold crossing; `PromotionDeferred` is NOT a Life concern
   (figures cast is P3). Integrated mortality over a step that would exceed standing stock forces the
-  scheduler's step-shrink (AC-P1-02b) via the `Flux` it reports.
+  scheduler's step-shrink (AC-P1-02b) via the `Flux` it reports. AC-P1-02c (reduced-crust → redox-escape)
+  remains Geology-surface's, NOT Life's.
 
 *End of ARCHITECTURE.md. P0 implementers build against §3 (FROZEN); P1 implementers build against §3
 as amended by §4. All decisions trace to SPEC.md, DECISIONS.md, and `docs/architecture-build-plan.md`.*
@@ -686,6 +701,15 @@ as amended by §4. All decisions trace to SPEC.md, DECISIONS.md, and `docs/archi
   "debit equals the fine accumulator's stored amount bit-identically" contractually achievable.
 - **Geology dual-tier (M2 / OQ-P1-B):** TWO distinct `Engine` impls, TWO distinct engine IDs (deep=Slow,
   surface=Intermediate). `EngineSet::register` is UNCHANGED (unique-ID rule preserved). See DECISIONS D-018.
+- **Biological-flux ownership: Geology-surface, NOT Life (D-020).** §4.2 originally double-listed the
+  BIOLOGICAL Carbon (biomass loop) / biogenic Redox-O2 / Phosphorus-uptake coupling on BOTH Engine-4
+  Geology-surface AND Engine-5 Life. That overlap is RESOLVED: those biological fluxes are owned by
+  **Geology-surface alone** (the accepted, tested, closing single writer of the surface Carbon/Redox/
+  Phosphorus cells); **Life MOVES ONLY Population** (sole death sink) and writes the demographic DRIVERS
+  (`gpp`/biomass-demographic-state/`activity`) surface consumes (one-sub-step operator-split lag). Each
+  biological flux is applied EXACTLY ONCE; no cell has two writers (D-018 single-writer preserved). This
+  AVOIDS double-counting photosynthesis and avoids re-opening the accepted Geology-surface engine. Life's
+  register `const ID = 6` (NOT 5 — the dual-tier Geology consumed register slot 5). See DECISIONS D-020.
 - **§3.3 reconciliation (M1):** the §3.3 `transfer`/`assert_closure` signatures shown earlier are STALE vs the
   as-shipped P0 code; P1-SUBSTRATE-AMEND doc-truths them to `transfer(&mut Stock,&mut Stock,f64)` +
   `Reservoirs::transfer_cells(from,to,amount)` + `assert_closure(inv,&[f64] before,&[f64] after,n_cells)`

@@ -209,3 +209,97 @@ correct as-is (it STAGES per D-018; the seam not yet being end-to-end is a subst
 NIT (P1-STAR, non-blocking, deferred): Star reuses the companion `DrawAddr` for both the tidal `draw_unit`
 and the beat-label `draw_u64` (deterministic, different extraction fns — harmless); a distinct beat purpose
 tag is a future polish.
+
+## D-020 — Biological-vs-abiotic flux ownership across Geology-surface (Engine 4/ID 5) and Life (Engine 5/ID 6); Life's register ID — decision-agent (pre-P1-LIFE)
+**Q:** ARCHITECTURE §4.2 double-lists the BIOLOGICAL Carbon/Redox/Phosphorus coupling on BOTH the ACCEPTED
+Geology-surface engine (Intermediate, register ID 5) AND the not-yet-built Life engine (Fast). Geology-surface
+ALREADY moves — accepted, tested, closing — the biological Carbon loop (`ATM_CO2↔BIOMASS` photosynthesis,
+`BIOMASS→ATM_CO2` respiration, `BIOMASS→BURIED_ORGANIC` burial), the biogenic Redox-O2 production
+(`REDUCED_GAS→ATM_O2`) + the burial reducing shadow (`REDUCED_CRUST→BURIED_ORGANIC`), and the surface
+Phosphorus `available↔buried` move. §4.2 ALSO says "Engine 5 Life MOVES … Carbon (biomass↔organic), Redox
+(biogenic O2), Phosphorus (nutrient uptake)" + the Population reservoir. Naïvely building Life as-written would
+either DOUBLE-COUNT the biological loop (photosynthesis applied twice — physically wrong) or create a SECOND
+WRITER on the biomass/redox/phosphorus cells (violates D-018 single-writer-per-arm). Each conserved biological
+flux must be applied EXACTLY ONCE. Separately: Life's draft `const ID = 5` COLLIDES with the accepted
+Geology-surface register ID 5 (the dual-tier Geology consumed register slot 5 — D-018), which
+`EngineSet::register` rejects.
+
+**R (Option B — surface KEEPS the biological loop; Life moves ONLY Population + produces the demographic
+DRIVERS; NO surface re-open):**
+
+1. **Flux ownership (single-writer-per-cell — D-018 preserved). Ownership table:**
+
+   | Flux (conserved) | Cells | Owning engine | Tier |
+   |---|---|---|---|
+   | Photosynthesis Carbon drawdown | `Carbon: ATM_CO2 → BIOMASS` | **Geology-surface** (ID 5) | Intermediate |
+   | Respiration return | `Carbon: BIOMASS → ATM_CO2` | **Geology-surface** (ID 5) | Intermediate |
+   | Organic burial | `Carbon: BIOMASS → BURIED_ORGANIC` | **Geology-surface** (ID 5) | Intermediate |
+   | Silicate-weathering drawdown (abiotic) | `Carbon: ATM_CO2 → BURIED_ORGANIC` | **Geology-surface** (ID 5) | Intermediate |
+   | Cross-tier subduction accrual (abiotic) | `Carbon: CRUST → MANTLE_CARBONATE` (accrued; deep commits) | **Geology-surface** accrues / **Geology-deep** (ID 4) commits | Inter / Slow |
+   | Biogenic O2 production | `Redox: REDUCED_GAS → ATM_O2` | **Geology-surface** (ID 5) | Intermediate |
+   | Burial reducing shadow | `Redox: REDUCED_CRUST → BURIED_ORGANIC` | **Geology-surface** (ID 5) | Intermediate |
+   | Reduced-crust depletion terminal | `Redox: REDUCED_CRUST → ESCAPE` | **Geology-surface** (ID 5) | Intermediate |
+   | Phosphorus available↔buried | `Phosphorus: cell 0 ↔ cell 1` | **Geology-surface** (ID 5) | Intermediate |
+   | Cohort growth/death (sole death sink) | `Population: lineage_population` (per cell/slot, via `transfer_population`) | **Life** (ID 6) | Fast |
+
+   Geology-surface stays the SOLE MOVER of Carbon (all surface cells), Redox, and Phosphorus — UNCHANGED.
+   Life is the SOLE MOVER of Population — the sole death sink (D-018). The biological coupling is therefore
+   applied EXACTLY ONCE (by surface), and NO cell has two writers.
+
+2. **Life writes DRIVERS, not conserved fluxes.** Life WRITES its owned NON-conserved `SoA`/arena fields:
+   `gpp` (gross primary productivity driver), `mortality` (the ONE mortality field), per-slot demographic
+   state in `biosphere`, and contributes `activity` (boom-bust drives it up). It MOVES ONLY the **Population**
+   reservoir via `WorldState::transfer_population`. It does NOT call `transfer_arm` on Carbon/Redox/Phosphorus.
+
+3. **The coupling is operator-split with a one-sub-step lag.** Geology-surface (Intermediate) fires BEFORE
+   Life (Fast) within each fine sub-step (host firing order, §3.6: Slow once at macro-start, then per sub-step
+   Intermediate then Fast in ascending ID). So in a given sub-step surface reads the PREVIOUS sub-step's
+   committed Life demographic state, and Life reads the CURRENT sub-step's committed surface state. The
+   biological Carbon/Redox/Phosphorus loop in surface is gated by `climate_mode` today; the precise committed
+   fields Life writes for surface to read as the biological forcing are **`gpp`** (primary-productivity scalar)
+   and the per-slot demographic state (standing biomass proxy) in `biosphere`, plus `activity`. Surface MAY
+   read these as a productivity modulation of its photosynthesis/burial amounts (a follow-up refinement; today
+   surface gates on `climate_mode` only, which remains correct and conservation-closing). This is a deliberate
+   **one-sub-step operator-split coupling lag** (Lie-Trotter, first-order ~Δt within the coupling-CFL ceiling —
+   consistent with AC-MR-0c); it is NOT a determinism or conservation hazard because every conserved move is
+   still a single paired `transfer`/`transfer_population` owned by one engine.
+
+4. **Life's register `const ID = 6`** (NOT 5). Register IDs 1..5 are taken: 1 Star, 2 Interior, 3 Climate,
+   4 Geology-deep, 5 Geology-surface. ID 6 is the next unused in the 1..=12 budget; `EngineSet::register`
+   enforces uniqueness. **Conceptual-vs-register numbering note:** ARCHITECTURE §4.2 narrates Life as the
+   "Engine 5" CONCEPT, but the dual-tier Geology family (D-018 / OQ-P1-B) consumed an EXTRA register slot
+   (deep=4 Slow, surface=5 Intermediate as two distinct `Engine` impls), so the conceptual "engine 5 = Life"
+   takes **register slot 6**. The conceptual engine number is narrative; the register `const ID` is 6.
+
+**Surface is NOT re-opened.** P1-LIFE makes ZERO edits to `crates/engines/src/geology_surface.rs` and ZERO
+edits to its tests. The accepted surface `move_carbon`/`move_redox`/`move_phosphorus` calls + the
+`carbon_loop_actually_moves_quantity` / `biological_loop_suppressed_in_snowball` /
+`ac_p1_01_carbon_redox_phosphorus_close_per_transition` / `phosphorus_move_is_within_array_never_terminal`
+tests STAND AS-IS. The only `crates/world/src` touch P1-LIFE owns is adding Life's owned NON-conserved SoA
+fields (`gpp`, `mortality`) genesis-defaulted in `with_dims` (D-016 pattern — keeps accepted byte-identity
+tests unchanged); the Population reservoir (`lineage_population` + `transfer_population`) already exists.
+
+**Rationale (why B over A):**
+- **Correctness / no double-count:** the biological loop is applied exactly once (by surface). Option A
+  (move biology→Life, surface relinquishes) would also be correct but requires DELETING accepted, tested,
+  closing surface moves + rewriting four accepted surface tests — a forced re-open of an ACCEPTED engine, with
+  real regression risk to the signed-Redox pairing and the AC-MR-0d cross-rate that are already proven.
+- **Single-writer / determinism (D-018):** B keeps every conserved cell with exactly one writer and adds no
+  new writer; the operator-split lag is deterministic (each engine reads only committed state).
+- **Honest scope (D-001):** B is the minimal change — Life builds NEW (Population + drivers), touches no
+  accepted code. A spends effort re-litigating shipped work.
+- **AC coverage is fully met by Life-on-Population-alone:** AC-P1-04 (boom-bust) is a NON-MONOTONIC shape on
+  the **Population** reservoir — the host-pathogen/maturation-lag oscillator drives Population, not the Carbon
+  biomass cell. AC-MR-00/0a (closed-form `accumulate`, NOT Euler) is the cohort integration of the **Population**
+  cohort under λ (growth/decay) — `accumulate` operates on the Population stock; it does not require Life to
+  move Carbon. AC-P1-02b (integrated-mortality shrink) is the `Flux` Life reports on its **Population**
+  mortality. AC-P1-01 (closure) holds because Population closes per transition via paired `transfer_population`
+  AND Carbon/Redox/Phosphorus continue to close in surface. So NONE of Life's ACs require Life to own the
+  biological Carbon/Redox/Phosphorus fluxes.
+
+**Deviation recorded (the one §4.2 literal-text deviation):** §4.2's Engine-5-Life line "MOVES … paired
+uptake/release coupling Carbon (biomass↔organic), Redox (biogenic O2), Phosphorus (nutrient uptake)" is
+SUPERSEDED by this decision: Life does NOT move Carbon/Redox/Phosphorus; those biological fluxes remain
+Geology-surface's (the SOLE mover). §4.2 is corrected to match (see ARCHITECTURE §4.2 note). Life MOVES ONLY
+Population + produces the demographic drivers surface consumes. AC-P1-02c remains surface's (reduced-crust →
+redox-escape). This deviation is a SINGLE-WRITER + no-double-count resolution, not a scope cut.
