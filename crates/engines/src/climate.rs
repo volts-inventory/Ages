@@ -880,11 +880,14 @@ mod tests {
                 atmospheric_total(arms, Invariant::Nitrogen, NITROGEN_BASELINE),
                 0.0
             );
-            // The baseline fallback path still works for a GENUINELY unregistered invariant (Redox is
-            // not registered this wave), proving the defensive `is_empty` guard is still exercised.
-            assert!(arms.arms(Invariant::Redox).is_empty());
+            // The baseline fallback path still works for a GENUINELY unregistered invariant (a Volatile
+            // species the world does not carry), proving the defensive `is_empty` guard is still
+            // exercised. (Redox is now registered by Geology-surface, so it is no longer a valid
+            // "unregistered" probe.)
+            let unregistered = Invariant::Volatile(ages_world::SpeciesId(99));
+            assert!(arms.arms(unregistered).is_empty());
             assert_eq!(
-                atmospheric_total(arms, Invariant::Redox, CARBON_BASELINE),
+                atmospheric_total(arms, unregistered, CARBON_BASELINE),
                 CARBON_BASELINE
             );
         });
