@@ -1077,7 +1077,7 @@
         "AC-P1-06"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M4-PLACEHOLDER",
