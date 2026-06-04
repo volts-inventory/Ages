@@ -187,8 +187,15 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let text = String::from_utf8(out).unwrap();
         assert!(text.starts_with("outcome: "), "summary line, got {text:?}");
-        // The P0 placeholder world stays sterile ⇒ the lifeless default class.
-        assert!(text.contains("dead"), "P0 sterile run ⇒ dead, got {text:?}");
+        // The real lower-half set on a NON-SEEDED genesis world stays sterile ⇒ the lifeless default
+        // class. `seed_lineage_population` is testonly-gated (D-010) and NOT enabled in the production
+        // CLI, so the genesis world carries no starter biosphere; the run's committed keyframes only
+        // ever reach `sterile_quiescent` / `catastrophe_active`, neither of which is a committed-life
+        // signal (`epoch_has_life` is false for both), so the classifier returns its `Dead` default.
+        assert!(
+            text.contains("dead"),
+            "non-seeded genesis run stays sterile ⇒ dead, got {text:?}"
+        );
     }
 
     #[test]

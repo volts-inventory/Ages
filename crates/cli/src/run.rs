@@ -1,5 +1,6 @@
-//! The `run` subcommand: expand a seed into a `Header` + initial `WorldState`, drive the placeholder
-//! engine under the scheduler via the edge's FP-owning thread, and write the NDJSON record.
+//! The `run` subcommand: expand a seed into a `Header` + initial `WorldState`, drive the real
+//! lower-half engine set under the scheduler via the edge's FP-owning thread, and write the NDJSON
+//! record.
 //!
 //! The run loop lives in [`run_to_writer_for`] over a generic `impl Write`, so tests drive a seed
 //! into an in-memory `Vec<u8>` ([`run_to_bytes`]) and assert on bytes (AC-P0-01). `execute` is the
@@ -12,7 +13,7 @@ use std::io::{self, BufWriter, Write};
 use ages_constants::ConstantsTable;
 use ages_edge::{run_to_writer, EventSink, FeedWriter};
 use ages_engine::{step_with, RunCtx};
-use ages_engines::engine_set;
+use ages_engines::full_life_set;
 use ages_record::{CommittedTransition, EmissionContext, StepSignals};
 use ages_schedule::{classify, plan_step, EpochClass};
 use ages_world::{Event, Header, RenderState, SchemaError, StepError, WorldState};
@@ -80,8 +81,8 @@ pub fn header_for(seed: u64, cells: Option<u32>) -> Header {
 
 /// Drive a full run into `writer` (the generic-sink core — AC-P0-01).
 ///
-/// Builds the header from `(seed, cells)`, the initial `WorldState` from that header, the placeholder
-/// `EngineSet` from the header, and runs `n_steps` macro-steps through the edge's FP-owning thread
+/// Builds the header from `(seed, cells)`, the initial `WorldState` from that header, the real
+/// lower-half `EngineSet`, and runs `n_steps` macro-steps through the edge's FP-owning thread
 /// ([`run_to_writer`]). The edge writes the leading header line and the run-terminal itself; the
 /// kernel closure (below) only emits the per-transition events.
 ///
@@ -113,13 +114,15 @@ pub fn run_to_writer_for<W: Write>(
 /// edge writes `RunAborted` with the mapped cause.
 fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepError> {
     let constants = &header.constants;
-    // Build the placeholder engine set from the header (its trait-object slots are not `Send`, so it
-    // is constructed HERE on the FP thread, not moved in). `engine_set_from_header` only fails on a
-    // registration bug that the placeholder set cannot trigger (documented), but a failure must still
-    // be a VALUE (NF-7), never a panic — surface it as an internal-abort `StepError::Schema` (the
-    // edge maps it to the `PanicUnwind` "unexpected internal abort" terminal). The carried version is
-    // the header's own schema version (the closest schema datum to the failed construction).
-    let engines = engine_set().map_err(|_e| {
+    // Build the real lower-half engine set — Star(1)+Interior(2)+Climate(3)+GeologyDeep(4)+
+    // GeologySurface(5)+Life(6), in canonical ID order (its trait-object slots are not `Send`, so it
+    // is constructed HERE on the FP thread, not moved in). `full_life_set` only fails on a
+    // registration bug that this fixed in-range/distinct-ID set cannot trigger (documented), but a
+    // failure must still be a VALUE (NF-7), never a panic — surface it as an internal-abort
+    // `StepError::Schema` (the edge maps it to the `PanicUnwind` "unexpected internal abort"
+    // terminal). The carried version is the header's own schema version (the closest schema datum to
+    // the failed construction).
+    let engines = full_life_set().map_err(|_e| {
         StepError::Schema(SchemaError::UnsupportedHeaderSchema {
             found: header.header_schema_version,
         })
@@ -137,7 +140,7 @@ fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepErr
         let next_epoch = classify(&world, epoch, constants);
         // 2. plan the macro-step under that epoch.
         let schedule = plan_step(&world, next_epoch, constants);
-        // 3. step the placeholder engine (a StepError aborts the run via the edge terminal). The host
+        // 3. step the lower-half engine set (a StepError aborts the run via the edge terminal). The host
         //    threads its run coordinate (seed/draw-schema from the Header + this committed macro tick)
         //    so the engine makes time-addressed draws (D-014); the engine no longer holds the seed.
         let run = RunCtx::from_header(header, macro_tick);
