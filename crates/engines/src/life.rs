@@ -63,8 +63,10 @@
 //!
 //! 1. **The step-shrink (now WIRED — D-021 / `P1-FLUX-CHANNEL`):** Life REPORTS its integrated-mortality
 //!    outflow through the additive [`Engine::propose_fluxes`] out-channel — [`LifeEngine::propose_fluxes`]
-//!    declares the worst per-cell mortality RATE as a negative [`Flux`] ([`LifeEngine::mortality_flux`]),
-//!    a PURE function of the committed `prev`. The host collects it
+//!    declares the BINDING cohort's mortality RATE as a negative [`Flux`] ([`LifeEngine::mortality_flux`]) —
+//!    the cohort whose projected balance reaches zero SOONEST (smallest dt-to-negative `standing / rate`),
+//!    NOT the max-EXPOSURE (`rate · standing`) one, so the shrink binds on the cohort that actually
+//!    over-depletes first in a heterogeneous world. A PURE function of the committed `prev`. The host collects it
 //!    ([`ages_engine::EngineSet::proposed_fluxes`]), pairs it with the standing-stock balances
 //!    ([`LifeEngine::mortality_arm_balances`]), and feeds both to
 //!    [`ages_schedule::plan_step_with_fluxes`]. When the integrated outflow `rate · dt` would exceed the
@@ -90,9 +92,7 @@ use ages_conserve::{ArmId, Flux};
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
 use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
-use ages_world::{
-    BeatKind, Diagnostic, Event, Invariant, StepError, Stock, WorldState, K, NUTRIENT_INVARIANT,
-};
+use ages_world::{BeatKind, Event, Invariant, StepError, Stock, WorldState, K, NUTRIENT_INVARIANT};
 
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
 /// are taken (1 Star, 2 Interior, 3 Climate, 4 Geology-deep, 5 Geology-surface); `6` is the next unused
@@ -170,10 +170,6 @@ const DISPERSAL_FRACTION: f64 = 0.05;
 
 /// The abiogenesis beat archetype-label (a stable, distinct beat channel). PROVISIONAL encoding.
 const ABIOGENESIS_BEAT_LABEL: u16 = 0x11FE;
-/// Diagnostic code emitted on an AC-P1-02b over-mortality landing (integrated mortality would exceed the
-/// standing stock; the death was clamped to keep Population `>= 0` and the shrink-forcing Flux reported).
-/// PROVISIONAL code (a stable, distinct diagnostic channel).
-const OVER_MORTALITY_CODE: u16 = 0x0D1E;
 
 /// Engine 5 (conceptual) / register-id 6 — the Life engine (ARCHITECTURE §4.2 / D-020). ZERO-SIZED: all
 /// run coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`]
@@ -224,14 +220,27 @@ impl LifeEngine {
         Flux::additive(arm, -mortality_rate.max(0.0))
     }
 
-    /// The WORST per-cell integrated-mortality `(rate, standing)` over the committed world (D-021,
+    /// The BINDING per-cell integrated-mortality `(rate, standing)` over the committed world (D-021,
     /// AC-P1-02b) — a PURE function of `prev` + `ctx`. Scans cells in ascending order, derives each
     /// committed [`CohortState`] ([`cohort_state_at`], reading the committed Phosphorus availability from
     /// `prev.nutrient()`), and re-runs the SAME [`integrate_cohort`] `advance` uses; returns the
-    /// `(mortality_rate, standing)` of the cell whose `rate · standing` exposure is largest (ties keep
-    /// the first / lowest cell index — deterministic). `None` when no cell has a positive mortality rate
-    /// on a positive standing stock. Used by [`LifeEngine::propose_fluxes`] +
+    /// `(mortality_rate, standing)` of the BINDING cohort — the one whose projected balance
+    /// `standing + (−rate)·dt` reaches zero SOONEST, i.e. the smallest dt-to-negative `standing / rate`
+    /// (equivalently the largest `rate / standing`). That cohort determines the maximum admissible `dt`,
+    /// so reporting ITS `(rate, standing)` to [`ages_conserve::admissible`] makes
+    /// [`ages_schedule::plan_step_with_fluxes`] shrink correctly for the actual offending cohort.
+    ///
+    /// This is NOT the max-EXPOSURE (`rate · standing`) cell: in a heterogeneous world a small-standing
+    /// high-rate cohort over-depletes SOONER than a large-standing cohort with higher `rate · standing`,
+    /// so exposure-ranking would miss the binding cohort. `None` when no cell has a positive mortality
+    /// rate on a finite positive standing stock. Used by [`LifeEngine::propose_fluxes`] +
     /// [`LifeEngine::mortality_arm_balances`].
+    ///
+    /// Totality + determinism: only cells with `rate > 0` and a finite, strictly-positive `standing`
+    /// enter the ranking (so `standing / rate` is finite and well-defined). The "binds sooner" comparison
+    /// is done by CROSS-MULTIPLICATION (`rate · best_standing` vs `best_rate · standing`, all strictly
+    /// positive ⇒ no division, no div-by-zero, no NaN) with a strict `>` so the first / lowest cell index
+    /// wins on ties — a fixed-order scan, no `HashMap`.
     #[must_use]
     fn worst_mortality(prev: &WorldState, ctx: &StepCtx) -> Option<(f64, f64)> {
         let phosphorus = prev.nutrient().first().map_or(0.0, Stock::value).max(0.0);
@@ -240,17 +249,24 @@ impl LifeEngine {
         for cell in 0..n {
             let coord = u32::try_from(cell).unwrap_or(u32::MAX);
             let state = cohort_state_at(prev, cell, phosphorus);
-            if state.standing <= 0.0 {
+            // Only a finite, strictly-positive standing stock can be over-depleted (and keeps the
+            // dt-to-negative `standing / rate` well-defined). Skip empty / non-finite cells.
+            if !(state.standing.is_finite() && state.standing > 0.0) {
                 continue;
             }
             let step = integrate_cohort(ctx, coord, state);
-            if step.mortality_rate <= 0.0 {
+            if !(step.mortality_rate.is_finite() && step.mortality_rate > 0.0) {
                 continue;
             }
-            // Rank by the outflow EXPOSURE `rate · standing` (the larger, the more likely to exceed the
-            // stock over a step). A fixed scan + a strict `>` keeps the first/lowest cell on ties.
-            let exposure = step.mortality_rate * state.standing;
-            if best.is_none_or(|(br, bs)| exposure > br * bs) {
+            // Pick the BINDING cohort: the smallest dt-to-negative `standing / rate` (the cell that goes
+            // negative SOONEST under its outflow). Cross-multiply to avoid division: `cell` binds strictly
+            // sooner than `best` iff `standing/rate < best_standing/best_rate`, i.e.
+            // `rate · best_standing > best_rate · standing` (all four terms strictly positive). The strict
+            // `>` keeps the first / lowest cell index on ties — a fixed-order, deterministic scan.
+            let binds_sooner = best.is_none_or(|(best_rate, best_standing)| {
+                step.mortality_rate * best_standing > best_rate * state.standing
+            });
+            if binds_sooner {
                 best = Some((step.mortality_rate, state.standing));
             }
         }
@@ -337,14 +353,14 @@ impl Engine for LifeEngine {
         let n = next.n_cells;
         let mut activity_accum = 0.0_f64;
         let mut cells_with_life = 0usize;
-        // AC-P1-02b: track the worst per-cell mortality RATE whose integrated outflow over the step would
-        // exceed the standing stock. The shrink that PREVENTS this is WIRED through the D-021 flux channel
-        // (`propose_fluxes` reports it to the scheduler BEFORE the commit); here `advance` ALSO pre-clamps
-        // the realized death (Population never goes negative — defence in depth) and emits an
-        // over-mortality `Diagnostic` flagging the landing. (Note: with `accumulate` decay the realized
-        // survivors are always > 0, so this branch is rarely tripped at the realized dt — the SHRINK keeps
-        // it under the floor; non-negativity does not depend on it.)
-        let mut worst_over_mortality_rate = 0.0_f64;
+        // AC-P1-02b: the shrink that keeps the integrated mortality outflow under the standing stock is
+        // WIRED through the D-021 flux channel (`propose_fluxes` reports the BINDING cohort's rate to the
+        // scheduler BEFORE the commit, so `dt` is shrunk for the cohort that would over-deplete soonest).
+        // Here `advance` ALSO pre-clamps the realized death to the standing stock (`deaths <= standing`),
+        // so the paired `transfer_population` never over-debits — Population never goes negative even
+        // before any shrink (defence in depth). Because `accumulate` decay always leaves `survivors > 0`
+        // (`deaths < standing` strictly), the realized death NEVER reaches the standing stock, so there is
+        // no over-mortality landing to flag here — non-negativity does not depend on a post-hoc diagnostic.
         for cell in 0..n {
             let coord = u32::try_from(cell).unwrap_or(u32::MAX);
 
@@ -411,14 +427,6 @@ impl Engine for LifeEngine {
                 move_population_cross(next, (cell, LIVE_SLOT), (dest, LIVE_SLOT), share);
             }
 
-            // AC-P1-02b: if the integrated mortality outflow would exceed the standing stock (deaths were
-            // CLAMPED below the unclamped `rate`-driven outflow), record the worst such rate to report the
-            // shrink-forcing Flux. `step.deaths` is pre-clamped to `standing`; the unclamped rate would
-            // drive it further, so a clamp means the rate is over-mortality.
-            if step.deaths >= standing && step.mortality_rate > 0.0 && standing > 0.0 {
-                worst_over_mortality_rate = worst_over_mortality_rate.max(step.mortality_rate);
-            }
-
             // --- 3. Write the owned NON-conserved demographic state into `next`. ---
             if let Some(slot) = next.mortality.get_mut(cell) {
                 *slot = step.deaths.max(0.0);
@@ -458,15 +466,6 @@ impl Engine for LifeEngine {
             next.activity = (prev.activity.max(0.0) + mean).clamp(0.0, 1.0);
         }
 
-        // AC-P1-02b: on an over-mortality step Population still stayed `>= 0` (the death was PRE-CLAMPED —
-        // defence in depth). The step-shrink that prevents reaching this regime at the realized dt is
-        // WIRED through `propose_fluxes` (D-021); here `advance` emits a Diagnostic flagging the landing.
-        if worst_over_mortality_rate > 0.0 {
-            evs.push(Event::Diagnostic(Diagnostic {
-                code: OVER_MORTALITY_CODE,
-            }));
-        }
-
         Ok(())
     }
 
@@ -476,8 +475,10 @@ impl Engine for LifeEngine {
     /// [`integrate_cohort`] `advance` uses, so the reported mortality RATE is exactly the one `advance`
     /// will realize (no divergence). It reads no `arms` handle, mutates nothing, moves no Population.
     ///
-    /// The WORST per-cell mortality rate is reported as a NEGATIVE additive [`Flux`]
-    /// ([`LifeEngine::mortality_flux`]) on the live-cohort Population arm. The host pairs it with the
+    /// The BINDING cohort's mortality rate (the cell with the smallest dt-to-negative `standing / rate`,
+    /// i.e. the one that would over-deplete SOONEST — see [`LifeEngine::worst_mortality`]) is reported as
+    /// a NEGATIVE additive [`Flux`] ([`LifeEngine::mortality_flux`]) on the live-cohort Population arm. The
+    /// host pairs it with the
     /// standing-stock balances ([`LifeEngine::mortality_arm_balances`]) and feeds both to
     /// [`ages_schedule::plan_step_with_fluxes`]: when the integrated outflow `rate · dt` would exceed the
     /// standing stock, [`ages_conserve::admissible`] reports
@@ -1257,6 +1258,126 @@ mod tests {
             LifeEngine::mortality_arm_balances(&over, &ctx),
             over_balances
         );
+    }
+
+    #[test]
+    fn ac_p1_02b_heterogeneous_world_binds_on_the_soonest_to_deplete_cohort() {
+        // AC-P1-02b (the MAJOR fix — D-021): in a HETEROGENEOUS world the shrink must bind on the cohort
+        // that goes negative SOONEST (smallest dt-to-negative `standing / rate`), NOT the max-EXPOSURE
+        // (`rate · standing`) one. This world has TWO live cohorts:
+        //
+        //   * cell 0 — a LARGE standing stock with a MODERATE rate ⇒ the LARGEST `rate · standing`
+        //     exposure, but it would take a LONG time to deplete (large `standing / rate`);
+        //   * cell 1 — a SMALL standing stock with a HIGH rate ⇒ a SMALL exposure, but it depletes FIRST
+        //     (tiny `standing / rate`) — the genuinely BINDING cohort.
+        //
+        // The OLD (rate·standing) ranking would report cell 0, whose outflow does NOT exceed its stock at
+        // the base step ⇒ NO shrink ⇒ cell 1 silently over-depletes. The FIXED (binding) ranking reports
+        // cell 1, forcing the shrink. This test FAILS under the old ranking (asserted by reasoning below)
+        // and passes under the fix; the uniform `ac_p1_02b_*` test cannot distinguish the two keys.
+        use ages_constants::ConstantsTable;
+        use ages_schedule::{plan_step_with_fluxes, DT_MACRO_BASE, R_DT_CEILING};
+
+        let c = ConstantsTable::provisional();
+        let set = life_only();
+
+        // A uniform-capacity 2-cell world (same temp/dose ⇒ same productivity), then PER-CELL heterogeneity
+        // in the standing stock + the pathogen load (the pathogen term dominates the mortality rate).
+        let mut world = quiescent_biosphere(2);
+        // cell 0: LARGE standing, MODERATE pathogen ⇒ moderate rate, but the HIGHEST rate·standing exposure.
+        world.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        if let Some(s) = world.biosphere[0].get_mut(LIVE_SLOT) {
+            s.pathogen = 1.0; // rate ≈ SENESCENCE + 1.4·1.0 ≈ 1.42/unit
+        }
+        // cell 1: SMALL standing, HIGH pathogen ⇒ a high rate; this cohort depletes SOONEST (binding).
+        world.seed_lineage_population(1, LIVE_SLOT, 2.0);
+        if let Some(s) = world.biosphere[1].get_mut(LIVE_SLOT) {
+            s.pathogen = 5.0; // rate ≈ SENESCENCE + 1.4·5.0 ≈ 7.02/unit
+        }
+        let ctx = sub_ctx(0x_BEEF, 1);
+
+        // The fixed `worst_mortality` reports the BINDING (small-standing, high-rate) cohort.
+        let (rate, standing) =
+            LifeEngine::worst_mortality(&world, &ctx).expect("a positive-mortality cohort exists");
+        assert!(
+            standing < 10.0 && rate > 5.0,
+            "binding cohort = the SMALL-standing HIGH-rate cell 1, not the large cell 0: \
+             (rate={rate}, standing={standing})"
+        );
+
+        // Cross-check: per-cell (rate, standing) so we can show the two RANKINGS pick DIFFERENT cells. We
+        // re-derive each cell's committed cohort the same way `worst_mortality` does (pure, no shrink).
+        let phosphorus = world.nutrient().first().map_or(0.0, Stock::value).max(0.0);
+        let per_cell: Vec<(f64, f64)> = (0..world.n_cells)
+            .map(|cell| {
+                let st = cohort_state_at(&world, cell, phosphorus);
+                let coord = u32::try_from(cell).unwrap_or(u32::MAX);
+                let step = integrate_cohort(&ctx, coord, st);
+                (step.mortality_rate, st.standing)
+            })
+            .collect();
+        // The MAX-EXPOSURE cell (old ranking) is cell 0 (largest rate·standing)…
+        let exposure_cell = (0..per_cell.len())
+            .max_by(|&a, &b| {
+                (per_cell[a].0 * per_cell[a].1)
+                    .partial_cmp(&(per_cell[b].0 * per_cell[b].1))
+                    .expect("finite")
+            })
+            .expect("non-empty");
+        // …and the BINDING cell (fixed ranking) is cell 1 (smallest standing/rate). They DIFFER — this is
+        // the heterogeneity the uniform test cannot exhibit.
+        assert_eq!(exposure_cell, 0, "max-exposure cell is the LARGE cell 0");
+        let (exp_rate, exp_standing) = per_cell[exposure_cell];
+
+        // The OLD ranking's flux (cell 0) would NOT shrink the base step (it depletes far too slowly):
+        // proof the old key MISSES the binding cohort.
+        let old_balances = vec![exp_standing];
+        let old_fluxes = vec![LifeEngine::mortality_flux(exp_rate)];
+        assert!(
+            admissible(&old_balances, &old_fluxes, DT_MACRO_BASE, R_DT_CEILING).is_admissible(),
+            "the OLD (max-exposure) cell 0 does NOT trip the positivity probe at the base step — \
+             so the old ranking would NOT shrink, and cell 1 would over-deplete (the MAJOR bug)"
+        );
+
+        // The FIXED channel: Life proposes the binding cohort's flux, the base step is inadmissible, and
+        // plan_step_with_fluxes SHRINKS dt below base.
+        let fluxes = set.proposed_fluxes(&world, &ctx);
+        let balances = LifeEngine::mortality_arm_balances(&world, &ctx);
+        assert!(
+            !fluxes.is_empty(),
+            "the binding cohort yields a mortality flux"
+        );
+        assert!(
+            matches!(
+                admissible(&balances, &fluxes, DT_MACRO_BASE, R_DT_CEILING),
+                Admissibility::WouldGoNegative { .. }
+            ),
+            "the binding cohort's outflow exceeds its small stock at the base step"
+        );
+        let sched =
+            plan_step_with_fluxes(&world, EpochClass::BiosphericActive, &fluxes, &balances, &c);
+        assert!(
+            sched.dt_macro < DT_MACRO_BASE,
+            "the BINDING (small-standing) cohort SHRANK the step: dt={}",
+            sched.dt_macro
+        );
+
+        // Driving step_with at the shrunk dt keeps EVERY Population slot (both cells) non-negative.
+        let shrunk_sched = Schedule {
+            dt_macro: sched.dt_macro,
+            n_sub: 1,
+            epoch: EpochClass::BiosphericActive,
+        };
+        let (next, _evs) = step_with(&world, &shrunk_sched, &set, run_ctx(0x_BEEF, 1))
+            .expect("shrunk heterogeneous step closes Ok");
+        for arena in next.lineage_population() {
+            for s in arena {
+                assert!(
+                    s.value() >= 0.0,
+                    "every Population slot non-negative at the shrunk dt (AC-P1-02b)"
+                );
+            }
+        }
     }
 
     #[test]
