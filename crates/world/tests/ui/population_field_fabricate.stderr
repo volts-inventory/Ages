@@ -4,4 +4,4 @@ error[E0609]: no field `population` on type `&mut LineageSlot`
 10 |         slot.population = ages_conserve::Stock::genesis(999.0);
    |              ^^^^^^^^^^ unknown field
    |
-   = note: available fields are: `traits`, `trophic`
+   = note: available fields are: `traits`, `trophic`, `pathogen`, `maturation_backlog`

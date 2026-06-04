@@ -680,3 +680,24 @@ FAILS on wrong-destination / reversed-direction / non-zero-landing). NO regressi
 bit-identical; single-writer; byte-determinism). Phosphorus _prev removed + honest spatial-proxy doc. Hygiene
 clean; geology_surface.rs 99.8% cov. Round outcome: **CLEAN — ACCEPT** → **P1-GEOLOGY-SURFACE accepted.**
 M2 6/10. Wave 2 complete (Climate + Geology deep+surface). Next: P1-LIFE (last lower-half engine, Fast).
+
+## M2 / P1 Wave 3 — P1-LIFE (Engine 5 / register ID=6, Fast) — ROUND 1: REJECT (D-011 BLOCKER)
+Orchestrator independent assessment (pre-critic): the engine itself is strong (Population-only moves via
+paired transfer_population, accumulate-based cohort, endogenous boom-bust, AC-P1-02b mortality Flux,
+gates report green) BUT it re-opened a D-011/AC-P0-06 hole:
+- **B1 [BLOCKER]** `WorldState::seed_lineage_population(&mut self, cell, slot, value) -> bool` is an UNGATED
+  `pub fn` doing `arena.set(slot, Stock::genesis(value))` — an OFF-BOOK Population mutator (no pairing, no
+  transfer, callable mid-run by ANY &mut WorldState holder incl. an engine's advance). Re-opens the exact
+  hole the 3-round D-011 saga + D-010 closed; existing trybuild fixtures don't catch it (they test
+  field-assign, not this method). Production Life only uses it in #[cfg(test)] (all 4 calls > line 617);
+  production advance() is conservation-clean (transfer_population only). → fix = D-010 pattern: gate behind
+  `testonly` feature, ages-engines enables it as a DEV-dep only, verify cli has no testonly, add a
+  compile-fail fixture. Fresh fixer (D-009).
+- **ITEM 2 [to assess]** AC-P1-04 boom-bust is demonstrated with Life ALONE, not the full set, because the
+  catastrophe engines (Climate forcing-swing, Geology-deep LIP, Interior episodic-flip) tip catastrophe_open
+  on EVERY seed in a multi-step run (20000-seed scan) → no quiescent catastrophe-free world is reachable with
+  the full set. Life-alone is a defensible endogeneity proof, but "no quiescent seed reachable" is a
+  CROSS-ENGINE provisional-threshold concern that also threatens the harness wave (AC-P1-01/MR-01 need
+  quiescent spans). Not the Life fixer's to tune (it doesn't own those engines) → TRACK for the harness wave
+  / a threshold-calibration decision; re-critic to confirm the Life-alone AC-P1-04 proof is sound + honestly scoped.
+Committed Life as a flagged WIP checkpoint (unmerged branch) for durability; B1 fix + re-critic next.
