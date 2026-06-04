@@ -9,6 +9,16 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# D-010/D-011 testonly route: exposes the t=0 / test-only `seed_lineage_population` genesis seeder
+# (otherwise `#[cfg(test)]`-only) so downstream DEV-dependencies (e.g. ages-engines' P1-LIFE tests)
+# can seed an initial biosphere, and the `trybuild` compile-fail harness can prove the seeder is
+# ABSENT from the default surface. NEVER enabled by any production crate → the shipped CLI binary has
+# NO off-book Population mutation route (verified via `cargo tree -p ages-cli -e features | grep
+# testonly` → empty). Production seeds population via genesis defaults + moves it only via the paired
+# `WorldState::transfer_population`.
+testonly = []
+
 [dependencies]
 ages-constants = { path = "../constants" }
 ages-grid = { path = "../grid" }

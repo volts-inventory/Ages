@@ -999,6 +999,17 @@ impl WorldState {
     ///
     /// Intended for world-init / abiogenesis genesis seeding and tests; it is the per-(cell, slot)
     /// analogue of the arm arrays' genesis-zero seed in [`WorldState::with_dims`].
+    ///
+    /// **Absent from the shipped (default-feature) public API (D-010/D-011).** It is compiled ONLY
+    /// under `--cfg test` (this crate's own unit tests) or the non-default `testonly` Cargo feature (a
+    /// downstream DEV-dependency, e.g. P1-LIFE's `#[cfg(test)]` biosphere setup, plus the `trybuild`
+    /// compile-fail harness). A downstream crate building `ages-world` with default features cannot
+    /// name or call it, so there is no off-book route to OVERWRITE a conserved Population `Stock`
+    /// mid-run — `transfer_population` remains the only production mutator (AC-P0-06 / D-011). This is
+    /// a genesis CONSTRUCTOR (legitimate, D-010), not a mid-run mutation; production seeds population
+    /// via genesis defaults and moves it ONLY via the paired [`WorldState::transfer_population`].
+    #[cfg(any(test, feature = "testonly"))]
+    #[doc(hidden)]
     pub fn seed_lineage_population(&mut self, cell: usize, slot: usize, value: f64) -> bool {
         match self.lineage_population.get_mut(cell) {
             Some(arena) => arena.set(slot, Stock::genesis(value)),
