@@ -699,6 +699,16 @@ mod tests {
     /// genesis baseline). Running Life ALONE is the STRONGEST proof the boom-bust is ENDOGENOUS: with NO
     /// exogenous forcing whatsoever, the Population oscillation STILL happens — it can ONLY come from
     /// Life's internal host-pathogen / maturation-lag oscillator (AC-P1-04), never any catastrophe.
+    ///
+    /// TRACKED CROSS-ENGINE / CALIBRATION ITEM (NOT a P1-LIFE blocker, NOT fixable here — Life does not
+    /// own the catastrophe engines): the COMPLEMENTARY full-engine-set quiescent-SPAN demonstration —
+    /// where the FULL set (incl. Climate / Geology-deep / Interior) stays catastrophe-free long enough to
+    /// exhibit the SAME endogenous boom-bust (the AC-P1-01 "coarse==fine on quiescent spans" surface) — is
+    /// currently UNREACHABLE because those three engines tip `catastrophe_open` on EVERY seed under their
+    /// PROVISIONAL (pre-P5) thresholds (proven by the sibling `climate_always_tips_…` test). Achieving a
+    /// genuinely quiescent full-set span is a cross-engine threshold-calibration follow-up (provisional
+    /// constants are frozen at P5, D-006); it is owned by Climate/Geology-deep/Interior + calibration, NOT
+    /// by Life. The Life-ALONE proof below is the correct, honest P1 demonstration of AC-P1-04 endogeneity.
     fn quiescent_set() -> EngineSet {
         life_only()
     }
