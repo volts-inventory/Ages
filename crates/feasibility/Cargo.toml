@@ -20,3 +20,11 @@ ages-world = { path = "../world" }
 ages-schedule = { path = "../schedule" }
 ages-engine = { path = "../engine" }
 ages-engines = { path = "../engines" }
+
+[dev-dependencies]
+# Test-only: the P15-STUBS non-vacuity tests seed a populated biosphere (lineage population) via
+# `ages-world`'s genesis `seed_lineage_population` constructor, which is `#[cfg(feature =
+# "testonly")]` (D-010 — a legitimate genesis seed, NOT a mid-run mutation route; the production
+# default-feature API has no such door, so AC-P0-06 is intact). Enabling the feature ONLY here in
+# dev-dependencies keeps the production build's `ages-world` dependency unchanged.
+ages-world = { path = "../world", features = ["testonly"] }

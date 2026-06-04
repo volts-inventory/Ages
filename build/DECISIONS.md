@@ -407,3 +407,37 @@ is the wrong instrument for them. If P5 calibration later needs `r` graded, P15-
 flux-rate aggregate; for P1.5 the gap is intentional and documented in ledger.rs. **In-scope additions ordered
 instead:** Phosphorus arm-balance + Population conserved-arm closure (both HAVE committed readers —
 `WorldState::nutrient()`/`Invariant::Phosphorus` and the Population arms — so omitting them was a genuine gap, now fixed).
+
+## D-028 — P1.5 feasibility-probe ACTUATION STRATEGY: actuatable levers = run-epoch n_sub + stub k_*, biosphere seeded in the harness; the 7 inert substrate levers are honestly un-actuated at P1.5 (judge=orchestrator on two fresh critics, 2026-06-04)
+**Q (consequential):** Two fresh Wave-C critics converged on a structural reality (EX-SCHED MAJOR-1, EX-CAL
+MINOR-1): the P1 engines HARDCODE their provisional physics consts and do NOT read `ConstantsTable`; the table
+reaches a `run_reduced` engine run ONLY through the scheduler (`plan_step` consumes `n_sub[epoch]` and `step_floor`).
+So of the 8 genuine `ConstantsTable` LiveDof levers, 7 are inert through the driver (read by nothing), `step_floor`
+never binds on the empty-flux genesis world, and the one live lever — `n_sub` — only at the epoch the run actually
+visits; meanwhile the genesis biosphere is zero (flattening boom-bust + the science/intel stubs). As wired the
+solver sweeping `p1_seed_dofs()` sees a BIT-FLAT outcome → AC-P15-01 ("feasible region non-empty on the full
+constraint vector") cannot be demonstrated as a moved-trajectory result. How should P1.5 honestly demonstrate it?
+**R (judge):** This inert-lever reality is NOT a probe defect — it is exactly the design observation P1.5 exists to
+surface (SPEC §P1.5: prove the constraint-vs-DoF feasible region is non-empty BEFORE P5 commits; an EmptyRegion is a
+design fault fixed by adding a lever, AC-P15-02/AC-P5-06). Resolution, honest per D-001/D-026:
+  1. **Actuatable lever set for the P1.5 probe = { the run-epoch `n_sub` (one genuine scheduler-mediated P1 lever),
+     the 5 stub `k_*` levers (which directly drive the crude late-gate scalars — the POINT of P1.5: prove the FULL
+     late-gate constraint vector is jointly feasible) }.** The other 7 `ConstantsTable` substrate levers are held at
+     their provisional values and DOCUMENTED as "encoded in the 71-DoF seed for the P5 hand-off but UN-ACTUATED at
+     P1.5 — the P1 engines do not yet read the table; wiring the table into engine physics is a P5 calibration task."
+     The 71-DoF seed stays UNCHANGED (it is the honest P5 hand-off; the EX-CONS audit verified it).
+  2. **Driver fixes (this wave):** (a) make the run epoch-faithful — re-classify the epoch each tick from the
+     committed aggregates (the production CLI path) and/or align the live `n_sub` index with the `p1_seed` swept DoF —
+     so perturbing the seed's `n_sub` DoF genuinely moves `run_reduced`'s committed trajectory; (b) add a pre-seeded
+     -`WorldState` injection entry point so the HARNESS seeds a genesis biosphere (via `ages-world` `testonly`,
+     dev-dep ONLY — library stays production-clean, AC-P0-06 intact) making boom-bust + science/intel non-degenerate;
+     (c) fix `QuiescentSpan` semantics to "quiescent = activity below a small band" (robust on the monotone activity
+     axis) rather than `<=0`; (d) tighten the overstated `step_floor`/liveness docs.
+  3. **SOLVER:** build the full constraint vector (p1_seed ⧺ stubs = 23 constraints); realize a candidate by
+     BRANCHING on `actuation` (`LiveTableField`→`perturbed` table; `LiveStubParam`→write `stub_params[index]`); sweep
+     the ACTIVE lever set; report `Feasible | DidNotConverge | EmptyRegion`. A P1 census axis violated at the
+     hardcoded operating point with no actuating lever correctly yields `EmptyRegion` — the valuable P1.5 signal.
+  4. **HARNESS:** seed the biosphere (testonly dev-dep); demonstrate AC-P15-01 `Feasible` with MARGIN on the
+     actuatable axes; AC-P15-02 via synthetic ledgers (empty-region + did-not-converge).
+This keeps P1.5 honest, achievable, and faithful to SPEC §P1.5 / AC-P15-01/02. NOT irreversible (P5 may wire the
+table into engines and revisit). Recorded against both critics' findings serving as the adversarial panel.

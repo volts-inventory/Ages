@@ -758,3 +758,154 @@ an implementer's gate claim without re-running build+clippy+fmt+test yourself be
   `fmt --check` (after `cargo fmt`, L26) · `test -p ages-feasibility` (33 unit = prior 29 + 4) · `test --workspace`
   (all green, 0 fail) · `llvm-cov -p` 99.76% line / 100% fn on ledger.rs (2 uncovered = the same defensive
   fallback + test-only format arg, L27). Only `crates/feasibility/src/ledger.rs` + this LEARNINGS line modified.
+
+## L29 — ages-feasibility crude stubs: ledger hooks pre-landed by Wave B, the `LiveStubParam` arms + a testonly dev-dep were the gaps (P15-STUBS)
+- **The additive ledger.rs hooks were ALREADY committed by P15-LEDGER-CORE (Wave B):** `Actuation::LiveStubParam
+  { index }` + its `is_live()`/`table_field()`/`stub_param_index()` arms, the `ScalarInput::stub_params` field +
+  `from_state` default, and the FIVE `ScalarSource` stub variants (`MindReachability`/`ScienceDiscovery`/
+  `IntelligenceRarity`/`RoadAntichainClusters`/`PerPathParityStraddle`) all dispatching to `crate::stubs::*`
+  were present in the working tree at task start. P15-STUBS' real ledger work was therefore only (a) WRITING the
+  five `crate::stubs::*` free fns the `evaluate()` arms call (the crate did NOT compile until then — E0425), and
+  (b) the two arms a new enum variant ALWAYS forces but a doc-only patch forgets: the `Ledger::dump()` `match
+  d.actuation` got `LiveStubParam { index } => "LIVE-STUB stub_params[{index}]"`, and the two `#[cfg(test)]`
+  `ScalarInput { .. }` STRUCT LITERALS (boom-bust + quiescent-span tests) needed the new `stub_params: &[]` field
+  (E0063 missing field). LESSON: when a struct gains a field or an enum a variant "additively", `cargo build -p`
+  the LIB may still fail on exhaustive `match`es, and `--all-targets` additionally fails on test struct-literals —
+  grep the whole file for every `match <that enum>` and every `<that struct> {` literal (L28's "build -p doesn't
+  compile tests" generalized to struct-literal field-completeness).
+- **The P1-seed `is_live ⟺ Substrate` invariant was PRESERVED, not weakened, because the stub DoFs live in a
+  SEPARATE list.** `stub_dofs()` is its own `Vec<Dof>` (the solver/ledger CONCATENATES it onto `p1_seed_dofs()`);
+  `p1_seed_dofs()` is unchanged, so `live_table_field_subset_is_exactly_the_substrate_rows` (which asserts
+  `is_live() == (owner==Substrate)` over `p1_seed_dofs()` ONLY) still holds — no stub DoF is in that list. This is
+  the "scope the P1 test to `p1_seed_dofs()`" option the task preferred over weakening the invariant; it needed NO
+  edit because the test was already scoped to the seed fn (not the concatenated ledger).
+- **A populated-biosphere non-vacuity test needs `ages-world`'s `testonly` feature — add it as a DEV-dependency,
+  never a runtime one.** The biosphere-based stub readers (`science_discovery`, `intelligence_rarity`) read
+  `state.lineage_population()`, which is all-zero at `WorldState::with_dims(...)` genesis, so a lever monotonicity
+  test (raise `k_sci`, scalar must rise) is VACUOUS unless the biosphere is seeded. The only genesis seeder,
+  `WorldState::seed_lineage_population`, is `#[cfg(any(test, feature="testonly"))]` (D-010 — a legit genesis ctor,
+  NOT a mid-run mutator). Enable it via `[dev-dependencies] ages-world = { path="../world", features=["testonly"] }`
+  — this leaves the PRODUCTION `[dependencies] ages-world` (default features) untouched, so AC-P0-06 stays intact
+  in the shipped crate (L18). `[dev-dependencies]` + `[dependencies]` on the same path crate is a valid Cargo
+  feature-union for the TEST build only.
+- **Non-vacuity/monotonicity discipline (mirrors the multirate harness):** each `k_*` lever has a test proving it
+  MOVES its scalar — the three floor stubs (mind/science via sigmoid, intel/road linear) assert `scalar(k_hi) >
+  scalar(k_lo)` AND that a large `k` SATISFIES the band; the straddle stub asserts raising `|k_straddle|` pushes
+  the signed scalar OUT of its two-sided gate band (small k IN, large k OUT) — proving the lever is real in BOTH
+  band senses. A numerically-stable `sigmoid` (branch on `sign(x)` so neither `e^{x}` nor `e^{-x}` overflows; std
+  `f64::exp` per NF-1, the engines' libm path) keeps every reader total in `(0,1)` incl. `±∞`.
+- **Stub HONESTY (D-001) is enforced in the IDENTIFIERS, not just docs:** DoF ids are `STUB:k_mind` etc. and
+  constraint ids `STUB:mind_reachable` etc. (the `STUB:` prefix), each fn/module doc opens "STUB — abstract
+  parametric scalar stand-in, NOT a real engine (D-001); crude is correct, over-building real P2/P3 is OUT
+  (M4/M5)". Owner is labelled by nearest real domain (`Owner::Life` for the P2/P5 civ-adjacent stubs) — no new
+  `Owner` variant needed (the task's "or a dedicated label" option was unnecessary).
+- **Gates (my files clean; the parallel P15-DRIVER mid-flight):** `cargo build -p ages-feasibility` GREEN; clippy
+  `--all-targets -D warnings` reports issues ONLY in `driver.rs` (parallel task — `as usize` casts, missing
+  backticks, a `.clone()` on Copy, a complex type) — ZERO on stubs.rs/ledger.rs (greppable). `cargo fmt --check`
+  fails ONLY in the parallel `tests/zz_driver_probe.rs`; `rustfmt --check` on stubs.rs+ledger.rs = exit 0. `test
+  -p` = 54 passed, the 2 fails are both `driver::tests::*` (parallel); stubs:: 17/17 + ledger:: 33/33 green.
+  `test --workspace` = one FAILED line, both fails driver.rs. `llvm-cov` (skip the 2 failing driver tests):
+  stubs.rs 99.67% line / 100% fn (1 uncovered = a test-only unreachable `panic!` assert arm), ledger.rs 99.54%
+  line / 100% fn. Modified: stubs.rs, ledger.rs (additive — dump arm + 2 test literals), Cargo.toml (dev-dep),
+  this line. Did NOT touch driver.rs / solver.rs / lib.rs.
+
+## L30 — ages-feasibility reduced-grid driver: engines read constants ONLY via the planned Schedule; population is genesis-zero without the testonly seed door (P15-DRIVER)
+- **`run_reduced(constants, seed) -> Result<ReducedOutcome, DriverError>`** drives `full_life_set()`
+  through the pure `step_with` kernel on `REDUCED_N_CELLS = 8` cells for `MACRO_TICK_BUDGET = 48` macro
+  ticks, sampling one `(population_total, activity)` pair per tick into two `Vec<f64>` traces that MATCH the
+  ledger's `ScalarInput { population_trace: &[f64], activity_trace: &[f64] }` element types. `ReducedOutcome
+  { state: WorldState, population_trace, activity_trace }`. Determinism (NF-1) is INHERITED from `step_with`
+  (no RNG/clock/thread introduced); two calls are byte-identical (final `conserved_arm_magnitudes` bits + both
+  traces). Pure fn of `(constants, seed)`; the Header is `Header::new(seed, {constants with n_cells_default =
+  REDUCED_N_CELLS}, 1.0)` so it fingerprints the FULL candidate table (D-007) while keeping the grid small.
+- **THE KEY FINDING (drives lever-responsiveness): the engines read NO `ConstantsTable` directly.** The frozen
+  `Engine::advance(ctx, prev, next, arms, sched, evs)` has NO `&ConstantsTable` param — the table reaches the
+  engines ONLY through the `Schedule` (`n_sub`, `dt_macro`, `epoch`). I FIRST drove with a FIXED `Schedule {
+  dt_macro: DT_MACRO_BASE, n_sub: 4, .. }` and found NO `TableField` lever moved the committed aggregates
+  (PriorSpread/Lambda/NSub/StepFloor/gate-bands all changed 0/30 seeds) — `prior_spread` is in fact read by
+  NOBODY (`grep prior_spread crates/{engines,engine,schedule}/src` → no engine reads it; the priors flow only
+  through `ages-numerics` quantile expansion the engines don't call). FIX: re-plan the schedule each tick via
+  `plan_step(&committed, REDUCED_EPOCH, &header.constants)` (the production CLI path, a pure fn). Then
+  `NSub[REDUCED_EPOCH.index()]` moves `Schedule.n_sub` (2→16) → moves the firing structure → moves the
+  committed trajectory on 12/12 seeds. LESSON for the solver/P5: a `LiveTableField` is feasibility-actuatable
+  ONLY if it shapes the `Schedule` (n_sub / step_floor-shrunk dt) or is read by an engine — most table fields
+  (prior_spread, lambda, gate-bands) do NOT surface in a short genesis-zero full-set run. This is the D-026
+  honesty split made concrete at the driver.
+- **Population is structurally genesis-ZERO in LIBRARY code.** `WorldState::from_header` seeds every lineage
+  reservoir to `0.0`; Life's boom-bust needs a SEEDED starter biosphere (the `life.rs` AC-P1-04 test calls
+  `seed_lineage_population(c, LIVE_SLOT, 0.2)` + `SEED_SLOT, 1000.0`), but `seed_lineage_population` is
+  `#[cfg(any(test, feature="testonly"))]` (the AC-P0-06 firewall, L18) — ABSENT from the default-features API a
+  LIBRARY crate sees. So the `population_trace` is honestly flat at 0 on the production path; the `activity`
+  channel carries the non-vacuous window signal (a 0.5→1.0 transient, varies on ~29/40 seeds). Do NOT enable
+  `ages-world/testonly` as a NON-dev dep of `ages-feasibility` to fake a biosphere — it is a leaf consumer but
+  `harness/feasibility` depends on it, and the rule (D-010/L18) is "no PRODUCTION crate enables testonly";
+  P15-STUBS already added it ONLY as a `[dev-dependencies]` for its own tests. The trace REPRESENTATION is
+  correct, so when P5 runs the solver with a seeded biosphere (under testonly, off the prod tree) the population
+  channel becomes non-degenerate for free. Non-vacuity test asserts the `activity` channel moves; documented
+  honestly rather than fabricating population.
+- **NF-7 error: a driver-local `DriverError { EngineSet(EngineSetError), Step(StepError) }` (with `From` for
+  both)** honestly distinguishes the two failure modes — `full_life_set()?` (structurally can't fail, IDs 1..=6)
+  vs a macro step's `StepError` (the real path: conservation residual past tol). Do NOT map the engine-set error
+  onto `StepError::Schema(SchemaError)` — `Schema` takes a typed `SchemaError` enum (not a `String`) and the
+  category is wrong; a small local error enum is the honest shape. The two `From` impls + the error-shape are
+  uncovered by a closing run, so a direct unit test of the conversions covers them (a real contract test, not
+  padding) → driver.rs 99.25% line / 100% fn (1 uncovered = the `usize::try_from(MACRO_TICK_BUDGET).unwrap_or(0)`
+  overflow fallback, unreachable on 64-bit).
+- **Gates ALL green** (driver.rs only): `build -p` · `clippy --all-targets -D warnings` (needed a module-scoped
+  `#![allow(clippy::doc_markdown)]` for `DoF`/`SoA`/`NF-*` prose per L27, a `type OutcomeBits` alias for the
+  test fingerprint's complex tuple, `cast_possible_truncation` in the test-allow set, and `*constants` not
+  `.clone()` — `ConstantsTable: Copy`) · `fmt --check` · `test -p` (58 = my 8 driver + 17 stubs + 33 ledger;
+  driver:: 8/8) · `test --workspace` (all green, 0 fail) · `llvm-cov` driver.rs 99.25%/100%. Modified ONLY
+  `crates/feasibility/src/driver.rs` + this LEARNINGS entry. NOTE: `cargo fmt -p ages-feasibility` formats the
+  WHOLE crate (touched stubs.rs cosmetically) — prefer `rustfmt --edition 2021 <file>` on driver.rs alone when a
+  parallel task owns sibling files; stubs.rs stayed idempotently fmt-clean so no harm, flagged for the orchestrator.
+
+## L31 — P1.5 driver-fix (D-028): the live n_sub lever needs BOTH re-classification AND a seeded biosphere; boom-bust lives in the LIVE slot, not the conserved total (P15-DRIVER-FIX)
+- **The genesis-zero `perturbed_constants_change_the_outcome` test was passing on the OLD fixed-epoch
+  code by perturbing `NSub(1)` — but that is NOT the DoF the solver sweeps (the seed exposes `NSub(4)`,
+  CatastropheActive), and under the production-faithful per-tick re-classifier the genesis-ZERO run
+  visits only epochs 0 and 4 (never 1), so `NSub(1)` becomes inert.** EX-SCHED MAJOR-1 was real. Two
+  conditions are BOTH required for the seed's swept `n_sub` lever to genuinely move `run_reduced`:
+  (1) **re-classify each tick** via `ages_schedule::classify(prev, prev_epoch, c)` (the CLI path) so the
+  run VISITS `CatastropheActive` (index 4) — proven empirically: a seeded biosphere ramps
+  Quiescent→Active→Catastrophe and spends 25-46 of 48 ticks at epoch 4; (2) a **seeded biosphere** to
+  exercise the full DEMOGRAPHIC channel. CORRECTION (round-2 critic): on the genesis-ZERO world the
+  ABIOTIC activity/conserved-arm trajectory DOES respond to `n_sub` (perturbing `NSub(4)` moves ~35/40
+  genesis-zero seeds — climate/tectonic still tip to epoch 4 with zero biosphere); only the
+  `population_trace` is flat there. So the seeded path is required for the DEMOGRAPHIC responsiveness,
+  not for n_sub liveness per se. The responsiveness test runs on a seeded world perturbing the ACTUAL
+  `p1_seed_dofs()` n_sub DoF (`NSub(4)`); verified moving on 39/40 seeds. The other 7 substrate levers stay inert
+  (engines hardcode consts) — documented per D-028 item 1, NOT made live (P5 engine-wiring is out of scope).
+- **Boom-bust is in the LIVE slot ONLY — the conserved Σ-over-all-slots Population total is FLAT by
+  construction.** Births move SEED_SLOT→LIVE_SLOT, deaths move LIVE_SLOT→DEATH_SLOT — all WITHIN the
+  conserved pool, so `population_arm_sum` (Σ|value| over all slots) is invariant (8001.6 every tick on a
+  seeded run) and `BoomBustAmplitude` over it is trivially 0. The driver's `population_trace` therefore
+  samples the standing **LIVE cohort** (`Σ value` over LIVE_SLOT=0 of each cell), which oscillates
+  (amplitude 13-25 on seeded runs). This DECOUPLES the trace from `standing_population_total` (the
+  conserved-total helper, now `#[cfg(test)]` since the run no longer uses it — only a test proves it
+  still equals the ledger's `PopulationArmSum` membership reader). LESSON: when a "population trace"
+  must show boom-bust, sample the OSCILLATING cohort slot, not the CONSERVED pool total — conservation
+  flattens the latter.
+- **Injection entry point (D-028 2(b)): `run_reduced_from_state(initial: WorldState, constants, seed)`**
+  drives from a caller-supplied state; `run_reduced` is the genesis-zero wrapper (`from_header` →
+  delegate). `reduced_header(constants, seed)` is `pub` so the harness sizes its seeded state to the
+  SAME `REDUCED_N_CELLS` grid. The LIBRARY never calls `seed_lineage_population` (testonly, AC-P0-06
+  firewall L18); the HARNESS / `#[cfg(test)]` tests seed via the `ages-world/testonly` DEV-dep. Verified
+  `cargo tree -p ages-cli -e features | grep testonly` stays EMPTY (prod tree clean).
+- **`QuiescentSpan` band (D-028 2(c) / MINOR-1):** committed `activity` is MONOTONE non-decreasing and
+  sampled POST-step, so genesis-0 is never in the trace and the old `any(a <= 0.0)` is permanently false
+  on any tip-at-tick-0 seed. Fixed to "MIN over the trace `<= QUIESCENT_ACTIVITY_MAX` (provisional 0.1,
+  D-006)" — robust on the monotone axis, total (a NaN sample doesn't lower the min), order-invariant.
+  The min-loop (not `.min()`) avoids `Option`/`float_cmp` and is panic-free. Only the `quiescent_span`
+  reader + its doc/const/test changed — no other ScalarSource reader / the 71-DoF seed / other constraints.
+- **`#[cfg(test)]` on a lib fn used only by tests:** after the trace switched to the LIVE cohort,
+  `standing_population_total` was dead in the lib body → `-D dead_code` failed `cargo build -p` (lib).
+  Gate it `#[cfg(test)]` (it now only proves the conserved-total↔reader equivalence in a test). Same
+  trap as L16's seed-cascade: when you stop calling a helper, chase the dead-code lint.
+- **Gates ALL green:** `build -p` · `clippy --all-targets -D warnings` (clean, no new allows needed) ·
+  `rustfmt --edition 2021 driver.rs ledger.rs` (exit 0; `cargo fmt -p --check` exits 1 ONLY on the inert
+  nightly `imports_granularity` warning per L08 — per-file rustfmt --check is the real gate) · `test -p`
+  62 (driver 12, +4 new: seeded-non-degeneracy, seeded-n_sub-responsiveness, injection-determinism,
+  wrapper==injection) · `test --workspace` all green/0 fail · `llvm-cov` driver.rs 99.55% line/100% fn,
+  ledger.rs 99.55%/100% (uncovered = pre-existing defensive fallbacks + the unreachable closing-run `?`
+  arm). Modified ONLY `crates/feasibility/src/{driver.rs, ledger.rs (QuiescentSpan only)}` + this entry.
