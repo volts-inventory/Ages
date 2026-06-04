@@ -752,3 +752,15 @@ AC-P1-02a non-vacuous (hot shrinks, cold + tiny-rate don't). Findings:
 - **NIT** Climate growth `Flux::growth(arm, r, r)` sets the additive `rate` = r as a non-physical placeholder
   (only relative_rate is consumed). → fixer: set additive rate 0.0 for clarity.
 Round outcome: MAJOR present → fresh fixer + focused re-critic (D-009).
+
+## M2 / P1 Wave 3.5 — P1-FLUX-CHANNEL: ROUND 2 (MAJOR fix re-critic): ACCEPT (clean)
+Re-critic (fresh, focused on 0029b21 vs c250476): binding-cell key CORRECT (smallest standing/rate via sound
+cross-multiplication — overflow→inf comparisons total, no div/NaN/panic; only finite-positive cells enter);
+the heterogeneous test is NON-VACUOUS + distinguishing (asserts the binding cohort != the max-exposure cohort,
+the OLD key's flux IS admissible at base → would NOT shrink, the fixed channel shrinks dt<base, Population >=0);
+proposed==realized rate PRESERVED (dt-independent rate, same integrate_cohort); dead Diagnostic cleanly+honestly
+removed; Climate Flux::growth(arm,0.0,r) correct (only relative_rate feeds the rDt ceiling). No regression
+(491 tests, all closures, AC-P1-02a/c, determinism, cli byte-identical). NIT: 2 defensive guard lines uncovered
+(non-blocking, file 98%). Round outcome: **CLEAN — ACCEPT** → **P1-FLUX-CHANNEL accepted.** M2 8/12.
+AC-P1-02 (a/b/c) admissibility-shrink genuinely realized across engines. Next: P1-QUIESCENCE-TUNE (D-022, ITEM 2),
+then the harness wave (MR + RANGE-CONSERVE + FEASIBILITY-SEED) → completion gates → PR+merge.

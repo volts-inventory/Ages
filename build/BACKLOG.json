@@ -812,8 +812,34 @@
         "AC-P1-02"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "done",
       "notes": "D-021. Realizes the AC-P1-02 admissibility step-shrink across engines; AC-P1-02c (Geology depletion-terminal) already realized."
+    },
+    {
+      "id": "P1-QUIESCENCE-TUNE",
+      "milestone": "M2",
+      "title": "Tune provisional catastrophe thresholds so quiescent catastrophe-free spans are reachable (ITEM 2 / D-022)",
+      "job_to_be_done": "D-022 / ITEM 2 (from the P1-LIFE critic). The full lower-half engine set currently tips catastrophe_open on EVERY seed within a multi-step run (20000-seed scan) \u2014 Climate (runaway/snowball forcing swing), Geology-deep (LIP/large-impact), Interior (episodic tectonic flip) are each too trigger-happy under their PROVISIONAL P1 thresholds (D-006). So NO quiescent, catastrophe-free span is reachable with the full set \u2014 which AC-P1-01 (conservation closes across quiescent spans; coarse==fine on quiescent near-linear spans) and AC-P1-04 (full-set quiescent boom-bust) REQUIRE. TUNE the provisional catastrophe thresholds (lower the per-firing catastrophe PROBABILITY / raise the trip thresholds) so that a MEANINGFUL FRACTION of seeds yield a long quiescent catastrophe-free span over a multi-macro-step run, WHILE catastrophes (runaway, snowball, tectonic fork, LIP) STILL occur on OTHER seeds (AC-P1-03 range-smoke must stay reachable). These are PROVISIONAL pre-calibration structural values (final at P5); the goal is REACHABILITY of BOTH regimes, not calibrated rates. Prove with a seed scan: report the fraction quiescent vs catastrophe, and exhibit at least one seed with a >=N-step quiescent catastrophe-free full-set run + at least one of each catastrophe class. Preserve conservation/determinism/single-writer/D-011 (threshold-only changes); update the affected engines' accepted catastrophe-reachability tests if their seeds shift.",
+      "files_owned": [
+        "crates/engines/src/climate.rs",
+        "crates/engines/src/interior.rs",
+        "crates/engines/src/geology_deep.rs"
+      ],
+      "dependencies": [
+        "P1-FLUX-CHANNEL"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CLIM",
+        "EX-GEO",
+        "EX-BIO",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "pending",
+      "notes": "D-022. Prereq for the harness wave's quiescent-span ACs (AC-P1-01 coarse==fine, AC-P1-04 full-set). PROVISIONAL thresholds (D-006), final at P5."
     },
     {
       "id": "P1-MR-HARNESS",
