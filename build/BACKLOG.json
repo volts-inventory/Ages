@@ -779,13 +779,41 @@
       "parallel_safe": false,
       "acceptance_criteria": [
         "AC-P1-01",
-        "AC-P1-02",
         "AC-P1-04",
         "AC-P1-05"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "done",
       "notes": "HIGH RISK (P1-PLAN \u00a74): the boom-bust oscillator must be non-monotonic AND conservative AND admissible pre-calibration. Sole death owner (Population). AC-P3-01 social-death terms are P3, NOT here."
+    },
+    {
+      "id": "P1-FLUX-CHANNEL",
+      "milestone": "M2",
+      "title": "Engine->scheduler proposed-flux out-channel (admissibility step-shrink, AC-P1-02a/b)",
+      "job_to_be_done": "D-021 substrate amendment. The frozen Engine::advance has NO Flux out-channel and ages_schedule::plan_step's proposed_fluxes is empty, so NO engine flux reaches the admissibility/rDt step-shrink policy \u2014 AC-P1-02a (Climate stiff greenhouse term) and AC-P1-02b (Life integrated mortality) are PRODUCED but their 'forces the scheduler step-shrink' half is unwired (found by the P1-LIFE critic). Build a deterministic engine->scheduler proposed-flux out-channel: engines DECLARE their proposed Fluxes as a pure fn of committed state (a `propose_fluxes(&prev,&ctx)->Vec<Flux>` trait method or a host pre-pass), the host feeds them to plan_step so dt is shrunk to keep every arm non-negative (rDt ceiling + WouldGoNegative). Wire Climate's stiff term + Life's mortality_flux (the readiness helpers already built). VERIFY AC-P1-02a (stiff greenhouse shrinks dt) + AC-P1-02b (over-mortality shrinks dt, Population non-negative end-to-end). Single-owner change to crates/engine (the trait/host) + crates/schedule (plan_step consume) + the engines' propose_fluxes. Preserve determinism + the frozen step()/Engine semantics; this is an ADDITIVE channel.",
+      "files_owned": [
+        "crates/engine/src",
+        "crates/schedule/src",
+        "crates/engines/src"
+      ],
+      "dependencies": [
+        "P1-LIFE",
+        "P1-CLIMATE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-SCHED",
+        "EX-CONS",
+        "EX-NUM",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-02"
+      ],
+      "retries_remaining": 3,
+      "status": "pending",
+      "notes": "D-021. Realizes the AC-P1-02 admissibility step-shrink across engines; AC-P1-02c (Geology depletion-terminal) already realized."
     },
     {
       "id": "P1-MR-HARNESS",
