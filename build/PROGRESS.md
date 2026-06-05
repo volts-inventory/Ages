@@ -99,3 +99,12 @@
 - EXIT gates all green: 621 workspace tests, coverage 96-99% on the feasibility files, mutation 85.99%
   caught-on-viable (independently re-run), runtime smoke (ages run), cargo deny. Independent fresh-eyes Auditor
   (briefed only on design docs + code) returned **GO**. Soft real-P1 band tightenings deferred to P5 (F-M3-1/2).
+
+## M4 — P2 (Senses/Minds + Science): OPEN (isolation-first, D-031)
+- **Wave 0 — P2-SCHEMA done.** Cross-cutting foundation, atomic: 4 science-search caps appended to the constants
+  table (222→238B, schema_version 1→2, fingerprint moved per split gate); knowledge-arena Node/Edge/DerivedChannel
+  real payloads with a STRUCTURAL anti-omniscience firewall (no true-value slot — the AC-P2-04 foundation);
+  engine-6 WorldState SoA fields (sense-modality set, body/plan/tempo, absent-capable manipulator, 4-way mind-type),
+  genesis-defaulted + byte-identity preserved; crates/science leaf scaffold (6 doc-only modules pre-declared).
+  Two fresh critics CLEAN (byte-layout exact, firewall airtight); 3 MINOR/1 NIT forward-notes routed to later waves.
+  Gates: build/clippy/fmt/deny green, full workspace 635/0. Next: Wave 1 = P2-GRAMMAR ∥ P2-ENGINE6.
