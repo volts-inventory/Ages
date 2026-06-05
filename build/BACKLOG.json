@@ -59,7 +59,7 @@
       "id": "M4",
       "phase": "P2",
       "title": "Senses/Minds + Science",
-      "status": "open",
+      "status": "done",
       "description": "Engines 6-7 (the hardest pieces, prototyped in isolation); known-law oracle harness; lossy observation gate, fixed-capacity knowledge graph, generate-and-select search; can be wrong under sparse data.",
       "acceptance_criteria": [
         "AC-P2-01",
@@ -1080,33 +1080,255 @@
       "status": "done"
     },
     {
-      "id": "M4-PLACEHOLDER",
+      "id": "P2-SCHEMA",
       "milestone": "M4",
-      "title": "P2 Senses/Minds + Science (placeholder \u2014 refine when M4 opens)",
-      "job_to_be_done": "Coarse placeholder for P2: engines 6-7 prototyped in isolation, the known-law oracle harness, the lossy observation gate and fixed-capacity knowledge graph. To be decomposed when M4 opens.",
+      "title": "Cross-cutting schema: science-search caps + world field-registry + knowledge-arena payloads",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (esp \u00a7D crate/module mechanics + clippy/rustfmt, \u00a7G ages-constants canonical-serialization + ages-world field-registry facts, \u00a7I split version gate). SINGLE serialized owner of every M4 schema edit; no other M4 task touches the constants table, the WorldState field registry, or the arena payload types. (1) Extend ages_constants::GrowthCaps with science-search caps as type-level array bounds: max_channels, arity_cap, candidates_per_step, graph_depth_cap (u32, provisional per D-006). Append to the FROZEN canonical serialization (fixed order, big-endian, after existing caps), update the byte-LENGTH assert, mirror in the test-only round-trip decoder, BUMP constants_schema_version (fingerprint moves \u2014 correct per split gate). (2) In ages-world: replace P0 placeholder payloads of Node/Edge/DerivedChannel (crates/world/src/arena.rs) with real science payloads \u2014 node carries the canonical content-key tuple (sense-id,phenomenon-id,relation-type-id), relation-type, qualitative fitted bands/signs, confirmed/overturned state, and the two collapse tags (institutional-breadth, infrastructure-dependence); edge is a dependency edge; derived channel records publishing node + lifecycle state. Occupancy = slot Empty state, integer refs only, no grow route. CRITICAL anti-omniscience: NO field on Node/Edge/DerivedChannel may name/hold a true reservoir/Stock quantity (structural AC-P2-04). (3) Add per-cell SoA/trait fields engine 6 writes: realized sense-modality set, body-size/plan/tempo descriptors, manipulator-capability scalar (may be 0), group-level mind-type attribute. (4) Pre-declare crates/science as a workspace member with a doc-only lib.rs + doc-only module stubs (grammar.rs, ordering.rs, gate.rs, channel.rs, graph.rs, search.rs) so Wave-1/2 tasks edit only their own module (\u00a7D). cargo build/clippy/fmt --all-targets on touched crates AND --workspace; constants byte-length + round-trip + fingerprint-perturbation tests pass.",
       "files_owned": [
-        "crates/engines/src",
-        "harness/oracle/src"
+        "crates/constants/src",
+        "crates/world/src/arena.rs",
+        "crates/world/src/state.rs",
+        "crates/science/Cargo.toml",
+        "crates/science/src/lib.rs",
+        "crates/science/src/grammar.rs",
+        "crates/science/src/ordering.rs",
+        "crates/science/src/gate.rs",
+        "crates/science/src/channel.rs",
+        "crates/science/src/graph.rs",
+        "crates/science/src/search.rs",
+        "Cargo.toml"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-EPI",
+        "EX-COG",
+        "EX-NUM"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P2-GRAMMAR",
+      "milestone": "M4",
+      "title": "ages-science: relation grammar + canonical content-key ordering + lattice-symmetry assertion",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (\u00a7B determinism, \u00a7D clippy/rustfmt, \u00a7G). Implement the relation grammar + candidate ordering in crates/science/src/grammar.rs + ordering.rs ONLY (pre-declared by P2-SCHEMA). Grammar is the ONE authored object: a small closed enum of content-free relation-types \u2014 monotonic-up/down, proportional/inverse, threshold/gated, periodic, co-periodic/phase-locked, conserved/trade-off, causal-precedence; FORM never CONTENT. Canonical content-key total order: lexicographic tuple of stable per-channel (sense-id,phenomenon-id) keys then relation-type-id, ordered-vs-symmetric convention keyed to relation-type (ORDERED positions for causal-precedence; SYMMETRIC/sorted keys for conserved/trade-off); arity-1 degenerate. This order is the cross-impl parity contract (AC-P2-11) and the score-tie-break (AC-P2-08) \u2014 NEVER allocation/admission/float order. Implement+unit-test the grammar-symmetry/lattice-symmetry static assertion (AC-P2-12): no relation-form reachable by fewer dependency edges than its channel-relabeling rotations. No runtime randomness. Gate: build/clippy/fmt -p ages-science --all-targets green; \u226590% line/\u226580% mutation on changed code.",
+      "files_owned": [
+        "crates/science/src/grammar.rs",
+        "crates/science/src/ordering.rs"
       ],
       "dependencies": [
-        "P15-HARNESS"
+        "P2-SCHEMA"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-EPI",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P2-11",
+        "AC-P2-12"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P2-GATE",
+      "milestone": "M4",
+      "title": "ages-science: lossy observation gate + observed-variable channels + fixed-size joint summaries",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (\u00a7F testonly/AC-P0-06 firewall PATTERN \u2014 reuse for anti-omniscience, \u00a7B determinism, \u00a7G). Implement the lossy observation gate + channel summaries in crates/science/src/gate.rs + channel.rs ONLY. The gate is the SOLE WRITER of observations (AC-P2-04): the ONLY constructor of an observed channel/GatedSummary takes already-degraded descriptors and applies each modality's response shape (threshold, saturating ceiling, coarse banded resolution, lag, sign); NO public constructor/path sets a GatedSummary/channel equal to a true reservoir/Stock value. Prove the firewall STATICALLY with a compile-fail fixture (trybuild and/or construction-impossibility doctest, the \u00a7F AC-P0-06 pattern): no model-side object can name/hold a true value. Channels are (realized-sense \u00d7 realized-phenomenon) pairs admitted top-K by a structured-variation score from the POST-GATE summary's OWN descriptors only (spread/trend/per-phase) \u2014 never the true field \u2014 with the content-key tie-break (consume P2-GRAMMAR ordering). Each channel keeps a FIXED-SIZE low-order joint summary: small fixed budget of qualitative marginals + small fixed contingency grid (bounded bands \u00d7 bounded arity) + running banded derived-quantity (A\u2295B) summary + tiny ring of recent exemplars for anomaly. Fixed-size \u21d2 flat per-step cost, scored set doesn't grow with deep time. Respect channel/arity caps (AC-P2-06). Deterministic, coordinate-addressed. Gate: build/clippy/fmt -p ages-science --all-targets green; coverage/mutation bars; anti-omniscience compile-fail fixture committed with .stderr.",
+      "files_owned": [
+        "crates/science/src/gate.rs",
+        "crates/science/src/channel.rs",
+        "crates/science/tests/anti_omniscience.rs",
+        "crates/science/tests/ui"
+      ],
+      "dependencies": [
+        "P2-SCHEMA",
+        "P2-GRAMMAR"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-EPI",
+        "EX-NUM",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P2-04"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P2-ENGINE6",
+      "milestone": "M4",
+      "title": "ages-engines: Senses/Minds engine (engine 6) \u2014 body/sense/manipulator/tempo + mind-type emergence",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (\u00a7B coordinate RNG + determinism, \u00a7C conservation/WorldState encapsulation, \u00a7D clippy, \u00a7G ages-world/ages-engine API facts incl. frozen Engine::advance signature with NO &ConstantsTable param \u2014 table reaches engines only via the Schedule). Implement engine 6 in crates/engines/src/senses_minds.rs ONLY (one module; the re-export into engines/src/lib.rs is owned by P2-ENGINE7-ADAPTER \u2014 coordinate: if lib.rs not yet declaring your module, hand the pub-use to the adapter task and note it). impl Engine ID=6 RATE=Fast. Derive as bounded deterministic functions of committed per-cell physical state (gravity, medium/solvent phase+density, thermal regime, pressure, free-O2, complexity \u2014 read by & from prev): body size/plan/metabolic tempo; manipulator capability (cohort trait-frequency EXPLICITLY ALLOWED ABSENT/weak \u2014 must not stall downstream); realized SENSE-MODALITY set by the general sense rule (a modality exists only where its usable signal exists at the cell \u2014 vision needs per-cell insolation in band, mechano needs medium pressure/vibration, chemo needs chemical/redox gradients, thermo needs thermal regime, electro/magneto needs the dynamo field, touch needs contact). Mind-type emergence (solitary/hive/diffuse) is a soft hazard integrated over alive-time vs a per-event seed-addressed draw, encoded GROUP-LEVEL: ALL THREE REACHABLE \u2014 diffuse is a parallel OR (physical connectivity OR dense electrochemical field overlap OR chemical-syncytial), high-bandwidth signalling reachable via chemoreception alone (reachability NOT starved by a dead-dynamo world). Write only the new SoA/trait/mind fields P2-SCHEMA added; touch no conserved stock (if you move quantity, route through Reservoirs \u2014 paired transfer only). Draws coordinate-addressed via DrawAddr (engine_id=6, own purpose_tag). Total/no-panic (NF-7). Gate: build/clippy/fmt -p ages-engines --all-targets green; a reachability test proving each of solitary/hive/diffuse is hit on hand-picked synthetic prev states; coverage/mutation bars.",
+      "files_owned": [
+        "crates/engines/src/senses_minds.rs"
+      ],
+      "dependencies": [
+        "P2-SCHEMA"
       ],
       "role": "implementer",
       "required_experts": [
         "EX-COG",
+        "EX-RUST",
+        "EX-CONS",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P2-KGRAPH",
+      "milestone": "M4",
+      "title": "ages-science: knowledge-graph operations + dependency-protected eviction + derived-channel lifecycle",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (\u00a7G ages-world arena facts \u2014 KnowledgeArena<H,MAX_EDGES,MAX_DERIVED_CHANNELS> is three FixedCap arrays with integer NodeId/EdgeId/DerivedChannelId refs, occupancy = slot Empty never a counter, no grow route; \u00a7B determinism). Implement knowledge-graph ops in crates/science/src/graph.rs ONLY: insert/confirm/overturn a hypothesis node, add a dependency edge, publish a derived channel from a confirmed node, and the canonical-node-order retraction pass. Reuse the existing ages-world arena types (do NOT define a parallel arena). Derived-channel lifecycle (AC-P2-09 support): channel LIVE iff publishing node confirmed; on overturn/eviction of the parent, the channel and EVERY candidate/node depending on it retract in ONE deterministic pass in canonical node order \u2014 no orphaned derived variables. Dependency-protected eviction (AC-P2-09): at the live-hypothesis cap H, a node with live descendants OR an in-use published derived channel is INELIGIBLE; eviction selects the LOWEST-SCORING ELIGIBLE LEAF, so a deep dependency chain assembles under the cap instead of thrashing its foundations. Respect H/max_edges/max_derived_channels/graph_depth_cap (AC-P2-06). Maintain the two collapse tags (institutional-breadth, infrastructure-dependence) as deterministic readouts. Deterministic, no runtime randomness, no unsorted-map iteration. Gate: build/clippy/fmt -p ages-science --all-targets green; a unit test assembling a deep chain under the cap; coverage/mutation bars.",
+      "files_owned": [
+        "crates/science/src/graph.rs"
+      ],
+      "dependencies": [
+        "P2-SCHEMA",
+        "P2-GRAMMAR"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-EPI",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P2-09"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P2-SEARCH",
+      "milestone": "M4",
+      "title": "ages-science: bounded generate-and-select search + consensus/entrenchment/anomaly fixed point",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (\u00a7B determinism + coordinate-addressed draws + canonical reduction, \u00a7E testing/mutation, \u00a7G). Implement the deterministic search loop in crates/science/src/search.rs ONLY, consuming P2-GRAMMAR (grammar+ordering), P2-GATE (channels+summaries), P2-KGRAPH (graph ops). Each step: refresh bounded summaries through the gate; from the current variable set + grammar GENERATE a bounded candidate frontier restricted by the arity cap, by GRAPH-LOCALITY, by the BOOTSTRAP-ADJACENCY rule (raw observation channels co-resident in a cell mutually adjacent for arity-2 \u2014 a complete graph over the capped admitted-channel set, within channel-cap^2), and by a fixed candidates-per-step budget (AC-P2-10). SCORE each surviving candidate by how well its form predicts the observations it claims (read off the bounded summaries ONLY \u2014 never a true field) with a qualitative Occam penalty rising with arity/elaborateness/depth; the candidate set's TOTAL ORDER is the content-key tuple from P2-GRAMMAR and score ties break on it (AC-P2-08/11) \u2014 NEVER float-score/allocation order, NEVER unsorted-map iteration. All draws coordinate-addressed (NF-1). Consensus/entrenchment/anomaly: anomaly pressure (above-floor + force-entertained below-floor at full strength) feeds the SINGLE gate-saturation fixed point; the force-entertainment rotation iterates the below-floor set in content-key order and the rotation CURSOR IS A CONTENT-KEY POSITION (never an array index); exhaustion requires a full cycle with below-floor membership stable behind the cursor. Confirmed forms publish prohibition semantics (forbidden regions in gated-channel terms) giving a falsification edge. Every dimension bounded by a stated cap so cost is FLAT per step and per cell (AC-P2-03/06) \u2014 never combinatorial, never growing with deep time. The engine CAN BE WRONG under sparse data (AC-P2-07). Gate: build/clippy/fmt -p ages-science --all-targets green; coverage/mutation bars.",
+      "files_owned": [
+        "crates/science/src/search.rs"
+      ],
+      "dependencies": [
+        "P2-GRAMMAR",
+        "P2-GATE",
+        "P2-KGRAPH"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-EPI",
+        "EX-NUM",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P2-03",
+        "AC-P2-08"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P2-ORACLE-HARNESS",
+      "milestone": "M4",
+      "title": "harness/oracle: known-law oracle worlds \u2014 the standing science regression harness",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (\u00a7I leave-tree-clean/harness test-target rules, \u00a7F testonly never reaches a production crate, \u00a7B determinism). Build the language-agnostic known-law oracle worlds in harness/oracle/src + tests, driving ages-science (add it as a dependency in harness/oracle/Cargo.toml) STANDALONE \u2014 without the live engine set \u2014 the build-plan \u00a75.1 prototype-in-isolation mandate; these worlds OUTLIVE the retired prototype and stand as the permanent regression test. Plant synthetic known laws (a known periodicity; a known threshold/gated; a conserved/trade-off) and assert: (AC-P2-01) recovers the law's SHAPE and NOT before dependencies exist \u2014 a wave composes ONLY AFTER a periodicity node publishes a phase channel; (AC-P2-02) the joint contingency-grid/derived-quantity summary recovers a threshold/gated or conserved/trade-off law NOT marginals alone; (AC-P2-03) stepping far forward keeps search cost bounded (flat); (AC-P2-05) anti-stall \u2014 a structured channel always yields a confirmable node, INCLUDING a manipulator-poor lineage via the passive-observation anomaly channel; (AC-P2-07) under SPARSE data the engine can be WRONG; (AC-P2-09) a deep dependency chain assembles under the cap; (AC-P2-10) the planted law is recovered under a TIGHT candidates-per-step budget; (AC-P2-12) the grammar-symmetry assertion holds on the harness. Export the canonical candidate ORDERING (content-key tuple) so AC-P2-11 cross-impl parity is checkable by contract (parity on ORDERING never numeric scores; golden baseline is the Rust kernel only). Gate: harness builds + all oracle tests green; tree clean (probes in /tmp).",
+      "files_owned": [
+        "harness/oracle/src",
+        "harness/oracle/tests",
+        "harness/oracle/Cargo.toml"
+      ],
+      "dependencies": [
+        "P2-SEARCH"
+      ],
+      "role": "implementer",
+      "required_experts": [
         "EX-EPI",
         "EX-TEST",
-        "EX-RUST"
+        "EX-COG"
       ],
       "parallel_safe": false,
       "acceptance_criteria": [
         "AC-P2-01",
-        "AC-P2-04",
-        "AC-P2-06",
+        "AC-P2-02",
+        "AC-P2-05",
+        "AC-P2-07",
+        "AC-P2-10",
         "AC-P2-11"
       ],
       "retries_remaining": 3,
-      "status": "deferred"
+      "status": "done"
+    },
+    {
+      "id": "P2-ENGINE7-ADAPTER",
+      "milestone": "M4",
+      "title": "ages-engines: Science engine (engine 7) adapter \u2014 wire ages-science live into the kernel",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (\u00a7G ages-engine frozen Engine::advance signature, \u00a7C WorldState encapsulation, \u00a7B determinism, \u00a7D --all-targets compile gate + clippy). Implement the engine-7 adapter in crates/engines/src/science.rs and add its module declaration + pub-use to crates/engines/src/lib.rs and the ages-science dependency to crates/engines/Cargo.toml (you OWN these engines crate-level files; P2-ENGINE6 only edited its own module \u2014 add its pub-use too if it deferred that to you). impl Engine ID=7 RATE=Fast. For each (cell,civ): read realized sense modalities + gated-observable committed phenomena from prev WorldState (insolation, surface_temp, radiation_dose, chemical/redox gradients, dynamo field) THROUGH the observation gate (ages-science::gate \u2014 the sole observation writer; the adapter must NOT hand any true Stock/reservoir value into a model object), run ONE bounded ages-science search step, and write resulting nodes/edges/derived channels into next.knowledge (the ages-world KnowledgeArena). Knowledge is non-conserved, no transfer needed; touch no conserved stock. Draws coordinate-addressed via DrawAddr (engine_id=7). Total/no-panic (NF-7). The adapter carries PLUMBING risk only \u2014 the algorithm is validated in ages-science + harness/oracle. Gate: build/clippy/fmt -p ages-engines --all-targets green; a unit test stepping a seeded world through engine 7 asserting caps respected (AC-P2-06) and a confirmable node appears; coverage/mutation bars.",
+      "files_owned": [
+        "crates/engines/src/science.rs",
+        "crates/engines/src/lib.rs",
+        "crates/engines/Cargo.toml"
+      ],
+      "dependencies": [
+        "P2-SEARCH",
+        "P2-GATE",
+        "P2-ENGINE6",
+        "P2-SCHEMA"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-EPI",
+        "EX-RUST",
+        "EX-CONS",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P2-06"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P2-INTEGRATION",
+      "milestone": "M4",
+      "title": "M4 integration smoke: engines 6+7 in a live engine set \u2014 determinism + closure + caps end-to-end",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (\u00a7B byte-identity determinism, \u00a7C conservation closure, \u00a7I critic loop/leave-tree-clean/golden-seed baseline is the Rust kernel only). Build the M4 milestone integration smoke as integration test(s) in the existing determinism/conservation harness arms (own only the new test file(s); do NOT edit other arms' files). Register engines 6 (Senses/Minds) and 7 (Science) into a full engine set alongside the P1 engines via EngineSet::register, step a seeded world through step_with across several macro ticks on a small grid, and assert: (1) byte-identical state + record across two runs of the same build (NF-1/AC-P2-08 live determinism \u2014 to_bits equality); (2) conservation still closes per committed transition (engines 6/7 touch no conserved stock, so existing per-invariant closure stays green); (3) all science caps stay within versioned bounds end-to-end (AC-P2-06 live) \u2014 channels, arity, candidates/step, live hypotheses, graph depth; (4) a confirmable knowledge node appears for a perceiving lineage. Gate: harness builds + all tests green; --workspace green; testonly cargo-tree grep empty; tree clean.",
+      "files_owned": [
+        "harness/determinism/tests/p2_engine_set.rs",
+        "harness/conservation/tests/p2_closure.rs"
+      ],
+      "dependencies": [
+        "P2-ENGINE7-ADAPTER",
+        "P2-ORACLE-HARNESS"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TEST",
+        "EX-RUST",
+        "EX-CONS"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P2-06",
+        "AC-P2-08"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
     },
     {
       "id": "M5-PLACEHOLDER",
@@ -1117,7 +1339,7 @@
         "crates/engines/src"
       ],
       "dependencies": [
-        "M4-PLACEHOLDER"
+        "P2-INTEGRATION"
       ],
       "role": "implementer",
       "required_experts": [
@@ -1233,6 +1455,47 @@
       "parallel_safe": false,
       "acceptance_criteria": [
         "AC-P5-01"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "CLI-ENGINE-SET-ADVANCE",
+      "milestone": "M6",
+      "title": "Advance ages run default engine-set to the full chain (+golden re-baseline)",
+      "job_to_be_done": "Per D-036: advance crates/cli/src/run.rs from full_life_set() to the full P0..current engine set (incl. Senses/Minds id7 + Science id8 + later engines) and re-baseline the golden byte-identity record. Deferred to full-chain assembly to avoid repeated golden re-baselining mid-build. Done when ages run drives the complete engine chain deterministically.",
+      "files_owned": [
+        "crates/cli/src/run.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "ENGINE7-DERIVED-CHANNEL-REINJECTION",
+      "milestone": "M6",
+      "title": "Live engine-7: re-inject published phase/derived channels so the LIVE engine composes waves (audit F-M4-1)",
+      "job_to_be_done": "Per D-037/audit F-M4-1: the live engine-7 adapter (crates/engines/src/science.rs) currently builds only raw depth-0 ObservedChannels and never re-injects a published derived/phase channel as ObservedChannel.derived_source, so the live engine never climbs depth>0 even though ages-science::search provably composes a wave end-to-end (oracle-validated). Wire the feedback loop: after a step publishes a derived channel into WorldState.knowledge, the next tick feeds it back as a Derived ObservedChannel so the live engine assembles a dependency chain. Co-schedule with CLI-ENGINE-SET-ADVANCE.",
+      "files_owned": [
+        "crates/engines/src/science.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-EPI",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P2-01",
+        "AC-P2-09"
       ],
       "retries_remaining": 3,
       "status": "deferred"

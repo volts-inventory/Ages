@@ -70,6 +70,7 @@ dependencies = [
  "ages-engine",
  "ages-numerics",
  "ages-schedule",
+ "ages-science",
  "ages-world",
 ]
 
@@ -116,6 +117,7 @@ dependencies = [
  "ages-engines",
  "ages-numerics",
  "ages-schedule",
+ "ages-science",
  "ages-world",
 ]
 
@@ -144,7 +146,8 @@ dependencies = [
 name = "ages-harness-oracle"
 version = "0.0.0"
 dependencies = [
- "ages-engine",
+ "ages-constants",
+ "ages-science",
  "ages-world",
 ]
 
@@ -171,6 +174,16 @@ dependencies = [
  "ages-constants",
  "ages-numerics",
  "ages-world",
+]
+
+[[package]]
+name = "ages-science"
+version = "0.0.0"
+dependencies = [
+ "ages-constants",
+ "ages-numerics",
+ "ages-world",
+ "trybuild",
 ]
 
 [[package]]

@@ -154,6 +154,107 @@ pub enum ClimateMode {
     TideLocked,
 }
 
+// =====================================================================================================
+// Engine-6 (science / mind) per-cell descriptor field registry (M4/P2, DECISIONS D-031).
+//
+// These are the per-cell descriptors the science/mind engine (engine 6 — register ID assigned in P2)
+// WRITES: the realized sense-modality set, the body-plan / size / metabolic-tempo descriptors, a
+// manipulator-capability scalar, and the group-level mind-type. They are WorldState-INTERNAL SoA
+// fields (NOT emitted to the record/keyframe feed at P2), genesis-defaulted so the accepted
+// P0/P1 byte-identity tests stay byte-identical (the D-016 genesis-default discipline). They hold
+// non-conserved qualitative descriptors only — no `Stock`, no conserved quantity (anti-omniscience
+// is the arena's concern; these are the realized-organism descriptors the science search reads).
+// =====================================================================================================
+
+/// A fixed-width **realized sense-modality set** — a bitset over the (versioned, pre-enumerated) sense
+/// basis recording which sensory modalities a cell's dominant lineage has realized (D-031). A FIXED
+/// small set (a `u16` bitmask, ≤ 16 modalities over the versioned basis), NOT a growing collection —
+/// bounded growth by the type width (§6 / NF-3). Genesis default empty (`0`). The Science engine
+/// writes it (Wave-1/2 of P2). PROVISIONAL: the per-bit modality meaning is fixed by the versioned
+/// grammar basis, not here.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct SenseModalitySet(pub u16);
+
+impl SenseModalitySet {
+    /// The empty realized-modality set (genesis default — no modality realized yet).
+    pub const EMPTY: Self = Self(0);
+
+    /// True iff modality `bit` (`0..16`) is realized. Out-of-range returns `false` (total, NF-7).
+    #[must_use]
+    pub const fn has(self, bit: u8) -> bool {
+        if bit >= 16 {
+            return false;
+        }
+        (self.0 >> bit) & 1 == 1
+    }
+}
+
+/// A coarse **body-size class** descriptor — a small closed enum (D-031), NOT a continuous mass.
+/// Qualitative buckets over the body-size axis the realized organism occupies; the science/mind
+/// reachability logic reads it. Genesis default [`BodySizeClass::None`] (no realized organism).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum BodySizeClass {
+    /// No realized macro-organism (the genesis baseline / microbial-only).
+    #[default]
+    None,
+    /// Microscopic body size.
+    Micro,
+    /// Small body size.
+    Small,
+    /// Medium body size.
+    Medium,
+    /// Large body size.
+    Large,
+}
+
+/// A coarse **body-plan** descriptor — a small closed enum (D-031). The qualitative structural plan of
+/// the realized organism (radial / bilateral / modular / …); a content-key-adjacent kind, never a
+/// measured value. Genesis default [`BodyPlan::None`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum BodyPlan {
+    /// No realized body plan (genesis baseline).
+    #[default]
+    None,
+    /// A radially-symmetric plan.
+    Radial,
+    /// A bilaterally-symmetric plan.
+    Bilateral,
+    /// A modular / colonial plan.
+    Modular,
+}
+
+/// A coarse **metabolic-tempo** descriptor — a small closed enum (D-031). The qualitative pace of the
+/// realized organism's metabolism (slow / moderate / fast); gates the science-search step pacing.
+/// Genesis default [`MetabolicTempo::None`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum MetabolicTempo {
+    /// No realized metabolism (genesis baseline).
+    #[default]
+    None,
+    /// A slow (ectothermic / low-throughput) tempo.
+    Slow,
+    /// A moderate tempo.
+    Moderate,
+    /// A fast (endothermic / high-throughput) tempo.
+    Fast,
+}
+
+/// The group-level **mind type** of a cell's dominant lineage — a small closed enum (D-031). The
+/// SPEC's solitary / hive / diffuse mind-type attribute (plus `None` = no mind), gating which kinds of
+/// science the group can pursue. A per-cell qualitative attribute, genesis default [`MindType::None`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum MindType {
+    /// No group mind (the genesis baseline / pre-cognitive).
+    #[default]
+    None,
+    /// A solitary mind (individual cognition).
+    Solitary,
+    /// A hive / superorganism mind (collective cognition through many bodies).
+    Hive,
+    /// A diffuse / distributed mind (cognition with no discrete locus).
+    Diffuse,
+}
+
 /// The structure-of-arrays world state keyed by stable indices, with bounded entities as arenas
 /// (ARCHITECTURE §3.2, NF-3). FROZEN shape; PROVISIONAL field set.
 #[derive(Clone, PartialEq, Debug)]
@@ -270,6 +371,34 @@ pub struct WorldState {
     /// the admissibility-relevant mortality `Flux`, AC-P1-02b). Genesis default `0.0`; the Life engine
     /// writes it (Wave 3). Rational-only (no transcendental — NF-1).
     pub mortality: Vec<f64>,
+
+    // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
+    //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
+    //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
+    //     byte-identical (D-016). WorldState-INTERNAL SoA (NOT emitted to the record/keyframe feed at
+    //     P2). Non-conserved qualitative descriptors only — no `Stock`. ---
+    /// Per-cell realized **sense-modality set** (Science engine, M4/P2; D-031). A fixed-width bitset
+    /// over the versioned sense basis (bounded by the type width — §6). Genesis default
+    /// [`SenseModalitySet::EMPTY`]; the Science engine writes it.
+    pub sense_modalities: Vec<SenseModalitySet>,
+    /// Per-cell **body-size class** of the dominant lineage (Science engine, M4/P2; D-031). A coarse
+    /// closed-enum descriptor. Genesis default [`BodySizeClass::None`].
+    pub body_size: Vec<BodySizeClass>,
+    /// Per-cell **body plan** of the dominant lineage (Science engine, M4/P2; D-031). A coarse
+    /// closed-enum descriptor. Genesis default [`BodyPlan::None`].
+    pub body_plan: Vec<BodyPlan>,
+    /// Per-cell **metabolic tempo** of the dominant lineage (Science engine, M4/P2; D-031). A coarse
+    /// closed-enum descriptor. Genesis default [`MetabolicTempo::None`].
+    pub metabolic_tempo: Vec<MetabolicTempo>,
+    /// Per-cell **manipulator-capability** scalar in `[0, 1]` (Science engine, M4/P2; D-031). A
+    /// bounded qualitative dexterity descriptor (may be `0.0` / absent when the lineage has no
+    /// manipulators). A NON-conserved diagnostic scalar — NOT a reservoir. Genesis default `0.0`;
+    /// the Science engine writes it. Rational-only (no transcendental — NF-1).
+    pub manipulator_capability: Vec<f64>,
+    /// Per-cell group-level **mind type** of the dominant lineage (Science engine, M4/P2; D-031). The
+    /// solitary / hive / diffuse / none attribute (per cell). Genesis default [`MindType::None`].
+    pub mind_type: Vec<MindType>,
+
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
@@ -503,6 +632,15 @@ impl WorldState {
             // from the committed surface_temp / radiation_dose / Phosphorus + the cohort oscillator.
             gpp: vec![0.0; n_cells],
             mortality: vec![0.0; n_cells],
+            // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
+            // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
+            // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
+            sense_modalities: vec![SenseModalitySet::EMPTY; n_cells],
+            body_size: vec![BodySizeClass::None; n_cells],
+            body_plan: vec![BodyPlan::None; n_cells],
+            metabolic_tempo: vec![MetabolicTempo::None; n_cells],
+            manipulator_capability: vec![0.0; n_cells],
+            mind_type: vec![MindType::None; n_cells],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -1606,6 +1744,32 @@ mod tests {
         assert_eq!(ws.knowledge.len(), 15);
         assert_eq!(ws.biosphere.len(), 5);
         assert_eq!(ws.nutrient().len(), 5);
+    }
+
+    #[test]
+    fn engine6_science_descriptor_fields_genesis_default() {
+        // M4/P2 (D-031): the engine-6 per-cell science/mind descriptor SoA fields are sized to
+        // n_cells and genesis-defaulted to empty / `None` / 0.0 (the D-016 discipline) so the
+        // accepted byte-identity tests stay unchanged; the Science engine writes them later.
+        let ws = WorldState::with_dims(5, 0);
+        assert_eq!(ws.sense_modalities.len(), 5);
+        assert_eq!(ws.body_size.len(), 5);
+        assert_eq!(ws.body_plan.len(), 5);
+        assert_eq!(ws.metabolic_tempo.len(), 5);
+        assert_eq!(ws.manipulator_capability.len(), 5);
+        assert_eq!(ws.mind_type.len(), 5);
+        assert!(ws
+            .sense_modalities
+            .iter()
+            .all(|&s| s == SenseModalitySet::EMPTY));
+        assert!(ws.body_size.iter().all(|&b| b == BodySizeClass::None));
+        assert!(ws.body_plan.iter().all(|&b| b == BodyPlan::None));
+        assert!(ws
+            .metabolic_tempo
+            .iter()
+            .all(|&t| t == MetabolicTempo::None));
+        assert!(ws.manipulator_capability.iter().all(|&m| m == 0.0));
+        assert!(ws.mind_type.iter().all(|&m| m == MindType::None));
     }
 
     #[test]

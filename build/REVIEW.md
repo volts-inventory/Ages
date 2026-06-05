@@ -955,3 +955,163 @@ FULL workspace 621/0 · firewall testonly==0 · tree clean (scaffold.rs replaced
   = 71 seed+5 stub, every constraint has scalar+band, dump renders); determinism (solve twice field-equal; run_reduced
   byte-identical via to_bits). Seeding via testonly DEV-dep (firewall clean); L34 common/mod.rs workaround sound.
 - **Wave E P15-HARNESS: CLEAN ROUND — accepted. M3 tasks 6/6.**
+
+## M4 / Wave 0 — P2-SCHEMA (2 fresh critics — cross-cutting schema foundation)
+Objective gates (orchestrator-verified): build · clippy --all-targets -D warnings · fmt · FULL workspace 635/0 ·
+deny ok. Atomic byte-layout bump: constants 222→238B (+4 u32 caps), schema_version 1→2, fingerprint moved
+(split gate honored — draw/feed axes unchanged); feasibility CapField unbroken; engine-6 SoA fields genesis-defaulted,
+WorldState-internal (not emitted) so P0/P1 byte-identity preserved.
+- **EX-RUST/EX-NUM byte-layout critic — CLEAN (0 findings).** Byte arithmetic EXACTLY 238 verified; decoder mirrors
+  encoder (same order/width) + asserts full consumption; split gate honored; no consumer breakage; science scaffold
+  correct (leaf, no engine dep, 6 doc-only stubs pre-declared); determinism intact.
+- **EX-EPI/EX-COG domain critic — CLEAN (0 BLOCK/MAJOR; 3 MINOR + 1 NIT, all forward-notes for LATER waves).**
+  Anti-omniscience firewall AIRTIGHT (every Node/Edge/DerivedChannel field is an integer-id newtype or closed enum
+  or QualBand/QualSign — NO f64/Stock/score/fitted-value slot exists; the §F/AC-P0-06 pattern correctly transposed).
+  Payloads complete (content-key tuple, relation-type, qual band/sign, ConfirmationState, the 2 collapse tags for
+  P3 inheritance); Edge kinds (DependsOn/Refines/Contradicts) + DerivedChannel lifecycle adequate for KGRAPH;
+  bounded growth (NF-3) confirmed (u16 ids, FixedCap slots, u16 bitset); engine-6 registry makes all 3 mind types +
+  absent-manipulator + modality-SET reachable; honest scope (no science logic smuggled).
+  FORWARD-NOTES (carried into later briefs, NOT P2-SCHEMA changes): [MINOR-1→P2-SEARCH/KGRAPH] derive `Ord` on
+  `ContentKey` + doc-link field-order to the AC-P2-11 lexicographic contract; [MINOR-2→P2-KGRAPH] the
+  ConfirmationState↔ChannelState coupling is prose-only — TEST it, don't trust ChannelState standalone;
+  [NIT-1→P2-ENGINE6] clamp `manipulator_capability` to [0,1] on write (type is unenforced f64).
+- **Wave 0 P2-SCHEMA: CLEAN ROUND — accepted.** (Code already committed 1d7f626 for durability.)
+
+## M4 / Wave 1 — P2-GRAMMAR (round 1, fresh critic)
+Objective gates green: build/clippy --all-targets -D warnings/fmt/23 crate tests; coverage grammar 98.86%/ordering 100%.
+- **EX-EPI critic — FINDINGS 3 (1 MAJOR, 1 MINOR, 1 NIT).** Total order CLEAN (genuine deterministic total order;
+  symmetric-sort/ordered-preserve correct; relation_type_id pins frozen discriminant via match with a load-bearing
+  reorder-catching test; no float/alloc/map order). Honest scope + bounds CLEAN.
+  - [MAJOR-1] Co-periodic/phase-lock dependency (AC-P2-01) mis-modeled: `form_depth(Periodic)≡1`, the depth-0 base
+    periodicity node is unreachable through the public API, and `composed_form_dependency(Periodic)=Requires(Periodic)`
+    is a discriminant-keyed SELF-edge → the bootstrapping periodicity node either self-depends (circular) or
+    self-satisfies (defeating "not before dependencies exist"). The 6-variant frozen enum can't distinguish base vs
+    co-periodic on the discriminant alone. → FIX per D-032.
+  - [MINOR-2] AC-P2-12 lattice-symmetry assertion is tautological over the authored grammar (rotation_depth≡form_depth
+    by construction; only the injected counterexample exercises a non-equal branch) → gains teeth once depth depends
+    on operand structure (fix with MAJOR-1).
+  - [NIT-3] arity tie-break inserted between operands and relation-type-id (beyond the AC-P2-11 tuple; deterministic,
+    fine per D-031 property-parity) — informational.
+
+## M4 / Wave 1 — P2-ENGINE6 (round 1, fresh critic)
+Objective gates green: build/clippy --all-targets -D warnings/fmt/143 crate tests + workspace 0-fail; coverage
+senses_minds.rs 100% line.
+- **EX-COG critic — VERDICT: CLEAN.** Register-id=7 correct (D-033/D-020; DrawAddr engine_id==const ID, no collision).
+  All 3 mind types + None genuinely reachable via load-bearing per-variant tests; dynamo is ONE OR-ed branch (dead-dynamo
+  world still reaches the collective channel via dense-medium + chemo-syncytial legs). HONEST NOTE (not a finding):
+  strict-Hive-distinct-from-Diffuse on a dead-dynamo world is unreachable — but the SPEC AC only requires each mind type
+  reachable on SOME plausible input (satisfied); the brief's "strict Hive via chemo alone on dead-dynamo" was a tightening
+  beyond the SPEC. Manipulator absent-capable + clamp load-bearing (raw 1.1→1.0); sense-modalities a SET with sensible
+  per-signal gating; proxy inputs defensible per D-006/D-028 (proxy-distortion-once-wired deferred to INTEGRATION);
+  conservation-safe (no Stock/transfer touched, arm magnitudes unchanged); deterministic + per-cell-independent + total;
+  honest scope (provisional consts, not wired into any composite EngineSet — that's the adapter's job).
+- **Wave 1 P2-ENGINE6: CLEAN ROUND — accepted.** (P2-GRAMMAR still in fix→re-review for MAJOR-1/D-032.)
+
+### P2-GRAMMAR round 2 (fresh critic — verifying the D-032 MAJOR-1 fix)
+- **VERDICT: CLEAN.** MAJOR-1 genuinely resolved: `form_depth(relation, &[OperandKind])` = 0/None for all-Raw (base
+  periodicity node reachable — the exact bug), 1+max(producer_depth) for any Derived; same Periodic discriminant →
+  depth 0 (raw) vs 1 (derived) with NO new enum variant; discriminant-keyed self-edge FULLY retired (no dead cruft);
+  faithful to AC-P2-01 (a Derived operand IS the structural assertion a producer exists). MINOR-2 resolved:
+  lattice-symmetry recomputes form_depth over permuted operand kinds (real teeth) with a genuine non-vacuity
+  counterexample. No ordering regression (total order intact, discriminant-pin test holds); honest scope/NF-1/NF-3.
+  Runtime "distinct prior node/channel exists" correctly routed to P2-SEARCH/P2-KGRAPH (D-032).
+- **Wave 1 P2-GRAMMAR: CLEAN ROUND — accepted. Wave 1 (P2-GRAMMAR ∥ P2-ENGINE6) COMPLETE.**
+
+## M4 / Wave 2 — P2-GATE ∥ P2-KGRAPH (2 fresh critics)
+Integrated gates (orchestrator-verified): build/clippy --all-targets -D warnings/fmt · ages-science 70 crate tests
+(incl. 5 trybuild compile-fail) · workspace 733/0 · deny ok (trybuild dev-dep).
+- **EX-EPI/EX-NUM critic on P2-GATE — VERDICT: CLEAN.** Anti-omniscience firewall AIRTIGHT (GatedSummary all-private
+  fields + only qualitative readouts + observe() sole writer; the 5 ui/*.stderr fixtures fail for the RIGHT errors
+  incl. a Node model object cannot name a true-value slot; admission scores only post-gate integer counters). Gate
+  genuinely lossy + total + NaN-safe; JointSummary fixed-size (fixed arrays, flat per-step cost AC-P2-03) + the
+  AC-P2-02 conserved-vs-independent test load-bearing (same marginals, different joint); channel admission capped +
+  content-key tie-break + integer score; determinism + honest provisional scope.
+  [MINOR-1 cosmetic] the size_of/size_of_val invariant assertion is tautological (the .len()-after-10k + field-types
+  enforce fixed-size genuinely) → optional static-assert cleanup. [NIT-1] a p||!p no-op test line. Structural
+  properties hold regardless — noted, not blocking.
+- **EX-EPI/EX-RUST critic on P2-KGRAPH — VERDICT: CLEAN.** Dependency-protected eviction (AC-P2-09) correct
+  (is_evictable = live ∧ no-live-descendant ∧ no-in-use-channel; evict_one picks lowest (score,key,slot) — true total
+  order; depth-5-chain-under-H test load-bearing, foundations never evicted, all-protected→None not panic).
+  ConfirmationState↔ChannelState coupling maintained + tested BOTH directions (no orphan Active channel). Canonical-order
+  retraction complete (no orphaned derived var; transitive dependent with own channel correctly retained). D-032
+  backbone (publish_channel confirmed-only + DependsOn edges + dependency_depth consistent with grammar form_depth)
+  adequate for SEARCH — no re-edit collision foreseen. Caps + totality (degenerate DependsOn cycle returns exactly
+  cap, no hang) + determinism (byte-identical, integer score). [NIT] retraction sort defensive (edge-clears commute).
+- **Wave 2 (P2-GATE ∥ P2-KGRAPH): CLEAN ROUND — accepted.**
+
+## M4 / Wave 3 — P2-SEARCH (2 fresh critics + minor-fix; the borderline-fatal task)
+Integrated gates (orchestrator-verified): build/clippy --all-targets -D warnings/fmt · ages-science 92 tests
+(90 lib + 2 anti-omniscience + 5 trybuild) · workspace 755/0 · coverage search.rs 98.06% line.
+- **EX-EPI correctness/honesty critic — CLEAN.** Anti-omniscience preserved (scoring reads ONLY integer banded
+  counters + gate bools — no true-value reachable); D-032 dependency gate GENUINE (co-periodic generable only when
+  has_in_use_channel true) and the CandidateKey-doesn't-encode-depth DEDUP TRAP genuinely fixed (dedup on (key,depth),
+  load-bearing); anti-stall keys on STRUCTURE (flat channel commits nothing); wrong-under-sparse honestly fallible
+  (commits unverifiable form without asserting correctness); pipeline correct; anomaly cursor content-keyed; oracle
+  hooks sufficient. 1 informational doc-comment imprecision.
+- **EX-NUM/EX-TEST determinism critic — FINDINGS 3 (0 BLK/0 MAJ; 2 MINOR + 1 NIT).** Determinism AIRTIGHT (no
+  HashMap/float-order/clock; coordinate-addressed; byte-identity + content-key tie-break tests load-bearing); cost
+  GENUINELY FLAT (500-step size-invariant); caps hold. Findings: [MINOR-1] graph-depth cap measured-not-enforced
+  (latent — safe at H=8<cap=16); [MINOR-2] churn test weak; [NIT] vacuous reflexivity assertion.
+- **Resolution (fixer, no MAJOR → no fresh re-review per D-009; orchestrator-verified):** depth cap now ENFORCED
+  (commit_best refuses growing a DependsOn chain past graph_depth_cap; genuine non-tautological test computes chain
+  length directly + a control case proving up-to-cap still assembles; AC-P2-09 deep-chain tests still pass);
+  strengthened churn test (forced evict/readmit slot churn → identical cursor); dropped the vacuous assertion; doc fixed.
+  Re-verified: build/clippy/fmt green, ages-science 92 / workspace 755 / 0 fail.
+- **Wave 3 P2-SEARCH: CLEAN ROUND — accepted.** The borderline-fatal generate-and-select search is built + validated
+  in isolation; the oracle harness (Wave 4) re-proves the AC-P2 family end-to-end next.
+
+## M4 / Wave 4 — P2-ORACLE-HARNESS + the D-035 P2-SEARCH depth fix (fresh critic found a MAJOR; fixer + round-2 critic)
+Harness gates: build/clippy --all-targets -D warnings/fmt · 15 oracle tests · workspace 770 · standalone (no engine dep).
+- **Harness critic — SEVERITY VERDICT: MAJOR P2-SEARCH defect (confirmed).** The greedy step/commit_best NEVER commits a
+  depth>0 form: (a) re-commits already-confirmed hypotheses (no dedupe/progress) → pinned at depth-0; (b) the co-periodic
+  is a strictly-worse −1 copy of the base. So AC-P2-01 "compose a wave" + AC-P2-09 "chain assembles" were demonstrated
+  only via hand-built GRAPH OPS, not the real search. Harness otherwise CLEAN (genuine non-vacuity, honest planted laws,
+  determinism, isolation); findings H1 (END-TO-END framing overstated for AC-P2-01/09 — disclosure), H2 (AC-P2-02 tests
+  the JointSummary substrate — a faithful reading of the literal AC text "the joint summary recovers…", with genuine
+  marginal-identical-control non-vacuity; disclosed), H3/H4 (MINOR, acceptable per the AC-P2-11/12 contracts).
+  → D-035: re-open P2-SEARCH, fix the search, re-drive the harness end-to-end.
+- **D-035 fixer (search.rs + additive channel.rs + oracle.rs re-drive):** (a) `is_already_confirmed` excludes confirmed
+  content keys from the frontier → search ADVANCES; (b) `score_coperiodic` = `JointSummary::phase_lock_support()` (NEW
+  additive method: post-gate contingency-grid diagonal concentration — in-phase/anti-phase lock, anti-omniscient) so a
+  genuine wave clears base−occam on real joint merit; structural fix (base over RAW only, co-periodic over DERIVED only;
+  (1,1)/(2,2) conflation fixed). New step-driven end-to-end chain-assembly test + non-vacuity (no spurious wave without
+  a joint lock). AC-P2-01/09 re-driven via step; AC-P2-10 strengthened.
+- **Round-2 fresh critic — VERDICT: CLEAN.** Progress fix deterministic; joint scoring genuine + anti-omniscient
+  (post-gate grid only) + non-vacuous (phase-lock commits, flat doesn't, distinct from base); structural split correct;
+  chain assembly REAL via step (graph-ops vacuity trap retired); no regression (depth-cap/anti-stall/wrong-under-sparse/
+  tie-break/flat-cost all pass); honest provisional scope. Gates: ages-science 92+2+5, workspace 772/0, coverage
+  search 97.88/channel 98.45.
+- **Wave 4 (P2-ORACLE-HARNESS + the D-035 P2-SEARCH re-fix): CLEAN ROUND — both accepted.** The borderline-fatal
+  depth defect, caught by the isolation-first oracle BEFORE live wiring, is fixed: the science engine composes a
+  meaningful layered hypothesis end-to-end.
+
+## M4 / Wave 5 — P2-ENGINE7-ADAPTER (fresh critic; agent timed out but work complete)
+Gates (orchestrator-verified — the impl agent TIMED OUT, so verified from scratch): build/clippy --all-targets
+-D warnings/fmt · ages-engines 156 tests · workspace 785/0 · coverage science.rs 99.29% line · full_life_set UNTOUCHED
+(separate science_engine_set; P1 golden bytes intact).
+- **EX-EPI/EX-CONS critic — VERDICT: CLEAN.** COMPLETE (no half-done code despite the timeout; 13 real tests).
+  register-id 8 correct (D-033; draw engine_id==8==ages_science SCIENCE_ENGINE_ID; no collision with senses_minds=7).
+  ANTI-OMNISCIENCE: no true-value leak — observations built from OBSERVABLE physical SoA (insolation/temp/radiation/
+  dynamo + heat_flux·medium proxy for redox), routed through gate::observe (sole writer); never reads conserved arms;
+  sense_modalities correctly gate which phenomena are observable. Conservation untouched (no arms.transfer; byte-identical
+  arm-magnitude test, step_with closure stays green). Determinism + per-cell independence + totality (n_civ==0/non-finite
+  no-op). Caps respected live (8-step confirmable-node + 200-step cap tests load-bearing). full_life_set untouched.
+  Plumbing honest (provisional field→sense mappings documented; no search logic re-implemented). One non-blocking note:
+  raw_channel pre-folds a synthetic structured spread (documented provisional, anti-omniscient — routes through observe).
+- **Wave 5 P2-ENGINE7-ADAPTER: CLEAN ROUND — accepted. M4 8/9.**
+
+## M4 / Wave 6 — P2-INTEGRATION (final milestone smoke)
+Gates (orchestrator-verified): build/clippy --all-targets -D warnings/fmt · the p2_engine_set + p2_closure tests ·
+FULL workspace 792/0 · firewall testonly==0. (NOTE: the first INTEGRATION critic agent STALLED — 118-byte output,
+8h stale, no live process, no verdict; re-dispatched a fresh critic. Codebase unaffected, tree clean throughout.)
+- **EX-TEST/EX-CONS critic (re-dispatched) — VERDICT: CLEAN.** 8-engine set genuine (full_life_set + register id7 + id8;
+  ids 1..=8 distinct, clean assembly proves no collision; perceiving world n_civ>=1 + seeded biosphere + full
+  sense_modalities). Live byte-identity NON-VACUOUS (asserts >=1 live node + non-empty modalities BEFORE the 3-facet
+  to_bits/PartialEq comparison). Confirmable node ONLY via engine 7 (P1-six contrast grows 0 — engines 1..6 never touch
+  next.knowledge). Caps live (10+80-step, size-invariant, depth measured with cap+4 headroom — not tautological).
+  Conservation closure NON-VACUOUS (pop0>0 so assert_closure runs on real Population) + the bit-exact leak check
+  (full-8 conserved-arm bits == P1-six bits to_bits every transition, non-trivial guard). Thread invariance correct.
+  The 2 disclosed weak points HONEST (ε_tol Population witness is a coarse fold sanity check; bit-exact closure covered
+  by kernel assert_closure + the leak test; small grid is a faithful smoke deferring heavy validation to the isolation
+  oracle, D-031). No regression, public-API-only, firewall-clean.
+- **Wave 6 P2-INTEGRATION: CLEAN ROUND — accepted. M4 = 9/9, all P2 tasks done.**

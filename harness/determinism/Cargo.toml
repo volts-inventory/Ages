@@ -27,6 +27,11 @@ ages-numerics = { path = "../../crates/numerics" }
 ages-schedule = { path = "../../crates/schedule" }
 ages-constants = { path = "../../crates/constants" }
 ages-conserve = { path = "../../crates/conserve" }
+# The M4 integration smoke (`p2_engine_set.rs`) reads the LIVE knowledge arenas' cap occupancy
+# (`graph::live_node_count` / `live_edge_count` / `live_channel_count` / `max_graph_depth`) to assert
+# AC-P2-06 caps + the confirmable-node recovery under the wired 8-engine set. A leaf science crate (no
+# engine dep, no `testonly`) — a dev-dep of a publish=false harness, no production reach.
+ages-science = { path = "../../crates/science" }
 # `testonly` exposes the genesis-only `seed_lineage_population` biosphere seeder (D-010/D-011) the
 # AC-P1-05 full-set golden arm uses to plant a starter cohort on the D-022 quiescent hand-seed. This
 # is a dev-dependency of a HARNESS crate (publish = false), so it adds no off-book mutator to any

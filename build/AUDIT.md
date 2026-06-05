@@ -168,3 +168,195 @@ determinism, the AC-P0-06 firewall, and conservation hold; mutation strength cle
 genuine equivalence justifications; and the crate stays a leaf with no new dependency surface. The
 two findings (F-M3-1/2) are soft-band tightenings the docs already assign to the FULL P5 fit, not
 P1.5 gaps — they are recorded as backlog, not blockers.
+
+---
+
+# M4 (P2 — Senses/Minds engine 6 + the Science data-model engine 7) — Fresh-Eyes Audit
+
+**Auditor:** independent (did not build M4). **Date:** 2026-06-05.
+**Scope:** re-derive P2 requirements from `docs/architecture-build-plan.md` (§P2 ~418-460, engine
+rows 242-243, oracle harness 268, §5.1) + `REQUIREMENTS.md` ('The science — discovery and being
+wrong' ~1806-1975; 'Senses and minds' mind-type ~1783-1804), then verify the code delivers.
+Method: read every named file; ran `cargo test -p ages-science -p ages-harness-oracle`
+(**110 science + 15 oracle + 5 trybuild compile-fail, all green**); spot-checked mutation survivors
+against source. Build dir not contended.
+
+## Area 1 — Engine 6 (Senses/Minds): PASS
+
+- All three mind types REACHABLE, each by a distinct route, proven non-vacuously in
+  `crates/engines/src/senses_minds.rs:469-529` (`mind_type`) with dedicated tests
+  (`:636-751`): Solitary (default, thin medium/no chemo/dead dynamo), Hive (strict, via
+  chemo+electro signalling, `:677-698`), Diffuse (four OR-ed routes: dense medium, chemical-
+  syncytial, electrochemical overlap, `:700-751`). The **dead-dynamo path** is explicitly covered
+  for both Hive-or-Diffuse (`:651-675`) and Diffuse (`:716-733`) — the docs' "all three reachable"
+  is met and the diffuse condition is a genuine parallel-OR (REQUIREMENTS ~1795), not a stacked AND.
+- Mind-`None` below the complexity floor (`:478-480`, `:620-631`) — microbial/pre-cognitive
+  correctly grows no mind.
+- Modality-gated senses: `sense_modalities` (`:412-450`) gates electro ONLY on dynamo-on; a missing
+  modality is a permanent blind spot. Manipulator capability MAY be absent (doc 242 / REQUIREMENTS
+  ~1758) — derived as a bounded proxy, allowed weak/absent.
+- Conservation-safe (writes only disjoint NON-conserved descriptor SoA; never `transfer`),
+  deterministic (one coordinate-addressed `DrawAddr` draw, rational maps only, no transcendentals).
+  Register id 7 (D-033), no collision.
+
+## Area 2 — Science engine 7 (the borderline-fatal piece): PASS
+
+- **Anti-omniscience firewall is STRUCTURAL and compile-fail-checkable** (not a runtime check).
+  `gate::GatedSummary` (gate.rs:151-196) has private fields, closed-enum/banded readouts only, no
+  `f64`, no public ctor; `gate::observe` is the SOLE constructor. Five trybuild fixtures
+  (`tests/ui/*.rs`) prove a model object naming a true value does NOT compile, incl. a `Node::Live`
+  with a `true_value: f64` slot (`node_cannot_name_a_true_value.rs`). The positive side (gate is the
+  sole observations writer) is also pinned. **All 5 compile-fail + 1 positive test pass.** This is
+  the doc's "structural fact of the object, not a runtime check" (REQUIREMENTS ~1876) — genuinely met.
+- Lossy observation gate (gate.rs:198-368): threshold/ceiling/banded/lag/sign each independently
+  exercised; lossy saturation + interior banding tested; total/panic-free on empty/non-finite.
+- Observed-variable channels + fixed-size joint summary (marginals + contingency grid + derived
+  A⊕B + exemplar ring) in channel.rs; conserved/threshold laws recovered by the JOINT summary
+  marginals miss (oracle AC-P2-02, byte-identical marginals + differing grid/derived — non-vacuous).
+- Relation grammar (grammar.rs): the ONE authored content-free object; 6 forms; arity/order keyed
+  per-relation-type; FORM-only (D-001), no world content.
+- Fixed-capacity knowledge graph + **dependency-protected eviction** (graph.rs `is_evictable`/
+  `evict_one`): a node with live descendants or an in-use published channel is ineligible; eviction
+  takes the lowest-scoring eligible LEAF. Oracle AC-P2-09 assembles a real depth-4 chain and proves
+  it disassembles from the TOP, foundations-last, with a non-vacuity counterexample (a plain leaf IS
+  evictable). Derived-channel lifecycle (live iff producer confirmed; retract-in-one-pass) present.
+- Can be WRONG under sparse data (oracle AC-P2-07): confirms a generated-but-unverifiable form; the
+  engine has no ground-truth oracle. Non-vacuous (flat data confirms nothing).
+- Grammar-symmetry/lattice assertion (grammar.rs:394-484, D-032): load-bearing over REAL operand-
+  kind structure (not a tautology) — rotation depth recomputed from the rotated structure; a guarded
+  counterexample proves the check fails on a deliberately-broken config. Oracle AC-P2-12 re-asserts.
+- Discovery-order parity by the content-key tuple `(sense,phenomenon,relation-type)` (ordering.rs);
+  oracle AC-P2-11 proves the frontier order EQUALS the canonical order, is input-order invariant, and
+  the parity is non-vacuous (a reversed frontier is not canonical). Determinism throughout.
+
+## Area 3 — Known-law oracle harness + the D-035 wave-composition fix: PASS
+
+- `harness/oracle` is a genuine first-class, language-agnostic standing regression test driving the
+  `ages-science` PUBLIC API standalone over three planted-law families (periodicity/threshold/
+  conserved) + flat control. EVERY positive assertion is paired with a non-vacuity counterexample.
+- **D-035 GENUINELY FIXED — a wave composes (depth>0) end-to-end via `step`.** The prior finding was
+  the greedy search could only ever detect depth-0 periodicities. Verified fixed in two coupled
+  mechanisms: (a) PROGRESS — `is_already_confirmed`/frontier exclusion (search.rs:475-497, :427+) so
+  the search advances past a confirmed base instead of re-committing it; (b) GENUINE co-periodic
+  scoring — `score_coperiodic` (search.rs:571-575) reads the consumer channel's JOINT phase-lock
+  support (not a `-1` copy of the base), so a real wave clears `(base-occam)` on merit.
+  `commit_best` publishes a phase channel from a confirmed depth-0 Periodic base (search.rs:715-724),
+  and the depth-1 co-periodic consuming it commits + wires a `DependsOn` edge. Oracle test
+  `ac_p2_01_the_depth_1_coperiodic_chain_assembles_onto_a_published_base` (oracle.rs:136-218) drives
+  this END-TO-END through `step`: step 1 confirms+publishes the base; a later `step` feeding the
+  derived phase channel COMMITS the depth-1 co-periodic and produces a `has_live_descendant`
+  producer + dependency_depth==1, with a non-vacuity edge-rejection check. This is a `step`-committed
+  result, not hand-built graph ops. **The fix is real, not a placeholder.**
+- Honest about what is driven through `step` vs the graph API: the deep depth-4 chain in AC-P2-09 is
+  explicitly framed as a graph-ops construction (eviction-ordering proof), while the depth-1 wave is
+  the genuine SEARCH capability — the disclosure is accurate.
+
+## Area 4 — AC-P2-01..12 family: PASS (with one live-scope caveat, see Area 6)
+
+Mapped each: 01 dependency-ordered composition (oracle :62-218); 02 joint/grid/derived recovery
+(:224-292); 03 flat per-step cost over 2000 ticks, frontier ≤ candidates_per_step, arena ≤ H
+(:298-334); 04 structural anti-omniscience (trybuild, Area 2); 05 anti-stall passive confirmation
++ flat non-vacuity (:340-363); 06 caps respected (engine + integration tests); 07 wrong-under-sparse
+(:369-403); 08 determinism/tie-break (:854-927); 09 dependency-protected eviction (:409-566); 10
+recovery under a TIGHT budget, never starved (:572-686); 11 content-key ordering parity (:692-790);
+12 lattice symmetry (:796-848). Spot-checked the firewall, the flat-per-step claim, the eviction, and
+the sparse fallibility — all GENUINELY met and non-vacuous, none gamed.
+
+## Area 5 — NF / determinism / honest scope: PASS
+
+- NF-1: oracle determinism (drive-twice byte-identical, multi-step trajectory reproducible) + the
+  live 8-engine smoke (`harness/determinism/tests/p2_engine_set.rs`) byte-identical on repeat AND
+  across a spawned thread, non-vacuous (a node grows live; modalities evolve).
+- NF-2: conservation closure — engines 6/7 touch no conserved stock (write only disjoint descriptor/
+  knowledge fields, never `transfer`). `harness/conservation/tests/p2_closure.rs` proves the full
+  8-engine set closes every committed transition (host `assert_closure` would error on a residual)
+  AND the conserved-arm bits are byte-identical to the P1-six run (engines 6/7 moved no quantity).
+- NF-3: type-level caps (constants.rs caps: H=256, depth_cap=16 so H ≫ longest-chain+margin per the
+  doc constraint; arity_cap=4, candidates_per_step=32; serialized into the constants fingerprint).
+- AC-P0-06 firewall intact: the production `ages run` (crates/cli/src/run.rs:125) drives ONLY
+  `full_life_set` (engines 1-6 — life.rs:737-744 registers Star/Interior/Climate/GeologyDeep/
+  GeologySurface/Life). Engine 7 (Science) and the science observation/testonly path are NOT reachable
+  from the production binary. No production testonly leak.
+- Honest scope (D-001): provisional choices labelled (gate D-006 levels, engine-6 D-028 physics
+  consts, adapter D-006 windows). The D-035 fix is a genuine joint hypothesis composed on merit, not
+  a placeholder.
+
+## Area 6 — D-036 adjudication: HONEST SCOPE (not a blocking gap) — but see FINDING F-M4-1
+
+The production `ages run` still drives `full_life_set` (engines 1-6); engines 6/7 are validated in
+ISOLATION (ages-science + oracle) and INTEGRATION (the live 8-engine determinism + conservation +
+caps + recovery smoke) but not in the CLI default run. **I rule this HONEST SCOPE for "P2 delivered."**
+The docs mandate isolation-first phasing (§5.1: prototype/validate P2 in isolation; the full engine
+CHAIN assembles over later phases — §P2 "Why here" sequences engine 7 before the social engines that
+read its graph, implying chain assembly continues in P3+). M4's acceptance is the AC-P2 family (all
+met) plus a live integration smoke that demonstrably runs deterministically, conserves, and respects
+caps — the CAPABILITY is proven live. Advancing the CLI default to ids 1..=7 forces a golden-record
+re-baseline better done once at a fuller-chain boundary than twice. Recorded as backlog
+`CLI-ENGINE-SET-ADVANCE`. This is NOT a blocker.
+
+**However**, a distinct and more substantive scope gap surfaced (see FINDING F-M4-1 below): the LIVE
+engine-7 adapter never composes a wave, even though the search CAN. This is the one item I flag.
+
+## Area 7 — Mutation / test strength: PASS
+
+`build/MUTATION-M4.md`: 141 caught / 10 missed / 8 timeouts = **93.4% caught-on-viable (≥80% bar
+MET)**, up from a 70.9% baseline via 14 tests killing 34 substantive survivors. Spot-checked 3
+"justified equivalent" survivors against source and confirmed each:
+- `retract_from_source` step-1 predicate flips (graph.rs:295) — MASKED by the unconditional
+  `resync_channels` at graph.rs:325 which re-derives every channel state; genuinely equivalent. The
+  substantive step-2 edge-drop (graph.rs:311) is a REAL kill, not rationalized.
+- `generate` symmetric-dup skip `i > j` vs `i >= j` (search.rs:412) — `i == j` is `continue`d at
+  search.rs:393, so the only differing case is unreachable; genuinely equivalent.
+- `max_graph_depth`/`depth_walk` `> -> >=` — a min/max-scan tie class (identical maximum); the
+  substantive `> -> ==` and `> -> <` collapse-to-0 flips ARE killed. Honest.
+The 8 timeouts are `+= -> *=` on zero-init loop counters (`0*=1==0` → non-termination = a DETECTED
+behavioral change, counted distinctly from survived) plus two `depth_walk` recursion-guard explosions.
+Legitimately not-equivalent-but-detected, not gaps. The report is honest.
+
+## Area 8 — Architectural drift / security / missing NFRs: PASS
+
+- `ages-science` stays a clean LEAF: depends DOWN only on numerics/constants/world (foundation
+  crates), NO engine crate — the §7 DAG is preserved (Cargo.toml). The kernel/world/conserve
+  interfaces are not perturbed (P2-SCHEMA added only disjoint NON-conserved SoA fields + the arena
+  payload types; the RelationType enum is the frozen 6-variant set).
+- New dependency surface: `trybuild` is DEV-only (anti_omniscience test), no shipped-library or
+  production surface. No network/LLM/unsafe (`#![forbid(unsafe_code)]`).
+- No P2 requirement found with zero corresponding code, with the single caveat in F-M4-1.
+
+## FINDINGS (backlog before milestone close)
+
+- **F-M4-1 (CONCERN, non-blocking — open backlog task): the LIVE engine-7 adapter never composes a
+  depth>0 wave.** `crates/engines/src/science.rs` `build_channels`/`raw_channel` (:284-370) builds
+  ONLY `derived_source: None` (raw, depth-0) channels and never re-injects a phase channel a prior
+  step's arena published back into the next step's observed-channel set. So in the LIVE engine the
+  search can only ever confirm depth-0 base periodicities; the depth-1 wave composition that D-035
+  exists to deliver is exercised ONLY in the oracle test (by manually feeding a derived channel).
+  This is LABELLED ("All channels are RAW observed", :282/:333) and is honest at the search/oracle
+  layer (the §5.1 "validate in isolation" mandate IS satisfied — the search composes via `step`), but
+  it means the live science engine does not yet build layered knowledge. Recommend a backlog task
+  (`ENGINE7-DERIVED-CHANNEL-REINJECTION`) to have the adapter persist/re-inject published derived
+  channels so the live engine composes waves — naturally co-scheduled with `CLI-ENGINE-SET-ADVANCE`
+  (D-036) since both are full-chain-assembly steps. Not a P2-acceptance blocker because the
+  CAPABILITY is proven (search + oracle) and the docs scope live chain assembly to later phases.
+- **F-M4-2 (NOTE, not a gap): grammar relation-type coverage vs the doc list.** REQUIREMENTS ~1879
+  lists relation forms incl. "proportional or inverse", "co-periodic or phase-locked", and "causal-
+  precedence". The frozen `RelationType` has 6 variants; co-periodic/phase-lock is represented via a
+  `Periodic` form over a DERIVED phase channel (the clever D-032 re-keying — sound), and the
+  Ordered/Symmetric convention names "causal-precedence" though no distinct `CausalPrecedence`
+  variant exists yet. The grammar is content-free and extensible (additive, not a schema break) and
+  the provisional set is labelled (D-006/D-001). Recommend confirming the full authored grammar basis
+  is enumerated at grammar-lock/P5; no action needed for P2 acceptance.
+
+## MILESTONE VERDICT: **GO**
+
+P2 is complete-and-verified and faithfully delivers what the docs require. Engine 6 reaches all three
+mind types incl. the dead-dynamo path; engine 7's anti-omniscience firewall is genuinely STRUCTURAL
+(compile-fail-proven); the lossy gate is the sole observation writer; the grammar/search recover
+periodicity/threshold/conserved law shapes (joint, not marginals), are wrong-under-sparse, bounded
+flat-per-step, dependency-protected on eviction, lattice-symmetric, and content-key-ordered; and the
+borderline-fatal D-035 wave-composition defect is GENUINELY fixed — a depth-1 wave composes
+end-to-end through `step`, not via hand-built graph ops. Determinism, conservation closure, caps, and
+the AC-P0-06 production firewall all hold live (the 8-engine smoke); mutation strength clears the bar
+with honest equivalence/timeout justifications; the crate stays a leaf with no production dependency
+surface. The two findings are full-chain-assembly scope items (F-M4-1 the live wave-reinjection,
+F-M4-2 the grammar basis), recorded as backlog, not P2 blockers. **D-036 ruling: HONEST SCOPE.**
