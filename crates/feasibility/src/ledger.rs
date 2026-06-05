@@ -1812,6 +1812,84 @@ mod tests {
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_fallback), 1.0);
     }
 
+    // ---------------- Mutation kills (M3 / DECISIONS D-005) ----------------
+
+    #[test]
+    fn signed_residual_floor_subtracts_min_below_a_nonzero_floor() {
+        // KILLS ledger.rs:445 `- -> +` and `- -> /` in `Band::signed_residual`. The pre-existing
+        // tests all used `Band::floor(0.0)`, where `scalar - 0.0 == scalar + 0.0` and `scalar / 0.0`
+        // diverges harmlessly — so a sign/op flip on `scalar - min` was invisible. A floor with a
+        // NON-ZERO `min` and a scalar strictly below it pins the exact residual `scalar - min`:
+        // `-` gives -3.0, `+` would give +7.0, `/` would give 0.4. All three are distinguishable.
+        let floor = Band::floor(5.0);
+        // 2 - 5 == -3.0; NOT 2 + 5 (= 7.0) and NOT 2 / 5 (= 0.4).
+        assert_eq!(floor.signed_residual(2.0), -3.0);
+        // The same exactness carries to the violation magnitude (|residual|).
+        assert_eq!(floor.violation_magnitude(2.0), 3.0);
+    }
+
+    #[test]
+    fn min_lineage_population_returns_the_minimum_over_seeded_slots() {
+        // KILLS ledger.rs:743 `< -> >` and `< -> ==` in `min_lineage_population`. Seed a multi-cell,
+        // multi-slot biosphere with a known spread; the function must return the MINIMUM. `>` would
+        // return the maximum; `==` never updates the `+INFINITY` accumulator (no value equals +∞),
+        // so the non-finite fallback yields 0.0 — both differ from the true min of -2.0.
+        let mut st = WorldState::with_dims(2, 0);
+        assert!(st.seed_lineage_population(0, 0, 3.0));
+        assert!(st.seed_lineage_population(0, 1, -2.0)); // the minimum
+        assert!(st.seed_lineage_population(1, 0, 5.0));
+        // All other slots are genesis 0.0 (> -2.0), so the min is the seeded -2.0.
+        assert_eq!(min_lineage_population(&st), -2.0);
+    }
+
+    #[test]
+    fn population_arm_sum_accumulates_absolute_magnitudes() {
+        // KILLS ledger.rs:766 `+= -> -=` and `+= -> *=` in `population_arm_sum`. Seed a known spread
+        // (including a negative, whose |value| contributes); the sum over all (cell, slot) must be
+        // Σ|value| = |3| + |-2| + |5| = 10.0. `-=` would give -10.0 (and, starting from 0.0,
+        // accumulate negatively); `*=` starting from 0.0 stays 0.0 (a constant-zero collapse).
+        let mut st = WorldState::with_dims(2, 0);
+        assert!(st.seed_lineage_population(0, 0, 3.0));
+        assert!(st.seed_lineage_population(0, 1, -2.0));
+        assert!(st.seed_lineage_population(1, 0, 5.0));
+        assert_eq!(population_arm_sum(&st), 10.0);
+    }
+
+    #[test]
+    fn trace_amplitude_is_nonzero_for_a_two_sample_trace() {
+        // KILLS ledger.rs:777 `< -> ==` and `< -> <=` in `trace_amplitude`'s `trace.len() < 2`
+        // early-return guard. A LEN-2 trace with a real peak-to-trough must compute amplitude
+        // `max - min`; both mutants (`len() == 2` and `len() <= 2`) take the early `return 0.0`
+        // branch for a 2-element trace, producing 0.0 instead of the true 4.0.
+        assert_eq!(trace_amplitude(&[1.0, 5.0]), 4.0);
+        // A single sample genuinely has no observable oscillation (the guard fires for both
+        // original and mutants) → 0.0, so the kill rests on the LEN-2 case above.
+        assert_eq!(trace_amplitude(&[7.0]), 0.0);
+    }
+
+    #[test]
+    fn trace_amplitude_rejects_a_single_infinite_extreme() {
+        // KILLS ledger.rs:790 `&& -> ||` in `trace_amplitude`'s finiteness guard. A trace where
+        // exactly ONE extreme is infinite (`hi = +∞`, `lo = 5.0`) must return 0.0 (the result is
+        // not well-defined). The original `lo.is_finite() && hi.is_finite()` is false → 0.0; the
+        // `||` mutant is true → returns `hi - lo == +∞`, an observable divergence.
+        let amp = trace_amplitude(&[5.0, f64::INFINITY]);
+        assert_eq!(amp, 0.0);
+        assert!(amp.is_finite());
+    }
+
+    #[test]
+    fn quiescent_span_empty_trace_fallback_subtracts_catastrophe_indicator() {
+        // KILLS ledger.rs:817 `- -> +` in `quiescent_span`'s empty-trace fallback
+        // `1.0 - indicator(catastrophe_open)`. With `catastrophe_open == true` the indicator is 1.0:
+        // the original returns 1.0 - 1.0 = 0.0 (NOT quiescent), the `+` mutant returns 1.0 + 1.0 = 2.0.
+        // (With `catastrophe_open == false` both give 1.0, so the open-catastrophe state is required.)
+        let mut st = WorldState::with_dims(2, 0);
+        st.catastrophe_open = true;
+        let input = ScalarInput::from_state(&st); // empty activity_trace → the fallback path
+        assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input), 0.0);
+    }
+
     #[test]
     fn invariant_labels_the_arm_balance_readers() {
         assert_eq!(
