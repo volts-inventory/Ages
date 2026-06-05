@@ -60,6 +60,15 @@ pub struct RenderState {
 /// renderer (no renderer-side classifier — AC-P4-04). FROZEN: that the beat carries the core-emitted
 /// archetype label field. PROVISIONAL: the label encoding (a small integer id here; the label table
 /// is versioned).
+///
+/// # P3 REUSE (M5/P3, D-039 — no new variants needed)
+///
+/// The P3 engines' beats (Civilizations collapse / succession / capability-rung emergence / Belief
+/// worldview-religion emergence / Knowledge mythologize-or-corrupt threshold crossing — M5-PLAN §2)
+/// all REUSE this `Beat`: the `archetype_label` id distinguishes the event KIND (a versioned label
+/// table, frozen at P4). A full figures cast REUSES [`Event::PromotionDeferred`]. So P3-SCHEMA adds NO
+/// new `Event` / `BeatKind` variant — the frozen variant set already suffices (reuse preferred over a
+/// schema widening that would bump the feed axis — NF-6).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct BeatKind {
     /// The core-emitted development-character / archetype label, printed VERBATIM by the renderer
