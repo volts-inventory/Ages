@@ -135,3 +135,12 @@
   (AC-P2-07) + flat per-step cost (AC-P2-03, 500-step size-invariant). Two fresh critics CLEAN-on-structure (no
   true-value leak; determinism airtight); minor-fix ENFORCED the graph-depth cap + strengthened tests. Gates green,
   search.rs 98% coverage. Next: Wave 4 = P2-ORACLE-HARNESS (the standing known-law regression test).
+
+- **Wave 4 — P2-ORACLE-HARNESS done + D-035 P2-SEARCH depth fix.** The isolation-first oracle harness (15 AC tests,
+  standalone, genuine non-vacuity) CAUGHT THE BORDERLINE-FATAL DEFECT: the greedy search could detect periodicities but
+  never compose anything atop them (pinned at depth-0; co-periodic was a −1 base copy). D-035 fixed P2-SEARCH (re-opened):
+  exclude confirmed hypotheses from the frontier (progress) + score the co-periodic on genuine post-gate JOINT phase-lock
+  evidence (channel.rs additive phase_lock_support) + base-RAW/co-periodic-DERIVED operand split. AC-P2-01/09 re-driven
+  END-TO-END via step (a wave now composes through the real search, DependsOn wired, depth-1). Harness critic → MAJOR;
+  fixer + round-2 critic CLEAN. This is exactly what isolation-first exists for: catch the engine's core defect BEFORE
+  wiring it live. Gates green, workspace 772. M4 7/9. Next: Wave 5 = P2-ENGINE7-ADAPTER (wire engine 7 live, register-id 8).

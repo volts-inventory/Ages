@@ -1240,7 +1240,7 @@
         "AC-P2-08"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P2-ORACLE-HARNESS",
@@ -1271,7 +1271,7 @@
         "AC-P2-11"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P2-ENGINE7-ADAPTER",
@@ -1301,7 +1301,7 @@
         "AC-P2-06"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P2-INTEGRATION",
