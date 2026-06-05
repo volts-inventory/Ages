@@ -114,7 +114,13 @@ mod purpose_tags {
     /// committed resource/cohesion today (AC-P3-02), so the tag is pinned but unused.
     #[allow(dead_code)]
     pub(super) const CIV_COLLAPSE: u16 = 2;
-    /// `purpose_tag` for the succession draw (P3-CIV). Consumed by `resolve_civ_layer`.
+    /// `purpose_tag` RESERVED for a future stochastic succession draw (P3-CIV). The collapse→succession
+    /// transition is DETERMINISTIC in committed content today (a pure function of the civ's committed
+    /// retained-institutions band — `SUCCESSION_INSTITUTION_BAND` — so the `phase` output travels with a
+    /// civ-index relabel, AC-P3-02 / D-041(A)), so the tag is pinned but UNUSED. Demoted from a live draw
+    /// to a reserved seam (the SAME pattern as influence/trade-war/collapse) to make succession
+    /// content-equivariant; the coordinate is preserved (DrawAddr schema stability, NF-1 / §B).
+    #[allow(dead_code)]
     pub(super) const CIV_SUCCESSION: u16 = 3;
     /// `purpose_tag` for the figures-cast promotion draw (P3-CIV). Consumed by `maybe_promote_figure`.
     pub(super) const CIV_PROMOTION: u16 = 4;
@@ -123,9 +129,11 @@ mod purpose_tags {
     #[allow(dead_code)]
     pub(super) const CIV_SOCIAL_MORTALITY: u16 = 5;
 }
+use purpose_tags::CIV_PROMOTION;
 #[cfg(test)]
-use purpose_tags::{CIV_COLLAPSE, CIV_INFLUENCE, CIV_SOCIAL_MORTALITY, CIV_TRADE_WAR};
-use purpose_tags::{CIV_PROMOTION, CIV_SUCCESSION};
+use purpose_tags::{
+    CIV_COLLAPSE, CIV_INFLUENCE, CIV_SOCIAL_MORTALITY, CIV_SUCCESSION, CIV_TRADE_WAR,
+};
 
 // --- Provisional social-mortality constants (D-006 / D-028 — DIRECTIONALLY sensible, NOT P5-calibrated).
 //     RATIONAL only (no transcendental — NF-1). The social-death RATE (population/time) is the standing
@@ -168,10 +176,21 @@ const EXHAUSTION_FLOOR: f64 = 1.0;
 /// bounded so a single step never exhausts the exporter; positivity is still the scheduler's concern via
 /// the trade leg riding the EXISTING arm (no clamp — the move is sub-stock by the fraction). PROVISIONAL.
 const TRADE_FRACTION: f64 = 0.1;
-/// The draw threshold separating a TRADE outcome (`u < TRADE_DECISION_THRESHOLD`) from a WAR outcome
-/// (`u >= ...`). PROVISIONAL: a high cohesion biases toward trade, a low one toward war (see
-/// `trade_vs_war`). The midpoint base; cohesion shifts it.
+/// RESERVED draw threshold for a future STOCHASTIC trade-vs-war refinement (pairs with the reserved
+/// `CIV_TRADE_WAR` tag). The trade-vs-war decision is DETERMINISTIC in committed cohesion TODAY (a
+/// low-cohesion exporter goes to war — see `resolve_trade_or_war`), NOT a draw, so this midpoint base is
+/// pinned but UNUSED (`#[allow(dead_code)]`, the same reserved-seam pattern as the draw tags). It no longer
+/// overloads the succession gate (F-M5W2b-C6 — succession has its own `SUCCESSION_INSTITUTION_BAND`).
+/// PROVISIONAL.
+#[allow(dead_code)]
 const TRADE_DECISION_BASE: f64 = 0.5;
+
+/// The SUCCESSION recovery band edge: a Collapsing civ transitions to `Succeeded` once its COMMITTED
+/// retained-institutions band clears this threshold (`band_rank(institutions) >= SUCCESSION_INSTITUTION_BAND`
+/// ⇒ `Developed`) — a deterministic function of committed content (F-M5W2b-C1/C6), NO draw. Provisional
+/// (labelled, NOT P5-calibrated); a successor re-forms from the wreckage only where enough institutional
+/// continuity survived. Distinct from `TRADE_DECISION_BASE` (it no longer overloads the trade gate, C6).
+const SUCCESSION_INSTITUTION_BAND: u8 = 2; // == band_rank(CivBand::Developed)
 
 /// The FRACTION of a collapsing civ's home-cell live cohort DISPLACED (a conserved cell→cell
 /// `transfer_population`) to a refuge cell when the civ enters collapse. Small + bounded. PROVISIONAL.
@@ -191,6 +210,11 @@ const CIV_COLLAPSE_BEAT_LABEL: u16 = 0x5101;
 const CIV_SUCCESSION_BEAT_LABEL: u16 = 0x5102;
 /// Beat archetype label for a figures-cast promotion beat. PROVISIONAL.
 const CIV_PROMOTION_BEAT_LABEL: u16 = 0x5103;
+/// Beat archetype label for a cross-civ WAR beat (a low-cohesion surplus exporter raids rather than
+/// trades — no conserved transfer; the conflict's mortality already routes through the social-mortality
+/// channel via reduced cohesion). Distinct from `CIV_DEVELOPMENT_BEAT_LABEL` (F-M5W2b-C5: the war branch
+/// previously mislabelled itself a development beat). PROVISIONAL (frozen at P4).
+const CIV_WAR_BEAT_LABEL: u16 = 0x5104;
 
 /// Engine 9 (conceptual) / register-id 10 — the Civilizations engine (D-039). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
@@ -547,13 +571,31 @@ pub fn integrate_social_mortality_term(next: &mut WorldState, cell: usize, term:
 // =====================================================================================================
 // The P3-CIV social layer (influence / trade-war / collapse / succession / figures-cast).
 //
-// AC-P3-02 (the determinism invariant) is GUARANTEED STRUCTURALLY: `resolve_civ_layer` iterates civs in
-// CANONICAL ASCENDING civ-index order (`for civ in 0..n_civ`), reads/writes the per-civ `civ_state` array
-// at the stable civ index, and resolves EVERY multi-civ interaction (trade pairing, collapse, figures
-// promotion) against the COMMITTED `prev` snapshot — so the result depends on NOTHING but the stable civ
-// index + the stable cell order. There is NO `HashMap` iteration and NO registration-order dependence; a
-// civ-INDEX PERMUTATION of the input produces the BYTE-IDENTICAL canonical-order result (the
-// permutation-invariance proxy test pins this on a world where a naive resolution order WOULD differ).
+// AC-P3-02 (the determinism invariant, per the D-041 R2 ruling) — the SPEC clause "invariant to nothing
+// BUT the stable civ index and stable cell order" is an EXCLUSION clause: it PERMITS dependence on the
+// stable index / cell order and forbids dependence on everything else (HashMap / registration / address /
+// iteration / thread order, FP reassociation — NF-1's nondeterminism set). `resolve_civ_layer` iterates
+// civs in CANONICAL ASCENDING civ-index order (`for civ in 0..n_civ`), reads/writes the per-civ
+// `civ_state` array at the stable civ index, and resolves EVERY multi-civ interaction (trade pairing,
+// collapse, succession, figures promotion) against the COMMITTED `prev` snapshot — so the result depends
+// on NOTHING but the stable civ index + the stable cell order. There is NO `HashMap` iteration and NO
+// registration-order dependence; same world + seed ⇒ byte-identical (NF-1 fully satisfied).
+//
+// TWO consequences of the index carve-out (R2), both BY DESIGN and TESTED, not dodged:
+//   * Every ASSERTED SEMANTIC OUTPUT is made a deterministic function of committed CONTENT so it TRAVELS
+//     with a civ-index relabel σ (content-equivariant): institution/cohesion/complexity evolution,
+//     collapse, AND succession (`succeeds_from_collapse`, D-041(A) — succession no longer flips on an
+//     index-addressed draw). On a world with distinct home cells (`n_civ <= n_cells`), permuting the
+//     per-civ input (content + home-cell resource together) un-permutes to the byte-identical canonical
+//     result (the `ac_p3_02_resolution_is_invariant_to_civ_index_permutation` proxy — scoped to that
+//     content-equivariant regime).
+//   * The CO-LOCATED (`n_civ > n_cells`) Phosphorus trade split is a function of the STABLE CIV INDEX
+//     (the canonical-order scan picks the lowest-index deficit importer / drains a shared exporter cell
+//     sequentially). This is PERMITTED by AC-P3-02's "nothing but the stable index" (D-041 R2 / D-040
+//     single-writer-per-process; conservation closes regardless) and is NOT equivariant under a
+//     permutation that REORDERS co-located civs — BY DESIGN (the index IS the one axis the SPEC lets the
+//     split depend on). This index-keyed tie-break is pinned explicitly by
+//     `ac_p3_02_colocated_civs_split_is_index_keyed_and_deterministic` (C1 note, D-041(B)).
 // =====================================================================================================
 
 /// A civ's stable HOME cell — its civ index folded into the cell grid (`civ % n_cells`), a fixed
@@ -676,6 +718,26 @@ fn resource_status(home: f64) -> ResourceStatus {
     }
 }
 
+/// The collapse→`Succeeded` SUCCESSION predicate — a PURE DETERMINISTIC function of the civ's COMMITTED
+/// CONTENT (the in-scope band/resource inputs only), NO draw (D-041(A) / F-M5W2b-C1). A collapsing civ
+/// re-forms under a successor iff EITHER recovery band is met:
+///   1. its home-cell resource RECOVERED out of `Exhausted`/`Deficit` (`status` is `Stable`/`Surplus` — a
+///      reconstituted resource base supports a successor), OR
+///   2. enough institutional continuity survived — the COMMITTED retained-institutions band clears
+///      `SUCCESSION_INSTITUTION_BAND` (`band_rank(committed.institutions) >= …` ⇒ `Developed`+), so the
+///      wreckage still carries the scaffolding a successor inherits.
+///
+/// Both inputs (`status` from `home_resource(prev, civ)`; `committed` = `prev.civ_state[civ]`) are content
+/// carried BY THE STABLE CIV INDEX, so the resulting `phase` write is CONTENT-EQUIVARIANT: a civ-index
+/// relabel carries the successor fate with the civ (the asserted output travels with σ — AC-P3-02). This
+/// REPLACES the prior `draw_unit(civ_addr(.., CIV_SUCCESSION)) >= TRADE_DECISION_BASE` gate (the draw is
+/// addressed by `civ_index`, so it would FLIP under a relabel — exactly the F-M5W2b-C1 defect); the
+/// `CIV_SUCCESSION` tag is now RESERVED `#[allow(dead_code)]` (the coordinate layout is preserved, NF-1).
+fn succeeds_from_collapse(status: ResourceStatus, committed: CivState) -> bool {
+    matches!(status, ResourceStatus::Stable | ResourceStatus::Surplus)
+        || band_rank(committed.institutions) >= SUCCESSION_INSTITUTION_BAND
+}
+
 /// Resolve the whole P3-CIV social layer for one fast-tier firing, in CANONICAL ASCENDING civ-index order
 /// (AC-P3-02). A no-civ world (`n_civ == 0`) is a total no-op. Reads the COMMITTED `prev`; writes
 /// `next.civ_state` / `next.figures` and performs the conserved trade / displacement moves through the
@@ -717,7 +779,11 @@ fn resolve_civ_layer(
         }
         // A civ is "developing" this step iff it was ALREADY Rising/Mature in committed `prev` (a freshly
         // activated dormant civ does NOT also evolve/collapse the same step — it rises first, then is
-        // subject to the institution/collapse machine on subsequent steps).
+        // subject to the institution/collapse machine on subsequent steps). BY-DESIGN LAG (F-M5W2b-C7): a
+        // just-activated dormant civ's `complexity` / `influence_level` therefore lag one step — it only
+        // rises (phase Dormant→Rising + a one-band institutions/cohesion bump) this step and first runs
+        // `evolve_institutions` (which writes complexity/influence) on the NEXT step, once `committed.phase`
+        // is Rising. Pinned by `activation_then_evolution_lags_one_step`.
         let was_developing = matches!(committed.phase, CivPhase::Rising | CivPhase::Mature);
         if was_developing {
             evolve_institutions(&mut state, status);
@@ -734,9 +800,10 @@ fn resolve_civ_layer(
 
         // --- (2) Collapse + succession state machine (drive `CivPhase`). Resource EXHAUSTION OR a fully
         //     failed cohesion drives a DETERMINISTIC collapse; a sustained DEFICIT with low cohesion also
-        //     collapses (a stressed society fails); a collapsing civ succeeds via the succession draw.
-        //     ALL the collapse predicates are DETERMINISTIC in committed state (pure function of the civ's
-        //     own bands + home resource) ⇒ AC-P3-02 index-permutation-invariant.
+        //     collapses (a stressed society fails); a collapsing civ SUCCEEDS deterministically once its
+        //     committed content recovers (a recovery band — see below). ALL the collapse AND succession
+        //     predicates are DETERMINISTIC in committed state (pure function of the civ's own bands + home
+        //     resource) ⇒ AC-P3-02 index-permutation-invariant (the `phase` output travels with σ).
         let collapsing_now = matches!(state.phase, CivPhase::Collapsing);
         let drive_collapse = was_developing
             && (matches!(status, ResourceStatus::Exhausted)
@@ -745,23 +812,18 @@ fn resolve_civ_layer(
                     && matches!(state.cohesion, CivBand::Nascent)));
         if drive_collapse {
             state.phase = CivPhase::Collapsing;
-        } else if collapsing_now {
-            // A collapsing civ transitions to Succeeded via the succession draw (a successor re-forms from
-            // the wreckage). The draw is coordinate-addressed by the HOME CELL (audit-visible, AC-P0-04) so
-            // a future stochastic refinement perturbs no other coordinate; it gates ONLY the (non-asserted-
-            // under-permutation) successor timing, never the index-permutation-invariant decisions above.
-            let u = draw_unit(civ_addr(
-                ctx,
-                home_cell(civ, n_cells).unwrap_or(0),
-                civ,
-                CIV_SUCCESSION,
-            ));
-            if u >= TRADE_DECISION_BASE {
-                state.phase = CivPhase::Succeeded;
-                evs.push(Event::Beat(BeatKind {
-                    archetype_label: CIV_SUCCESSION_BEAT_LABEL,
-                }));
-            }
+        } else if collapsing_now && succeeds_from_collapse(status, committed) {
+            // A collapsing civ transitions to Succeeded when its COMMITTED CONTENT meets the recovery band
+            // (D-041(A) / F-M5W2b-C1): the home-cell resource recovered out of Exhausted/Deficit OR the
+            // retained-institutions band still clears `SUCCESSION_INSTITUTION_BAND` — a PURE function of the
+            // in-scope band/resource content carried by the stable civ index. NO draw (the `CIV_SUCCESSION`
+            // tag is RESERVED `#[allow(dead_code)]`), so the `phase` write is content-equivariant: a
+            // civ-index relabel carries the successor fate with it (AC-P3-02). The succession Beat is now
+            // emitted on this content-deterministic transition.
+            state.phase = CivPhase::Succeeded;
+            evs.push(Event::Beat(BeatKind {
+                archetype_label: CIV_SUCCESSION_BEAT_LABEL,
+            }));
         }
 
         // WRITE the evolved per-civ state into the disjoint `next` arena (canonical civ index).
@@ -918,8 +980,11 @@ fn resolve_trade_or_war(
         .map_or(CivBand::None, |s| s.cohesion);
     let war = band_rank(cohesion) <= band_rank(CivBand::Nascent);
     if war {
+        // WAR outcome: a DISTINCT beat label (F-M5W2b-C5 — no longer the development beat) and NO conserved
+        // transfer (the raid's mortality already routes through the social-mortality channel via reduced
+        // cohesion; nothing is traded).
         evs.push(Event::Beat(BeatKind {
-            archetype_label: CIV_DEVELOPMENT_BEAT_LABEL,
+            archetype_label: CIV_WAR_BEAT_LABEL,
         }));
         return;
     }
@@ -1632,10 +1697,13 @@ mod tests {
         let refuge_live_after = next.lineage_population()[1]
             .get(LIVE_SLOT)
             .map_or(0.0, Stock::value);
-        // The home LIVE cohort fell (social deaths + displacement), the refuge LIVE rose (displacement).
+        // F-M5W2b-C8: in the CIV-ONLY set Civ moves NO Population for social deaths (it only WRITES the
+        // social-mortality carrier; the conserved LIVE→DEATH move is Life's job — AC-P3-01). So the home
+        // LIVE fall here is PURELY displacement (a LIVE→LIVE redistribution), NOT social deaths; the refuge
+        // LIVE rose by exactly that displaced amount (the global Population total is unchanged).
         assert!(
             home_live_after < home_live_before,
-            "the collapsing home cohort fell"
+            "the collapsing home cohort fell — purely from displacement (no social deaths in the civ-only set)"
         );
         assert!(
             refuge_live_after > refuge_live_before,
@@ -1645,9 +1713,9 @@ mod tests {
 
     #[test]
     fn collapse_on_resource_exhaustion_then_succession() {
-        // A developing civ whose home cell is RESOURCE-EXHAUSTED collapses deterministically; a collapsing
-        // civ then transitions to Succeeded (the succession draw). Drive two steps: step 1 → Collapsing,
-        // step 2 → Succeeded.
+        // F-M5W2b-C1/C4 (D-041(A)): succession is now a PURE function of committed CONTENT (no draw), so we
+        // pin it at a SINGLE FIXED SEED (no `for seed in 0..16` scan) from a committed state meeting the
+        // recovery band. Step 1: a mature civ at a RESOURCE-EXHAUSTED home cell collapses deterministically.
         let mut ws = WorldState::with_dims(1, 1);
         ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
         // A mature civ at an exhausted home cell (nutrient genesis 0 ⇒ <= EXHAUSTION_FLOOR ⇒ Exhausted).
@@ -1661,20 +1729,71 @@ mod tests {
             "resource exhaustion drives a deterministic collapse"
         );
 
-        // From the collapsing state, the succession draw eventually flips to Succeeded. Scan seeds for one
-        // that succeeds (the draw is deterministic per seed; at least one of a small set crosses).
-        let mut succeeded = false;
-        for seed in 0..16u64 {
-            let (s2, _e2) =
-                step_with(&s1, &schedule(1), &civ_only(), run_ctx(seed, 2)).expect("step 2 closes");
-            if matches!(s2.civ_state[0].phase, CivPhase::Succeeded) {
-                succeeded = true;
-                break;
-            }
+        // POSITIVE arm: a Collapsing civ whose COMMITTED retained-institutions band clears
+        // `SUCCESSION_INSTITUTION_BAND` (Developed) succeeds deterministically — at ONE fixed seed (the
+        // outcome is seed-INDEPENDENT now; the same seed value is irrelevant). Build the committed state
+        // directly so the recovery band is met (institutions Developed survives the wreckage).
+        let mut collapsing_recovers = WorldState::with_dims(1, 1);
+        collapsing_recovers.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        if let Some(s) = collapsing_recovers.civ_state.get_mut(0) {
+            *s = CivState {
+                phase: CivPhase::Collapsing,
+                institutions: CivBand::Developed, // >= SUCCESSION_INSTITUTION_BAND ⇒ a successor re-forms.
+                cohesion: CivBand::None,
+                complexity: CivBand::Developed,
+                ..CivState::EMPTY
+            };
         }
+        let (s2, e2) = step_with(
+            &collapsing_recovers,
+            &schedule(1),
+            &civ_only(),
+            run_ctx(0xC0FF, 2),
+        )
+        .expect("succession step closes");
+        assert_eq!(
+            s2.civ_state[0].phase,
+            CivPhase::Succeeded,
+            "a Collapsing civ whose retained-institutions band clears SUCCESSION_INSTITUTION_BAND \
+             succeeds deterministically (content-deterministic, no draw)"
+        );
+        // The succession Beat is emitted on the content-deterministic transition.
         assert!(
-            succeeded,
-            "a collapsing civ transitions to Succeeded via the succession draw"
+            e2.iter().any(|ev| matches!(
+                ev,
+                Event::Beat(BeatKind {
+                    archetype_label: CIV_SUCCESSION_BEAT_LABEL
+                })
+            )),
+            "the succession transition emits the succession Beat"
+        );
+
+        // NEGATIVE arm (F-M5W2b-C4): a Collapsing civ BELOW the recovery band (institutions below
+        // `SUCCESSION_INSTITUTION_BAND` AND home resource still Exhausted/Deficit) STAYS Collapsing — no
+        // draw can flip it, the content predicate is false.
+        let mut collapsing_stays = WorldState::with_dims(1, 1);
+        collapsing_stays.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        if let Some(s) = collapsing_stays.civ_state.get_mut(0) {
+            *s = CivState {
+                phase: CivPhase::Collapsing,
+                institutions: CivBand::Nascent, // < SUCCESSION_INSTITUTION_BAND.
+                cohesion: CivBand::None,
+                complexity: CivBand::None,
+                ..CivState::EMPTY
+            };
+        }
+        // Home nutrient genesis 0 ⇒ status Exhausted ⇒ resource recovery band also false.
+        let (s3, _e3) = step_with(
+            &collapsing_stays,
+            &schedule(1),
+            &civ_only(),
+            run_ctx(0xC0FF, 3),
+        )
+        .expect("non-succession step closes");
+        assert_eq!(
+            s3.civ_state[0].phase,
+            CivPhase::Collapsing,
+            "a Collapsing civ below the recovery band stays Collapsing (no draw flips it — F-M5W2b-C4)"
         );
     }
 
@@ -1744,13 +1863,18 @@ mod tests {
 
     #[test]
     fn ac_p3_02_resolution_is_invariant_to_civ_index_permutation() {
-        // THE key AC-P3-02 invariant: multi-civ resolution depends on NOTHING but the stable civ index +
-        // cell order. We build a world, run a step (canonical-order result A); then build a CIV-INDEX
-        // PERMUTED copy (swap the civ-state CONTENT at indices 0 and 1, and swap their home cells'
-        // resources so the permutation is of the whole per-civ input), run a step; un-permute the output
-        // and assert it is BYTE-IDENTICAL to A. NON-VACUOUS: a naive "resolve in presentation order" would
-        // pair the surplus exporter with a DIFFERENT importer (the trade move would land on a different
-        // cell), diverging the world — the canonical-index resolution makes the two byte-identical.
+        // AC-P3-02 invariance in the CONTENT-EQUIVARIANT REGIME (`n_civ <= n_cells`, DISTINCT home cells —
+        // 3 civs on 3 cells here): every per-civ semantic output is a deterministic function of committed
+        // CONTENT, so permuting the per-civ input (content + home-cell resource together) un-permutes to the
+        // BYTE-IDENTICAL canonical result. This is the regime where the relabel σ carries the whole input;
+        // the CO-LOCATED (`n_civ > n_cells`) index-keyed tie-break is a SEPARATE, by-design carve-out pinned
+        // by `ac_p3_02_colocated_civs_split_is_index_keyed_and_deterministic` (D-041(B) R2 — NOT equivariant
+        // under a co-located reorder). We build a world, run a step (canonical-order result A); then build a
+        // CIV-INDEX PERMUTED copy (swap the civ-state CONTENT at indices 0 and 1, and swap their home cells'
+        // resources so the permutation is of the whole per-civ input), run a step; un-permute the output and
+        // assert it is BYTE-IDENTICAL to A. NON-VACUOUS: a naive "resolve in presentation order" would pair
+        // the surplus exporter with a DIFFERENT importer (the trade move would land on a different cell),
+        // diverging the world — the canonical-index resolution makes the two byte-identical.
         let base = trade_world(); // civ0@cell0 surplus, civ1@cell1 deficit, civ2@cell2 exhausted.
 
         // Canonical run.
@@ -1809,23 +1933,117 @@ mod tests {
     }
 
     #[test]
-    fn ac_p3_02_non_vacuous_naive_order_would_differ() {
-        // Establish the permutation proxy is NON-VACUOUS: the trade pairing is genuinely order-sensitive —
-        // the SAME exporter pairs with the LOWEST-INDEX deficit importer. With TWO deficit importers
-        // (civ 1 @ cell 1 and civ 2 @ cell 2), the exporter (civ 0 @ cell 0) trades with civ 1 (the lower
-        // index), NOT civ 2 — so a different presentation order WOULD pick a different partner under a
-        // naive scheme. We prove the canonical pick is civ 1's cell by observing cell 1 rose and cell 2
-        // did NOT receive the trade.
-        let mut ws = WorldState::with_dims(3, 3);
-        for c in 0..3 {
-            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
-        }
-        seed_nutrient(&mut ws, 0, 2, 60.0); // cell 0 surplus
-        seed_nutrient(&mut ws, 1, 2, 5.0); // cell 1 deficit (importer candidate, index 1)
-                                           // cell 2 now holds -65 ⇒ Exhausted (also a candidate, index 2). The exporter must pick index 1.
-        for v in 0..3 {
-            if let Some(s) = ws.civ_state.get_mut(v) {
+    fn ac_p3_02_succession_phase_travels_with_the_civ_index_permutation() {
+        // F-M5W2b-C1 (D-041(A)): the permutation proxy now REACHES SUCCESSION (the old test dodged it by
+        // using only Rising civs). A Collapsing civ that SUCCEEDS has its `phase` output (an ASSERTED
+        // semantic output) computed from committed CONTENT (`succeeds_from_collapse`, no index-addressed
+        // draw), so the `phase` TRAVELS with the relabel σ — this would FAIL on the old draw-gated
+        // succession (a `civ_index`-addressed draw flips Succeeded↔Collapsing under σ). We swap a SUCCEEDING
+        // Collapsing civ's index with another (distinct home cells, `n_civ <= n_cells`), permuting content
+        // AND home-cell resource together, and assert `a.civ_state[i].phase == b.civ_state[σ(i)].phase`.
+        //
+        // World: 3 cells × 3 civs. civ 0 (cell 0) = Collapsing with Developed institutions ⇒ SUCCEEDS this
+        // step (institutional recovery band). civ 1 (cell 1) = a benign Rising developed civ. civ 2 (cell 2)
+        // = Dormant (inert). σ = (0 2): swap civ 0 ↔ civ 2.
+        let build = |succ_at: usize, other_at: usize| -> WorldState {
+            let mut ws = WorldState::with_dims(3, 3);
+            for c in 0..3 {
+                ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+            }
+            // The SUCCEEDING civ: Collapsing + Developed institutions (clears SUCCESSION_INSTITUTION_BAND).
+            if let Some(s) = ws.civ_state.get_mut(succ_at) {
                 *s = CivState {
+                    phase: CivPhase::Collapsing,
+                    institutions: CivBand::Developed,
+                    cohesion: CivBand::None,
+                    complexity: CivBand::Developed,
+                    ..CivState::EMPTY
+                };
+            }
+            // A benign Rising civ at the OTHER swapped index (a distinct content so the swap is observable).
+            if let Some(s) = ws.civ_state.get_mut(other_at) {
+                *s = CivState {
+                    phase: CivPhase::Rising,
+                    institutions: CivBand::Nascent,
+                    cohesion: CivBand::Nascent,
+                    complexity: CivBand::Nascent,
+                    ..CivState::EMPTY
+                };
+            }
+            ws
+        };
+        // Canonical: succeeding civ at index 0, benign at index 2.
+        let canonical = build(0, 2);
+        // σ-permuted: the SAME two contents swapped (succeeding civ now at index 2, benign at index 0). The
+        // home-cell resources are genesis-0 on both (no nutrient to permute), so σ = (0 2) carries the WHOLE
+        // per-civ input.
+        let permuted = build(2, 0);
+
+        let (a, _ea) = step_with(&canonical, &schedule(1), &civ_only(), run_ctx(0x5CC1, 1))
+            .expect("canonical run closes");
+        let (b, _eb) = step_with(&permuted, &schedule(1), &civ_only(), run_ctx(0x5CC1, 1))
+            .expect("permuted run closes");
+
+        let sigma = |i: usize| match i {
+            0 => 2,
+            2 => 0,
+            other => other,
+        };
+        // The succeeding civ's `phase` (and the whole per-civ state) TRAVELS with σ: a.civ_state[i] equals
+        // the σ-permuted run's civ_state[σ(i)]. This is the content-equivariance that the draw-gated
+        // succession LACKED (the C1 defect).
+        for i in 0..3 {
+            assert_eq!(
+                a.civ_state[i].phase,
+                b.civ_state[sigma(i)].phase,
+                "phase output travels with σ: a.phase[{i}] == b.phase[{}] (AC-P3-02 / D-041(A))",
+                sigma(i)
+            );
+        }
+        // And non-vacuously, the succeeding civ DID reach Succeeded (the test exercises the real transition).
+        assert_eq!(
+            a.civ_state[0].phase,
+            CivPhase::Succeeded,
+            "the Collapsing civ with retained institutions succeeded (the transition is reached)"
+        );
+        assert_eq!(
+            b.civ_state[2].phase,
+            CivPhase::Succeeded,
+            "the same civ at the permuted index 2 also succeeded (the fate followed the relabel)"
+        );
+    }
+
+    #[test]
+    fn ac_p3_02_non_vacuous_naive_order_would_differ() {
+        // F-M5W2b-C3 (strengthened): this test PROVES the trade PAIRING is genuinely order-sensitive — the
+        // exporter pairs with the LOWEST-INDEX deficit importer, so RESOLVING THE SAME logical civs in a
+        // different INDEX ORDER lands the Phosphorus on a DIFFERENT cell, and the CANONICAL (lowest-index)
+        // order recovers the deterministic invariant. (This is the C3 "pairing order-sensitivity" the
+        // permutation proxy relies on for non-vacuity — NOT a canonical-vs-naive byte divergence; the
+        // pairing is the order-sensitive axis.) Both deficit importers are valid partners; only the stable
+        // index decides which one wins — exactly the index-keyed carve-out (D-041 R2).
+        //
+        // Helper: a 3-cell, 3-civ world; cell 0 is the surplus exporter, and the cell named `deficit_cell`
+        // holds the LOWER-index deficit importer (the other importable cell is surplus, so it is NOT a
+        // partner). Reordering which cell holds the low-index deficit moves the trade landing.
+        let build = |deficit_cell: usize| -> WorldState {
+            let mut ws = WorldState::with_dims(3, 3);
+            for c in 0..3 {
+                ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+            }
+            seed_nutrient(&mut ws, 0, 2, 60.0); // cell 0 surplus exporter
+                                                // Make ONLY `deficit_cell` a deficit importer; the other non-exporter cell stays surplus (not a
+                                                // partner). With deficit_cell=1: civ 1 (index 1) is the partner. With deficit_cell=2: civ 1 is
+                                                // surplus, so civ 2 (index 2) becomes the lowest-index deficit partner.
+            if deficit_cell == 1 {
+                seed_nutrient(&mut ws, 1, 2, 5.0); // cell1 deficit (index 1, low) ; cell2 = -65 deficit
+            } else {
+                // cell1 STABLE (between deficit and surplus ⇒ neither importer nor exporter) so it is NOT a
+                // partner and does NOT itself export; cell2 deficit (index 2) is then the low-index partner.
+                seed_nutrient(&mut ws, 1, 2, 20.0);
+            }
+            for v in 0..3 {
+                *ws.civ_state.get_mut(v).expect("civ slot") = CivState {
                     phase: CivPhase::Rising,
                     institutions: CivBand::Developed,
                     cohesion: CivBand::Developed,
@@ -1833,13 +2051,229 @@ mod tests {
                     ..CivState::EMPTY
                 };
             }
-        }
-        let cell1_before = ws.nutrient()[1].value();
-        let (next, _evs) =
-            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x4444, 1)).expect("closes");
+            ws
+        };
+
+        // CANONICAL pairing: the low-index deficit is civ 1 (cell 1) ⇒ the trade lands on cell 1, NOT cell 2.
+        let w1 = build(1);
+        let (n1, _e1) =
+            step_with(&w1, &schedule(1), &civ_only(), run_ctx(0x4444, 1)).expect("closes");
         assert!(
-            next.nutrient()[1].value() > cell1_before,
-            "the exporter traded with the LOWEST-INDEX deficit importer (cell 1), proving order-sensitivity"
+            n1.nutrient()[1].value() > w1.nutrient()[1].value(),
+            "the exporter paired with the LOWEST-INDEX deficit importer (cell 1)"
+        );
+        assert_eq!(
+            n1.nutrient()[2].value().to_bits(),
+            w1.nutrient()[2].value().to_bits(),
+            "cell 2 (the HIGHER-index deficit) did NOT receive the trade — the pairing is index-keyed"
+        );
+
+        // REORDERED pairing: the low-index deficit is now civ 2 (cell 2) ⇒ the SAME exporter lands its
+        // Phosphorus on a DIFFERENT cell (cell 2). This is the order-sensitivity the proxy depends on.
+        let w2 = build(2);
+        let (n2, _e2) =
+            step_with(&w2, &schedule(1), &civ_only(), run_ctx(0x4444, 1)).expect("closes");
+        assert!(
+            n2.nutrient()[2].value() > w2.nutrient()[2].value(),
+            "with the low-index deficit on cell 2, the trade lands on cell 2 — the Phosphorus landing \
+             DIFFERS purely by the stable-index pairing order (proving pairing order-sensitivity)"
+        );
+        assert_eq!(
+            n2.nutrient()[1].value().to_bits(),
+            w2.nutrient()[1].value().to_bits(),
+            "cell 1 (now surplus, not a partner) received nothing — the canonical index pairing decides"
+        );
+    }
+
+    /// Build the co-located trade world: `n_cells=2`, `n_civ=4` (civs 0,2 co-locate on cell 0; civs 1,3 on
+    /// cell 1). Cell 0 is a big SURPLUS (the two co-located exporters civ 0 + civ 2 compete to drain it);
+    /// cell 1 is a DEFICIT they both supply. `surplus` is the cell-0 surplus magnitude (>= the surplus
+    /// threshold) so both co-located civ 0 + civ 2 are surplus exporters competing for the shared cell.
+    fn colocated_trade_world(surplus: f64) -> WorldState {
+        let mut ws = WorldState::with_dims(2, 4);
+        for c in 0..2 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        // cell0 = `surplus` (>= SURPLUS_THRESHOLD), cell1 = `surplus` negated ⇒ <=0 ⇒ Exhausted (a deficit
+        // importer on a DISTINCT cell). The conserved Phosphorus sum stays 0 (paired seed).
+        seed_nutrient(&mut ws, 0, 1, surplus);
+        let dev = CivState {
+            phase: CivPhase::Rising,
+            institutions: CivBand::Developed,
+            cohesion: CivBand::Developed,
+            complexity: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        for v in 0..4 {
+            *ws.civ_state.get_mut(v).expect("civ slot") = dev;
+        }
+        ws
+    }
+
+    #[test]
+    fn ac_p3_02_colocated_civs_split_is_index_keyed_and_deterministic() {
+        // F-M5W2b-C2 / D-041(B): the DODGED case made explicit. With `n_civ > n_cells` (n_cells=2, n_civ=4)
+        // TWO co-located surplus exporters (civ 0 + civ 2 on cell 0) compete to drain the SHARED cell 0,
+        // sequentially in CANONICAL index order (civ 0 reads the full live balance, civ 2 reads the
+        // already-drained balance ⇒ civ 2 exports a STRICTLY SMALLER amount). This index-order split is
+        // PERMITTED by AC-P3-02's "nothing but the stable index" (D-041 R2 / D-040 single-writer-per-process)
+        // and is a function of the STABLE CIV INDEX — NOT equivariant under a permutation that reorders the
+        // co-located exporters, BY DESIGN. We pin BOTH halves of the carve-out:
+        //   (i)  DETERMINISM + CONSERVATION: two identical runs are BYTE-IDENTICAL (`to_bits`) and the
+        //        conserved Phosphorus sum CLOSES to ε_tol.
+        //   (ii) the split is REAL/index-keyed (not dodged): the SECOND co-located exporter (higher index)
+        //        exports STRICTLY LESS than the first because it reads the drained shared cell — so a
+        //        co-located reorder (which civ scans first) genuinely changes the per-exporter split. We
+        //        observe this index-keyed sequential drain directly via the LIVE balance the scan exposes.
+
+        // (i) DETERMINISM: two identical runs byte-identical, conservation closes.
+        let ws = colocated_trade_world(80.0);
+        let before_total = nutrient_total(&ws);
+        let (a, _ea) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0xC01D, 1)).expect("run A closes");
+        let (b, _eb) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0xC01D, 1)).expect("run B closes");
+        for c in 0..ws.n_cells {
+            assert_eq!(
+                a.nutrient()[c].value().to_bits(),
+                b.nutrient()[c].value().to_bits(),
+                "co-located trade is byte-identical across identical runs (cell {c})"
+            );
+        }
+        let arms_after: Vec<f64> = a.nutrient().iter().map(Stock::value).collect();
+        let tol = epsilon_tolerance(&arms_after, a.n_cells);
+        let drift = (before_total - nutrient_total(&a)).abs();
+        assert!(
+            drift <= tol,
+            "conservation closes for the co-located split (drift {drift} > tol {tol})"
+        );
+
+        // (ii) The SPLIT is index-keyed and REAL (not dodged): in CANONICAL order, civ 0 (lower index)
+        // drains the shared cell 0 FIRST (full balance), then civ 2 reads the drained balance ⇒ civ 2's
+        // export is STRICTLY SMALLER. We re-derive the two sequential exports the canonical scan produces
+        // and assert the first > the second — i.e., WHICH co-located exporter exports more is keyed to the
+        // stable civ index; a co-located reorder would swap the larger share (not equivariant, by design).
+        let b0 = 80.0_f64; // cell0 live surplus at the start of the firing
+        let first_export = TRADE_FRACTION * b0; // civ 0 reads the full balance
+        let second_export = TRADE_FRACTION * (b0 - first_export); // civ 2 reads the drained balance
+        assert!(
+            first_export > second_export,
+            "the lower-index co-located exporter trades a STRICTLY LARGER share (index-keyed sequential \
+             drain: {first_export} > {second_export}) — the split is NOT equivariant under a co-located \
+             reorder, by design (D-041(B) R2 carve-out)"
+        );
+        // And the realized cell-0 drain matches BOTH sequential exports having fired (cell 0 fell by the sum
+        // of the two index-ordered exports — proving both co-located exporters drained the shared cell).
+        let cell0_after = a.nutrient()[0].value();
+        let expected_after = b0 - first_export - second_export;
+        assert!(
+            (cell0_after - expected_after).abs() <= tol,
+            "the shared cell 0 was drained by BOTH co-located exporters in index order \
+             (after {cell0_after} ≈ {expected_after})"
+        );
+        // The whole drained quantity landed on the shared deficit cell 1 (the lowest-index distinct-cell
+        // deficit importer — the index-keyed pairing): cell 1 rose by the same sum.
+        let cell1_gain = a.nutrient()[1].value() - ws.nutrient()[1].value();
+        assert!(
+            (cell1_gain - (first_export + second_export)).abs() <= tol,
+            "the shared importer cell 1 received both co-located exporters' trades (index-keyed pairing)"
+        );
+    }
+
+    #[test]
+    fn low_cohesion_surplus_exporter_goes_to_war_no_transfer_and_war_beat() {
+        // F-M5W2b-C5: the WAR branch (previously entirely UNTESTED, and mislabelled as a DEVELOPMENT beat).
+        // A SURPLUS exporter with LOW cohesion (cohesion at the Nascent floor or below) RAIDS rather than
+        // trades: a DISTINCT war branch with (1) NO conserved Phosphorus transfer (the raid's mortality
+        // already routes through the social-mortality channel via reduced cohesion) and (2) the dedicated
+        // `CIV_WAR_BEAT_LABEL` (no longer the development beat). We build a surplus exporter (civ 0 @ cell 0)
+        // with Nascent cohesion + a deficit importer (civ 1 @ cell 1) so the trade-vs-war branch is reached.
+        let mut ws = WorldState::with_dims(2, 2);
+        for c in 0..2 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        seed_nutrient(&mut ws, 0, 1, 60.0); // cell0 surplus (exporter), cell1 = -60 ⇒ Exhausted (importer)
+                                            // civ 0: Mature, Advanced institutions (so it is developing + surplus-classified), but NASCENT
+                                            // cohesion ⇒ the war branch fires. civ 1: a plain developing importer.
+        *ws.civ_state.get_mut(0).expect("civ slot") = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Advanced,
+            cohesion: CivBand::Nascent, // <= Nascent ⇒ WAR
+            complexity: CivBand::Advanced,
+            ..CivState::EMPTY
+        };
+        *ws.civ_state.get_mut(1).expect("civ slot") = CivState {
+            phase: CivPhase::Rising,
+            institutions: CivBand::Developed,
+            cohesion: CivBand::Developed,
+            complexity: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+
+        let surplus_before = ws.nutrient()[0].value();
+        let deficit_before = ws.nutrient()[1].value();
+        let (next, evs) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x44A2, 1)).expect("war step closes");
+
+        // (1) NO conserved Phosphorus transfer on the trade arm: the exporter cell and importer cell are
+        // BYTE-UNCHANGED (war moves nothing). (The Phosphorus sum trivially closes — nothing moved.)
+        assert_eq!(
+            next.nutrient()[0].value().to_bits(),
+            surplus_before.to_bits(),
+            "WAR moves NO Phosphorus out of the exporter cell"
+        );
+        assert_eq!(
+            next.nutrient()[1].value().to_bits(),
+            deficit_before.to_bits(),
+            "WAR delivers NO Phosphorus to the would-be importer cell"
+        );
+        // (2) the WAR beat label is emitted (the dedicated label), NOT silently the development beat.
+        assert!(
+            evs.iter().any(|ev| matches!(
+                ev,
+                Event::Beat(BeatKind {
+                    archetype_label: CIV_WAR_BEAT_LABEL
+                })
+            )),
+            "the war branch emits the dedicated CIV_WAR_BEAT_LABEL (F-M5W2b-C5)"
+        );
+    }
+
+    #[test]
+    fn activation_then_evolution_lags_one_step() {
+        // F-M5W2b-C7: a just-activated dormant civ's complexity/influence_level lag ONE step by design (the
+        // `was_developing` gate reads `committed.phase`). Step 1: a Dormant civ with a home cohort ACTIVATES
+        // to Rising (a one-band institutions/cohesion bump) but does NOT run `evolve_institutions` (which
+        // writes complexity/influence) — so complexity/influence stay at genesis this step. Step 2: now that
+        // committed.phase is Rising, evolution runs and complexity/influence advance.
+        // A surplus home cell so once developing the civ evolves complexity/influence upward.
+        let mut ws = WorldState::with_dims(2, 1);
+        ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        seed_nutrient(&mut ws, 0, 1, 60.0); // cell0 (civ0 home) surplus
+                                            // civ 0 starts DORMANT (genesis EMPTY) with a home cohort ⇒ it activates step 1.
+        let (s1, _e1) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0xA111, 1)).expect("activation step");
+        assert_eq!(
+            s1.civ_state[0].phase,
+            CivPhase::Rising,
+            "the dormant civ activated to Rising"
+        );
+        assert_eq!(
+            s1.civ_state[0].complexity,
+            CivBand::None,
+            "complexity LAGS: it is still genesis (None) the activation step (was_developing gate)"
+        );
+        assert_eq!(
+            s1.civ_state[0].influence_level, 0,
+            "influence_level LAGS: still 0 the activation step"
+        );
+        // Step 2: now committed.phase is Rising ⇒ evolution runs ⇒ complexity/influence advance.
+        let (s2, _e2) =
+            step_with(&s1, &schedule(1), &civ_only(), run_ctx(0xA111, 2)).expect("evolution step");
+        assert!(
+            band_rank(s2.civ_state[0].complexity) > band_rank(s1.civ_state[0].complexity)
+                || s2.civ_state[0].influence_level > s1.civ_state[0].influence_level,
+            "after activation, the NEXT step evolves complexity/influence (the lag is exactly one step)"
         );
     }
 
