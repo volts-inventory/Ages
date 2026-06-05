@@ -153,3 +153,19 @@
   (engines 6/7 leak no stock), live caps, engine-7-recovery contrast (P1-six grows 0 nodes), thread invariance; critic
   CLEAN (first critic stalled, re-dispatched). Workspace 792/0. Next: M4 MILESTONE COMPLETION (CODEMAP, mutation,
   runtime smoke, CI, LEARNINGS dedup, fresh-eyes audit) → PR #7 merge → PAUSE at P3 (D-034).
+
+## M4 — P2 (Senses/Minds + Science): COMPLETE & VERIFIED (independent audit GO, D-037)
+- All 9 P2 tasks done through the fresh-eyes loop (isolation-first, D-031): SCHEMA → GRAMMAR ∥ ENGINE6 →
+  GATE ∥ KGRAPH → SEARCH → ORACLE-HARNESS → ENGINE7-ADAPTER → INTEGRATION. The new `crates/science` leaf
+  (grammar/ordering/gate/channel/graph/search) + engines 6 (id7) & 7 (id8) + the standing known-law oracle harness.
+- The isolation-first strategy WORKED AS DESIGNED: the oracle harness CAUGHT the borderline-fatal defect (the greedy
+  search could detect periodicities but never compose a wave — pinned at depth-0) BEFORE live wiring; D-035 fixed it
+  (progress past confirmed + genuine joint phase-lock scoring), re-driven end-to-end via `step`, round-2 critic CLEAN.
+  Other real catches: the AC-P2-01 grammar dependency model (D-032), the depth-cap enforcement, the engine-id offset (D-033).
+- Anti-omniscience (AC-P2-04) is STRUCTURAL — 5 trybuild compile-fail fixtures prove no model object can name a true
+  value. AC-P2-01..12 all met non-vacuously (oracle harness + the live 8-engine smoke). Determinism (NF-1) + conservation
+  closure (NF-2, bit-exact leak check: engines 6/7 leak no stock) + bounded caps (NF-3) hold live.
+- EXIT gates: 792 workspace tests, coverage 97-99% on the science decision files, mutation 93.4% caught-on-viable
+  (independently re-run; 34 killed, 10 justified-equivalent, 8 timeout-non-termination), runtime smoke, integration smoke.
+  Independent fresh-eyes Auditor returned **GO**; D-036 ruled honest scope. Non-blocking deferrals: CLI default-set
+  advance + live derived-channel reinjection (F-M4-1) → full-chain wiring. Per D-034, after the PR #7 merge the build PAUSES.

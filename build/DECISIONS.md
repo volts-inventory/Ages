@@ -585,3 +585,19 @@ engine set is more complete (P3+/a dedicated integration milestone) than re-base
 CAPABILITY is proven live (INTEGRATION); only the CLI default-set choice is deferred. Recorded as backlog
 `CLI-ENGINE-SET-ADVANCE` (deferred). The M4 fresh-eyes AUDITOR adjudicates whether this is honest scope for "P2 delivered"
 vs a gap; if the auditor rules it a gap, advance the set + re-baseline before the M4 PR.
+
+## D-037 — M4 (P2) audit GO; F-M4-1 (live derived-channel reinjection) + D-036 CLI advance deferred to full-chain wiring (independent auditor + orchestrator, 2026-06-05)
+**Q:** The fresh independent Auditor (build/AUDIT.md M4 section, briefed only on the original design docs + code)
+returned GO for M4/P2 with two non-blocking findings: D-036 (the production `ages run` drives full_life_set, the P1 six,
+not engines 6/7) and F-M4-1 (the LIVE engine-7 adapter `science.rs` builds only raw depth-0 ObservedChannels and never
+re-injects a published phase channel as a derived ObservedChannel, so the LIVE engine never composes a wave — even
+though the SEARCH provably can, validated end-to-end in the oracle harness). Block, or defer?
+**R:** DEFER both (audit ruled honest scope, not gaps). P2's acceptance per the docs (build-plan §5.1) is: the science
+engine built + its RECOVERY behavior VALIDATED IN ISOLATION against known-law oracle worlds (done — incl. the
+end-to-end wave-composition via `step`), + integration-proven (the 8-engine live smoke: determinism + conservation
+closure + caps). The LIVE feedback loop (the adapter reading back the knowledge arena's published derived channels and
+re-feeding them as `ObservedChannel.derived_source` next tick so the live engine climbs depth) and the CLI default-set
+advance (+golden re-baseline) are FULL-CHAIN WIRING completions, naturally co-scheduled at a later integration boundary
+(P3+/dedicated milestone) to avoid re-baselining the golden twice. The capability is proven; only the live wiring of the
+feedback loop is incomplete and HONESTLY labelled in science.rs. Recorded as backlog: CLI-ENGINE-SET-ADVANCE (D-036) +
+ENGINE7-DERIVED-CHANNEL-REINJECTION (F-M4-1). The auditor's GO stands — M4 EXIT met, milestone CLOSES.
