@@ -480,3 +480,24 @@ are) and the docs themselves assign calibrated band tightening + windowed averag
 outcome-census fit (build-plan §5). The structural AC-P1-04 non-monotonicity is already verified by the P1 life
 harness. Recorded as P5 backlog tasks P5-BAND-TIGHTEN-F-M3-1 + P5-BOOMBUST-DEPTH-F-M3-2 (status deferred, M7) so
 they are not lost. The auditor's GO stands — M3 EXIT conditions met, milestone CLOSES.
+
+## D-031 — M4 (P2) layout: new pure-logic `crates/science` validated isolation-first against `harness/oracle`, then a thin engine-7 adapter (planner, 2026-06-05)
+**Q:** Where does the borderline-fatal science data-model engine (relation grammar + observation gate + bounded
+generate-and-select search + knowledge graph) live, and how is it de-risked?
+**R:** A new pure-logic LEAF crate **`crates/science` (`ages-science`)** holds the entire science ALGORITHM
+(grammar/ordering, observation gate+channels, knowledge-graph ops, bounded search, consensus/anomaly). It depends
+DOWN only on ages-numerics/ages-constants/ages-world (reusing the already-scaffolded `KnowledgeArena`/`FixedCap`
+bounded-capacity types); depends on NO engine (preserves the §7 DAG). Consumed by TWO clients with no code-path
+divergence: (1) **`harness/oracle`** (the reserved stub) drives it STANDALONE against synthetic known-law worlds —
+the build-plan §5.1 "prototype/validate in isolation before wiring" mandate; (2) a thin **engine-7 adapter**
+(`crates/engines/src/science.rs`, ID 7, Fast) wires it live into the kernel. The hard, uncertain logic is built +
+exhaustively validated in `ages-science`+`harness/oracle` BEFORE the adapter wires it live (adapter = plumbing risk
+only). Anti-omniscience (AC-P2-04) is a STATIC, compile-fail-checkable firewall (the §F AC-P0-06 pattern): the
+observation gate is the sole observations-writer and NO model object (Node/Edge/DerivedChannel/summary) has a slot
+that can name a true reservoir/Stock value. Determinism (NF-1/AC-P2-08/11): content-key total order everywhere,
+coordinate-addressed candidate generation, rotation cursor as a content-key position not an array index. Bounded
+growth (NF-3): every search dimension capped at the type level (array bounds), so combinatorial blowup is
+uncompilable. Task graph: P2-SCHEMA (single-owner cross-cutting: constants caps + world field-registry + arena
+payloads + pre-declared science modules) → [P2-GRAMMAR ∥ P2-ENGINE6] → [P2-GATE ∥ P2-KGRAPH] → P2-SEARCH →
+P2-ORACLE-HARNESS → P2-ENGINE7-ADAPTER → P2-INTEGRATION. The golden-seed baseline is the Rust kernel only; the
+oracle asserts recovery/ordering/symmetry PROPERTIES, never bit-parity against any external prototype.
