@@ -569,3 +569,19 @@ compose anything atop them does NOT meet AC-P2-01/AC-P2-09/AC-P2-06(graph-depth)
   search note (H2). Keep ALL existing guarantees (determinism, anti-omniscience, caps incl. the enforced depth cap,
   anti-stall, wrong-under-sparse). This is the borderline-fatal defect the isolation-first oracle strategy exists to
   catch BEFORE wiring engine 7 live — fix it now, before P2-ENGINE7-ADAPTER.
+
+## D-036 — M4 delivers engines 6/7 validated in isolation + integration; advancing the production CLI default engine-set to 1..=7 (+golden re-baseline) is DEFERRED to full-chain assembly (orchestrator, 2026-06-05)
+**Q:** `ages run` (crates/cli/src/run.rs) drives `full_life_set()` (the P1 six engines, register-ids 1..=6). M4 wired
+engines 6 (Senses/Minds, id 7) + 7 (Science, id 8) as `Engine` impls + a `science_engine_set`, validated them in
+ISOLATION (ages-science + the known-law oracle harness, D-031) and in INTEGRATION (the 8-engine live smoke: determinism +
+conservation closure + caps + engine-7 recovery), but did NOT add 6/7 to `full_life_set` (P1 golden-byte tests pin the
+6-engine record). Does "P2 complete" require the production `ages run` to drive engines 6/7 now?
+**R:** NO — defer the production CLI default-set advancement. Per the docs' isolation-first phasing (build-plan §5.1:
+prototype/validate P2 in isolation; the full engine CHAIN assembles as later phases land), M4's acceptance is the AC-P2
+family (all proven) + the live integration smoke (the 8-engine set demonstrably runs deterministically, conserves, and
+respects caps). Advancing `ages run`'s default set to engines 1..=7 requires RE-BASELINING the golden record (the
+constants/draw/feed-schema-pinned byte-identity), which is a deliberate full-chain-assembly step better done when the
+engine set is more complete (P3+/a dedicated integration milestone) than re-baselined twice at a pause boundary. The
+CAPABILITY is proven live (INTEGRATION); only the CLI default-set choice is deferred. Recorded as backlog
+`CLI-ENGINE-SET-ADVANCE` (deferred). The M4 fresh-eyes AUDITOR adjudicates whether this is honest scope for "P2 delivered"
+vs a gap; if the auditor rules it a gap, advance the set + re-baseline before the M4 PR.

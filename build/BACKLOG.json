@@ -1458,6 +1458,25 @@
       ],
       "retries_remaining": 3,
       "status": "deferred"
+    },
+    {
+      "id": "CLI-ENGINE-SET-ADVANCE",
+      "milestone": "M6",
+      "title": "Advance ages run default engine-set to the full chain (+golden re-baseline)",
+      "job_to_be_done": "Per D-036: advance crates/cli/src/run.rs from full_life_set() to the full P0..current engine set (incl. Senses/Minds id7 + Science id8 + later engines) and re-baseline the golden byte-identity record. Deferred to full-chain assembly to avoid repeated golden re-baselining mid-build. Done when ages run drives the complete engine chain deterministically.",
+      "files_owned": [
+        "crates/cli/src/run.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "deferred"
     }
   ]
 }
