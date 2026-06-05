@@ -1328,7 +1328,7 @@
         "AC-P2-08"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M5-PLACEHOLDER",
