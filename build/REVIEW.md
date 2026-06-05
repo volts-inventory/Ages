@@ -1084,3 +1084,18 @@ Harness gates: build/clippy --all-targets -D warnings/fmt · 15 oracle tests · 
 - **Wave 4 (P2-ORACLE-HARNESS + the D-035 P2-SEARCH re-fix): CLEAN ROUND — both accepted.** The borderline-fatal
   depth defect, caught by the isolation-first oracle BEFORE live wiring, is fixed: the science engine composes a
   meaningful layered hypothesis end-to-end.
+
+## M4 / Wave 5 — P2-ENGINE7-ADAPTER (fresh critic; agent timed out but work complete)
+Gates (orchestrator-verified — the impl agent TIMED OUT, so verified from scratch): build/clippy --all-targets
+-D warnings/fmt · ages-engines 156 tests · workspace 785/0 · coverage science.rs 99.29% line · full_life_set UNTOUCHED
+(separate science_engine_set; P1 golden bytes intact).
+- **EX-EPI/EX-CONS critic — VERDICT: CLEAN.** COMPLETE (no half-done code despite the timeout; 13 real tests).
+  register-id 8 correct (D-033; draw engine_id==8==ages_science SCIENCE_ENGINE_ID; no collision with senses_minds=7).
+  ANTI-OMNISCIENCE: no true-value leak — observations built from OBSERVABLE physical SoA (insolation/temp/radiation/
+  dynamo + heat_flux·medium proxy for redox), routed through gate::observe (sole writer); never reads conserved arms;
+  sense_modalities correctly gate which phenomena are observable. Conservation untouched (no arms.transfer; byte-identical
+  arm-magnitude test, step_with closure stays green). Determinism + per-cell independence + totality (n_civ==0/non-finite
+  no-op). Caps respected live (8-step confirmable-node + 200-step cap tests load-bearing). full_life_set untouched.
+  Plumbing honest (provisional field→sense mappings documented; no search logic re-implemented). One non-blocking note:
+  raw_channel pre-folds a synthetic structured spread (documented provisional, anti-omniscient — routes through observe).
+- **Wave 5 P2-ENGINE7-ADAPTER: CLEAN ROUND — accepted. M4 8/9.**

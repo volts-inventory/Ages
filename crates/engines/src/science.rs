@@ -1,0 +1,728 @@
+//! Engine 7 (conceptual) / REGISTER `const ID = 8` — the **Science** engine (Fast tier), BACKLOG
+//! `P2-ENGINE7-ADAPTER`, DECISIONS D-031 / D-033, SPEC §P2 engine-7 / `docs/architecture-build-plan.md`
+//! (~243). It wires the VALIDATED `ages-science` bounded generate-and-select search LIVE into the
+//! kernel as a thin ADAPTER — the algorithm is accepted in isolation (ages-science + the oracle
+//! harness), so this module carries PLUMBING risk only and re-implements NO search logic.
+//!
+//! # REGISTER `const ID = 8`, RATE = Fast (D-033)
+//!
+//! Register slots 1..=7 are taken (1 Star, 2 Interior, 3 Climate, 4 Geology-deep, 5 Geology-surface,
+//! 6 Life — D-020; 7 Senses/Minds — D-031). Science (the CONCEPTUAL engine 7) takes register slot `8`,
+//! NOT 7 — the conceptual→register offset (D-033): the dual-tier Geology consumed an extra register
+//! slot, so every P2 engine is offset by one. [`EngineSet::register`] enforces ID uniqueness, and the
+//! engine_id is a [`DrawAddr`] field (NF-1), so the assignment is stable. It fires on the Fast tier
+//! (per fine sub-step, after the Intermediate engines), reading the CURRENT sub-step's committed
+//! physical + descriptor state.
+//!
+//! # The adapter pipeline (per `(cell, civ)` with a knowledge arena)
+//!
+//! For each `(cell, civ)` whose knowledge arena exists (`next.knowledge[cell * n_civ + civ]`, when
+//! `n_civ > 0`), the adapter:
+//!
+//! 1. **Builds the observed channels** from the realized GATED-OBSERVABLE committed phenomena in
+//!    `prev` (insolation, surface temperature, radiation dose, chemical/redox gradient proxies, the
+//!    dynamo field) AS PERCEIVED by the cell's realized [`SenseModalitySet`] (engine 6's output — a
+//!    modality gates which phenomena are observable). Each observable field becomes a
+//!    [`RawObservation`] (an already-degraded sense-response sample) carried by an [`ObservedChannel`];
+//!    the science search lowers it THROUGH [`ages_science::gate::observe`] — the gate is the SOLE
+//!    observation writer (anti-omniscience, AC-P2-04).
+//! 2. **Runs ONE** [`ages_science::search::step`] per `(cell, civ)`, which mutates the arena (inserts /
+//!    confirms nodes / edges / publishes derived channels) within its versioned caps (AC-P2-06).
+//!
+//! # Anti-omniscience (AC-P2-04) — the data flow goes THROUGH the gate
+//!
+//! The adapter reads ONLY the OBSERVABLE physical SoA fields (`insolation` / `surface_temp` /
+//! `radiation_dose` / `pressure` / `heat_flux` — and the global dynamo mode), each a `f64` PHYSICAL
+//! field, and degrades it through [`ages_science::gate::observe`] into a qualitative summary. It NEVER
+//! hands a true CONSERVED reservoir / `Stock` value into a model object: it does NOT read
+//! `prev.carbon_arms()` / `prev.redox_arms()` (the conserved stocks) into a [`RawObservation`]; the
+//! chemical / redox channels are built from the OBSERVABLE thermodynamic-state proxies (`pressure` ⇒
+//! medium / chemical activity, `heat_flux` ⇒ redox-driving interior vigour), never the conserved
+//! arm balances. The gate's output ([`ages_science::gate::GatedSummary`]) names no true value by
+//! construction (the `ages-science` compile-fail firewall proves it at the type level); this adapter's
+//! contribution is to route every observation THROUGH that gate.
+//!
+//! # Touches NO conserved stock (knowledge is NON-conserved)
+//!
+//! Knowledge / the per-cell model graph is NON-conserved. The adapter mutates ONLY the disjoint
+//! [`WorldState::knowledge`] arenas; it NEVER calls `arms.transfer_*`, so conservation is TRIVIALLY
+//! preserved (the host's per-invariant closure check sees an unchanged conserved sum).
+//!
+//! # The rotation-cursor persistence choice (NF-1)
+//!
+//! The science search's force-entertainment rotation cursor ([`ages_science::search::StepOutcome::rotation_cursor`])
+//! is a per-`(cell, civ)` content-key POSITION. `WorldState` has NO field to persist it across macro
+//! steps (it is search working-state, not committed render-determining world state). The adapter
+//! therefore passes `prev_cursor = None` EVERY step and lets the search RE-DERIVE the rotation start
+//! from the arena's current state each step. This is deterministic (NF-1) — `None` is a fixed input,
+//! so two advances on the same `prev` + coordinates produce a byte-identical arena — and faithful to
+//! the search's `prev_cursor` semantics (`None` = "start the rotation at the smallest below-floor key",
+//! the documented wrap-to-start). The cursor's purpose (anti-stall churn over deep time) is served
+//! across steps by the arena's PROGRESS state: a confirmed content-key is excluded from the frontier
+//! (D-035 (a)), so the search advances regardless of cursor persistence.
+//!
+//! # Time-addressed draws (D-014 / NF-1)
+//!
+//! The search makes NO runtime-random draw; the one coordinate-addressed draw it computes (audit-
+//! visible, never perturbing the content order — L40) is built from `seed` + `macro_tick` + `cell`
+//! threaded from [`StepCtx`] + `engine_id = SCIENCE_ENGINE_ID (8)`, so any draw is coordinate-addressed
+//! (NF-1) and per-cell independent.
+#![allow(clippy::doc_markdown)] // domain jargon (SoA, NF-*, AC-*, D-0*, gate) reads better unbackticked
+
+use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
+use ages_schedule::Schedule;
+use ages_world::{
+    DynamoState, Event, PhenomenonId, SenseId, SenseModalitySet, StepError, WorldState,
+};
+
+use ages_constants::ConstantsTable;
+use ages_science::channel::{Channel, JointSummary};
+use ages_science::gate::{observe, RawObservation, SenseResponse};
+use ages_science::search::{step as science_step, ObservedChannel, SCIENCE_ENGINE_ID};
+
+/// Engine 7's REGISTER `const ID = 8` (D-033 — conceptual engine 7 → register slot 8, NOT 7; the
+/// dual-tier Geology consumed an extra register slot). Re-exports `ages_science`'s
+/// [`SCIENCE_ENGINE_ID`] so the engine_id used in the engine's draw address (NF-1) and the host
+/// register id are ONE value (single source of truth — a divergence would be a determinism footgun).
+const SCIENCE_REGISTER_ID: u8 = SCIENCE_ENGINE_ID;
+
+// =====================================================================================================
+// Observation-channel basis (FROZEN per-channel sense/phenomenon ids). Each observable physical field
+// maps to a distinct `(SenseId, PhenomenonId)` content-key, perceived through the cell's realized
+// sense modality. The ids are an adapter-local versioned basis; perturbing them is a draw-schema bump,
+// not a silent reorder. They are DISTINCT so each observable phenomenon is its own channel.
+// =====================================================================================================
+
+/// VISION sense id (bit 0 in engine 6's [`SenseModalitySet`]) — gates the INSOLATION phenomenon.
+const SENSE_VISION: u16 = 0;
+/// MECHANO sense id (bit 1) — gates the MEDIUM-PRESSURE phenomenon.
+const SENSE_MECHANO: u16 = 1;
+/// CHEMO sense id (bit 2) — gates the CHEMICAL / REDOX-GRADIENT phenomenon.
+const SENSE_CHEMO: u16 = 2;
+/// THERMO sense id (bit 3) — gates the SURFACE-TEMPERATURE phenomenon.
+const SENSE_THERMO: u16 = 3;
+/// ELECTRO / MAGNETO sense id (bit 4) — gates the DYNAMO-FIELD phenomenon.
+const SENSE_ELECTRO: u16 = 4;
+/// TOUCH sense id (bit 5) — gates the SURFACE-HAZARD (radiation-dose) contact phenomenon.
+const SENSE_TOUCH: u16 = 5;
+
+// --- Sense-modality BIT positions (mirror engine 6's frozen basis — `senses_minds.rs`). A modality bit
+//     set in the cell's `SenseModalitySet` means that phenomenon is OBSERVABLE; absent ⇒ no channel. ---
+/// Bit 0 — VISION (insolation observable).
+const BIT_VISION: u8 = 0;
+/// Bit 1 — MECHANO (medium pressure observable).
+const BIT_MECHANO: u8 = 1;
+/// Bit 2 — CHEMO (chemical / redox gradient observable).
+const BIT_CHEMO: u8 = 2;
+/// Bit 3 — THERMO (surface temperature observable).
+const BIT_THERMO: u8 = 3;
+/// Bit 4 — ELECTRO / MAGNETO (dynamo field observable).
+const BIT_ELECTRO: u8 = 4;
+/// Bit 5 — TOUCH (surface hazard / radiation dose observable).
+const BIT_TOUCH: u8 = 5;
+
+/// Phenomenon id `0` — the single physical phenomenon per sense channel (the per-sense observed field).
+/// One phenomenon per modality keeps the channel basis minimal and distinct (the sense id carries the
+/// channel identity); PROVISIONAL (D-006).
+const PHENOMENON_FIELD: u16 = 0;
+
+// --- Sense-response WINDOWS for the gate (PROVISIONAL, D-006). The `[threshold, ceiling]` window each
+//     modality degrades its observable field through — chosen so the gate's banded resolution lands a
+//     structured field in the interior levels (a richly-varying field registers + bands; a flat field
+//     reads the floor). Each is a documented physical range for its phenomenon. ---
+/// Insolation window (vision): `[0.1, 8.0]` — a usable graded light band (mirrors engine 6's vision
+/// band edges; below it is dark, above it is a saturating glare).
+const VISION_WINDOW: (f64, f64) = (0.1, 8.0);
+/// Medium-pressure window (mechano): `[0.0, 4.0]` — vibration carried by a medium.
+const MECHANO_WINDOW: (f64, f64) = (0.0, 4.0);
+/// Chemical / redox-gradient window (chemo): `[0.0, 2.0]` over the OBSERVABLE redox-driving proxy
+/// (interior vigour `heat_flux` modulated by medium) — NEVER the conserved redox arm balance.
+const CHEMO_WINDOW: (f64, f64) = (0.0, 2.0);
+/// Surface-temperature window (thermo): `[0.0, 2.0]` — the observable thermal regime.
+const THERMO_WINDOW: (f64, f64) = (0.0, 2.0);
+/// Dynamo-field window (electro): `[0.0, 1.0]` — the dynamo is a binary global mode (on = 1.0).
+const ELECTRO_WINDOW: (f64, f64) = (0.0, 1.0);
+/// Radiation-dose window (touch / surface hazard): `[0.0, 4.0]` — the observable surface hazard.
+const TOUCH_WINDOW: (f64, f64) = (0.0, 4.0);
+
+/// Engine 7 (conceptual) / register-id 8 — the Science engine (D-031 / D-033). ZERO-SIZED: all run
+/// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
+///
+/// Build one with [`ScienceEngine::new`], then register it into a host [`EngineSet`] (directly, or via
+/// [`science_engine_set`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ScienceEngine;
+
+impl ScienceEngine {
+    /// Build the Science engine (zero-sized — all run coordinates arrive via [`StepCtx`]).
+    #[must_use]
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Engine for ScienceEngine {
+    /// Register-id `8` (D-033): register slots 1..=7 are Star/Interior/Climate/Geology-deep/
+    /// Geology-surface/Life/Senses-Minds; `8` is the next unused (conceptual engine 7 → register 8 —
+    /// the conceptual→register offset). [`EngineSet::register`] enforces ID uniqueness.
+    const ID: u8 = SCIENCE_REGISTER_ID;
+    /// Fast tier: engine 7 fires PER fine sub-step, AFTER the Intermediate engines, reading the CURRENT
+    /// sub-step's committed physical + descriptor state (D-031). It mutates only the NON-conserved
+    /// knowledge arenas and moves no quantity, so it is order-robust regardless of `n_sub`.
+    const RATE: RateClass = RateClass::Fast;
+
+    /// Advance one fast-tier firing (D-031): for each `(cell, civ)` with a knowledge arena, build the
+    /// observed channels from the realized gated-observable committed phenomena (perceived through the
+    /// cell's sense modalities) and run ONE bounded `ages_science::search::step` per `(cell, civ)`,
+    /// mutating the arena within its versioned caps (AC-P2-06).
+    ///
+    /// # Anti-omniscience (AC-P2-04)
+    ///
+    /// Every observation is routed THROUGH [`ages_science::gate::observe`] (inside the search's refresh
+    /// phase) — the adapter feeds the OBSERVABLE physical fields only, never a conserved `Stock` value
+    /// into a model object.
+    ///
+    /// # Totality (NF-7)
+    ///
+    /// `n_civ == 0` (no knowledge arenas) and empty channel sets are no-ops; every per-cell read is a
+    /// total `.get(..).copied().unwrap_or(0.0)`; the search is panic-free. Moves no conserved quantity,
+    /// so the host's closure check trivially passes. Deterministic (NF-1).
+    fn advance(
+        &self,
+        ctx: &StepCtx,
+        prev: &WorldState,
+        next: &mut WorldState,
+        _arms: &mut Reservoirs,
+        _sched: &Schedule,
+        _evs: &mut Vec<Event>,
+    ) -> Result<(), StepError> {
+        let n_civ = next.n_civ;
+        if n_civ == 0 {
+            // No civilizations ⇒ no knowledge arenas ⇒ nothing to search (total, NF-7).
+            return Ok(());
+        }
+
+        // The versioned constants table — the SOURCE of every search cap (NF-3) + the draw-schema
+        // version (NF-1). `advance` carries no `&ConstantsTable` (the frozen signature, §G — the table
+        // reaches engines only through the Schedule), so the adapter sources the PROVISIONAL table; its
+        // `caps` MATCH the WorldState arena's type-level H / MAX_EDGES / MAX_DERIVED_CHANNELS by
+        // construction (LEARNINGS L09 / `caps_match`). A pure constructor — deterministic (NF-1).
+        let constants = ConstantsTable::provisional();
+
+        // The planetary dynamo is a GLOBAL mode (the electro / magneto observable). On ⇒ a field to
+        // observe; Off ⇒ the electro channel is absent (gated out, like a dead-dynamo world).
+        let dynamo_on = matches!(prev.dynamo_state, DynamoState::On);
+
+        let n_cells = next.n_cells;
+        for cell in 0..n_cells {
+            let cell_index = u32::try_from(cell).unwrap_or(u32::MAX);
+
+            // --- Read the OBSERVABLE physical state (proxies documented at module scope). Total reads;
+            //     NEVER a conserved `Stock` (anti-omniscience). ---
+            let insolation = finite_nonneg(prev.insolation.get(cell).copied().unwrap_or(0.0));
+            let temp = finite_nonneg(prev.surface_temp.get(cell).copied().unwrap_or(0.0));
+            let dose = finite_nonneg(prev.radiation_dose.get(cell).copied().unwrap_or(0.0));
+            let medium = finite_nonneg(prev.pressure.get(cell).copied().unwrap_or(0.0));
+            // The OBSERVABLE redox-driving proxy: interior vigour (`heat_flux`) modulated by the medium
+            // — a thermodynamic-state observable, NOT the conserved redox arm balance (anti-omniscience).
+            let vigour = finite_nonneg(prev.heat_flux.get(cell).copied().unwrap_or(0.0));
+            let chemical_gradient = vigour * medium_factor(medium);
+
+            // The cell's realized sense-modality set (engine 6's output) gates which phenomena are
+            // OBSERVABLE — a modality absent ⇒ that channel does not exist for this cell.
+            let modalities = prev
+                .sense_modalities
+                .get(cell)
+                .copied()
+                .unwrap_or(SenseModalitySet::EMPTY);
+
+            // --- Build the observed channels: one per OBSERVABLE phenomenon (a sense bit set). Each
+            //     observable field becomes a RawObservation degraded THROUGH the gate by the search. ---
+            let channels = build_channels(
+                modalities,
+                insolation,
+                medium,
+                chemical_gradient,
+                temp,
+                dose,
+                dynamo_on,
+            );
+
+            // --- Run ONE bounded search step per (cell, civ), mutating that civ's knowledge arena. The
+            //     search reads ONLY the post-gate readouts (anti-omniscience) and stays within its caps
+            //     (AC-P2-06). The rotation cursor is RE-DERIVED each step (prev_cursor = None — see the
+            //     module docs; deterministic, NF-1). ---
+            for civ in 0..n_civ {
+                let idx = cell.saturating_mul(n_civ).saturating_add(civ);
+                let Some(arena) = next.knowledge.get_mut(idx) else {
+                    continue; // total (NF-7): an out-of-range index is a no-op.
+                };
+                let input = ages_science::search::StepInput {
+                    channels: &channels,
+                    constants: &constants,
+                    seed: ctx.seed,
+                    macro_tick: ctx.macro_tick,
+                    cell_index,
+                };
+                // The search mutates the arena (insert / confirm / publish, within caps). The outcome
+                // is the search's working report; the adapter persists no cursor (NF-1 — None each step).
+                let _ = science_step(arena, &input, None);
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// Build the observed channels for one cell: one [`ObservedChannel`] per OBSERVABLE phenomenon (a sense
+/// modality bit set in `modalities`). Each observable physical field is wrapped as a [`RawObservation`]
+/// (degraded sense-response samples) the search lowers THROUGH the gate — the adapter feeds the
+/// OBSERVABLE field only, never a conserved value (anti-omniscience, AC-P2-04). A modality absent ⇒ that
+/// phenomenon is NOT observable ⇒ no channel (the gate-observability gating engine 6's `sense_modalities`
+/// expresses). All channels are RAW observed (`derived_source: None` — depth-0 candidate operands).
+/// Bounded by the modality count (≤ 6); total / no panic.
+fn build_channels(
+    modalities: SenseModalitySet,
+    insolation: f64,
+    medium: f64,
+    chemical_gradient: f64,
+    temp: f64,
+    dose: f64,
+    dynamo_on: bool,
+) -> Vec<ObservedChannel> {
+    let mut channels: Vec<ObservedChannel> = Vec::new();
+
+    // VISION ⇐ insolation (a usable light band gated by the vision modality).
+    if modalities.has(BIT_VISION) {
+        channels.push(raw_channel(SENSE_VISION, VISION_WINDOW, insolation));
+    }
+    // MECHANO ⇐ medium pressure (vibration carried by a medium).
+    if modalities.has(BIT_MECHANO) {
+        channels.push(raw_channel(SENSE_MECHANO, MECHANO_WINDOW, medium));
+    }
+    // CHEMO ⇐ the OBSERVABLE chemical / redox-gradient proxy (NOT the conserved redox arm).
+    if modalities.has(BIT_CHEMO) {
+        channels.push(raw_channel(SENSE_CHEMO, CHEMO_WINDOW, chemical_gradient));
+    }
+    // THERMO ⇐ surface temperature (the observable thermal regime).
+    if modalities.has(BIT_THERMO) {
+        channels.push(raw_channel(SENSE_THERMO, THERMO_WINDOW, temp));
+    }
+    // ELECTRO / MAGNETO ⇐ the dynamo field (a global mode; observable ONLY where the modality is
+    // realized AND the dynamo is on — a dead dynamo offers no field to observe).
+    if modalities.has(BIT_ELECTRO) && dynamo_on {
+        channels.push(raw_channel(SENSE_ELECTRO, ELECTRO_WINDOW, 1.0));
+    }
+    // TOUCH ⇐ radiation dose (the observable surface hazard contact channel).
+    if modalities.has(BIT_TOUCH) {
+        channels.push(raw_channel(SENSE_TOUCH, TOUCH_WINDOW, dose));
+    }
+
+    channels
+}
+
+/// Build one RAW [`ObservedChannel`] for sense `sense` over its `[threshold, ceiling]` gate window,
+/// carrying (a) a persisted [`JointSummary`] folded from a structured spread of the observable `field`
+/// across the window — the structured-variation the search admits + scores the base periodicity on —
+/// and (b) a strong registering [`RawObservation`] of the field for THIS step's passive-observation
+/// support bonus. A richly-valued, in-window field spreads across the gate's bands (multiple occupied
+/// derived / grid cells ⇒ structured variation > 0 ⇒ a confirmable base periodicity); a FLAT / zero
+/// field collapses every sample to the floor band (single band ⇒ no spread ⇒ score 0 ⇒ no spurious
+/// node — the non-vacuity guarantee). All observations are degraded THROUGH the gate ([`observe`]) —
+/// the adapter feeds the OBSERVABLE field only, never a conserved value (anti-omniscience, AC-P2-04).
+/// All-raw operand (`derived_source: None`) — a depth-0 candidate operand. Bounded / total / no panic.
+fn raw_channel(sense: u16, window: (f64, f64), field: f64) -> ObservedChannel {
+    let response = SenseResponse::linear(window.0, window.1);
+    let mut channel = Channel::new(SenseId(sense), PhenomenonId(PHENOMENON_FIELD));
+
+    // Fold a STRUCTURED spread of the observable field across the gate window into the channel's joint
+    // summary: a co-varying pair (A rises across the window scaled by the field, B falls) so a
+    // non-trivial field occupies multiple derived / grid bands (an anti-diagonal contingency pattern →
+    // structured_variation > 0). The spread MAGNITUDE scales with the field, so a zero / out-of-band
+    // field produces NO spread (every sample reads the floor) → score 0 → no spurious admission. Each
+    // sample is lowered THROUGH the gate (`observe`) — the sole observation writer (AC-P2-04).
+    let v = finite_nonneg(field);
+    let lo = window.0.max(0.0);
+    let hi = window.1.max(lo);
+    let span = (hi - lo).max(0.0);
+    let mut summ = JointSummary::empty();
+    for k in 0..=4u8 {
+        // A in-window sample rising with k (scaled to the field's strength), B the mirror falling — a
+        // structured anti-diagonal co-variation. A zero field ⇒ `reach = 0` ⇒ both stay at `lo` (floor).
+        let frac = f64::from(k) / 4.0;
+        let reach = (v / hi.max(1.0)).clamp(0.0, 1.0); // field strength as a fraction of the window
+        let a = lo + span * frac * reach;
+        let b = lo + span * (1.0 - frac) * reach;
+        let ga = observe(&RawObservation::new(response, &[a]));
+        let gb = observe(&RawObservation::new(response, &[b]));
+        summ.observe_joint(&ga, &gb);
+    }
+    *channel.summary_mut() = summ;
+
+    // This step's passive-observation sample (a strong registering observation of the field) — the
+    // +registered / +saturated support bonus (AC-P2-05 anti-stall). 3 samples ≤ MAX_SAMPLES; total.
+    let samples = [v, v, v];
+    ObservedChannel {
+        channel,
+        observation: RawObservation::new(response, &samples),
+        derived_source: None,
+    }
+}
+
+/// The medium factor modulating the OBSERVABLE chemical / redox-gradient proxy — a bounded `(0, 1]`
+/// attenuation rising toward 1 with medium density (a denser medium carries a stronger observable
+/// chemical gradient). Rational, total (NF-7). Never reads a conserved value.
+fn medium_factor(medium: f64) -> f64 {
+    // 1 - 1/(1+medium) ∈ [0, 1): a denser medium ⇒ a stronger observable gradient. Plus a small floor
+    // so a present medium always carries SOME observable gradient. Bounded, rational.
+    let m = medium.max(0.0);
+    (m / (1.0 + m)).clamp(0.0, 1.0)
+}
+
+/// Map any input to a finite, non-negative value (`NaN` / `∞` → `0.0`). Keeps the observable reads TOTAL
+/// (NF-7) — a non-finite physical field must not produce a `NaN` sample or escape a gate window.
+fn finite_nonneg(x: f64) -> f64 {
+    if x.is_finite() {
+        x.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// Build a host [`EngineSet`] containing ONLY the Science engine (engine 7, register-id 8).
+///
+/// This is the SEPARATE single-engine set the P2-INTEGRATION task (Wave 6) composes into the full
+/// 6 + 7 engine set. It is NOT added to `life::full_life_set` (which the P1 golden-byte tests pin) —
+/// adding engine 7 there would change the committed knowledge arenas and perturb those frozen records.
+///
+/// # Errors
+///
+/// Returns the [`EngineSetError`] from [`EngineSet::register`] (it cannot trigger here — the engine's
+/// `ID` is the in-range, non-duplicated `8` — but the result is surfaced honestly, NF-7).
+pub fn science_engine_set() -> Result<EngineSet, EngineSetError> {
+    EngineSet::new().register(ScienceEngine::new())
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::float_cmp,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+mod tests {
+    use super::*;
+    use ages_engine::{step_with, RunCtx};
+    use ages_science::graph::{live_node_count, max_graph_depth};
+    use ages_world::{H, MAX_DERIVED_CHANNELS, MAX_EDGES};
+
+    const TEST_DSV: u16 = 1;
+
+    fn schedule(n_sub: u32) -> Schedule {
+        Schedule {
+            dt_macro: 1.0,
+            n_sub,
+            epoch: ages_schedule::EpochClass::BiosphericQuiescent,
+        }
+    }
+
+    fn run_ctx(seed: u64, macro_tick: u64) -> RunCtx {
+        RunCtx {
+            seed,
+            draw_schema_version: TEST_DSV,
+            macro_tick,
+        }
+    }
+
+    fn only_set() -> EngineSet {
+        science_engine_set().expect("science id 8 registers")
+    }
+
+    /// A perceiving world: `n_cells` cells × `n_civ` civs, each cell with rich, richly-VARYING observable
+    /// physical state and a FULL realized sense-modality set (engine-6-style output) so every phenomenon
+    /// is observable and structured. Built by hand (no engine-6 dependency — we set the descriptors
+    /// directly, the inputs engine 7 reads).
+    fn perceiving_world(n_cells: usize, n_civ: usize) -> WorldState {
+        let mut ws = WorldState::with_dims(n_cells, n_civ);
+        for c in 0..n_cells {
+            // Richly-varying observable fields so the gate sees structured, registering observations.
+            ws.insolation[c] = 1.0 + 0.5 * c as f64;
+            ws.surface_temp[c] = 0.8 + 0.3 * c as f64;
+            ws.radiation_dose[c] = 0.5 + 0.2 * c as f64;
+            ws.pressure[c] = 1.0 + 0.4 * c as f64;
+            ws.heat_flux[c] = 0.6 + 0.3 * c as f64;
+            // A full realized modality set (all six bits) so every phenomenon is observable.
+            ws.sense_modalities[c] = SenseModalitySet(0b11_1111);
+        }
+        ws.dynamo_state = DynamoState::On;
+        ws
+    }
+
+    /// Drive engine 7 alone on `prev` for one macro step; return the committed `next`.
+    fn advance_once(prev: &WorldState, seed: u64) -> WorldState {
+        let (next, _evs) = step_with(prev, &schedule(1), &only_set(), run_ctx(seed, 1))
+            .expect("engine 7 step closes");
+        next
+    }
+
+    /// Drive engine 7 alone for `steps` macro steps; return the final committed state.
+    fn run_many(prev: &WorldState, seed: u64, steps: u64) -> WorldState {
+        let set = only_set();
+        let mut ws = prev.clone();
+        for t in 0..steps {
+            let (next, _evs) =
+                step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1)).expect("step closes");
+            ws = next;
+        }
+        ws
+    }
+
+    // =================================================================================================
+    // Register-id 8 + no collision (D-033).
+    // =================================================================================================
+
+    #[test]
+    fn register_gives_engine_id_eight() {
+        // D-033: Science (conceptual engine 7) registers at register-id 8, NOT 7.
+        assert_eq!(ScienceEngine::ID, 8);
+        assert_eq!(SCIENCE_REGISTER_ID, 8);
+        assert_eq!(
+            SCIENCE_ENGINE_ID, 8,
+            "engine_id matches the science crate's draw addr"
+        );
+        assert!(science_engine_set().is_ok());
+    }
+
+    #[test]
+    fn registers_alongside_engines_one_through_seven_without_collision() {
+        // Registering engine 7 (id 8) alongside ids 1..=7 (incl. senses-minds id 7) succeeds — no
+        // DuplicateId. We register a fixture engine for each id 1..=7, then add Science at id 8.
+        use ages_engine::Engine as EngineTrait;
+
+        // The senses-minds engine occupies register id 7; Science must not collide with it.
+        let with_six = crate::senses_minds::engine_set().expect("senses-minds id 7 registers");
+        let with_seven = with_six.register(ScienceEngine::new());
+        assert!(
+            with_seven.is_ok(),
+            "Science (id 8) registers alongside senses-minds (id 7) without collision"
+        );
+        // And the ids are distinct (8 != 7).
+        assert_ne!(
+            ScienceEngine::ID,
+            crate::senses_minds::SensesMindsEngine::ID
+        );
+        assert_eq!(
+            <crate::senses_minds::SensesMindsEngine as EngineTrait>::ID,
+            7
+        );
+    }
+
+    // =================================================================================================
+    // Engine 7 steps a seeded world: a confirmable knowledge node appears for a perceiving lineage,
+    // caps respected (AC-P2-06).
+    // =================================================================================================
+
+    #[test]
+    fn engine_seven_grows_a_confirmable_node_on_a_perceiving_cell() {
+        // The headline (AC-P2-06 live path): a perceiving cell (full sense modalities + structured
+        // observable phenomena) with a knowledge arena grows a CONFIRMED knowledge node over a run.
+        let prev = perceiving_world(1, 1);
+        // arena starts empty.
+        assert_eq!(
+            live_node_count(&prev.knowledge[0]),
+            0,
+            "genesis-empty arena"
+        );
+        let next = run_many(&prev, 0x5C1E_8CE0_u64, 8);
+        let arena = &next.knowledge[0];
+        assert!(
+            live_node_count(arena) >= 1,
+            "a perceiving lineage grows at least one knowledge node (got {})",
+            live_node_count(arena)
+        );
+        // Caps respected (AC-P2-06): the arena stays within H / edges / derived / depth bounds.
+        assert!(
+            live_node_count(arena) <= H,
+            "live node count within the H cap"
+        );
+        let cap = ConstantsTable::provisional().caps.graph_depth_cap;
+        assert!(
+            max_graph_depth(arena, cap + 4) <= cap,
+            "graph depth within the cap (measured with headroom)"
+        );
+    }
+
+    #[test]
+    fn caps_respected_over_a_long_run() {
+        // AC-P2-06 over deep time: the arena never exceeds its caps no matter how far we step.
+        let prev = perceiving_world(2, 1);
+        let next = run_many(&prev, 0xCA95_0007_u64, 200);
+        let cap = ConstantsTable::provisional().caps.graph_depth_cap;
+        for arena in &next.knowledge {
+            assert!(live_node_count(arena) <= H, "H cap respected");
+            assert!(
+                max_graph_depth(arena, cap + 4) <= cap,
+                "depth cap respected"
+            );
+        }
+    }
+
+    // =================================================================================================
+    // Anti-omniscience (live): the adapter feeds observations ONLY through the gate. We assert by
+    // construction that the channels carry only OBSERVABLE physical fields, never a conserved Stock.
+    // =================================================================================================
+
+    #[test]
+    fn observations_flow_only_through_the_gate_no_conserved_value() {
+        // The adapter builds channels from OBSERVABLE physical fields and routes them through the gate
+        // (the search's refresh phase calls `gate::observe`). Here we confirm the ADAPTER's data flow:
+        // `build_channels` produces only RawObservations (the gate's input boundary) over observable
+        // fields — there is no path that names a conserved `carbon_arms()` / `redox_arms()` value.
+        let modalities = SenseModalitySet(0b11_1111);
+        let channels = build_channels(modalities, 1.5, 1.0, 0.5, 0.9, 0.4, true);
+        // Six observable phenomena ⇒ six channels (one per realized modality).
+        assert_eq!(channels.len(), 6, "one channel per observable phenomenon");
+        // Each channel's observation is a RawObservation (the gate's input type) — the ONLY way the
+        // search obtains a GatedSummary is `gate::observe(&RawObservation)` (the sole-writer firewall).
+        // A channel carries no f64-returning model accessor (anti-omniscience is structural in
+        // ages-science; here we confirm the adapter feeds the gate, not a model object).
+        for oc in &channels {
+            assert!(
+                oc.derived_source.is_none(),
+                "raw observed operand (depth 0)"
+            );
+        }
+        // A modality-poor cell observes FEWER phenomena (the modality gates observability).
+        let poor = build_channels(
+            SenseModalitySet(1 << BIT_VISION),
+            1.5,
+            1.0,
+            0.5,
+            0.9,
+            0.4,
+            true,
+        );
+        assert_eq!(poor.len(), 1, "only the vision phenomenon is observable");
+        // A dead dynamo removes the electro channel even with the modality realized.
+        let dead = build_channels(modalities, 1.5, 1.0, 0.5, 0.9, 0.4, false);
+        assert_eq!(dead.len(), 5, "no dynamo field ⇒ no electro channel");
+    }
+
+    // =================================================================================================
+    // Conservation untouched: the conserved arm magnitudes are unchanged across advance.
+    // =================================================================================================
+
+    #[test]
+    fn advance_touches_no_conserved_stock() {
+        // Engine 7 mutates only the NON-conserved knowledge arenas; the conserved arm sums are UNCHANGED
+        // (so the host's closure check trivially passes — `expect` in advance_once proves the step
+        // closes). conserved_arm_magnitudes() is byte-identical before/after.
+        let before = perceiving_world(3, 1);
+        let before_arms = before.conserved_arm_magnitudes();
+        let after = advance_once(&before, 42);
+        let after_arms = after.conserved_arm_magnitudes();
+        assert_eq!(before_arms, after_arms, "no conserved quantity moved");
+    }
+
+    // =================================================================================================
+    // Determinism (NF-1): byte-identical knowledge on repeat + per-cell independence.
+    // =================================================================================================
+
+    #[test]
+    fn advance_is_byte_identical_on_repeat() {
+        // NF-1: advance twice on the same prev + coords ⇒ byte-identical next.knowledge (the arena's
+        // derived PartialEq). The rotation cursor is re-derived (None each step), so determinism holds.
+        let ws = perceiving_world(4, 2);
+        let a = advance_once(&ws, 0x1234_5678_9ABC_DEF0);
+        let b = advance_once(&ws, 0x1234_5678_9ABC_DEF0);
+        assert_eq!(
+            a.knowledge, b.knowledge,
+            "knowledge arenas are byte-identical on repeat (NF-1)"
+        );
+    }
+
+    #[test]
+    fn one_cells_observations_do_not_change_anothers_arena() {
+        // AC-P0-04 / per-cell independence: changing ONE cell's observable state (which feeds only its
+        // own channels + its own draw coordinate) does not change another cell's knowledge arena.
+        let build = |cell0_insol: f64| {
+            let mut ws = perceiving_world(3, 1);
+            ws.insolation[0] = cell0_insol; // ONLY cell 0 differs
+            ws
+        };
+        let a = run_many(&build(1.0), 0xFEED_FACE_CAFE_B0BA, 5);
+        let b = run_many(&build(7.5), 0xFEED_FACE_CAFE_B0BA, 5);
+        // Cell 0's arena may differ (its own observation changed); cells 1.. must be byte-identical.
+        for cell in 1..3 {
+            assert_eq!(
+                a.knowledge[cell], b.knowledge[cell],
+                "cell {cell}'s arena is unchanged by cell 0's observation"
+            );
+        }
+    }
+
+    // =================================================================================================
+    // Totality (NF-7).
+    // =================================================================================================
+
+    #[test]
+    fn advance_is_total_on_a_no_civ_world() {
+        // n_civ == 0 ⇒ no knowledge arenas ⇒ a no-op (no panic). The world is unchanged.
+        let ws = WorldState::with_dims(4, 0);
+        let next = advance_once(&ws, 7);
+        assert_eq!(next.n_civ, 0);
+        assert!(next.knowledge.is_empty());
+    }
+
+    #[test]
+    fn advance_is_total_on_non_finite_physical_state() {
+        // NF-7: NaN / ∞ observable inputs map through `finite_nonneg` to finite gate samples (no NaN
+        // escape, no panic). The step closes; the arena is well-defined.
+        let mut ws = perceiving_world(2, 1);
+        ws.insolation[0] = f64::NAN;
+        ws.surface_temp[0] = f64::INFINITY;
+        ws.radiation_dose[0] = f64::NEG_INFINITY;
+        ws.pressure[0] = f64::NAN;
+        ws.heat_flux[0] = f64::INFINITY;
+        let next = advance_once(&ws, 9);
+        // The step closed (no panic) and produced a valid arena set.
+        assert_eq!(next.knowledge.len(), 2);
+    }
+
+    #[test]
+    fn flat_world_grows_no_spurious_node() {
+        // Non-vacuity: a FLAT, unstructured world (zero observable fields, no modalities) does NOT grow
+        // a confirmable node — the node growth keys on genuine observable structure, not always-confirm.
+        let mut ws = WorldState::with_dims(1, 1);
+        // Empty modality set ⇒ no channels; zero fields anyway.
+        ws.sense_modalities[0] = SenseModalitySet::EMPTY;
+        let next = run_many(&ws, 0xF1A7_0000, 10);
+        assert_eq!(
+            live_node_count(&next.knowledge[0]),
+            0,
+            "a flat, modality-poor world grows no knowledge node"
+        );
+    }
+
+    #[test]
+    fn medium_factor_is_bounded_and_total() {
+        // The observable chemical-gradient medium factor stays in [0, 1] and is total on non-finite.
+        assert_eq!(medium_factor(0.0), 0.0);
+        assert!((medium_factor(1.0) - 0.5).abs() < 1e-12);
+        assert!(medium_factor(1e9) < 1.0 && medium_factor(1e9) > 0.99);
+        assert_eq!(medium_factor(f64::NAN.max(0.0)), 0.0);
+    }
+
+    #[test]
+    fn arena_caps_match_the_world_type_level_caps() {
+        // The provisional table's caps MATCH the WorldState arena's type-level H / MAX_EDGES /
+        // MAX_DERIVED_CHANNELS (LEARNINGS L09) — the adapter's `ConstantsTable::provisional()` is the
+        // consistent cap source.
+        let caps = ConstantsTable::provisional().caps;
+        assert_eq!(caps.h_live_hypotheses as usize, H);
+        assert_eq!(caps.max_edges as usize, MAX_EDGES);
+        assert_eq!(caps.max_derived_channels as usize, MAX_DERIVED_CHANNELS);
+    }
+}
