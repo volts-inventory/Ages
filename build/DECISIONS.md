@@ -535,3 +535,13 @@ register `const ID = 8`** (NOT 7 — the planner's task brief used the conceptua
 (determinism), so the canonical assignment must be stable now. Update the P2-ENGINE7-ADAPTER brief to `const ID = 8`.
 Conceptual→register map going forward: Belief 8→9, Civ 9→10, Tech 10→11, Knowledge 11→12, Record 12→13 (within the
 u8 budget; the "1..=12" in docs is conceptual). Record/Edge numbering finalized when those engines land.
+
+## D-034 — PAUSE at the P2→P3 (M4→M5) boundary (user directive, 2026-06-05)
+**R (user-directed):** Run the remaining M4 (P2) work to completion — finish P2-SEARCH + P2-ORACLE-HARNESS +
+P2-ENGINE7-ADAPTER + P2-INTEGRATION + the M4 milestone-completion gates (mutation/coverage, runtime smoke, CODEMAP,
+LEARNINGS dedup, fresh-eyes audit) — then per the D-025 cadence open the M4 PR (head
+claude/autonomous-delivery-orchestrator-U40UT → base main) and MERGE it. **Then PAUSE**: do NOT auto-start M5 (P3 —
+Belief/Civilizations/Technology/Knowledge). The user is switching to a NEW SESSION; report the P2 EXIT summary and
+stop, awaiting a new go-ahead before opening P3. (Overrides the D-025 "run-to-completion, no mid-build pauses" standing
+directive AT the P2→P3 boundary; P3+ resumes only on a new go-ahead in the next session.) A resuming session: STARTUP,
+reconcile, and if M4 is merged + this pause is unlifted, HALT at the P3 boundary and await instruction.
