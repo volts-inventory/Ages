@@ -1059,3 +1059,28 @@ Integrated gates (orchestrator-verified): build/clippy --all-targets -D warnings
   Re-verified: build/clippy/fmt green, ages-science 92 / workspace 755 / 0 fail.
 - **Wave 3 P2-SEARCH: CLEAN ROUND — accepted.** The borderline-fatal generate-and-select search is built + validated
   in isolation; the oracle harness (Wave 4) re-proves the AC-P2 family end-to-end next.
+
+## M4 / Wave 4 — P2-ORACLE-HARNESS + the D-035 P2-SEARCH depth fix (fresh critic found a MAJOR; fixer + round-2 critic)
+Harness gates: build/clippy --all-targets -D warnings/fmt · 15 oracle tests · workspace 770 · standalone (no engine dep).
+- **Harness critic — SEVERITY VERDICT: MAJOR P2-SEARCH defect (confirmed).** The greedy step/commit_best NEVER commits a
+  depth>0 form: (a) re-commits already-confirmed hypotheses (no dedupe/progress) → pinned at depth-0; (b) the co-periodic
+  is a strictly-worse −1 copy of the base. So AC-P2-01 "compose a wave" + AC-P2-09 "chain assembles" were demonstrated
+  only via hand-built GRAPH OPS, not the real search. Harness otherwise CLEAN (genuine non-vacuity, honest planted laws,
+  determinism, isolation); findings H1 (END-TO-END framing overstated for AC-P2-01/09 — disclosure), H2 (AC-P2-02 tests
+  the JointSummary substrate — a faithful reading of the literal AC text "the joint summary recovers…", with genuine
+  marginal-identical-control non-vacuity; disclosed), H3/H4 (MINOR, acceptable per the AC-P2-11/12 contracts).
+  → D-035: re-open P2-SEARCH, fix the search, re-drive the harness end-to-end.
+- **D-035 fixer (search.rs + additive channel.rs + oracle.rs re-drive):** (a) `is_already_confirmed` excludes confirmed
+  content keys from the frontier → search ADVANCES; (b) `score_coperiodic` = `JointSummary::phase_lock_support()` (NEW
+  additive method: post-gate contingency-grid diagonal concentration — in-phase/anti-phase lock, anti-omniscient) so a
+  genuine wave clears base−occam on real joint merit; structural fix (base over RAW only, co-periodic over DERIVED only;
+  (1,1)/(2,2) conflation fixed). New step-driven end-to-end chain-assembly test + non-vacuity (no spurious wave without
+  a joint lock). AC-P2-01/09 re-driven via step; AC-P2-10 strengthened.
+- **Round-2 fresh critic — VERDICT: CLEAN.** Progress fix deterministic; joint scoring genuine + anti-omniscient
+  (post-gate grid only) + non-vacuous (phase-lock commits, flat doesn't, distinct from base); structural split correct;
+  chain assembly REAL via step (graph-ops vacuity trap retired); no regression (depth-cap/anti-stall/wrong-under-sparse/
+  tie-break/flat-cost all pass); honest provisional scope. Gates: ages-science 92+2+5, workspace 772/0, coverage
+  search 97.88/channel 98.45.
+- **Wave 4 (P2-ORACLE-HARNESS + the D-035 P2-SEARCH re-fix): CLEAN ROUND — both accepted.** The borderline-fatal
+  depth defect, caught by the isolation-first oracle BEFORE live wiring, is fixed: the science engine composes a
+  meaningful layered hypothesis end-to-end.
