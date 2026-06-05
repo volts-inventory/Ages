@@ -1164,7 +1164,7 @@
         "AC-P2-04"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P2-ENGINE6",
@@ -1212,7 +1212,7 @@
         "AC-P2-09"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P2-SEARCH",
@@ -1240,7 +1240,7 @@
         "AC-P2-08"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P2-ORACLE-HARNESS",

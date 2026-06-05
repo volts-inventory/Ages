@@ -1,0 +1,11 @@
+error[E0599]: no function or associated item named `new` found for struct `GatedSummary` in the current scope
+ --> tests/ui/gated_summary_no_new_ctor.rs:5:54
+  |
+5 |     let _summary = ages_science::gate::GatedSummary::new(5.0); // ERROR: no associated fn `new` on GatedSummary
+  |                                                      ^^^ function or associated item not found in `GatedSummary`
+  |
+help: there is a method `ne` with a similar name
+  |
+5 -     let _summary = ages_science::gate::GatedSummary::new(5.0); // ERROR: no associated fn `new` on GatedSummary
+5 +     let _summary = ages_science::gate::GatedSummary::ne(5.0); // ERROR: no associated fn `new` on GatedSummary
+  |

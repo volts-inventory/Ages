@@ -180,6 +180,7 @@ dependencies = [
  "ages-constants",
  "ages-numerics",
  "ages-world",
+ "trybuild",
 ]
 
 [[package]]

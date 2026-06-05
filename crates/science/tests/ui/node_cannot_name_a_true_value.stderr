@@ -1,0 +1,7 @@
+error[E0559]: variant `Node::Live` has no field named `true_value`
+  --> tests/ui/node_cannot_name_a_true_value.rs:13:9
+   |
+13 |         true_value: 5.0_f64, // ERROR: Node::Live has no field `true_value` (no true-value slot exists)
+   |         ^^^^^^^^^^ `Node::Live` does not have this field
+   |
+   = note: all struct fields are already assigned
