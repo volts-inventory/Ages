@@ -495,6 +495,12 @@ struct SolveCtx<'a> {
 type TableKey = Vec<(String, u64)>;
 
 impl<'a> SolveCtx<'a> {
+    // `base` is MOVED into `self.base` (consumed, not merely read), so passing it by value is correct
+    // here — it is stored, not copied per call. The M5/P3 constants append (D-039) grew `ConstantsTable`
+    // past clippy's 256-byte `large_types_passed_by_value` pedantic threshold (now 264 B); taking it by
+    // `&` would force an extra clone at the single call site for no benefit. Scoped allow (behavior
+    // byte-identical — accepted determinism-sensitive code, LEARNINGS §I).
+    #[allow(clippy::large_types_passed_by_value)]
     fn new(ledger: &'a Ledger, initial: &'a WorldState, seed: u64, base: ConstantsTable) -> Self {
         Self {
             ledger,

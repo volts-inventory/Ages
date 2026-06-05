@@ -16,15 +16,19 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
+mod belief;
+mod civilizations;
 mod climate;
 mod geology_deep;
 mod geology_surface;
 mod interior;
+mod knowledge;
 mod life;
 mod placeholder;
 mod science;
 mod senses_minds;
 mod star;
+mod technology;
 
 pub use climate::{engine_set as climate_engine_set, star_interior_climate_set, ClimateEngine};
 pub use geology_deep::{
@@ -39,3 +43,9 @@ pub use placeholder::{engine_set, PlaceholderEngine};
 pub use science::{science_engine_set, ScienceEngine};
 pub use senses_minds::{engine_set as senses_minds_engine_set, SensesMindsEngine};
 pub use star::{engine_set as star_engine_set, StarEngine};
+
+// M5/P3 (D-039, P3-SCHEMA): the four P3 social-layer engine modules are PRE-DECLARED above as doc-only
+// compiling stubs (`belief` / `civilizations` / `technology` / `knowledge`) so each Wave-2 engine task
+// edits ONLY its own file (LEARNINGS §D). They export NO public surface yet — each Wave-2 task adds its
+// own `pub use <module>::{engine_set..., <Engine>};` line here when it implements the engine (rustfmt
+// owns the alphabetical order — do NOT hand-order).
