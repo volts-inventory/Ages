@@ -1,8 +1,14 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-- **Milestone:** **M3 = P1.5 feasibility track — COMPLETE & VERIFIED (independent audit GO, D-030).**
-  M0 done · M1 (P0) merged PR #4 · M2 (P1) merged PR #5 · **M3 (P1.5) DONE 6/6, audit GO — PR+merge now.**
-  D-023 pause LIFTED by user go-ahead (D-025); run-to-completion, per-milestone PR+merge cadence.
+- **Milestone:** **M4 = P2 (Senses/Minds + Science) — OPENING (planning).** M0 done · M1 (P0) merged PR #4 ·
+  M2 (P1) merged PR #5 · **M3 (P1.5) merged PR #6 (merge commit ebdb46e), audit GO.** D-025 cadence:
+  run-to-completion, per-milestone PR+merge.
+- **Phase model:** P0 (M1 ✓) → P1 (M2 ✓) → P1.5 (M3 ✓ merged) → **P2 minds+science (M4 ← HERE)** →
+  P3 social (M5) → P4 tellings (M6) → P5 calibration (M7, carries deferred F-M3-1/2 band tightenings).
+- **M4 scope (P2):** engines 6 (Senses/Minds) + 7 (Science) prototyped; the known-law ORACLE harness;
+  the lossy OBSERVATION GATE (sole writer of observations — anti-omniscience); the fixed-capacity
+  KNOWLEDGE GRAPH (bounded caps, dependency-protected eviction). AC-P2-01..12. Currently `M4-PLACEHOLDER`
+  (deferred) — to be DECOMPOSED into a real dependency-ordered task graph by a fresh Planner.
 - **M3 EXIT (all met):** build · clippy -D warnings · fmt · cargo deny · FULL workspace `cargo test`
   **621/0** · coverage ≥90% (feasibility ledger/driver/solver/stubs 96-99%) · mutation **85.99%**
   caught-on-viable on solver+ledger decision logic (≥80%, independently re-run) · runtime smoke
