@@ -1619,7 +1619,7 @@
         "AC-P3-03"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P3-KNOWLEDGE",
