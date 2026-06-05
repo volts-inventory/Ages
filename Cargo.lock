@@ -144,7 +144,8 @@ dependencies = [
 name = "ages-harness-oracle"
 version = "0.0.0"
 dependencies = [
- "ages-engine",
+ "ages-constants",
+ "ages-science",
  "ages-world",
 ]
 

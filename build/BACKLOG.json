@@ -1240,7 +1240,7 @@
         "AC-P2-08"
       ],
       "retries_remaining": 3,
-      "status": "done"
+      "status": "in_progress"
     },
     {
       "id": "P2-ORACLE-HARNESS",
