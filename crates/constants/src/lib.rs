@@ -73,6 +73,32 @@ pub struct GrowthCaps {
     pub figure_cap: u32,
     /// `N_BINS` — fixed trait-frequency bin count over the versioned basis (`[f64; N_BINS]`).
     pub n_bins: u32,
+
+    // --- Science-search caps (M4/P2, DECISIONS D-031). Type-level array bounds for the bounded
+    //     generate-and-select science search so combinatorial blowup is UNCOMPILABLE (NF-3). These
+    //     APPEND to `GrowthCaps` AFTER `n_bins` (existing fields are NOT reordered — the canonical
+    //     serialization is FROZEN field-order). PROVISIONAL values (D-006): small, defensible
+    //     pre-calibration bounds, frozen at P5. ---
+    /// `MAX_CHANNELS` — cap on the number of distinct derived/relation channels the science search
+    /// publishes and tracks per knowledge arena (a `[_; MAX_CHANNELS]` array bound, never a
+    /// counter). PROVISIONAL (D-006): a small bound — a handful of live measurement channels per
+    /// civ suffices to exercise the search; raised at P5 if calibration demands.
+    pub max_channels: u32,
+    /// `ARITY_CAP` — cap on a relation node's arity (the number of phenomenon operands a single
+    /// relation may bind). Bounds the relation-grammar fan-out at the type level. PROVISIONAL
+    /// (D-006): small — most physical relations are unary/binary/ternary; a tight cap keeps the
+    /// grammar's candidate space finite and small.
+    pub arity_cap: u32,
+    /// `CANDIDATES_PER_STEP` — cap on the number of candidate hypotheses the bounded
+    /// generate-and-select search materializes in ONE search step (a `[_; CANDIDATES_PER_STEP]`
+    /// working-set bound). Caps the per-step combinatorial breadth (NF-3). PROVISIONAL (D-006):
+    /// a small working set; raised at P5 calibration.
+    pub candidates_per_step: u32,
+    /// `GRAPH_DEPTH_CAP` — cap on the dependency-graph depth (longest chain / antichain layering)
+    /// the knowledge graph admits. Bounds the recursive graph traversal depth at the type level
+    /// (NF-3 — an unbounded-depth graph walk is uncompilable). PROVISIONAL (D-006): a small
+    /// pre-calibration depth ceiling, frozen at P5.
+    pub graph_depth_cap: u32,
 }
 
 /// THE single versioned constants table (DECISIONS D-007). All run-determining numeric
@@ -124,7 +150,15 @@ impl ConstantsTable {
     /// reordering/adding/removing a field, AND a change to `N_EPOCHS` or `N_GATE_BANDS`, which
     /// silently alters `canonical_bytes` length/offsets with no compiler signal (the length-assert
     /// test recomputes from the same consts, so it would still pass while old fingerprints diverge).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 1;
+    ///
+    /// Bumped 1 → 2 at M4/P2 (DECISIONS D-031, P2-SCHEMA): the four science-search caps
+    /// (`max_channels`, `arity_cap`, `candidates_per_step`, `graph_depth_cap`) were APPENDED to
+    /// `GrowthCaps`, extending `canonical_bytes` by 16 bytes (4 × u32) and moving the
+    /// `constants_content_fp`. This is the EXPECTED, correct constants-content schema bump — it
+    /// perturbs the reproduce identity (constants axis), NOT the draw-schema or feed/render axis
+    /// (the split version gate, NF-6 / §I). The constants fingerprint MUST move; the draw-schema
+    /// and feed-schema versions are untouched.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 2;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -173,6 +207,11 @@ impl ConstantsTable {
                 max_derived_channels: 128,
                 figure_cap: 512,
                 n_bins: 32,
+                // Science-search caps (M4/P2, D-031). PROVISIONAL (D-006) small bounds.
+                max_channels: 64,
+                arity_cap: 4,
+                candidates_per_step: 32,
+                graph_depth_cap: 16,
             },
         }
     }
@@ -225,6 +264,13 @@ impl ConstantsTable {
         out.extend_from_slice(&self.caps.max_derived_channels.to_be_bytes());
         out.extend_from_slice(&self.caps.figure_cap.to_be_bytes());
         out.extend_from_slice(&self.caps.n_bins.to_be_bytes());
+        // Science-search caps (M4/P2, D-031) — APPENDED after `n_bins`, big-endian, in this fixed
+        // field order. Existing fields above are NOT reordered (the serialization is FROZEN); this
+        // append is the constants-content schema bump (CURRENT_SCHEMA_VERSION 1 → 2).
+        out.extend_from_slice(&self.caps.max_channels.to_be_bytes());
+        out.extend_from_slice(&self.caps.arity_cap.to_be_bytes());
+        out.extend_from_slice(&self.caps.candidates_per_step.to_be_bytes());
+        out.extend_from_slice(&self.caps.graph_depth_cap.to_be_bytes());
 
         out
     }
@@ -330,6 +376,32 @@ mod tests {
     }
 
     #[test]
+    fn fingerprint_changes_when_a_science_search_cap_changes() {
+        // M4/P2 (D-031): each appended science-search cap perturbs the fingerprint independently,
+        // proving it is serialized as its own field in the canonical bytes.
+        let base = ConstantsTable::provisional();
+        for mutate in [
+            |c: &mut ConstantsTable| c.caps.max_channels += 1,
+            |c: &mut ConstantsTable| c.caps.arity_cap += 1,
+            |c: &mut ConstantsTable| c.caps.candidates_per_step += 1,
+            |c: &mut ConstantsTable| c.caps.graph_depth_cap += 1,
+        ] {
+            let mut changed = base;
+            mutate(&mut changed);
+            assert_ne!(
+                base.constants_content_fingerprint(),
+                changed.constants_content_fingerprint()
+            );
+        }
+    }
+
+    #[test]
+    fn schema_version_is_v2_at_m4() {
+        // The constants-content schema is at v2 after the M4/P2 science-search cap append (D-031).
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 2);
+    }
+
+    #[test]
     fn fingerprint_changes_when_a_nested_band_value_changes() {
         let base = ConstantsTable::provisional();
         let mut changed = base;
@@ -396,7 +468,13 @@ mod tests {
         //   N_EPOCHS * u32 (n_sub)                                      = 20
         //   N_GATE_BANDS * u64 (hysteresis_widths)                     = 32
         //   2 * u32 (partition_count, n_cells_default)                 =  8
-        //   7 * u32 (caps)                                             = 28
+        //   11 * u32 (caps: 7 original + 4 science-search caps, M4/P2) = 44
+        //
+        // Total was 222 bytes at constants schema v1 (LEARNINGS §G). The M4/P2 append of the four
+        // science-search caps (max_channels, arity_cap, candidates_per_step, graph_depth_cap =
+        // 4 × u32 = 16 bytes) makes it 238 bytes at schema v2 (DECISIONS D-031). This length-assert
+        // and the round-trip decoder move TOGETHER with the serialization and the schema-version
+        // bump in ONE coherent edit (the atomic byte-layout change).
         let expected = 6
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -405,7 +483,11 @@ mod tests {
             + N_EPOCHS * 4
             + N_GATE_BANDS * 8
             + 8
-            + 7 * 4;
+            + 11 * 4;
+        assert_eq!(
+            expected, 238,
+            "constants schema v2 canonical length (M4/P2, D-031)"
+        );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
             expected
@@ -504,6 +586,11 @@ mod tests {
             max_derived_channels: take_u32(bytes, &mut at),
             figure_cap: take_u32(bytes, &mut at),
             n_bins: take_u32(bytes, &mut at),
+            // Science-search caps (M4/P2, D-031) — mirror the canonical_bytes append order.
+            max_channels: take_u32(bytes, &mut at),
+            arity_cap: take_u32(bytes, &mut at),
+            candidates_per_step: take_u32(bytes, &mut at),
+            graph_depth_cap: take_u32(bytes, &mut at),
         };
 
         assert_eq!(

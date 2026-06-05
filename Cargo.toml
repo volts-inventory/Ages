@@ -19,6 +19,7 @@ members = [
     "crates/edge",
     "crates/cli",
     "crates/feasibility",
+    "crates/science",
     "harness/determinism",
     "harness/conservation",
     "harness/multirate",

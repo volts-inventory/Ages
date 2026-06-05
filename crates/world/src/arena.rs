@@ -215,38 +215,214 @@ impl<const H: usize, const E: usize, const D: usize> KnowledgeArena<H, E, D> {
     }
 }
 
-/// PROVISIONAL P0 placeholder for a knowledge-graph hypothesis node (grows in P2, Science engine).
+// =====================================================================================================
+// Science knowledge-graph payloads (M4/P2, DECISIONS D-031).
+//
+// ANTI-OMNISCIENCE FIREWALL (AC-P2-04, STRUCTURAL — the §F AC-P0-06 pattern applied to the science
+// model). NO field on `Node` / `Edge` / `DerivedChannel` may name or hold a true reservoir / `Stock`
+// quantity — only gated, QUALITATIVE descriptors (small enums / bytes) and integer ids. A model
+// object records what the observation gate has CONFIRMED about a relation (its qualitative band /
+// sign, its confirmed/overturned status), NEVER the underlying true continuous value of any
+// `WorldState` reservoir. This is enforced structurally: the payload types below make a true-value
+// slot SIMPLY NOT EXIST — there is no `f64`, no `Stock`, no quantity field anywhere in this section.
+// The P2-GATE task proves this with a compile-fail fixture (a model object naming a `Stock` will not
+// compile because no such field exists). See the `no_true_value_slot_on_model_objects` test below.
+// =====================================================================================================
+
+/// A small-integer **sense / modality id** — which realized sensory channel a phenomenon was observed
+/// through (vision / vibration / chemical-gradient / …). A content-key component, NOT a measurement;
+/// the concrete basis is the versioned science grammar (P2-GRAMMAR fills it). Integer id only.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct SenseId(pub u16);
+
+/// A small-integer **phenomenon id** — which observed phenomenon (a qualitative kind, e.g. "this
+/// quantity rises when that one does"), NOT the phenomenon's true value. A content-key component;
+/// the basis is the versioned grammar (P2-GRAMMAR). Integer id only.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct PhenomenonId(pub u16);
+
+/// The **relation type** a hypothesis node asserts between phenomena — a small CLOSED enum (the
+/// qualitative relation grammar, P2-GRAMMAR), NEVER a fitted coefficient. The third component of the
+/// canonical content-key tuple. PROVISIONAL variant set (frozen at P2-GRAMMAR); kept as gated
+/// qualitative kinds so no continuous coefficient is ever stored.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum RelationType {
+    /// No asserted relation (the default for an unfitted/placeholder content-key).
+    #[default]
+    None,
+    /// A monotone-increasing co-variation ("rises with").
+    MonotoneIncreasing,
+    /// A monotone-decreasing co-variation ("falls with").
+    MonotoneDecreasing,
+    /// A threshold / regime relation (a qualitative tipping above/below a band).
+    Threshold,
+    /// A conserved / balance relation (a qualitative "these trade off").
+    Conservation,
+    /// A periodic / cyclic relation.
+    Periodic,
+}
+
+/// A **qualitative fitted band** — a coarse, gated bucket the observation gate assigns to a relation's
+/// strength, NOT a numeric magnitude. Small enum (a few buckets), never an `f64`. This is the
+/// anti-omniscience descriptor: the model knows the relation sits in (say) the "strong" qualitative
+/// band, never the true continuous coefficient. PROVISIONAL bucketing (frozen at P2-GATE).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum QualBand {
+    /// No band assigned yet (un-gated / placeholder).
+    #[default]
+    Unknown,
+    /// A negligible / near-absent qualitative strength.
+    Negligible,
+    /// A weak qualitative strength.
+    Weak,
+    /// A moderate qualitative strength.
+    Moderate,
+    /// A strong qualitative strength.
+    Strong,
+}
+
+/// The **qualitative sign** the gate fitted for a relation — a closed three-state enum, never a
+/// signed coefficient. Anti-omniscience: a sign is a gated descriptor, not a true value.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum QualSign {
+    /// No sign assigned yet.
+    #[default]
+    Unknown,
+    /// A positive (same-direction) qualitative co-variation.
+    Positive,
+    /// A negative (opposite-direction) qualitative co-variation.
+    Negative,
+}
+
+/// The **confirmation lifecycle state** of a hypothesis node — gated by the observation gate. A node
+/// is confirmed when the gate accumulates enough qualitative corroboration, and overturned when
+/// contradicted. A closed enum, never a numeric confidence reservoir.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum ConfirmationState {
+    /// Provisionally proposed, not yet gate-confirmed.
+    #[default]
+    Proposed,
+    /// Gate-confirmed (enough qualitative corroboration).
+    Confirmed,
+    /// Overturned (contradicted by later gated observation).
+    Overturned,
+}
+
+/// A **collapse-relevant qualitative tag** — a coarse small-enum descriptor (low / medium / high) of
+/// a relation's social-robustness dimension, used by the civilizational-collapse logic (P3). NOT a
+/// continuous quantity: it is a gated qualitative bucket, never a reservoir value (anti-omniscience).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum CollapseTag {
+    /// No tag assigned yet.
+    #[default]
+    Unknown,
+    /// Low along this dimension.
+    Low,
+    /// Medium along this dimension.
+    Medium,
+    /// High along this dimension.
+    High,
+}
+
+/// The canonical **content-key tuple** of a hypothesis node: `(sense, phenomenon, relation-type)` —
+/// small integer ids + a closed relation-type enum (D-031). This is the node's identity for the
+/// content-key TOTAL ORDER the science search uses (NF-1 / AC-P2-08 determinism: ordering is by
+/// content key, never by array index). It names KINDS, never true values — anti-omniscience.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct ContentKey {
+    /// The sense / modality the phenomenon was observed through (integer id).
+    pub sense: SenseId,
+    /// The observed phenomenon (integer id).
+    pub phenomenon: PhenomenonId,
+    /// The relation type asserted between phenomena (closed grammar enum).
+    pub relation: RelationType,
+}
+
+/// A knowledge-graph **hypothesis node** (M4/P2, Science engine — DECISIONS D-031).
 ///
 /// `Empty` models an unoccupied slot — occupancy is the slot's own state, NOT a length counter, so
 /// the node count is capped by the array bound `H` (§6).
+///
+/// A `Live` node carries the canonical content-key tuple, the gate-fitted QUALITATIVE band + sign
+/// (small enums, NEVER numbers), its confirmation lifecycle, and the two collapse-relevant qualitative
+/// tags. **Anti-omniscience (AC-P2-04, structural):** every field is an integer id or a closed enum —
+/// there is NO `f64` / `Stock` / true-reservoir slot, so a node CANNOT name an omniscient true value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Node {
     /// Unoccupied slot.
     #[default]
     Empty,
-    /// A live hypothesis node. PROVISIONAL payload: a content-key placeholder.
+    /// A live hypothesis node — a gated qualitative model of a relation.
     Live {
-        /// Canonical content-key placeholder (P2 fills the real `(sense, phenomenon, relation)`).
-        content_key: u32,
+        /// The canonical content-key tuple `(sense, phenomenon, relation-type)` — the node identity
+        /// for the content-key total order (integer ids + closed enum, never a true value).
+        content_key: ContentKey,
+        /// The gate-fitted QUALITATIVE strength band (a coarse bucket, NOT a coefficient).
+        band: QualBand,
+        /// The gate-fitted QUALITATIVE sign (a closed three-state enum, NOT a signed coefficient).
+        sign: QualSign,
+        /// The confirmation lifecycle state (proposed / confirmed / overturned), gate-driven.
+        confirmation: ConfirmationState,
+        /// Collapse-relevant tag: institutional breadth — how broadly the relation is embedded across
+        /// institutions (a coarse qualitative bucket, NOT a quantity).
+        institutional_breadth: CollapseTag,
+        /// Collapse-relevant tag: infrastructure dependence — how dependent the relation's continued
+        /// validity is on maintained infrastructure (a coarse qualitative bucket, NOT a quantity).
+        infrastructure_dependence: CollapseTag,
     },
 }
 
-/// PROVISIONAL P0 placeholder for a knowledge-graph edge (grows in P2).
+/// The **kind** of a knowledge-graph dependency edge — a small closed enum (D-031). A dependency edge
+/// records a qualitative relationship between two hypothesis nodes; never a weight.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum EdgeKind {
+    /// `from` depends on `to` (the prerequisite / antecedent relation in the dependency graph).
+    #[default]
+    DependsOn,
+    /// `from` is a refinement / specialization of `to`.
+    Refines,
+    /// `from` contradicts `to` (the consensus/anomaly logic reads this).
+    Contradicts,
+}
+
+/// A knowledge-graph **dependency edge** between two node slots (M4/P2 — DECISIONS D-031).
+///
+/// `Live` carries two integer [`NodeId`]s (never pointers) + an [`EdgeKind`]. **Anti-omniscience:** no
+/// numeric weight / quantity slot exists — an edge is a pure qualitative dependency relation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Edge {
     /// Unoccupied slot.
     #[default]
     Empty,
-    /// A live edge `from -> to` between node slots (integer indices, never pointers).
+    /// A live dependency edge `from -> to` between node slots (integer indices, never pointers).
     Live {
         /// Source node index.
         from: NodeId,
         /// Destination node index.
         to: NodeId,
+        /// The qualitative dependency kind.
+        kind: EdgeKind,
     },
 }
 
-/// PROVISIONAL P0 placeholder for a derived-channel slot (grows in P2).
+/// The **lifecycle state** of a derived (published) channel (M4/P2 — DECISIONS D-031). A small closed
+/// enum tracking whether the channel a node published is active, deprecated, or retired.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum ChannelState {
+    /// Active — the publishing node is confirmed and the channel is in use.
+    #[default]
+    Active,
+    /// Deprecated — superseded but still readable (a newer channel refines it).
+    Deprecated,
+    /// Retired — the publishing node was overturned; the channel no longer carries signal.
+    Retired,
+}
+
+/// A knowledge-graph **derived channel** slot (M4/P2 — DECISIONS D-031).
+///
+/// `Live` records the publishing [`NodeId`] (integer ref, never a pointer) + a [`ChannelState`]
+/// lifecycle. **Anti-omniscience:** no measured value / quantity slot exists — a derived channel
+/// names its source node and lifecycle, never a true reservoir reading.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum DerivedChannel {
     /// Unoccupied slot.
@@ -254,8 +430,10 @@ pub enum DerivedChannel {
     Empty,
     /// A published derived channel sourced from a node slot.
     Live {
-        /// The node that published this channel.
+        /// The node that published this channel (integer ref, never a pointer).
         source: NodeId,
+        /// The channel's lifecycle state.
+        state: ChannelState,
     },
 }
 
@@ -337,13 +515,72 @@ mod tests {
         let e = Edge::Live {
             from: NodeId(1),
             to: NodeId(2),
+            kind: EdgeKind::DependsOn,
         };
         assert_eq!(
             e,
             Edge::Live {
                 from: NodeId(1),
-                to: NodeId(2)
+                to: NodeId(2),
+                kind: EdgeKind::DependsOn,
             }
         );
+    }
+
+    #[test]
+    fn node_carries_qualitative_content_key_and_no_true_value() {
+        // M4/P2 (D-031): a live node holds the canonical content-key tuple + gated QUALITATIVE
+        // descriptors (small enums), its confirmation lifecycle, and the two collapse tags — all
+        // integer ids / closed enums, NEVER a numeric/true-reservoir value (anti-omniscience).
+        let n = Node::Live {
+            content_key: ContentKey {
+                sense: SenseId(3),
+                phenomenon: PhenomenonId(7),
+                relation: RelationType::MonotoneIncreasing,
+            },
+            band: QualBand::Strong,
+            sign: QualSign::Positive,
+            confirmation: ConfirmationState::Confirmed,
+            institutional_breadth: CollapseTag::High,
+            infrastructure_dependence: CollapseTag::Low,
+        };
+        // Content-key components are integer-addressable kinds, never values.
+        if let Node::Live { content_key, .. } = n {
+            assert_eq!(content_key.sense, SenseId(3));
+            assert_eq!(content_key.phenomenon, PhenomenonId(7));
+            assert_eq!(content_key.relation, RelationType::MonotoneIncreasing);
+        } else {
+            unreachable!("constructed a Live node");
+        }
+    }
+
+    #[test]
+    fn derived_channel_records_source_and_lifecycle_only() {
+        let d = DerivedChannel::Live {
+            source: NodeId(9),
+            state: ChannelState::Active,
+        };
+        assert_eq!(
+            d,
+            DerivedChannel::Live {
+                source: NodeId(9),
+                state: ChannelState::Active,
+            }
+        );
+    }
+
+    // ANTI-OMNISCIENCE structural firewall (AC-P2-04). This test documents — and the type system
+    // ENFORCES at compile time — that NO `Node`/`Edge`/`DerivedChannel` field holds a true reservoir
+    // value: every field is an integer id or a closed enum. A future field of type `f64` / `Stock`
+    // would be a true-value slot and re-open omniscience; the P2-GATE task additionally proves this
+    // with a compile-fail fixture (a model object naming a `Stock` does not compile — no such field).
+    #[test]
+    fn no_true_value_slot_on_model_objects() {
+        // The model objects are `Copy` POD over ids + enums; constructing them needs no numeric
+        // quantity at all. This asserts the structural shape (the real guarantee is the absence of
+        // any `f64`/`Stock` field, checked by the compiler at every use site).
+        let _n = Node::default();
+        let _e = Edge::default();
+        let _d = DerivedChannel::default();
     }
 }
