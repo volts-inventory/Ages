@@ -93,9 +93,11 @@ const TAG_WORLDVIEW: u16 = 0;
 /// `purpose_tag` for the dogmatism draw (reserved coordinate for the dogmatism hysteresis; kept
 /// distinct so a future dogmatism draw perturbs no other tag — currently the dogmatism map is a pure
 /// threshold, but the coordinate is FROZEN for forward-compatibility).
+#[allow(dead_code)] // reserved FROZEN coordinate (no draw uses it yet); survives lifting the module allow at P3-INTEGRATION
 const TAG_DOGMA: u16 = 1;
 /// `purpose_tag` for the disposition draw (reserved coordinate; the disposition is a deterministic
 /// bounded map today, but the coordinate is FROZEN so a future stochastic disposition stays independent).
+#[allow(dead_code)] // reserved FROZEN coordinate (no draw uses it yet); survives lifting the module allow at P3-INTEGRATION
 const TAG_DISPOSITION: u16 = 2;
 
 // =====================================================================================================
@@ -538,6 +540,23 @@ mod tests {
     };
 
     const TEST_DSV: u16 = 1;
+
+    #[test]
+    fn purpose_tags_are_frozen_and_distinct() {
+        // The per-engine purpose_tag coordinates feed every Belief draw address; a silent reorder
+        // would shift every worldview/religion draw coordinate undetected (NF-1/AC-P0-04 footgun).
+        // Pin the FROZEN values AND distinctness (also keeps the reserved tags reachable in the
+        // test compile). A change here is a deliberate draw-schema bump, never a silent edit.
+        assert_eq!(TAG_WORLDVIEW, 0);
+        assert_eq!(TAG_DOGMA, 1);
+        assert_eq!(TAG_DISPOSITION, 2);
+        let tags = [TAG_WORLDVIEW, TAG_DOGMA, TAG_DISPOSITION];
+        for i in 0..tags.len() {
+            for j in (i + 1)..tags.len() {
+                assert_ne!(tags[i], tags[j], "purpose tags must be pairwise distinct");
+            }
+        }
+    }
 
     fn schedule(n_sub: u32) -> Schedule {
         Schedule {
