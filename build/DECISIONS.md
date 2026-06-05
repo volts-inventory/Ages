@@ -601,3 +601,16 @@ advance (+golden re-baseline) are FULL-CHAIN WIRING completions, naturally co-sc
 (P3+/dedicated milestone) to avoid re-baselining the golden twice. The capability is proven; only the live wiring of the
 feedback loop is incomplete and HONESTLY labelled in science.rs. Recorded as backlog: CLI-ENGINE-SET-ADVANCE (D-036) +
 ENGINE7-DERIVED-CHANNEL-REINJECTION (F-M4-1). The auditor's GO stands — M4 EXIT met, milestone CLOSES.
+
+## D-038 — Pause lifted; OPEN M5 (P3 — Belief/Civilizations/Technology/Knowledge) (user go-ahead, 2026-06-05)
+**Q:** D-034 set a hard pause at the P2→P3 boundary requiring an explicit new go-ahead (distinct from a bare
+session-resume) before opening P3. On resume this session, STARTUP reconciled the state against code: working tree
+clean, HEAD == origin/main == the merged PR #7 (`997b9eb`), M4/P2 complete with independent-audit GO (D-037). Is the
+pause lifted?
+**R (user-directed):** The user was asked via AskUserQuestion and answered **"Yes — proceed into P3"**. The D-034
+pause is LIFTED. Resume the standing D-025 run-to-completion directive: open M5 (P3), dispatch a fresh Planner to
+decompose the `M5` placeholder (engines 8 Belief / 9 Civilizations / 10 Technology / 11 Knowledge; social-death terms
+into Life's single mortality field — no private death ledger; multi-civ determinism; capability = subgraph×manipulator×
+resources; road-incomparability antichain; inheritance/myth partition — AC-P3-01..05) into a real dependency-ordered
+BACKLOG task graph, then run the BUILD LOOP to the M5 EXIT + audit. P5 still carries the deferred F-M3-1/2 band
+tightenings, F-M4-1 (live derived-channel reinjection) and D-036 (CLI default-set advance / full-chain wiring).
