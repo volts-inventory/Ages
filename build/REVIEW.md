@@ -955,3 +955,24 @@ FULL workspace 621/0 · firewall testonly==0 · tree clean (scaffold.rs replaced
   = 71 seed+5 stub, every constraint has scalar+band, dump renders); determinism (solve twice field-equal; run_reduced
   byte-identical via to_bits). Seeding via testonly DEV-dep (firewall clean); L34 common/mod.rs workaround sound.
 - **Wave E P15-HARNESS: CLEAN ROUND — accepted. M3 tasks 6/6.**
+
+## M4 / Wave 0 — P2-SCHEMA (2 fresh critics — cross-cutting schema foundation)
+Objective gates (orchestrator-verified): build · clippy --all-targets -D warnings · fmt · FULL workspace 635/0 ·
+deny ok. Atomic byte-layout bump: constants 222→238B (+4 u32 caps), schema_version 1→2, fingerprint moved
+(split gate honored — draw/feed axes unchanged); feasibility CapField unbroken; engine-6 SoA fields genesis-defaulted,
+WorldState-internal (not emitted) so P0/P1 byte-identity preserved.
+- **EX-RUST/EX-NUM byte-layout critic — CLEAN (0 findings).** Byte arithmetic EXACTLY 238 verified; decoder mirrors
+  encoder (same order/width) + asserts full consumption; split gate honored; no consumer breakage; science scaffold
+  correct (leaf, no engine dep, 6 doc-only stubs pre-declared); determinism intact.
+- **EX-EPI/EX-COG domain critic — CLEAN (0 BLOCK/MAJOR; 3 MINOR + 1 NIT, all forward-notes for LATER waves).**
+  Anti-omniscience firewall AIRTIGHT (every Node/Edge/DerivedChannel field is an integer-id newtype or closed enum
+  or QualBand/QualSign — NO f64/Stock/score/fitted-value slot exists; the §F/AC-P0-06 pattern correctly transposed).
+  Payloads complete (content-key tuple, relation-type, qual band/sign, ConfirmationState, the 2 collapse tags for
+  P3 inheritance); Edge kinds (DependsOn/Refines/Contradicts) + DerivedChannel lifecycle adequate for KGRAPH;
+  bounded growth (NF-3) confirmed (u16 ids, FixedCap slots, u16 bitset); engine-6 registry makes all 3 mind types +
+  absent-manipulator + modality-SET reachable; honest scope (no science logic smuggled).
+  FORWARD-NOTES (carried into later briefs, NOT P2-SCHEMA changes): [MINOR-1→P2-SEARCH/KGRAPH] derive `Ord` on
+  `ContentKey` + doc-link field-order to the AC-P2-11 lexicographic contract; [MINOR-2→P2-KGRAPH] the
+  ConfirmationState↔ChannelState coupling is prose-only — TEST it, don't trust ChannelState standalone;
+  [NIT-1→P2-ENGINE6] clamp `manipulator_capability` to [0,1] on write (type is unenforced f64).
+- **Wave 0 P2-SCHEMA: CLEAN ROUND — accepted.** (Code already committed 1d7f626 for durability.)

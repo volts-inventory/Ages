@@ -1109,7 +1109,7 @@
       "parallel_safe": false,
       "acceptance_criteria": [],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P2-GRAMMAR",
@@ -1135,7 +1135,7 @@
         "AC-P2-12"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P2-GATE",
@@ -1187,7 +1187,7 @@
       "parallel_safe": true,
       "acceptance_criteria": [],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P2-KGRAPH",
