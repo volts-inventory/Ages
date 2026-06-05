@@ -1414,6 +1414,59 @@ mod tests {
         );
     }
 
+    /// KILLS solver.rs:451 `Candidate::table_key -> Default::default()`. The cache is keyed by the
+    /// table perturbation; a CONSTANT (empty) key would make two DIFFERENT table candidates collide on
+    /// one cache slot → the engine run of the FIRST table is wrongly reused for the SECOND, corrupting
+    /// every solve over multiple table levers. This pins that two distinct table perturbations produce
+    /// DISTINCT keys (so the cache discriminates them), and that the SAME perturbation produces the
+    /// SAME key (so a stub-only change reuses correctly) — the `Default::default()` mutant collapses
+    /// all keys to one and fails the distinctness assert.
+    #[test]
+    fn table_key_distinguishes_distinct_table_perturbations() {
+        let ledger = full_ledger();
+        let nsub = ledger
+            .dofs
+            .iter()
+            .find(|d| matches!(d.actuation, Actuation::LiveTableField(TableField::NSub(_))))
+            .expect("seed exposes an n_sub table lever");
+        let base = Candidate::provisional(&ledger);
+        let with_4 = base.with_value(nsub, 4.0);
+        let with_8 = base.with_value(nsub, 8.0);
+        // Two DISTINCT table perturbations ⇒ DISTINCT keys (a constant key would collide them).
+        assert_ne!(with_4.table_key(), with_8.table_key());
+        // The base (no table perturbation) differs from a perturbed one.
+        assert_ne!(base.table_key(), with_4.table_key());
+        // The SAME table value ⇒ the SAME key (deterministic, so stub-only reuse is correct).
+        let with_4_again = base.with_value(nsub, 4.0);
+        assert_eq!(with_4.table_key(), with_4_again.table_key());
+    }
+
+    /// KILLS solver.rs:298 `before - current_violation` (`- -> +`, `- -> /`) and the `< MIN_INTERVAL`
+    /// comparison (`< -> >`, `< -> ==`, `< -> <=`) in `coordinate_descent`'s stall-break. A descent
+    /// that STALLS on its first sweep (no lattice node improves the joint violation) makes the original
+    /// `before - current_violation == 0.0 < MIN_INTERVAL` TRUE → break after exactly ONE iteration. The
+    /// `+`/`/` operand mutants change the break expression's value (so it does NOT fire → the loop runs
+    /// to the full `ITERATION_BUDGET`), and the comparison mutants invert when the break fires — all of
+    /// which change the observable `iterations` count of the `DidNotConverge` verdict.
+    #[test]
+    fn descent_stall_breaks_after_one_iteration() {
+        let c = ConstantsTable::provisional();
+        let seed = 7;
+        let initial = genesis_state(&c, seed);
+        // The single-lever straddle conflict (individually attainable, jointly impossible): the sweep
+        // already finds the per-axis best, so the descent's first sweep makes NO further progress and
+        // STALLS → the original breaks at iteration 1.
+        let ledger = did_not_converge_ledger(&initial, seed);
+        match solve(&ledger, &initial, seed) {
+            Verdict::DidNotConverge { iterations } => assert_eq!(
+                iterations, 1,
+                "an immediately-stalling descent breaks after exactly one iteration (the stall-break \
+                 fires); a mutated break operand/comparison would change this count"
+            ),
+            other => panic!("expected DidNotConverge, got {other:?}"),
+        }
+    }
+
     /// A driver error reads as MAX violation (NF-7): the documented `None` branch yields an
     /// all-INFINITY violation vector that is NOT all-satisfied and has INFINITY joint violation.
     #[test]
