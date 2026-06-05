@@ -1129,3 +1129,19 @@ FULL workspace 792/0 · firewall testonly==0. (NOTE: the first INTEGRATION criti
 - F-M5W0-1 (NIT, both critics) — `state.rs:465` `TechCapabilitySet` doc prose wrote the bitset as `[u8; BASIS/8 …]` while the field is `[u64; BASIS.div_ceil(64)]`. **RESOLVED** inline (orchestrator) → doc prose aligned to `[u64; …]`; re-gated (build/clippy/fmt green). Comment-only, no semantic change.
 
 **CLEAN ROUND** (lone NIT inline-resolved per SPEED POLICY; no fresh re-review round warranted). Wave accepted. COMPOUND: L45 appended by implementer (arm-ownership map, arena keying, social_mortality carrier, constants offsets, 256-byte by-value gotcha). **P3-SCHEMA = done.**
+
+---
+## M5 Wave 1a — P3-CIV-LIFE-MORTALITY (AC-P3-01 social-mortality named-term contract) — 2026-06-05
+
+**Objective gates (orchestrator + both critics re-ran):** build/clippy/fmt `--all-targets` green · `cargo test -p ages-engines` 168/0 · `-p ages-world` 51/0 + doctests. Civ NOT in `full_life_set` (golden P0/P1/P2 unperturbed; reachable only via own `civilizations_engine_set()`).
+
+**Round 1 — two fresh expert critics (neither implemented):**
+- **EX-CONS (conservation crux):** VERDICT CLEAN. Exhaustively verified the no-private-ledger STRUCTURAL guarantee: the only Population mutator is `integrate_social_mortality_term`'s single paired `transfer_population(LIVE→DEATH)` over the PRIVATE `lineage_population` array; `social_mortality` carrier is a plain `Vec<f64>` (no Stock); §C trybuild route-closure fixtures pass → off-book social death is compile-impossible. Closes to ε_tol (naive re-sum, not to_bits). Admissibility: uncapped `-rate` flux → `WouldGoNegative` → step-shrink, non-vacuous (benign control does not shrink). `worst_social_mortality` deterministic (cross-multiplied, strict-`>` tie-break, mirrors life.rs). Seam moves Population EXACTLY once (advance does not transfer).
+- **EX-POL (contract/scope/tests):** VERDICT FINDINGS (0/0/0/3 NIT). Scope discipline CLEAN (only mortality contract + skeleton; influence/trade/collapse/succession left as marked seams for P3-CIV; id=10/Fast correct; not in full_life_set). Contract+seam CLEAN, `pub use` minimal. Tests prove carrier↔flux consistency (non-tautological sub-stock case), ε_tol closure, non-vacuous admissibility, structural no-ledger.
+
+**Findings ledger:**
+- F-M5W1a-1 (NIT, EX-POL) — `civilizations.rs` `CivPhase::Succeeded => 0.5` stress lacked inline rationale. **RESOLVED** inline → added a rationale comment (residual post-collapse instability; provisional, P3-CIV owns the phase machine). Re-gated green.
+- F-M5W1a-2 (NIT, EX-POL) — multi-cell carrier-consistency test where binding cell ≠ cell 0 not exercised. **DISMISSED-DEFERRED** → low value (per-cell derivation is shared code); P3-CIV's richer multi-cell worlds will cover it.
+- F-M5W1a-3 (NIT, EX-POL) — L46 LEARNINGS verbose. **DISMISSED-DEFERRED** → folded into the next LEARNINGS dedup pass; content correct.
+
+**CLEAN ROUND** (3 NIT: 1 inline-fixed, 2 dismissed-with-rationale; no fresh re-review round per SPEED POLICY). COMPOUND: L46 appended (Civ→Life social-mortality contract shape, structural no-ledger, LIFE-AMEND seam). **P3-CIV-LIFE-MORTALITY = done.**

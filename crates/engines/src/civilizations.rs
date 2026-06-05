@@ -405,6 +405,9 @@ fn cohesion_stress(prev: &WorldState, _cell: usize, n_civ: usize) -> f64 {
         // enums → a small `match` (NOT a float coefficient — anti-omniscience qualitative bands, §J).
         let phase_stress: f64 = match state.phase {
             CivPhase::Collapsing => 1.0,
+            // A just-succeeded society carries RESIDUAL post-collapse instability (a successor inherits
+            // the predecessor's unrest — half-max, between an active collapse and a settled phase). This
+            // is a provisional band; P3-CIV owns the succession phase machine and may refine it.
             CivPhase::Succeeded => 0.5,
             _ => 0.0,
         };
