@@ -117,6 +117,7 @@ dependencies = [
  "ages-engines",
  "ages-numerics",
  "ages-schedule",
+ "ages-science",
  "ages-world",
 ]
 
