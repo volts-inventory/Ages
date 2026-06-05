@@ -1145,3 +1145,22 @@ FULL workspace 792/0 · firewall testonly==0. (NOTE: the first INTEGRATION criti
 - F-M5W1a-3 (NIT, EX-POL) — L46 LEARNINGS verbose. **DISMISSED-DEFERRED** → folded into the next LEARNINGS dedup pass; content correct.
 
 **CLEAN ROUND** (3 NIT: 1 inline-fixed, 2 dismissed-with-rationale; no fresh re-review round per SPEED POLICY). COMPOUND: L46 appended (Civ→Life social-mortality contract shape, structural no-ledger, LIFE-AMEND seam). **P3-CIV-LIFE-MORTALITY = done.**
+
+---
+## M5 Wave 1b — P3-LIFE-AMEND (Life folds social-mortality into its one mortality field, AC-P3-01) — 2026-06-05
+
+**Objective gates (both critics re-ran):** build/clippy/fmt `--all-targets` green · `cargo test -p ages-engines` 171/0 · `-p ages-world` 56/0.
+
+**Round 1 — two fresh expert critics (neither implemented):**
+- **EX-CONS:** VERDICT FINDINGS (0/0/2 MINOR/1 NIT). Central risks all SOUND: no double-count (Life calls `integrate_social_mortality_term` once/cell; Civ `advance` doesn't transfer; Life `propose_fluxes` untouched — endogenous-only); prev/next timing SOUND (Life id6 reads immutable `prev.social_mortality` before Civ id10 writes `next` — one Fast-firing lag, deterministic, no read-before-write; re-clamp on post-endogenous `next` standing prevents over-debit, stays paired); closure to ε_tol; inertness byte-level; observable consistency (same `deaths` binding folded into `next.mortality` AND DEATH sink — cannot diverge).
+- **EX-BIO:** VERDICT FINDINGS (0/**1 MAJOR**/2 MINOR/2 NIT). Production code minimal+additive (endogenous path untouched; fold order correct — re-clamp sees post-endogenous standing; indistinguishable mechanism; re-clamp biologically sound). All findings are TEST-coverage gaps.
+
+**Aggregated findings ledger:**
+- F-M5W1b-1 (**MAJOR**, EX-BIO) — `term > standing` clamp path UNTESTED (standing always ≫ term → `.min(standing)` re-clamp inert → mutation-survivable). → fresh fixer adds tiny-standing/large-term test (realized==post-endogenous remaining standing, LIVE≥0, closes to ε_tol). **MANDATES fresh re-review round.**
+- F-M5W1b-2 (MINOR, EX-CONS+EX-BIO) — hand-rolled closure tolerance (`EPSILON*mag*256`) instead of kernel `epsilon_tolerance`. → switch all new ac_p3_01 closure asserts to the canonical helper.
+- F-M5W1b-3 (MINOR, EX-BIO) — inert-test `bits()` omits `biosphere`(pathogen/backlog)+`gpp`. → extend bit-vector to witness boom-bust untouched.
+- F-M5W1b-4 (MINOR, EX-BIO) — no multi-cell heterogeneous clamp fixture. → add ample/near-exhausted mixed world (per-cell clamp independence, no cross-cell leak).
+- F-M5W1b-5 (MINOR, EX-CONS) — `no_double_count` comment overclaims (life_only doesn't exercise Civ's no-move leg). → add integrated Life+Civ assertion (real two-engine no-double-count) OR scope the comment.
+- F-M5W1b-6 (NIT, both) — standalone multi-sub-step lag test. **DISMISSED-DEFERRED** to P3-INTEGRATION (both critics agree).
+
+**Status:** round-1 MAJOR → fresh fixer dispatched (tests only; production logic unchanged), then a FRESH re-review round before acceptance. NOT yet done.
