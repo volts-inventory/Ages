@@ -1646,7 +1646,7 @@
         "AC-P3-05"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P3-ANTICHAIN-ORACLE",
