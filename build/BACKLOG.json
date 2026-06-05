@@ -1520,7 +1520,7 @@
         "AC-P3-01"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P3-LIFE-AMEND",
