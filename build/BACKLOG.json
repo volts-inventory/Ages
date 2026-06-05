@@ -1567,7 +1567,7 @@
       "parallel_safe": true,
       "acceptance_criteria": [],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P3-CIV",
@@ -1619,7 +1619,7 @@
         "AC-P3-03"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P3-KNOWLEDGE",
