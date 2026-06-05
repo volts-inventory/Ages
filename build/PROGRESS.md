@@ -31,3 +31,71 @@
 - P1 EXIT gates all green: 517 workspace tests, coverage 97.97% line, mutation ≈82% on conserve+numerics
   (2 conserve misses benign/equivalent), trybuild off-book + testonly-leak checks clean. Independent
   fresh-eyes milestone audit returned **GO**. Per D-023 the build PAUSES after the P1 PR+merge.
+
+## M3 — P1.5 feasibility track (OPEN)
+- Resumed on user go-ahead (D-025, lifting the D-023 pause). Planner decomposed M3 into 6 tasks (D-026):
+  new `crates/feasibility` lib + `harness/feasibility` test crate; LiveDof/FrozenDof honesty split; AC-P15-02
+  empty-vs-converge realized as a structural 3-variant `Verdict` enum.
+- **Wave A — P15-CRATE-SCAFFOLD done.** Compiling skeleton: both crates + workspace wiring, doc-only module
+  stubs pre-declared so later waves don't collide on lib.rs. Orchestrator's independent gate re-run caught a
+  fmt mis-report (rustfmt reorder_modules, L26); fresh critic CLEAN with one MINOR (missing per-crate clippy
+  header, L25) fixed inline. Gates: build/clippy -D warnings/fmt/deny green, 518 tests pass. Milestone tooling
+  (deny/llvm-cov/mutants) installed and ready for the M3 completion gates.
+
+- **Wave B — P15-LEDGER-CORE done.** Feasibility-ledger data model (`Dof`/`Actuation`(LiveTableField|SourceConst)/
+  `TableField`/`Band`/`BandSense`/`ScalarSource`/`ScalarInput`/`Constraint`/`Ledger`) + the hand-transcribed 71-DoF
+  §5 seed (8 LiveTableField substrate levers / 63 SourceConst engine consts — the honest D-026/D-001 split) +
+  18 census constraints (9 conserved-arm closures incl. Phosphorus + Population, mode/fork reachability,
+  LIP-catastrophe, boom-bust, depletion). Two fresh critics (round 1): EX-CONS transcription audit CLEAN on
+  fidelity + all 71 values/ids/owners/arm-readers; EX-CAL found 1 MAJOR (residual/membership contract → added
+  `violation_magnitude`, solver uses is_satisfied/|residual| not residual≤0) + coverage gaps (Phosphorus +
+  Population added; greenhouse-`r` deferred D-027). Fixer resolved all; round-2 fresh critic CLEAN. Gates:
+  build/clippy --all-targets -D pedantic/fmt/deny green, 551 workspace tests, coverage 99.76% line on ledger.rs.
+  L27/L28 codified. Next: Wave C = P15-STUBS ∥ P15-DRIVER (disjoint files, both consume the accepted ledger).
+
+- **Wave C — P15-STUBS ∥ P15-DRIVER done (parallel).** STUBS: 5 crude labelled P2/P3 stub stand-ins
+  (mind/science/intel/road/straddle), each a `k_*` LiveStubParam lever + own band (additive ledger hooks:
+  Actuation::LiveStubParam, ScalarInput.stub_params, 5 ScalarSource variants). DRIVER: deterministic reduced-grid
+  full_life_set runner (run_reduced / run_reduced_from_state, REDUCED_N_CELLS=8, 48 ticks, per-tick epoch
+  re-classification). Two fresh critics (round 1): EX-CAL CLEAN on stubs (4 MIN/2 NIT forward to SOLVER/HARNESS
+  briefs); EX-SCHED found MAJOR-1 — the P1 engines hardcode consts so only run-epoch n_sub + stub k_* are
+  actuatable (D-028 actuation strategy). Driver-fix wave: per-tick re-classification aligns the live NSub(4)
+  lever, pre-seeded-WorldState injection (harness seeds biosphere via testonly dev-dep, AC-P0-06 firewall intact),
+  QuiescentSpan→min-band, doc fixes. Round-2 critic CLEAN (1 doc MINOR fixed inline). Gates: build/clippy
+  --all-targets/fmt/deny green, 580 workspace tests, coverage driver 99.55% / ledger 99.55% / stubs 99.67%.
+  L29/L30/L31 codified. M3 tasks done 4/6. Next: P15-SOLVER → P15-HARNESS.
+
+- **Wave D — P15-SOLVER done** (+ in-loop D-029 fix). Deterministic build-time feasibility search: full constraint
+  vector (76 DoF, 23 constraints = 9 closure + 9 census + 5 stub); structural `Verdict::{Feasible|DidNotConverge|
+  EmptyRegion}` (empty = per-constraint attainable-interval never meets band); empirical liveness probe (keeps the
+  5 stub k_* + run-epoch n_sub, drops the 7 inert substrate levers); engine-run cache keyed by table perturbation
+  (stub-only changes reuse the cached ReducedOutcome). SOLVER honestly found the seeded FULL ledger was EmptyRegion
+  (arm-balance constraints graded Σ|arms| magnitude vs near-zero band — a living world can't satisfy it). D-029
+  reframed them to grade conservation CLOSURE (signed residual≈0, NF-2; magnitude bands deferred P5) → full vector
+  now `Feasible` (AC-P15-01 met, independent re-eval); AC-P15-02 empty/converge proven on synthetics; non-closing
+  run fails the band (non-vacuous). One fresh adversarial critic: CLEAN (reframe honest, not gaming). Gates green,
+  88 crate tests, coverage solver 96.53/ledger 98.99/driver 99.60, decide() 100%, firewall clean. L32/L33 codified.
+  M3 tasks done 5/6. Next (final M3 task): P15-HARNESS — end-to-end AC-P15-01/02 + AC-P1-06 + determinism.
+
+- **Wave E — P15-HARNESS done.** End-to-end acceptance harness (harness/feasibility, publish=false): 16 tests across
+  AC-P15-01 (seeded-biosphere Feasible on full 23-constraint vector + independent re-eval + margin + non-vacuity
+  guard), AC-P15-02 (EmptyRegion + DidNotConverge both arms, distinct + actionable), AC-P1-06 (76-DoF ledger
+  produced + dump), NF-1 determinism (byte-identical). Biosphere seeded via ages-world/testonly DEV-dep
+  (AC-P0-06 firewall clean; L34 tests/common/mod.rs visibility workaround). Fresh critic CLEAN (non-vacuous).
+  Gates: build/clippy/fmt green, full workspace 621/0. **M3 tasks 6/6 — all P1.5 ACs demonstrated.** Next:
+  M3 MILESTONE COMPLETION — CODEMAP, mutation (feasibility), runtime smoke, CI/obs refresh, LEARNINGS dedup, AUDIT, PR/merge.
+
+## M3 — P1.5 feasibility track: COMPLETE & VERIFIED (independent audit GO, D-030)
+- All 6 P15-* tasks done through the fresh-eyes loop: CRATE-SCAFFOLD → LEDGER-CORE (71-DoF seed + 18→ via D-029
+  closure constraints) → STUBS ∥ DRIVER (5 crude labelled stub stand-ins + reduced-grid runner) → SOLVER
+  (Verdict{Feasible|DidNotConverge|EmptyRegion}) → HARNESS (end-to-end ACs). Key decisions: D-026 (crate layout),
+  D-027 (greenhouse-r deferral), D-028 (only run-epoch n_sub + stub k_* actuatable — engines hardcode consts),
+  D-029 (arm-balance reframed Σ|arms|→conservation closure), D-030 (audit GO + F-M3-1/2 P5 deferral).
+- The fresh-eyes loop caught real issues gates alone missed: an inert-lever probe (D-028, EX-SCHED MAJOR-1), a
+  mis-specified arm-balance constraint that made the full vector spuriously EmptyRegion (D-029, surfaced by the
+  SOLVER's own honest run), and degenerate mutation fixtures (16 survivors killed). AC-P15-01 (Feasible on the full
+  23-constraint vector under a seeded biosphere, independent re-eval) + AC-P15-02 (empty vs converge) + AC-P1-06
+  (ledger produced) all demonstrated end-to-end.
+- EXIT gates all green: 621 workspace tests, coverage 96-99% on the feasibility files, mutation 85.99%
+  caught-on-viable (independently re-run), runtime smoke (ages run), cargo deny. Independent fresh-eyes Auditor
+  (briefed only on design docs + code) returned **GO**. Soft real-P1 band tightenings deferred to P5 (F-M3-1/2).

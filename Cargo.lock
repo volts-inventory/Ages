@@ -74,6 +74,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ages-feasibility"
+version = "0.0.0"
+dependencies = [
+ "ages-constants",
+ "ages-engine",
+ "ages-engines",
+ "ages-numerics",
+ "ages-schedule",
+ "ages-world",
+]
+
+[[package]]
 name = "ages-grid"
 version = "0.0.0"
 dependencies = [
@@ -104,6 +116,15 @@ dependencies = [
  "ages-engines",
  "ages-numerics",
  "ages-schedule",
+ "ages-world",
+]
+
+[[package]]
+name = "ages-harness-feasibility"
+version = "0.0.0"
+dependencies = [
+ "ages-constants",
+ "ages-feasibility",
  "ages-world",
 ]
 
