@@ -1,6 +1,9 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-- **Milestone:** **M4 = P2 (Senses/Minds + Science) — OPENING (planning).** M0 done · M1 (P0) merged PR #4 ·
+- **⏸ PAUSE BOUNDARY (D-034, user directive 2026-06-05):** finish ALL of M4 (P2) — SEARCH/ORACLE/ADAPTER/INTEGRATION
+  + milestone gates + audit + **PR #7 merge** — then **PAUSE; do NOT auto-start M5 (P3)**. User is switching to a NEW
+  SESSION; a resuming session must HALT at the P2→P3 boundary and await a new go-ahead before opening P3.
+- **Milestone:** **M4 = P2 (Senses/Minds + Science) — IN PROGRESS (5/9 tasks done; SEARCH in flight).** M0 done · M1 (P0) merged PR #4 ·
   M2 (P1) merged PR #5 · **M3 (P1.5) merged PR #6 (merge commit ebdb46e), audit GO.** D-025 cadence:
   run-to-completion, per-milestone PR+merge.
 - **Phase model:** P0 (M1 ✓) → P1 (M2 ✓) → P1.5 (M3 ✓ merged) → **P2 minds+science (M4 ← HERE)** →
