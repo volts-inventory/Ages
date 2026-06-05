@@ -126,3 +126,12 @@
   backbone for AC-P2-01. Two fresh critics CLEAN (firewall airtight; eviction protects foundations); cosmetic
   MINOR/NIT test-quality notes only. Gates: ages-science 70 tests, workspace 733/0, coverage gate 99.19/channel
   99.29/graph 98.04. Next: Wave 3 = P2-SEARCH (the hardest task — bounded generate-and-select + consensus/anomaly).
+
+- **Wave 3 — P2-SEARCH done (the borderline-fatal task).** Bounded generate-and-select science search: bootstrap-
+  adjacency candidate generation + the D-032 dependency gate (a co-periodic/wave is unreachable until a periodicity
+  node publishes its phase channel — the CandidateKey-doesn't-encode-depth dedup trap caught + fixed), content-key
+  total order + content-keyed score tie-break (AC-P2-08), Occam penalty, dependency-protected commit, anomaly
+  fixed-point with a content-key rotation cursor. Anti-stall (AC-P2-05 passive observation) + honest wrong-under-sparse
+  (AC-P2-07) + flat per-step cost (AC-P2-03, 500-step size-invariant). Two fresh critics CLEAN-on-structure (no
+  true-value leak; determinism airtight); minor-fix ENFORCED the graph-depth cap + strengthened tests. Gates green,
+  search.rs 98% coverage. Next: Wave 4 = P2-ORACLE-HARNESS (the standing known-law regression test).

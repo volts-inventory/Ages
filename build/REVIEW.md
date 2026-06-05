@@ -1038,3 +1038,24 @@ Integrated gates (orchestrator-verified): build/clippy --all-targets -D warnings
   adequate for SEARCH — no re-edit collision foreseen. Caps + totality (degenerate DependsOn cycle returns exactly
   cap, no hang) + determinism (byte-identical, integer score). [NIT] retraction sort defensive (edge-clears commute).
 - **Wave 2 (P2-GATE ∥ P2-KGRAPH): CLEAN ROUND — accepted.**
+
+## M4 / Wave 3 — P2-SEARCH (2 fresh critics + minor-fix; the borderline-fatal task)
+Integrated gates (orchestrator-verified): build/clippy --all-targets -D warnings/fmt · ages-science 92 tests
+(90 lib + 2 anti-omniscience + 5 trybuild) · workspace 755/0 · coverage search.rs 98.06% line.
+- **EX-EPI correctness/honesty critic — CLEAN.** Anti-omniscience preserved (scoring reads ONLY integer banded
+  counters + gate bools — no true-value reachable); D-032 dependency gate GENUINE (co-periodic generable only when
+  has_in_use_channel true) and the CandidateKey-doesn't-encode-depth DEDUP TRAP genuinely fixed (dedup on (key,depth),
+  load-bearing); anti-stall keys on STRUCTURE (flat channel commits nothing); wrong-under-sparse honestly fallible
+  (commits unverifiable form without asserting correctness); pipeline correct; anomaly cursor content-keyed; oracle
+  hooks sufficient. 1 informational doc-comment imprecision.
+- **EX-NUM/EX-TEST determinism critic — FINDINGS 3 (0 BLK/0 MAJ; 2 MINOR + 1 NIT).** Determinism AIRTIGHT (no
+  HashMap/float-order/clock; coordinate-addressed; byte-identity + content-key tie-break tests load-bearing); cost
+  GENUINELY FLAT (500-step size-invariant); caps hold. Findings: [MINOR-1] graph-depth cap measured-not-enforced
+  (latent — safe at H=8<cap=16); [MINOR-2] churn test weak; [NIT] vacuous reflexivity assertion.
+- **Resolution (fixer, no MAJOR → no fresh re-review per D-009; orchestrator-verified):** depth cap now ENFORCED
+  (commit_best refuses growing a DependsOn chain past graph_depth_cap; genuine non-tautological test computes chain
+  length directly + a control case proving up-to-cap still assembles; AC-P2-09 deep-chain tests still pass);
+  strengthened churn test (forced evict/readmit slot churn → identical cursor); dropped the vacuous assertion; doc fixed.
+  Re-verified: build/clippy/fmt green, ages-science 92 / workspace 755 / 0 fail.
+- **Wave 3 P2-SEARCH: CLEAN ROUND — accepted.** The borderline-fatal generate-and-select search is built + validated
+  in isolation; the oracle harness (Wave 4) re-proves the AC-P2 family end-to-end next.
