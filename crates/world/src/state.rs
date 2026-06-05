@@ -546,20 +546,26 @@ pub enum MythTag {
 /// The structure-of-arrays world state keyed by stable indices, with bounded entities as arenas
 /// (ARCHITECTURE §3.2, NF-3). FROZEN shape; PROVISIONAL field set.
 ///
-/// # P3 conserved-arm OWNERSHIP MAP (FROZEN single-writer contract — D-011 / D-018, M5-PLAN §2/§3)
+/// # P3 conserved-arm OWNERSHIP MAP (FROZEN single-writer-per-PROCESS contract — D-040 / D-011 / D-018, M5-PLAN §2/§3)
 ///
 /// P3-SCHEMA adds NO new conserved arm array: every P3 conserved MOVE rides an EXISTING registered arm
 /// through the paired `transfer_*` routes (so the whole-state Stock audit stays clean — no new `pub`
-/// `&mut`-to-quantity). The single-writer arm-ownership map (no arm has two writers) is:
+/// `&mut`-to-quantity). The arm-ownership map is **SINGLE-WRITER-PER-PROCESS** (D-040), NOT per leg: each
+/// engine is the sole accountant of its OWN physical process; a conserved reservoir LEG MAY be shared
+/// across engines as DISTINCT independently-paired fluxes (what must never happen is a single physical
+/// flux counted twice). The map is:
 /// - **Civilizations** OWNS the influence-flux, cross-civ trade-flux, social-mortality, and
-///   displacement moves: influence/trade ride `Reservoirs::transfer_arm` on existing resource arms;
+///   displacement PROCESSES: influence/trade ride `Reservoirs::transfer_arm` on existing resource arms;
 ///   social deaths enter Life's SINGLE `mortality` field as NAMED TERMS via the per-cell
 ///   `social_mortality` carrier (NO private death ledger — AC-P3-01), and the actual conserved death
 ///   move is the EXISTING `WorldState::transfer_population` (Life integrates it).
-/// - **Technology** OWNS the experiment (small conserved perturbation) + back-action (draw-down /
-///   emissions / land-use) moves on the named resource arms (Carbon / Redox / Volatile / Phosphorus)
-///   via `transfer_arm` — Tech is the SOLE WRITER of its back-action legs (it READS the arms; the
-///   single-writer rule means Civ never co-writes Tech's resource legs and vice versa).
+/// - **Technology** OWNS the anthropogenic experiment (small conserved perturbation) + back-action
+///   (draw-down / emissions / land-use) PROCESS on the named resource arms (Carbon / Redox / Volatile /
+///   Phosphorus) via `transfer_arm`. Its Carbon biomass ↔ atm-CO2, Redox reduced-gas → atm-O2, and
+///   Volatile atmosphere ↔ escape LEGS are SHARED with Geology-surface (photosynthesis / respiration)
+///   and Climate (thermal escape) as distinct paired fluxes — Tech is the sole accountant of its draw-
+///   down PROCESS, not the unique writer of those legs; the host's per-invariant `assert_closure` closes
+///   regardless.
 /// - **Belief** and **Knowledge** move NO conserved quantity (they mutate only the NON-conserved
 ///   belief / inheritance `SoA` + `next.knowledge`).
 ///
