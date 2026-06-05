@@ -184,3 +184,12 @@ closes to ε_tol; private death ledger structurally impossible; no double-count 
 moves). 1a: EX-CONS CLEAN + EX-POL 3 NIT (resolved). 1b: round-1 EX-BIO MAJOR (clamp-path test gap) + 4 MINOR →
 tests-only fix (incl. integrated Life+Civ no-double-count test) → fresh re-review CLEAN. M5 3/11. NEXT: Wave 2 four
 engines (BELIEF∥TECH parallel, then CIV, then KNOWLEDGE).
+
+## M5 Wave 2 + 2b done — all four P3 engines complete (2026-06-05)
+P3-BELIEF (id9, worldview/dogmatism/religion + non-Lamarckian disposition; 2 MINOR), P3-TECH (id11, AC-P3-03
+subgraph×manipulator×resources + paired back-action; 1 MAJOR sole-writer overclaim → D-040 single-writer-per-process),
+P3-KNOWLEDGE (id12, AC-P3-05 inheritance partition + decoupled thresholds + myth→worldview re-entry; 5 NIT),
+P3-CIV (id10, influence/trade/war/collapse/succession/figures + AC-P3-02; 2 MAJOR → D-041 ruling: succession made
+content-deterministic, co-located trade carve-out documented+tested, honest finding = co-located per-cell IS
+permutation-invariant). All critic rounds CLEAN. lib.rs exports wired (deferred seam removed). M5 7/11.
+NEXT: Wave 3 (P3-ANTICHAIN-ORACLE + determinism/conservation harness arms), then Wave 4 (P3-INTEGRATION).

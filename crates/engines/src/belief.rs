@@ -52,14 +52,10 @@
 // domain jargon (SoA, NF-*, AC-*, D-0*, rΔt) reads better unbackticked
 #![allow(clippy::doc_markdown)]
 // The crate-root `pub use belief::{belief_engine_set, BeliefEngine};` export is added LATER by the
-// orchestrator / P3-INTEGRATION (editing `lib.rs` here would collide with the parallel P3-TECH task —
-// per the P3-BELIEF task contract). Until that re-export lands, `mod belief;` is private, so this
-// module's public engine API (`BeliefEngine`, `belief_engine_set`, the engine helpers + the FROZEN
-// `purpose_tag` / physics consts) is reachable ONLY from the in-crate `#[cfg(test)]` tests (a separate
-// compile) and therefore reads as `dead_code` in the LIB build. Allow it module-wide (mirrors L134's
-// forward-seam-consts pattern, generalized to the whole not-yet-exported engine). This allow is REMOVED
-// by the orchestrator when the `pub use` re-export lands (the API becomes live).
-#![allow(dead_code)]
+// The crate-root `pub use belief::{belief_engine_set, BeliefEngine};` re-export is now wired in `lib.rs`
+// (the deferred orchestrator-serialized step after Wave 2), so the engine API is LIVE — the temporary
+// module-scope `#![allow(dead_code)]` export seam has been removed. The reserved FROZEN `purpose_tag`
+// consts keep their own per-const `#[allow(dead_code)]` (no draw uses them yet).
 
 use ages_conserve::Flux;
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};

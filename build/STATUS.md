@@ -7,19 +7,10 @@
   {`P3-BELIEF` ∥ `P3-TECH`, `P3-CIV`, `P3-KNOWLEDGE`} → {`P3-ANTICHAIN-ORACLE`, `P3-DETERMINISM-HARNESS` ∥
   `P3-CONSERVE-HARNESS`} → `P3-INTEGRATION`. Engines register-ids 9/10/11/12 (D-033; Record reserved 13).
   AC-P3-01..05. Plan in build/M5-PLAN.md.
-- **M5 progress: 3/11 done. Wave 0 `P3-SCHEMA` ✓ · Wave 1 `P3-CIV-LIFE-MORTALITY` ✓ + `P3-LIFE-AMEND` ✓ →
-  AC-P3-01 DELIVERED end-to-end** (Civ writes per-cell `social_mortality` carrier → Life folds it into its ONE
-  mortality field + `transfer_population` → Population closes to ε_tol; private death ledger structurally impossible;
-  Civ proposes the social flux for admissibility, Life moves it, no double-count; Life id6 reads `prev` before Civ
-  id10 writes → deterministic one-Fast-firing lag). All waves CLEAN (1b had a round-1 MAJOR test-gap → fixed
-  tests-only + fresh re-review CLEAN). L45-L48 compounded. Gates: build/clippy/fmt green · engines 174/0 · world 56/0.
-- **NEXT-ACTION:** open **M5 Wave 2 = the four engines.** Dispatch **`P3-BELIEF` ∥ `P3-TECH` IN PARALLEL** (disjoint
-  files `belief.rs` / `technology.rs`; register ids 9 / 11). They must NOT edit `crates/engines/src/lib.rs` (collision
-  hazard — module already declared by P3-SCHEMA so in-file tests run; orchestrator serializes the pub-use exports /
-  P3-INTEGRATION wires final registration). Then serial `P3-CIV` (extends `civilizations.rs` with influence/trade/
-  collapse/succession — AC-P3-02 multi-civ determinism; the mortality contract is already landed) and serial
-  `P3-KNOWLEDGE` (after P3-BELIEF; inheritance/myth — AC-P3-05 myth→worldview). Engines interact via WorldState arenas,
-  NOT direct imports, so the parallel pair is truly file-disjoint. Then Wave 3 (oracle+harness) → Wave 4 (integration).
+- **M5 progress: 7/11 done. ALL FOUR P3 ENGINES COMPLETE** — Wave 0 SCHEMA ✓ · Wave 1 CIV-LIFE-MORTALITY+LIFE-AMEND ✓ (AC-P3-01) · Wave 2 BELIEF(9)+TECH(11) ✓ · Wave 2b CIV(10)+KNOWLEDGE(12) ✓. All critic rounds CLEAN. Key decisions: D-040 (single-writer-per-PROCESS, shared legs OK) + D-041 (AC-P3-02 = R2 exclusion-clause; succession made content-deterministic; co-located trade is per-cell permutation-INVARIANT). lib.rs exports for belief/tech/knowledge WIRED (dead_code seams removed); engines 246/0, workspace builds. L45-L51 compounded.
+
+- **NEXT-ACTION:** open **M5 Wave 3 (verification harness arms)** — dispatch IN PARALLEL (disjoint files across harness crates): `P3-ANTICHAIN-ORACLE` (owns harness/oracle/{src/antichain.rs,tests/p3_antichain.rs} — AC-P3-03/04 road-incomparability antichain, ≥k clusters, k≥k_floor symbolic per OQ-3, built against planted sets first for non-vacuity), `P3-DETERMINISM-HARNESS` (owns harness/determinism/tests/p3_multi_civ.rs — AC-P3-02 multi-civ determinism end-to-end), `P3-CONSERVE-HARNESS` (owns harness/conservation/tests/p3_closure.rs — AC-P3-01 + all P3-engine conserved closure under a full set). Each builds an EngineSet from the now-exported engine_set() fns. Then **Wave 4 `P3-INTEGRATION`** (owns harness/determinism/tests/p3_engine_set.rs, harness/conservation/tests/p3_integration_closure.rs, crates/engines/src/lib.rs — the live engines-1..12 smoke + final full-set registration). Then M5 milestone-completion gates (CODEMAP, full suite, mutation scoped to ages-engines P3, runtime smoke, LEARNINGS dedup, AUDIT loop).
+
 - **SPEED POLICY (D, user 2026-06-04):** per-wave tests = changed crate(s); FULL workspace at milestone. ONE round of
   parallel fresh critics scaled to risk (2 logic/contract, 1 scaffold/doc); inline-resolve MINOR/NIT + re-gate = CLEAN;
   fresh re-review round ONLY on round-1 BLOCKER/MAJOR. One in_progress commit per WAVE. Trust in-turn green gates.

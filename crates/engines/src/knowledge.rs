@@ -56,15 +56,10 @@
 //! level in [`WorldState::belief`].
 // domain jargon (SoA, NF-*, AC-*, D-0*, breadth × severity) reads better unbackticked
 #![allow(clippy::doc_markdown)]
-// The crate-root `pub use knowledge::{knowledge_engine_set, KnowledgeEngine};` export is added LATER by
-// the orchestrator / P3-INTEGRATION (editing `lib.rs` here would collide with the parallel P3 tasks —
-// per the P3-KNOWLEDGE task contract). Until that re-export lands, `mod knowledge;` is private, so this
-// module's public engine API (`KnowledgeEngine`, `knowledge_engine_set`, the helpers + the FROZEN
-// `purpose_tag` / physics consts) is reachable ONLY from the in-crate `#[cfg(test)]` tests (a separate
-// compile) and therefore reads as `dead_code` in the LIB build. Allow it module-wide (mirrors L146's
-// not-yet-exported-engine pattern). REMOVE this allow when the `pub use` re-export lands (the API
-// becomes live at P3-INTEGRATION).
-#![allow(dead_code)]
+// The crate-root `pub use knowledge::{knowledge_engine_set, KnowledgeEngine};` re-export is now wired in
+// `lib.rs` (the deferred orchestrator-serialized step after Wave 2), so the API is LIVE — the temporary
+// module-scope `#![allow(dead_code)]` export seam has been removed. The reserved FROZEN `TAG_MYTH` keeps
+// its own per-const `#[allow(dead_code)]` (no draw uses it yet).
 
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
 use ages_numerics::{draw_unit, DrawAddr};
