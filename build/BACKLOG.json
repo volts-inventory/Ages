@@ -1594,7 +1594,7 @@
         "AC-P3-02"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P3-TECH",
@@ -1646,7 +1646,7 @@
         "AC-P3-05"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P3-ANTICHAIN-ORACLE",
