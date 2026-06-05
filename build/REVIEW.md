@@ -1115,3 +1115,17 @@ FULL workspace 792/0 · firewall testonly==0. (NOTE: the first INTEGRATION criti
   by kernel assert_closure + the leak test; small grid is a faithful smoke deferring heavy validation to the isolation
   oracle, D-031). No regression, public-API-only, firewall-clean.
 - **Wave 6 P2-INTEGRATION: CLEAN ROUND — accepted. M4 = 9/9, all P2 tasks done.**
+
+---
+## M5 Wave 0 — P3-SCHEMA (shared P3 substrate foundation) — 2026-06-05
+
+**Objective gates (orchestrator + both critics re-ran):** build `--all-targets` ✓ · clippy `--all-targets -D warnings` ✓ · fmt `--check` ✓ · `cargo test --workspace` **815 passed / 0 failed** ✓. constants byte-len assert pins 262 (was 238); schema v2→3; draw/feed schema untouched (NF-6).
+
+**Round 1 — two fresh parallel critics (neither implemented):**
+- **Critic A (code-review / contract / constants byte-layout):** VERDICT CLEAN. Verified the atomic 5-part constants edit (238→262, +6×u32 appended after `graph_depth_cap`, round-trip exact, schema v3, fingerprint-perturbation test per cap), keying per D-039/OQ-P3-C (belief/tech/inheritance per-(cell,civ)=`n_cells*n_civ`; civ_state per-civ; `social_mortality` per-cell carrier), register ids 9/10/11/12 (D-033), genesis-default byte-identity preserved (new SoA WorldState-internal, not in record/keyframe), NF-3 array-bound growth, stubs doc-only. Out-of-scope `solver.rs` clippy-allow JUDGED justified (value moved into `self.base`; `&` would force a clone).
+- **Critic B (EX-CONS conservation/determinism):** VERDICT FINDINGS (0/0/0/1 NIT). Re-ran gates (815/0). Confirmed `conserved_arm_magnitudes()` byte-identical to pre-P3 (9 P0/P1 invariants, references no new field) → **zero new conserved arm**; `social_mortality` is a plain `Vec<f64>` named-term carrier (no Stock/transfer); the only `&mut`-to-population route is the pre-existing testonly `seed_lineage_population` → a private civ death ledger is **structurally unavailable** (AC-P3-01 holds structurally). No HashMap-key/NaN/ordering determinism hazard; NF-3 bounded; constants reproduce-axis-only.
+
+**Findings ledger:**
+- F-M5W0-1 (NIT, both critics) — `state.rs:465` `TechCapabilitySet` doc prose wrote the bitset as `[u8; BASIS/8 …]` while the field is `[u64; BASIS.div_ceil(64)]`. **RESOLVED** inline (orchestrator) → doc prose aligned to `[u64; …]`; re-gated (build/clippy/fmt green). Comment-only, no semantic change.
+
+**CLEAN ROUND** (lone NIT inline-resolved per SPEED POLICY; no fresh re-review round warranted). Wave accepted. COMPOUND: L45 appended by implementer (arm-ownership map, arena keying, social_mortality carrier, constants offsets, 256-byte by-value gotcha). **P3-SCHEMA = done.**
