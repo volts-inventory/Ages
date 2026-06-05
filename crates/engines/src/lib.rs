@@ -30,6 +30,9 @@ mod senses_minds;
 mod star;
 mod technology;
 
+pub use civilizations::{
+    engine_set as civilizations_engine_set, integrate_social_mortality_term, CivilizationsEngine,
+};
 pub use climate::{engine_set as climate_engine_set, star_interior_climate_set, ClimateEngine};
 pub use geology_deep::{
     engine_set as geology_deep_engine_set, full_geology_deep_set, GeologyDeepEngine,
