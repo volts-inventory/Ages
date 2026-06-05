@@ -545,3 +545,27 @@ Belief/Civilizations/Technology/Knowledge). The user is switching to a NEW SESSI
 stop, awaiting a new go-ahead before opening P3. (Overrides the D-025 "run-to-completion, no mid-build pauses" standing
 directive AT the P2→P3 boundary; P3+ resumes only on a new go-ahead in the next session.) A resuming session: STARTUP,
 reconcile, and if M4 is merged + this pause is unlifted, HALT at the P3 boundary and await instruction.
+
+## D-035 — P2-SEARCH must COMPOSE a wave end-to-end (fix the depth-0 pin); re-drive the oracle harness via step() (orchestrator on the P2-ORACLE-HARNESS finding, 2026-06-05)
+**Q:** The oracle harness (Wave 4) surfaced — and a fresh critic confirmed as a MAJOR — that the greedy `step`/
+`commit_best` NEVER commits a depth>0 form: (a) the search re-commits already-confirmed hypotheses each step (insert_node
+doesn't dedupe on content key; commit_best doesn't exclude confirmed) so it never progresses past depth-0; (b) the
+co-periodic is a strictly-worse copy of the base (same `score_unary` − 1 occam) so it can't win on merit. So AC-P2-01's
+POSITIVE direction ("composes a wave") and AC-P2-09's "chain assembles" are demonstrated only via hand-built graph ops,
+not as a SEARCH capability — the science engine cannot build layered knowledge. Fix, or accept the graph-ops demo?
+**R:** FIX P2-SEARCH (re-opened) — a science DATA-MODEL engine that can only ever detect depth-0 periodicities and never
+compose anything atop them does NOT meet AC-P2-01/AC-P2-09/AC-P2-06(graph-depth). Two coupled fixes in search.rs:
+  (a) **PROGRESS (mandatory):** the search must not endlessly re-commit an already-confirmed hypothesis — make
+      insert/commit IDEMPOTENT on an existing confirmed content key (or exclude confirmed content keys from the
+      frontier/selection), so the search ADVANCES to newly-reachable deeper forms once a base is confirmed+published.
+  (b) **GENUINE co-periodic scoring:** the co-periodic/wave's support must reflect its JOINT/derived explanatory power
+      (the phase-lock evidence between the published derived phase channel and its consumer — read from the post-gate
+      JointSummary, anti-omniscience preserved), NOT a −1 copy of the base's single-channel score, so a genuine wave is a
+      MEANINGFUL hypothesis that can clear (base − occam) and commit. If (b) needs an additive grammar/gate change, the
+      fixer reports it (the accepted grammar/gate may take an additive extension — not a frozen-schema break).
+  Then RE-DRIVE the oracle harness AC-P2-01 + AC-P2-09 END-TO-END through `step` (step 1 confirms+publishes the base;
+  step 2 feeds the derived channel and asserts `step` COMMITS the co-periodic + wires the DependsOn — a chain assembles
+  via SEARCH, not graph ops), and fix the harness disclosure (H1 — honest END-TO-END framing) + the AC-P2-02 substrate-vs-
+  search note (H2). Keep ALL existing guarantees (determinism, anti-omniscience, caps incl. the enforced depth cap,
+  anti-stall, wrong-under-sparse). This is the borderline-fatal defect the isolation-first oracle strategy exists to
+  catch BEFORE wiring engine 7 live — fix it now, before P2-ENGINE7-ADAPTER.
