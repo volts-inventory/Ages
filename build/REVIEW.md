@@ -976,3 +976,33 @@ WorldState-internal (not emitted) so P0/P1 byte-identity preserved.
   ConfirmationState↔ChannelState coupling is prose-only — TEST it, don't trust ChannelState standalone;
   [NIT-1→P2-ENGINE6] clamp `manipulator_capability` to [0,1] on write (type is unenforced f64).
 - **Wave 0 P2-SCHEMA: CLEAN ROUND — accepted.** (Code already committed 1d7f626 for durability.)
+
+## M4 / Wave 1 — P2-GRAMMAR (round 1, fresh critic)
+Objective gates green: build/clippy --all-targets -D warnings/fmt/23 crate tests; coverage grammar 98.86%/ordering 100%.
+- **EX-EPI critic — FINDINGS 3 (1 MAJOR, 1 MINOR, 1 NIT).** Total order CLEAN (genuine deterministic total order;
+  symmetric-sort/ordered-preserve correct; relation_type_id pins frozen discriminant via match with a load-bearing
+  reorder-catching test; no float/alloc/map order). Honest scope + bounds CLEAN.
+  - [MAJOR-1] Co-periodic/phase-lock dependency (AC-P2-01) mis-modeled: `form_depth(Periodic)≡1`, the depth-0 base
+    periodicity node is unreachable through the public API, and `composed_form_dependency(Periodic)=Requires(Periodic)`
+    is a discriminant-keyed SELF-edge → the bootstrapping periodicity node either self-depends (circular) or
+    self-satisfies (defeating "not before dependencies exist"). The 6-variant frozen enum can't distinguish base vs
+    co-periodic on the discriminant alone. → FIX per D-032.
+  - [MINOR-2] AC-P2-12 lattice-symmetry assertion is tautological over the authored grammar (rotation_depth≡form_depth
+    by construction; only the injected counterexample exercises a non-equal branch) → gains teeth once depth depends
+    on operand structure (fix with MAJOR-1).
+  - [NIT-3] arity tie-break inserted between operands and relation-type-id (beyond the AC-P2-11 tuple; deterministic,
+    fine per D-031 property-parity) — informational.
+
+## M4 / Wave 1 — P2-ENGINE6 (round 1, fresh critic)
+Objective gates green: build/clippy --all-targets -D warnings/fmt/143 crate tests + workspace 0-fail; coverage
+senses_minds.rs 100% line.
+- **EX-COG critic — VERDICT: CLEAN.** Register-id=7 correct (D-033/D-020; DrawAddr engine_id==const ID, no collision).
+  All 3 mind types + None genuinely reachable via load-bearing per-variant tests; dynamo is ONE OR-ed branch (dead-dynamo
+  world still reaches the collective channel via dense-medium + chemo-syncytial legs). HONEST NOTE (not a finding):
+  strict-Hive-distinct-from-Diffuse on a dead-dynamo world is unreachable — but the SPEC AC only requires each mind type
+  reachable on SOME plausible input (satisfied); the brief's "strict Hive via chemo alone on dead-dynamo" was a tightening
+  beyond the SPEC. Manipulator absent-capable + clamp load-bearing (raw 1.1→1.0); sense-modalities a SET with sensible
+  per-signal gating; proxy inputs defensible per D-006/D-028 (proxy-distortion-once-wired deferred to INTEGRATION);
+  conservation-safe (no Stock/transfer touched, arm magnitudes unchanged); deterministic + per-cell-independent + total;
+  honest scope (provisional consts, not wired into any composite EngineSet — that's the adapter's job).
+- **Wave 1 P2-ENGINE6: CLEAN ROUND — accepted.** (P2-GRAMMAR still in fix→re-review for MAJOR-1/D-032.)
