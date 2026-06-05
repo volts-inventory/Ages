@@ -16,3 +16,19 @@ workspace = true
 ages-science = { path = "../../crates/science" }
 ages-constants = { path = "../../crates/constants" }
 ages-world = { path = "../../crates/world" }
+
+# The M5/P3 road-incomparability antichain ENSEMBLE oracle (P3-ANTICHAIN-ORACLE, AC-P3-03 / AC-P3-04)
+# is an INTEGRATION test (`tests/p3_antichain.rs`) — a SEPARATE crate, so the live-engine stack it
+# drives must be reachable as DEV-deps (the `[dependencies]` above feed only the standalone P2 search
+# grader library + the pure `antichain` module). It builds multi-seed full-P3 ensembles via
+# `ages_engines::full_p3_set()` driven through `ages_engine::step_with`, seeds varied technological
+# FOUNDATION MENUS via the public world / science / conserve APIs (no `testonly` — the confirmed-node
+# + resource-arm seeders are plain public ops), and reads the SYMBOLIC `k_floor` from the provisional
+# `ages-constants` table. All dev-deps of a publish=false harness ⇒ no production reach (no
+# `testonly`; `cargo tree -p ages-cli -e features | grep testonly` stays empty).
+[dev-dependencies]
+ages-engines = { path = "../../crates/engines" }
+ages-engine = { path = "../../crates/engine" }
+ages-schedule = { path = "../../crates/schedule" }
+ages-numerics = { path = "../../crates/numerics" }
+ages-conserve = { path = "../../crates/conserve" }
