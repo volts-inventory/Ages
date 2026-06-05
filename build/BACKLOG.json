@@ -1545,7 +1545,7 @@
         "AC-P3-01"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P3-BELIEF",

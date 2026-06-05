@@ -7,16 +7,19 @@
   {`P3-BELIEF` ∥ `P3-TECH`, `P3-CIV`, `P3-KNOWLEDGE`} → {`P3-ANTICHAIN-ORACLE`, `P3-DETERMINISM-HARNESS` ∥
   `P3-CONSERVE-HARNESS`} → `P3-INTEGRATION`. Engines register-ids 9/10/11/12 (D-033; Record reserved 13).
   AC-P3-01..05. Plan in build/M5-PLAN.md.
-- **M5 progress: 1/11 done.** **Wave 0 `P3-SCHEMA` = DONE** (shared substrate: per-(cell,civ) belief/tech/
-  inheritance SoA + per-civ civ_state + per-cell `social_mortality` AC-P3-01 carrier; constants schema v2→3,
-  byte-len 238→262; FigureState growth; engine stubs 9-12; ZERO new conserved arm — private death ledger
-  structurally unavailable). Round 1: 2 fresh critics → 0 BLOCKER/MAJOR/MINOR, 1 NIT (doc prose) inline-fixed →
-  CLEAN. Gates: build/clippy/fmt green · `cargo test --workspace` 815/0. L45 compounded.
-- **NEXT-ACTION:** open **M5 Wave 1 = `P3-CIV-LIFE-MORTALITY`** (serial; owns `crates/engines/src/civilizations.rs`;
-  lands the AC-P3-01 social-mortality NAMED-TERM contract — Civ routes social deaths into the per-cell
-  `social_mortality` carrier, NO private ledger; influence/trade ride existing `transfer_arm`). On its CLEAN round,
-  dispatch `P3-LIFE-AMEND` (serial; owns ONLY `crates/engines/src/life.rs`; Life READS + integrates the named terms
-  through its single mortality field; AC-P1-01 stays green). Then Wave 2 engines.
+- **M5 progress: 3/11 done. Wave 0 `P3-SCHEMA` ✓ · Wave 1 `P3-CIV-LIFE-MORTALITY` ✓ + `P3-LIFE-AMEND` ✓ →
+  AC-P3-01 DELIVERED end-to-end** (Civ writes per-cell `social_mortality` carrier → Life folds it into its ONE
+  mortality field + `transfer_population` → Population closes to ε_tol; private death ledger structurally impossible;
+  Civ proposes the social flux for admissibility, Life moves it, no double-count; Life id6 reads `prev` before Civ
+  id10 writes → deterministic one-Fast-firing lag). All waves CLEAN (1b had a round-1 MAJOR test-gap → fixed
+  tests-only + fresh re-review CLEAN). L45-L48 compounded. Gates: build/clippy/fmt green · engines 174/0 · world 56/0.
+- **NEXT-ACTION:** open **M5 Wave 2 = the four engines.** Dispatch **`P3-BELIEF` ∥ `P3-TECH` IN PARALLEL** (disjoint
+  files `belief.rs` / `technology.rs`; register ids 9 / 11). They must NOT edit `crates/engines/src/lib.rs` (collision
+  hazard — module already declared by P3-SCHEMA so in-file tests run; orchestrator serializes the pub-use exports /
+  P3-INTEGRATION wires final registration). Then serial `P3-CIV` (extends `civilizations.rs` with influence/trade/
+  collapse/succession — AC-P3-02 multi-civ determinism; the mortality contract is already landed) and serial
+  `P3-KNOWLEDGE` (after P3-BELIEF; inheritance/myth — AC-P3-05 myth→worldview). Engines interact via WorldState arenas,
+  NOT direct imports, so the parallel pair is truly file-disjoint. Then Wave 3 (oracle+harness) → Wave 4 (integration).
 - **SPEED POLICY (D, user 2026-06-04):** per-wave tests = changed crate(s); FULL workspace at milestone. ONE round of
   parallel fresh critics scaled to risk (2 logic/contract, 1 scaffold/doc); inline-resolve MINOR/NIT + re-gate = CLEAN;
   fresh re-review round ONLY on round-1 BLOCKER/MAJOR. One in_progress commit per WAVE. Trust in-turn green gates.

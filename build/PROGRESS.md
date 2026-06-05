@@ -176,3 +176,11 @@ landed the shared P3 substrate (WorldState SoA arenas for belief/civ/tech/inheri
 AC-P3-01 carrier; constants schema v2→3 / byte-len 262; FigureState growth; engine module stubs 9-12). Zero new
 conserved arm; private death ledger structurally unavailable. 2 fresh critics CLEAN (1 inline-fixed NIT). Gates
 green, workspace 815/0. M5 1/11 done. NEXT: Wave 1 P3-CIV-LIFE-MORTALITY.
+
+## M5 Wave 1 done — AC-P3-01 delivered (2026-06-05)
+P3-CIV-LIFE-MORTALITY (Civ id10 social-mortality named-term contract) + P3-LIFE-AMEND (Life folds it into its one
+mortality field) → AC-P3-01 end-to-end: social deaths enter ONLY through Life's single mortality field; Population
+closes to ε_tol; private death ledger structurally impossible; no double-count (Civ proposes for admissibility, Life
+moves). 1a: EX-CONS CLEAN + EX-POL 3 NIT (resolved). 1b: round-1 EX-BIO MAJOR (clamp-path test gap) + 4 MINOR →
+tests-only fix (incl. integrated Life+Civ no-double-count test) → fresh re-review CLEAN. M5 3/11. NEXT: Wave 2 four
+engines (BELIEF∥TECH parallel, then CIV, then KNOWLEDGE).

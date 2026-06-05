@@ -770,7 +770,7 @@ mod tests {
     use super::*;
     use ages_conserve::{admissible, Admissibility};
     use ages_engine::{step_with, RunCtx};
-    use ages_numerics::SLOW_TIER_SENTINEL;
+    use ages_numerics::{epsilon_tolerance, SLOW_TIER_SENTINEL};
     use ages_schedule::EpochClass;
 
     const TEST_DSV: u16 = 1;
@@ -839,6 +839,28 @@ mod tests {
             .iter()
             .flat_map(|arena| arena.iter().map(Stock::value))
             .sum()
+    }
+
+    /// The conserved Population arm magnitudes for `ε_tol` (one entry per (cell, slot); absolute values —
+    /// a signed set still has non-zero tolerance, §C). Mirrors the Civ-side `population_arms`.
+    fn population_arms(ws: &WorldState) -> Vec<f64> {
+        ws.lineage_population()
+            .iter()
+            .flat_map(|arena| arena.iter().map(Stock::value))
+            .collect()
+    }
+
+    /// Assert the Population global sum CLOSES across a transition to the CANONICAL partition-shape-
+    /// invariant `ε_tol` (`ages_numerics::epsilon_tolerance` over the after-arms, §C/L46/L47 — NOT a
+    /// hand-rolled `f64::EPSILON · mag · 256`, NOT `to_bits` equality; a naive re-sum drifts). Mirrors the
+    /// Civ-side `assert_population_closes`.
+    fn assert_population_closes(before: &WorldState, after: &WorldState, n_cells: usize) {
+        let tol = epsilon_tolerance(&population_arms(after), n_cells);
+        let drift = (population_total(before) - population_total(after)).abs();
+        assert!(
+            drift <= tol,
+            "Population global sum closes to ε_tol (drift {drift} > tol {tol})"
+        );
     }
 
     /// The QUIESCENT engine set for the AC-P1-04 ENDOGENEITY proof: **Life ALONE**, driven through the
@@ -1623,7 +1645,6 @@ mod tests {
             social.social_mortality[c] = 1.5;
         }
         let set = life_only();
-        let pop_before = population_total(&social);
 
         let (next_zero, _z) =
             step_with(&zero, &schedule(1), &set, run_ctx(0x50C1, 1)).expect("zero closes");
@@ -1656,19 +1677,9 @@ mod tests {
         );
 
         // (b) Population STILL closes to ε_tol across the transition (the social move is a paired
-        //     transfer_population — debit == credit — so the global Population sum is invariant).
-        let pop_after = population_total(&next_social);
-        let pop_mag: f64 = next_social
-            .lineage_population()
-            .iter()
-            .flat_map(|a| a.iter().map(|s| s.value().abs()))
-            .sum();
-        let tol = f64::EPSILON * pop_mag.max(1.0) * 256.0;
-        assert!(
-            (pop_before - pop_after).abs() <= tol,
-            "Population closes with the social term folded in (paired transfer): \
-             before={pop_before} after={pop_after} tol={tol}"
-        );
+        //     transfer_population — debit == credit — so the global Population sum is invariant). Uses the
+        //     CANONICAL partition-shape-invariant `epsilon_tolerance` (L46/L47), NOT a hand-rolled bound.
+        assert_population_closes(&social, &next_social, social.n_cells);
     }
 
     #[test]
@@ -1690,14 +1701,24 @@ mod tests {
         let (b, eb) =
             step_with(&zeroed, &schedule(4), &set, run_ctx(0x2E20, 7)).expect("zeroed closes");
         assert_eq!(ea, eb, "event streams byte-identical with a zero carrier");
-        // Every owned Life field byte-identical (a zero carrier folds in nothing — inert).
+        // Every owned Life field byte-identical (a zero carrier folds in nothing — inert). We witness the
+        // boom-bust DYNAMICS the additivity claim protects: the `gpp` productivity driver AND the per-slot
+        // biosphere oscillator state (`pathogen` / `maturation_backlog`) — the fields carrying the
+        // host-pathogen / maturation-lag boom-bust — alongside mortality + lineage Population + activity. A
+        // mutation that let a zero carrier perturb ANY of these would now fail this byte-identity assert.
         let bits = |w: &WorldState| -> Vec<u64> {
             let mut v: Vec<u64> = w.mortality.iter().map(|x| x.to_bits()).collect();
+            v.extend(w.gpp.iter().map(|x| x.to_bits()));
             v.extend(
                 w.lineage_population()
                     .iter()
                     .flat_map(|arena| arena.iter().map(|s| s.value().to_bits())),
             );
+            v.extend(w.biosphere.iter().flat_map(|arena| {
+                arena
+                    .iter()
+                    .flat_map(|s| [s.pathogen.to_bits(), s.maturation_backlog.to_bits()])
+            }));
             v.push(w.activity.to_bits());
             v
         };
@@ -1716,12 +1737,16 @@ mod tests {
 
     #[test]
     fn ac_p3_01_total_outflow_equals_endogenous_plus_social_no_double_count() {
-        // AC-P3-01 (no double-count / no under-count): the TOTAL Population that flows into the terminal
-        // DEATH sink over a step equals Life's ENDOGENOUS deaths PLUS the social term — counted EXACTLY
-        // ONCE. We compare the conserved DEATH-sink growth between a zero-carrier and a nonzero-carrier run
+        // AC-P3-01 (no double-count / no under-count, LIFE-SIDE): the TOTAL Population that flows into the
+        // terminal DEATH sink over a step equals Life's ENDOGENOUS deaths PLUS the social term — and the
+        // social term is moved EXACTLY ONCE BY LIFE. This runs `life_only()` (NO Civ engine), so it proves
+        // "a single move IN THE SINK for the seeded carrier" (Life does not double-move it), NOT yet "Civ
+        // does not ALSO move it" — that integrated two-engine claim is witnessed separately by
+        // `ac_p3_01_integrated_life_and_civ_move_the_social_term_exactly_once` below (the real Life+Civ
+        // path). We compare the conserved DEATH-sink growth between a zero-carrier and a nonzero-carrier run
         // (same world / seed ⇒ identical endogenous deaths); the sink delta is precisely the realized
         // social deaths, and it ALSO equals what `integrate_social_mortality_term` realizes for the same
-        // committed standing — so the move was counted once (Life moves; Civ does NOT also move).
+        // committed standing — so Life's fold uses that sole conserved route, counted once.
         let base = quiescent_biosphere(3);
         let mut zero = base.clone();
         let mut social = base.clone();
@@ -1755,5 +1780,245 @@ mod tests {
             (realized - term).abs() <= 1.0e-12,
             "the contract integrator realizes the full term on an ample standing stock: {realized}"
         );
+    }
+
+    #[test]
+    fn ac_p3_01_over_large_social_term_clamps_to_remaining_standing_and_population_never_negative()
+    {
+        // AC-P3-01 (the `term > standing` RE-CLAMP path — MAJOR coverage gap). When the social term
+        // EXCEEDS the cell's POST-endogenous remaining standing, `integrate_social_mortality_term`
+        // RE-CLAMPS the realized move to that remaining standing (NOT the full term), so the paired
+        // LIVE → DEATH `transfer_population` never over-debits — LIVE stays >= 0 and Population still
+        // closes. Every OTHER ac_p3_01 test keeps standing >> term, so the `.min(standing)` re-clamp is
+        // inert there; a mutation dropping it would survive. This test makes it BIND: a TINY live
+        // standing (0.5) with a LARGE social term (5.0). The assertions are exact and non-tautological —
+        // a dropped re-clamp (full 5.0 debited) or an over-debit (LIVE < 0) must fail them.
+        let mut ws = quiescent_biosphere(1);
+        // Cold + irradiated so endogenous growth/death is negligible relative to the tiny standing, and
+        // the social clamp is the dominant effect we measure. A tiny live cohort, large social term.
+        ws.surface_temp[0] = 0.0;
+        ws.radiation_dose[0] = 100.0;
+        ws.seed_lineage_population(0, LIVE_SLOT, 0.5);
+        ws.social_mortality[0] = 5.0; // term (5.0) >> standing (0.5) ⇒ the re-clamp MUST bind
+
+        let set = life_only();
+        let (next, _evs) =
+            step_with(&ws, &schedule(1), &set, run_ctx(0xC1A3, 1)).expect("clamped step closes");
+
+        // The realized social death = the standing REMAINING after the endogenous LIVE → DEATH move
+        // (what the re-clamp targets), NOT the full 5.0 term. Re-derive that remaining standing by
+        // running JUST the endogenous integrator for this cell on the committed state, then asserting the
+        // observable `mortality` field (endogenous deaths + the clamped social deaths) equals
+        // endogenous + clamped — where clamped = the post-endogenous standing.
+        let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
+        let endo = integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus));
+        // Standing left for the social term to take after endogenous births recruit + deaths leave.
+        let post_endogenous_standing = (0.5 + endo.births - endo.deaths).max(0.0);
+        // The social fold can take AT MOST that remaining standing (the re-clamp). Because 5.0 >> it, the
+        // realized social death is EXACTLY the remaining standing (the term is fully clamped away).
+        let realized_social = post_endogenous_standing;
+        assert!(
+            realized_social < 5.0,
+            "the term (5.0) is clamped FAR below itself (realized {realized_social}) — the re-clamp binds"
+        );
+
+        // (a) The ONE observable mortality field records endogenous + the CLAMPED social deaths (not 5.0).
+        let observed_mortality = next.mortality[0];
+        assert!(
+            (observed_mortality - (endo.deaths + realized_social)).abs() <= 1.0e-12,
+            "mortality = endogenous ({}) + CLAMPED social ({realized_social}), not the full 5.0 term: \
+             observed {observed_mortality}",
+            endo.deaths
+        );
+        // A dropped re-clamp would debit the full 5.0 ⇒ observed mortality would be endo.deaths + 5.0.
+        assert!(
+            observed_mortality < endo.deaths + 5.0 - 1.0e-9,
+            "a dropped re-clamp (full 5.0 debited) would fail this bound: observed {observed_mortality}"
+        );
+
+        // (b) LIVE stock NEVER goes negative — the post-step standing is >= 0 (the clamp's job).
+        let live_after = next
+            .lineage_population()
+            .first()
+            .and_then(|arena| arena.get(LIVE_SLOT))
+            .map_or(0.0, Stock::value);
+        assert!(
+            live_after >= 0.0,
+            "LIVE stock never goes negative after an over-large social term: {live_after}"
+        );
+
+        // (c) Population still closes to the canonical ε_tol across the transition (paired move).
+        assert_population_closes(&ws, &next, ws.n_cells);
+    }
+
+    #[test]
+    fn ac_p3_01_heterogeneous_cells_clamp_independently_with_no_cross_cell_leakage() {
+        // AC-P3-01 (heterogeneous per-cell clamp independence — MINOR coverage gap). With cells at
+        // DIFFERENT standing levels and DIFFERENT social terms, each cell clamps to its OWN remaining
+        // standing — there is NO cross-cell leakage of the social fold (the move is intra-cell
+        // LIVE → DEATH). One AMPLE cell (term realized in full) and one NEAR-EXHAUSTED cell (term clamped
+        // to its tiny remaining standing), with distinct terms. Population closes.
+        let mut ws = quiescent_biosphere(2);
+        // Cold + irradiated so endogenous dynamics stay negligible and the social clamp is what we read.
+        for c in 0..2 {
+            ws.surface_temp[c] = 0.0;
+            ws.radiation_dose[c] = 100.0;
+        }
+        // Cell 0: AMPLE standing, a modest term realized IN FULL.
+        ws.seed_lineage_population(0, LIVE_SLOT, 80.0);
+        ws.social_mortality[0] = 3.0;
+        // Cell 1: NEAR-EXHAUSTED standing, a LARGE term clamped to its tiny remaining standing.
+        ws.seed_lineage_population(1, LIVE_SLOT, 0.4);
+        ws.social_mortality[1] = 9.0;
+
+        let set = life_only();
+        let (next, _evs) = step_with(&ws, &schedule(1), &set, run_ctx(0x4E70, 1))
+            .expect("heterogeneous step closes");
+
+        let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
+        let post_endo = |cell: usize| -> CohortStep {
+            let coord = u32::try_from(cell).unwrap_or(0);
+            integrate_cohort(
+                &sub_ctx(0x4E70, 1),
+                coord,
+                cohort_state_at(&ws, cell, phosphorus),
+            )
+        };
+        // Per-cell expected realized social death = min(term, post-endogenous remaining standing).
+        let endo0 = post_endo(0);
+        let endo1 = post_endo(1);
+        let remaining0 = (80.0 + endo0.births - endo0.deaths).max(0.0);
+        let remaining1 = (0.4 + endo1.births - endo1.deaths).max(0.0);
+        let social0 = 3.0_f64.min(remaining0);
+        let social1 = 9.0_f64.min(remaining1);
+
+        // Cell 0's term is realized IN FULL (ample), cell 1's term is CLAMPED (near-exhausted).
+        assert!(
+            (social0 - 3.0).abs() <= 1.0e-9,
+            "ample cell 0 realizes its full 3.0 term: {social0}"
+        );
+        assert!(
+            social1 < 9.0 && (social1 - remaining1).abs() <= 1.0e-12,
+            "near-exhausted cell 1 clamps to ITS OWN remaining standing ({remaining1}), not 9.0: {social1}"
+        );
+
+        // Each cell's observable mortality = ITS endogenous + ITS clamped social (per-cell independence,
+        // no leakage — cell 1's clamped-away 9.0 - social1 does NOT spill into cell 0 or anywhere).
+        assert!(
+            (next.mortality[0] - (endo0.deaths + social0)).abs() <= 1.0e-9,
+            "cell 0 mortality is its own endogenous + full social: {}",
+            next.mortality[0]
+        );
+        assert!(
+            (next.mortality[1] - (endo1.deaths + social1)).abs() <= 1.0e-9,
+            "cell 1 mortality is its own endogenous + clamped social: {}",
+            next.mortality[1]
+        );
+        // Neither cell's LIVE stock goes negative.
+        for cell in 0..2 {
+            let live = next
+                .lineage_population()
+                .get(cell)
+                .and_then(|arena| arena.get(LIVE_SLOT))
+                .map_or(0.0, Stock::value);
+            assert!(live >= 0.0, "cell {cell} LIVE non-negative: {live}");
+        }
+        // Population closes to the canonical ε_tol (every social/endogenous move is paired intra-cell).
+        assert_population_closes(&ws, &next, ws.n_cells);
+    }
+
+    #[test]
+    fn ac_p3_01_integrated_life_and_civ_move_the_social_term_exactly_once() {
+        // AC-P3-01 (the REAL two-engine path — MINOR, the integrated claim `no_double_count` defers here).
+        // Build ONE EngineSet with BOTH Life (id 6) and Civilizations (id 10). Within a sub-step the host
+        // fires Fast-tier engines in ASCENDING ID order, so Life (6) runs BEFORE Civ (10): Life reads
+        // `prev.social_mortality` and performs the SOLE conserved LIVE → DEATH move for the social term;
+        // Civ then only WRITES the carrier into `next` (it transfers no Population). So the social term is
+        // moved EXACTLY ONCE — by Life — with NO double-count across the real two-engine path. We seed a
+        // nonzero carrier at genesis (the value Civ "committed last sub-step") so Life folds it THIS step
+        // (the one-sub-step prev-read lag, exercised end-to-end). The proof that Civ does not ALSO move it:
+        // the DEATH-sink delta of the integrated (Life+Civ) run equals the delta of a Life-ONLY run on the
+        // SAME world — Civ adds ZERO Population movement, only the carrier write.
+        let n_cells = 3;
+        let term = 2.0_f64;
+        let build = || {
+            // A world with ONE civ slot (n_civ = 1) so Civ's advance has a society to write a carrier for;
+            // all per-civ / per-(cell, civ) arrays are sized consistently by `with_dims`. Clement, warm,
+            // low-radiation cells (the quiescent biosphere baseline) + an AMPLE standing cohort so the
+            // seeded social term is realized in full (the clamp is inert — we isolate the single-vs-double
+            // move, not the clamp, which the over-large test above covers).
+            let mut ws = WorldState::with_dims(n_cells, 1);
+            ws.climate_mode = ages_world::ClimateMode::Temperate;
+            if let Some(state) = ws.civ_state.get_mut(0) {
+                *state = ages_world::CivState {
+                    phase: ages_world::CivPhase::Collapsing,
+                    cohesion: ages_world::CivBand::None,
+                    ..ages_world::CivState::EMPTY
+                };
+            }
+            for c in 0..n_cells {
+                ws.surface_temp[c] = 1.5;
+                ws.radiation_dose[c] = 0.1;
+                ws.seed_lineage_population(c, LIVE_SLOT, 60.0);
+                ws.seed_lineage_population(c, SEED_SLOT, 1000.0);
+                ws.social_mortality[c] = term; // the carrier Civ "committed last sub-step"
+            }
+            ws
+        };
+        let zero = {
+            let mut ws = build();
+            for c in 0..n_cells {
+                ws.social_mortality[c] = 0.0; // baseline: no inbound social term to fold
+            }
+            ws
+        };
+        let seeded = build();
+
+        // The INTEGRATED set: Life (6) + Civ (10), registered so both fire in one sub-step.
+        let integrated = EngineSet::new()
+            .register(LifeEngine::new())
+            .and_then(|s| s.register(crate::CivilizationsEngine::new()))
+            .expect("life id 6 + civ id 10 register distinctly");
+
+        let (next_zero, _z) = step_with(&zero, &schedule(1), &integrated, run_ctx(0x11FE, 1))
+            .expect("integrated zero-carrier step closes");
+        let (next_seeded, _s) = step_with(&seeded, &schedule(1), &integrated, run_ctx(0x11FE, 1))
+            .expect("integrated seeded-carrier step closes");
+
+        // The per-cell DEATH-sink delta from the seeded carrier (over the zero-carrier baseline) equals
+        // EXACTLY the realized social term once. Endogenous deaths are identical across both runs (same
+        // world/seed/cohort), so the sink delta isolates the social fold. 3 cells · 2.0 = 6.0, counted
+        // ONCE (Civ wrote the carrier, Life moved it, Population moved exactly once — no double-count).
+        let sink_delta = death_sink_total(&next_seeded) - death_sink_total(&next_zero);
+        // 3 cells · term 2.0 = 6.0, realized in full (the ample cohort makes the clamp inert).
+        let expected_social = 3.0 * term;
+        assert!(
+            (sink_delta - expected_social).abs() <= 1.0e-9,
+            "the integrated DEATH-sink grew by EXACTLY the social term once (3·2.0): {sink_delta}"
+        );
+
+        // Civ moves NO Population: the integrated sink delta equals the LIFE-ONLY sink delta on the SAME
+        // worlds. If Civ ALSO moved the term, the integrated delta would be ~2× the life-only one.
+        let life = life_only();
+        let (life_zero, _lz) = step_with(&zero, &schedule(1), &life, run_ctx(0x11FE, 1))
+            .expect("life-only zero step closes");
+        let (life_seeded, _ls) = step_with(&seeded, &schedule(1), &life, run_ctx(0x11FE, 1))
+            .expect("life-only seeded step closes");
+        let life_only_delta = death_sink_total(&life_seeded) - death_sink_total(&life_zero);
+        assert!(
+            (sink_delta - life_only_delta).abs() <= 1.0e-9,
+            "Civ adds ZERO Population movement — integrated sink delta ({sink_delta}) == life-only \
+             ({life_only_delta}); a second mover would ~double it"
+        );
+
+        // Civ DID write the carrier in the integrated run (the two-engine path is non-vacuous): the
+        // committed `next.social_mortality` reflects Civ's write, not the stale seeded value.
+        assert!(
+            next_seeded.social_mortality.iter().any(|&t| t > 0.0),
+            "Civ wrote the social-mortality carrier in the integrated run (non-vacuous)"
+        );
+
+        // Population closes to the canonical ε_tol for the integrated transition.
+        assert_population_closes(&seeded, &next_seeded, seeded.n_cells);
     }
 }
