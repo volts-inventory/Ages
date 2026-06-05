@@ -117,3 +117,12 @@
   7 per D-033), all 3 mind types + None reachable incl. dead-dynamo OR-path, manipulator absent-capable+clamped,
   signal-gated sense-modality set; critic CLEAN. Gates green (25 + 143 crate tests, coverage 99%+). Next: Wave 2 =
   P2-GATE ∥ P2-KGRAPH.
+
+- **Wave 2 — P2-GATE ∥ P2-KGRAPH done (parallel).** GATE: lossy observation gate (sole observation writer) + channels
+  + fixed-size joint summaries; the anti-omniscience firewall (AC-P2-04) proven STRUCTURALLY via 5 trybuild
+  compile-fail fixtures (no model object can name a true value). KGRAPH: knowledge-graph ops over the frozen
+  ages-world arena + dependency-protected eviction (AC-P2-09, depth-5 deep-chain test) + ConfirmationState↔ChannelState
+  coupling (MINOR-2 forward-note tested both ways) + canonical-order retraction + the D-032 derived-channel/DependsOn
+  backbone for AC-P2-01. Two fresh critics CLEAN (firewall airtight; eviction protects foundations); cosmetic
+  MINOR/NIT test-quality notes only. Gates: ages-science 70 tests, workspace 733/0, coverage gate 99.19/channel
+  99.29/graph 98.04. Next: Wave 3 = P2-SEARCH (the hardest task — bounded generate-and-select + consensus/anomaly).

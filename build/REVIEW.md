@@ -1016,3 +1016,25 @@ senses_minds.rs 100% line.
   counterexample. No ordering regression (total order intact, discriminant-pin test holds); honest scope/NF-1/NF-3.
   Runtime "distinct prior node/channel exists" correctly routed to P2-SEARCH/P2-KGRAPH (D-032).
 - **Wave 1 P2-GRAMMAR: CLEAN ROUND — accepted. Wave 1 (P2-GRAMMAR ∥ P2-ENGINE6) COMPLETE.**
+
+## M4 / Wave 2 — P2-GATE ∥ P2-KGRAPH (2 fresh critics)
+Integrated gates (orchestrator-verified): build/clippy --all-targets -D warnings/fmt · ages-science 70 crate tests
+(incl. 5 trybuild compile-fail) · workspace 733/0 · deny ok (trybuild dev-dep).
+- **EX-EPI/EX-NUM critic on P2-GATE — VERDICT: CLEAN.** Anti-omniscience firewall AIRTIGHT (GatedSummary all-private
+  fields + only qualitative readouts + observe() sole writer; the 5 ui/*.stderr fixtures fail for the RIGHT errors
+  incl. a Node model object cannot name a true-value slot; admission scores only post-gate integer counters). Gate
+  genuinely lossy + total + NaN-safe; JointSummary fixed-size (fixed arrays, flat per-step cost AC-P2-03) + the
+  AC-P2-02 conserved-vs-independent test load-bearing (same marginals, different joint); channel admission capped +
+  content-key tie-break + integer score; determinism + honest provisional scope.
+  [MINOR-1 cosmetic] the size_of/size_of_val invariant assertion is tautological (the .len()-after-10k + field-types
+  enforce fixed-size genuinely) → optional static-assert cleanup. [NIT-1] a p||!p no-op test line. Structural
+  properties hold regardless — noted, not blocking.
+- **EX-EPI/EX-RUST critic on P2-KGRAPH — VERDICT: CLEAN.** Dependency-protected eviction (AC-P2-09) correct
+  (is_evictable = live ∧ no-live-descendant ∧ no-in-use-channel; evict_one picks lowest (score,key,slot) — true total
+  order; depth-5-chain-under-H test load-bearing, foundations never evicted, all-protected→None not panic).
+  ConfirmationState↔ChannelState coupling maintained + tested BOTH directions (no orphan Active channel). Canonical-order
+  retraction complete (no orphaned derived var; transitive dependent with own channel correctly retained). D-032
+  backbone (publish_channel confirmed-only + DependsOn edges + dependency_depth consistent with grammar form_depth)
+  adequate for SEARCH — no re-edit collision foreseen. Caps + totality (degenerate DependsOn cycle returns exactly
+  cap, no hang) + determinism (byte-identical, integer score). [NIT] retraction sort defensive (edge-clears commute).
+- **Wave 2 (P2-GATE ∥ P2-KGRAPH): CLEAN ROUND — accepted.**
