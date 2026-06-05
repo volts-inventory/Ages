@@ -614,3 +614,24 @@ into Life's single mortality field — no private death ledger; multi-civ determ
 resources; road-incomparability antichain; inheritance/myth partition — AC-P3-01..05) into a real dependency-ordered
 BACKLOG task graph, then run the BUILD LOOP to the M5 EXIT + audit. P5 still carries the deferred F-M3-1/2 band
 tightenings, F-M4-1 (live derived-channel reinjection) and D-036 (CLI default-set advance / full-chain wiring).
+
+## D-039 — M5/P3 plan accepted; resolve planner OQ-P3-A/B/C (orchestrator, 2026-06-05)
+**Q:** The fresh Planner decomposed M5 into 11 dependency-ordered tasks (P3-SCHEMA → CIV-LIFE-MORTALITY → LIFE-AMEND →
+{BELIEF∥TECH, CIV, KNOWLEDGE} → {ANTICHAIN-ORACLE, DETERMINISM-HARNESS∥CONSERVE-HARNESS} → INTEGRATION) and flagged three
+open questions. Resolve before dispatch.
+**R:**
+- **OQ-P3-B (register-ID budget) — ALREADY RESOLVED by D-033; no panel.** D-033 froze the conceptual→register map:
+  Belief 8→9, Civ 9→10, Tech 10→11, Knowledge 11→12, **Record 12→13**. The docs' "1..=12" is the CONCEPTUAL numbering;
+  the register `const ID` is a `u8` (budget 1..=255, not capped at 12), and `EngineSet::register` enforces uniqueness.
+  So Knowledge takes register-ID **12** and there is NO collision — Record (an §7-DAG downstream record/edge projection)
+  is reserved register-ID **13** if/when it ever registers as a host Engine (a P4 concern, not P3). The Planner's
+  9/10/11/12 assignment is correct and is FROZEN for M5. The "no slot for a 13th engine" worry was a misreading of the
+  budget; closed.
+- **OQ-P3-A — keep SPLIT** (default accepted). P3-CIV-LIFE-MORTALITY lands the world-side SoA `social_mortality` named
+  carrier + the AC-P3-01 no-private-ledger contract + admissibility wiring; P3-LIFE-AMEND edits ONLY `life.rs` to read +
+  integrate those named terms through Life's single mortality field. Cleaner ownership of `life.rs`; both serial.
+- **OQ-P3-C — accept proposed arena keying** (default accepted, consistent with SPEC §3.2 + the knowledge-graph sizing
+  `N_cells×N_civ×…`): civ institutions/cohesion = **per-civ** (stable civ index); belief worldview / tech capability =
+  **per-(cell,civ)** sized `n_cells*n_civ` (like `knowledge`). P3-SCHEMA owns the exact arena declarations; NF-3 int-
+  indexed fixed-capacity bounds, schema version bump 2→3.
+Plan ACCEPTED. Proceed to BUILD LOOP Wave 0 = P3-SCHEMA.
