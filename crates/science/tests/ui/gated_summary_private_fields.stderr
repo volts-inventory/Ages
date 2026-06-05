@@ -1,0 +1,9 @@
+error: cannot construct `GatedSummary` with struct literal syntax due to private fields
+ --> tests/ui/gated_summary_private_fields.rs:6:20
+  |
+6 |     let _summary = ages_science::gate::GatedSummary {
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+7 |         level: 4, // ERROR: fields of GatedSummary are private
+  |         -------- private field
+  |
+  = note: ...and other private fields `band`, `sign`, `registered` and `saturated` that were not provided

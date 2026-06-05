@@ -1,0 +1,5 @@
+error[E0599]: no method named `true_value` found for struct `GatedSummary` in the current scope
+  --> tests/ui/gated_summary_no_true_readout.rs:10:30
+   |
+10 |     let _true: f64 = summary.true_value(); // ERROR: no method `true_value` on GatedSummary
+   |                              ^^^^^^^^^^ method not found in `GatedSummary`

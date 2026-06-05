@@ -1,0 +1,31 @@
+[package]
+name = "ages-science"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# A pure-logic LEAF crate (DECISIONS D-031): the science data-model + algorithm depends DOWN ONLY
+# on the foundation crates — numerics (coordinate RNG / quantiles), constants (the science-search
+# caps), and world (the already-scaffolded KnowledgeArena / FixedCap bounded-capacity types + the
+# engine-6 descriptor field registry). It depends on NO engine crate (preserving the §7 DAG); the
+# thin engine-7 adapter that wires it live lives in `crates/engines`, not here. std + these path
+# deps only (D-003) — no external crates.
+ages-numerics = { path = "../numerics" }
+ages-constants = { path = "../constants" }
+ages-world = { path = "../world" }
+
+[dev-dependencies]
+# AC-P2-04 anti-omniscience STRUCTURAL firewall proof (the §F AC-P0-06 trybuild pattern transposed):
+# the compile-fail fixtures in `tests/ui/*.rs` prove that NO model object can name a true reservoir /
+# Stock / f64-true-quantity — a GatedSummary cannot be constructed from a raw true value, and no true
+# field can be read through the post-gate summary. trybuild captures the EXACT compiler error in a
+# committed `.stderr`, so a "wrong reason" failure (e.g. an unresolved name) is caught — the proof is
+# non-vacuous by construction. Used ONLY by the `anti_omniscience` integration test (dev-dep only;
+# the shipped library API is untouched).
+trybuild = "1.0"

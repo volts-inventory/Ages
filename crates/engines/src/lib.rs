@@ -22,6 +22,8 @@ mod geology_surface;
 mod interior;
 mod life;
 mod placeholder;
+mod science;
+mod senses_minds;
 mod star;
 
 pub use climate::{engine_set as climate_engine_set, star_interior_climate_set, ClimateEngine};
@@ -34,4 +36,6 @@ pub use geology_surface::{
 pub use interior::{engine_set as interior_engine_set, star_interior_set, InteriorEngine};
 pub use life::{engine_set as life_engine_set, full_life_set, LifeEngine};
 pub use placeholder::{engine_set, PlaceholderEngine};
+pub use science::{science_engine_set, ScienceEngine};
+pub use senses_minds::{engine_set as senses_minds_engine_set, SensesMindsEngine};
 pub use star::{engine_set as star_engine_set, StarEngine};

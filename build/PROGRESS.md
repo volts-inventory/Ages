@@ -99,3 +99,73 @@
 - EXIT gates all green: 621 workspace tests, coverage 96-99% on the feasibility files, mutation 85.99%
   caught-on-viable (independently re-run), runtime smoke (ages run), cargo deny. Independent fresh-eyes Auditor
   (briefed only on design docs + code) returned **GO**. Soft real-P1 band tightenings deferred to P5 (F-M3-1/2).
+
+## M4 — P2 (Senses/Minds + Science): OPEN (isolation-first, D-031)
+- **Wave 0 — P2-SCHEMA done.** Cross-cutting foundation, atomic: 4 science-search caps appended to the constants
+  table (222→238B, schema_version 1→2, fingerprint moved per split gate); knowledge-arena Node/Edge/DerivedChannel
+  real payloads with a STRUCTURAL anti-omniscience firewall (no true-value slot — the AC-P2-04 foundation);
+  engine-6 WorldState SoA fields (sense-modality set, body/plan/tempo, absent-capable manipulator, 4-way mind-type),
+  genesis-defaulted + byte-identity preserved; crates/science leaf scaffold (6 doc-only modules pre-declared).
+  Two fresh critics CLEAN (byte-layout exact, firewall airtight); 3 MINOR/1 NIT forward-notes routed to later waves.
+  Gates: build/clippy/fmt/deny green, full workspace 635/0. Next: Wave 1 = P2-GRAMMAR ∥ P2-ENGINE6.
+
+- **Wave 1 — P2-GRAMMAR ∥ P2-ENGINE6 done (parallel).** GRAMMAR: content-free relation-form grammar over the 6
+  frozen RelationType variants + canonical content-key total order (AC-P2-11/08) + AC-P2-12 lattice-symmetry. Critic
+  found MAJOR-1 (AC-P2-01 co-periodic dependency mis-modeled on the bare discriminant → base periodicity unreachable);
+  D-032 reframed it: form-depth keys on OPERAND KIND (raw vs derived), base periodicity = depth-0, runtime
+  prior-existence enforcement routed to SEARCH/KGRAPH; round-2 critic CLEAN. ENGINE6: Senses/Minds engine (register-id
+  7 per D-033), all 3 mind types + None reachable incl. dead-dynamo OR-path, manipulator absent-capable+clamped,
+  signal-gated sense-modality set; critic CLEAN. Gates green (25 + 143 crate tests, coverage 99%+). Next: Wave 2 =
+  P2-GATE ∥ P2-KGRAPH.
+
+- **Wave 2 — P2-GATE ∥ P2-KGRAPH done (parallel).** GATE: lossy observation gate (sole observation writer) + channels
+  + fixed-size joint summaries; the anti-omniscience firewall (AC-P2-04) proven STRUCTURALLY via 5 trybuild
+  compile-fail fixtures (no model object can name a true value). KGRAPH: knowledge-graph ops over the frozen
+  ages-world arena + dependency-protected eviction (AC-P2-09, depth-5 deep-chain test) + ConfirmationState↔ChannelState
+  coupling (MINOR-2 forward-note tested both ways) + canonical-order retraction + the D-032 derived-channel/DependsOn
+  backbone for AC-P2-01. Two fresh critics CLEAN (firewall airtight; eviction protects foundations); cosmetic
+  MINOR/NIT test-quality notes only. Gates: ages-science 70 tests, workspace 733/0, coverage gate 99.19/channel
+  99.29/graph 98.04. Next: Wave 3 = P2-SEARCH (the hardest task — bounded generate-and-select + consensus/anomaly).
+
+- **Wave 3 — P2-SEARCH done (the borderline-fatal task).** Bounded generate-and-select science search: bootstrap-
+  adjacency candidate generation + the D-032 dependency gate (a co-periodic/wave is unreachable until a periodicity
+  node publishes its phase channel — the CandidateKey-doesn't-encode-depth dedup trap caught + fixed), content-key
+  total order + content-keyed score tie-break (AC-P2-08), Occam penalty, dependency-protected commit, anomaly
+  fixed-point with a content-key rotation cursor. Anti-stall (AC-P2-05 passive observation) + honest wrong-under-sparse
+  (AC-P2-07) + flat per-step cost (AC-P2-03, 500-step size-invariant). Two fresh critics CLEAN-on-structure (no
+  true-value leak; determinism airtight); minor-fix ENFORCED the graph-depth cap + strengthened tests. Gates green,
+  search.rs 98% coverage. Next: Wave 4 = P2-ORACLE-HARNESS (the standing known-law regression test).
+
+- **Wave 4 — P2-ORACLE-HARNESS done + D-035 P2-SEARCH depth fix.** The isolation-first oracle harness (15 AC tests,
+  standalone, genuine non-vacuity) CAUGHT THE BORDERLINE-FATAL DEFECT: the greedy search could detect periodicities but
+  never compose anything atop them (pinned at depth-0; co-periodic was a −1 base copy). D-035 fixed P2-SEARCH (re-opened):
+  exclude confirmed hypotheses from the frontier (progress) + score the co-periodic on genuine post-gate JOINT phase-lock
+  evidence (channel.rs additive phase_lock_support) + base-RAW/co-periodic-DERIVED operand split. AC-P2-01/09 re-driven
+  END-TO-END via step (a wave now composes through the real search, DependsOn wired, depth-1). Harness critic → MAJOR;
+  fixer + round-2 critic CLEAN. This is exactly what isolation-first exists for: catch the engine's core defect BEFORE
+  wiring it live. Gates green, workspace 772. M4 7/9. Next: Wave 5 = P2-ENGINE7-ADAPTER (wire engine 7 live, register-id 8).
+
+- **Wave 5+6 — P2-ENGINE7-ADAPTER + P2-INTEGRATION done. M4 build complete (9/9).** ADAPTER wired the validated science
+  search live as engine 7 (register-id 8, D-033): per (cell,civ) builds observations from observable physical fields
+  THROUGH the gate (anti-omniscient), runs search::step into WorldState.knowledge, touches no conserved stock;
+  full_life_set untouched (P1 golden intact); critic CLEAN (impl agent timed out but work complete + gate-green).
+  INTEGRATION: the 8-engine live smoke — byte-determinism (non-vacuous), conservation closure + bit-exact leak check
+  (engines 6/7 leak no stock), live caps, engine-7-recovery contrast (P1-six grows 0 nodes), thread invariance; critic
+  CLEAN (first critic stalled, re-dispatched). Workspace 792/0. Next: M4 MILESTONE COMPLETION (CODEMAP, mutation,
+  runtime smoke, CI, LEARNINGS dedup, fresh-eyes audit) → PR #7 merge → PAUSE at P3 (D-034).
+
+## M4 — P2 (Senses/Minds + Science): COMPLETE & VERIFIED (independent audit GO, D-037)
+- All 9 P2 tasks done through the fresh-eyes loop (isolation-first, D-031): SCHEMA → GRAMMAR ∥ ENGINE6 →
+  GATE ∥ KGRAPH → SEARCH → ORACLE-HARNESS → ENGINE7-ADAPTER → INTEGRATION. The new `crates/science` leaf
+  (grammar/ordering/gate/channel/graph/search) + engines 6 (id7) & 7 (id8) + the standing known-law oracle harness.
+- The isolation-first strategy WORKED AS DESIGNED: the oracle harness CAUGHT the borderline-fatal defect (the greedy
+  search could detect periodicities but never compose a wave — pinned at depth-0) BEFORE live wiring; D-035 fixed it
+  (progress past confirmed + genuine joint phase-lock scoring), re-driven end-to-end via `step`, round-2 critic CLEAN.
+  Other real catches: the AC-P2-01 grammar dependency model (D-032), the depth-cap enforcement, the engine-id offset (D-033).
+- Anti-omniscience (AC-P2-04) is STRUCTURAL — 5 trybuild compile-fail fixtures prove no model object can name a true
+  value. AC-P2-01..12 all met non-vacuously (oracle harness + the live 8-engine smoke). Determinism (NF-1) + conservation
+  closure (NF-2, bit-exact leak check: engines 6/7 leak no stock) + bounded caps (NF-3) hold live.
+- EXIT gates: 792 workspace tests, coverage 97-99% on the science decision files, mutation 93.4% caught-on-viable
+  (independently re-run; 34 killed, 10 justified-equivalent, 8 timeout-non-termination), runtime smoke, integration smoke.
+  Independent fresh-eyes Auditor returned **GO**; D-036 ruled honest scope. Non-blocking deferrals: CLI default-set
+  advance + live derived-channel reinjection (F-M4-1) → full-chain wiring. Per D-034, after the PR #7 merge the build PAUSES.

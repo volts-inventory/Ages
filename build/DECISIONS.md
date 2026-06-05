@@ -480,3 +480,124 @@ are) and the docs themselves assign calibrated band tightening + windowed averag
 outcome-census fit (build-plan §5). The structural AC-P1-04 non-monotonicity is already verified by the P1 life
 harness. Recorded as P5 backlog tasks P5-BAND-TIGHTEN-F-M3-1 + P5-BOOMBUST-DEPTH-F-M3-2 (status deferred, M7) so
 they are not lost. The auditor's GO stands — M3 EXIT conditions met, milestone CLOSES.
+
+## D-031 — M4 (P2) layout: new pure-logic `crates/science` validated isolation-first against `harness/oracle`, then a thin engine-7 adapter (planner, 2026-06-05)
+**Q:** Where does the borderline-fatal science data-model engine (relation grammar + observation gate + bounded
+generate-and-select search + knowledge graph) live, and how is it de-risked?
+**R:** A new pure-logic LEAF crate **`crates/science` (`ages-science`)** holds the entire science ALGORITHM
+(grammar/ordering, observation gate+channels, knowledge-graph ops, bounded search, consensus/anomaly). It depends
+DOWN only on ages-numerics/ages-constants/ages-world (reusing the already-scaffolded `KnowledgeArena`/`FixedCap`
+bounded-capacity types); depends on NO engine (preserves the §7 DAG). Consumed by TWO clients with no code-path
+divergence: (1) **`harness/oracle`** (the reserved stub) drives it STANDALONE against synthetic known-law worlds —
+the build-plan §5.1 "prototype/validate in isolation before wiring" mandate; (2) a thin **engine-7 adapter**
+(`crates/engines/src/science.rs`, ID 7, Fast) wires it live into the kernel. The hard, uncertain logic is built +
+exhaustively validated in `ages-science`+`harness/oracle` BEFORE the adapter wires it live (adapter = plumbing risk
+only). Anti-omniscience (AC-P2-04) is a STATIC, compile-fail-checkable firewall (the §F AC-P0-06 pattern): the
+observation gate is the sole observations-writer and NO model object (Node/Edge/DerivedChannel/summary) has a slot
+that can name a true reservoir/Stock value. Determinism (NF-1/AC-P2-08/11): content-key total order everywhere,
+coordinate-addressed candidate generation, rotation cursor as a content-key position not an array index. Bounded
+growth (NF-3): every search dimension capped at the type level (array bounds), so combinatorial blowup is
+uncompilable. Task graph: P2-SCHEMA (single-owner cross-cutting: constants caps + world field-registry + arena
+payloads + pre-declared science modules) → [P2-GRAMMAR ∥ P2-ENGINE6] → [P2-GATE ∥ P2-KGRAPH] → P2-SEARCH →
+P2-ORACLE-HARNESS → P2-ENGINE7-ADAPTER → P2-INTEGRATION. The golden-seed baseline is the Rust kernel only; the
+oracle asserts recovery/ordering/symmetry PROPERTIES, never bit-parity against any external prototype.
+
+## D-032 — AC-P2-01 dependency lives at the GRAPH/SEARCH level (derived-channel publication); the grammar keys form-depth on OPERAND KIND, not the relation-type discriminant (orchestrator on the P2-GRAMMAR critic, 2026-06-05)
+**Q:** The frozen `RelationType` enum has a single `Periodic` variant (no distinct CoPeriodic), so P2-GRAMMAR
+modeled the AC-P2-01 "a wave composes only after a periodicity node publishes a phase channel" dependency as a
+discriminant-keyed self-edge `Requires(Periodic)` — which makes `form_depth(Periodic)≡1`, leaves the depth-0
+bootstrapping periodicity node unreachable, and is either circular or self-satisfying (defeating the AC). Add an
+enum variant (frozen-schema re-edit), or model the dependency elsewhere?
+**R:** Do NOT re-edit the frozen enum. AC-P2-01's "not before dependencies exist" is fundamentally a GRAPH/SEARCH-level
+relationship, not a form-level one: a base periodicity node (a `Periodic` form over a RAW observed channel) PUBLISHES a
+derived PHASE channel; a co-periodic/wave form CONSUMES that derived channel and so cannot be GENERATED until the
+channel exists. Therefore: (1) the GRAMMAR's form-depth/dependency is keyed on the candidate's OPERAND KIND
+(raw-observed vs derived/published channel), NOT the bare relation-type discriminant — a form whose operands are all
+RAW is depth 0 with no form-prereq (the base periodicity node is genuinely reachable at depth 0); a form consuming a
+DERIVED channel produced by a depth-d form is depth d+1. The same `Periodic` discriminant can be depth-0 (over a raw
+channel) or appear in a depth-1 phase-lock (consuming a derived phase channel) — disambiguated by operand kind, which
+is within the frozen schema. (2) The RUNTIME enforcement of "a DISTINCT prior confirmed periodicity node/derived phase
+channel exists before a co-periodic candidate is generated" is P2-SEARCH's candidate-generation gate + P2-KGRAPH's
+derived-channel-publication + arena `DependsOn` edges (forward-note to those briefs). (3) The AC-P2-12 lattice-symmetry
+assertion then operates over the real operand-kind depth structure and gains genuine teeth. The grammar stays
+content-free FORM (D-001). P2-ORACLE-HARNESS tests AC-P2-01 by asserting a wave/co-periodic form is structurally
+unreachable until a periodicity node has published its phase channel.
+
+## D-033 — Register-id vs conceptual engine-number offset for P2 engines (orchestrator, 2026-06-05)
+**Q:** The docs' canonical 12-engine numbering is 1 Star … 5 Life, 6 Senses/Minds, 7 Science … But the CODE's
+register-ids diverge (D-020 §4): Geology split into deep(4)+surface(5), so conceptual "engine 5 = Life" took
+register `const ID = 6`. So register-ids 1..=6 are already consumed by Star/Interior/Climate/Geo-deep/Geo-surface/Life.
+What register-ids do the P2 engines take?
+**R:** Follow the established register-vs-conceptual offset. **Senses/Minds (conceptual engine 6) → register `const ID = 7`**
+(the next unused; P2-ENGINE6 correctly chose this per the life.rs/D-020 pattern). **Science (conceptual engine 7) →
+register `const ID = 8`** (NOT 7 — the planner's task brief used the conceptual number; the adapter MUST use 8).
+`EngineSet::register` enforces ID uniqueness and would reject a collision, but the engine_id is also a DrawAddr field
+(determinism), so the canonical assignment must be stable now. Update the P2-ENGINE7-ADAPTER brief to `const ID = 8`.
+Conceptual→register map going forward: Belief 8→9, Civ 9→10, Tech 10→11, Knowledge 11→12, Record 12→13 (within the
+u8 budget; the "1..=12" in docs is conceptual). Record/Edge numbering finalized when those engines land.
+
+## D-034 — PAUSE at the P2→P3 (M4→M5) boundary (user directive, 2026-06-05)
+**R (user-directed):** Run the remaining M4 (P2) work to completion — finish P2-SEARCH + P2-ORACLE-HARNESS +
+P2-ENGINE7-ADAPTER + P2-INTEGRATION + the M4 milestone-completion gates (mutation/coverage, runtime smoke, CODEMAP,
+LEARNINGS dedup, fresh-eyes audit) — then per the D-025 cadence open the M4 PR (head
+claude/autonomous-delivery-orchestrator-U40UT → base main) and MERGE it. **Then PAUSE**: do NOT auto-start M5 (P3 —
+Belief/Civilizations/Technology/Knowledge). The user is switching to a NEW SESSION; report the P2 EXIT summary and
+stop, awaiting a new go-ahead before opening P3. (Overrides the D-025 "run-to-completion, no mid-build pauses" standing
+directive AT the P2→P3 boundary; P3+ resumes only on a new go-ahead in the next session.) A resuming session: STARTUP,
+reconcile, and if M4 is merged + this pause is unlifted, HALT at the P3 boundary and await instruction.
+
+## D-035 — P2-SEARCH must COMPOSE a wave end-to-end (fix the depth-0 pin); re-drive the oracle harness via step() (orchestrator on the P2-ORACLE-HARNESS finding, 2026-06-05)
+**Q:** The oracle harness (Wave 4) surfaced — and a fresh critic confirmed as a MAJOR — that the greedy `step`/
+`commit_best` NEVER commits a depth>0 form: (a) the search re-commits already-confirmed hypotheses each step (insert_node
+doesn't dedupe on content key; commit_best doesn't exclude confirmed) so it never progresses past depth-0; (b) the
+co-periodic is a strictly-worse copy of the base (same `score_unary` − 1 occam) so it can't win on merit. So AC-P2-01's
+POSITIVE direction ("composes a wave") and AC-P2-09's "chain assembles" are demonstrated only via hand-built graph ops,
+not as a SEARCH capability — the science engine cannot build layered knowledge. Fix, or accept the graph-ops demo?
+**R:** FIX P2-SEARCH (re-opened) — a science DATA-MODEL engine that can only ever detect depth-0 periodicities and never
+compose anything atop them does NOT meet AC-P2-01/AC-P2-09/AC-P2-06(graph-depth). Two coupled fixes in search.rs:
+  (a) **PROGRESS (mandatory):** the search must not endlessly re-commit an already-confirmed hypothesis — make
+      insert/commit IDEMPOTENT on an existing confirmed content key (or exclude confirmed content keys from the
+      frontier/selection), so the search ADVANCES to newly-reachable deeper forms once a base is confirmed+published.
+  (b) **GENUINE co-periodic scoring:** the co-periodic/wave's support must reflect its JOINT/derived explanatory power
+      (the phase-lock evidence between the published derived phase channel and its consumer — read from the post-gate
+      JointSummary, anti-omniscience preserved), NOT a −1 copy of the base's single-channel score, so a genuine wave is a
+      MEANINGFUL hypothesis that can clear (base − occam) and commit. If (b) needs an additive grammar/gate change, the
+      fixer reports it (the accepted grammar/gate may take an additive extension — not a frozen-schema break).
+  Then RE-DRIVE the oracle harness AC-P2-01 + AC-P2-09 END-TO-END through `step` (step 1 confirms+publishes the base;
+  step 2 feeds the derived channel and asserts `step` COMMITS the co-periodic + wires the DependsOn — a chain assembles
+  via SEARCH, not graph ops), and fix the harness disclosure (H1 — honest END-TO-END framing) + the AC-P2-02 substrate-vs-
+  search note (H2). Keep ALL existing guarantees (determinism, anti-omniscience, caps incl. the enforced depth cap,
+  anti-stall, wrong-under-sparse). This is the borderline-fatal defect the isolation-first oracle strategy exists to
+  catch BEFORE wiring engine 7 live — fix it now, before P2-ENGINE7-ADAPTER.
+
+## D-036 — M4 delivers engines 6/7 validated in isolation + integration; advancing the production CLI default engine-set to 1..=7 (+golden re-baseline) is DEFERRED to full-chain assembly (orchestrator, 2026-06-05)
+**Q:** `ages run` (crates/cli/src/run.rs) drives `full_life_set()` (the P1 six engines, register-ids 1..=6). M4 wired
+engines 6 (Senses/Minds, id 7) + 7 (Science, id 8) as `Engine` impls + a `science_engine_set`, validated them in
+ISOLATION (ages-science + the known-law oracle harness, D-031) and in INTEGRATION (the 8-engine live smoke: determinism +
+conservation closure + caps + engine-7 recovery), but did NOT add 6/7 to `full_life_set` (P1 golden-byte tests pin the
+6-engine record). Does "P2 complete" require the production `ages run` to drive engines 6/7 now?
+**R:** NO — defer the production CLI default-set advancement. Per the docs' isolation-first phasing (build-plan §5.1:
+prototype/validate P2 in isolation; the full engine CHAIN assembles as later phases land), M4's acceptance is the AC-P2
+family (all proven) + the live integration smoke (the 8-engine set demonstrably runs deterministically, conserves, and
+respects caps). Advancing `ages run`'s default set to engines 1..=7 requires RE-BASELINING the golden record (the
+constants/draw/feed-schema-pinned byte-identity), which is a deliberate full-chain-assembly step better done when the
+engine set is more complete (P3+/a dedicated integration milestone) than re-baselined twice at a pause boundary. The
+CAPABILITY is proven live (INTEGRATION); only the CLI default-set choice is deferred. Recorded as backlog
+`CLI-ENGINE-SET-ADVANCE` (deferred). The M4 fresh-eyes AUDITOR adjudicates whether this is honest scope for "P2 delivered"
+vs a gap; if the auditor rules it a gap, advance the set + re-baseline before the M4 PR.
+
+## D-037 — M4 (P2) audit GO; F-M4-1 (live derived-channel reinjection) + D-036 CLI advance deferred to full-chain wiring (independent auditor + orchestrator, 2026-06-05)
+**Q:** The fresh independent Auditor (build/AUDIT.md M4 section, briefed only on the original design docs + code)
+returned GO for M4/P2 with two non-blocking findings: D-036 (the production `ages run` drives full_life_set, the P1 six,
+not engines 6/7) and F-M4-1 (the LIVE engine-7 adapter `science.rs` builds only raw depth-0 ObservedChannels and never
+re-injects a published phase channel as a derived ObservedChannel, so the LIVE engine never composes a wave — even
+though the SEARCH provably can, validated end-to-end in the oracle harness). Block, or defer?
+**R:** DEFER both (audit ruled honest scope, not gaps). P2's acceptance per the docs (build-plan §5.1) is: the science
+engine built + its RECOVERY behavior VALIDATED IN ISOLATION against known-law oracle worlds (done — incl. the
+end-to-end wave-composition via `step`), + integration-proven (the 8-engine live smoke: determinism + conservation
+closure + caps). The LIVE feedback loop (the adapter reading back the knowledge arena's published derived channels and
+re-feeding them as `ObservedChannel.derived_source` next tick so the live engine climbs depth) and the CLI default-set
+advance (+golden re-baseline) are FULL-CHAIN WIRING completions, naturally co-scheduled at a later integration boundary
+(P3+/dedicated milestone) to avoid re-baselining the golden twice. The capability is proven; only the live wiring of the
+feedback loop is incomplete and HONESTLY labelled in science.rs. Recorded as backlog: CLI-ENGINE-SET-ADVANCE (D-036) +
+ENGINE7-DERIVED-CHANNEL-REINJECTION (F-M4-1). The auditor's GO stands — M4 EXIT met, milestone CLOSES.

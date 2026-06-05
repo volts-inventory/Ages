@@ -10,5 +10,9 @@ publish = false
 workspace = true
 
 [dependencies]
+# The P2 known-law oracle harness drives the science search's PUBLIC API STANDALONE (no live engine
+# set) against synthetic planted-law worlds (build-plan §5.1; DECISIONS D-031). It depends DOWN only
+# on the pure-logic science crate + the constants table + the frozen knowledge arena (`ages-world`).
+ages-science = { path = "../../crates/science" }
+ages-constants = { path = "../../crates/constants" }
 ages-world = { path = "../../crates/world" }
-ages-engine = { path = "../../crates/engine" }

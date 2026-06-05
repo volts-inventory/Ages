@@ -1,0 +1,7 @@
+error[E0277]: the trait bound `GatedSummary: From<f64>` is not satisfied
+ --> tests/ui/gated_summary_from_true_value.rs:6:62
+  |
+6 |     let _summary: ages_science::gate::GatedSummary = 5.0_f64.into(); // ERROR: no From<f64> for GatedSummary
+  |                                                              ^^^^ the trait `From<f64>` is not implemented for `GatedSummary`
+  |
+  = note: required for `f64` to implement `Into<GatedSummary>`
