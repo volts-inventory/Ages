@@ -822,3 +822,136 @@ coarse==fine narrowing) recorded and NOT falsely claimed; scope = engines 1–6 
 Findings: one MINOR (bookkeeping — flip M2 milestone status to done; done at merge) + one observation (no
 premature EXIT line — correct). **VERDICT: GO — P1 complete-and-verified, may merge to main.** → proceeding to
 P1 PR + merge (D-013), then PAUSE (D-023).
+
+## M3 / Wave A — P15-CRATE-SCAFFOLD (round 1)
+### Objective-gate findings (orchestrator independent re-run)
+- **[MINOR — FIXED] fmt:** `cargo fmt --check` exit 1. The implementer pre-declared `pub mod ledger;
+  pub mod stubs; pub mod driver; pub mod solver;` in `crates/feasibility/src/lib.rs`, but rustfmt's
+  default `reorder_modules` sorts them; the implementer's self-reported "fmt green" was WRONG (caught
+  only by the orchestrator's independent re-run — the reason gates are re-verified, not trusted).
+  Resolution: ran `cargo fmt` → modules sorted to driver/ledger/solver/stubs (semantically inert).
+  Re-verified ALL gates: build clean · clippy -D warnings exit 0 · fmt exit 0 · test 518/0 · deny ok.
+
+### Model-critic round (fresh structural critic — did NOT implement)
+- **VERDICT: CLEAN** (all 8 D-026-adherence checks PASS: leaf DAG / dep direction, harness/oracle untouched,
+  cross-cutting Cargo.toml members-only, manifest idiom, module pre-declaration, honest-scope zero-logic stubs,
+  tree clean).
+- **[MINOR — FIXED] missing per-crate clippy header:** `crates/feasibility/src/lib.rs` had only
+  `#![forbid(unsafe_code)]`, missing the `#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic,
+  clippy::todo)]` that all 12 other lib crates carry. Added in the scaffold (compounding: Wave B–D inherit it).
+  Re-verified: clippy -D warnings exit 0, fmt exit 0, feasibility tests pass. (L25/L26 codified.)
+- **[NIT — noted]** harness/feasibility dev-deps are pre-provisioned for Wave D; prune to actual `tests/` usage
+  in P15-HARNESS. No action now.
+- **Round outcome:** CLEAN (no BLOCKER/MAJOR; both MINORs resolved inline per D-009 + objective gates re-green).
+
+## M3 / Wave B — P15-LEDGER-CORE (round 1, two fresh critics)
+Objective gates (orchestrator-verified): build · clippy -D warnings(pedantic) · fmt · 547 workspace tests/0 ·
+deny ok · coverage 99.73% line / 100% fn on ledger.rs. Then two fresh model critics:
+### EX-CONS transcription-audit critic — VERDICT: CLEAN on fidelity (3 MINOR coverage gaps)
+- Transcription CLEAN: all 71 values/ids/owners, the 8-LiveTableField/63-SourceConst split, and all 7
+  arm-balance readers (Energy/AngMom/Volatile/Carbon/Nitrogen/deepVolatile/**Redox**, signed Σ|arms| L15)
+  verified correct against P1-PLAN §5 + engine source + ConstantsTable::provisional(). Count-pins genuine.
+- [MINOR-1] greenhouse growth-rate `r` (AC-P1-02a) has no constraint → DEFER (D-027; no committed-state aggregate).
+- [MINOR-2] Phosphorus arm-balance has no constraint (reader `WorldState::nutrient()`/Invariant::Phosphorus exists) → FIX (add).
+- [MINOR-3] Population conserved-arm CLOSURE not represented (only MinLineagePopulation floor + BoomBust) → FIX (add).
+### EX-CAL correctness/contract critic — VERDICT: FINDINGS 7 (1 MAJOR, 3 MINOR, 3 NIT)
+- [MAJOR M1] `signed_residual` is "0 iff inside, signed distance outside" — a solver using `residual ≤ 0` would
+  silently PASS AtLeast/Floor violations (8/16 constraints). Code is internally consistent (contains/is_satisfied
+  use exact-zero). FIX: tighten the doc + add `violation_magnitude()->residual.abs()`; solver uses is_satisfied()
+  for membership + |residual| for descent. (Confirmed: LiveDof split real, all 17 readers bind real APIs,
+  perturb/read exact inverses, f64_to_u32 total, is_live⟺Substrate does NOT fight P15-STUBS.)
+- [MINOR m1] `MeanActivity` reads one scalar not a mean → rename/doc. [MINOR m2] `activity_trace` half-wired
+  (driver-reserved) → doc. [MINOR m3] greenhouse-r/mortality-flux no constraint → D-027 deferral note (dup of MINOR-1).
+- [NIT n1] lip_catastrophe_rate band 0.5±0.5 is currently un-failable → doc as provisional/tighten-at-P5.
+  [NIT n2] reach() uses Center{0.5,0.5,AtLeast} == Floor(0.0) → unify/doc. [NIT n3] BoomBust amplitude order-invariant → doc.
+### Resolution plan: fresh fixer applies M1 (doc+helper), adds Phosphorus + Population arm-balance constraints
+(MINOR-2/3), applies the MINOR/NIT doc-clarity fixes; greenhouse-`r` deferred (D-027). Then a fresh re-review round.
+
+### Round 2 (fresh critic, empty context — verifying the fixer's resolutions)
+- **VERDICT: CLEAN.** Independently verified every round-1 finding's resolution + the 2 new constraints against
+  ground truth (`ages_world` state/arena, `Stock`): M1 `violation_magnitude == signed_residual.abs()` + tightened
+  docs + trap tests (residual<0 ∧ !is_satisfied ∧ vm>0 on AtLeast/Floor); PhosphorusArmSum reads committed
+  `nutrient()` (Σ|arms|, Invariant::Phosphorus); PopulationArmSum sums |value| over lineage_population cells×slots
+  in stored order (Invariant::Population), distinct from MinLineagePopulation/BoomBust; counts 18 constraints /
+  9 arm-balances pinned; 71-DoF unchanged (no lever crept in); D-027 deferral honest; all MINOR/NIT docs present;
+  no regression, crate stays forbid(unsafe)+no-unwrap/panic, NF-1 determinism intact.
+- **Wave B P15-LEDGER-CORE: CLEAN ROUND — accepted.** (Round 1 had 1 MAJOR + 5 MINOR + 3 NIT across two fresh
+  critics; fixer resolved all, greenhouse-`r` deferred per D-027; round 2 fresh critic CLEAN.)
+
+## M3 / Wave C — P15-STUBS ∥ P15-DRIVER (round 1, two fresh critics)
+Objective gates (orchestrator-verified): build · clippy --all-targets -D warnings · fmt · 576 workspace tests/0 ·
+deny ok · coverage driver 99.25% / ledger 99.54% / stubs 99.67% line. ledger.rs edits confirmed ADDITIVE
+(is_live/table_field extended for LiveStubParam; 71-DoF seed + 18 constraints untouched). Cargo.toml = dev-dep
+testonly only (AC-P0-06 intact). No stray probe files.
+### EX-CAL critic (STUBS + additive ledger) — FINDINGS 6 (0 BLOCKER, 0 MAJOR, 4 MINOR, 2 NIT)
+- Stubs honest (D-001 labelled), additive-only, total, Copy-enum, non-vacuous levers; contract clean.
+- [MINOR-1] Under genesis-zero biosphere, science+intel stub levers are VACUOUS (scalar pinned at band edge,
+  no k_* recourse) and straddle is one-sided → a NON-VACUOUS AC-P15-01 demo REQUIRES a testonly-seeded biosphere.
+  Region still non-empty (on-edge feasible, NOT EmptyRegion). → HARNESS must seed biosphere.
+- [MINOR-3] nothing concatenates stub_dofs/constraints into a full Ledger yet → SOLVER owns building the full
+  vector (p1_seed ⧺ stubs). [MINOR-4] LiveStubParam DoF is is_live()==true but table_field()==None → SOLVER
+  realization MUST branch on actuation (LiveTableField→perturb; LiveStubParam→write stub_params[index]).
+- [MINOR-2] science/intel on-edge knife-edge at genesis-zero → harness assert margin only under seeded biosphere.
+  [NIT-1/2] activity trace intentionally unused by stubs (doc); straddle two-sidedness needs biosphere>activity.
+### EX-SCHED critic (DRIVER) — FINDINGS 6 (1 MAJOR, 2 MINOR, 3 NIT)
+- Driver CODE correct/deterministic/total/honest; L30 verified TRUE (engines hardcode consts; table reaches the
+  run ONLY via Schedule: plan_step reads n_sub[epoch] + step_floor, nothing else).
+- [MAJOR-1] As wired, ZERO of the 8 substrate LiveDofs move run_reduced: 7 are read by nothing (engines hardcode);
+  step_floor never binds (empty-flux genesis); and the ONE live lever is n_sub at the RUN epoch (index 1,
+  BiosphericQuiescent) while the seed exposes NSub(4) — a DIFFERENT index. The responsiveness test passes only
+  by perturbing NSub(1), not in p1_seed_dofs(). → solver sweeping the seed sees a BIT-FLAT outcome; AC-P15-01
+  not demonstrable until the live n_sub index aligns with the swept DoF AND a biosphere is seeded.
+- [MINOR-1] QuiescentSpan reader (1.0 iff some activity sample <=0) is fragile on a MONOTONE-non-decreasing,
+  post-step-sampled activity axis (genesis 0 never sampled) → reachability may be structurally unsatisfiable on
+  tip-at-tick-0 seeds. → adjust to "quiescent = below a small band" and/or sample genesis.
+- [MINOR-2] run_reduced has NO injection point (always builds from from_header) → harness can't seed a biosphere
+  "for free"; add a pre-seeded-WorldState entry point (harness seeds via testonly dev-dep, library stays clean).
+- [NIT-1] step_floor docs overstate liveness; [NIT-2] 48-tick "enough" contingent on non-degenerate biosphere;
+  [NIT-3] a finite-arms test touches ages-conserve (harmless).
+### Resolution: D-028 (actuation strategy) + a fresh driver-fix wave; stub-side MINORs fold into SOLVER/HARNESS briefs.
+
+### Round 2 (fresh critic, empty context — verifying the D-028 driver fix)
+- **VERDICT: effectively CLEAN — 1 MINOR (doc-only), no BLOCKER/MAJOR.** MAJOR-1 GENUINELY resolved &
+  non-tautological: driver re-classifies each tick via the real `ages_schedule::classify` (CLI path,
+  deterministic); a seeded biosphere reliably visits CatastropheActive(4) so the seed's `NSub(4)` DoF is
+  live; the proving test perturbs the ACTUAL p1_seed n_sub DoF via TableField::perturbed and compares two
+  distinct outcomes (39/40 seeds respond — robust, not seed-fragile). Injection point + AC-P0-06 firewall
+  (testonly==0) confirmed; live-slot boom-bust honest (conserved PopulationArmSum unchanged); QuiescentSpan
+  min-band semantics correct/total; NIT docs corrected. No regression (71-DoF seed + 18 constraints untouched).
+- [MINOR — FIXED inline] driver.rs:574 + L31 claimed "genesis-zero is inert / no n_sub lever moves it" —
+  empirically FALSE (abiotic trajectory responds on 35/40 genesis-zero seeds; only population_trace is flat).
+  Softened the doc + corrected L31. Re-verified: fmt/clippy clean, 62 crate tests pass.
+- **Wave C (P15-STUBS ∥ P15-DRIVER): CLEAN ROUND — accepted.** (Round 1: EX-CAL 0BLK/0MAJ/4MIN/2NIT on stubs
+  [forward-to-brief], EX-SCHED 1 MAJOR + 2 MIN + 3 NIT on driver; D-028 actuation strategy; fix wave; round-2 CLEAN.)
+
+## M3 / Wave D — P15-SOLVER + D-029 arm-balance reframe (1 round, fresh critic — speed policy)
+Objective gates (orchestrator-verified): build · clippy --all-targets -D warnings · fmt · 88 crate tests + workspace
+0-fail · coverage solver 96.53% / ledger 98.99% / driver 99.60% line, `decide` 100% · firewall testonly==0.
+- P15-SOLVER honestly surfaced a design fault: the seeded FULL ledger returned EmptyRegion because the 9 arm-balance
+  constraints graded Σ|arms| (absolute magnitude) vs a near-zero band — a living world can't satisfy "near-zero
+  conserved quantity". The probe working as SPEC §P1.5/AC-P15-02 intend.
+- **D-029 reframe:** arm-balance constraints now grade conservation CLOSURE (signed per-invariant residual
+  final−initial ≈ 0, NF-2), band 0±CONSERVATION_CLOSURE_TOL(1e-3); Σ|arms| magnitude axis retained-but-deferred to
+  P5. Fixer wired driver ReducedOutcome.conservation_residual + ledger ScalarInput.conservation_residual + reworked
+  the solver full-ledger test EmptyRegion→Feasible.
+- **Fresh adversarial critic — VERDICT: CLEAN.** Central honesty question answered: the reframe is HONEST not gaming —
+  residual is genuinely SIGNED (Stock::value, paired debit/credit cancel; signed≠abs non-trivial given signed-Redox);
+  real property (injected non-closing residual FAILS the band; a DriverError run produces no outcome → infeasible;
+  tol 1e-3 ≈1e-6 relative, bites); AC-P15-01 met on the GENUINELY FULL 23-constraint vector (76 DoF) with an
+  INDEPENDENT evaluator re-running the engine; fault-finding retained (synthetic AC-P15-02 empty/converge assert
+  strictly; genesis-zero still surfaces faults). Solver correct: structural Verdict, scalar-based liveness probe
+  (5 stub + ≤1 table lever active, 7 inert dropped), engine-run cache, actuation branch, NF-7, NF-1 determinism.
+- **Wave D P15-SOLVER: CLEAN ROUND — accepted.** AC-P15-01 + AC-P15-02 genuinely demonstrated at the unit level;
+  the harness re-proves them end-to-end next.
+
+## M3 / Wave E — P15-HARNESS (1 round, fresh critic — milestone gate)
+Objective gates (orchestrator-verified): build · clippy --all-targets -D warnings · fmt · 16 harness tests ·
+FULL workspace 621/0 · firewall testonly==0 · tree clean (scaffold.rs replaced by 4 AC files + common/mod.rs).
+- **Fresh critic — VERDICT: CLEAN.** Every AC genuinely + NON-VACUOUSLY asserted end-to-end via the public API:
+  AC-P15-01 (seeded biosphere → Feasible on the full 23-constraint vector, INDEPENDENT re-evaluator re-running the
+  engine, margin>0 on the 5 stub + 9 closure axes, + a non-vacuity GUARD proving the evaluator can REJECT an
+  infeasible assignment); AC-P15-02 (EmptyRegion band genuinely outside attainable + relax→Feasible; DidNotConverge
+  jointly-hard-individually-attainable, asserted DISTINCT from EmptyRegion, wider budget→Feasible); AC-P1-06 (76 DoF
+  = 71 seed+5 stub, every constraint has scalar+band, dump renders); determinism (solve twice field-equal; run_reduced
+  byte-identical via to_bits). Seeding via testonly DEV-dep (firewall clean); L34 common/mod.rs workaround sound.
+- **Wave E P15-HARNESS: CLEAN ROUND — accepted. M3 tasks 6/6.**

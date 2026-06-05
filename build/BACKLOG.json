@@ -47,7 +47,7 @@
       "id": "M3",
       "phase": "P1.5",
       "title": "Parallel feasibility track",
-      "status": "open",
+      "status": "done",
       "description": "Reduced grid + real P1 engines + crude P2/P3 stubs + abstract late-gate stand-ins; prove the constraint-vs-DoF feasible region is non-empty on the full constraint vector before P5 commits.",
       "acceptance_criteria": [
         "AC-P15-01",
@@ -930,17 +930,140 @@
       "notes": "AC-P1-06 is DEFERRED to M3 (P1-PLAN \u00a74). This task only produces the ledger INPUT metadata, not the ledger. DONE: build/P1-PLAN.md \u00a75 (+179) at 6ff5ce9; orchestrator-verified const values against accepted engine code (doc-only, no critic needed)."
     },
     {
-      "id": "M3-PLACEHOLDER",
+      "id": "P15-CRATE-SCAFFOLD",
       "milestone": "M3",
-      "title": "P1.5 parallel feasibility track (placeholder \u2014 refine when M3 opens)",
-      "job_to_be_done": "Coarse placeholder for P1.5: reduced grid + real P1 engines + crude P2/P3 stubs + abstract late-gate stand-ins; produce the constraint-vs-DoF feasibility ledger (AC-P1-06) and prove the feasible region non-empty on the full constraint vector. Consumes the per-engine DoF/constraint metadata seeded by P1-FEASIBILITY-SEED. To be decomposed when M3 opens.",
+      "title": "Scaffold ages-feasibility lib crate + harness/feasibility test crate; wire workspace",
+      "job_to_be_done": "READ build/LEARNINGS.md IN FULL FIRST (L08 .cargo/config.toml is orchestrator-only; module-declaration + per-crate clippy-allow patterns; L24 leave tree clean). Wave A, SINGLE-OWNER, BLOCKS all other M3 tasks. Create TWO new crates and wire them: (1) crates/feasibility (package ages-feasibility, lib) depends DOWN only on ages-constants, ages-world, ages-schedule, ages-engine, ages-engines, ages-numerics (path deps, mirroring harness/multirate/Cargo.toml). Its src/lib.rs PRE-DECLARES the module skeleton so parallel Wave-B/C tasks never collide on lib.rs: `pub mod ledger; pub mod stubs; pub mod solver; pub mod driver;` plus crate doc and #![forbid(unsafe_code)]. Create empty (compiling) stub files src/ledger.rs, src/stubs.rs, src/solver.rs, src/driver.rs each with just a module doc. (2) harness/feasibility (package ages-harness-feasibility, publish=false) dev-deps on ages-feasibility + the engine/engines/world/schedule/constants path deps, an empty src/lib.rs and tests/ dir. (3) Edit the workspace Cargo.toml [workspace.members] to ADD crates/feasibility and harness/feasibility (single-owner cross-cutting edit; ARCHITECTURE 2 collision list). DO NOT touch harness/oracle (reserved for M4 P2 known-law worlds). Keep the whole workspace green: cargo build --workspace, clippy --all-targets -- -D warnings, fmt --check, cargo deny check. NO ledger/solver/stub LOGIC yet only the compiling skeleton. The crate-layout choice is recorded as DECISION D-026.",
       "files_owned": [
-        "harness/oracle/src"
+        "crates/feasibility/Cargo.toml",
+        "crates/feasibility/src",
+        "harness/feasibility/Cargo.toml",
+        "harness/feasibility/src",
+        "harness/feasibility/tests",
+        "Cargo.toml"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P15-LEDGER-CORE",
+      "milestone": "M3",
+      "title": "Feasibility ledger data model + hand-transcribed P1-PLAN 5 71-DoF seed (AC-P1-06)",
+      "job_to_be_done": "READ build/LEARNINGS.md IN FULL FIRST, then build/P1-PLAN.md 5 (the 71-DoF seed) and build/SPEC.md AC-P1-06. Wave B. OWN ONLY crates/feasibility/src/ledger.rs (declared by P15-CRATE-SCAFFOLD; DO NOT edit lib.rs). Implement the ledger data model: (a) Dof { id: &'static str, owner: Owner, provisional_value: f64, search_bounds: (f64,f64), actuation: Actuation } where Actuation = LiveTableField { identifies a mutable ConstantsTable field the solver can vary } | SourceConst (an engine module-scope const, fixed this milestone, P5 hand-off). (b) Band = Center { center, half_width, sense } | Floor { min }. (c) Constraint { id, deciding_scalar: ScalarSource, band: Band } where ScalarSource is a read-only reader over a committed reduced-grid WorldState aggregate (fraction of cells in climate_mode==Runaway, tectonic_mode occupancy, mean activity, a conserved-arm balance via carbon_arms()/redox_arms()/energy_arms()/etc., boom-bust amplitude over a step window). CRITICAL HONESTY (D-001): the P1-PLAN 5 rows are mostly engine MODULE-SCOPE consts (crates/engines/src/*.rs: TEMP_MAX, VAPOR_FEEDBACK_GAIN, RUNAWAY_TEMP, GROWTH_RATE, ...) that are NOT ConstantsTable fields encode them as SourceConst DoF rows (full + append-only for the P5 hand-off) and mark ONLY the genuine ConstantsTable fields (gate_bands, lambda, epsilon_depletion, step_floor, n_sub, hysteresis_widths, prior_spread, caps) as LiveTableField. Hand-transcribe ALL 71 5 rows (12 Star + 9 Interior + 17 Climate + 5 Geo-deep + 10 Geo-surface + 10 Life + 8 substrate) into one append-only table fn p1_seed_dofs() -> Vec<Dof>, and a p1_seed_constraints() -> Vec<Constraint> for the real-P1 deciding scalars. Pin the transcription with a count test (assert_eq!(p1_seed_dofs().len(), 71)) mirroring the layout-pin discipline. Provide a Ledger { dofs, constraints } aggregate + a human-readable dump() (AC-P1-06: the ledger is PRODUCED). Per-crate clippy allows as needed (float_cmp in tests only). Gates green: build -p ages-feasibility, clippy --all-targets -D warnings, fmt -p, test -p, >=90% line coverage on ledger.rs.",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
       ],
       "dependencies": [
-        "P1-MR-HARNESS",
-        "P1-RANGE-CONSERVE",
-        "P1-FEASIBILITY-SEED"
+        "P15-CRATE-SCAFFOLD"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-CONS",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P1-06"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P15-STUBS",
+      "milestone": "M3",
+      "title": "Crude P2/P3 stubs + abstract late-gate stand-ins (each own band + lever) for a FULL constraint vector",
+      "job_to_be_done": "READ build/LEARNINGS.md IN FULL FIRST, then build/SPEC.md P1.5 + AC-P15-01 (each late gate gets its own band + coordinate) + DECISIONS D-001 (a stub is LABELLED a stub crude stand-ins must NOT masquerade as real P2/P3 engines). Wave B. OWN ONLY crates/feasibility/src/stubs.rs (declared by P15-CRATE-SCAFFOLD; DO NOT edit lib.rs). Implement deliberately ABSTRACT PARAMETRIC SCALAR stand-ins each a pure scalar function of the reduced-grid run's committed aggregates, each contributing EXACTLY ONE DoF lever (a LiveTable-style k_* knob the solver varies) and ONE Constraint (its own band/floor), sufficient ONLY to make the constraint vector FULL. Provide at minimum: (1) crude P2 mind-type reachability P(mind)=sigmoid(k_mind*activity_integral), lever k_mind, floor band '>= once'; (2) crude P2 science-discovery gate P(discovery)=f(k_sci*biosphere_complexity), lever k_sci, floor; (3) abstract late-gate intelligence-rarity floor lever k_intel, a rarity scalar clearing a '>= once per N' floor (crude AC-P5-02 stand-in); (4) abstract road-incomparability antichain cluster-count lever k_road, scalar must clear k_clusters >= k_floor (crude AC-P3-04/AC-P5-03 stand-in); (5) abstract per-path-parity straddle lever k_straddle, scalar must have mass on both sides of a gate (crude AC-P5-04 stand-in). Each stub: a module-/fn-doc that states 'STUB abstract parametric scalar stand-in, NOT a real engine (D-001); crude is correct here, over-building real P2/P3 is OUT (M4/M5)'. Expose stub_dofs() -> Vec<Dof> and stub_constraints() -> Vec<Constraint> returning the levers + bands in a pinned canonical order. Use only public types from ledger.rs (depends on P15-LEDGER-CORE). Gates green for -p ages-feasibility (build/clippy -D warnings/fmt/test); >=90% coverage on stubs.rs.",
+      "files_owned": [
+        "crates/feasibility/src/stubs.rs"
+      ],
+      "dependencies": [
+        "P15-CRATE-SCAFFOLD",
+        "P15-LEDGER-CORE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P15-01"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P15-DRIVER",
+      "milestone": "M3",
+      "title": "Reduced-grid real-engine driver: full_life_set + step_with producing committed aggregates",
+      "job_to_be_done": "READ build/LEARNINGS.md IN FULL FIRST (FP-env/determinism; the harness/multirate pattern). Wave C. OWN ONLY crates/feasibility/src/driver.rs. Implement the deterministic, build-time, NON-random reduced-grid run that the ledger's ScalarSource readers consume: given a candidate ConstantsTable (with the solver's LiveDof perturbations applied) and a SMALL reduced n_cells + fixed macro-step budget (both versioned module consts, kept small for build-time cost mirror the multirate harness's small-grid full_life_set + step_with driving, harness/multirate/tests), build the Header + initial WorldState, run the REAL lower-half engine set (ages_engines::full_life_set through ages_engine::step_with with RunCtx::from_header) for the budget, and return the committed WorldState (plus any per-step aggregate windows the boom-bust/straddle scalars need, e.g. a fixed-length population/activity trace). NO RNG, no clock, no threads spawned by the driver itself pure function of (constants, seed-set, budget); reuse the kernel's pinned-FP step path so NF-1 holds. Provide run_reduced(constants: &ConstantsTable, seed: u64) -> ReducedOutcome where ReducedOutcome bundles the final WorldState + the aggregate trace. Determinism test: run_reduced twice on the same inputs => byte-identical outcome (the AC-P15 analogue of AC-P0-01). Do NOT edit any crates/engines or crates/world code (read-only against frozen P1). Gates green -p ages-feasibility; >=90% coverage on driver.rs.",
+      "files_owned": [
+        "crates/feasibility/src/driver.rs"
+      ],
+      "dependencies": [
+        "P15-LEDGER-CORE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-NUM",
+        "EX-SCHED"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P15-SOLVER",
+      "milestone": "M3",
+      "title": "Deterministic build-time feasibility solver + Verdict enum (Feasible | DidNotConverge | EmptyRegion)",
+      "job_to_be_done": "READ build/LEARNINGS.md IN FULL FIRST, then build/SPEC.md AC-P15-01 + AC-P15-02 + AC-P5-06 + EXPERTS EX-CAL (build-time only, NO runtime randomness, NF-1). Wave C, serialized AFTER P15-LEDGER-CORE + P15-STUBS + P15-DRIVER. OWN ONLY crates/feasibility/src/solver.rs. Implement a DETERMINISTIC, NON-RANDOM coordinate-descent search over the LiveDof space: a fixed coarse lattice over each LiveDof's search_bounds (lattice resolution + iteration budget + min_interval are versioned module consts), evaluated in a pinned canonical order; the objective at a candidate assignment = construct the perturbed ConstantsTable, call driver::run_reduced, evaluate the FULL constraint vector (real-P1 from ledger.rs + stub/stand-in from stubs.rs), and compute the signed residual vector. Return a Verdict enum with EXACTLY three structurally-distinct variants: Feasible(Assignment) when all residuals <= 0 (AC-P15-01); DidNotConverge { iterations } when every constraint is INDIVIDUALLY attainable somewhere on the lattice but the joint search exhausts its budget with max residual > 0; EmptyRegion { offending_constraint, attainable: (f64,f64), band } when SOME single constraint's attainable-interval (min/max of its scalar over the WHOLE lattice sweep, other constraints ignored) does NOT intersect its band on ANY node a DESIGN FAULT, fixed by adding a lever (AC-P15-02 / AC-P5-06). The empty-vs-converge distinction MUST be the enum variant, not a numeric threshold. Provide solve(ledger: &Ledger) -> Verdict. Determinism: solve twice => identical Verdict (no RNG/clock). Mutation-critical: a mutant conflating EmptyRegion with DidNotConverge must be caught (that IS AC-P15-02's adversary) >=90% mutation on solver.rs verdict branches, 100% line on the verdict-decision fn. Gates green -p ages-feasibility (build/clippy -D warnings/fmt/test/coverage).",
+      "files_owned": [
+        "crates/feasibility/src/solver.rs"
+      ],
+      "dependencies": [
+        "P15-LEDGER-CORE",
+        "P15-STUBS",
+        "P15-DRIVER"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST",
+        "EX-NUM"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P15-01",
+        "AC-P15-02"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P15-HARNESS",
+      "milestone": "M3",
+      "title": "Feasibility AC harness: AC-P15-01 non-empty region, AC-P15-02 empty-vs-converge, AC-P1-06 ledger produced, determinism",
+      "job_to_be_done": "READ build/LEARNINGS.md IN FULL FIRST (L24 leave the tree clean; use /tmp for probes), then build/SPEC.md 6 P1.5 (AC-P15-01/02) + AC-P1-06 + 7 smoke. Wave D, integration/smoke. OWN ONLY harness/feasibility/ (src + tests). Drive the accepted ages-feasibility lib end-to-end and assert the milestone ACs: (1) AC-P15-01 solver::solve on the FULL ledger (real-P1 from ledger.rs + all stub/stand-in constraints from stubs.rs, EACH its own band+coordinate) returns Verdict::Feasible(a); then INDEPENDENTLY re-evaluate the full constraint vector at a and assert every constraint inside its band/floor (don't trust the solver's own claim separate evaluator). (2) AC-P15-02 TWO synthetic ledgers: (i) one with a deliberately UNSATISFIABLE constraint (band outside its scalar's attainable interval) => assert Verdict::EmptyRegion { offending_constraint, .. }, and that adding the prescribed lever flips it to Feasible (proves 'empty = fix by adding a lever'); (ii) one jointly-hard-but-individually-attainable with a tiny iteration budget => assert Verdict::DidNotConverge (NOT EmptyRegion), and that raising the budget reaches Feasible. (3) AC-P1-06 assert the ledger is produced: all 71 5 DoF present (count-pin), every constraint has a live deciding-scalar reader, dump() renders. (4) Determinism run the whole solve twice, assert byte-identical Verdict (AC-P15 analogue of AC-P0-01; NF-1). Keep the workspace green (build --workspace, clippy --all-targets -D warnings, fmt --check, deny check) and leave the tree clean (no stray probe files under tests/, L24). This is the M3 milestone-completion gate.",
+      "files_owned": [
+        "harness/feasibility/src",
+        "harness/feasibility/tests"
+      ],
+      "dependencies": [
+        "P15-SOLVER",
+        "P15-STUBS",
+        "P15-LEDGER-CORE",
+        "P15-DRIVER"
       ],
       "role": "implementer",
       "required_experts": [
@@ -954,7 +1077,7 @@
         "AC-P1-06"
       ],
       "retries_remaining": 3,
-      "status": "deferred"
+      "status": "done"
     },
     {
       "id": "M4-PLACEHOLDER",
@@ -966,7 +1089,7 @@
         "harness/oracle/src"
       ],
       "dependencies": [
-        "M3-PLACEHOLDER"
+        "P15-HARNESS"
       ],
       "role": "implementer",
       "required_experts": [
@@ -1069,6 +1192,47 @@
         "AC-P5-05",
         "AC-P5-06",
         "AC-P5-07"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "P5-BAND-TIGHTEN-F-M3-1",
+      "milestone": "M7",
+      "title": "P5: tighten soft real-P1 feasibility bands (audit F-M3-1)",
+      "job_to_be_done": "From the M3 audit (build/AUDIT.md F-M3-1): at P1.5 several real-P1 constraints are soft/un-failable by design (D-006 grades MEMBERSHIP not numbers): lip_catastrophe_rate band spans the indicator full range, reachability AtLeast lower-edge-0 bands, boom_bust Floor(0.0). At P5 (full outcome-census fit) tighten these to sub-unit / minimum-depth bands and feed windowed averaged rates so a degenerate always/never-fire rate or too-shallow oscillation can actually fail. Consumes the P1.5 feasibility ledger.",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P5-01",
+        "AC-P5-04"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "P5-BOOMBUST-DEPTH-F-M3-2",
+      "milestone": "M7",
+      "title": "P5: set minimum boom-bust amplitude depth (audit F-M3-2)",
+      "job_to_be_done": "From the M3 audit (build/AUDIT.md F-M3-2): the boom-bust amplitude axis is graded Floor(0.0) at P1.5 (any oscillation passes; the structural AC-P1-04 non-monotonicity is verified by P1 life harness). At P5 set a minimum amplitude depth so a too-shallow oscillation fails the census band.",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P5-01"
       ],
       "retries_remaining": 3,
       "status": "deferred"
