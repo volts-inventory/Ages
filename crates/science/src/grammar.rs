@@ -762,4 +762,77 @@ mod tests {
         assert_eq!(coperiodic.relation, RelationType::Periodic);
         assert_eq!(coperiodic.depth(), 1);
     }
+
+    // ----- M4 mutation kills (targeted boundary / index-arithmetic pins) --------------------------
+
+    #[test]
+    fn all_arities_within_is_a_strict_greater_than_at_the_cap_boundary() {
+        // KILLS grammar.rs:270:40 `> -> >=` AND `> -> ==` in `all_arities_within`.
+        //
+        // The authored arities are {0, 2, 2, 2, 2, 1} — the MAX is exactly 2. At `arity_cap == 2`
+        // the check is STRICT-greater: every arity is `<= 2`, NONE is `> 2`, so the cap is met (true).
+        //  - `> -> >=`: arity 2 `>= 2` fires → wrongly reports out-of-bound (false).
+        //  - `> -> ==`: arity 2 `== 2` fires → wrongly reports out-of-bound (false).
+        // Both mutants flip this single assertion. (The pre-existing cap=4 / cap=1 cases never touch
+        // the boundary, so they left both alive — a degenerate-fixture miss.)
+        assert!(
+            all_arities_within(2),
+            "arity_cap == max authored arity (2) is met by a STRICT > check"
+        );
+        // Control off the boundary: cap=3 is comfortably met; cap=1 rejects the binary forms.
+        assert!(all_arities_within(3));
+        assert!(!all_arities_within(1));
+    }
+
+    #[test]
+    fn rotation_depth_structural_uses_modular_index_arithmetic_over_real_operands() {
+        // KILLS grammar.rs:388:43 `% -> /` AND grammar.rs:388:38 `+ -> *` AND grammar.rs:387:13
+        // `< -> <=` in `rotation_depth_structural`.
+        //
+        // Use a FULL-WIDTH (4-operand) configuration whose deep operand is NOT in position 0, so a
+        // broken index map (drop / replicate / OOB) is OBSERVABLE in the recomputed depth.
+        //
+        // config kinds = [Raw, Derived{3}, Raw, Raw], n = 4. `form_depth` is the MAX producer-depth
+        // over the operands → 1 + 3 = 4, and is position-invariant, so a CORRECT cyclic rotation
+        // (a permutation) always recovers depth 4. The mutants break the permutation:
+        //  - `388:43 % -> /`  with shift=0: index `(i+0)/4 == 0` for all i → every slot reads
+        //    kinds[0]=Raw → the deep Derived operand is DROPPED → depth 0 (not 4).
+        //  - `388:38 + -> *`  with shift=0: index `(i*0)%4 == 0` for all i → same drop → depth 0.
+        //  - `387:13 < -> <=` writes `rotated[4]` (OOB on the size-4 array) → the mutant PANICS,
+        //    which cargo-mutants catches as a behavioral change.
+        let mut kinds = [OperandKind::Raw; MAX_CONFIG_OPERANDS];
+        kinds[1] = OperandKind::Derived { producer_depth: 3 };
+        let config = FormConfig {
+            relation: RelationType::Conservation,
+            n_operands: 4,
+            kinds,
+        };
+        assert_eq!(config.depth(), 4, "1 + max producer-depth (3) = 4");
+        // Every cyclic rotation recovers the SAME depth 4 (a permutation preserves the operand MAX).
+        for shift in 0..4u8 {
+            assert_eq!(
+                rotation_depth_structural(&config, shift),
+                4,
+                "a correct cyclic rotation preserves the depth (mutants drop the deep operand)"
+            );
+        }
+        // Pin the shift=0 identity rotation explicitly (the `% -> /` / `+ -> *` divergence point).
+        assert_eq!(
+            rotation_depth_structural(&config, 0),
+            4,
+            "shift=0 is the identity rotation — must read the Derived operand at position 1"
+        );
+        // A control config whose deep operand IS reached only at a specific rotated position: shift=1
+        // moves the position-3 Derived operand to position 2, still a permutation → depth unchanged.
+        let mut kinds2 = [OperandKind::Raw; MAX_CONFIG_OPERANDS];
+        kinds2[3] = OperandKind::Derived { producer_depth: 2 };
+        let config2 = FormConfig {
+            relation: RelationType::Conservation,
+            n_operands: 4,
+            kinds: kinds2,
+        };
+        for shift in 0..4u8 {
+            assert_eq!(rotation_depth_structural(&config2, shift), 3);
+        }
+    }
 }

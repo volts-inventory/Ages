@@ -1426,4 +1426,195 @@ mod tests {
         ));
         assert!(!is_live_node(&a, id));
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // M4 mutation kills (targeted predicate / index / arithmetic pins)
+    // ---------------------------------------------------------------------------------------------
+
+    #[test]
+    fn retraction_drops_only_dependson_edges_pointing_at_the_overturned_source() {
+        // KILLS graph.rs:311:44 `&& -> ||` in `retract_from_source` (step 2: drop edges
+        // `kind == DependsOn && to == source`).
+        //
+        // Overturn `base1`. A `DependsOn` edge POINTING AT base1 must drop; but a `DependsOn` edge
+        // pointing at a DIFFERENT (still-confirmed) node, and a `Refines` edge pointing AT base1,
+        // must SURVIVE. The `||` mutant would drop ANY DependsOn edge (regardless of target) and any
+        // edge touching the source — over-retracting. (resync only re-couples CHANNELS, never edges,
+        // so the edge-drop predicate is observable end-to-end.)
+        let mut a = Arena::empty();
+        let base1 = insert(&mut a, ck(1, 1, RelationType::Periodic));
+        let base2 = insert(&mut a, ck(2, 2, RelationType::Periodic));
+        assert!(confirm_node(&mut a, base1));
+        assert!(confirm_node(&mut a, base2));
+        // dep_on_1 DependsOn base1 → must DROP on overturning base1.
+        let dep_on_1 = insert(&mut a, ck(5, 5, RelationType::Periodic));
+        // dep_on_2 DependsOn base2 (a different confirmed node) → must SURVIVE.
+        let dep_on_2 = insert(&mut a, ck(6, 6, RelationType::Periodic));
+        // refiner Refines base1 (touches the source but NOT a DependsOn) → must SURVIVE.
+        let refiner = insert(&mut a, ck(7, 7, RelationType::Periodic));
+        assert!(matches!(
+            add_edge(&mut a, dep_on_1, base1, EdgeKind::DependsOn),
+            EdgeOutcome::Inserted(_)
+        ));
+        assert!(matches!(
+            add_edge(&mut a, dep_on_2, base2, EdgeKind::DependsOn),
+            EdgeOutcome::Inserted(_)
+        ));
+        assert!(matches!(
+            add_edge(&mut a, refiner, base1, EdgeKind::Refines),
+            EdgeOutcome::Inserted(_)
+        ));
+        assert_eq!(live_edge_count(&a), 3);
+        // Overturn base1: only the DependsOn edge pointing at base1 retracts.
+        assert!(overturn_node(&mut a, base1));
+        assert_eq!(
+            live_edge_count(&a),
+            2,
+            "exactly ONE edge (DependsOn -> base1) retracted; the `||` mutant over-drops"
+        );
+        // Pin WHICH edges survive: dep_on_2 -> base2 (DependsOn, wrong target) and refiner -> base1
+        // (Refines, right target wrong kind) both remain live.
+        let mut survives_dep2 = false;
+        let mut survives_refine = false;
+        let mut survives_dep1 = false;
+        for i in 0..a.edges.capacity() {
+            if let Some(&Edge::Live { from, to, kind }) = a.edges.get(i) {
+                if from == dep_on_2 && to == base2 && kind == EdgeKind::DependsOn {
+                    survives_dep2 = true;
+                }
+                if from == refiner && to == base1 && kind == EdgeKind::Refines {
+                    survives_refine = true;
+                }
+                if from == dep_on_1 && to == base1 {
+                    survives_dep1 = true;
+                }
+            }
+        }
+        assert!(
+            survives_dep2,
+            "a DependsOn edge to a DIFFERENT node must survive"
+        );
+        assert!(
+            survives_refine,
+            "a Refines edge (not DependsOn) must survive"
+        );
+        assert!(
+            !survives_dep1,
+            "the DependsOn edge to the overturned source dropped"
+        );
+    }
+
+    #[test]
+    fn evict_retires_only_its_own_channels_and_drops_only_its_own_edges() {
+        // KILLS graph.rs:425:29 `&& -> ||` (channel retire `source == id && state != Retired`) AND
+        // graph.rs:439:27 `|| -> &&` (edge drop `from == id || to == id`) in `evict_node_at`.
+        //
+        // Evict a plain leaf `victim` directly (via the private `evict_node_at`) and assert:
+        //  - a DIFFERENT node's Active channel is UNTOUCHED (425 `&&`->`||` would retire EVERY non-
+        //    Retired channel, including the survivor's);
+        //  - the victim's OUTGOING edge is dropped (439 `||`->`&&` would keep it, since the self-AND
+        //    `from == id && to == id` is false for a non-self-loop edge).
+        let mut a = Arena::empty();
+        // `keeper` publishes an Active channel and must stay Active after the unrelated eviction.
+        let keeper = insert(&mut a, ck(1, 1, RelationType::Periodic));
+        assert!(confirm_node(&mut a, keeper));
+        let PublishOutcome::Published(keep_chan) = publish_channel(&mut a, keeper) else {
+            panic!("publish");
+        };
+        // `victim` is a leaf with an OUTGOING DependsOn edge to `target` (victim DependsOn target).
+        let target = insert(&mut a, ck(2, 2, RelationType::Periodic));
+        let victim = insert(&mut a, ck(3, 3, RelationType::Periodic));
+        assert!(matches!(
+            add_edge(&mut a, victim, target, EdgeKind::DependsOn),
+            EdgeOutcome::Inserted(_)
+        ));
+        assert_eq!(live_edge_count(&a), 1);
+        // Evict exactly the victim slot.
+        evict_node_at(&mut a, victim.0 as usize);
+        assert!(!is_live_node(&a, victim));
+        // 425 kill: the keeper's channel is STILL Active (the eviction touched only the victim's).
+        assert!(
+            matches!(
+                a.derived.get(keep_chan.0 as usize),
+                Some(&DerivedChannel::Live {
+                    state: ChannelState::Active,
+                    ..
+                })
+            ),
+            "an unrelated node's Active channel must survive eviction (425 && -> ||)"
+        );
+        assert!(has_in_use_channel(&a, keeper));
+        // 439 kill: the victim's outgoing edge is GONE (no dangling edge from an Empty slot).
+        assert_eq!(
+            live_edge_count(&a),
+            0,
+            "the victim's outgoing edge dropped (439 || -> && would keep it)"
+        );
+    }
+
+    #[test]
+    fn max_graph_depth_returns_the_true_maximum_over_live_nodes() {
+        // KILLS graph.rs:511:18 `> -> ==` AND `> -> <` in `max_graph_depth`.
+        //
+        // A max-scan starting at m=0: with `> -> ==` (m only updates when d == m) or `> -> <` (m only
+        // updates when d < m), m can never grow above 0 → the function returns 0 instead of the true
+        // maximum depth. Build a chain with a max depth of 2 and pin the exact value.
+        let mut a = Arena::empty();
+        let n0 = insert(&mut a, ck(0, 0, RelationType::Periodic));
+        let n1 = insert(&mut a, ck(1, 1, RelationType::Periodic));
+        let n2 = insert(&mut a, ck(2, 2, RelationType::Periodic));
+        // Also a depth-0 isolated node FIRST in slot order, so a `>=` tie is not what carries the value.
+        let _iso = insert(&mut a, ck(9, 9, RelationType::None));
+        let _ = add_edge(&mut a, n1, n0, EdgeKind::DependsOn);
+        let _ = add_edge(&mut a, n2, n1, EdgeKind::DependsOn);
+        assert_eq!(
+            max_graph_depth(&a, 16),
+            2,
+            "the true maximum DependsOn-chain depth is 2 (==/< mutants collapse it to 0)"
+        );
+    }
+
+    #[test]
+    fn candidate_key_of_reads_a_live_nodes_content_key() {
+        // KILLS graph.rs:715:9 `delete match arm Some(&Node::Live{content_key,..})` in
+        // `candidate_key_of` — deleting the Live arm makes it always fall to `_ => None`, so the
+        // retraction-ordering key vanishes. A live node must yield Some(key) ordered by content.
+        let mut a = Arena::empty();
+        let small = insert(&mut a, ck(1, 1, RelationType::None));
+        let large = insert(&mut a, ck(9, 9, RelationType::None));
+        let ks = candidate_key_of(&a, small).expect("a live node has a candidate key");
+        let kl = candidate_key_of(&a, large).expect("a live node has a candidate key");
+        // The key orders by content (the smaller content key is the smaller candidate key).
+        assert_eq!(
+            ks.cmp(&kl),
+            core::cmp::Ordering::Less,
+            "the live node's content key orders the retraction pass"
+        );
+        // A non-live id yields None (the surviving `_` arm) — total, no panic.
+        assert!(candidate_key_of(&a, NodeId(7)).is_none());
+    }
+
+    #[test]
+    fn node_score_packs_confirmation_band_sign_with_exact_lexicographic_weights() {
+        // KILLS graph.rs:777:33 `* -> /`, 777:38 `+ -> -`, AND 777:38 `+ -> *` in `node_score`.
+        //
+        // A Confirmed(2) + Strong(4) + Positive(1) node scores exactly 2*100 + 4*10 + 1 = 241. Each
+        // arithmetic mutant moves this exact value:
+        //  - `* -> /` (conf): 2/100 + 40 + 1 = 41
+        //  - `+ -> -`       : 200 - 40 + 1 = 161
+        //  - `+ -> *`       : (200 * 40) + 1 = 8001
+        let mut a = Arena::empty();
+        let id = insert_bs(
+            &mut a,
+            ck(4, 4, RelationType::Periodic),
+            QualBand::Strong,
+            QualSign::Positive,
+        );
+        assert!(confirm_node(&mut a, id));
+        assert_eq!(
+            node_score(&a, id),
+            241,
+            "lexicographic packing conf*100 + band*10 + sign = 2*100 + 4*10 + 1"
+        );
+    }
 }

@@ -2309,4 +2309,428 @@ mod tests {
             "still at the cap (one evicted, one inserted)"
         );
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // M4 mutation kills (boundary / index / arithmetic / predicate pins)
+    // ---------------------------------------------------------------------------------------------
+
+    /// Build the gated readouts for a channel set (the post-gate adapter the search reads).
+    fn gated_of(chans: &[ObservedChannel]) -> Vec<GatedReadout> {
+        chans
+            .iter()
+            .map(|oc| {
+                (
+                    oc.channel.key(),
+                    observe(&oc.observation),
+                    oc.derived_source,
+                )
+            })
+            .collect()
+    }
+
+    /// A below-floor candidate (support 1 < SUPPORT_FLOOR) with a unary content key — for the anomaly
+    /// rotation tests, where the below-floor set is rotated over in canonical content-key order.
+    fn below_floor_candidate(sense: u16) -> Candidate {
+        let mut out: Vec<Candidate> = Vec::new();
+        push_candidate(
+            &mut out,
+            RelationType::Periodic,
+            &[ContentKey {
+                sense: SenseId(sense),
+                phenomenon: PhenomenonId(0),
+                relation: RelationType::None,
+            }],
+            &[OperandKind::Raw],
+            1, // < SUPPORT_FLOOR (3) → below-floor
+        );
+        out.pop().expect("one candidate")
+    }
+
+    #[test]
+    fn candidate_arity_accessor_reports_the_real_operand_count() {
+        // KILLS search.rs:151:9 `Candidate::arity -> 0` AND `-> 1`. A binary candidate has arity 2;
+        // the constant-0 / constant-1 mutants both flip this.
+        let mut out: Vec<Candidate> = Vec::new();
+        push_candidate(
+            &mut out,
+            RelationType::Conservation,
+            &[
+                ContentKey {
+                    sense: SenseId(1),
+                    phenomenon: PhenomenonId(1),
+                    relation: RelationType::None,
+                },
+                ContentKey {
+                    sense: SenseId(2),
+                    phenomenon: PhenomenonId(2),
+                    relation: RelationType::None,
+                },
+            ],
+            &[OperandKind::Raw, OperandKind::Raw],
+            5,
+        );
+        assert_eq!(out[0].arity(), 2, "a binary form reports arity 2 (not 0/1)");
+    }
+
+    #[test]
+    fn generate_periodic_unary_guard_is_strict_greater_at_the_arity_cap_boundary() {
+        // KILLS search.rs:349:56 `> -> ==` AND `> -> >=` in `generate` (the unary-Periodic arity
+        // guard `arity_of(Periodic) > arity_cap`). arity_of(Periodic) == 1; at arity_cap == 1 the
+        // STRICT `>` is false → the unary base periodicity IS generated. Both `==` and `>=` make
+        // `1 (==|>=) 1` true → the `continue` fires → NO Periodic candidate is generated.
+        let mut caps = table().caps;
+        caps.arity_cap = 1; // binaries (arity 2) excluded; unary Periodic (arity 1) must remain
+        let chans = vec![
+            structured_channel(1, 1, None),
+            structured_channel(2, 2, None),
+        ];
+        let gated = gated_of(&chans);
+        let a = Arena::empty();
+        let frontier = generate(&chans, &gated, &a, &caps);
+        assert!(
+            frontier
+                .iter()
+                .any(|c| c.relation() == RelationType::Periodic),
+            "a unary Periodic base form is generated at arity_cap==1 (strict > guard)"
+        );
+        // And no binary (arity 2) form leaks at cap 1 (the 390 guard, sanity).
+        assert!(frontier.iter().all(|c| c.arity() <= 1));
+    }
+
+    #[test]
+    fn generate_binary_guard_admits_arity_two_forms_under_the_cap() {
+        // KILLS search.rs:390:23 `<= -> >` in `generate` (the binary-form guard `2u8 <= arity_cap`).
+        // With the provisional arity_cap (4), binary co-variation forms ARE generated; the `>` mutant
+        // (`2 > 4` is false) would SKIP the entire binary block → no arity-2 candidates.
+        let t = table();
+        let chans = vec![
+            structured_channel(1, 1, None),
+            structured_channel(2, 2, None),
+            structured_channel(3, 3, None),
+        ];
+        let gated = gated_of(&chans);
+        let a = Arena::empty();
+        let frontier = generate(&chans, &gated, &a, &t.caps);
+        assert!(
+            frontier.iter().any(|c| c.arity() == 2),
+            "binary forms are generated under arity_cap (the `2 <= cap` guard)"
+        );
+    }
+
+    #[test]
+    fn generate_skips_any_pair_touching_a_derived_channel_not_only_all_derived_pairs() {
+        // KILLS search.rs:399:47 `|| -> &&` in `generate` (the binary-pair derived skip
+        // `a.derived_source.is_some() || b.derived_source.is_some()`). A binary co-variation is over
+        // RAW observables only; a pair touching a DERIVED channel must be skipped. The `&&` mutant
+        // only skips pairs where BOTH operands are derived → a (raw, derived) pair would wrongly form
+        // a binary touching the derived channel.
+        let t = table();
+        // Stand up a published producer at slot 0 so the derived channel is admitted/generable.
+        let mut a = Arena::empty();
+        let crate::graph::InsertOutcome::Inserted(producer) = crate::graph::insert_node(
+            &mut a,
+            ContentKey {
+                sense: SenseId(1),
+                phenomenon: PhenomenonId(1),
+                relation: RelationType::Periodic,
+            },
+            QualBand::Strong,
+            QualSign::Positive,
+        ) else {
+            panic!("inserted")
+        };
+        assert_eq!(producer, NodeId(0));
+        assert!(crate::graph::confirm_node(&mut a, producer));
+        assert!(matches!(
+            crate::graph::publish_channel(&mut a, producer),
+            crate::graph::PublishOutcome::Published(_)
+        ));
+        // Two RAW channels + one DERIVED phase channel (key (8,8), produced by slot 0).
+        let chans = vec![
+            structured_channel(2, 2, None),
+            structured_channel(3, 3, None),
+            structured_channel(8, 8, Some((NodeId(0), 0))),
+        ];
+        let gated = gated_of(&chans);
+        let frontier = generate(&chans, &gated, &a, &t.caps);
+        // NO binary (arity-2) candidate may name the derived channel's content among its operands.
+        for c in frontier.iter().filter(|c| c.arity() == 2) {
+            for k in c.operand_keys() {
+                assert!(
+                    !(k.sense == SenseId(8) && k.phenomenon == PhenomenonId(8)),
+                    "no binary form may pair the derived channel (`||` skip, not `&&`)"
+                );
+            }
+        }
+        // Sanity: binary forms over the two RAW channels ARE present (the skip is not a blanket drop).
+        assert!(frontier.iter().any(|c| c.arity() == 2));
+    }
+
+    #[test]
+    fn generate_keeps_both_orderings_of_an_ordered_binary_relation() {
+        // KILLS search.rs:412:47 `&& -> ||` in `generate` (the symmetric-duplicate skip
+        // `is_symmetric(relation) && i > j`). Only a SYMMETRIC relation's (i>j) duplicate is skipped;
+        // an ORDERED relation (MonotoneIncreasing) keeps BOTH orderings (a..b and b..a are distinct
+        // driver/driven roles). The `||` mutant skips EVERY (i>j) pair regardless of symmetry →
+        // half the ordered candidates vanish.
+        let t = table();
+        let chans = vec![
+            structured_channel(1, 1, None),
+            structured_channel(2, 2, None),
+        ];
+        let gated = gated_of(&chans);
+        let a = Arena::empty();
+        let frontier = generate(&chans, &gated, &a, &t.caps);
+        // Count the MonotoneIncreasing (ORDERED) candidates: both (1,2) and (2,1) orderings exist.
+        let mono = frontier
+            .iter()
+            .filter(|c| c.relation() == RelationType::MonotoneIncreasing)
+            .count();
+        assert_eq!(
+            mono, 2,
+            "an ordered relation over a 2-channel set keeps BOTH orderings (the `||` mutant drops one)"
+        );
+    }
+
+    #[test]
+    fn sort_candidates_dedups_only_on_equal_key_and_equal_depth() {
+        // KILLS search.rs:542:44 `&& -> ||`, 542:33 `== -> !=` (key), 542:57 `== -> !=` (depth) in
+        // `sort_candidates_by_key`'s dedup predicate `a.key() == b.key() && a.depth() == b.depth()`.
+        //
+        // Build a frontier with:
+        //  - TWO candidates equal on BOTH key and depth (a genuine duplicate → collapse to ONE);
+        //  - a candidate with the SAME key but a DIFFERENT depth (a base vs co-periodic — KEEP both);
+        //  - a candidate with a DIFFERENT key but the SAME depth (KEEP — distinct content).
+        let key_a = [ContentKey {
+            sense: SenseId(1),
+            phenomenon: PhenomenonId(1),
+            relation: RelationType::None,
+        }];
+        let key_b = [ContentKey {
+            sense: SenseId(2),
+            phenomenon: PhenomenonId(2),
+            relation: RelationType::None,
+        }];
+        let mut out: Vec<Candidate> = Vec::new();
+        // dup #1 and #2: same key_a, depth 0 (raw), support 5 and 4 → collapse to one (best support).
+        push_candidate(
+            &mut out,
+            RelationType::Periodic,
+            &key_a,
+            &[OperandKind::Raw],
+            5,
+        );
+        push_candidate(
+            &mut out,
+            RelationType::Periodic,
+            &key_a,
+            &[OperandKind::Raw],
+            4,
+        );
+        // same key_a, depth 1 (derived) → DISTINCT from the depth-0 entries (must survive).
+        push_candidate(
+            &mut out,
+            RelationType::Periodic,
+            &key_a,
+            &[OperandKind::Derived { producer_depth: 0 }],
+            5,
+        );
+        // different key_b, depth 0 → DISTINCT content (must survive).
+        push_candidate(
+            &mut out,
+            RelationType::Periodic,
+            &key_b,
+            &[OperandKind::Raw],
+            5,
+        );
+        sort_candidates_by_key(&mut out);
+        // Exactly 3 survive: {key_a depth0}, {key_a depth1}, {key_b depth0}. The genuine duplicate
+        // (key_a depth0) collapsed to one. `&& -> ||` over-dedups (drops the same-depth different-key
+        // entry); the `== -> !=` flips wreck the dedup entirely.
+        assert_eq!(
+            out.len(),
+            3,
+            "dedup collapses only the true (key, depth) duplicate"
+        );
+        // The depth-0 key_a survivor kept the HIGHER support (5, not 4).
+        let depth0_a = out
+            .iter()
+            .find(|c| c.depth() == 0 && c.operand_keys()[0].sense == SenseId(1))
+            .expect("the key_a depth-0 entry survives");
+        assert_eq!(
+            depth0_a.support(),
+            5,
+            "dedup keeps the higher-support duplicate"
+        );
+        // Both depths for key_a are present (base + co-periodic are distinct).
+        assert!(out
+            .iter()
+            .any(|c| c.depth() == 0 && c.operand_keys()[0].sense == SenseId(1)));
+        assert!(out
+            .iter()
+            .any(|c| c.depth() == 1 && c.operand_keys()[0].sense == SenseId(1)));
+        // key_b (same depth as key_a depth-0, different content) survives.
+        assert!(out.iter().any(|c| c.operand_keys()[0].sense == SenseId(2)));
+    }
+
+    #[test]
+    fn commit_publishes_a_channel_only_for_a_periodic_and_depth0_base() {
+        // KILLS search.rs:717:66 `&& -> ||` in `commit_best` (the publish gate
+        // `best.relation() == Periodic && best.depth() == 0`). Only a depth-0 base PERIODIC node
+        // publishes its phase channel. A depth-0 NON-Periodic base (e.g. MonotoneIncreasing over raw)
+        // must NOT publish; the `||` mutant (Periodic OR depth-0) would publish it (depth 0 is true).
+        let mut a = Arena::empty();
+        let mono = Candidate {
+            relation: RelationType::MonotoneIncreasing,
+            operands: [
+                ContentKey {
+                    sense: SenseId(5),
+                    phenomenon: PhenomenonId(5),
+                    relation: RelationType::None,
+                },
+                ContentKey {
+                    sense: SenseId(6),
+                    phenomenon: PhenomenonId(6),
+                    relation: RelationType::None,
+                },
+                ContentKey::default(),
+                ContentKey::default(),
+            ],
+            kinds: [OperandKind::Raw; MAX_OPERANDS],
+            arity: 2,
+            support: 9, // above floor → commits
+        };
+        assert_eq!(mono.depth(), 0, "a raw-operand base is depth 0");
+        let res = commit_best(&mut a, &[mono], table().caps.graph_depth_cap);
+        assert!(res.committed.is_some(), "the above-floor base commits");
+        assert!(
+            !res.published_channel,
+            "a NON-Periodic depth-0 base does NOT publish a phase channel (the `&&` gate)"
+        );
+        // Control: a depth-0 PERIODIC base DOES publish (both conjuncts true).
+        let mut b = Arena::empty();
+        let periodic = Candidate {
+            relation: RelationType::Periodic,
+            operands: [
+                ContentKey {
+                    sense: SenseId(7),
+                    phenomenon: PhenomenonId(7),
+                    relation: RelationType::None,
+                },
+                ContentKey::default(),
+                ContentKey::default(),
+                ContentKey::default(),
+            ],
+            kinds: [OperandKind::Raw; MAX_OPERANDS],
+            arity: 1,
+            support: 9,
+        };
+        assert_eq!(periodic.depth(), 0);
+        let res_p = commit_best(&mut b, &[periodic], table().caps.graph_depth_cap);
+        assert!(
+            res_p.published_channel,
+            "a Periodic depth-0 base publishes its phase channel"
+        );
+    }
+
+    #[test]
+    fn force_entertain_budget_is_candidates_per_step_divided_by_four() {
+        // KILLS search.rs:933:41 `/ -> %` AND `/ -> *` in `force_entertain_budget`. With the
+        // provisional candidates_per_step (32) the budget is 32 / 4 = 8.
+        //  - `/ -> %`: 32 % 4 == 0 → max(1) == 1
+        //  - `/ -> *`: 32 * 4 == 128
+        let t = table();
+        assert_eq!(t.caps.candidates_per_step, 32, "provisional budget basis");
+        assert_eq!(
+            force_entertain_budget(&t),
+            8,
+            "the rotation budget is candidates_per_step / 4"
+        );
+    }
+
+    #[test]
+    fn anomaly_one_full_pass_entertains_each_below_floor_candidate_exactly_once() {
+        // KILLS search.rs:893:19 `< -> <=` (visited bound), 893:33 `&& -> ||` (loop condition),
+        // 897:24 `+ -> *` (idx advance), 904:17 `+= -> *=` (visited counter) in `anomaly_fixed_point`.
+        //
+        // per_step == 8 (default), below.len() == 3, no prior cursor → ONE clean full pass:
+        //   force_entertained == 3, every candidate visited once, the rotation wraps past the end,
+        //   the cursor resets to None, the consensus is EXHAUSTED.
+        let t = table(); // candidates_per_step 32 → per_step 8 >= below.len()
+        let frontier = vec![
+            below_floor_candidate(0),
+            below_floor_candidate(1),
+            below_floor_candidate(2),
+        ];
+        // All three are below-floor (support 1 < SUPPORT_FLOOR 3).
+        assert!(frontier.iter().all(|c| !c.above_floor()));
+        let res = anomaly_fixed_point(&frontier, &input(&[], &t), None);
+        assert_eq!(
+            res.force_entertained, 3,
+            "exactly one full pass — `<=` over-runs to 4, `*=` (frozen counter) runs to 8"
+        );
+        assert!(
+            res.exhausted,
+            "a full cycle with stable membership exhausts — `+ -> *` (frozen idx) never wraps"
+        );
+        assert!(
+            res.rotation_cursor.is_none(),
+            "the cursor resets to None after covering the whole below-floor set"
+        );
+    }
+
+    #[test]
+    fn anomaly_partial_pass_stops_at_the_per_step_budget_and_leaves_a_cursor() {
+        // KILLS search.rs:893:54 `< -> <=` (the `force_entertained < per_step` budget bound) and
+        // re-pins 893:33. With candidates_per_step 4 → per_step 1, below.len() == 3: the rotation
+        // entertains EXACTLY ONE candidate, then stops, leaving a content-key cursor and not exhausted.
+        let mut caps_table = table();
+        caps_table.caps.candidates_per_step = 4; // per_step = 4/4 = 1
+        let frontier = vec![
+            below_floor_candidate(0),
+            below_floor_candidate(1),
+            below_floor_candidate(2),
+        ];
+        let res = anomaly_fixed_point(&frontier, &input(&[], &caps_table), None);
+        assert_eq!(
+            res.force_entertained, 1,
+            "per_step==1 entertains exactly one — `<=` runs to 2, `||` runs the whole set"
+        );
+        assert!(
+            res.rotation_cursor.is_some(),
+            "a partial pass leaves a content-key cursor for the next step"
+        );
+        assert!(
+            !res.exhausted,
+            "one of three entertained → not yet exhausted"
+        );
+    }
+
+    #[test]
+    fn anomaly_exhaustion_requires_a_full_wrap_and_the_whole_set_covered() {
+        // KILLS search.rs:919:34 `&& -> ||` AND 919:45 `>= -> <` in `anomaly_fixed_point`'s
+        // exhaustion `wrapped_full && visited >= below.len()`.
+        //
+        // Start mid-set (cursor at below[0], so start index 1) with per_step == 2 and below.len() == 3.
+        // The pass entertains below[1], below[2] (wrapping past the end → wrapped_full == true) but
+        // visits only 2 of 3 → `visited >= 3` is FALSE → NOT exhausted. The `||` mutant (true || ...)
+        // and the `< ` mutant (`2 < 3` true) both wrongly report exhausted.
+        let mut caps_table = table();
+        caps_table.caps.candidates_per_step = 8; // per_step = 8/4 = 2
+        let c0 = below_floor_candidate(0);
+        let frontier = vec![c0, below_floor_candidate(1), below_floor_candidate(2)];
+        let res = anomaly_fixed_point(&frontier, &input(&[], &caps_table), Some(c0.key()));
+        assert_eq!(
+            res.force_entertained, 2,
+            "per_step==2 entertains two starting just past the cursor"
+        );
+        assert!(
+            !res.exhausted,
+            "wrapped past the end but only 2 of 3 covered → NOT exhausted (&&/>= are load-bearing)"
+        );
+        assert!(
+            res.rotation_cursor.is_some(),
+            "a partial pass leaves a cursor (only 2 of 3 covered)"
+        );
+    }
 }
