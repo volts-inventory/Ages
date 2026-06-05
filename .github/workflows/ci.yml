@@ -90,7 +90,7 @@ jobs:
   # ---- Mutation gate: ≥80% mutation score on the determinism/conservation core (DECISIONS D-005).
   # Scoped + scheduled (it is slow) rather than per-push; runs on demand and nightly. ----
   mutants:
-    name: cargo-mutants (conserve · numerics · feasibility)
+    name: cargo-mutants (conserve · numerics · feasibility · science)
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     steps:
@@ -106,3 +106,8 @@ jobs:
       # decision-bearing solver + ledger source (DECISIONS D-005 ≥80% on changed code per milestone).
       - name: Mutation testing (P1.5 feasibility solver · ledger)
         run: cargo mutants -p ages-feasibility -f crates/feasibility/src/solver.rs -f crates/feasibility/src/ledger.rs
+      # M4 (P2): the science engine's generate-and-select search + grammar + knowledge-graph are the
+      # mutation-critical decision logic (the borderline-fatal piece; AC-P2-01/08/09). Scope to those
+      # three source files (DECISIONS D-005 ≥80% on changed code per milestone).
+      - name: Mutation testing (P2 science search · grammar · graph)
+        run: cargo mutants -p ages-science -f crates/science/src/search.rs -f crates/science/src/grammar.rs -f crates/science/src/graph.rs
