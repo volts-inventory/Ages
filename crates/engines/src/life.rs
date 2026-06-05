@@ -416,6 +416,24 @@ impl Engine for LifeEngine {
             move_population(next, cell, SEED_SLOT, LIVE_SLOT, step.births);
             move_population(next, cell, LIVE_SLOT, DEATH_SLOT, step.deaths);
 
+            // --- AC-P3-01: fold the Civ-written SOCIAL-mortality named term into the SAME death sink, so a
+            //     social death is INDISTINGUISHABLE in mechanism from an endogenous one (ONE `mortality`
+            //     field, ONE conserved LIVE → DEATH sink — no second ledger, no new arm; L45/L46). Read the
+            //     carrier from `prev.social_mortality` (NOT `next`): Life (register-id 6) fires BEFORE Civ
+            //     (id 10) within a sub-step, so `next.social_mortality` is not yet written when Life runs —
+            //     reading `prev` takes the value Civ COMMITTED last sub-step (a one-sub-step lag, the safe
+            //     deterministic choice: no intra-step read-after-write hazard). Population is moved EXACTLY
+            //     ONCE for the social term — here in Life; Civ's `advance` does NOT transfer (it only writes
+            //     the carrier + drives the admissibility shrink via its own `propose_fluxes`). Positivity
+            //     still holds across the lag: the carrier is already bounded by the standing it was clamped
+            //     against, and `integrate_social_mortality_term` RE-CLAMPS to the current `next` standing
+            //     (post the endogenous death above) so the paired transfer never over-debits (defence in
+            //     depth). The contract's integrator is the SOLE named Population route for this term — it
+            //     does one paired `transfer_population((cell,LIVE),(cell,DEATH))` and returns the realized
+            //     amount, which we fold into the observable `next.mortality` below.
+            let social_term = prev.social_mortality.get(cell).copied().unwrap_or(0.0);
+            let social_deaths = crate::integrate_social_mortality_term(next, cell, social_term);
+
             // Dispersal (draw-gated): a small share of THIS cell's recruited cohort disperses to the next
             // cell's LIVE slot (a paired cross-cell `transfer_population` ⇒ Population still closes). A
             // realistic Population redistribution; uses the LIFE_DISPERSAL frozen tag. No-op on a 1-cell
@@ -427,9 +445,11 @@ impl Engine for LifeEngine {
                 move_population_cross(next, (cell, LIVE_SLOT), (dest, LIVE_SLOT), share);
             }
 
-            // --- 3. Write the owned NON-conserved demographic state into `next`. ---
+            // --- 3. Write the owned NON-conserved demographic state into `next`. The ONE `mortality` field
+            //     records the TOTAL realized deaths this firing = endogenous + social (AC-P3-01) — social
+            //     deaths fold into the same observable field as endogenous ones (indistinguishable). ---
             if let Some(slot) = next.mortality.get_mut(cell) {
-                *slot = step.deaths.max(0.0);
+                *slot = (step.deaths + social_deaths).max(0.0);
             }
             if let Some(s) = next
                 .biosphere
@@ -1565,6 +1585,175 @@ mod tests {
         assert!(
             beat_seen,
             "an abiogenesis beat fires on a complexity-threshold crossing"
+        );
+    }
+
+    /// Total Population that has accumulated in the terminal DEATH sink across all cells (the conserved
+    /// realized-deaths reservoir). Endogenous + social deaths BOTH land here (one sink — AC-P3-01).
+    fn death_sink_total(ws: &WorldState) -> f64 {
+        ws.lineage_population()
+            .iter()
+            .map(|arena| arena.get(DEATH_SLOT).map_or(0.0, Stock::value))
+            .sum()
+    }
+
+    /// Total realized deaths recorded in the ONE observable `mortality` field (endogenous + social fold
+    /// into this single field — AC-P3-01).
+    fn mortality_total(ws: &WorldState) -> f64 {
+        ws.mortality.iter().copied().sum()
+    }
+
+    #[test]
+    fn ac_p3_01_social_term_increases_deaths_in_the_one_field_and_population_closes() {
+        // AC-P3-01: a NONZERO social-mortality named term (seeded into the carrier Civ writes) increases
+        // the realized deaths recorded IN the SINGLE `next.mortality` field (social folds into the same
+        // observable field as endogenous deaths — indistinguishable in mechanism), lands in the SAME
+        // terminal DEATH sink, and Population STILL closes to ε_tol (one field, one sink, no second
+        // ledger). We run Life ALONE twice on the SAME committed world — once with a zero carrier, once
+        // with a nonzero carrier — and isolate the social contribution as the difference.
+        let base = quiescent_biosphere(4);
+        // A standing cohort big enough that a per-cell social term (well below the standing stock) is
+        // realized in full (not pre-clamped) — so the difference is exactly the seeded term.
+        let mut zero = base.clone();
+        let mut social = base.clone();
+        for c in 0..4 {
+            zero.seed_lineage_population(c, LIVE_SLOT, 50.0);
+            social.seed_lineage_population(c, LIVE_SLOT, 50.0);
+            // Civ would write this carrier in its advance; here we seed it directly (Life READS prev).
+            social.social_mortality[c] = 1.5;
+        }
+        let set = life_only();
+        let pop_before = population_total(&social);
+
+        let (next_zero, _z) =
+            step_with(&zero, &schedule(1), &set, run_ctx(0x50C1, 1)).expect("zero closes");
+        let (next_social, _s) =
+            step_with(&social, &schedule(1), &set, run_ctx(0x50C1, 1)).expect("social closes");
+
+        // (a) The social term INCREASES realized deaths recorded in the ONE `mortality` field. The two runs
+        //     are byte-identical EXCEPT the social fold (same seed/world ⇒ same endogenous deaths, draws,
+        //     dispersal), so the mortality-field delta is exactly the realized social deaths (> 0).
+        let endogenous_deaths = mortality_total(&next_zero);
+        let total_deaths = mortality_total(&next_social);
+        assert!(
+            total_deaths > endogenous_deaths,
+            "the social term raised the realized deaths in the ONE mortality field: {total_deaths} > \
+             {endogenous_deaths}"
+        );
+        // The per-cell standing (50) ≫ the seeded term (1.5), so each cell realizes the full term ⇒ the
+        // total social contribution is 4 · 1.5 = 6.0. The mortality-field delta equals it (one field).
+        let social_realized = total_deaths - endogenous_deaths;
+        assert!(
+            (social_realized - 6.0).abs() <= 1.0e-9,
+            "the mortality-field delta equals the realized social deaths (4·1.5): {social_realized}"
+        );
+        // The SAME amount also landed in the conserved DEATH sink (same sink as endogenous — one route).
+        let sink_delta = death_sink_total(&next_social) - death_sink_total(&next_zero);
+        assert!(
+            (sink_delta - social_realized).abs() <= 1.0e-9,
+            "the social deaths landed in the SAME conserved DEATH sink: sink Δ={sink_delta} vs field \
+             Δ={social_realized}"
+        );
+
+        // (b) Population STILL closes to ε_tol across the transition (the social move is a paired
+        //     transfer_population — debit == credit — so the global Population sum is invariant).
+        let pop_after = population_total(&next_social);
+        let pop_mag: f64 = next_social
+            .lineage_population()
+            .iter()
+            .flat_map(|a| a.iter().map(|s| s.value().abs()))
+            .sum();
+        let tol = f64::EPSILON * pop_mag.max(1.0) * 256.0;
+        assert!(
+            (pop_before - pop_after).abs() <= tol,
+            "Population closes with the social term folded in (paired transfer): \
+             before={pop_before} after={pop_after} tol={tol}"
+        );
+    }
+
+    #[test]
+    fn ac_p3_01_zero_carrier_is_inert_byte_identical() {
+        // AC-P3-01 (additive / inert): with a ZERO social-mortality carrier the amendment moves NO extra
+        // Population and writes NO extra mortality — Life's behavior is byte-identical to a world whose
+        // carrier was never touched (genesis carrier is already all-zero). So the existing boom-bust /
+        // closure semantics are UNTOUCHED when there are no social deaths (the social fold is additive,
+        // never a replacement of endogenous mortality). We compare a genesis-carrier world (untouched)
+        // against an explicitly-zeroed-carrier world: byte-identical on every owned field.
+        let untouched = quiescent_biosphere(4); // genesis social_mortality is all 0.0
+        let mut zeroed = untouched.clone();
+        for c in 0..4 {
+            zeroed.social_mortality[c] = 0.0; // explicit zero — must be inert
+        }
+        let set = full_set();
+        let (a, ea) = step_with(&untouched, &schedule(4), &set, run_ctx(0x2E20, 7))
+            .expect("untouched closes");
+        let (b, eb) =
+            step_with(&zeroed, &schedule(4), &set, run_ctx(0x2E20, 7)).expect("zeroed closes");
+        assert_eq!(ea, eb, "event streams byte-identical with a zero carrier");
+        // Every owned Life field byte-identical (a zero carrier folds in nothing — inert).
+        let bits = |w: &WorldState| -> Vec<u64> {
+            let mut v: Vec<u64> = w.mortality.iter().map(|x| x.to_bits()).collect();
+            v.extend(
+                w.lineage_population()
+                    .iter()
+                    .flat_map(|arena| arena.iter().map(|s| s.value().to_bits())),
+            );
+            v.push(w.activity.to_bits());
+            v
+        };
+        assert_eq!(
+            bits(&a),
+            bits(&b),
+            "a zero social carrier is byte-identical to an untouched carrier (inert / additive)"
+        );
+        // And the realized deaths are exactly the endogenous deaths (no social contribution).
+        assert_eq!(
+            mortality_total(&a).to_bits(),
+            mortality_total(&b).to_bits(),
+            "zero carrier adds zero realized deaths"
+        );
+    }
+
+    #[test]
+    fn ac_p3_01_total_outflow_equals_endogenous_plus_social_no_double_count() {
+        // AC-P3-01 (no double-count / no under-count): the TOTAL Population that flows into the terminal
+        // DEATH sink over a step equals Life's ENDOGENOUS deaths PLUS the social term — counted EXACTLY
+        // ONCE. We compare the conserved DEATH-sink growth between a zero-carrier and a nonzero-carrier run
+        // (same world / seed ⇒ identical endogenous deaths); the sink delta is precisely the realized
+        // social deaths, and it ALSO equals what `integrate_social_mortality_term` realizes for the same
+        // committed standing — so the move was counted once (Life moves; Civ does NOT also move).
+        let base = quiescent_biosphere(3);
+        let mut zero = base.clone();
+        let mut social = base.clone();
+        let term = 2.0_f64;
+        for c in 0..3 {
+            zero.seed_lineage_population(c, LIVE_SLOT, 40.0);
+            social.seed_lineage_population(c, LIVE_SLOT, 40.0);
+            social.social_mortality[c] = term;
+        }
+        let set = life_only();
+        let (next_zero, _z) =
+            step_with(&zero, &schedule(1), &set, run_ctx(0xD0CE, 1)).expect("zero closes");
+        let (next_social, _s) =
+            step_with(&social, &schedule(1), &set, run_ctx(0xD0CE, 1)).expect("social closes");
+
+        let endogenous = death_sink_total(&next_zero);
+        let total = death_sink_total(&next_social);
+        let social_in_sink = total - endogenous;
+        // The per-cell standing (40) ≫ term (2) ⇒ each cell realizes the full term ⇒ 3·2 = 6 social
+        // deaths. The DEATH sink grew by EXACTLY endogenous + social (no double-count, no under-count).
+        assert!(
+            (social_in_sink - 6.0).abs() <= 1.0e-9,
+            "the DEATH sink grew by EXACTLY the social term (counted once): {social_in_sink} (expected 6)"
+        );
+        // Independent cross-check: `integrate_social_mortality_term` realizes the same per-cell amount on a
+        // single cell with the same standing — confirming Life's fold uses that sole conserved route.
+        let mut probe = quiescent_biosphere(1);
+        probe.seed_lineage_population(0, LIVE_SLOT, 40.0);
+        let realized = crate::integrate_social_mortality_term(&mut probe, 0, term);
+        assert!(
+            (realized - term).abs() <= 1.0e-12,
+            "the contract integrator realizes the full term on an ample standing stock: {realized}"
         );
     }
 }
