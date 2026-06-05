@@ -36,9 +36,13 @@
 //!   legs on the NAMED resource arms (Carbon land-use biomass → atmospheric CO2; Redox emissions
 //!   reduced-gas → atmospheric O2; Volatile draw-down atmosphere → escape; Phosphorus land-use available
 //!   → buried). EVERY leg is paired (debit == credit by construction), so the global sum CLOSES. Tech is
-//!   the SOLE WRITER of these back-action legs (no double-write with Civ or any other engine — L45). The
-//!   outflow is NEVER clamped/rescaled: positivity is the scheduler's concern — [`propose_fluxes`] reports
-//!   the binding outflow so an over-large back-action SHRINKS the step (like Life / Civ), never a clamp.
+//!   the SOLE ACCOUNTANT of its anthropogenic draw-down / emissions / land-use PROCESS (single-writer per
+//!   PROCESS — D-040). The Carbon biomass ↔ atm-CO2, Redox reduced-gas → atm-O2, and Volatile atmosphere
+//!   ↔ escape LEGS are SHARED with Geology-surface (photosynthesis / respiration) and Climate (thermal
+//!   escape) as DISTINCT independently-paired fluxes — no single physical flux is double-counted, and
+//!   conservation closes per-invariant via the host `assert_closure`. The outflow is NEVER
+//!   clamped/rescaled: positivity is the scheduler's concern — [`propose_fluxes`] reports the binding
+//!   outflow so an over-large back-action SHRINKS the step (like Life / Civ), never a clamp.
 //!
 //! # A Beat on a capability emergence (REUSE — no new variant, NF-6)
 //!
@@ -356,9 +360,17 @@ impl Engine for TechnologyEngine {
 
                 // Realize the capability bits where ALL THREE foundations coincide (AC-P3-03). A world
                 // missing the subgraph OR the manipulator OR the resources does NOT realize the rung.
+                //
+                // INTRA-STEP ORDER (F-M5W2-T7): the resource foundation reads the LIVE shared `arms`
+                // (`source_balance_via_arms`), which earlier (cell, civ) pairs in THIS firing may already
+                // have drawn down via their experiment/back-action moves. So a rung's realization is
+                // processing-order-PATH-DEPENDENT within a step (a later cell sees a slightly smaller
+                // source). This is DETERMINISTIC (a FIXED canonical order: cells ascending, civs ascending,
+                // rungs in `RUNGS` order) and conservation-safe (every move is a closed paired transfer) —
+                // INTENDED: it models real contention for a shared resource within a tick.
                 let mut realized = TechCapabilitySet::EMPTY;
                 for rung in &RUNGS {
-                    let source = source_balance_via_arms(prev, arms, rung.arm);
+                    let source = source_balance_via_arms(arms, rung.arm);
                     if rung_realized(rung, confirmed, manipulator, source) {
                         set_bit(&mut realized, rung.bit);
                     }
@@ -390,13 +402,15 @@ impl Engine for TechnologyEngine {
 
                 // (2) The conserved EXPERIMENT + BACK-ACTION moves on the named resource arms (paired
                 //     `transfer_arm` — both legs from one `amount` binding ⇒ the invariant closes). Tech is
-                //     the SOLE WRITER of these legs (L45). Only a realized rung draws on its bound arm.
+                //     the sole accountant of its anthropogenic PROCESS (single-writer per PROCESS — D-040;
+                //     the legs are SHARED with Geology-surface / Climate as distinct paired fluxes). Only a
+                //     realized rung draws on its bound arm.
                 let civ_u16 = u16::try_from(civ).unwrap_or(u16::MAX);
                 for rung in &RUNGS {
                     if !realized.has(rung.bit) {
                         continue;
                     }
-                    let source = source_balance_via_arms(prev, arms, rung.arm);
+                    let source = source_balance_via_arms(arms, rung.arm);
                     if !(source.is_finite() && source > 0.0) {
                         continue;
                     }
@@ -420,9 +434,12 @@ impl Engine for TechnologyEngine {
 
     /// Declare Technology's back-action outflow as a proposed [`Flux`] (the admissibility wiring — the
     /// AC-P1-02b analogue). A PURE function of the COMMITTED `prev`: it derives the BINDING resource arm's
-    /// back-action outflow ([`TechnologyEngine::worst_back_action`]) — the SAME outflow `advance` applies —
-    /// and reports it as a NEGATIVE additive [`Flux`] on that arm's SOURCE cell. Reads no `arms` handle,
-    /// mutates nothing, moves no quantity.
+    /// back-action outflow ([`TechnologyEngine::worst_back_action`]) — a CONSERVATIVE UPPER BOUND on the
+    /// applied outflow (it sums `BACK_ACTION_FRACTION · source` over the realizing cells/civs from the SAME
+    /// `prev` snapshot, whereas `advance` applies the back-actions SEQUENTIALLY on the LIVE arm so each
+    /// later draw reads an already-shrunk source — so the proposed outflow OVER-shrinks, NEVER under; safe
+    /// for positivity) — and reports it as a NEGATIVE additive [`Flux`] on that arm's SOURCE cell. Reads no
+    /// `arms` handle, mutates nothing, moves no quantity.
     ///
     /// The host pairs it with the standing-stock balances ([`TechnologyEngine::back_action_arm_balances`])
     /// and feeds both to [`ages_schedule::plan_step_with_fluxes`]: when the integrated outflow `rate·dt`
@@ -533,7 +550,7 @@ fn source_balance(prev: &WorldState, arm: ResourceArm) -> f64 {
 /// detached into `Reservoirs` for the firing — the mid-advance read rule, §G: read committed arm state
 /// via `arms`, NEVER via `next.*_arms()`). Mirrors [`source_balance`] arm-for-arm; Phosphorus reads the
 /// per-cell nutrient via `arms.nutrient()`. READ-ONLY. Finite + non-negative.
-fn source_balance_via_arms(prev: &WorldState, arms: &Reservoirs, arm: ResourceArm) -> f64 {
+fn source_balance_via_arms(arms: &Reservoirs, arm: ResourceArm) -> f64 {
     let v = match arm {
         ResourceArm::Carbon => arms
             .arms(Invariant::Carbon)
@@ -549,7 +566,6 @@ fn source_balance_via_arms(prev: &WorldState, arms: &Reservoirs, arm: ResourceAr
             .map_or(0.0, Stock::value),
         ResourceArm::Phosphorus => arms.nutrient().first().map_or(0.0, Stock::value),
     };
-    let _ = prev; // `prev` retained for signature symmetry with `source_balance` (committed-read parity).
     finite_nonneg(v)
 }
 
@@ -572,7 +588,16 @@ fn back_action_arm_id(arm: ResourceArm) -> ArmId {
 /// within the bound resource arm (both legs from ONE `amount` binding ⇒ the invariant's global sum is
 /// unchanged, closes to `ε_tol`). The perturbation moves quantity from the SINK back toward the SOURCE
 /// (a small "trial" reversing a sliver of the back-action), so it is a genuine intra-arm move distinct
-/// from the back-action. Total / no panic: a non-positive / non-finite amount is a no-op (NF-7).
+/// from the back-action.
+///
+/// POSITIVITY-EXEMPT-BY-BOUND (F-M5W2-T2): the experiment SINK leg (the arm's named sink cell) is the one
+/// this move DEBITS, and — unlike the back-action — it is NOT reported to the scheduler via
+/// [`TechnologyEngine::propose_fluxes`], so the scheduler does NOT shrink for it. To keep the sink
+/// non-negative WITHOUT a clamp/rescale (which would break the paired-binding closure), the experiment is
+/// GATED to fire ONLY when the live sink balance strictly exceeds the requested `amount` — making the move
+/// sub-stock BY CONSTRUCTION (it can never drive the sink negative). A near-zero sink ⇒ the experiment is
+/// SKIPPED this step (a deterministic no-op; conservation still closes since nothing moves). Total / no
+/// panic: a non-positive / non-finite amount, or an out-of-range / degenerate leg, is a no-op (NF-7).
 fn apply_experiment(arms: &mut Reservoirs, arm: ResourceArm, amount: f64) {
     if !(amount.is_finite() && amount > 0.0) {
         return;
@@ -580,7 +605,22 @@ fn apply_experiment(arms: &mut Reservoirs, arm: ResourceArm, amount: f64) {
     // A small perturbation in the REVERSE direction of the back-action (sink → source) — a paired move
     // (both legs from one binding). Any error (out-of-range / degenerate) is a total no-op (NF-7).
     let (inv, source, sink) = arm_legs(arm);
+    // POSITIVITY GATE (F-M5W2-T2): only fire when the SINK leg (the cell this move debits) has strictly
+    // more standing than `amount` — sub-stock by construction, never driving the sink negative. The
+    // experiment is positivity-exempt-by-bound (it is not in `propose_fluxes`), so this gate IS its
+    // positivity guarantee. A near-zero sink ⇒ skip (deterministic no-op; the invariant still closes).
+    let sink_balance = arm_cell_balance_via_arms(arms, inv, sink);
+    if sink_balance <= amount {
+        return;
+    }
     let _ = arms.transfer_arm(inv, sink, source, amount);
+}
+
+/// Read one arm CELL's live balance via the `arms` handle (the mid-advance committed-arm read, §G),
+/// finite + non-negative. Phosphorus's per-cell nutrient lives at [`Invariant::Phosphorus`] like the
+/// other named arms, so a single `arms.arms(inv).get(cell)` serves every resource arm. READ-ONLY.
+fn arm_cell_balance_via_arms(arms: &Reservoirs, inv: Invariant, cell: usize) -> f64 {
+    finite_nonneg(arms.arms(inv).get(cell).map_or(0.0, Stock::value))
 }
 
 /// Apply a realized rung's BACK-ACTION — conservative draw-down / emission / land-use: a paired
@@ -595,8 +635,11 @@ fn apply_back_action(arms: &mut Reservoirs, arm: ResourceArm, amount: f64) {
         return;
     }
     let (inv, source, sink) = arm_legs(arm);
-    // The SOLE back-action mover (L45 single-writer): a paired source → sink `transfer_arm`. Any error is
-    // a total no-op for this move (NF-7) — positivity is the scheduler's shrink, never a clamp here.
+    // The anthropogenic back-action PROCESS mover (single-writer per PROCESS — D-040): a paired source →
+    // sink `transfer_arm`. The Carbon/Redox/Volatile legs are SHARED with Geology-surface (photosynthesis/
+    // respiration) and Climate (thermal escape) as DISTINCT independently-paired fluxes — Tech is the sole
+    // accountant of ITS draw-down/emission flux, not the unique writer of the leg. Any error is a total
+    // no-op for this move (NF-7) — positivity is the scheduler's shrink, never a clamp here.
     let _ = arms.transfer_arm(inv, source, sink, amount);
 }
 
@@ -837,21 +880,21 @@ mod tests {
     fn ac_p3_03_negative_control_missing_subgraph_no_capability() {
         // NEGATIVE control 1 — DROP the confirmed SUBGRAPH (zero confirmed nodes), keep manipulator +
         // resources. No rung realizes (every rung needs subgraph_floor >= 1). The "different road".
-        // A fresh world with the SAME manipulator + resources but an EMPTY knowledge arena.
-        let prev = {
-            let mut ws = WorldState::with_dims(1, 1);
-            ws.manipulator_capability[0] = 0.9;
-            seed_resource_arm(&mut ws, ResourceArm::Carbon, 100.0);
-            seed_resource_arm(&mut ws, ResourceArm::Redox, 100.0);
-            seed_resource_arm(&mut ws, ResourceArm::Volatile, 100.0);
-            seed_resource_arm(&mut ws, ResourceArm::Phosphorus, 100.0);
-            ws
-        };
+        // PURE single-variable drop (F-M5W2-T6): derive from the POSITIVE control and clear ONLY the
+        // knowledge arenas (manipulator + every resource arm stay byte-identical to the realizing world),
+        // so the ONLY thing that changed vs the all-realize control is the subgraph foundation.
+        let mut prev = full_foundation_world(2, 1, 4, 0.9);
+        for arena in &mut prev.knowledge {
+            *arena = KnowledgeArena::empty(); // clear ONLY the knowledge arena (the §J genesis-empty form)
+        }
         assert_eq!(
             confirmed_node_count(&prev.knowledge[0]),
             0,
-            "the subgraph foundation is absent"
+            "the subgraph foundation is absent (only variable dropped)"
         );
+        // The manipulator + resources are STILL present (the positive-control seeding is intact).
+        assert!(prev.manipulator_capability[0] >= 0.6);
+        assert!(source_balance(&prev, ResourceArm::Carbon) >= 1.0);
         let (next, evs) = advance_once(&prev, 0x7EC2);
         assert_eq!(
             next.tech_capability[0],
@@ -924,6 +967,58 @@ mod tests {
     }
 
     #[test]
+    fn ac_p3_04_different_foundation_menus_yield_an_antichain_seed() {
+        // AC-P3-04 antichain SEED (F-M5W2-T4): two worlds whose FOUNDATION MENUS differ realize DIFFERENT,
+        // PAIRWISE NON-SUBSET (incomparable) capability sets — neither dominates the other. This is the
+        // antichain SEED property the P3-ANTICHAIN-ORACLE later grades: a Carbon/Volatile-foundation world
+        // and a Redox/Phosphorus-foundation world take INCOMPARABLE roads (neither is a "more advanced"
+        // version of the other). Two cells so the per-cell Phosphorus rung (bit 3) is seedable.
+        let build = |arms: &[ResourceArm]| {
+            let mut ws = WorldState::with_dims(2, 1);
+            for c in 0..2 {
+                ws.manipulator_capability[c] = 0.9; // manipulator + subgraph present for EVERY rung, so
+                seed_confirmed_nodes(&mut ws, c, 0, 4); // the ONLY differentiator is the resource MENU.
+            }
+            for &arm in arms {
+                seed_resource_arm(&mut ws, arm, 100.0);
+            }
+            let (next, _evs) = advance_once(&ws, 0x7EC0);
+            next.tech_capability[0]
+        };
+        // World A's menu = {Carbon (bit 0), Volatile (bit 2)} ⇒ realizes {0, 2}.
+        let a = build(&[ResourceArm::Carbon, ResourceArm::Volatile]);
+        // World B's menu = {Redox (bit 1), Phosphorus (bit 3)} ⇒ realizes {1, 3}.
+        let b = build(&[ResourceArm::Redox, ResourceArm::Phosphorus]);
+
+        // Non-vacuity: each world realized a NON-EMPTY, DIFFERENT rung set.
+        assert!(
+            a.has(0) && a.has(2) && !a.has(1) && !a.has(3),
+            "World A realizes {{0,2}}"
+        );
+        assert!(
+            b.has(1) && b.has(3) && !b.has(0) && !b.has(2),
+            "World B realizes {{1,3}}"
+        );
+        assert_ne!(
+            a, b,
+            "the two foundation menus realize DIFFERENT capability sets"
+        );
+
+        // `a ⊆ b` iff every word of `a` is covered by `b` (`a & !b == 0` per word) — exact on the bitset.
+        let is_subset = |x: &TechCapabilitySet, y: &TechCapabilitySet| {
+            x.bits
+                .iter()
+                .zip(y.bits.iter())
+                .all(|(xw, yw)| xw & !yw == 0)
+        };
+        // The antichain seed: PAIRWISE NON-SUBSET / incomparable — neither dominates.
+        assert!(
+            !is_subset(&a, &b) && !is_subset(&b, &a),
+            "the capability sets are incomparable (antichain seed: !a⊆b && !b⊆a)"
+        );
+    }
+
+    #[test]
     fn ac_p3_03_no_catch_up_late_without_the_foundation() {
         // The "does not catch up late on the same rung without the foundation" property (structural):
         // running MANY steps on a world that PERMANENTLY lacks the manipulator foundation never realizes
@@ -969,7 +1064,8 @@ mod tests {
 
     // =================================================================================================
     // Conservation — the experiment + back-action close their resource arms to ε_tol (paired legs);
-    // no new conserved arm beyond the existing named ones; Tech is the sole writer of its legs.
+    // no new conserved arm beyond the existing named ones; Tech touches only its named legs (the legs
+    // themselves are SHARED with Geology-surface / Climate as distinct paired fluxes — D-040).
     // =================================================================================================
 
     #[test]
@@ -987,6 +1083,57 @@ mod tests {
         ] {
             assert_arm_closes(&prev, &next, inv, 2);
         }
+    }
+
+    #[test]
+    fn near_zero_experiment_sink_is_skipped_and_does_not_go_negative() {
+        // F-M5W2-T2 — the experiment SINK leg is positivity-EXEMPT-BY-BOUND: it is NOT reported to the
+        // scheduler (no shrink), so it is GATED to fire only when the sink balance strictly exceeds the
+        // amount. Here the Carbon biomass SOURCE clears the floor (rung 0 realizes) but the atm-CO2 SINK
+        // starts at genesis-ZERO ⇒ the experiment (sink → source) is SKIPPED — it can never drive the sink
+        // negative. The back-action (source → sink) still fires, so the sink only ever RISES. Conservation
+        // still closes (a skipped move is a deterministic no-op).
+        let mut ws = WorldState::with_dims(1, 1);
+        ws.manipulator_capability[0] = 0.9;
+        seed_confirmed_nodes(&mut ws, 0, 0, 4);
+        // Seed the BIOMASS source from the CRUST cell (NOT from atm-CO2), so the atm-CO2 SINK stays at its
+        // genesis-zero value (a near-zero experiment sink) while the source clears the rung floor.
+        ws.with_reservoirs(|_n, arms| {
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_BIOMASS,
+                100.0,
+            )
+            .expect("seed biomass from crust");
+        });
+        let atm_before = ws.carbon_arms()[CARBON_ARM_ATM_CO2].value();
+        assert_eq!(
+            atm_before, 0.0,
+            "the atm-CO2 experiment SINK starts near-zero"
+        );
+        assert!(
+            source_balance(&ws, ResourceArm::Carbon) >= 1.0,
+            "the biomass source clears the rung floor (the rung realizes, the experiment is attempted)"
+        );
+
+        let (next, _evs) = advance_once(&ws, 0x7ECC);
+        let atm_after = next.carbon_arms()[CARBON_ARM_ATM_CO2].value();
+        // The experiment (which would DEBIT the sink) was skipped; only the back-action (which CREDITS the
+        // sink) ran ⇒ the sink stayed NON-NEGATIVE and rose by exactly the back-action amount.
+        assert!(
+            atm_after >= 0.0,
+            "the near-zero experiment sink never went negative (gated, not clamped): atm-CO2={atm_after}"
+        );
+        let expected_back = BACK_ACTION_FRACTION * source_balance(&ws, ResourceArm::Carbon);
+        assert!(
+            (atm_after - (atm_before + expected_back)).abs() <= 1e-9,
+            "the sink rose by exactly the back-action (experiment skipped — no sink debit): \
+             atm-CO2={atm_after}, expected={}",
+            atm_before + expected_back
+        );
+        // Conservation still closes despite the skipped experiment.
+        assert_arm_closes(&ws, &next, Invariant::Carbon, 1);
     }
 
     #[test]
@@ -1275,10 +1422,12 @@ mod tests {
     }
 
     #[test]
-    fn back_action_is_sole_writer_other_arm_cells_untouched_outside_the_legs() {
-        // Tech's back-action only touches its NAMED legs (source/sink) within each arm — e.g. the Carbon
-        // CRUST cell (a deep-owned cell, NOT a Tech leg) is untouched. (Single-writer discipline: Tech
-        // writes only its own legs; it never co-writes another engine's cells.)
+    fn back_action_touches_only_its_named_legs_deep_non_leg_cells_untouched() {
+        // Tech's back-action touches ONLY its NAMED legs (source/sink) within each arm — e.g. the Carbon
+        // CRUST cell (a deep-owned cell, NOT a Tech leg) is byte-untouched. NOTE (D-040): this proves Tech
+        // leaves non-leg cells alone, NOT that Tech is the unique writer of the legs it DOES touch — the
+        // Carbon biomass ↔ atm-CO2 legs are SHARED with Geology-surface as distinct paired fluxes. The
+        // single-writer rule is per PROCESS (Tech's anthropogenic draw-down), not per leg.
         let prev = full_foundation_world(1, 1, 4, 0.9);
         let crust_before = prev.carbon_arms()[CARBON_ARM_CRUST].value();
         let (next, _evs) = advance_once(&prev, 0x7ECB);
