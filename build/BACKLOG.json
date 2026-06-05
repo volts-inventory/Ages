@@ -1301,7 +1301,7 @@
         "AC-P2-06"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P2-INTEGRATION",
@@ -1328,7 +1328,7 @@
         "AC-P2-08"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M5-PLACEHOLDER",

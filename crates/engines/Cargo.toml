@@ -18,6 +18,9 @@ ages-conserve = { path = "../conserve" }
 ages-world = { path = "../world" }
 ages-schedule = { path = "../schedule" }
 ages-engine = { path = "../engine" }
+# The validated science algorithm (M4/P2, D-031): the engine-7 adapter wires it LIVE. A leaf crate
+# (depends DOWN only on numerics/constants/world; no engine dep), so this edge adds no DAG cycle.
+ages-science = { path = "../science" }
 
 [dev-dependencies]
 # D-010/D-011 dev-only: P1-LIFE's `#[cfg(test)]` tests seed an initial biosphere via the testonly
