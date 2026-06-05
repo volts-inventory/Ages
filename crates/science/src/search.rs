@@ -280,8 +280,9 @@ pub fn step<const H: usize, const E: usize, const D: usize>(
     let frontier = generate(input.channels, &gated, arena, caps);
 
     // 3+4. SELECT + COMMIT the best-supported candidate (respecting the H cap via dependency-protected
-    //    eviction); publish a derived channel from a confirmed periodicity node.
-    let commit = commit_best(arena, &frontier);
+    //    eviction + the graph_depth_cap on the DependsOn chain); publish a derived channel from a
+    //    confirmed periodicity node.
+    let commit = commit_best(arena, &frontier, caps.graph_depth_cap);
 
     // 5. CONSENSUS / ENTRENCHMENT / ANOMALY: the single gate-saturation fixed point + the
     //    content-key-cursor force-entertainment rotation (anti-stall, AC-P2-05).
@@ -564,6 +565,7 @@ struct CommitResult {
 fn commit_best<const H: usize, const E: usize, const D: usize>(
     arena: &mut KnowledgeArena<H, E, D>,
     frontier: &[Candidate],
+    graph_depth_cap: u32,
 ) -> CommitResult {
     // Pick the best candidate: highest support, content-key tie-break (the AC-P2-08 selection order).
     let best = select_best(frontier);
@@ -582,6 +584,34 @@ fn commit_best<const H: usize, const E: usize, const D: usize>(
             committed_key: Some(best.key()),
             published_channel: false,
         };
+    }
+
+    // GRAPH-DEPTH CAP (AC-P2-06 / D-032): a candidate consuming a DERIVED operand would extend a
+    // DependsOn chain one edge deeper than its producer. REFUSE to commit (and so refuse to grow the
+    // chain) if the resulting node's dependency depth would EXCEED graph_depth_cap. The prospective
+    // depth is `1 + dependency_depth(producer)` (the graph's longest-DependsOn-chain walk, self-bounded
+    // by the cap) — equivalently the candidate's grammar form_depth `1 + producer_depth`. A base form
+    // over all-raw operands is depth 0 and never gated. This holds even if H is later tuned above the
+    // depth cap (it does NOT rely on H < graph_depth_cap to bound the chain). Total / deterministic.
+    if best.depth() > 0 {
+        let producer_depth = match first_publishing_producer(arena) {
+            // The producer's CURRENT depth via the graph's longest-DependsOn-chain walk (self-clamped
+            // to the cap, NF-3) — the prospective committed node sits one edge deeper.
+            Some(producer) => crate::graph::dependency_depth(arena, producer, graph_depth_cap),
+            // No live producer (the prerequisite is gone) → fall back to the grammar form_depth's
+            // producer-depth component (`candidate.depth() - 1`) so the guard is still total.
+            None => u32::from(best.depth()).saturating_sub(1),
+        };
+        let prospective_depth = producer_depth.saturating_add(1);
+        if prospective_depth > graph_depth_cap {
+            // Refuse to grow the DependsOn chain past the cap — commit nothing this step (a value, not
+            // a panic). The candidate stays in the frontier for a future step (honest scope, D-001).
+            return CommitResult {
+                committed: None,
+                committed_key: Some(best.key()),
+                published_channel: false,
+            };
+        }
     }
 
     let content_key = best_content_key(&best);
@@ -930,7 +960,10 @@ mod tests {
     fn flat_channel(s: u16, p: u16) -> ObservedChannel {
         ObservedChannel {
             channel: Channel::new(SenseId(s), PhenomenonId(p)),
-            observation: raw(&[1.0]), // below threshold → unregistered → minimal support
+            // raw(&[1.0]) with SenseResponse::linear(0.0, 100.0) → threshold 0.0, so 1.0 REGISTERS
+            // (a +1 registered bonus). The channel still fails the SUPPORT_FLOOR (3) because its
+            // structured_variation is 0 (no folded spread) → score 1 < floor → below-floor.
+            observation: raw(&[1.0]),
             derived_source: None,
         }
     }
@@ -1402,10 +1435,12 @@ mod tests {
                 crate::graph::live_node_count(&a) <= 8,
                 "live-hypothesis cap H"
             );
-            // Graph-depth cap.
+            // Graph-depth cap — measured with a STRICTLY LARGER clamp than depth_cap so the assertion
+            // is NOT tautological (max_graph_depth(.., depth_cap) self-clamps to depth_cap and could
+            // never fail). If the search ever grew a chain past the cap, this would catch it.
             assert!(
-                crate::graph::max_graph_depth(&a, depth_cap) <= depth_cap,
-                "graph-depth cap"
+                crate::graph::max_graph_depth(&a, depth_cap.saturating_add(8)) <= depth_cap,
+                "graph-depth cap (measured with headroom)"
             );
         }
         // Every generated candidate's arity is within arity_cap (NF-3) — checked on a fresh frontier.
@@ -1426,6 +1461,180 @@ mod tests {
                 "arity within arity_cap"
             );
         }
+    }
+
+    /// Count a node's longest outgoing DependsOn chain DIRECTLY (a bounded slot-walk), WITHOUT the
+    /// self-clamping `graph::dependency_depth(.., cap)` helper — so a chain that GREW past the cap is
+    /// visible to the test (the helper would silently report `cap` and hide the violation). The walk is
+    /// bounded by the node count (no cycles in our test fixtures) so it terminates.
+    fn raw_chain_len<const H: usize, const E: usize, const D: usize>(
+        arena: &KnowledgeArena<H, E, D>,
+        id: NodeId,
+        fuel: u32,
+    ) -> u32 {
+        if fuel == 0 {
+            return 0;
+        }
+        let mut best = 0u32;
+        for i in 0..arena.edges.capacity() {
+            if let Some(&ages_world::Edge::Live {
+                from,
+                to,
+                kind: EdgeKind::DependsOn,
+            }) = arena.edges.get(i)
+            {
+                if from == id {
+                    let child = 1 + raw_chain_len(arena, to, fuel - 1);
+                    best = best.max(child);
+                }
+            }
+        }
+        best
+    }
+
+    /// Build a fresh arena whose slot-0 node publishes a phase channel AND sits atop an outgoing
+    /// DependsOn chain of exactly `chain_len` edges (slot0 -> slot1 -> ... -> slot{chain_len}). So
+    /// `first_publishing_producer` returns slot 0 and its DependsOn depth is `chain_len`. Used to drive
+    /// the depth-cap guard in `commit_best` at a chosen prospective depth.
+    fn arena_with_publishing_chain(chain_len: u32) -> (Arena, Vec<NodeId>) {
+        let mut a = Arena::empty();
+        let mut chain: Vec<NodeId> = Vec::new();
+        for k in 0..=chain_len {
+            let kk = u16::try_from(k).unwrap_or(0);
+            let crate::graph::InsertOutcome::Inserted(id) = crate::graph::insert_node(
+                &mut a,
+                ContentKey {
+                    sense: SenseId(kk),
+                    phenomenon: PhenomenonId(kk),
+                    relation: RelationType::Periodic,
+                },
+                QualBand::Strong,
+                QualSign::Positive,
+            ) else {
+                panic!("inserted")
+            };
+            assert!(crate::graph::confirm_node(&mut a, id));
+            chain.push(id);
+        }
+        assert!(matches!(
+            crate::graph::publish_channel(&mut a, chain[0]),
+            crate::graph::PublishOutcome::Published(_)
+        ));
+        for k in 0..chain_len as usize {
+            assert!(matches!(
+                crate::graph::add_edge(&mut a, chain[k], chain[k + 1], EdgeKind::DependsOn),
+                crate::graph::EdgeOutcome::Inserted(_)
+            ));
+        }
+        (a, chain)
+    }
+
+    /// A depth-1 derived (co-periodic) candidate over a NEW raw channel, above the floor — committing
+    /// it adds a DependsOn edge onto the publishing producer (used to probe the depth-cap guard).
+    fn derived_probe() -> Candidate {
+        Candidate {
+            relation: RelationType::Periodic,
+            operands: [
+                ContentKey {
+                    sense: SenseId(9),
+                    phenomenon: PhenomenonId(9),
+                    relation: RelationType::None,
+                },
+                ContentKey::default(),
+                ContentKey::default(),
+                ContentKey::default(),
+            ],
+            kinds: {
+                let mut k = [OperandKind::Raw; MAX_OPERANDS];
+                k[0] = OperandKind::Derived { producer_depth: 0 };
+                k
+            },
+            arity: 1,
+            support: 99, // well above floor — it WOULD commit if not for the depth guard.
+        }
+    }
+
+    #[test]
+    fn search_refuses_to_grow_a_dependson_chain_past_the_graph_depth_cap() {
+        // FINDING 1 (AC-P2-06 ENFORCEMENT): commit_best REFUSES to commit a derived candidate whose
+        // resulting DependsOn chain would EXCEED graph_depth_cap — it does not merely MEASURE the depth.
+        // We use a SMALL synthetic graph_depth_cap so a chain can genuinely reach (and try to exceed)
+        // the cap under H=8, and we compute the chain length DIRECTLY (raw_chain_len, NOT the
+        // self-clamping dependency_depth helper) so an over-cap growth would be VISIBLE. The test FAILS
+        // if the depth guard is removed (the over-cap commit would then succeed and grow the chain).
+        let cap: u32 = 2;
+
+        // A publishing producer (slot 0) whose OWN outgoing DependsOn chain is exactly `cap` long, so
+        // first_publishing_producer() returns it and its dependency depth is AT the cap.
+        let (mut a, chain) = arena_with_publishing_chain(cap);
+        assert_eq!(chain[0], NodeId(0), "the publishing producer is slot 0");
+        assert_eq!(
+            first_publishing_producer(&a),
+            Some(chain[0]),
+            "the publishing producer is the depth-saturated slot-0 node"
+        );
+        // DIRECT chain-length check (NOT the self-clamping helper): slot0's chain is already AT the cap.
+        assert_eq!(
+            raw_chain_len(&a, chain[0], 64),
+            cap,
+            "the producer's DependsOn chain is exactly graph_depth_cap deep"
+        );
+
+        // A derived (depth-1) candidate. Committing it would add a DependsOn edge onto the producer,
+        // making a chain of `cap + 1` (over the cap). The guard MUST refuse it.
+        let derived = derived_probe();
+        assert_eq!(derived.depth(), 1, "a depth-1 derived candidate");
+        assert!(
+            derived.above_floor(),
+            "above the floor (would otherwise commit)"
+        );
+
+        let nodes_before = crate::graph::live_node_count(&a);
+        let res = commit_best(&mut a, &[derived], cap);
+        // REFUSED: nothing committed, the chain did NOT grow past the cap (the load-bearing assertion —
+        // this FAILS if the guard is removed, because the over-cap commit would then succeed).
+        assert!(
+            res.committed.is_none(),
+            "the search REFUSES to commit a candidate that would grow the chain past graph_depth_cap"
+        );
+        assert_eq!(
+            res.committed_key,
+            Some(derived.key()),
+            "the refused key is reported"
+        );
+        assert_eq!(
+            crate::graph::live_node_count(&a),
+            nodes_before,
+            "no node added — the chain did not grow past the cap"
+        );
+        // DIRECT verification: the producer's chain is STILL exactly `cap` (never `cap + 1`).
+        assert_eq!(
+            raw_chain_len(&a, chain[0], 64),
+            cap,
+            "the DependsOn chain was NOT grown past graph_depth_cap"
+        );
+
+        // CONTROL (non-vacuity + the AC-P2-09 "up-to-the-cap still assembles" guarantee): the SAME
+        // derived candidate, when the producer's chain is one SHORTER than the cap, IS committed and
+        // grows the chain TO the cap (only growth PAST the cap is refused).
+        let (mut a2, chain2) = arena_with_publishing_chain(cap - 1);
+        assert_eq!(
+            raw_chain_len(&a2, chain2[0], 64),
+            cap - 1,
+            "the producer's chain is one below the cap"
+        );
+        let res2 = commit_best(&mut a2, &[derived], cap);
+        let committed = res2.committed.expect(
+            "a chain UP TO the cap STILL assembles (only growth PAST the cap is refused) — AC-P2-09",
+        );
+        // The committed node DependsOn the producer (an edge onto slot0), so the chain THROUGH the new
+        // node — new_node -> slot0 -> slot1 — is exactly `cap` deep (it grew TO the cap, not beyond).
+        assert!(crate::graph::has_live_descendant(&a2, chain2[0]));
+        assert_eq!(
+            raw_chain_len(&a2, committed, 64),
+            cap,
+            "the chain assembled up TO graph_depth_cap (the guard refuses only PAST the cap)"
+        );
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1457,17 +1666,58 @@ mod tests {
             "cursor advance is deterministic (content-keyed)"
         );
         assert_eq!(out2.force_entertained, out2b.force_entertained);
+
+        // GENUINE SLOT-CHURN INVARIANCE: rebuild the below-floor set after forcing real eviction /
+        // readmission slot churn — insert throwaway nodes into the arena, evict them in a different
+        // order, and feed the SAME channels in a DIFFERENT input order — so the below-floor candidate
+        // set is materialized in a DIFFERENT array / slot order. A content-key cursor is INVARIANT to
+        // this; an array-index cursor would differ. We compare against the clean (untouched-arena)
+        // run from `out1`.
+        let mut churn = Arena::empty();
+        // Churn the arena slots: insert 5 throwaway nodes, then evict 3 of them (the evict victims are
+        // chosen by content-key, leaving a HOLEY slot layout), so subsequent search inserts land in
+        // different slots than the clean run would.
+        for k in 0..5u16 {
+            let _ = crate::graph::insert_node(
+                &mut churn,
+                ContentKey {
+                    sense: SenseId(200 + k),
+                    phenomenon: PhenomenonId(200 + k),
+                    relation: RelationType::None,
+                },
+                QualBand::Weak,
+                QualSign::Unknown,
+            );
+        }
+        for _ in 0..3 {
+            let _ = crate::graph::evict_one(&mut churn);
+        }
+        assert!(
+            crate::graph::live_node_count(&churn) > 0,
+            "the churn left a non-empty, holey slot layout (genuine slot churn)"
+        );
+        // Feed the SAME below-floor channels in REVERSED input order over the churned arena.
+        let mut churn_chans: Vec<ObservedChannel> = chans.clone();
+        churn_chans.reverse();
+        let out_churn = step(&mut churn, &input(&churn_chans, &t), None);
+        // The content-key cursor + the force-entertained count are IDENTICAL to the clean fresh-arena
+        // run despite the slot churn + the reversed channel order (an array-index cursor would differ).
+        assert_eq!(
+            out_churn.rotation_cursor, out1.rotation_cursor,
+            "the rotation cursor is invariant to eviction/readmission SLOT churn (content-keyed, NF-1)"
+        );
+        assert_eq!(
+            out_churn.force_entertained, out1.force_entertained,
+            "the force-entertained set is invariant to slot churn (content-keyed, NF-1)"
+        );
+
         // The cursor is a CONTENT-KEY position: when the below-floor set exceeds the per-step budget,
         // the rotation does NOT wrap in one step (the cursor is Some and ADVANCES past the first
         // batch). Stepping again from that cursor entertains a LATER batch — a genuine rotation.
-        if let Some(c1) = out1.rotation_cursor {
+        if out1.rotation_cursor.is_some() {
             // The fresh (None-cursor) start began at the smallest below-floor key; the advanced cursor
             // is strictly larger than that smallest key — the rotation moved forward in content-key
             // space (not an array index), so a later step covers different candidates.
-            assert!(
-                candidate_order(&c1, &c1) == core::cmp::Ordering::Equal,
-                "the cursor is a comparable content-key position"
-            );
             // Non-vacuity: stepping from c1 yields a DIFFERENT cursor than the fresh start (progress).
             assert_ne!(
                 out2.rotation_cursor, out1.rotation_cursor,
@@ -1670,7 +1920,7 @@ mod tests {
             arity: 1,
             support: 99,
         };
-        let res = commit_best(&mut a, &[cand]);
+        let res = commit_best(&mut a, &[cand], table().caps.graph_depth_cap);
         assert!(
             res.committed.is_none(),
             "a foundation-full arena commits nothing (NF-7, no panic)"
@@ -1732,7 +1982,7 @@ mod tests {
             1,
             "the candidate is a depth-1 co-periodic form"
         );
-        let res = commit_best(&mut a, &[derived]);
+        let res = commit_best(&mut a, &[derived], table().caps.graph_depth_cap);
         let committed = res.committed.expect("the derived candidate committed");
         // The committed node DependsOn the producer → the producer now has a live descendant (chain).
         assert!(
