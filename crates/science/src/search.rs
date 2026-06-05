@@ -67,7 +67,8 @@
 use ages_constants::ConstantsTable;
 use ages_numerics::{draw_u64, DrawAddr};
 use ages_world::{
-    ContentKey, EdgeKind, KnowledgeArena, NodeId, QualBand, QualSign, RelationType, SenseId,
+    ConfirmationState, ContentKey, EdgeKind, KnowledgeArena, Node, NodeId, QualBand, QualSign,
+    RelationType, SenseId,
 };
 
 use crate::channel::Channel;
@@ -337,33 +338,49 @@ fn generate<const H: usize, const E: usize, const D: usize>(
 
     let mut out: Vec<Candidate> = Vec::new();
 
-    // --- Unary base forms: a Periodic candidate over each single raw channel (the depth-0 base
-    //     periodicity node — genuinely reachable, AC-P2-01 bootstrap). ---
+    // --- Unary Periodic forms over single channels. A RAW observed channel (no derived source) forms
+    //     the depth-0 BASE periodicity node (genuinely reachable, AC-P2-01 bootstrap). A DERIVED /
+    //     published phase channel (a derived source whose producer is publishing) forms ONLY the depth-1
+    //     CO-PERIODIC / wave consuming it (D-032) — a derived phase channel is NOT a raw observable, so
+    //     it does NOT bootstrap a raw base periodicity (that would let a depth-0 base over the derived
+    //     channel out-score and pre-empt the co-periodic — the D-035 (b) defect). The two are MUTUALLY
+    //     EXCLUSIVE by operand kind. ---
     for oc in &admitted {
         if u32::from(arity_of(RelationType::Periodic)) > arity_cap {
             continue;
         }
-        // A base periodicity node is over a RAW channel (operand kind Raw → depth 0).
-        let support = score_unary(&oc.channel, gated);
-        push_candidate(
-            &mut out,
-            RelationType::Periodic,
-            &[oc.channel.key_content()],
-            &[OperandKind::Raw],
-            support,
-        );
-        // --- D-032 co-periodic / wave form: a Periodic candidate over a DERIVED phase channel,
-        //     GENERATED ONLY IF that channel is published (a confirmed producer exists). ---
-        if let Some((producer, producer_depth)) = oc.derived_source {
-            if producer_is_publishing(arena, producer) {
+        match oc.derived_source {
+            // A RAW channel → the depth-0 base periodicity node (operand kind Raw).
+            None => {
                 let support = score_unary(&oc.channel, gated);
                 push_candidate(
                     &mut out,
                     RelationType::Periodic,
                     &[oc.channel.key_content()],
-                    &[OperandKind::Derived { producer_depth }],
-                    support.saturating_sub(1), // occam: a deeper form pays a depth penalty.
+                    &[OperandKind::Raw],
+                    support,
                 );
+            }
+            // A DERIVED phase channel → the depth-1 co-periodic, GENERATED ONLY IF that channel is
+            // published (a confirmed producer exists, the D-032 gate).
+            Some((producer, producer_depth)) => {
+                if producer_is_publishing(arena, producer) {
+                    // DECISIONS D-035 (b): the co-periodic's support reflects its JOINT / derived
+                    // explanatory power — the phase-lock evidence between the published derived phase
+                    // channel and this consumer channel (read off the consumer channel's own post-gate
+                    // JointSummary, anti-omniscience preserved) — NOT a `-1` copy of the base's
+                    // single-channel `score_unary`. A genuine phase-lock therefore gives the co-periodic
+                    // enough support to clear `(base - occam)` and commit on merit; a world with NO real
+                    // joint phase-lock yields a low joint score, so a spurious wave is not confirmed.
+                    let support = score_coperiodic(&oc.channel, gated);
+                    push_candidate(
+                        &mut out,
+                        RelationType::Periodic,
+                        &[oc.channel.key_content()],
+                        &[OperandKind::Derived { producer_depth }],
+                        support,
+                    );
+                }
             }
         }
     }
@@ -375,6 +392,12 @@ fn generate<const H: usize, const E: usize, const D: usize>(
             for (j, b) in admitted.iter().enumerate() {
                 if i == j {
                     continue; // a binary form needs two DISTINCT channels.
+                }
+                // Binary co-variation forms are over RAW observables only — a DERIVED / published phase
+                // channel is consumed by the unary co-periodic (above), not by a raw binary co-variation
+                // (its operand kind is not Raw). Skip a pair touching a derived channel.
+                if a.derived_source.is_some() || b.derived_source.is_some() {
+                    continue;
                 }
                 let support = score_binary(&a.channel, &b.channel, gated);
                 for relation in [
@@ -400,6 +423,15 @@ fn generate<const H: usize, const E: usize, const D: usize>(
             }
         }
     }
+
+    // --- PROGRESS (DECISIONS D-035 (a)): EXCLUDE candidates whose committed content-key is already a
+    //     CONFIRMED node in the arena, so the search does not endlessly re-commit an already-confirmed
+    //     hypothesis. Once a base periodicity is confirmed (+ has published its phase channel) it is
+    //     excluded from the frontier, so the next step can SELECT and commit the now-no-longer-dominated
+    //     co-periodic that depends on it (a deeper, distinct content-key). We read the confirmed set from
+    //     the arena (the live confirmed nodes' content keys) in stable slot order — a graph query, NOT an
+    //     unsorted map (NF-1). Idempotent-on-confirmed: a confirmed content-key is never re-committed. ---
+    out.retain(|c| !is_already_confirmed(arena, best_content_key(c)));
 
     // Canonical content-key order, then truncate to the candidates_per_step budget (AC-P2-10). The
     // truncation is by the CONTENT-KEY order (NF-1 — never a float-score order), so the budget keeps a
@@ -438,6 +470,30 @@ fn producer_is_publishing<const H: usize, const E: usize, const D: usize>(
     producer: NodeId,
 ) -> bool {
     crate::graph::has_in_use_channel(arena, producer)
+}
+
+/// Whether the arena already holds a live CONFIRMED node with this exact `content_key` (the node the
+/// search would commit the candidate as). The PROGRESS predicate (DECISIONS D-035 (a)): a candidate
+/// whose committed content-key is already confirmed is EXCLUDED from the frontier so the search advances
+/// past it instead of re-committing it every step. Scans the arena's nodes in stable slot order (a graph
+/// query over the confirmed set — NOT an unsorted map; deterministic, NF-1). Total / no panic.
+fn is_already_confirmed<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+    content_key: ContentKey,
+) -> bool {
+    for i in 0..arena.nodes.capacity() {
+        if let Some(&Node::Live {
+            content_key: ck,
+            confirmation: ConfirmationState::Confirmed,
+            ..
+        }) = arena.nodes.get(i)
+        {
+            if ck == content_key {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Push a candidate built from a relation + operand content-keys + operand kinds + a support score
@@ -498,6 +554,24 @@ fn score_unary(channel: &Channel, gated: &[GatedReadout]) -> u32 {
     let structured = channel.score();
     let registered = registered_bonus(channel.key(), gated);
     structured.saturating_add(registered)
+}
+
+/// The form-SUPPORT score of a CO-PERIODIC / wave candidate over a DERIVED phase channel (M4/P2,
+/// DECISIONS D-035 (b)) — read off the consumer channel's OWN post-gate [`crate::channel::JointSummary`]
+/// PHASE-LOCK evidence (the diagonal concentration of the contingency grid between the published derived
+/// phase channel and its consumer), PLUS the passive-observation registered bonus this step. NEVER a
+/// `-1` copy of the base's single-channel `score_unary` (that made the co-periodic a strictly-worse base
+/// copy that could never win — the D-035 defect); NEVER a true value (anti-omniscience, AC-P2-04).
+/// INTEGER (NF-1).
+///
+/// A GENUINE phase-lock (the consumer band tracks the derived phase channel's band → the grid mass sits
+/// on a diagonal) gives the co-periodic a high joint score that can clear `(base - occam)` and commit on
+/// merit. A world with NO real joint phase-lock yields a LOW phase-lock support (mass scatters off the
+/// diagonals) → the co-periodic does NOT spuriously clear the floor (non-vacuity, honest scope D-001).
+fn score_coperiodic(channel: &Channel, gated: &[GatedReadout]) -> u32 {
+    let phase_lock = channel.summary().phase_lock_support();
+    let registered = registered_bonus(channel.key(), gated);
+    phase_lock.saturating_add(registered)
 }
 
 /// The form-SUPPORT score of a BINARY candidate over two channels — the SUM of their structured
@@ -1160,9 +1234,10 @@ mod tests {
         let t = table();
         let mut a = Arena::empty();
 
-        // A channel claiming to be derived from producer NodeId(0) at depth 0 — but NO node is
-        // publishing yet, so the co-periodic candidate must NOT be generated.
-        let chans = vec![structured_channel(1, 1, Some((NodeId(0), 0)))];
+        // A DERIVED phase channel (its own DISTINCT content key (2,2) — a derived phase channel is a
+        // new variable, NOT the producer's raw channel) claiming to be derived from producer NodeId(0)
+        // at depth 0 — but NO node is publishing yet, so the co-periodic candidate must NOT be generated.
+        let chans = vec![structured_channel(2, 2, Some((NodeId(0), 0)))];
         let gated: Vec<_> = chans
             .iter()
             .map(|oc| {
@@ -1211,40 +1286,142 @@ mod tests {
     }
 
     #[test]
-    fn deep_chain_assembles_a_confirmed_periodicity_then_a_coperiodic_under_the_cap() {
-        // AC-P2-09 support: a base periodicity node confirms + publishes a phase channel; the next step
-        // the co-periodic form is reachable, confirms, and DependsOn the producer — a depth-1 chain
-        // assembles under the cap.
+    fn step_assembles_a_chain_via_search_base_then_coperiodic_with_dependson_at_depth_1() {
+        // DECISIONS D-035 — AC-P2-01 POSITIVE + AC-P2-09, END-TO-END VIA `step` (NOT graph ops):
+        // step 1 CONFIRMS a base periodicity + PUBLISHES its phase channel; a later `step` (feeding the
+        // derived phase channel) COMMITS the depth-1 co-periodic AND wires the DependsOn edge to the
+        // producer. The chain ASSEMBLES via the SEARCH, on merit — proving the progress fix (a) (the
+        // confirmed base is no longer re-committed, so the search advances) AND the genuine joint
+        // co-periodic scoring (b) (the co-periodic clears base-occam from its phase-lock evidence).
         let t = table();
         let mut a = Arena::empty();
 
-        // Step 1: a single structured raw channel → the search confirms a base Periodic node and
-        // publishes a phase channel.
+        // --- Step 1: a single structured raw channel (1,1) → the search confirms a base Periodic node
+        //     and publishes a phase channel. ---
         let chans1 = vec![structured_channel(1, 1, None)];
         let out1 = step(&mut a, &input(&chans1, &t), None);
-        assert!(
-            out1.committed.is_some(),
-            "a base node committed (anti-stall, AC-P2-05)"
-        );
+        let producer = out1
+            .committed
+            .expect("a base node committed (anti-stall, AC-P2-05)");
         assert!(
             out1.published_channel,
-            "the base periodicity node published a phase channel (D-032)"
+            "the base periodicity node published a phase channel (D-032 / AC-P2-01)"
         );
-        let producer = out1.committed.expect("committed");
+        assert_eq!(
+            crate::graph::dependency_depth(&a, producer, t.caps.graph_depth_cap),
+            0,
+            "the base periodicity node is at depth 0 (over a RAW channel)"
+        );
         assert!(
             crate::graph::has_in_use_channel(&a, producer),
-            "producer publishes an active channel"
+            "producer publishes an active phase channel"
         );
 
-        // Step 2: the SAME channel now flagged as DERIVED from the producer → a co-periodic candidate
-        // is generable + confirmable; it DependsOn the producer (a depth-1 chain).
-        let chans2 = vec![structured_channel(1, 1, Some((producer, 0)))];
-        let out2 = step(&mut a, &input(&chans2, &t), out1.rotation_cursor);
-        // A node depending on the producer now exists → the producer has a live descendant (chain).
-        assert!(
-            crate::graph::has_live_descendant(&a, producer) || out2.committed.is_some(),
-            "the chain extended (a dependent committed onto the producer)"
+        // --- Step 1b: re-stepping the SAME raw channel does NOT re-commit the already-confirmed base
+        //     (the PROGRESS fix, D-035 (a)). The base content-key is excluded from the frontier, so the
+        //     search makes no spurious re-commit. ---
+        let out1b = step(&mut a, &input(&chans1, &t), out1.rotation_cursor);
+        assert_eq!(
+            crate::graph::live_node_count(&a),
+            1,
+            "the confirmed base is NOT re-committed (progress holds — no re-insert)"
         );
+        assert!(
+            out1b.committed_key != Some(out1.committed_key.expect("a base key")),
+            "the already-confirmed base is excluded from re-commit"
+        );
+
+        // --- Step 2: feed the DERIVED phase channel — a DISTINCT channel (2,2) flagged as derived from
+        //     the producer (a published phase channel is a NEW variable, not the producer's raw channel).
+        //     The co-periodic over it is now generable + confirmable on its JOINT phase-lock merit; the
+        //     search COMMITS it and wires the DependsOn edge. ---
+        let chans2 = vec![structured_channel(2, 2, Some((producer, 0)))];
+        let out2 = step(&mut a, &input(&chans2, &t), out1b.rotation_cursor);
+        let coperiodic = out2
+            .committed
+            .expect("the co-periodic depth-1 form COMMITTED via step (D-035)");
+        assert_ne!(
+            coperiodic, producer,
+            "a NEW dependent node, distinct from the producer"
+        );
+        // The committed node DependsOn the producer (the chain edge) → the producer has a live
+        // descendant, and the new node sits at dependency depth 1.
+        assert!(
+            crate::graph::has_live_descendant(&a, producer),
+            "the committed co-periodic DependsOn the producer (D-032 chain edge exists)"
+        );
+        assert_eq!(
+            crate::graph::dependency_depth(&a, coperiodic, t.caps.graph_depth_cap),
+            1,
+            "the co-periodic is at dependency depth 1 (a depth-1 chain assembled via SEARCH)"
+        );
+        assert_eq!(
+            crate::graph::live_node_count(&a),
+            2,
+            "exactly two nodes: the base producer + the co-periodic consumer"
+        );
+    }
+
+    #[test]
+    fn non_vacuity_no_coperiodic_before_publication_and_no_spurious_wave_without_joint_lock() {
+        // DECISIONS D-035 NON-VACUITY:
+        //  (1) Before publication, NO co-periodic commits (the D-032 gate): a derived-flagged channel
+        //      whose producer is NOT yet publishing generates no depth-1 candidate.
+        //  (2) A world with NO joint phase-lock structure does NOT confirm a spurious wave: even AFTER
+        //      a producer publishes, a FLAT (no phase-lock) derived channel scores below the floor → no
+        //      co-periodic commits (the joint score (b) is genuine, not always-confirm).
+        let t = table();
+        let mut a = Arena::empty();
+
+        // (1) Stand up a published producer via step over a raw channel (1,1).
+        let chans1 = vec![structured_channel(1, 1, None)];
+        let out1 = step(&mut a, &input(&chans1, &t), None);
+        let producer = out1.committed.expect("base committed");
+        assert!(
+            out1.published_channel,
+            "producer published its phase channel"
+        );
+
+        // Before publication a derived candidate naming a NON-publishing producer is gated out: probe
+        // generate against a fresh empty arena (no publisher) — zero depth-1 candidates.
+        let mut empty = Arena::empty();
+        let derived = vec![structured_channel(2, 2, Some((NodeId(0), 0)))];
+        let gated: Vec<_> = derived
+            .iter()
+            .map(|oc| {
+                (
+                    oc.channel.key(),
+                    observe(&oc.observation),
+                    oc.derived_source,
+                )
+            })
+            .collect();
+        let before = generate(&derived, &gated, &empty, &t.caps);
+        assert!(
+            !before.iter().any(|c| c.depth() > 0),
+            "no co-periodic before its phase channel is published (D-032 gate)"
+        );
+        let _ = &mut empty;
+
+        // (2) Feed a FLAT derived channel (no phase-lock structure) flagged as derived from the real
+        //     publishing producer. The D-032 gate now PASSES (the producer publishes), so the candidate
+        //     is GENERATED — but its joint phase-lock support is ~minimal, so it does NOT clear the
+        //     consensus floor → NO spurious wave confirms.
+        let mut flat_derived = flat_channel(2, 2);
+        flat_derived.derived_source = Some((producer, 0));
+        let chans2 = vec![flat_derived];
+        let out2 = step(&mut a, &input(&chans2, &t), out1.rotation_cursor);
+        assert!(
+            !crate::graph::has_live_descendant(&a, producer),
+            "a NO-joint-lock derived channel does NOT confirm a spurious wave (genuine joint score)"
+        );
+        // The base producer is also not re-committed (progress holds).
+        assert_eq!(
+            crate::graph::live_node_count(&a),
+            1,
+            "no spurious node added: not a re-committed base, not a spurious wave"
+        );
+        let _ = out2;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1276,7 +1453,13 @@ mod tests {
         );
         let mut a = Arena::empty();
         let mut cursor = None;
-        let mut planted_in_frontier_every_step = true;
+        // The planted structure is NOT starved by the tight budget: it is present in the bounded frontier
+        // UNTIL it commits, then the PROGRESS fix (D-035 (a)) excludes its now-confirmed content-key so
+        // the search advances (it does not re-commit it forever). So we assert: (i) it appears in the
+        // frontier every step BEFORE it commits, (ii) it DOES commit, (iii) once confirmed it leaves the
+        // frontier (progress holds — the committed base is not endlessly re-selected).
+        let mut planted_present_until_commit = true;
+        let mut committed_tick: Option<u64> = None;
         for tick in 0..50u64 {
             let inp = StepInput {
                 channels: &chans,
@@ -1289,15 +1472,31 @@ mod tests {
             cursor = out.rotation_cursor;
             // The frontier respects the tight budget.
             assert!(out.frontier.len() <= 2, "frontier within the tight budget");
-            // The planted structure is NOT starved: it is present in the bounded frontier every step,
-            // so it remains reachable for selection despite the tight candidates_per_step truncation.
-            if !out.frontier.contains(&planted) {
-                planted_in_frontier_every_step = false;
+            if committed_tick.is_none() {
+                // BEFORE the planted base is confirmed, it must remain in the bounded frontier (never
+                // starved out by the tight truncation — the AC-P2-10 reachability guarantee).
+                if !out.frontier.contains(&planted) {
+                    planted_present_until_commit = false;
+                }
+                if out.committed_key == Some(planted) {
+                    committed_tick = Some(tick);
+                }
+            } else {
+                // AFTER it is confirmed, the PROGRESS fix excludes its content-key — it no longer
+                // re-appears in the frontier (the search advances instead of re-committing it).
+                assert!(
+                    !out.frontier.contains(&planted),
+                    "the confirmed planted base is excluded from re-selection (progress, D-035 (a))"
+                );
             }
         }
         assert!(
-            planted_in_frontier_every_step,
-            "the planted structure stays in the bounded frontier across steps (never starved, AC-P2-10)"
+            planted_present_until_commit,
+            "the planted structure stays in the bounded frontier until it commits (never starved, AC-P2-10)"
+        );
+        assert!(
+            committed_tick.is_some(),
+            "the planted structure was REACHABLE — it committed (not merely frontier-present)"
         );
         // And with a LOOSER budget that fits the planted unary as the best-supported candidate, it does
         // commit (reachability is not merely frontier-presence — it can be selected). A single planted

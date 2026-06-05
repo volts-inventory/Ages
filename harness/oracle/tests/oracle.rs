@@ -135,11 +135,13 @@ fn ac_p2_01_the_phase_channel_dependency_is_published_only_by_a_periodicity_node
 
 #[test]
 fn ac_p2_01_the_depth_1_coperiodic_chain_assembles_onto_a_published_base() {
-    // AC-P2-01 END-TO-END (chain assembly): step 1 over a RAW periodicity channel confirms a base
-    // periodicity node and PUBLISHES a phase channel (the prerequisite) — driven through the public
-    // `step`. Then a co-periodic node is assembled ONTO that producer through the public graph ops,
-    // forming a depth-1 `DependsOn` chain: the co-periodic DEPENDS ON the base periodicity node. The
-    // edge wiring is the AC-P2-01 "the wave composes onto the periodicity node" structure.
+    // AC-P2-01 END-TO-END VIA `step` (DECISIONS D-035 — chain assembly is now a SEARCH capability, not
+    // a graph-ops demo): step 1 over a RAW periodicity channel confirms a base periodicity node and
+    // PUBLISHES its phase channel (the prerequisite), driven through `step`. A later `step`, feeding the
+    // DERIVED phase channel (a DISTINCT published variable flagged derived from the producer), COMMITS
+    // the depth-1 co-periodic AND wires the `DependsOn` edge onto the producer — the wave composes onto
+    // the periodicity node ON MERIT (the co-periodic's JOINT phase-lock support clears base-occam). This
+    // is a `step`-COMMITTED result, NOT hand-built graph ops.
     let t = table();
     let mut arena = Arena::empty();
 
@@ -147,10 +149,15 @@ fn ac_p2_01_the_depth_1_coperiodic_chain_assembles_onto_a_published_base() {
     let out1 = step(&mut arena, &input(&chans1, &t), None);
     let producer = out1
         .committed
-        .expect("AC-P2-01: a base periodicity node confirmed");
+        .expect("AC-P2-01: a base periodicity node confirmed via step");
     assert!(
         out1.published_channel,
         "AC-P2-01: the base periodicity node published a phase channel (the dependency)"
+    );
+    assert_eq!(
+        ages_science::graph::dependency_depth(&arena, producer, t.caps.graph_depth_cap),
+        0,
+        "AC-P2-01: the base periodicity node is at dependency depth 0 (over a RAW channel)"
     );
     assert!(
         ages_science::graph::has_in_use_channel(&arena, producer),
@@ -161,38 +168,33 @@ fn ac_p2_01_the_depth_1_coperiodic_chain_assembles_onto_a_published_base() {
         !ages_science::graph::has_live_descendant(&arena, producer),
         "AC-P2-01 baseline: no co-periodic has composed onto the producer yet"
     );
-
-    // Assemble the depth-1 co-periodic node ONTO the published base (the wave consuming the phase
-    // channel). The `DependsOn` edge expresses "the co-periodic DEPENDS ON the base periodicity node".
-    let coperiodic = ages_science::graph::insert_node(
-        &mut arena,
-        ContentKey {
-            sense: SenseId(1),
-            phenomenon: PhenomenonId(1),
-            relation: RelationType::Periodic,
-        },
-        QualBand::Strong,
-        QualSign::Positive,
+    // Re-stepping the SAME raw channel does NOT re-commit the confirmed base (the D-035 (a) progress
+    // fix) — the search advances instead of re-committing.
+    let out1b = step(&mut arena, &input(&chans1, &t), out1.rotation_cursor);
+    assert_eq!(
+        ages_science::graph::live_node_count(&arena),
+        1,
+        "AC-P2-01 / D-035 (a): the confirmed base is NOT re-committed (progress holds)"
     );
-    let ages_science::graph::InsertOutcome::Inserted(coperiodic_id) = coperiodic else {
-        panic!("the co-periodic node inserted");
-    };
-    assert!(ages_science::graph::confirm_node(&mut arena, coperiodic_id));
-    assert!(matches!(
-        ages_science::graph::add_edge(
-            &mut arena,
-            coperiodic_id,
-            producer,
-            ages_world::EdgeKind::DependsOn,
-        ),
-        ages_science::graph::EdgeOutcome::Inserted(_)
-    ));
 
-    // The depth-1 chain assembled: the producer now has a live descendant (the co-periodic) and the
-    // co-periodic's dependency depth is 1 (one edge onto the base periodicity node).
+    // A later `step` feeds the DERIVED phase channel — a DISTINCT channel (2,2) flagged as derived from
+    // the producer. The co-periodic over it is generable + confirmable on its JOINT phase-lock merit;
+    // `step` COMMITS it and wires the `DependsOn` edge onto the producer.
+    let chans2 = vec![periodicity_channel(2, 2, Some((producer, 0)))];
+    let out2 = step(&mut arena, &input(&chans2, &t), out1b.rotation_cursor);
+    let coperiodic_id = out2
+        .committed
+        .expect("AC-P2-01: the depth-1 co-periodic COMMITTED via step (D-035)");
+    assert_ne!(
+        coperiodic_id, producer,
+        "AC-P2-01: a NEW dependent node, distinct from the producer"
+    );
+
+    // The depth-1 chain assembled THROUGH `step`: the producer now has a live descendant (the
+    // co-periodic) and the co-periodic's dependency depth is 1 (one edge onto the base periodicity node).
     assert!(
         ages_science::graph::has_live_descendant(&arena, producer),
-        "AC-P2-01: the co-periodic composed onto the base periodicity node (a depth-1 chain)"
+        "AC-P2-01: the co-periodic composed onto the base periodicity node (a depth-1 chain via step)"
     );
     assert_eq!(
         ages_science::graph::dependency_depth(&arena, coperiodic_id, t.caps.graph_depth_cap),
@@ -591,7 +593,12 @@ fn ac_p2_10_planted_law_recovered_under_a_tight_budget() {
 
     let mut arena = Arena::empty();
     let mut cursor = None;
-    let mut planted_every_step = true;
+    // The planted structure is reachable UNTIL it commits; then the D-035 (a) PROGRESS fix excludes its
+    // now-confirmed content-key so the search ADVANCES (it does not endlessly re-commit it). So: it is
+    // present in the bounded frontier every step BEFORE it commits (never starved by the tight budget),
+    // it DOES commit, and once confirmed it leaves the frontier (progress holds).
+    let mut planted_present_until_commit = true;
+    let mut committed_tick: Option<u64> = None;
     for tick in 0..50u64 {
         let inp = StepInput {
             channels: &chans,
@@ -606,13 +613,27 @@ fn ac_p2_10_planted_law_recovered_under_a_tight_budget() {
             out.frontier.len() <= 2,
             "AC-P2-10: the frontier respects the tight budget"
         );
-        if !out.frontier.contains(&planted) {
-            planted_every_step = false;
+        if committed_tick.is_none() {
+            if !out.frontier.contains(&planted) {
+                planted_present_until_commit = false;
+            }
+            if out.committed_key == Some(planted) {
+                committed_tick = Some(tick);
+            }
+        } else {
+            assert!(
+                !out.frontier.contains(&planted),
+                "AC-P2-10 / D-035 (a): the confirmed planted base is excluded from re-selection (progress)"
+            );
         }
     }
     assert!(
-        planted_every_step,
-        "AC-P2-10: the planted structure stays in the bounded frontier every step (never starved)"
+        planted_present_until_commit,
+        "AC-P2-10: the planted structure stays in the bounded frontier until it commits (never starved)"
+    );
+    assert!(
+        committed_tick.is_some(),
+        "AC-P2-10: the planted structure was REACHABLE — it committed (not merely frontier-present)"
     );
 
     // And reachability is not merely frontier-presence: with a budget that fits the planted unary as

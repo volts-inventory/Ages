@@ -180,6 +180,39 @@ impl JointSummary {
         let joint_spread = occupied_grid_cells(&self.grid);
         derived_spread.saturating_add(joint_spread)
     }
+
+    /// The JOINT PHASE-LOCK support of this summary (M4/P2, DECISIONS D-035) — read ONLY off the
+    /// summary's OWN post-gate contingency grid (never a true field, anti-omniscience AC-P2-04). This is
+    /// the explanatory power of a DERIVED / co-periodic hypothesis: how strongly the two operands' gated
+    /// bands are PHASE-LOCKED (the consumer band tracks the published derived phase channel's band).
+    ///
+    /// A genuine phase-lock concentrates the contingency-grid mass on ONE structural relationship — the
+    /// principal DIAGONAL `grid[k][k]` (an in-phase lock: A rises with B) or the ANTI-DIAGONAL
+    /// `grid[k][N-1-k]` (an anti-phase lock: A falls as B rises). We return the stronger of the two
+    /// diagonals' occupied-cell counts — the number of distinct band positions along the locked
+    /// relationship at which the pair co-occurred. An INDEPENDENT (no-lock) pair scatters mass OFF the
+    /// diagonals, occupying few or no diagonal cells, so it scores LOW; a flat / single-band pair has at
+    /// most one diagonal cell and also scores low. INTEGER / deterministic (no float-order); total.
+    ///
+    /// This is what a co-periodic / wave hypothesis is SUPPORTED by — the joint evidence between the
+    /// derived phase channel and its consumer — NOT a degraded copy of the base periodicity's
+    /// single-channel structured variation (DECISIONS D-035 (b)). A world with NO real joint phase-lock
+    /// yields a low phase-lock support, so a spurious wave is not confirmed (non-vacuity).
+    #[must_use]
+    pub fn phase_lock_support(&self) -> u32 {
+        let mut in_phase: u32 = 0;
+        let mut anti_phase: u32 = 0;
+        for k in 0..N_BANDS {
+            if self.grid[k][k] > 0 {
+                in_phase = in_phase.saturating_add(1);
+            }
+            let anti = N_BANDS.saturating_sub(1).saturating_sub(k);
+            if self.grid[k][anti] > 0 {
+                anti_phase = anti_phase.saturating_add(1);
+            }
+        }
+        in_phase.max(anti_phase)
+    }
 }
 
 impl Default for JointSummary {
@@ -480,6 +513,53 @@ mod tests {
             "structured spread ({}) scores above a stuck single cell ({})",
             spread.structured_variation(),
             stuck.structured_variation()
+        );
+    }
+
+    #[test]
+    fn phase_lock_support_reads_the_diagonal_concentration_and_is_low_without_a_lock() {
+        // DECISIONS D-035 (b): a PHASE-LOCKED pair (A and B co-move on a structural diagonal) yields a
+        // HIGH phase-lock support; an INDEPENDENT (no-lock) pair scattering OFF the diagonals yields a
+        // LOW one — the joint evidence a co-periodic / wave hypothesis is supported by (non-vacuity:
+        // a no-joint world does not look phase-locked).
+        let mut anti = JointSummary::empty();
+        for k in 0..=4u8 {
+            // A rises while B falls → the ANTI-diagonal: grid[la][4-la] occupied at every level.
+            let a = gated(f64::from(k) * 20.0 + 5.0);
+            let b = gated(f64::from(4 - k) * 20.0 + 5.0);
+            anti.observe_joint(&a, &b);
+        }
+        // A genuine lock occupies several diagonal cells (here the anti-diagonal across the bands).
+        assert!(
+            anti.phase_lock_support() >= 3,
+            "an anti-phase-locked pair occupies several diagonal cells (got {})",
+            anti.phase_lock_support()
+        );
+
+        // An INDEPENDENT pair: A and B drawn so their bands DON'T track — mass lands OFF both
+        // diagonals (e.g. A in band 1 paired with B in bands 2/3, never on grid[k][k] or grid[k][4-k]).
+        let mut indep = JointSummary::empty();
+        // (level 1, level 2): off the main diagonal (1≠2) and off the anti-diagonal (2≠4-1=3).
+        for _ in 0..5 {
+            let a = gated(25.0); // interior level ~1
+            let b = gated(50.0); // interior level ~2
+            indep.observe_joint(&a, &b);
+        }
+        assert!(
+            indep.phase_lock_support() < anti.phase_lock_support(),
+            "an off-diagonal (no-lock) pair scores below a phase-locked pair ({} < {})",
+            indep.phase_lock_support(),
+            anti.phase_lock_support()
+        );
+        // A FLAT (single-cell) pair occupies at most one diagonal cell → minimal phase-lock support.
+        let mut flat = JointSummary::empty();
+        for _ in 0..5 {
+            flat.observe_joint(&gated(50.0), &gated(50.0)); // grid[2][2] — one main-diagonal cell
+        }
+        assert_eq!(
+            flat.phase_lock_support(),
+            1,
+            "a single stuck cell on the diagonal is a one-cell (minimal) lock"
         );
     }
 
