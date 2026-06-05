@@ -1099,3 +1099,19 @@ Gates (orchestrator-verified — the impl agent TIMED OUT, so verified from scra
   Plumbing honest (provisional field→sense mappings documented; no search logic re-implemented). One non-blocking note:
   raw_channel pre-folds a synthetic structured spread (documented provisional, anti-omniscient — routes through observe).
 - **Wave 5 P2-ENGINE7-ADAPTER: CLEAN ROUND — accepted. M4 8/9.**
+
+## M4 / Wave 6 — P2-INTEGRATION (final milestone smoke)
+Gates (orchestrator-verified): build/clippy --all-targets -D warnings/fmt · the p2_engine_set + p2_closure tests ·
+FULL workspace 792/0 · firewall testonly==0. (NOTE: the first INTEGRATION critic agent STALLED — 118-byte output,
+8h stale, no live process, no verdict; re-dispatched a fresh critic. Codebase unaffected, tree clean throughout.)
+- **EX-TEST/EX-CONS critic (re-dispatched) — VERDICT: CLEAN.** 8-engine set genuine (full_life_set + register id7 + id8;
+  ids 1..=8 distinct, clean assembly proves no collision; perceiving world n_civ>=1 + seeded biosphere + full
+  sense_modalities). Live byte-identity NON-VACUOUS (asserts >=1 live node + non-empty modalities BEFORE the 3-facet
+  to_bits/PartialEq comparison). Confirmable node ONLY via engine 7 (P1-six contrast grows 0 — engines 1..6 never touch
+  next.knowledge). Caps live (10+80-step, size-invariant, depth measured with cap+4 headroom — not tautological).
+  Conservation closure NON-VACUOUS (pop0>0 so assert_closure runs on real Population) + the bit-exact leak check
+  (full-8 conserved-arm bits == P1-six bits to_bits every transition, non-trivial guard). Thread invariance correct.
+  The 2 disclosed weak points HONEST (ε_tol Population witness is a coarse fold sanity check; bit-exact closure covered
+  by kernel assert_closure + the leak test; small grid is a faithful smoke deferring heavy validation to the isolation
+  oracle, D-031). No regression, public-API-only, firewall-clean.
+- **Wave 6 P2-INTEGRATION: CLEAN ROUND — accepted. M4 = 9/9, all P2 tasks done.**

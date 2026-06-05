@@ -144,3 +144,12 @@
   END-TO-END via step (a wave now composes through the real search, DependsOn wired, depth-1). Harness critic → MAJOR;
   fixer + round-2 critic CLEAN. This is exactly what isolation-first exists for: catch the engine's core defect BEFORE
   wiring it live. Gates green, workspace 772. M4 7/9. Next: Wave 5 = P2-ENGINE7-ADAPTER (wire engine 7 live, register-id 8).
+
+- **Wave 5+6 — P2-ENGINE7-ADAPTER + P2-INTEGRATION done. M4 build complete (9/9).** ADAPTER wired the validated science
+  search live as engine 7 (register-id 8, D-033): per (cell,civ) builds observations from observable physical fields
+  THROUGH the gate (anti-omniscient), runs search::step into WorldState.knowledge, touches no conserved stock;
+  full_life_set untouched (P1 golden intact); critic CLEAN (impl agent timed out but work complete + gate-green).
+  INTEGRATION: the 8-engine live smoke — byte-determinism (non-vacuous), conservation closure + bit-exact leak check
+  (engines 6/7 leak no stock), live caps, engine-7-recovery contrast (P1-six grows 0 nodes), thread invariance; critic
+  CLEAN (first critic stalled, re-dispatched). Workspace 792/0. Next: M4 MILESTONE COMPLETION (CODEMAP, mutation,
+  runtime smoke, CI, LEARNINGS dedup, fresh-eyes audit) → PR #7 merge → PAUSE at P3 (D-034).
