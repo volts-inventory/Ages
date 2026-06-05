@@ -90,7 +90,7 @@ jobs:
   # ---- Mutation gate: ≥80% mutation score on the determinism/conservation core (DECISIONS D-005).
   # Scoped + scheduled (it is slow) rather than per-push; runs on demand and nightly. ----
   mutants:
-    name: cargo-mutants (conserve · numerics)
+    name: cargo-mutants (conserve · numerics · feasibility)
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     steps:
@@ -101,3 +101,8 @@ jobs:
         run: cargo install cargo-mutants --locked || true
       - name: Mutation testing (conservation/determinism core)
         run: cargo mutants -p ages-conserve -p ages-numerics
+      # M3 (P1.5): the feasibility solver's Verdict-decision logic is mutation-critical (a mutant
+      # conflating EmptyRegion with DidNotConverge silently corrupts AC-P15-02). Scope to the
+      # decision-bearing solver + ledger source (DECISIONS D-005 ≥80% on changed code per milestone).
+      - name: Mutation testing (P1.5 feasibility solver · ledger)
+        run: cargo mutants -p ages-feasibility -f crates/feasibility/src/solver.rs -f crates/feasibility/src/ledger.rs
