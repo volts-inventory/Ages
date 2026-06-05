@@ -59,7 +59,7 @@
       "id": "M4",
       "phase": "P2",
       "title": "Senses/Minds + Science",
-      "status": "in_progress",
+      "status": "done",
       "description": "Engines 6-7 (the hardest pieces, prototyped in isolation); known-law oracle harness; lossy observation gate, fixed-capacity knowledge graph, generate-and-select search; can be wrong under sparse data.",
       "acceptance_criteria": [
         "AC-P2-01",
@@ -1475,6 +1475,28 @@
       ],
       "parallel_safe": false,
       "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "ENGINE7-DERIVED-CHANNEL-REINJECTION",
+      "milestone": "M6",
+      "title": "Live engine-7: re-inject published phase/derived channels so the LIVE engine composes waves (audit F-M4-1)",
+      "job_to_be_done": "Per D-037/audit F-M4-1: the live engine-7 adapter (crates/engines/src/science.rs) currently builds only raw depth-0 ObservedChannels and never re-injects a published derived/phase channel as ObservedChannel.derived_source, so the live engine never climbs depth>0 even though ages-science::search provably composes a wave end-to-end (oracle-validated). Wire the feedback loop: after a step publishes a derived channel into WorldState.knowledge, the next tick feeds it back as a Derived ObservedChannel so the live engine assembles a dependency chain. Co-schedule with CLI-ENGINE-SET-ADVANCE.",
+      "files_owned": [
+        "crates/engines/src/science.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-EPI",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P2-01",
+        "AC-P2-09"
+      ],
       "retries_remaining": 3,
       "status": "deferred"
     }

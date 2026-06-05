@@ -1,11 +1,17 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-- **⏸ PAUSE BOUNDARY (D-034, user directive 2026-06-05):** finish ALL of M4 (P2) — SEARCH/ORACLE/ADAPTER/INTEGRATION
-  + milestone gates + audit + **PR #7 merge** — then **PAUSE; do NOT auto-start M5 (P3)**. User is switching to a NEW
-  SESSION; a resuming session must HALT at the P2→P3 boundary and await a new go-ahead before opening P3.
-- **Milestone:** **M4 = P2 (Senses/Minds + Science) — IN PROGRESS (5/9 tasks done; SEARCH in flight).** M0 done · M1 (P0) merged PR #4 ·
-  M2 (P1) merged PR #5 · **M3 (P1.5) merged PR #6 (merge commit ebdb46e), audit GO.** D-025 cadence:
-  run-to-completion, per-milestone PR+merge.
+- **⏸ PAUSE BOUNDARY (D-034, user directive):** M4 (P2) is COMPLETE + audit GO; the ONLY remaining M4 action is the
+  **PR #7 merge**, then **PAUSE; do NOT auto-start M5 (P3).** A resuming session must HALT at the P2→P3 boundary and
+  await a new go-ahead before opening P3. (If PR #7 is already merged when you resume: STARTUP, reconcile, and HALT
+  at P3 awaiting instruction.)
+- **Milestone:** **M4 = P2 (Senses/Minds + Science) — COMPLETE & VERIFIED (independent audit GO, D-037). 9/9 tasks.**
+  M0 done · M1 (P0) merged PR #4 · M2 (P1) merged PR #5 · M3 (P1.5) merged PR #6 · **M4 (P2) done — PR #7 merge then PAUSE.**
+- **M4 EXIT (all met):** build · clippy -D warnings · fmt · cargo deny · FULL workspace `cargo test` **792/0** ·
+  coverage ≥90% (ages-science 97-99%) · mutation **93.4%** caught-on-viable on science search/grammar/graph
+  (≥80%, independently re-run) · runtime smoke (`ages run`) · the 8-engine live integration smoke (determinism +
+  conservation closure + caps) · final wave CLEAN · fresh-eyes Auditor **GO**. AC-P2-01..12 demonstrated (isolation
+  oracle + live). Deferred (non-blocking, D-037): CLI-ENGINE-SET-ADVANCE (D-036) + ENGINE7-DERIVED-CHANNEL-REINJECTION
+  (F-M4-1) → full-chain wiring; P5 carries F-M3-1/2.
 - **Phase model:** P0 (M1 ✓) → P1 (M2 ✓) → P1.5 (M3 ✓ merged) → **P2 minds+science (M4 ← HERE)** →
   P3 social (M5) → P4 tellings (M6) → P5 calibration (M7, carries deferred F-M3-1/2 band tightenings).
 - **M4 scope (P2):** engines 6 (Senses/Minds) + 7 (Science) prototyped; the known-law ORACLE harness;
