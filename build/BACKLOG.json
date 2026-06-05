@@ -1675,7 +1675,7 @@
         "AC-P3-04"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P3-DETERMINISM-HARNESS",
@@ -1702,7 +1702,7 @@
         "AC-P3-02"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P3-CONSERVE-HARNESS",
@@ -1731,7 +1731,7 @@
         "AC-P3-01"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P3-INTEGRATION",
