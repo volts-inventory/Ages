@@ -1494,7 +1494,7 @@
       "parallel_safe": false,
       "acceptance_criteria": [],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P3-CIV-LIFE-MORTALITY",

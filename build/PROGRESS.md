@@ -169,3 +169,10 @@
   (independently re-run; 34 killed, 10 justified-equivalent, 8 timeout-non-termination), runtime smoke, integration smoke.
   Independent fresh-eyes Auditor returned **GO**; D-036 ruled honest scope. Non-blocking deferrals: CLI default-set
   advance + live derived-channel reinjection (F-M4-1) → full-chain wiring. Per D-034, after the PR #7 merge the build PAUSES.
+
+## M5 Wave 0 — P3-SCHEMA done (2026-06-05)
+Pause D-034 lifted (D-038, user go-ahead). M5/P3 opened, decomposed into 11 tasks (D-039). Wave 0 P3-SCHEMA
+landed the shared P3 substrate (WorldState SoA arenas for belief/civ/tech/inheritance + per-cell social_mortality
+AC-P3-01 carrier; constants schema v2→3 / byte-len 262; FigureState growth; engine module stubs 9-12). Zero new
+conserved arm; private death ledger structurally unavailable. 2 fresh critics CLEAN (1 inline-fixed NIT). Gates
+green, workspace 815/0. M5 1/11 done. NEXT: Wave 1 P3-CIV-LIFE-MORTALITY.

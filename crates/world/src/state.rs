@@ -462,8 +462,8 @@ pub enum CivPhase {
 
 /// A fixed-width **realized tech-capability set** for one `(cell, civ)` (M5/P3, Technology — D-039).
 ///
-/// FROZEN shape: a bitset over the versioned capability basis (`[u8; TECH_CAPABILITY_BASIS / 8 ...]`
-/// kept here as a small fixed `u64` array bound by the type width — capability appears ONLY where
+/// FROZEN shape: a bitset over the versioned capability basis (`[u64; TECH_CAPABILITY_BASIS.div_ceil(64)]`
+/// — a small fixed `u64` array bound by the type width — capability appears ONLY where
 /// `subgraph × manipulator × resources` coincide, AC-P3-03). NON-conserved (a `Copy` POD over a fixed
 /// bitset — no `Stock`; the experiment / back-action conserved MOVES go through the EXISTING resource
 /// arms via paired `transfer_arm`, per the FROZEN arm-ownership map). Genesis default
