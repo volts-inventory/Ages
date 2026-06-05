@@ -60,13 +60,10 @@
 //! bounded (no transcendental — NF-1); `n_civ == 0` (no arenas) is a total no-op.
 // domain jargon (SoA, NF-*, AC-*, D-0*, P3-*, ε_tol) reads better unbackticked
 #![allow(clippy::doc_markdown)]
-// The crate-root `pub use technology::{technology_engine_set, TechnologyEngine}` export is added LATER by
-// the orchestrator / P3-INTEGRATION (editing `lib.rs` now would collide with the parallel P3-BELIEF task,
-// which owns its own re-export line). Until then this module's public surface is consumed ONLY by the
-// in-file `#[cfg(test)]` suite (a separate compile from the lib), so the lib build would otherwise trip
-// `-D dead_code` on every public item. This module-scoped allow is the deliberate, temporary seam — it is
-// removed implicitly once the crate-root re-export makes the API reachable from the lib graph.
-#![allow(dead_code)]
+// The crate-root `pub use technology::{technology_engine_set, TechnologyEngine};` re-export is now wired in
+// `lib.rs` (the deferred orchestrator-serialized step after Wave 2), so the API is LIVE — the temporary
+// module-scope `#![allow(dead_code)]` export seam has been removed. Reserved FROZEN consts keep their own
+// per-const `#[allow(dead_code)]`.
 
 use ages_conserve::{ArmId, Flux};
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};

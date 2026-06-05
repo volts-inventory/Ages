@@ -30,6 +30,7 @@ mod senses_minds;
 mod star;
 mod technology;
 
+pub use belief::{belief_engine_set, BeliefEngine};
 pub use civilizations::{
     engine_set as civilizations_engine_set, integrate_social_mortality_term, CivilizationsEngine,
 };
@@ -41,14 +42,16 @@ pub use geology_surface::{
     engine_set as geology_surface_engine_set, full_geology_surface_set, GeologySurfaceEngine,
 };
 pub use interior::{engine_set as interior_engine_set, star_interior_set, InteriorEngine};
+pub use knowledge::{knowledge_engine_set, KnowledgeEngine};
 pub use life::{engine_set as life_engine_set, full_life_set, LifeEngine};
 pub use placeholder::{engine_set, PlaceholderEngine};
 pub use science::{science_engine_set, ScienceEngine};
 pub use senses_minds::{engine_set as senses_minds_engine_set, SensesMindsEngine};
 pub use star::{engine_set as star_engine_set, StarEngine};
+pub use technology::{technology_engine_set, TechnologyEngine};
 
-// M5/P3 (D-039, P3-SCHEMA): the four P3 social-layer engine modules are PRE-DECLARED above as doc-only
-// compiling stubs (`belief` / `civilizations` / `technology` / `knowledge`) so each Wave-2 engine task
-// edits ONLY its own file (LEARNINGS §D). They export NO public surface yet — each Wave-2 task adds its
-// own `pub use <module>::{engine_set..., <Engine>};` line here when it implements the engine (rustfmt
-// owns the alphabetical order — do NOT hand-order).
+// M5/P3 (D-039): the four P3 social-layer engines (belief 9 / civilizations 10 / technology 11 /
+// knowledge 12) are now implemented + critic-CLEAN and EXPORTED above (the deferred per-engine pub-use
+// wiring, serialized by the orchestrator after Wave 2 to avoid the parallel-task lib.rs collision). The
+// temporary module-scope `#![allow(dead_code)]` export seams in each engine file are removed now that the
+// API is live. P3-INTEGRATION performs the final full engines-1..12 set registration + live smoke.
