@@ -108,3 +108,12 @@
   genesis-defaulted + byte-identity preserved; crates/science leaf scaffold (6 doc-only modules pre-declared).
   Two fresh critics CLEAN (byte-layout exact, firewall airtight); 3 MINOR/1 NIT forward-notes routed to later waves.
   Gates: build/clippy/fmt/deny green, full workspace 635/0. Next: Wave 1 = P2-GRAMMAR ∥ P2-ENGINE6.
+
+- **Wave 1 — P2-GRAMMAR ∥ P2-ENGINE6 done (parallel).** GRAMMAR: content-free relation-form grammar over the 6
+  frozen RelationType variants + canonical content-key total order (AC-P2-11/08) + AC-P2-12 lattice-symmetry. Critic
+  found MAJOR-1 (AC-P2-01 co-periodic dependency mis-modeled on the bare discriminant → base periodicity unreachable);
+  D-032 reframed it: form-depth keys on OPERAND KIND (raw vs derived), base periodicity = depth-0, runtime
+  prior-existence enforcement routed to SEARCH/KGRAPH; round-2 critic CLEAN. ENGINE6: Senses/Minds engine (register-id
+  7 per D-033), all 3 mind types + None reachable incl. dead-dynamo OR-path, manipulator absent-capable+clamped,
+  signal-gated sense-modality set; critic CLEAN. Gates green (25 + 143 crate tests, coverage 99%+). Next: Wave 2 =
+  P2-GATE ∥ P2-KGRAPH.

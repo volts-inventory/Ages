@@ -1006,3 +1006,13 @@ senses_minds.rs 100% line.
   conservation-safe (no Stock/transfer touched, arm magnitudes unchanged); deterministic + per-cell-independent + total;
   honest scope (provisional consts, not wired into any composite EngineSet — that's the adapter's job).
 - **Wave 1 P2-ENGINE6: CLEAN ROUND — accepted.** (P2-GRAMMAR still in fix→re-review for MAJOR-1/D-032.)
+
+### P2-GRAMMAR round 2 (fresh critic — verifying the D-032 MAJOR-1 fix)
+- **VERDICT: CLEAN.** MAJOR-1 genuinely resolved: `form_depth(relation, &[OperandKind])` = 0/None for all-Raw (base
+  periodicity node reachable — the exact bug), 1+max(producer_depth) for any Derived; same Periodic discriminant →
+  depth 0 (raw) vs 1 (derived) with NO new enum variant; discriminant-keyed self-edge FULLY retired (no dead cruft);
+  faithful to AC-P2-01 (a Derived operand IS the structural assertion a producer exists). MINOR-2 resolved:
+  lattice-symmetry recomputes form_depth over permuted operand kinds (real teeth) with a genuine non-vacuity
+  counterexample. No ordering regression (total order intact, discriminant-pin test holds); honest scope/NF-1/NF-3.
+  Runtime "distinct prior node/channel exists" correctly routed to P2-SEARCH/P2-KGRAPH (D-032).
+- **Wave 1 P2-GRAMMAR: CLEAN ROUND — accepted. Wave 1 (P2-GRAMMAR ∥ P2-ENGINE6) COMPLETE.**
