@@ -299,7 +299,7 @@ struct CollapseKnowledge {
 }
 
 /// Read the COLLAPSE-TIME committed knowledge arena at `idx` into a [`CollapseKnowledge`] readout — a
-/// pure deterministic scan of `prev`'s `next.knowledge[idx]` public `Node` slots in stable slot order
+/// pure deterministic scan of `prev`'s knowledge arena at `idx` (its public `Node` slots) in stable slot order
 /// (the §J public-field graph query — reusing the frozen arena, never a parallel one). Counts only
 /// CONFIRMED nodes (the corpus that actually crystallized) and takes the MAX of each collapse tag over
 /// them. Total (NF-7): out-of-range / empty ⇒ an all-zero readout.
@@ -811,16 +811,17 @@ mod tests {
         let k = CollapseKnowledge {
             confirmed: 4,
             max_breadth: CollapseTag::High,
-            max_infra: CollapseTag::Low, // low infra ⇒ no corruption
+            max_infra: CollapseTag::Unknown, // zero infra-dependence ⇒ corrupt FULLY off
         };
         let civ_state = civ(CivPhase::Collapsing, CivBand::Advanced, CivBand::Advanced);
         let d = inheritance_partition(&k, civ_state);
+        // The clean decoupling direction: mythologize (breadth × severity) FIRES while corrupt
+        // (infrastructure-dependence) is fully OFF — they are driven by disjoint inputs.
         assert_ne!(d.mythologize, MythTag::None, "mythologize fires");
-        // corrupt reads infra=Low ⇒ MythTag::Low; the DECOUPLING is that mythologize is HIGH while
-        // corrupt is only Low — they move independently. Assert mythologize STRICTLY exceeds corrupt.
-        assert!(
-            myth_tag_rank(d.mythologize) > myth_tag_rank(d.corrupt),
-            "mythologize (breadth × severity) independent of corrupt (infra)"
+        assert_eq!(
+            d.corrupt,
+            MythTag::None,
+            "corrupt fully off (zero infra-dependence)"
         );
     }
 

@@ -1195,3 +1195,24 @@ Core verdicts: **conservation CLOSED** (every back-action + experiment leg a pai
 **P3-TECH Round 2 (fresh re-review critic, EX-CONS+EX-TECH+EX-TEST, saw neither prior round):** VERDICT CLEAN. Scope respected (3 permitted files; state.rs diff doc-comment-only). Sibling fact-check CONFIRMS D-040 accuracy (geology_surface co-writes Carbon biomass↔atm-CO2 + Redox; climate co-writes Volatile→escape — same legs Tech uses, distinct paired fluxes). Per-finding: T1 PASS (docstrings+renamed test+L45+state.rs ownership-map doc all now single-writer-per-PROCESS, not over-corrected); T2 PASS (experiment gated `sink_balance>amount` sub-stock; still paired-closes when it fires; new near-zero-sink test real via `assert_arm_closes`); T3 PASS (doc=conservative upper bound, logic unchanged); T4 PASS (antichain-seed: A{0,2} vs B{1,3}, menu-only differentiator, real bitset `!a⊆b && !b⊆a`, non-vacuous); T5/T6/T7 PASS. Core invariants re-confirmed (paired closure to ε_tol, AC-P3-03 coincidence + no-catch-up, determinism DrawAddr{11}, NF-3 bitset). No new defect. Gates 214/0 engines, 56/0 world, science green.
 
 **CLEAN ROUND** (round-1 MAJOR + 4 MINOR fixed + verified by fresh re-review). COMPOUND: L49 (positivity-exempt-by-bound gate, propose-vs-apply doc traps, antichain-seed recipe). **P3-TECH = done. Wave 2 COMPLETE (BELIEF + TECH).**
+
+---
+## M5 Wave 2b — P3-CIV (engine 10) ∥ P3-KNOWLEDGE (engine 12) — 2026-06-05
+
+**Objective gates:** combined crate green — build/clippy/fmt `--all-targets`; `cargo test -p ages-engines` 242/0, `-p ages-world` 56/0, `-p ages-science` green.
+
+### P3-KNOWLEDGE — 1 fresh critic (EX-EPI/EX-ANTH/EX-RUST/EX-TEST): FINDINGS (0/0/0/5 NIT) → CLEAN after inline fix
+All AC-P3-05 load-bearing claims hold: partition CONTENT a pure fn of committed `prev` (next read ONLY for the phase-edge), boundary `into && !was` fires once; thresholds genuinely decoupled (mythologize=breadth×severity MIN-product needs BOTH; corrupt=infra map; both directions + decoupled in EFFECTS — corrupt-only seeds no myth); myth re-enters the EXACT `belief.worldview[0]` field Belief re-reads (engine order id12-after-id9, raise-only, bounded); conservation-inert; deterministic; register id 12 (D-033). NITs: doc contradiction (reworded inline), `mythologize_fires_without_corrupt` used infra=Low→tightened to Unknown asserting `corrupt==None` (inline), 3 defensive/deferred NITs dismissed (unreachable cap relies on Belief cap equality; end-to-end myth-carry test → P3-INTEGRATION). **CLEAN ROUND** (no MAJOR → no fresh round). COMPOUND: L50. **P3-KNOWLEDGE = done.**
+
+### P3-CIV — 2 fresh critics (EX-CONS conservation; EX-POL AC-P3-02): round 1 = 2 MAJOR / 3 MINOR / 3 NIT
+- **EX-CONS: VERDICT CLEAN** (1 NIT comment imprecision). Conservation fully sound: trade = paired `transfer_arm(Phosphorus)` sub-stock from LIVE arm (never over-debits across sequential canonical-order trades); displacement = paired LIVE→LIVE `transfer_population` sub-stock; NO new conserved arm; AC-P3-01 preserved (war moves NOTHING — conflict mortality routes via the social-mortality carrier; displacement is redistribution not death; `integrate_social_mortality_term` not called from Civ advance). Determinism clean (canonical civ-index order, frozen DrawAddr{10}).
+- **EX-POL: FINDINGS (0/2 MAJOR/3 MINOR/2 NIT).** Conservation/figures CLEAN, but AC-P3-02 equivariance gaps where the permutation test steers around the failure:
+  - F-M5W2b-C1 (**MAJOR**) — succession draw addressed by `(home_cell, civ_index)` writes `civ_state.phase` (asserted output) → a civ-index permutation can flip Succeeded↔Collapsing; permutation test uses only Rising civs (dodges it).
+  - F-M5W2b-C2 (**MAJOR**) — `home_cell=civ%n_cells`; when n_civ>n_cells co-located exporters' sequential live trade is order-dependent, not permutation-recoverable; test uses only n_civ==n_cells.
+  - F-M5W2b-C3 (MINOR) — `non_vacuous_naive_order_would_differ` proves pairing order-sensitivity, not a canonical-vs-naive divergence.
+  - F-M5W2b-C4 (MINOR) — `collapse..then_succession` scans 16 seeds for a success (loose); negative succession arm untested.
+  - F-M5W2b-C5 (MINOR) — war branch emits the DEVELOPMENT beat label (mislabeled) + war path entirely untested.
+  - F-M5W2b-C6 (NIT) — `TRADE_DECISION_BASE` reused as the succession threshold (un-rationalized const overload).
+  - F-M5W2b-C7 (NIT) — activation→evolution one-step lag undocumented/untested.
+  - F-M5W2b-C8 (NIT, EX-CONS) — displacement-test comment imprecise (civ-only set → no social deaths).
+**Status:** the 2 AC-P3-02 MAJORs hinge on the contract's exact strength (literal SPEC permits index-dependence; the plan demanded strict permutation-equivariance) → a fresh DECISION AGENT is ruling (D-041 pending). Then a fresh fixer resolves per the ruling + the MINOR/NITs, followed by a fresh re-review round. P3-CIV NOT yet done.
