@@ -468,3 +468,15 @@ adversarially checks the reframe is honest. If, after the fix, the solver report
 (reachability/stub) axis, that is a separate real signal to adjudicate (band adjust or documented add-a-lever).
 Touches ledger.rs (readers + constraints + ScalarInput residual field), driver.rs (ReducedOutcome residual), and the
 solver.rs full-ledger AC-P15-01 test (EmptyRegion→Feasible) — one focused fixer owns all three for this coupled concern.
+
+## D-030 — M3 (P1.5) audit GO; soft real-P1 band tightenings deferred to P5 (independent auditor + orchestrator, 2026-06-05)
+**Q:** The fresh independent Auditor (build/AUDIT.md, briefed only on the original design docs + code) returned
+GO for M3/P1.5 but recorded two non-blocking findings: F-M3-1 (several real-P1 constraints — lip_catastrophe_rate,
+reachability AtLeast-edge-0, boom_bust Floor(0.0) — are soft/un-failable at P1.5) and F-M3-2 (boom-bust amplitude
+graded Floor(0.0), any oscillation passes). Block the milestone, or defer?
+**R:** DEFER to P5 (M7). Both are CORRECT at P1.5 per D-006 (P1.5 grades band MEMBERSHIP, not calibrated numbers;
+the constraint-vs-DoF feasible-region demonstration only needs the bands to be membership-meaningful, which they
+are) and the docs themselves assign calibrated band tightening + windowed averaged rates to the FULL P5
+outcome-census fit (build-plan §5). The structural AC-P1-04 non-monotonicity is already verified by the P1 life
+harness. Recorded as P5 backlog tasks P5-BAND-TIGHTEN-F-M3-1 + P5-BOOMBUST-DEPTH-F-M3-2 (status deferred, M7) so
+they are not lost. The auditor's GO stands — M3 EXIT conditions met, milestone CLOSES.

@@ -47,7 +47,7 @@
       "id": "M3",
       "phase": "P1.5",
       "title": "Parallel feasibility track",
-      "status": "in_progress",
+      "status": "done",
       "description": "Reduced grid + real P1 engines + crude P2/P3 stubs + abstract late-gate stand-ins; prove the constraint-vs-DoF feasible region is non-empty on the full constraint vector before P5 commits.",
       "acceptance_criteria": [
         "AC-P15-01",
@@ -1192,6 +1192,47 @@
         "AC-P5-05",
         "AC-P5-06",
         "AC-P5-07"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "P5-BAND-TIGHTEN-F-M3-1",
+      "milestone": "M7",
+      "title": "P5: tighten soft real-P1 feasibility bands (audit F-M3-1)",
+      "job_to_be_done": "From the M3 audit (build/AUDIT.md F-M3-1): at P1.5 several real-P1 constraints are soft/un-failable by design (D-006 grades MEMBERSHIP not numbers): lip_catastrophe_rate band spans the indicator full range, reachability AtLeast lower-edge-0 bands, boom_bust Floor(0.0). At P5 (full outcome-census fit) tighten these to sub-unit / minimum-depth bands and feed windowed averaged rates so a degenerate always/never-fire rate or too-shallow oscillation can actually fail. Consumes the P1.5 feasibility ledger.",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P5-01",
+        "AC-P5-04"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred"
+    },
+    {
+      "id": "P5-BOOMBUST-DEPTH-F-M3-2",
+      "milestone": "M7",
+      "title": "P5: set minimum boom-bust amplitude depth (audit F-M3-2)",
+      "job_to_be_done": "From the M3 audit (build/AUDIT.md F-M3-2): the boom-bust amplitude axis is graded Floor(0.0) at P1.5 (any oscillation passes; the structural AC-P1-04 non-monotonicity is verified by P1 life harness). At P5 set a minimum amplitude depth so a too-shallow oscillation fails the census band.",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P5-01"
       ],
       "retries_remaining": 3,
       "status": "deferred"

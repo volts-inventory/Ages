@@ -1,8 +1,14 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-- **Milestone:** **M3 = P1.5 feasibility track — OPENING (planning).** M0 done · M1 (P0 substrate)
-  done & merged (PR #4) · M2 (P1 lower-half) done & merged (PR #5, HEAD de5a6ff). **D-023 pause LIFTED
-  by user go-ahead (D-025); run-to-completion resumed, per-milestone PR+merge cadence.**
+- **Milestone:** **M3 = P1.5 feasibility track — COMPLETE & VERIFIED (independent audit GO, D-030).**
+  M0 done · M1 (P0) merged PR #4 · M2 (P1) merged PR #5 · **M3 (P1.5) DONE 6/6, audit GO — PR+merge now.**
+  D-023 pause LIFTED by user go-ahead (D-025); run-to-completion, per-milestone PR+merge cadence.
+- **M3 EXIT (all met):** build · clippy -D warnings · fmt · cargo deny · FULL workspace `cargo test`
+  **621/0** · coverage ≥90% (feasibility ledger/driver/solver/stubs 96-99%) · mutation **85.99%**
+  caught-on-viable on solver+ledger decision logic (≥80%, independently re-run) · runtime smoke
+  (`ages run --seed 42` → valid NDJSON record) · final wave CLEAN round · fresh-eyes Auditor **GO**.
+  AC-P15-01 (Feasible on full 23-constraint vector, seeded) + AC-P15-02 (empty vs converge) + AC-P1-06
+  (ledger produced) demonstrated end-to-end. Soft real-P1 band tightenings deferred to P5 (F-M3-1/2, D-030).
 - **Phase model:** P0 substrate (M1 ✓) → P1 lower-half (M2 ✓) → **P1.5 feasibility (M3 ← HERE)** →
   P2 minds+science (M4) → P3 social (M5) → P4 tellings (M6) → P5 calibration (M7).
 - **Resume verification (this session, reconciled against code — not just status files):**
@@ -41,7 +47,13 @@
   milestone mutation/audit UNCHANGED.
 - **Wave D `P15-SOLVER` = DONE** (clean round; + in-loop D-029 arm-balance→closure reframe; AC-P15-01 Feasible on
   full 23-constraint vector, AC-P15-02 empty/converge proven, adversarial critic CLEAN). M3 tasks done **5/6**.
-- **Exit status:** M3 Wave D done, clean round. **NEXT-ACTION:** dispatch FINAL M3 task `P15-HARNESS` (owns
+- **Exit status (current):** **M3 COMPLETE, audit GO.** All 6 P15-* tasks done; milestone gates all green;
+  LEARNINGS consolidated (L01-L35 → 9 sections); CODEMAP refreshed; CI mutation gate extended to feasibility.
+  **NEXT-ACTION:** open the M3 PR (head `claude/autonomous-delivery-orchestrator-U40UT` → base `main`), MERGE it
+  (D-025 cadence), then OPEN M4 (P2 — senses/minds + science): dispatch a fresh Planner to decompose the
+  `M4-PLACEHOLDER` (engines 6-7, known-law oracle harness, lossy observation gate, fixed-capacity knowledge graph)
+  into a real BACKLOG task graph, then run the BUILD LOOP. (P5 carries deferred F-M3-1/2 band tightenings.)
+- ---- prior NEXT-ACTION (superseded) ----  dispatch FINAL M3 task `P15-HARNESS` (owns
   harness/feasibility/{src,tests}; seed biosphere via testonly dev-dep; end-to-end AC-P15-01 Feasible-with-margin +
   AC-P15-02 synthetic empty/converge + AC-P1-06 ledger-produced + determinism re-run). Then M3 MILESTONE GATES:
   regenerate CODEMAP, FULL workspace suite, mutation (scoped to feasibility), runtime smoke, LEARNINGS dedup
