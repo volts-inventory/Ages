@@ -1251,3 +1251,20 @@ Re-ran gates at HEAD: both harness crates clippy-CLEAN (no stalled lint), determ
 - Process note: the re-review's own `sort_by_key`-disable non-vacuity probe was restored before its gates; NOT in HEAD; orchestrator independently confirmed the tree clean + sort intact.
 
 **CLEAN ROUND** (DETERMINISM MAJOR closed + teeth-verified; all MINOR/NIT resolved or dismissed). COMPOUND: L52/L53/L54 (conserve baseline leak-catcher; determinism full-set permutation-oracle scope + registration-order; antichain union-over-trajectory). **P3-ANTICHAIN-ORACLE + P3-DETERMINISM-HARNESS + P3-CONSERVE-HARNESS = done. Wave 3 COMPLETE.**
+
+---
+## M5 Wave 4 — P3-INTEGRATION (live engines-1..12 smoke) — 2026-06-05
+
+**Objective gates:** both harness crates build/clippy/fmt `--all-targets` green; determinism 4 + conservation 3 new tests + sibling suites (53 total) green; testonly leak guard clean; tree clean. No lib.rs edit (reused `full_p3_set()`).
+
+**Round 1 — two fresh critics (neither implemented):**
+- **EX-ANTH (AC-P3-05 + non-vacuity): FINDINGS (0/1 MAJOR/1 MINOR/0).** Inheritance-partition determinism PASS (pure fn of collapse-time state, driven through a REAL boundary). Collapse-via-exhaustion + no-collapse control PASS. Fewer-engines discriminator PASS (correctly scoped — knowledge shared via Science id8, not over-claimed).
+  - F-M5W4-1 (**MAJOR**, adjudicated genuine ENGINE GAP) — myth re-entry is a DECAYING TRANSIENT (Knowledge raises current worldview[0]; Belief blends toward a myth-independent entertainment floor → erodes within one macro-step; test reads only n_sub=1/tick-1). AC-P3-05 "successor worldview" NOT met end-to-end. → **D-042**: Belief's worldview_target reads prev.inheritance unease/myth → durable floor. **MANDATES fresh re-review.**
+  - F-M5W4-2 (MINOR) — the myth-level corroborating assert is a vacuous `||` (right disjunct always true). → tighten to the exact `myth_reentry_level` map.
+- **EX-CONS (conservation/caps/determinism): FINDINGS (0/0/3 MINOR/1 NIT).** Conservation closes to ε_tol per transition (kernel helper, tight vs leak ~1e-13); no-leak baseline correctly drops only inert Belief/Knowledge with `assert_ne!` teeth; determinism full-surface non-vacuous; knowledge-arena caps a GENUINE catcher (depth+headroom).
+  - F-M5W4-3 (MINOR) — tech-cap assert `!set.has(BASIS)` tautological (has() always false past basis). → assert a meaningful property (bit-count ≤ basis or a Tech liveness witness).
+  - F-M5W4-4 (MINOR) — `civ_state.len() ≤ CIV_CEILING` structural/never-near-cap. → acceptable; optional seed-near-cap. (Likely DISMISS.)
+  - F-M5W4-5 (MINOR) — per-invariant movement witness is AGGREGATE (a single silenced arm would pass behind a live one). → accumulate per-invariant, assert each > threshold.
+  - F-M5W4-6 (NIT) — same vacuous myth disjunction as F-M5W4-2.
+
+**Status:** round-1 MAJOR (engine gap) → D-042 fix (belief.rs durable myth floor + integration persistence assertion + the test-quality MINORs) → fresh engine re-review + integration re-review. P3-INTEGRATION NOT yet done; belief.rs RE-OPENED.
