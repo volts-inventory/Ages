@@ -3665,7 +3665,11 @@ mod tests {
             collapse_scalar_of(&assess, &prev, &next, 0, 1).survivor_fraction
         };
         // post/pre ≤ 1/4 ⇒ Few. (20/100 = 0.20)
-        assert_eq!(band(100.0, 20.0), SurvivorFraction::Few, "ratio ≤ 1/4 ⇒ Few");
+        assert_eq!(
+            band(100.0, 20.0),
+            SurvivorFraction::Few,
+            "ratio ≤ 1/4 ⇒ Few"
+        );
         // EXACT lower edge of Some: post*4 == pre (25/100 = 0.25) is still Few (≤ 1/4 is Few).
         assert_eq!(
             band(100.0, 25.0),
@@ -3673,7 +3677,11 @@ mod tests {
             "post*4 == pre is the Few edge"
         );
         // 1/4 < post/pre ≤ 1/2 ⇒ Some. (40/100 = 0.40)
-        assert_eq!(band(100.0, 40.0), SurvivorFraction::Some, "1/4 < r ≤ 1/2 ⇒ Some");
+        assert_eq!(
+            band(100.0, 40.0),
+            SurvivorFraction::Some,
+            "1/4 < r ≤ 1/2 ⇒ Some"
+        );
         // EXACT lower edge of Most: post*2 == pre (50/100 = 0.50) is still Some (≤ 1/2 is Some).
         assert_eq!(
             band(100.0, 50.0),
