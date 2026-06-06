@@ -62,8 +62,9 @@ use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, Step
 use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    ArmId, BeliefDescriptor, BeliefIntensity, ConfirmationState, Event, InheritanceDescriptor,
-    Invariant, MindType, MythTag, Node, StepError, WorldState, BELIEF_DESCRIPTOR_WIDTH,
+    ArmId, BeliefDescriptor, BeliefIntensity, ConfirmationState, DriverBand, Event,
+    InheritanceDescriptor, Invariant, MindType, MythTag, Node, StepError, WorldState,
+    BELIEF_DESCRIPTOR_WIDTH, DOGMATISM_ACCUMULATOR_MAX,
 };
 
 /// The engine number (`1..=12`). Belief's REGISTER `const ID = 9` (conceptual engine 8 → register 9,
@@ -135,6 +136,36 @@ const WORLDVIEW_HAZARD_SCALE: f64 = 0.5;
 /// civ proposes up to `+DISPOSITION_INFLOW_MAX`; an ascetic civ down to `−DISPOSITION_INFLOW_MAX`.
 /// Small + bounded so it nudges, never dominates, the recruitment Life owns. PROVISIONAL.
 const DISPOSITION_INFLOW_MAX: f64 = 0.05;
+
+// --- Dynamic dogmatism leaky-accumulator bounds (F-M5-7). The dogmatism ACCUMULATOR (the sibling
+//     `dogmatism_accumulator` SoA, 0..=DOGMATISM_ACCUMULATOR_MAX) is a bounded leaky accumulator: it
+//     RISES under sustained pressure (prolonged stability / isolation / repeated threat / past-success-
+//     SATURATING) and FALLS under discrediting shocks + a BOUNDED complacency relief. Every per-step
+//     change is rate-bounded (the `cap_worldview`-style bounded blend discipline) so dogmatism never
+//     jumps. The LEVEL byte (`BeliefDescriptor::dogmatism`) is DERIVED from the accumulator. ---
+
+/// The maximum the dogmatism accumulator may change per step (the rate bound — the `cap_worldview`
+/// bounded-blend discipline applied to dogmatism: it accumulates over many steps, never jumps).
+/// PROVISIONAL (D-028).
+const DOGMATISM_STEP_MAX: u8 = 2;
+
+/// The maximum **complacency relief** (the leak that fires when no acute discrediting shock is present)
+/// per step. STRICTLY LESS than [`SUSTAINED_RISE_MIN`] so it CANNOT overpower a sustained-threat /
+/// past-success rise — this is the NON-ATTRACTOR mechanism: under sustained pressure the net change is
+/// `>= (rise - relief) > 0`, so the long-lived stable belief-flexible trajectory is NOT an attractor
+/// (dogmatism does not relax back to flexible under sustained pressure). PROVISIONAL (D-028).
+const COMPLACENCY_RELIEF_MAX: u8 = 1;
+
+/// The MINIMUM rise a single sustained driver (repeated threat OR past-success) contributes per step.
+/// STRICTLY GREATER than [`COMPLACENCY_RELIEF_MAX`] (the non-attractor invariant — asserted in a test).
+/// PROVISIONAL (D-028).
+const SUSTAINED_RISE_MIN: u8 = 2;
+
+/// The dogmatism drop a **discrediting shock** (a fresh distinct-worldview emergence — the established
+/// dogma is openly displaced) inflicts per step. This is a LARGER fall than the bounded complacency
+/// relief (a shock CAN reduce dogmatism; mere complacency cannot overpower a sustained rise). Bounded by
+/// [`DOGMATISM_STEP_MAX`] when applied. PROVISIONAL (D-028).
+const DISCREDIT_SHOCK_DROP: u8 = 2;
 
 /// Engine 8 (conceptual) / register-id 9 — the Belief engine (D-039). ZERO-SIZED: all run coordinates
 /// arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
@@ -224,6 +255,14 @@ impl Engine for BeliefEngine {
             // Per-cell minds descriptors (engine 6 is PER-CELL, not per-(cell, civ)). Total reads.
             let mind = prev.mind_type.get(cell).copied().unwrap_or(MindType::None);
 
+            // The PREV per-capita surplus PROXY for this cell (the self-damping signal for the
+            // disposition write — F-M5-1: the disposition self-damps on per-capita surplus, so a
+            // well-fed people's pronatal creed nudges births LESS). The cell's carrying-capacity /
+            // reproduction source is `prev.gpp[cell]` (the GPP driver — D-020); the standing
+            // population is the summed `prev.lineage_population[cell]` slots. A coarse band over
+            // their ratio (rational only — NF-1; total — NF-7). Both are committed `prev` reads.
+            let surplus = per_capita_surplus_band(prev, cell);
+
             for civ in 0..n_civ {
                 let civ_coord = u16::try_from(civ).unwrap_or(u16::MAX);
                 let idx = cell * n_civ + civ;
@@ -269,11 +308,37 @@ impl Engine for BeliefEngine {
                 // --- 2. Religion. ---
                 let religion = religion_id(corpus, emerged);
 
-                // --- 3. Dogmatism. ---
-                let dogmatism = dogmatism_band(mind, religion);
-
                 // --- 4. Cultural distance (from the genesis prior). ---
                 let cultural_distance = cultural_distance_band(&worldview);
+
+                // --- 3. DYNAMIC dogmatism (F-M5-7): a bounded leaky-accumulator over the sibling
+                //        `dogmatism_accumulator` SoA. It RISES under sustained pressure (prolonged
+                //        stability / isolation / repeated threat via inherited myth / past-success-
+                //        SATURATING via a crystallized religion) and FALLS under discrediting shocks +
+                //        a BOUNDED complacency relief that CANNOT overpower a sustained rise. Reads the
+                //        PREV accumulator (hysteresis) + committed proxies; rate-bounded per step. The
+                //        LEVEL band is DERIVED from the new accumulator. ---
+                let prev_acc = prev.dogmatism_accumulator.get(idx).copied().unwrap_or(0);
+                // A discrediting shock = a fresh distinct-worldview emergence that DISPLACES the
+                // established creed (prev was non-secular / culturally settled, now a NEW worldview
+                // crystallizes). Proxy: a worldview emerged THIS step while the PREV (cell, civ) already
+                // carried a dogmatism accumulation (an established dogma to discredit).
+                let discrediting_shock = emerged && prev_desc.religion == 0 && prev_acc > 0;
+                let acc = advance_dogmatism(
+                    prev_acc,
+                    mind,
+                    religion,
+                    cultural_distance,
+                    corpus,
+                    &inheritance,
+                    surplus,
+                    discrediting_shock,
+                );
+                let dogmatism = dogmatism_level(acc);
+
+                if let Some(slot) = next.dogmatism_accumulator.get_mut(idx) {
+                    *slot = acc;
+                }
 
                 if let Some(slot) = next.belief.get_mut(idx) {
                     *slot = BeliefDescriptor {
@@ -282,6 +347,17 @@ impl Engine for BeliefEngine {
                         cultural_distance,
                         religion,
                     };
+                }
+
+                // --- F-M5-1 WRITER half: WRITE the bounded NON-Lamarckian birth-inflow DISPOSITION
+                //     into the `belief_disposition` DRIVER field (a bounded non-conserved DriverBand
+                //     band Life will CONSUME in P3D-LIFE-DEMOGRAPHY-AMEND to modulate births WITHIN the
+                //     band — the realized conserved SEED→LIVE birth move stays Life's, single-writer).
+                //     This is NOT a heritable-trait write (non-Lamarckian); it self-damps on the PREV
+                //     per-capita surplus (a well-fed people pushes births LESS). The existing
+                //     `propose_fluxes` admissibility declaration is KEPT (needed for dt-sizing). ---
+                if let Some(slot) = next.belief_disposition.get_mut(idx) {
+                    *slot = disposition_band(dogmatism, cultural_distance, religion, surplus);
                 }
 
                 // A worldview / religion emergence is a `Beat` (M5-PLAN §2; reuse the frozen variant,
@@ -519,21 +595,220 @@ fn religion_id(corpus: usize, emerged: bool) -> u16 {
     }
 }
 
-/// **Dogmatism** — a closed [`BeliefIntensity`] band rising with an insular cognition style + a
-/// crystallized religion. A `match`, NEVER a coefficient (anti-omniscience qualitative band). Total.
-fn dogmatism_band(mind: MindType, religion: u16) -> BeliefIntensity {
-    // A hive / collective mind is the most dogmatic (a shared, enforced worldview); a solitary mind is
-    // the least; a crystallized religion raises the band one notch.
-    let base = match mind {
-        MindType::Hive => BeliefIntensity::Moderate,
-        // A diffuse / solitary mind is less dogmatic than a hive's enforced shared worldview.
-        MindType::Diffuse | MindType::Solitary => BeliefIntensity::Low,
-        MindType::None => BeliefIntensity::None,
+// =====================================================================================================
+// DYNAMIC dogmatism (F-M5-7): the leaky accumulator + its derived level + the self-damping per-capita
+// surplus band. The ACCUMULATOR is the sibling `dogmatism_accumulator` SoA (0..=DOGMATISM_ACCUMULATOR_MAX
+// — L57); the LEVEL byte (`BeliefDescriptor::dogmatism: BeliefIntensity`) is DERIVED from it.
+// =====================================================================================================
+
+/// The PER-CAPITA SURPLUS band for cell `cell` — the self-damping signal F-M5-1 needs (a well-fed people
+/// pushes births LESS, and a saturated, well-provisioned civ relaxes its dogmatic grip a little). It is a
+/// COARSE qualitative band (NOT a coefficient — anti-omniscience) over the ratio of the cell's
+/// carrying-capacity / reproduction source (the GPP driver `prev.gpp[cell]` — D-020) to its standing
+/// population (the summed live `prev.lineage_population()[cell]` slots). RATIONAL only (no division by a
+/// possibly-zero population — a cross-multiplied band-edge compare; NF-1); total (NF-7): an out-of-range
+/// cell or a zero population ⇒ [`DriverBand::None`] (no surplus signal, the neutral default).
+fn per_capita_surplus_band(prev: &WorldState, cell: usize) -> DriverBand {
+    // The cell's reproduction source (GPP driver). A non-finite / negative GPP ⇒ no surplus (NF-1 guard:
+    // `NaN`/∞ fail the finite check below, never reaching a band).
+    let gpp = prev.gpp.get(cell).copied().unwrap_or(0.0);
+    if !gpp.is_finite() || gpp <= 0.0 {
+        return DriverBand::None;
+    }
+    // The standing population = the summed live lineage slots for this cell (a total read; each slot is a
+    // committed `prev` balance read via the public `lineage_population()` route — no off-book access).
+    let pop: f64 = prev.lineage_population().get(cell).map_or(0.0, |arena| {
+        arena.iter().map(ages_world::Stock::value).sum()
+    });
+    if !pop.is_finite() || pop <= 0.0 {
+        // No standing population ⇒ no per-capita surplus signal (a fresh / empty cell). Neutral.
+        return DriverBand::None;
+    }
+    // The per-capita surplus = gpp / pop, bucketed into the closed band via a CROSS-MULTIPLIED compare
+    // (no division — NF-1; `pop > 0` so the inequalities are sign-stable). Each edge is a provisional
+    // qualitative threshold (D-028): surplus ratio > 4 ⇒ High, > 2 ⇒ Moderate, > 1 ⇒ Low, else None.
+    if gpp > 4.0 * pop {
+        DriverBand::High
+    } else if gpp > 2.0 * pop {
+        DriverBand::Moderate
+    } else if gpp > pop {
+        DriverBand::Low
+    } else {
+        DriverBand::None
+    }
+}
+
+/// **Advance the dogmatism accumulator** one step (F-M5-7): a bounded, deterministic LEAKY ACCUMULATOR
+/// over `0..=DOGMATISM_ACCUMULATOR_MAX`. The net per-step change is `rise - fall`, RATE-BOUNDED to at most
+/// [`DOGMATISM_STEP_MAX`] in either direction (the `cap_worldview` bounded-blend discipline — dogmatism
+/// accumulates over many steps, never jumps), then saturated into the accumulator range.
+///
+/// # Rise drivers (sustained pressure)
+///
+/// - **Prolonged stability / isolation** — an insular cognition style (a Hive's enforced shared
+///   worldview) sustains a small dogmatic rise.
+/// - **Repeated threat** — an inherited myth/unease (the durable [`InheritanceDescriptor`] dread the
+///   successor carries) is a repeated existential threat that hardens dogma; it contributes the
+///   [`SUSTAINED_RISE_MIN`] sustained rise.
+/// - **Past success (SATURATING)** — a crystallized religion + a broad corpus is a past-success signal
+///   that hardens dogma; it contributes the [`SUSTAINED_RISE_MIN`] sustained rise. SATURATING: once the
+///   accumulator is already at the ceiling the rise is absorbed by the saturation (no unbounded growth).
+///
+/// # Fall drivers
+///
+/// - **Discrediting shock** — a fresh distinct-worldview emergence openly displaces the established
+///   dogma: a LARGER [`DISCREDIT_SHOCK_DROP`] fall (a shock CAN reduce dogmatism).
+/// - **Bounded complacency relief** — absent an acute shock, a SATURATED + well-provisioned civ (a high
+///   per-capita `surplus` with no live sustained pressure) relaxes its grip by at most
+///   [`COMPLACENCY_RELIEF_MAX`]. THE NON-ATTRACTOR INVARIANT: `COMPLACENCY_RELIEF_MAX < SUSTAINED_RISE_MIN`
+///   (asserted in a test), so under ANY sustained driver the net change is `>= rise - relief > 0` — the
+///   complacency relief CANNOT overpower a sustained rise, so the long-lived stable belief-flexible
+///   trajectory is NOT an attractor (dogmatism does not relax back to flexible under sustained pressure).
+///
+/// RATIONAL / closed-enum only (no transcendental — NF-1); bounded ≤ caps (NF-3); deterministic (a pure
+/// function of committed `prev`-derived inputs); total (NF-7).
+#[allow(clippy::too_many_arguments)] // each arg is a distinct committed driver proxy — bundling them into
+                                     // a struct would only obscure the closed-form rule.
+fn advance_dogmatism(
+    prev_acc: u8,
+    mind: MindType,
+    religion: u16,
+    cultural_distance: BeliefIntensity,
+    corpus: usize,
+    inheritance: &InheritanceDescriptor,
+    surplus: DriverBand,
+    discrediting_shock: bool,
+) -> u8 {
+    // --- RISE drivers (each a small bounded integer contribution; summed then rate-bounded). ---
+    // Prolonged stability / isolation: an insular collective cognition style sustains a small rise.
+    let stability_rise: u8 = match mind {
+        // A Hive enforces a shared worldview (the most insular) — a low sustained rise.
+        MindType::Hive => 1,
+        // A diffuse / solitary mind drifts less dogmatically; a pre-cognitive cell hardens nothing.
+        MindType::Diffuse | MindType::Solitary | MindType::None => 0,
     };
-    if religion != 0 {
-        raise_intensity(base)
+    // Repeated threat: an inherited myth/unease (the durable existential dread) is a SUSTAINED driver.
+    let threat_present =
+        myth_tag_rank(inheritance.mythologize).max(myth_tag_rank(inheritance.unease)) > 0;
+    let threat_rise: u8 = if threat_present {
+        SUSTAINED_RISE_MIN
+    } else {
+        0
+    };
+    // Past success (SATURATING): a crystallized religion + a broad corpus is a SUSTAINED driver. The
+    // saturation is structural — the final accumulator is clamped to DOGMATISM_ACCUMULATOR_MAX, so a
+    // past-success rise never pushes past the ceiling no matter how many steps it fires.
+    let past_success = religion != 0 && corpus >= RELIGION_KNOWLEDGE_THRESHOLD;
+    let success_rise: u8 = if past_success { SUSTAINED_RISE_MIN } else { 0 };
+    let rise = stability_rise
+        .saturating_add(threat_rise)
+        .saturating_add(success_rise);
+
+    // A sustained driver is present whenever a threat or past-success rise fires (the drivers
+    // COMPLACENCY_RELIEF_MAX must not overpower — used to gate the relief below).
+    let sustained_pressure = threat_present || past_success;
+
+    // --- FALL drivers. ---
+    let fall: u8 = if discrediting_shock {
+        // A discrediting shock is an ACUTE fall (larger than the complacency relief).
+        DISCREDIT_SHOCK_DROP
+    } else if !sustained_pressure
+        && matches!(
+            cultural_distance,
+            BeliefIntensity::None | BeliefIntensity::Low
+        )
+        && matches!(surplus, DriverBand::Moderate | DriverBand::High)
+    {
+        // BOUNDED complacency relief: absent an acute shock AND absent any sustained driver, a
+        // well-provisioned (high per-capita surplus), culturally-central civ relaxes its grip by at most
+        // COMPLACENCY_RELIEF_MAX. The `!sustained_pressure` gate makes the non-attractor invariant
+        // explicit at the call site (relief only fires when nothing sustains a rise); the strict
+        // `COMPLACENCY_RELIEF_MAX < SUSTAINED_RISE_MIN` ordering is the deeper structural guarantee.
+        COMPLACENCY_RELIEF_MAX
+    } else {
+        0
+    };
+
+    // --- Net change, RATE-BOUNDED to ±DOGMATISM_STEP_MAX (never a jump), then saturated into range. ---
+    if rise >= fall {
+        let step = (rise - fall).min(DOGMATISM_STEP_MAX);
+        prev_acc.saturating_add(step).min(DOGMATISM_ACCUMULATOR_MAX)
+    } else {
+        let step = (fall - rise).min(DOGMATISM_STEP_MAX);
+        prev_acc.saturating_sub(step)
+    }
+}
+
+/// Derive the dogmatism LEVEL band (`BeliefDescriptor::dogmatism`) from the accumulator. A coarse closed
+/// [`BeliefIntensity`] bucket over `0..=DOGMATISM_ACCUMULATOR_MAX` (NOT a coefficient — anti-omniscience).
+/// The thresholds quarter the accumulator range. Total (NF-7); monotone non-decreasing in the accumulator.
+fn dogmatism_level(acc: u8) -> BeliefIntensity {
+    // Quarter the bounded accumulator range into the four closed bands. Integer arithmetic only (NF-1).
+    let q = DOGMATISM_ACCUMULATOR_MAX / 4;
+    if acc == 0 {
+        BeliefIntensity::None
+    } else if acc <= q {
+        BeliefIntensity::Low
+    } else if acc <= 2 * q {
+        BeliefIntensity::Moderate
+    } else {
+        BeliefIntensity::High
+    }
+}
+
+/// The bounded NON-LAMARCKIAN birth-inflow DISPOSITION band (F-M5-1) written into the
+/// [`WorldState::belief_disposition`] DRIVER SoA. A coarse [`DriverBand`] (NOT a coefficient) within the
+/// stated band: a PRONATAL civ (a crystallized religion + LOW cultural distance — culturally central,
+/// reproduction-affirming) tends toward a higher driver; an ASCETIC civ (HIGH cultural distance / HIGH
+/// dogmatism — withdrawn) toward [`DriverBand::None`]. SELF-DAMPING on the per-capita `surplus`: a
+/// well-fed people's pronatal creed nudges births LESS, so a high surplus damps the disposition one band
+/// (F-M5-1). This is a DRIVER write Life CONSUMES within the band — NEVER a heritable-trait write, NEVER a
+/// conserved move (the realized SEED→LIVE birth stays Life's, single-writer — L45/L57). RATIONAL /
+/// closed-enum only (NF-1); bounded (NF-3); total (NF-7). Genesis-neutral: a secular, culturally-central,
+/// non-dogmatic civ ⇒ [`DriverBand::None`] (byte-identical to the genesis default).
+fn disposition_band(
+    dogmatism: BeliefIntensity,
+    cultural_distance: BeliefIntensity,
+    religion: u16,
+    surplus: DriverBand,
+) -> DriverBand {
+    // An ASCETIC pull (HIGH cultural distance OR HIGH dogmatism — withdrawal from worldly reproduction)
+    // suppresses the disposition to the neutral floor: an ascetic creed proposes no pronatal inflow.
+    let ascetic = matches!(cultural_distance, BeliefIntensity::High)
+        || matches!(dogmatism, BeliefIntensity::High);
+    if ascetic {
+        return DriverBand::None;
+    }
+    // A PRONATAL base: a crystallized religion + a culturally-central (None/Low cultural-distance)
+    // worldview affirms reproduction. The base band rises with how central / crystallized the creed is.
+    let base = if religion != 0 {
+        match cultural_distance {
+            // A crystallized, culturally-central creed is the most pronatal.
+            BeliefIntensity::None => DriverBand::Moderate,
+            BeliefIntensity::Low => DriverBand::Low,
+            // Moderate cultural distance with a religion is only weakly pronatal; High was caught above.
+            BeliefIntensity::Moderate | BeliefIntensity::High => DriverBand::None,
+        }
+    } else {
+        // A secular civ proposes no positive disposition (a neutral driver).
+        DriverBand::None
+    };
+    // SELF-DAMPING (F-M5-1): a well-provisioned people (a high per-capita surplus) pushes births LESS, so
+    // a Moderate/High surplus damps the pronatal band one notch toward neutral. A low / no surplus leaves
+    // the base band intact (the creed's full nudge).
+    if matches!(surplus, DriverBand::Moderate | DriverBand::High) {
+        lower_driver_band(base)
     } else {
         base
+    }
+}
+
+/// Lower a [`DriverBand`] one notch, saturating at `None` (the self-damping step). Closed-enum, total.
+fn lower_driver_band(b: DriverBand) -> DriverBand {
+    match b {
+        DriverBand::High => DriverBand::Moderate,
+        DriverBand::Moderate => DriverBand::Low,
+        DriverBand::Low | DriverBand::None => DriverBand::None,
     }
 }
 
@@ -552,15 +827,6 @@ fn cultural_distance_band(worldview: &[u8; BELIEF_DESCRIPTOR_WIDTH]) -> BeliefIn
         BeliefIntensity::Moderate
     } else {
         BeliefIntensity::High
-    }
-}
-
-/// Raise a [`BeliefIntensity`] band one notch, saturating at `High`. Closed-enum, total.
-fn raise_intensity(b: BeliefIntensity) -> BeliefIntensity {
-    match b {
-        BeliefIntensity::None => BeliefIntensity::Low,
-        BeliefIntensity::Low => BeliefIntensity::Moderate,
-        BeliefIntensity::Moderate | BeliefIntensity::High => BeliefIntensity::High,
     }
 }
 
@@ -1240,6 +1506,380 @@ mod tests {
             );
             assert_eq!(desc.religion, 0);
         }
+    }
+
+    // =================================================================================================
+    // DYNAMIC dogmatism (F-M5-7): the leaky accumulator + its derived level + the NON-ATTRACTOR property.
+    // =================================================================================================
+
+    /// A strong inherited-myth descriptor (the durable existential-threat carrier — a SUSTAINED rise
+    /// driver for the dogmatism accumulator).
+    fn threat_inheritance() -> InheritanceDescriptor {
+        InheritanceDescriptor {
+            partition: [0; ages_world::MYTH_INHERITANCE_WIDTH],
+            mythologize: MythTag::High,
+            corrupt: MythTag::None,
+            unease: MythTag::High,
+        }
+    }
+
+    #[test]
+    fn dogmatism_non_attractor_invariant_holds() {
+        // THE NON-ATTRACTOR INVARIANT (F-M5-7): the bounded complacency relief is STRICTLY LESS than the
+        // minimum sustained rise, so it can never overpower a sustained-threat / past-success rise. This
+        // is the structural guarantee that the long-lived stable belief-flexible trajectory is NOT an
+        // attractor. A regression that weakened the invariant (relief >= rise) would silently let
+        // dogmatism relax back to flexible under sustained pressure — this pins it.
+        const {
+            assert!(
+                COMPLACENCY_RELIEF_MAX < SUSTAINED_RISE_MIN,
+                "complacency relief must be < the sustained rise minimum — the non-attractor invariant"
+            );
+        }
+    }
+
+    #[test]
+    fn sustained_threat_is_not_overpowered_by_complacency_relief() {
+        // The CHECKABLE non-attractor PROPERTY: under a SUSTAINED driver (a repeated inherited threat),
+        // the accumulator rises monotonically toward the ceiling even when EVERY complacency-relief
+        // pre-condition (culturally central + a high per-capita surplus) is simultaneously present — the
+        // bounded relief cannot pull it back. Dogmatism does NOT relax to flexible under sustained
+        // pressure. We drive the accumulator from genesis (0) and assert each step is non-decreasing and
+        // eventually saturates at the ceiling.
+        let inheritance = threat_inheritance(); // a sustained repeated-threat rise driver
+        let mut acc = 0u8;
+        let mut climbed = false;
+        for _ in 0..(DOGMATISM_ACCUMULATOR_MAX as usize + 4) {
+            let next = advance_dogmatism(
+                acc,
+                MindType::Solitary, // no extra stability rise — isolate the threat driver
+                0,                  // secular: no past-success rise either, ONLY the threat
+                BeliefIntensity::None, // culturally central — a relief pre-condition...
+                0,                  // no corpus
+                &inheritance,
+                DriverBand::High, // ...and a high per-capita surplus — the OTHER relief pre-condition
+                false,            // no discrediting shock
+            );
+            // Non-attractor: with a sustained driver present, the accumulator NEVER falls (relief is
+            // gated off by `sustained_pressure`, and even if it fired it could not overpower the rise).
+            assert!(
+                next >= acc,
+                "a sustained threat must not let the accumulator fall (got {next} < {acc})"
+            );
+            if next > acc {
+                climbed = true;
+            }
+            acc = next;
+        }
+        assert!(
+            climbed,
+            "the sustained threat must drive the accumulator UP from genesis"
+        );
+        assert_eq!(
+            acc, DOGMATISM_ACCUMULATOR_MAX,
+            "under sustained pressure the accumulator saturates at the ceiling (a stable flexible \
+             trajectory is NOT an attractor)"
+        );
+        // The DERIVED level at the ceiling is the most dogmatic band (it did not relax to flexible).
+        assert_eq!(
+            dogmatism_level(acc),
+            BeliefIntensity::High,
+            "a saturated accumulator derives the High dogmatism band"
+        );
+    }
+
+    #[test]
+    fn discrediting_shock_can_reduce_dogmatism_but_complacency_alone_is_bounded() {
+        // A discrediting shock (an ACUTE fall) CAN reduce dogmatism (it is what relaxes a hardened creed).
+        let high = DOGMATISM_ACCUMULATOR_MAX;
+        let after_shock = advance_dogmatism(
+            high,
+            MindType::Solitary,
+            0,
+            BeliefIntensity::Moderate,
+            0,
+            &InheritanceDescriptor::EMPTY, // no sustained driver
+            DriverBand::None,
+            true, // a discrediting shock
+        );
+        assert!(
+            after_shock < high,
+            "a discrediting shock reduces dogmatism (got {after_shock} !< {high})"
+        );
+        // Absent any sustained driver, a well-provisioned culturally-central civ relaxes by the BOUNDED
+        // complacency relief — at most COMPLACENCY_RELIEF_MAX per step (a small, slow leak).
+        let after_relief = advance_dogmatism(
+            high,
+            MindType::Solitary,
+            0,
+            BeliefIntensity::None,
+            0,
+            &InheritanceDescriptor::EMPTY,
+            DriverBand::High, // well-provisioned + culturally central ⇒ complacency relief fires
+            false,
+        );
+        assert_eq!(
+            high - after_relief,
+            COMPLACENCY_RELIEF_MAX,
+            "complacency relief falls by exactly the bounded amount"
+        );
+    }
+
+    #[test]
+    fn advance_dogmatism_is_rate_bounded_and_in_range() {
+        // Every per-step change is rate-bounded to ±DOGMATISM_STEP_MAX and the result stays in range
+        // [0, DOGMATISM_ACCUMULATOR_MAX] (NF-3) for every accumulator value × every driver combination.
+        for prev in 0..=DOGMATISM_ACCUMULATOR_MAX {
+            for &mind in &[
+                MindType::None,
+                MindType::Solitary,
+                MindType::Hive,
+                MindType::Diffuse,
+            ] {
+                for &rel in &[0u16, RELIGION_ID_ORGANIZED] {
+                    for &shock in &[false, true] {
+                        for &inh in &[InheritanceDescriptor::EMPTY, threat_inheritance()] {
+                            let next = advance_dogmatism(
+                                prev,
+                                mind,
+                                rel,
+                                BeliefIntensity::Low,
+                                4,
+                                &inh,
+                                DriverBand::High,
+                                shock,
+                            );
+                            assert!(
+                                next <= DOGMATISM_ACCUMULATOR_MAX,
+                                "accumulator within the cap (NF-3)"
+                            );
+                            assert!(
+                                prev.abs_diff(next) <= DOGMATISM_STEP_MAX,
+                                "per-step change {} > rate bound {DOGMATISM_STEP_MAX}",
+                                prev.abs_diff(next)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn advance_dogmatism_is_deterministic() {
+        // Determinism (NF-1): identical inputs ⇒ an identical accumulator (a pure function of committed
+        // proxies — no hidden state, no draw).
+        let inh = threat_inheritance();
+        let a = advance_dogmatism(
+            3,
+            MindType::Hive,
+            RELIGION_ID_ORGANIZED,
+            BeliefIntensity::Moderate,
+            2,
+            &inh,
+            DriverBand::Low,
+            false,
+        );
+        let b = advance_dogmatism(
+            3,
+            MindType::Hive,
+            RELIGION_ID_ORGANIZED,
+            BeliefIntensity::Moderate,
+            2,
+            &inh,
+            DriverBand::Low,
+            false,
+        );
+        assert_eq!(a, b, "advance_dogmatism is a pure deterministic function");
+    }
+
+    #[test]
+    fn dogmatism_level_is_monotone_and_genesis_neutral() {
+        // The derived LEVEL is monotone non-decreasing in the accumulator, and a genesis (0) accumulator
+        // derives the neutral None band (genesis-neutral).
+        assert_eq!(
+            dogmatism_level(0),
+            BeliefIntensity::None,
+            "a genesis (0) accumulator is neutral"
+        );
+        let mut last = dogmatism_level(0);
+        for acc in 0..=DOGMATISM_ACCUMULATOR_MAX {
+            let lvl = dogmatism_level(acc);
+            assert!(
+                intensity_weight(lvl) >= intensity_weight(last),
+                "dogmatism level is monotone non-decreasing in the accumulator"
+            );
+            last = lvl;
+        }
+    }
+
+    // =================================================================================================
+    // The disposition-driver WRITE (F-M5-1): bounded within the band, NON-Lamarckian, self-damping on
+    // per-capita surplus, genesis-neutral — written into the `belief_disposition` DRIVER SoA.
+    // =================================================================================================
+
+    #[test]
+    fn disposition_band_is_genesis_neutral_for_a_secular_central_civ() {
+        // A secular, culturally-central, non-dogmatic civ writes the neutral DriverBand::None — byte-
+        // identical to the genesis default (genesis-neutral: no disposition with no creed).
+        let band = disposition_band(
+            BeliefIntensity::None, // dogmatism
+            BeliefIntensity::None, // cultural distance
+            0,                     // secular
+            DriverBand::None,      // no surplus signal
+        );
+        assert_eq!(
+            band,
+            DriverBand::None,
+            "a secular, central, non-dogmatic civ has the genesis-neutral disposition"
+        );
+    }
+
+    #[test]
+    fn disposition_band_self_damps_on_per_capita_surplus() {
+        // SELF-DAMPING (F-M5-1): a well-provisioned people (a high per-capita surplus) pushes births
+        // LESS, so a Moderate/High surplus damps the pronatal band one notch toward neutral relative to
+        // the same creed under a low / no surplus. (A pronatal civ = a crystallized religion + a
+        // culturally-central worldview.)
+        let low_surplus = disposition_band(
+            BeliefIntensity::Low,
+            BeliefIntensity::None,
+            RELIGION_ID_ORGANIZED,
+            DriverBand::Low, // a low surplus leaves the base band intact
+        );
+        let high_surplus = disposition_band(
+            BeliefIntensity::Low,
+            BeliefIntensity::None,
+            RELIGION_ID_ORGANIZED,
+            DriverBand::High, // a high surplus damps one notch
+        );
+        assert_eq!(
+            low_surplus,
+            DriverBand::Moderate,
+            "an undamped pronatal creed proposes the Moderate band"
+        );
+        assert_eq!(
+            high_surplus,
+            DriverBand::Low,
+            "a high per-capita surplus self-damps the pronatal band one notch"
+        );
+    }
+
+    #[test]
+    fn disposition_band_ascetic_creed_is_neutral() {
+        // An ASCETIC pull (HIGH cultural distance OR HIGH dogmatism — withdrawal from worldly
+        // reproduction) suppresses the disposition to the neutral floor, even with a religion present.
+        let ascetic_cd = disposition_band(
+            BeliefIntensity::Low,
+            BeliefIntensity::High, // high cultural distance ⇒ ascetic
+            RELIGION_ID_ORGANIZED,
+            DriverBand::None,
+        );
+        let ascetic_dg = disposition_band(
+            BeliefIntensity::High, // high dogmatism ⇒ ascetic
+            BeliefIntensity::Low,
+            RELIGION_ID_ORGANIZED,
+            DriverBand::None,
+        );
+        assert_eq!(
+            ascetic_cd,
+            DriverBand::None,
+            "high cultural distance ⇒ no pronatal nudge"
+        );
+        assert_eq!(
+            ascetic_dg,
+            DriverBand::None,
+            "high dogmatism ⇒ no pronatal nudge"
+        );
+    }
+
+    #[test]
+    fn advance_writes_the_disposition_driver_genesis_neutral_and_bounded() {
+        // The WRITE half: a Belief step writes the per-(cell, civ) `belief_disposition` DRIVER SoA. The
+        // genesis SoA is all-None; after a step every written band is a valid (bounded) DriverBand, and a
+        // secular pre-cognitive control world stays genesis-neutral (all None).
+        let ws = seed_world(3, 2, MindType::Hive, 4);
+        assert!(
+            ws.belief_disposition.iter().all(|&b| b == DriverBand::None),
+            "genesis belief_disposition SoA is all-None"
+        );
+        assert!(
+            ws.dogmatism_accumulator.iter().all(|&a| a == 0),
+            "genesis dogmatism_accumulator SoA is all-zero"
+        );
+        let next = advance_once(&ws, 0xD15B_0009, 1);
+        // The disposition SoA is written and every band is a valid bounded DriverBand (closed enum).
+        assert_eq!(
+            next.belief_disposition.len(),
+            ws.belief_disposition.len(),
+            "the disposition SoA keeps its per-(cell, civ) length"
+        );
+        for &b in &next.belief_disposition {
+            assert!(
+                matches!(
+                    b,
+                    DriverBand::None | DriverBand::Low | DriverBand::Moderate | DriverBand::High
+                ),
+                "every disposition band is a valid bounded DriverBand"
+            );
+        }
+        // The accumulator stays within range (NF-3) after a real step.
+        for &a in &next.dogmatism_accumulator {
+            assert!(
+                a <= DOGMATISM_ACCUMULATOR_MAX,
+                "accumulator within cap after a step"
+            );
+        }
+
+        // A secular, pre-cognitive world (no mind, no corpus) writes NO disposition (genesis-neutral).
+        let secular = seed_world(2, 2, MindType::None, 0);
+        let stepped = advance_once(&secular, 0xD15B_000A, 1);
+        assert!(
+            stepped
+                .belief_disposition
+                .iter()
+                .all(|&b| b == DriverBand::None),
+            "a secular pre-cognitive world stays at the genesis-neutral disposition"
+        );
+    }
+
+    #[test]
+    fn dogmatism_accumulator_is_byte_identical_on_repeat() {
+        // Determinism over the full advance: same seed ⇒ a byte-identical dogmatism accumulator SoA.
+        let mut ws = seed_world(3, 2, MindType::Hive, 4);
+        seed_inheritance(&mut ws, MythTag::High, MythTag::High);
+        // Drive several steps so the accumulator climbs off genesis (gives the test teeth).
+        let mut a = ws.clone();
+        let mut b = ws.clone();
+        for t in 0..8u64 {
+            a = advance_once(&a, 0xACC0_0009, t + 1);
+            b = advance_once(&b, 0xACC0_0009, t + 1);
+        }
+        assert_eq!(
+            a.dogmatism_accumulator, b.dogmatism_accumulator,
+            "the dogmatism accumulator SoA is byte-identical on repeat (determinism, NF-1)"
+        );
+        assert!(
+            a.dogmatism_accumulator.iter().any(|&x| x > 0),
+            "the sustained inherited threat drove the accumulator off genesis"
+        );
+    }
+
+    #[test]
+    fn per_capita_surplus_band_is_total_and_neutral_on_degenerate_cells() {
+        // Totality (NF-7): an out-of-range cell, a zero-GPP cell, and a zero-population cell all return
+        // the neutral DriverBand::None (no surplus signal) — never a panic, never a divide-by-zero.
+        let ws = seed_world(2, 2, MindType::Hive, 1); // genesis gpp / population are 0
+        assert_eq!(
+            per_capita_surplus_band(&ws, 999),
+            DriverBand::None,
+            "an out-of-range cell yields the neutral band"
+        );
+        assert_eq!(
+            per_capita_surplus_band(&ws, 0),
+            DriverBand::None,
+            "a zero-gpp / zero-population cell yields the neutral band"
+        );
     }
 
     #[test]
