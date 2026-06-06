@@ -252,6 +252,20 @@ fn assert_invariant_closes(
     );
 }
 
+/// The total per-cell absolute movement of one invariant's arms across a `before -> after` transition:
+/// `Σ_c |after_c − before_c|`. Accumulated across a run, a strictly-positive sum is the NON-VACUITY
+/// MOVEMENT WITNESS — it proves the named arm genuinely MOVED (so a closure-to-ε_tol assertion is not
+/// silently passing green on a future inert-engine regression where the arm never changes). Mirrors the
+/// `assert_ne!(final, genesis)` teeth in (d) and the death-sink growth witness in (a).
+fn arm_abs_movement(before: &WorldState, after: &WorldState, inv: Invariant) -> f64 {
+    let b = arm_values(before, inv);
+    let a = arm_values(after, inv);
+    b.iter()
+        .zip(a.iter())
+        .map(|(x, y)| (y - x).abs())
+        .sum::<f64>()
+}
+
 /// The cumulative deaths held in the terminal DEATH sink (slot `K - 1`) summed over all cells — both
 /// endogenous and social deaths land here (the ONE sink, AC-P3-01). A growth witness for (a).
 fn death_sink_total(ws: &WorldState) -> f64 {
@@ -421,6 +435,7 @@ fn cross_civ_trade_flux_closes_phosphorus() {
         "the exporter home cell must hold Phosphorus surplus (else trade is vacuous)"
     );
 
+    let mut phosphorus_movement = 0.0_f64;
     for t in 0..RUN_STEPS {
         let before = ws.clone();
         let (next, _evs) = step_with(&ws, &schedule(), &set, run_ctx(QUIESCENT_HAND_SEED, t + 1))
@@ -429,8 +444,20 @@ fn cross_civ_trade_flux_closes_phosphorus() {
         // `transfer_arm` (both legs from one amount binding), so the Phosphorus global sum CLOSES to
         // ε_tol every committed transition (§C/L51).
         assert_invariant_closes(&before, &next, Invariant::Phosphorus, before.n_cells);
+        // MOVEMENT WITNESS (non-vacuity teeth): accumulate the per-cell absolute Phosphorus movement, so
+        // the closure check above cannot pass green if the trade went inert.
+        phosphorus_movement += arm_abs_movement(&before, &next, Invariant::Phosphorus);
         ws = next;
     }
+
+    // The Phosphorus arm genuinely MOVED a non-zero amount over the run (the cross-civ trade is live), so
+    // the per-transition closure is non-vacuous — it would catch a leak in a REAL flux, not certify an
+    // inert engine. A future regression that made the trade inert would drop this to ~0 and fail here.
+    assert!(
+        phosphorus_movement > 1e-9,
+        "the cross-civ trade must genuinely MOVE Phosphorus over the run (closure non-vacuity) — total \
+         per-cell absolute movement {phosphorus_movement} must exceed the threshold"
+    );
 }
 
 // =====================================================================================================
