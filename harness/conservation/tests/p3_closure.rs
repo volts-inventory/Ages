@@ -480,6 +480,7 @@ fn technology_back_action_closes_its_resource_arms() {
         "the world must support Technology back-action (foundations present)"
     );
 
+    let mut total_resource_movement = 0.0_f64;
     for t in 0..RUN_STEPS {
         let before = ws.clone();
         let (next, _evs) = step_with(&ws, &schedule(), &set, run_ctx(QUIESCENT_HAND_SEED, t + 1))
@@ -495,9 +496,19 @@ fn technology_back_action_closes_its_resource_arms() {
             Invariant::Phosphorus,
         ] {
             assert_invariant_closes(&before, &next, inv, before.n_cells);
+            total_resource_movement += arm_abs_movement(&before, &next, inv);
         }
         ws = next;
     }
+    // NON-VACUITY (the teeth — F-RR-1): the resource arms must ACTUALLY MOVE across the run, else the
+    // closure checks above pass trivially (0 ≤ tol) and a future regression that made the back-action
+    // (or the whole resource layer) inert would still go GREEN. A strictly-positive accumulated
+    // `Σ_t Σ_inv Σ_cell |after − before|` proves the conserved resource arms are live under the full set.
+    assert!(
+        total_resource_movement > 1e-9,
+        "the resource arms (Carbon/Redox/Volatile/Phosphorus) must move a non-zero amount across the \
+         run — a fully-inert resource layer would pass closure vacuously (got {total_resource_movement})"
+    );
 }
 
 // =====================================================================================================
