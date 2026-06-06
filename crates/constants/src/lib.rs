@@ -132,6 +132,36 @@ pub struct GrowthCaps {
     /// is a function of (AC-P3-04 `k_floor(N_foundations)`). PROVISIONAL, P5-CALIBRATED (OQ-3
     /// deferred): read SYMBOLICALLY in M5; the calibrated value is frozen at P5 (M5-PLAN §0/§4).
     pub n_foundations: u32,
+
+    // --- P3-DEEPEN (M5-DEEPEN Wave 0) social-layer caps (M5-DEEPEN-PLAN §3, DECISIONS D-044/D-045).
+    //     Type-level bounds for the deepened P3 substrate (per-(cell, civ) influence-intensity field,
+    //     the collapse-scalar ranked-pressure vector width, and the dogmatism + per-civ-pair standing
+    //     leaky-accumulator ceilings). They APPEND to `GrowthCaps` AFTER `n_foundations` (existing
+    //     fields are NOT reordered — the canonical serialization is FROZEN field-order; this append is
+    //     the constants-content schema bump 3 → 4). PROVISIONAL values (D-006): small, defensible
+    //     pre-calibration bounds, frozen at P5. NF-6: the reproduce (constants) axis moves only; the
+    //     draw-schema and feed-schema versions are untouched (WorldState-internal arena caps). ---
+    /// `INFLUENCE_LEVEL_MAX` — the inclusive ceiling on the per-(cell, civ) NON-conserved influence
+    /// intensity level (F-M5-3, D-044). The influence FIELD is a bounded `u8` intensity in
+    /// `0..=INFLUENCE_LEVEL_MAX`, area-normalized and total-preserving under the Civ engine's gradient
+    /// redistribution — NOT a conserved reservoir / `Stock`, NOT a registered `Invariant` (D-044).
+    /// PROVISIONAL (D-006): a small coarse-band ceiling, frozen at P5.
+    pub influence_level_max: u32,
+    /// `N_PRESSURES` — the fixed width of the per-civ collapse-scalar **ranked dominant-pressure
+    /// vector** (`[PressureKind; N_PRESSURES]`, an ordered array — F-M5-5). Bounds the collapse
+    /// descriptor's pressure ranking at the type level (NF-3, an array bound never a counter).
+    /// PROVISIONAL (D-006): a small fixed width covering the enumerated collapse-pressure kinds.
+    pub n_pressures: u32,
+    /// `STANDING_RELATIONS_MAX` — the inclusive ceiling on the per-civ-PAIR standing-relations
+    /// leaky-accumulator level (F-M5-7). The standing-relations matrix is a fixed-capacity
+    /// `CIV_CEILING * CIV_CEILING` bounded `u8` accumulator (genesis-NEUTRAL); a step-size-independent
+    /// leaky accumulator the Civ engine advances (§C accumulator discipline). PROVISIONAL (D-006).
+    pub standing_relations_max: u32,
+    /// `DOGMATISM_ACCUMULATOR_MAX` — the inclusive ceiling on the belief-descriptor's NON-conserved
+    /// dogmatism **leaky-accumulator** scalar (F-M5-7). The dogmatism dynamic state pairs a coarse
+    /// band (the existing `BeliefDescriptor::dogmatism` enum) with this bounded `u8` accumulator the
+    /// Belief engine advances as a step-size-independent leaky accumulator. PROVISIONAL (D-006).
+    pub dogmatism_accumulator_max: u32,
 }
 
 /// THE single versioned constants table (DECISIONS D-007). All run-determining numeric
@@ -198,7 +228,16 @@ impl ConstantsTable {
     /// bytes (6 × u32 = 238 → 262) and moving the `constants_content_fp`. Same split-gate reasoning:
     /// the constants (reproduce) axis moves; the draw-schema and feed-schema versions are untouched
     /// (the draw/feed schema is NOT changed by a WorldState-internal arena cap append — NF-6 / §I).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 3;
+    ///
+    /// Bumped 3 → 4 at M5-DEEPEN Wave 0 (DECISIONS D-044/D-045, P3D-SCHEMA): the four P3-deepening
+    /// social-layer caps (`influence_level_max`, `n_pressures`, `standing_relations_max`,
+    /// `dogmatism_accumulator_max`) were APPENDED to `GrowthCaps`, extending `canonical_bytes` by
+    /// 16 bytes (4 × u32 = 262 → 278) and moving the `constants_content_fp`. Same split-gate
+    /// reasoning: the constants (reproduce) axis moves; the draw-schema and feed-schema versions are
+    /// untouched (a WorldState-internal arena cap append does not change the draw/feed schema —
+    /// NF-6 / §I). NO new `Invariant` / conserved arm is added (D-044): the influence field is a
+    /// NON-conserved transported field, so `conserved_arm_magnitudes()` stays byte-identical.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 4;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -260,6 +299,13 @@ impl ConstantsTable {
                 myth_inheritance_width: 16,
                 k_floor: 2,
                 n_foundations: 8,
+                // P3-DEEPEN social-layer caps (M5-DEEPEN, D-044/D-045). PROVISIONAL (D-006) small
+                // bounds: influence is a coarse `0..=8` intensity band; the collapse-pressure vector
+                // ranks 4 kinds; the standing + dogmatism leaky accumulators saturate at 16.
+                influence_level_max: 8,
+                n_pressures: 4,
+                standing_relations_max: 16,
+                dogmatism_accumulator_max: 16,
             },
         }
     }
@@ -328,6 +374,13 @@ impl ConstantsTable {
         out.extend_from_slice(&self.caps.myth_inheritance_width.to_be_bytes());
         out.extend_from_slice(&self.caps.k_floor.to_be_bytes());
         out.extend_from_slice(&self.caps.n_foundations.to_be_bytes());
+        // P3-DEEPEN social-layer caps (M5-DEEPEN, D-044/D-045) — APPENDED after `n_foundations`,
+        // big-endian, in this fixed field order. Existing fields above are NOT reordered (the
+        // serialization is FROZEN); this append is the constants-content schema bump (3 → 4).
+        out.extend_from_slice(&self.caps.influence_level_max.to_be_bytes());
+        out.extend_from_slice(&self.caps.n_pressures.to_be_bytes());
+        out.extend_from_slice(&self.caps.standing_relations_max.to_be_bytes());
+        out.extend_from_slice(&self.caps.dogmatism_accumulator_max.to_be_bytes());
 
         out
     }
@@ -476,9 +529,32 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v3_at_m5() {
-        // The constants-content schema is at v3 after the M5/P3 social-layer cap append (D-039).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 3);
+    fn fingerprint_changes_when_a_p3_deepen_cap_changes() {
+        // M5-DEEPEN Wave 0 (D-044/D-045): each appended P3-deepening cap (influence ceiling, the
+        // collapse-pressure vector width, and the standing + dogmatism leaky-accumulator ceilings)
+        // perturbs the fingerprint independently, proving it is serialized as its own field in the
+        // canonical bytes (the reproduce axis moves — NF-6 / §I; no new Invariant / arm — D-044).
+        let base = ConstantsTable::provisional();
+        for mutate in [
+            |c: &mut ConstantsTable| c.caps.influence_level_max += 1,
+            |c: &mut ConstantsTable| c.caps.n_pressures += 1,
+            |c: &mut ConstantsTable| c.caps.standing_relations_max += 1,
+            |c: &mut ConstantsTable| c.caps.dogmatism_accumulator_max += 1,
+        ] {
+            let mut changed = base;
+            mutate(&mut changed);
+            assert_ne!(
+                base.constants_content_fingerprint(),
+                changed.constants_content_fingerprint()
+            );
+        }
+    }
+
+    #[test]
+    fn schema_version_is_v4_at_m5_deepen() {
+        // The constants-content schema is at v4 after the M5-DEEPEN Wave-0 P3-deepening cap append
+        // (D-044/D-045): the four new caps were APPENDED after `n_foundations`.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 4);
     }
 
     #[test]
@@ -548,16 +624,18 @@ mod tests {
         //   N_EPOCHS * u32 (n_sub)                                      = 20
         //   N_GATE_BANDS * u64 (hysteresis_widths)                     = 32
         //   2 * u32 (partition_count, n_cells_default)                 =  8
-        //   17 * u32 (caps: 7 original + 4 science + 6 P3 social caps) = 68
+        //   21 * u32 (caps: 7 orig + 4 science + 6 P3 + 4 P3-deepen)   = 84
         //
         // Total was 222 bytes at constants schema v1 (LEARNINGS §G). The M4/P2 append of the four
         // science-search caps (max_channels, arity_cap, candidates_per_step, graph_depth_cap =
         // 4 × u32 = 16 bytes) made it 238 bytes at schema v2 (DECISIONS D-031). The M5/P3 append of
         // the SIX social-layer caps (belief_descriptor_width, civ_ceiling, tech_capability_basis,
-        // myth_inheritance_width, k_floor, n_foundations = 6 × u32 = 24 bytes) makes it 262 bytes at
-        // schema v3 (DECISIONS D-039). This length-assert and the round-trip decoder move TOGETHER
-        // with the serialization and the schema-version bump in ONE coherent edit (the atomic
-        // byte-layout change).
+        // myth_inheritance_width, k_floor, n_foundations = 6 × u32 = 24 bytes) made it 262 bytes at
+        // schema v3 (DECISIONS D-039). The M5-DEEPEN Wave-0 append of the FOUR P3-deepening caps
+        // (influence_level_max, n_pressures, standing_relations_max, dogmatism_accumulator_max =
+        // 4 × u32 = 16 bytes) makes it 278 bytes at schema v4 (DECISIONS D-044/D-045). This
+        // length-assert and the round-trip decoder move TOGETHER with the serialization and the
+        // schema-version bump in ONE coherent edit (the atomic byte-layout change).
         let expected = 6
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -566,10 +644,10 @@ mod tests {
             + N_EPOCHS * 4
             + N_GATE_BANDS * 8
             + 8
-            + 17 * 4;
+            + 21 * 4;
         assert_eq!(
-            expected, 262,
-            "constants schema v3 canonical length (M5/P3, D-039)"
+            expected, 278,
+            "constants schema v4 canonical length (M5-DEEPEN, D-044/D-045)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -681,6 +759,12 @@ mod tests {
             myth_inheritance_width: take_u32(bytes, &mut at),
             k_floor: take_u32(bytes, &mut at),
             n_foundations: take_u32(bytes, &mut at),
+            // P3-DEEPEN social-layer caps (M5-DEEPEN, D-044/D-045) — mirror the canonical_bytes
+            // append order (after `n_foundations`).
+            influence_level_max: take_u32(bytes, &mut at),
+            n_pressures: take_u32(bytes, &mut at),
+            standing_relations_max: take_u32(bytes, &mut at),
+            dogmatism_accumulator_max: take_u32(bytes, &mut at),
         };
 
         assert_eq!(
