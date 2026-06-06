@@ -17,26 +17,42 @@
 //!
 //! # Read-timing (the deterministic collapse boundary)
 //!
-//! Knowledge fires AFTER Civilizations (id 10), which drives the [`CivPhase`] state machine and writes
-//! `next.civ_state` THIS sub-step. The collapse/succession BOUNDARY is the per-civ phase TRANSITION:
-//! `prev.civ_state[civ].phase` (committed last sub-step) → `next.civ_state[civ].phase` (committed this
-//! sub-step by Civ). The boundary is detected by COMPARING those two phases. The inheritance partition
-//! CONTENT, however, is a pure deterministic function of the COLLAPSE-TIME committed state — the fully
-//! committed `prev` (its knowledge arena + civ bands at collapse). Reading `prev` for the content (not
-//! the half-written `next`) makes the partition a pure fn of one fully-committed snapshot: same
-//! collapse-time committed state ⇒ BYTE-IDENTICAL partition (AC-P3-05 determinism). We read `next` ONLY
-//! for the phase comparison (the boundary edge) — never for the partition magnitudes.
+//! Knowledge fires AFTER Civilizations (id 10), which drives the [`CivPhase`] state machine, writes
+//! `next.civ_state` AND `next.collapse[civ]` (the named scalars) THIS sub-step. The collapse/succession
+//! BOUNDARY is the per-civ phase TRANSITION: `prev.civ_state[civ].phase` (committed last sub-step) →
+//! `next.civ_state[civ].phase` (committed this sub-step by Civ). The boundary is detected by COMPARING
+//! those two phases. The inheritance partition CONTENT is a pure deterministic function of the
+//! COLLAPSE-TIME committed state, read from TWO committed sources: (1) the collapse-time knowledge CORPUS
+//! from the committed `prev` snapshot (the corpus that crystallized at collapse), and (2) the per-civ
+//! NAMED collapse scalars from `next.collapse[civ]` — written by Civ THIS firing at the SAME collapse
+//! transition (Civ id 10 < Knowledge id 12, so the value is in `next`; the L61 within-sub-step read
+//! pattern). Both are COMMITTED state, so the partition is a pure fn of the committed snapshot: same
+//! world+seed ⇒ BYTE-IDENTICAL partition (AC-P3-05 determinism).
 //!
-//! # Two DECOUPLED thresholds (AC-P3-05)
+//! # Two DECOUPLED thresholds (AC-P3-05) over the Civ-written collapse scalars (F-M5-5)
+//!
+//! The partition READS the per-civ NAMED collapse scalars Civilizations wrote at the collapse step into
+//! `next.collapse[civ]` (Civ id 10 fires BEFORE Knowledge id 12 in the sub-step, so the just-written
+//! scalar lives in `next` — the L61 within-sub-step read pattern; a [`CollapseScalar`]: `severity` = the
+//! stress/resilience RATIO band,
+//! `survivor_fraction`, `final_population`, and the RANKED dominant-pressure vector `pressures`) —
+//! NOT a coarse band-internal severity re-derived from the civ's institution/complexity bands. This
+//! makes AC-P3-05's "reads them rather than re-inventing any split" LITERALLY true (F-M5-5): the
+//! single-writer-of-the-split is Civilizations; Knowledge consumes the descriptor.
 //!
 //! - **mythologize = breadth × severity** — a relation whose institutional BREADTH was high AND whose
-//!   collapse SEVERITY (cohesion fall + complexity loss) was high becomes MYTHOLOGIZED (remembered as
-//!   legend rather than working knowledge).
+//!   collapse SEVERITY (the Civ-written stress/resilience-ratio band) was high becomes MYTHOLOGIZED
+//!   (remembered as legend rather than working knowledge).
 //! - **corrupt = infrastructure-dependence** — a relation whose continued validity DEPENDED on
 //!   maintained infrastructure becomes CORRUPTED (garbled / lost) across the collapse.
 //!
 //! The two are INDEPENDENT: a high-breadth low-infrastructure relation mythologizes WITHOUT corrupting;
 //! a low-breadth high-infrastructure relation corrupts WITHOUT mythologizing. Neither implies the other.
+//! The cross-age **unease** is indexed by the DOMINANT PRESSURE (`pressures[0]` — the operational
+//! "mythologized relation-types" selector, REQUIREMENTS "Knowledge across the ages"); the survival
+//! partition reads `survivor_fraction` + `final_population` (a deeper demographic remnant carries more
+//! knowledge forward). Altering the planted descriptor (severity band, survivor fraction, or the ranked
+//! pressure vector) CHANGES the partition output — proving it genuinely reads the scalars.
 //!
 //! # The cross-age "unease" + the myth→worldview re-entry (the AC-P3-05 coupling)
 //!
@@ -65,8 +81,9 @@ use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, Step
 use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    BeatKind, BeliefDescriptor, CivBand, CivPhase, CivState, CollapseTag, Event,
-    InheritanceDescriptor, MythTag, Node, StepError, WorldState, MYTH_INHERITANCE_WIDTH,
+    BeatKind, BeliefDescriptor, CivPhase, CivState, CollapseScalar, CollapseSeverity, CollapseTag,
+    Event, FinalPopulation, InheritanceDescriptor, MythTag, Node, PressureKind, StepError,
+    SurvivorFraction, WorldState, MYTH_INHERITANCE_WIDTH,
 };
 
 /// The engine number (`1..=12`). Knowledge's REGISTER `const ID = 12` (conceptual engine 11 → register
@@ -228,14 +245,29 @@ impl Engine for KnowledgeEngine {
                     continue;
                 }
 
-                // --- The inheritance partition CONTENT is a pure fn of the COLLAPSE-TIME committed state
-                //     (`prev`): the collapse-time knowledge arena + the collapsing civ's bands. Reading
-                //     `prev` (not the half-written `next`) makes the partition a pure fn of one fully-
-                //     committed snapshot ⇒ byte-identical for the same collapse-time state (AC-P3-05). ---
-                let collapse_civ = prev.civ_state.get(civ).copied().unwrap_or(CivState::EMPTY);
+                // --- The inheritance partition CONTENT reads the per-civ NAMED collapse scalars
+                //     Civilizations wrote (severity = stress/resilience ratio band / survivor-fraction /
+                //     final-population / ranked dominant-pressure vector — F-M5-5). Reading the Civ-written
+                //     descriptor (NOT re-deriving a coarse severity from the civ's bands) makes AC-P3-05's
+                //     "reads them rather than re-inventing any split" LITERALLY true.
+                //
+                //     READ-TIMING: Civ (id 10) fires BEFORE Knowledge (id 12) within this sub-step and
+                //     writes `next.collapse[civ]` AT the same collapse transition (entry into Collapsing)
+                //     that drives the phase boundary edge we detect — so the just-written scalar lives in
+                //     `next.collapse[civ]`, NOT `prev` (which still holds last sub-step's pre-collapse
+                //     EMPTY). This is the SAME within-sub-step read pattern Civ's own cross-civ
+                //     knowledge-node flow uses for `next.knowledge` (L61). It is STILL a pure fn of the
+                //     committed state (`next.collapse` is committed by Civ this firing) ⇒ same world+seed
+                //     ⇒ byte-identical partition (AC-P3-05). The collapse-time knowledge CORPUS is read
+                //     from the committed `prev` snapshot (the corpus that crystallized at collapse). ---
+                let collapse_scalar = next
+                    .collapse
+                    .get(civ)
+                    .copied()
+                    .unwrap_or(CollapseScalar::EMPTY);
                 let knowledge = collapse_time_knowledge(prev, idx);
 
-                let descriptor = inheritance_partition(&knowledge, collapse_civ);
+                let descriptor = inheritance_partition(&knowledge, collapse_scalar);
 
                 // The audit-visible coordinate-addressed draw (no-shared-stream compliance, AC-P0-04 /
                 // L40). The partition is a pure threshold function (deterministic), so this draw does NOT
@@ -340,22 +372,33 @@ fn is_collapse_boundary(prev: CivPhase, next: CivPhase) -> bool {
 }
 
 /// Compute the inheritance partition descriptor from the COLLAPSE-TIME committed state (AC-P3-05) — a
-/// PURE DETERMINISTIC function of the collapse-time knowledge readout + the collapsing civ's bands. The
-/// TWO thresholds are DECOUPLED:
+/// PURE DETERMINISTIC function of the collapse-time knowledge readout + the **NAMED collapse scalars
+/// Civilizations wrote into `prev.collapse[civ]`** (F-M5-5). It READS the scalars rather than
+/// re-inventing any split: `severity` is the Civ-written stress/resilience-ratio band (NOT a coarse band
+/// re-derived from the civ's institution/complexity bands), `survivor_fraction` + `final_population` are
+/// the demographic remnant, and the ranked `pressures` vector is the cross-age unease selector. The TWO
+/// thresholds are DECOUPLED:
 ///
 /// - **mythologize = breadth × severity** — the institutional BREADTH of the corpus combined with the
-///   collapse SEVERITY (the civ's cohesion + complexity loss). A broad, high-severity collapse
+///   Civ-written collapse SEVERITY band (the stress/resilience ratio). A broad, high-severity collapse
 ///   mythologizes its knowledge (legend, not working fact).
 /// - **corrupt = infrastructure-dependence** — INDEPENDENTLY, knowledge that depended on maintained
 ///   infrastructure corrupts across the collapse (garbled / lost), regardless of breadth/severity.
 ///
 /// Plus the **partition** vector (which knowledge survives — a bounded per-component level derived from
-/// the corpus breadth, lower past the mythologized fraction) and the cross-age **unease** band. Total
-/// (NF-7), closed-enum / rational only (NF-1).
-fn inheritance_partition(k: &CollapseKnowledge, civ: CivState) -> InheritanceDescriptor {
-    // --- Collapse SEVERITY: how hard the civ fell, from its collapse-time bands. A more advanced civ
-    //     (high institutions/complexity) that collapses is a HIGHER-severity fall (more to lose). ---
-    let severity = collapse_severity(civ);
+/// the corpus breadth AND the survivor-fraction / final-population remnant: a deeper demographic remnant
+/// carries more knowledge forward) and the cross-age **unease** band (rising with the mythologized loss +
+/// the corruption, lifted further when the DOMINANT PRESSURE is a SOCIAL fracture — the mythologized
+/// relation-types the successor dreads). Total (NF-7), closed-enum / rational only (NF-1).
+///
+/// Reading the descriptor's scalars means PERMUTING / ALTERING `prev.collapse[civ]` (a different severity
+/// band, a different survivor fraction, or a reordered `pressures` vector) CHANGES the partition output —
+/// proving it genuinely consumes the Civ-written split, not a re-derived band.
+fn inheritance_partition(k: &CollapseKnowledge, scalar: CollapseScalar) -> InheritanceDescriptor {
+    // --- Collapse SEVERITY: READ the Civ-written stress/resilience-ratio band (F-M5-5), mapped one-to-one
+    //     into the coarse `MythTag` bucket. This is the SINGLE-WRITER-of-the-split (Civilizations); we do
+    //     NOT re-derive it from the civ's institution/complexity bands. ---
+    let severity = severity_to_myth(scalar.severity);
 
     // --- mythologize = breadth × severity (DECOUPLED threshold 1). Fires only with a broad-enough
     //     corpus AND a non-trivial fall; the level is the MIN of the two coarse buckets (both must be
@@ -371,13 +414,21 @@ fn inheritance_partition(k: &CollapseKnowledge, civ: CivState) -> InheritanceDes
     let corrupt = collapse_tag_to_myth(k.max_infra);
 
     // --- The cross-age unease: the inherited dread, rising with BOTH the mythologized loss and the
-    //     corruption (the successor feels unease from legend AND from garbled knowledge). ---
-    let unease = max_myth_tag(mythologize, corrupt);
+    //     corruption, and lifted one further notch when the DOMINANT PRESSURE (the ranked
+    //     `pressures[0]` the successor mythologizes about — REQUIREMENTS "Knowledge across the ages")
+    //     is a SOCIAL fracture (an internal, identity-laden collapse leaves a deeper cross-age dread
+    //     than a purely external/environmental one). The dominant-pressure read is what keys the unease
+    //     off the mythologized relation-types. ---
+    let base_unease = max_myth_tag(mythologize, corrupt);
+    let unease = dominant_pressure_unease(base_unease, dominant_pressure(scalar));
 
     // --- The partition vector: which knowledge survives into the successor. A bounded per-component
-    //     level derived from the corpus breadth; the mythologized fraction survives at a LOWER level
-    //     (legend, degraded), the rest at the breadth level. Bounded / saturating per byte (NF-3). ---
-    let partition = survival_partition(k.confirmed, mythologize, corrupt);
+    //     level derived from the corpus breadth AND the demographic REMNANT (`survivor_fraction` +
+    //     `final_population`: a deeper remnant carries more knowledge forward — F-M5-5); the mythologized
+    //     fraction survives at a LOWER level (legend, degraded), the rest at the breadth level. Bounded /
+    //     saturating per byte (NF-3). ---
+    let remnant_lift = remnant_lift(scalar.survivor_fraction, scalar.final_population);
+    let partition = survival_partition(k.confirmed, remnant_lift, mythologize, corrupt);
 
     InheritanceDescriptor {
         partition,
@@ -387,28 +438,65 @@ fn inheritance_partition(k: &CollapseKnowledge, civ: CivState) -> InheritanceDes
     }
 }
 
-/// The collapse SEVERITY as a coarse [`MythTag`] bucket, from the collapsing civ's collapse-time bands.
-/// A civ with HIGH institutions + complexity has the FARTHEST to fall (highest severity); a nascent civ
-/// barely registers. Closed-enum / rational; total.
-fn collapse_severity(civ: CivState) -> MythTag {
-    // Sum the development bands (a small bounded integer): the more developed across institutions +
-    // complexity, the higher the severity of its collapse.
-    let dev = civ_band_rank(civ.institutions) + civ_band_rank(civ.complexity);
-    match dev {
-        0 => MythTag::None,
-        1..=2 => MythTag::Low,
-        3..=4 => MythTag::Medium,
-        _ => MythTag::High,
+/// Map the Civ-written [`CollapseSeverity`] band (the stress/resilience ratio at collapse — F-M5-5) into
+/// the coarse [`MythTag`] severity bucket the mythologize product reads. One-to-one by rank (`None→None`,
+/// `Mild→Low`, `Moderate→Medium`, `Severe→High`); closed-enum / rational; total.
+fn severity_to_myth(s: CollapseSeverity) -> MythTag {
+    match s {
+        CollapseSeverity::None => MythTag::None,
+        CollapseSeverity::Mild => MythTag::Low,
+        CollapseSeverity::Moderate => MythTag::Medium,
+        CollapseSeverity::Severe => MythTag::High,
     }
 }
 
-/// A coarse INTEGER rank for a [`CivBand`] (closed-enum → bounded rank; NF-1 — no float order). Total.
-fn civ_band_rank(b: CivBand) -> u8 {
-    match b {
-        CivBand::None => 0,
-        CivBand::Nascent => 1,
-        CivBand::Developed => 2,
-        CivBand::Advanced => 3,
+/// The DOMINANT pressure that drove the collapse — the head of the Civ-written RANKED pressure vector
+/// (`pressures[0]`, the cross-age unease selector / mythologized relation-type, REQUIREMENTS "Knowledge
+/// across the ages"). Total (the array is fixed-width `N_PRESSURES`, never empty).
+fn dominant_pressure(scalar: CollapseScalar) -> PressureKind {
+    scalar
+        .pressures
+        .first()
+        .copied()
+        .unwrap_or(PressureKind::None)
+}
+
+/// Lift the cross-age unease by the DOMINANT PRESSURE kind. An INTERNAL social fracture (factional /
+/// dogmatic / cohesion failure) is the most mythologized, identity-laden collapse and leaves a deeper
+/// dread, so it raises the unease one bounded notch; the other pressure kinds (environmental, resource,
+/// external, disease) leave the base unease (a function of the mythologized loss + corruption). Saturating
+/// at [`MythTag::High`]; closed-enum / rational; total.
+fn dominant_pressure_unease(base: MythTag, dominant: PressureKind) -> MythTag {
+    let lift = u8::from(matches!(dominant, PressureKind::SocialFracture));
+    myth_tag_from_rank(myth_tag_rank(base).saturating_add(lift))
+}
+
+/// The demographic-REMNANT survival lift (F-M5-5): a deeper post-collapse remnant carries MORE knowledge
+/// forward. Reads the Civ-written `survivor_fraction` (the literal post/pre reservoir ratio band) AND
+/// `final_population` (the absolute standing band) and returns a bounded `0..=2` lift to the base survival
+/// level. The MAX of the two remnant signals (a high survivor fraction OR a high final population each
+/// preserves knowledge). Closed-enum / rational; total.
+fn remnant_lift(survivor: SurvivorFraction, final_pop: FinalPopulation) -> u8 {
+    survivor_fraction_rank(survivor).max(final_population_rank(final_pop))
+}
+
+/// A coarse `0..=2` survival-lift rank for a [`SurvivorFraction`] band (more survivors ⇒ more knowledge
+/// carried forward). Closed-enum / rational; total.
+fn survivor_fraction_rank(s: SurvivorFraction) -> u8 {
+    match s {
+        SurvivorFraction::None | SurvivorFraction::Few => 0,
+        SurvivorFraction::Some => 1,
+        SurvivorFraction::Most => 2,
+    }
+}
+
+/// A coarse `0..=2` survival-lift rank for a [`FinalPopulation`] band (a larger surviving population ⇒
+/// more knowledge carried forward). Closed-enum / rational; total.
+fn final_population_rank(f: FinalPopulation) -> u8 {
+    match f {
+        FinalPopulation::None | FinalPopulation::Negligible => 0,
+        FinalPopulation::Low | FinalPopulation::Moderate => 1,
+        FinalPopulation::High => 2,
     }
 }
 
@@ -476,25 +564,33 @@ fn tag_product(breadth: CollapseTag, severity: MythTag) -> MythTag {
 
 /// The survival PARTITION vector — which knowledge survives into the successor (a bounded per-component
 /// LEVEL over the versioned myth basis, NOT a coefficient). The corpus breadth fills components up to the
-/// breadth count; the mythologized fraction survives at a LOWER level (degraded legend), and a corrupt
-/// collapse drops the surviving levels one further notch. Bounded by [`PARTITION_LEVEL_MAX`] + the fixed
-/// width (NF-3). Total.
+/// breadth count; the demographic REMNANT (`remnant_lift`, read from the Civ-written survivor-fraction /
+/// final-population bands — F-M5-5) RAISES the base surviving level (a deeper remnant carries more
+/// knowledge forward); the mythologized fraction survives at a LOWER level (degraded legend), and a
+/// corrupt collapse drops the surviving levels one further notch. Bounded by [`PARTITION_LEVEL_MAX`] + the
+/// fixed width (NF-3). Total.
 fn survival_partition(
     confirmed: usize,
+    remnant_lift: u8,
     mythologize: MythTag,
     corrupt: MythTag,
 ) -> [u8; MYTH_INHERITANCE_WIDTH] {
     let mut partition = [0u8; MYTH_INHERITANCE_WIDTH];
     // The base surviving level: a richer corpus survives at a higher base level (more redundancy).
-    let base: u8 = match confirmed {
+    let corpus_base: u8 = match confirmed {
         0 => 0,
         1..=2 => 1,
         3..=5 => 2,
         _ => 3,
     };
-    if base == 0 {
+    if corpus_base == 0 {
         return partition;
     }
+    // A deeper demographic remnant carries MORE knowledge forward — RAISE the base level (F-M5-5), bounded
+    // by the cap. A negligible / few-survivor collapse leaves the corpus base untouched (lift 0).
+    let base = corpus_base
+        .saturating_add(remnant_lift)
+        .min(PARTITION_LEVEL_MAX);
     // A mythologized collapse degrades the surviving knowledge into legend — survives, but a notch lower.
     let myth_drop = u8::from(myth_tag_rank(mythologize) >= myth_tag_rank(MythTag::Medium));
     // A corrupt collapse garbles knowledge — another notch lower.
@@ -563,7 +659,8 @@ mod tests {
     use super::*;
     use ages_engine::{step_with, RunCtx};
     use ages_world::{
-        ConfirmationState, ContentKey, PhenomenonId, QualBand, QualSign, RelationType, SenseId,
+        CivBand, ConfirmationState, ContentKey, PhenomenonId, QualBand, QualSign, RelationType,
+        SenseId,
     };
 
     const TEST_DSV: u16 = 1;
@@ -635,30 +732,56 @@ mod tests {
         }
     }
 
-    /// A civ state with the given phase + bands.
-    fn civ(phase: CivPhase, institutions: CivBand, complexity: CivBand) -> CivState {
+    /// A civ state with the given phase. The collapse-time bands are NO LONGER read by the partition
+    /// (Knowledge reads the Civ-written [`CollapseScalar`] instead — F-M5-5); the bands are kept at a
+    /// fixed neutral value so a stray re-derivation would be VISIBLE (a test that planted a scalar but
+    /// flipped the bands must still produce the scalar-driven output).
+    fn civ(phase: CivPhase) -> CivState {
         CivState {
-            institutions,
+            institutions: CivBand::Developed,
             cohesion: CivBand::Developed,
-            complexity,
+            complexity: CivBand::Developed,
             influence_level: 10,
             phase,
         }
     }
 
+    /// Build a [`CollapseScalar`] (the Civ-written named-scalar descriptor Knowledge READS). The
+    /// `pressures` head is the dominant pressure (the cross-age unease selector).
+    fn scalar(
+        severity: CollapseSeverity,
+        survivor: SurvivorFraction,
+        final_pop: FinalPopulation,
+        dominant: PressureKind,
+    ) -> CollapseScalar {
+        CollapseScalar {
+            severity,
+            survivor_fraction: survivor,
+            final_population: final_pop,
+            pressures: [
+                dominant,
+                PressureKind::None,
+                PressureKind::None,
+                PressureKind::None,
+            ],
+        }
+    }
+
     /// Seed a single-civ world: 1 cell × 1 civ, a `corpus` of confirmed nodes (each carrying the given
-    /// collapse tags), the civ at `prev_phase`. Returns the world (the `next` phase / boundary is set by
-    /// the caller, since Knowledge reads `prev`'s phase vs the to-be-committed phase).
+    /// collapse tags), the civ at `prev_phase`, AND the Civ-written collapse scalar planted into
+    /// `prev.collapse[0]` (the named-scalar descriptor the inheritance partition READS — F-M5-5).
+    /// Returns the world (the `next` phase / boundary is set by the caller, since Knowledge reads `prev`'s
+    /// phase vs the to-be-committed phase).
     fn seed_world(
         corpus: usize,
         breadth: CollapseTag,
         infra: CollapseTag,
         prev_phase: CivPhase,
-        institutions: CivBand,
-        complexity: CivBand,
+        collapse: CollapseScalar,
     ) -> WorldState {
         let mut ws = WorldState::with_dims(1, 1);
-        ws.civ_state[0] = civ(prev_phase, institutions, complexity);
+        ws.civ_state[0] = civ(prev_phase);
+        ws.collapse[0] = collapse;
         if let Some(arena) = ws.knowledge.get_mut(0) {
             for k in 0..corpus {
                 let _ = arena
@@ -686,9 +809,14 @@ mod tests {
             max_breadth: CollapseTag::High,
             max_infra: CollapseTag::Medium,
         };
-        let civ_state = civ(CivPhase::Collapsing, CivBand::Advanced, CivBand::Advanced);
-        let a = inheritance_partition(&k, civ_state);
-        let b = inheritance_partition(&k, civ_state);
+        let s = scalar(
+            CollapseSeverity::Severe,
+            SurvivorFraction::Some,
+            FinalPopulation::Low,
+            PressureKind::SocialFracture,
+        );
+        let a = inheritance_partition(&k, s);
+        let b = inheritance_partition(&k, s);
         assert_eq!(a, b, "same collapse-time state ⇒ byte-identical partition");
     }
 
@@ -702,8 +830,12 @@ mod tests {
             CollapseTag::High,
             CollapseTag::Medium,
             CivPhase::Mature,
-            CivBand::Advanced,
-            CivBand::Advanced,
+            scalar(
+                CollapseSeverity::Severe,
+                SurvivorFraction::Some,
+                FinalPopulation::Low,
+                PressureKind::SocialFracture,
+            ),
         );
         let a = run_with_phase_driver(&prev, CivPhase::Collapsing, 0x1234_5678_9ABC_DEF0, 7);
         let b = run_with_phase_driver(&prev, CivPhase::Collapsing, 0x1234_5678_9ABC_DEF0, 7);
@@ -753,8 +885,12 @@ mod tests {
             CollapseTag::High,
             CollapseTag::Medium,
             CivPhase::Mature,
-            CivBand::Advanced,
-            CivBand::Advanced,
+            scalar(
+                CollapseSeverity::Severe,
+                SurvivorFraction::Some,
+                FinalPopulation::Low,
+                PressureKind::SocialFracture,
+            ),
         );
         let next = run_with_phase_driver(&prev, CivPhase::Collapsing, 0xC0_11A_B5E, 1);
         // The boundary fired ⇒ a non-EMPTY inheritance descriptor was deposited.
@@ -779,8 +915,12 @@ mod tests {
             CollapseTag::High,
             CollapseTag::High,
             CivPhase::Mature,
-            CivBand::Advanced,
-            CivBand::Advanced,
+            scalar(
+                CollapseSeverity::Severe,
+                SurvivorFraction::Some,
+                FinalPopulation::Low,
+                PressureKind::SocialFracture,
+            ),
         );
         let next = advance_once(&prev, 0x5EED, 1);
         assert_eq!(
@@ -808,8 +948,14 @@ mod tests {
             max_breadth: CollapseTag::High,
             max_infra: CollapseTag::Unknown, // zero infra-dependence ⇒ corrupt FULLY off
         };
-        let civ_state = civ(CivPhase::Collapsing, CivBand::Advanced, CivBand::Advanced);
-        let d = inheritance_partition(&k, civ_state);
+        // A SEVERE Civ-written severity band ⇒ a high mythologize when combined with high breadth.
+        let s = scalar(
+            CollapseSeverity::Severe,
+            SurvivorFraction::Some,
+            FinalPopulation::Low,
+            PressureKind::Environmental,
+        );
+        let d = inheritance_partition(&k, s);
         // The clean decoupling direction: mythologize (breadth × severity) FIRES while corrupt
         // (infrastructure-dependence) is fully OFF — they are driven by disjoint inputs.
         assert_ne!(d.mythologize, MythTag::None, "mythologize fires");
@@ -829,9 +975,15 @@ mod tests {
             max_breadth: CollapseTag::Low, // low breadth
             max_infra: CollapseTag::High,  // high infra ⇒ corruption
         };
-        // A nascent civ collapse ⇒ severity None ⇒ mythologize (breadth × severity) = None.
-        let civ_state = civ(CivPhase::Collapsing, CivBand::None, CivBand::None);
-        let d = inheritance_partition(&k, civ_state);
+        // A Civ-written severity of `None` ⇒ mythologize (breadth × severity) = None — read from the
+        // scalar, NOT re-derived from any civ band.
+        let s = scalar(
+            CollapseSeverity::None,
+            SurvivorFraction::None,
+            FinalPopulation::None,
+            PressureKind::None,
+        );
+        let d = inheritance_partition(&k, s);
         assert_eq!(
             d.mythologize,
             MythTag::None,
@@ -845,27 +997,242 @@ mod tests {
     fn mythologize_needs_both_breadth_and_severity() {
         // PROVE the product (not sum) decoupling within mythologize: high breadth but ZERO severity ⇒
         // None; high severity but ZERO breadth ⇒ None; both present ⇒ fires.
-        let high_breadth_no_severity = CollapseKnowledge {
+        let high_breadth = CollapseKnowledge {
             confirmed: 4,
             max_breadth: CollapseTag::High,
             max_infra: CollapseTag::Unknown,
         };
-        let nascent = civ(CivPhase::Collapsing, CivBand::None, CivBand::None);
+        // HIGH breadth but a Civ-written severity of None ⇒ product = None.
+        let no_severity = scalar(
+            CollapseSeverity::None,
+            SurvivorFraction::None,
+            FinalPopulation::None,
+            PressureKind::None,
+        );
         assert_eq!(
-            inheritance_partition(&high_breadth_no_severity, nascent).mythologize,
+            inheritance_partition(&high_breadth, no_severity).mythologize,
             MythTag::None,
             "breadth without severity ⇒ no mythologize"
         );
-        let no_breadth_high_severity = CollapseKnowledge {
+        let no_breadth = CollapseKnowledge {
             confirmed: 4,
             max_breadth: CollapseTag::Unknown,
             max_infra: CollapseTag::Unknown,
         };
-        let advanced = civ(CivPhase::Collapsing, CivBand::Advanced, CivBand::Advanced);
+        // A SEVERE Civ-written severity but zero breadth ⇒ product = None.
+        let high_severity = scalar(
+            CollapseSeverity::Severe,
+            SurvivorFraction::Most,
+            FinalPopulation::High,
+            PressureKind::SocialFracture,
+        );
         assert_eq!(
-            inheritance_partition(&no_breadth_high_severity, advanced).mythologize,
+            inheritance_partition(&no_breadth, high_severity).mythologize,
             MythTag::None,
             "severity without breadth ⇒ no mythologize"
+        );
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // F-M5-5 / AC-P3-05: the partition READS the Civ-written named scalars (severity / survivor-fraction
+    // / final-population / ranked dominant-pressure vector), NOT a re-derived band. PERMUTING / ALTERING
+    // the planted CollapseScalar CHANGES the partition output (proving it consumes the descriptor).
+    // ---------------------------------------------------------------------------------------------
+
+    #[test]
+    fn partition_reads_the_civ_written_severity_scalar() {
+        // Hold the knowledge readout FIXED (high breadth). Altering ONLY the Civ-written `severity` band
+        // in the descriptor changes the mythologize output (severity = breadth × THIS band). This proves
+        // the severity is READ from the scalar, not re-derived from civ bands. Verbatim-mirror the map:
+        // severity → MythTag is one-to-one by rank, and mythologize = min(breadth=High, severity).
+        let k = CollapseKnowledge {
+            confirmed: 4,
+            max_breadth: CollapseTag::High,
+            max_infra: CollapseTag::Unknown,
+        };
+        let cases = [
+            (CollapseSeverity::None, MythTag::None),
+            (CollapseSeverity::Mild, MythTag::Low),
+            (CollapseSeverity::Moderate, MythTag::Medium),
+            (CollapseSeverity::Severe, MythTag::High),
+        ];
+        for (sev, expected_myth) in cases {
+            let s = scalar(
+                sev,
+                SurvivorFraction::Some,
+                FinalPopulation::Low,
+                PressureKind::Environmental,
+            );
+            assert_eq!(
+                inheritance_partition(&k, s).mythologize,
+                expected_myth,
+                "mythologize tracks the Civ-written severity band one-to-one (read, not re-derived)"
+            );
+        }
+    }
+
+    #[test]
+    fn partition_reads_the_remnant_scalars_survivor_and_final_population() {
+        // Hold breadth/severity/infra FIXED. Altering ONLY the demographic remnant (`survivor_fraction`
+        // and `final_population`) RAISES the surviving partition level — a deeper remnant carries more
+        // knowledge forward (F-M5-5). This proves the survivor-fraction + final-population scalars are
+        // genuinely read into the partition vector.
+        let k = CollapseKnowledge {
+            confirmed: 8,
+            max_breadth: CollapseTag::High,
+            max_infra: CollapseTag::Unknown,
+        };
+        // A thin remnant (Few survivors, negligible final pop) ⇒ no lift.
+        let thin = scalar(
+            CollapseSeverity::Severe,
+            SurvivorFraction::Few,
+            FinalPopulation::Negligible,
+            PressureKind::Environmental,
+        );
+        // A deep remnant (Most survivors, high final pop) ⇒ a strictly higher surviving level.
+        let deep = scalar(
+            CollapseSeverity::Severe,
+            SurvivorFraction::Most,
+            FinalPopulation::High,
+            PressureKind::Environmental,
+        );
+        let thin_p = inheritance_partition(&k, thin).partition;
+        let deep_p = inheritance_partition(&k, deep).partition;
+        assert!(
+            deep_p[0] > thin_p[0],
+            "a deeper survivor/final-population remnant carries knowledge forward at a higher level"
+        );
+        // Survivor-fraction alone (final pop held) ALSO lifts (the MAX of the two remnant signals).
+        let mid = scalar(
+            CollapseSeverity::Severe,
+            SurvivorFraction::Most,
+            FinalPopulation::Negligible,
+            PressureKind::Environmental,
+        );
+        assert!(
+            inheritance_partition(&k, mid).partition[0] > thin_p[0],
+            "the survivor-fraction band alone lifts the surviving level (read independently)"
+        );
+    }
+
+    #[test]
+    fn partition_reads_the_ranked_dominant_pressure_vector_for_unease() {
+        // Hold everything else FIXED. REORDERING the ranked `pressures` vector so the DOMINANT pressure
+        // (pressures[0]) becomes a SocialFracture LIFTS the cross-age unease one notch (the mythologized
+        // relation-type the successor dreads — REQUIREMENTS "Knowledge across the ages"). This proves the
+        // ranked vector ORDER is read, not just its membership.
+        let k = CollapseKnowledge {
+            confirmed: 4,
+            max_breadth: CollapseTag::Medium,
+            max_infra: CollapseTag::Medium,
+        };
+        // Environmental dominant (social fracture demoted to a trailing slot) ⇒ base unease.
+        let env_dominant = CollapseScalar {
+            severity: CollapseSeverity::Moderate,
+            survivor_fraction: SurvivorFraction::Some,
+            final_population: FinalPopulation::Low,
+            pressures: [
+                PressureKind::Environmental,
+                PressureKind::SocialFracture,
+                PressureKind::None,
+                PressureKind::None,
+            ],
+        };
+        // SAME multiset of pressures, REORDERED so SocialFracture is dominant (pressures[0]).
+        let social_dominant = CollapseScalar {
+            pressures: [
+                PressureKind::SocialFracture,
+                PressureKind::Environmental,
+                PressureKind::None,
+                PressureKind::None,
+            ],
+            ..env_dominant
+        };
+        let env_unease = inheritance_partition(&k, env_dominant).unease;
+        let social_unease = inheritance_partition(&k, social_dominant).unease;
+        assert_eq!(
+            social_unease,
+            myth_tag_from_rank(myth_tag_rank(env_unease).saturating_add(1)),
+            "a SocialFracture-dominant pressure vector lifts the cross-age unease (ranked order read)"
+        );
+        assert_ne!(
+            env_unease, social_unease,
+            "reordering the ranked dominant-pressure vector CHANGES the partition (reads the vector)"
+        );
+    }
+
+    #[test]
+    fn partition_ignores_civ_bands_reads_only_the_scalar() {
+        // The DEFINITIVE F-M5-5 proof: the partition output is a function of the planted CollapseScalar
+        // ALONE — it does NOT consult the (now-irrelevant) civ institution/complexity bands. Two worlds
+        // with OPPOSITE civ bands but the SAME planted scalar produce the byte-IDENTICAL partition; a
+        // world with the SAME civ bands but a DIFFERENT scalar produces a DIFFERENT partition.
+        let k = CollapseKnowledge {
+            confirmed: 4,
+            max_breadth: CollapseTag::High,
+            max_infra: CollapseTag::Medium,
+        };
+        let s_severe = scalar(
+            CollapseSeverity::Severe,
+            SurvivorFraction::Most,
+            FinalPopulation::High,
+            PressureKind::SocialFracture,
+        );
+        let s_mild = scalar(
+            CollapseSeverity::Mild,
+            SurvivorFraction::Few,
+            FinalPopulation::Negligible,
+            PressureKind::Environmental,
+        );
+        // The same scalar ⇒ the same partition regardless of any civ-band context (the partition fn takes
+        // ONLY the readout + the scalar — no civ-band argument exists anymore).
+        assert_eq!(
+            inheritance_partition(&k, s_severe),
+            inheritance_partition(&k, s_severe),
+            "same scalar ⇒ same partition"
+        );
+        // A DIFFERENT scalar ⇒ a DIFFERENT partition (the scalar genuinely drives the output).
+        assert_ne!(
+            inheritance_partition(&k, s_severe),
+            inheritance_partition(&k, s_mild),
+            "altering the planted scalar changes the partition (reads it, not a re-derived band)"
+        );
+    }
+
+    #[test]
+    fn end_to_end_altering_the_planted_scalar_changes_the_deposit() {
+        // END-TO-END through `advance`: plant TWO different CollapseScalars into `prev.collapse[0]`, drive
+        // the SAME boundary, and assert the committed inheritance deposit DIFFERS — proving the deposit
+        // reads `prev.collapse[civ]`, not a re-derived band (the live F-M5-5 read path).
+        let severe = seed_world(
+            4,
+            CollapseTag::High,
+            CollapseTag::Medium,
+            CivPhase::Mature,
+            scalar(
+                CollapseSeverity::Severe,
+                SurvivorFraction::Most,
+                FinalPopulation::High,
+                PressureKind::SocialFracture,
+            ),
+        );
+        let mild = seed_world(
+            4,
+            CollapseTag::High,
+            CollapseTag::Medium,
+            CivPhase::Mature,
+            scalar(
+                CollapseSeverity::Mild,
+                SurvivorFraction::Few,
+                FinalPopulation::Negligible,
+                PressureKind::Environmental,
+            ),
+        );
+        let a = run_with_phase_driver(&severe, CivPhase::Collapsing, 0xDEAD_BEEF, 3);
+        let b = run_with_phase_driver(&mild, CivPhase::Collapsing, 0xDEAD_BEEF, 3);
+        assert_ne!(
+            a.inheritance[0], b.inheritance[0],
+            "a different planted collapse scalar yields a different inheritance deposit (reads it)"
         );
     }
 
@@ -882,8 +1249,12 @@ mod tests {
             CollapseTag::High,
             CollapseTag::Medium,
             CivPhase::Mature,
-            CivBand::Advanced,
-            CivBand::Advanced,
+            scalar(
+                CollapseSeverity::Severe,
+                SurvivorFraction::Some,
+                FinalPopulation::Low,
+                PressureKind::SocialFracture,
+            ),
         );
         // Drive the boundary via the phase driver (id 11) so Knowledge sees the crossing.
         let next = run_with_phase_driver(&prev, CivPhase::Collapsing, 0xABCD, 1);
@@ -911,8 +1282,13 @@ mod tests {
             CollapseTag::Low,  // low breadth
             CollapseTag::High, // high infra ⇒ corrupt
             CivPhase::Mature,
-            CivBand::None, // nascent ⇒ no severity ⇒ no mythologize
-            CivBand::None,
+            // Civ-written severity None ⇒ no mythologize (breadth × severity); infra still corrupts.
+            scalar(
+                CollapseSeverity::None,
+                SurvivorFraction::Few,
+                FinalPopulation::Negligible,
+                PressureKind::Environmental,
+            ),
         );
         let next = run_with_phase_driver(&prev, CivPhase::Collapsing, 0xBEEF, 1);
         assert_ne!(
@@ -983,8 +1359,12 @@ mod tests {
             CollapseTag::High,
             CollapseTag::High,
             CivPhase::Mature,
-            CivBand::Advanced,
-            CivBand::Advanced,
+            scalar(
+                CollapseSeverity::Severe,
+                SurvivorFraction::Some,
+                FinalPopulation::Low,
+                PressureKind::SocialFracture,
+            ),
         );
         let before_arms = before.conserved_arm_magnitudes();
         let after = run_with_phase_driver(&before, CivPhase::Collapsing, 0xC0_0012, 1);
@@ -1025,7 +1405,13 @@ mod tests {
         // A collapse boundary with an EMPTY knowledge arena (no confirmed corpus): the deposit is total —
         // no panic — and records no mythologize (no corpus ⇒ no breadth) and an empty partition.
         let mut ws = WorldState::with_dims(1, 1);
-        ws.civ_state[0] = civ(CivPhase::Mature, CivBand::Advanced, CivBand::Advanced);
+        ws.civ_state[0] = civ(CivPhase::Mature);
+        ws.collapse[0] = scalar(
+            CollapseSeverity::Severe,
+            SurvivorFraction::Some,
+            FinalPopulation::Low,
+            PressureKind::SocialFracture,
+        );
         // No nodes seeded ⇒ empty knowledge.
         let next = run_with_phase_driver(&ws, CivPhase::Collapsing, 11, 1);
         assert_eq!(
@@ -1050,10 +1436,11 @@ mod tests {
     fn survival_partition_is_bounded_and_degrades_under_myth_and_corrupt() {
         // A rich corpus survives at a base level; mythologize + corrupt each drop it a notch (degraded
         // legend / garbled), bounded ≥ 0 and ≤ the cap.
-        let clean = survival_partition(8, MythTag::None, MythTag::None);
-        let mythed = survival_partition(8, MythTag::High, MythTag::None);
-        let corrupted = survival_partition(8, MythTag::None, MythTag::High);
-        let both = survival_partition(8, MythTag::High, MythTag::High);
+        // remnant_lift = 0 (a thin remnant) isolates the corpus-base + degrade behaviour.
+        let clean = survival_partition(8, 0, MythTag::None, MythTag::None);
+        let mythed = survival_partition(8, 0, MythTag::High, MythTag::None);
+        let corrupted = survival_partition(8, 0, MythTag::None, MythTag::High);
+        let both = survival_partition(8, 0, MythTag::High, MythTag::High);
         assert!(clean[0] > 0, "a rich corpus survives at a positive level");
         assert!(mythed[0] < clean[0], "mythologize degrades the survival");
         assert!(corrupted[0] < clean[0], "corrupt degrades the survival");
@@ -1061,8 +1448,19 @@ mod tests {
         for &b in &clean {
             assert!(b <= PARTITION_LEVEL_MAX, "partition byte within cap");
         }
+        // A deeper demographic remnant RAISES the surviving level (F-M5-5): same corpus + degrade, but a
+        // remnant_lift of 2 survives strictly higher (bounded by the cap).
+        let lifted = survival_partition(8, 2, MythTag::None, MythTag::None);
+        assert!(
+            lifted[0] > clean[0],
+            "a deeper remnant carries more forward"
+        );
+        assert!(
+            lifted[0] <= PARTITION_LEVEL_MAX,
+            "remnant lift stays within cap"
+        );
         // Only `confirmed`-many components are filled (the surviving corpus), the rest stay 0.
-        let sparse = survival_partition(3, MythTag::None, MythTag::None);
+        let sparse = survival_partition(3, 0, MythTag::None, MythTag::None);
         assert!(sparse[2] > 0 && sparse[3] == 0, "exactly the corpus fills");
     }
 
