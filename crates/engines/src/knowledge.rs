@@ -373,7 +373,8 @@ fn is_collapse_boundary(prev: CivPhase, next: CivPhase) -> bool {
 
 /// Compute the inheritance partition descriptor from the COLLAPSE-TIME committed state (AC-P3-05) — a
 /// PURE DETERMINISTIC function of the collapse-time knowledge readout + the **NAMED collapse scalars
-/// Civilizations wrote into `prev.collapse[civ]`** (F-M5-5). It READS the scalars rather than
+/// Civilizations wrote into `next.collapse[civ]`** (read at the collapse boundary — Civ id 10 writes it
+/// before Knowledge id 12 in the same sub-step, L61) (F-M5-5). It READS the scalars rather than
 /// re-inventing any split: `severity` is the Civ-written stress/resilience-ratio band (NOT a coarse band
 /// re-derived from the civ's institution/complexity bands), `survivor_fraction` + `final_population` are
 /// the demographic remnant, and the ranked `pressures` vector is the cross-age unease selector. The TWO
@@ -391,7 +392,7 @@ fn is_collapse_boundary(prev: CivPhase, next: CivPhase) -> bool {
 /// the corruption, lifted further when the DOMINANT PRESSURE is a SOCIAL fracture — the mythologized
 /// relation-types the successor dreads). Total (NF-7), closed-enum / rational only (NF-1).
 ///
-/// Reading the descriptor's scalars means PERMUTING / ALTERING `prev.collapse[civ]` (a different severity
+/// Reading the descriptor's scalars means PERMUTING / ALTERING `next.collapse[civ]` (a different severity
 /// band, a different survivor fraction, or a reordered `pressures` vector) CHANGES the partition output —
 /// proving it genuinely consumes the Civ-written split, not a re-derived band.
 fn inheritance_partition(k: &CollapseKnowledge, scalar: CollapseScalar) -> InheritanceDescriptor {
@@ -768,8 +769,8 @@ mod tests {
     }
 
     /// Seed a single-civ world: 1 cell × 1 civ, a `corpus` of confirmed nodes (each carrying the given
-    /// collapse tags), the civ at `prev_phase`, AND the Civ-written collapse scalar planted into
-    /// `prev.collapse[0]` (the named-scalar descriptor the inheritance partition READS — F-M5-5).
+    /// collapse tags), the civ at `prev_phase`, AND the Civ-written collapse scalar planted into the input
+    /// world's `collapse[0]` (forward-copied prev→next, where the partition READS it via `next.collapse` — F-M5-5).
     /// Returns the world (the `next` phase / boundary is set by the caller, since Knowledge reads `prev`'s
     /// phase vs the to-be-committed phase).
     fn seed_world(
@@ -1201,9 +1202,10 @@ mod tests {
 
     #[test]
     fn end_to_end_altering_the_planted_scalar_changes_the_deposit() {
-        // END-TO-END through `advance`: plant TWO different CollapseScalars into `prev.collapse[0]`, drive
-        // the SAME boundary, and assert the committed inheritance deposit DIFFERS — proving the deposit
-        // reads `prev.collapse[civ]`, not a re-derived band (the live F-M5-5 read path).
+        // END-TO-END through `advance`: plant TWO different CollapseScalars into the input world's
+        // `collapse[0]` (forward-copied prev→next), drive the SAME boundary, and assert the committed
+        // inheritance deposit DIFFERS — proving the deposit reads the planted scalar (live read source is
+        // `next.collapse[civ]`, L61), not a re-derived band.
         let severe = seed_world(
             4,
             CollapseTag::High,
