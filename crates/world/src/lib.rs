@@ -47,6 +47,8 @@ pub use state::{
     CivPhase, CivState, ClimateMode, DynamoState, FigureProminence, FigureRole, FigureSlot,
     FigureState, InheritanceDescriptor, LineageSlot, MetabolicTempo, MindType, MythTag,
     PopTransferError, Reservoirs, SenseModalitySet, TechCapabilitySet, TectonicMode, WorldState,
+    CollapseScalar, CollapseSeverity, DriverBand, FinalPopulation, PressureKind, SurvivalLift,
+    SurvivorFraction,
     ANGMOM_ARM_COMPANION, ANGMOM_ARM_COUNT, ANGMOM_ARM_ORBITAL, ANGMOM_ARM_SPIN,
     BELIEF_DESCRIPTOR_WIDTH, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC,
     CARBON_ARM_COUNT, CARBON_ARM_CRUST, CARBON_ARM_MANTLE_CARBONATE, CIV_CEILING,
@@ -58,7 +60,8 @@ pub use state::{
     NUTRIENT_INVARIANT, N_BINS, REDOX_ARM_ATM_O2, REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_COUNT,
     REDOX_ARM_ESCAPE, REDOX_ARM_OXIDIZED_MINERAL, REDOX_ARM_REDUCED_CRUST, REDOX_ARM_REDUCED_GAS,
     REDOX_INVARIANT, TECH_CAPABILITY_BASIS, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_COUNT,
-    VOLATILE_ARM_ESCAPE,
+    VOLATILE_ARM_ESCAPE, DOGMATISM_ACCUMULATOR_MAX, INFLUENCE_LEVEL_MAX, N_PRESSURES,
+    STANDING_RELATIONS_MAX, STANDING_RELATIONS_NEUTRAL,
 };
 
 // Re-export the foundation types the shared schema is expressed in terms of, so downstream crates
