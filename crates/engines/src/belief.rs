@@ -62,8 +62,8 @@ use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, Step
 use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    ArmId, BeliefDescriptor, BeliefIntensity, ConfirmationState, Event, Invariant, MindType, Node,
-    StepError, WorldState, BELIEF_DESCRIPTOR_WIDTH,
+    ArmId, BeliefDescriptor, BeliefIntensity, ConfirmationState, Event, InheritanceDescriptor,
+    Invariant, MindType, MythTag, Node, StepError, WorldState, BELIEF_DESCRIPTOR_WIDTH,
 };
 
 /// The engine number (`1..=12`). Belief's REGISTER `const ID = 9` (conceptual engine 8 → register 9,
@@ -107,6 +107,14 @@ const MAX_WORLDVIEW_STEP: u8 = 1;
 /// The maximum byte LEVEL a worldview component can reach (the basis is coarse qualitative buckets, not
 /// a continuous coefficient — anti-omniscience). The level saturates here. PROVISIONAL.
 const WORLDVIEW_LEVEL_MAX: u8 = 4;
+
+/// The base worldview floor an INHERITED myth raises component 0 to (the durable myth-raised floor the
+/// successor worldview SETTLES at — D-042). A (cell, civ) carrying inherited myth/unease blends TOWARD
+/// (and then PERSISTS at) this floor instead of decaying to the plain entertainment floor. A coarse
+/// LEVEL bucket (NOT a coefficient — anti-omniscience), bounded by [`WORLDVIEW_LEVEL_MAX`]. The exact
+/// floor rises one further notch per myth/unease rank above the first (see [`inherited_myth_floor`]).
+/// PROVISIONAL (D-028).
+const MYTH_FLOOR_BASE: u8 = 2;
 
 /// Published-knowledge count (confirmed worldview-relevant nodes) above which the civilization sustains
 /// a RELIGION (a worldview corpus broad enough to crystallize an organized belief system). PROVISIONAL.
@@ -227,6 +235,18 @@ impl Engine for BeliefEngine {
                     .copied()
                     .unwrap_or(BeliefDescriptor::EMPTY);
 
+                // The PREV inheritance descriptor (the DURABLE myth/unease carrier Knowledge deposited at
+                // the last collapse boundary — D-042). Belief (id 9) fires BEFORE Knowledge (id 12), so
+                // it reads `prev.inheritance` (the established deterministic prev-read lag). For a
+                // (cell, civ) carrying inherited myth/unease this RAISES the worldview target floor so the
+                // successor worldview SETTLES at the myth-raised floor and PERSISTS (instead of eroding
+                // back to the plain entertainment floor). An EMPTY inheritance ⇒ the plain floor. Total.
+                let inheritance = prev
+                    .inheritance
+                    .get(idx)
+                    .copied()
+                    .unwrap_or(InheritanceDescriptor::EMPTY);
+
                 // The published worldview-relevant knowledge corpus: confirmed live nodes in THIS
                 // (cell, civ)'s knowledge arena (a worldview-shaping corpus). Total read of `next`'s
                 // arena (Science wrote it earlier this sub-step / committed last; either way committed).
@@ -241,8 +261,9 @@ impl Engine for BeliefEngine {
                 ));
                 let emerged = worldview_emerged(mind, corpus, draw);
 
-                // --- 1. Worldview prior + entertainment floor, blended in CANONICAL cell order. ---
-                let target = worldview_target(mind, corpus, emerged);
+                // --- 1. Worldview prior + entertainment floor (+ the DURABLE inherited-myth floor),
+                //        blended in CANONICAL cell order. ---
+                let target = worldview_target(mind, corpus, emerged, &inheritance);
                 let worldview = blend_worldview(&prev_desc.worldview, &target);
 
                 // --- 2. Religion. ---
@@ -373,13 +394,45 @@ fn worldview_emerged(mind: MindType, corpus: usize, draw: f64) -> bool {
 /// qualitative LEVEL per component (NOT a coefficient — anti-omniscience). Component 0 is the
 /// ENTERTAINMENT FLOOR (always at least level 1 once any cognition is present — a civ always entertains
 /// SOME worldview); the remaining components rise with the published corpus + an emerged distinct
-/// worldview. Bounded by [`WORLDVIEW_LEVEL_MAX`]. RATIONAL / closed-enum only; total (NF-7).
-fn worldview_target(mind: MindType, corpus: usize, emerged: bool) -> [u8; BELIEF_DESCRIPTOR_WIDTH] {
+/// worldview.
+///
+/// # The DURABLE inherited-myth floor (D-042)
+///
+/// A (cell, civ) carrying inherited myth/unease (a non-empty [`InheritanceDescriptor`] with a
+/// `mythologize`/`unease` band) RAISES component 0 to the [`inherited_myth_floor`] — the durable floor
+/// the successor worldview SETTLES at. Because this raised value is the TARGET Belief blends TOWARD (not
+/// a poke of the current value Belief then erodes), the inherited myth PERSISTS across successive Belief
+/// firings instead of decaying back to the plain entertainment floor (the L55 transient trap cured). An
+/// EMPTY inheritance keeps the plain entertainment floor (the no-collapse control is unchanged).
+///
+/// Bounded by [`WORLDVIEW_LEVEL_MAX`]. RATIONAL / closed-enum only; total (NF-7).
+fn worldview_target(
+    mind: MindType,
+    corpus: usize,
+    emerged: bool,
+    inheritance: &InheritanceDescriptor,
+) -> [u8; BELIEF_DESCRIPTOR_WIDTH] {
     let mut target = [0u8; BELIEF_DESCRIPTOR_WIDTH];
+
+    // The DURABLE inherited-myth floor (D-042): a (cell, civ) carrying inherited myth/unease (a non-empty
+    // [`InheritanceDescriptor`] Knowledge deposited at the last collapse boundary) RAISES component 0 to
+    // the durable [`inherited_myth_floor`]. This floor is computed FIRST and is INDEPENDENT of the cell's
+    // CURRENT transient mind state: an inherited cultural myth is the SUCCESSOR's durable memory (the
+    // "dread the successor inherits", L50) carried by the inheritance SoA, NOT contingent on the cell's
+    // per-tick cognition. Gating it behind `has_mind` (as the entertainment floor is) would let the myth
+    // ERODE whenever Senses/Minds blanks the cell's `mind_type` to `None` for a tick — the L55 transient
+    // trap. So the myth floor survives a pre-cognitive tick; an EMPTY inheritance contributes a 0 floor.
+    let myth_floor = inherited_myth_floor(inheritance);
+
     // The ENTERTAINMENT FLOOR: any cell with a cognizing mind entertains at least the base worldview
-    // level (a civ never sits at all-zero worldview once it can think). A pre-cognitive cell stays 0.
+    // level (a civ never sits at all-zero worldview once it can think). A pre-cognitive cell stays 0 —
+    // UNLESS it carries an inherited myth, whose durable floor stands regardless of the current mind.
     let has_mind = !matches!(mind, MindType::None);
     if !has_mind {
+        // A pre-cognitive cell entertains no fresh worldview, but a (cell, civ) that INHERITED a myth
+        // keeps that myth's durable floor (the successor's inherited memory persists through a tick with
+        // no live mind). An empty inheritance ⇒ all-zero (the no-collapse pre-cognitive control).
+        target[0] = myth_floor.min(WORLDVIEW_LEVEL_MAX);
         return target;
     }
     // Component 0 — the entertainment floor (always ≥ 1 with a mind present).
@@ -396,7 +449,42 @@ fn worldview_target(mind: MindType, corpus: usize, emerged: bool) -> [u8; BELIEF
     if emerged {
         target[0] = (target[0] + 1).min(WORLDVIEW_LEVEL_MAX);
     }
+    // RAISE component 0 to the durable inherited-myth floor (max, never lower) so the successor worldview
+    // settles at — and PERSISTS at — the myth-raised floor instead of decaying to the entertainment floor.
+    target[0] = target[0].max(myth_floor).min(WORLDVIEW_LEVEL_MAX);
     target
+}
+
+/// The DURABLE worldview FLOOR an inherited myth/unease descriptor raises component 0 to (D-042). A
+/// deterministic closed-enum map: the floor is [`MYTH_FLOOR_BASE`] for a myth/unease present at all,
+/// raised one further notch per rank above the first, saturating at [`WORLDVIEW_LEVEL_MAX`]. An EMPTY
+/// inheritance (no `mythologize`/`unease` — both `MythTag::None`) contributes a `0` floor (the plain
+/// entertainment floor is then unchanged — the no-collapse control). The floor is derived from the
+/// STRONGER of the `mythologize` and `unease` bands (a strongly-mythologized, high-unease collapse leaves
+/// a higher durable floor). RATIONAL / closed-enum only (NF-1); bounded in `0..=WORLDVIEW_LEVEL_MAX`
+/// (NF-3); total (NF-7).
+fn inherited_myth_floor(inheritance: &InheritanceDescriptor) -> u8 {
+    // The carried myth strength = the stronger of the mythologize and unease ranks (0..=3). An EMPTY
+    // inheritance has both None ⇒ rank 0 ⇒ floor 0 (no raise).
+    let rank = myth_tag_rank(inheritance.mythologize).max(myth_tag_rank(inheritance.unease));
+    if rank == 0 {
+        return 0;
+    }
+    // A myth present at all settles at the base floor; each rank above the first lifts it one notch.
+    MYTH_FLOOR_BASE
+        .saturating_add(rank.saturating_sub(1))
+        .min(WORLDVIEW_LEVEL_MAX)
+}
+
+/// A coarse INTEGER rank for a [`MythTag`] (closed-enum → bounded rank; NF-1 — no float order). Total.
+/// (Mirrors Knowledge's `myth_tag_rank`; the durable-floor map reads the inherited band's rank.)
+fn myth_tag_rank(t: MythTag) -> u8 {
+    match t {
+        MythTag::None => 0,
+        MythTag::Low => 1,
+        MythTag::Medium => 2,
+        MythTag::High => 3,
+    }
 }
 
 /// **Blend the worldview** from `prev` toward `target`, component-by-component in CANONICAL component
@@ -624,6 +712,21 @@ mod tests {
         ws
     }
 
+    /// Write a non-empty inheritance descriptor (the DURABLE myth/unease carrier Knowledge deposits at a
+    /// collapse boundary) into every (cell, civ) slot of `ws`, with the given `mythologize` / `unease`
+    /// bands. Belief reads `prev.inheritance[idx]` to raise the worldview target floor (D-042).
+    fn seed_inheritance(ws: &mut WorldState, mythologize: MythTag, unease: MythTag) {
+        let desc = InheritanceDescriptor {
+            partition: [0; ages_world::MYTH_INHERITANCE_WIDTH],
+            mythologize,
+            corrupt: MythTag::None,
+            unease,
+        };
+        for slot in &mut ws.inheritance {
+            *slot = desc;
+        }
+    }
+
     // =================================================================================================
     // Belief descriptors are written, change deterministically from prev, and are bounded.
     // =================================================================================================
@@ -674,6 +777,212 @@ mod tests {
                 }
             }
             ws = next;
+        }
+    }
+
+    // =================================================================================================
+    // The DURABLE inherited-myth floor (D-042): the worldview target reads `prev.inheritance` and a
+    // (cell, civ) carrying inherited myth/unease blends TOWARD (and PERSISTS at) a raised floor.
+    // =================================================================================================
+
+    #[test]
+    fn worldview_target_floor_rises_with_inherited_myth_and_is_plain_without() {
+        // EMPTY inheritance ⇒ the plain entertainment floor (the no-collapse control is unchanged): a
+        // cognizing mind with no corpus + no emergence sits at the level-1 entertainment floor.
+        let plain = worldview_target(MindType::Solitary, 0, false, &InheritanceDescriptor::EMPTY);
+        assert_eq!(
+            plain[0], 1,
+            "empty inheritance keeps the plain entertainment floor"
+        );
+
+        // A (cell, civ) carrying inherited myth/unease RAISES the target floor to the myth floor (the
+        // durable floor the successor settles at), strictly ABOVE the plain entertainment floor.
+        let mythed_low = InheritanceDescriptor {
+            partition: [0; ages_world::MYTH_INHERITANCE_WIDTH],
+            mythologize: MythTag::Low,
+            corrupt: MythTag::None,
+            unease: MythTag::Low,
+        };
+        let raised = worldview_target(MindType::Solitary, 0, false, &mythed_low);
+        assert_eq!(
+            raised[0], MYTH_FLOOR_BASE,
+            "a myth present at all raises the floor to the base myth floor"
+        );
+        assert!(
+            raised[0] > plain[0],
+            "the inherited-myth floor is strictly above the plain entertainment floor"
+        );
+
+        // A stronger collapse (higher mythologize/unease rank) raises the floor one further notch, still
+        // bounded by the level cap.
+        let mythed_high = InheritanceDescriptor {
+            partition: [0; ages_world::MYTH_INHERITANCE_WIDTH],
+            mythologize: MythTag::High,
+            corrupt: MythTag::None,
+            unease: MythTag::High,
+        };
+        let raised_high = worldview_target(MindType::Solitary, 0, false, &mythed_high);
+        assert!(
+            raised_high[0] > raised[0],
+            "a stronger inherited myth raises the durable floor further"
+        );
+        assert!(
+            raised_high[0] <= WORLDVIEW_LEVEL_MAX,
+            "the raised floor stays bounded by the level cap (NF-3)"
+        );
+
+        // A pre-cognitive cell (no mind) carrying an inherited myth KEEPS the durable myth floor on
+        // component 0 (the successor's inherited memory persists through a tick with no live mind — the
+        // L55 transient trap cure); only the inherited-myth component is set (no fresh entertainment /
+        // corpus worldview without a mind). An EMPTY inheritance pre-cognitive cell stays all-zero.
+        let no_mind = worldview_target(MindType::None, 0, false, &mythed_high);
+        assert_eq!(
+            no_mind[0],
+            inherited_myth_floor(&mythed_high),
+            "a pre-cognitive cell keeps the durable inherited-myth floor on component 0"
+        );
+        for &c in &no_mind[1..] {
+            assert_eq!(c, 0, "no fresh worldview components without a live mind");
+        }
+        let no_mind_empty =
+            worldview_target(MindType::None, 0, false, &InheritanceDescriptor::EMPTY);
+        assert_eq!(
+            no_mind_empty, [0; BELIEF_DESCRIPTOR_WIDTH],
+            "a pre-cognitive cell with no inherited myth stays all-zero (control)"
+        );
+    }
+
+    #[test]
+    fn inherited_myth_floor_is_bounded_and_zero_when_empty() {
+        // EMPTY inheritance (both tags None) ⇒ a 0 floor (no raise — the control is unchanged).
+        assert_eq!(
+            inherited_myth_floor(&InheritanceDescriptor::EMPTY),
+            0,
+            "empty inheritance contributes no floor"
+        );
+        // Any present myth/unease ⇒ a floor in [MYTH_FLOOR_BASE, WORLDVIEW_LEVEL_MAX], rising with rank.
+        let mut last = 0u8;
+        for &tag in &[MythTag::Low, MythTag::Medium, MythTag::High] {
+            let d = InheritanceDescriptor {
+                partition: [0; ages_world::MYTH_INHERITANCE_WIDTH],
+                mythologize: tag,
+                corrupt: MythTag::None,
+                unease: MythTag::None,
+            };
+            let floor = inherited_myth_floor(&d);
+            assert!(
+                floor >= MYTH_FLOOR_BASE,
+                "a present myth settles at >= the base floor"
+            );
+            assert!(
+                floor <= WORLDVIEW_LEVEL_MAX,
+                "the floor stays within the cap (NF-3)"
+            );
+            assert!(
+                floor >= last,
+                "the floor is monotone non-decreasing in the myth rank"
+            );
+            last = floor;
+        }
+        // The floor reads the STRONGER of mythologize / unease (a high-unease collapse leaves a high floor
+        // even if mythologize is lower).
+        let unease_driven = InheritanceDescriptor {
+            partition: [0; ages_world::MYTH_INHERITANCE_WIDTH],
+            mythologize: MythTag::Low,
+            corrupt: MythTag::None,
+            unease: MythTag::High,
+        };
+        assert!(
+            inherited_myth_floor(&unease_driven) > MYTH_FLOOR_BASE,
+            "the stronger of mythologize/unease drives the floor"
+        );
+    }
+
+    #[test]
+    fn inherited_myth_persists_at_the_raised_floor_across_many_firings() {
+        // THE DURABLE-PERSISTENCE INVARIANT (D-042, the L55 transient trap cured): a (cell, civ) carrying
+        // inherited myth/unease SETTLES at the myth-raised floor and STAYS there — it does NOT decay below
+        // it across many successive Belief firings (the myth durably re-entered the successor worldview).
+        // Belief reads `prev.inheritance[idx]` each firing, so the raised TARGET persists firing-to-firing.
+        let mut ws = seed_world(2, 2, MindType::Solitary, 0); // no corpus ⇒ plain floor would be 1
+        seed_inheritance(&mut ws, MythTag::High, MythTag::High); // a strong inherited collapse
+
+        // The expected durable floor (the value the target raises to for this inheritance).
+        let expected_floor = inherited_myth_floor(&ws.inheritance[0]).min(WORLDVIEW_LEVEL_MAX);
+        assert!(
+            expected_floor > 1,
+            "the inherited-myth floor must be strictly above the plain entertainment floor for teeth"
+        );
+
+        let seed = 0xD0_FA_CE;
+        // Drive MANY macro steps. After the blend climbs to the floor it must PERSIST (never decay below).
+        let mut settled = false;
+        for t in 0..40u64 {
+            // The inheritance descriptor is carried forward by `step_with` (Belief writes no inheritance),
+            // so re-seed nothing — it persists in `ws` across the loop.
+            let next = advance_once(&ws, seed, t + 1);
+            for desc in &next.belief {
+                if settled {
+                    assert!(
+                        desc.worldview[0] >= expected_floor,
+                        "once settled at the myth floor {expected_floor}, the worldview must PERSIST there \
+                         (not decay) — got {} at step {t}",
+                        desc.worldview[0]
+                    );
+                }
+            }
+            // Consider it settled once the FIRST (cell, civ) reaches the floor (the blend is bounded by
+            // MAX_WORLDVIEW_STEP/firing, so it climbs over a few steps, then holds).
+            if next.belief.iter().all(|d| d.worldview[0] >= expected_floor) {
+                settled = true;
+            }
+            ws = next;
+        }
+        assert!(
+            settled,
+            "the worldview blends UP to the inherited-myth floor within 40 firings"
+        );
+        // Final state: every (cell, civ) sits at-or-above the durable myth floor (PERSISTENCE proven).
+        for desc in &ws.belief {
+            assert!(
+                desc.worldview[0] >= expected_floor,
+                "the inherited myth durably persists at the raised floor (got {} >= {expected_floor})",
+                desc.worldview[0]
+            );
+        }
+    }
+
+    #[test]
+    fn empty_inheritance_stays_below_the_myth_floor() {
+        // The CONTROL companion to the persistence test: with EMPTY inheritance (no collapse), the same
+        // no-corpus world's worldview floor stays BELOW the myth floor a strong inherited collapse would
+        // raise it to — proving the elevated myth floor is CAUSED by the inheritance, not a Belief
+        // baseline artefact. (The plain floor is the entertainment floor level 1, possibly lifted one
+        // notch by an emergence hazard, but NEVER the myth-raised floor.)
+        let mut ws = seed_world(2, 2, MindType::Solitary, 0); // no corpus, no inheritance
+        assert!(
+            ws.inheritance
+                .iter()
+                .all(|d| *d == InheritanceDescriptor::EMPTY),
+            "the control world carries no inherited myth"
+        );
+        // The floor a strong (High/High) inherited collapse WOULD raise the target to.
+        let myth_floor = inherited_myth_floor(&InheritanceDescriptor {
+            partition: [0; ages_world::MYTH_INHERITANCE_WIDTH],
+            mythologize: MythTag::High,
+            corrupt: MythTag::None,
+            unease: MythTag::High,
+        });
+        let seed = 0xC0_17_01;
+        for t in 0..40u64 {
+            ws = advance_once(&ws, seed, t + 1);
+            for desc in &ws.belief {
+                assert!(
+                    desc.worldview[0] < myth_floor,
+                    "an empty-inheritance world stays below the myth floor {myth_floor} (got {})",
+                    desc.worldview[0]
+                );
+            }
         }
     }
 
