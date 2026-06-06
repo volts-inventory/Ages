@@ -378,22 +378,45 @@ fn p3_arenas_stay_within_caps_over_a_long_run() {
             );
         }
 
-        // --- The per-civ civ_state SoA: bounded by CIV_CEILING (the per-civ array bound, L45). ---
+        // --- The per-civ civ_state SoA: bounded by CIV_CEILING (the per-civ array bound, L45). F-M5W4-4
+        //     (DISMISSED): this is a STRUCTURAL cap — `civ_state` is genesis-sized to `n_civ` (= 3 here)
+        //     and the social engines never grow it, so it sits far from CIV_CEILING and the bound can never
+        //     bind under this scenario. Kept as a cheap structural-invariant guard (it would catch an
+        //     engine that erroneously RESIZED the SoA past the ceiling), not a near-bound liveness witness. ---
         assert!(
             ws.civ_state.len() <= CIV_CEILING,
             "the civ_state SoA stays within CIV_CEILING ({} <= {CIV_CEILING})",
             ws.civ_state.len()
         );
 
-        // --- The per-(cell, civ) tech_capability bitset: every realized bit is within the versioned
-        //     TECH_CAPABILITY_BASIS (no bit set past the basis — `has(bit>=basis)` is false; NF-3). ---
+        // --- The per-(cell, civ) tech_capability bitset stays WITHIN the versioned TECH_CAPABILITY_BASIS
+        //     (NF-3). F-M5W4-3: the old `!set.has(TECH_CAPABILITY_BASIS)` was TAUTOLOGICAL — `has` hard-
+        //     returns `false` for any `bit >= TECH_CAPABILITY_BASIS`, so it could never fail. Replace it
+        //     with a MEANINGFUL cap: the RAW popcount of the physical backing words (which hold
+        //     `TECH_CAPABILITY_BASIS.div_ceil(64)` = 64 bits of storage — room to OVERSET past the 32-bit
+        //     basis) must EQUAL the count of bits visible through the in-basis `has(..)` accessor. I.e. NO
+        //     bit is set in the out-of-basis storage tail (a regression that ORed a bit at index >= basis
+        //     into the word raises the raw popcount above the in-basis count → this fails), AND that count
+        //     is itself <= TECH_CAPABILITY_BASIS. This gives the cap loop real teeth. ---
         for set in &ws.tech_capability {
-            for bit in 0..TECH_CAPABILITY_BASIS {
-                let _ = set.has(bit); // every in-basis index is total/no-panic
-            }
+            // In-basis realized count via the public accessor (every in-basis index is total/no-panic).
+            let in_basis: u32 = u32::try_from(
+                (0..TECH_CAPABILITY_BASIS)
+                    .filter(|&bit| set.has(bit))
+                    .count(),
+            )
+            .unwrap_or(u32::MAX);
+            // Raw popcount of the physical backing words (can exceed the basis if a bit is set out-of-range).
+            let raw: u32 = set.bits.iter().map(|w| w.count_ones()).sum();
+            assert_eq!(
+                raw, in_basis,
+                "no tech-capability bit is set in the out-of-basis storage tail (raw popcount {raw} must \
+                 equal the in-basis realized count {in_basis} — NF-3)"
+            );
             assert!(
-                !set.has(TECH_CAPABILITY_BASIS),
-                "no tech-capability bit is realized past the basis cap (NF-3)"
+                in_basis as usize <= TECH_CAPABILITY_BASIS,
+                "the realized tech-capability count ({in_basis}) stays within the versioned basis \
+                 ({TECH_CAPABILITY_BASIS})"
             );
         }
 

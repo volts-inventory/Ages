@@ -15,13 +15,18 @@
 //!   `conserved_arm_magnitudes().to_bits()` is BIT-IDENTICAL vs a fewer-engine baseline where the INERT
 //!   engines (Belief id 9 + Knowledge id 12 — they move NO conserved quantity, L45) are dropped (the
 //!   §J `to_bits` leak-catcher, with `assert_ne!(final, genesis)` teeth). NON-VACUOUS resource movement.
-//! - **(4) AC-P3-05 END-TO-END (the headline).** Drive a civ through a COLLAPSE/SUCCESSION boundary
-//!   (the LIVE Civilizations engine id 10 transitions a Mature civ → `Collapsing`) and assert: (i) the
-//!   inheritance partition is a DETERMINISTIC function of collapse-time state (same collapse-time state
-//!   ⇒ byte-identical partition — re-run determinism); (ii) the MYTH RE-ENTERS the successor worldview
-//!   (the Knowledge id 12 → Belief id 9 coupling fires: after the boundary, `belief.worldview[0]` for
-//!   the affected (cell, civ) carries the deposited myth level). NON-VACUOUS: the boundary genuinely
-//!   occurs in the driven run; a NO-collapse control deposits no myth.
+//! - **(4) AC-P3-05 END-TO-END (the headline, D-042 DURABLE re-entry).** Drive a civ through a COLLAPSE/
+//!   SUCCESSION boundary (the LIVE Civilizations engine id 10 transitions a Mature civ → `Collapsing` →
+//!   `Succeeded`) under the PRODUCTION schedule (n_sub = 4) and assert: (i) the inheritance partition is a
+//!   DETERMINISTIC function of collapse-time state (same collapse-time state ⇒ byte-identical partition —
+//!   re-run determinism); (ii) the MYTH DURABLY RE-ENTERS the successor worldview (the Knowledge id 12 →
+//!   Belief id 9 coupling, D-042): driving SEVERAL macro-steps PAST the boundary, `belief.worldview[0]`
+//!   (the myth component) for the affected (cell, civ) SETTLES at the EXACT `inherited_myth_floor` the
+//!   deposited `(mythologize, unease)` band maps to and STAYS there — strictly above a NO-collapse control
+//!   (EMPTY inheritance) that holds the plain entertainment floor. Pre-D-042 Belief blended toward a
+//!   myth-independent floor so the myth eroded within a macro-step (the L55 transient trap, visible only at
+//!   n_sub=1/tick-1); reading far past the boundary defeats a 1-tick transient. NON-VACUOUS: the boundary
+//!   genuinely fires; the control genuinely differs; a regression to the eroding behaviour fails.
 //!
 //! # Honest scope (D-001 / D-008)
 //!
@@ -309,7 +314,15 @@ fn full_set_closes_every_transition_and_inert_engines_leak_nothing() {
         REDOX_INVARIANT,
         CLIMATE_VOLATILE_INVARIANT,
     ];
-    let mut total_movement = 0.0_f64;
+    // F-M5W4-5: accumulate the movement PER INVARIANT (not a single aggregate sum). A regression that
+    // silenced ONE arm would slip past an aggregate sum (hiding behind a still-live arm); requiring EACH
+    // tracked invariant to move strictly above the threshold gives every arm INDEPENDENT teeth.
+    let mut per_inv_movement = [0.0_f64; 5];
+    assert_eq!(
+        per_inv_movement.len(),
+        tracked.len(),
+        "the per-invariant accumulator must cover every tracked invariant"
+    );
 
     for t in 0..RUN_STEPS {
         let ctx = run_ctx(QUIESCENT_HAND_SEED, t + 1);
@@ -324,9 +337,9 @@ fn full_set_closes_every_transition_and_inert_engines_leak_nothing() {
 
         // (2a) EVERY tracked invariant closes to ε_tol per committed transition (the kernel
         // `epsilon_tolerance`, NOT to_bits — a naive re-sum drifts ~1 ULP, §J).
-        for inv in tracked {
-            assert_invariant_closes(&before, &fnext, inv, before.n_cells);
-            total_movement += arm_abs_movement(&before, &fnext, inv);
+        for (i, inv) in tracked.iter().enumerate() {
+            assert_invariant_closes(&before, &fnext, *inv, before.n_cells);
+            per_inv_movement[i] += arm_abs_movement(&before, &fnext, *inv);
         }
 
         // (2b) THE §J LEAK-CATCHER (to_bits): the conserved-arm bits MATCH the inert baseline EXACTLY at
@@ -343,15 +356,19 @@ fn full_set_closes_every_transition_and_inert_engines_leak_nothing() {
         base_ws = bnext;
     }
 
-    // NON-VACUITY (the teeth): the conserved arms genuinely MOVED a non-zero amount over the run (the
-    // cross-civ trade + Technology back-action + Life dynamics are live), so the per-transition closure
-    // is non-vacuous AND the leak-catcher's bit-match is substantive. A static (never-moving) conserved
-    // state would make both vacuous; this proves it is not.
-    assert!(
-        total_movement > 1e-9,
-        "the conserved arms must genuinely MOVE over the run (closure + leak-catcher non-vacuity) — \
-         total per-cell absolute movement {total_movement}"
-    );
+    // NON-VACUITY (the teeth, F-M5W4-5 PER-INVARIANT): EACH tracked conserved invariant genuinely MOVED a
+    // non-zero amount over the run (the cross-civ trade + Technology back-action + Life dynamics are live),
+    // so the per-transition closure is non-vacuous AND the leak-catcher's bit-match is substantive FOR
+    // EVERY arm. A regression silencing any single arm (e.g. Volatile escape going inert) now fails its own
+    // assertion instead of hiding behind a still-live arm in an aggregate sum.
+    for (i, inv) in tracked.iter().enumerate() {
+        assert!(
+            per_inv_movement[i] > 1e-9,
+            "{inv:?} must genuinely MOVE over the run (per-invariant closure + leak-catcher non-vacuity) — \
+             total per-cell absolute movement {}",
+            per_inv_movement[i]
+        );
+    }
     assert_ne!(
         conserved_bits(&full_ws),
         genesis_bits,
@@ -442,25 +459,47 @@ fn run_full(prev: &WorldState, seed: u64, steps: u64) -> WorldState {
     run_full_sched(prev, seed, steps, &schedule())
 }
 
-/// A single-sub-step schedule (`n_sub = 1`) for OBSERVING the myth re-entry at the collapse boundary
-/// TICK: with n_sub = 1 there is exactly ONE Belief firing per macro tick, so the boundary tick's
-/// committed `belief.worldview[0]` carries the myth level Knowledge deposited THIS tick WITHOUT the
-/// later-sub-step Belief blend eroding it back toward its entertainment-floor target (`MAX_WORLDVIEW_STEP
-/// = 1` per firing). The re-entry is genuine but TRANSIENT — Belief blends it away over subsequent ticks
-/// (the designed Knowledge→Belief hysteresis, L48/L50) — so the END-TO-END witness reads it at the tick
-/// the boundary fires (the "successor worldview" the spec means).
-fn boundary_schedule() -> Schedule {
-    Schedule {
-        dt_macro: 1.0,
-        n_sub: 1,
-        epoch: EpochClass::BiosphericQuiescent,
-    }
-}
-
 /// The per-(cell, civ) idx for the collapse civ's home cell (`civ % n_cells`, the frozen keying).
 fn collapse_idx(n_cells: usize, n_civ: usize) -> usize {
     let home_cell = COLLAPSE_CIV % n_cells;
     home_cell * n_civ + COLLAPSE_CIV
+}
+
+/// The EXACT durable inherited-myth floor the SUCCESSOR worldview settles at for a deposited
+/// `(mythologize, unease)` band — a verbatim MIRROR of the engine's map (belief.rs `inherited_myth_floor`
+/// == knowledge.rs `myth_reentry_level` for a present mythologize; both `MYTH_FLOOR_BASE`/`MYTH_REENTRY_LEVEL
+/// = 2`, both capped at `WORLDVIEW_REENTRY_LEVEL_MAX = 4`, both rank = `max(rank(mythologize), rank(unease))`
+/// over the closed-enum tags — D-042). The harness re-derives the value so the AC-P3-05 assertions tie the
+/// observed `belief.worldview[0]` to the EXACT deposited myth (not a vacuous "> 0"). A drift between this
+/// mirror and the engine map would surface as the persistence / correspondence asserts failing.
+///
+/// Pinned engine constants (belief.rs / knowledge.rs): base floor `2`, level cap `4`.
+const MYTH_FLOOR_BASE: u8 = 2;
+const WORLDVIEW_REENTRY_LEVEL_MAX: u8 = 4;
+
+/// The coarse integer rank of a [`MythTag`] (closed-enum → bounded rank — mirrors the engine's
+/// `myth_tag_rank`).
+fn myth_tag_rank(t: MythTag) -> u8 {
+    match t {
+        MythTag::None => 0,
+        MythTag::Low => 1,
+        MythTag::Medium => 2,
+        MythTag::High => 3,
+    }
+}
+
+/// The EXACT durable myth-raised worldview floor for `(mythologize, unease)` (the value Belief's
+/// `worldview_target` raises component 0 to AND Knowledge's `myth_reentry_level` re-enters). A present myth
+/// settles at `MYTH_FLOOR_BASE`, rising one notch per rank above the first, saturating at the level cap; an
+/// absent mythologize re-enters nothing (`0`). Mirrors the engine map verbatim (D-042).
+fn expected_myth_floor(mythologize: MythTag, unease: MythTag) -> u8 {
+    if matches!(mythologize, MythTag::None) {
+        return 0;
+    }
+    let rank = myth_tag_rank(mythologize).max(myth_tag_rank(unease));
+    MYTH_FLOOR_BASE
+        .saturating_add(rank.saturating_sub(1))
+        .min(WORLDVIEW_REENTRY_LEVEL_MAX)
 }
 
 #[test]
@@ -524,47 +563,34 @@ fn ac_p3_05_collapse_boundary_deposits_a_deterministic_partition_and_re_enters_t
         "the myth re-entry into the successor worldview is byte-identical on repeat (AC-P3-05)"
     );
 
-    // --- (ii) THE MYTH RE-ENTERS THE SUCCESSOR WORLDVIEW (the Knowledge id 12 → Belief id 9 coupling).
-    //     At the boundary TICK, `belief.worldview[0]` for the affected (cell, civ) carries the deposited
-    //     myth level — the EXACT field Belief re-reads + blends next succession (L50). We observe it at
-    //     the boundary tick under `boundary_schedule()` (n_sub = 1): Belief fires once before Knowledge
-    //     re-enters the myth, so the committed worldview shows the re-entry undimmed (over later ticks
-    //     Belief blends it back toward its entertainment-floor target — the designed Knowledge→Belief
-    //     hysteresis, MAX_WORLDVIEW_STEP = 1/firing; the re-entry biases the successor's blend, L50). ---
-    let boundary = run_full_sched(&prev, QUIESCENT_HAND_SEED, 1, &boundary_schedule());
-    // The boundary fired at this tick (the LIVE Civ engine collapsed the civ AND Knowledge deposited).
+    // --- (ii) THE MYTH RE-ENTERS THE SUCCESSOR WORLDVIEW *DURABLY* (the Knowledge id 12 → Belief id 9
+    //     coupling, D-042). The full far-forward run `a` is under the PRODUCTION `schedule()` (n_sub = 4),
+    //     i.e. MANY Belief firings PAST the collapse/succession boundary. Pre-D-042, Belief blended
+    //     `worldview` toward a myth-INDEPENDENT entertainment-floor target, so the deposited myth ERODED
+    //     back to the entertainment floor within a macro-step (the L55 transient trap — invisible to an
+    //     n_sub=1/tick-1 read). Post-D-042, Belief's `worldview_target` reads `prev.inheritance` and raises
+    //     component 0 to the durable `inherited_myth_floor`, so the successor worldview SETTLES at the
+    //     myth-raised floor and PERSISTS. `a` is read RUN_STEPS (= 8) macro-steps deep — well past the
+    //     boundary and past any 1-tick transient — so a regression to the eroding behaviour fails here. ---
+    let myth_floor = expected_myth_floor(a.inheritance[idx].mythologize, a.inheritance[idx].unease);
     assert!(
-        matches!(
-            boundary.civ_state[COLLAPSE_CIV].phase,
-            CivPhase::Collapsing | CivPhase::Succeeded
-        ),
-        "the boundary fires at the observation tick (got {:?})",
-        boundary.civ_state[COLLAPSE_CIV].phase
+        myth_floor > 1,
+        "the deposited High×High collapse must raise a durable floor STRICTLY above the plain \
+         entertainment floor (level 1) — else the persistence check has no teeth (got floor {myth_floor})"
     );
-    assert_ne!(
-        boundary.inheritance[idx],
-        InheritanceDescriptor::EMPTY,
-        "Knowledge deposited the inheritance partition at the boundary tick"
-    );
-    let myth_level = boundary.belief[idx].worldview[0];
+    // EXACT correspondence (F-M5W4-2 / F-M5W4-6): the SUCCESSOR worldview component 0, read far past the
+    // boundary under the production schedule, sits at-or-above the EXACT durable `inherited_myth_floor` the
+    // deposited `(mythologize, unease)` band maps to (mirroring the engine map verbatim) — NOT a vacuous
+    // `mythologize != None`. The blend may saturate at the level cap, hence `>=` (it never sits BELOW the
+    // re-entered floor once settled). This ties the observed worldview to the deposited myth, not an
+    // unrelated component, AND proves DURABILITY (the run is RUN_STEPS deep).
+    let successor_floor = a.belief[idx].worldview[0];
     assert!(
-        myth_level > 0,
-        "the myth RE-ENTERED the successor worldview: belief.worldview[0] for the collapsed (cell, civ) \
-         carries the deposited myth level at the boundary tick (the Knowledge→Belief coupling fired) — \
-         got {myth_level}"
-    );
-    // The re-entered level matches the deterministic re-entry map over the deposited tags (it is the myth
-    // Knowledge computed from the collapse-time corpus, not an unrelated worldview component).
-    assert!(
-        myth_level
-            >= boundary.inheritance[idx]
-                .partition
-                .iter()
-                .copied()
-                .max()
-                .unwrap_or(0)
-            || boundary.inheritance[idx].mythologize != MythTag::None,
-        "the re-entered worldview level corresponds to the deposited mythologize tag"
+        successor_floor >= myth_floor,
+        "the myth DURABLY re-entered the successor worldview: belief.worldview[0] ({successor_floor}) for \
+         the collapsed (cell, civ) is at-or-above the exact inherited-myth floor ({myth_floor}) RUN_STEPS \
+         macro-steps PAST the boundary under the production n_sub=4 schedule (D-042 durable re-entry — a \
+         regression to the pre-fix eroding behaviour would sit below it)"
     );
 
     // --- Conservation STILL closes under this collapse-driven run (the headline does not break NF-2). ---
@@ -581,57 +607,125 @@ fn ac_p3_05_collapse_boundary_deposits_a_deterministic_partition_and_re_enters_t
 }
 
 #[test]
-fn ac_p3_05_a_no_collapse_control_deposits_no_myth() {
-    // NON-VACUITY CONTROL (the teeth for (4)): the SAME world but with the collapse civ HEALTHY (no
-    // failed cohesion ⇒ no collapse boundary) deposits NO inheritance and re-enters NO MYTH (above the
-    // Belief entertainment-floor baseline) — proving the deposit + the elevated myth worldview are CAUSED
-    // BY the collapse boundary, not an artefact of the full-set run. Both observed at the boundary tick
-    // (n_sub = 1) so the comparison is at the moment the collapse case re-enters the myth.
+fn ac_p3_05_myth_durably_persists_above_the_no_collapse_control_past_the_boundary() {
+    // THE F-M5W4-1 HEADLINE (was MAJOR — D-042 durable re-entry): under the PRODUCTION schedule (n_sub = 4),
+    // drive BOTH a collapse world and the NO-collapse control SEVERAL macro-steps PAST the collapse/
+    // succession boundary, and assert the collapse case's successor `belief.worldview[<myth component 0>]`
+    // stays STRICTLY ABOVE the control's floor at those LATER ticks — i.e. the myth durably re-entered and
+    // did NOT decay. Pre-D-042 Belief blended toward a myth-INDEPENDENT entertainment floor, so the
+    // deposited myth eroded back to the control floor within a macro-step (the L55 transient trap, observed
+    // only at n_sub=1/tick-1). Reading at ticks WELL past the boundary defeats a 1-tick transient: a
+    // regression to the eroding behaviour fails this. The control (EMPTY inheritance) must stay at the plain
+    // entertainment floor — proving the elevation is CAUSED BY the inherited myth, not a Belief baseline.
     let n_cells = 3;
     let n_civ = 2;
     let idx = collapse_idx(n_cells, n_civ);
 
     let control_prev = collapse_world(n_cells, false); // the collapse civ is HEALTHY (no boundary)
-    let collapse_prev = collapse_world(n_cells, true); // the collapse civ FAILS cohesion (a boundary)
+    let collapse_prev = collapse_world(n_cells, true); // the collapse civ EXHAUSTS its home (a boundary)
 
-    let control = run_full_sched(&control_prev, QUIESCENT_HAND_SEED, 1, &boundary_schedule());
-    let collapse = run_full_sched(&collapse_prev, QUIESCENT_HAND_SEED, 1, &boundary_schedule());
+    // The full set registers once; drive both worlds in lock-step under the PRODUCTION schedule (n_sub = 4)
+    // — NOT the n_sub=1/tick-1 workaround — observing the successor worldview at EVERY committed macro-step.
+    let set = full_p3_set().expect("full P3 set registers");
+    let mut collapse = collapse_prev.clone();
+    let mut control = control_prev.clone();
 
-    // The control civ never collapses (it stays Rising/Mature — a healthy developing civ); the collapse
-    // case DOES cross the boundary (the discriminator's two arms genuinely differ).
-    assert!(
-        !matches!(
-            control.civ_state[COLLAPSE_CIV].phase,
+    // The exact durable floor the deposited High×High collapse maps to (mirrors the engine map, D-042).
+    // Computed once the boundary has deposited; pinned > 1 so the persistence check has teeth.
+    let mut myth_floor: Option<u8> = None;
+    // The window PAST the boundary over which the myth must DURABLY persist above the control. The boundary
+    // fires within tick 1 under n_sub = 4 (Civ collapses → succeeds fast), so ticks ~2..RUN_STEPS are all
+    // "past the boundary"; we additionally require the floor to hold over a contiguous LATE window so a
+    // 1-tick transient cannot pass.
+    let mut persisted_ticks = 0u32;
+    let mut boundary_seen = false;
+
+    for t in 0..RUN_STEPS {
+        let ctx = run_ctx(QUIESCENT_HAND_SEED, t + 1);
+        let (cnext, _ce) = step_with(&collapse, &schedule(), &set, ctx)
+            .unwrap_or_else(|e| panic!("collapse transition {t} must close, got {e:?}"));
+        let (ctrl_next, _te) = step_with(&control, &schedule(), &set, ctx)
+            .unwrap_or_else(|e| panic!("control transition {t} must close, got {e:?}"));
+
+        // The control NEVER collapses (no failed resource status ⇒ no boundary); the collapse case crosses.
+        assert!(
+            !matches!(
+                ctrl_next.civ_state[COLLAPSE_CIV].phase,
+                CivPhase::Collapsing | CivPhase::Succeeded
+            ),
+            "the control civ never enters collapse/succession at tick {t} (got {:?})",
+            ctrl_next.civ_state[COLLAPSE_CIV].phase
+        );
+        // The control deposits NO inheritance for that (cell, civ) — Knowledge only deposits at a crossing.
+        assert_eq!(
+            ctrl_next.inheritance[idx],
+            InheritanceDescriptor::EMPTY,
+            "a NO-collapse control deposits NO inheritance at tick {t} (the deposit is caused by the boundary)"
+        );
+        // The control's successor floor stays at the plain entertainment floor (a cognizing civ entertains
+        // level 1, possibly lifted one notch by an emergence hazard, but NEVER the myth-raised floor).
+        let control_floor = ctrl_next.belief[idx].worldview[0];
+
+        if matches!(
+            cnext.civ_state[COLLAPSE_CIV].phase,
             CivPhase::Collapsing | CivPhase::Succeeded
-        ),
-        "the control civ never enters collapse/succession (got {:?})",
-        control.civ_state[COLLAPSE_CIV].phase
-    );
-    assert!(
-        matches!(
-            collapse.civ_state[COLLAPSE_CIV].phase,
-            CivPhase::Collapsing | CivPhase::Succeeded
-        ),
-        "the collapse case DOES cross the boundary (got {:?})",
-        collapse.civ_state[COLLAPSE_CIV].phase
-    );
+        ) && cnext.inheritance[idx] != InheritanceDescriptor::EMPTY
+        {
+            boundary_seen = true;
+            // Pin the exact durable floor from the deposited tags (once).
+            let floor = expected_myth_floor(
+                cnext.inheritance[idx].mythologize,
+                cnext.inheritance[idx].unease,
+            );
+            assert!(
+                floor > 1,
+                "the deposited collapse must map to a durable floor STRICTLY above the entertainment floor \
+                 (level 1) for the persistence check to have teeth (got {floor})"
+            );
+            myth_floor = Some(floor);
+        }
 
-    // No collapse boundary ⇒ Knowledge deposits NOTHING for that (cell, civ): the inheritance SoA stays
-    // genesis-EMPTY (the clean deposit discriminator — Knowledge only deposits at a boundary crossing).
-    assert_eq!(
-        control.inheritance[idx],
-        InheritanceDescriptor::EMPTY,
-        "a NO-collapse control deposits NO inheritance (the deposit is caused by the boundary)"
-    );
+        // ONCE the boundary has fired AND the blend has had a step to climb, the collapse case's successor
+        // worldview must sit at-or-above the EXACT durable myth floor (DURABLE re-entry, F-M5W4-2/6 exact
+        // correspondence) AND STRICTLY ABOVE the control's floor (F-M5W4-1 caused-by-the-myth teeth).
+        if let Some(floor) = myth_floor {
+            let collapse_floor = cnext.belief[idx].worldview[0];
+            // The bounded blend climbs ≤ MAX_WORLDVIEW_STEP (= 1) per firing; under n_sub = 4 it reaches the
+            // floor within the first post-boundary macro-step, then HOLDS. Assert persistence on the macro-
+            // steps after the deposit tick (the blend has settled), strictly above the control.
+            if collapse_floor >= floor {
+                assert!(
+                    collapse_floor > control_floor,
+                    "the durably re-entered myth keeps belief.worldview[0] ({collapse_floor}) STRICTLY ABOVE \
+                     the no-collapse control floor ({control_floor}) at tick {t} (past the boundary, n_sub=4) \
+                     — D-042 durable re-entry, the elevation is the myth not a Belief baseline"
+                );
+                persisted_ticks += 1;
+            }
+        }
 
-    // The MYTH RE-ENTRY is caused by the collapse: the collapse case's successor worldview floor is
-    // STRICTLY HIGHER than the control's (Belief writes only an entertainment floor in the control; the
-    // myth re-entry RAISES it above that floor in the collapse case). This is the non-vacuity teeth — the
-    // elevated worldview is the myth, not Belief's baseline.
+        collapse = cnext;
+        control = ctrl_next;
+    }
+
+    // The boundary genuinely fired and the myth durably persisted over a CONTIGUOUS late window (NOT a
+    // 1-tick transient): a regression to the pre-D-042 eroding behaviour would settle the collapse floor
+    // back to the control level and drive `persisted_ticks` to 0.
     assert!(
-        collapse.belief[idx].worldview[0] > control.belief[idx].worldview[0],
-        "the collapse case re-enters a myth that RAISES belief.worldview[0] ({}) ABOVE the no-collapse \
-         control's Belief entertainment-floor baseline ({}) — the myth re-entry is caused by the boundary",
+        boundary_seen,
+        "the collapse boundary genuinely fired under the production schedule"
+    );
+    let floor = myth_floor.expect("the boundary deposited a myth floor");
+    assert!(
+        persisted_ticks >= 3,
+        "the myth must DURABLY persist at the raised floor ({floor}) over MANY macro-steps past the boundary \
+         (a 1-tick transient would fail this) — persisted for {persisted_ticks} ticks"
+    );
+    // Final state: the successor worldview still carries the durable myth floor, strictly above the control.
+    assert!(
+        collapse.belief[idx].worldview[0] >= floor
+            && collapse.belief[idx].worldview[0] > control.belief[idx].worldview[0],
+        "at the end of the run the myth STILL durably persists (collapse {} >= floor {floor}, control {})",
         collapse.belief[idx].worldview[0],
         control.belief[idx].worldview[0]
     );
