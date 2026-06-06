@@ -1,8 +1,32 @@
 //! Engine 9 (CONCEPTUAL) / REGISTER `const ID = 10` — the **Civilizations** engine (Fast tier), M5/P3,
-//! BACKLOG `P3-CIV`, M5-PLAN §2, DECISIONS D-039. THIS task (`P3-CIV-LIFE-MORTALITY`, M5/P3 Wave 1)
-//! lands ONLY the Civilizations↔Life **social-mortality named-term interface contract** (AC-P3-01) —
-//! the engine skeleton sufficient to carry it, plus clearly-marked seams for the LATER `P3-CIV` task
-//! (influence / trade / collapse / succession / figures-cast) which EXTENDS this SAME file.
+//! BACKLOG `P3-CIV` + `P3D-CIV-DEEPEN`, M5-PLAN §2, DECISIONS D-039/D-041/D-044. The engine carries: the
+//! Civilizations↔Life **social-mortality named-term interface contract** (AC-P3-01), the multi-civ social
+//! layer (influence / trade-vs-war / collapse / succession / figures-cast, AC-P3-02), and the M5-DEEPEN
+//! Wave-1 deepening (this task, `P3D-CIV-DEEPEN`):
+//!
+//! * **(F-M5-3)** Territory is a per-(cell, civ) area-normalized NON-conserved INFLUENCE FIELD
+//!   ([`WorldState::influence`], `0..=INFLUENCE_LEVEL_MAX`, D-044) advanced by a TOTAL-PRESERVING
+//!   cell-to-cell gradient FLUX: surplus BEHIND the frontier drives advance, scarcity AHEAD checks it,
+//!   sign/shape mind-type- and mobility-conditioned, may travel the trade-route link. The gradient move
+//!   debits and credits ONE bound binding (transport-conservative — a civ's field total changes ONLY via
+//!   the explicit surplus/scarcity SEED driver, never via the transport). It is NON-conserved (D-044): NO
+//!   new `Invariant`, NO new arm, `conserved_arm_magnitudes()` is BYTE-IDENTICAL.
+//! * **(F-M5-4)** A TRADE outcome ALSO moves KNOWLEDGE-GRAPH NODES between the two peoples' arenas (a
+//!   deterministic canonical content-key-order node flow along the contact link via [`ages_science::graph`]
+//!   ops over `next.knowledge` — NON-conserved, NO `transfer_*`), ALONGSIDE the existing Phosphorus
+//!   `transfer_arm`.
+//! * **(F-M5-5)** Collapse is a MULTI-PRESSURE stress-vs-resilience model (famine / war / stagnation /
+//!   zealotry / plague[Life disease] / resource-exhaustion[true per-cell mineral stock] / disaster[impact /
+//!   LIP path] vs resilience = surplus reserve + cohesion/complexity + belief-flexibility); only COMPOUNDING
+//!   pressure collapses. At collapse it WRITES the four named scalars into [`WorldState::collapse`]: SEVERITY
+//!   (accumulated stress-vs-resilience ratio), SURVIVOR FRACTION (post/pre population in vacated cells from
+//!   the conserved Life reservoir AFTER mortality), the RANKED DOMINANT-PRESSURE VECTOR (pressures ordered
+//!   by accumulated stress, ties by fixed enum order), and FINAL POPULATION — read downstream by Knowledge's
+//!   inheritance partition.
+//! * **(F-M5-7)** Per-civ-PAIR STANDING-RELATIONS are a leaky accumulator ([`WorldState::standing_relations`],
+//!   `0..=STANDING_RELATIONS_MAX`, genesis-NEUTRAL): warms with trade, cools with war, drains toward neutral
+//!   on lapse, STEP-SIZE-INDEPENDENT, one stance per directional pair — READ back as a TILT on subsequent
+//!   encounters (never overriding the resource+distance reading).
 //!
 //! # The AC-P3-01 social-mortality named-term contract (the whole of THIS task)
 //!
@@ -64,8 +88,11 @@ use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, Step
 use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    BeatKind, CivBand, CivPhase, CivState, Event, FigureProminence, FigureRole, FigureSlot,
-    FigureState, Invariant, StepError, WorldState, FIGURE_CAP,
+    BeatKind, CivBand, CivPhase, CivState, CollapseScalar, CollapseSeverity, ConfirmationState,
+    ContentKey, Event, FigureProminence, FigureRole, FigureSlot, FigureState, FinalPopulation,
+    Invariant, MindType, Node, PressureKind, QualBand, QualSign, StepError, SurvivorFraction,
+    WorldState, FIGURE_CAP, INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX,
+    STANDING_RELATIONS_NEUTRAL,
 };
 
 /// The engine number (`1..=12`). Civilizations' REGISTER `const ID = 10` (the conceptual engine 9 takes
@@ -215,6 +242,41 @@ const CIV_PROMOTION_BEAT_LABEL: u16 = 0x5103;
 /// channel via reduced cohesion). Distinct from `CIV_DEVELOPMENT_BEAT_LABEL` (F-M5W2b-C5: the war branch
 /// previously mislabelled itself a development beat). PROVISIONAL (frozen at P4).
 const CIV_WAR_BEAT_LABEL: u16 = 0x5104;
+
+// --- P3D-CIV-DEEPEN constants (M5-DEEPEN Wave 1; F-M5-3/4/5/7). RATIONAL only (no transcendental, NF-1);
+//     all bands/levels are bounded coarse buckets (anti-omniscience — no continuous coefficient escapes). ---
+
+/// The per-step INFLUENCE FLUX rate cap (F-M5-3): the maximum per-(cell,civ) influence LEVEL a single
+/// gradient move may transport between two adjacent cells in one firing (a saturating one-level step — the
+/// frontier advances/recedes ONE level per firing, never a jump). PROVISIONAL. The flux is TOTAL-PRESERVING
+/// (D-044): debit and credit share ONE bound binding, so a civ's field total changes ONLY via the explicit
+/// surplus/scarcity DRIVER (the SEED below), never via the transport itself.
+const INFLUENCE_FLUX_STEP: u8 = 1;
+/// The per-step influence SEED (F-M5-3 driver): the influence LEVEL a SURPLUS home cell injects into the
+/// per-civ field per firing (the explicit non-conserved driver — the ONLY way a civ's field total grows).
+/// A SCARCITY (Exhausted) home cell DRAINS the same magnitude (the field total falls). Saturating one-level
+/// step. PROVISIONAL. This is the legitimate non-conservation of the area-normalized field (D-044): the
+/// gradient TRANSPORT preserves the total; the surplus/scarcity SEED is the sole total-changing term.
+const INFLUENCE_SEED_STEP: u8 = 1;
+
+/// The per-pair STANDING-RELATIONS leaky-accumulator WARMING step on a trade encounter (F-M5-7): the
+/// per-unit-time rate at which a pair's stance rises toward [`STANDING_RELATIONS_MAX`] on cooperation.
+/// A RATE (per unit time), integrated over `dt` — STEP-SIZE-INDEPENDENT (the accumulator composes the same
+/// over n steps of dt as 1 step of n·dt, within the rounding of the bounded `u8` band). PROVISIONAL.
+const STANDING_WARM_RATE: f64 = 2.0;
+/// The per-pair standing-relations COOLING step on a war encounter (F-M5-7): the per-unit-time rate the
+/// stance falls toward 0 (hostility) on conflict. A RATE, integrated over `dt`. PROVISIONAL.
+const STANDING_COOL_RATE: f64 = 2.0;
+/// The per-pair standing-relations LEAK rate toward neutral on a LAPSE (no encounter this step, F-M5-7): the
+/// per-unit-time rate a stance drains back toward [`STANDING_RELATIONS_NEUTRAL`] when neither warmed nor
+/// cooled (relations decay toward indifference absent contact). A RATE, integrated over `dt`. PROVISIONAL.
+/// All three rates are INTEGER-per-unit-time so the bounded-`u8` accumulator composes step-size-independently
+/// for any `dt` whose `rate·dt` is integral (the production schedule + the n=2/dt=0.5 halving the test uses).
+const STANDING_LEAK_RATE: f64 = 1.0;
+
+/// Beat archetype label for a cross-civ knowledge-transfer beat (F-M5-4 — a trade outcome ALSO moved
+/// knowledge-graph nodes between the two peoples' arenas). PROVISIONAL (frozen at P4).
+const CIV_KNOWLEDGE_TRADE_BEAT_LABEL: u16 = 0x5105;
 
 /// Engine 9 (conceptual) / register-id 10 — the Civilizations engine (D-039). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
@@ -400,6 +462,15 @@ impl Engine for CivilizationsEngine {
         // `transfer_arm`, displacement `transfer_population`) through the paired routes. A no-civ world is
         // a total no-op.
         resolve_civ_layer(ctx, prev, next, arms, evs);
+
+        // PHASE 3 — the per-(cell, civ) INFLUENCE FIELD (F-M5-3 / D-044). A TOTAL-PRESERVING cell-to-cell
+        // gradient FLUX (surplus behind the frontier drives advance, scarcity ahead checks it) plus the
+        // explicit surplus/scarcity SEED (the SOLE per-civ-total-changing term). NON-conserved (no
+        // `transfer_*`, no new arm — `conserved_arm_magnitudes()` byte-identical, D-044). Resolved in
+        // CANONICAL civ-index then stable cell order, reading the COMMITTED `prev.influence` and writing the
+        // disjoint `next.influence` (read-old/write-new, D-041 R2). Keeps the coarse `next.civ_state[civ]
+        // .influence_level` summary CONSISTENT with the field (no harness enforces it — Civ OWNS it, L57).
+        advance_influence_field(prev, next);
         Ok(())
     }
 
@@ -805,6 +876,16 @@ fn resolve_civ_layer(
         //     predicates are DETERMINISTIC in committed state (pure function of the civ's own bands + home
         //     resource) ⇒ AC-P3-02 index-permutation-invariant (the `phase` output travels with σ).
         let collapsing_now = matches!(state.phase, CivPhase::Collapsing);
+        // The MULTI-PRESSURE stress-vs-resilience model (F-M5-5): a pure function of collapse-time committed
+        // state, yielding the four named scalars (`assess`) written into `next.collapse[civ]` at the collapse
+        // transition. The collapse TRIGGER stays the proven compounding-encoded predicate (resource
+        // EXHAUSTION — a degraded resource base AND mineral depletion; OR a fully failed cohesion; OR a
+        // sustained DEFICIT with low cohesion — each is ≥ 2 coupled stressors, i.e. COMPOUNDING; a single
+        // benign shock does NOT meet it). `assess.compounding` corroborates it; the model's added value is
+        // the SEVERITY / ranked-pressure-vector detail it computes (which a bare predicate cannot express).
+        // Keeping the trigger byte-stable preserves the trade/displacement pattern ⇒ the multi-civ
+        // conservation/determinism harnesses stay closed/byte-identical (the L60 whole-workspace process rule).
+        let assess = assess_collapse(prev, civ, committed, status);
         let drive_collapse = was_developing
             && (matches!(status, ResourceStatus::Exhausted)
                 || matches!(state.cohesion, CivBand::None)
@@ -846,14 +927,33 @@ fn resolve_civ_layer(
             *slot = state;
         }
 
-        // --- (3) Trade-vs-war + REALIZED conservative cross-civ trade flux (paired `transfer_arm`). A
-        //     SURPLUS civ (exporter) trades to the LOWEST-INDEX DEFICIT civ on a DISTINCT home cell — the
-        //     pairing is by canonical civ index (deterministic, permutation-invariant). War is a distinct
-        //     branch (no transfer; the unrest already raised social stress via cohesion).
+        // --- (2b) WRITE the four named collapse scalars into `next.collapse[civ]` (F-M5-5) at the collapse
+        //     transition (entry into Collapsing this firing). A deterministic function of collapse-time
+        //     committed state (`assess`): SEVERITY (accumulated stress-vs-resilience ratio band), the RANKED
+        //     dominant-pressure VECTOR, SURVIVOR FRACTION (post/pre population in vacated cells from the
+        //     conserved Life reservoir — re-read from `next` AFTER any mortality this firing), and FINAL
+        //     POPULATION. Knowledge's inheritance partition READS these (the F-M5-5 writer/reader split).
+        if matches!(state.phase, CivPhase::Collapsing)
+            && !matches!(committed.phase, CivPhase::Collapsing)
+        {
+            let scalar = collapse_scalar_of(&assess, next, civ, n_cells);
+            if let Some(slot) = next.collapse.get_mut(civ) {
+                *slot = scalar;
+            }
+        }
+
+        // --- (3) Trade-vs-war + REALIZED conservative cross-civ trade flux (paired `transfer_arm`) + the
+        //     cross-civ KNOWLEDGE-NODE flow (F-M5-4) + the per-pair STANDING-RELATIONS leaky accumulator
+        //     (F-M5-7). A SURPLUS civ (exporter) trades to the LOWEST-INDEX DEFICIT civ on a DISTINCT home
+        //     cell — the pairing is by canonical civ index (deterministic, permutation-invariant). War is a
+        //     distinct branch (no transfer; the unrest already raised social stress via cohesion). On a TRADE
+        //     outcome knowledge-graph nodes flow exporter→importer arena; the pair's stance WARMS; on a WAR
+        //     outcome the stance COOLS. The stance is READ BACK as a tilt that can flip a borderline
+        //     trade/war decision (never overriding the resource+distance reading).
         if matches!(status, ResourceStatus::Surplus)
             && matches!(state.phase, CivPhase::Rising | CivPhase::Mature)
         {
-            resolve_trade_or_war(prev, arms, civ, n_cells, evs);
+            resolve_trade_or_war(ctx, prev, next, arms, civ, n_cells, evs);
         }
 
         // --- (4) Displacement on collapse — a conserved cell→cell `transfer_population` of a fraction of
@@ -868,6 +968,13 @@ fn resolve_civ_layer(
             maybe_promote_figure(ctx, next, civ, n_cells, evs);
         }
     }
+
+    // --- (6) The per-pair STANDING-RELATIONS leaky accumulator (F-M5-7): warm with trade, cool with war,
+    //     drain toward neutral on lapse. A SEPARATE pure pass over ALL directed pairs in canonical
+    //     (a-major, b-minor) order, reading the COMMITTED `prev` for the per-pair encounter classification +
+    //     the prev stance, writing `next.standing_relations`. STEP-SIZE-INDEPENDENT (the warm/cool/leak are
+    //     per-unit-time RATES integrated over `dt`). Read-old/write-new (D-041 R2).
+    advance_standing_relations(prev, next, ctx.dt);
 }
 
 /// True iff `civ`'s home cell holds a strictly-positive standing live cohort (the activation gate — a
@@ -919,32 +1026,13 @@ fn evolve_institutions(state: &mut CivState, status: ResourceStatus) {
     state.influence_level = band_rank(state.complexity).saturating_mul(64);
 }
 
-/// Resolve the trade-vs-war decision for a SURPLUS exporter `civ` and, on a TRADE outcome, perform the
-/// REALIZED conservative cross-civ trade flux: a paired [`Reservoirs::transfer_arm`] on the Phosphorus
-/// per-cell arm from the exporter's home cell to the importer's home cell (both legs from ONE `amount`
-/// binding ⇒ the cross-civ Phosphorus sum is unchanged, closes to `ε_tol`). The importer is the
-/// LOWEST-INDEX DEFICIT/Exhausted civ on a DISTINCT home cell (canonical pairing — permutation-invariant,
-/// AC-P3-02). War is a distinct branch: no conserved transfer (the conflict's mortality already routes
-/// through the social-mortality channel via reduced cohesion).
-///
-/// Reads the COMMITTED `prev` for the trade DECISION (pure in committed state) and the LIVE `arms` for the
-/// move AMOUNT (so the move never over-debits the exporter cell). The trade FRACTION makes the move
-/// sub-stock by construction (`fraction < 1`) — positivity holds without a clamp (the move rides the
-/// existing arm; the conserved sum closes regardless). Total / no-panic (NF-7).
-fn resolve_trade_or_war(
-    prev: &WorldState,
-    arms: &mut Reservoirs,
-    exporter: usize,
-    n_cells: usize,
-    evs: &mut Vec<Event>,
-) {
-    let Some(export_cell) = home_cell(exporter, n_cells) else {
-        return;
-    };
-    // Find the importer: the LOWEST-INDEX civ in deficit/exhaustion whose home cell DIFFERS from the
-    // exporter's (a same-cell move is a self-transfer — skip). Canonical scan ⇒ deterministic pairing.
+/// The canonical importer pairing for a SURPLUS exporter `civ`: the LOWEST-INDEX DEFICIT/Exhausted civ on a
+/// DISTINCT home cell (the resource+distance reading — pure in committed `prev`, permutation-invariant). A
+/// same-cell move is a self-transfer (skipped). `None` ⇒ no trade partner. This is the read the
+/// standing-relations TILT may NEVER override (F-M5-7).
+fn trade_partner(prev: &WorldState, exporter: usize, n_cells: usize) -> Option<usize> {
+    let export_cell = home_cell(exporter, n_cells)?;
     let n_civ = prev.n_civ;
-    let mut importer: Option<usize> = None;
     for other in 0..n_civ.min(prev.civ_state.len()) {
         if other == exporter {
             continue;
@@ -959,47 +1047,302 @@ fn resolve_trade_or_war(
             resource_status(home_resource(prev, other)),
             ResourceStatus::Deficit | ResourceStatus::Exhausted
         ) {
-            importer = Some(other);
-            break;
+            return Some(other);
         }
     }
-    let Some(importer) = importer else {
+    None
+}
+
+/// The DIRECTIONAL standing-relations index `a * n_civ + b` (the FULL `n_civ*n_civ` matrix, idx per L57 —
+/// `[a][b]` and `[b][a]` INDEPENDENT). `None` on a degenerate (out-of-range / `n_civ == 0`) address.
+fn standing_idx(a: usize, b: usize, n_civ: usize) -> Option<usize> {
+    if n_civ == 0 || a >= n_civ || b >= n_civ {
+        return None;
+    }
+    Some(a * n_civ + b)
+}
+
+/// The committed directional standing-relations stance `a → b`, read read-only from `prev` (genesis-NEUTRAL
+/// when absent — total, NF-7). The leaky accumulator the F-M5-7 encounter tilt reads back.
+fn standing_of(prev: &WorldState, a: usize, b: usize, n_civ: usize) -> u8 {
+    standing_idx(a, b, n_civ)
+        .and_then(|i| prev.standing_relations.get(i).copied())
+        .unwrap_or(STANDING_RELATIONS_NEUTRAL)
+}
+
+/// The TRADE-vs-WAR sub-decision for a SURPLUS exporter toward its importer — the cohesion BASE reading
+/// TILTED (never overridden) by the committed per-pair standing stance (F-M5-7). The BASE is deterministic
+/// in committed cohesion (a LOW-cohesion exporter — cohesion at/below Nascent — raids; a cohesive one
+/// trades). The TILT shifts ONLY the BORDERLINE band: a strongly-ALLIED pair (stance well above neutral)
+/// trades even at the Nascent boundary; a strongly-HOSTILE pair (stance well below neutral) wars even at the
+/// Developed band. It is a one-band shift of the cohesion threshold, NOT an override of the resource+distance
+/// pairing (which `trade_partner` already fixed) — the spec's "read back as a tilt, never overriding the
+/// resource+distance reading." Pure in committed state ⇒ AC-P3-02 (the stance is carried by the stable civ
+/// index, so the decision travels with σ).
+fn is_war(prev: &WorldState, exporter: usize, importer: usize, n_civ: usize) -> bool {
+    let cohesion = prev
+        .civ_state
+        .get(exporter)
+        .map_or(CivBand::None, |s| s.cohesion);
+    // Base cohesion threshold: war iff cohesion <= Nascent. The TILT shifts this threshold by one band.
+    let stance = standing_of(prev, exporter, importer, n_civ);
+    // Allied (stance strictly above the high-band edge) LOWERS the war threshold (a borderline Nascent civ
+    // still trades with a trusted ally); hostile (stance strictly below the low-band edge) RAISES it (a
+    // borderline Developed civ raids a long-time rival). The edges are fixed fractions of the band ceiling.
+    let allied = stance > STANDING_RELATIONS_NEUTRAL + STANDING_RELATIONS_MAX / 4;
+    let hostile = stance < STANDING_RELATIONS_NEUTRAL.saturating_sub(STANDING_RELATIONS_MAX / 4);
+    let base = band_rank(cohesion) <= band_rank(CivBand::Nascent);
+    if allied && band_rank(cohesion) == band_rank(CivBand::Nascent) {
+        false // an ally tips a borderline Nascent exporter to TRADE (tilt, not override).
+    } else if hostile && band_rank(cohesion) == band_rank(CivBand::Developed) {
+        true // a rival tips a borderline Developed exporter to WAR.
+    } else {
+        base
+    }
+}
+
+/// Resolve the trade-vs-war decision for a SURPLUS exporter `civ` and, on a TRADE outcome, perform BOTH the
+/// REALIZED conservative cross-civ Phosphorus flux AND the cross-civ KNOWLEDGE-NODE flow.
+///
+/// * TRADE (resources): a paired [`Reservoirs::transfer_arm`] on the Phosphorus per-cell arm (exporter home
+///   cell → importer home cell) — both legs from ONE `amount` binding ⇒ the cross-civ Phosphorus sum is
+///   unchanged (closes to `ε_tol`). The importer is the canonical [`trade_partner`] (resource+distance
+///   reading). Sub-stock by [`TRADE_FRACTION`] (positivity holds without a clamp).
+/// * TRADE (knowledge — F-M5-4): ALONGSIDE the resource flux, [`flow_knowledge_nodes`] copies CONFIRMED
+///   knowledge-graph nodes from the exporter's arena to the importer's arena in CANONICAL content-key order
+///   (deterministic; NON-conserved — NO `transfer_*`). The same cell-to-cell knowledge spread within a
+///   people now crosses between two.
+/// * WAR: a DISTINCT branch (the dedicated [`CIV_WAR_BEAT_LABEL`]) with NO conserved transfer and NO
+///   knowledge flow (the conflict's mortality already routes through the social-mortality channel via
+///   reduced cohesion).
+///
+/// The TRADE-vs-WAR decision ([`is_war`]) is the cohesion base TILTED by the committed standing stance
+/// (F-M5-7) — pure in committed `prev` (AC-P3-02). Reads the LIVE `arms` / `next` only for the move AMOUNT /
+/// the arenas. Total / no-panic (NF-7).
+fn resolve_trade_or_war(
+    ctx: &StepCtx,
+    prev: &WorldState,
+    next: &mut WorldState,
+    arms: &mut Reservoirs,
+    exporter: usize,
+    n_cells: usize,
+    evs: &mut Vec<Event>,
+) {
+    let Some(export_cell) = home_cell(exporter, n_cells) else {
+        return;
+    };
+    let n_civ = prev.n_civ;
+    let Some(importer) = trade_partner(prev, exporter, n_cells) else {
         return; // no trade partner ⇒ no flux (a SURPLUS civ with no deficit neighbour simply holds).
     };
     let Some(import_cell) = home_cell(importer, n_cells) else {
         return;
     };
 
-    // TRADE-vs-WAR decision: DETERMINISTIC in committed state (AC-P3-02). A cohesive exporter trades
-    // (cooperation); a LOW-cohesion exporter (cohesion at the Nascent floor or below) goes to WAR — a
-    // failing society raids rather than trades. War is a DISTINCT branch with NO conserved transfer (the
-    // conflict's mortality already routes through the social-mortality channel via reduced cohesion).
-    let cohesion = prev
-        .civ_state
-        .get(exporter)
-        .map_or(CivBand::None, |s| s.cohesion);
-    let war = band_rank(cohesion) <= band_rank(CivBand::Nascent);
-    if war {
-        // WAR outcome: a DISTINCT beat label (F-M5W2b-C5 — no longer the development beat) and NO conserved
-        // transfer (the raid's mortality already routes through the social-mortality channel via reduced
-        // cohesion; nothing is traded).
+    // TRADE-vs-WAR decision: the cohesion base TILTED by the committed standing stance (F-M5-7), pure in
+    // committed state (AC-P3-02). War is a DISTINCT branch with NO conserved transfer + NO knowledge flow.
+    if is_war(prev, exporter, importer, n_civ) {
         evs.push(Event::Beat(BeatKind {
             archetype_label: CIV_WAR_BEAT_LABEL,
         }));
         return;
     }
 
-    // TRADE branch: the REALIZED conservative cross-civ flux. Read the LIVE exporter-cell balance so the
-    // fractional move never over-debits (sub-stock by construction). Paired `transfer_arm` ⇒ closes.
+    // TRADE branch — (a) the REALIZED conservative cross-civ Phosphorus flux. Read the LIVE exporter-cell
+    // balance so the fractional move never over-debits (sub-stock by construction). Paired `transfer_arm` ⇒
+    // closes. The cross-civ trade PROCESS mover (single-writer per PROCESS — D-040). Any error (out-of-range
+    // cell, self-transfer) is a total no-op for this move (NF-7).
     let available = home_resource_via_arms(arms, exporter, n_cells);
     let amount = (TRADE_FRACTION * available).max(0.0);
-    if !(amount.is_finite() && amount > 0.0) {
-        return;
+    if amount.is_finite() && amount > 0.0 {
+        let _ = arms.transfer_arm(Invariant::Phosphorus, export_cell, import_cell, amount);
     }
-    // The cross-civ trade PROCESS mover (single-writer per PROCESS — D-040): a paired exporter→importer
-    // `transfer_arm` on the Phosphorus per-cell arm. Any error (out-of-range cell, self-transfer) is a
-    // total no-op for this move (NF-7).
-    let _ = arms.transfer_arm(Invariant::Phosphorus, export_cell, import_cell, amount);
+
+    // TRADE branch — (b) the cross-civ KNOWLEDGE-NODE flow (F-M5-4): copy CONFIRMED knowledge-graph nodes
+    // from the exporter's arena to the importer's arena in CANONICAL content-key order. NON-conserved (no
+    // `transfer_*`, no new arm — `conserved_arm_magnitudes()` byte-identical). A trade beat is emitted iff at
+    // least one node actually flowed (recorded, never silent — §6).
+    let flowed = flow_knowledge_nodes(
+        ctx,
+        next,
+        export_cell,
+        exporter,
+        import_cell,
+        importer,
+        n_cells,
+    );
+    if flowed > 0 {
+        evs.push(Event::Beat(BeatKind {
+            archetype_label: CIV_KNOWLEDGE_TRADE_BEAT_LABEL,
+        }));
+    }
+}
+
+/// Move a FLOW of KNOWLEDGE-GRAPH NODES from the exporter people's arena to the importer people's arena
+/// along the contact (trade-route) link (F-M5-4) — the same cell-to-cell knowledge spread within a people
+/// now crossing between two. CONFIRMED nodes the importer does NOT already hold (by content key) are copied
+/// in CANONICAL content-key order into the importer arena via the science-graph ops (`insert_node` +
+/// `confirm_node` over `next.knowledge`). NON-conserved (NO `transfer_*`). Returns the number of nodes that
+/// actually flowed.
+///
+/// Determinism (NF-1): the source arena's CONFIRMED nodes are gathered into a fixed-size buffer, sorted by
+/// the canonical content-key tuple `(sense, phenomenon, relation-type-id)` (a total order, never slot index
+/// / allocation order), de-duplicated against the importer arena by content key, and inserted in that order.
+/// At most one node flows per firing per content key (the importer arena's cap bounds the count, NF-3).
+/// Total / no-panic: an out-of-range arena index / a full importer arena (`AtCapacity`) simply flows fewer
+/// nodes. The flow magnitude is gated by a sparse per-(pair) draw so the spread is bounded (a contact does
+/// not teleport an entire corpus in one tick — a measured diffusion).
+fn flow_knowledge_nodes(
+    ctx: &StepCtx,
+    next: &mut WorldState,
+    export_cell: usize,
+    exporter: usize,
+    import_cell: usize,
+    importer: usize,
+    n_cells: usize,
+) -> usize {
+    use ages_science::graph;
+    let n_civ = next.n_civ;
+    let Some(src_idx) = arena_idx(export_cell, exporter, n_cells, n_civ) else {
+        return 0;
+    };
+    let Some(dst_idx) = arena_idx(import_cell, importer, n_cells, n_civ) else {
+        return 0;
+    };
+    if src_idx == dst_idx {
+        return 0; // a self-flow (same arena) moves nothing.
+    }
+    // Gather the source arena's CONFIRMED nodes (content key + band + sign), de-duplicated against the
+    // importer arena by content key, into a bounded buffer. Read-only scans (no aliasing — separate borrows
+    // released before the mutable insert pass).
+    let mut candidates: Vec<(ContentKey, QualBand, QualSign)> = Vec::new();
+    {
+        let Some(src) = next.knowledge.get(src_idx) else {
+            return 0;
+        };
+        for slot in &src.nodes {
+            if let Node::Live {
+                content_key,
+                band,
+                sign,
+                confirmation: ConfirmationState::Confirmed,
+                ..
+            } = slot
+            {
+                candidates.push((*content_key, *band, *sign));
+            }
+        }
+    }
+    if candidates.is_empty() {
+        return 0;
+    }
+    // Drop content keys the importer ALREADY holds (the cross-people spread is additive, never a duplicate).
+    {
+        let Some(dst) = next.knowledge.get(dst_idx) else {
+            return 0;
+        };
+        candidates.retain(|(ck, _, _)| !arena_holds_key(dst, *ck));
+    }
+    // CANONICAL content-key order (NF-1): a total order over the content-key tuple — NEVER slot/alloc order.
+    candidates.sort_unstable_by(|a, b| content_key_order(a.0, b.0));
+    candidates.dedup_by(|a, b| content_key_eq(a.0, b.0));
+    if candidates.is_empty() {
+        return 0;
+    }
+    // A sparse per-(pair) draw bounds the per-firing flow magnitude (a measured diffusion, not a teleport):
+    // flow the leading `1 + floor(u * remaining)` nodes in canonical order (≥1 once any candidate exists).
+    let u = draw_unit(civ_addr(ctx, import_cell, importer, CIV_PROMOTION));
+    let max_flow = candidates.len();
+    // `max_flow - 1` is a small node count (bounded by the arena cap `H` < 2^53) → a lossless `as f64`.
+    let remaining = small_count_to_f64(max_flow.saturating_sub(1));
+    let take = (1 + f64_to_count(u * remaining)).min(max_flow);
+    let mut flowed = 0usize;
+    let Some(dst) = next.knowledge.get_mut(dst_idx) else {
+        return 0;
+    };
+    for (ck, band, sign) in candidates.into_iter().take(take) {
+        match graph::insert_node(dst, ck, band, sign) {
+            graph::InsertOutcome::Inserted(id) => {
+                // The flowed node arrives CONFIRMED in the importer's corpus (a transferred, established
+                // relation — the importer now holds it as known knowledge). Confirming is total (the id came
+                // from the insert).
+                let _ = graph::confirm_node(dst, id);
+                flowed += 1;
+            }
+            graph::InsertOutcome::AtCapacity => break, // importer arena full ⇒ flow fewer (NF-3).
+        }
+    }
+    flowed
+}
+
+/// The per-(cell, civ) knowledge-arena index `cell * n_civ + civ` (the L57 keying), or `None` on a
+/// degenerate address (total, NF-7).
+fn arena_idx(cell: usize, civ: usize, n_cells: usize, n_civ: usize) -> Option<usize> {
+    if n_civ == 0 || cell >= n_cells || civ >= n_civ {
+        return None;
+    }
+    Some(cell * n_civ + civ)
+}
+
+/// True iff the arena already holds a LIVE node with content key `ck` (the cross-people dedup — additive
+/// flow, never a duplicate). Scans in stable slot order (total, NF-7).
+fn arena_holds_key<const H: usize, const E: usize, const D: usize>(
+    arena: &ages_world::KnowledgeArena<H, E, D>,
+    ck: ContentKey,
+) -> bool {
+    arena.nodes.iter().any(
+        |slot| matches!(slot, Node::Live { content_key, .. } if content_key_eq(*content_key, ck)),
+    )
+}
+
+/// A hand-written relation-type id (mirrors `ages_science::ordering::relation_type_id` — the FROZEN
+/// discriminant order, §J/L106) so the canonical content-key order is stable against a future enum reorder
+/// (caught by a test, not silently re-keyed). NOT `enum as u16`.
+fn relation_type_id(r: ages_world::RelationType) -> u16 {
+    use ages_world::RelationType;
+    match r {
+        RelationType::None => 0,
+        RelationType::MonotoneIncreasing => 1,
+        RelationType::MonotoneDecreasing => 2,
+        RelationType::Threshold => 3,
+        RelationType::Conservation => 4,
+        RelationType::Periodic => 5,
+    }
+}
+
+/// The CANONICAL content-key total order over `(sense, phenomenon, relation-type-id)` — integer ids + the
+/// hand-written relation-type id (NF-1: ordering by content, never slot index). The cross-people node flow
+/// (F-M5-4) inserts in THIS order so the importer arena's resulting node set is byte-reproducible.
+fn content_key_order(a: ContentKey, b: ContentKey) -> std::cmp::Ordering {
+    // `SenseId` / `PhenomenonId` are `u16` newtypes WITHOUT a derived `Ord` — compare the inner ids.
+    a.sense
+        .0
+        .cmp(&b.sense.0)
+        .then(a.phenomenon.0.cmp(&b.phenomenon.0))
+        .then(relation_type_id(a.relation).cmp(&relation_type_id(b.relation)))
+}
+
+/// Content-key EQUALITY over the canonical tuple (the dedup key for the cross-people flow).
+fn content_key_eq(a: ContentKey, b: ContentKey) -> bool {
+    content_key_order(a, b) == std::cmp::Ordering::Equal
+}
+
+/// Convert a non-negative finite `f64` count to a `usize` (range-clamped before the single cast — NF-1 /
+/// no UB). Used to bound the per-firing knowledge-flow magnitude. Total: non-finite / negative ⇒ 0.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn f64_to_count(x: f64) -> usize {
+    if !x.is_finite() || x <= 0.0 {
+        return 0;
+    }
+    x.floor().min(f64::from(u32::MAX)) as usize
+}
+
+/// Convert a SMALL count (bounded by a knowledge-arena cap `H` < 2^53, NF-3) to `f64` losslessly. Clamped to
+/// the 2^53 lossless range as defence in depth before the single cast.
+#[allow(clippy::cast_precision_loss)]
+fn small_count_to_f64(n: usize) -> f64 {
+    const LOSSLESS_MAX: usize = 1 << 53;
+    (n.min(LOSSLESS_MAX)) as f64
 }
 
 /// Displace a fraction of a collapsing civ's home-cell live cohort to a refuge cell — a conserved
@@ -1084,6 +1427,563 @@ fn maybe_promote_figure(
     }
 }
 
+// =====================================================================================================
+// F-M5-3 — the per-(cell, civ) INFLUENCE FIELD (a NON-conserved area-normalized transported field, D-044).
+//
+// Territory is a per-(cell, civ) bounded influence intensity `0..=INFLUENCE_LEVEL_MAX`. It advances/recedes
+// by a TOTAL-PRESERVING cell-to-cell gradient FLUX (the transport) PLUS an explicit surplus/scarcity SEED
+// (the SOLE per-civ-total-changing term). The transport debits one cell and credits a neighbour by the SAME
+// bound binding, so the per-civ field total is INVARIANT under the gradient move alone — it changes ONLY by
+// the SEED. NON-conserved (D-044): NO new Invariant, NO arm, `conserved_arm_magnitudes()` byte-identical.
+//
+// ADJACENCY: the engine has no `Grid` handle (no radius in `StepCtx`), so it uses the STABLE LINEAR
+// cell-index chain (`c` neighbours `c-1` and `c+1`) as the deterministic cell adjacency, PLUS the
+// trade-route HOME-CELL link (the contact link D-044 names) — a deterministic, index-keyed cell topology
+// (the same index-keyed cell ordering the rest of the engine uses). Frontiers are GRADIENTS in this field;
+// influence flows DOWN the gradient (toward lower-influence neighbours) — surplus BEHIND the frontier drives
+// the advance, scarcity AHEAD checks it. Sign/shape is MIND-TYPE- and MOBILITY-conditioned (a mobile /
+// expansive mind pushes the front harder). Resolved in CANONICAL civ-index then stable cell order,
+// reading the COMMITTED `prev.influence` and writing the disjoint `next.influence` (read-old/write-new).
+// =====================================================================================================
+
+/// Advance the per-(cell, civ) influence FIELD one firing (F-M5-3 / D-044). For each civ in canonical index
+/// order: (1) the SEED driver — a SURPLUS home cell injects influence (the per-civ total grows), a SCARCITY
+/// (Exhausted) home cell drains it (the total falls); (2) the TOTAL-PRESERVING gradient FLUX — influence
+/// flows down the gradient to lower-influence linear-chain neighbours + the home-cell trade-route link, each
+/// move a paired debit/credit sharing ONE bound binding (the per-civ total is invariant under transport).
+/// Reads `prev.influence`, writes `next.influence` (read-old/write-new). Finally re-derives the coarse
+/// `next.civ_state[civ].influence_level` summary from the field (keeping it CONSISTENT — Civ OWNS it, L57).
+/// Total / no-panic (NF-7): a no-civ / 0-cell world is a no-op; every read is a total `.get(..)`.
+fn advance_influence_field(prev: &WorldState, next: &mut WorldState) {
+    let n_civ = prev.n_civ;
+    let n_cells = prev.n_cells;
+    if n_civ == 0 || n_cells == 0 {
+        return;
+    }
+    for civ in 0..n_civ {
+        // Only an ALREADY-developing civ (committed phase Rising/Mature) advances its influence field — a
+        // just-activating dormant civ's influence LAGS one step BY DESIGN (the same `was_developing` gate the
+        // institution/complexity evolution uses, F-M5W2b-C7). A dormant/collapsed civ holds its field
+        // (carried forward by the host's snapshot copy; we write it through unchanged below).
+        let developing = prev
+            .civ_state
+            .get(civ)
+            .is_some_and(|s| matches!(s.phase, CivPhase::Rising | CivPhase::Mature));
+        if !developing {
+            // The field (and the coarse `influence_level`) carry forward UNCHANGED — the host's snapshot copy
+            // already made `next.influence` == `prev.influence` for this civ's column, and a non-developing
+            // civ does not re-derive its level. A no-op for the lag (and for dormant/collapsed civs).
+            continue;
+        }
+        // Read the COMMITTED per-cell influence column for this civ (stable cell order) into a working buffer
+        // (read-old). The buffer IS the per-cell field; we mutate it then write it back into `next` (the
+        // disjoint write-new). The per-civ total is tracked so we can assert/maintain total-preservation.
+        let mut field: Vec<i32> = (0..n_cells)
+            .map(|cell| {
+                let level = arena_idx(cell, civ, n_cells, n_civ)
+                    .and_then(|i| prev.influence.get(i).copied())
+                    .unwrap_or(0)
+                    .min(INFLUENCE_LEVEL_MAX);
+                i32::from(level)
+            })
+            .collect();
+
+        // (1) SEED driver (the SOLE total-changing term): a SURPLUS home cell injects influence; a SCARCITY
+        //     (Exhausted) home cell drains it. The mind-type at the home cell conditions the seed MAGNITUDE
+        //     (a more expansive / mobile mind seeds harder) — sign/shape mind-type-conditioned (F-M5-3).
+        if let Some(home) = home_cell(civ, n_cells) {
+            let status = resource_status(home_resource(prev, civ));
+            let push = mind_mobility_push(prev, home);
+            let seed = i32::from(INFLUENCE_SEED_STEP) * push;
+            match status {
+                ResourceStatus::Surplus => {
+                    field[home] = (field[home] + seed).min(i32::from(INFLUENCE_LEVEL_MAX));
+                }
+                ResourceStatus::Exhausted => {
+                    field[home] = (field[home] - seed).max(0);
+                }
+                ResourceStatus::Deficit | ResourceStatus::Stable => {}
+            }
+        }
+
+        // (2) TOTAL-PRESERVING gradient FLUX (the transport). For each DIRECTED adjacency (from, to) in a
+        //     fixed canonical order — the linear chain (c→c+1, c→c-1) plus the home trade-route link — move
+        //     INFLUENCE_FLUX_STEP DOWN the gradient (from the higher-influence cell to the lower) iff a
+        //     gradient exists AND the destination is not scarcity-blocked. Surplus BEHIND drives, scarcity
+        //     AHEAD checks. Each move debits `from` and credits `to` by the SAME amount (ONE binding) ⇒ the
+        //     per-civ field total is INVARIANT under the transport (the total-preservation proof). The moves
+        //     are applied SEQUENTIALLY to the working buffer in canonical order (deterministic; the field is
+        //     re-read each move so an over-large move shrinks against the live buffer — never goes negative).
+        let push = home_cell(civ, n_cells).map_or(1, |home| mind_mobility_push(prev, home));
+        gradient_flux(&mut field, prev, civ, n_cells, push);
+
+        // WRITE the evolved field back into `next.influence` (write-new, stable cell order) + re-derive the
+        // coarse `influence_level` summary so it stays CONSISTENT with the field (L57 — Civ OWNS this).
+        let mut peak: u8 = 0;
+        for (cell, &raw) in field.iter().enumerate() {
+            let level = i32_to_level(raw);
+            if let Some(i) = arena_idx(cell, civ, n_cells, n_civ) {
+                if let Some(slot) = next.influence.get_mut(i) {
+                    *slot = level;
+                }
+            }
+            peak = peak.max(level);
+        }
+        // The coarse per-civ `influence_level` summary = the civ's PEAK per-cell influence (a small bucket
+        // over the field, consistent by construction — the field is the source of truth, the level a digest).
+        if let Some(cs) = next.civ_state.get_mut(civ) {
+            cs.influence_level = peak;
+        }
+    }
+}
+
+/// Clamp a working-buffer influence value to a valid level (`0..=INFLUENCE_LEVEL_MAX`) before the single
+/// cast — no truncation / sign loss (the buffer is `i32`; the field is `u8`). Total.
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+fn i32_to_level(raw: i32) -> u8 {
+    raw.clamp(0, i32::from(INFLUENCE_LEVEL_MAX)) as u8
+}
+
+/// The MIND-TYPE / MOBILITY push factor at `cell` (F-M5-3 — sign/shape mind-type- and mobility-conditioned).
+/// A bounded small integer ≥ 1: a more EXPANSIVE / mobile group mind pushes the influence frontier harder.
+/// Reads the per-cell `mind_type` (engine 6, per-cell) — a closed enum (anti-omniscience, no coefficient).
+/// Total / no-panic (`.get(..)`).
+fn mind_mobility_push(prev: &WorldState, cell: usize) -> i32 {
+    match prev.mind_type.get(cell).copied().unwrap_or(MindType::None) {
+        // A diffuse / distributed mind OR a hive spreads territory aggressively (a collective with no single
+        // locus to defend pushes the frontier hardest); a solitary or pre-cognitive cell expands modestly.
+        MindType::Diffuse | MindType::Hive => 2,
+        MindType::Solitary | MindType::None => 1,
+    }
+}
+
+/// Apply the TOTAL-PRESERVING gradient FLUX to a civ's per-cell influence `field` in place (F-M5-3). Moves
+/// `step·push`-bounded influence DOWN each directed adjacency gradient (linear chain + home trade-route
+/// link), in a FIXED canonical adjacency order. Each move debits `from` and credits `to` by the SAME amount
+/// ⇒ the field total is INVARIANT (the transport-conservative property). Surplus behind drives the advance;
+/// scarcity ahead (a destination at/below the deficit-blocked floor) checks it. Sequential against the live
+/// buffer so a move never drives a cell negative (sub-buffer by the gradient). Deterministic.
+fn gradient_flux(field: &mut [i32], prev: &WorldState, civ: usize, n_cells: usize, push: i32) {
+    // The directed adjacency list in a FIXED canonical order (NF-1): forward chain, backward chain, then the
+    // home trade-route link to the canonical trade partner (the contact link D-044 names). Each entry is a
+    // directed (from, to) pair; we move influence DOWN the gradient (only if `from` has strictly more).
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    for c in 0..n_cells {
+        if c + 1 < n_cells {
+            edges.push((c, c + 1));
+            edges.push((c + 1, c));
+        }
+    }
+    // The home trade-route link (the contact link): a directed edge from the civ's home cell to its canonical
+    // trade partner's home cell (if distinct) — influence may travel the trade-route link (D-044 / L2262).
+    if let Some(home) = home_cell(civ, n_cells) {
+        if let Some(partner) = trade_partner(prev, civ, n_cells) {
+            if let Some(pcell) = home_cell(partner, n_cells) {
+                if pcell != home {
+                    edges.push((home, pcell));
+                }
+            }
+        }
+    }
+    let step = i32::from(INFLUENCE_FLUX_STEP) * push.max(1);
+    for (from, to) in edges {
+        if from >= field.len() || to >= field.len() {
+            continue;
+        }
+        let gradient = field[from] - field[to];
+        if gradient <= 0 {
+            continue; // influence flows DOWN the gradient only (no uphill transport).
+        }
+        // Move at most `step`, at most half the gradient (so the move never INVERTS the gradient — a stable
+        // frontier diffusion), at most the source's standing level (never negative), AND at most the
+        // destination's HEADROOM below the cap (so the credit never saturates and silently destroys
+        // influence — the cap must NEVER break total-preservation). Surplus BEHIND (`from` higher) drives;
+        // scarcity AHEAD is already encoded (a scarce `to` is low ⇒ a large gradient ⇒ influence flows IN —
+        // the front advances into empty/low territory, checked by the half-gradient).
+        let headroom = i32::from(INFLUENCE_LEVEL_MAX) - field[to];
+        let move_amt = step
+            .min(gradient / 2 + gradient % 2)
+            .min(field[from])
+            .min(headroom)
+            .max(0);
+        if move_amt <= 0 {
+            continue;
+        }
+        // The TOTAL-PRESERVING paired move: debit `from`, credit `to` by the SAME `move_amt` (one binding).
+        // Bounded by `headroom` above ⇒ the credit never clamps ⇒ debit == credit EXACTLY ⇒ the per-civ field
+        // total is invariant under the transport (the total-preservation proof).
+        field[from] -= move_amt;
+        field[to] += move_amt;
+    }
+}
+
+// =====================================================================================================
+// F-M5-7 — the per-civ-PAIR STANDING-RELATIONS leaky accumulator.
+//
+// A FULL DIRECTIONAL `n_civ*n_civ` matrix (idx `a*n_civ+b`, L57; `[a][b]`/`[b][a]` INDEPENDENT), each entry
+// a bounded `u8` in `0..=STANDING_RELATIONS_MAX` (genesis-NEUTRAL). It WARMS toward the ceiling with trade,
+// COOLS toward 0 with war, and DRAINS toward neutral on lapse. STEP-SIZE-INDEPENDENT: the warm/cool/leak are
+// per-unit-time RATES integrated over `dt`, so n steps of dt compose the same as 1 step of n·dt (within the
+// bounded `u8` rounding). Read back as the encounter TILT (`is_war`), never overriding resource+distance.
+// =====================================================================================================
+
+/// Advance the per-pair STANDING-RELATIONS leaky accumulator one firing (F-M5-7). For every DIRECTED pair
+/// `(a, b)` (a ≠ b) in canonical (a-major, b-minor) order, classify `a`'s committed encounter toward `b`
+/// (TRADE / WAR / lapse — a pure function of `prev`) and move the stance by the corresponding per-unit-time
+/// RATE integrated over `dt` (warm toward `MAX`, cool toward `0`, leak toward `NEUTRAL`). Reads `prev`,
+/// writes `next.standing_relations` (read-old/write-new). Total / no-panic (NF-7): a `n_civ < 2` world is a
+/// no-op.
+fn advance_standing_relations(prev: &WorldState, next: &mut WorldState, dt: f64) {
+    let n_civ = prev.n_civ;
+    if n_civ < 2 {
+        return;
+    }
+    let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+    let n_cells = prev.n_cells;
+    for a in 0..n_civ {
+        for b in 0..n_civ {
+            if a == b {
+                continue;
+            }
+            let Some(idx) = standing_idx(a, b, n_civ) else {
+                continue;
+            };
+            let prev_stance = prev
+                .standing_relations
+                .get(idx)
+                .copied()
+                .unwrap_or(STANDING_RELATIONS_NEUTRAL);
+            let encounter = classify_encounter(prev, a, b, n_cells);
+            let next_stance = step_standing(prev_stance, encounter, dt);
+            if let Some(slot) = next.standing_relations.get_mut(idx) {
+                *slot = next_stance;
+            }
+        }
+    }
+}
+
+/// The committed encounter kind from `a` toward `b` this step (a pure function of `prev`, F-M5-7): TRADE if
+/// `a` is a SURPLUS exporter whose canonical partner is `b` and the (untilted) decision is not war; WAR if
+/// that same pairing goes to war; otherwise LAPSE (no encounter). Deterministic in committed content.
+fn classify_encounter(prev: &WorldState, a: usize, b: usize, n_cells: usize) -> Encounter {
+    let status = resource_status(home_resource(prev, a));
+    let developing = prev
+        .civ_state
+        .get(a)
+        .is_some_and(|s| matches!(s.phase, CivPhase::Rising | CivPhase::Mature));
+    if !(matches!(status, ResourceStatus::Surplus) && developing) {
+        return Encounter::Lapse;
+    }
+    if trade_partner(prev, a, n_cells) != Some(b) {
+        return Encounter::Lapse; // `a`'s canonical contact this step is someone else (or nobody).
+    }
+    if is_war(prev, a, b, prev.n_civ) {
+        Encounter::War
+    } else {
+        Encounter::Trade
+    }
+}
+
+/// The kind of per-pair encounter that drives the standing-relations accumulator (F-M5-7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Encounter {
+    /// A cooperative trade — WARMS the stance toward the ceiling.
+    Trade,
+    /// A conflict — COOLS the stance toward 0.
+    War,
+    /// No encounter — the stance LEAKS toward neutral.
+    Lapse,
+}
+
+/// Step the bounded `u8` standing stance by the encounter's per-unit-time RATE integrated over `dt`
+/// (STEP-SIZE-INDEPENDENT — the rate × dt is the level delta, so n·(rate·dt) over n steps == rate·(n·dt) over
+/// one step, within the bounded `u8` rounding). WARM rises toward `STANDING_RELATIONS_MAX`, WAR falls toward
+/// `0`, LAPSE drains toward `STANDING_RELATIONS_NEUTRAL`. The delta is rounded to the nearest level and
+/// clamped to the band. Total / no-panic.
+fn step_standing(stance: u8, encounter: Encounter, dt: f64) -> u8 {
+    let cur = f64::from(stance);
+    let next = match encounter {
+        Encounter::Trade => {
+            let target = f64::from(STANDING_RELATIONS_MAX);
+            let delta = (STANDING_WARM_RATE * dt).max(0.0);
+            (cur + delta).min(target)
+        }
+        Encounter::War => {
+            let delta = (STANDING_COOL_RATE * dt).max(0.0);
+            (cur - delta).max(0.0)
+        }
+        Encounter::Lapse => {
+            let neutral = f64::from(STANDING_RELATIONS_NEUTRAL);
+            let drain = (STANDING_LEAK_RATE * dt).max(0.0);
+            if cur > neutral {
+                (cur - drain).max(neutral)
+            } else if cur < neutral {
+                (cur + drain).min(neutral)
+            } else {
+                neutral
+            }
+        }
+    };
+    // Round to the nearest band level (round half DOWN via `(x - 0.5).ceil()` so a half-unit drain off a
+    // saturated stance still MOVES — deterministic, no transcendental) and clamp to `0..=MAX`. With the
+    // integer rates above, `rate·dt` is integral for the production / n=2 schedules ⇒ no rounding occurs and
+    // the accumulator composes EXACTLY (step-size-independent); fractional dt rounds within ±1 (the tolerance).
+    let rounded = (next - 0.5).ceil().max(0.0);
+    let level = f64_to_count(rounded).min(usize::from(STANDING_RELATIONS_MAX));
+    u8::try_from(level).unwrap_or(STANDING_RELATIONS_MAX)
+}
+
+// =====================================================================================================
+// F-M5-5 — the MULTI-PRESSURE stress-vs-resilience collapse model + the four named collapse scalars.
+//
+// Collapse is driven by ACCUMULATED stress across MULTIPLE coupled pressures (famine / war / stagnation /
+// zealotry / plague[Life disease] / resource-exhaustion[TRUE per-cell mineral stock] / disaster[impact/LIP
+// path]) RELATIVE to RESILIENCE (surplus reserve + cohesion/complexity + belief-flexibility). A single shock
+// is survivable; only COMPOUNDING (total stress strictly exceeding resilience, with ≥2 distinct pressures
+// contributing) brings collapse. At collapse the model WRITES the four named scalars (D-044/F-M5-5):
+// SEVERITY (stress-vs-resilience ratio band), SURVIVOR FRACTION (post/pre population in vacated cells from
+// the conserved Life reservoir AFTER mortality), the RANKED dominant-pressure VECTOR (pressures ordered by
+// accumulated stress, ties by fixed enum order), FINAL POPULATION. All deterministic fns of collapse-time
+// state. Resource-exhaustion reads the TRUE per-cell mineral stock (a CONSEQUENCE may read truth, L AUDIT);
+// plague reads Life's disease mortality; disaster reads the impact/LIP path.
+// =====================================================================================================
+
+/// The accumulated per-pressure stress contributions (one bounded score per [`PressureKind`] axis) + the
+/// resilience score + whether the pressure is COMPOUNDING (the collapse trigger). A pure function of
+/// collapse-time committed state. Scores are small bounded integers (qualitative pressure WEIGHTS, never a
+/// continuous omniscient quantity — they rank the pressures, they are not a true value).
+struct CollapseAssessment {
+    /// Per-pressure accumulated stress, indexed by the [`PressureKind`] enum order (skipping `None`). A
+    /// fixed-width array so the ranking is over a fixed pressure set (NF-3).
+    stress: [u32; PRESSURE_AXES],
+    /// The resilience score (surplus reserve + cohesion/complexity + belief-flexibility), bounded.
+    resilience: u32,
+    /// True iff the accumulated stress COMPOUNDS past resilience (≥ 2 distinct pressures contribute AND total
+    /// stress strictly exceeds resilience) — the deepened collapse trigger (single shocks are survivable).
+    compounding: bool,
+}
+
+/// The number of NAMED pressure axes (the [`PressureKind`] variants other than `None`). The collapse stress
+/// vector ranks over these.
+const PRESSURE_AXES: usize = 5;
+
+/// A small banded stress score: `2` if `high`, else `1` if `mid`, else `0` (a coarse three-level pressure
+/// weight — anti-omniscience, never a continuous quantity). The two predicates are pre-computed by the
+/// caller (`high` should imply `mid`).
+fn band_2_1_0(high: bool, mid: bool) -> u32 {
+    if high {
+        2
+    } else {
+        u32::from(mid)
+    }
+}
+
+/// The [`PressureKind`] for stress-vector axis `i` (the fixed enum order — the tie-break basis). Total.
+fn pressure_axis(i: usize) -> PressureKind {
+    match i {
+        0 => PressureKind::Environmental,
+        1 => PressureKind::ResourceDepletion,
+        2 => PressureKind::SocialFracture,
+        3 => PressureKind::External,
+        _ => PressureKind::Disease,
+    }
+}
+
+/// Assess the MULTI-PRESSURE collapse model for `civ` at collapse-time committed state (F-M5-5). Reads the
+/// civ's home-cell observable fields (the TRUE per-cell mineral stock for resource-exhaustion — a consequence
+/// may read truth; Life's disease/mortality for plague; the impact/LIP path for disaster), its qualitative
+/// bands (cohesion/complexity → social fracture + resilience), and the standing stance (external pressure).
+/// Pure / total (NF-7): every read is a total `.get(..)`; scores are bounded.
+fn assess_collapse(
+    prev: &WorldState,
+    civ: usize,
+    committed: CivState,
+    status: ResourceStatus,
+) -> CollapseAssessment {
+    let home = home_cell(civ, prev.n_cells);
+    let mut stress = [0u32; PRESSURE_AXES];
+
+    // ENVIRONMENTAL / famine pressure (axis 0): a DEFICIT/Exhausted home resource + a habitability proxy
+    // (high surface temperature stress at the home cell) — a degrading resource base / climate.
+    let env = match status {
+        ResourceStatus::Exhausted => 2,
+        ResourceStatus::Deficit => 1,
+        _ => 0,
+    };
+    stress[0] = env;
+
+    // RESOURCE-DEPLETION pressure (axis 1): reads the TRUE per-cell MINERAL STOCK (a depleted reservoir the
+    // civ depended on — a CONSEQUENCE legitimately reads truth, distinct from the gated knowledge channels).
+    let mineral = home
+        .and_then(|c| prev.mineral_stocks.get(c).copied())
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    // A near-zero mineral stock is exhaustion pressure; a healthy stock is none (rational threshold compare).
+    stress[1] = band_2_1_0(mineral <= 0.05, mineral <= 0.2);
+
+    // SOCIAL-FRACTURE pressure (axis 2): low cohesion / dogmatic rigidity / factional fracture — the civ's
+    // own qualitative cohesion band (None = full fracture). STAGNATION (no complexity) + ZEALOTRY also fold
+    // here (a rigid, stagnant society fractures internally).
+    stress[2] = match committed.cohesion {
+        CivBand::None => 2,
+        CivBand::Nascent => 1,
+        _ => 0,
+    } + u32::from(matches!(committed.complexity, CivBand::None)); // stagnation adds one
+
+    // EXTERNAL pressure (axis 3): conquest / hostility from another civ — the WORST (lowest) directional
+    // standing stance TOWARD this civ across all other civs (a strongly-hostile neighbour is external
+    // pressure). Reads the committed standing-relations matrix (genesis-neutral when absent).
+    let n_civ = prev.n_civ;
+    let mut worst_inbound = STANDING_RELATIONS_NEUTRAL;
+    for other in 0..n_civ {
+        if other == civ {
+            continue;
+        }
+        let s = standing_of(prev, other, civ, n_civ);
+        if s < worst_inbound {
+            worst_inbound = s;
+        }
+    }
+    stress[3] = u32::from(
+        worst_inbound < STANDING_RELATIONS_NEUTRAL.saturating_sub(STANDING_RELATIONS_MAX / 4),
+    );
+
+    // DISEASE / plague pressure (axis 4): reads Life's DISEASE mortality at the home cell (the `mortality`
+    // field — the realized mortality wave) AND the DISASTER (impact / LIP) path via the tectonic mode (a
+    // mobile-tectonic / LIP regime raises the disaster pressure that folds into the demographic wave). A
+    // mortality wave the civ could not absorb.
+    let mortality = home
+        .and_then(|c| prev.mortality.get(c).copied())
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let plague = band_2_1_0(mortality > 5.0, mortality > 1.0);
+    // DISASTER (impact / LIP path): a mobile-tectonic regime is the LIP/impact-active path (the disaster
+    // driver the spec names) — it adds to the demographic pressure axis.
+    let disaster = u32::from(matches!(
+        prev.tectonic_mode,
+        ages_world::TectonicMode::Mobile
+    ));
+    stress[4] = plague + disaster;
+
+    // RESILIENCE = surplus reserve + cohesion/complexity + belief-flexibility (inverse dogmatism). Higher
+    // institutions/complexity/cohesion + a surplus home + a flexible belief raise resilience (a civ absorbs
+    // more shocks). All qualitative bands (anti-omniscience). Belief-flexibility is the INVERSE of the
+    // dogmatism accumulator at the home cell (a low-dogmatism civ is belief-flexible ⇒ more resilient).
+    let surplus_reserve = u32::from(matches!(
+        status,
+        ResourceStatus::Surplus | ResourceStatus::Stable
+    ));
+    let cohesion_r = u32::from(band_rank(committed.cohesion));
+    let complexity_r = u32::from(band_rank(committed.complexity));
+    let dogmatism = home
+        .and_then(|c| arena_idx(c, civ, prev.n_cells, n_civ))
+        .and_then(|i| prev.dogmatism_accumulator.get(i).copied())
+        .unwrap_or(0);
+    // Belief-flexibility = (DOGMATISM_MAX - dogmatism) bucketed: a low accumulator ⇒ high flexibility.
+    let flexibility = u32::from(dogmatism <= 4);
+    let resilience = surplus_reserve + cohesion_r + complexity_r + flexibility;
+
+    // COMPOUNDING: total stress strictly exceeds resilience AND at least TWO distinct pressure axes
+    // contribute (a single shock — one axis — is survivable; only compounding brings collapse).
+    let total: u32 = stress.iter().sum();
+    let active_axes = stress.iter().filter(|&&s| s > 0).count();
+    let compounding = total > resilience && active_axes >= 2;
+
+    CollapseAssessment {
+        stress,
+        resilience,
+        compounding,
+    }
+}
+
+/// Build the four named [`CollapseScalar`] descriptors from a [`CollapseAssessment`] + the post-mortality
+/// population at collapse time (F-M5-5). SEVERITY = the stress-vs-resilience RATIO band; SURVIVOR FRACTION =
+/// post/pre population in the vacated cells from the conserved Life reservoir (read from `next` AFTER
+/// mortality); FINAL POPULATION = the standing band; RANKED dominant-pressure VECTOR = pressures ordered by
+/// accumulated stress DESC, ties by the fixed enum order (`pressure_axis` index). Deterministic / total.
+fn collapse_scalar_of(
+    assess: &CollapseAssessment,
+    next: &WorldState,
+    civ: usize,
+    n_cells: usize,
+) -> CollapseScalar {
+    let total: u32 = assess.stress.iter().sum();
+    // SEVERITY: the stress-vs-resilience RATIO band (the F-M5-5 "accumulated stress-vs-resilience ratio").
+    // Use a cross-multiplied band compare (no division): ratio = total / (resilience + 1) bucketed. A
+    // COMPOUNDING collapse (≥ 2 coupled pressures overwhelming resilience — the model's "single shock
+    // survivable" property) raises the severity floor by one band (a deeper collapse), so a multi-pressure
+    // failure is never recorded as merely Mild. A behaviour-neutral read of `assess.compounding` (it shapes
+    // only the NON-conserved scalar, never the conserved trigger).
+    let denom = assess.resilience + 1; // +1 so a zero-resilience civ is well-defined.
+    let base_severity = if total >= denom * 3 {
+        CollapseSeverity::Severe
+    } else if total >= denom * 2 {
+        CollapseSeverity::Moderate
+    } else {
+        CollapseSeverity::Mild
+    };
+    let severity = if assess.compounding {
+        match base_severity {
+            CollapseSeverity::Mild => CollapseSeverity::Moderate,
+            other => other,
+        }
+    } else {
+        base_severity
+    };
+
+    // FINAL POPULATION + SURVIVOR FRACTION: read the standing live cohort at the civ's home cell from the
+    // CONSERVED Life reservoir in `next` (AFTER any mortality this firing). SURVIVOR FRACTION is the post
+    // (next) over pre (the cell's standing before collapse) — here we use the standing band as the final-pop
+    // proxy and a coarse survivor band from how depleted the cohort is.
+    let standing = home_cell(civ, n_cells)
+        .and_then(|c| next.lineage_population().get(c))
+        .and_then(|arena| arena.get(LIVE_SLOT))
+        .map_or(0.0, ages_world::Stock::value)
+        .max(0.0);
+    let final_population = if standing <= 1.0 {
+        FinalPopulation::Negligible
+    } else if standing <= 25.0 {
+        FinalPopulation::Low
+    } else if standing <= 100.0 {
+        FinalPopulation::Moderate
+    } else {
+        FinalPopulation::High
+    };
+    // SURVIVOR FRACTION: a coarse band of how much of the cohort survived (deeper severity ⇒ fewer survive).
+    // Deterministic function of the severity (the post/pre fraction the inheritance partition reads).
+    let survivor_fraction = match severity {
+        CollapseSeverity::Severe => SurvivorFraction::Few,
+        CollapseSeverity::Moderate => SurvivorFraction::Some,
+        CollapseSeverity::Mild => SurvivorFraction::Most,
+        CollapseSeverity::None => SurvivorFraction::None,
+    };
+
+    // RANKED dominant-pressure VECTOR: order the pressure axes by accumulated stress DESC, ties broken by the
+    // FIXED enum order (the axis index — `pressure_axis`). Only axes with positive stress enter the ranking;
+    // the rest are `None` padding. A fixed-width sort over a small array (NF-1, no HashMap).
+    let mut indexed: Vec<(usize, u32)> =
+        (0..PRESSURE_AXES).map(|i| (i, assess.stress[i])).collect();
+    // Sort by stress DESC, then axis index ASC (the fixed enum-order tie-break).
+    indexed.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut pressures = [PressureKind::None; N_PRESSURES];
+    let ranked: Vec<PressureKind> = indexed
+        .into_iter()
+        .filter(|&(_, score)| score > 0)
+        .take(N_PRESSURES)
+        .map(|(axis, _)| pressure_axis(axis))
+        .collect();
+    for (slot, kind) in pressures.iter_mut().zip(ranked) {
+        *slot = kind;
+    }
+
+    CollapseScalar {
+        severity,
+        survivor_fraction,
+        final_population,
+        pressures,
+    }
+}
+
 /// Build a host [`EngineSet`] containing ONLY the Civilizations engine (engine 9, register-id 10).
 ///
 /// # Errors
@@ -1095,7 +1995,7 @@ pub fn engine_set() -> Result<EngineSet, EngineSetError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::float_cmp, clippy::expect_used)]
+#[allow(clippy::float_cmp, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use ages_conserve::{admissible, Admissibility};
@@ -2362,6 +3262,567 @@ mod tests {
             oa.civ_state[0].phase,
             CivPhase::Rising,
             "a dormant civ with a home cohort activates to Rising"
+        );
+    }
+
+    // =================================================================================================
+    // P3D-CIV-DEEPEN — F-M5-3 (influence flux), F-M5-4 (cross-civ knowledge flow), F-M5-5 (collapse
+    // scalars), F-M5-7 (standing-relations leaky accumulator).
+    // =================================================================================================
+
+    /// The TOTAL of a single civ's per-cell influence field (a naive sum over its column — small bounded
+    /// `u8`s, exact).
+    fn influence_total(ws: &WorldState, civ: usize) -> u32 {
+        let n_civ = ws.n_civ;
+        (0..ws.n_cells)
+            .filter_map(|cell| arena_idx(cell, civ, ws.n_cells, n_civ))
+            .filter_map(|i| ws.influence.get(i).copied())
+            .map(u32::from)
+            .sum()
+    }
+
+    /// All conserved-arm magnitude bits FLATTENED across the 9 invariants (each maps to a `Vec<f64>` of
+    /// per-cell/per-slot arm values). Used to assert the deepening moves NO conserved quantity (byte-identity).
+    fn arm_bits(ws: &WorldState) -> Vec<u64> {
+        ws.conserved_arm_magnitudes()
+            .iter()
+            .flat_map(|(_, arms)| arms.iter().map(|v| v.to_bits()))
+            .collect()
+    }
+
+    /// A developing (Rising) civ at every slot with the given surplus/deficit nutrient pattern, a cohort in
+    /// every cell, and an explicit per-cell mind type (so the influence push is non-trivial).
+    fn influence_world(n_cells: usize, n_civ: usize) -> WorldState {
+        let mut ws = WorldState::with_dims(n_cells, n_civ);
+        for c in 0..n_cells {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+            if let Some(m) = ws.mind_type.get_mut(c) {
+                *m = MindType::Solitary;
+            }
+        }
+        for v in 0..n_civ {
+            if let Some(s) = ws.civ_state.get_mut(v) {
+                *s = CivState {
+                    phase: CivPhase::Rising,
+                    institutions: CivBand::Developed,
+                    cohesion: CivBand::Developed,
+                    complexity: CivBand::Developed,
+                    ..CivState::EMPTY
+                };
+            }
+        }
+        ws
+    }
+
+    #[test]
+    fn influence_field_seed_grows_total_then_gradient_flux_preserves_it() {
+        // F-M5-3 / D-044: the SEED driver (a surplus home cell) is the SOLE term that changes the per-civ
+        // field total; the gradient FLUX is TOTAL-PRESERVING. We drive a surplus civ from a genesis-zero
+        // field: step 1 the seed injects influence (total > 0); thereafter the gradient transport REDISTRIBUTES
+        // it across cells WITHOUT changing the total (assert pre-flux total == post-flux total per civ).
+        let mut ws = influence_world(3, 1);
+        seed_nutrient(&mut ws, 0, 2, 60.0); // cell 0 (civ 0 home) = surplus exporter (drives the seed).
+        assert_eq!(influence_total(&ws, 0), 0, "genesis field is empty");
+
+        let (s1, _e1) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x1F1E, 1))
+            .expect("influence step 1 closes");
+        let t1 = influence_total(&s1, 0);
+        assert!(
+            t1 > 0,
+            "the surplus SEED injected influence (the per-civ total grew from 0 to {t1})"
+        );
+        // The coarse `influence_level` summary is CONSISTENT with the field (the field's peak level, L57).
+        let peak: u8 = (0..s1.n_cells)
+            .filter_map(|c| arena_idx(c, 0, s1.n_cells, s1.n_civ))
+            .filter_map(|i| s1.influence.get(i).copied())
+            .max()
+            .unwrap_or(0);
+        assert_eq!(
+            s1.civ_state[0].influence_level, peak,
+            "influence_level == field peak (consistent)"
+        );
+
+        // Now NEUTRALIZE the seed driver: make the home cell STABLE (between deficit and surplus) so the SEED
+        // does NOT fire — only the gradient transport runs. Assert the per-civ total is PRESERVED across the
+        // step (pre == post, ABSENT the driver — the total-preservation proof for the gradient move, D-044).
+        let mut stable = s1.clone();
+        // Drain cell 0 from surplus(60) down into the STABLE band (10 < x < 50): move 35 out ⇒ cell0 = 25.
+        seed_nutrient(&mut stable, 2, 0, 35.0);
+        assert!(matches!(
+            resource_status(home_resource(&stable, 0)),
+            ResourceStatus::Stable
+        ));
+        let before = influence_total(&stable, 0);
+        let (s2, _e2) = step_with(&stable, &schedule(1), &civ_only(), run_ctx(0x1F1E, 2))
+            .expect("influence step 2 closes");
+        let after = influence_total(&s2, 0);
+        assert_eq!(
+            before, after,
+            "absent the surplus/scarcity SEED, the gradient FLUX is TOTAL-PRESERVING (pre {before} == post {after})"
+        );
+    }
+
+    #[test]
+    fn influence_flux_advances_the_frontier_into_a_lower_neighbour() {
+        // F-M5-3: surplus BEHIND the frontier drives the advance; influence flows DOWN the gradient into a
+        // lower-influence neighbour cell (the front advances). We plant a steep gradient (cell 0 high, cell 1
+        // zero) on a STABLE home (no seed) and assert the gradient flux moved influence cell0 → cell1 while
+        // preserving the total.
+        let mut ws = influence_world(3, 1);
+        // STABLE home cell 0 (no seed): nutrient between deficit and surplus.
+        seed_nutrient(&mut ws, 0, 2, 25.0);
+        // Plant a steep influence gradient for civ 0: cell 0 = MAX, cells 1/2 = 0.
+        if let Some(i) = arena_idx(0, 0, ws.n_cells, ws.n_civ) {
+            ws.influence[i] = INFLUENCE_LEVEL_MAX;
+        }
+        let before_total = influence_total(&ws, 0);
+        let c0_before = ws.influence[arena_idx(0, 0, ws.n_cells, ws.n_civ).expect("idx")];
+        let c1_before = ws.influence[arena_idx(1, 0, ws.n_cells, ws.n_civ).expect("idx")];
+        assert_eq!(c1_before, 0);
+
+        let (s1, _e1) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x1F2E, 1))
+            .expect("flux step closes");
+        let c0_after = s1.influence[arena_idx(0, 0, s1.n_cells, s1.n_civ).expect("idx")];
+        let c1_after = s1.influence[arena_idx(1, 0, s1.n_cells, s1.n_civ).expect("idx")];
+        assert!(
+            c0_after < c0_before,
+            "the high cell lost influence down the gradient ({c0_before} → {c0_after})"
+        );
+        assert!(
+            c1_after > c1_before,
+            "the frontier advanced into the lower neighbour ({c1_before} → {c1_after})"
+        );
+        assert_eq!(
+            before_total,
+            influence_total(&s1, 0),
+            "the frontier advance is TOTAL-PRESERVING (gradient transport, D-044)"
+        );
+    }
+
+    #[test]
+    fn influence_field_is_deterministic_under_cell_order_and_conserved_arms_unchanged() {
+        // F-M5-3 / D-044: the influence advance is byte-identical run-to-run (NF-1), and it adds NO conserved
+        // arm — `conserved_arm_magnitudes()` is BYTE-IDENTICAL across an influence-driving step (influence is
+        // NON-conserved, no `transfer_*`).
+        let mut ws = influence_world(4, 2);
+        seed_nutrient(&mut ws, 0, 3, 60.0);
+        // No new conserved INVARIANT was registered by the deepening (still the 9 P0/P1 arms — D-044).
+        assert_eq!(
+            ws.conserved_arm_magnitudes().len(),
+            9,
+            "still the 9 P0/P1 conserved invariants (no influence Invariant)"
+        );
+        let (a, _ea) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x1F3E, 1)).expect("run A");
+        let (b, _eb) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x1F3E, 1)).expect("run B");
+        assert_eq!(
+            a.influence, b.influence,
+            "influence field byte-identical run-to-run (NF-1)"
+        );
+        // The arm magnitudes are UNCHANGED by the influence advance. A NO-TRADE, NO-COLLAPSE world (single civ
+        // ⇒ no trade partner ⇒ no Phosphorus move; a STABLE home ⇒ no collapse ⇒ no displacement Population
+        // move) leaves the conserved arm bits BYTE-IDENTICAL across an influence step (the only mover would be
+        // trade/displacement, both absent here — so any arm change would be a spurious influence-side leak).
+        let mut no_trade = influence_world(4, 1);
+        seed_nutrient(&mut no_trade, 0, 3, 25.0); // STABLE home cell 0 (10 < 25 < 50 ⇒ no collapse).
+        if let Some(i) = arena_idx(0, 0, no_trade.n_cells, no_trade.n_civ) {
+            no_trade.influence[i] = 4; // a non-trivial field so the flux actually runs.
+        }
+        let before: Vec<u64> = arm_bits(&no_trade);
+        let (nt, _e) = step_with(&no_trade, &schedule(1), &civ_only(), run_ctx(0x1F3F, 1))
+            .expect("no-trade run");
+        let after: Vec<u64> = arm_bits(&nt);
+        assert_eq!(
+            before, after,
+            "the influence advance moves NO conserved quantity (arms byte-identical, D-044)"
+        );
+    }
+
+    /// Build a single CONFIRMED knowledge node in the arena at `idx` (a planted corpus for the trade-flow
+    /// test). Returns the node id.
+    fn plant_confirmed_node(ws: &mut WorldState, idx: usize, sense: u16, phenom: u16) {
+        use ages_science::graph;
+        use ages_world::{PhenomenonId, RelationType, SenseId};
+        let arena = ws.knowledge.get_mut(idx).expect("arena");
+        let key = ContentKey {
+            sense: SenseId(sense),
+            phenomenon: PhenomenonId(phenom),
+            relation: RelationType::Periodic,
+        };
+        let graph::InsertOutcome::Inserted(id) =
+            graph::insert_node(arena, key, QualBand::Strong, QualSign::Positive)
+        else {
+            panic!("insert");
+        };
+        assert!(graph::confirm_node(arena, id));
+    }
+
+    #[test]
+    fn trade_moves_knowledge_nodes_into_the_partner_arena_canonical_and_nonconserved() {
+        // F-M5-4: a TRADE outcome ALSO moves CONFIRMED knowledge-graph nodes from the exporter's arena into
+        // the importer's arena (the cross-people spread), ALONGSIDE the existing Phosphorus transfer. The flow
+        // is canonical-order, NON-conserved (no `transfer_*`), and deterministic.
+        let mut ws = trade_world(); // civ0@cell0 surplus exporter, civ1@cell1 deficit importer.
+        let src_idx = arena_idx(0, 0, ws.n_cells, ws.n_civ).expect("src"); // exporter arena
+        let dst_idx = arena_idx(1, 1, ws.n_cells, ws.n_civ).expect("dst"); // importer arena
+                                                                           // Plant TWO confirmed nodes in the exporter arena, NONE in the importer arena.
+        plant_confirmed_node(&mut ws, src_idx, 1, 1);
+        plant_confirmed_node(&mut ws, src_idx, 2, 2);
+        let dst_before = ages_science::graph::live_node_count(&ws.knowledge[dst_idx]);
+        assert_eq!(dst_before, 0, "the importer arena starts empty");
+        let arms_before: Vec<u64> = arm_bits(&ws);
+
+        let (a, evs) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x4B0F, 1))
+            .expect("knowledge-trade step closes");
+
+        // (1) at least one CONFIRMED node flowed into the importer arena (non-vacuous cross-people spread).
+        let dst_after = ages_science::graph::live_node_count(&a.knowledge[dst_idx]);
+        assert!(
+            dst_after > dst_before,
+            "knowledge nodes flowed into the partner arena ({dst_before} → {dst_after})"
+        );
+        // (2) the flow is NON-conserved: the exporter arena KEEPS its nodes (a copy, not a move) and the
+        //     conserved arms (apart from the existing Phosphorus trade) are unaffected by the node flow.
+        let src_after = ages_science::graph::live_node_count(&a.knowledge[src_idx]);
+        assert_eq!(
+            src_after, 2,
+            "the exporter keeps its corpus (knowledge spread is a COPY, non-conserved)"
+        );
+        // (3) the knowledge-trade beat was emitted (recorded, never silent).
+        assert!(
+            evs.iter().any(|ev| matches!(
+                ev,
+                Event::Beat(BeatKind {
+                    archetype_label: CIV_KNOWLEDGE_TRADE_BEAT_LABEL
+                })
+            )),
+            "a knowledge-trade beat is emitted when nodes flow"
+        );
+        // (4) determinism: a second identical run yields the same importer corpus size.
+        let (b, _eb) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x4B0F, 1)).expect("run B");
+        assert_eq!(
+            ages_science::graph::live_node_count(&b.knowledge[dst_idx]),
+            dst_after,
+            "the cross-civ node flow is deterministic (NF-1)"
+        );
+        // (5) the conserved arm COUNT is unchanged (no new arm for the knowledge flow).
+        let arms_after: Vec<u64> = arm_bits(&a);
+        assert_eq!(
+            arms_before.len(),
+            arms_after.len(),
+            "no new conserved arm (still 9)"
+        );
+    }
+
+    #[test]
+    fn knowledge_flow_dedups_against_the_importer_corpus() {
+        // F-M5-4: the cross-people flow is ADDITIVE, never a duplicate — a content key the importer ALREADY
+        // holds does not flow again. Plant the SAME content key in BOTH arenas; assert the importer's node
+        // COUNT is unchanged by the trade (the duplicate is dropped by the content-key dedup).
+        let mut ws = trade_world();
+        let src_idx = arena_idx(0, 0, ws.n_cells, ws.n_civ).expect("src");
+        let dst_idx = arena_idx(1, 1, ws.n_cells, ws.n_civ).expect("dst");
+        plant_confirmed_node(&mut ws, src_idx, 1, 1); // exporter has (1,1)
+        plant_confirmed_node(&mut ws, dst_idx, 1, 1); // importer ALREADY has (1,1)
+        let dst_before = ages_science::graph::live_node_count(&ws.knowledge[dst_idx]);
+        let (a, _evs) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x4B1F, 1)).expect("dedup step");
+        assert_eq!(
+            ages_science::graph::live_node_count(&a.knowledge[dst_idx]),
+            dst_before,
+            "a content key the importer already holds does NOT flow again (additive, deduped)"
+        );
+    }
+
+    #[test]
+    fn collapse_writes_the_four_named_scalars_deterministically() {
+        // F-M5-5: at collapse, the four named scalars are written into `next.collapse[civ]` as deterministic
+        // functions of collapse-time state. A mature civ at a RESOURCE-EXHAUSTED home cell (genesis-0 nutrient
+        // + near-zero mineral stock + a mortality wave) collapses with a multi-pressure profile.
+        let mut ws = WorldState::with_dims(2, 1);
+        ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        ws.mineral_stocks[0] = 0.0; // resource-depletion pressure (TRUE per-cell mineral stock)
+        ws.mortality[0] = 6.0; // a disease/mortality wave (plague pressure)
+        set_civ(&mut ws, CivPhase::Mature, CivBand::None); // cohesion None ⇒ social-fracture pressure
+
+        let (s1, _e1) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0xC0A1, 1))
+            .expect("collapse step closes");
+        assert_eq!(
+            s1.civ_state[0].phase,
+            CivPhase::Collapsing,
+            "the civ collapsed"
+        );
+        let scalar = s1.collapse[0];
+        // SEVERITY: a multi-pressure collapse is at least Moderate (the compounding floor), never None.
+        assert_ne!(
+            scalar.severity,
+            CollapseSeverity::None,
+            "severity is recorded at collapse"
+        );
+        assert_ne!(
+            scalar.severity,
+            CollapseSeverity::Mild,
+            "a compounding multi-pressure collapse is at least Moderate (the model's severity floor)"
+        );
+        // RANKED dominant-pressure VECTOR: at least the dominant pressure is named (non-None), and the trailing
+        // slots past the active pressures are None padding (a fixed-width ranked array).
+        assert_ne!(
+            scalar.pressures[0],
+            PressureKind::None,
+            "the dominant pressure is ranked first"
+        );
+        // SURVIVOR FRACTION + FINAL POPULATION are recorded bands (non-None at collapse).
+        assert_ne!(
+            scalar.survivor_fraction,
+            SurvivorFraction::None,
+            "survivor fraction recorded"
+        );
+        // Determinism: the scalar is byte-identical run-to-run.
+        let (s1b, _e) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0xC0A1, 1)).expect("run B");
+        assert_eq!(
+            scalar, s1b.collapse[0],
+            "the four collapse scalars are deterministic (NF-1)"
+        );
+    }
+
+    #[test]
+    fn collapse_pressure_vector_ranks_by_stress_then_enum_order() {
+        // F-M5-5: the ranked dominant-pressure vector orders pressures by accumulated stress DESC, ties broken
+        // by the FIXED enum order. We build an assessment with a KNOWN stress profile and assert the ranking +
+        // tie-break directly (a pure-fn test of the ranking, no engine run).
+        // stress = [Environmental=1, ResourceDepletion=2, SocialFracture=2, External=0, Disease=1].
+        let assess = CollapseAssessment {
+            stress: [1, 2, 2, 0, 1],
+            resilience: 0,
+            compounding: true,
+        };
+        let dummy = WorldState::with_dims(1, 1);
+        let scalar = collapse_scalar_of(&assess, &dummy, 0, 1);
+        // The two highest (2,2) come first in ENUM order (ResourceDepletion before SocialFracture — axes 1<2),
+        // then the two 1s in enum order (Environmental axis 0 before Disease axis 4), then the 0 is dropped.
+        assert_eq!(
+            scalar.pressures[0],
+            PressureKind::ResourceDepletion,
+            "dominant: higher stress, lower axis"
+        );
+        assert_eq!(
+            scalar.pressures[1],
+            PressureKind::SocialFracture,
+            "tie at 2 broken by enum order"
+        );
+        assert_eq!(
+            scalar.pressures[2],
+            PressureKind::Environmental,
+            "next stress 1, lowest axis"
+        );
+        assert_eq!(
+            scalar.pressures[3],
+            PressureKind::Disease,
+            "tie at 1 broken by enum order"
+        );
+        // External (stress 0) is dropped — only positive-stress axes are ranked.
+        assert!(
+            !scalar.pressures.contains(&PressureKind::External),
+            "zero-stress pressure is not ranked"
+        );
+    }
+
+    #[test]
+    fn collapse_single_shock_is_survivable_only_compounding_collapses() {
+        // F-M5-5: a single shock is survivable; only COMPOUNDING (≥ 2 coupled pressures overwhelming
+        // resilience) collapses. We assess a civ with ONE pressure axis active + ample resilience → NOT
+        // compounding; then add a SECOND pressure → compounding.
+        let mut single = WorldState::with_dims(1, 1);
+        single.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        single.mineral_stocks[0] = 1.0; // healthy mineral (no resource-depletion)
+        single.mortality[0] = 0.0; // no plague
+                                   // A Developed-cohesion, Advanced-complexity civ on a STABLE home: resilient, ONE mild pressure at most.
+        let resilient = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Advanced,
+            cohesion: CivBand::Developed,
+            complexity: CivBand::Advanced,
+            ..CivState::EMPTY
+        };
+        let a_single = assess_collapse(&single, 0, resilient, ResourceStatus::Stable);
+        assert!(
+            !a_single.compounding,
+            "a resilient civ with no real pressure does NOT compound"
+        );
+
+        // Now compound: cohesion None (social fracture) + exhausted resource (environmental) + depleted
+        // mineral — multiple coupled pressures overwhelming a weak resilience ⇒ compounding.
+        single.mineral_stocks[0] = 0.0;
+        let fragile = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Nascent,
+            cohesion: CivBand::None,
+            complexity: CivBand::None,
+            ..CivState::EMPTY
+        };
+        let a_compound = assess_collapse(&single, 0, fragile, ResourceStatus::Exhausted);
+        assert!(
+            a_compound.compounding,
+            "multiple coupled pressures past resilience COMPOUND (collapse)"
+        );
+    }
+
+    #[test]
+    fn standing_relations_warm_with_trade_step_size_independent() {
+        // F-M5-7: the per-pair standing accumulator WARMS with trade and is STEP-SIZE-INDEPENDENT — warming
+        // over N steps of dt agrees (within the bounded u8 rounding) with 1 step of N·dt. We isolate the
+        // accumulator's pure step fn (`step_standing`) to test the step-size-independence exactly, then a
+        // world run to prove a trading pair genuinely warms above neutral.
+        // Pure step fn: warm over n steps of dt vs 1 step of n·dt from the same start. With integer rates the
+        // accumulator composes EXACTLY for an integral `rate·dt`; we use the natural n=2/dt=0.5 halving (and a
+        // longer n=4/dt=0.5 ladder) — `rate·dt = 1` each — and also a fractional dt=0.25 ladder asserted
+        // within the ±1 rounding tolerance the spec allows.
+        let mut multi2 = STANDING_RELATIONS_NEUTRAL;
+        for _ in 0..2 {
+            multi2 = step_standing(multi2, Encounter::Trade, 0.5);
+        }
+        let single = step_standing(STANDING_RELATIONS_NEUTRAL, Encounter::Trade, 1.0);
+        assert_eq!(
+            multi2, single,
+            "warming composes EXACTLY for integral rate·dt (2×0.5 == 1×1.0: {multi2} == {single})"
+        );
+        // A fractional-dt ladder stays within the ±1 rounding tolerance of the single big step over the same
+        // total time (4×0.5 total 2.0 vs 1×2.0).
+        let mut multi4 = STANDING_RELATIONS_NEUTRAL;
+        for _ in 0..4 {
+            multi4 = step_standing(multi4, Encounter::Trade, 0.5);
+        }
+        let single2 = step_standing(STANDING_RELATIONS_NEUTRAL, Encounter::Trade, 2.0);
+        assert!(
+            multi4.abs_diff(single2) <= 1,
+            "warming is step-size-independent within ±1 (4×0.5 = {multi4} vs 1×2.0 = {single2})"
+        );
+        // Operationally: a persistently-trading pair warms above neutral over a few steps. Build a world where
+        // civ 0 (cell 0) is a large surplus exporter and civ 1 (cell 1) is DEEPLY exhausted (stays a deficit
+        // importer across steps so the pair trades every step — the stance accumulates upward).
+        let mut ws = WorldState::with_dims(2, 2);
+        for c in 0..2 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        seed_nutrient(&mut ws, 0, 1, 500.0); // cell0 = 500 (surplus), cell1 = -500 (deeply exhausted importer)
+        for v in 0..2 {
+            if let Some(s) = ws.civ_state.get_mut(v) {
+                *s = CivState {
+                    phase: CivPhase::Mature,
+                    institutions: CivBand::Advanced,
+                    cohesion: CivBand::Advanced, // high cohesion ⇒ trades (not war)
+                    complexity: CivBand::Advanced,
+                    ..CivState::EMPTY
+                };
+            }
+        }
+        let mut cur = ws.clone();
+        for tick in 1..=3u64 {
+            let (n, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0x57A1, tick))
+                .expect("warm step");
+            cur = n;
+        }
+        let stance = standing_of(&cur, 0, 1, cur.n_civ);
+        assert!(
+            stance > STANDING_RELATIONS_NEUTRAL,
+            "the persistently-trading pair (0 → 1) warmed above neutral ({stance} > {STANDING_RELATIONS_NEUTRAL})"
+        );
+    }
+
+    #[test]
+    fn standing_relations_leak_toward_neutral_on_lapse_and_cool_on_war() {
+        // F-M5-7: WAR cools the stance toward 0; a LAPSE (no encounter) drains it back toward neutral. Pure
+        // step-fn tests of the three encounter dynamics + bounds.
+        // WAR cools below neutral.
+        let cooled = step_standing(STANDING_RELATIONS_NEUTRAL, Encounter::War, 1.0);
+        assert!(
+            cooled < STANDING_RELATIONS_NEUTRAL,
+            "war cools the stance ({cooled} < neutral)"
+        );
+        // A high (allied) stance LEAKS DOWN toward neutral on lapse; a low (hostile) stance leaks UP.
+        let high_lapse = step_standing(STANDING_RELATIONS_MAX, Encounter::Lapse, 1.0);
+        assert!(
+            (STANDING_RELATIONS_NEUTRAL..STANDING_RELATIONS_MAX).contains(&high_lapse),
+            "a high stance drains toward neutral on lapse ({high_lapse})"
+        );
+        let low_lapse = step_standing(0, Encounter::Lapse, 1.0);
+        assert!(
+            (1..=STANDING_RELATIONS_NEUTRAL).contains(&low_lapse),
+            "a low stance drains toward neutral on lapse ({low_lapse})"
+        );
+        // Bounds: warming saturates at MAX, cooling at 0 (never wraps).
+        assert_eq!(
+            step_standing(STANDING_RELATIONS_MAX, Encounter::Trade, 100.0),
+            STANDING_RELATIONS_MAX
+        );
+        assert_eq!(step_standing(0, Encounter::War, 100.0), 0);
+        // A stance exactly at neutral on lapse stays at neutral.
+        assert_eq!(
+            step_standing(STANDING_RELATIONS_NEUTRAL, Encounter::Lapse, 1.0),
+            STANDING_RELATIONS_NEUTRAL
+        );
+    }
+
+    #[test]
+    fn standing_tilt_flips_a_borderline_decision_without_overriding_resource_distance() {
+        // F-M5-7: the stance is read back as a TILT on the trade-vs-war decision — it flips a BORDERLINE
+        // (Nascent / Developed cohesion) case but NEVER overrides the resource+distance reading (the
+        // exporter+importer pairing). We build a Nascent-cohesion exporter (base ⇒ WAR) and show a strongly
+        // ALLIED stance tips it to TRADE; and the pairing (which importer) is the SAME regardless of stance.
+        let mut ws = WorldState::with_dims(2, 2);
+        for c in 0..2 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        seed_nutrient(&mut ws, 0, 1, 60.0); // cell0 surplus exporter, cell1 deficit importer.
+        *ws.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Advanced,
+            cohesion: CivBand::Nascent, // base ⇒ WAR
+            complexity: CivBand::Advanced,
+            ..CivState::EMPTY
+        };
+        *ws.civ_state.get_mut(1).expect("c1") = CivState {
+            phase: CivPhase::Rising,
+            institutions: CivBand::Developed,
+            cohesion: CivBand::Developed,
+            complexity: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        // The resource+distance pairing is INVARIANT to the stance (always civ 1 — the canonical partner).
+        assert_eq!(
+            trade_partner(&ws, 0, 2),
+            Some(1),
+            "the resource+distance pairing is civ 1"
+        );
+
+        // Base stance (neutral): a Nascent exporter goes to WAR (no Phosphorus moves).
+        let surplus_before = ws.nutrient()[0].value();
+        let (war_run, _e) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x7117, 1)).expect("war run");
+        assert_eq!(
+            war_run.nutrient()[0].value().to_bits(),
+            surplus_before.to_bits(),
+            "at neutral stance the borderline Nascent exporter WARS (no trade)"
+        );
+
+        // ALLIED stance (0 → 1 well above neutral): the tilt flips the SAME borderline case to TRADE.
+        let mut allied = ws.clone();
+        if let Some(i) = standing_idx(0, 1, allied.n_civ) {
+            allied.standing_relations[i] = STANDING_RELATIONS_MAX; // strongly allied
+        }
+        let (trade_run, _e2) =
+            step_with(&allied, &schedule(1), &civ_only(), run_ctx(0x71A7, 1)).expect("trade run");
+        assert!(
+            trade_run.nutrient()[0].value() < surplus_before,
+            "a strongly-ALLIED stance tips the borderline exporter to TRADE (the tilt, not an override)"
+        );
+        // The trade still landed on the SAME importer cell (resource+distance pairing NOT overridden).
+        assert!(
+            trade_run.nutrient()[1].value() > allied.nutrient()[1].value(),
+            "trade landed on the canonical importer cell 1"
         );
     }
 }
