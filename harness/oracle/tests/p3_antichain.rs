@@ -1,27 +1,46 @@
 //! The **road-incomparability antichain ENSEMBLE oracle** (M5/P3 Wave 3, BACKLOG `P3-ANTICHAIN-ORACLE`,
-//! grading **AC-P3-03** + **AC-P3-04** / OQ-3).
+//! grading **AC-P3-03** + **AC-P3-04** / OQ-3 — the end-to-end **F-M5-2** witness).
+//!
+//! F-M5-2 is emphatic: a capability is NOT an authored tree node on a menu — it is WHATEVER capability
+//! EMERGES from the SHAPE of the confirmed knowledge subgraph (the relation FORM × dependency DEPTH of a
+//! confirmed relation node), crossed with the manipulator + the FORM-bound resource. So this oracle does
+//! NOT encode a `Foundation → rung` menu (the OLD authored ladder F-M5-2 forbids). It grades the
+//! antichain / road-incomparability against the **SHAPE bits the REAL engine emits** — read through the
+//! engine's OWN public SHAPE→bit map ([`ages_engines::TechnologyEngine::capability_bit_of`]) so the
+//! witness reflects "capability from the discovered subgraph SHAPE", not a re-derived menu.
 //!
 //! Two complementary halves, in the LEARNINGS §E harness standard (every positive claim paired with a
 //! non-vacuity counterexample):
 //!
 //! 1. **PLANTED-set non-vacuity** — prove the [`ages_harness_oracle::antichain`] GRADER has TEETH: it
 //!    REJECTS (a) a dominated set (one ⊇ another), (b) a subset-pair, and (c) a single-cluster
-//!    degenerate (all sets identical / comparable) at the realistic `k_floor` — so a later GREEN on the
-//!    real ensemble is meaningful, not a vacuous always-accept.
+//!    degenerate at the realistic `k_floor` — so a later GREEN on the real ensemble is meaningful.
 //! 2. **REAL ensemble** — drive a MULTI-SEED ensemble of full-P3 runs (`ages_engines::full_p3_set`,
-//!    `ages_engine::step_with`) over worlds with DIFFERENT technological FOUNDATION MENUS (varied seed +
-//!    seeded resource arms ⇒ different foundations present), EXTRACT each world's realized-rung SET (the
-//!    UNION over its trajectory — its road footprint; see the F-M5W3 lesson on why a single-step bitset
-//!    de-realizes under deep-time back-action depletion), and assert the discovered sets clear the
-//!    AC-P3-04 antichain property: pairwise NON-DOMINANCE / NON-SUBSET + ≥ `k_floor` incomparable
-//!    clusters, with `k_floor` read SYMBOLICALLY from the provisional census constant (OQ-3 — NEVER a
-//!    hardcoded number). AC-P3-03 is asserted at the ensemble level: a world LACKING a foundation takes a
-//!    DIFFERENT road (its realized set is NOT a late copy / subset of a foundation-rich road — no
-//!    universal catch-up).
+//!    `ages_engine::step_with`) over worlds with DIFFERENT confirmed-subgraph SHAPES (different relation
+//!    FORMS + seeded FORM-bound resource arms ⇒ different capability SHAPES emerge), EXTRACT each world's
+//!    realized SHAPE-bit SET (the UNION over its trajectory — its road footprint; see the F-M5W3 lesson
+//!    on why a single-step bitset de-realizes under deep-time back-action depletion), and assert the
+//!    discovered sets clear the AC-P3-04 antichain property: pairwise NON-DOMINANCE / NON-SUBSET + ≥
+//!    `k_floor` incomparable clusters, with `k_floor` read SYMBOLICALLY from the provisional census
+//!    constant (OQ-3 — NEVER a hardcoded number). AC-P3-03 is asserted at the ensemble level: a world
+//!    with a DIFFERENT subgraph SHAPE takes a DIFFERENT road (its realized set is NOT a late copy /
+//!    subset of another road — no universal catch-up).
 //!
-//! Determinism (NF-1): every world is a pure function of its seed + foundation menu; the grader is pure.
-// Domain jargon (AC-P3-*, OQ-3, NF-*, ⊆, k_floor, antichain, full-P3) floods `doc_markdown` in this
-// doc-heavy harness test (LEARNINGS §D — each integration-test file is its own crate root).
+//! # F-M5-2 teeth 3 + 4 — MECHANIZED here (genuine non-test callers)
+//!
+//! - **Tooth 3 (grammar-symmetry)** is a REAL PRECONDITION of the grading: a depth-keyed SHAPE bit is
+//!   only road-neutral BECAUSE the grammar lattice is symmetric (no FORM is reachable by fewer
+//!   dependency edges than its channel-relabeling rotations). The ensemble grading is GATED on
+//!   [`ages_engines::TechnologyEngine::grammar_symmetry_holds`] — if it failed, a depth band could encode
+//!   a preferred road and the antichain would be a rigged artifact, so we refuse to grade.
+//! - **Tooth 4 (path-divergence)** grades road-incomparability over the seed-EXCLUDING MINIMAL
+//!   FOUNDATIONAL subgraph ([`ages_engines::TechnologyEngine::minimal_foundational_forms`]) of real
+//!   driven worlds: two roads whose minimal foundational FORM-sets are an antichain are genuinely
+//!   divergent in their FORMATIVE phase (not merely in their realized-bit projection).
+//!
+//! Determinism (NF-1): every world is a pure function of its seed + subgraph SHAPE; the grader is pure.
+// Domain jargon (AC-P3-*, OQ-3, NF-*, ⊆, k_floor, antichain, full-P3, SHAPE) floods `doc_markdown` in
+// this doc-heavy harness test (LEARNINGS §D — each integration-test file is its own crate root).
 #![allow(clippy::doc_markdown)]
 // Test assertions use exact integer/bitset compares + `expect` on the (cannot-fail) engine-set
 // registration and the (asserted-closing) `step_with` results.
@@ -29,16 +48,18 @@
 
 use ages_constants::ConstantsTable;
 use ages_engine::{step_with, RunCtx};
-use ages_engines::full_p3_set;
+use ages_engines::{full_p3_set, TechnologyEngine};
 use ages_harness_oracle::antichain::{
     dominates, grade_antichain, incomparable, incomparable_cluster_count, is_antichain, is_subset,
     CapSet,
 };
 use ages_schedule::{EpochClass, Schedule};
+use ages_science::grammar;
 use ages_world::{
-    ContentKey, Invariant, PhenomenonId, QualBand, QualSign, RelationType, SenseId, WorldState,
-    CARBON_ARM_BIOMASS, CARBON_ARM_CRUST, CLIMATE_VOLATILE_INVARIANT, REDOX_ARM_REDUCED_GAS,
-    REDOX_INVARIANT, VOLATILE_ARM_ATMOSPHERE,
+    ContentKey, EdgeKind, Invariant, NodeId, PhenomenonId, QualBand, QualSign, RelationType,
+    SenseId, WorldState, CARBON_ARM_BIOMASS, CARBON_ARM_CRUST, CLIMATE_VOLATILE_INVARIANT, H,
+    MAX_DERIVED_CHANNELS, MAX_EDGES, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
+    VOLATILE_ARM_ATMOSPHERE,
 };
 
 /// The provisional constants table — the SYMBOLIC source of `k_floor` (OQ-3: read it, never hardcode).
@@ -73,97 +94,148 @@ fn run_ctx(seed: u64, tick: u64) -> RunCtx {
 }
 
 // ===================================================================================================
-// The technological FOUNDATION MENU — the per-world differentiator (AC-P3-03 / AC-P3-04)
+// The confirmed-subgraph SHAPE — the per-world differentiator (F-M5-2 / AC-P3-03 / AC-P3-04)
 // ===================================================================================================
+//
+// F-M5-2: the per-world differentiator is the SHAPE of the confirmed knowledge subgraph (the relation
+// FORM of a confirmed node), NOT a `Foundation → rung` menu. A confirmed FORM node realizes its SHAPE
+// bit (`capability_bit_of(form, depth)`) IFF the manipulator clears the form's demand AND the FORM-bound
+// resource arm clears its floor. Each binary co-variation / regime / conserved FORM binds a DISTINCT
+// named resource arm (read off the SHAPE by the engine's content-free `form_arm` map):
+//   MonotoneIncreasing → Carbon, MonotoneDecreasing → Redox, Threshold → Volatile, Conservation → Phosphorus.
+// We seed BOTH the FORM node (the subgraph SHAPE) AND its bound arm, so a road's realized SHAPE set is
+// exactly the SHAPE bits of the FORMS it confirmed — graded against the REAL engine's `capability_bit_of`.
 
-/// One named technological-resource FOUNDATION. Each gates exactly ONE Technology capability rung
-/// (Carbon → rung 0, Redox → rung 1, Volatile → rung 2, Phosphorus → rung 3 — verified by the real
-/// engine in [`menu_to_rung_mapping_is_one_to_one_via_the_real_engine`]). A world's foundation MENU is
-/// a subset of these; the realized-rung SET is the menu's rung image (where subgraph + manipulator also
-/// coincide — held constant across the ensemble so the MENU is the only differentiator).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Foundation {
-    Carbon,
-    Redox,
-    Volatile,
-    Phosphorus,
+/// The four binary FORMS whose SHAPE bits the ensemble varies, each binding a DISTINCT named arm. A
+/// road's confirmed-subgraph SHAPE is a subset of these; its realized SHAPE-bit set is their bit image
+/// (where the manipulator + the FORM-bound arm also coincide — held present so the SHAPE is the only
+/// differentiator). NOTE: this is NOT an authored rung menu — each entry is a relation FORM, and the bit
+/// it realizes is read from the engine's OWN content-free SHAPE→bit map, not picked from a table.
+const SHAPE_FORMS: [RelationType; 4] = [
+    RelationType::MonotoneIncreasing, // → Carbon arm
+    RelationType::MonotoneDecreasing, // → Redox arm
+    RelationType::Threshold,          // → Volatile arm
+    RelationType::Conservation,       // → Phosphorus arm
+];
+
+/// The named resource arm a SHAPE FORM binds (mirrors the engine's content-free `form_arm` map — the
+/// FORM whose SHAPE bit realizes needs this arm above its floor). Seeding the arm + the FORM node makes
+/// the road realize exactly that FORM's SHAPE bit.
+fn form_bound_arm(form: RelationType) -> Invariant {
+    match form {
+        RelationType::MonotoneDecreasing => REDOX_INVARIANT,
+        RelationType::Threshold => CLIMATE_VOLATILE_INVARIANT,
+        RelationType::Conservation => Invariant::Phosphorus,
+        // MonotoneIncreasing / Periodic / None all bind Carbon (the engine's `form_arm` default).
+        _ => Invariant::Carbon,
+    }
 }
 
-/// Seed one resource FOUNDATION arm above its rung floor via a paired `transfer_arm` (offsetting two
-/// cells of the SAME invariant — closure checks the SUM, §C; the source cell ends positive). Each arm
-/// is the one the Technology engine's resource-coincidence reads + its back-action draws on.
-fn seed_foundation(ws: &mut WorldState, f: Foundation) {
+/// Seed the FORM-bound resource arm above its floor via a paired `transfer_arm` (offsetting two cells of
+/// the SAME invariant — closure checks the SUM, §C; the source cell ends positive). This is the arm the
+/// engine's resource-coincidence reads + its back-action draws on for that FORM's SHAPE bit.
+fn seed_form_bound_arm(ws: &mut WorldState, form: RelationType) {
+    let inv = form_bound_arm(form);
     ws.with_reservoirs(|_n, arms| {
-        let _ = match f {
+        let _ = match inv {
             // Carbon land-use: seed biomass from the crust cell (a closed Carbon loop — recirculates).
-            Foundation::Carbon => arms.transfer_arm(
+            Invariant::Carbon => arms.transfer_arm(
                 Invariant::Carbon,
                 CARBON_ARM_CRUST,
                 CARBON_ARM_BIOMASS,
                 100.0,
             ),
+            // Phosphorus intensive land-use: seed available nutrient (cell 0) from buried (cell 1).
+            Invariant::Phosphorus => arms.transfer_arm(Invariant::Phosphorus, 1, 0, 100.0),
             // Redox combustion: seed the reduced-gas magnitude from the atm-O2 cell (the signed ledger).
-            Foundation::Redox => {
+            _ if inv == REDOX_INVARIANT => {
                 arms.transfer_arm(REDOX_INVARIANT, 0, REDOX_ARM_REDUCED_GAS, 100.0)
             }
             // Volatile draw-down: seed the atmosphere cell from a companion Volatile cell.
-            Foundation::Volatile => arms.transfer_arm(
+            _ => arms.transfer_arm(
                 CLIMATE_VOLATILE_INVARIANT,
                 1,
                 VOLATILE_ARM_ATMOSPHERE,
                 100.0,
             ),
-            // Phosphorus intensive land-use: seed available nutrient (cell 0) from buried (cell 1).
-            Foundation::Phosphorus => arms.transfer_arm(Invariant::Phosphorus, 1, 0, 100.0),
         };
     });
 }
 
-/// Build a knowledge-rich, manipulator-rich world over `n_cells × 1` whose ONLY differentiator is its
-/// resource foundation MENU. EVERY (cell, civ) gets four confirmed knowledge nodes (the subgraph
-/// foundation for every rung) + a strong manipulator (the manipulator foundation for every rung), so a
-/// rung realizes IFF its resource foundation is in the menu (the AC-P3-03 coincidence reduces to the
-/// menu — the clean per-rung resource gate). Two cells so the per-cell Phosphorus rung is seedable.
-fn world_with_menu(menu: &[Foundation]) -> WorldState {
+/// Insert + CONFIRM one knowledge node of relation FORM `form` (a distinct content key, keyed on `tag`)
+/// into the `(cell, civ=0)` arena via the public §J graph ops. Returns its [`NodeId`]. This is the
+/// SHAPE-foundation seeder: the realized SHAPE bit EMERGES from the node's `(form, depth)` SHAPE, NOT a
+/// node count — so the FORM (and, via `depend_on`, its depth) is what a road controls.
+fn confirm_form_node(ws: &mut WorldState, cell: usize, form: RelationType, tag: u16) -> NodeId {
+    let idx = cell * ws.n_civ;
+    let arena = &mut ws.knowledge[idx];
+    let key = ContentKey {
+        sense: SenseId(tag),
+        phenomenon: PhenomenonId(100 + tag),
+        relation: form,
+    };
+    let ages_science::graph::InsertOutcome::Inserted(id) =
+        ages_science::graph::insert_node(arena, key, QualBand::Strong, QualSign::Positive)
+    else {
+        panic!("expected an empty slot for a confirmed SHAPE node");
+    };
+    assert!(
+        ages_science::graph::confirm_node(arena, id),
+        "the seeded SHAPE node confirms"
+    );
+    id
+}
+
+/// Wire a `DependsOn` edge `node → producer` so `node` sits one edge deep (a depth-1 SHAPE) — the
+/// tooth-4 formative-prerequisite structure (a road past its universal seed step).
+fn depend_on(ws: &mut WorldState, cell: usize, node: NodeId, producer: NodeId) {
+    let idx = cell * ws.n_civ;
+    let arena = &mut ws.knowledge[idx];
+    let outcome = ages_science::graph::add_edge(arena, node, producer, EdgeKind::DependsOn);
+    assert!(
+        matches!(outcome, ages_science::graph::EdgeOutcome::Inserted(_)),
+        "the DependsOn edge that makes the node depth-1 must insert"
+    );
+}
+
+/// Build a manipulator-rich world over `2 × 1` whose ONLY differentiator is its confirmed-subgraph
+/// SHAPE: every (cell, civ) gets a strong manipulator (the manipulator foundation, present for EVERY
+/// FORM), then for each FORM in `shape` a confirmed depth-0 FORM node + its FORM-bound resource arm
+/// seeded above the floor. So a road realizes EXACTLY the SHAPE bits of the FORMS it confirmed (the
+/// AC-P3-03 coincidence reduces to the SHAPE the world holds — F-M5-2). Two cells so the per-cell
+/// Phosphorus arm (Conservation's bound arm) is seedable.
+fn world_with_shape(shape: &[RelationType]) -> WorldState {
     let n_cells = 2usize;
     let mut ws = WorldState::with_dims(n_cells, 1);
     for c in 0..n_cells {
-        ws.manipulator_capability[c] = 0.9; // the manipulator foundation, present for EVERY rung
-        let idx = c * ws.n_civ;
-        let arena = &mut ws.knowledge[idx];
-        // Four confirmed knowledge nodes (distinct content keys) — the subgraph foundation for every
-        // rung (the deepest rung needs four). A deterministic insert + confirm via the public graph ops.
-        for k in 0..4u16 {
-            let key = ContentKey {
-                sense: SenseId(k),
-                phenomenon: PhenomenonId(100 + k),
-                relation: RelationType::Periodic,
-            };
-            if let ages_science::graph::InsertOutcome::Inserted(id) =
-                ages_science::graph::insert_node(arena, key, QualBand::Strong, QualSign::Positive)
-            {
-                assert!(
-                    ages_science::graph::confirm_node(arena, id),
-                    "the seeded knowledge node confirms"
-                );
-            }
+        ws.manipulator_capability[c] = 0.9; // the manipulator foundation, present for EVERY FORM
+        for (k, &form) in shape.iter().enumerate() {
+            confirm_form_node(&mut ws, c, form, u16::try_from(k).unwrap_or(u16::MAX));
         }
     }
-    for &f in menu {
-        seed_foundation(&mut ws, f);
+    for &form in shape {
+        seed_form_bound_arm(&mut ws, form);
     }
     ws
 }
 
-/// Drive a world (built from `menu`) through the FULL P3 engine set for `steps` macro steps and return
-/// its **realized-rung SET** as a [`CapSet`] — the UNION of the per-step `tech_capability[0]` bitsets
-/// over the trajectory (the road's FOOTPRINT). The union (not the final bitset) is the robust realized
-/// set: under deep time the conservative back-action DRAWS DOWN the gating resource arms, so a per-step
-/// bitset DE-REALIZES a rung once its arm dips below the floor (the "re-derived each step, never
-/// latched" AC-P3-03 property — exactly what makes a missing foundation a different road). The union
-/// captures every rung the road ever realized, which is what "the world's realized-rung set" means.
-fn realized_rung_set(menu: &[Foundation], seed: u64, steps: u64) -> CapSet {
-    let ws = world_with_menu(menu);
+/// The realized SHAPE bit a confirmed depth-0 FORM node yields — read from the engine's OWN content-free
+/// SHAPE→bit map (`capability_bit_of`), so the oracle grades against the REAL engine output, never a
+/// re-derived menu. Every `SHAPE_FORMS` entry maps into the basis at depth 0.
+fn shape_bit(form: RelationType) -> usize {
+    TechnologyEngine::capability_bit_of(form, 0)
+        .expect("a SHAPE form maps into the basis at depth 0")
+}
+
+/// Drive a world (built from `shape`) through the FULL P3 engine set for `steps` macro steps and return
+/// its **realized SHAPE-bit SET** as a [`CapSet`] — the UNION of the per-step `tech_capability[0]`
+/// bitsets over the trajectory (the road's FOOTPRINT). The union (not the final bitset) is the robust
+/// realized set: under deep time the conservative back-action DRAWS DOWN the gating resource arms, so a
+/// per-step bitset DE-REALIZES a SHAPE bit once its arm dips below the floor (the "re-derived each step,
+/// never latched" AC-P3-03 property — exactly what makes a missing foundation a different road). The
+/// union captures every SHAPE bit the road ever realized, which is what "the world's realized set" means.
+fn realized_shape_set(shape: &[RelationType], seed: u64, steps: u64) -> CapSet {
+    let ws = world_with_shape(shape);
     let set =
         full_p3_set().expect("the full P3 engine set registers (ids 1..=12 distinct, in range)");
     let mut cur = ws;
@@ -180,7 +252,7 @@ fn realized_rung_set(menu: &[Foundation], seed: u64, steps: u64) -> CapSet {
 }
 
 /// The standard ensemble trajectory length — long enough that the back-action depletion de-realizes
-/// per-step rungs (so the union semantics is load-bearing, not vacuous) yet cheap.
+/// per-step SHAPE bits (so the union semantics is load-bearing, not vacuous) yet cheap.
 const ENSEMBLE_STEPS: u64 = 10;
 
 // ===================================================================================================
@@ -301,71 +373,109 @@ fn planted_genuine_antichain_is_accepted_positive_control() {
 }
 
 // ===================================================================================================
-// PART 2 — the REAL ensemble: full-P3 runs over different foundation menus clear AC-P3-04
+// PART 2 — the REAL ensemble: full-P3 runs over different subgraph SHAPES clear AC-P3-04 (F-M5-2)
 // ===================================================================================================
 
 #[test]
-fn menu_to_rung_mapping_is_one_to_one_via_the_real_engine() {
-    // Ground the ensemble: each single-foundation menu realizes EXACTLY its one rung through the REAL
-    // full-P3 engine (Carbon→0, Redox→1, Volatile→2, Phosphorus→3). This is the AC-P3-03 per-rung
-    // resource-coincidence, observed on the live engine set — it is what makes the foundation MENU the
-    // clean differentiator the ensemble varies.
-    let cases = [
-        (Foundation::Carbon, 0usize),
-        (Foundation::Redox, 1),
-        (Foundation::Volatile, 2),
-        (Foundation::Phosphorus, 3),
-    ];
-    for (f, bit) in cases {
-        let set = realized_rung_set(&[f], 0x5EED_0001, ENSEMBLE_STEPS);
+fn shape_to_bit_mapping_is_one_to_one_via_the_real_engine() {
+    // Ground the ensemble: each single-FORM subgraph SHAPE realizes EXACTLY its one SHAPE bit through the
+    // REAL full-P3 engine, read off the engine's OWN content-free SHAPE→bit map (`capability_bit_of`).
+    // This is the AC-P3-03 per-FORM resource-coincidence, observed on the live engine set — it is what
+    // makes the confirmed-subgraph SHAPE the clean differentiator the ensemble varies (F-M5-2: NOT a menu).
+    for form in SHAPE_FORMS {
+        let set = realized_shape_set(&[form], 0x5EED_0001, ENSEMBLE_STEPS);
         assert_eq!(
             set,
-            CapSet::from_bits(&[bit]),
-            "menu {{{f:?}}} realizes exactly rung {bit}"
+            CapSet::from_bits(&[shape_bit(form)]),
+            "the {form:?} subgraph SHAPE realizes exactly its SHAPE bit {}",
+            shape_bit(form)
         );
     }
+
+    // F-M5-2 SHAPE distinctness: the four FORMS realize FOUR DISTINCT SHAPE bits (a different relation
+    // FORM is a genuinely different road, not a later rung of one ladder).
+    let bits: Vec<usize> = SHAPE_FORMS.iter().map(|&f| shape_bit(f)).collect();
+    let mut sorted = bits.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(
+        sorted.len(),
+        SHAPE_FORMS.len(),
+        "the four subgraph SHAPES realize four DISTINCT bits (different FORM ⇒ different road): {bits:?}"
+    );
 }
 
 #[test]
-fn real_ensemble_of_foundation_menus_clears_the_antichain_property() {
-    // The CORE AC-P3-04 result: a MULTI-SEED ensemble of full-P3 runs over worlds with DIFFERENT
-    // foundation MENUS realizes terminal-capability sets that clear the road-incomparability antichain
-    // property — pairwise NON-DOMINANCE / NON-SUBSET + ≥ k_floor incomparable clusters (k_floor read
-    // SYMBOLICALLY). Each world varies BOTH its seed and its foundation menu, so the ensemble is genuinely
-    // multi-seed over different technological foundations (not the same world re-run).
+fn real_ensemble_of_subgraph_shapes_clears_the_antichain_property() {
+    // The CORE AC-P3-04 result (the F-M5-2 witness): a MULTI-SEED ensemble of full-P3 runs over worlds
+    // with DIFFERENT confirmed-subgraph SHAPES realizes SHAPE-bit sets that clear the road-incomparability
+    // antichain property — pairwise NON-DOMINANCE / NON-SUBSET + ≥ k_floor incomparable clusters (k_floor
+    // read SYMBOLICALLY). Each world varies BOTH its seed and its subgraph SHAPE, so the ensemble is
+    // genuinely multi-seed over different discovered subgraphs (not the same world re-run).
+
+    // TOOTH 3 (grammar-symmetry) — a REAL PRECONDITION of the grading: a depth-keyed SHAPE bit is only
+    // road-neutral BECAUSE the grammar lattice is symmetric. If it failed, a depth band could encode a
+    // preferred road and the antichain would be a rigged artifact — so we refuse to grade. Mechanized via
+    // the engine's PUBLIC reader (a genuine non-test caller of the tooth-3 property — Q2).
+    assert!(
+        TechnologyEngine::grammar_symmetry_holds(),
+        "tooth 3: the grammar lattice is symmetric — the depth-keyed SHAPE basis is road-neutral, so \
+         the antichain grading is meaningful (not a rigged artifact of an asymmetric grammar)"
+    );
+
+    // The two binary FORMS each road confirms map to two DISTINCT SHAPE bits (read off the real engine).
+    let inc = shape_bit(RelationType::MonotoneIncreasing); // Carbon
+    let dec = shape_bit(RelationType::MonotoneDecreasing); // Redox
+    let thr = shape_bit(RelationType::Threshold); // Volatile
+    let con = shape_bit(RelationType::Conservation); // Phosphorus
+
     let ensemble: Vec<CapSet> = vec![
-        // Each (menu, seed) realizes an INCOMPARABLE road: {0,2}, {1,3}, {0,1}, {2,3} — no two share a
-        // subset relation, so they cluster into FOUR pairwise-incomparable roads.
-        realized_rung_set(
-            &[Foundation::Carbon, Foundation::Volatile],
+        // Each (SHAPE, seed) realizes an INCOMPARABLE road: {inc,thr}, {dec,con}, {inc,dec}, {thr,con} —
+        // no two share a subset relation, so they cluster into FOUR pairwise-incomparable roads.
+        realized_shape_set(
+            &[RelationType::MonotoneIncreasing, RelationType::Threshold],
             0x0A11_CE01,
             ENSEMBLE_STEPS,
         ),
-        realized_rung_set(
-            &[Foundation::Redox, Foundation::Phosphorus],
+        realized_shape_set(
+            &[RelationType::MonotoneDecreasing, RelationType::Conservation],
             0x0B0B_0002,
             ENSEMBLE_STEPS,
         ),
-        realized_rung_set(
-            &[Foundation::Carbon, Foundation::Redox],
+        realized_shape_set(
+            &[
+                RelationType::MonotoneIncreasing,
+                RelationType::MonotoneDecreasing,
+            ],
             0x0C0F_FEE3,
             ENSEMBLE_STEPS,
         ),
-        realized_rung_set(
-            &[Foundation::Volatile, Foundation::Phosphorus],
+        realized_shape_set(
+            &[RelationType::Threshold, RelationType::Conservation],
             0x0D00_D004,
             ENSEMBLE_STEPS,
         ),
     ];
 
-    // Non-vacuity: every discovered road realized a NON-EMPTY, multi-rung set (the engine genuinely
-    // realized capability — the antichain is over real roads, not empty placeholders).
-    for set in &ensemble {
+    // Non-vacuity: every discovered road realized a NON-EMPTY, two-SHAPE-bit set (the engine genuinely
+    // realized capability — the antichain is over real roads, not empty placeholders). The expected bits
+    // are read off the REAL engine SHAPE→bit map, never hardcoded.
+    let expected = [
+        CapSet::from_bits(&[inc, thr]),
+        CapSet::from_bits(&[dec, con]),
+        CapSet::from_bits(&[inc, dec]),
+        CapSet::from_bits(&[thr, con]),
+    ];
+    for (set, exp) in ensemble.iter().zip(expected.iter()) {
         assert!(!set.is_empty(), "each discovered road realized capability");
         assert_eq!(
             set.count(),
             2,
-            "each foundation pair realized exactly two rungs"
+            "each two-FORM SHAPE realized exactly two bits"
+        );
+        assert_eq!(
+            set, exp,
+            "the realized SHAPE-bit set equals the engine's SHAPE→bit image of the confirmed FORMS"
         );
     }
 
@@ -373,7 +483,7 @@ fn real_ensemble_of_foundation_menus_clears_the_antichain_property() {
     // (i) pairwise NON-DOMINANCE / NON-SUBSET — the road-incomparability core.
     assert!(
         report.pairwise_incomparable,
-        "AC-P3-04: the discovered terminal sets are pairwise incomparable (no road dominates): {report:?}"
+        "AC-P3-04: the discovered SHAPE sets are pairwise incomparable (no road dominates): {report:?}"
     );
     // (ii) ≥ k_floor incomparable CLUSTERS, with k_floor read SYMBOLICALLY (OQ-3) — never hardcoded.
     assert!(
@@ -388,7 +498,7 @@ fn real_ensemble_of_foundation_menus_clears_the_antichain_property() {
         report.is_antichain(),
         "AC-P3-04: the real full-P3 ensemble achieves the antichain property: {report:?}"
     );
-    // Concretely: the four foundation-pair roads are four distinct, pairwise-incomparable clusters —
+    // Concretely: the four subgraph-SHAPE roads are four distinct, pairwise-incomparable clusters —
     // genuinely ACHIEVABLE by the real engine, well clear of the symbolic floor.
     assert_eq!(report.distinct_sets, 4, "four distinct discovered roads");
     assert_eq!(
@@ -399,15 +509,15 @@ fn real_ensemble_of_foundation_menus_clears_the_antichain_property() {
 
 #[test]
 fn real_ensemble_is_deterministic_re_run_yields_identical_sets() {
-    // NF-1: re-driving a foundation menu through the full P3 set yields the BYTE-IDENTICAL realized-rung
-    // set (the whole ensemble is reproducible — a pure function of seed + menu).
-    let once = realized_rung_set(
-        &[Foundation::Carbon, Foundation::Volatile],
+    // NF-1: re-driving a subgraph SHAPE through the full P3 set yields the BYTE-IDENTICAL realized SHAPE
+    // set (the whole ensemble is reproducible — a pure function of seed + subgraph SHAPE).
+    let once = realized_shape_set(
+        &[RelationType::MonotoneIncreasing, RelationType::Threshold],
         0x0000_F00D,
         ENSEMBLE_STEPS,
     );
-    let twice = realized_rung_set(
-        &[Foundation::Carbon, Foundation::Volatile],
+    let twice = realized_shape_set(
+        &[RelationType::MonotoneIncreasing, RelationType::Threshold],
         0x0000_F00D,
         ENSEMBLE_STEPS,
     );
@@ -418,55 +528,172 @@ fn real_ensemble_is_deterministic_re_run_yields_identical_sets() {
 }
 
 // ===================================================================================================
-// PART 3 — AC-P3-03 at the ensemble level: a world LACKING a foundation takes a DIFFERENT road
+// PART 3 — AC-P3-03 at the ensemble level: a world with a DIFFERENT subgraph SHAPE takes a DIFFERENT road
 // ===================================================================================================
 
 #[test]
-fn ac_p3_03_a_world_lacking_a_foundation_takes_a_different_road_not_a_late_copy() {
-    // AC-P3-03 (ensemble level): a world LACKING the Redox + Phosphorus foundations takes a DIFFERENT
-    // road than a world LACKING the Carbon + Volatile foundations — its realized set is NOT a late copy
-    // / subset of the other road (no universal catch-up). Concretely the Carbon/Volatile-foundation road
-    // {0,2} and the Redox/Phosphorus-foundation road {1,3} are INCOMPARABLE: NEITHER realizes the
-    // other's exclusive rungs, even driven the SAME number of steps — a missing foundation is a fork in
-    // the road, not a slower walk down the same one.
-    let cv_road = realized_rung_set(
-        &[Foundation::Carbon, Foundation::Volatile],
+fn ac_p3_03_different_road_not_a_late_copy() {
+    // AC-P3-03 (ensemble level): a world whose confirmed subgraph SHAPE is {MonotoneIncreasing, Threshold}
+    // takes a DIFFERENT road than a world whose SHAPE is {MonotoneDecreasing, Conservation} — its realized
+    // set is NOT a late copy / subset of the other road (no universal catch-up). Concretely the
+    // Carbon+Volatile-binding SHAPE road {inc,thr} and the Redox+Phosphorus-binding SHAPE road {dec,con}
+    // are INCOMPARABLE: NEITHER realizes the other's exclusive SHAPE bits, even driven the SAME number of
+    // steps — a different confirmed subgraph is a fork in the road, not a slower walk down the same one.
+    let inc = shape_bit(RelationType::MonotoneIncreasing);
+    let dec = shape_bit(RelationType::MonotoneDecreasing);
+    let thr = shape_bit(RelationType::Threshold);
+    let con = shape_bit(RelationType::Conservation);
+
+    let road_a = realized_shape_set(
+        &[RelationType::MonotoneIncreasing, RelationType::Threshold],
         0x01AC_E001,
         ENSEMBLE_STEPS,
     );
-    let rp_road = realized_rung_set(
-        &[Foundation::Redox, Foundation::Phosphorus],
+    let road_b = realized_shape_set(
+        &[RelationType::MonotoneDecreasing, RelationType::Conservation],
         0x01AC_E002,
         ENSEMBLE_STEPS,
     );
     // The two roads are incomparable — neither is a (late) subset/copy of the other.
     assert!(
-        incomparable(&cv_road, &rp_road),
-        "AC-P3-03: a world lacking Redox+Phosphorus takes a DIFFERENT road, not a late copy of the \
-         Carbon+Volatile road (incomparable: {cv_road:?} vs {rp_road:?})"
+        incomparable(&road_a, &road_b),
+        "AC-P3-03: a world with a different subgraph SHAPE takes a DIFFERENT road, not a late copy \
+         (incomparable: {road_a:?} vs {road_b:?})"
     );
     assert!(
-        !is_subset(&cv_road, &rp_road) && !is_subset(&rp_road, &cv_road),
+        !is_subset(&road_a, &road_b) && !is_subset(&road_b, &road_a),
         "AC-P3-03: neither road is a subset of the other (no universal catch-up)"
     );
 
-    // SHARPER no-catch-up: the Carbon+Volatile road NEVER realizes a Redox- or Phosphorus-bound rung
-    // (bits 1, 3) — the rungs the FOUNDATION-RICH (R+P) road owns. Lacking the foundation, the bit is
-    // re-derived from the CURRENT foundations every step and never latched, so it stays clear.
+    // SHARPER no-catch-up: road A (inc+thr) NEVER realizes a Redox- or Phosphorus-binding SHAPE bit
+    // (dec, con) — the bits the OTHER road's SHAPE owns. Lacking that confirmed FORM, the bit is
+    // re-derived from the CURRENT subgraph every step and never latched, so it stays clear.
     assert!(
-        !cv_road.has_any(&[1, 3]),
-        "AC-P3-03: lacking Redox+Phosphorus, the road never realizes rung 1 or 3 (no catch-up-late)"
+        !road_a.has_any(&[dec, con]),
+        "AC-P3-03: lacking the dec/con FORMS, road A never realizes their SHAPE bits (no catch-up-late)"
     );
     assert!(
-        !rp_road.has_any(&[0, 2]),
-        "AC-P3-03: lacking Carbon+Volatile, the road never realizes rung 0 or 2 (no catch-up-late)"
+        !road_b.has_any(&[inc, thr]),
+        "AC-P3-03: lacking the inc/thr FORMS, road B never realizes their SHAPE bits (no catch-up-late)"
     );
 
-    // NON-VACUITY: the no-catch-up claim is real, not vacuous — a world WITH the Redox+Phosphorus
-    // foundations DOES realize rungs 1 and 3 (so it is the missing FOUNDATION, not an absolute ceiling,
-    // that keeps the C+V road off rungs 1/3).
+    // NON-VACUITY: the no-catch-up claim is real, not vacuous — a world WHOSE SHAPE holds the dec/con
+    // FORMS DOES realize their bits (so it is the missing FORM, not an absolute ceiling, that keeps road A
+    // off those bits).
     assert!(
-        rp_road.has_any(&[1, 3]),
-        "AC-P3-03 non-vacuity: with the Redox+Phosphorus foundations, rungs 1/3 ARE realized"
+        road_b.has_any(&[dec, con]),
+        "AC-P3-03 non-vacuity: with the dec/con FORMS in the subgraph SHAPE, their bits ARE realized"
+    );
+}
+
+// ===================================================================================================
+// PART 4 — tooth 4 (path-divergence) MECHANIZED: the seed-excluding minimal foundational subgraph of
+// real driven worlds grades road-incomparability in the FORMATIVE phase (genuine non-test caller — Q2)
+// ===================================================================================================
+
+/// Build a world whose confirmed subgraph holds a universal depth-0 SEED step (a `Periodic` base node)
+/// plus a depth-1 FOUNDATIONAL FORM (`foundational` depending on the seed) — the tooth-4 formative
+/// structure. The depth-1 form is the road's FORMATIVE prerequisite past the universal seed step; its
+/// FORM-bound arm + a manipulator are seeded so it realizes (the road is a real driven road).
+fn world_with_foundational_form(
+    foundational: RelationType,
+    seed_for_arm: RelationType,
+) -> WorldState {
+    let mut ws = WorldState::with_dims(2, 1);
+    for c in 0..2 {
+        ws.manipulator_capability[c] = 0.9;
+        // The universal depth-0 seed-adjacency base (Periodic, no DependsOn prerequisite).
+        let base = confirm_form_node(&mut ws, c, RelationType::Periodic, 0);
+        // The depth-1 foundational FORM, depending on the seed (its longest DependsOn chain is 1).
+        let deep = confirm_form_node(&mut ws, c, foundational, 1);
+        depend_on(&mut ws, c, deep, base);
+    }
+    // Seed the foundational FORM's bound arm + (so its depth-0/depth-1 bits can realize) the seed-arm.
+    seed_form_bound_arm(&mut ws, foundational);
+    seed_form_bound_arm(&mut ws, seed_for_arm);
+    ws
+}
+
+#[test]
+fn tooth4_minimal_foundational_subgraph_grades_formative_road_divergence() {
+    // TOOTH 4 (path-divergence), MECHANIZED via the engine's PUBLIC `minimal_foundational_forms` reader
+    // (a genuine non-test caller — Q2). The minimal FOUNDATIONAL subgraph EXCLUDES the universal depth-0
+    // seed-adjacency step; two roads whose minimal foundational FORM-sets are an ANTICHAIN (neither a
+    // subset of the other, seed excluded) are GENUINELY divergent in their FORMATIVE phase — a stronger
+    // claim than mere realized-bit incomparability (it is about the road's formative prerequisites).
+    type Arena = ages_world::KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>;
+
+    // Road A: seed + a depth-1 MonotoneIncreasing foundational FORM. Road B: seed + a depth-1 Threshold
+    // foundational FORM (a DIFFERENT formative prerequisite). Both are REAL worlds driven through full P3.
+    let world_a =
+        world_with_foundational_form(RelationType::MonotoneIncreasing, RelationType::Threshold);
+    let world_b =
+        world_with_foundational_form(RelationType::Threshold, RelationType::MonotoneIncreasing);
+
+    // Drive each through the full P3 set so the grading is over REAL driven roads (not just a static
+    // arena): the realized SHAPE sets must be non-empty (the roads genuinely realize capability).
+    let set = full_p3_set().expect("the full P3 engine set registers");
+    let drive = |w: &WorldState, seed: u64| -> WorldState {
+        let mut cur = w.clone();
+        for t in 0..ENSEMBLE_STEPS {
+            let (next, _e) = step_with(&cur, &schedule(), &set, run_ctx(seed, t + 1))
+                .expect("the full P3 step closes");
+            cur = next;
+        }
+        cur
+    };
+    let driven_a = drive(&world_a, 0xF0A4_0001);
+    let driven_b = drive(&world_b, 0xF0A4_0002);
+    assert!(
+        !driven_a.tech_capability[0].bits.iter().all(|&w| w == 0),
+        "road A realized capability (a real driven road)"
+    );
+    assert!(
+        !driven_b.tech_capability[0].bits.iter().all(|&w| w == 0),
+        "road B realized capability (a real driven road)"
+    );
+
+    // Read each road's seed-EXCLUDING minimal foundational FORM-set via the engine's PUBLIC reader.
+    let fa: [bool; grammar::GRAMMAR.len()] =
+        TechnologyEngine::minimal_foundational_forms::<H, MAX_EDGES, MAX_DERIVED_CHANNELS>(
+            &world_a.knowledge[0],
+        );
+    let fb: [bool; grammar::GRAMMAR.len()] =
+        TechnologyEngine::minimal_foundational_forms(&world_b.knowledge[0]);
+
+    // The universal depth-0 seed step (Periodic) is EXCLUDED from both minimal foundational subgraphs.
+    let periodic_id = usize::from(grammar::form_of(RelationType::Periodic).relation as u8);
+    assert!(
+        !fa[periodic_id] && !fb[periodic_id],
+        "tooth 4: the universal depth-0 seed-adjacency step is excluded from the minimal foundational \
+         subgraph (else the antichain would be trivially unsatisfiable)"
+    );
+    // The depth-1 FOUNDATIONAL FORMS ARE present (past the seed step).
+    let inc_id = usize::from(grammar::form_of(RelationType::MonotoneIncreasing).relation as u8);
+    let thr_id = usize::from(grammar::form_of(RelationType::Threshold).relation as u8);
+    assert!(
+        fa[inc_id],
+        "road A's depth-1 MonotoneIncreasing is foundational"
+    );
+    assert!(fb[thr_id], "road B's depth-1 Threshold is foundational");
+
+    // The two minimal foundational FORM-sets are an ANTICHAIN (neither a subset of the other) — the roads
+    // are FORMATIVE-phase divergent (the tooth-4 path-divergence grading).
+    let subset = |x: &[bool; grammar::GRAMMAR.len()], y: &[bool; grammar::GRAMMAR.len()]| {
+        x.iter().zip(y.iter()).all(|(&xi, &yi)| !xi || yi)
+    };
+    assert!(
+        !subset(&fa, &fb) && !subset(&fb, &fa),
+        "tooth 4: the minimal foundational subgraphs are an antichain (formative-phase divergent, seed \
+         excluded): A={fa:?} B={fb:?}"
+    );
+
+    // Type-pin: an explicit empty arena yields the all-false foundational set (no foundational node) —
+    // exercises the public reader's totality on the concrete full-P3 arena type.
+    let empty = Arena::empty();
+    assert_eq!(
+        TechnologyEngine::minimal_foundational_forms(&empty),
+        [false; grammar::GRAMMAR.len()],
+        "an empty subgraph has no foundational form"
     );
 }

@@ -1,28 +1,67 @@
 //! Engine 10 (CONCEPTUAL) / REGISTER `const ID = 11` — the **Technology** engine (Fast tier), M5/P3,
-//! BACKLOG `P3-TECH`, M5-PLAN §2, DECISIONS D-039. Satisfies **AC-P3-03**: realized CAPABILITY appears
-//! ONLY where the THREE foundations coincide — a confirmed-knowledge SUBGRAPH × the realized MANIPULATOR
-//! capability × the available RESOURCES. A world lacking ANY ONE foundation takes a DIFFERENT road: it
-//! does NOT realize that capability (and does NOT "catch up late" on the same rung without the
-//! foundation — the bit is re-derived from the CURRENT foundations every step, never latched).
+//! BACKLOG `P3-TECH` / `P3D-TECH-SUBGRAPH`, M5-DEEPEN Wave 1, AUDIT F-M5-2 + F-M5-6. Satisfies
+//! **AC-P3-03**: realized CAPABILITY appears ONLY where the THREE foundations coincide — a confirmed-
+//! knowledge SUBGRAPH × the realized MANIPULATOR capability × the available RESOURCES. A world lacking
+//! ANY ONE foundation takes a DIFFERENT road: it does NOT realize that capability (and does NOT "catch
+//! up late" without the foundation — the bit is re-derived from the CURRENT foundations every step,
+//! never latched).
 //!
-//! # The AC-P3-03 three-way coincidence (subgraph ∩ manipulator ∩ resources)
+//! # F-M5-2 — capability EMERGES from the confirmed-subgraph SHAPE, NOT an authored count ladder
 //!
-//! For each `(cell, civ)` whose knowledge arena exists (`next.knowledge[cell * n_civ + civ]`, when
-//! `n_civ > 0`), each capability RUNG `b` (`0..TECH_CAPABILITY_BASIS`) is realized iff ALL THREE hold:
+//! REQUIREMENTS "Tools and the shape of progress" is emphatic: there is **deliberately no single ladder
+//! of progress**, a capability is **not an authored tree node on a menu**, "combustion is not a menu
+//! entry" — capability is **whatever capability emerges from the subgraph the civilization actually
+//! discovered**. The unit that gates a capability is therefore a **graph NODE / small subgraph** (a
+//! confirmed relation over manipulable observed variables), NOT a node COUNT and NOT an arm-labelled
+//! ladder. This module derives the realized-capability identity from the confirmed subgraph's SHAPE:
 //!
-//! 1. **Subgraph** — the cell/civ's CONFIRMED-knowledge count (the [`ConfirmationState::Confirmed`]
-//!    nodes in `next.knowledge`, read by scanning the arena's PUBLIC `Node` fields in stable slot order
-//!    — a deterministic graph query, NF-1, reading public node fields directly WITHOUT a parallel arena,
-//!    the §J / D-035(a) discipline) reaches the rung's `subgraph_floor`.
+//! - A **foundation** is a CONFIRMED relation node in the cell/civ's `prev.knowledge` arena,
+//!   characterized by its `(relation FORM, dependency DEPTH)` — its position in the knowledge graph,
+//!   read by scanning the arena's PUBLIC `Node` slots + the `DependsOn` edge structure (the §J /
+//!   D-035(a) public-field graph query, NF-1; depth via [`ages_science::graph::dependency_depth`],
+//!   form via [`ages_science::grammar`]). NO node count gates anything.
+//! - The realized-capability IDENTITY is [`capability_bit`]`(form, depth)` — a deterministic, content-
+//!   free map of the SHAPE into the versioned basis. Two civs that confirm STRUCTURALLY DIFFERENT
+//!   subgraphs (different relation-FORMS, or the same form at a different DEPTH) realize genuinely
+//!   DIFFERENT capability bits — a different ROAD, not a later rung of one shared ladder (strengthening
+//!   AC-P3-03's "different road" from arm-disjoint-foundation to subgraph SHAPE).
+//! - The named RESOURCE arm a capability acts back on is DERIVED from the relation FORM ([`form_arm`] —
+//!   a content-free form→process map), never an authored per-bit arm label. So the back-action's
+//!   accounting (D-040) is unchanged, but which arm a discovered foundation draws on is read off the
+//!   SHAPE, not picked from a menu.
+//!
+//! # The AC-P3-03 three-way coincidence (subgraph-SHAPE ∩ manipulator ∩ resources)
+//!
+//! For each `(cell, civ)` whose knowledge arena exists (`prev.knowledge[cell * n_civ + civ]`, when
+//! `n_civ > 0`), each confirmed-subgraph foundation realizes its capability bit iff ALL THREE hold:
+//!
+//! 1. **Subgraph SHAPE** — the cell/civ holds a CONFIRMED node of this relation FORM at this dependency
+//!    DEPTH (a held relation, the gating graph node — read ONE-STEP-LAGGED from `prev.knowledge`, never
+//!    the freshly-updated same-step graph, the REQUIREMENTS observation-mediated one-step-lag rule).
 //! 2. **Manipulator** — engine 6's realized [`WorldState::manipulator_capability`] at the cell reaches
-//!    the rung's `manipulator_floor` (a cohort trait-frequency in `[0, 1]` — a radial sessile colony
-//!    with no manipulators NEVER realizes a manipulation-bound rung).
-//! 3. **Resources** — the rung's named RESOURCE arm balance (read-only via `arms` / `prev`, NEVER a
-//!    write) reaches the rung's `resource_floor`.
+//!    the form's manipulator demand ([`form_manipulator_floor`] — a cohort trait-frequency in `[0, 1]`;
+//!    a richer/deeper form demands stronger manipulators, a radial sessile colony realizes nothing).
+//! 3. **Resources** — the FORM-BOUND resource arm balance (read-only via `arms` / `prev`, NEVER a
+//!    write) reaches [`RESOURCE_FLOOR`].
 //!
-//! Missing the subgraph OR the manipulator OR the resources ⇒ the rung stays UNREALIZED. The capability
-//! bitset is written into the per-(cell, civ) [`WorldState::tech_capability`] (`TechCapabilitySet`,
+//! Missing the subgraph-shape OR the manipulator OR the resources ⇒ the capability stays UNREALIZED.
+//! The bitset is written into the per-(cell, civ) [`WorldState::tech_capability`] (`TechCapabilitySet`,
 //! bounded over the versioned [`ages_world::TECH_CAPABILITY_BASIS`], NF-3).
+//!
+//! # F-M5-2 teeth 3 + 4 (grammar-symmetry + path-divergence) — mechanized, not asserted
+//!
+//! - **Tooth 3 (grammar-symmetry):** no relation FORM is reachable by fewer dependency edges than its
+//!   channel-relabeling rotations. Mechanized by reading the existing grammar lattice-symmetry property
+//!   [`ages_science::grammar::assert_lattice_symmetry`] — a depth-derivation that respects it cannot
+//!   encode a preferred road by making one form structurally cheaper. [`grammar_symmetry_holds`] surfaces
+//!   it; the capability-from-depth derivation is only meaningful BECAUSE the lattice is symmetric.
+//! - **Tooth 4 (path-divergence):** the minimal FOUNDATIONAL subgraph of a road (its confirmed nodes
+//!   that are NOT mere dependents — the road's formative prerequisites) EXCLUDES the universal channel-
+//!   adjacency seeding step (a depth-0 base form with no `DependsOn` prerequisite — universal by
+//!   construction, so never a road-distinguishing ancestor). [`minimal_foundational_forms`] computes it;
+//!   two roads whose minimal foundational subgraphs are an antichain (neither a subset of the other,
+//!   seed-step excluded) are GENUINELY divergent in their formative phase. The AC-P3-04 ensemble oracle
+//!   grades the antichain; this module supplies the seed-excluding minimal-subgraph reader it needs.
 //!
 //! # Experiments + conservative back-action (the conserved MOVES Tech OWNS — L45 single-writer)
 //!
@@ -69,11 +108,13 @@ use ages_conserve::{ArmId, Flux};
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
 use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
+use ages_science::grammar;
 use ages_world::{
-    BeatKind, ConfirmationState, Event, Invariant, KnowledgeArena, Node, StepError, Stock,
-    TechCapabilitySet, WorldState, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS,
-    CLIMATE_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
-    TECH_CAPABILITY_BASIS, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
+    BeatKind, ConfirmationState, DriverBand, Event, Invariant, KnowledgeArena, Node, NodeId,
+    RelationType, StepError, Stock, SurvivalLift, TechCapabilitySet, WorldState,
+    CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CLIMATE_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2,
+    REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT, TECH_CAPABILITY_BASIS, VOLATILE_ARM_ATMOSPHERE,
+    VOLATILE_ARM_ESCAPE,
 };
 
 /// The engine number (`1..=12`). Technology's REGISTER `const ID = 11` (the conceptual engine 10 takes
@@ -105,91 +146,136 @@ const TECH_BACK_ACTION: u16 = 1;
 
 // =====================================================================================================
 // Provisional module-scope physics consts (D-028 / D-006). DIRECTIONALLY sensible, NOT P5-calibrated.
-// RATIONAL only (no transcendental — NF-1). The capability rungs are a SMALL authored ladder over the
-// versioned basis; each rung names its three coincidence FLOORS + the resource arm it draws on. A world
-// LACKING a foundation does NOT realize the rung (the AC-P3-03 coincidence + "different road").
+// RATIONAL only (no transcendental — NF-1). There is NO authored capability ladder: a capability EMERGES
+// from the SHAPE of the confirmed knowledge subgraph (the relation FORM + dependency DEPTH of a confirmed
+// node), crossed with the manipulator capability + the FORM-derived resource arm. A world LACKING a
+// foundation does NOT realize the capability (the AC-P3-03 coincidence + "different road"; F-M5-2).
 // =====================================================================================================
 
-/// The named RESOURCE invariant a capability rung's resource-foundation reads + its back-action draws on.
-/// A small closed enum (NOT a float) selecting which of the FOUR named arms (Carbon / Redox / Volatile /
-/// Phosphorus) the rung is bound to — the L45 single-writer back-action legs Tech OWNS.
+/// The named RESOURCE invariant a capability's back-action draws on — DERIVED from the relation FORM of
+/// the discovered foundation ([`form_arm`]), NOT an authored per-capability label. A small closed enum
+/// (NOT a float) selecting which of the FOUR named arms (Carbon / Redox / Volatile / Phosphorus) the
+/// foundation's process is bound to — the L45 / D-040 single-writer back-action legs Tech OWNS.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ResourceArm {
-    /// The Carbon arm (land-use / agriculture rungs — biomass ↔ atmospheric CO2).
+    /// The Carbon arm (land-use / agriculture processes — biomass ↔ atmospheric CO2).
     Carbon,
-    /// The signed Redox electron-equivalent ledger (combustion / metallurgy rungs — reduced-gas ↔ O2).
+    /// The signed Redox electron-equivalent ledger (combustion / metallurgy — reduced-gas ↔ O2).
     Redox,
-    /// The Climate Volatile arm (atmospheric draw-down rungs — atmosphere ↔ the terminal escape sink).
+    /// The Climate Volatile arm (atmospheric draw-down — atmosphere ↔ the terminal escape sink).
     Volatile,
-    /// The per-cell Phosphorus nutrient arm (intensive land-use rungs — available ↔ buried nutrient).
+    /// The per-cell Phosphorus nutrient arm (intensive land-use — available ↔ buried nutrient).
     Phosphorus,
 }
 
-/// One authored capability RUNG: its three coincidence FLOORS (confirmed-subgraph node count, realized
-/// manipulator capability, resource arm balance) + the named resource arm it is BOUND to (the arm its
-/// resource-foundation reads AND its back-action draws on). PROVISIONAL (D-006).
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Rung {
-    /// The capability bit index over the versioned basis (`0..TECH_CAPABILITY_BASIS`).
-    bit: usize,
-    /// Minimum CONFIRMED-knowledge node count (the confirmed SUBGRAPH foundation) to realize this rung.
-    subgraph_floor: usize,
-    /// Minimum realized MANIPULATOR capability (engine 6's cohort trait-frequency, `[0, 1]`) to realize.
-    manipulator_floor: f64,
-    /// The named RESOURCE arm this rung is bound to (its resource foundation + its back-action legs).
-    arm: ResourceArm,
-    /// Minimum RESOURCE-arm balance (the resource foundation) to realize this rung.
-    resource_floor: f64,
-}
-
-/// The authored capability LADDER (PROVISIONAL — D-006). FOUR rungs, one per named resource arm, each
-/// with an INCREASING confirmed-subgraph + manipulator requirement (a deeper road needs a richer
-/// knowledge base AND stronger manipulators AND more resources). Each rung is realized ONLY where its
-/// three foundations COINCIDE (AC-P3-03). The ladder is bounded by the basis (NF-3 — every `bit` is
-/// `< TECH_CAPABILITY_BASIS`, asserted in tests).
-const RUNGS: [Rung; 4] = [
-    // Rung 0 — basic agriculture / land-use (Carbon): a modest confirmed base + present manipulators.
-    Rung {
-        bit: 0,
-        subgraph_floor: 1,
-        manipulator_floor: 0.2,
-        arm: ResourceArm::Carbon,
-        resource_floor: 1.0,
-    },
-    // Rung 1 — combustion / metallurgy (Redox): needs a richer confirmed base + stronger manipulators.
-    Rung {
-        bit: 1,
-        subgraph_floor: 2,
-        manipulator_floor: 0.4,
-        arm: ResourceArm::Redox,
-        resource_floor: 1.0,
-    },
-    // Rung 2 — atmospheric / climate engineering (Volatile): a still richer base + strong manipulators.
-    Rung {
-        bit: 2,
-        subgraph_floor: 3,
-        manipulator_floor: 0.5,
-        arm: ResourceArm::Volatile,
-        resource_floor: 1.0,
-    },
-    // Rung 3 — intensive nutrient land-use (Phosphorus): the deepest road on this small ladder.
-    Rung {
-        bit: 3,
-        subgraph_floor: 4,
-        manipulator_floor: 0.6,
-        arm: ResourceArm::Phosphorus,
-        resource_floor: 1.0,
-    },
+/// The fixed iteration order of the four named resource arms (NF-1 — a stable scan order for the
+/// per-arm back-action accumulation + the per-cell realization scan; no `HashMap` iteration).
+const RESOURCE_ARMS: [ResourceArm; 4] = [
+    ResourceArm::Carbon,
+    ResourceArm::Redox,
+    ResourceArm::Volatile,
+    ResourceArm::Phosphorus,
 ];
 
-/// The fraction of the bound resource arm's source balance a realized rung's BACK-ACTION draws down per
+/// The minimum FORM-bound resource-arm balance a discovered foundation needs to realize its capability
+/// (the resource foundation of the three-way coincidence). A single floor (NOT a per-capability ladder
+/// rung): the menu is gone — what differs between roads is WHICH arm a discovered form binds, read off
+/// the subgraph SHAPE, not an authored increasing threshold. PROVISIONAL (D-006).
+const RESOURCE_FLOOR: f64 = 1.0;
+
+/// The dependency-DEPTH cap the foundation reader passes to [`ages_science::graph::dependency_depth`]
+/// (NF-3 bound on the longest `DependsOn` walk). Mirrors the constants `graph_depth_cap` magnitude; a
+/// deeper-than-cap chain reports the cap (the walk is depth-limited, never unbounded).
+const DEPTH_CAP: u32 = 16;
+
+/// The capability-basis bit a confirmed foundation of relation `form` at dependency `depth` realizes — a
+/// deterministic, content-free map of the subgraph SHAPE into the versioned basis (F-M5-2). The bit is
+/// `relation_form_id * DEPTH_BANDS + depth_band`: two foundations of DIFFERENT relation FORM, or the SAME
+/// form at a DIFFERENT depth band, realize DIFFERENT bits (a genuinely different road). NOT a node count,
+/// NOT an arm-labelled menu entry. Out-of-basis shapes map to no bit (a total `None`).
+///
+/// The depth is BANDED (coarse buckets) so the bit space stays bounded by the basis (NF-3) regardless of
+/// how deep a road's chain grows. The mapping is read-never-chosen: the engine never picks a bit, it
+/// reads the form + depth off the confirmed subgraph and looks the bit up.
+#[must_use]
+fn capability_bit(form: RelationType, depth: u32) -> Option<usize> {
+    // The relation-form id (the FROZEN discriminant order shared by the grammar + content-key order).
+    let form_id = usize::from(grammar::form_of(form).relation as u8);
+    // Coarse depth band (DEPTH_BANDS buckets): a base/seed form (depth 0) is band 0; a derived form one
+    // edge deep is band 1; deeper composed forms are band 2 (saturating). Banding keeps the basis bound.
+    let band = depth_band(depth);
+    let bit = form_id
+        .checked_mul(DEPTH_BANDS)
+        .and_then(|b| b.checked_add(band))?;
+    (bit < TECH_CAPABILITY_BASIS).then_some(bit)
+}
+
+/// The number of coarse dependency-DEPTH bands a foundation's bit is keyed on (NF-3 — keeps the
+/// `form_id * DEPTH_BANDS + band` bit space within the basis). A base/seed form is band 0, a derived
+/// form band 1, a deeper composed chain band 2 (saturating).
+const DEPTH_BANDS: usize = 3;
+
+/// Coarse depth band of a confirmed foundation (`0..DEPTH_BANDS`): depth 0 (base/seed, all-raw form) is
+/// band 0; depth 1 (one `DependsOn` edge onto a producer) is band 1; depth ≥ 2 (a deeper composed
+/// chain) saturates to band 2. Total / no panic (NF-7).
+#[must_use]
+fn depth_band(depth: u32) -> usize {
+    match depth {
+        0 => 0,
+        1 => 1,
+        _ => DEPTH_BANDS - 1,
+    }
+}
+
+/// The named RESOURCE arm a relation FORM's process acts back on — a CONTENT-FREE form→process map
+/// (F-M5-2: which arm a discovered foundation draws on is read off the SHAPE, not an authored menu). The
+/// mapping is over the FROZEN relation-form discriminant order; it names a physical PROCESS class per
+/// form (a co-variation / threshold / conservation / periodicity FORM acts back on a particular named
+/// resource process), never a specific capability label. PROVISIONAL (D-006).
+#[must_use]
+fn form_arm(form: RelationType) -> ResourceArm {
+    match form {
+        // A monotone-decreasing co-variation drives a combustion / metallurgy process (Redox).
+        RelationType::MonotoneDecreasing => ResourceArm::Redox,
+        // A threshold / regime relation drives an atmospheric / climate process (Volatile).
+        RelationType::Threshold => ResourceArm::Volatile,
+        // A conserved trade-off relation drives an intensive nutrient land-use process (Phosphorus).
+        RelationType::Conservation => ResourceArm::Phosphorus,
+        // A monotone-increasing co-variation drives a land-use / agriculture process (Carbon); a
+        // periodicity FORM (the bootstrapping base observable) acts back on the same most-basic
+        // world→consumer Carbon flux; the inert `None` binds Carbon too (it realizes no bit anyway).
+        RelationType::MonotoneIncreasing | RelationType::Periodic | RelationType::None => {
+            ResourceArm::Carbon
+        }
+    }
+}
+
+/// The minimum realized MANIPULATOR capability (engine 6's cohort trait-frequency, `[0, 1]`) a relation
+/// FORM demands to be acted upon — a CONTENT-FREE form→demand map (a richer / structurally-deeper form
+/// binds variables a stronger body must manipulate). Read off the SHAPE, not an authored per-rung floor.
+/// PROVISIONAL (D-006).
+#[must_use]
+fn form_manipulator_floor(form: RelationType) -> f64 {
+    match form {
+        // A base periodicity observable demands only modest manipulators (a present body).
+        RelationType::Periodic | RelationType::None => 0.2,
+        // The co-variation forms demand a working manipulator (act on a pair of variables).
+        RelationType::MonotoneIncreasing | RelationType::MonotoneDecreasing => 0.4,
+        // A gated threshold regime demands stronger manipulators (act precisely on a tipping band).
+        RelationType::Threshold => 0.5,
+        // A conserved trade-off demands the strongest manipulators (intensive intervention).
+        RelationType::Conservation => 0.6,
+    }
+}
+
+/// The fraction of the bound resource arm's source balance a realized capability's BACK-ACTION draws down per
 /// step (a conservative draw-down / emission / land-use — PROVISIONAL D-006). Small so a single step's
 /// back-action is sub-stock on a healthy arm (the over-large case shrinks the step via `propose_fluxes`).
 const BACK_ACTION_FRACTION: f64 = 0.05;
 
-/// The BASE fraction of the bound resource arm's source balance a realized rung's EXPERIMENT perturbation
-/// moves (a SMALL conserved perturbation — PROVISIONAL D-006). Modulated by the audit-visible experiment
-/// draw `[0, 1)` so the magnitude is coordinate-addressed (never perturbing the capability bits).
+/// The BASE fraction of the bound resource arm's source balance a realized capability's EXPERIMENT
+/// perturbation moves (a SMALL conserved perturbation — PROVISIONAL D-006). Modulated by the audit-
+/// visible experiment draw `[0, 1)` so the magnitude is coordinate-addressed (never perturbing the bits).
 const EXPERIMENT_BASE_FRACTION: f64 = 0.005;
 
 /// Engine 10 (conceptual) / register-id 11 — the Technology engine (D-039). ZERO-SIZED: all run
@@ -224,14 +310,16 @@ impl TechnologyEngine {
 
     /// The BINDING per-arm back-action outflow over the committed world — a PURE function of `prev`. For
     /// each named resource arm Tech draws on, derives the total proposed back-action outflow (summed over
-    /// the cells/civs that REALIZE a rung bound to that arm) and reports the SINGLE worst-binding arm's
-    /// `(outflow_rate, standing)` — the one whose projected balance `standing + (-rate)·dt` reaches zero
-    /// soonest. Returned by [`TechnologyEngine::propose_fluxes`] so the scheduler shrinks for the actual
-    /// offending arm (the AC-P1-02b discipline). `None` when no realized rung draws on a positive arm.
+    /// the cells/civs that REALIZE a capability whose discovered FORM binds that arm) and reports the
+    /// SINGLE worst-binding arm's `(outflow_rate, standing)` — the one whose projected balance `standing +
+    /// (-rate)·dt` reaches zero soonest. Returned by [`TechnologyEngine::propose_fluxes`] so the scheduler
+    /// shrinks for the actual offending arm (the AC-P1-02b discipline). `None` when no realized capability
+    /// draws on a positive arm.
     ///
-    /// Determinism (NF-1): scans arms in the fixed [`RUNGS`] / [`ResourceArm`] order, cells/civs in
-    /// ascending index order; the "binds sooner" compare is by CROSS-MULTIPLICATION (no division → no
-    /// NaN), strict `>` keeps the first arm on ties. No `HashMap` iteration.
+    /// Determinism (NF-1): scans arms in the fixed [`RESOURCE_ARMS`] order, cells/civs in ascending index
+    /// order, the confirmed foundations of each arena in stable slot order; the "binds sooner" compare is
+    /// by CROSS-MULTIPLICATION (no division → no NaN), strict `>` keeps the first arm on ties. No `HashMap`
+    /// iteration. The realization reads `prev.knowledge` (the one-step-lag SHAPE) + `prev` resource arms.
     #[must_use]
     fn worst_back_action(prev: &WorldState) -> Option<(ArmId, f64, f64)> {
         let n_cells = prev.n_cells;
@@ -240,19 +328,21 @@ impl TechnologyEngine {
             return None;
         }
         // Accumulate the proposed back-action outflow PER named arm (fixed order), then pick the binding
-        // one. The outflow on an arm is the sum over realized rungs bound to it of `fraction · source`.
+        // one. The outflow on an arm is the sum over the (cell, civ) pairs that REALIZE that arm of
+        // `fraction · source` — ONE draw per realizing (arm, cell, civ), NOT one per confirmed node
+        // (B1 / D-040 §C): `advance` applies a SINGLE paired move per realized arm per (cell, civ)
+        // (the per-arm dedup), so the proposed outflow mirrors that count exactly — many confirmed
+        // Periodic nodes that all bind Carbon are ONE Carbon draw, not one per node. This keeps the
+        // count of independent rounding operations bounded by `4 arms × n_cells × n_civ`, well within
+        // ε_tol, instead of scaling with the (unbounded) confirmed-node count.
         let mut best: Option<(ArmId, f64, f64)> = None;
-        for &arm in &[
-            ResourceArm::Carbon,
-            ResourceArm::Redox,
-            ResourceArm::Volatile,
-            ResourceArm::Phosphorus,
-        ] {
+        for &arm in &RESOURCE_ARMS {
             let source = source_balance(prev, arm);
             if !(source.is_finite() && source > 0.0) {
                 continue;
             }
-            // Sum the per-(cell, civ) back-action draws on THIS arm across the world.
+            // Sum the per-(cell, civ) back-action draws on THIS arm across the world — once per realizing
+            // (cell, civ), keyed on whether ANY confirmed foundation of that arena realizes this arm.
             let mut rate = 0.0_f64;
             for cell in 0..n_cells {
                 let manipulator = manipulator_at(prev, cell);
@@ -261,12 +351,13 @@ impl TechnologyEngine {
                     let Some(arena) = prev.knowledge.get(idx) else {
                         continue;
                     };
-                    let confirmed = confirmed_node_count(arena);
-                    for rung in RUNGS.iter().filter(|r| r.arm == arm) {
-                        if rung_realized(rung, confirmed, manipulator, source) {
-                            // The back-action outflow on the SOURCE leg of this arm (the source loses).
-                            rate += BACK_ACTION_FRACTION * source;
-                        }
+                    // ONE draw per (cell, civ) that REALIZES this arm (the per-arm dedup — mirroring the
+                    // single paired move `advance` applies per realized arm), reading the same committed
+                    // `prev` source the draw debits.
+                    if realized_arms_of(arena, manipulator, &|f_arm| source_balance(prev, f_arm))
+                        .contains(&arm)
+                    {
+                        rate += BACK_ACTION_FRACTION * source;
                     }
                 }
             }
@@ -291,7 +382,7 @@ impl TechnologyEngine {
     /// [`ages_schedule::plan_step_with_fluxes`] (the AC-P1-02b analogue). [`ages_conserve::admissible`]
     /// projects against `balances[flux.arm.index]`, so the standing source is placed AT the back-action
     /// arm's own index (the source-cell index WITHIN its invariant), the rest zero-filled. A PURE function
-    /// of `prev`. Empty when no realized rung draws on a positive arm.
+    /// of `prev`. Empty when no realized capability draws on a positive arm.
     #[must_use]
     pub fn back_action_arm_balances(prev: &WorldState) -> Vec<f64> {
         match Self::worst_back_action(prev) {
@@ -303,6 +394,43 @@ impl TechnologyEngine {
             }
             _ => Vec::new(),
         }
+    }
+
+    // ----- F-M5-2 SHAPE-grading surface (the AC-P3-04 ensemble oracle's PUBLIC readers) -----
+    //
+    // These three associated functions expose the engine's OWN content-free SHAPE→capability map + the
+    // two F-M5-2 teeth (grammar-symmetry + the seed-excluding minimal foundational subgraph) so a
+    // DOWNSTREAM consumer — the `harness/oracle` AC-P3-04 ensemble oracle — grades the antichain / road-
+    // incomparability against the REAL engine output (not a re-derived menu) and mechanizes teeth 3 + 4
+    // with genuine non-test callers (B2 / Q2). The type is already `pub` (re-exported from `lib.rs`), so
+    // these are reachable cross-crate WITHOUT touching the private `mod technology;` declaration.
+
+    /// The capability-basis bit a confirmed foundation of relation `form` at dependency `depth` realizes
+    /// — the engine's OWN content-free SHAPE→bit map ([`capability_bit`]), exposed so the AC-P3-04 oracle
+    /// grades the antichain against the bit the REAL engine emits (not a re-derived menu). `None` for an
+    /// out-of-basis shape (F-M5-2). Pure / total (NF-1 / NF-7).
+    #[must_use]
+    pub fn capability_bit_of(form: RelationType, depth: u32) -> Option<usize> {
+        capability_bit(form, depth)
+    }
+
+    /// **Tooth 3 (grammar-symmetry)** — exposed for the AC-P3-04 oracle to enforce as a REAL precondition
+    /// of its grading (a depth-derived capability is only road-neutral BECAUSE the grammar lattice is
+    /// symmetric — [`grammar_symmetry_holds`]). A pure read of the grammar lattice (no RNG / float / map).
+    #[must_use]
+    pub fn grammar_symmetry_holds() -> bool {
+        grammar_symmetry_holds()
+    }
+
+    /// **Tooth 4 (path-divergence)** — the seed-excluding MINIMAL FOUNDATIONAL form-set of one
+    /// `(cell, civ)` arena ([`minimal_foundational_forms`]), exposed so the AC-P3-04 oracle grades road-
+    /// incomparability over the formative subgraph the engine actually reads (the universal depth-0 seed
+    /// step excluded). A `[bool; GRAMMAR.len()]` over the frozen relation-form discriminant order (F-M5-2).
+    #[must_use]
+    pub fn minimal_foundational_forms<const HH: usize, const EE: usize, const DD: usize>(
+        arena: &KnowledgeArena<HH, EE, DD>,
+    ) -> [bool; grammar::GRAMMAR.len()] {
+        minimal_foundational_forms(arena)
     }
 }
 
@@ -316,10 +444,16 @@ impl Engine for TechnologyEngine {
     /// closed paired `transfer_arm`s, so each resource invariant closes regardless of `n_sub`.
     const RATE: RateClass = RateClass::Fast;
 
-    /// Advance one fast-tier firing (AC-P3-03): for each `(cell, civ)`, REALIZE the capability bits where
-    /// the three foundations COINCIDE (confirmed subgraph × manipulator × resources), WRITE the bitset
-    /// into `next.tech_capability`, emit a [`Event::Beat`] on a NEW rung, then apply the conserved
-    /// EXPERIMENT + BACK-ACTION moves on the named resource arms (paired `transfer_arm` — closes).
+    /// Advance one fast-tier firing (AC-P3-03 / F-M5-2): for each `(cell, civ)`, REALIZE the capability
+    /// bits that EMERGE from the confirmed-subgraph SHAPE × manipulator × FORM-bound resources, WRITE the
+    /// bitset into `next.tech_capability`, WRITE the F-M5-6 [`SurvivalLift`] driver (a bounded non-conserved
+    /// function of the realized capability), emit a [`Event::Beat`] on a NEWLY-realized capability, then
+    /// apply the conserved EXPERIMENT + BACK-ACTION moves on the FORM-bound resource arms (paired
+    /// `transfer_arm` — closes).
+    ///
+    /// The subgraph foundation is read ONE-STEP-LAGGED from `prev.knowledge` (the REQUIREMENTS observation-
+    /// mediated lag — a hypothesis confirmed THIS step's science run is unavailable to the unlock until the
+    /// next step; no same-step circularity), NOT the freshly-updated `next.knowledge`.
     ///
     /// # Totality (NF-7)
     ///
@@ -347,35 +481,38 @@ impl Engine for TechnologyEngine {
             let manipulator = manipulator_at(prev, cell);
             for civ in 0..n_civ {
                 let idx = cell.saturating_mul(n_civ).saturating_add(civ);
-                let Some(arena) = next.knowledge.get(idx) else {
+                // (1) The confirmed-knowledge SUBGRAPH foundation, read ONE-STEP-LAGGED from `prev` (NOT
+                //     `next` — the observation-mediated lag, F-M5-2 / REQUIREMENTS). The arena's confirmed
+                //     nodes + DependsOn structure are scanned via the public-field graph query (§J/D-035(a)).
+                let Some(arena) = prev.knowledge.get(idx) else {
                     continue; // total (NF-7): an out-of-range index is a no-op.
                 };
-                // (1) The confirmed-knowledge SUBGRAPH foundation: count Confirmed nodes (public-field
-                //     scan, deterministic — §J / D-035(a)). Read from `next` (the science engine ran this
-                //     sub-step; the arena is the current committed knowledge for this (cell, civ)).
-                let confirmed = confirmed_node_count(arena);
 
-                // Realize the capability bits where ALL THREE foundations coincide (AC-P3-03). A world
-                // missing the subgraph OR the manipulator OR the resources does NOT realize the rung.
+                // Realize the capability bits that EMERGE from the subgraph SHAPE where ALL THREE
+                // foundations COINCIDE (AC-P3-03): a confirmed foundation of relation FORM at dependency
+                // DEPTH (the gating graph node), AND the manipulator clears the form's demand, AND the
+                // form-bound resource arm clears the floor. A world missing the subgraph-shape OR the
+                // manipulator OR the resources does NOT realize it — a genuinely DIFFERENT road (F-M5-2),
+                // re-derived every step from the CURRENT foundations (never latched → no catch-up-late).
                 //
                 // INTRA-STEP ORDER (F-M5W2-T7): the resource foundation reads the LIVE shared `arms`
                 // (`source_balance_via_arms`), which earlier (cell, civ) pairs in THIS firing may already
-                // have drawn down via their experiment/back-action moves. So a rung's realization is
+                // have drawn down via their experiment/back-action moves. So a capability's realization is
                 // processing-order-PATH-DEPENDENT within a step (a later cell sees a slightly smaller
                 // source). This is DETERMINISTIC (a FIXED canonical order: cells ascending, civs ascending,
-                // rungs in `RUNGS` order) and conservation-safe (every move is a closed paired transfer) —
-                // INTENDED: it models real contention for a shared resource within a tick.
+                // foundations in stable slot order) and conservation-safe (every move is a closed paired
+                // transfer) — INTENDED: it models real contention for a shared resource within a tick.
                 let mut realized = TechCapabilitySet::EMPTY;
-                for rung in &RUNGS {
-                    let source = source_balance_via_arms(arms, rung.arm);
-                    if rung_realized(rung, confirmed, manipulator, source) {
-                        set_bit(&mut realized, rung.bit);
-                    }
-                }
+                for_each_realized_foundation(
+                    arena,
+                    manipulator,
+                    &|f_arm| source_balance_via_arms(arms, f_arm),
+                    |bit, _f_arm| set_bit(&mut realized, bit),
+                );
 
-                // The PRIOR realized set (committed `prev`) — a NEW rung is a bit set now that was clear
-                // before (the capability-emergence beat trigger; also the "no catch-up-late" witness — a
-                // bit only ever set when its foundations coincide THIS step).
+                // The PRIOR realized set (committed `prev`) — a NEW capability is a bit set now that was
+                // clear before (the emergence beat trigger; also the "no catch-up-late" witness — a bit
+                // only ever set when its foundations coincide THIS step).
                 let prior = prev
                     .tech_capability
                     .get(idx)
@@ -387,27 +524,50 @@ impl Engine for TechnologyEngine {
                     *slot = realized;
                 }
 
-                // Emit a Beat on each NEWLY-realized rung (a bit set now, clear in `prev`) — REUSE
-                // `BeatKind` (no new variant, NF-6); the label id distinguishes the capability-rung kind.
-                for rung in &RUNGS {
-                    if realized.has(rung.bit) && !prior.has(rung.bit) {
+                // (F-M5-6 WRITE half, D-045): WRITE the per-(cell, civ) survival-lift DRIVER as a bounded
+                // NON-conserved function of the realized capability (Life READS it in a later Wave-2 task;
+                // we own ONLY the write). Genesis-zero when no capability is realized.
+                if let Some(slot) = next.survival_lift.get_mut(idx) {
+                    *slot = survival_lift_of(realized);
+                }
+
+                // Emit a Beat on each NEWLY-realized capability (a bit set now, clear in `prev`) — REUSE
+                // `BeatKind` (no new variant, NF-6); the label id distinguishes the capability kind.
+                let civ_u16 = u16::try_from(civ).unwrap_or(u16::MAX);
+                for_each_set_bit(realized, |bit| {
+                    if !prior.has(bit) {
                         evs.push(Event::Beat(BeatKind {
                             archetype_label: CAPABILITY_RUNG_BEAT_LABEL,
                         }));
                     }
-                }
+                });
 
-                // (2) The conserved EXPERIMENT + BACK-ACTION moves on the named resource arms (paired
+                // (2) The conserved EXPERIMENT + BACK-ACTION moves on the FORM-bound resource arms (paired
                 //     `transfer_arm` — both legs from one `amount` binding ⇒ the invariant closes). Tech is
                 //     the sole accountant of its anthropogenic PROCESS (single-writer per PROCESS — D-040;
                 //     the legs are SHARED with Geology-surface / Climate as distinct paired fluxes). Only a
-                //     realized rung draws on its bound arm.
-                let civ_u16 = u16::try_from(civ).unwrap_or(u16::MAX);
-                for rung in &RUNGS {
-                    if !realized.has(rung.bit) {
-                        continue;
-                    }
-                    let source = source_balance_via_arms(arms, rung.arm);
+                //     realized foundation draws on its FORM-bound arm.
+                //
+                // BORROW DISCIPLINE: `for_each_realized_foundation`'s `resource` closure borrows `arms`
+                // immutably (it reads the live source for the resource-foundation gate); the paired
+                // `transfer_arm` moves need `&mut arms`. So we FIRST collect the realized foundations'
+                // bound arms (the immutable realization read, in fixed `RESOURCE_ARMS` order — F-M5-2
+                // SHAPE gate), THEN apply the paired moves in a plain loop holding `&mut arms`.
+                //
+                // PER-ARM DEDUP (B1 / D-040 §C): we draw the experiment + back-action ONCE per REALIZED
+                // (arm, cell, civ) — NOT once per confirmed node. Several confirmed forms can bind the
+                // SAME arm (e.g. every Periodic node binds Carbon), and firing one paired `transfer_arm`
+                // per node accumulates an independent rounding residual per move; on a small arm the
+                // ~4×n_cells×n_civ Carbon moves overran ε_tol. Drawing once per realized arm bounds the
+                // independent rounding operations by `4 arms × n_cells × n_civ` (well within ε_tol) while
+                // keeping the closed PAIRED move + the no-clamp / over-large-shrinks-the-step discipline.
+                // The move loop re-reads the LIVE source per arm, so the intra-step processing-order
+                // path-dependence (L149 — each later move sees a slightly smaller source) is preserved.
+                let realized_arms = realized_arms_of(arena, manipulator, &|f_arm| {
+                    source_balance_via_arms(arms, f_arm)
+                });
+                for f_arm in realized_arms {
+                    let source = source_balance_via_arms(arms, f_arm);
                     if !(source.is_finite() && source > 0.0) {
                         continue;
                     }
@@ -416,13 +576,13 @@ impl Engine for TechnologyEngine {
                     let jitter =
                         draw_unit(Self::cell_addr(ctx, cell_u32, civ_u16, TECH_EXPERIMENT));
                     let experiment = (EXPERIMENT_BASE_FRACTION * source * jitter).max(0.0);
-                    apply_experiment(arms, rung.arm, experiment);
+                    apply_experiment(arms, f_arm, experiment);
 
                     // BACK-ACTION: conservative draw-down / emission / land-use, a paired move on the
                     // arm's named source → sink (both legs ⇒ closes). NEVER clamped/rescaled — the
                     // over-large case shrinks the step via `propose_fluxes`.
                     let back = (BACK_ACTION_FRACTION * source).max(0.0);
-                    apply_back_action(arms, rung.arm, back);
+                    apply_back_action(arms, f_arm, back);
                 }
             }
         }
@@ -457,35 +617,209 @@ impl Engine for TechnologyEngine {
 // The three-way coincidence + capability-bit helpers (deterministic, total, no panic)
 // =====================================================================================================
 
-/// Whether a rung is REALIZED — the AC-P3-03 three-way COINCIDENCE: the confirmed SUBGRAPH count reaches
-/// the rung's floor AND the realized MANIPULATOR reaches its floor AND the bound RESOURCE arm reaches its
-/// floor. Missing ANY ONE ⇒ the rung is NOT realized (the "different road"). Pure / total (NF-7): a
-/// non-finite manipulator / resource fails the `>=` compare conservatively (`NaN >= x` is false).
-fn rung_realized(rung: &Rung, confirmed: usize, manipulator: f64, resource: f64) -> bool {
-    confirmed >= rung.subgraph_floor
-        && manipulator >= rung.manipulator_floor
-        && resource >= rung.resource_floor
-}
-
-/// The CONFIRMED-knowledge node count for one `(cell, civ)` arena — the confirmed SUBGRAPH foundation.
-/// Scans the arena's PUBLIC `Node` slots in stable slot order, counting [`ConfirmationState::Confirmed`]
-/// live nodes (a deterministic graph query reading public node fields directly — the §J / D-035(a)
-/// discipline; NO parallel arena). Generic over the caps so it serves the real arena AND tiny test
-/// arenas. Total / no panic (occupancy is the slot's own state, never a length counter — §G).
-fn confirmed_node_count<const H: usize, const E: usize, const D: usize>(
+/// Visit EVERY realized capability FOUNDATION of one `(cell, civ)` arena — the AC-P3-03 three-way
+/// COINCIDENCE re-expressed over the subgraph SHAPE (F-M5-2). For each CONFIRMED node in the arena (a
+/// confirmed relation over manipulable observed variables — the gating graph node), read its relation
+/// FORM + dependency DEPTH (the SHAPE), map it to a capability `bit` ([`capability_bit`]) and a FORM-bound
+/// resource arm ([`form_arm`]); the foundation is REALIZED iff ALL THREE coincide:
+///
+/// 1. the confirmed-subgraph foundation EXISTS (this confirmed node, of a basis-mappable form/depth);
+/// 2. the realized MANIPULATOR reaches the FORM's demand ([`form_manipulator_floor`]);
+/// 3. the FORM-bound resource arm's balance (read via `resource`) reaches [`RESOURCE_FLOOR`].
+///
+/// Missing ANY ONE ⇒ the foundation is NOT realized (a genuinely DIFFERENT road — F-M5-2). NO node count
+/// gates anything; the identity is the SHAPE. `visit(bit, arm)` is called once per realized foundation
+/// (a bit may repeat across distinct confirmed nodes of the same form/depth — the caller idempotently
+/// OR's it into the bitset for the capability identity). The CONSERVED back-action / experiment moves do
+/// NOT fire per visit — they fire once per REALIZED ARM (the per-arm dedup in [`realized_arms_of`], B1 /
+/// D-040 §C), so the count of independent rounding operations stays bounded by the four named arms.
+/// Scans nodes in stable slot order (NF-1). Total / no panic (NF-7): a non-finite manipulator / resource
+/// fails the `>=` compare conservatively (`NaN >= x` is false).
+///
+/// `resource` is a closure (NOT a direct `prev` / `arms` read) so the SAME logic serves both the `prev`-
+/// snapshot reader (`worst_back_action`) and the live-`arms` reader (`advance`) without duplicating it.
+fn for_each_realized_foundation<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
-) -> usize {
-    let mut n = 0usize;
+    manipulator: f64,
+    resource: &dyn Fn(ResourceArm) -> f64,
+    mut visit: impl FnMut(usize, ResourceArm),
+) {
     for i in 0..arena.nodes.capacity() {
-        if let Some(&Node::Live {
+        let Some(&Node::Live {
+            content_key,
             confirmation: ConfirmationState::Confirmed,
             ..
         }) = arena.nodes.get(i)
-        {
-            n += 1;
+        else {
+            continue;
+        };
+        let form = content_key.relation;
+        let depth = node_depth(arena, i);
+        let Some(bit) = capability_bit(form, depth) else {
+            continue; // a shape that maps outside the basis realizes no capability (total, NF-3).
+        };
+        let arm = form_arm(form);
+        // The three-way coincidence over the SHAPE: manipulator demand of the form + form-bound resource.
+        if manipulator >= form_manipulator_floor(form) && resource(arm) >= RESOURCE_FLOOR {
+            visit(bit, arm);
         }
     }
-    n
+}
+
+/// The DEDUPLICATED set of resource arms an arena REALIZES, in the fixed [`RESOURCE_ARMS`] order — the
+/// per-arm collapse the conserved back-action / experiment moves draw on ONCE each (B1 / D-040 §C). A
+/// `(cell, civ)` may hold MANY confirmed foundations that bind the SAME arm (e.g. several Periodic nodes
+/// all bind Carbon); each realizes its capability bit (the bitset OR's them idempotently), but the
+/// conserved move on that arm fires ONCE — accumulating one paired `transfer_arm` per realized arm, not
+/// one per confirmed node, so the count of independent rounding operations stays bounded by the four
+/// named arms (the leak in B1 was the unbounded per-node move count, never broken pairing). Returns at
+/// most four arms, in `RESOURCE_ARMS` order (NF-1 deterministic; no `HashMap`). `resource` is the same
+/// closure [`for_each_realized_foundation`] takes (the `prev`-snapshot or live-`arms` source reader).
+fn realized_arms_of<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+    manipulator: f64,
+    resource: &dyn Fn(ResourceArm) -> f64,
+) -> Vec<ResourceArm> {
+    let mut seen = [false; RESOURCE_ARMS.len()];
+    for_each_realized_foundation(arena, manipulator, resource, |_bit, f_arm| {
+        if let Some(pos) = RESOURCE_ARMS.iter().position(|&a| a == f_arm) {
+            seen[pos] = true;
+        }
+    });
+    RESOURCE_ARMS
+        .iter()
+        .zip(seen.iter())
+        .filter_map(|(&arm, &hit)| hit.then_some(arm))
+        .collect()
+}
+
+/// The dependency DEPTH of the confirmed node at `slot` — its longest outgoing `DependsOn` chain, via
+/// [`ages_science::graph::dependency_depth`] (bounded by [`DEPTH_CAP`], NF-3). The SHAPE coordinate the
+/// capability bit is keyed on (a base/seed form is depth 0, a derived form one edge deep is depth 1).
+fn node_depth<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+    slot: usize,
+) -> u32 {
+    let id = NodeId(u16::try_from(slot).unwrap_or(u16::MAX));
+    ages_science::graph::dependency_depth(arena, id, DEPTH_CAP)
+}
+
+/// Visit each SET capability bit of a [`TechCapabilitySet`] in ascending bit order (NF-1) — the
+/// emergence-beat scan + a deterministic bit enumerator (replaces iterating an authored rung list).
+fn for_each_set_bit(set: TechCapabilitySet, mut visit: impl FnMut(usize)) {
+    for bit in 0..TECH_CAPABILITY_BASIS {
+        if set.has(bit) {
+            visit(bit);
+        }
+    }
+}
+
+// =====================================================================================================
+// F-M5-2 teeth 3 + 4 readers (grammar-symmetry + the seed-excluding minimal foundational subgraph)
+// =====================================================================================================
+
+/// **Tooth 3 (grammar-symmetry).** Whether the authored relation grammar is lattice-symmetric — no
+/// relation FORM is reachable by fewer dependency edges than its channel-relabeling rotations
+/// ([`ages_science::grammar::assert_lattice_symmetry`]). The capability-from-DEPTH derivation
+/// ([`capability_bit`]) is only road-neutral BECAUSE this holds: a depth band cannot be a preferred road
+/// made structurally cheaper. A pure, deterministic read of the grammar lattice (no RNG / float / map).
+///
+/// CONSUMED by [`TechnologyEngine::grammar_symmetry_holds`] (the public SHAPE-grading surface) — the
+/// AC-P3-04 ensemble oracle enforces it as a REAL precondition of its grading, and the tooth-3 test below
+/// exercises it directly (a genuine non-test caller now exists, so no `#[allow(dead_code)]` seam — Q2).
+#[must_use]
+fn grammar_symmetry_holds() -> bool {
+    grammar::assert_lattice_symmetry()
+}
+
+/// **Tooth 4 (path-divergence).** The MINIMAL FOUNDATIONAL forms of one `(cell, civ)` arena — the set of
+/// relation FORMS of confirmed nodes that are the road's formative PREREQUISITES, EXCLUDING the universal
+/// channel-adjacency SEEDING step (a depth-0 base form with no `DependsOn` prerequisite — universal by
+/// construction, so never a road-distinguishing ancestor; counting it would make the antichain trivially
+/// unsatisfiable). A confirmed node counts as foundational iff it is at dependency DEPTH ≥ 1 (it consumes
+/// a prior producer — it is past the seed step). Returned as a `[bool; 6]` over the FROZEN relation-form
+/// discriminant order (a content-free set membership, NF-1 — no map iteration). Two roads whose minimal
+/// foundational form-sets are an ANTICHAIN (neither a subset of the other) are formative-phase divergent;
+/// the AC-P3-04 ensemble oracle grades the antichain over this seed-excluding set.
+///
+/// CONSUMED by [`TechnologyEngine::minimal_foundational_forms`] (the public SHAPE-grading surface) — the
+/// AC-P3-04 ensemble oracle grades road-incomparability over this seed-excluding minimal subgraph, and the
+/// tooth-4 test below exercises it directly (a genuine non-test caller now exists — no dead-code seam, Q2).
+#[must_use]
+fn minimal_foundational_forms<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> [bool; grammar::GRAMMAR.len()] {
+    let mut present = [false; grammar::GRAMMAR.len()];
+    for i in 0..arena.nodes.capacity() {
+        let Some(&Node::Live {
+            content_key,
+            confirmation: ConfirmationState::Confirmed,
+            ..
+        }) = arena.nodes.get(i)
+        else {
+            continue;
+        };
+        // EXCLUDE the universal seed-adjacency step: a depth-0 base form (all-raw operands, no DependsOn
+        // prerequisite) is universal by construction — not a road-distinguishing foundational prerequisite.
+        if node_depth(arena, i) == 0 {
+            continue;
+        }
+        let form_id = usize::from(grammar::form_of(content_key.relation).relation as u8);
+        if let Some(slot) = present.get_mut(form_id) {
+            *slot = true;
+        }
+    }
+    present
+}
+
+// =====================================================================================================
+// The F-M5-6 survival-lift WRITE (a bounded NON-conserved function of the realized capability — D-045)
+// =====================================================================================================
+
+/// The per-(cell, civ) [`SurvivalLift`] DRIVER for a realized capability bitset (F-M5-6 WRITE half,
+/// D-045) — a bounded NON-conserved function of the realized capability. Genesis-zero ([`SurvivalLift::
+/// EMPTY`]) when NO capability is realized; otherwise the three named bands rise with the BREADTH of the
+/// realized capability (the count of realized bits, banded into the closed [`DriverBand`] buckets):
+///
+/// - **carrying-capacity lift** — the broadest term (any realized capability raises the cell's carrying
+///   capacity); rises soonest.
+/// - **disease reduction** — a richer capability blunts the disease mortality term; rises at a moderate
+///   breadth.
+/// - **hazard blunting** — the deepest term (a broad capability base blunts environmental hazard); rises
+///   last.
+///
+/// Life READS this in a later Wave-2 task and reshapes its EXISTING carrying-capacity ceiling + named
+/// mortality terms WITHIN band (Population stays the single conserved sink — D-045). NON-conserved, a
+/// pure function of the bitset (NF-1, deterministic; bounded — every output is a closed `DriverBand`).
+#[must_use]
+fn survival_lift_of(realized: TechCapabilitySet) -> SurvivalLift {
+    let mut breadth = 0usize;
+    for_each_set_bit(realized, |_bit| breadth += 1);
+    if breadth == 0 {
+        return SurvivalLift::EMPTY; // genesis-zero: no capability ⇒ no survival lift.
+    }
+    SurvivalLift {
+        carrying_capacity_lift: band_at(breadth, 1, 2, 3),
+        disease_reduction: band_at(breadth, 2, 3, 4),
+        hazard_blunt: band_at(breadth, 3, 4, 5),
+    }
+}
+
+/// Band a capability BREADTH (count of realized bits) into a closed [`DriverBand`] via three ascending
+/// thresholds (`low`/`mod`/`high`): `< low` → None, `< mod` → Low, `< high` → Moderate, else High. A
+/// pure, bounded, monotone map (NF-1 — no float, no transcendental). The deeper survival terms use higher
+/// thresholds so they rise only at a broader realized base (carrying-capacity lift rises first).
+#[must_use]
+fn band_at(breadth: usize, low: usize, moderate: usize, high: usize) -> DriverBand {
+    if breadth >= high {
+        DriverBand::High
+    } else if breadth >= moderate {
+        DriverBand::Moderate
+    } else if breadth >= low {
+        DriverBand::Low
+    } else {
+        DriverBand::None
+    }
 }
 
 /// Engine 6's realized manipulator capability at `cell` (the manipulator foundation), read total from
@@ -695,7 +1029,8 @@ mod tests {
     use ages_numerics::epsilon_tolerance;
     use ages_schedule::EpochClass;
     use ages_world::{
-        ContentKey, PhenomenonId, QualBand, QualSign, RelationType, SenseId, CARBON_ARM_CRUST,
+        ContentKey, PhenomenonId, QualBand, QualSign, RelationType, SenseId, CARBON_ARM_CRUST, H,
+        MAX_DERIVED_CHANNELS, MAX_EDGES,
     };
 
     const TEST_DSV: u16 = 1;
@@ -730,25 +1065,85 @@ mod tests {
         technology_engine_set().expect("technology id 11 registers")
     }
 
-    /// Seed `n_confirmed` CONFIRMED knowledge nodes into the `(cell, civ)` arena (distinct content keys),
-    /// directly via the public arena ops (the confirmed-subgraph foundation). Returns the mutated world.
-    fn seed_confirmed_nodes(ws: &mut WorldState, cell: usize, civ: usize, n_confirmed: usize) {
+    /// Insert + CONFIRM one knowledge node of relation FORM `form` (a distinct content key, keyed on
+    /// `tag` so repeated calls stay distinct) into the `(cell, civ)` arena, via the public §J arena ops.
+    /// Returns its [`NodeId`] (so a caller can wire a `DependsOn` edge to build a DEEPER subgraph). This
+    /// is the SHAPE-foundation seeder: the realized-capability bit EMERGES from the node's `(form, depth)`
+    /// SHAPE ([`capability_bit`]), NOT a node count — so the FORM (and depth) is what the test controls.
+    fn seed_form_node(
+        ws: &mut WorldState,
+        cell: usize,
+        civ: usize,
+        form: RelationType,
+        tag: u16,
+    ) -> NodeId {
         let n_civ = ws.n_civ;
         let idx = cell * n_civ + civ;
         let arena = &mut ws.knowledge[idx];
-        for k in 0..n_confirmed {
-            let key = ContentKey {
-                sense: SenseId(u16::try_from(k).unwrap_or(0)),
-                phenomenon: PhenomenonId(u16::try_from(100 + k).unwrap_or(0)),
-                relation: RelationType::Periodic,
-            };
-            let outcome =
-                ages_science::graph::insert_node(arena, key, QualBand::Strong, QualSign::Positive);
-            let ages_science::graph::InsertOutcome::Inserted(id) = outcome else {
-                panic!("expected an empty slot for a confirmed node");
-            };
-            assert!(ages_science::graph::confirm_node(arena, id));
-        }
+        let key = ContentKey {
+            sense: SenseId(tag),
+            phenomenon: PhenomenonId(100 + tag),
+            relation: form,
+        };
+        let outcome =
+            ages_science::graph::insert_node(arena, key, QualBand::Strong, QualSign::Positive);
+        let ages_science::graph::InsertOutcome::Inserted(id) = outcome else {
+            panic!("expected an empty slot for a confirmed node");
+        };
+        assert!(ages_science::graph::confirm_node(arena, id));
+        id
+    }
+
+    /// Seed a CONFIRMED node of relation FORM `form` at dependency DEPTH 1: a base node (depth 0) plus the
+    /// `form` node `DependsOn` it, so [`node_depth`] of the `form` node is 1 (a different SHAPE band, hence
+    /// a DIFFERENT capability bit than the same form at depth 0). Returns `(base_id, deep_id)`. The base
+    /// uses a form whose MANIPULATOR demand the caller's manipulator clears, so the base realizes its OWN
+    /// (depth-0) bit too — tests account for both.
+    fn seed_form_node_depth1(
+        ws: &mut WorldState,
+        cell: usize,
+        civ: usize,
+        base_form: RelationType,
+        deep_form: RelationType,
+        tag: u16,
+    ) -> (NodeId, NodeId) {
+        let base = seed_form_node(ws, cell, civ, base_form, tag);
+        let deep = seed_form_node(ws, cell, civ, deep_form, tag + 1);
+        let n_civ = ws.n_civ;
+        let idx = cell * n_civ + civ;
+        let arena = &mut ws.knowledge[idx];
+        // `deep` DEPENDS ON `base` ⇒ `deep`'s longest DependsOn chain is 1 (a depth-1 SHAPE).
+        let outcome =
+            ages_science::graph::add_edge(arena, deep, base, ages_world::EdgeKind::DependsOn);
+        assert!(
+            matches!(outcome, ages_science::graph::EdgeOutcome::Inserted(_)),
+            "the DependsOn edge that makes the deep node depth-1 must insert"
+        );
+        assert_eq!(
+            node_depth(arena, deep.0 as usize),
+            1,
+            "the deep node sits one DependsOn edge deep (depth band 1 — a different SHAPE)"
+        );
+        (base, deep)
+    }
+
+    /// Seed ONE confirmed node of EACH binary co-variation / regime / conserved FORM at depth 0, so a
+    /// `(cell, civ)` realizes the four DISTINCT arm-bound capability bits (one per named resource arm): a
+    /// `MonotoneIncreasing`→Carbon, `MonotoneDecreasing`→Redox, `Threshold`→Volatile, `Conservation`→
+    /// Phosphorus. The realized identity is the SHAPE (the four FORMS), not a count. Mirrors the four
+    /// FORM→arm bits the positive control expects.
+    fn seed_four_form_subgraph(ws: &mut WorldState, cell: usize, civ: usize) {
+        seed_form_node(ws, cell, civ, RelationType::MonotoneIncreasing, 1);
+        seed_form_node(ws, cell, civ, RelationType::MonotoneDecreasing, 2);
+        seed_form_node(ws, cell, civ, RelationType::Threshold, 3);
+        seed_form_node(ws, cell, civ, RelationType::Conservation, 4);
+    }
+
+    /// The capability bit a confirmed node of relation `form` at depth-0 realizes (the SHAPE→bit map, the
+    /// verbatim-mirror oracle the tests compare against — NOT a `!= None` weak check). Panics on an out-of-
+    /// basis shape (never the case for the authored forms here).
+    fn bit_of(form: RelationType) -> usize {
+        capability_bit(form, 0).expect("an authored form maps into the basis at depth 0")
     }
 
     /// Seed a resource arm so its SOURCE balance clears the rung floor. Seeds by a paired `transfer_arm`
@@ -772,21 +1167,18 @@ mod tests {
     }
 
     /// A perceiving, knowledge-rich, resource-rich world: `n_cells` × `n_civ`, every (cell, civ) seeded
-    /// with `n_confirmed` confirmed nodes + a strong manipulator capability + every resource arm above
-    /// its rung floor. All three foundations present ⇒ the rungs realize (the positive control).
-    fn full_foundation_world(
-        n_cells: usize,
-        n_civ: usize,
-        n_confirmed: usize,
-        manipulator: f64,
-    ) -> WorldState {
+    /// with the FOUR-FORM confirmed subgraph (one node per named-arm FORM, depth 0) + a strong manipulator
+    /// capability + every resource arm above its floor. All three foundations present ⇒ the four arm-bound
+    /// capability bits EMERGE from the subgraph SHAPE (the positive control). `manipulator` clears every
+    /// form's demand when ≥ 0.6.
+    fn full_foundation_world(n_cells: usize, n_civ: usize, manipulator: f64) -> WorldState {
         let mut ws = WorldState::with_dims(n_cells, n_civ);
         for c in 0..n_cells {
             ws.manipulator_capability[c] = manipulator;
         }
         for c in 0..n_cells {
             for v in 0..n_civ {
-                seed_confirmed_nodes(&mut ws, c, v, n_confirmed);
+                seed_four_form_subgraph(&mut ws, c, v);
             }
         }
         // Every named resource arm well above its floor.
@@ -861,14 +1253,26 @@ mod tests {
 
     #[test]
     fn ac_p3_03_capability_emerges_only_where_all_three_foundations_coincide() {
-        // POSITIVE control: all three foundations present ⇒ the rungs realize. Two cells so the per-cell
-        // Phosphorus arm (rung 3) can be seeded (it redistributes nutrient cell 0 ↔ 1).
-        let prev = full_foundation_world(2, 1, 4, 0.9);
+        // POSITIVE control: all three foundations present ⇒ the four arm-bound capability bits EMERGE from
+        // the subgraph SHAPE (the four FORMS — MonotoneIncreasing→Carbon, MonotoneDecreasing→Redox,
+        // Threshold→Volatile, Conservation→Phosphorus). Two cells so the per-cell Phosphorus arm can be
+        // seeded (it redistributes nutrient cell 0 ↔ 1). VERBATIM-MIRROR: the realized set is EXACTLY the
+        // four SHAPE→bit mappings, not a `!= None` check.
+        let prev = full_foundation_world(2, 1, 0.9);
         let (next, _evs) = advance_once(&prev, 0x7EC1);
         let cap = next.tech_capability[0];
-        assert!(
-            cap.has(0) && cap.has(1) && cap.has(2) && cap.has(3),
-            "all foundations present ⇒ every rung realized (bits {:#06b})",
+        let mut expected = TechCapabilitySet::EMPTY;
+        for form in [
+            RelationType::MonotoneIncreasing,
+            RelationType::MonotoneDecreasing,
+            RelationType::Threshold,
+            RelationType::Conservation,
+        ] {
+            set_bit(&mut expected, bit_of(form));
+        }
+        assert_eq!(
+            cap, expected,
+            "all foundations present ⇒ EXACTLY the four FORM→arm SHAPE bits realize (bits {:#018b})",
             cap.bits[0]
         );
     }
@@ -880,12 +1284,12 @@ mod tests {
         // PURE single-variable drop (F-M5W2-T6): derive from the POSITIVE control and clear ONLY the
         // knowledge arenas (manipulator + every resource arm stay byte-identical to the realizing world),
         // so the ONLY thing that changed vs the all-realize control is the subgraph foundation.
-        let mut prev = full_foundation_world(2, 1, 4, 0.9);
+        let mut prev = full_foundation_world(2, 1, 0.9);
         for arena in &mut prev.knowledge {
             *arena = KnowledgeArena::empty(); // clear ONLY the knowledge arena (the §J genesis-empty form)
         }
         assert_eq!(
-            confirmed_node_count(&prev.knowledge[0]),
+            ages_science::graph::live_node_count(&prev.knowledge[0]),
             0,
             "the subgraph foundation is absent (only variable dropped)"
         );
@@ -908,10 +1312,10 @@ mod tests {
     fn ac_p3_03_negative_control_missing_manipulator_no_capability() {
         // NEGATIVE control 2 — DROP the MANIPULATOR (0.0 — a sessile cohort), keep subgraph + resources.
         // No rung realizes (every rung needs manipulator_floor > 0). The "different road".
-        let prev = full_foundation_world(1, 1, 4, 0.0); // manipulator absent
+        let prev = full_foundation_world(1, 1, 0.0); // manipulator absent
         assert_eq!(prev.manipulator_capability[0], 0.0);
         // The subgraph + resources ARE present (proven: the positive control with the same seeding fires).
-        assert!(confirmed_node_count(&prev.knowledge[0]) >= 4);
+        assert!(ages_science::graph::live_node_count(&prev.knowledge[0]) >= 4);
         let (next, evs) = advance_once(&prev, 0x7EC3);
         assert_eq!(
             next.tech_capability[0],
@@ -927,7 +1331,7 @@ mod tests {
         // manipulator. No rung realizes (every rung needs resource_floor > 0). The "different road".
         let mut ws = WorldState::with_dims(1, 1);
         ws.manipulator_capability[0] = 0.9;
-        seed_confirmed_nodes(&mut ws, 0, 0, 4);
+        seed_four_form_subgraph(&mut ws, 0, 0);
         // NO resource seeding ⇒ every named resource arm is genesis-zero (below every floor).
         assert_eq!(source_balance(&ws, ResourceArm::Carbon), 0.0);
         assert_eq!(source_balance(&ws, ResourceArm::Redox), 0.0);
@@ -943,23 +1347,23 @@ mod tests {
     }
 
     #[test]
-    fn ac_p3_03_per_rung_resource_gating_is_independent() {
-        // A world with subgraph + manipulator for ALL rungs but ONLY the Carbon resource present realizes
-        // ONLY the Carbon-bound rung (bit 0) — the resource foundation gates each rung independently (a
-        // different road per missing arm), proving the coincidence is per-rung, not all-or-nothing.
+    fn ac_p3_03_per_form_resource_gating_is_independent() {
+        // A world with subgraph + manipulator for ALL four FORMS but ONLY the Carbon resource present
+        // realizes ONLY the Carbon-bound FORM's bit (MonotoneIncreasing → bit 3) — the resource foundation
+        // gates each FORM independently (a different road per missing arm), proving the coincidence is
+        // per-FORM, not all-or-nothing. VERBATIM-MIRROR expectation (exactly the one Carbon-bound bit).
         let mut ws = WorldState::with_dims(1, 1);
         ws.manipulator_capability[0] = 0.9;
-        seed_confirmed_nodes(&mut ws, 0, 0, 4); // enough confirmed nodes for every rung
+        seed_four_form_subgraph(&mut ws, 0, 0); // all four FORMS confirmed
         seed_resource_arm(&mut ws, ResourceArm::Carbon, 100.0); // ONLY Carbon present
         let (next, _evs) = advance_once(&ws, 0x7EC5);
         let cap = next.tech_capability[0];
-        assert!(
-            cap.has(0),
-            "the Carbon-bound rung realized (resource present)"
-        );
-        assert!(
-            !cap.has(1) && !cap.has(2) && !cap.has(3),
-            "the Redox/Volatile/Phosphorus rungs did NOT realize (their resource is absent)"
+        let mut expected = TechCapabilitySet::EMPTY;
+        set_bit(&mut expected, bit_of(RelationType::MonotoneIncreasing)); // the Carbon-bound FORM only
+        assert_eq!(
+            cap, expected,
+            "ONLY the Carbon-bound FORM's SHAPE bit realized (its resource present); the Redox/Volatile/\
+             Phosphorus FORMS did not (their resource absent)"
         );
     }
 
@@ -970,11 +1374,17 @@ mod tests {
         // antichain SEED property the P3-ANTICHAIN-ORACLE later grades: a Carbon/Volatile-foundation world
         // and a Redox/Phosphorus-foundation world take INCOMPARABLE roads (neither is a "more advanced"
         // version of the other). Two cells so the per-cell Phosphorus rung (bit 3) is seedable.
+        // The Carbon/Volatile/Redox/Phosphorus arms are bound (FORM→arm) by MonotoneIncreasing/Threshold/
+        // MonotoneDecreasing/Conservation respectively, so the SHAPE bits are 3/9/6/12.
+        let carbon_bit = bit_of(RelationType::MonotoneIncreasing);
+        let volatile_bit = bit_of(RelationType::Threshold);
+        let redox_bit = bit_of(RelationType::MonotoneDecreasing);
+        let phosphorus_bit = bit_of(RelationType::Conservation);
         let build = |arms: &[ResourceArm]| {
             let mut ws = WorldState::with_dims(2, 1);
             for c in 0..2 {
-                ws.manipulator_capability[c] = 0.9; // manipulator + subgraph present for EVERY rung, so
-                seed_confirmed_nodes(&mut ws, c, 0, 4); // the ONLY differentiator is the resource MENU.
+                ws.manipulator_capability[c] = 0.9; // manipulator + subgraph present for EVERY FORM, so
+                seed_four_form_subgraph(&mut ws, c, 0); // the ONLY differentiator is the resource MENU.
             }
             for &arm in arms {
                 seed_resource_arm(&mut ws, arm, 100.0);
@@ -982,19 +1392,19 @@ mod tests {
             let (next, _evs) = advance_once(&ws, 0x7EC0);
             next.tech_capability[0]
         };
-        // World A's menu = {Carbon (bit 0), Volatile (bit 2)} ⇒ realizes {0, 2}.
+        // World A's menu = {Carbon, Volatile} ⇒ realizes the {Carbon, Volatile} SHAPE bits.
         let a = build(&[ResourceArm::Carbon, ResourceArm::Volatile]);
-        // World B's menu = {Redox (bit 1), Phosphorus (bit 3)} ⇒ realizes {1, 3}.
+        // World B's menu = {Redox, Phosphorus} ⇒ realizes the {Redox, Phosphorus} SHAPE bits.
         let b = build(&[ResourceArm::Redox, ResourceArm::Phosphorus]);
 
-        // Non-vacuity: each world realized a NON-EMPTY, DIFFERENT rung set.
+        // Non-vacuity: each world realized a NON-EMPTY, DIFFERENT, verbatim-mirrored SHAPE-bit set.
         assert!(
-            a.has(0) && a.has(2) && !a.has(1) && !a.has(3),
-            "World A realizes {{0,2}}"
+            a.has(carbon_bit) && a.has(volatile_bit) && !a.has(redox_bit) && !a.has(phosphorus_bit),
+            "World A realizes {{Carbon, Volatile}} SHAPE bits"
         );
         assert!(
-            b.has(1) && b.has(3) && !b.has(0) && !b.has(2),
-            "World B realizes {{1,3}}"
+            b.has(redox_bit) && b.has(phosphorus_bit) && !b.has(carbon_bit) && !b.has(volatile_bit),
+            "World B realizes {{Redox, Phosphorus}} SHAPE bits"
         );
         assert_ne!(
             a, b,
@@ -1022,7 +1432,7 @@ mod tests {
         // the rung — the bit is re-derived from the CURRENT foundations each step, never latched in.
         let mut ws = WorldState::with_dims(1, 1);
         ws.manipulator_capability[0] = 0.0; // the manipulator foundation is permanently absent
-        seed_confirmed_nodes(&mut ws, 0, 0, 4);
+        seed_four_form_subgraph(&mut ws, 0, 0);
         seed_resource_arm(&mut ws, ResourceArm::Carbon, 100.0);
         seed_resource_arm(&mut ws, ResourceArm::Redox, 100.0);
         seed_resource_arm(&mut ws, ResourceArm::Volatile, 100.0);
@@ -1045,7 +1455,7 @@ mod tests {
     fn ac_p3_03_emergence_emits_a_beat() {
         // A NEW rung realized this step emits an Event::Beat (REUSE BeatKind; the capability-rung label).
         // Two cells × four rungs all newly realized ⇒ eight emergence beats.
-        let prev = full_foundation_world(2, 1, 4, 0.9);
+        let prev = full_foundation_world(2, 1, 0.9);
         let (_next, evs) = advance_once(&prev, 0x7EC7);
         let beats = evs
             .iter()
@@ -1070,7 +1480,7 @@ mod tests {
         // The conserved EXPERIMENT + BACK-ACTION moves are paired `transfer_arm`s, so EVERY named resource
         // invariant closes to ε_tol across the advance (the step_with `expect` proves the host's per-
         // invariant closure check passed; here we additionally assert each arm's sum is invariant).
-        let prev = full_foundation_world(2, 1, 4, 0.9);
+        let prev = full_foundation_world(2, 1, 0.9);
         let (next, _evs) = advance_once(&prev, 0x7EC8);
         for inv in [
             Invariant::Carbon,
@@ -1092,9 +1502,11 @@ mod tests {
         // still closes (a skipped move is a deterministic no-op).
         let mut ws = WorldState::with_dims(1, 1);
         ws.manipulator_capability[0] = 0.9;
-        seed_confirmed_nodes(&mut ws, 0, 0, 4);
+        // ONE confirmed Carbon-bound FORM (MonotoneIncreasing) → exactly one Carbon foundation draws, so
+        // the expected back-action is a single `BACK_ACTION_FRACTION · source` move on atm-CO2.
+        seed_form_node(&mut ws, 0, 0, RelationType::MonotoneIncreasing, 1);
         // Seed the BIOMASS source from the CRUST cell (NOT from atm-CO2), so the atm-CO2 SINK stays at its
-        // genesis-zero value (a near-zero experiment sink) while the source clears the rung floor.
+        // genesis-zero value (a near-zero experiment sink) while the source clears the FORM's floor.
         ws.with_reservoirs(|_n, arms| {
             arms.transfer_arm(
                 Invariant::Carbon,
@@ -1138,7 +1550,7 @@ mod tests {
         // Non-vacuity: a realized rung's back-action ACTUALLY moves quantity within its bound arm (the
         // source cell falls, the sink rises) — the closure is meaningful, not a no-op. Carbon: biomass
         // falls, atm-CO2 rises.
-        let prev = full_foundation_world(1, 1, 4, 0.9);
+        let prev = full_foundation_world(1, 1, 0.9);
         let biomass_before = prev.carbon_arms()[CARBON_ARM_BIOMASS].value();
         let atm_before = prev.carbon_arms()[CARBON_ARM_ATM_CO2].value();
         let (next, _evs) = advance_once(&prev, 0x7EC9);
@@ -1156,7 +1568,7 @@ mod tests {
     fn no_new_conserved_arm_beyond_the_existing_named_ones() {
         // Tech adds NO new conserved arm (L45) — the conserved-invariant SET is byte-identical to the
         // genesis world's (same 9 invariants, same arm shapes). The capability bitset is NON-conserved.
-        let prev = full_foundation_world(1, 1, 4, 0.9);
+        let prev = full_foundation_world(1, 1, 0.9);
         let (next, _evs) = advance_once(&prev, 0x7ECA);
         let before_invs: Vec<Invariant> = prev
             .conserved_arm_magnitudes()
@@ -1195,10 +1607,11 @@ mod tests {
         let mut over = WorldState::with_dims(40, 1);
         for cc in 0..40 {
             over.manipulator_capability[cc] = 0.9;
-            seed_confirmed_nodes(&mut over, cc, 0, 4);
+            seed_form_node(&mut over, cc, 0, RelationType::MonotoneIncreasing, 1);
+            // a Carbon-bound FORM
         }
-        // Carbon source just clears the floor (so the rung realizes) but is tiny relative to the summed
-        // back-action; the OTHER arms stay zero so ONLY the Carbon rung realizes (sums on one arm).
+        // Carbon source just clears the floor (so the FORM realizes) but is tiny relative to the summed
+        // back-action; the OTHER arms stay zero so ONLY the Carbon FORM realizes (sums on one arm).
         seed_resource_arm(&mut over, ResourceArm::Carbon, 2.0);
 
         let fluxes = set.proposed_fluxes(&over, &sub_ctx(0xDEAD, 1));
@@ -1224,7 +1637,7 @@ mod tests {
         // base step ⇒ NO shrink (non-vacuous discriminator).
         let mut benign = WorldState::with_dims(1, 1);
         benign.manipulator_capability[0] = 0.9;
-        seed_confirmed_nodes(&mut benign, 0, 0, 4);
+        seed_form_node(&mut benign, 0, 0, RelationType::MonotoneIncreasing, 1); // a Carbon-bound FORM
         seed_resource_arm(&mut benign, ResourceArm::Carbon, 10_000.0);
         let benign_fluxes = set.proposed_fluxes(&benign, &sub_ctx(0xDEAD, 1));
         let benign_balances = TechnologyEngine::back_action_arm_balances(&benign);
@@ -1257,15 +1670,26 @@ mod tests {
 
     #[test]
     fn capability_bits_respect_the_basis_nf3() {
-        // Every authored rung's bit is within the versioned basis (NF-3); `set_bit` out-of-range is a
-        // total no-op; the bitset's `has` is bounded.
-        for rung in &RUNGS {
-            assert!(
-                rung.bit < TECH_CAPABILITY_BASIS,
-                "rung bit {} within the basis {}",
-                rung.bit,
-                TECH_CAPABILITY_BASIS
-            );
+        // Every confirmable SHAPE (relation FORM × depth band) maps to a bit WITHIN the versioned basis
+        // (NF-3) — `capability_bit` returns `Some(bit < TECH_CAPABILITY_BASIS)` for every authored form at
+        // every band, and `None` (no bit) for an out-of-basis shape. This replaces the old authored-RUNGS
+        // bound check: the bit space is `form_id * DEPTH_BANDS + band`, bounded by the basis.
+        for form in [
+            RelationType::None,
+            RelationType::MonotoneIncreasing,
+            RelationType::MonotoneDecreasing,
+            RelationType::Threshold,
+            RelationType::Conservation,
+            RelationType::Periodic,
+        ] {
+            for depth in 0..u32::try_from(DEPTH_BANDS).unwrap_or(u32::MAX) {
+                if let Some(bit) = capability_bit(form, depth) {
+                    assert!(
+                        bit < TECH_CAPABILITY_BASIS,
+                        "SHAPE bit {bit} for {form:?}@depth{depth} within the basis {TECH_CAPABILITY_BASIS}"
+                    );
+                }
+            }
         }
         let mut set = TechCapabilitySet::EMPTY;
         set_bit(&mut set, TECH_CAPABILITY_BASIS); // out-of-range — a total no-op
@@ -1286,7 +1710,7 @@ mod tests {
     fn advance_is_byte_identical_on_repeat() {
         // NF-1: advance twice on the same prev + coords ⇒ byte-identical capability bitset AND byte-
         // identical resource arms (the experiment draw is coordinate-addressed; no shared stream).
-        let ws = full_foundation_world(3, 2, 4, 0.9);
+        let ws = full_foundation_world(3, 2, 0.9);
         let (a, _ea) = advance_once(&ws, 0x1234_5678_9ABC_DEF0);
         let (b, _eb) = advance_once(&ws, 0x1234_5678_9ABC_DEF0);
         assert_eq!(
@@ -1314,21 +1738,27 @@ mod tests {
     fn one_cell_civ_capability_does_not_change_anothers() {
         // Per-(cell, civ) independence: changing ONE (cell, civ)'s knowledge (which feeds only its own
         // capability) does not change another (cell, civ)'s realized bitset.
-        let build = |cell0_confirmed: usize| {
+        // `cell0_full` toggles cell 0's SUBGRAPH SHAPE (one Carbon FORM vs the full four-FORM subgraph);
+        // cell 1 always holds the full four-FORM subgraph. Cell 1's realized bits must be unaffected.
+        let build = |cell0_full: bool| {
             let mut ws = WorldState::with_dims(2, 1);
             for c in 0..2 {
                 ws.manipulator_capability[c] = 0.9;
             }
-            seed_confirmed_nodes(&mut ws, 0, 0, cell0_confirmed);
-            seed_confirmed_nodes(&mut ws, 1, 0, 4);
+            if cell0_full {
+                seed_four_form_subgraph(&mut ws, 0, 0);
+            } else {
+                seed_form_node(&mut ws, 0, 0, RelationType::MonotoneIncreasing, 1);
+            }
+            seed_four_form_subgraph(&mut ws, 1, 0);
             seed_resource_arm(&mut ws, ResourceArm::Carbon, 100.0);
             seed_resource_arm(&mut ws, ResourceArm::Redox, 100.0);
             seed_resource_arm(&mut ws, ResourceArm::Volatile, 100.0);
             seed_resource_arm(&mut ws, ResourceArm::Phosphorus, 100.0);
             ws
         };
-        let (a, _ea) = advance_once(&build(1), 0xFEED_FACE);
-        let (b, _eb) = advance_once(&build(4), 0xFEED_FACE);
+        let (a, _ea) = advance_once(&build(false), 0xFEED_FACE);
+        let (b, _eb) = advance_once(&build(true), 0xFEED_FACE);
         // Cell 0 may differ (its own knowledge changed); cell 1 must be byte-identical.
         assert_eq!(
             a.tech_capability[1], b.tech_capability[1],
@@ -1356,7 +1786,7 @@ mod tests {
     fn advance_is_total_on_non_finite_manipulator() {
         // NF-7: a NaN / ∞ manipulator field fails every `>=` floor conservatively (no NaN escape, no
         // panic); no rung realizes; the step closes.
-        let mut ws = full_foundation_world(1, 1, 4, 0.9);
+        let mut ws = full_foundation_world(1, 1, 0.9);
         ws.manipulator_capability[0] = f64::NAN;
         let (next, _evs) = advance_once(&ws, 9);
         assert_eq!(
@@ -1393,29 +1823,320 @@ mod tests {
     }
 
     #[test]
-    fn confirmed_node_count_counts_only_confirmed() {
-        // The confirmed-subgraph foundation counts ONLY Confirmed nodes (a Proposed node does NOT count).
+    fn only_confirmed_nodes_are_subgraph_foundations() {
+        // The subgraph foundation is a CONFIRMED node (a Proposed node is NOT a foundation — it realizes
+        // no capability). Insert a Proposed Carbon-bound FORM with manipulator + Carbon resource present:
+        // nothing realizes until the node is CONFIRMED.
         let mut ws = WorldState::with_dims(1, 1);
-        let arena = &mut ws.knowledge[0];
-        // Insert a Proposed (un-confirmed) node — it must NOT count toward the subgraph foundation.
+        ws.manipulator_capability[0] = 0.9;
+        seed_resource_arm(&mut ws, ResourceArm::Carbon, 100.0);
         let key = ContentKey {
             sense: SenseId(0),
             phenomenon: PhenomenonId(0),
-            relation: RelationType::Periodic,
+            relation: RelationType::MonotoneIncreasing,
         };
-        let ages_science::graph::InsertOutcome::Inserted(_id) =
-            ages_science::graph::insert_node(arena, key, QualBand::Weak, QualSign::Unknown)
-        else {
+        let ages_science::graph::InsertOutcome::Inserted(id) = ages_science::graph::insert_node(
+            &mut ws.knowledge[0],
+            key,
+            QualBand::Strong,
+            QualSign::Positive,
+        ) else {
             panic!("insert");
         };
+        let (proposed_next, _e) = advance_once(&ws, 0x7ECD);
         assert_eq!(
-            confirmed_node_count(&ws.knowledge[0]),
-            0,
-            "a Proposed (un-confirmed) node does not count toward the subgraph"
+            proposed_next.tech_capability[0],
+            TechCapabilitySet::EMPTY,
+            "a Proposed (un-confirmed) node is NOT a foundation — no capability realizes"
         );
-        // Now confirm two distinct nodes — the count is exactly 2.
-        seed_confirmed_nodes(&mut ws, 0, 0, 2);
-        assert_eq!(confirmed_node_count(&ws.knowledge[0]), 2);
+        // Confirm it ⇒ the SHAPE foundation now exists and the Carbon-bound bit realizes.
+        assert!(ages_science::graph::confirm_node(&mut ws.knowledge[0], id));
+        let (confirmed_next, _e) = advance_once(&ws, 0x7ECD);
+        let mut expected = TechCapabilitySet::EMPTY;
+        set_bit(&mut expected, bit_of(RelationType::MonotoneIncreasing));
+        assert_eq!(
+            confirmed_next.tech_capability[0], expected,
+            "confirming the node makes it a SHAPE foundation ⇒ its Carbon-bound bit realizes"
+        );
+    }
+
+    // =================================================================================================
+    // F-M5-2 — capability EMERGES from the subgraph SHAPE (not a node count, not an arm-labelled menu):
+    // two structurally-DIFFERENT confirmed subgraphs realize DIFFERENT bits; the SAME shape the SAME.
+    // =================================================================================================
+
+    #[test]
+    fn capability_identity_comes_from_subgraph_shape_not_node_count() {
+        // F-M5-2: two (cell, civ)s with the SAME NUMBER of confirmed nodes but STRUCTURALLY DIFFERENT
+        // SHAPES (different relation FORMS) realize DIFFERENT capability bits — the identity is the SHAPE,
+        // not a count. Both worlds have one confirmed node + manipulator + EVERY resource arm present.
+        let build = |form: RelationType| {
+            let mut ws = WorldState::with_dims(2, 1);
+            ws.manipulator_capability[0] = 0.9;
+            seed_form_node(&mut ws, 0, 0, form, 1);
+            seed_resource_arm(&mut ws, ResourceArm::Carbon, 100.0);
+            seed_resource_arm(&mut ws, ResourceArm::Redox, 100.0);
+            seed_resource_arm(&mut ws, ResourceArm::Volatile, 100.0);
+            seed_resource_arm(&mut ws, ResourceArm::Phosphorus, 100.0);
+            advance_once(&ws, 0x5AFE).0.tech_capability[0]
+        };
+        // Two DIFFERENT single-node shapes (same count = 1) realize DIFFERENT, verbatim-mirrored bits.
+        let inc = build(RelationType::MonotoneIncreasing); // Carbon-bound, bit 3
+        let thr = build(RelationType::Threshold); // Volatile-bound, bit 9
+        let mut expect_inc = TechCapabilitySet::EMPTY;
+        set_bit(&mut expect_inc, bit_of(RelationType::MonotoneIncreasing));
+        let mut expect_thr = TechCapabilitySet::EMPTY;
+        set_bit(&mut expect_thr, bit_of(RelationType::Threshold));
+        assert_eq!(
+            inc, expect_inc,
+            "the MonotoneIncreasing shape realizes EXACTLY its Carbon bit"
+        );
+        assert_eq!(
+            thr, expect_thr,
+            "the Threshold shape realizes EXACTLY its Volatile bit"
+        );
+        assert_ne!(
+            inc, thr,
+            "structurally-different subgraphs (same count) realize DIFFERENT capability — a different ROAD"
+        );
+
+        // The SAME shape ⇒ the SAME realized capability (re-derived, deterministic).
+        assert_eq!(
+            build(RelationType::MonotoneIncreasing),
+            inc,
+            "the SAME subgraph shape realizes the SAME capability bit"
+        );
+    }
+
+    #[test]
+    fn dependency_depth_changes_the_realized_capability_bit() {
+        // F-M5-2: the SAME relation FORM at a DIFFERENT dependency DEPTH realizes a DIFFERENT bit (the SHAPE
+        // includes the depth band) — a deeper composed road is a genuinely different capability, not a
+        // later rung of one shared count. A depth-1 Threshold node sits one DependsOn edge deep.
+        let mut depth0 = WorldState::with_dims(1, 1);
+        depth0.manipulator_capability[0] = 0.9;
+        seed_form_node(&mut depth0, 0, 0, RelationType::Threshold, 1);
+        seed_resource_arm(&mut depth0, ResourceArm::Volatile, 100.0);
+        let cap0 = advance_once(&depth0, 0x0DEE).0.tech_capability[0];
+
+        let mut depth1 = WorldState::with_dims(1, 1);
+        depth1.manipulator_capability[0] = 0.9;
+        // A base Threshold (depth 0) + a Threshold depending on it (depth 1). The base also realizes its
+        // own depth-0 bit, so the depth-1 world realizes BOTH the depth-0 and the depth-1 Threshold bits.
+        seed_form_node_depth1(
+            &mut depth1,
+            0,
+            0,
+            RelationType::Threshold,
+            RelationType::Threshold,
+            1,
+        );
+        seed_resource_arm(&mut depth1, ResourceArm::Volatile, 100.0);
+        let cap1 = advance_once(&depth1, 0x0DEE).0.tech_capability[0];
+
+        let bit0 = capability_bit(RelationType::Threshold, 0).expect("depth-0 Threshold bit");
+        let bit1 = capability_bit(RelationType::Threshold, 1).expect("depth-1 Threshold bit");
+        assert_ne!(bit0, bit1, "the depth band moves the SHAPE bit");
+        assert!(
+            cap0.has(bit0) && !cap0.has(bit1),
+            "depth-0 world realizes only the depth-0 band bit"
+        );
+        assert!(
+            cap1.has(bit0) && cap1.has(bit1),
+            "depth-1 world realizes the deeper band bit too (a different ROAD, not a node count)"
+        );
+        assert_ne!(
+            cap0, cap1,
+            "a deeper subgraph realizes a genuinely different capability"
+        );
+    }
+
+    // =================================================================================================
+    // F-M5-2 teeth 3 + 4 — grammar-symmetry + path-divergence MECHANIZED (read from the grammar/graph
+    // ops, not count-gated).
+    // =================================================================================================
+
+    #[test]
+    fn grammar_symmetry_tooth_holds_so_depth_derivation_is_road_neutral() {
+        // Tooth 3: the capability-from-DEPTH derivation is only road-neutral BECAUSE the grammar lattice
+        // is symmetric — no FORM is reachable by fewer dependency edges than its channel-relabeling
+        // rotations. Mechanized by reading the grammar lattice-symmetry property (not asserted in prose).
+        assert!(
+            grammar_symmetry_holds(),
+            "grammar lattice-symmetry must hold — else a depth band could encode a preferred road"
+        );
+        // It reads the SAME property the grammar's own grammar-lock assertion does (a real read, not a
+        // hardcoded true).
+        assert_eq!(grammar_symmetry_holds(), grammar::assert_lattice_symmetry());
+    }
+
+    #[test]
+    fn path_divergence_tooth_minimal_foundational_subgraph_excludes_the_seed_step() {
+        // Tooth 4: the minimal FOUNDATIONAL subgraph EXCLUDES the universal depth-0 seed-adjacency step (a
+        // confirmed node counts as foundational iff it is at dependency DEPTH >= 1). Two roads whose
+        // minimal foundational FORM-sets are an ANTICHAIN (neither a subset of the other, seed excluded)
+        // are formative-phase divergent. Mechanized by reading `minimal_foundational_forms`, not a count.
+        type Arena = KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>;
+
+        // Road A: a depth-0 base (the SEED) + a depth-1 MonotoneIncreasing foundational node.
+        let mut a = WorldState::with_dims(1, 1);
+        a.manipulator_capability[0] = 0.9;
+        seed_form_node_depth1(
+            &mut a,
+            0,
+            0,
+            RelationType::Periodic, // the universal depth-0 seed base
+            RelationType::MonotoneIncreasing,
+            1,
+        );
+        // Road B: the same seed + a depth-1 Threshold foundational node (a DIFFERENT formative form).
+        let mut b = WorldState::with_dims(1, 1);
+        b.manipulator_capability[0] = 0.9;
+        seed_form_node_depth1(
+            &mut b,
+            0,
+            0,
+            RelationType::Periodic,
+            RelationType::Threshold,
+            1,
+        );
+
+        let fa: [bool; grammar::GRAMMAR.len()] =
+            minimal_foundational_forms::<H, MAX_EDGES, MAX_DERIVED_CHANNELS>(&a.knowledge[0]);
+        let fb: [bool; grammar::GRAMMAR.len()] = minimal_foundational_forms(&b.knowledge[0]);
+
+        // The seed step (depth-0 Periodic) is EXCLUDED from both minimal foundational sets.
+        let periodic_id = usize::from(grammar::form_of(RelationType::Periodic).relation as u8);
+        assert!(
+            !fa[periodic_id] && !fb[periodic_id],
+            "the universal depth-0 seed-adjacency step is excluded from the minimal foundational subgraph"
+        );
+        // The depth-1 foundational FORMS ARE present (past the seed step).
+        let inc_id = usize::from(grammar::form_of(RelationType::MonotoneIncreasing).relation as u8);
+        let thr_id = usize::from(grammar::form_of(RelationType::Threshold).relation as u8);
+        assert!(
+            fa[inc_id],
+            "road A's depth-1 MonotoneIncreasing is foundational"
+        );
+        assert!(fb[thr_id], "road B's depth-1 Threshold is foundational");
+
+        // The two minimal foundational form-sets are an ANTICHAIN (neither a subset of the other).
+        let subset = |x: &[bool; grammar::GRAMMAR.len()], y: &[bool; grammar::GRAMMAR.len()]| {
+            x.iter().zip(y.iter()).all(|(&xi, &yi)| !xi || yi)
+        };
+        assert!(
+            !subset(&fa, &fb) && !subset(&fb, &fa),
+            "the minimal foundational subgraphs are an antichain (formative-phase divergent, seed excluded)"
+        );
+
+        // Type-pin: an explicit empty arena yields the all-false foundational set (no foundational node).
+        let empty = Arena::empty();
+        assert_eq!(
+            minimal_foundational_forms(&empty),
+            [false; grammar::GRAMMAR.len()]
+        );
+    }
+
+    // =================================================================================================
+    // F-M5-6 — the survival-lift WRITE: bounded, a deterministic function of capability, genesis-zero.
+    // =================================================================================================
+
+    #[test]
+    fn survival_lift_is_genesis_zero_with_no_capability() {
+        // F-M5-6 / D-045: no realized capability ⇒ SurvivalLift::EMPTY (genesis-zero along every band).
+        assert_eq!(
+            survival_lift_of(TechCapabilitySet::EMPTY),
+            SurvivalLift::EMPTY
+        );
+        // And the engine WRITES genesis-zero on a world that realizes nothing (degenerate genesis world).
+        let ws = WorldState::with_dims(2, 1);
+        let (next, _e) = advance_once(&ws, 0x11FE);
+        assert!(
+            next.survival_lift.iter().all(|&s| s == SurvivalLift::EMPTY),
+            "no capability ⇒ the survival-lift driver is genesis-zero"
+        );
+    }
+
+    #[test]
+    fn survival_lift_is_a_bounded_monotone_function_of_capability_breadth() {
+        // F-M5-6 / D-045: the three named bands are a bounded NON-conserved function of the realized
+        // capability BREADTH (the count of realized SHAPE bits), banded into the closed DriverBand buckets.
+        // Wider capability ⇒ the bands rise (never fall) and stay within the closed enum (bounded).
+        let lift_for_breadth = |n: usize| {
+            let mut set = TechCapabilitySet::EMPTY;
+            // Set the lowest `n` distinct in-basis bits (breadth = n).
+            for bit in (0..TECH_CAPABILITY_BASIS).take(n) {
+                set_bit(&mut set, bit);
+            }
+            survival_lift_of(set)
+        };
+        let band_rank = |b: DriverBand| match b {
+            DriverBand::None => 0u8,
+            DriverBand::Low => 1,
+            DriverBand::Moderate => 2,
+            DriverBand::High => 3,
+        };
+        // MONOTONE non-decreasing in breadth along every band (a wider base never lowers a lift).
+        let mut prev_cc = 0u8;
+        let mut prev_dis = 0u8;
+        let mut prev_haz = 0u8;
+        for n in 0..=6usize {
+            let l = lift_for_breadth(n);
+            assert!(
+                band_rank(l.carrying_capacity_lift) >= prev_cc,
+                "carrying-cap lift monotone"
+            );
+            assert!(
+                band_rank(l.disease_reduction) >= prev_dis,
+                "disease reduction monotone"
+            );
+            assert!(
+                band_rank(l.hazard_blunt) >= prev_haz,
+                "hazard blunt monotone"
+            );
+            prev_cc = band_rank(l.carrying_capacity_lift);
+            prev_dis = band_rank(l.disease_reduction);
+            prev_haz = band_rank(l.hazard_blunt);
+        }
+        // The carrying-capacity lift rises SOONEST (any capability lifts it before the deeper terms): at
+        // breadth 1 it is already > None while disease/hazard are still None.
+        let one = lift_for_breadth(1);
+        assert_ne!(
+            one.carrying_capacity_lift,
+            DriverBand::None,
+            "any capability lifts carrying capacity"
+        );
+        assert_eq!(
+            one.disease_reduction,
+            DriverBand::None,
+            "disease reduction needs a broader base"
+        );
+        assert_eq!(
+            one.hazard_blunt,
+            DriverBand::None,
+            "hazard blunting is the deepest term"
+        );
+    }
+
+    #[test]
+    fn survival_lift_write_matches_the_realized_capability_deterministically() {
+        // F-M5-6: the WRITTEN per-(cell, civ) survival lift equals `survival_lift_of(realized)` — a
+        // deterministic function of the realized capability bitset (verbatim-mirror, not a `!= EMPTY`).
+        let prev = full_foundation_world(2, 1, 0.9);
+        let (next, _e) = advance_once(&prev, 0x11FF);
+        for idx in 0..next.survival_lift.len() {
+            assert_eq!(
+                next.survival_lift[idx],
+                survival_lift_of(next.tech_capability[idx]),
+                "the survival-lift write is a deterministic function of the realized capability"
+            );
+        }
+        // Non-vacuity: the realizing world wrote a NON-empty lift (capability is broad here).
+        assert_ne!(
+            next.survival_lift[0],
+            SurvivalLift::EMPTY,
+            "a four-FORM realizing world writes a non-zero survival lift"
+        );
     }
 
     #[test]
@@ -1425,7 +2146,7 @@ mod tests {
         // leaves non-leg cells alone, NOT that Tech is the unique writer of the legs it DOES touch — the
         // Carbon biomass ↔ atm-CO2 legs are SHARED with Geology-surface as distinct paired fluxes. The
         // single-writer rule is per PROCESS (Tech's anthropogenic draw-down), not per leg.
-        let prev = full_foundation_world(1, 1, 4, 0.9);
+        let prev = full_foundation_world(1, 1, 0.9);
         let crust_before = prev.carbon_arms()[CARBON_ARM_CRUST].value();
         let (next, _evs) = advance_once(&prev, 0x7ECB);
         assert_eq!(
