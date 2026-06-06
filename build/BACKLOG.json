@@ -1792,7 +1792,7 @@
         "F-M5-7"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P3D-TECH-SUBGRAPH",
