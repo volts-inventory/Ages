@@ -936,7 +936,7 @@ fn resolve_civ_layer(
         if matches!(state.phase, CivPhase::Collapsing)
             && !matches!(committed.phase, CivPhase::Collapsing)
         {
-            let scalar = collapse_scalar_of(&assess, next, civ, n_cells);
+            let scalar = collapse_scalar_of(&assess, prev, next, civ, n_cells);
             if let Some(slot) = next.collapse.get_mut(civ) {
                 *slot = scalar;
             }
@@ -1896,13 +1896,16 @@ fn assess_collapse(
     }
 }
 
-/// Build the four named [`CollapseScalar`] descriptors from a [`CollapseAssessment`] + the post-mortality
+/// Build the four named [`CollapseScalar`] descriptors from a [`CollapseAssessment`] + the pre/post
 /// population at collapse time (F-M5-5). SEVERITY = the stress-vs-resilience RATIO band; SURVIVOR FRACTION =
-/// post/pre population in the vacated cells from the conserved Life reservoir (read from `next` AFTER
-/// mortality); FINAL POPULATION = the standing band; RANKED dominant-pressure VECTOR = pressures ordered by
-/// accumulated stress DESC, ties by the fixed enum order (`pressure_axis` index). Deterministic / total.
+/// the LITERAL post/pre population ratio in the vacated cells from the conserved Life reservoir (post read
+/// from `next` AFTER mortality, pre read from `prev` BEFORE this step's mortality — the SAME reservoir source
+/// the final-population scalar reads); FINAL POPULATION = the post-collapse standing band; RANKED
+/// dominant-pressure VECTOR = pressures ordered by accumulated stress DESC, ties by the fixed enum order
+/// (`pressure_axis` index). Deterministic / total.
 fn collapse_scalar_of(
     assess: &CollapseAssessment,
+    prev: &WorldState,
     next: &WorldState,
     civ: usize,
     n_cells: usize,
@@ -1931,15 +1934,21 @@ fn collapse_scalar_of(
         base_severity
     };
 
-    // FINAL POPULATION + SURVIVOR FRACTION: read the standing live cohort at the civ's home cell from the
-    // CONSERVED Life reservoir in `next` (AFTER any mortality this firing). SURVIVOR FRACTION is the post
-    // (next) over pre (the cell's standing before collapse) — here we use the standing band as the final-pop
-    // proxy and a coarse survivor band from how depleted the cohort is.
-    let standing = home_cell(civ, n_cells)
-        .and_then(|c| next.lineage_population().get(c))
-        .and_then(|arena| arena.get(LIVE_SLOT))
-        .map_or(0.0, ages_world::Stock::value)
-        .max(0.0);
+    // FINAL POPULATION + SURVIVOR FRACTION read the SAME conserved-Life-reservoir live cohort at the civ's
+    // home cell (its vacated cell-set — `home_cell`). FINAL POPULATION = the POST-collapse standing band read
+    // from `next` (AFTER this firing's mortality terms). SURVIVOR FRACTION = the LITERAL post/pre ratio
+    // (REQUIREMENTS L2340-2342): the SAME `next` (post-mortality) cohort over the `prev` (pre-collapse)
+    // cohort in those cells — a true demographic remnant, NOT a severity proxy.
+    let live_at = |ws: &WorldState| {
+        home_cell(civ, n_cells)
+            .and_then(|c| ws.lineage_population().get(c))
+            .and_then(|arena| arena.get(LIVE_SLOT))
+            .map_or(0.0, ages_world::Stock::value)
+            .max(0.0)
+    };
+    let post = live_at(next); // POST-collapse (next, after mortality) — the surviving remnant.
+    let pre = live_at(prev); // PRE-collapse (prev, before this step's mortality terms).
+    let standing = post;
     let final_population = if standing <= 1.0 {
         FinalPopulation::Negligible
     } else if standing <= 25.0 {
@@ -1949,13 +1958,19 @@ fn collapse_scalar_of(
     } else {
         FinalPopulation::High
     };
-    // SURVIVOR FRACTION: a coarse band of how much of the cohort survived (deeper severity ⇒ fewer survive).
-    // Deterministic function of the severity (the post/pre fraction the inheritance partition reads).
-    let survivor_fraction = match severity {
-        CollapseSeverity::Severe => SurvivorFraction::Few,
-        CollapseSeverity::Moderate => SurvivorFraction::Some,
-        CollapseSeverity::Mild => SurvivorFraction::Most,
-        CollapseSeverity::None => SurvivorFraction::None,
+    // SURVIVOR FRACTION: the LITERAL post/pre population ratio banded into the closed enum, NOT a severity
+    // proxy. Cross-multiplied band edges (NF-1 / L60 — no division, matching the severity ratio's style):
+    //   post/pre ≤ 1/4  ⇒ Few (small remnant);  ≤ 1/2 ⇒ Some (partial remnant);  > 1/2 ⇒ Most (shallow).
+    // A non-positive pre-collapse cohort has no collapse semantics to report (no people vacated) ⇒ `None`
+    // (the genesis baseline), keeping the scalar a total deterministic fn of collapse-time reservoir state.
+    let survivor_fraction = if pre <= 0.0 {
+        SurvivorFraction::None
+    } else if post * 4.0 <= pre {
+        SurvivorFraction::Few
+    } else if post * 2.0 <= pre {
+        SurvivorFraction::Some
+    } else {
+        SurvivorFraction::Most
     };
 
     // RANKED dominant-pressure VECTOR: order the pressure axes by accumulated stress DESC, ties broken by the
@@ -3600,7 +3615,7 @@ mod tests {
             compounding: true,
         };
         let dummy = WorldState::with_dims(1, 1);
-        let scalar = collapse_scalar_of(&assess, &dummy, 0, 1);
+        let scalar = collapse_scalar_of(&assess, &dummy, &dummy, 0, 1);
         // The two highest (2,2) come first in ENUM order (ResourceDepletion before SocialFracture — axes 1<2),
         // then the two 1s in enum order (Environmental axis 0 before Disease axis 4), then the 0 is dropped.
         assert_eq!(
@@ -3628,6 +3643,113 @@ mod tests {
             !scalar.pressures.contains(&PressureKind::External),
             "zero-stress pressure is not ranked"
         );
+    }
+
+    #[test]
+    fn survivor_fraction_is_literal_post_over_pre_population_ratio() {
+        // F-M5-5 / REQUIREMENTS L2340-2342: SURVIVOR FRACTION is the LITERAL post-collapse over pre-collapse
+        // per-cell live cohort in the vacated cells (home cell), read from the conserved Life reservoir — NOT
+        // a severity proxy. Verbatim-mirror the band edges with KNOWN pre/post populations on the home cell
+        // (cell 0 for civ 0). Severity is held FIXED across all cases so any band change is from the ratio.
+        let assess = CollapseAssessment {
+            stress: [3, 0, 0, 0, 0],
+            resilience: 0,
+            compounding: false,
+        };
+        // A helper: build pre/post worlds with the given home-cell live cohorts and read the survivor band.
+        let band = |pre_pop: f64, post_pop: f64| -> SurvivorFraction {
+            let mut prev = WorldState::with_dims(1, 1);
+            let mut next = WorldState::with_dims(1, 1);
+            prev.seed_lineage_population(0, LIVE_SLOT, pre_pop);
+            next.seed_lineage_population(0, LIVE_SLOT, post_pop);
+            collapse_scalar_of(&assess, &prev, &next, 0, 1).survivor_fraction
+        };
+        // post/pre ≤ 1/4 ⇒ Few. (20/100 = 0.20)
+        assert_eq!(band(100.0, 20.0), SurvivorFraction::Few, "ratio ≤ 1/4 ⇒ Few");
+        // EXACT lower edge of Some: post*4 == pre (25/100 = 0.25) is still Few (≤ 1/4 is Few).
+        assert_eq!(
+            band(100.0, 25.0),
+            SurvivorFraction::Few,
+            "post*4 == pre is the Few edge"
+        );
+        // 1/4 < post/pre ≤ 1/2 ⇒ Some. (40/100 = 0.40)
+        assert_eq!(band(100.0, 40.0), SurvivorFraction::Some, "1/4 < r ≤ 1/2 ⇒ Some");
+        // EXACT lower edge of Most: post*2 == pre (50/100 = 0.50) is still Some (≤ 1/2 is Some).
+        assert_eq!(
+            band(100.0, 50.0),
+            SurvivorFraction::Some,
+            "post*2 == pre is the Some edge"
+        );
+        // post/pre > 1/2 ⇒ Most. (75/100 = 0.75)
+        assert_eq!(band(100.0, 75.0), SurvivorFraction::Most, "r > 1/2 ⇒ Most");
+        // A non-positive pre-collapse cohort reports no survivor semantics ⇒ None (the genesis baseline).
+        assert_eq!(
+            band(0.0, 0.0),
+            SurvivorFraction::None,
+            "no pre-collapse cohort ⇒ None"
+        );
+    }
+
+    #[test]
+    fn survivor_fraction_tracks_population_ratio_not_severity() {
+        // F-M5-5: the FIX — survivor fraction is the post/pre population ratio, NOT a function of severity.
+        // Two collapses with the SAME `assess` (hence the SAME severity) but DIFFERENT pre/post ratios MUST
+        // yield DIFFERENT survivor-fraction bands (the old code derived it from severity, so it could not).
+        let assess = CollapseAssessment {
+            stress: [3, 0, 0, 0, 0],
+            resilience: 0,
+            compounding: false,
+        };
+        // Confirm the severity is identical across both cases (same `assess`).
+        let sev = |prev: &WorldState, next: &WorldState| {
+            collapse_scalar_of(&assess, prev, next, 0, 1).severity
+        };
+        // Case A: deep mortality (10/100 = 0.10 ⇒ Few).
+        let mut prev_a = WorldState::with_dims(1, 1);
+        let mut next_a = WorldState::with_dims(1, 1);
+        prev_a.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        next_a.seed_lineage_population(0, LIVE_SLOT, 10.0);
+        // Case B: shallow mortality (90/100 = 0.90 ⇒ Most), SAME pre-collapse population.
+        let mut prev_b = WorldState::with_dims(1, 1);
+        let mut next_b = WorldState::with_dims(1, 1);
+        prev_b.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        next_b.seed_lineage_population(0, LIVE_SLOT, 90.0);
+
+        assert_eq!(
+            sev(&prev_a, &next_a),
+            sev(&prev_b, &next_b),
+            "the two collapses share the SAME severity band (same assess)"
+        );
+        let frac_a = collapse_scalar_of(&assess, &prev_a, &next_a, 0, 1).survivor_fraction;
+        let frac_b = collapse_scalar_of(&assess, &prev_b, &next_b, 0, 1).survivor_fraction;
+        assert_eq!(frac_a, SurvivorFraction::Few, "deep mortality ⇒ Few");
+        assert_eq!(frac_b, SurvivorFraction::Most, "shallow mortality ⇒ Most");
+        assert_ne!(
+            frac_a, frac_b,
+            "same severity, different pre/post ratio ⇒ DIFFERENT survivor fraction (tracks ratio, not severity)"
+        );
+    }
+
+    #[test]
+    fn relation_type_id_mirrors_canonical_science_ordering() {
+        // Item-2 honesty: the local `relation_type_id` MUST mirror the canonical `ages_science::ordering`
+        // discriminant order for EVERY `RelationType` variant. A reorder of the frozen enum in either crate
+        // is caught HERE (the docstring's promised test), rather than silently re-keying the content-key flow.
+        use ages_world::RelationType;
+        for r in [
+            RelationType::None,
+            RelationType::MonotoneIncreasing,
+            RelationType::MonotoneDecreasing,
+            RelationType::Threshold,
+            RelationType::Conservation,
+            RelationType::Periodic,
+        ] {
+            assert_eq!(
+                relation_type_id(r),
+                ages_science::ordering::relation_type_id(r),
+                "local relation_type_id mirrors the canonical ages_science ordering for {r:?}"
+            );
+        }
     }
 
     #[test]
