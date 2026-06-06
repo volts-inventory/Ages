@@ -50,7 +50,11 @@
 #![allow(clippy::doc_markdown)]
 
 use ages_engine::{step_with, EngineSet, RunCtx};
-use ages_engines::full_p3_set;
+use ages_engines::{
+    full_p3_set, BeliefEngine, CivilizationsEngine, ClimateEngine, GeologyDeepEngine,
+    GeologySurfaceEngine, InteriorEngine, KnowledgeEngine, LifeEngine, ScienceEngine,
+    SensesMindsEngine, StarEngine, TechnologyEngine,
+};
 use ages_numerics::epsilon_tolerance;
 use ages_schedule::{EpochClass, Schedule};
 use ages_world::{CivBand, CivPhase, CivState, Invariant, Stock, WorldState};
@@ -74,6 +78,46 @@ const TEST_DSV: u16 = 1;
 /// 1..=12 are all distinct + in range (`register` rejects a duplicate — NF-1 / D-033 / D-039).
 fn p3_set() -> EngineSet {
     full_p3_set().expect("the full P3 set registers (ids 1..=12 distinct, in range)")
+}
+
+/// Assemble the SAME twelve-engine P3 set but registered in a SCRAMBLED (fixed non-identity) order,
+/// relying on the host `EngineSet::register` id-sort (`sort_by_key(id)`) to CANONICALIZE the firing
+/// order. Used by the registration-order-independence arm to prove D-041 R2: the committed world depends
+/// on the SET of ids present, NOT on the order they were registered (no registration / iteration-order
+/// dependence). If the host sort were ever dropped, the firing order here (REVERSED-ish) would differ
+/// from `full_p3_set`'s and the byte-identity assertion in
+/// `ac_p3_02_registration_order_does_not_change_the_committed_world` would fail LOUDLY.
+fn p3_set_scrambled_registration_order() -> EngineSet {
+    // A deliberately NON-identity registration order: register the twelve engines in REVERSE id order
+    // (Knowledge(12) first … Star(1) last) with the social-layer engines interleaved out of id order, so
+    // the registration sequence is provably different from `full_p3_set`'s ascending chain. The host
+    // re-sorts by id, so the canonical firing order (and thus the committed result) must be identical.
+    EngineSet::new()
+        .register(KnowledgeEngine::new())
+        .and_then(|s| s.register(TechnologyEngine::new()))
+        .and_then(|s| s.register(CivilizationsEngine::new()))
+        .and_then(|s| s.register(BeliefEngine::new()))
+        .and_then(|s| s.register(ScienceEngine::new()))
+        .and_then(|s| s.register(SensesMindsEngine::new()))
+        .and_then(|s| s.register(LifeEngine::new()))
+        .and_then(|s| s.register(GeologySurfaceEngine::new()))
+        .and_then(|s| s.register(GeologyDeepEngine::new()))
+        .and_then(|s| s.register(ClimateEngine::new()))
+        .and_then(|s| s.register(InteriorEngine::new()))
+        .and_then(|s| s.register(StarEngine::new()))
+        .expect("the scrambled-order P3 set registers (ids 1..=12 distinct, in range)")
+}
+
+/// Drive an EXPLICIT `EngineSet` for `steps` committed macro steps on `prev` with `seed` (the same
+/// driver as `run_p3`, but with a caller-supplied set — so two registration orderings can be compared).
+fn run_p3_with(set: &EngineSet, prev: &WorldState, seed: u64, steps: u64) -> WorldState {
+    let mut ws = prev.clone();
+    for t in 0..steps {
+        let (next, _evs) =
+            step_with(&ws, &schedule(), set, run_ctx(seed, t + 1)).expect("full P3 step closes");
+        ws = next;
+    }
+    ws
 }
 
 fn schedule() -> Schedule {
@@ -168,6 +212,58 @@ fn nutrient_bits(ws: &WorldState) -> Vec<u64> {
     ws.nutrient().iter().map(|s| s.value().to_bits()).collect()
 }
 
+/// Build the σ-RELABELLED multi-civ world, DERIVED from the SAME single canonical builder
+/// `multi_civ_world(3, 3)` (so the two worlds are provably σ-related BY CONSTRUCTION — no hand-inlined
+/// re-seeding that could silently drift if `multi_civ_world` changes; the check-(b) drift-risk cure).
+/// σ relabels the per-civ `civ_state` CONTENT AND — since `home_cell == civ` in the distinct-home
+/// regime — the matched home-cell conserved Phosphorus resources. Everything else (the per-cell
+/// biosphere) is σ-INVARIANT (identical on every cell), so relabelling those two civ-coupled facets is
+/// the entire σ action: `permuted[σ(v)] == canonical[v]` for both the civ_state and the home-cell
+/// nutrient. This is D-041(A) content-equivariance expressed as a pure relabel of the canonical world.
+fn permute_civ_world(sigma: impl Fn(usize) -> usize) -> WorldState {
+    let canonical = multi_civ_world(3, 3);
+    let mut permuted = canonical.clone();
+
+    // σ-relabel the per-civ civ_state CONTENT: the civ canonically at index v sits at index σ(v).
+    for v in 0..canonical.n_civ {
+        let content = canonical.civ_state[v];
+        permuted.civ_state[sigma(v)] = content;
+    }
+
+    // σ-relabel the conserved Phosphorus arm cells: the magnitude canonically on cell c sits on cell
+    // σ(c). Read the canonical per-cell values, then OVERWRITE every cell of the permuted arm via a
+    // sum-neutral paired transfer so the conserved total is provably unchanged (we move the delta
+    // (target − current) into each cell from a single balancing cell). Because σ is a bijection of the
+    // same multiset of values, the conserved sum is identical to the canonical world by construction.
+    let canonical_cells: Vec<f64> = canonical.nutrient().iter().map(Stock::value).collect();
+    permuted.with_reservoirs(|_n, arms| {
+        let balance = canonical_cells.len() - 1;
+        for c in 0..balance {
+            let want = canonical_cells[sigma(c)];
+            let have = arms.nutrient()[c].value();
+            let delta = want - have;
+            // Move `|delta|` into cell c from / to a fixed balancing cell (the last cell) so cell c ends
+            // at exactly the canonical magnitude on cell σ(c). `transfer_arm` takes a NON-NEGATIVE amount
+            // and a (from → to) direction, so route the move by the sign of delta: delta > 0 pulls FROM
+            // the balance cell INTO c; delta < 0 pushes FROM c INTO the balance cell. Either way the
+            // conserved sum is unchanged (a paired move), so the permuted total stays exactly the
+            // canonical total. The balance cell (c == last) absorbs the residual and lands at its own
+            // canonical-σ value by construction (the multiset of values is preserved by the bijection σ).
+            let (from, to, amount) = if delta >= 0.0 {
+                (balance, c, delta)
+            } else {
+                (c, balance, -delta)
+            };
+            if amount != 0.0 {
+                arms.transfer_arm(Invariant::Phosphorus, from, to, amount)
+                    .expect("σ-relabel nutrient cell (paired transfer)");
+            }
+        }
+    });
+
+    permuted
+}
+
 /// ALL conserved-arm magnitudes across every registered invariant, bit-for-bit (the global NF-1
 /// byte-identity facet — Population / Carbon / Redox / Volatile / Phosphorus / … in canonical order).
 fn conserved_bits(ws: &WorldState) -> Vec<u64> {
@@ -175,6 +271,35 @@ fn conserved_bits(ws: &WorldState) -> Vec<u64> {
         .iter()
         .flat_map(|(_, arms)| arms.iter().map(|v| v.to_bits()))
         .collect()
+}
+
+/// Pin the conserved-arm comparison SURFACE (the set + canonical order of invariants `conserved_bits`
+/// folds) so it is self-documenting: a future `conserved_arm_magnitudes()` reorder / arm-set change can
+/// NOT silently change what the byte-identity asserts compare. Asserts the registered invariant list
+/// matches the frozen canonical order (mirrors the world crate's own
+/// `conserved_arm_magnitudes_keys_all_registered_invariants` unit pin).
+fn assert_conserved_arm_surface(ws: &WorldState) {
+    let invs: Vec<Invariant> = ws
+        .conserved_arm_magnitudes()
+        .iter()
+        .map(|(i, _)| *i)
+        .collect();
+    assert_eq!(
+        invs,
+        vec![
+            Invariant::Phosphorus,
+            Invariant::Energy,
+            Invariant::AngularMomentum,
+            ages_world::CLIMATE_VOLATILE_INVARIANT,
+            Invariant::Carbon,
+            Invariant::Nitrogen,
+            ages_world::DEEP_VOLATILE_INVARIANT,
+            Invariant::Redox,
+            Invariant::Population,
+        ],
+        "the conserved-arm comparison surface (the invariants `conserved_bits` folds, in canonical \
+         order) is frozen — a reorder / arm-set change here must be a deliberate, visible edit"
+    );
 }
 
 /// The total conserved Phosphorus across all cells (a NAIVE left-fold — assert closure to ε_tol, NOT
@@ -228,6 +353,9 @@ fn ac_p3_02_multi_civ_result_is_byte_identical_on_repeat() {
 
     // --- THE HEADLINE (NF-1 / AC-P3-02), the full multi-civ byte-identity surface. ---
 
+    // Pin WHAT `conserved_bits` compares ONCE (the frozen invariant set + canonical order), so a future
+    // `conserved_arm_magnitudes()` reorder can not silently change the surface the byte-identity asserts.
+    assert_conserved_arm_surface(&a);
     // Conserved-arm magnitudes (Population / Carbon / … / Phosphorus), bit-for-bit.
     assert_eq!(
         conserved_bits(&a),
@@ -268,6 +396,96 @@ fn ac_p3_02_multi_civ_result_is_byte_identical_on_repeat() {
     );
 }
 
+/// Assert two committed worlds are BYTE-IDENTICAL across the FULL multi-civ state surface (the same
+/// surface check (a) compares: conserved arms via `to_bits`, the per-civ civ_state + per-(cell, civ)
+/// belief / tech / inheritance SoA + the knowledge arenas via `PartialEq` + the social-mortality
+/// carrier bit-for-bit). Factored so the determinism (a) arm and the registration-order arm assert
+/// IDENTICAL surfaces. `ctx` labels the arm in the panic message.
+fn assert_committed_worlds_byte_identical(a: &WorldState, b: &WorldState, ctx: &str) {
+    assert_eq!(
+        conserved_bits(a),
+        conserved_bits(b),
+        "{ctx}: conserved-arm magnitudes are bit-identical (NF-1)"
+    );
+    assert_eq!(
+        a.civ_state, b.civ_state,
+        "{ctx}: the per-civ civ_state SoA is byte-identical (AC-P3-02)"
+    );
+    assert_eq!(
+        a.belief, b.belief,
+        "{ctx}: the belief SoA is byte-identical"
+    );
+    assert_eq!(
+        a.tech_capability, b.tech_capability,
+        "{ctx}: the tech-capability SoA is byte-identical"
+    );
+    assert_eq!(
+        a.inheritance, b.inheritance,
+        "{ctx}: the inheritance SoA is byte-identical"
+    );
+    assert_eq!(
+        a.knowledge, b.knowledge,
+        "{ctx}: the knowledge arenas are byte-identical (AC-P2-08 / NF-1)"
+    );
+    let social = |ws: &WorldState| {
+        ws.social_mortality
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<u64>>()
+    };
+    assert_eq!(
+        social(a),
+        social(b),
+        "{ctx}: the social-mortality carrier is bit-identical"
+    );
+}
+
+// =====================================================================================
+// Check (a′) — REGISTRATION-ORDER INDEPENDENCE (the headline AC-P3-02 / D-041 R2 property). D-041 R2:
+// the committed world MUST be invariant to nothing but the stable civ index / cell order — and FORBIDS
+// dependence on registration / iteration / HashMap / address / thread order. This arm nails the
+// registration-order facet directly at the acceptance layer: register the SAME twelve engines in a
+// SCRAMBLED (reversed) order and assert the committed world is BYTE-IDENTICAL to the canonical
+// `full_p3_set()` run, on the SAME world + seed + STEPS as check (a). The host `EngineSet::register`
+// id-sort (`sort_by_key(id)`) canonicalizes the firing order, so the two MUST agree; if that host sort
+// were ever dropped, the reversed firing order here would diverge and this assertion would fail LOUDLY.
+// =====================================================================================
+
+#[test]
+fn ac_p3_02_registration_order_does_not_change_the_committed_world() {
+    let prev = multi_civ_world(3, 3);
+
+    // Canonical registration order (`full_p3_set`: Star(1) … Knowledge(12) ascending).
+    let canonical = run_p3_with(&p3_set(), &prev, MULTI_CIV_SEED, STEPS);
+    // SCRAMBLED registration order (Knowledge(12) … Star(1), reversed) — relies on the host id-sort to
+    // canonicalize the firing order, so the committed result MUST be byte-identical (D-041 R2).
+    let scrambled = run_p3_with(
+        &p3_set_scrambled_registration_order(),
+        &prev,
+        MULTI_CIV_SEED,
+        STEPS,
+    );
+
+    // NON-VACUITY: the run genuinely evolves the multi-civ world (civs evolve / Phosphorus moves /
+    // knowledge grows), so the byte-identity below compares substantial resolved state, not a frozen
+    // seed (the same `run_is_non_trivial` teeth check (a) uses).
+    assert!(
+        run_is_non_trivial(&prev, &canonical),
+        "the multi-civ run must be non-trivial (civs evolve / Phosphorus moves / knowledge grows) so the \
+         registration-order byte-identity compares substantial resolved state, not a frozen seed"
+    );
+
+    // THE HEADLINE (D-041 R2): registering the twelve engines in a DIFFERENT order yields a
+    // BYTE-IDENTICAL committed world across the FULL state surface — proving NO registration /
+    // iteration-order dependence (the host id-sort is the canonicalizer; this would fail loudly if it
+    // were dropped).
+    assert_committed_worlds_byte_identical(
+        &canonical,
+        &scrambled,
+        "registration-order independence (D-041 R2)",
+    );
+}
+
 // =====================================================================================
 // Check (b) — the CIV-INDEX PERMUTATION ORACLE (content-equivariant regime, D-041(A)). Relabel the
 // civ indices (civ_state CONTENT + the matching home-cell resources) by σ before the run; run; map
@@ -289,28 +507,28 @@ fn ac_p3_02_resolution_is_invariant_to_civ_index_permutation() {
     // Canonical world.
     let canonical = multi_civ_world(3, 3);
 
-    // σ-permuted world: the SAME logical civs at relabelled indices, with the per-civ CONTENT and the
-    // home-cell Phosphorus resources permuted TOGETHER by σ (so the whole per-civ input travels). We
-    // rebuild from scratch and apply σ to both the civ_state content and the nutrient seeding.
-    let mut permuted = WorldState::with_dims(3, 3);
-    permuted.climate_mode = ages_world::ClimateMode::Temperate;
-    for c in 0..3 {
-        permuted.surface_temp[c] = 1.5;
-        permuted.radiation_dose[c] = 0.1;
-        permuted.seed_lineage_population(c, LIVE_SLOT, 100.0);
-        permuted.seed_lineage_population(c, SEED_SLOT, 1000.0);
-    }
-    // The canonical nutrient pattern is cell0=+surplus, cell1=+deficit-recipient, cell2=balancing. Apply
-    // σ to the CELLS too: the surplus that canonically sits on cell 0 now sits on cell σ(0)=1, etc. We
-    // express this by seeding from/to the σ-mapped cells (cell 2 is fixed by σ).
-    seed_nutrient(&mut permuted, sigma(0), 2, 60.0); // surplus exporter on the σ-mapped cell
-    seed_nutrient(&mut permuted, sigma(1), 2, 5.0); // deficit importer on the σ-mapped cell
+    // σ-permuted world: the SAME logical civs at relabelled indices, DERIVED from the SAME canonical
+    // builder via `permute_civ_world` (the per-civ CONTENT and the home-cell Phosphorus resources
+    // permuted TOGETHER by σ). Building from the single canonical source makes the two worlds provably
+    // σ-related BY CONSTRUCTION — they cannot silently drift if `multi_civ_world` changes (the check-(b)
+    // drift-risk cure; the assertions below are unchanged).
+    let permuted = permute_civ_world(sigma);
+
+    // The σ-relabel is provably correct by construction: civ content travels with σ and the conserved
+    // Phosphorus total is unchanged (a sum-neutral relabel of the same value multiset).
     for v in 0..3 {
-        // civ that is canonically at index v is at index σ(v) in the permuted world (same content).
-        if let Some(s) = permuted.civ_state.get_mut(sigma(v)) {
-            *s = rising_developed();
-        }
+        assert_eq!(
+            canonical.civ_state[v],
+            permuted.civ_state[sigma(v)],
+            "permute_civ_world relabels civ content by σ (canonical[{v}] == permuted[{}])",
+            sigma(v)
+        );
     }
+    assert_eq!(
+        nutrient_total(&canonical).to_bits(),
+        nutrient_total(&permuted).to_bits(),
+        "the σ-relabel is conserved-sum-neutral (same Phosphorus total as the canonical world)"
+    );
 
     // ONE committed step (the civ-layer-resolution oracle). The civ-index permutation equivariance is a
     // property of the CIV-LAYER resolution (a content-deterministic pure function of the stable civ
