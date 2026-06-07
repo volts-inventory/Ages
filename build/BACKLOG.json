@@ -2279,7 +2279,7 @@
     "cargo build -p ages-record --all-targets green"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "P4-ENGINE7-REINJECT",
@@ -2610,7 +2610,7 @@
     "with_dims positional-literal/genesis-default updated for the new CivState fields (§E); downstream (edge/record/cli) compile + full workspace test green"
    ],
    "retries_remaining": 3,
-   "status": "pending",
+   "status": "in_progress",
    "decisions": [
     "D-059",
     "D-062"
