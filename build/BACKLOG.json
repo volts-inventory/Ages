@@ -2222,7 +2222,7 @@
     "D-054 mechanics: remove the feed_schema_version append from constants canonical_bytes() (~line 326); BUMP CURRENT_SCHEMA_VERSION 4->5 (constants_schema_version); update the length-assert 278->276 and the decode_canonical/round-trip + schema_versions_are_distinct_axes tests per the D-054 ruling"
    ],
    "retries_remaining": 3,
-   "status": "in_progress",
+   "status": "done",
    "decisions": [
     "D-054"
    ]
@@ -2253,7 +2253,7 @@
     "cargo build -p ages-edge --all-targets green; existing epoch/abort-cause tag tests still pass (FROZEN tags untouched)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "P4-EMIT-WIRE",

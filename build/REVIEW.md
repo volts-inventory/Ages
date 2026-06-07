@@ -1299,3 +1299,12 @@ Two fresh critics (neither implemented). **Critic A (EX-REC/EX-RUST/EX-SEC — D
 - MINOR (downgraded MAJOR-2): producer/heterotroph biomass split derivable from per-slot trophic+biomass (faithful raw present); biomass≡population (honest, no separate kernel biomass stock) → FIX (cheap per-cell aggregate + doc note).
 - PASS: collapse (severity+survivor+final-pop+ranked-pressure vector), standing_relations, atmosphere/free-O2 (correct Redox arm), worldview/dogmatism, figures cast, §C no-invented-facts — all faithful/exemplary.
 RESOLUTION: fresh fixer dispatched (owns event.rs only; D-054 work untouched) for BLOCKER-1/2 + MAJOR-1(tool-count) + MAJOR-3 + MINOR. The 4 unmodeled scalars → D-059 deferral. Per the SPEED POLICY (round-1 BLOCKER → fresh re-review), a NEW domain critic round follows the fix.
+
+## M6 Wave 1 — P4-FEED-SCHEMA (round 2: CLEAN) — task CLOSED
+NOTE: the first round-2 critic agent STALLED at startup (output stuck at 118 bytes, no process, no completion signal after ~30 min) — re-dispatched a fresh round-2 critic (stall recovery, LEARNINGS §I). The replacement verified all round-1 fidelity fixes against the open-findings ledger:
+- BLOCKER-1 capability union: RESOLVED — ORs tech_capability bits ONLY over claimed cells (influence>0); unclaimed bit excluded (test control); fixed-width NF-3, read-only.
+- BLOCKER-2 claimed_cell_count: RESOLVED — same claimed-set as capability; bounded u32≤n_cells.
+- MAJOR-1 tool_count: RESOLVED — popcount of the merged union (counted once; test seeds 2 cells, asserts ==2, no double-count).
+- MAJOR-3 knowledge split: RESOLVED — distinct mythologized/corrupted/unease (3/1/2, old bug summed to 6); "transmitted" correctly NOT invented (ConfirmationState has only Proposed/Confirmed/Overturned; honest doc note).
+- MINOR trophic split: RESOLVED — producer(trophic 0)/heterotroph(≥1) biomass partition; biomass≡population doc note.
+Regression: name-only diff = event.rs + LEARNINGS only (D-054 constants/header UNTOUCHED); §C hygiene clean (no Stock/&mut/HashMap/clock); NF-3 bounded; NF-1 deterministic; feed_schema_version still 2; FROZEN variant set intact; the 4 D-059-deferred per-civ scalars correctly ABSENT (not faked). Gates: ages-world --lib 71 passed, clippy clean. **ROUND CLEAN → P4-FEED-SCHEMA DONE.** Compounded L68/L69. Next: P4-EDGE-PROJ (serde DTOs mirroring the grown RenderState).
