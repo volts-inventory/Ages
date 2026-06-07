@@ -2140,7 +2140,7 @@
     "the arm drives only public ages-world/ages-cli APIs; no engine internals"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "P4-TELLINGS-SCAFFOLD",
@@ -2174,7 +2174,7 @@
     "cargo deny check passes for the new crate (intra-workspace path-dep wildcard allowance)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "P4-FEED-SCHEMA",
