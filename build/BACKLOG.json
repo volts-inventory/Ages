@@ -2043,7 +2043,7 @@
         "F-M5-2"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "RESID-D048-GRID-ADJACENCY",
@@ -2071,7 +2071,7 @@
         "AC-P3-02"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "RESID-PLAN",
