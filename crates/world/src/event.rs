@@ -341,6 +341,12 @@ pub struct CivRender {
     /// of distinct capabilities / tools the civ holds, REQUIREMENTS L2674). A bounded `u32`
     /// (≤ `TECH_CAPABILITY_BASIS`) `count_ones()` aggregate over the capability-union bits.
     pub tool_count: u32,
+    /// The civ's **per-civ population** (M6/P4, CIV-RENDER-SCALARS — D-062). The sum of the committed
+    /// `lineage_population()` over the cells the civ CLAIMS (claimed = `influence[cell * n_civ + civ] > 0`,
+    /// the SAME claimed predicate `claimed_cell_count` uses). DERIVED here in `project_civ` — NO new
+    /// kernel field (per-civ population is not committed; it is a read-only aggregate of the conserved
+    /// per-`(cell, slot)` `Stock` balances, surfaced as one `f64` COPY per civ, never a `Stock`).
+    pub population: f64,
 }
 
 impl Default for CivRender {
@@ -354,6 +360,7 @@ impl Default for CivRender {
             capability: [0; crate::TECH_CAPABILITY_BASIS.div_ceil(64)],
             claimed_cell_count: 0,
             tool_count: 0,
+            population: 0.0,
         }
     }
 }
@@ -609,6 +616,12 @@ fn project_civ(world: &crate::WorldState, civ: usize, n_cells: usize, n_civ: usi
     // copy/OR over committed state (NF-3); claimed_cell_count is the count of those claimed cells.
     let mut capability = [0u64; crate::TECH_CAPABILITY_BASIS.div_ceil(64)];
     let mut claimed_cells = 0u32;
+    // Per-civ population (D-062): the sum of the committed `lineage_population()` over the cells this civ
+    // CLAIMS (same claimed predicate as `claimed_cell_count`). A read-only `f64` sum over the conserved
+    // per-`(cell, slot)` `Stock` balances (Σ over the cell's `K` lineage slots via `Stock::value`) — NO
+    // new kernel field, never a `Stock`. Mirrors the `claimed_cell_count` derivation pattern.
+    let mut population = 0.0f64;
+    let lineage = world.lineage_population();
     for cell in 0..n_cells {
         let cc_idx = cell * n_civ + civ;
         let claimed = world.influence.get(cc_idx).copied().unwrap_or(0) > 0;
@@ -617,6 +630,11 @@ fn project_civ(world: &crate::WorldState, civ: usize, n_cells: usize, n_civ: usi
             if let Some(set) = world.tech_capability.get(cc_idx) {
                 for (word, src) in capability.iter_mut().zip(set.bits.iter()) {
                     *word |= *src;
+                }
+            }
+            if let Some(arena) = lineage.get(cell) {
+                for s in 0..crate::K {
+                    population += arena.get(s).map_or(0.0, ages_conserve::Stock::value);
                 }
             }
         }
@@ -632,6 +650,7 @@ fn project_civ(world: &crate::WorldState, civ: usize, n_cells: usize, n_civ: usi
         capability,
         claimed_cell_count: claimed_cells,
         tool_count,
+        population,
     }
 }
 
@@ -901,6 +920,34 @@ mod tests {
         assert_eq!(rs.civs[1].capability[0], 0);
         assert_eq!(rs.civs[1].claimed_cell_count, 0);
         assert_eq!(rs.civs[1].tool_count, 0);
+    }
+
+    #[test]
+    fn from_committed_derives_per_civ_population_over_claimed_cells() {
+        // CIV-RENDER-SCALARS (D-062): per-civ population = Σ lineage_population() over the civ's CLAIMED
+        // cells (claimed = influence > 0) — DERIVED in `project_civ`, no new kernel field. A civ claiming
+        // two cells with known cohort populations sums them; a non-claiming civ gets 0; an UNCLAIMED cell's
+        // population does NOT leak into the sum.
+        let n_cells = 4usize;
+        let n_civ = 2usize;
+        let mut w = WorldState::with_dims(n_cells, n_civ);
+        let civ = 0usize;
+        let cc = |cell: usize| cell * n_civ + civ;
+        // Civ 0 claims cells 1 and 3 (influence > 0); cells 0 and 2 are unclaimed.
+        w.influence[cc(1)] = 3;
+        w.influence[cc(3)] = 1;
+        // Seed known cohort populations: cell 1 = 30 + 5 over two slots, cell 3 = 40 (one slot). The UNCLAIMED
+        // cell 0 carries a large population that must NOT enter the civ-0 sum.
+        w.seed_lineage_population(1, 0, 30.0);
+        w.seed_lineage_population(1, 1, 5.0);
+        w.seed_lineage_population(3, 0, 40.0);
+        w.seed_lineage_population(0, 0, 1000.0); // unclaimed → excluded
+
+        let rs = RenderState::from_committed(&w);
+        // Σ over claimed cells 1 and 3 = (30 + 5) + 40 = 75 (the unclaimed cell 0's 1000 is excluded).
+        assert_eq!(rs.civs[civ].population, 75.0);
+        // A non-claiming civ (civ 1 claims nothing) gets 0.
+        assert_eq!(rs.civs[1].population, 0.0);
     }
 
     #[test]
