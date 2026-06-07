@@ -1,8 +1,10 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
 - **ACTIVE MILESTONE: M6 = P4 (Tellings — the renderers / pure views over the record).** Standing D-025
-  run-to-completion in force. Phase ladder: P0(M1✓) → P1(M2✓) → P1.5(M3✓) → P2(M4✓) → P3(M5✓ + M5R✓) →
-  **P4(M6 ← HERE)** → P5(M7).
+  run-to-completion in force (scoped WITHIN a milestone — D-060). Phase ladder (D-061): P0(M1✓) → P1(M2✓) →
+  P1.5(M3✓) → P2(M4✓) → P3(M5✓ + M5R✓) → **P4(M6 ← HERE)** → P5(M7) → **TUI(M8)**. **D-060: PR+merge+PAUSE at
+  EACH remaining milestone boundary** (M6→PR/merge→pause→M7→PR/merge→pause→M8). M6 ships the live-view
+  RENDERER; the full interactive TUI (REQUIREMENTS-TUI.md) is the dedicated milestone M8 AFTER M7 (D-061).
 - **M5 (P3) CLOSED** — PR #8 (`8492265`, "M5 — Phase P3 deepened to full design fidelity"), independent
   milestone Auditor GO. **M5R residuals CLOSED** — PR #9 (`67262f3`, D-047/D-048#4/D-049 deepest-fidelity
   closes + GitHub Actions CI removed per D-053, focused re-audit GO). All four P3 engines (Belief id9 /
