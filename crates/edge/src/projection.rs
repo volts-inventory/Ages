@@ -12,14 +12,20 @@
 //!
 //! # Determinism of the byte stream (AC-P0-01 / AC-P0-07)
 //!
-//! Each DTO is a plain `#[derive(Serialize)]` STRUCT, so `serde_json` emits fields in *declaration
-//! order* — a stable, source-pinned key order. We deliberately use NO `serde_json::Map` / `HashMap`
-//! anywhere (those reorder keys by hash and would break byte-stability). Every value projected is an
-//! integer or a small enum tag string; there are no floats in the P0 event stream, so there is no
-//! float-formatting determinism concern at the event layer. The header DOES carry floats
-//! (`planet_radius`, `step_floor`); `serde_json` formats `f64` via `ryu` (shortest round-trip),
-//! which is a deterministic pure function of the bit pattern — identical across runs of the same
-//! build, exactly the per-build/platform determinism contract (NF-1).
+//! Each DTO is a plain `#[derive(Serialize)]` STRUCT (or a tag-string-projected enum), so
+//! `serde_json` emits fields in *declaration order* — a stable, source-pinned key order. We
+//! deliberately use NO `serde_json::Map` / `HashMap` / `BTreeMap` anywhere (those reorder keys by
+//! hash and would break byte-stability); every DTO below — `RenderStateLine` and the whole
+//! `RenderState` sub-tree it mirrors — is a flat declaration-ordered struct or a `Vec`/slice of one.
+//!
+//! The event stream now DOES carry `f64`: a `Keyframe`'s committed `RenderState` payload surfaces the
+//! per-cell map / biosphere / atmosphere quantities as `f64` copies (this is `feed_schema_version=2`,
+//! grown in P4-FEED-SCHEMA — the earlier "no floats in the P0 event stream" claim is no longer true).
+//! `serde_json` formats every `f64` via `ryu` (shortest round-trip), which is a deterministic PURE
+//! FUNCTION of the bit pattern — the SAME bits always print the SAME digits within a build, so
+//! serializing the same `RenderState` twice is byte-identical INCLUDING the float fields. This is
+//! exactly the per-build/platform determinism contract (NF-1); the header floats (`planet_radius`,
+//! `step_floor`) ride the same `ryu` path.
 //!
 //! # Feed schema versioning (NF-6)
 //!
@@ -29,7 +35,9 @@
 //! move — NF-6). The variant tag strings below are part of that frozen-per-version contract.
 
 use ages_world::{
-    AbortCause, BeatKind, CommittedEpochClass, Diagnostic, Event, Header, Keyframe, RenderState,
+    AbortCause, BeatKind, BeliefIntensity, CivBand, CivPhase, ClimateMode, CollapseSeverity,
+    CommittedEpochClass, Diagnostic, DynamoState, Event, FigureProminence, FigureRole, FigureSlot,
+    FinalPopulation, Header, Keyframe, PressureKind, RenderState, SurvivorFraction, TectonicMode,
 };
 
 /// The serializable projection of a run [`Header`] — the LEADING NDJSON line (ARCHITECTURE §3.9).
@@ -91,8 +99,14 @@ pub fn project_header(h: &Header) -> HeaderLine {
 ///
 /// An internally-tagged enum: `serde_json` emits a `"type"` discriminator field plus the variant's
 /// payload fields, in declaration order (byte-stable). The tag strings are part of the
-/// feed-schema-versioned contract. Floats are absent from every variant (P0 event payloads are
-/// integer / enum-tag only), so the event stream has no float-formatting determinism surface.
+/// feed-schema-versioned contract. The `Keyframe` variant carries `f64` (its committed
+/// [`RenderStateLine`] payload); every `f64` rides the deterministic `ryu` path, so byte-stability
+/// still holds (NF-1). The other variants are integer / enum-tag only.
+///
+/// `large_enum_variant`: the `Keyframe` variant is INTENTIONALLY large — it carries the complete
+/// [`RenderStateLine`] snapshot (the grown `feed_schema_version=2` payload). Boxing would change the
+/// shape and there is no benefit (keyframes are sparse — NF-4), so a scoped allow is correct.
+#[allow(clippy::large_enum_variant)]
 #[derive(serde::Serialize)]
 #[serde(tag = "type")]
 pub enum EventLine {
@@ -102,7 +116,8 @@ pub enum EventLine {
         macro_tick: u64,
         /// The committed epoch class (a stable tag string — see [`epoch_tag`]).
         epoch: &'static str,
-        /// PROVISIONAL committed render-state payload (empty in P0).
+        /// Committed render-state payload (`feed_schema_version=2` — the full [`RenderStateLine`]
+        /// mirror).
         render_state: RenderStateLine,
     },
     /// A typed beat carrying the core-emitted archetype label (printed verbatim by the renderer).
@@ -129,12 +144,246 @@ pub enum EventLine {
     },
 }
 
-/// The serializable projection of the committed render-state payload (empty in P0).
+/// The serializable projection of the committed render-state payload (`feed_schema_version=2`).
 ///
-/// A struct (not a unit) so the JSON shape is a stable object `{}` that can grow fields under a
-/// `feed_schema_version` bump without changing the surrounding line's shape.
+/// A flat, declaration-ordered DTO TREE mirroring `ages_world::RenderState` and every sub-struct +
+/// embedded kernel type. Each field is a plain `#[derive(Serialize)]` struct, a `Vec`/slice of one,
+/// an integer/`f64` scalar, or a small enum-tag `&'static str` — there is NO `serde_json::Map` /
+/// `HashMap` anywhere, so `serde_json` emits keys in declaration order (byte-stable, NF-6) and every
+/// `f64` rides the deterministic `ryu` path (NF-1). This is the SINGLE projection target — the live
+/// feed and the on-disk record serialize this same DTO (no dual-write).
 #[derive(serde::Serialize)]
-pub struct RenderStateLine {}
+pub struct RenderStateLine {
+    /// The once-per-keyframe global / aggregate facts. MIRRORS `RenderState::global`.
+    pub global: GlobalRenderLine,
+    /// The per-cell aggregate map fields (`SoA`, each `Vec` `len == n_cells`). MIRRORS
+    /// `RenderState::map`.
+    pub map: PerCellMapRenderLine,
+    /// The per-cell biosphere composition (one fixed-`K` slot projection per cell). MIRRORS
+    /// `RenderState::biosphere`.
+    pub biosphere: Vec<CellBiosphereRenderLine>,
+    /// The per-civilization group-level scalars (`Vec` bounded by `CIV_CEILING`). MIRRORS
+    /// `RenderState::civs`.
+    pub civs: Vec<CivRenderLine>,
+    /// The directional standing-relations matrix (`len == n_civ * n_civ`, `a * n_civ + b`). MIRRORS
+    /// `RenderState::standing_relations`.
+    pub standing_relations: Vec<u8>,
+    /// The bounded per-`(cell, civ)` knowledge-graph render summaries. MIRRORS `RenderState::knowledge`.
+    pub knowledge: Vec<KnowledgeSummaryRenderLine>,
+    /// The bounded notable-figures cast — ONLY the FILLED (`Live`/`Retired`) slots of the
+    /// `FixedCap<FigureSlot, FIGURE_CAP>`; `Empty` slots are omitted. MIRRORS `RenderState::figures`.
+    pub figures: Vec<FigureLine>,
+}
+
+/// The once-per-keyframe global / aggregate render facts. MIRRORS `ages_world` `GlobalRender`.
+#[derive(serde::Serialize)]
+pub struct GlobalRenderLine {
+    /// Committed dynamical-activity scalar in `[0, 1]`.
+    pub activity: f64,
+    /// Committed open-catastrophe flag.
+    pub catastrophe_open: bool,
+    /// Committed tectonic mode (stable tag string — see [`tectonic_mode_tag`]).
+    pub tectonic_mode: &'static str,
+    /// Committed climate mode (stable tag string — see [`climate_mode_tag`]).
+    pub climate_mode: &'static str,
+    /// Committed planetary dynamo state (stable tag string — see [`dynamo_state_tag`]).
+    pub dynamo_state: &'static str,
+    /// Committed civilization count.
+    pub n_civ: u32,
+    /// Committed cell count.
+    pub n_cells: u32,
+    /// The aggregate atmospheric composition.
+    pub atmosphere: AtmosphereRenderLine,
+    /// The planet-card framing placeholders (NOT-MODELED scalars).
+    pub planet_card: PlanetCardLine,
+}
+
+/// The aggregate atmospheric composition. MIRRORS `ages_world` `AtmosphereRender`.
+#[derive(serde::Serialize)]
+pub struct AtmosphereRenderLine {
+    /// Aggregate atmospheric volatile level.
+    pub atmospheric_volatile: f64,
+    /// The biogenic free-oxygen level.
+    pub free_oxygen: f64,
+    /// Aggregate atmospheric CO2 level.
+    pub atmospheric_co2: f64,
+    /// Mean committed surface pressure.
+    pub mean_pressure: f64,
+}
+
+/// The planet-card framing placeholders. MIRRORS `ages_world` `PlanetCardPlaceholders`.
+#[derive(serde::Serialize)]
+pub struct PlanetCardLine {
+    /// `true` ⇒ the planet-card scalars are modeled; genesis `false` ⇒ render "not modeled" (D-056).
+    pub modeled: bool,
+}
+
+/// The per-cell aggregate map fields (`SoA`, each `Vec` `len == n_cells`). MIRRORS `ages_world`
+/// `PerCellMapRender` — a verbatim mirror of every per-cell render axis (read-only `f64`/`u8` copies).
+#[derive(serde::Serialize)]
+pub struct PerCellMapRenderLine {
+    /// Per-cell surface temperature.
+    pub surface_temp: Vec<f64>,
+    /// Per-cell albedo.
+    pub albedo: Vec<f64>,
+    /// Per-cell atmospheric pressure.
+    pub pressure: Vec<f64>,
+    /// Per-cell sea level.
+    pub sea_level: Vec<f64>,
+    /// Per-cell continental area.
+    pub continental_area: Vec<f64>,
+    /// Per-cell two-component radiation dose.
+    pub radiation_dose: Vec<f64>,
+    /// Per-cell surface mineral / resource-reservoir stocks.
+    pub mineral_stocks: Vec<f64>,
+    /// Per-cell available nutrient / resource-reservoir balance.
+    pub nutrient: Vec<f64>,
+    /// Per-cell gross-primary-productivity driver.
+    pub gpp: Vec<f64>,
+    /// Per-cell standing population.
+    pub population: Vec<f64>,
+    /// Per-cell carrying-capacity proxy.
+    pub carrying_capacity: Vec<f64>,
+    /// Per-cell civilization influence peak.
+    pub influence_peak: Vec<u8>,
+    /// Per-cell mortality field.
+    pub mortality: Vec<f64>,
+}
+
+/// The per-cell biosphere composition. MIRRORS `ages_world` `CellBiosphereRender`.
+#[derive(serde::Serialize)]
+pub struct CellBiosphereRenderLine {
+    /// One projection per fixed-`K` lineage slot.
+    pub slots: Vec<LineageRenderLine>,
+    /// The focal lineage slot index for this cell.
+    pub focal_lineage: u32,
+    /// The cell's aggregate producer biomass.
+    pub producer_biomass: f64,
+    /// The cell's aggregate heterotroph biomass.
+    pub heterotroph_biomass: f64,
+}
+
+/// One lineage-slot's group-level render projection. MIRRORS `ages_world` `LineageRender`.
+#[derive(serde::Serialize)]
+pub struct LineageRenderLine {
+    /// The slot's trophic level.
+    pub trophic: u8,
+    /// The slot's standing population.
+    pub population: f64,
+    /// The slot's biomass proxy (≡ the population balance).
+    pub biomass: f64,
+    /// The aggregate trait distribution over the versioned trait basis (`N_BINS` wide).
+    pub traits: Vec<f64>,
+}
+
+/// The per-civilization group-level scalars. MIRRORS `ages_world` `CivRender`.
+#[derive(serde::Serialize)]
+pub struct CivRenderLine {
+    /// The civ's qualitative civilization-state descriptor.
+    pub state: CivStateLine,
+    /// The civ's collapse-scalar descriptor.
+    pub collapse: CollapseScalarLine,
+    /// The civ's worldview / dogmatism cultural state at its home cell.
+    pub belief: BeliefDescriptorLine,
+    /// The civ's committed dogmatism leaky-accumulator level at its home cell.
+    pub dogmatism_accumulator: u8,
+    /// The civ's realized capability set (a fixed-width `[u64; basis.div_ceil(64)]` bitset, projected
+    /// as a `Vec<u64>` — serde cannot derive `Serialize` for an arbitrary-length array).
+    pub capability: Vec<u64>,
+    /// The civ's claimed-cell count.
+    pub claimed_cell_count: u32,
+    /// The civ's tool count (popcount of the capability union).
+    pub tool_count: u32,
+}
+
+/// The qualitative civilization-state descriptor. MIRRORS `ages_world` `CivState`.
+#[derive(serde::Serialize)]
+pub struct CivStateLine {
+    /// Institutional-development band (stable tag string — see [`civ_band_tag`]).
+    pub institutions: &'static str,
+    /// Social-cohesion band (stable tag string).
+    pub cohesion: &'static str,
+    /// Complexity band (stable tag string).
+    pub complexity: &'static str,
+    /// Coarse influence level.
+    pub influence_level: u8,
+    /// Lifecycle phase (stable tag string — see [`civ_phase_tag`]).
+    pub phase: &'static str,
+}
+
+/// The per-civ collapse-scalar descriptor. MIRRORS `ages_world` `CollapseScalar`.
+#[derive(serde::Serialize)]
+pub struct CollapseScalarLine {
+    /// Collapse-severity band (stable tag string — see [`collapse_severity_tag`]).
+    pub severity: &'static str,
+    /// Survivor-fraction band (stable tag string — see [`survivor_fraction_tag`]).
+    pub survivor_fraction: &'static str,
+    /// Final-population band (stable tag string — see [`final_population_tag`]).
+    pub final_population: &'static str,
+    /// The ranked dominant-pressure vector (`pressures[0]` = the dominant pressure; stable tag
+    /// strings — see [`pressure_kind_tag`]).
+    pub pressures: Vec<&'static str>,
+}
+
+/// The belief worldview / dogmatism descriptor. MIRRORS `ages_world` `BeliefDescriptor`.
+#[derive(serde::Serialize)]
+pub struct BeliefDescriptorLine {
+    /// Coarse qualitative worldview-component levels over the versioned basis (fixed width).
+    pub worldview: Vec<u8>,
+    /// The civ's qualitative dogmatism band (stable tag string — see [`belief_intensity_tag`]).
+    pub dogmatism: &'static str,
+    /// The civ's qualitative cultural-distance band (stable tag string).
+    pub cultural_distance: &'static str,
+    /// The civ's religion id (`0` = none / secular).
+    pub religion: u16,
+}
+
+/// A bounded knowledge-graph render summary for one `(cell, civ)`. MIRRORS `ages_world`
+/// `KnowledgeSummaryRender`.
+#[derive(serde::Serialize)]
+pub struct KnowledgeSummaryRenderLine {
+    /// Count of confirmed live hypothesis nodes.
+    pub confirmed: u32,
+    /// Count of overturned live hypothesis nodes.
+    pub overturned: u32,
+    /// Count of proposed (un-confirmed) live hypothesis nodes.
+    pub proposed: u32,
+    /// The mythologized myth-distortion rank (`0..=3`).
+    pub mythologized: u32,
+    /// The corrupted rank (`0..=3`).
+    pub corrupted: u32,
+    /// The cross-age unease band (`0..=3`).
+    pub unease: u32,
+    /// A coarse entrenchment rank in `0..=3`.
+    pub entrenchment: u8,
+}
+
+/// A FILLED notable-figures cast slot. MIRRORS the occupied variants of `ages_world` `FigureSlot`
+/// (the `Empty` slots are omitted from the projected `Vec`). An internally-tagged enum: `serde_json`
+/// emits a `"kind"` discriminator field plus the variant payload (declaration order, byte-stable).
+#[derive(serde::Serialize)]
+#[serde(tag = "kind")]
+pub enum FigureLine {
+    /// A currently-live notable figure (MIRRORS `FigureSlot::Live(FigureState)`).
+    Live {
+        /// Owning civilization index.
+        civ: u16,
+        /// Content-key placeholder (the figure's identity in the record's content order).
+        content_key: u32,
+        /// The macro-tick the figure was promoted at.
+        promoted_at: u64,
+        /// The figure's qualitative cultural role (stable tag string — see [`figure_role_tag`]).
+        role: &'static str,
+        /// The figure's qualitative prominence band (stable tag string — see [`figure_prominence_tag`]).
+        prominence: &'static str,
+    },
+    /// A retired figure, referenced into the record by a small-integer record ref (MIRRORS
+    /// `FigureSlot::Retired(RecordRef)`).
+    Retired {
+        /// The small-integer record reference (never a pointer).
+        record_ref: u32,
+    },
+}
 
 /// Project a frozen [`Event`] onto its serializable [`EventLine`] DTO (the single projection).
 ///
@@ -164,10 +413,294 @@ pub fn project_event(e: &Event) -> EventLine {
     }
 }
 
-/// Project the committed render-state payload (empty in P0). Total / pure.
+/// Project the committed render-state payload onto the full [`RenderStateLine`] DTO tree (the SINGLE
+/// projection — the same fn feeds the live feed and the on-disk record). Total / pure / no-panic
+/// (NF-7): every step is a field copy, an enum→tag `match`, or a bounded iteration. The output is a
+/// flat declaration-ordered DTO tree (NO `serde_json::Map`/`HashMap`), so serialization is
+/// byte-stable (NF-6) and float-deterministic via `ryu` (NF-1).
+///
+/// `too_many_lines`: this is ONE flat DTO-tree construction (the single shared projection — splitting
+/// it across crate-private helpers would require NAMING the non-re-exported `ages_world` render
+/// sub-struct element types, which is impossible from the edge; the per-element closures keep the
+/// projection in one place and let the element types infer). A scoped allow is correct.
+#[allow(clippy::too_many_lines)]
 #[must_use]
-fn project_render_state(_rs: &RenderState) -> RenderStateLine {
-    RenderStateLine {}
+fn project_render_state(rs: &RenderState) -> RenderStateLine {
+    let global = GlobalRenderLine {
+        activity: rs.global.activity,
+        catastrophe_open: rs.global.catastrophe_open,
+        tectonic_mode: tectonic_mode_tag(rs.global.tectonic_mode),
+        climate_mode: climate_mode_tag(rs.global.climate_mode),
+        dynamo_state: dynamo_state_tag(rs.global.dynamo_state),
+        n_civ: rs.global.n_civ,
+        n_cells: rs.global.n_cells,
+        atmosphere: AtmosphereRenderLine {
+            atmospheric_volatile: rs.global.atmosphere.atmospheric_volatile,
+            free_oxygen: rs.global.atmosphere.free_oxygen,
+            atmospheric_co2: rs.global.atmosphere.atmospheric_co2,
+            mean_pressure: rs.global.atmosphere.mean_pressure,
+        },
+        planet_card: PlanetCardLine {
+            modeled: rs.global.planet_card.modeled,
+        },
+    };
+
+    let map = PerCellMapRenderLine {
+        surface_temp: rs.map.surface_temp.clone(),
+        albedo: rs.map.albedo.clone(),
+        pressure: rs.map.pressure.clone(),
+        sea_level: rs.map.sea_level.clone(),
+        continental_area: rs.map.continental_area.clone(),
+        radiation_dose: rs.map.radiation_dose.clone(),
+        mineral_stocks: rs.map.mineral_stocks.clone(),
+        nutrient: rs.map.nutrient.clone(),
+        gpp: rs.map.gpp.clone(),
+        population: rs.map.population.clone(),
+        carrying_capacity: rs.map.carrying_capacity.clone(),
+        influence_peak: rs.map.influence_peak.clone(),
+        mortality: rs.map.mortality.clone(),
+    };
+
+    // The per-cell / per-civ / per-(cell,civ) element types (`CellBiosphereRender` / `CivRender` /
+    // `KnowledgeSummaryRender`) are NOT re-exported from the `ages_world` crate root, so each is
+    // projected by a CLOSURE that drills down via field access on the inferred reference type (the
+    // element type flows from `rs.<field>.iter()` — no nameable foreign type needed).
+    let biosphere = rs
+        .biosphere
+        .iter()
+        .map(|b| {
+            let slots = b
+                .slots
+                .iter()
+                .map(|s| LineageRenderLine {
+                    trophic: s.trophic,
+                    population: s.population,
+                    biomass: s.biomass,
+                    traits: s.traits.to_vec(),
+                })
+                .collect();
+            CellBiosphereRenderLine {
+                slots,
+                focal_lineage: b.focal_lineage,
+                producer_biomass: b.producer_biomass,
+                heterotroph_biomass: b.heterotroph_biomass,
+            }
+        })
+        .collect();
+
+    let civs = rs
+        .civs
+        .iter()
+        .map(|c| CivRenderLine {
+            state: CivStateLine {
+                institutions: civ_band_tag(c.state.institutions),
+                cohesion: civ_band_tag(c.state.cohesion),
+                complexity: civ_band_tag(c.state.complexity),
+                influence_level: c.state.influence_level,
+                phase: civ_phase_tag(c.state.phase),
+            },
+            collapse: CollapseScalarLine {
+                severity: collapse_severity_tag(c.collapse.severity),
+                survivor_fraction: survivor_fraction_tag(c.collapse.survivor_fraction),
+                final_population: final_population_tag(c.collapse.final_population),
+                pressures: c
+                    .collapse
+                    .pressures
+                    .iter()
+                    .map(|p| pressure_kind_tag(*p))
+                    .collect(),
+            },
+            belief: BeliefDescriptorLine {
+                worldview: c.belief.worldview.to_vec(),
+                dogmatism: belief_intensity_tag(c.belief.dogmatism),
+                cultural_distance: belief_intensity_tag(c.belief.cultural_distance),
+                religion: c.belief.religion,
+            },
+            dogmatism_accumulator: c.dogmatism_accumulator,
+            capability: c.capability.to_vec(),
+            claimed_cell_count: c.claimed_cell_count,
+            tool_count: c.tool_count,
+        })
+        .collect();
+
+    let knowledge = rs
+        .knowledge
+        .iter()
+        .map(|k| KnowledgeSummaryRenderLine {
+            confirmed: k.confirmed,
+            overturned: k.overturned,
+            proposed: k.proposed,
+            mythologized: k.mythologized,
+            corrupted: k.corrupted,
+            unease: k.unease,
+            entrenchment: k.entrenchment,
+        })
+        .collect();
+
+    let figures = rs.figures.iter().filter_map(project_figure).collect();
+
+    RenderStateLine {
+        global,
+        map,
+        biosphere,
+        civs,
+        standing_relations: rs.standing_relations.clone(),
+        knowledge,
+        figures,
+    }
+}
+
+/// Project one figures-cast slot: a FILLED (`Live`/`Retired`) slot maps to a [`FigureLine`]; an
+/// `Empty` slot yields `None` (so only the occupied cast members reach the projected `Vec` —
+/// occupancy is the slot's own state, NF-3). Total / pure.
+fn project_figure(slot: &FigureSlot) -> Option<FigureLine> {
+    match slot {
+        FigureSlot::Empty => None,
+        FigureSlot::Live(f) => Some(FigureLine::Live {
+            civ: f.civ,
+            content_key: f.content_key,
+            promoted_at: f.promoted_at,
+            role: figure_role_tag(f.role),
+            prominence: figure_prominence_tag(f.prominence),
+        }),
+        FigureSlot::Retired(r) => Some(FigureLine::Retired { record_ref: r.0 }),
+    }
+}
+
+/// The stable feed tag string for a committed tectonic mode (part of the feed-versioned contract).
+#[must_use]
+fn tectonic_mode_tag(m: TectonicMode) -> &'static str {
+    match m {
+        TectonicMode::Mobile => "mobile",
+        TectonicMode::Stagnant => "stagnant",
+        TectonicMode::Episodic => "episodic",
+    }
+}
+
+/// The stable feed tag string for a committed climate mode (part of the feed-versioned contract).
+#[must_use]
+fn climate_mode_tag(m: ClimateMode) -> &'static str {
+    match m {
+        ClimateMode::Temperate => "temperate",
+        ClimateMode::Runaway => "runaway",
+        ClimateMode::Snowball => "snowball",
+        ClimateMode::TideLocked => "tide_locked",
+    }
+}
+
+/// The stable feed tag string for a committed dynamo state (part of the feed-versioned contract).
+#[must_use]
+fn dynamo_state_tag(d: DynamoState) -> &'static str {
+    match d {
+        DynamoState::Off => "off",
+        DynamoState::On => "on",
+    }
+}
+
+/// The stable feed tag string for a civilization band (part of the feed-versioned contract).
+#[must_use]
+fn civ_band_tag(b: CivBand) -> &'static str {
+    match b {
+        CivBand::None => "none",
+        CivBand::Nascent => "nascent",
+        CivBand::Developed => "developed",
+        CivBand::Advanced => "advanced",
+    }
+}
+
+/// The stable feed tag string for a civilization lifecycle phase (part of the feed-versioned contract).
+#[must_use]
+fn civ_phase_tag(p: CivPhase) -> &'static str {
+    match p {
+        CivPhase::Dormant => "dormant",
+        CivPhase::Rising => "rising",
+        CivPhase::Mature => "mature",
+        CivPhase::Collapsing => "collapsing",
+        CivPhase::Succeeded => "succeeded",
+    }
+}
+
+/// The stable feed tag string for a collapse-severity band (part of the feed-versioned contract).
+#[must_use]
+fn collapse_severity_tag(s: CollapseSeverity) -> &'static str {
+    match s {
+        CollapseSeverity::None => "none",
+        CollapseSeverity::Mild => "mild",
+        CollapseSeverity::Moderate => "moderate",
+        CollapseSeverity::Severe => "severe",
+    }
+}
+
+/// The stable feed tag string for a survivor-fraction band (part of the feed-versioned contract).
+#[must_use]
+fn survivor_fraction_tag(s: SurvivorFraction) -> &'static str {
+    match s {
+        SurvivorFraction::None => "none",
+        SurvivorFraction::Few => "few",
+        SurvivorFraction::Some => "some",
+        SurvivorFraction::Most => "most",
+    }
+}
+
+/// The stable feed tag string for a final-population band (part of the feed-versioned contract).
+#[must_use]
+fn final_population_tag(f: FinalPopulation) -> &'static str {
+    match f {
+        FinalPopulation::None => "none",
+        FinalPopulation::Negligible => "negligible",
+        FinalPopulation::Low => "low",
+        FinalPopulation::Moderate => "moderate",
+        FinalPopulation::High => "high",
+    }
+}
+
+/// The stable feed tag string for a collapse dominant-pressure kind (part of the feed-versioned
+/// contract).
+#[must_use]
+fn pressure_kind_tag(p: PressureKind) -> &'static str {
+    match p {
+        PressureKind::None => "none",
+        PressureKind::Environmental => "environmental",
+        PressureKind::ResourceDepletion => "resource_depletion",
+        PressureKind::SocialFracture => "social_fracture",
+        PressureKind::External => "external",
+        PressureKind::Disease => "disease",
+    }
+}
+
+/// The stable feed tag string for a belief intensity band (part of the feed-versioned contract).
+#[must_use]
+fn belief_intensity_tag(b: BeliefIntensity) -> &'static str {
+    match b {
+        BeliefIntensity::None => "none",
+        BeliefIntensity::Low => "low",
+        BeliefIntensity::Moderate => "moderate",
+        BeliefIntensity::High => "high",
+    }
+}
+
+/// The stable feed tag string for a figure cultural role (part of the feed-versioned contract).
+#[must_use]
+fn figure_role_tag(r: FigureRole) -> &'static str {
+    match r {
+        FigureRole::None => "none",
+        FigureRole::Founder => "founder",
+        FigureRole::Ruler => "ruler",
+        FigureRole::Sage => "sage",
+        FigureRole::Prophet => "prophet",
+        FigureRole::Rebel => "rebel",
+    }
+}
+
+/// The stable feed tag string for a figure prominence band (part of the feed-versioned contract).
+#[must_use]
+fn figure_prominence_tag(p: FigureProminence) -> &'static str {
+    match p {
+        FigureProminence::None => "none",
+        FigureProminence::Local => "local",
+        FigureProminence::Regional => "regional",
+        FigureProminence::Epochal => "epochal",
+    }
 }
 
 /// The stable feed tag string for a committed epoch class (part of the feed-versioned contract).
@@ -217,9 +750,10 @@ mod tests {
     }
 
     #[test]
-    fn keyframe_projection_carries_committed_epoch_and_empty_render_state() {
-        // The Keyframe variant (not exercised by the run-driver tests) projects its committed epoch
-        // class as a stable tag and an empty render-state object (re-render anchor — SPEC §3.4).
+    fn keyframe_projection_carries_committed_epoch_and_render_state_tree() {
+        // The Keyframe variant projects its committed epoch class as a stable tag plus the full
+        // RenderState DTO tree (the genesis/empty payload still has every sub-tree key present —
+        // a re-render anchor, SPEC §3.4). The `feed_schema_version=2` payload is NO LONGER empty.
         let kf = Event::Keyframe(Keyframe {
             macro_tick: 42,
             epoch: CommittedEpochClass::Civilizational,
@@ -229,11 +763,268 @@ mod tests {
         assert_eq!(j["type"], "Keyframe");
         assert_eq!(j["macro_tick"], 42);
         assert_eq!(j["epoch"], "civilizational");
-        assert!(j["render_state"].is_object(), "render_state is an object");
+        let rs = j["render_state"]
+            .as_object()
+            .expect("render_state is an object");
+        // The grown payload carries every top-level sub-tree key (no longer the empty `{}`).
+        for key in [
+            "global",
+            "map",
+            "biosphere",
+            "civs",
+            "standing_relations",
+            "knowledge",
+            "figures",
+        ] {
+            assert!(rs.contains_key(key), "render_state has `{key}`");
+        }
+        // Genesis: empty per-cell/per-civ vectors, an empty (all-Empty) figures cast → empty `Vec`.
+        assert_eq!(j["render_state"]["global"]["n_cells"], 0);
+        assert_eq!(j["render_state"]["global"]["n_civ"], 0);
         assert_eq!(
-            j["render_state"].as_object().expect("object").len(),
+            j["render_state"]["biosphere"]
+                .as_array()
+                .expect("array")
+                .len(),
+            0
+        );
+        assert_eq!(
+            j["render_state"]["figures"]
+                .as_array()
+                .expect("array")
+                .len(),
+            0
+        );
+    }
+
+    /// Build a small hand-seeded committed world that exercises every render sub-tree, then project
+    /// its `RenderState`. Returns the source world + the projected DTO so a test can assert on both.
+    fn seeded_render_state() -> RenderState {
+        let n_cells = 3usize;
+        let n_civ = 2usize;
+        let mut w = ages_world::WorldState::with_dims(n_cells, n_civ);
+        // Global / mode scalars + a known f64 we round-trip exactly via ryu below.
+        w.activity = 0.625;
+        w.catastrophe_open = true;
+        w.tectonic_mode = ages_world::TectonicMode::Mobile;
+        w.climate_mode = ages_world::ClimateMode::Snowball;
+        w.dynamo_state = ages_world::DynamoState::On;
+        // Per-cell map fields (the f64 stream the keyframe now carries).
+        w.surface_temp = vec![288.5, 290.0, 300.25];
+        w.albedo = vec![0.1, 0.2, 0.3];
+        w.pressure = vec![1.0, 1.5, 2.0];
+        w.gpp = vec![0.4, 0.5, 0.6];
+        w.mortality = vec![0.01, 0.02, 0.03];
+        // Per-civ qualitative state.
+        w.civ_state[0].phase = ages_world::CivPhase::Mature;
+        w.civ_state[0].institutions = ages_world::CivBand::Developed;
+        w.civ_state[1].phase = ages_world::CivPhase::Collapsing;
+        w.collapse[1].severity = ages_world::CollapseSeverity::Severe;
+        w.collapse[1].pressures[0] = ages_world::PressureKind::SocialFracture;
+        w.belief[0].dogmatism = ages_world::BeliefIntensity::High;
+        w.belief[0].religion = 7;
+        RenderState::from_committed(&w)
+    }
+
+    #[test]
+    fn populated_render_state_projects_every_field_with_correct_values() {
+        // A populated RenderState projects with EVERY sub-tree present with correct values (spot-check
+        // global / atmosphere / map / biosphere / civs / standing_relations / knowledge / figures).
+        let rs = seeded_render_state();
+        let j = to_value(&project_render_state(&rs));
+
+        // Global + the enum tags (the feed-versioned tag strings).
+        assert_eq!(j["global"]["activity"], 0.625);
+        assert_eq!(j["global"]["catastrophe_open"], serde_json::json!(true));
+        assert_eq!(j["global"]["tectonic_mode"], "mobile");
+        assert_eq!(j["global"]["climate_mode"], "snowball");
+        assert_eq!(j["global"]["dynamo_state"], "on");
+        assert_eq!(j["global"]["n_cells"], 3);
+        assert_eq!(j["global"]["n_civ"], 2);
+        assert!(!j["global"]["planet_card"]["modeled"]
+            .as_bool()
+            .expect("bool"));
+        // Atmosphere sub-tree present (four f64 axes).
+        let atmo = j["global"]["atmosphere"].as_object().expect("atmosphere");
+        for key in [
+            "atmospheric_volatile",
+            "free_oxygen",
+            "atmospheric_co2",
+            "mean_pressure",
+        ] {
+            assert!(atmo.contains_key(key), "atmosphere has `{key}`");
+        }
+
+        // Map SoA (the f64 stream): mirrors the committed per-cell fields.
+        assert_eq!(j["map"]["surface_temp"][0], 288.5);
+        assert_eq!(j["map"]["surface_temp"][2], 300.25);
+        assert_eq!(j["map"]["albedo"][1], 0.2);
+        // carrying_capacity surfaces the same committed gpp driver.
+        assert_eq!(j["map"]["carrying_capacity"], j["map"]["gpp"]);
+
+        // Biosphere: one fixed-K slot array per cell.
+        assert_eq!(j["biosphere"].as_array().expect("array").len(), 3);
+        assert!(
+            !j["biosphere"][0]["slots"]
+                .as_array()
+                .expect("array")
+                .is_empty(),
+            "fixed-K slots present"
+        );
+
+        // Civs + their enum tags.
+        assert_eq!(j["civs"].as_array().expect("array").len(), 2);
+        assert_eq!(j["civs"][0]["state"]["phase"], "mature");
+        assert_eq!(j["civs"][0]["state"]["institutions"], "developed");
+        assert_eq!(j["civs"][1]["state"]["phase"], "collapsing");
+        assert_eq!(j["civs"][1]["collapse"]["severity"], "severe");
+        assert_eq!(j["civs"][1]["collapse"]["pressures"][0], "social_fracture");
+        assert_eq!(j["civs"][0]["belief"]["dogmatism"], "high");
+        assert_eq!(j["civs"][0]["belief"]["religion"], 7);
+        // Capability bitset projected as a JSON array.
+        assert!(
+            j["civs"][0]["capability"].is_array(),
+            "capability is an array"
+        );
+
+        // standing_relations + knowledge are sized n_civ*n_civ / n_cells*n_civ.
+        assert_eq!(
+            j["standing_relations"].as_array().expect("array").len(),
+            2 * 2
+        );
+        assert_eq!(j["knowledge"].as_array().expect("array").len(), 3 * 2);
+        // figures: an all-Empty genesis cast projects to an EMPTY array (only filled slots emitted).
+        assert_eq!(j["figures"].as_array().expect("array").len(), 0);
+    }
+
+    #[test]
+    fn render_state_serialization_is_byte_stable_including_floats() {
+        // AC-P0-01 / NF-1: serializing the same RenderState twice is byte-IDENTICAL, INCLUDING the
+        // f64 map / atmosphere fields (the `ryu` shortest-round-trip is a pure fn of the bit pattern).
+        let rs = seeded_render_state();
+        let a = serde_json::to_vec(&project_render_state(&rs)).expect("a");
+        let b = serde_json::to_vec(&project_render_state(&rs)).expect("b");
+        assert_eq!(a, b, "byte-identical including f64 fields");
+    }
+
+    #[test]
+    fn known_f64_round_trips_to_the_expected_ryu_string() {
+        // NF-1: a known f64 surfaces as its `ryu` shortest-round-trip string in the JSON bytes —
+        // deterministic and identical across runs of the build. 300.25 is exactly representable.
+        let rs = seeded_render_state();
+        let bytes = serde_json::to_vec(&project_render_state(&rs)).expect("vec");
+        let json = String::from_utf8(bytes).expect("utf8");
+        assert!(
+            json.contains("288.5"),
+            "the known surface_temp f64 prints via ryu shortest round-trip"
+        );
+        assert!(json.contains("300.25"), "exact f64 prints exactly");
+        // Confirm the round-trip is the canonical ryu form for the value (no trailing zeros / sci).
+        assert_eq!(serde_json::to_string(&288.5_f64).expect("ryu"), "288.5");
+    }
+
+    #[test]
+    fn render_state_json_key_order_is_declaration_order() {
+        // NF-6: the JSON object key sequence is the DTO field declaration order (proving no
+        // serde_json::Map / HashMap reordering anywhere). Assert the top-level + global key order on
+        // a fixture by scanning the raw serialized string for first-occurrence positions.
+        let rs = seeded_render_state();
+        let json = serde_json::to_string(&project_render_state(&rs)).expect("json");
+        let order_holds = |keys: &[&str]| {
+            let mut last = 0usize;
+            for k in keys {
+                let needle = format!("\"{k}\"");
+                let at = json.find(&needle).expect("key present in json");
+                assert!(at >= last, "key `{k}` is in declaration order");
+                last = at;
+            }
+        };
+        // Top-level RenderStateLine declaration order.
+        order_holds(&[
+            "global",
+            "map",
+            "biosphere",
+            "civs",
+            "standing_relations",
+            "knowledge",
+            "figures",
+        ]);
+        // GlobalRenderLine declaration order (proves the nested struct is declaration-ordered too).
+        order_holds(&[
+            "activity",
+            "catastrophe_open",
+            "tectonic_mode",
+            "climate_mode",
+            "dynamo_state",
+            "n_civ",
+            "n_cells",
+            "atmosphere",
+            "planet_card",
+        ]);
+    }
+
+    #[test]
+    fn filled_figure_slots_project_with_stable_tags() {
+        // The figures projection emits ONLY the FILLED slots (Empty omitted) as a tagged Vec, with
+        // stable role / prominence tag strings (part of the feed-versioned contract).
+        let mut w = ages_world::WorldState::with_dims(2, 1);
+        // Seed one Live and one Retired figure into the cast (the rest stay Empty → omitted).
+        assert!(w.figures.set(
             0,
-            "P0 render-state is empty"
+            ages_world::FigureSlot::Live(ages_world::FigureState {
+                civ: 3,
+                content_key: 99,
+                promoted_at: 12,
+                role: ages_world::FigureRole::Prophet,
+                prominence: ages_world::FigureProminence::Epochal,
+            })
+        ));
+        assert!(w.figures.set(
+            1,
+            ages_world::FigureSlot::Retired(ages_world::RecordRef(77))
+        ));
+        let rs = RenderState::from_committed(&w);
+        let j = to_value(&project_render_state(&rs));
+        let figs = j["figures"].as_array().expect("array");
+        assert_eq!(figs.len(), 2, "only the two FILLED slots are projected");
+        assert_eq!(figs[0]["kind"], "Live");
+        assert_eq!(figs[0]["civ"], 3);
+        assert_eq!(figs[0]["content_key"], 99);
+        assert_eq!(figs[0]["promoted_at"], 12);
+        assert_eq!(figs[0]["role"], "prophet");
+        assert_eq!(figs[0]["prominence"], "epochal");
+        assert_eq!(figs[1]["kind"], "Retired");
+        assert_eq!(figs[1]["record_ref"], 77);
+    }
+
+    #[test]
+    fn every_render_enum_tag_is_stable() {
+        // Each render enum projects to its stable feed tag string (part of the feed-versioned
+        // contract). Spot-check one representative per helper (the full match arms are exercised by
+        // construction — an added/renamed variant would fail to compile the exhaustive match).
+        assert_eq!(tectonic_mode_tag(TectonicMode::Episodic), "episodic");
+        assert_eq!(climate_mode_tag(ClimateMode::TideLocked), "tide_locked");
+        assert_eq!(dynamo_state_tag(DynamoState::Off), "off");
+        assert_eq!(civ_band_tag(CivBand::Advanced), "advanced");
+        assert_eq!(civ_phase_tag(CivPhase::Succeeded), "succeeded");
+        assert_eq!(
+            collapse_severity_tag(CollapseSeverity::Moderate),
+            "moderate"
+        );
+        assert_eq!(survivor_fraction_tag(SurvivorFraction::Most), "most");
+        assert_eq!(
+            final_population_tag(FinalPopulation::Negligible),
+            "negligible"
+        );
+        assert_eq!(
+            pressure_kind_tag(PressureKind::ResourceDepletion),
+            "resource_depletion"
+        );
+        assert_eq!(belief_intensity_tag(BeliefIntensity::Moderate), "moderate");
+        assert_eq!(figure_role_tag(FigureRole::Founder), "founder");
+        assert_eq!(
+            figure_prominence_tag(FigureProminence::Regional),
+            "regional"
         );
     }
 
