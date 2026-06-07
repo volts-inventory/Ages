@@ -310,26 +310,102 @@ mod tests {
 
     #[test]
     fn feed_schema_bump_perturbs_render_but_not_reproduce() {
-        // SPLIT GATE proof, leg 2: a feed-schema bump perturbs render_key (axis 4) but NOT
-        // reproduce_key (NF-6). NOTE: bumping feed_schema_version DOES change the constants
-        // fingerprint (it is serialized in the table), so to isolate the gate we set the header's
-        // feed axis directly — this is precisely the layout-only feed bump the gate must tolerate.
-        let mut h = base_header();
-        let base_repro = h.reproduce_key();
-        let base_render = h.render_key();
+        // SPLIT GATE proof, leg 2 + AC-D054-01 (DECISIONS D-054): a feed-schema bump perturbs
+        // render_key (axis 4) but NOT reproduce_key (NF-6). Post-D-054 this is proven through the REAL
+        // constructor `Header::new` from two constants tables differing ONLY in feed_schema_version
+        // (1 vs 2) — a configuration the production path CAN now reach (before D-054 the feed version
+        // was folded into the content fingerprint, so this test had to mutate the header field
+        // directly; D-054 removed feed_schema_version from `canonical_bytes`, so the two tables now
+        // share the SAME constants_content_fp and the split is genuine end-to-end).
+        let mut table_v1 = ConstantsTable::provisional();
+        table_v1.feed_schema_version = 1;
+        let mut table_v2 = ConstantsTable::provisional();
+        table_v2.feed_schema_version = 2;
 
-        h.feed_schema_version = h.feed_schema_version.wrapping_add(1);
+        let h1 = Header::new(7, table_v1, 1.0);
+        let h2 = Header::new(7, table_v2, 1.0);
 
+        // render_key DIFFERS (the feed axis moved)...
         assert_ne!(
-            base_render,
-            h.render_key(),
+            h1.render_key(),
+            h2.render_key(),
             "a feed-schema bump MUST perturb render_key"
         );
+        assert_eq!((h1.render_key(), h2.render_key()), (1, 2));
+        // ...reproduce_key IDENTICAL...
         assert_eq!(
-            base_repro,
-            h.reproduce_key(),
-            "a feed-schema bump MUST NOT perturb reproduce_key (NF-6)"
+            h1.reproduce_key(),
+            h2.reproduce_key(),
+            "a feed-schema bump MUST NOT perturb reproduce_key (NF-6 / D-054)"
         );
+        // ...and specifically the constants-content fingerprint is IDENTICAL (D-054: feed is no
+        // longer folded into the content fingerprint).
+        assert_eq!(
+            h1.constants_content_fp, h2.constants_content_fp,
+            "D-054: feed_schema_version MUST NOT move constants_content_fp"
+        );
+    }
+
+    #[test]
+    fn provisional_render_key_is_feed_v2_at_m6_p4() {
+        // NF-6 (P4-FEED-SCHEMA): the feed_schema_version is now 2 (the RenderState payload layout
+        // grew), so a header built from the provisional table render-gates on feed v2.
+        let h = base_header();
+        assert_eq!(h.render_key(), 2);
+        assert_eq!(h.feed_schema_version, 2);
+    }
+
+    #[test]
+    fn ac_d054_02_feed_v1_record_reproduces_against_feed_v2_build() {
+        // AC-D054-02 (DECISIONS D-054): a record written at feed v1 reproduces against an otherwise-
+        // identical build at feed v2 — the reproduce gate ADMITS. Reproduce is admissible iff the
+        // reproduce_key matches; because D-054 excludes feed_schema_version from the content
+        // fingerprint, the v1 and v2 headers share an IDENTICAL reproduce_key, so the gate admits.
+        let mut table_v1 = ConstantsTable::provisional();
+        table_v1.feed_schema_version = 1;
+        let mut table_v2 = ConstantsTable::provisional();
+        table_v2.feed_schema_version = 2;
+
+        let stored = Header::new(0xABCD, table_v1, 1.0); // the record written at feed v1
+        let build = Header::new(0xABCD, table_v2, 1.0); // the otherwise-identical build at feed v2
+
+        // The reproduce gate admits iff the keys match (it deliberately excludes the feed axis).
+        assert_eq!(
+            stored.reproduce_key(),
+            build.reproduce_key(),
+            "AC-D054-02: a feed-v1 record MUST reproduce against a feed-v2 build (reproduce admits)"
+        );
+    }
+
+    #[test]
+    fn ac_d054_03_new_feed_record_render_gates_on_render_key_only() {
+        // AC-D054-03 (DECISIONS D-054): a new-feed record render-gates on render_key /
+        // feed_schema_version ONLY — independent of the draw / constants / build axes. Perturbing
+        // each reproduce axis (draw-schema, constants-content, build) leaves render_key UNCHANGED, and
+        // a feed bump moves render_key without touching the reproduce axes.
+        let base = base_header();
+        let base_render = base.render_key();
+
+        // (i) A draw-schema bump (reproduce axis 1) does NOT move render_key.
+        let mut draw = base.clone();
+        draw.draw_schema_version = draw.draw_schema_version.wrapping_add(1);
+        assert_eq!(base_render, draw.render_key());
+
+        // (ii) A constants-content change (reproduce axis 2) does NOT move render_key.
+        let mut content = base.clone();
+        content.constants_content_fp ^= 0xFFFF;
+        assert_eq!(base_render, content.render_key());
+
+        // (iii) A build-platform change (reproduce axis 3) does NOT move render_key.
+        let mut build = base.clone();
+        build.build_platform_fp ^= 0xFFFF;
+        assert_eq!(base_render, build.render_key());
+
+        // (iv) A feed bump moves render_key (the SOLE render axis) without touching reproduce.
+        let mut feed = base.clone();
+        feed.feed_schema_version = feed.feed_schema_version.wrapping_add(1);
+        assert_ne!(base_render, feed.render_key());
+        assert_eq!(base.reproduce_key(), feed.reproduce_key());
     }
 
     #[test]
