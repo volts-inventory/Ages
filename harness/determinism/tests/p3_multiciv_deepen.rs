@@ -429,8 +429,11 @@ fn ac_p3_02_collapse_scalars_travel_with_the_civ_index_permutation() {
     // resolve over physically-distinct cells and are NOT civ-index-equivariant BY DESIGN (the D-041 R2 /
     // L64 cell-order carve, identical to `collapse.final_population` / `survivor_fraction` above). We assert
     // σ-equivariance on the content-deterministic facets and document the carve rather than dodge it; the
-    // full descriptor's same-seed BYTE-identity (the distinct NF-1 invariant) is proven separately by
-    // `ac_p3_02_deepened_multi_civ_surface_is_byte_identical_on_repeat`.
+    // full-`CivState` same-seed BYTE-identity (the distinct NF-1 invariant) is proven separately by the
+    // sibling `harness/determinism/tests/p3_multi_civ.rs`'s
+    // `ac_p3_02_multi_civ_result_is_byte_identical_on_repeat`, which asserts `a.civ_state == b.civ_state`
+    // over the full descriptor (this file's `ac_p3_02_deepened_multi_civ_surface_is_byte_identical_on_repeat`
+    // covers only the deepened SoA surface — `DeepenSurface` does NOT include `civ_state`).
     for i in 0..3 {
         let (ca, cb) = (a.civ_state[i], b.civ_state[sigma(i)]);
         assert_eq!(

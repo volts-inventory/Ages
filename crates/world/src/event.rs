@@ -346,6 +346,11 @@ pub struct CivRender {
     /// the SAME claimed predicate `claimed_cell_count` uses). DERIVED here in `project_civ` — NO new
     /// kernel field (per-civ population is not committed; it is a read-only aggregate of the conserved
     /// per-`(cell, slot)` `Stock` balances, surfaced as one `f64` COPY per civ, never a `Stock`).
+    ///
+    /// CAVEAT (PROVISIONAL, flagged for the auditor): this sums the WHOLE-cell biosphere population over
+    /// the claimed cells (territory-population ≈ biosphere population) — an OVER-attribution of non-civ
+    /// biomass to the civ, since the kernel commits NO per-civ cohort (D-059). It is the best derivable
+    /// proxy and acceptable per D-062.
     pub population: f64,
 }
 
