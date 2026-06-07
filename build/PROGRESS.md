@@ -213,3 +213,38 @@ fold in the two deferred full-chain tasks (CLI-ENGINE-SET-ADVANCE D-036, ENGINE7
 F-M4-1), then build the three tellings + the split-gate re-render/reproduce verification harness (AC-P4-01..04).
 Dispatched a fresh Planner to decompose M6 into a dependency-ordered task graph. NEXT: integrate the plan into
 BACKLOG.json and run Wave 0 (render-feed-schema foundation).
+
+## M6 Wave 0-2 + Wave 3 head — build narrative (2026-06-07)
+Planner decomposed M6 into a 15-task / 5-wave graph (build/M6-PLAN.md); a decision panel ruled D-054 (the
+feed-schema fingerprint defect) + D-055..D-058. Then the BUILD LOOP:
+- **Wave 0** P4-RENDER-GATE-PROTO (isolation-first split-gate risk-retirement harness `harness/render`; critic
+  CLEAN) + P4-TELLINGS-SCAFFOLD (`crates/tellings` pure-view crate, 7 doc-only module stubs verified to match
+  the Wave-3 ownership map exactly).
+- **Wave 1** (serial cross-cutting) P4-FEED-SCHEMA grew the EMPTY `RenderState{reserved:()}` into the full
+  render-feed payload (`RenderState::from_committed`, a read-only mirror of committed WorldState — no new
+  kernel facts) + landed D-054 (feed_schema_version excluded from constants_content_fp; v4→v5; feed v1→2).
+  Two critics: Critic A (D-054+types) CLEAN; Critic B (domain fidelity) found BLOCKER-1/2+MAJOR — a fixer
+  added tech-capability state, claimed-cell count, tool count, separated knowledge counts, trophic split.
+  D-059 deferred the 4 genuinely-unmodeled per-civ scalars. Then P4-EDGE-PROJ (serde DTOs) + P4-EMIT-WIRE
+  (carry payload, NF-4 sparsity unchanged).
+- **Wave 1.5** CIV-RENDER-SCALARS (D-062 — user-prompted "fix before moving on"): a decision panel ruled the
+  4 per-civ scalars (population/surplus/life-exp/founding) ARE cheap+in-scope ⇒ pulled INTO M6 (one additive
+  v2 pass, before the tellings consume the feed) while the 4 planet-card scalars stay deferred (P1 reach-back).
+  Two-round critic loop: round 1 found a real fidelity defect (life-expectancy inverted an absolute death
+  MAGNITUDE not a per-capita rate) + a backwards founding-succession comment; the fix made it per-capita
+  (round-2 critic CLEAN) + corrected the comment (D-063). The σ-multi-civ-permutation oracle carve for the
+  new cell-keyed bands was independently VALIDATED legit (same class as the collapse-scalar carve).
+- **Wave 2** P4-ENGINE7-REINJECT (F-M4-1 — the live engine-7 adapter re-injects committed published derived
+  channels so the LIVE chain composes depth>0 science; EX-EPI critic CLEAN — anti-omniscience firewall intact,
+  genuine DependsOn composition, deterministic). P4-ENGINE-SET-ADVANCE (D-036, the milestone HINGE) advanced
+  `ages run` to the full 12-engine chain + wired live RenderState::from_committed; runtime smoke run→RunEnd
+  (conservation closes live) + reproduce BYTE-MATCH on multiple seeds; depth>0 reaches production (40-step
+  seeded, minus-Science discriminator); critic CLEAN. No golden literal to re-bless (relative self-consistency).
+- **Wave 3 head** P4-LABELS (the canonical frozen archetype-label table + verbatim-unknown fallback AC-P4-04;
+  critic CLEAN, table fidelity id-by-id verified) surfaced D-065 (a REAL co-occurring 0x7E00 beat-label
+  collision — interior tectonic vs technology capability-rung — opened LABEL-NAMESPACE-COLLISION-FIX in M6).
+  D-064 ruled the reader uses serde_json + tellings-local Deserialize view structs (rejecting a kernel-importing
+  edge dependency and a fragile hand-rolled parser). P4-FEED-READ in progress.
+M6 9/16 done. Next: FEED-READ critic → collision-fix → the 3 parallel tellings → Wave 4 → milestone gates +
+audit → PR+merge+pause (D-060). All deferred items tracked in M7/M8 (audited; none M6-scope except the
+in-milestone collision fix).
