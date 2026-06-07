@@ -921,6 +921,77 @@ mod tests {
     }
 
     #[test]
+    fn frame_numbers_increment_across_subframes() {
+        // The global display-frame counter `frame_no += 1` (:177) must INCREMENT — a `+=`→`*=` mutant
+        // freezes it at 0 (0 *= 1 == 0) so every frame banner reads "frame 1" (the first +1) and never
+        // advances. With pacing 3 over 2 keyframes there are 6 frames; assert distinct frame numbers.
+        let events = sample_stream();
+        let out = render_live(
+            &events,
+            LivePacing {
+                frames_per_keyframe: 3,
+            },
+        );
+        assert!(out.contains("frame 1 "), "{out}");
+        assert!(out.contains("frame 2 "), "{out}");
+        assert!(out.contains("frame 3 "), "{out}");
+        // The 2nd keyframe's frames continue the global counter (4,5,6) — a frozen counter never reaches 6.
+        assert!(
+            out.contains("frame 6 "),
+            "the global frame counter must advance: {out}"
+        );
+    }
+
+    #[test]
+    fn seek_keyframe_index_reflects_the_seek_position() {
+        // frame_at_keyframe sets `keyframe_index: idx + 1` (:238). Seeking to k=1 (the 2nd keyframe)
+        // must render "keyframe 2". A `+`→`-` mutant gives idx-1 == 0 ("keyframe 0"); a `+`→`*` mutant
+        // gives idx*1 == 1 ("keyframe 1"). Pin the EXACT index so both arithmetic flips die.
+        let events = sample_stream();
+        let frame = frame_at_keyframe(&events, 1).expect("a second keyframe exists");
+        assert!(
+            frame.contains("keyframe 2"),
+            "k=1 must render keyframe 2: {frame}"
+        );
+        assert!(!frame.contains("keyframe 0"), "the + -> - mutant: {frame}");
+        // k=0 (the first keyframe) renders "keyframe 1" — distinguishes the * mutant (idx*1==0 → "0").
+        let frame0 = frame_at_keyframe(&events, 0).expect("a first keyframe exists");
+        assert!(
+            frame0.contains("keyframe 1"),
+            "k=0 must render keyframe 1: {frame0}"
+        );
+    }
+
+    #[test]
+    fn from_record_keyframe_counter_advances_and_indexes() {
+        // render_live_from_record's `keyframes_seen += 1` (:374) feeds BOTH the per-frame keyframe index
+        // AND the terminal `keyframes_seen == 0` placeholder check. A `+=`→`*=` mutant freezes it at 0,
+        // so a keyframe-carrying record would WRONGLY print the "awaiting first keyframe" placeholder.
+        let rec = populated_record();
+        let out = render_live_from_record(&rec, LivePacing::default());
+        assert!(
+            out.contains("keyframe 1"),
+            "the keyframe index must be 1: {out}"
+        );
+        assert!(
+            !out.contains("awaiting first keyframe"),
+            "a populated record must NOT print the no-keyframe placeholder: {out}"
+        );
+        // The display-frame counter (:385) must also advance across sub-frames (pacing 2 → frame 1, 2).
+        let paced = render_live_from_record(
+            &rec,
+            LivePacing {
+                frames_per_keyframe: 2,
+            },
+        );
+        assert!(paced.contains("frame 1 "), "{paced}");
+        assert!(
+            paced.contains("frame 2 "),
+            "the from-record frame counter must advance: {paced}"
+        );
+    }
+
+    #[test]
     fn from_record_empty_and_keyframeless_render_gracefully() {
         // NF-7 totality: a record with no keyframe still renders the placeholder banner, no panic.
         let header = format!(

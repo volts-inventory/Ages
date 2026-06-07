@@ -597,6 +597,52 @@ mod tests {
         assert_eq!(prose, render_prose(&rec));
     }
 
+    // ----- The species movement guards on a NON-EMPTY biosphere ----------------------------------
+
+    #[test]
+    fn species_movement_distinguishes_populated_from_sterile() {
+        // The match guard `Some(rs) if !rs.biosphere.is_empty()` (:189) selects the populated census
+        // branch ONLY when a biosphere is committed. A POPULATED keyframe must render the biomass
+        // census; a STERILE one (keyframe present, empty biosphere) must render the "no biosphere"
+        // sentence. The guard→true / guard→false / delete-! mutants all swap these two branches.
+
+        // Populated: one cell, producer biomass 10, heterotroph 4 → the census line appears.
+        let populated = RecordView {
+            header: header(7),
+            events: vec![keyframe(
+                "civilizational",
+                render_state(vec![surviving_civ()], true),
+            )],
+        };
+        let p = render_prose(&populated);
+        assert!(
+            p.contains("the producers held biomass 10 and the heterotrophs 4"),
+            "a populated biosphere renders the census: {p}"
+        );
+        assert!(
+            !p.contains("No biosphere census is recorded"),
+            "a populated biosphere must NOT hit the sterile branch: {p}"
+        );
+
+        // Sterile: a keyframe IS present but its biosphere is empty → the honest "no census" sentence.
+        let sterile = RecordView {
+            header: header(7),
+            events: vec![keyframe(
+                "civilizational",
+                render_state(vec![surviving_civ()], false),
+            )],
+        };
+        let s = render_prose(&sterile);
+        assert!(
+            s.contains("No biosphere census is recorded"),
+            "a sterile (empty-biosphere) keyframe renders the no-census sentence: {s}"
+        );
+        assert!(
+            !s.contains("held biomass"),
+            "a sterile keyframe must NOT render a census: {s}"
+        );
+    }
+
     // ----- A real generated record renders + is deterministic ------------------------------------
 
     #[test]

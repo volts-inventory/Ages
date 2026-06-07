@@ -268,9 +268,16 @@ mod tests {
     /// Recognized base-band members render their per-offset strings (climate / LIP / tectonic).
     #[test]
     fn recognized_bands_render_per_offset_strings() {
-        // Climate band 0x7C00..0x7C04.
+        // Climate band 0x7C00..0x7C04 — assert EVERY discriminant so deleting any single match arm
+        // in `climate_band_text` (which would fall through to the defensive "(variant N)" string) is
+        // caught: 0x7C01 (runaway, arm 1) and 0x7C03 (tide-locked, arm 3) were previously unasserted.
         assert_eq!(archetype_label_text(0x7C00), "climate: tip to temperate");
+        assert_eq!(
+            archetype_label_text(0x7C01),
+            "climate: tip to runaway greenhouse"
+        );
         assert_eq!(archetype_label_text(0x7C02), "climate: tip to snowball");
+        assert_eq!(archetype_label_text(0x7C03), "climate: tip to tide-locked");
         // LIP band 0x7D00..0x7D10 — a mid-band variant surfaces its offset.
         let lip = archetype_label_text(0x7D05);
         assert!(

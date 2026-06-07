@@ -445,10 +445,18 @@ mod tests {
 
     #[test]
     fn severity_rank_is_the_fixed_band_order() {
-        // Pin the documented band order directly (the load-bearing ranking logic).
+        // Pin the documented band order directly (the load-bearing ranking logic). EXACT values pin
+        // each arm — deleting the "minor" arm (:54) would fall it through to u8::MAX, which an ordering-
+        // only assertion (minor < MAX) would NOT catch, so assert the exact rank.
+        assert_eq!(severity_rank("extinction"), 0);
+        assert_eq!(severity_rank("severe"), 1);
+        assert_eq!(severity_rank("major"), 2);
+        assert_eq!(severity_rank("minor"), 3); // arm "minor" — exact, kills the delete-arm mutant
         assert!(severity_rank("extinction") < severity_rank("severe"));
         assert!(severity_rank("severe") < severity_rank("major"));
         assert!(severity_rank("major") < severity_rank("minor"));
+        // "minor" must outrank (be graver than) an unrecognized tag — proves it is NOT u8::MAX.
+        assert!(severity_rank("minor") < severity_rank("???"));
         // An unrecognized tag ranks LAST but is still a value (never panics).
         assert_eq!(severity_rank("???"), u8::MAX);
         // "none" never collapses → never enters the reel.
@@ -493,10 +501,59 @@ mod tests {
             reel.contains("0xABCD"),
             "unrecognized beat prints verbatim: {reel}"
         );
+        // The section HEADER is printed exactly once before the beat lines. The `if !emitted` guard
+        // (:155) prints it on the FIRST beat; deleting the `!` (so `if emitted`) never sets emitted=true
+        // and the header NEVER prints. Assert the header is present.
+        assert!(
+            reel.contains("Beats (in sim-time order):"),
+            "the beats header must be printed (kills the delete-! guard): {reel}"
+        );
         // Each beat is timestamped by its event ordinal.
         assert!(
             reel.contains("[event 0]") && reel.contains("[event 1]"),
             "{reel}"
+        );
+    }
+
+    /// The `any |= section(..)` accumulator (:82/83/84) ORs whether ANY section emitted. Flipping a
+    /// `|=` to `&=` ANDs instead, so a record that triggers ONLY ONE section would have `any` reset to
+    /// false and WRONGLY print the "no significant moments" fallback. Drive EACH section in isolation
+    /// and assert the fallback is ABSENT — this makes the OR-vs-AND decision load-bearing per line.
+    #[test]
+    fn single_section_records_do_not_print_the_no_moments_fallback() {
+        // Collapse-only (section :82): a keyframe with one collapsed civ, no beats, no figures.
+        let collapse_only = record_with(vec![keyframe(
+            50,
+            render_state(vec![civ("severe", vec!["famine"], 10)], vec![]),
+        )]);
+        let r1 = render_highlights(&collapse_only);
+        assert!(r1.contains("civ 0 collapse"), "{r1}");
+        assert!(
+            !r1.contains("(no significant moments recorded)"),
+            "collapse-only must set `any` (kills the :82 |= -> &= mutant): {r1}"
+        );
+
+        // Beats-only (section :83): no keyframe, just a beat. collapse=false, beats=true, figures=false.
+        let beats_only = record_with(vec![EventView::Beat {
+            archetype_label: 0x5101,
+        }]);
+        let r2 = render_highlights(&beats_only);
+        assert!(r2.contains("civilization: collapse"), "{r2}");
+        assert!(
+            !r2.contains("(no significant moments recorded)"),
+            "beats-only must set `any` (kills the :83 |= -> &= mutant): {r2}"
+        );
+
+        // Figures-only (section :84): a keyframe with no collapses and no beats, just one figure.
+        let figures_only = record_with(vec![keyframe(
+            50,
+            render_state(vec![], vec![FigureView::Retired { record_ref: 5 }]),
+        )]);
+        let r3 = render_highlights(&figures_only);
+        assert!(r3.contains("retired figure (record ref 5)"), "{r3}");
+        assert!(
+            !r3.contains("(no significant moments recorded)"),
+            "figures-only must set `any` (kills the :84 |= -> &= mutant): {r3}"
         );
     }
 
