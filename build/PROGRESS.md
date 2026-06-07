@@ -193,3 +193,23 @@ P3-CIV (id10, influence/trade/war/collapse/succession/figures + AC-P3-02; 2 MAJO
 content-deterministic, co-located trade carve-out documented+tested, honest finding = co-located per-cell IS
 permutation-invariant). All critic rounds CLEAN. lib.rs exports wired (deferred seam removed). M5 7/11.
 NEXT: Wave 3 (P3-ANTICHAIN-ORACLE + determinism/conservation harness arms), then Wave 4 (P3-INTEGRATION).
+
+## M5 + M5R — P3 CLOSED (PR #8 + PR #9)
+M5 (P3) closed via PR #8 (`8492265`) — all 11 M5 tasks done through the fresh-eyes loop; four P3 engines
+(Belief id9 / Civilizations id10 / Technology id11 / Knowledge id12) deepened to full design fidelity;
+independent milestone Auditor GO; AC-P3-01..05 met. M5R residual-fidelity track closed via PR #9 (`67262f3`):
+D-047 (Technology capability/bound-arm keyed on CHANNEL content, not authored form table), D-048#4 (influence
+flux over the REAL 2-D grid neighbors), D-049 (drop Life's redundant inert self-damp) — focused re-audit GO;
+GitHub Actions CI removed (D-053, user does not pay for Actions; local cargo gates + critic/audit loop remain
+the verification mechanism). Decisions thru D-053, Learnings thru L66.
+
+## M6 — P4 (Tellings): OPEN (resume 2026-06-07)
+Resumed in a fresh session. Reconciled stale records against the CODE (on-disk STATUS/PROGRESS lagged at M5
+Wave 2b): trusted git/code per the resume protocol. Re-verified clean baseline at `67262f3` — build ✓, full
+`cargo test --workspace` ✓ (exit 0), fmt ✓, clippy ✓. Established the key P4 reality: the render feed is EMPTY
+(`RenderState { reserved: () }`; `RenderStateLine {}`; `cli/render.rs` is a thin classify-only stub), so P4
+must expand the render-feed payload (feed_schema_version bump) + wire engine-12 emission + edge projection,
+fold in the two deferred full-chain tasks (CLI-ENGINE-SET-ADVANCE D-036, ENGINE7-DERIVED-CHANNEL-REINJECTION
+F-M4-1), then build the three tellings + the split-gate re-render/reproduce verification harness (AC-P4-01..04).
+Dispatched a fresh Planner to decompose M6 into a dependency-ordered task graph. NEXT: integrate the plan into
+BACKLOG.json and run Wave 0 (render-feed-schema foundation).
