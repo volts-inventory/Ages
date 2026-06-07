@@ -1996,6 +1996,106 @@
       ],
       "retries_remaining": 3,
       "status": "done"
+    },
+    {
+      "id": "RESID-D049-LIFE-SELFDAMP",
+      "milestone": "M5R",
+      "title": "Drop Life's redundant inert self-damp + its tautological test (D-049)",
+      "job_to_be_done": "Per D-049 + the M5 Life critic: Life's extra F-M5-1 self-damp (band_down at standing>=lifted_capacity) is structurally INERT (births~=0 at saturation) and its test fm5_1_self_damps_* is a tautological mutation-survivor; the REAL self-damping correctly lives in the Belief layer (L59 \u2014 Belief writes the already-self-damped disposition band Life reads). Remove Life's redundant edge-damp from crates/engines/src/life.rs (the band_down call in disposition_modulated_births / its caller) AND remove/replace the tautological test with one that asserts Life faithfully CONSUMES the (Belief-)self-damped band (no Life-side re-damp). Confirm: n_civ=0 byte-identity preserved; AC-P1-01/04, AC-MR sub-step invariance, AC-P3-01 still pass; Belief's disposition self-damp test still covers the property. Gate WHOLE workspace (cargo test --workspace) green; conserved_arm_magnitudes byte-identical (Life moves no new conserved quantity). Mutation: the removed code eliminates the survivor; re-run file-scoped mutation on life.rs delta to confirm no new gap.",
+      "files_owned": [
+        "crates/engines/src/life.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-BIO",
+        "EX-ANTH",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "D-049",
+        "F-M5-1"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "RESID-D047-TECH-CHANNELS",
+      "milestone": "M5R",
+      "title": "Technology capability from WHICH CHANNELS the confirmed relation binds, not an authored form->arm/bit table (D-047, F-M5-2 deepest fidelity)",
+      "job_to_be_done": "Per D-047: capability currently derives from capability_bit(relation FORM, dependency DEPTH) + hand-authored form_arm/form_manipulator_floor match tables. REQUIREMENTS ~L2414-2417 wants capability from the COMBINATORIAL subgraph \u2014 which observed CHANNELS/variables the confirmed relation actually binds (a fuel channel, an oxidizer channel, an ignition-precedence relation). SCOPE per the planner: if the science-graph node already carries per-channel/variable identity, derive the bound resource arm + capability from the actual bound channels; if not, add per-node channel identity to the graph node (a SCHEMA change \u2192 moves determinism fingerprints, the atomic-edit discipline). Preserve AC-P3-03 (different subgraph->different road) + AC-P3-04 (antichain, grammar-symmetry + path-divergence teeth) \u2014 now keyed on channel content; conserved back-action unchanged (D-040). Determinism NF-1. Gate WHOLE workspace + the p3_antichain oracle + re-run file-scoped mutation. PLANNER-GATED: see the residuals plan for the interface contract + fingerprint impact.",
+      "files_owned": [
+        "crates/engines/src/technology.rs"
+      ],
+      "dependencies": [
+        "RESID-PLAN"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TECH",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "D-047",
+        "F-M5-2"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "RESID-D048-GRID-ADJACENCY",
+      "milestone": "M5R",
+      "title": "Influence flux on the REAL 2-D grid (neighbor adjacency via StepCtx), not the 1-D cell-index chain (D-048#4, F-M5-3 deepest fidelity)",
+      "job_to_be_done": "Per D-048#4: the influence flux currently advances along a stable cell-index chain + trade-route link because StepCtx exposes no Grid/neighbor accessor. REQUIREMENTS wants frontiers as gradients across the actual GRID geography. SCOPE per the planner: expose grid neighbors (the Grid/GridParams) to engines via StepCtx (a cross-cutting Engine-interface change touching crates/engine + every engine signature), then rewrite advance_influence_field/gradient_flux in civilizations.rs to flux over true grid neighbors. CRITICAL: preserve D-044 (influence NON-conserved, total-preserving gradient, no new arm) + AC-P3-02 determinism \u2014 the current permutation-oracle carve (final_pop/survivor cell-keyed) was built around the 1-D ordering; real-neighbor flux must stay canonical-order deterministic (stable cell order over real neighbors) and the carve re-derived. Gate WHOLE workspace + conservation/determinism harnesses + p3_multiciv_deepen + re-run file-scoped mutation. PLANNER-GATED: the StepCtx interface contract + the determinism treatment are in the residuals plan.",
+      "files_owned": [
+        "crates/engine/src/lib.rs",
+        "crates/engines/src/civilizations.rs"
+      ],
+      "dependencies": [
+        "RESID-PLAN"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-POL",
+        "EX-CONS",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "D-048",
+        "F-M5-3",
+        "AC-P3-02"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "RESID-PLAN",
+      "milestone": "M5R",
+      "title": "Plan D-047 (tech channels) + D-048#4 (influence grid) \u2014 interface contracts + fingerprint/determinism impact",
+      "job_to_be_done": "Read-only planning task: scope RESID-D047 + RESID-D048-GRID against the CURRENT science-graph (crates/science/src/graph.rs node structure \u2014 does it carry channel/variable identity?) + the StepCtx/Engine interface (crates/engine/src/lib.rs) + the influence flux (civilizations.rs). Produce build/M5R-PLAN.md: for D-047 the channel-derivation interface (graph node channel identity \u2014 present or schema-add? fingerprint impact via the atomic constants/schema discipline) + how AC-P3-03/04 re-key on channels; for D-048#4 the StepCtx grid-neighbor exposure contract (what to add, blast radius across engine signatures) + the determinism treatment (canonical order over real neighbors, the AC-P3-02 carve re-derivation) + the D-044 total-preservation over real neighbors. Flag any new OQ needing a decision. Dependency-order the two tasks.",
+      "files_owned": [
+        "build/M5R-PLAN.md"
+      ],
+      "dependencies": [],
+      "role": "planner",
+      "required_experts": [
+        "EX-TECH",
+        "EX-POL",
+        "EX-CONS",
+        "EX-RUST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "D-047",
+        "D-048"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
     }
   ]
 }
