@@ -2431,7 +2431,7 @@
    "id": "P4-LIVE-VIEW",
    "milestone": "M6",
    "title": "Terminal live view over the streamed projection",
-   "job_to_be_done": "Implement crates/tellings/src/live.rs — the live view consuming the streamed event/keyframe projection (the feed in motion), per REQUIREMENTS-TUI. Display pacing decoupled from sim-time-per-step. Strictly read-only (no write-back). Uses labels verbatim (N-9a).",
+   "job_to_be_done": "Implement crates/tellings/src/live.rs — the live view consuming the streamed event/keyframe projection (the feed in motion), per REQUIREMENTS-TUI. Display pacing decoupled from sim-time-per-step. Strictly read-only (no write-back). Uses labels verbatim (N-9a). SCOPE (D-061): this builds the live-view RENDERER ONLY (deterministic frames + verbatim labels + decoupled pacing, read-only); the FULL interactive terminal app (dashboard/panels/keybindings/seek-scrub/raw-mode loop, REQUIREMENTS-TUI.md) is the dedicated milestone M8 AFTER M7.",
    "files_owned": [
     "crates/tellings/src/live.rs"
    ],
@@ -2452,7 +2452,11 @@
     "display pacing is a display-only param; no live knob enters the run-determining set (the live module takes no mutable WorldState)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "pending",
+   "decisions": [
+    "D-057",
+    "D-061"
+   ]
   },
   {
    "id": "P4-PROSE",
