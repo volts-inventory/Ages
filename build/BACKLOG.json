@@ -131,6 +131,16 @@
     "AC-P4-03",
     "AC-P4-04"
    ]
+  },
+  {
+   "id": "M8",
+   "phase": "TUI",
+   "title": "Full interactive terminal UI (REQUIREMENTS-TUI.md)",
+   "status": "pending",
+   "description": "D-061: the complete interactive terminal application per REQUIREMENTS-TUI.md (live dashboard, panels, keybindings, seek/scrub controls, raw-mode event loop), built as a read-only pure view over the record/streamed projection on top of M6 P4 live-view renderer. NO LLM/network; verbatim archetype labels (N-9a); strictly read-only (no write-back). Decomposed by a fresh Planner when M8 opens (after M7 PR+merge+pause, D-060). Sequenced AFTER M7/P5.",
+   "acceptance_criteria": [
+    "TUI-AC: pending decomposition over REQUIREMENTS-TUI.md when M8 opens"
+   ]
   }
  ],
  "tasks": [
@@ -2595,6 +2605,31 @@
    "status": "deferred",
    "decisions": [
     "D-059"
+   ]
+  },
+  {
+   "id": "M8-TUI-PLACEHOLDER",
+   "milestone": "M8",
+   "title": "Full interactive TUI (placeholder — decompose when M8 opens)",
+   "job_to_be_done": "Coarse placeholder for the M8 TUI milestone (D-061): the full REQUIREMENTS-TUI.md interactive terminal app as a read-only pure view over the record, on top of the M6 live-view renderer. To be decomposed by a fresh Planner when M8 opens after M7 PR+merge+pause.",
+   "files_owned": [],
+   "dependencies": [
+    "M7-PLACEHOLDER"
+   ],
+   "role": "expert-implementer",
+   "required_experts": [
+    "EX-TUI",
+    "EX-NARR",
+    "EX-REC"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "pending M8 decomposition"
+   ],
+   "retries_remaining": 3,
+   "status": "deferred",
+   "decisions": [
+    "D-061"
    ]
   }
  ]
