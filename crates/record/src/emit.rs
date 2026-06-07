@@ -232,7 +232,10 @@ pub fn abort_cause_of(error: &StepError) -> AbortCause {
 mod tests {
     use super::*;
     use ages_constants::ConstantsTable;
-    use ages_world::{Invariant, SchemaError};
+    use ages_world::{
+        ClimateMode, DynamoState, Invariant, SchemaError, TechCapabilitySet, TectonicMode,
+        WorldState,
+    };
 
     use crate::cadence::KEYFRAME_CADENCE;
 
@@ -255,6 +258,35 @@ mod tests {
         next: CommittedEpochClass,
     ) -> CommittedTransition {
         CommittedTransition::new(tick, prev, next, RenderState::default())
+    }
+
+    /// A NON-EMPTY committed render-state for the byte-stable-payload tests.
+    ///
+    /// Built via the SHIPPED public surface only — `WorldState::with_dims` + plain `pub` scalar/SoA
+    /// field writes + `RenderState::from_committed` (all default-feature public; NO `testonly` /
+    /// `#[cfg(test)]`-gated seeder). So the record crate populates a fat payload WITHOUT enabling the
+    /// `ages-world` `testonly` feature — the off-book firewall stays sealed (`cargo tree -p ages-cli
+    /// -e features | grep testonly` stays EMPTY). The resulting `RenderState` is verifiably non-empty
+    /// (asserted in [`populated_render_state_helper_is_non_empty`]) so the carry-verbatim assertions
+    /// are non-vacuous (a dropped/recomputed/`default()`ed payload would FAIL `== input`).
+    fn populated_render_state() -> RenderState {
+        let mut w = WorldState::with_dims(4, 2);
+        // Global aggregate scalars (mirrored verbatim into RenderState.global).
+        w.activity = 0.625;
+        w.catastrophe_open = true;
+        w.tectonic_mode = TectonicMode::Mobile;
+        w.climate_mode = ClimateMode::Snowball;
+        w.dynamo_state = DynamoState::On;
+        // Per-cell SoA map fields (cloned verbatim into RenderState.map).
+        w.surface_temp = vec![280.0, 290.0, 300.0, 310.0];
+        w.albedo = vec![0.1, 0.2, 0.3, 0.4];
+        w.pressure = vec![1.0, 1.1, 1.2, 1.3];
+        w.gpp = vec![0.5, 0.6, 0.7, 0.8];
+        // Per-(cell,civ) committed state the per-civ projection aggregates (capability union over
+        // claimed cells) — exercises a populated `civs`/`knowledge` sub-tree, not just the map.
+        w.influence[1] = 3; // (cell 0, civ 1) claimed
+        w.tech_capability[1] = TechCapabilitySet { bits: [0b1011] };
+        RenderState::from_committed(&w)
     }
 
     #[test]
@@ -285,6 +317,109 @@ mod tests {
                 Event::PromotionDeferred { civ: 5 },
                 Event::Diagnostic(Diagnostic { code: 1 }),
             ]
+        );
+    }
+
+    #[test]
+    fn populated_render_state_helper_is_non_empty() {
+        // Guards NON-VACUITY of the carry-verbatim tests: the helper payload is genuinely fat (it is
+        // NOT `RenderState::default()`), so `assert_eq!(kf.render_state, populated)` actually proves
+        // the policy carried the GROWN payload, not an empty one it could have silently dropped.
+        let rs = populated_render_state();
+        assert_ne!(
+            rs,
+            RenderState::default(),
+            "fixture must be a non-empty payload"
+        );
+        assert_eq!(rs.map.surface_temp, vec![280.0, 290.0, 300.0, 310.0]);
+        assert_eq!(rs.civs.len(), 2);
+        // The per-(cell,civ) aggregation landed: civ 1 claims cell 0, so its capability union is set.
+        assert_eq!(rs.civs[1].capability[0], 0b1011);
+        assert!(rs.global.catastrophe_open);
+    }
+
+    #[test]
+    fn populated_render_state_carried_verbatim_and_byte_stable() {
+        // AC-P0-07 + the carry contract: a keyframe-due transition whose RenderState is NON-EMPTY must
+        // carry that GROWN payload into the emitted Keyframe VERBATIM (not dropped / recomputed /
+        // re-defaulted), and emitting the SAME transition twice must yield a byte-identical Vec<Event>
+        // INCLUDING the fat payload (determinism is orthogonal to payload size).
+        let h = header();
+        let ctx = EmissionContext::new(&h);
+        let populated = populated_render_state();
+        let t = CommittedTransition::new(KEYFRAME_CADENCE, Q, Q, populated.clone());
+        let sig = StepSignals {
+            beats: vec![beat(3), beat(9)],
+            diagnostics: vec![Diagnostic { code: 1 }],
+            promotion_deferred: vec![5],
+        };
+        let a = ctx.emit_transition(&t, &sig);
+        let b = ctx.emit_transition(&t, &sig);
+        // (b) Determinism: identical Vec<Event> on repeat, fat payload and all (AC-P0-07).
+        assert_eq!(
+            a, b,
+            "same inputs ⇒ byte-identical Event sequence incl. grown payload"
+        );
+        // (a) Carry-verbatim: the keyframe's render_state EQUALS the input payload exactly — the
+        // policy moved it through unchanged (it is NOT RenderState::default(), proving non-drop).
+        match &a[0] {
+            Event::Keyframe(kf) => {
+                assert_eq!(
+                    kf.render_state, populated,
+                    "payload carried verbatim, not recomputed"
+                );
+                assert_ne!(
+                    kf.render_state,
+                    RenderState::default(),
+                    "the carried payload is the fat one, not an empty default"
+                );
+            }
+            other => panic!("expected a keyframe first, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn keyframe_cadence_unchanged_by_payload_size() {
+        // NF-4 (the key AC): the GROWN payload must NOT change the keyframe CADENCE. Run the SAME
+        // multi-step span twice — once with an empty RenderState, once with the fat one — and assert
+        // the keyframe COUNT is IDENTICAL (and equals the cadence-determined count). Only the
+        // per-keyframe SIZE grew; the discriminator is `keyframe_due`, never the payload.
+        let h = header();
+        let ctx = EmissionContext::new(&h);
+        let steps: u64 = KEYFRAME_CADENCE * 20 + 5; // not a clean multiple
+        let populated = populated_render_state();
+
+        let count_keyframes = |rs: &RenderState| -> u64 {
+            let mut n = 0u64;
+            for tick in 0..steps {
+                // Perfectly quiescent (no epoch transitions): keyframes fire ONLY at genesis +
+                // cadence multiples — the SAME gate regardless of how fat `rs` is.
+                let t = CommittedTransition::new(tick, Q, Q, rs.clone());
+                let evs = ctx.emit_transition(&t, &StepSignals::default());
+                n += evs
+                    .iter()
+                    .filter(|e| matches!(e, Event::Keyframe(_)))
+                    .count() as u64;
+            }
+            n
+        };
+
+        let empty_count = count_keyframes(&RenderState::default());
+        let fat_count = count_keyframes(&populated);
+        // The cadence-determined count: genesis (tick 0) + one per cadence multiple in [1, steps).
+        let expected = 1 + (steps - 1) / KEYFRAME_CADENCE;
+        assert_eq!(
+            empty_count, expected,
+            "empty-payload cadence is the gate count"
+        );
+        assert_eq!(
+            fat_count, empty_count,
+            "the fat payload must NOT change the keyframe count — cadence is payload-independent (NF-4)"
+        );
+        // Sub-linear: still far fewer keyframes than steps even with the fat payload (sparsity holds).
+        assert!(
+            fat_count * 2 < steps,
+            "keyframes ({fat_count}) must be << steps ({steps}) — sparsity is unaffected by size"
         );
     }
 
@@ -400,6 +535,34 @@ mod tests {
         assert_eq!(evs, vec![Event::Beat(beat(weird_label))]);
         match &evs[0] {
             Event::Beat(b) => assert_eq!(b.archetype_label, weird_label, "label carried verbatim"),
+            other => panic!("expected a beat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn archetype_label_carried_verbatim_alongside_a_fat_keyframe() {
+        // AC-P4-04 producer side, hardened: even when the SAME transition also emits a FAT keyframe,
+        // the policy still carries the core-emitted archetype label VERBATIM (it never recomputes /
+        // rewrites it). The grown render-state payload is orthogonal to the verbatim-label guarantee.
+        let h = header();
+        let ctx = EmissionContext::new(&h);
+        let t = CommittedTransition::new(KEYFRAME_CADENCE, Q, Q, populated_render_state());
+        let weird_label = 0xBEEF; // an "unrecognized" label id — must still pass through unchanged
+        let sig = StepSignals {
+            beats: vec![beat(weird_label), beat(1)],
+            ..StepSignals::default()
+        };
+        let evs = ctx.emit_transition(&t, &sig);
+        // Keyframe first (fat payload), then the beats in emit order with labels carried verbatim.
+        assert!(matches!(evs[0], Event::Keyframe(_)), "fat keyframe leads");
+        assert_eq!(
+            evs[1],
+            Event::Beat(beat(weird_label)),
+            "label carried verbatim"
+        );
+        assert_eq!(evs[2], Event::Beat(beat(1)));
+        match &evs[1] {
+            Event::Beat(b) => assert_eq!(b.archetype_label, weird_label),
             other => panic!("expected a beat, got {other:?}"),
         }
     }
