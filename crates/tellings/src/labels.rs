@@ -35,21 +35,22 @@
 //! * `0x7D00 + draw%16` (`0x7D00..0x7D10`) — Geology-deep LIP emplacement band (geology_deep.rs
 //!   `LIP_BEAT_BASE` + `LIP_BEAT_LABELS = 16`).
 //! * `0x7E00 + disc` (`0x7E00..0x7E03`) — Interior tectonic-mode change; the offset is the new mode's
-//!   discriminant (interior.rs `TECTONIC_BEAT_BASE`).
-//! * `0x7E00` — Technology capability-rung emergence (technology.rs `CAPABILITY_RUNG_BEAT_LABEL`).
+//!   discriminant (interior.rs `TECTONIC_BEAT_BASE`). Offset 0 (`0x7E00`) is the Stagnant-mode tip and
+//!   is now unambiguously interior (see the D-065 resolution note below).
+//! * `0x7F00` — Technology capability-rung emergence (technology.rs `CAPABILITY_RUNG_BEAT_LABEL`).
 //! * `0x0000..0x0100` — Star pacemaker beats carry a draw-derived label in `[0, 256)` (star.rs
 //!   `BEAT_LABELS = 256`); these are observable-but-unnamed, so the table renders the band as a
 //!   generic "stellar pacemaker" rather than naming a non-existent semantic kind.
 //!
-//! # KNOWN ENGINE-NAMESPACE COLLISION (surfaced by P4, reported to the auditor)
+//! # ENGINE-NAMESPACE COLLISION — RESOLVED in D-065
 //!
-//! `0x7E00` is emitted by BOTH interior (`TECTONIC_BEAT_BASE` — the Stagnant-mode tip, offset 0) AND
-//! technology (`CAPABILITY_RUNG_BEAT_LABEL`). Both engines are registered in the production
-//! `full_p3_set`, so the two beat kinds CAN co-occur and the renderer CANNOT disambiguate them from
-//! the id alone — a genuine fidelity defect in the ENGINE label namespace (NOT something this view can
-//! repair, since it must not classify the subgraph). The table maps `0x7E00` to an explicitly
-//! CONTESTED/ambiguous rendering naming BOTH owners, rather than silently picking one. This is the key
-//! audit finding of P4-LABELS.
+//! P4-LABELS surfaced a real defect: `0x7E00` was emitted by BOTH interior (`TECTONIC_BEAT_BASE` — the
+//! Stagnant-mode tip, offset 0) AND technology (`CAPABILITY_RUNG_BEAT_LABEL`). Both engines are
+//! registered in the production `full_p3_set`, so the two beat KINDS could co-occur and the renderer
+//! could not disambiguate them from the id alone. D-065 resolved this at the SOURCE: technology's
+//! `CAPABILITY_RUNG_BEAT_LABEL` was moved to the free band `0x7F00`. The namespace is now UNAMBIGUOUS —
+//! `0x7E00` is the interior tectonic Stagnant-mode tip (interior-only) and `0x7F00` is the technology
+//! capability-rung (technology-only). No two distinct production beat kinds share an archetype id.
 #![allow(clippy::doc_markdown)]
 
 use std::borrow::Cow;
@@ -93,14 +94,17 @@ const LIP_BASE: u16 = 0x7D00;
 const LIP_WIDTH: u16 = 16;
 
 /// Interior tectonic-mode change band base — label is `base + mode_disc` (interior.rs
-/// `TECTONIC_BEAT_BASE`). COLLIDES with [`CAPABILITY_RUNG`] at the base offset (see module docs).
+/// `TECTONIC_BEAT_BASE`). The FULL band `0x7E00..0x7E03` is interior-only (offset 0 == `0x7E00` is the
+/// Stagnant-mode tip); the former `0x7E00` collision was resolved in D-065 (technology moved to
+/// `0x7F00`).
 const TECTONIC_BASE: u16 = 0x7E00;
 /// Tectonic band width: 3 `TectonicMode` discriminants (Stagnant/Episodic/Mobile).
 const TECTONIC_WIDTH: u16 = 3;
 
-/// Technology capability-rung emergence (technology.rs `CAPABILITY_RUNG_BEAT_LABEL`). COLLIDES with
-/// [`TECTONIC_BASE`] (the Stagnant-mode tip) — both are `0x7E00` (see the module-doc collision note).
-const CAPABILITY_RUNG: u16 = 0x7E00;
+/// Technology capability-rung emergence (technology.rs `CAPABILITY_RUNG_BEAT_LABEL`). Lives in its own
+/// free band `0x7F00` (re-assigned from the former `0x7E00` in D-065 so it no longer collides with
+/// [`TECTONIC_BASE`]).
+const CAPABILITY_RUNG: u16 = 0x7F00;
 
 /// Map a core-emitted `Event::Beat` archetype label id to its stable, human display string (the
 /// canonical, FROZEN-at-P4 label table — AC-P4-04).
@@ -114,9 +118,9 @@ const CAPABILITY_RUNG: u16 = 0x7E00;
 /// surfaced, so an unknown label still prints (the load-bearing AC-P4-04 property: the reader never
 /// drops or silently re-classifies a label the core emitted).
 ///
-/// The `0x7E00` COLLISION (interior tectonic Stagnant tip vs technology capability-rung) renders a
-/// CONTESTED string naming BOTH owners — the renderer cannot disambiguate them from the id (a reported
-/// engine-namespace defect; this view must not classify the subgraph to break the tie).
+/// The former `0x7E00` engine-namespace collision was RESOLVED in D-065 (technology moved to `0x7F00`):
+/// `0x7E00` now renders unambiguously as the interior tectonic Stagnant-mode tip and `0x7F00` as the
+/// technology capability-rung — no contested/ambiguous rendering remains.
 #[must_use]
 pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
     // Exact single-id semantic beats.
@@ -132,21 +136,15 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
         CIV_PROMOTION => return Cow::Borrowed("civilization: promotion"),
         CIV_WAR => return Cow::Borrowed("civilization: war"),
         CIV_KNOWLEDGE_TRADE => return Cow::Borrowed("civilization: knowledge-trade"),
-        // The 0x7E00 COLLISION: interior tectonic Stagnant-tip (TECTONIC_BASE + 0) AND technology
-        // capability-rung both emit this id and can co-occur — the renderer CANNOT disambiguate from
-        // the id alone, so name BOTH owners (a reported engine-namespace defect, not repaired here).
-        CAPABILITY_RUNG => {
-            return Cow::Borrowed(
-                "ambiguous archetype 0x7E00 (technology: capability-rung / interior: tectonic-mode change \
-                 [stagnant]) — contested engine label",
-            );
-        }
+        // Technology capability-rung emergence (0x7F00) — its OWN free id since D-065; no longer
+        // collides with the interior tectonic band (which keeps 0x7E00).
+        CAPABILITY_RUNG => return Cow::Borrowed("technology: capability-rung emergence"),
         _ => {}
     }
 
     // Known base-bands (a contiguous span owned by one engine; the offset is a discriminant/draw).
-    // Probed in ascending base order; the 0x7E00 base is handled above (the collision), so the
-    // TECTONIC band here covers only the NON-base offsets (0x7E01..0x7E03), which are unambiguous.
+    // Probed in ascending base order; since D-065 the TECTONIC band is interior-only and covers its
+    // FULL span 0x7E00..0x7E03 — offset 0 (0x7E00, the Stagnant tip) is no longer intercepted above.
     if in_band(label, CLIMATE_BASE, CLIMATE_WIDTH) {
         return climate_band_text(label - CLIMATE_BASE);
     }
@@ -157,7 +155,7 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
         ));
     }
     if in_band(label, TECTONIC_BASE, TECTONIC_WIDTH) {
-        // Reached only for offsets 1..=2 (offset 0 == 0x7E00 is the collision arm above).
+        // Covers the full interior tectonic span (offsets 0..=2); offset 0 == 0x7E00 is the Stagnant tip.
         return tectonic_band_text(label - TECTONIC_BASE);
     }
     if in_band(label, STAR_PACEMAKER_BASE, STAR_PACEMAKER_WIDTH) {
@@ -194,12 +192,14 @@ fn climate_band_text(disc: u16) -> Cow<'static, str> {
 }
 
 /// The tectonic-mode change text for a discriminant offset (interior.rs `tectonic_beat_label`:
-/// Stagnant=0 / Episodic=1 / Mobile=2). Offset 0 (`0x7E00`) is the collision arm, handled before this.
+/// Stagnant=0 / Episodic=1 / Mobile=2). Offset 0 (`0x7E00`, the Stagnant tip) is handled here since
+/// D-065 removed the namespace collision (technology moved to `0x7F00`).
 fn tectonic_band_text(disc: u16) -> Cow<'static, str> {
     match disc {
+        0 => Cow::Borrowed("interior: tectonic-mode change to stagnant"),
         1 => Cow::Borrowed("interior: tectonic-mode change to episodic"),
         2 => Cow::Borrowed("interior: tectonic-mode change to mobile"),
-        // Offset 0 is intercepted as the collision; any other in-band offset prints verbatim.
+        // Defensive: an in-band offset the engine does not currently emit still prints verbatim.
         _ => Cow::Owned(format!("interior: tectonic-mode change (variant {disc})")),
     }
 }
@@ -268,16 +268,27 @@ mod tests {
     /// Recognized base-band members render their per-offset strings (climate / LIP / tectonic).
     #[test]
     fn recognized_bands_render_per_offset_strings() {
-        // Climate band 0x7C00..0x7C04.
+        // Climate band 0x7C00..0x7C04 — assert EVERY discriminant so deleting any single match arm
+        // in `climate_band_text` (which would fall through to the defensive "(variant N)" string) is
+        // caught: 0x7C01 (runaway, arm 1) and 0x7C03 (tide-locked, arm 3) were previously unasserted.
         assert_eq!(archetype_label_text(0x7C00), "climate: tip to temperate");
+        assert_eq!(
+            archetype_label_text(0x7C01),
+            "climate: tip to runaway greenhouse"
+        );
         assert_eq!(archetype_label_text(0x7C02), "climate: tip to snowball");
+        assert_eq!(archetype_label_text(0x7C03), "climate: tip to tide-locked");
         // LIP band 0x7D00..0x7D10 — a mid-band variant surfaces its offset.
         let lip = archetype_label_text(0x7D05);
         assert!(
             lip.contains("large-igneous-province") && lip.contains('5'),
             "LIP variant text + offset, got: {lip}"
         );
-        // Tectonic band NON-base offsets (0x7E01, 0x7E02) are unambiguous.
+        // Tectonic band — full span now interior-only (D-065). Offset 0 (0x7E00) is the Stagnant tip.
+        assert_eq!(
+            archetype_label_text(0x7E00),
+            "interior: tectonic-mode change to stagnant"
+        );
         assert_eq!(
             archetype_label_text(0x7E01),
             "interior: tectonic-mode change to episodic"
@@ -288,27 +299,31 @@ mod tests {
         );
     }
 
-    /// Technology capability-rung (0x7E00) renders the CONTESTED string naming BOTH the technology
-    /// AND interior (tectonic) owners — the engine-namespace collision is surfaced, not silently
-    /// resolved. This pins the reported defect's rendering.
+    /// D-065 RESOLUTION: `0x7E00` now renders UNAMBIGUOUSLY as the interior tectonic Stagnant-mode tip —
+    /// the former collision arm is gone. It must NOT mark itself ambiguous/contested and must NOT name
+    /// technology (technology moved to `0x7F00`).
     #[test]
-    fn collision_id_0x7e00_names_both_contested_owners() {
+    fn id_0x7e00_is_unambiguously_interior_tectonic_stagnant() {
         let out = archetype_label_text(0x7E00);
+        assert_eq!(out, "interior: tectonic-mode change to stagnant");
+        let lower = out.to_lowercase();
         assert!(
-            out.contains("0x7E00"),
-            "the contested id is surfaced: {out}"
+            !lower.contains("ambiguous") && !lower.contains("contested"),
+            "the collision is resolved — no contested rendering: {out}"
         );
         assert!(
-            out.to_lowercase().contains("capability-rung"),
-            "names the technology owner: {out}"
+            !lower.contains("capability-rung") && !lower.contains("technology"),
+            "0x7E00 must NOT name technology (it moved to 0x7F00): {out}"
         );
-        assert!(
-            out.to_lowercase().contains("tectonic"),
-            "names the interior owner: {out}"
-        );
-        assert!(
-            out.to_lowercase().contains("ambiguous") || out.to_lowercase().contains("contested"),
-            "marks the rendering as contested: {out}"
+    }
+
+    /// The re-assigned technology capability-rung id (`0x7F00`, D-065) renders its own stable string,
+    /// distinct from the interior tectonic band.
+    #[test]
+    fn id_0x7f00_renders_technology_capability_rung() {
+        assert_eq!(
+            archetype_label_text(0x7F00),
+            "technology: capability-rung emergence"
         );
     }
 
@@ -335,11 +350,11 @@ mod tests {
     }
 
     /// Determinism / stability (NF-1): the same id renders byte-identically across calls — a pure fn
-    /// of the id (no clock / HashMap / RNG). Checked for a recognized id, a band member, the collision
-    /// id, and the verbatim fallback.
+    /// of the id (no clock / HashMap / RNG). Checked for a recognized single id, band members (incl.
+    /// the now-unambiguous interior 0x7E00 tip and the technology 0x7F00 rung), and the fallback.
     #[test]
     fn rendering_is_byte_identical_across_calls() {
-        for id in [0x0B01u16, 0x7C02, 0x7D03, 0x7E00, 0x0042, 0xFFFF] {
+        for id in [0x0B01u16, 0x7C02, 0x7D03, 0x7E00, 0x7F00, 0x0042, 0xFFFF] {
             let a = archetype_label_text(id);
             let b = archetype_label_text(id);
             assert_eq!(a, b, "id 0x{id:04X} must render byte-identically");

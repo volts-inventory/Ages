@@ -477,27 +477,25 @@ pub fn supported_feed_schema_version() -> u16 {
 /// [`FeedReadError::FeedSchemaMismatch`] VALUE; the caller MUST NOT proceed to deserialize the
 /// keyframe payload on a mismatch (`parse_record` enforces this — it gates BEFORE parsing events).
 ///
+/// This shares the SAME parse + classification path as `parse_record`'s leading line (it delegates to
+/// the private `parse_header_at` with the standalone line number 1), so a non-header `record`
+/// discriminator is REJECTED here too (consistency with the in-record entry point).
+///
 /// The gate keys on `feed_schema_version` ALONE; a draw-schema / constants-content / build difference
 /// in the header does NOT block the parse (NF-6 — only the render key gates a re-render).
 ///
 /// # Errors
 ///
-/// Returns [`FeedReadError::MalformedLine`] if `line` is not a parseable header object, or
+/// Returns [`FeedReadError::NoHeader`] if `line` is not header-shaped (not a JSON object, or an object
+/// with no `record` discriminator field), [`FeedReadError::MalformedLine`] if `line` is record-shaped
+/// but its discriminator is not `"header"` or it otherwise fails to deserialize into a header, or
 /// [`FeedReadError::FeedSchemaMismatch`] if the header's render key does not match this build's.
 pub fn parse_header(line: &str) -> Result<HeaderView, FeedReadError> {
-    let header: HeaderView =
-        serde_json::from_str(line).map_err(|e| FeedReadError::MalformedLine {
-            line_no: 1,
-            msg: e.to_string(),
-        })?;
-    let supported = supported_feed_schema_version();
-    if header.feed_schema_version != supported {
-        return Err(FeedReadError::FeedSchemaMismatch {
-            recorded: header.feed_schema_version,
-            supported,
-        });
-    }
-    Ok(header)
+    // Share the SAME parse + gate path as `parse_record`'s leading line (`parse_header_at`), so the
+    // standalone and in-record entry points agree on EVERY discriminant — including the
+    // `record == "header"` guard (a non-header record discriminator is REFUSED here too). The
+    // standalone contract pins the physical line number to 1.
+    parse_header_at(line, 1)
 }
 
 /// Parse a full NDJSON record into a [`RecordView`] — the fixed-order pass.
@@ -552,25 +550,57 @@ pub fn parse_record(ndjson: &str) -> Result<RecordView, FeedReadError> {
     Ok(RecordView { header, events })
 }
 
+/// A minimal typed probe of the leading line's `record` DISCRIMINATOR only — just enough to tell a
+/// genuinely-absent header (a line with NO `record` field, e.g. an event line) from a record-shaped
+/// line whose discriminator is present-but-wrong / malformed (a CORRUPT header). It is a typed struct
+/// (NOT `serde_json::Value`), so the read path stays Map-free and order-independent (AC-P4-01). serde
+/// IGNORES unknown fields by default, so this deserializes off ANY JSON object.
+#[derive(serde::Deserialize)]
+struct HeaderDiscriminator {
+    /// The `record` discriminator, if present. `None` ⇒ no `record` key at all (not header-shaped).
+    record: Option<String>,
+}
+
 /// Parse + version-gate the header at a specific physical line number (so `parse_record` reports the
-/// real line on a malformed leading line, while `parse_header` keeps its standalone line-1 contract).
+/// real line on a malformed leading line; `parse_header` pins it to line 1).
+///
+/// Failure classification (NF-7 — all VALUES, never a panic):
+/// - the line is not a JSON object at all, OR is an object WITHOUT a `record` discriminator field
+///   (e.g. an event line `{"type":...}`, or `{"foo":1}`) ⇒ [`FeedReadError::NoHeader`] (a genuinely
+///   absent header — the leading line simply is not a header line);
+/// - the line IS a record-shaped object (it HAS a `record` field) but its discriminator is not
+///   `"header"`, OR it fails to deserialize into a full [`HeaderView`] (a corrupt / wrong header) ⇒
+///   [`FeedReadError::MalformedLine`] (header-shaped but invalid — distinct from a missing header);
+/// - the render key does not match ⇒ [`FeedReadError::FeedSchemaMismatch`].
 fn parse_header_at(line: &str, line_no: usize) -> Result<HeaderView, FeedReadError> {
-    let header: HeaderView = match serde_json::from_str(line) {
-        Ok(h) => h,
-        Err(e) => {
-            // A leading line that does not deserialize into a header is "no header" when it is plainly
-            // not a header object; serde's error distinguishes that from a record-shaped-but-corrupt
-            // line. We surface NoHeader for a leading line missing the header shape, and MalformedLine
-            // is reserved for event lines. Keep it simple + total: a leading non-header is NoHeader.
-            let _ = e;
-            let _ = line_no;
-            return Err(FeedReadError::NoHeader);
-        }
+    // (1) Peek the discriminator to classify "absent header" vs "corrupt header". A line that is not a
+    // JSON object (or is an object without a `record` key) is NOT a header line → NoHeader.
+    let discriminator: HeaderDiscriminator = match serde_json::from_str(line) {
+        Ok(d) => d,
+        Err(_) => return Err(FeedReadError::NoHeader),
     };
-    // A deserialized object that lacks the `"header"` discriminator is not a header line.
-    if header.record != "header" {
-        return Err(FeedReadError::NoHeader);
+    match discriminator.record.as_deref() {
+        // No `record` field at all: a genuinely-absent header (e.g. an event line).
+        None => return Err(FeedReadError::NoHeader),
+        // A record-shaped line whose discriminator is present but not "header": a corrupt/wrong header.
+        Some(tag) if tag != "header" => {
+            return Err(FeedReadError::MalformedLine {
+                line_no,
+                msg: format!("leading line is record-shaped but its discriminator is {tag:?}, not \"header\""),
+            });
+        }
+        Some(_) => {}
     }
+
+    // (2) It IS a `record:"header"` line — deserialize the full header. A field-shape failure now is a
+    // CORRUPT header (the discriminator already proved header intent), so it is MalformedLine.
+    let header: HeaderView =
+        serde_json::from_str(line).map_err(|e| FeedReadError::MalformedLine {
+            line_no,
+            msg: e.to_string(),
+        })?;
+
+    // (3) Gate on the render key (split gate — D-054).
     let supported = supported_feed_schema_version();
     if header.feed_schema_version != supported {
         return Err(FeedReadError::FeedSchemaMismatch {
@@ -732,6 +762,58 @@ mod tests {
     }
 
     #[test]
+    fn parse_header_rejects_a_non_header_record_discriminator() {
+        // FINDING #2: the public `parse_header` is consistent with `parse_header_at` — a record-shaped
+        // line whose discriminator is present-but-not-"header" is REJECTED (not silently parsed). It is
+        // header-SHAPED but wrong, so the classification is MalformedLine (distinct from an absent
+        // header), pinned at line 1 (the standalone contract). NF-7: a returned VALUE, never a panic.
+        let not_header = r#"{"record":"event","type":"RunEnd"}"#;
+        match parse_header(not_header).unwrap_err() {
+            FeedReadError::MalformedLine { line_no, msg } => {
+                assert_eq!(line_no, 1);
+                // The classification is via the DISCRIMINATOR guard (`tag != "header"`), which produces
+                // this DISTINCTIVE message. A `tag != "header"` → `false` mutant would instead fall
+                // through to the full-header deserialize and yield a generic serde error message — so
+                // pinning the discriminator-guard message kills that mutant (the two paths are otherwise
+                // both MalformedLine at line 1).
+                assert!(
+                    msg.contains("record-shaped but its discriminator is")
+                        && msg.contains("\"event\""),
+                    "the discriminator-guard message must name the wrong tag, got: {msg}"
+                );
+            }
+            other => panic!("expected MalformedLine, got {other:?}"),
+        }
+        // A genuinely-absent header (no `record` field at all) stays NoHeader, even via `parse_header`.
+        assert_eq!(
+            parse_header(r#"{"type":"RunEnd"}"#).unwrap_err(),
+            FeedReadError::NoHeader
+        );
+    }
+
+    #[test]
+    fn corrupt_but_header_shaped_leading_line_is_malformed_not_no_header() {
+        // FINDING #5: distinguish a record-shaped leading line whose discriminator is wrong from a
+        // genuinely-absent header. A line with a present `record` field whose value is not "header" is a
+        // CORRUPT header → MalformedLine (the discriminator proved header intent), NOT NoHeader. Verify
+        // via BOTH entry points (parse_header pins line 1; parse_record reports the real line).
+        let corrupt = r#"{"record":"hedaer","header_schema_version":1,"feed_schema_version":2}"#;
+        match parse_header(corrupt).unwrap_err() {
+            FeedReadError::MalformedLine { line_no, .. } => assert_eq!(line_no, 1),
+            other => panic!("expected MalformedLine, got {other:?}"),
+        }
+        match parse_record(&format!("{corrupt}\n")).unwrap_err() {
+            FeedReadError::MalformedLine { line_no, .. } => assert_eq!(line_no, 1),
+            other => panic!("expected MalformedLine, got {other:?}"),
+        }
+        // Contrast: a leading line that is NOT record-shaped (no `record` key) is the absent-header case.
+        assert_eq!(
+            parse_record("{\"foo\":1}\n").unwrap_err(),
+            FeedReadError::NoHeader
+        );
+    }
+
+    #[test]
     fn malformed_event_line_is_a_returned_value_with_line_no() {
         // A malformed event line returns MalformedLine (a VALUE, never a panic), with the 1-based line.
         let line = header_line(2, 1);
@@ -800,7 +882,7 @@ mod tests {
         assert_eq!(render_state.global.atmosphere.free_oxygen, 0.2);
         assert!(!render_state.global.planet_card.modeled);
 
-        // Map SoA (the f64 stream): values + ryu-exact floats round-trip.
+        // Map SoA (the f64 stream): values + zmij-exact floats round-trip.
         assert_eq!(render_state.map.surface_temp, vec![288.5, 300.25]);
         assert_eq!(render_state.map.albedo[1], 0.2);
         assert_eq!(render_state.map.influence_peak, vec![0, 1]);
@@ -838,6 +920,115 @@ mod tests {
             render_state.figures[0],
             FigureView::Live {
                 civ: 3,
+                content_key: 99,
+                promoted_at: 12,
+                role: "prophet".to_string(),
+                prominence: "epochal".to_string(),
+            }
+        );
+        assert_eq!(
+            render_state.figures[1],
+            FigureView::Retired { record_ref: 77 }
+        );
+    }
+
+    /// Generate a keyframe record line from the REAL edge producer, closing the both-sides-hand-edited
+    /// hole on the civ/figure sub-tree. We hand-seed a `WorldState` that HAS civs + figures populated
+    /// (mirroring `crates/edge/src/projection.rs`'s `seeded_render_state` / `filled_figure_slots`
+    /// tests), build its committed `RenderState`, then run it through edge's REAL `project_event` (the
+    /// SAME projection production uses for the on-disk record) and serialize the resulting DTO with
+    /// `serde_json`. Parsing THAT generated text — rather than a hand-written fixture — makes the test
+    /// load-bearing: a producer-side field-name / tag drift in `projection.rs` now FAILS this reader
+    /// test. `ages-edge` is a `[dev-dependencies]` entry ONLY (it never enters the lib's
+    /// structural-absence surface — `cargo tree -p ages-tellings -e normal` omits dev-deps and shows NO
+    /// ages-edge, keeping AC-P4-03 intact).
+    fn edge_generated_keyframe_line() -> String {
+        // A small populated committed world (2 cells, 1 civ) exercising the civ + figure sub-trees.
+        let mut w = ages_world::WorldState::with_dims(2, 1);
+        // Per-cell map fields (the f64 stream the keyframe carries).
+        w.surface_temp = vec![288.5, 300.25];
+        w.albedo = vec![0.1, 0.2];
+        // Per-civ qualitative state — the civ sub-tree we round-trip.
+        w.civ_state[0].phase = ages_world::CivPhase::Mature;
+        w.civ_state[0].institutions = ages_world::CivBand::Developed;
+        w.civ_state[0].surplus_reserve = ages_world::SurplusReserveBand::Surplus;
+        w.civ_state[0].life_expectancy = ages_world::LifeExpectancyBand::High;
+        w.civ_state[0].founding_tick = 12;
+        w.collapse[0].severity = ages_world::CollapseSeverity::Severe;
+        w.collapse[0].pressures[0] = ages_world::PressureKind::SocialFracture;
+        w.belief[0].dogmatism = ages_world::BeliefIntensity::High;
+        w.belief[0].religion = 7;
+        // Seed one Live and one Retired figure into the cast (the rest stay Empty → omitted).
+        assert!(w.figures.set(
+            0,
+            ages_world::FigureSlot::Live(ages_world::FigureState {
+                civ: 0,
+                content_key: 99,
+                promoted_at: 12,
+                role: ages_world::FigureRole::Prophet,
+                prominence: ages_world::FigureProminence::Epochal,
+            })
+        ));
+        assert!(w.figures.set(
+            1,
+            ages_world::FigureSlot::Retired(ages_world::RecordRef(77))
+        ));
+        let render_state = ages_world::RenderState::from_committed(&w);
+        let event = ages_world::Event::Keyframe(ages_world::Keyframe {
+            macro_tick: 42,
+            epoch: ages_world::CommittedEpochClass::Civilizational,
+            render_state,
+        });
+        // The REAL edge producer (the same projection production uses), serialized to a canonical line.
+        let line = ages_edge::project_event(&event);
+        serde_json::to_string(&line).expect("edge DTO serializes")
+    }
+
+    #[test]
+    fn edge_generated_populated_keyframe_round_trips() {
+        // FINDING #1: a populated-civ/figure keyframe produced by the REAL edge `project_event` parses
+        // back through `parse_record` with the SEEDED values intact. This closes the
+        // "both-sides-hand-edited" hole: a producer/reader field-name or tag drift now fails here.
+        let header = header_line(2, 1);
+        let kf = edge_generated_keyframe_line();
+        let record = format!("{header}\n{kf}");
+        let rec = parse_record(&record).expect("edge-generated keyframe parses");
+        let EventView::Keyframe {
+            macro_tick,
+            epoch,
+            render_state,
+        } = &rec.events[0]
+        else {
+            panic!("expected a Keyframe");
+        };
+        assert_eq!(*macro_tick, 42);
+        assert_eq!(epoch, "civilizational");
+
+        // Map SoA produced by the edge round-trips with exact f64 values.
+        assert_eq!(render_state.map.surface_temp, vec![288.5, 300.25]);
+        assert_eq!(render_state.map.albedo, vec![0.1, 0.2]);
+
+        // The civ sub-tree (the producer/reader contract under test): one civ with the seeded bands.
+        assert_eq!(render_state.global.n_civ, 1);
+        assert_eq!(render_state.civs.len(), 1);
+        let civ = &render_state.civs[0];
+        assert_eq!(civ.state.phase, "mature");
+        assert_eq!(civ.state.institutions, "developed");
+        assert_eq!(civ.state.surplus_reserve, "surplus");
+        assert_eq!(civ.state.life_expectancy, "high");
+        assert_eq!(civ.state.founding_tick, 12);
+        assert_eq!(civ.collapse.severity, "severe");
+        assert_eq!(civ.collapse.pressures[0], "social_fracture");
+        assert_eq!(civ.belief.dogmatism, "high");
+        assert_eq!(civ.belief.religion, 7);
+
+        // The figures cast (the second half of the contract under test): a Live + a Retired slot,
+        // ONLY the FILLED slots (Empty omitted by the edge), with the seeded values.
+        assert_eq!(render_state.figures.len(), 2);
+        assert_eq!(
+            render_state.figures[0],
+            FigureView::Live {
+                civ: 0,
                 content_key: 99,
                 promoted_at: 12,
                 role: "prophet".to_string(),

@@ -26,7 +26,7 @@ workspace = true
 # ages-classifier / subgraph-classifier crate, and NO ages-engine/ages-edge/scheduler/kernel crate. The
 # tellings are template-and-grammar / table-driven views; "no LLM, no network, no subgraph-classifier in
 # the renderer path" is proven by this ABSENCE (cargo tree -p ages-tellings -e normal shows none
-# reachable; serde/serde_json/itoa/ryu/memchr/serde_core are PERMITTED — D-064), not by a runtime check.
+# reachable; serde/serde_json/itoa/zmij/memchr/serde_core are PERMITTED — D-064), not by a runtime check.
 # Do NOT add any network / LLM / classifier / engine / edge dependency here — that absence IS the
 # acceptance guarantee.
 ages-world = { path = "../world" }
@@ -40,3 +40,12 @@ serde_json = "1"
 # ONE shared projection). A dev-dep does NOT enter the lib's structural-absence surface — `cargo tree -p
 # ages-tellings -e normal` stays clean (it omits dev-deps); the test target alone links it (D-064).
 ages-cli = { path = "../cli" }
+# A second round-trip fixture seeds a populated-civ/figure `WorldState` and runs it through the edge's
+# REAL `project_event` / `project_render_state` producer, then parses THAT generated text through
+# `parse_record`. This closes the "both-sides-hand-edited" hole on the civ/figure sub-tree (a
+# producer-side field-name / tag drift now FAILS the reader test, not just a hand-written fixture). This
+# is a `[dev-dependencies]` entry ONLY — it does NOT enter the lib's structural-absence surface (AC-P4-03;
+# `cargo tree -p ages-tellings -e normal` omits dev-deps and shows NO ages-edge in the NORMAL graph). The
+# edge is the view leaf's TEST-time producer, never a runtime dependency (the renderer never re-runs the
+# sim). `serde_json` (already a normal dep) serializes the projected DTO to the canonical NDJSON line.
+ages-edge = { path = "../edge" }

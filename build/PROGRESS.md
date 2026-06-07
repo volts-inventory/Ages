@@ -260,3 +260,32 @@ critic-clean. Pre-merge full gate suite GREEN (workspace 1126 tests, fmt, clippy
 reproduce byte-match). Opened a PR and merged to main as a WIP checkpoint (decisions thru D-065, learnings thru
 L75). RESUME: P4-FEED-READ-FASTFOLLOW → LABEL-NAMESPACE-COLLISION-FIX → the 3 parallel tellings → Wave 4 →
 M6 milestone gates + audit → M6 PR+merge+pause (D-060) before M7. All deferred items tracked in M7/M8.
+
+---
+
+## M6 / P4 — Tellings — COMPLETE (2026-06-07)
+
+**Milestone closed; PR opened + merged to main (D-060 milestone-boundary merge); paused for a new session.**
+
+18 active tasks done (0 pending/blocked/quarantined; 3 superseded placeholders; 6 deferred to M7/M8):
+- Wave 0: P4-RENDER-GATE-PROTO, P4-TELLINGS-SCAFFOLD.
+- Wave 1: P4-FEED-SCHEMA (D-054), P4-EDGE-PROJ, P4-EMIT-WIRE; Wave 1.5: CIV-RENDER-SCALARS (D-062).
+- Wave 2: P4-ENGINE7-REINJECT (F-M4-1), P4-ENGINE-SET-ADVANCE (D-036, full 12-engine chain).
+- Wave 3 head: P4-LABELS, P4-FEED-READ (D-064); fast-follows: P4-FEED-READ-FASTFOLLOW,
+  LABEL-NAMESPACE-COLLISION-FIX (D-065).
+- Wave 3: P4-HISTORY-MAPS, P4-LIVE-VIEW, P4-PROSE (three parallel tellings).
+- Wave 4: P4-CLI-WIRE (D-055/D-067), P4-RERENDER-HARNESS, P4-INTEGRATION.
+
+**Review:** every task fresh-eyes critic-clean (implementer ≠ critic). Two round-1 MAJORs caught + fixed +
+fresh-re-review-clean: the live-telling fidelity seam (lossy WorldState round-trip dropped atmosphere/
+population to genesis-zero → fixed by rendering directly from the view, D-068 supersedes the D-067 live path)
+and history `fmt_f64` signed-zero (normalize the FORMATTED string, L81). Decisions D-054..D-068; Learnings
+L72..L86 (consolidated into §L at this boundary).
+
+**Milestone gates:** workspace 1218 tests green; clippy/fmt/cargo-deny clean; mutation on ages-tellings
+136 caught / 2 justified-equivalent (logic-fn 100%, MUTATION-P4.md); runtime smoke PASS (run → history/
+live/prose → reproduce byte-identical, NF-4 sparse); CODEMAP regenerated; LEARNINGS consolidated;
+independent Auditor AUDIT PASS (cycle 1, own verification, 1 non-blocking observation).
+
+**Next:** M7 / P5 — Outcome-census calibration + acceptance (cold-start Planner; fold in the deferred
+P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).

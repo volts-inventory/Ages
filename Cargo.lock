@@ -20,6 +20,7 @@ dependencies = [
  "ages-engines",
  "ages-record",
  "ages-schedule",
+ "ages-tellings",
  "ages-world",
  "serde_json",
 ]
@@ -162,7 +163,9 @@ dependencies = [
 name = "ages-harness-render"
 version = "0.0.0"
 dependencies = [
+ "ages-cli",
  "ages-constants",
+ "ages-tellings",
  "ages-world",
 ]
 
@@ -207,6 +210,7 @@ version = "0.0.0"
 dependencies = [
  "ages-cli",
  "ages-constants",
+ "ages-edge",
  "ages-world",
  "serde",
  "serde_json",
