@@ -3955,4 +3955,1170 @@ mod tests {
             "trade landed on the canonical importer cell 1"
         );
     }
+
+    // =================================================================================================
+    // M5-DEEPEN MUTATION HARDENING — boundary + exact-value edge-sweep tests for the deepened ARITHMETIC
+    // feeding the coarse enum BANDS (assess_collapse / collapse_scalar_of / gradient_flux /
+    // advance_influence_field / step_standing / is_war / classify_encounter / standing_idx / arena_idx /
+    // flow_knowledge_nodes / f64_to_count / small_count_to_f64 / pressure_axis). Each kills an
+    // operator/boundary mutation by pinning the EXACT band/index at and just-off each edge, where existing
+    // band-property tests used inputs away from the boundary. CONSTANTS pinned: STANDING_RELATIONS_MAX = 16,
+    // NEUTRAL = 8, MAX/4 = 4 (allied edge 12, hostile edge 4); INFLUENCE_LEVEL_MAX = 8; warm/cool/leak rates
+    // 2/2/1; PRESSURE_AXES = 5, N_PRESSURES = 4; thresholds EXHAUSTION 1.0, DEFICIT 10.0, SURPLUS 50.0.
+    // =================================================================================================
+
+    // ---- standing_idx (1059 ||→&&, ||→&&; 1062 *→/) — exact index + degenerate-address arithmetic. ----
+    #[test]
+    fn standing_idx_exact_value_and_degenerate_guards() {
+        // EXACT index `a * n_civ + b` for a known (a, b, n_civ). With n_civ = 3: (2, 1) ⇒ 2*3+1 = 7.
+        // `*→/` would give 2/3 + 1 = 1 (≠ 7); `+→…` not present here. Pin a value where * and / differ AND
+        // where a != b so a*n_civ+b is unambiguous.
+        assert_eq!(
+            standing_idx(2, 1, 3),
+            Some(7),
+            "2*3+1 = 7 (kills *→/ : 2/3+1 = 1)"
+        );
+        assert_eq!(
+            standing_idx(1, 2, 3),
+            Some(5),
+            "1*3+2 = 5 (directional, distinct from (2,1))"
+        );
+        // Degenerate guards: `n_civ == 0 || a >= n_civ || b >= n_civ` ⇒ None. The `||→&&` mutants only
+        // return None when ALL three hold simultaneously — so each SINGLE failing condition (with the others
+        // false) must still yield None, which only the original `||` produces.
+        assert_eq!(standing_idx(0, 0, 0), None, "n_civ == 0 ⇒ None");
+        assert_eq!(
+            standing_idx(3, 1, 3),
+            None,
+            "a >= n_civ (a out of range) ⇒ None"
+        );
+        assert_eq!(
+            standing_idx(1, 3, 3),
+            None,
+            "b >= n_civ (b out of range) ⇒ None"
+        );
+        // In-range non-degenerate ⇒ Some (the guard does NOT fire for a valid address).
+        assert_eq!(
+            standing_idx(0, 0, 1),
+            Some(0),
+            "valid 1-civ address ⇒ 0*1+0 = 0"
+        );
+    }
+
+    // ---- arena_idx (1281 ||→&&, ||→&&; 1284 *→/, *→+) — exact index + degenerate-address arithmetic. ----
+    #[test]
+    fn arena_idx_exact_value_and_degenerate_guards() {
+        // EXACT index `cell * n_civ + civ`. n_cells = 4, n_civ = 3: (cell 2, civ 1) ⇒ 2*3+1 = 7.
+        // `*→+` gives 2+3+1 = 6; `*→/` gives 2/3+1 = 1. Both differ from 7.
+        assert_eq!(
+            arena_idx(2, 1, 4, 3),
+            Some(7),
+            "2*3+1 = 7 (kills *→+ : 6, *→/ : 1)"
+        );
+        assert_eq!(arena_idx(3, 2, 4, 3), Some(11), "3*3+2 = 11");
+        // Degenerate guards (`n_civ == 0 || cell >= n_cells || civ >= n_civ`) — each single condition ⇒ None.
+        assert_eq!(arena_idx(0, 0, 4, 0), None, "n_civ == 0 ⇒ None");
+        assert_eq!(arena_idx(4, 0, 4, 3), None, "cell >= n_cells ⇒ None");
+        assert_eq!(arena_idx(0, 3, 4, 3), None, "civ >= n_civ ⇒ None");
+        assert_eq!(arena_idx(0, 0, 1, 1), Some(0), "valid 1×1 address ⇒ 0");
+    }
+
+    // ---- pressure_axis (1787 delete match arm 3) — each axis maps to its DISTINCT PressureKind. ----
+    #[test]
+    fn pressure_axis_maps_each_index_to_its_distinct_kind() {
+        // Verbatim mirror of the fixed enum order. Deleting arm `3 => External` would make index 3 fall to
+        // the `_ => Disease` default, so axis 3 must be EXACTLY External (and axis 4 Disease, distinctly).
+        assert_eq!(pressure_axis(0), PressureKind::Environmental);
+        assert_eq!(pressure_axis(1), PressureKind::ResourceDepletion);
+        assert_eq!(pressure_axis(2), PressureKind::SocialFracture);
+        assert_eq!(
+            pressure_axis(3),
+            PressureKind::External,
+            "axis 3 is External (kills delete-arm-3)"
+        );
+        assert_eq!(
+            pressure_axis(4),
+            PressureKind::Disease,
+            "axis 4 is Disease (the default arm)"
+        );
+    }
+
+    // ---- f64_to_count (1334 ||→&&) — non-finite OR non-positive ⇒ 0. ----
+    #[test]
+    fn f64_to_count_guards_nonfinite_or_nonpositive() {
+        // `if !x.is_finite() || x <= 0.0 { return 0 }`. The `||→&&` mutant only returns 0 when BOTH hold
+        // (non-finite AND <= 0), so a FINITE non-positive value (negative / zero) exposes it: the mutant
+        // falls through to `x.floor().min(..) as usize` — a huge or wrong count.
+        assert_eq!(
+            f64_to_count(-1.0),
+            0,
+            "finite negative ⇒ 0 (kills ||→&& : would wrap to huge)"
+        );
+        assert_eq!(f64_to_count(0.0), 0, "zero ⇒ 0");
+        assert_eq!(f64_to_count(f64::NAN), 0, "NaN ⇒ 0");
+        assert_eq!(f64_to_count(f64::INFINITY), 0, "non-finite positive ⇒ 0");
+        // A normal positive value floors through (the guard does NOT fire) — anchors the happy path.
+        assert_eq!(f64_to_count(3.9), 3, "3.9 floors to 3");
+    }
+
+    // ---- small_count_to_f64 (1344 <<→>>) — lossless cast of a small count. ----
+    #[test]
+    fn small_count_to_f64_is_lossless_for_small_counts() {
+        // `LOSSLESS_MAX = 1 << 53`. The `<<→>>` mutant makes it `1 >> 53 == 0`, so `n.min(0) == 0` ⇒ every
+        // count collapses to 0.0. A small positive count must round-trip its exact value.
+        assert_eq!(
+            small_count_to_f64(5),
+            5.0,
+            "5 ⇒ 5.0 (kills <<→>> : would give 0.0)"
+        );
+        assert_eq!(small_count_to_f64(0), 0.0, "0 ⇒ 0.0");
+        assert_eq!(small_count_to_f64(1), 1.0, "1 ⇒ 1.0");
+    }
+
+    // ---- is_war (1092/1093/1097) — cohesion base TILTED by the standing stance at the band edges. ----
+    /// A 2-civ world where civ 0 (exporter) has cohesion `coh` and the directional stance 0→1 is `stance`.
+    fn is_war_world(coh: CivBand, stance: u8) -> WorldState {
+        let mut ws = WorldState::with_dims(2, 2);
+        *ws.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Mature,
+            cohesion: coh,
+            ..CivState::EMPTY
+        };
+        if let Some(i) = standing_idx(0, 1, ws.n_civ) {
+            ws.standing_relations[i] = stance;
+        }
+        ws
+    }
+    #[test]
+    fn is_war_tilt_boundaries_allied_hostile_and_band_match() {
+        // allied = stance > NEUTRAL + MAX/4 = 8 + 4 = 12 (strict). hostile = stance < NEUTRAL - MAX/4 = 4
+        // (strict). Tilt fires ONLY at the matching cohesion band: allied tips a NASCENT exporter to TRADE;
+        // hostile tips a DEVELOPED exporter to WAR.
+        //
+        // (A) ALLIED edge at NASCENT cohesion (base ⇒ WAR since rank(Nascent) <= rank(Nascent)).
+        //   stance 13 (> 12) ⇒ allied ⇒ TRADE (war = false). stance 12 (== 12, NOT > 12) ⇒ NOT allied ⇒
+        //   base WAR. This pins the `>` (kills `>=`, which would treat 12 as allied) AND `/` in MAX/4
+        //   (kills `%` ⇒ edge 8: 12 would then be allied) at line 1092.
+        assert!(
+            !is_war(&is_war_world(CivBand::Nascent, 13), 0, 1, 2),
+            "stance 13 > 12 ⇒ allied ⇒ TRADE"
+        );
+        assert!(
+            is_war(&is_war_world(CivBand::Nascent, 12), 0, 1, 2),
+            "stance 12 NOT > 12 ⇒ base WAR"
+        );
+        // (B) HOSTILE edge at DEVELOPED cohesion (base ⇒ TRADE since rank(Developed) > rank(Nascent)).
+        //   stance 3 (< 4) ⇒ hostile ⇒ WAR (war = true). stance 4 (== 4, NOT < 4) ⇒ NOT hostile ⇒ base
+        //   TRADE. Pins `<` (kills `==`/`<=`: 4 would become hostile) at 1093 AND `/` in MAX/4
+        //   (kills `%`/`*` ⇒ wrong edge) — at 4 the original is NOT hostile, a shifted edge would flip it.
+        assert!(
+            is_war(&is_war_world(CivBand::Developed, 3), 0, 1, 2),
+            "stance 3 < 4 ⇒ hostile ⇒ WAR"
+        );
+        assert!(
+            !is_war(&is_war_world(CivBand::Developed, 4), 0, 1, 2),
+            "stance 4 NOT < 4 ⇒ base TRADE"
+        );
+        // (C) The tilt is BAND-GATED (line 1095/1097 `== band`). An allied stance does NOT tip a DEVELOPED
+        //   exporter (already trading) and a hostile stance does NOT tip a NASCENT exporter (already warring)
+        //   — so the `==`→`!=` mutant at 1097 (hostile && rank == Developed) is killed: with `!=`, a hostile
+        //   NASCENT exporter (rank != Developed) would be forced to WAR — but it ALREADY wars (base), so we
+        //   instead pin a hostile ADVANCED exporter: base TRADE, rank(Advanced) != Developed. Original: the
+        //   hostile arm needs rank == Developed, so Advanced does NOT war ⇒ TRADE. Mutant `!=`: Advanced
+        //   rank != Developed ⇒ the hostile arm FIRES ⇒ WAR. So Advanced+hostile distinguishes them.
+        assert!(
+            !is_war(&is_war_world(CivBand::Advanced, 0), 0, 1, 2),
+            "a hostile ADVANCED exporter still TRADES (base) — the hostile arm is gated to rank == Developed (kills ==→!=)"
+        );
+        // And a NEUTRAL-stance exporter follows pure base on each side of the cohesion threshold.
+        assert!(
+            is_war(&is_war_world(CivBand::None, 8), 0, 1, 2),
+            "None cohesion ⇒ base WAR at neutral stance"
+        );
+        assert!(
+            !is_war(&is_war_world(CivBand::Developed, 8), 0, 1, 2),
+            "Developed cohesion ⇒ base TRADE at neutral stance"
+        );
+    }
+
+    // ---- step_standing (1712/1713/1717/1718/1720) — exact post-step level for each encounter at edges. ----
+    #[test]
+    fn step_standing_exact_levels_per_encounter() {
+        // WARM: cur + warm_rate*dt, capped at MAX. From 8 with dt 1.0: 8 + 2*1 = 10. `*→+` ⇒ 2+1 = 3 ⇒
+        // 8+3 = 11; `*→/` ⇒ 2/1 = 2 (same as *here* — see EQUIVALENT note below). So pin dt = 2.0 where
+        // `*` (2*2=4 ⇒ 12) differs from `+` (2+2=4 ⇒ same!) — also degenerate. Use dt = 3.0: `*` ⇒ 6 ⇒ 14;
+        // `+` ⇒ 5 ⇒ 13; `/` ⇒ 2/3 → 0.66 ⇒ round 8+0.66 = 8 (via (x-0.5).ceil) ⇒ differs. Pin all three.
+        assert_eq!(
+            step_standing(8, Encounter::Trade, 3.0),
+            14,
+            "8 + 2*3 = 14 (kills 1708 *→+ : 13, *→/ : ~8)"
+        );
+        // COOL (line 1712 *→+/→*, 1713 -→/): cur - cool_rate*dt, floored at 0. From 10 with dt 3.0:
+        // 10 - 2*3 = 4. `*→+` ⇒ 2+3 = 5 ⇒ 10-5 = 5; `*→/` ⇒ 2/3 ⇒ 10-0.66 ≈ 9; `-→/` ⇒ 10 / 6 ≈ 1.66 ⇒ 2.
+        assert_eq!(
+            step_standing(10, Encounter::War, 3.0),
+            4,
+            "10 - 2*3 = 4 (kills 1712 *→+ : 5, *→/ : ~9; 1713 -→/ : ~2)"
+        );
+        // LAPSE drain DOWN toward neutral (line 1717 *→+/→*, 1718 >). From 12 (> neutral 8) with dt 3.0:
+        // 12 - leak_rate*3 = 12 - 1*3 = 9, max(neutral 8) ⇒ 9. `*→+` ⇒ 1+3 = 4 ⇒ 12-4 = 8; `*→/` ⇒ 1/3 ⇒
+        // 12-0.33 ≈ 12 (rounds to 11 via the half-down). Pin 9.
+        assert_eq!(
+            step_standing(12, Encounter::Lapse, 3.0),
+            9,
+            "12 - 1*3 = 9 (kills 1717 *→+ : 8, *→/ : ~11)"
+        );
+        // LAPSE branch SELECTION at line 1718 `cur > neutral`: at cur EXACTLY neutral (8) ⇒ stays 8 (the
+        // else-if/else). `>→==` would take the DOWN-drain branch only at 8 (and never above) — pin cur = 12
+        // takes DOWN (above), cur = 8 stays. `>→>=` would drain DOWN at cur == neutral (8) — but at 8 the
+        // down-drain is 8-3 max(8) = 8, indistinguishable; instead pin cur = 4 (< neutral) drains UP to
+        // catch `>→<`/`>→>=` mis-routing (4 + 1*3 = 7, min(neutral 8) ⇒ 7).
+        assert_eq!(
+            step_standing(8, Encounter::Lapse, 3.0),
+            8,
+            "cur == neutral on lapse stays neutral (line 1718/1720 boundary)"
+        );
+        // LAPSE drain UP toward neutral (line 1720 `cur < neutral`): from 4 (< 8) with dt 3.0: 4 + 1*3 = 7,
+        // min(neutral 8) ⇒ 7. `<→==` only drains up at cur == 8 (false here ⇒ no up-drain, falls to else 8);
+        // `<→>` drains up only above neutral (4 is not > 8 ⇒ else 8); `<→<=` would also drain up at 8.
+        assert_eq!(
+            step_standing(4, Encounter::Lapse, 3.0),
+            7,
+            "4 + 1*3 = 7 (kills 1720 <→==/<→> : would give 8)"
+        );
+    }
+    // Note on STANDING_WARM_RATE * dt at dt = 1.0: `*` and `/` coincide (2*1 == 2/1), which is why the test
+    // above deliberately uses dt = 3.0 so `*`, `+`, `/` all give DISTINCT results.
+    // EQUIVALENT MUTANT (civilizations.rs:1718 `>→>=`): the lapse branch selector `if cur > neutral`. The
+    // `>=` variant differs ONLY at `cur == neutral`, where it takes the DOWN-drain arm `(neutral - drain)
+    // .max(neutral)` — which evaluates to `neutral` for any non-negative drain (neutral - drain < neutral ⇒
+    // the max floors it back to neutral). The original `>` takes the `else` arm ⇒ also exactly `neutral`. So
+    // both yield `neutral` at the boundary and are identical for every other `cur` ⇒ observationally
+    // equivalent for all valid stances.
+    // EQUIVALENT MUTANT (civilizations.rs:1720 `<→<=`): the `else if cur < neutral` selector. The `<=`
+    // variant differs ONLY at `cur == neutral` (reachable only when the prior `cur > neutral` is false). There
+    // `<=` takes the UP-drain arm `(neutral + drain).min(neutral)` = `neutral` (neutral + drain > neutral ⇒
+    // the min floors it back), while the original `<` falls to the `else` arm ⇒ also `neutral`. Identical for
+    // all valid stances ⇒ equivalent.
+
+    // ---- gradient_flux (1572/1582/1588/1590/1603/1605) — directed total-preserving diffusion arithmetic. ----
+    /// A bare developing 1-civ world over `n_cells` cells, STABLE home (no seed), used to drive gradient_flux
+    /// directly on a planted influence field.
+    fn flux_world(n_cells: usize) -> WorldState {
+        let mut ws = WorldState::with_dims(n_cells, 1);
+        for c in 0..n_cells {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        *ws.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Rising,
+            ..CivState::EMPTY
+        };
+        ws
+    }
+    #[test]
+    fn gradient_flux_exact_move_amount_and_edge_construction() {
+        // step = INFLUENCE_FLUX_STEP(1) * push.max(1). With push = 1 ⇒ step = 1. move_amt =
+        // step.min(gradient/2 + gradient%2).min(field[from]).min(headroom).max(0). Plant cell0 = 5, cell1 = 0
+        // on a 2-cell world. gradient (0→1) = 5: half-ceil = 3, but step caps at 1 ⇒ move 1 ⇒ cell0 4, cell1 1.
+        let ws = flux_world(2);
+        let mut field = vec![5, 0];
+        gradient_flux(&mut field, &ws, 0, 2, 1);
+        assert_eq!(
+            field,
+            vec![4, 1],
+            "step caps the move at 1 unit down the gradient (5→0 becomes 4→1)"
+        );
+        // Total preserved (the transport invariant — kills 1605/1603 arithmetic that would break the pairing).
+        assert_eq!(
+            field.iter().sum::<i32>(),
+            5,
+            "gradient flux is total-preserving"
+        );
+
+        // Line 1605 `gradient / 2 + gradient % 2` (round-UP half). Exercised UNCAPPED via a large push. Use
+        // an EVEN gradient [4, 0] so the half is exact and the reverse edge cannot mask the result: original
+        // move = 4/2 + 4%2 = 2 + 0 = 2 ⇒ [2, 2], reverse gradient 0 ⇒ no back-move. Mutants that ENLARGE the
+        // inner term drain the source then the reverse edge drains it all back ⇒ [4, 0]:
+        //   `/→*` (1605:27) ⇒ 4*2 + 0 = 8 (capped to 4) ⇒ full drain ⇒ [4, 0];
+        //   `%→/` (1605:42) ⇒ 4/2 + 4/2 = 2 + 2 = 4 ⇒ full drain ⇒ [4, 0];
+        //   `%→+` (1605:42) ⇒ 2 + (4 + 2 = 6) = 8 (capped 4) ⇒ [4, 0].
+        let mut field2 = vec![4, 0];
+        gradient_flux(&mut field2, &ws, 0, 2, 100);
+        assert_eq!(
+            field2,
+            vec![2, 2],
+            "even-gradient half-move of 2 (kills 1605 /→* , %→/ , %→+ : all give [4,0])"
+        );
+        assert_eq!(field2.iter().sum::<i32>(), 4, "still total-preserving");
+
+        // Line 1605:31 `+` (between the two half-terms). Use an ODD gradient with STEP = 1 so the `+ gradient%2`
+        // rounding contribution is the only thing keeping the inner term >= 1. [3, 0], push 1: original move =
+        // min(1, 3/2 + 3%2 = 2, 3, headroom) = 1 ⇒ [2, 1] (reverse gradient 1-2 < 0 ⇒ no back-move).
+        //   `+→-` ⇒ inner term 3/2 - 3%2 = 1 - 1 = 0 ⇒ move min(1, 0, ..) = 0 ⇒ NO move ⇒ [3, 0].
+        let mut field3 = vec![3, 0];
+        gradient_flux(&mut field3, &ws, 0, 2, 1);
+        assert_eq!(
+            field3,
+            vec![2, 1],
+            "odd-gradient capped move of 1 (kills 1605 +→- : inner term 0 ⇒ no move ⇒ [3,0])"
+        );
+
+        // Line 1572 `c + 1 < n_cells` builds the chain edges. A 2-cell world HAS the (0,1)/(1,0) chain edges,
+        // so a move occurs (the degenerate 1-cell case is covered by the engine-level influence tests).
+        let mut field4 = vec![3, 0];
+        gradient_flux(&mut field4, &ws, 0, 2, 1);
+        assert_eq!(
+            field4,
+            vec![2, 1],
+            "the c+1<n chain edge exists for a 2-cell world (move occurs)"
+        );
+    }
+    // EQUIVALENT MUTANT (civilizations.rs:1603 `-→+`): headroom = INFLUENCE_LEVEL_MAX - field[to]. For any
+    // VALID field (0..=INFLUENCE_LEVEL_MAX), the half-gradient cap `gradient/2 + gradient%2` already bounds
+    // the move so the destination never exceeds the cap; `MAX + field[to]` only LOOSENS an upper bound that
+    // is never the binding `.min(..)` term for in-range fields (the field is clamped into 0..=MAX before the
+    // flux), so the move_amt is unchanged for all valid inputs. (Killable only via an out-of-range planted
+    // field, which the engine never produces — `i32_to_level` clamps before write-back.)
+    // EQUIVALENT MUTANT (civilizations.rs:1603 `-→/`): same reasoning — `MAX / field[to]` is a small positive
+    // bound that, like the `+` variant, never becomes the binding minimum below the half-gradient term for
+    // in-range fields, so move_amt is unobservably unchanged.
+
+    #[test]
+    fn gradient_flux_no_uphill_and_partner_edge() {
+        // Line 1590 length guard / 1582 partner-edge `pcell != home`. With no gradient (equal cells) NO move.
+        let ws = flux_world(3);
+        let mut flat = vec![4, 4, 4];
+        gradient_flux(&mut flat, &ws, 0, 3, 1);
+        assert_eq!(
+            flat,
+            vec![4, 4, 4],
+            "no gradient ⇒ no transport (gradient <= 0 continue)"
+        );
+        // Line 1582 `pcell != home`: the trade-route (contact) edge (home → partner home cell) is added ONLY
+        // when distinct. We build a 4-cell, 3-civ world where civ 0's home is cell 0 and its canonical trade
+        // partner is civ 2 (home cell 2 — NON-adjacent to cell 0 in the chain): civ 1 (cell 1) is made a
+        // SURPLUS (skipped as a partner — needs Deficit/Exhausted), civ 2 (cell 2) is EXHAUSTED ⇒ the partner.
+        let mut prev = WorldState::with_dims(4, 3);
+        for c in 0..4 {
+            prev.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        // cell 0 home: STABLE (no seed interference at the flux level — gradient_flux ignores status anyway).
+        // cell 1 = SURPLUS (>= 50) so civ 1 is NOT a deficit partner; cell 2 = genesis 0 (EXHAUSTED) partner.
+        seed_nutrient(&mut prev, 0, 3, 25.0); // cell0 stable
+        seed_nutrient(&mut prev, 1, 3, 60.0); // cell1 surplus
+        for v in 0..3 {
+            *prev.civ_state.get_mut(v).expect("civ") = CivState {
+                phase: CivPhase::Rising,
+                ..CivState::EMPTY
+            };
+        }
+        assert_eq!(
+            trade_partner(&prev, 0, 4),
+            Some(2),
+            "civ 0's canonical partner is civ 2 (home cell 2, non-adjacent to cell 0)"
+        );
+        // Plant field [8, 0, 0, 0]. Trace (push 1, step 1): the chain edges (0,1),(1,0),(1,2),(2,1),(2,3),
+        // (3,2) net-deliver NOTHING durable to cell 2 — (1,2) raises cell2 to 1 but the immediately-following
+        // reverse edge (2,1) drains it straight back to 0 in the same pass. The ONLY durable delivery to cell 2
+        // is the DIRECT partner edge (0 → 2), processed last: cell0 7 → cell2 grad 7 ⇒ move 1 ⇒ cell2 = 1.
+        // With `!=` (original): cell2 = 1. With `==` (the partner edge is dropped): cell2 = 0.
+        let mut field = vec![8, 0, 0, 0];
+        gradient_flux(&mut field, &prev, 0, 4, 1);
+        assert_eq!(
+            field[2], 1,
+            "the partner edge is the SOLE durable delivery to the non-adjacent partner cell (kills 1582 !=→== : would be 0)"
+        );
+        assert_eq!(
+            field.iter().sum::<i32>(),
+            8,
+            "still total-preserving with the partner edge"
+        );
+    }
+    // EQUIVALENT MUTANT (civilizations.rs:1572 `<→<=` and `+→*` at the chain builder): for c == n_cells-1 the
+    // `<=` variant pushes an edge (c, c+1) whose `to == n_cells` is out of range and is dropped by the 1590
+    // `to >= field.len()` guard; the reverse (c+1, c) has `from` out of range, also dropped. The `+→*`
+    // variant (`c*1 < n` == `c < n`) is IDENTICAL for the multiplier 1. Both yield byte-identical fields for
+    // every valid field — NOTE: these are listed for completeness; the killable witnesses are pinned above
+    // (the 2-cell move test distinguishes presence of the c+1 edge), so 1572 is NOT relied upon as equivalent.
+    // EQUIVALENT MUTANT (civilizations.rs:1590 `||→&&`): the per-move bounds guard `if from >= field.len() ||
+    // to >= field.len() { continue }`. The `&&` variant only skips a move when BOTH endpoints are out of
+    // range. But every edge `gradient_flux` builds has at least one IN-RANGE endpoint paired with one
+    // possibly-out-of-range endpoint (the chain only emits c < n_cells indices; the partner edge uses valid
+    // home/partner cells). When exactly one endpoint is out of range, indexing `field[from]`/`field[to]` would
+    // PANIC under `&&` — but for the WELL-FORMED fields the engine produces (`field.len() == n_cells`, every
+    // built edge index < n_cells) NEITHER endpoint is ever out of range, so the guard never fires and `||` vs
+    // `&&` are observationally identical (both fall through to the move). Killable only via a malformed
+    // shorter-than-n_cells field, which `advance_influence_field` never constructs.
+    // EQUIVALENT MUTANT (civilizations.rs:1843 `<→<=`): `if s < worst_inbound { worst_inbound = s }` is a
+    // running-MINIMUM. Replacing `<` with `<=` only changes whether an EQUAL value re-assigns `worst_inbound`
+    // to the same value — the final minimum is byte-identical for any input sequence, so the resulting
+    // `stress[3]` band is unchanged for all valid standing matrices.
+
+    // ---- advance_influence_field (1497 *→+/→*, 1503 -→+/→/) — seed inject/drain arithmetic at home cell. ----
+    #[test]
+    fn influence_seed_injects_and_drains_exact_at_home() {
+        // SEED: seed = INFLUENCE_SEED_STEP(1) * push. A SURPLUS home injects seed; an EXHAUSTED home drains
+        // it. Use a DIFFUSE mind (push = 2) so seed = 1*2 = 2 and the `*`/`+`/`/` variants differ:
+        //   `*` ⇒ 1*2 = 2; `+` ⇒ 1+2 = 3; `/` ⇒ 1/2 = 0 (no injection). With a 2-cell world, a SURPLUS home
+        // (nutrient >= 50) ⇒ field[home] = 0 + seed (capped at MAX 8); the gradient flux is total-preserving,
+        // so the per-civ TOTAL equals the seed exactly.
+        let mut w2 = WorldState::with_dims(2, 1);
+        for c in 0..2 {
+            w2.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        if let Some(m) = w2.mind_type.get_mut(0) {
+            *m = MindType::Diffuse; // push = 2 at the home cell
+        }
+        *w2.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Rising,
+            ..CivState::EMPTY
+        };
+        seed_nutrient(&mut w2, 0, 1, 60.0); // cell0 = 60 (SURPLUS), cell1 = -60 (exhausted)
+                                            // Genesis influence is 0 everywhere. After one advance, the home cell (0) = seed = 2 BEFORE the
+                                            // gradient pushes some to cell1; the per-civ TOTAL equals the seed (2) since the flux is
+                                            // total-preserving. So influence_total == 2 pins seed = 1*2 (kills 1497 *→+ ⇒ total 3, *→/ ⇒ total 0).
+        let mut next = w2.clone();
+        advance_influence_field(&w2, &mut next);
+        assert_eq!(
+            influence_total(&next, 0),
+            2,
+            "surplus seed = INFLUENCE_SEED_STEP * push = 1*2 (kills 1497 *→+ : 3, *→/ : 0)"
+        );
+
+        // DRAIN (line 1503 `field[home] - seed`): an EXHAUSTED home drains the field toward 0. Plant the home
+        // field at 5 and make the home EXHAUSTED ⇒ field[home] = 5 - seed = 5 - 2 = 3 (then the flux may move
+        // some, but the per-civ total = 3). `-→+` ⇒ 5 + 2 = 7; `-→/` ⇒ 5 / 2 = 2. Pin total = 3.
+        let mut w3 = WorldState::with_dims(2, 1);
+        for c in 0..2 {
+            w3.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        if let Some(m) = w3.mind_type.get_mut(0) {
+            *m = MindType::Diffuse; // push = 2
+        }
+        *w3.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Rising,
+            ..CivState::EMPTY
+        };
+        // EXHAUSTED home: leave cell0 nutrient at genesis 0 (<= EXHAUSTION_FLOOR ⇒ Exhausted).
+        if let Some(i) = arena_idx(0, 0, w3.n_cells, w3.n_civ) {
+            w3.influence[i] = 5; // planted home field
+        }
+        // cell1 influence stays 0; the home drain happens before the flux. Total before = 5.
+        let mut next3 = w3.clone();
+        advance_influence_field(&w3, &mut next3);
+        assert_eq!(
+            influence_total(&next3, 0),
+            3,
+            "exhausted home drains 5 - 1*2 = 3 (kills 1503 -→+ : 7, -→/ : 2)"
+        );
+    }
+    // EQUIVALENT MUTANT (civilizations.rs:1460 `||→&&`): the guard `if n_civ == 0 || n_cells == 0 { return }`
+    // protects the per-cell field allocation/indexing. The `&&` mutant only returns early when BOTH are zero.
+    // BUT `WorldState::with_dims` constructs `influence`/`civ_state` sized by n_civ and n_cells; a world with
+    // n_civ > 0 and n_cells == 0 has empty per-cell vectors, so the `for civ` loop's `home_cell`/`arena_idx`
+    // all return None and the `0..n_cells` field is empty ⇒ the body is a total no-op either way. Likewise
+    // n_civ == 0 ⇒ the `for civ in 0..0` loop never runs. So the early-return is observationally redundant
+    // for all WELL-FORMED worlds (the only ones the engine produces) — NOT relied on; see the killing test:
+    #[test]
+    fn advance_influence_field_zero_dims_is_noop() {
+        // A 0-civ world: the loop body never runs; influence stays empty. (Pins the guard's no-op contract;
+        // the `||→&&` mutant is equivalent for well-formed worlds per the note above.)
+        let prev = WorldState::with_dims(3, 0);
+        let mut next = prev.clone();
+        advance_influence_field(&prev, &mut next);
+        assert_eq!(
+            next.influence, prev.influence,
+            "0-civ world ⇒ influence unchanged"
+        );
+    }
+
+    // ---- assess_collapse — the multi-pressure stress/resilience BAND logic (the bulk). ----
+    /// A 1-cell, 1-civ world with explicit mineral / mortality / tectonic fields for assess_collapse.
+    fn collapse_world(mineral: f64, mortality: f64, mobile: bool) -> WorldState {
+        let mut ws = WorldState::with_dims(1, 1);
+        ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        ws.mineral_stocks[0] = mineral;
+        ws.mortality[0] = mortality;
+        ws.tectonic_mode = if mobile {
+            ages_world::TectonicMode::Mobile
+        } else {
+            ages_world::TectonicMode::Stagnant
+        };
+        ws
+    }
+    #[test]
+    fn assess_collapse_env_axis_match_arms() {
+        // Line 1808/1809/1810: env stress from ResourceStatus. Exhausted ⇒ 2, Deficit ⇒ 1, else ⇒ 0.
+        // Deleting the Exhausted arm would fall to the `_ => 0` (mutant env 0); deleting Deficit likewise.
+        // A flexible-but-otherwise-clean civ so only the env axis carries stress (isolate axis 0).
+        let ws = collapse_world(1.0, 0.0, false); // healthy mineral (> 0.2), no plague, stable tectonics
+        let clean = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Advanced,
+            cohesion: CivBand::Advanced,
+            complexity: CivBand::Advanced,
+            ..CivState::EMPTY
+        };
+        let exhausted = assess_collapse(&ws, 0, clean, ResourceStatus::Exhausted);
+        assert_eq!(
+            exhausted.stress[0], 2,
+            "Exhausted ⇒ env stress 2 (kills delete-Exhausted-arm ⇒ 0)"
+        );
+        let deficit = assess_collapse(&ws, 0, clean, ResourceStatus::Deficit);
+        assert_eq!(
+            deficit.stress[0], 1,
+            "Deficit ⇒ env stress 1 (kills delete-Deficit-arm ⇒ 0)"
+        );
+        let stable = assess_collapse(&ws, 0, clean, ResourceStatus::Stable);
+        assert_eq!(
+            stable.stress[0], 0,
+            "Stable ⇒ env stress 0 (the default arm)"
+        );
+    }
+    #[test]
+    fn assess_collapse_mineral_axis_band_edges() {
+        // Line 1822: stress[1] = band_2_1_0(mineral <= 0.05, mineral <= 0.2). The two `<=` edges. Isolate
+        // axis 1 with a clean civ + status Surplus (env 0) so stress[1] is the visible signal.
+        let clean = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Advanced,
+            cohesion: CivBand::Advanced,
+            complexity: CivBand::Advanced,
+            ..CivState::EMPTY
+        };
+        let band = |mineral: f64| {
+            assess_collapse(
+                &collapse_world(mineral, 0.0, false),
+                0,
+                clean,
+                ResourceStatus::Surplus,
+            )
+            .stress[1]
+        };
+        // EXACT high edge 0.05: `<= 0.05` ⇒ high (2). 0.05 ⇒ 2; just above (0.06) ⇒ not high but <= 0.2 ⇒ 1.
+        assert_eq!(
+            band(0.05),
+            2,
+            "mineral == 0.05 ⇒ high (2) (kills 1822:36 <=→> : 0.05 would not be high)"
+        );
+        assert_eq!(
+            band(0.06),
+            1,
+            "mineral 0.06 ⇒ mid (1) (just above the high edge)"
+        );
+        // EXACT mid edge 0.2: `<= 0.2` ⇒ mid (1). 0.2 ⇒ 1; just above (0.21) ⇒ 0.
+        assert_eq!(
+            band(0.2),
+            1,
+            "mineral == 0.2 ⇒ mid (1) (kills 1822:53 <=→> : 0.2 would be 0)"
+        );
+        assert_eq!(
+            band(0.21),
+            0,
+            "mineral 0.21 ⇒ none (0) (just above the mid edge)"
+        );
+    }
+    #[test]
+    fn assess_collapse_social_fracture_axis_arms_and_addition() {
+        // Line 1827-1831: stress[2] = (cohesion band: None⇒2, Nascent⇒1, _⇒0) + (complexity None ⇒ +1).
+        // The `+` at 1831 (kills `+→*`: 2*1 = 2 vs 2+1 = 3 for None cohesion + None complexity), and the
+        // delete-arm mutants for CivBand::None / CivBand::Nascent (1828/1829).
+        let ws = collapse_world(1.0, 0.0, false); // clean mineral/plague so only axis 2 carries stress
+        let mk = |coh: CivBand, cx: CivBand| {
+            assess_collapse(
+                &ws,
+                0,
+                CivState {
+                    phase: CivPhase::Mature,
+                    cohesion: coh,
+                    complexity: cx,
+                    ..CivState::EMPTY
+                },
+                ResourceStatus::Surplus,
+            )
+            .stress[2]
+        };
+        // None cohesion (2) + None complexity (+1) = 3. `+→*` ⇒ 2*1 = 2.
+        assert_eq!(
+            mk(CivBand::None, CivBand::None),
+            3,
+            "None coh (2) + stagnation (1) = 3 (kills 1831 +→* : 2)"
+        );
+        // None cohesion (2) + Developed complexity (+0) = 2. Pins the None arm (kills delete-None ⇒ 0+0 = 0).
+        assert_eq!(
+            mk(CivBand::None, CivBand::Developed),
+            2,
+            "None cohesion ⇒ 2 (kills delete-None-arm)"
+        );
+        // Nascent cohesion (1) + Developed complexity (0) = 1. Pins the Nascent arm (kills delete ⇒ 0).
+        assert_eq!(
+            mk(CivBand::Nascent, CivBand::Developed),
+            1,
+            "Nascent cohesion ⇒ 1 (kills delete-Nascent-arm)"
+        );
+        // Developed cohesion (0) + Developed complexity (0) = 0 (the default arm).
+        assert_eq!(
+            mk(CivBand::Developed, CivBand::Developed),
+            0,
+            "Developed cohesion + complexity ⇒ 0"
+        );
+    }
+    #[test]
+    fn assess_collapse_external_axis_worst_inbound_edges() {
+        // Lines 1839/1843/1848: stress[3] = (worst inbound standing < NEUTRAL - MAX/4 = 4). Build a 2-civ
+        // world; civ 0 is the subject. The inbound stance other→civ0 is varied. The threshold is strict `<`.
+        let mk = |inbound: u8| {
+            let mut ws = WorldState::with_dims(1, 2);
+            ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+            ws.mineral_stocks[0] = 1.0;
+            // inbound stance 1 → 0 (other = civ 1 toward subject civ 0).
+            if let Some(i) = standing_idx(1, 0, ws.n_civ) {
+                ws.standing_relations[i] = inbound;
+            }
+            let clean = CivState {
+                phase: CivPhase::Mature,
+                institutions: CivBand::Advanced,
+                cohesion: CivBand::Advanced,
+                complexity: CivBand::Advanced,
+                ..CivState::EMPTY
+            };
+            assess_collapse(&ws, 0, clean, ResourceStatus::Surplus).stress[3]
+        };
+        // EXACT edge 4: `< 4` ⇒ external pressure. inbound 3 (< 4) ⇒ 1; inbound 4 (NOT < 4) ⇒ 0.
+        assert_eq!(mk(3), 1, "inbound 3 < 4 ⇒ external pressure 1 (kills 1848 <→==/<→<=/>; /→%//→* shifting the edge)");
+        assert_eq!(
+            mk(4),
+            0,
+            "inbound 4 NOT < 4 ⇒ no external pressure 0 (the strict-< edge)"
+        );
+        // Line 1843 `s < worst_inbound` (the running-min). With other == civ skip (1839 `==`). A genesis
+        // neutral (8) inbound ⇒ worst stays NEUTRAL (8) ⇒ not < 4 ⇒ 0. (Pins the min loop reads the OTHER civ.)
+        assert_eq!(
+            mk(8),
+            0,
+            "neutral inbound ⇒ worst_inbound stays neutral ⇒ no external pressure"
+        );
+    }
+    #[test]
+    fn assess_collapse_disease_axis_band_edges_and_disaster() {
+        // Line 1859: plague = band_2_1_0(mortality > 5.0, mortality > 1.0). The two `>` edges (strict).
+        // Line 1866: stress[4] = plague + disaster (kills `+→-`/`+→*`). disaster = 1 iff tectonic Mobile.
+        let clean = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Advanced,
+            cohesion: CivBand::Advanced,
+            complexity: CivBand::Advanced,
+            ..CivState::EMPTY
+        };
+        let stress4 = |mortality: f64, mobile: bool| {
+            assess_collapse(
+                &collapse_world(1.0, mortality, mobile),
+                0,
+                clean,
+                ResourceStatus::Surplus,
+            )
+            .stress[4]
+        };
+        // EXACT high edge 5.0: `> 5.0` ⇒ high. 5.0 (NOT > 5.0) ⇒ mid (since 5.0 > 1.0) ⇒ 1; 5.01 ⇒ high ⇒ 2.
+        assert_eq!(
+            stress4(5.01, false),
+            2,
+            "mortality 5.01 > 5.0 ⇒ plague high 2 (kills 1859:39 >→==/>=/<)"
+        );
+        assert_eq!(
+            stress4(5.0, false),
+            1,
+            "mortality == 5.0 NOT > 5.0 ⇒ plague mid 1 (the strict-> high edge)"
+        );
+        // EXACT mid edge 1.0: `> 1.0` ⇒ mid. 1.0 (NOT > 1.0) ⇒ 0; 1.01 ⇒ mid ⇒ 1.
+        assert_eq!(
+            stress4(1.01, false),
+            1,
+            "mortality 1.01 > 1.0 ⇒ plague mid 1 (kills 1859:56 >→==/>=/<)"
+        );
+        assert_eq!(
+            stress4(1.0, false),
+            0,
+            "mortality == 1.0 NOT > 1.0 ⇒ plague 0 (the strict-> mid edge)"
+        );
+        // disaster: Mobile tectonics adds 1. plague mid (mortality 2.0 ⇒ 1) + disaster 1 = 2. `+→-` ⇒ 0;
+        // `+→*` ⇒ 1*1 = 1. So 2 is unique.
+        assert_eq!(
+            stress4(2.0, true),
+            2,
+            "plague 1 + disaster 1 = 2 (kills 1866 +→- : 0, +→* : 1)"
+        );
+        assert_eq!(stress4(2.0, false), 1, "no disaster ⇒ plague 1 alone");
+    }
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn assess_collapse_resilience_and_compounding_edges() {
+        // Lines 1883/1884/1889/1890: resilience = surplus_reserve + cohesion_r + complexity_r + flexibility;
+        // compounding = total > resilience && active_axes >= 2.
+        // (A) flexibility edge (1883 `dogmatism <= 4`): build a world where dogmatism at home is controlled.
+        let mk_flex = |dog: u8| {
+            let mut ws = WorldState::with_dims(1, 1);
+            ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+            ws.mineral_stocks[0] = 1.0;
+            if let Some(i) = arena_idx(0, 0, ws.n_cells, ws.n_civ) {
+                ws.dogmatism_accumulator[i] = dog;
+            }
+            // A None/None civ on Exhausted status so resilience is just surplus_reserve(0) + 0 + 0 + flex.
+            let bare = CivState {
+                phase: CivPhase::Mature,
+                cohesion: CivBand::None,
+                complexity: CivBand::None,
+                ..CivState::EMPTY
+            };
+            assess_collapse(&ws, 0, bare, ResourceStatus::Exhausted).resilience
+        };
+        // dogmatism 4 (<= 4) ⇒ flexibility 1 ⇒ resilience = 0 + 0 + 0 + 1 = 1. dogmatism 5 ⇒ flex 0 ⇒ 0.
+        assert_eq!(
+            mk_flex(4),
+            1,
+            "dogmatism == 4 ⇒ flexible (resilience 1) (kills 1883 <=→> : 4 would be 0)"
+        );
+        assert_eq!(mk_flex(5), 0, "dogmatism 5 ⇒ not flexible (resilience 0)");
+        // (B) resilience SUM (1884 +→*): surplus_reserve(1 on Stable) + cohesion_r(Nascent=1) +
+        //   complexity_r(Nascent=1) + flexibility(1) = 4. With three `+`s replaced by `*` the product 1*1*1*1
+        //   = 1 ≠ 4. Make all four terms 1 so the sum (4) and any product (1) differ.
+        let mut wsr = WorldState::with_dims(1, 1);
+        wsr.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        wsr.mineral_stocks[0] = 1.0; // axis 1 = 0
+                                     // dogmatism 0 ⇒ flexible (1). cohesion Nascent (rank 1), complexity Nascent (rank 1).
+        let civ_r = CivState {
+            phase: CivPhase::Mature,
+            cohesion: CivBand::Nascent,
+            complexity: CivBand::Nascent,
+            ..CivState::EMPTY
+        };
+        let r = assess_collapse(&wsr, 0, civ_r, ResourceStatus::Stable).resilience;
+        assert_eq!(
+            r, 4,
+            "resilience 1+1+1+1 = 4 (kills 1884 +→* at all three sites : product 1)"
+        );
+        // (C) compounding (1889 `s > 0` axis-count, 1890 `total > resilience && active >= 2`). To kill the
+        //   `&&→||` mutant (1890:42) we need EXACTLY ONE conjunct true (then `&&` is false, `||` is true).
+        //   Build TWO WEAK axes against a HIGH resilience: `active_axes >= 2` is TRUE but `total > resilience`
+        //   is FALSE.
+        //     env axis 0 = 1 (Deficit) + social axis 2 = 1 (Nascent cohesion, Developed complexity) ⇒ total 2,
+        //     two active axes. Resilience: Deficit ⇒ surplus_reserve 0; cohesion Nascent (rank 1); complexity
+        //     Developed (rank 2); dogmatism 0 ⇒ flexibility 1 ⇒ resilience 0 + 1 + 2 + 1 = 4.
+        //   total 2 > resilience 4 FALSE, active 2 >= 2 TRUE. Original `&&` ⇒ false; mutant `||` ⇒ true ⇒ caught.
+        let mut ws1 = WorldState::with_dims(1, 1);
+        ws1.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        ws1.mineral_stocks[0] = 1.0; // axis 1 = 0
+        let two_weak = CivState {
+            phase: CivPhase::Mature,
+            cohesion: CivBand::Nascent, // social stress 1, cohesion_r 1
+            complexity: CivBand::Developed, // no stagnation, complexity_r 2
+            ..CivState::EMPTY
+        };
+        let a1 = assess_collapse(&ws1, 0, two_weak, ResourceStatus::Deficit);
+        assert_eq!(
+            a1.stress.iter().filter(|&&s| s > 0).count(),
+            2,
+            "two active axes (the `>= 2` conjunct is true)"
+        );
+        let total_a1: u32 = a1.stress.iter().sum();
+        assert!(
+            total_a1 <= a1.resilience,
+            "total {total_a1} <= resilience {} (the `total > resilience` conjunct is false)",
+            a1.resilience
+        );
+        assert!(
+            !a1.compounding,
+            "two weak axes vs high resilience: && false (kills 1890:42 &&→|| ⇒ || true)"
+        );
+        // 1890:29 `>→>=`: build total EXACTLY EQUAL to resilience with >= 2 active axes. Then `>` ⇒ not
+        //   compounding (equal is survivable); `>=` ⇒ compounding ⇒ caught. Stress: Deficit ⇒ env axis 0 = 1;
+        //   mineral 0.0 ⇒ axis 1 = 2 ⇒ total 3 over TWO active axes. Resilience: Deficit ⇒ surplus_reserve 0;
+        //   cohesion Developed (rank 2); complexity Nascent (rank 1); dogmatism > 4 ⇒ flexibility 0 ⇒
+        //   resilience 0 + 2 + 1 + 0 = 3. So total 3 == resilience 3. (Developed cohesion + non-None
+        //   complexity ⇒ social axis 2 = 0, so the two active axes are env + mineral.)
+        let mut wseq = WorldState::with_dims(1, 1);
+        wseq.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        wseq.mineral_stocks[0] = 0.0; // axis 1 = 2
+        if let Some(i) = arena_idx(0, 0, wseq.n_cells, wseq.n_civ) {
+            wseq.dogmatism_accumulator[i] = 10; // > 4 ⇒ flexibility 0
+        }
+        let edge_civ = CivState {
+            phase: CivPhase::Mature,
+            cohesion: CivBand::Developed, // rank 2, social stress 0
+            complexity: CivBand::Nascent, // rank 1, no stagnation
+            ..CivState::EMPTY
+        };
+        let aeq = assess_collapse(&wseq, 0, edge_civ, ResourceStatus::Deficit);
+        let total_eq: u32 = aeq.stress.iter().sum();
+        assert_eq!(total_eq, 3, "env 1 + mineral 2 = 3");
+        assert_eq!(
+            aeq.resilience, 3,
+            "resilience 0 + 2 + 1 + 0 = 3 (total == resilience)"
+        );
+        assert!(
+            aeq.stress.iter().filter(|&&s| s > 0).count() >= 2,
+            "two+ active axes at the equal-total boundary"
+        );
+        assert!(
+            !aeq.compounding,
+            "total == resilience is SURVIVABLE (strict >): not compounding (kills 1890:29 >→>= ⇒ would compound)"
+        );
+        // total > resilience with >= 2 axes ⇒ compounding (the true case, pins 1890 `>` direction).
+        let mut ws2 = collapse_world(0.0, 6.0, false); // axis1 = 2, axis4 = 2 ⇒ two axes, total 4
+        ws2.mineral_stocks[0] = 0.0;
+        let fragile = CivState {
+            phase: CivPhase::Mature,
+            cohesion: CivBand::None,
+            complexity: CivBand::None,
+            ..CivState::EMPTY
+        };
+        let a2 = assess_collapse(&ws2, 0, fragile, ResourceStatus::Exhausted);
+        assert!(
+            a2.stress.iter().filter(|&&s| s > 0).count() >= 2,
+            "two+ active axes"
+        );
+        assert!(
+            a2.compounding,
+            "total > resilience AND >= 2 axes ⇒ compounding (pins 1890:29 > and active>=2)"
+        );
+    }
+
+    // ---- collapse_scalar_of (1920/1921/1923/1952/1954/1956) — severity ratio + final-population bands. ----
+    #[test]
+    fn collapse_scalar_severity_ratio_band_edges() {
+        // Lines 1920/1921/1923: base_severity by cross-multiplied ratio. denom = resilience + 1.
+        //   total >= denom*3 ⇒ Severe; else total >= denom*2 ⇒ Moderate; else Mild.
+        // Use resilience = 1 ⇒ denom = 2. Severe edge: total >= 6; Moderate edge: total >= 4. Set
+        // compounding = false so the compounding floor does NOT mask the band.
+        let sev = |total_axis0: u32, resilience: u32| {
+            let assess = CollapseAssessment {
+                stress: [total_axis0, 0, 0, 0, 0],
+                resilience,
+                compounding: false,
+            };
+            let dummy = WorldState::with_dims(1, 1);
+            collapse_scalar_of(&assess, &dummy, &dummy, 0, 1).severity
+        };
+        // resilience 1 ⇒ denom 2. EXACT Severe edge total == 6 (== 2*3) ⇒ Severe; 5 ⇒ Moderate.
+        assert_eq!(
+            sev(6, 1),
+            CollapseSeverity::Severe,
+            "total 6 == denom*3 ⇒ Severe (kills 1921:34 >=→<)"
+        );
+        assert_eq!(
+            sev(5, 1),
+            CollapseSeverity::Moderate,
+            "total 5 < denom*3 but >= denom*2 ⇒ Moderate"
+        );
+        // EXACT Moderate edge total == 4 (== 2*2) ⇒ Moderate; 3 ⇒ Mild.
+        assert_eq!(
+            sev(4, 1),
+            CollapseSeverity::Moderate,
+            "total 4 == denom*2 ⇒ Moderate (kills 1923:21 >=→<)"
+        );
+        assert_eq!(
+            sev(3, 1),
+            CollapseSeverity::Mild,
+            "total 3 < denom*2 ⇒ Mild"
+        );
+        // The `denom*3` / `denom*2` arithmetic (1921:43, 1923:30 *→+//): with resilience 1, denom 2:
+        //   *→+ ⇒ 2+3 = 5 (Severe edge would move to 5) — total 5 then Severe (wrong). Our total == 5 is
+        //   Moderate under the original (2*3 = 6 > 5), so the *→+ mutant flips it to Severe ⇒ caught above.
+        //   For 1923 denom*2: *→+ ⇒ 2+2 = 4 (same as 2*2!). Use resilience 2 ⇒ denom 3: Moderate edge
+        //   original 3*2 = 6; *→+ ⇒ 3+2 = 5; *→/ ⇒ 3/2 = 1. total 5 ⇒ original 5 < 6 ⇒ Mild; mutant *→+
+        //   ⇒ 5 >= 5 ⇒ Moderate (caught); mutant *→/ ⇒ 5 >= 1 ⇒ Moderate (caught).
+        assert_eq!(
+            sev(5, 2),
+            CollapseSeverity::Mild,
+            "denom 3: total 5 < 3*2=6 ⇒ Mild (kills 1923:30 *→+ : 5>=5, *→/ : 5>=1)"
+        );
+        // For 1921:43 denom*3 with resilience 2 ⇒ denom 3: Severe edge 3*3 = 9; *→+ ⇒ 3+3 = 6; *→/ ⇒ 1.
+        //   total 6 ⇒ original 6 < 9 ⇒ (6 >= 3*2=6) Moderate; mutant *→+ ⇒ 6 >= 6 ⇒ Severe (caught).
+        assert_eq!(
+            sev(6, 2),
+            CollapseSeverity::Moderate,
+            "denom 3: total 6 < 3*3=9 ⇒ Moderate (kills 1921:43 *→+ : 6>=6 Severe)"
+        );
+        // Line 1920 `denom = resilience + 1` (kills +→*): resilience 0 ⇒ denom 1 (so a 0-resilience civ is
+        //   well-defined). `+→*` ⇒ 0*1 = 0 ⇒ denom 0 ⇒ total >= 0 always ⇒ ALWAYS Severe. With resilience 0
+        //   and total 1: original denom 1, 1 >= 3? no; 1 >= 2? no ⇒ Mild. Mutant: denom 0, 1 >= 0 ⇒ Severe.
+        assert_eq!(
+            sev(1, 0),
+            CollapseSeverity::Mild,
+            "resilience 0 ⇒ denom 1 ⇒ total 1 is Mild (kills 1920 +→* : denom 0 ⇒ Severe)"
+        );
+    }
+    #[test]
+    fn collapse_scalar_final_population_band_edges() {
+        // Lines 1952/1954/1956: final_population by post (standing) thresholds:
+        //   <= 1.0 ⇒ Negligible; <= 25.0 ⇒ Low; <= 100.0 ⇒ Moderate; else High. Survivor-fraction is held
+        // away from interaction by a fixed pre (we only read final_population). pre large so the survivor
+        // band never short-circuits (it does not affect final_population anyway).
+        let fpop = |post: f64| {
+            let assess = CollapseAssessment {
+                stress: [1, 0, 0, 0, 0],
+                resilience: 0,
+                compounding: false,
+            };
+            let mut prev = WorldState::with_dims(1, 1);
+            let mut next = WorldState::with_dims(1, 1);
+            prev.seed_lineage_population(0, LIVE_SLOT, 1000.0);
+            next.seed_lineage_population(0, LIVE_SLOT, post);
+            collapse_scalar_of(&assess, &prev, &next, 0, 1).final_population
+        };
+        // EXACT edge 1.0: `<= 1.0` ⇒ Negligible. 1.0 ⇒ Negligible; 1.5 ⇒ Low.
+        assert_eq!(
+            fpop(1.0),
+            FinalPopulation::Negligible,
+            "post == 1.0 ⇒ Negligible (kills 1952 <=→> : would be Low)"
+        );
+        assert_eq!(
+            fpop(1.5),
+            FinalPopulation::Low,
+            "post 1.5 ⇒ Low (just above the Negligible edge)"
+        );
+        // EXACT edge 25.0: `<= 25.0` ⇒ Low. 25.0 ⇒ Low; 26.0 ⇒ Moderate.
+        assert_eq!(
+            fpop(25.0),
+            FinalPopulation::Low,
+            "post == 25.0 ⇒ Low (kills 1954 <=→> : would be Moderate)"
+        );
+        assert_eq!(
+            fpop(26.0),
+            FinalPopulation::Moderate,
+            "post 26.0 ⇒ Moderate (just above the Low edge)"
+        );
+        // EXACT edge 100.0: `<= 100.0` ⇒ Moderate. 100.0 ⇒ Moderate; 101.0 ⇒ High.
+        assert_eq!(
+            fpop(100.0),
+            FinalPopulation::Moderate,
+            "post == 100.0 ⇒ Moderate (kills 1956 <=→> : would be High)"
+        );
+        assert_eq!(
+            fpop(101.0),
+            FinalPopulation::High,
+            "post 101.0 ⇒ High (just above the Moderate edge)"
+        );
+    }
+
+    // ---- classify_encounter (1674 &&→||) — TRADE/WAR only for a SURPLUS developing exporter. ----
+    #[test]
+    fn classify_encounter_requires_surplus_and_developing() {
+        // Line 1674 `!(matches!(status, Surplus) && developing)` ⇒ Lapse. The `&&→||` mutant makes it
+        // `!(Surplus || developing)`, so a SURPLUS-but-DORMANT civ (Surplus true, developing false) would no
+        // longer Lapse. Build a 2-civ world: civ 0 surplus home but DORMANT phase ⇒ must Lapse.
+        let mut ws = WorldState::with_dims(2, 2);
+        for c in 0..2 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        seed_nutrient(&mut ws, 0, 1, 60.0); // cell0 surplus, cell1 exhausted
+                                            // civ 0: SURPLUS home but DORMANT (not Rising/Mature) ⇒ not developing.
+        *ws.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Dormant,
+            cohesion: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        *ws.civ_state.get_mut(1).expect("c1") = CivState {
+            phase: CivPhase::Rising,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            classify_encounter(&ws, 0, 1, 2),
+            Encounter::Lapse,
+            "a SURPLUS but DORMANT civ Lapses (kills 1674 &&→|| : would not lapse)"
+        );
+        // A SURPLUS + developing exporter whose partner IS civ 1 and base trades ⇒ Trade (the positive arm).
+        *ws.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Mature,
+            cohesion: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            classify_encounter(&ws, 0, 1, 2),
+            Encounter::Trade,
+            "a SURPLUS developing exporter toward its partner with a trade base ⇒ Trade"
+        );
+        // A DEFICIT (non-surplus) developing civ Lapses (the other half of the &&).
+        let mut deficit = ws.clone();
+        seed_nutrient(&mut deficit, 1, 0, 120.0); // flip: cell0 now deficit
+        assert!(matches!(
+            resource_status(home_resource(&deficit, 0)),
+            ResourceStatus::Deficit | ResourceStatus::Exhausted
+        ));
+        assert_eq!(
+            classify_encounter(&deficit, 0, 1, 2),
+            Encounter::Lapse,
+            "a non-surplus developing civ Lapses"
+        );
+    }
+
+    // ---- advance_standing_relations (1638 <→>) — the n_civ < 2 no-op guard. ----
+    #[test]
+    fn advance_standing_relations_single_civ_is_noop() {
+        // Line 1638 `if n_civ < 2 { return }`. A 1-civ world has no pairs ⇒ no-op. The `<→>` mutant makes it
+        // `n_civ > 2 { return }`, so a 1-civ world would NOT early-return and instead run the loop (which is
+        // an empty 0..1 × 0..1 minus diagonal ⇒ still no write) — but a 2-civ world WOULD early-return under
+        // the mutant (2 > 2 false ⇒ runs; actually 2 is not > 2 so it runs too). The observable difference:
+        // `n_civ < 2` returns for n_civ ∈ {0,1}; `n_civ > 2` returns for n_civ >= 3. For n_civ == 1 both run
+        // the (empty) loop ⇒ no write either way. So pin via a 1-civ world's standing vector staying genesis.
+        let prev = {
+            let mut ws = WorldState::with_dims(1, 1);
+            ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+            ws
+        };
+        let mut next = prev.clone();
+        advance_standing_relations(&prev, &mut next, 1.0);
+        assert_eq!(
+            next.standing_relations, prev.standing_relations,
+            "1-civ world ⇒ standing unchanged"
+        );
+    }
+    // EQUIVALENT MUTANT (civilizations.rs:1638 `<→>`): `n_civ < 2` vs `n_civ > 2` as an EARLY-RETURN guard.
+    // The loop body only writes for DIRECTED pairs (a, b) with a != b. For n_civ ∈ {0, 1} both predicates and
+    // the loop produce no writes (no off-diagonal pairs exist), so the guard is observationally identical
+    // there. For n_civ >= 2 the original RUNS the loop (correct) while `> 2` would skip it ONLY for n_civ ==
+    // exactly... 2 is not > 2, so n_civ == 2 still runs under both; n_civ >= 3 runs under `<` (original) but
+    // is SKIPPED under `>` — that IS observable. The killing witness is the 2-civ warm test
+    // (`standing_relations_warm_with_trade_step_size_independent`, which uses n_civ == 2 — both run) does NOT
+    // distinguish; but the 3-civ behaviour does. NOT classifying as equivalent — see the killing test below.
+    #[test]
+    fn advance_standing_relations_three_civ_world_writes_pairs() {
+        // A 3-civ trading world: the `<→>` mutant would SKIP the loop (3 > 2 ⇒ early return) leaving standing
+        // at genesis-neutral; the original runs it and a trading pair's stance moves off neutral. This is the
+        // killing witness for 1638 `<→>` (n_civ == 3 distinguishes `< 2` (run) from `> 2` (skip)).
+        let mut ws = WorldState::with_dims(3, 3);
+        for c in 0..3 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        seed_nutrient(&mut ws, 0, 2, 500.0); // cell0 huge surplus, cell2 deeply exhausted
+        seed_nutrient(&mut ws, 1, 2, 0.0); // cell1 stays genesis (exhausted) — a deficit importer for civ 0
+        for v in 0..3 {
+            *ws.civ_state.get_mut(v).expect("civ") = CivState {
+                phase: CivPhase::Mature,
+                institutions: CivBand::Advanced,
+                cohesion: CivBand::Advanced,
+                complexity: CivBand::Advanced,
+                ..CivState::EMPTY
+            };
+        }
+        let mut next = ws.clone();
+        advance_standing_relations(&ws, &mut next, 1.0);
+        assert_ne!(
+            next.standing_relations, ws.standing_relations,
+            "a 3-civ world's standing accumulator MOVES off genesis (kills 1638 <→> : mutant would skip the loop)"
+        );
+    }
+
+    // ---- flow_knowledge_nodes (1258 +→-/*→+/*→/) — the per-firing take count `1 + floor(u*remaining)`. ----
+    #[test]
+    fn flow_knowledge_take_count_exact_against_the_draw() {
+        // Line 1258 `take = (1 + f64_to_count(u * remaining)).min(max_flow)` with `remaining =
+        // small_count_to_f64(max_flow - 1)`. We plant MANY (N = 10) distinct CONFIRMED content keys so
+        // remaining = 9 is large enough that `floor(u * 9)` is a NON-trivial draw-dependent count — then the
+        // three operator mutants give DIFFERENT takes:
+        //   original `1 + floor(u*9)`; `+→-` ⇒ `1 - floor(u*9)`; `*→+` ⇒ `1 + floor(u+9)` (huge ⇒ capped at
+        //   10); `*→/` ⇒ `1 + floor(u/9)` = 1. We compute the EXACT expected take from the SAME draw the
+        //   engine uses (`draw_unit(civ_addr(ctx, import_cell, importer, CIV_PROMOTION))`) and assert it
+        //   verbatim — pinning the live arithmetic.
+        const N: u16 = 10;
+        let mut ws = trade_world();
+        let src_idx = arena_idx(0, 0, ws.n_cells, ws.n_civ).expect("src");
+        let dst_idx = arena_idx(1, 1, ws.n_cells, ws.n_civ).expect("dst");
+        for k in 0..N {
+            plant_confirmed_node(&mut ws, src_idx, k + 1, k + 1);
+        }
+        let ctx = sub_ctx(0x4B0F, 1);
+        // Mirror the engine's draw + take computation EXACTLY (import_cell = 1, importer = 1).
+        let u = draw_unit(civ_addr(&ctx, 1, 1, CIV_PROMOTION));
+        let max_flow = usize::from(N);
+        let remaining = small_count_to_f64(max_flow - 1);
+        let expected_take = (1 + f64_to_count(u * remaining)).min(max_flow);
+        // Sanity: the chosen seed exercises the draw (floor(u*9) >= 1) so `+→-`/`*→/` would give a DIFFERENT
+        // take than the original (i.e. the test has discriminating power, not a degenerate floor==0 case).
+        assert!(
+            f64_to_count(u * remaining) >= 1,
+            "the seed draws a non-trivial take (floor(u*9) = {} >= 1 ⇒ operator mutants diverge)",
+            f64_to_count(u * remaining)
+        );
+        let mut next = ws.clone();
+        let flowed = flow_knowledge_nodes(&ctx, &mut next, 0, 0, 1, 1, ws.n_cells);
+        assert_eq!(
+            flowed, expected_take,
+            "exact take = 1 + floor(u * (N-1)) = {expected_take} (kills 1258 +→-, *→+, *→/)"
+        );
+        assert_eq!(
+            ages_science::graph::live_node_count(&next.knowledge[dst_idx]),
+            flowed,
+            "the take count equals nodes inserted into the importer arena"
+        );
+        // A SINGLE candidate flows EXACTLY 1 (remaining 0 ⇒ the `1 +` base alone) — anchors the floor-at-1.
+        let mut ws1 = trade_world();
+        let src1 = arena_idx(0, 0, ws1.n_cells, ws1.n_civ).expect("src");
+        plant_confirmed_node(&mut ws1, src1, 1, 1);
+        let mut next1 = ws1.clone();
+        let flowed1 =
+            flow_knowledge_nodes(&sub_ctx(0x4B0F, 1), &mut next1, 0, 0, 1, 1, ws1.n_cells);
+        assert_eq!(
+            flowed1, 1,
+            "a single candidate flows exactly 1 node (the `1 +` base)"
+        );
+    }
+
+    // ---- resolve_civ_layer (937 &&→||) — the collapse-scalar write fires only on the collapse TRANSITION. ----
+    #[test]
+    fn collapse_scalar_written_only_on_transition_not_each_step() {
+        // Line 936/937 `state.phase == Collapsing && !committed.phase == Collapsing`. The scalar is written
+        // ONLY at the ENTRY transition into Collapsing. The `&&→||` mutant would also write when committed is
+        // ALREADY Collapsing (entering OR already in), re-deriving the scalar every step. We drive a civ that
+        // is ALREADY Collapsing (committed == Collapsing) and stays so: the scalar slot must NOT be re-written
+        // from a hand-planted sentinel (under the original, no transition ⇒ no write).
+        let mut ws = WorldState::with_dims(2, 1);
+        ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        ws.mineral_stocks[0] = 0.0;
+        ws.mortality[0] = 6.0;
+        // ALREADY collapsing (committed phase == Collapsing) so this step is NOT an entry transition.
+        set_civ(&mut ws, CivPhase::Collapsing, CivBand::None);
+        // Plant a SENTINEL scalar the original must leave untouched (no transition this step).
+        let sentinel = CollapseScalar {
+            severity: CollapseSeverity::Mild,
+            survivor_fraction: SurvivorFraction::Most,
+            final_population: FinalPopulation::High,
+            pressures: [PressureKind::None; N_PRESSURES],
+        };
+        ws.collapse[0] = sentinel;
+        let (s1, _e) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0xC0FF, 1))
+            .expect("already-collapsing step");
+        assert_eq!(
+            s1.collapse[0], sentinel,
+            "an ALREADY-collapsing civ does NOT re-write its collapse scalar (kills 937 &&→|| : would overwrite)"
+        );
+    }
+
+    // ---- resolve_trade_or_war (1157 &&→||, 1157 >→>=) — the trade amount fires only for a positive finite move. ----
+    #[test]
+    fn trade_amount_requires_finite_and_strictly_positive() {
+        // Line 1157 `if amount.is_finite() && amount > 0.0`. amount = (TRADE_FRACTION * available).max(0.0).
+        // For a SURPLUS exporter with a positive home balance the amount is positive ⇒ a move occurs (the
+        // nutrient at the exporter cell drops). The `>→>=` mutant changes the strict edge at 0 — observable
+        // only when amount == 0 (a zero-balance home), where the original does NOTHING and the mutant ALSO
+        // does nothing (0.0 transferred is a no-op move). So `>→>=` is benign at the realized-amount level;
+        // see EQUIVALENT note. The `&&→||` mutant would attempt a transfer for a NON-finite amount — but
+        // `available` from a finite reservoir is finite, so amount is finite ⇒ the `||` short-circuits the
+        // same way. We pin the POSITIVE path (a real surplus moves a positive quantity) as the anchor.
+        let ws = trade_world(); // civ0 surplus exporter, civ1 deficit importer
+        let before = ws.nutrient()[0].value();
+        let (s1, _e) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x7A11, 1)).expect("trade step");
+        assert!(
+            s1.nutrient()[0].value() < before,
+            "a positive surplus moves a positive trade amount (the finite && >0 path)"
+        );
+    }
+    // EQUIVALENT MUTANT (civilizations.rs:1157 `&&→||`): amount = (TRADE_FRACTION * home_resource_via_arms).
+    // `home_resource_via_arms` reads a finite reservoir arm, so `amount` is ALWAYS finite ⇒ `is_finite()` is
+    // always true ⇒ `true && (amount>0)` == `true || (amount>0)` for the only reachable (finite) amounts.
+    // The `||` would differ only for a NON-finite amount, which the conserved reservoir never produces.
+    // EQUIVALENT MUTANT (civilizations.rs:1157 `>→>=`): the guard wraps `transfer_arm(.., amount)`. At
+    // amount == 0.0 (the only value where `>` and `>=` differ), `transfer_arm` of 0.0 is a no-op move (a
+    // paired zero debit/credit), so the realized state is byte-identical whether the guard fires or not.
 }
