@@ -117,6 +117,7 @@ fn mature_developed() -> CivState {
         complexity: CivBand::Advanced,
         influence_level: 192,
         phase: CivPhase::Mature,
+        ..CivState::EMPTY
     }
 }
 
@@ -416,14 +417,45 @@ fn ac_p3_02_collapse_scalars_travel_with_the_civ_index_permutation() {
             sigma(i)
         );
     }
-    // The per-civ civ_state OUTPUT (phase / bands) likewise travels with σ — the same content-equivariance
-    // the sibling `p3_multi_civ.rs` check (b) proves for the original surface, here re-proven through the
-    // DEEPENED collapse path (the civ collapsed → succeeded this step).
+    // The per-civ civ_state OUTPUT travels with σ — the same content-equivariance the sibling
+    // `p3_multi_civ.rs` check (b) proves for the original surface, here re-proven through the DEEPENED
+    // collapse path (the civ collapsed → succeeded this step). SCOPED to the CONTENT-DETERMINISTIC facets:
+    // institutions / cohesion / complexity / influence_level / phase / founding_tick are pure functions of
+    // the civ's qualitative content carried BY THE STABLE CIV INDEX (the founding tick is the committed
+    // macro-tick, cell-independent), so they follow the relabel. The two CIV-RENDER-SCALARS bands
+    // `surplus_reserve` (home-cell resource status) + `life_expectancy` (claimed-cell mortality) read
+    // CELL-keyed committed state, and the per-cell physics (ids 1..8) is keyed by the RAW cell_index
+    // (AC-P0-04) — so under σ (which permutes civ index AND home cell in the distinct-home regime) they
+    // resolve over physically-distinct cells and are NOT civ-index-equivariant BY DESIGN (the D-041 R2 /
+    // L64 cell-order carve, identical to `collapse.final_population` / `survivor_fraction` above). We assert
+    // σ-equivariance on the content-deterministic facets and document the carve rather than dodge it; the
+    // full-`CivState` same-seed BYTE-identity (the distinct NF-1 invariant) is proven separately by the
+    // sibling `harness/determinism/tests/p3_multi_civ.rs`'s
+    // `ac_p3_02_multi_civ_result_is_byte_identical_on_repeat`, which asserts `a.civ_state == b.civ_state`
+    // over the full descriptor (this file's `ac_p3_02_deepened_multi_civ_surface_is_byte_identical_on_repeat`
+    // covers only the deepened SoA surface — `DeepenSurface` does NOT include `civ_state`).
     for i in 0..3 {
+        let (ca, cb) = (a.civ_state[i], b.civ_state[sigma(i)]);
         assert_eq!(
-            a.civ_state[i], b.civ_state[sigma(i)],
-            "civ_state[{i}] (canonical) == the σ-permuted run's civ_state[{}] (AC-P3-02 / D-041(A))",
-            sigma(i)
+            ca.institutions, cb.institutions,
+            "civ_state[{i}].institutions travels with σ (AC-P3-02 / D-041(A))"
+        );
+        assert_eq!(
+            ca.cohesion, cb.cohesion,
+            "civ_state[{i}].cohesion travels with σ"
+        );
+        assert_eq!(
+            ca.complexity, cb.complexity,
+            "civ_state[{i}].complexity travels with σ"
+        );
+        assert_eq!(
+            ca.influence_level, cb.influence_level,
+            "civ_state[{i}].influence_level travels with σ"
+        );
+        assert_eq!(ca.phase, cb.phase, "civ_state[{i}].phase travels with σ");
+        assert_eq!(
+            ca.founding_tick, cb.founding_tick,
+            "civ_state[{i}].founding_tick (the committed macro-tick, cell-independent) travels with σ"
         );
     }
 }

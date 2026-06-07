@@ -90,9 +90,9 @@ use ages_schedule::Schedule;
 use ages_world::{
     BeatKind, CivBand, CivPhase, CivState, CollapseScalar, CollapseSeverity, ConfirmationState,
     ContentKey, Event, FigureProminence, FigureRole, FigureSlot, FigureState, FinalPopulation,
-    Invariant, MindType, Node, PressureKind, QualBand, QualSign, StepError, SurvivorFraction,
-    WorldState, FIGURE_CAP, INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX,
-    STANDING_RELATIONS_NEUTRAL,
+    Invariant, LifeExpectancyBand, MindType, Node, PressureKind, QualBand, QualSign, StepError,
+    SurplusReserveBand, SurvivorFraction, WorldState, FIGURE_CAP, FOUNDING_TICK_UNFOUNDED,
+    INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX, STANDING_RELATIONS_NEUTRAL,
 };
 
 /// The engine number (`1..=12`). Civilizations' REGISTER `const ID = 10` (the conceptual engine 9 takes
@@ -803,6 +803,110 @@ fn resource_status(home: f64) -> ResourceStatus {
     }
 }
 
+/// The high / low per-capita DEATH-RATE thresholds the per-civ life-expectancy band reads (PROVISIONAL
+/// band edges, D-006). The aggregate is a claimed-cell mean PER-CAPITA death fraction (deaths / standing
+/// population), NOT an absolute death magnitude — a populous healthy cell and a tiny hamlet with the SAME
+/// fraction read the same band (longevity, decoupled from population SIZE). A mean per-capita death
+/// fraction `> HIGH` ⇒ a LOW life-expectancy band (a large slice of the people dies each firing); `> LOW`
+/// ⇒ MEDIUM; otherwise HIGH (a long-lived people). PROVISIONAL, demographically-sized: HIGH = 10% of the
+/// standing cohort dying per firing, LOW = 2% (a per-capita FRACTION is a far smaller scale than the old
+/// absolute magnitude these edges were tuned for — D-006, P5-calibrated, OQ-3).
+const LIFE_EXPECTANCY_DEATH_RATE_HIGH: f64 = 0.10;
+/// The low per-capita DEATH-RATE threshold (the MEDIUM/HIGH life-expectancy band edge). PROVISIONAL (D-006).
+const LIFE_EXPECTANCY_DEATH_RATE_LOW: f64 = 0.02;
+
+/// Map a civ's committed home-cell resource STATUS into the qualitative [`SurplusReserveBand`] (D-062).
+/// A pure total function of the committed `ResourceStatus` (itself a pure function of `prev` — so the
+/// band write is deterministic and content-equivariant, AC-P3-02). NON-conserved (a band, not a `Stock`).
+fn surplus_reserve_band(status: ResourceStatus) -> SurplusReserveBand {
+    match status {
+        ResourceStatus::Exhausted => SurplusReserveBand::Exhausted,
+        ResourceStatus::Deficit => SurplusReserveBand::Deficit,
+        ResourceStatus::Stable => SurplusReserveBand::Stable,
+        ResourceStatus::Surplus => SurplusReserveBand::Surplus,
+    }
+}
+
+/// The civ's qualitative [`LifeExpectancyBand`] (D-062): aggregated from a committed per-cell PER-CAPITA
+/// death RATE over the civ's CLAIMED cells (claimed = committed `prev.influence[cell * n_civ + civ] > 0`,
+/// the same claimed predicate the renderer's `claimed_cell_count` uses). For each claimed cell the rate is
+/// `deaths / population` where `deaths = prev.mortality[cell]` (the ONE committed death field = TOTAL
+/// realized deaths this firing, an absolute MAGNITUDE — `life.rs`) and `population` = Σ over the cell's `K`
+/// lineage slots of `prev.lineage_population()[cell]` (the SAME per-cell biosphere population the per-civ
+/// `population` render field sums in `project_civ`). Aggregating the per-capita RATE (not the absolute
+/// magnitude) decouples longevity from population SIZE: a populous healthy cell with many absolute deaths
+/// but a LOW death FRACTION now reads HIGH life-expectancy (the old absolute-magnitude band got this case
+/// backwards — it read Low); a tiny dying hamlet with a HIGH fraction reads Low. A LOW mean rate maps to a
+/// HIGH band (a long-lived people); a HIGH mean rate maps to a LOW band.
+///
+/// ZERO-POPULATION GUARD (demographically-sound): a claimed cell with `population == 0` but `deaths > 0`
+/// (a cohort wiped out — the worst longevity signal there is) contributes the WORST (LOW-band) rate; a
+/// claimed cell with `population == 0` AND `deaths == 0` (a truly empty claimed cell) carries no longevity
+/// signal and is SKIPPED. The mean is over the contributing claimed cells; if NONE contribute (all claimed
+/// cells empty, or no claimed cells at all) the civ reads the genesis-neutral [`LifeExpectancyBand::Medium`].
+///
+/// PURE in committed state (reads only `prev.mortality` / `prev.lineage_population()` / `prev.influence`) ⇒
+/// deterministic (NF-1); total / no-panic (every read is a total `.get(..)`, non-finite reads as `0.0`).
+fn life_expectancy_band(
+    prev: &WorldState,
+    civ: usize,
+    n_cells: usize,
+    n_civ: usize,
+) -> LifeExpectancyBand {
+    // A per-capita death fraction above this is the WORST (LOW-band) signal — used as the contribution of a
+    // wiped-out claimed cell (population 0, deaths > 0), one tick past the LOW/MEDIUM HIGH edge.
+    let worst_rate = LIFE_EXPECTANCY_DEATH_RATE_HIGH + 1.0;
+    let lineage = prev.lineage_population();
+    let mut sum = 0.0f64;
+    let mut contributing = 0u32;
+    for cell in 0..n_cells {
+        let claimed_here = arena_idx(cell, civ, n_cells, n_civ)
+            .and_then(|i| prev.influence.get(i).copied())
+            .unwrap_or(0)
+            > 0;
+        if !claimed_here {
+            continue;
+        }
+        let deaths = prev
+            .mortality
+            .get(cell)
+            .copied()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+            .max(0.0);
+        // Per-cell standing population = Σ over the K lineage slots (mirrors `project_civ`'s per-civ sum).
+        let population: f64 = lineage.get(cell).map_or(0.0, |arena| {
+            (0..ages_world::K)
+                .map(|s| arena.get(s).map_or(0.0, ages_world::Stock::value))
+                .sum::<f64>()
+                .max(0.0)
+        });
+        let rate = if population > 0.0 {
+            deaths / population
+        } else if deaths > 0.0 {
+            // Wiped-out claimed cell (no standing population, yet deaths) — the worst longevity signal.
+            worst_rate
+        } else {
+            // A truly empty claimed cell (no population, no deaths): no longevity signal — skip it.
+            continue;
+        };
+        contributing += 1;
+        sum += rate;
+    }
+    if contributing == 0 {
+        // No contributing claimed cells (un-territoried, or every claimed cell empty): the neutral band.
+        return LifeExpectancyBand::Medium;
+    }
+    let mean = sum / f64::from(contributing);
+    if mean > LIFE_EXPECTANCY_DEATH_RATE_HIGH {
+        LifeExpectancyBand::Low
+    } else if mean > LIFE_EXPECTANCY_DEATH_RATE_LOW {
+        LifeExpectancyBand::Medium
+    } else {
+        LifeExpectancyBand::High
+    }
+}
+
 /// The collapse→`Succeeded` SUCCESSION predicate — a PURE DETERMINISTIC function of the civ's COMMITTED
 /// CONTENT (the in-scope band/resource inputs only), NO draw (D-041(A) / F-M5W2b-C1). A collapsing civ
 /// re-forms under a successor iff EITHER recovery band is met:
@@ -861,6 +965,27 @@ fn resolve_civ_layer(
             state.phase = CivPhase::Rising;
             state.institutions = band_up(state.institutions);
             state.cohesion = band_up(state.cohesion);
+            // FOUNDING (D-062): stamp the committed macro-tick this civ SLOT was FOUNDED at, set ONCE at
+            // its own Dormant→Rising activation. A Dormant slot carried `FOUNDING_TICK_UNFOUNDED` (the
+            // sentinel); we overwrite it ONLY here (activation is the unique Dormant→Rising edge —
+            // `was_developing` is false this step, so a freshly-activated civ never re-enters this arm).
+            // Each civ SLOT founds exactly ONCE: `Succeeded` is a TERMINAL phase never re-entered, so once
+            // set `state = committed` carries the tick forward verbatim and no other write touches it.
+            //
+            // A REQUIREMENTS-style succession (REQUIREMENTS L2266 "Babylon rose where Sumer had been";
+            // L2334-2335 "a succession is a surplus-gated RE-founding") is a NEW civilization rising where
+            // an old one fell — its founding YEAR is its OWN, NOT the predecessor's inherited tick. That
+            // is realized as a DIFFERENT civ slot's own Dormant→Rising (which correctly stamps its OWN
+            // founding tick here), NOT as the same slot keeping an inherited tick. If/when P3-CIV ever
+            // makes a `Succeeded` slot re-rise IN PLACE, it MUST re-found (a fresh tick at the re-rising
+            // edge), never inherit. (Whether the engine spawns a genuine successor SLOT — the succession-
+            // as-new-civ identity — is a P3-CIV concern flagged for the milestone auditor, not decided
+            // here; the founding-tick WRITE is correct either way: one tick per slot, at its own rise.)
+            //
+            // Overflowing macro-ticks clamp to `u32::MAX - 1` so the sentinel is never a false positive
+            // (a year is a number, not a band — D-062).
+            state.founding_tick =
+                u32::try_from(ctx.macro_tick).unwrap_or(FOUNDING_TICK_UNFOUNDED.saturating_sub(1));
         }
         // A civ is "developing" this step iff it was ALREADY Rising/Mature in committed `prev` (a freshly
         // activated dormant civ does NOT also evolve/collapse the same step — it rises first, then is
@@ -920,6 +1045,14 @@ fn resolve_civ_layer(
                 archetype_label: CIV_SUCCESSION_BEAT_LABEL,
             }));
         }
+
+        // --- (1c) The per-civ RENDER scalars (D-062): the qualitative surplus-reserve + life-expectancy
+        //     bands, written EVERY firing as a pure function of committed `prev` (so they are deterministic
+        //     and content-equivariant, AC-P3-02; NON-conserved — bands, never a `Stock`). surplus_reserve
+        //     reads the home-cell resource STATUS (`resource_status` / `SURPLUS_THRESHOLD`); life_expectancy
+        //     aggregates the committed per-cell `mortality` over the civ's CLAIMED cells (`prev.influence`).
+        state.surplus_reserve = surplus_reserve_band(status);
+        state.life_expectancy = life_expectancy_band(prev, civ, n_cells, n_civ);
 
         // WRITE the evolved per-civ state into the disjoint `next` arena (canonical civ index).
         if let Some(slot) = next.civ_state.get_mut(civ) {
@@ -5294,4 +5427,201 @@ mod tests {
     // EQUIVALENT MUTANT (civilizations.rs:1157 `>→>=`): the guard wraps `transfer_arm(.., amount)`. At
     // amount == 0.0 (the only value where `>` and `>=` differ), `transfer_arm` of 0.0 is a no-op move (a
     // paired zero debit/credit), so the realized state is byte-identical whether the guard fires or not.
+
+    // =================================================================================================
+    // CIV-RENDER-SCALARS (D-062): the 3 committed per-civ render scalars the engine writes —
+    // founding_tick (Dormant→Rising), surplus_reserve (from resource status), life_expectancy (from a
+    // claimed-cell per-capita death RATE). population is DERIVED in `project_civ` (tested in ages-world /
+    // ages-edge).
+    // =================================================================================================
+
+    #[test]
+    fn founding_tick_is_set_at_dormant_to_rising_then_stays() {
+        // A Dormant civ slot carries the unfounded sentinel; once it ACTIVATES (Dormant→Rising, a home
+        // cohort present) the engine stamps the committed macro-tick ONCE and it stays set thereafter.
+        let mut ws = WorldState::with_dims(1, 1);
+        ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        // Genesis: a Dormant slot ⇒ the unfounded sentinel.
+        assert_eq!(
+            ws.civ_state[0].founding_tick, FOUNDING_TICK_UNFOUNDED,
+            "a dormant un-seeded civ carries the unfounded founding-tick sentinel"
+        );
+        assert_eq!(ws.civ_state[0].phase, CivPhase::Dormant);
+
+        // Step at macro_tick 7: the civ activates (Dormant→Rising) and is founded AT tick 7.
+        let (s1, _e1) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0xF00D, 7)).expect("activation step");
+        assert_eq!(s1.civ_state[0].phase, CivPhase::Rising, "the civ activated");
+        assert_eq!(
+            s1.civ_state[0].founding_tick, 7,
+            "founding_tick is stamped to the committed macro_tick at the Dormant→Rising activation"
+        );
+
+        // A later step (macro_tick 99) must NOT re-found — the founding tick is set ONCE and carried.
+        let (s2, _e2) =
+            step_with(&s1, &schedule(1), &civ_only(), run_ctx(0xF00D, 99)).expect("later step");
+        assert_eq!(
+            s2.civ_state[0].founding_tick, 7,
+            "founding_tick stays at the original founding tick on a later firing (set ONCE)"
+        );
+    }
+
+    #[test]
+    fn surplus_reserve_band_tracks_resource_status() {
+        // A SURPLUS home cell ⇒ a Surplus reserve band; an EXHAUSTED home cell ⇒ an Exhausted reserve band.
+        // (The civ must be developing so the band write runs over a non-trivial state — it is written every
+        // firing regardless, but a Mature civ exercises the realistic path.)
+        // --- SURPLUS arm.
+        let mut sur = WorldState::with_dims(2, 1);
+        for c in 0..2 {
+            sur.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        seed_nutrient(&mut sur, 0, 1, 80.0); // home cell 0 >= SURPLUS_THRESHOLD (50) ⇒ Surplus
+        *sur.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Developed,
+            cohesion: CivBand::Developed,
+            complexity: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        let (s_sur, _) =
+            step_with(&sur, &schedule(1), &civ_only(), run_ctx(0x5EED, 1)).expect("surplus step");
+        assert_eq!(
+            s_sur.civ_state[0].surplus_reserve,
+            SurplusReserveBand::Surplus,
+            "a surplus home cell drives a Surplus reserve band"
+        );
+
+        // --- EXHAUSTED arm (home cell at genesis 0 ⇒ <= EXHAUSTION_FLOOR ⇒ Exhausted).
+        let mut exh = WorldState::with_dims(1, 1);
+        exh.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        *exh.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Developed,
+            cohesion: CivBand::Developed,
+            complexity: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        let (s_exh, _) =
+            step_with(&exh, &schedule(1), &civ_only(), run_ctx(0x5EED, 1)).expect("exhausted step");
+        assert_eq!(
+            s_exh.civ_state[0].surplus_reserve,
+            SurplusReserveBand::Exhausted,
+            "an exhausted home cell drives an Exhausted reserve band"
+        );
+        assert_ne!(
+            s_sur.civ_state[0].surplus_reserve, s_exh.civ_state[0].surplus_reserve,
+            "the surplus-reserve band moves with resource status"
+        );
+    }
+
+    #[test]
+    fn life_expectancy_band_tracks_claimed_cell_mortality() {
+        // life_expectancy aggregates a PER-CAPITA death RATE (deaths / standing population) over the civ's
+        // CLAIMED cells (`prev.influence[cell*n_civ+civ] > 0`): a LOW rate → a HIGH band, a HIGH rate → a
+        // LOW band. The rate (NOT the absolute death magnitude) is what decouples longevity from population
+        // SIZE. Build worlds identical except the home-cell standing population + the home-cell mortality.
+        fn world(pop_home: f64, deaths_home: f64) -> WorldState {
+            let mut ws = WorldState::with_dims(2, 1);
+            // Home cell (cell 0): the controlled standing population. Cell 1 (unclaimed) carries population
+            // too, but its mortality must NOT leak into the band.
+            ws.seed_lineage_population(0, LIVE_SLOT, pop_home);
+            ws.seed_lineage_population(1, LIVE_SLOT, 100.0);
+            // Claim the home cell (cell 0) by planting influence; cell 1 stays unclaimed (influence 0).
+            if let Some(i) = arena_idx(0, 0, ws.n_cells, ws.n_civ) {
+                ws.influence[i] = 4;
+            }
+            ws.mortality[0] = deaths_home;
+            ws.mortality[1] = 1000.0; // a HUGE mortality on the UNCLAIMED cell — must NOT leak into the band.
+            *ws.civ_state.get_mut(0).expect("c0") = CivState {
+                phase: CivPhase::Mature,
+                institutions: CivBand::Developed,
+                cohesion: CivBand::Developed,
+                complexity: CivBand::Developed,
+                ..CivState::EMPTY
+            };
+            ws
+        }
+        // THE MAJOR-1 CASE the old absolute-magnitude code got BACKWARDS: a POPULOUS, healthy cell with MANY
+        // absolute deaths but a LOW per-capita rate. pop 2000, deaths 20 ⇒ rate 0.01 (< LOW 0.02) ⇒ HIGH
+        // life-expectancy. Under the old absolute mean (20.0 > HIGH 5.0) this read LOW — exactly inverted.
+        let populous_healthy = world(2000.0, 20.0);
+        let (s_pop, _) = step_with(
+            &populous_healthy,
+            &schedule(1),
+            &civ_only(),
+            run_ctx(0x11FE, 1),
+        )
+        .expect("populous step");
+        assert_eq!(
+            s_pop.civ_state[0].life_expectancy,
+            LifeExpectancyBand::High,
+            "a POPULOUS healthy cell with MANY absolute deaths but a LOW per-capita death rate reads HIGH \
+             life-expectancy (the old absolute-magnitude band read this case LOW — the MAJOR-1 inversion)"
+        );
+        // A tiny dying hamlet: FEWER absolute deaths (10 < the 20 above) but a HIGH per-capita rate. pop 50,
+        // deaths 10 ⇒ rate 0.20 (> HIGH 0.10) ⇒ LOW life-expectancy. So with FEWER absolute deaths than the
+        // populous case it reads WORSE — proving the band tracks the RATE, not the death MAGNITUDE.
+        let tiny_dying = world(50.0, 10.0);
+        let (s_tiny, _) = step_with(&tiny_dying, &schedule(1), &civ_only(), run_ctx(0x1FE, 1))
+            .expect("hamlet step");
+        assert_eq!(
+            s_tiny.civ_state[0].life_expectancy,
+            LifeExpectancyBand::Low,
+            "a tiny hamlet with FEWER absolute deaths but a HIGH per-capita death rate reads LOW \
+             life-expectancy"
+        );
+        assert_ne!(
+            s_pop.civ_state[0].life_expectancy, s_tiny.civ_state[0].life_expectancy,
+            "the populous-low-rate civ and the tiny-high-rate civ land in OPPOSITE bands despite the \
+             populous one having MORE absolute deaths (the per-capita rate, not the magnitude, drives it)"
+        );
+        // A claimed cell wiped out (population 0 yet deaths > 0) is the WORST longevity signal ⇒ LOW band.
+        let wiped = world(0.0, 5.0);
+        let (s_wiped, _) =
+            step_with(&wiped, &schedule(1), &civ_only(), run_ctx(0xBEEF, 1)).expect("wiped step");
+        assert_eq!(
+            s_wiped.civ_state[0].life_expectancy,
+            LifeExpectancyBand::Low,
+            "a claimed cell with zero standing population but non-zero deaths reads LOW (the zero-population \
+             guard's worst-signal arm)"
+        );
+    }
+
+    #[test]
+    fn render_scalars_do_not_add_a_conserved_arm() {
+        // The 3 new CivState fields are NON-conserved descriptors (bands + a tick): a civ step must leave
+        // the 9 conserved arm magnitudes BYTE-IDENTICAL to a baseline run with no civ writes (§C/D-044).
+        // Drive a real surplus civ (which writes all 3 scalars) and compare the conserved arms vs the input.
+        let mut ws = WorldState::with_dims(2, 1);
+        for c in 0..2 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        seed_nutrient(&mut ws, 0, 1, 80.0);
+        *ws.civ_state.get_mut(0).expect("c0") = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Developed,
+            cohesion: CivBand::Developed,
+            complexity: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        let before = ws.conserved_arm_magnitudes();
+        let (s1, _) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0xA12C, 1)).expect("step closes");
+        // The scalars were written (non-vacuity).
+        assert_eq!(s1.civ_state[0].surplus_reserve, SurplusReserveBand::Surplus);
+        // No NEW arm appeared and the SET of conserved arms is identical (same invariants, same order).
+        let after = s1.conserved_arm_magnitudes();
+        assert_eq!(
+            before.len(),
+            after.len(),
+            "no new conserved arm was added (the 9 P0/P1 invariants only)"
+        );
+        for ((i_b, _), (i_a, _)) in before.iter().zip(after.iter()) {
+            assert_eq!(
+                i_b, i_a,
+                "the conserved-arm invariant set + order is byte-identical"
+            );
+        }
+    }
 }

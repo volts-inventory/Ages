@@ -159,6 +159,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ages-harness-render"
+version = "0.0.0"
+dependencies = [
+ "ages-constants",
+ "ages-world",
+]
+
+[[package]]
 name = "ages-numerics"
 version = "0.0.0"
 dependencies = [
@@ -191,6 +199,17 @@ dependencies = [
  "ages-numerics",
  "ages-world",
  "trybuild",
+]
+
+[[package]]
+name = "ages-tellings"
+version = "0.0.0"
+dependencies = [
+ "ages-cli",
+ "ages-constants",
+ "ages-world",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

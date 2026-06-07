@@ -20,11 +20,13 @@ members = [
     "crates/cli",
     "crates/feasibility",
     "crates/science",
+    "crates/tellings",
     "harness/determinism",
     "harness/conservation",
     "harness/multirate",
     "harness/oracle",
     "harness/feasibility",
+    "harness/render",
 ]
 
 [workspace.package]

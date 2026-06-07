@@ -1,6 +1,6 @@
 //! The `run` subcommand: expand a seed into a `Header` + initial `WorldState`, drive the real
-//! lower-half engine set under the scheduler via the edge's FP-owning thread, and write the NDJSON
-//! record.
+//! FULL twelve-engine chain (D-036) under the scheduler via the edge's FP-owning thread, and write
+//! the NDJSON record with the live committed render projection on each keyframe.
 //!
 //! The run loop lives in [`run_to_writer_for`] over a generic `impl Write`, so tests drive a seed
 //! into an in-memory `Vec<u8>` ([`run_to_bytes`]) and assert on bytes (AC-P0-01). `execute` is the
@@ -13,7 +13,7 @@ use std::io::{self, BufWriter, Write};
 use ages_constants::ConstantsTable;
 use ages_edge::{run_to_writer, EventSink, FeedWriter};
 use ages_engine::{step_with_grid, Grid, RunCtx};
-use ages_engines::full_life_set;
+use ages_engines::full_p3_set;
 use ages_record::{CommittedTransition, EmissionContext, StepSignals};
 use ages_schedule::{classify, plan_step, EpochClass};
 use ages_world::{Event, Header, RenderState, SchemaError, StepError, WorldState};
@@ -82,7 +82,7 @@ pub fn header_for(seed: u64, cells: Option<u32>) -> Header {
 /// Drive a full run into `writer` (the generic-sink core — AC-P0-01).
 ///
 /// Builds the header from `(seed, cells)`, the initial `WorldState` from that header, the real
-/// lower-half `EngineSet`, and runs `n_steps` macro-steps through the edge's FP-owning thread
+/// full twelve-engine `EngineSet`, and runs `n_steps` macro-steps through the edge's FP-owning thread
 /// ([`run_to_writer`]). The edge writes the leading header line and the run-terminal itself; the
 /// kernel closure (below) only emits the per-transition events.
 ///
@@ -114,15 +114,16 @@ pub fn run_to_writer_for<W: Write>(
 /// edge writes `RunAborted` with the mapped cause.
 fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepError> {
     let constants = &header.constants;
-    // Build the real lower-half engine set — Star(1)+Interior(2)+Climate(3)+GeologyDeep(4)+
-    // GeologySurface(5)+Life(6), in canonical ID order (its trait-object slots are not `Send`, so it
-    // is constructed HERE on the FP thread, not moved in). `full_life_set` only fails on a
-    // registration bug that this fixed in-range/distinct-ID set cannot trigger (documented), but a
-    // failure must still be a VALUE (NF-7), never a panic — surface it as an internal-abort
+    // Build the real FULL twelve-engine chain (D-036) — Star(1)+Interior(2)+Climate(3)+GeologyDeep(4)+
+    // GeologySurface(5)+Life(6)+SensesMinds(7)+Science(8)+Belief(9)+Civilizations(10)+Technology(11)+
+    // Knowledge(12), in canonical ID order (its trait-object slots are not `Send`, so it is constructed
+    // HERE on the FP thread, not moved in). `full_p3_set` returns an `EngineSetError` only on a
+    // registration bug that this fixed in-range/distinct-ID set cannot trigger (ids 1..=12 distinct),
+    // but a failure must still be a VALUE (NF-7), never a panic — surface it as an internal-abort
     // `StepError::Schema` (the edge maps it to the `PanicUnwind` "unexpected internal abort"
     // terminal). The carried version is the header's own schema version (the closest schema datum to
     // the failed construction).
-    let engines = full_life_set().map_err(|_e| {
+    let engines = full_p3_set().map_err(|_e| {
         StepError::Schema(SchemaError::UnsupportedHeaderSchema {
             found: header.header_schema_version,
         })
@@ -163,12 +164,16 @@ fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepErr
             beats,
             ..StepSignals::default()
         };
-        // 5. build the committed-transition view (epoch → CommittedEpochClass via `From`).
+        // 5. build the committed-transition view (epoch → CommittedEpochClass via `From`). The
+        //    keyframe carries the LIVE committed render projection — a pure read-only mirror of the
+        //    just-committed `next_world` (D-036 / P4-FEED-SCHEMA), non-empty once the world bears
+        //    biosphere / civ / science state. `from_committed` holds only scalar COPIES, moves no
+        //    conserved quantity, and is a deterministic fn of committed state (NF-1 / §C).
         let transition = CommittedTransition::new(
             macro_tick,
             epoch.into(),
             next_epoch.into(),
-            RenderState::default(),
+            RenderState::from_committed(&next_world),
         );
         // 6. emit the policy's events in emit order; a closed sink means the edge tore down.
         for ev in context.emit_transition(&transition, &signals) {
