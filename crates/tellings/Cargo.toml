@@ -1,0 +1,27 @@
+[package]
+name = "ages-tellings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# A pure-VIEW LEAF crate (M6/P4, DECISIONS D-054): the three tellings (written history + maps +
+# highlight reel, live view, template/grammar prose) as deterministic views OVER the already-stored
+# canonical record. It depends DOWN ONLY on the two foundation data crates:
+#   - ages-world      — the FROZEN Event / Keyframe / RenderState / Header value types it reads.
+#   - ages-constants  — the constants table carrying the supported feed_schema_version it gates on.
+# It depends on NO engine / scheduler / kernel crate (it never re-runs the sim — re-render only) and
+# is std-only beyond these intra-workspace path deps (D-003 std-only reading discipline).
+#
+# STRUCTURAL FIREWALL (AC-P4-03 / AC-P4-04 — the AC-P2-04 structural-absence pattern): this manifest
+# deliberately declares NO serde, NO serde_json, NO reqwest/tokio/hyper/ureq or any network crate, and
+# NO LLM/AI crate. The tellings are template-and-grammar / table-driven views; "no LLM, no network in
+# the renderer path" is proven by this ABSENCE (cargo tree over a dep-less crate), not by a runtime
+# check. Do NOT add any such dependency here — that absence IS the acceptance guarantee.
+ages-world = { path = "../world" }
+ages-constants = { path = "../constants" }

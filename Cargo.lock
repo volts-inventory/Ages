@@ -202,6 +202,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ages-tellings"
+version = "0.0.0"
+dependencies = [
+ "ages-constants",
+ "ages-world",
+]
+
+[[package]]
 name = "ages-world"
 version = "0.0.0"
 dependencies = [
