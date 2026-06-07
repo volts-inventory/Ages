@@ -37,6 +37,8 @@
 #![allow(clippy::doc_markdown)]
 #![forbid(unsafe_code)]
 
+pub mod antichain;
+
 use ages_science::channel::{Channel, JointSummary};
 use ages_science::gate::{observe, GatedSummary, RawObservation, SenseResponse};
 use ages_science::search::ObservedChannel;

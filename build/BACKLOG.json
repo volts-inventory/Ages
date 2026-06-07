@@ -1331,36 +1331,6 @@
       "status": "done"
     },
     {
-      "id": "M5-PLACEHOLDER",
-      "milestone": "M5",
-      "title": "P3 Belief / Civilizations / Technology / Knowledge (placeholder \u2014 refine when M5 opens)",
-      "job_to_be_done": "Coarse placeholder for P3: engines 8-11 with social-death terms into Life's one mortality field, multi-civ determinism, capability coincidence, road-incomparability antichain, inheritance/myth partition. To be decomposed when M5 opens.",
-      "files_owned": [
-        "crates/engines/src"
-      ],
-      "dependencies": [
-        "P2-INTEGRATION"
-      ],
-      "role": "implementer",
-      "required_experts": [
-        "EX-ANTH",
-        "EX-POL",
-        "EX-TECH",
-        "EX-CONS",
-        "EX-TEST"
-      ],
-      "parallel_safe": false,
-      "acceptance_criteria": [
-        "AC-P3-01",
-        "AC-P3-02",
-        "AC-P3-03",
-        "AC-P3-04",
-        "AC-P3-05"
-      ],
-      "retries_remaining": 3,
-      "status": "deferred"
-    },
-    {
       "id": "M6-PLACEHOLDER",
       "milestone": "M6",
       "title": "P4 Tellings (placeholder \u2014 refine when M6 opens)",
@@ -1369,7 +1339,7 @@
         "crates/cli/src"
       ],
       "dependencies": [
-        "M5-PLACEHOLDER"
+        "P3-INTEGRATION"
       ],
       "role": "implementer",
       "required_experts": [
@@ -1499,6 +1469,533 @@
       ],
       "retries_remaining": 3,
       "status": "deferred"
+    },
+    {
+      "id": "P3-SCHEMA",
+      "milestone": "M5",
+      "title": "P3 shared schema/state/constants foundation (single-owner, blocks all P3)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL first (\u00a7C WorldState encapsulation + the whole-state Stock audit, \u00a7B determinism, \u00a7D module pre-declaration + --all-targets compile gate + clippy, \u00a7G ages-constants atomic 5-part byte-layout edit, NF-3 bounded growth). Read build/M5-PLAN.md \u00a72 (per-engine contract table) + \u00a73 (shared-substrate map). Land EVERY cross-cutting P3 edit ATOMICALLY as the single-owner foundation so the four Wave-2 engine tasks each edit ONLY their own module file. Deliver: (1) New fixed-capacity WorldState arenas + SoA fields in crates/world/src/state.rs (+ arena.rs if a new FixedCap shape is needed) for belief descriptors, civ-state, tech-capability, inheritance/myth descriptors, and the `social_mortality` named-term carrier field (the AC-P3-01 channel). All NF-3 int-indexed/bounded (mirror SenseModalitySet/KnowledgeArena \u2014 ceilings are array bounds, NOT counters), all genesis-defaulted in with_dims(n_cells,n_civ) so accepted P0/P1/P2 byte-identity tests stay byte-identical (D-016 discipline; these are WorldState-internal, not emitted to the P2 feed). Per M5-PLAN OQ-P3-C: civ institutions/cohesion per-civ; belief-worldview / tech-capability per-(cell,civ) sized n_cells*n_civ like knowledge. ANY conserved arm added MUST be PRIVATE + transfer-only (D-011) \u2014 run the whole-state `grep every Stock / pub &mut-to-quantity` audit (it took three rounds in P0). (2) Append P3 caps to ConstantsTable::GrowthCaps in crates/constants/src \u2014 the atomic 5-part edit (append after last field NEVER reorder; provisional(); canonical_bytes append; decode_canonical mirror; byte-LENGTH assert + CURRENT_SCHEMA_VERSION 2->3). Caps: belief-descriptor width, civ ceiling (per-civ+global array bound), tech-capability basis width, myth/inheritance width, and the SYMBOLIC k_floor / N_foundations census constants AC-P3-04 reads (provisional, P5-calibrated \u2014 OQ-3). Expect constants_content_fp to move (reproduce axis only; draw/feed schema UNTOUCHED \u2014 NF-6). (3) Grow the FigureState payload for the Civilizations figures cast. (4) Add any new Event/BeatKind variants needed for collapse/succession/promotion/mythologize to crates/world/src/event.rs (else reuse Beat/PromotionDeferred/Diagnostic). (5) Pre-declare `mod belief; mod civilizations; mod technology; mod knowledge;` + doc-only compiling stubs + pub-use in crates/engines/src/lib.rs (rustfmt owns alphabetical pub mod order \u2014 do NOT hand-order). Record the FROZEN single-writer arm-ownership map (Civ owns influence/trade/social-mortality moves; Tech owns experiment/back-action moves; Belief/Knowledge move no conserved quantity) so no arm has two writers (D-018 analogue). Gate: build/clippy/fmt --all-targets green workspace-wide; the constants byte-length assert pins the new length; the conserved-arm audit compile-fail fixtures still hold; coverage/mutation bars on changed code.",
+      "files_owned": [
+        "crates/world/src/state.rs",
+        "crates/world/src/arena.rs",
+        "crates/world/src/event.rs",
+        "crates/constants/src/lib.rs",
+        "crates/engines/src/lib.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-CONS",
+        "EX-POL",
+        "EX-ANTH",
+        "EX-TECH"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-CIV-LIFE-MORTALITY",
+      "milestone": "M5",
+      "title": "Civilizations->Life social-mortality named-term interface contract (AC-P3-01)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7C the single mortality field + transfer_population as the SOLE Population mover + global-sum closure can't catch an off-book per-cell move so the compile-time route-closure is the real guarantee; \u00a7G the Engine::advance + propose_fluxes shape). Read crates/engines/src/life.rs (the existing one mortality field, mortality_flux/propose_fluxes/worst_mortality pattern) + build/M5-PLAN \u00a72/\u00a73. Land the Civilizations<->Life social-mortality INTERFACE CONTRACT so social deaths enter ONLY as NAMED TERMS in Life's single `mortality` field and route through transfer_population's Population sink \u2014 with NO private civ death ledger (AC-P3-01). Deliver the world-side carrier: the `social_mortality` named-term SoA field (landed by P3-SCHEMA \u2014 this task WIRES it) that Civilizations writes per cell as a named additive mortality term, plus the propose_fluxes-style admissibility wiring so an integrated social-mortality outflow shrinks the step exactly like Life's endogenous mortality (AC-P1-02b analogue \u2014 a NEGATIVE additive Flux on the Population arm). The contract MUST make a private ledger STRUCTURALLY unavailable: Civ has no Population mutator of its own; the ONLY death route is the named term Life integrates via transfer_population. Provide the contract types + the positive unit test proving Civ's social-mortality term flows into Life's mortality field and closes Population. Gate: build/clippy/fmt -p ages-engines -p ages-world --all-targets green; a unit test asserts a Civ social-mortality term routes through Life's one mortality field + transfer_population, Population global sum closes to eps_tol (NOT to_bits \u2014 a naive re-sum drifts ~1 ULP, LEARNINGS \u00a7J), and there is NO Civ-private Population mutator (compile-time). Coverage/mutation bars.",
+      "files_owned": [
+        "crates/engines/src/civilizations.rs"
+      ],
+      "dependencies": [
+        "P3-SCHEMA"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-POL",
+        "EX-CONS",
+        "EX-BIO",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P3-01"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-LIFE-AMEND",
+      "milestone": "M5",
+      "title": "Life reads + integrates the social-mortality named terms through its one mortality field (AC-P3-01)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7C single mortality field + transfer_population; \u00a7B determinism). Read crates/engines/src/life.rs fully (the existing integrate_cohort + mortality field write at next.mortality + transfer_population Population move). Make the MINIMAL single-owner amendment to life.rs so Life READS the social-mortality named terms (from the P3-CIV-LIFE-MORTALITY carrier field on WorldState) and integrates them through its EXISTING single `mortality` field + transfer_population Population sink \u2014 preserving Population closure (AC-P1-01 stays green) and the AC-P1-04 endogenous boom-bust (the social term is ADDITIVE, not a replacement). Social deaths must be INDISTINGUISHABLE in mechanism from endogenous deaths: same field, same sink, no second ledger. Per M5-PLAN OQ-P3-A the orchestrator MAY merge this with P3-CIV-LIFE-MORTALITY; if split, this task edits ONLY life.rs. Gate: build/clippy/fmt -p ages-engines --all-targets green; the existing life.rs tests (Population closure, boom-bust) stay green; a new unit test asserts a nonzero social-mortality term increases realized deaths in the one mortality field AND Population still closes to eps_tol. Coverage/mutation bars on changed code.",
+      "files_owned": [
+        "crates/engines/src/life.rs"
+      ],
+      "dependencies": [
+        "P3-CIV-LIFE-MORTALITY"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-BIO",
+        "EX-CONS",
+        "EX-POL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P3-01"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-BELIEF",
+      "milestone": "M5",
+      "title": "Engine 8 Belief (register ID 9, Fast) \u2014 worldview / dogmatism / cultural distance / disposition",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7G the FROZEN Engine::advance(ctx,prev,next,arms,sched,evs) + default propose_fluxes, \u00a7B time-addressed DrawAddr / AC-P0-04, \u00a7D --all-targets + clippy). Read crates/engines/src/senses_minds.rs (the EXACT engine shape: const <ENGINE>_REGISTER_ID single source of truth, frozen purpose_tag consts, provisional module-scope physics consts D-028, rational maps only no transcendentals, genesis-default-safe non-conserved SoA writes) and build/M5-PLAN \u00a72. Implement the Belief engine in crates/engines/src/belief.rs. REGISTER const ID = 9 (conceptual engine 8 -> register 9, the +1 conceptual->register offset D-033; slots 1..=8 taken), RATE = Fast. For each (cell,civ): derive the worldview prior + entertainment floor, religion, dogmatism, cultural distance, and the belief->behavior disposition as BOUNDED DETERMINISTIC coordinate-addressed functions of committed prev minds descriptors + next.knowledge published nodes + prev belief SoA; WRITE only the disjoint NON-conserved belief descriptor SoA fields (worldview vector / dogmatism / cultural-distance / religion). The pronatal/ascetic disposition is a BOUNDED birth-inflow MULTIPLIER reported as a DRIVER (a propose_fluxes-style declaration or a SoA driver Life/Civ read) \u2014 explicitly NOT Lamarckian: NEVER a write to the heritable trait distribution, NEVER an off-book Population write (EX-ANTH standard). Touch NO conserved stock (never call arms.transfer_*) \u2014 conservation trivially preserved. Worldview blends in CANONICAL cell order, <= a max-fraction/step. Draws coordinate-addressed via DrawAddr{engine_id: 9} with frozen per-engine purpose_tags. Total/no-panic (NF-7), deterministic (NF-1). Gate: build/clippy/fmt -p ages-engines --all-targets green; a unit test stepping a seeded multi-civ world asserts belief descriptors are written, the disposition multiplier is bounded + non-Lamarckian (no heritable-trait write), and conserved_arm_magnitudes is byte-identical (engine moves no quantity). Coverage/mutation bars.",
+      "files_owned": [
+        "crates/engines/src/belief.rs"
+      ],
+      "dependencies": [
+        "P3-SCHEMA"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-ANTH",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-CIV",
+      "milestone": "M5",
+      "title": "Engine 9 Civilizations (register ID 10, Fast) \u2014 influence/trade/collapse/succession + social mortality (AC-P3-01/02)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7C transfer-only conservation + the single mortality field + closure can't catch an off-book per-cell move; \u00a7B determinism \u2014 resolve/blend in CANONICAL order, NEVER HashMap/registration order; \u00a7G Engine::advance + propose_fluxes). Read crates/engines/src/{science.rs,life.rs} (engine shape + transfer_population + propose_fluxes patterns), build/M5-PLAN \u00a72/\u00a73, and the P3-CIV-LIFE-MORTALITY contract. Implement the Civilizations engine in crates/engines/src/civilizations.rs. REGISTER const ID = 10 (conceptual engine 9 -> register 10), RATE = Fast. Per (cell,civ): surplus-triggered influence flux; institutions/cohesion/complexity; trade-vs-war decision + REALIZED conservative cross-civ trade flux (a paired transfer_arm \u2014 global sum closes); collapse (incl. resource-exhaustion) + succession state; figures-cast promotion (Live/Retired, PromotionDeferred{civ} when the FixedCap cast is full). Emit SOCIAL-MORTALITY NAMED TERMS through the P3-CIV-LIFE-MORTALITY channel into Life's one mortality field \u2014 NO private death ledger (AC-P3-01). Displacement = conserved cell-to-cell transfer_population. AC-P3-02: multi-civ resolution must be INVARIANT TO NOTHING BUT the stable civ index + stable cell order \u2014 iterate civs/cells in canonical index order, no HashMap iteration, no registration-order dependence; a civ-index permutation must yield the byte-identical canonical-order result. All conserved moves are PRIVATE + paired (transfer_arm/transfer_population). Draws DrawAddr{engine_id: 10} + frozen purpose_tags. Total/no-panic (NF-7), deterministic (NF-1). Gate: build/clippy/fmt -p ages-engines --all-targets green; unit tests assert: trade flux closes the cross-civ sum; social deaths route through Life's one mortality field (no private ledger); collapse/succession + figures promotion behave; the multi-civ resolution is canonical-order-invariant (AC-P3-02 in-crate proxy). Coverage/mutation bars.",
+      "files_owned": [
+        "crates/engines/src/civilizations.rs"
+      ],
+      "dependencies": [
+        "P3-SCHEMA",
+        "P3-CIV-LIFE-MORTALITY"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-POL",
+        "EX-CONS",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P3-01",
+        "AC-P3-02"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-TECH",
+      "milestone": "M5",
+      "title": "Engine 10 Technology (register ID 11, Fast) \u2014 capability = subgraph x manipulator x resources (AC-P3-03)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7C transfer-only conservation + back-action must be conservative; \u00a7J the knowledge-graph live queries graph::{live_node_count,...} read public Node fields directly; \u00a7G Engine::advance). Read crates/engines/src/science.rs (the adapter shape that reads next.knowledge + manipulator capability), build/M5-PLAN \u00a72. Implement the Technology engine in crates/engines/src/technology.rs. REGISTER const ID = 11 (conceptual engine 10 -> register 11), RATE = Fast. Per (cell,civ): realize CAPABILITY = (confirmed knowledge SUBGRAPH x manipulator capability x resources) \u2014 capability appears ONLY where the THREE coincide (AC-P3-03): a world lacking a foundation must take a DIFFERENT road, not the same rungs late. Read the confirmed subgraph from next.knowledge via the ages-science graph queries (do NOT define a parallel arena), the manipulator capability from engine 6's manipulator_capability SoA, and the resource arms read-only via arms. WRITE the per-(cell,civ) realized-capability set (a fixed-width bitset / bounded vector over the versioned capability basis, NF-3). Experiments = a small CONSERVED perturbation (paired transfer_arm). Back-action = CONSERVATIVE draw-down / emissions / land-use on the named resource arms (Carbon/Redox/Volatile/Phosphorus) \u2014 every leg paired, global sum closes (EX-CONS). Tech is the SINGLE WRITER of its back-action arm legs (the P3-SCHEMA arm-ownership map \u2014 no double-write). Emit Beat on a capability emergence (a rung). Draws DrawAddr{engine_id: 11} + frozen purpose_tags. Total/no-panic (NF-7), deterministic (NF-1). Gate: build/clippy/fmt -p ages-engines --all-targets green; unit tests assert: capability emerges ONLY when subgraph AND manipulator AND resources all present (a world missing any one does NOT realize that capability \u2014 the AC-P3-03 coincidence); back-action closes its resource arms (paired); caps respected. Coverage/mutation bars.",
+      "files_owned": [
+        "crates/engines/src/technology.rs"
+      ],
+      "dependencies": [
+        "P3-SCHEMA"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TECH",
+        "EX-CONS",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P3-03"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-KNOWLEDGE",
+      "milestone": "M5",
+      "title": "Engine 11 Knowledge (register ID 12, Fast) \u2014 inheritance/myth partition; myth re-enters successor worldview (AC-P3-05)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7J the fixed-capacity knowledge graph is REUSED \u2014 do NOT define a parallel one; the graph ops are free fns over &mut KnowledgeArena; \u00a7B determinism; \u00a7G Engine::advance). Read crates/science/src/graph.rs (the arena ops) + crates/engines/src/{science.rs,belief.rs} (engine shape + the worldview field Belief writes), build/M5-PLAN \u00a72. Implement the Knowledge engine in crates/engines/src/knowledge.rs. REGISTER const ID = 12 (conceptual engine 11 -> register 12; CONFIRM via OQ-P3-B that Record/engine-12 is NOT a registered host Engine so slot 12 is free), RATE = Fast. Per (cell,civ): at a collapse/succession boundary, compute the INHERITANCE PARTITION as a DETERMINISTIC function of COLLAPSE-TIME committed state (AC-P3-05) \u2014 which knowledge/myth survives into the successor; two DECOUPLED thresholds: mythologize = breadth x severity, corrupt = infrastructure-dependence; plus the cross-age inherited 'unease'. Write the inheritance/myth descriptor SoA + the myth term that RE-ENTERS the successor worldview (the field Belief re-reads next succession \u2014 the Knowledge->Belief coupling across the collapse boundary, AC-P3-05). Knowledge is NON-conserved: mutate ONLY next.knowledge (via the ages-science graph ops) + the inheritance/myth SoA; NEVER call arms.transfer_* (conserved_arm_magnitudes byte-identical). Draws DrawAddr{engine_id: 12} + frozen purpose_tags. Total/no-panic (NF-7), deterministic (NF-1). Gate: build/clippy/fmt -p ages-engines --all-targets green; unit tests assert: the inheritance partition is a deterministic fn of collapse-time state (same collapse state -> byte-identical partition); the mythologize/corrupt thresholds are DECOUPLED (one can fire without the other); the myth term is written for Belief to re-read; engine moves no conserved quantity. Coverage/mutation bars.",
+      "files_owned": [
+        "crates/engines/src/knowledge.rs"
+      ],
+      "dependencies": [
+        "P3-SCHEMA",
+        "P3-BELIEF"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TECH",
+        "EX-ANTH",
+        "EX-EPI",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P3-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-ANTICHAIN-ORACLE",
+      "milestone": "M5",
+      "title": "Road-incomparability antichain ensemble oracle + grader (AC-P3-03/04)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7F harness crates take real deps + leave the tree clean; \u00a7A coverage tooling; \u00a7I use /tmp for probes). Read build/SPEC.md AC-P3-03/04 + OQ-3 (k_floor/N_foundations are DEFERRED census constants \u2014 grade the PROPERTY, not a fixed list), build/M5-PLAN \u00a72 (Technology) + \u00a74 (risk register), and crates/engines/src/technology.rs. Build the road-incomparability antichain ensemble oracle as a NEW harness arm (own dir/files for parallel-safety, e.g. harness/oracle/tests/p3_antichain.rs or a new harness/antichain crate). Drive a MULTI-SEED ensemble of full P3 runs (the live engine set incl. Technology), EXTRACT each world's TERMINAL-CAPABILITY SET, and GRADE the antichain property: the discovered terminal-capability sets are pairwise NO-DOMINANCE / NON-SUBSET, clustering into >= k clusters with k >= k_floor(N_foundations) read SYMBOLICALLY from the provisional constant (NOT a hardcoded number). FIRST build the grader against PLANTED capability sets (prove the grader CATCHES a dominated set and a subset-pair and a single-cluster degenerate \u2014 non-vacuity), THEN drive the real ensemble (prove the property is genuinely ACHIEVABLE). Also assert AC-P3-03 at the ensemble level: a world lacking a foundation takes a DIFFERENT road (its terminal set is not a late copy of the foundation-rich road). Gate: build/clippy/fmt --all-targets green on the harness crate; the planted-set non-vacuity tests catch dominated/subset/single-cluster; the real ensemble clears the antichain property with k >= symbolic k_floor; leave the tree clean (no stray untracked files under tests/). ",
+      "files_owned": [
+        "harness/oracle/tests/p3_antichain.rs",
+        "harness/oracle/src/antichain.rs"
+      ],
+      "dependencies": [
+        "P3-TECH",
+        "P3-CIV",
+        "P3-KNOWLEDGE",
+        "P3-BELIEF"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TECH",
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P3-03",
+        "AC-P3-04"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-DETERMINISM-HARNESS",
+      "milestone": "M5",
+      "title": "Multi-civ determinism harness arm (AC-P3-02)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7B determinism / byte-identity / canonical order; \u00a7J the live-smoke determinism patterns + the 'same world no engine' discriminator; \u00a7I leave tree clean). Read build/SPEC.md AC-P3-02, build/M5-PLAN \u00a72 (Civilizations canonical-order resolution), and harness/determinism (the existing P2 arm p2_engine_set.rs for the pattern). Add a NEW multi-civ determinism arm (own file for parallel-safety, harness/determinism/tests/p3_multi_civ.rs) proving AC-P3-02: the multi-civ resolution under the full P3 engine set is INVARIANT TO NOTHING BUT the stable civilization index + stable cell order. Concretely: (a) same seed twice -> byte-identical multi-civ record/WorldState (knowledge arenas via PartialEq, conserved arms via to_bits); (b) a civ-index PERMUTATION oracle: relabeling civ indices (and correspondingly the per-civ arrays) before the run, then mapping back, yields the byte-identical canonical-order result \u2014 proving the resolution depends only on the stable index, not registration/iteration order; (c) a cell-reorder check analogous. Use a hand-seeded multi-civ world (n_civ>=2) with the testonly seeded biosphere (a dev-dep, no leak \u2014 cargo tree -e features | grep testonly stays EMPTY in production crates, LEARNINGS \u00a7F). Gate: build/clippy/fmt --all-targets green; the three invariance checks pass; a NON-VACUITY check (a deliberately non-canonical HashMap-order resolution WOULD differ) documents the teeth; leave the tree clean.",
+      "files_owned": [
+        "harness/determinism/tests/p3_multi_civ.rs"
+      ],
+      "dependencies": [
+        "P3-CIV",
+        "P3-BELIEF",
+        "P3-TECH",
+        "P3-KNOWLEDGE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-POL",
+        "EX-TEST",
+        "EX-NUM"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P3-02"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-CONSERVE-HARNESS",
+      "milestone": "M5",
+      "title": "Conservation closure under the full P3 set incl. social-death named terms (AC-P3-01)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7C conservation closure to eps_tol per committed transition + the single mortality field; \u00a7J the live-smoke closure-witness traps \u2014 assert closure to eps_tol NOT to_bits for an independent re-sum, but DO assert conserved_arm_magnitudes().to_bits() match between full-set and a baseline to catch a leaked transfer; \u00a7F testonly stays out of production). Read build/SPEC.md AC-P3-01, build/M5-PLAN \u00a72/\u00a73, and harness/conservation (the P2 arm p2_closure.rs pattern). Add a NEW conservation arm (own file, harness/conservation/tests/p3_closure.rs) proving: (a) AC-P3-01 \u2014 under the full P3 engine set on a hand-seeded multi-civ world, the Population global sum CLOSES with social deaths entered ONLY as named terms in Life's one mortality field (no off-book), to eps_tol per committed transition; (b) the cross-civ trade flux closes; (c) Technology back-action closes its resource arms; (d) the engines that move NO quantity (Belief, Knowledge) leave conserved_arm_magnitudes().to_bits() bit-identical vs a baseline run without them (the leaked-transfer regression catcher). Use the testonly seeded biosphere as a dev-dep (no leak). Gate: build/clippy/fmt --all-targets green; all closure checks pass to eps_tol; the no-leak to_bits check holds; leave the tree clean.",
+      "files_owned": [
+        "harness/conservation/tests/p3_closure.rs"
+      ],
+      "dependencies": [
+        "P3-CIV",
+        "P3-CIV-LIFE-MORTALITY",
+        "P3-LIFE-AMEND",
+        "P3-TECH",
+        "P3-BELIEF",
+        "P3-KNOWLEDGE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CONS",
+        "EX-POL",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P3-01"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3-INTEGRATION",
+      "milestone": "M5",
+      "title": "Live engines 1..12 multi-engine smoke: determinism + closure + caps + collapse/inheritance boundary (AC-P3-02/05)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7J the LIVE 8-engine smoke pattern \u2014 EngineSet::register chains, the non-vacuity discriminator is 'same world, fewer engines' NOT a flat world, the closure-witness traps; \u00a7I orchestration; \u00a7F testonly cargo-tree gate). Read crates/engines/src/lib.rs (the engine_set exports + how full_life_set / science_engine_set chain) + build/M5-PLAN \u00a71 Wave 4 / \u00a72. Assemble the LIVE full P3 engine set: full_life_set (ids 1..=6) -> SensesMindsEngine (7) -> ScienceEngine (8) -> BeliefEngine (9) -> CivilizationsEngine (10) -> TechnologyEngine (11) -> KnowledgeEngine (12) via EngineSet::register (a clean assembly with no DuplicateId/IdOutOfRange IS the no-collision proof). Provide a P3 engine-set export (e.g. p3_engine_set()) in crates/engines/src/lib.rs IF that crate-level edit is needed (coordinate as single-owner; otherwise build the set in the harness). Drive a hand-seeded CATASTROPHE-FREE multi-civ world (reuse the D-022 quiescent seed, n_civ>=2, the testonly seeded biosphere + rich observable fields) far forward and assert, in NEW harness arms (own files): (1) determinism \u2014 run twice, byte-identical record/WorldState (AC-P3-02); (2) conservation closes per transition (to eps_tol) and conserved_arm_magnitudes bit-identical vs a fewer-engine baseline where the inert engines are dropped (no leak); (3) caps respected (knowledge/civ/tech/figures arenas within their NF-3 bounds, AC-P2-06 analogue); (4) AC-P3-05 END-TO-END \u2014 drive a world through a collapse/succession boundary and assert the inheritance partition is a deterministic fn of collapse-time state AND the myth RE-ENTERS the successor worldview (the Knowledge->Belief coupling fires). Non-vacuity: the SAME world driven WITHOUT the P3 engines shows no belief/civ/tech/knowledge evolution (the recovery is produced BY engines 8..11). Gate: build/clippy/fmt --all-targets green; cargo tree -p ages-cli -e features | grep testonly EMPTY; all four assertions pass; leave the tree clean.",
+      "files_owned": [
+        "harness/determinism/tests/p3_engine_set.rs",
+        "harness/conservation/tests/p3_integration_closure.rs",
+        "crates/engines/src/lib.rs"
+      ],
+      "dependencies": [
+        "P3-ANTICHAIN-ORACLE",
+        "P3-DETERMINISM-HARNESS",
+        "P3-CONSERVE-HARNESS",
+        "P3-KNOWLEDGE",
+        "P3-LIFE-AMEND"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TEST",
+        "EX-RUST",
+        "EX-CONS",
+        "EX-ANTH"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-P3-02",
+        "AC-P3-05"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3D-SCHEMA",
+      "milestone": "M5",
+      "title": "P3-DEEPEN shared substrate: per-cell influence field + collapse-scalar descriptor + belief-disposition driver + knowledge->survival driver + dogmatism/standing state (single-owner, BLOCKS all)",
+      "job_to_be_done": "Read build/LEARNINGS.md IN FULL (\u00a7C the D-040 single-writer-per-PROCESS rule + WorldState encapsulation whole-state audit + the 'add a reservoir => grep every Stock/pub &mut-to-quantity'; \u00a7G the constants byte-layout ATOMIC 5-part edit + large_types_passed_by_value; \u00a7D module pre-declaration + genesis byte-identity; \u00a7K the P3 arena keying FROZEN: per-(cell,civ) = n_cells*n_civ indexed cell*n_civ+civ, per-civ = n_civ bound CIV_CEILING, all Copy PODs over closed enums / bytes / integer ids, NO Stock / NO f64-coefficient anti-omniscience). Read build/DECISIONS.md D-040/D-041/D-042/D-043 + build/M5-PLAN.md \u00a73. Read crates/world/src/state.rs (the existing P3 SoA: belief/civ_state/tech_capability/inheritance/social_mortality + with_dims genesis + CivState.influence_level + FigureState) and crates/constants/src/lib.rs (GrowthCaps already at schema v3 with belief_descriptor_width/civ_ceiling/tech_capability_basis/myth_inheritance_width/k_floor/n_foundations). This is the ONE collision-hazard task: it is the SOLE owner of crates/world/src/state.rs + crates/constants/src/lib.rs for the deepen wave, and lands ALL new shared substrate ATOMICALLY so each later engine task edits only its own engine module. Land, genesis-defaulted so existing P0/P1/P2 byte-identity holds (n_civ=0 => every new per-(cell,civ)/per-civ array EMPTY; per-cell driver fields zero/EMPTY at genesis): (1) a PER-(cell,civ) influence-FIELD descriptor array for F-M5-3 (a Copy POD / scalar carrying the per-cell area-normalized influence/control level per civ, indexed cell*n_civ+civ) PLUS, if the influence flux is conserved (see the OPEN QUESTION in M5-DEEPEN-PLAN \u2014 orchestrator/decision-agent must rule FIRST), a PRIVATE transfer-mediated influence reservoir + a new Invariant variant; if non-conserved, a plain descriptor field updated by a paired NON-conserved gradient move with a conservation-style total-preserving discipline. Default per the plan: NON-CONSERVED area-normalized field (no new Invariant) UNLESS the decision-agent rules conserved. (2) a per-civ COLLAPSE-SCALAR descriptor (severity band, survivor-fraction band, a ranked dominant-pressure vector as a fixed-width [PressureKind; N_PRESSURES] ordered array + the pressure enum, final-population band) for F-M5-5, written by Civ at collapse and read by Knowledge's inheritance partition. (3) a PER-(cell,civ) belief-disposition DRIVER field for F-M5-1 (a bounded non-conserved birth-inflow disposition scalar/band Belief writes and Life reads \u2014 mirror social_mortality's plain per-cell carrier pattern but per-(cell,civ) or reduced per-cell). (4) a PER-(cell,civ) knowledge->survival DRIVER field for F-M5-6 (a bounded non-conserved capability-derived carrying-capacity-lift / disease-reduction / hazard-blunt descriptor Technology|Knowledge writes and Life reads). (5) dogmatism DYNAMIC state in the belief descriptor (a level + the leaky-accumulator scalar) for F-M5-7 and a per-civ-PAIR standing-relations leaky-accumulator state (a fixed-capacity n_civ*n_civ or upper-triangular array bounded by CIV_CEILING). (6) any NEW GrowthCaps fields these need (e.g. an influence-level cap, a standing-relations bound, an N_PRESSURES const if not module-local) via the ATOMIC 5-part byte-layout edit (append AFTER n_foundations, NEVER reorder; update provisional(), canonical_bytes append, decode_canonical mirror, the byte-LENGTH assert, CURRENT_SCHEMA_VERSION 3->4) \u2014 moves constants_content_fp ONLY (NF-6, draw/feed schema untouched). Run the whole-state Stock / pub-&mut audit (\u00a7C) after the edit. Update the WorldState arm-ownership-map doc comment (D-040 single-writer-per-PROCESS) to name the influence-flux process owner (Civ) and whether it rides an existing arm or a new one. Gate: build/clippy/fmt --all-targets green for the WHOLE workspace (this edits cross-cutting types \u2014 every positional struct literal incl. #[cfg(test)] helpers must compile); existing determinism/conservation byte-identity tests still pass byte-for-byte; cargo tree -p ages-cli -e features | grep testonly EMPTY.",
+      "files_owned": [
+        "crates/world/src/state.rs",
+        "crates/constants/src/lib.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-CONS",
+        "EX-POL",
+        "EX-ANTH",
+        "EX-TECH"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "F-M5-1",
+        "F-M5-3",
+        "F-M5-5",
+        "F-M5-6",
+        "F-M5-7"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3D-TECH-SUBGRAPH",
+      "milestone": "M5",
+      "title": "Technology capability from the DISCOVERED knowledge-subgraph SHAPE (grammar-symmetry / path-divergence), replacing the authored count-gated RUNGS ladder (F-M5-2)",
+      "job_to_be_done": "Read build/AUDIT.md F-M5-2 + REQUIREMENTS.md 'Tools and the shape of progress' (~L2390-2476: 'deliberately no single ladder', 'not an authored tree node on a menu', 'combustion is not a menu entry', capability = whatever subgraph the civ actually discovered crossed with manipulator + per-cell resources; the FOUR teeth: road-incomparability antichain k>=k_floor(N_foundations), per-foundation parity, GRAMMAR-SYMMETRY [no relation-form reachable by fewer dependency edges than its channel-relabeling rotations], PATH-DIVERGENCE [minimal foundational subgraphs an antichain, no shared required ancestor beyond a bounded depth, EXCLUDING the universal channel-adjacency seeding step]). Read build/LEARNINGS.md \u00a7J (grammar form_depth / rotation_depth_structural / assert_lattice_symmetry / lattice_symmetric_over; the knowledge graph ops; dependency_depth / max_graph_depth) + \u00a7K. Read crates/engines/src/technology.rs IN FULL (the hardcoded 4-element RUNGS ladder at :150-183 gated by subgraph_floor: usize node COUNT \u2014 the thing the spec forbids) and crates/science/src/graph.rs + crates/science/src/grammar.rs (the subgraph-SHAPE queries Technology must read: confirmed-node subgraph, dependency_depth, the relation-types/forms present, grammar symmetry, the minimal foundational subgraph). REPLACE the count-gated RUNGS ladder so a capability EMERGES from the STRUCTURE of the confirmed knowledge subgraph for a (cell,civ): the unit gating a capability is a graph NODE / small subgraph (a confirmed relation over manipulable observed variables) crossed with manipulator capability crossed with per-cell resources \u2014 observation-mediated, one-step lag (read prev.knowledge, never the freshly-updated same-step graph), read-never-chosen. Derive the realized-capability identity from the subgraph SHAPE (which relation-FORMS are confirmed and at what dependency DEPTH / which foundational subgraph) \u2014 NOT from a node count and NOT from an arm-labelled menu \u2014 so two civs that discover STRUCTURALLY DIFFERENT subgraphs realize genuinely DIFFERENT capability roads (strengthening AC-P3-03's 'different road' from arm-disjoint-foundation to subgraph-shape, and giving AC-P3-04 teeth 3-4: mechanize grammar-symmetry via the existing grammar lattice-symmetry property and path-divergence via the minimal-foundational-subgraph antichain EXCLUDING the seed-adjacency step). Keep the THREE-way coincidence (subgraph-shape x manipulator x resources, re-derived every step, never latched) and the conservative back-action (draw-down / emissions / land-use, paired transfer_arm, D-040 single-writer-per-process) UNCHANGED in their conservation treatment. Determinism (NF-1): all subgraph queries are deterministic public-field / canonical-content-key scans, no HashMap iteration, no transcendentals. Coordinate with P3D-KNOWLEDGE-SURVIVAL (which also writes a Tech-derived survival driver) \u2014 but this task OWNS technology.rs; the survival-driver WRITE is in P3D-KNOWLEDGE-SURVIVAL or here per the plan's ownership split (see M5-DEEPEN-PLAN \u2014 to avoid a co-edit, the survival-driver write lives in technology.rs and P3D-KNOWLEDGE-SURVIVAL owns ONLY life.rs's read; this task and P3D-KNOWLEDGE-SURVIVAL therefore SERIALIZE on technology.rs OR the driver write is a thin addition here). Gate: build/clippy/fmt --all-targets -p ages-engines green (use the worktree gate-scoping trick \u00a7D if a sibling task is mid-flight); existing AC-P3-03 negative controls + ac_p3_03_no_catch_up_late_without_the_foundation still pass; the capability is NO LONGER an authored arm-labelled count ladder (a fresh critic can confirm by reading the code).",
+      "files_owned": [
+        "crates/engines/src/technology.rs"
+      ],
+      "dependencies": [
+        "P3D-SCHEMA"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TECH",
+        "EX-CONS",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P3-03",
+        "AC-P3-04",
+        "F-M5-2"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3D-BELIEF-DEMOGRAPHY",
+      "milestone": "M5",
+      "title": "Belief->demography LIVE: Belief writes the bounded non-Lamarckian birth-inflow disposition DRIVER; the consumer is added in P3D-LIFE-DEMOGRAPHY-AMEND (F-M5-1, F-M5-7)",
+      "job_to_be_done": "Read build/AUDIT.md F-M5-1 + F-M5-7 + REQUIREMENTS.md 'Belief and culture' (~L2140-2219: belief->behavior disposition is a BOUNDED multiplier within a stated band on the REALIZED birth-inflow entering the youngest cohort, NEVER the heritable fecundity, explicitly NON-Lamarckian, self-damping on per-capita surplus, rate-bounded under cap_worldview; dogmatism DYNAMICS \u2014 rises under prolonged stability/isolation/repeated threat/past-success-SATURATING, falls under discrediting shocks + a BOUNDED complacency relief that CANNOT overpower a sustained-threat/past-success rise, so the long-lived stable belief-flexible trajectory is a stated NON-attractor). Read build/LEARNINGS.md \u00a7K + the \u00a7C non-Lamarckian discipline; read crates/engines/src/belief.rs IN FULL (the disposition is TODAY only a propose_fluxes DECLARATION at :315 that moves no population \u2014 F-M5-1; dogmatism is a STATIC closed-enum band dogmatism_band(mind,religion) at :524 \u2014 F-M5-7). Change belief.rs so: (1) F-M5-1 \u2014 the bounded birth-inflow disposition is WRITTEN into the P3D-SCHEMA belief-disposition DRIVER field in advance() (a bounded non-conserved descriptor Life will consume), in ADDITION to the existing propose_fluxes admissibility declaration (keep that for dt-sizing). This is the WRITER half; the CONSUMER (Life modulating its birth recruitment within bounds) is P3D-LIFE-DEMOGRAPHY-AMEND. The disposition stays NON-Lamarckian (a driver, never a heritable-trait write; Life still owns the conserved SEED->LIVE birth move) and self-damps on per-capita surplus (read prev surplus / population). (2) F-M5-7 \u2014 replace the static dogmatism_band with DYNAMIC dogmatism: a bounded leaky-accumulator over the P3D-SCHEMA dogmatism state reading the rise drivers (stability/isolation/repeated threat/past-success-saturating) and fall drivers (discrediting shocks + bounded complacency relief that cannot overpower a sustained rise), rate-bounded under cap_worldview, deterministic (coordinate-addressed or pure-content). Demonstrate the 'long-lived stable belief-flexible trajectory is a non-attractor' checkable property in a unit test. Determinism NF-1: pure-content or coordinate-addressed (reserved BELIEF_DOGMA / BELIEF_DISPOSITION tags already exist); no HashMap; bounded <= WORLDVIEW/dogmatism caps (NF-3). Belief still moves NO conserved quantity. Gate: build/clippy/fmt --all-targets -p ages-engines green; the myth-reentry durable-worldview-floor test (D-042) still passes; new tests for the disposition-driver write + the dogmatism non-attractor property.",
+      "files_owned": [
+        "crates/engines/src/belief.rs"
+      ],
+      "dependencies": [
+        "P3D-SCHEMA"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-ANTH",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "F-M5-1",
+        "F-M5-7"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3D-CIV-DEEPEN",
+      "milestone": "M5",
+      "title": "Civilizations deepen: per-cell influence STOCK + surplus-triggered influence FLUX + frontier gradients (F-M5-3); cross-civ KNOWLEDGE-node trade flux (F-M5-4); collapse named scalars + multi-pressure resilience model (F-M5-5); per-pair standing-relations leaky accumulator (F-M5-7)",
+      "job_to_be_done": "Read build/AUDIT.md F-M5-3/4/5/7 + REQUIREMENTS.md 'Civilizations' (~L2221-2388): territory = a per-cell area-normalized INFLUENCE/control stock per civ; expansion/contest = a CONSERVATIVE cell-to-cell influence FLUX, frontiers are GRADIENTS, powered by per-cell surplus BEHIND the frontier / checked by scarcity AHEAD (read prev committed surplus), sign/shape mind-type- and mobility-conditioned, may travel trade-route links; multi-civ resolved in canonical civ-index + stable cell order, read-old/write-new (D-041 R2). Trade REALIZES profit by moving BOTH resources (the existing Phosphorus transfer_arm) AND a FLOW OF KNOWLEDGE-GRAPH NODES along the contact link (F-M5-4 \u2014 the same cell-to-cell knowledge spread within a people now crossing between two). Per-civ-PAIR STANDING-RELATIONS = a leaky accumulator (warms with trade, cools with war, drains toward neutral on lapse; step-size-independent; one stance per pair; read back as a tilt on subsequent encounters, never overriding the resource+distance reading) (F-M5-7). COLLAPSE driven by ACCUMULATED stress across MULTIPLE coupled pressures (famine/war/stagnation/zealotry/plague[reads Life disease]/resource-exhaustion[reads TRUE per-cell mineral stock]/disaster[reads impact/LIP path]) relative to RESILIENCE (surplus reserve + cohesion/complexity + belief-flexibility = inverse dogmatism); a single shock survivable, only compounding brings collapse, with contract/relocate/reform/recover first-class; collapse WRITES into the P3D-SCHEMA collapse-scalar descriptor: SEVERITY (accumulated stress-vs-resilience ratio at collapse), SURVIVOR FRACTION (post/pre population in vacated cells from the conserved Life reservoir AFTER mortality terms written), the RANKED DOMINANT-PRESSURE VECTOR (the named pressures ordered by accumulated stress contribution, ties by fixed enum order), and FINAL POPULATION \u2014 all deterministic fns of collapse-time state, read by the inheritance partition (F-M5-5). Read build/DECISIONS.md D-040 (single-writer-per-PROCESS), D-041 (AC-P3-02 = R2 determinism/exclusion + the C1 co-located index-keyed carve + succession must be a content predicate, reserve CIV_SUCCESSION). Read build/LEARNINGS.md IN FULL (\u00a7C; \u00a7K incl. L46/L47 the social-mortality contract; \u00a7B determinism + canonical order; \u00a7J knowledge graph ops for the cross-civ node-flow) + crates/engines/src/civilizations.rs IN FULL (home_cell = civ%n_cells pin at :603, influence as a coarse per-civ u8 at state.rs:412, resolve_trade_or_war Phosphorus-only at ~:934, the single-predicate collapse at ~:808, NO knowledge reference). Land all four: (3) replace the fixed home-cell pin + coarse influence_level with the per-cell influence STOCK/field (P3D-SCHEMA) advanced by a surplus-driven / scarcity-checked cell-to-cell influence FLUX with frontier gradients, resolved in canonical civ-index then stable cell order on the prev snapshot. CONSERVATION TREATMENT per the M5-DEEPEN-PLAN decision (if conserved: a paired influence transfer that closes per transition and over-large moves shrink the step; if non-conserved area-normalized field: a total-preserving paired gradient move) \u2014 follow the orchestrator/decision-agent ruling recorded for P3D-SCHEMA. (4) on a trade outcome, ALSO move knowledge-graph nodes between the two peoples' arenas (a deterministic canonical-order node flow along the contact link via the science graph ops over next.knowledge / prev.knowledge \u2014 NON-conserved, no transfer_*), alongside the existing Phosphorus transfer_arm. (5) compute the multi-pressure resilience collapse model + WRITE the four named collapse scalars into the P3D-SCHEMA descriptor; resource-exhaustion reads the TRUE per-cell mineral stock (legitimate \u2014 consequences may read truth), plague reads Life's disease mortality, disaster reads the impact/LIP path. (7) add the per-pair standing-relations leaky accumulator + read it back as an encounter tilt. PRESERVE: AC-P3-01 (NO private death ledger \u2014 social mortality stays the social_mortality carrier Life integrates; Civ performs NO population-write except the existing displacement transfer_population), AC-P3-02 (D-041 R2 \u2014 canonical civ-index + stable cell order, succession a content predicate, the co-located index-keyed split documented), every conserved move a closed paired transfer (Population still closes; conserved_arm_magnitudes unchanged unless P3D-SCHEMA added an influence Invariant). Gate: build/clippy/fmt --all-targets -p ages-engines green; AC-P3-01/02 tests (incl. the D-041 permutation + co-located tests) still pass; new tests for the influence-flux frontier, the cross-civ knowledge flow, the four collapse scalars, and the standing-relations accumulator step-size-independence.",
+      "files_owned": [
+        "crates/engines/src/civilizations.rs"
+      ],
+      "dependencies": [
+        "P3D-SCHEMA"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-POL",
+        "EX-CONS",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P3-01",
+        "AC-P3-02",
+        "F-M5-3",
+        "F-M5-4",
+        "F-M5-5",
+        "F-M5-7"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3D-KNOWLEDGE-COLLAPSE-SCALARS",
+      "milestone": "M5",
+      "title": "Knowledge inheritance partition READS the Civ-written named collapse scalars (severity/survivor/dominant-pressure/final-population) rather than re-deriving a band-internal severity (F-M5-5)",
+      "job_to_be_done": "Read build/AUDIT.md F-M5-5 (the inheritance partition currently derives a COARSE collapse_severity internally from the collapsing civ's bands at knowledge.rs:393-403, NOT the stress/resilience ratio, so AC-P3-05's 'reads them rather than re-inventing any split' is not literally satisfied) + REQUIREMENTS.md 'Knowledge across the ages' (~L2514-2574: the two decoupled monotone thresholds read the node's institutional-breadth + infrastructure-dependence scores, the COLLAPSE SEVERITY and SURVIVOR FRACTION both DEFINED AT COLLAPSE [in Civilizations], and time-since-collapse; the cross-age unease indexed by the mythologized relation-types). Read build/DECISIONS.md D-042 (durable myth re-entry via the target-floor read pattern) + build/LEARNINGS.md \u00a7K. Read crates/engines/src/knowledge.rs IN FULL (inheritance_partition at :355-388 + the internal collapse_severity at :393-403 + reenter_myth_into_worldview at :258). Change knowledge.rs so the inheritance partition READS the named collapse scalars from the P3D-SCHEMA collapse-scalar descriptor (written by P3D-CIV-DEEPEN at the collapse step) \u2014 severity = the stress/resilience ratio, survivor fraction, the ranked dominant-pressure vector (the cross-age unease selector uses the dominant-pressure / mythologized relation-types), final population \u2014 INSTEAD of re-deriving a coarse band-internal severity. The mythologize (breadth x severity) and corrupt (infrastructure-dependence) thresholds stay DECOUPLED + deterministic in collapse-time state (AC-P3-05); the durable myth re-entry via the worldview target-floor (D-042) is PRESERVED. Coordinate with P3D-CIV-DEEPEN: that task WRITES the descriptor, this task READS it \u2014 the descriptor SHAPE is owned by P3D-SCHEMA so both can compile independently; this task depends on P3D-CIV-DEEPEN landing the writes for the END-TO-END read to be non-vacuous (the unit tests here can plant a descriptor directly; the live coupling is asserted in P3D-REAUDIT-PREP / the integration arm). Determinism NF-1; Knowledge moves NO conserved quantity (non-conserved inheritance SoA + next.knowledge only). Gate: build/clippy/fmt --all-targets -p ages-engines green; AC-P3-05 tests (inheritance partition deterministic in collapse-time state, decoupled thresholds, durable myth re-entry) still pass + a new test asserting the partition READS the named scalars (e.g. permuting/altering the planted collapse-scalar descriptor changes the partition).",
+      "files_owned": [
+        "crates/engines/src/knowledge.rs"
+      ],
+      "dependencies": [
+        "P3D-SCHEMA",
+        "P3D-CIV-DEEPEN"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TECH",
+        "EX-ANTH",
+        "EX-EPI",
+        "EX-RUST",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P3-05",
+        "F-M5-5"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3D-LIFE-DEMOGRAPHY-AMEND",
+      "milestone": "M5",
+      "title": "Life CONSUMES the belief-disposition birth-inflow driver (F-M5-1) AND the knowledge->survival driver: carrying-capacity lift / disease-term reduction / hazard blunting (F-M5-6) \u2014 single owner of life.rs, serializes both reads",
+      "job_to_be_done": "Read build/AUDIT.md F-M5-1 + F-M5-6 + REQUIREMENTS.md 'Belief and culture' (~L2200-2214: the bounded NON-Lamarckian multiplier on the REALIZED birth-inflow entering the youngest cohort, self-damping on per-capita surplus) + 'Tools and the shape of progress' (~L2492-2504: knowledge->survival->more surplus \u2014 held capabilities read from the PREVIOUS step's committed knowledge-and-capability state [one-step lag] RAISE per-cell carrying capacity above raw NPP/nutrient, medicine LOWERS the disease term in Life's ONE mortality field, defensive/engineering capability BLUNTS a named hazard; NONE creates population/energy off-book \u2014 they reshape the carrying-capacity ceiling and the named mortality terms Life already owns, Population stays the single sink, the flux stays conserved). Read build/DECISIONS.md D-020 (Life owns ONLY Population + the demographic drivers; one-sub-step operator-split lag, read prev committed driver state) + build/LEARNINGS.md \u00a7C/\u00a7K. Read crates/engines/src/life.rs IN FULL (advance at :336+: capacity = gpp*CAPACITY_SCALE at :375; integrate_cohort returns step.births recruited SEED->LIVE at :416; the social_mortality fold at :434; the ONE mortality field write at :451). This is the SOLE owner of life.rs for the deepen wave \u2014 it lands BOTH consumer reads (F-M5-1 co-edits with F-M5-6 on life.rs => SERIALIZE here as one task): (1) F-M5-1 \u2014 Life READS the P3D-SCHEMA belief-disposition DRIVER (from prev \u2014 the prev-read lag; Belief id 9 fires before Life? NO \u2014 Life id 6 fires before Belief id 9, so Life reads prev.belief_disposition committed last sub-step, the established one-sub-step operator-split lag, deterministic) and modulates step.births by a BOUNDED multiplier WITHIN the stated band before the SEED->LIVE recruitment move \u2014 the conserved birth move stays Life's (non-Lamarckian: the heritable reproduction reservoir is untouched; only the realized inflow is nudged within bounds). (2) F-M5-6 \u2014 Life READS the P3D-SCHEMA knowledge->survival DRIVER (capability-derived, from prev, written by Technology) and (a) LIFTS the carrying capacity above gpp*CAPACITY_SCALE by a bounded amount, (b) LOWERS the disease/pathogen-driven mortality term, (c) BLUNTS a named hazard term \u2014 all reshaping the EXISTING capacity ceiling + named mortality terms, NEVER creating population off-book (Population still closes per transition via the existing paired transfer_population; the death sink is unchanged). PRESERVE every accepted Life AC: AC-P1-01 closure, AC-P1-04 boom-bust, AC-MR-00/0a sub-step invariance (the driver reads are committed-prev constants over the span, so the closed-form accumulate still composes), AC-P3-01 social-mortality fold. Determinism NF-1; bounded multipliers (NF-3); no transcendentals. Gate: build/clippy/fmt --all-targets green for ages-engines + the conservation/determinism harnesses that drive Life; ALL existing life.rs tests + AC-P1-01/04 + AC-P3-01 still pass byte-compatibly on a no-civ world (n_civ=0 => both drivers EMPTY => byte-identical to current Life); new tests: a pronatal disposition lifts realized births within band (and self-damps on falling surplus); a capability-rich (cell,civ) lifts capacity / lowers disease / blunts hazard, all conserving.",
+      "files_owned": [
+        "crates/engines/src/life.rs"
+      ],
+      "dependencies": [
+        "P3D-SCHEMA",
+        "P3D-BELIEF-DEMOGRAPHY",
+        "P3D-TECH-SUBGRAPH"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-BIO",
+        "EX-CONS",
+        "EX-ANTH",
+        "EX-TECH",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "F-M5-1",
+        "F-M5-6"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3D-HARNESS-MULTICIV",
+      "milestone": "M5",
+      "title": "Strengthen the dedicated determinism + conservation harness arms to drive MULTI-CIV worlds (F-M5-8)",
+      "job_to_be_done": "Read build/AUDIT.md F-M5-8 (the dedicated harness/conservation + harness/determinism arms still operate on CIV-FREE worlds, so the standing acceptance suite does not exercise P3 closure + determinism + the deepened mechanics outside the engine crate) + build/LEARNINGS.md \u00a7K + \u00a7J (the LIVE multi-engine smoke pattern: EngineSet::register chains the P3 set; n_civ>=1 hand-seeded via the testonly seeded biosphere; the non-vacuity discriminator is 'same world, fewer engines' NOT a flat world; the two closure-witness traps \u2014 eps_tol re-sum vs bit-identity, and conserved_arm_magnitudes byte-identity for inert engines) + \u00a7F (the testonly cargo-tree gate; shared seeding fixtures live in tests/common/mod.rs not src/lib.rs) + \u00a7I. Read build/M5-PLAN.md \u00a71 Wave 3 + the existing harness/conservation + harness/determinism arm files. Add NEW harness arms (OWN files, parallel-safe \u2014 do NOT co-edit an existing arm a sibling owns) that drive a hand-seeded MULTI-CIV (n_civ>=2) full-P3 world through the deepened engines and assert: (determinism arm) same seed => byte-identical multi-civ record/WorldState including the new influence field / collapse scalars / dogmatism / standing-relations / disposition + survival drivers, and AC-P3-02 invariance to nothing but stable civ index + cell order (a civ-index permutation oracle that does NOT change the canonical-order result, honoring the D-041 R2 contract + the co-located carve); (conservation arm) the full P3 set closes every committed transition to eps_tol, the cross-civ KNOWLEDGE trade flow + the influence flux preserve their invariants (Population still closes; conserved_arm_magnitudes bit-identical vs a fewer-engine baseline so the deepened engines leak nothing \u2014 OR, if P3D-SCHEMA added a conserved influence Invariant, the new invariant closes too), and the social-mortality / collapse-displacement moves stay the no-private-ledger AC-P3-01 route. Gate: build/clippy/fmt --all-targets green; cargo tree -p ages-cli -e features | grep testonly EMPTY; the new arms pass; leave the tree clean (use /tmp for probes).",
+      "files_owned": [
+        "harness/determinism/tests/p3_multiciv_deepen.rs",
+        "harness/conservation/tests/p3_multiciv_deepen_closure.rs"
+      ],
+      "dependencies": [
+        "P3D-CIV-DEEPEN",
+        "P3D-KNOWLEDGE-COLLAPSE-SCALARS",
+        "P3D-LIFE-DEMOGRAPHY-AMEND",
+        "P3D-TECH-SUBGRAPH",
+        "P3D-BELIEF-DEMOGRAPHY"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CONS",
+        "EX-POL",
+        "EX-TEST",
+        "EX-NUM"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "AC-P3-01",
+        "AC-P3-02",
+        "F-M5-8"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "P3D-REAUDIT-PREP",
+      "milestone": "M5",
+      "title": "M5-DEEPEN milestone-completion gates + re-audit prep: full-workspace gates, mutation/coverage on changed P3 code, live integration of the deepened mechanics, AUDIT-readiness summary",
+      "job_to_be_done": "Read build/AUDIT.md (the full M5 section \u2014 the eight findings F-M5-1..8 are the worklist) + build/DECISIONS.md D-043 (deepen to full fidelity, milestone does not close until deepened engines pass + a clean audit) + build/LEARNINGS.md \u00a7I (the critic loop: objective tool checks first, re-run by the orchestrator; mutation \u226580% on changed code, coverage \u226590% kernel; leave-tree-clean) + \u00a7E (mutation classes) + \u00a7K. After all P3D engine + harness tasks are accepted, run + record the M5-DEEPEN milestone-completion gates: (1) build/clippy -D warnings/fmt --all-targets GREEN for the WHOLE workspace; (2) cargo test --workspace GREEN; (3) cargo tree -p ages-cli -e features | grep testonly EMPTY; (4) mutation score \u226580% on the CHANGED P3 code (belief/civilizations/technology/knowledge/life deltas) with honest equivalent-mutation justifications recorded in build/MUTATION-M5-DEEPEN.md; (5) coverage \u226590% line on the changed engine code; (6) the live P3-INTEGRATION arm (the existing harness) re-run to confirm the deepened engines compose end-to-end: belief-disposition LIVE moves births (F-M5-1), Tech capability emerges from subgraph SHAPE (F-M5-2), the influence flux + frontier evolve spatially (F-M5-3), trade moves knowledge nodes (F-M5-4), collapse writes + inheritance READS the named scalars (F-M5-5), knowledge->survival lifts capacity / lowers disease / blunts hazard in Life (F-M5-6), dogmatism is dynamic + standing-relations accumulate (F-M5-7), the multi-civ harness arms are green (F-M5-8). Produce an AUDIT-readiness summary in build/M5-DEEPEN-PLAN.md (append a 'Deepen status' section) mapping each finding F-M5-1..8 to the delivering task + the test that witnesses it, so the fresh independent Auditor can re-derive GO. This is the PREP task; the actual fresh-Auditor re-run is the orchestrator's audit loop (D-043), not this task. Gate: all six numbered gates green; the summary is complete + honest (D-001); leave the tree clean.",
+      "files_owned": [
+        "build/MUTATION-M5-DEEPEN.md",
+        "build/M5-DEEPEN-PLAN.md"
+      ],
+      "dependencies": [
+        "P3D-HARNESS-MULTICIV"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-TEST",
+        "EX-RUST",
+        "EX-CONS"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "F-M5-1",
+        "F-M5-2",
+        "F-M5-3",
+        "F-M5-4",
+        "F-M5-5",
+        "F-M5-6",
+        "F-M5-7",
+        "F-M5-8"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
     }
   ]
 }

@@ -45,6 +45,53 @@ pub const FIGURE_CAP: usize = 512;
 /// `N_BINS` — fixed trait-frequency bin count over the versioned basis.
 pub const N_BINS: usize = 32;
 
+// --- P3 social-layer arena cap const-generics (M5/P3, M5-PLAN §3, D-039 — match
+//     `ConstantsTable::provisional().caps`). Same mechanism as the P0/P2 caps above: the const
+//     generics are the type-level ceilings (ARRAY BOUNDS, not counters — NF-3); `caps_match` asserts
+//     they equal the header table's caps at construction. PROVISIONAL values (D-006), FROZEN as the
+//     mechanism. ---
+
+/// `BELIEF_DESCRIPTOR_WIDTH` — fixed width of the per-(cell, civ) belief worldview descriptor vector.
+pub const BELIEF_DESCRIPTOR_WIDTH: usize = 16;
+/// `CIV_CEILING` — global hard cap on the number of civilizations (per-civ arena array bound + the
+/// stable-civ-index ceiling).
+pub const CIV_CEILING: usize = 64;
+/// `TECH_CAPABILITY_BASIS` — fixed width of the per-(cell, civ) realized tech-capability set over the
+/// versioned capability basis (a bitset / fixed-width vector bound).
+pub const TECH_CAPABILITY_BASIS: usize = 32;
+/// `MYTH_INHERITANCE_WIDTH` — fixed width of the per-(cell, civ) inheritance / myth descriptor vector.
+pub const MYTH_INHERITANCE_WIDTH: usize = 16;
+
+// --- P3-DEEPEN (M5-DEEPEN Wave 0) social-layer caps (M5-DEEPEN-PLAN §3, D-044/D-045). Same
+//     mechanism as the P0/P2/P3 caps above: type-level ceilings / fixed widths that `caps_match`
+//     asserts equal the header table's caps at construction (the type pins the shape, the runtime
+//     check pins the values). All NON-conserved (no `Stock`, no new `Invariant` — D-044). PROVISIONAL
+//     values (D-006), FROZEN as the mechanism. ---
+
+/// `INFLUENCE_LEVEL_MAX` — inclusive ceiling on the per-(cell, civ) NON-conserved influence-intensity
+/// level (F-M5-3, D-044). The influence FIELD is a bounded `u8` in `0..=INFLUENCE_LEVEL_MAX`; the Civ
+/// engine advances it by a total-preserving gradient redistribution — it is NOT a [`Stock`] / conserved
+/// reservoir and NOT a registered [`Invariant`] (D-044 — `conserved_arm_magnitudes()` is byte-identical).
+pub const INFLUENCE_LEVEL_MAX: u8 = 8;
+/// `N_PRESSURES` — fixed width of the per-civ collapse-scalar **ranked dominant-pressure vector**
+/// (`[PressureKind; N_PRESSURES]`, an ORDERED array — F-M5-5). The array bound IS the rank depth (an
+/// array bound, never a counter — NF-3). Equals `GrowthCaps::n_pressures`.
+pub const N_PRESSURES: usize = 4;
+/// `STANDING_RELATIONS_MAX` — inclusive ceiling on the per-civ-PAIR standing-relations leaky-accumulator
+/// level (F-M5-7). The standing matrix is a fixed-capacity `n_civ * n_civ` bounded `u8` accumulator
+/// (genesis-NEUTRAL = the mid-band value); a step-size-independent leaky accumulator the Civ engine
+/// advances (§C accumulator discipline). NON-conserved.
+pub const STANDING_RELATIONS_MAX: u8 = 16;
+/// `STANDING_RELATIONS_NEUTRAL` — the genesis-NEUTRAL standing-relations level (the mid-band, neither
+/// allied nor hostile). Genesis-defaulting the per-pair matrix to this keeps it neutral at t=0; it is a
+/// pure function of [`STANDING_RELATIONS_MAX`] (the band midpoint).
+pub const STANDING_RELATIONS_NEUTRAL: u8 = STANDING_RELATIONS_MAX / 2;
+/// `DOGMATISM_ACCUMULATOR_MAX` — inclusive ceiling on the belief-descriptor's NON-conserved dogmatism
+/// **leaky-accumulator** scalar (F-M5-7). The dogmatism dynamic state pairs the coarse band (the
+/// existing [`BeliefDescriptor::dogmatism`] enum — the LEVEL) with this bounded `u8` accumulator (the
+/// dynamic state) the Belief engine advances as a step-size-independent leaky accumulator.
+pub const DOGMATISM_ACCUMULATOR_MAX: u8 = 16;
+
 /// One per-cell fixed-`K` lineage slot (ARCHITECTURE §3.2 / §6).
 ///
 /// FROZEN shape: a fixed-bin trait vector + a trophic level. These are purely NON-conserved
@@ -101,13 +148,62 @@ pub enum FigureSlot {
     Retired(RecordRef),
 }
 
-/// PROVISIONAL P0 placeholder for a live notable figure's state (grows in P3, Civilizations engine).
+/// A live notable figure's state (M5/P3, Civilizations figures cast — DECISIONS D-039). FROZEN as a
+/// hard-capped `Copy` POD over integer ids + small closed-enum descriptors (the figures cast is a
+/// [`FixedCap`] of `FIGURE_CAP`, never a grow route — §6 / NF-3). NON-conserved: it holds NO `Stock` /
+/// conserved quantity (a figure is a qualitative cast member, never a reservoir — the anti-omniscience
+/// discipline of the science model objects, §F). PROVISIONAL payload (D-006): the per-field meaning is
+/// frozen at P5; the Civilizations engine writes it on promotion (`PromotionDeferred` on a full cast).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct FigureState {
-    /// Owning civilization index (stable). PROVISIONAL.
+    /// Owning civilization index (stable per-civ index, `< CIV_CEILING`). PROVISIONAL.
     pub civ: u16,
-    /// A content-key placeholder. PROVISIONAL.
+    /// A content-key placeholder — the figure's identity in the record's content order. PROVISIONAL.
     pub content_key: u32,
+    /// The macro-tick the figure was promoted at (a stable render-time coordinate). PROVISIONAL.
+    pub promoted_at: u64,
+    /// The figure's qualitative cultural role (a coarse closed-enum descriptor, NOT a quantity).
+    /// PROVISIONAL bucketing (frozen at P5).
+    pub role: FigureRole,
+    /// The figure's qualitative prominence band (a coarse closed-enum bucket, NEVER a numeric score —
+    /// anti-omniscience). PROVISIONAL bucketing (frozen at P5).
+    pub prominence: FigureProminence,
+}
+
+/// The qualitative **cultural role** of a notable figure (M5/P3, Civilizations — D-039). A small
+/// closed enum (founder / ruler / sage / prophet / rebel), NOT a continuous attribute. Genesis /
+/// default [`FigureRole::None`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum FigureRole {
+    /// No assigned role (default / placeholder).
+    #[default]
+    None,
+    /// A founder of an institution / civilization.
+    Founder,
+    /// A ruler / political leader.
+    Ruler,
+    /// A sage / scholar (a knowledge figure).
+    Sage,
+    /// A prophet / religious figure (a belief figure).
+    Prophet,
+    /// A rebel / disruptor.
+    Rebel,
+}
+
+/// The qualitative **prominence band** of a notable figure (M5/P3, Civilizations — D-039). A coarse
+/// closed enum, NEVER a numeric score (anti-omniscience). Genesis / default
+/// [`FigureProminence::None`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum FigureProminence {
+    /// No prominence assigned yet (default / placeholder).
+    #[default]
+    None,
+    /// Local prominence (one cell / institution).
+    Local,
+    /// Regional prominence (across a civilization).
+    Regional,
+    /// Epochal prominence (remembered across ages — feeds the inheritance/myth descriptors).
+    Epochal,
 }
 
 /// The committed planetary tectonic mode (Interior engine, P1; AC-P1-03 fork). A render-determining
@@ -255,8 +351,429 @@ pub enum MindType {
     Diffuse,
 }
 
+// =====================================================================================================
+// P3 social-layer per-(cell, civ) / per-civ descriptor field registry (M5/P3, M5-PLAN §3, D-039).
+//
+// These are the WorldState-INTERNAL SoA descriptors the Belief / Civilizations / Technology /
+// Knowledge engines WRITE and READ (M5-PLAN §2 contract table). Like the engine-6 science/mind
+// descriptors, they are NOT emitted to the record/keyframe feed at P2 (the P2 record schema is
+// untouched — NF-6), and they are genesis-defaulted in `with_dims` so the accepted P0/P1/P2
+// byte-identity tests stay byte-identical (D-016 genesis-default discipline). They hold NON-conserved
+// qualitative / bounded descriptors ONLY — NO `Stock`, NO conserved quantity (a P3 engine's conserved
+// moves go through the EXISTING registered arms via the paired `transfer_*` routes; the arm-ownership
+// map is FROZEN in the WorldState doc below). All are FIXED-WIDTH (array bounds, never counters —
+// NF-3), bounded by the versioned `GrowthCaps` widths above.
+//
+// ARENA KEYING (D-039 / OQ-P3-C, FROZEN): civ institutions/cohesion/complexity/influence = PER-CIV
+// (one entry per stable civ index, length `n_civ`); belief-worldview + tech-capability +
+// inheritance/myth = PER-(cell, civ) (length `n_cells * n_civ`, indexed `cell * n_civ + civ`, like
+// `knowledge`). `social_mortality` is the AC-P3-01 named-term carrier: a PER-CELL `f64` term array
+// (NON-conserved — it is a TERM Civilizations writes and Life reads into its SINGLE `mortality` field,
+// NOT a private death ledger; the actual death move is the EXISTING paired `transfer_population`).
+// =====================================================================================================
+
+/// A fixed-width **belief worldview descriptor** for one `(cell, civ)` (M5/P3, Belief engine — D-039).
+///
+/// FROZEN shape: a fixed `[u8; BELIEF_DESCRIPTOR_WIDTH]` of coarse qualitative worldview-component
+/// LEVELS (NOT continuous coefficients) over the versioned belief basis, plus closed-enum dogmatism /
+/// cultural-distance descriptors and a religion id. NON-conserved (a `Copy` POD over bytes + small
+/// enums + an integer id — no `Stock`, no quantity). Genesis default all-zero / `None`. The Belief
+/// engine writes it; Knowledge re-reads the worldview vector at succession (myth re-entry, AC-P3-05).
+/// PROVISIONAL: the per-component meaning is the versioned grammar basis, not here.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct BeliefDescriptor {
+    /// Coarse qualitative worldview-component levels over the versioned basis (fixed width). Each byte
+    /// is a small LEVEL bucket, never a continuous coefficient (bounded by the type — §6).
+    pub worldview: [u8; BELIEF_DESCRIPTOR_WIDTH],
+    /// The civilization's qualitative dogmatism band (closed enum, NEVER a number).
+    pub dogmatism: BeliefIntensity,
+    /// The civilization's qualitative cultural-distance band from the prevailing worldview (closed
+    /// enum). Drives belief→behavior disposition + cultural friction.
+    pub cultural_distance: BeliefIntensity,
+    /// A small-integer **religion id** (a content-key-adjacent kind over the versioned religion basis,
+    /// `0` = none / secular). An integer id, NEVER a measured value.
+    pub religion: u16,
+}
+
+impl BeliefDescriptor {
+    /// The genesis-default belief descriptor — empty worldview, no dogmatism / cultural distance, no
+    /// religion (the quiescent baseline; the Belief engine writes it once `n_civ >= 1`).
+    pub const EMPTY: Self = Self {
+        worldview: [0; BELIEF_DESCRIPTOR_WIDTH],
+        dogmatism: BeliefIntensity::None,
+        cultural_distance: BeliefIntensity::None,
+        religion: 0,
+    };
+}
+
+/// A coarse qualitative **intensity band** for a belief descriptor (M5/P3, Belief — D-039). A small
+/// closed enum (none / low / moderate / high), NEVER a continuous coefficient (anti-omniscience).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum BeliefIntensity {
+    /// No intensity (the genesis baseline / secular).
+    #[default]
+    None,
+    /// A low qualitative intensity.
+    Low,
+    /// A moderate qualitative intensity.
+    Moderate,
+    /// A high qualitative intensity.
+    High,
+}
+
+/// A per-civ **civilization-state descriptor** keyed by stable civ index (M5/P3, Civilizations — D-039).
+///
+/// FROZEN shape: closed-enum institutions / cohesion / complexity bands + a coarse influence LEVEL + a
+/// lifecycle phase. PER-CIV (length `n_civ`, NOT per-cell). NON-conserved (a `Copy` POD over small
+/// enums + a byte level — no `Stock`, no quantity): the conserved influence/trade/social-mortality
+/// MOVES go through the EXISTING registered arms (the arm-ownership map is FROZEN on `WorldState`),
+/// never through this descriptor. Genesis default [`CivState::EMPTY`] (a dormant, un-seeded civ slot).
+/// The Civilizations engine writes it; collapse/succession set the `phase`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CivState {
+    /// The civilization's qualitative institutional-development band (closed enum).
+    pub institutions: CivBand,
+    /// The civilization's qualitative social-cohesion band (closed enum). Falls toward collapse.
+    pub cohesion: CivBand,
+    /// The civilization's qualitative complexity band (closed enum).
+    pub complexity: CivBand,
+    /// A coarse qualitative **influence level** (a small bucket over `0..=255`, NEVER the conserved
+    /// influence flux itself — that is a paired `transfer_arm` move). PROVISIONAL.
+    pub influence_level: u8,
+    /// The civilization's lifecycle phase (dormant / rising / mature / collapsing / succeeded) — the
+    /// collapse/succession state machine Civilizations drives (AC-P3-02 resolution reads it).
+    pub phase: CivPhase,
+}
+
+impl CivState {
+    /// The genesis-default civ state — a dormant, un-seeded civ slot (all bands `None`, dormant
+    /// phase, no influence). The Civilizations engine seeds a rising civ once it activates a slot.
+    pub const EMPTY: Self = Self {
+        institutions: CivBand::None,
+        cohesion: CivBand::None,
+        complexity: CivBand::None,
+        influence_level: 0,
+        phase: CivPhase::Dormant,
+    };
+}
+
+/// A coarse qualitative **civilization band** (M5/P3, Civilizations — D-039). A small closed enum
+/// (none / nascent / developed / advanced), NEVER a continuous quantity (anti-omniscience).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum CivBand {
+    /// No development along this axis (the genesis / dormant baseline).
+    #[default]
+    None,
+    /// A nascent level.
+    Nascent,
+    /// A developed level.
+    Developed,
+    /// An advanced level.
+    Advanced,
+}
+
+/// The **lifecycle phase** of a civilization (M5/P3, Civilizations — D-039). A small closed enum the
+/// collapse/succession state machine drives; the multi-civ resolution (AC-P3-02) reads it in canonical
+/// civ-index order, never registration order.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum CivPhase {
+    /// A dormant / un-seeded civ slot (the genesis baseline).
+    #[default]
+    Dormant,
+    /// A rising civilization (institutions / cohesion growing).
+    Rising,
+    /// A mature civilization.
+    Mature,
+    /// A collapsing civilization (cohesion failing; social mortality rising — AC-P3-01).
+    Collapsing,
+    /// A collapsed civilization whose state was inherited by a successor (AC-P3-05).
+    Succeeded,
+}
+
+/// A fixed-width **realized tech-capability set** for one `(cell, civ)` (M5/P3, Technology — D-039).
+///
+/// FROZEN shape: a bitset over the versioned capability basis (`[u64; TECH_CAPABILITY_BASIS.div_ceil(64)]`
+/// — a small fixed `u64` array bound by the type width — capability appears ONLY where
+/// `subgraph × manipulator × resources` coincide, AC-P3-03). NON-conserved (a `Copy` POD over a fixed
+/// bitset — no `Stock`; the experiment / back-action conserved MOVES go through the EXISTING resource
+/// arms via paired `transfer_arm`, per the FROZEN arm-ownership map). Genesis default
+/// [`TechCapabilitySet::EMPTY`] (no realized capability). The Technology engine writes it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct TechCapabilitySet {
+    /// Realized-capability bits over the versioned basis (a fixed-width bitset — the array bound IS
+    /// the basis, NF-3). `TECH_CAPABILITY_BASIS` bits packed into fixed `u64` words.
+    pub bits: [u64; TECH_CAPABILITY_BASIS.div_ceil(64)],
+}
+
+impl TechCapabilitySet {
+    /// The empty realized-capability set (genesis default — no capability realized yet).
+    pub const EMPTY: Self = Self {
+        bits: [0; TECH_CAPABILITY_BASIS.div_ceil(64)],
+    };
+
+    /// True iff capability `bit` (`0..TECH_CAPABILITY_BASIS`) is realized. Out-of-range returns `false`
+    /// (total, NF-7).
+    #[must_use]
+    pub const fn has(&self, bit: usize) -> bool {
+        if bit >= TECH_CAPABILITY_BASIS {
+            return false;
+        }
+        (self.bits[bit / 64] >> (bit % 64)) & 1 == 1
+    }
+}
+
+/// A fixed-width **inheritance / myth descriptor** for one `(cell, civ)` (M5/P3, Knowledge — D-039).
+///
+/// FROZEN shape: a fixed `[u8; MYTH_INHERITANCE_WIDTH]` of coarse qualitative inheritance-partition
+/// LEVELS over the versioned myth basis, two decoupled-threshold closed-enum tags (mythologize =
+/// breadth × severity; corrupt = infrastructure-dependence — AC-P3-05), and a cross-age "unease" band.
+/// NON-conserved (a `Copy` POD over bytes + small enums — no `Stock`). Genesis default
+/// [`InheritanceDescriptor::EMPTY`]. The Knowledge engine writes it at collapse; Belief re-reads the
+/// myth term at the next succession (the myth→worldview re-entry handshake, AC-P3-05).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct InheritanceDescriptor {
+    /// Coarse qualitative inheritance-partition levels over the versioned myth basis (fixed width).
+    /// A deterministic function of collapse-time state (AC-P3-05); each byte a small LEVEL bucket.
+    pub partition: [u8; MYTH_INHERITANCE_WIDTH],
+    /// The **mythologize** threshold tag (breadth × severity decoupled threshold — AC-P3-05). A coarse
+    /// closed-enum bucket, NEVER a continuous score.
+    pub mythologize: MythTag,
+    /// The **corrupt** threshold tag (infrastructure-dependence decoupled threshold — AC-P3-05). A
+    /// coarse closed-enum bucket, decoupled from `mythologize`.
+    pub corrupt: MythTag,
+    /// The cross-age **unease** band re-entering the successor worldview (AC-P3-05). A coarse closed
+    /// enum, NEVER a quantity.
+    pub unease: MythTag,
+}
+
+impl InheritanceDescriptor {
+    /// The genesis-default inheritance descriptor — empty partition, no myth / corrupt / unease (no
+    /// collapse has deposited inheritance yet). The Knowledge engine writes it at collapse.
+    pub const EMPTY: Self = Self {
+        partition: [0; MYTH_INHERITANCE_WIDTH],
+        mythologize: MythTag::None,
+        corrupt: MythTag::None,
+        unease: MythTag::None,
+    };
+}
+
+/// A coarse qualitative **myth / inheritance tag** (M5/P3, Knowledge — D-039). A small closed enum
+/// (none / low / medium / high), NEVER a continuous threshold score (anti-omniscience). Serves the
+/// mythologize / corrupt / unease decoupled thresholds (AC-P3-05).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum MythTag {
+    /// No tag assigned yet (the genesis baseline / no inheritance deposited).
+    #[default]
+    None,
+    /// A low qualitative level along this dimension.
+    Low,
+    /// A medium qualitative level.
+    Medium,
+    /// A high qualitative level.
+    High,
+}
+
+// =====================================================================================================
+// P3-DEEPEN (M5-DEEPEN Wave 0) social-layer descriptors (M5-DEEPEN-PLAN §3, D-044/D-045). NON-conserved
+// qualitative / bounded descriptors ONLY (no `Stock`, no conserved quantity, no new `Invariant` — the
+// influence field is a NON-conserved transported field per D-044). All Copy PODs over closed enums /
+// bytes / fixed-width arrays (NF-3 — array bounds, never counters). Genesis-defaulted so n_civ=0 keeps
+// the existing P0/P1/P2 byte-identity (D-016). The owning/reading engine per field is in the
+// M5-DEEPEN-PLAN §2 contract table (recorded on the WorldState arm-ownership-map doc below).
+// =====================================================================================================
+
+/// A coarse qualitative **collapse-severity band** (M5-DEEPEN, Civilizations → Knowledge; F-M5-5,
+/// D-044). A small closed enum, NEVER a continuous score (anti-omniscience). Genesis / default
+/// [`CollapseSeverity::None`] (no collapse has occurred).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum CollapseSeverity {
+    /// No collapse recorded (the genesis baseline / a living civ).
+    #[default]
+    None,
+    /// A mild collapse (partial loss of cohesion / complexity).
+    Mild,
+    /// A moderate collapse.
+    Moderate,
+    /// A severe collapse (near-total societal loss).
+    Severe,
+}
+
+/// A coarse qualitative **survivor-fraction band** of a collapse (M5-DEEPEN, Civilizations → Knowledge;
+/// F-M5-5). What fraction of the population / institutions survived the collapse, as a closed enum band
+/// (NEVER a continuous fraction — anti-omniscience). Genesis / default [`SurvivorFraction::None`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum SurvivorFraction {
+    /// No collapse / not applicable (the genesis baseline).
+    #[default]
+    None,
+    /// Few survivors (a small surviving remnant).
+    Few,
+    /// Some survivors (a partial remnant).
+    Some,
+    /// Most survived (a shallow collapse).
+    Most,
+}
+
+/// A coarse qualitative **final-population band** at collapse time (M5-DEEPEN, Civilizations →
+/// Knowledge; F-M5-5). The absolute standing-population band the civ ended at, as a closed enum
+/// (NEVER a count — anti-omniscience). Genesis / default [`FinalPopulation::None`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum FinalPopulation {
+    /// No collapse recorded (the genesis baseline).
+    #[default]
+    None,
+    /// A negligible final population (effectively extinct).
+    Negligible,
+    /// A low final population.
+    Low,
+    /// A moderate final population.
+    Moderate,
+    /// A high final population (the civ persisted at scale through the collapse).
+    High,
+}
+
+/// A ranked **dominant-pressure kind** that drove a collapse (M5-DEEPEN, Civilizations → Knowledge;
+/// F-M5-5). A small closed enum over the enumerated collapse-pressure axes, ranked into the
+/// [`CollapseScalar::pressures`] ordered vector (`pressures[0]` = the dominant pressure). `None` is the
+/// padding / no-pressure slot. NEVER a continuous magnitude (anti-omniscience). Genesis / default
+/// [`PressureKind::None`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum PressureKind {
+    /// No pressure (the padding / unranked slot — the genesis baseline).
+    #[default]
+    None,
+    /// Environmental / climate pressure (habitability degradation, resource-base loss).
+    Environmental,
+    /// Resource-depletion pressure (a depleted reservoir the civ depended on).
+    ResourceDepletion,
+    /// Internal social pressure (cohesion failure, dogmatic rigidity, factional fracture).
+    SocialFracture,
+    /// External pressure (conquest / displacement by another civ — the standing-relations axis).
+    External,
+    /// Disease / demographic pressure (a mortality wave the civ could not absorb).
+    Disease,
+}
+
+/// A per-civ **collapse-scalar descriptor** keyed by stable civ index (M5-DEEPEN, Civilizations →
+/// Knowledge; F-M5-5, D-044). PER-CIV (length `n_civ`, NOT per-cell).
+///
+/// FROZEN shape: a collapse-severity band, a survivor-fraction band, a final-population band, and a
+/// RANKED dominant-pressure vector (`[PressureKind; N_PRESSURES]`, an ORDERED array — `pressures[0]` is
+/// the dominant pressure). NON-conserved (a `Copy` POD over small closed enums + a fixed-width enum
+/// array — no `Stock`, no quantity). A deterministic function of collapse-time state (D-044). Genesis
+/// default [`CollapseScalar::EMPTY`] (no collapse recorded). **Civilizations WRITES it at collapse;
+/// Knowledge's inheritance partition READS it** (the F-M5-5 writer/reader split — Knowledge re-keys the
+/// collapse severity / survivor / pressures into its inheritance partition + myth tags, AC-P3-05).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CollapseScalar {
+    /// The qualitative collapse-severity band (closed enum, NEVER a number).
+    pub severity: CollapseSeverity,
+    /// The qualitative survivor-fraction band (closed enum).
+    pub survivor_fraction: SurvivorFraction,
+    /// The qualitative final-population band at collapse (closed enum).
+    pub final_population: FinalPopulation,
+    /// The RANKED dominant-pressure vector (`pressures[0]` = the dominant pressure; trailing slots are
+    /// [`PressureKind::None`] padding). A fixed-width ORDERED array (the array bound IS the rank depth —
+    /// NF-3, never a counter). Read by Knowledge to weight the inheritance partition.
+    pub pressures: [PressureKind; N_PRESSURES],
+}
+
+impl CollapseScalar {
+    /// The genesis-default collapse scalar — no collapse recorded (all bands `None`, an all-`None`
+    /// pressure vector). The Civilizations engine writes it when a civ collapses (AC-P3-05).
+    pub const EMPTY: Self = Self {
+        severity: CollapseSeverity::None,
+        survivor_fraction: SurvivorFraction::None,
+        final_population: FinalPopulation::None,
+        pressures: [PressureKind::None; N_PRESSURES],
+    };
+}
+
+/// A coarse qualitative **driver band** for the per-(cell, civ) demographic DRIVER fields (M5-DEEPEN;
+/// F-M5-1 / F-M5-6). A small closed enum (none / low / moderate / high), NEVER a continuous coefficient
+/// (the non-conserved-driver discipline mirrors `social_mortality`'s carrier role — the realized
+/// conserved move stays Life's single `transfer_population`). Genesis / default [`DriverBand::None`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum DriverBand {
+    /// No driver contribution (the genesis baseline / neutral).
+    #[default]
+    None,
+    /// A low qualitative contribution.
+    Low,
+    /// A moderate qualitative contribution.
+    Moderate,
+    /// A high qualitative contribution.
+    High,
+}
+
+/// A per-(cell, civ) **knowledge → survival DRIVER** descriptor (M5-DEEPEN, Technology → Life; F-M5-6,
+/// D-045). PER-(cell, civ), indexed `cell * n_civ + civ`.
+///
+/// FROZEN shape: three bounded NON-conserved bands — a carrying-capacity LIFT, a disease-term
+/// REDUCTION, and a hazard BLUNTING — the three named terms F-M5-6 / D-045 feed into Life's EXISTING
+/// carrying-capacity ceiling + named mortality terms (Population stays the single sink — D-045). NON-
+/// conserved (a `Copy` POD over closed-enum bands — no `Stock`). Genesis default [`SurvivalLift::EMPTY`]
+/// (no lift). **Technology WRITES it (capability-derived); Life READS it** (the F-M5-6 writer/reader
+/// split). It is a DRIVER, not a conserved move — Life reshapes its capacity/mortality terms within band.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SurvivalLift {
+    /// The carrying-capacity LIFT band (capability raises the cell's carrying capacity for this civ).
+    pub carrying_capacity_lift: DriverBand,
+    /// The disease-term REDUCTION band (capability blunts the disease mortality term).
+    pub disease_reduction: DriverBand,
+    /// The hazard BLUNTING band (capability blunts environmental hazard mortality).
+    pub hazard_blunt: DriverBand,
+}
+
+impl SurvivalLift {
+    /// The genesis-default survival lift — no lift along any axis (the quiescent baseline; Technology
+    /// writes it once a civ realizes capability). Knowledge → survival contributes nothing at genesis.
+    pub const EMPTY: Self = Self {
+        carrying_capacity_lift: DriverBand::None,
+        disease_reduction: DriverBand::None,
+        hazard_blunt: DriverBand::None,
+    };
+}
+
 /// The structure-of-arrays world state keyed by stable indices, with bounded entities as arenas
 /// (ARCHITECTURE §3.2, NF-3). FROZEN shape; PROVISIONAL field set.
+///
+/// # P3 conserved-arm OWNERSHIP MAP (FROZEN single-writer-per-PROCESS contract — D-040 / D-011 / D-018, M5-PLAN §2/§3)
+///
+/// P3-SCHEMA adds NO new conserved arm array: every P3 conserved MOVE rides an EXISTING registered arm
+/// through the paired `transfer_*` routes (so the whole-state Stock audit stays clean — no new `pub`
+/// `&mut`-to-quantity). The arm-ownership map is **SINGLE-WRITER-PER-PROCESS** (D-040), NOT per leg: each
+/// engine is the sole accountant of its OWN physical process; a conserved reservoir LEG MAY be shared
+/// across engines as DISTINCT independently-paired fluxes (what must never happen is a single physical
+/// flux counted twice). The map is:
+/// - **Civilizations** OWNS the influence-flux, cross-civ trade-flux, social-mortality, and
+///   displacement PROCESSES: trade rides `Reservoirs::transfer_arm` on existing resource arms;
+///   social deaths enter Life's SINGLE `mortality` field as NAMED TERMS via the per-cell
+///   `social_mortality` carrier (NO private death ledger — AC-P3-01), and the actual conserved death
+///   move is the EXISTING `WorldState::transfer_population` (Life integrates it).
+///   **M5-DEEPEN / D-044 — the per-(cell, civ) INFLUENCE FIELD is NON-conserved.** The influence
+///   PROCESS is owned by **Civilizations**, but influence is a NON-conserved, area-normalized
+///   transported FIELD (the `influence` `SoA` below, a bounded `u8` intensity), NOT a conserved
+///   reservoir: the Civ engine advances it by a TOTAL-PRESERVING gradient redistribution (a
+///   conservation-STYLE discipline over the field, like the belief / inheritance / knowledge fields),
+///   NOT a registered `Invariant` and NOT a `Reservoirs::transfer_arm` move. So influence rides NO
+///   conserved arm, adds NO new `Invariant` variant, and `conserved_arm_magnitudes()` stays
+///   BYTE-IDENTICAL (still the 9 P0/P1 arms). Confirmed by the whole-state Stock / `pub &mut`-to-
+///   quantity audit (§C): every M5-DEEPEN field added below is a NON-conserved POD `SoA`, NOT a `Stock`.
+/// - **Technology** OWNS the anthropogenic experiment (small conserved perturbation) + back-action
+///   (draw-down / emissions / land-use) PROCESS on the named resource arms (Carbon / Redox / Volatile /
+///   Phosphorus) via `transfer_arm`. Its Carbon biomass ↔ atm-CO2, Redox reduced-gas → atm-O2, and
+///   Volatile atmosphere ↔ escape LEGS are SHARED with Geology-surface (photosynthesis / respiration)
+///   and Climate (thermal escape) as distinct paired fluxes — Tech is the sole accountant of its draw-
+///   down PROCESS, not the unique writer of those legs; the host's per-invariant `assert_closure` closes
+///   regardless.
+/// - **Belief** and **Knowledge** move NO conserved quantity (they mutate only the NON-conserved
+///   belief / inheritance `SoA` + `next.knowledge`).
+///
+/// The `social_mortality` field below is the AC-P3-01 named-term CHANNEL (a per-cell `f64` term, NOT a
+/// reservoir): Civilizations WRITES it (the social-death magnitude per cell), Life READS it and folds
+/// it into its one `mortality` field + the conserved `transfer_population` death move. There is NO
+/// separate / private civ death ledger anywhere in `WorldState`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct WorldState {
     /// Number of cells `== Header.grid.n_cells`. Every per-cell array has this length.
@@ -398,6 +915,93 @@ pub struct WorldState {
     /// Per-cell group-level **mind type** of the dominant lineage (Science engine, M4/P2; D-031). The
     /// solitary / hive / diffuse / none attribute (per cell). Genesis default [`MindType::None`].
     pub mind_type: Vec<MindType>,
+
+    // --- P3 social-layer SoA descriptor fields (M5/P3, M5-PLAN §3, D-039). NON-conserved qualitative /
+    //     bounded descriptors ONLY (no `Stock`). Genesis-defaulted in `with_dims` so accepted
+    //     P0/P1/P2 byte-identity tests stay byte-identical (D-016). WorldState-internal (NOT emitted to
+    //     the P2 record/keyframe feed — NF-6). Arena keying per the FROZEN D-039 / OQ-P3-C map below. ---
+    /// Per-(cell, civ) **belief worldview descriptor** `SoA` (M5/P3, Belief engine; D-039). PER-(cell,
+    /// civ), length `n_cells * n_civ`, indexed `cell * n_civ + civ` (stable, like [`WorldState::knowledge`]).
+    /// Genesis default [`BeliefDescriptor::EMPTY`]; the Belief engine writes it once `n_civ >= 1`.
+    pub belief: Vec<BeliefDescriptor>,
+    /// Per-civ **civilization-state descriptor** `SoA` (M5/P3, Civilizations engine; D-039). PER-CIV,
+    /// length `n_civ` (NOT per-cell — institutions/cohesion/complexity/influence are keyed by the
+    /// stable civ index, the array bound being [`CIV_CEILING`]). Genesis default [`CivState::EMPTY`]
+    /// (a dormant slot); the Civilizations engine seeds/writes it.
+    pub civ_state: Vec<CivState>,
+    /// Per-(cell, civ) **realized tech-capability set** `SoA` (M5/P3, Technology engine; D-039).
+    /// PER-(cell, civ), length `n_cells * n_civ`, indexed `cell * n_civ + civ`. Genesis default
+    /// [`TechCapabilitySet::EMPTY`]; the Technology engine writes it (capability ONLY where
+    /// subgraph × manipulator × resources coincide — AC-P3-03).
+    pub tech_capability: Vec<TechCapabilitySet>,
+    /// Per-(cell, civ) **inheritance / myth descriptor** `SoA` (M5/P3, Knowledge engine; D-039).
+    /// PER-(cell, civ), length `n_cells * n_civ`, indexed `cell * n_civ + civ`. Genesis default
+    /// [`InheritanceDescriptor::EMPTY`]; the Knowledge engine writes it at collapse; Belief re-reads
+    /// the myth term at the next succession (AC-P3-05).
+    pub inheritance: Vec<InheritanceDescriptor>,
+    /// Per-cell **social-mortality named-term carrier** (M5/P3, Civilizations → Life; AC-P3-01; D-039).
+    /// The CHANNEL through which Civilizations' social deaths enter Life's SINGLE `mortality` field —
+    /// a per-cell `f64` TERM (NOT a reservoir, NOT a private death ledger). Civilizations WRITES the
+    /// social-death magnitude per cell; Life READS it and folds it into its one `mortality` field +
+    /// the conserved [`WorldState::transfer_population`] death move (so Population still closes — there
+    /// is NO off-book / private civ death ledger). A NON-conserved term scalar `>= 0`; genesis default
+    /// `0.0`. Rational-only (no transcendental — NF-1).
+    pub social_mortality: Vec<f64>,
+
+    // --- P3-DEEPEN (M5-DEEPEN Wave 0) social-layer SoA fields (M5-DEEPEN-PLAN §3, D-044/D-045). All
+    //     NON-conserved bounded / qualitative descriptors (no `Stock`, no new `Invariant` — the
+    //     whole-state Stock audit stays clean; `conserved_arm_magnitudes()` is byte-identical). Genesis-
+    //     defaulted in `with_dims` (n_civ=0 ⇒ every per-(cell,civ)/per-civ array EMPTY) so the accepted
+    //     P0/P1/P2 byte-identity tests stay byte-identical (D-016). WorldState-internal (NOT emitted to
+    //     the P2 record/keyframe feed — NF-6). Keying per the FROZEN P3 map (§K). ---
+    /// Per-(cell, civ) **influence-intensity FIELD** (M5-DEEPEN, Civilizations; F-M5-3, D-044). PER-
+    /// (cell, civ), length `n_cells * n_civ`, indexed `cell * n_civ + civ` (like [`WorldState::belief`]).
+    /// A bounded `u8` intensity in `0..=`[`INFLUENCE_LEVEL_MAX`] — the per-cell area-normalized influence
+    /// / control level of civ `civ`. **NON-conserved (D-044):** a transported FIELD the Civ engine
+    /// advances by a TOTAL-PRESERVING gradient redistribution (a conservation-STYLE discipline over the
+    /// field), NOT a [`Stock`] / conserved reservoir and NOT a registered [`Invariant`]. So it adds NO
+    /// conserved arm — `conserved_arm_magnitudes()` is byte-identical. Genesis default `0` (no influence
+    /// until the Civ engine seeds a civ). This PROMOTES the coarse per-civ [`CivState::influence_level`]
+    /// scalar into a per-(cell, civ) spatial field (the coarse per-civ level is retained as a summary).
+    pub influence: Vec<u8>,
+    /// Per-civ **collapse-scalar descriptor** `SoA` (M5-DEEPEN, Civilizations → Knowledge; F-M5-5, D-044).
+    /// PER-CIV, length `n_civ` (NOT per-cell — keyed by the stable civ index, bound [`CIV_CEILING`]).
+    /// Genesis default [`CollapseScalar::EMPTY`] (no collapse recorded). **Civilizations WRITES it at
+    /// collapse; Knowledge's inheritance partition READS it** (AC-P3-05). NON-conserved.
+    pub collapse: Vec<CollapseScalar>,
+    /// Per-(cell, civ) **belief-disposition birth-inflow DRIVER** field (M5-DEEPEN, Belief → Life;
+    /// F-M5-1, D-044). PER-(cell, civ), length `n_cells * n_civ`, indexed `cell * n_civ + civ`. A bounded
+    /// NON-conserved birth-inflow disposition BAND — Belief WRITES it (a NON-Lamarckian function of the
+    /// belief worldview / religion / cultural distance), Life READS it and modulates births WITHIN band
+    /// (the realized conserved birth move stays Life's single SEED→LIVE [`WorldState::transfer_population`]
+    /// — mirrors the `social_mortality` carrier pattern but per-(cell, civ)). Genesis default
+    /// [`DriverBand::None`] (neutral disposition). NON-conserved.
+    pub belief_disposition: Vec<DriverBand>,
+    /// Per-(cell, civ) **knowledge → survival DRIVER** field (M5-DEEPEN, Technology → Life; F-M5-6,
+    /// D-045). PER-(cell, civ), length `n_cells * n_civ`, indexed `cell * n_civ + civ`. A bounded
+    /// NON-conserved capability-derived carrying-capacity-lift / disease-reduction / hazard-blunt
+    /// descriptor ([`SurvivalLift`]) — Technology WRITES it, Life READS it and reshapes its EXISTING
+    /// carrying-capacity ceiling + named mortality terms (Population stays the single sink — D-045).
+    /// Genesis default [`SurvivalLift::EMPTY`] (no lift). NON-conserved.
+    pub survival_lift: Vec<SurvivalLift>,
+    /// Per-(cell, civ) **dogmatism leaky-accumulator** dynamic state (M5-DEEPEN, Belief; F-M5-7). PER-
+    /// (cell, civ), length `n_cells * n_civ`, indexed `cell * n_civ + civ` (co-keyed with
+    /// [`WorldState::belief`]). The DYNAMIC half of the belief descriptor's dogmatism: the coarse
+    /// `BeliefDescriptor::dogmatism` enum is the LEVEL; this bounded `u8` in
+    /// `0..=`[`DOGMATISM_ACCUMULATOR_MAX`] is the leaky-ACCUMULATOR the Belief engine advances as a
+    /// step-size-independent leaky accumulator (§C). It lives here (a sibling `SoA`, like
+    /// `belief_disposition`) rather than inside the `Copy` POD `BeliefDescriptor` so the descriptor's
+    /// frozen field set / positional literals are unchanged. Genesis default `0` (no accumulated
+    /// dogmatism). NON-conserved.
+    pub dogmatism_accumulator: Vec<u8>,
+    /// Per-civ-PAIR **standing-relations leaky-accumulator** matrix (M5-DEEPEN, Civilizations; F-M5-7).
+    /// A fixed-capacity `n_civ * n_civ` bounded `u8` matrix, indexed `civ_a * n_civ + civ_b` (the full
+    /// matrix, NOT upper-triangular — relations are directional `a → b`), bounded by [`CIV_CEILING`] per
+    /// axis. Each entry in `0..=`[`STANDING_RELATIONS_MAX`] is a step-size-independent leaky accumulator
+    /// the Civ engine advances (§C) — higher = more allied, lower = more hostile. Genesis default
+    /// [`STANDING_RELATIONS_NEUTRAL`] (the mid-band, neither allied nor hostile — genesis-NEUTRAL).
+    /// NON-conserved.
+    pub standing_relations: Vec<u8>,
 
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
@@ -641,6 +1245,31 @@ impl WorldState {
             metabolic_tempo: vec![MetabolicTempo::None; n_cells],
             manipulator_capability: vec![0.0; n_cells],
             mind_type: vec![MindType::None; n_cells],
+            // P3 social-layer SoA (M5/P3, D-039), genesis-defaulted so accepted P0/P1/P2 byte-identity
+            // tests stay byte-identical (D-016); WorldState-internal (not emitted to the feed — NF-6).
+            // Keying (FROZEN, D-039/OQ-P3-C): belief / tech-capability / inheritance are PER-(cell,civ)
+            // sized `n_cells*n_civ` (== knowledge_len, indexed `cell*n_civ + civ`); civ_state is
+            // PER-CIV sized `n_civ`; social_mortality is the PER-CELL AC-P3-01 named-term carrier.
+            belief: vec![BeliefDescriptor::EMPTY; knowledge_len],
+            civ_state: vec![CivState::EMPTY; n_civ],
+            tech_capability: vec![TechCapabilitySet::EMPTY; knowledge_len],
+            inheritance: vec![InheritanceDescriptor::EMPTY; knowledge_len],
+            social_mortality: vec![0.0; n_cells],
+            // P3-DEEPEN social-layer SoA (M5-DEEPEN, D-044/D-045), genesis-defaulted so accepted
+            // P0/P1/P2 byte-identity tests stay byte-identical (D-016); WorldState-internal (NOT
+            // emitted to the feed — NF-6). Keying (FROZEN, §K): influence / belief_disposition /
+            // survival_lift / dogmatism_accumulator are PER-(cell,civ) sized `n_cells*n_civ`
+            // (== knowledge_len, indexed `cell*n_civ + civ`); collapse is PER-CIV sized `n_civ`;
+            // standing_relations is the per-civ-PAIR matrix sized `n_civ*n_civ`. n_civ=0 ⇒ every
+            // one of these is EMPTY (the per-CELL fields above remain the only non-empty social SoA),
+            // so P0/P1/P2 worlds carry no P3-deepen state. The influence field is genesis-ZERO and the
+            // standing matrix genesis-NEUTRAL; both are NON-conserved (no `Stock`, no new arm — D-044).
+            influence: vec![0u8; knowledge_len],
+            collapse: vec![CollapseScalar::EMPTY; n_civ],
+            belief_disposition: vec![DriverBand::None; knowledge_len],
+            survival_lift: vec![SurvivalLift::EMPTY; knowledge_len],
+            dogmatism_accumulator: vec![0u8; knowledge_len],
+            standing_relations: vec![STANDING_RELATIONS_NEUTRAL; n_civ.saturating_mul(n_civ)],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -691,6 +1320,20 @@ impl WorldState {
             && caps.k_lineage_slots as usize == K
             && caps.figure_cap as usize == FIGURE_CAP
             && caps.n_bins as usize == N_BINS
+            // P3 social-layer arena caps (M5/P3, D-039): the const generics above must equal the
+            // fingerprinted table's P3 caps (the type pins the shape, this pins the values).
+            && caps.belief_descriptor_width as usize == BELIEF_DESCRIPTOR_WIDTH
+            && caps.civ_ceiling as usize == CIV_CEILING
+            && caps.tech_capability_basis as usize == TECH_CAPABILITY_BASIS
+            && caps.myth_inheritance_width as usize == MYTH_INHERITANCE_WIDTH
+            // P3-DEEPEN social-layer caps (M5-DEEPEN, D-044/D-045): the module ceilings / widths above
+            // must equal the fingerprinted table's P3-deepen caps (the type pins the shape / bound, this
+            // pins the values). `N_PRESSURES` is the compile-time array width of `CollapseScalar`;
+            // the influence / standing / dogmatism ceilings bound their respective `u8` fields.
+            && caps.influence_level_max == u32::from(INFLUENCE_LEVEL_MAX)
+            && caps.n_pressures as usize == N_PRESSURES
+            && caps.standing_relations_max == u32::from(STANDING_RELATIONS_MAX)
+            && caps.dogmatism_accumulator_max == u32::from(DOGMATISM_ACCUMULATOR_MAX)
     }
 
     /// The committed conserved-arm magnitudes, keyed by [`Invariant`], for the host's per-invariant
@@ -1773,6 +2416,84 @@ mod tests {
     }
 
     #[test]
+    fn p3_social_layer_soa_fields_genesis_default_and_key_correctly() {
+        // M5/P3 (D-039): the P3 social-layer SoA fields are genesis-defaulted (EMPTY / 0.0 — the
+        // D-016 discipline) so accepted byte-identity tests stay unchanged, and keyed per the FROZEN
+        // D-039/OQ-P3-C map: belief / tech_capability / inheritance are PER-(cell,civ) (n_cells*n_civ),
+        // civ_state is PER-CIV (n_civ), social_mortality is the PER-CELL named-term carrier (n_cells).
+        let ws = WorldState::with_dims(5, 3);
+        assert_eq!(ws.belief.len(), 15);
+        assert_eq!(ws.tech_capability.len(), 15);
+        assert_eq!(ws.inheritance.len(), 15);
+        assert_eq!(ws.civ_state.len(), 3);
+        assert_eq!(ws.social_mortality.len(), 5);
+        assert!(ws.belief.iter().all(|&b| b == BeliefDescriptor::EMPTY));
+        assert!(ws
+            .tech_capability
+            .iter()
+            .all(|&t| t == TechCapabilitySet::EMPTY));
+        assert!(ws
+            .inheritance
+            .iter()
+            .all(|&m| m == InheritanceDescriptor::EMPTY));
+        assert!(ws.civ_state.iter().all(|&c| c == CivState::EMPTY));
+        assert!(ws.social_mortality.iter().all(|&s| s == 0.0));
+        // No civilizations at genesis ⇒ the per-(cell,civ) + per-civ P3 arrays are empty (only the
+        // per-CELL social-mortality carrier is non-empty), so P0/P1/P2 worlds carry no P3 state.
+        let g = WorldState::with_dims(4, 0);
+        assert_eq!(g.belief.len(), 0);
+        assert_eq!(g.tech_capability.len(), 0);
+        assert_eq!(g.inheritance.len(), 0);
+        assert_eq!(g.civ_state.len(), 0);
+        assert_eq!(g.social_mortality.len(), 4);
+    }
+
+    #[test]
+    fn tech_capability_set_bits_are_bounded_by_the_basis() {
+        // NF-3: the realized-capability set is a fixed-width bitset (the array bound IS the basis); an
+        // out-of-range bit query is a total `false`, never an OOB index.
+        let mut set = TechCapabilitySet::EMPTY;
+        assert!(!set.has(0));
+        // Realize bit 5 by hand (the engine writes these; here we exercise the bounds).
+        set.bits[0] |= 1 << 5;
+        assert!(set.has(5));
+        assert!(!set.has(6));
+        // Out-of-range (>= TECH_CAPABILITY_BASIS) is a total `false`, never a panic (NF-7).
+        assert!(!set.has(TECH_CAPABILITY_BASIS));
+        assert!(!set.has(usize::MAX));
+    }
+
+    #[test]
+    fn figure_state_payload_grew_and_stays_a_copy_pod() {
+        // M5/P3 (D-039): the Civilizations figures-cast payload grew (role / prominence / promoted_at)
+        // and stays a `Copy` POD over ids + small enums (no `Stock` — NON-conserved, hard-capped).
+        let f = FigureState {
+            civ: 2,
+            content_key: 7,
+            promoted_at: 99,
+            role: FigureRole::Founder,
+            prominence: FigureProminence::Epochal,
+        };
+        let copy = f; // Copy, not move.
+        assert_eq!(copy, f);
+        assert_eq!(FigureState::default().role, FigureRole::None);
+        assert_eq!(FigureState::default().prominence, FigureProminence::None);
+        // A retired figure still references the record by an integer ref, never a pointer.
+        let slot = FigureSlot::Live(f);
+        assert_eq!(slot, FigureSlot::Live(copy));
+    }
+
+    #[test]
+    fn caps_match_detects_p3_cap_drift() {
+        // M5/P3 (D-039): if a P3 social-layer cap drifts from the const generics, caps_match reports
+        // false (not a panic) — the type pins the shape, the runtime check pins the values.
+        let mut c = ConstantsTable::provisional();
+        c.caps.civ_ceiling += 1;
+        let header = Header::new(1, c, 1.0);
+        assert!(!WorldState::caps_match(&header));
+    }
+
+    #[test]
     fn caps_match_the_provisional_table() {
         // The const generics chosen here equal the fingerprinted table's caps (ARCHITECTURE §6).
         let header = header_for(8);
@@ -2242,5 +2963,174 @@ mod tests {
         assert_eq!(mags[6].1.len(), DEEP_VOLATILE_ARM_COUNT);
         assert_eq!(mags[7].1.len(), REDOX_ARM_COUNT);
         assert_eq!(mags[8].1.len(), 3 * K);
+    }
+
+    // --- M5-DEEPEN Wave 0 (P3D-SCHEMA, D-044/D-045): the deepened P3 social substrate. ---
+
+    #[test]
+    fn p3_deepen_soa_fields_genesis_default_and_key_correctly() {
+        // D-044/D-045: the P3-deepen SoA fields are genesis-defaulted (the D-016 discipline) so accepted
+        // byte-identity tests stay unchanged, and keyed per the FROZEN §K map: influence /
+        // belief_disposition / survival_lift / dogmatism_accumulator are PER-(cell,civ) (n_cells*n_civ);
+        // collapse is PER-CIV (n_civ); standing_relations is the per-civ-PAIR matrix (n_civ*n_civ).
+        let ws = WorldState::with_dims(5, 3);
+        assert_eq!(ws.influence.len(), 15);
+        assert_eq!(ws.belief_disposition.len(), 15);
+        assert_eq!(ws.survival_lift.len(), 15);
+        assert_eq!(ws.dogmatism_accumulator.len(), 15);
+        assert_eq!(ws.collapse.len(), 3);
+        assert_eq!(ws.standing_relations.len(), 9);
+        // Influence is genesis-ZERO; the standing matrix is genesis-NEUTRAL (the mid-band).
+        assert!(ws.influence.iter().all(|&i| i == 0));
+        assert!(ws.dogmatism_accumulator.iter().all(|&d| d == 0));
+        assert!(ws.belief_disposition.iter().all(|&b| b == DriverBand::None));
+        assert!(ws.survival_lift.iter().all(|&s| s == SurvivalLift::EMPTY));
+        assert!(ws.collapse.iter().all(|&c| c == CollapseScalar::EMPTY));
+        assert!(ws
+            .standing_relations
+            .iter()
+            .all(|&s| s == STANDING_RELATIONS_NEUTRAL));
+    }
+
+    #[test]
+    fn p3_deepen_soa_fields_empty_at_genesis_n_civ_zero() {
+        // n_civ=0 ⇒ every per-(cell,civ)/per-civ/per-pair P3-deepen array is EMPTY, so a P0/P1/P2 world
+        // carries no P3-deepen state and stays byte-identical (D-016). (The per-CELL `social_mortality`
+        // carrier remains the only non-empty social SoA — unchanged by this wave.)
+        let g = WorldState::with_dims(4, 0);
+        assert_eq!(g.influence.len(), 0);
+        assert_eq!(g.belief_disposition.len(), 0);
+        assert_eq!(g.survival_lift.len(), 0);
+        assert_eq!(g.dogmatism_accumulator.len(), 0);
+        assert_eq!(g.collapse.len(), 0);
+        assert_eq!(g.standing_relations.len(), 0);
+    }
+
+    #[test]
+    fn p3_deepen_arena_bounds_hold() {
+        // NF-3: each new SoA's capacity ceiling holds; int-indexed; the influence / standing /
+        // dogmatism fields are bounded `u8` (≤ their caps); the collapse pressure vector is the fixed
+        // `[PressureKind; N_PRESSURES]` ordered array (an array bound, never a counter).
+        // N_PRESSURES is the compile-time array width AND equals the table cap.
+        assert_eq!(CollapseScalar::EMPTY.pressures.len(), N_PRESSURES);
+        assert_eq!(
+            N_PRESSURES,
+            ConstantsTable::provisional().caps.n_pressures as usize
+        );
+        // The module ceilings equal the fingerprinted table caps (the type pins the shape / bound).
+        let caps = ConstantsTable::provisional().caps;
+        assert_eq!(caps.influence_level_max, u32::from(INFLUENCE_LEVEL_MAX));
+        assert_eq!(
+            caps.standing_relations_max,
+            u32::from(STANDING_RELATIONS_MAX)
+        );
+        assert_eq!(
+            caps.dogmatism_accumulator_max,
+            u32::from(DOGMATISM_ACCUMULATOR_MAX)
+        );
+        // Genesis-neutral standing is the mid-band (a pure function of the ceiling).
+        assert_eq!(STANDING_RELATIONS_NEUTRAL, STANDING_RELATIONS_MAX / 2);
+        // The per-(cell,civ) influence index `cell*n_civ + civ` addresses the right slot (int-keyed).
+        let mut ws = WorldState::with_dims(3, 2); // n_cells=3, n_civ=2 ⇒ len 6
+        assert_eq!(ws.influence.len(), 6);
+        // cell 2, civ 1 ⇒ index 2*2 + 1 == 5.
+        ws.influence[2 * ws.n_civ + 1] = INFLUENCE_LEVEL_MAX;
+        assert_eq!(ws.influence[5], INFLUENCE_LEVEL_MAX);
+        // standing_relations: civ_a=1 → civ_b=0 ⇒ index 1*2 + 0 == 2 (directional, full matrix).
+        let (civ_a, civ_b) = (1usize, 0usize);
+        ws.standing_relations[civ_a * ws.n_civ + civ_b] = STANDING_RELATIONS_MAX;
+        assert_eq!(ws.standing_relations[2], STANDING_RELATIONS_MAX);
+    }
+
+    #[test]
+    fn p3_deepen_collapse_scalar_is_a_ranked_pressure_vector() {
+        // F-M5-5: the collapse scalar carries severity / survivor-fraction / final-pop bands + a RANKED
+        // dominant-pressure vector (pressures[0] = dominant). A Copy POD over closed enums + an ordered
+        // enum array — no `Stock`, no number (anti-omniscience).
+        let c = CollapseScalar {
+            severity: CollapseSeverity::Severe,
+            survivor_fraction: SurvivorFraction::Few,
+            final_population: FinalPopulation::Negligible,
+            pressures: [
+                PressureKind::Environmental,
+                PressureKind::SocialFracture,
+                PressureKind::None,
+                PressureKind::None,
+            ],
+        };
+        let copy = c; // Copy, not move.
+        assert_eq!(copy, c);
+        assert_eq!(
+            c.pressures[0],
+            PressureKind::Environmental,
+            "dominant first"
+        );
+        // The genesis-empty / `None` baseline.
+        assert_eq!(CollapseScalar::EMPTY.severity, CollapseSeverity::None);
+        assert_eq!(CollapseSeverity::default(), CollapseSeverity::None);
+        assert_eq!(PressureKind::default(), PressureKind::None);
+        assert_eq!(SurvivorFraction::default(), SurvivorFraction::None);
+        assert_eq!(FinalPopulation::default(), FinalPopulation::None);
+        assert_eq!(DriverBand::default(), DriverBand::None);
+    }
+
+    #[test]
+    fn p3_deepen_adds_no_conserved_arm_magnitudes_byte_identical() {
+        // D-044 (the load-bearing audit): adding the P3-deepen NON-conserved fields must NOT add any
+        // conserved arm. `conserved_arm_magnitudes()` is BYTE-IDENTICAL to before — still the SAME 9
+        // P0/P1 invariants (Phosphorus, Energy, AngularMomentum, Volatile(0), Carbon, Nitrogen,
+        // Volatile(1), Redox, Population), in the SAME order, with the SAME magnitudes — even with a
+        // multi-civ world that carries non-empty P3-deepen state.
+        let ws = WorldState::with_dims(3, 4);
+        let mags = ws.conserved_arm_magnitudes();
+        let invs: Vec<Invariant> = mags.iter().map(|(i, _)| *i).collect();
+        assert_eq!(
+            invs,
+            vec![
+                Invariant::Phosphorus,
+                Invariant::Energy,
+                Invariant::AngularMomentum,
+                CLIMATE_VOLATILE_INVARIANT,
+                Invariant::Carbon,
+                Invariant::Nitrogen,
+                DEEP_VOLATILE_INVARIANT,
+                Invariant::Redox,
+                Invariant::Population,
+            ],
+            "the FROZEN 9-arm map is unchanged (no new conserved arm — D-044)"
+        );
+        assert_eq!(mags.len(), 9, "exactly 9 conserved arms — no new arm added");
+        // The magnitudes are byte-identical to a world WITHOUT any civ (the P3-deepen fields are
+        // NON-conserved, so they contribute nothing to the conserved sum regardless of n_civ).
+        let baseline = WorldState::with_dims(3, 0).conserved_arm_magnitudes();
+        for ((i_a, m_a), (i_b, m_b)) in mags.iter().zip(baseline.iter()) {
+            assert_eq!(i_a, i_b, "invariant order identical");
+            let bits_a: Vec<u64> = m_a.iter().map(|v| v.to_bits()).collect();
+            let bits_b: Vec<u64> = m_b.iter().map(|v| v.to_bits()).collect();
+            assert_eq!(
+                bits_a, bits_b,
+                "magnitudes byte-identical (n_civ-independent)"
+            );
+        }
+    }
+
+    #[test]
+    fn caps_match_detects_p3_deepen_cap_drift() {
+        // D-044/D-045: if a P3-deepen cap drifts from the module ceilings, caps_match reports false
+        // (not a panic) — the type pins the shape / bound, the runtime check pins the values.
+        for mutate in [
+            |c: &mut ConstantsTable| c.caps.influence_level_max += 1,
+            |c: &mut ConstantsTable| c.caps.n_pressures += 1,
+            |c: &mut ConstantsTable| c.caps.standing_relations_max += 1,
+            |c: &mut ConstantsTable| c.caps.dogmatism_accumulator_max += 1,
+        ] {
+            let mut c = ConstantsTable::provisional();
+            mutate(&mut c);
+            let header = Header::new(1, c, 1.0);
+            assert!(
+                !WorldState::caps_match(&header),
+                "a drifted P3-deepen cap must fail caps_match"
+            );
+        }
     }
 }

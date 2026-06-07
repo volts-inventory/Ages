@@ -360,3 +360,386 @@ the AC-P0-06 production firewall all hold live (the 8-engine smoke); mutation st
 with honest equivalence/timeout justifications; the crate stays a leaf with no production dependency
 surface. The two findings are full-chain-assembly scope items (F-M4-1 the live wave-reinjection,
 F-M4-2 the grammar basis), recorded as backlog, not P2 blockers. **D-036 ruling: HONEST SCOPE.**
+
+---
+
+## M5 = P3 (Belief / Civilizations / Technology / Knowledge) — Independent Audit (2026-06-06)
+
+Auditor: fresh independent reviewer (did NOT build M5). Method: re-derived the P3 requirements from
+the design docs ONLY (`REQUIREMENTS.md` §Conservation&contingency ~L353, §How-it's-modeled ~L100-176,
+§Belief-and-culture ~L2140-2219, §Civilizations ~L2221-2388, §Tools-and-the-shape-of-progress
+~L2390-2512, §Knowledge-across-the-ages ~L2514-2574, the render-feed list ~L2655-2697;
+`docs/architecture-build-plan.md` §1.2-1.3 ~L82-214, the 12-engine table rows 5/8/9/10/11 ~L241-247,
+§P3 ~L461-477, §4.4), then checked the code. Did NOT read any `build/*.md` self-report for the
+derivation. Built + ran `cargo test --workspace` (all green: ages-engines 250, p3_antichain 8,
+oracle 15, world 51, etc.).
+
+### Independently re-derived P3 requirements
+
+- **R1 (Belief).** Two per-cell trait-frequency layers at two speeds (worldview << religion, distinct
+  caps); worldview is the science prior + entertainment floor; religion drives cultural/belief
+  distance + group division; derived dogmatism (rises under threat/isolation/past-success-saturating,
+  falls under discrediting shocks + bounded complacency relief that cannot overpower a sustained
+  rise); belief drifts on success/failure/collapse; belief→behavior disposition tilts war-vs-trade
+  AND nudges realized births via a **bounded NON-Lamarckian multiplier on the realized birth-inflow**
+  (never the heritable fecundity), self-damping on per-capita surplus.
+- **R2 (Civilizations).** Surplus-triggered emergence over influence-weighted territory;
+  institutions/cohesion/complexity grow from surplus + mind-type, erode under stress; **per-cell
+  area-normalized influence/control stock moved by conservative cell-to-cell influence flux, frontiers
+  as gradients** powered by surplus / checked by scarcity; trade-vs-war from cultural distance +
+  frontier resource pressure; a trade outcome **realizes profit by moving BOTH resources AND
+  knowledge-graph nodes** as conserved cross-civ fluxes; standing-relations leaky accumulator;
+  three end modes (fracture / collapse / succession); collapse writes **severity, survivor-fraction,
+  ranked dominant-pressure vector, final population** as deterministic functions of collapse-time
+  state; **resource-exhaustion is a named collapse pressure**; NO private death ledger — all social
+  mortality enters Life's ONE mortality field as named terms; displacement is a conserved cell→cell
+  flux; multi-civ resolution in canonical civ-index + stable cell order, read-old/write-new.
+- **R3 (Technology).** Capability = (confirmed knowledge SUBGRAPH × manipulator capability × per-cell
+  resources), observation-mediated, one-step lag, read-never-chosen; **NO single ladder / not an
+  authored menu** — the unit gating a capability is a graph node, "combustion is not a menu entry";
+  conservative back-action (draw-down / emissions / land-use); **knowledge→survival feedback** (raise
+  carrying capacity, lower Life's disease term, blunt named hazards); experiments gated by tools +
+  manipulators; the road-incomparability **antichain** (≥ k clusters, k ≥ k_floor(N_foundations)),
+  per-foundation parity, grammar-symmetry, and path-divergence on minimal foundational subgraphs.
+- **R4 (Knowledge).** Inheritance partition a deterministic function of collapse-time state; TWO
+  decoupled monotone thresholds (mythologize = breadth × severity; corrupt = infra-dependence);
+  per-cell inheritance deposit; myth RE-ENTERS the successor worldview as a bounded weighted blend
+  (durable, not a blip); cross-age inherited "unease" indexed by the mythologized relation-types.
+- **NF.** Bit-determinism (coordinate-addressed draws, no HashMap iteration / transcendentals /
+  unseeded RNG / clocks in the new engines); conservation closure per committed transition (paired
+  transfers, never clamped — over-large moves shrink the step); bounded growth at the type level
+  (fixed-capacity int-indexed arenas); engine-host contract (downward-only deps, no I/O,
+  failures-as-values / no panics, §7 DAG order 9→10→11→12).
+
+### Per-requirement verdict
+
+- **AC-P3-01 — Population global-sum closes; social deaths ONLY as named terms in Life's one
+  mortality field; no private ledger. → DELIVERED (structurally).** Civilizations writes a per-cell
+  `social_mortality` f64 carrier (`civilizations.rs:385`); the conserved LIVE→DEATH move is performed
+  EXACTLY ONCE by Life reading `prev.social_mortality` (`life.rs:434-435`) through
+  `integrate_social_mortality_term` (`civilizations.rs:548-568`), the SOLE paired `transfer_population`
+  route. Structurally verified: `civilizations.rs` contains NO `&mut`-to-population write (its only
+  state mutations are `social_mortality`, `civ_state`, `figures`; the only `transfer_population` calls
+  are the social-death integrator and the collapse DISPLACEMENT cell→cell flux at :1032). The death
+  amount is pre-clamped to standing (defence-in-depth), but the REAL non-negativity guarantee is the
+  `propose_fluxes` admissibility shrink (`civilizations.rs:422`, host `assert_closure` /
+  `WouldGoNegative` → dt shrink), never a silent clamp of the observable term. `seed_lineage_population`
+  is `#[cfg(test/testonly)]` only — no off-book overwrite route ships. A civ CANNOT kill off-book.
+- **AC-P3-02 — multi-civ resolution invariant to nothing but the stable civ index + cell order. →
+  DELIVERED.** `resolve_civ_layer` iterates `for civ in 0..n_civ` and `for cell in 0..n_cells` in
+  canonical ascending order, reads committed `prev`, writes the per-civ array at the stable index
+  (`civilizations.rs:746-871`). No HashMap / registration / address / thread order anywhere in the
+  P3 engines (grep: zero `HashMap`/`HashSet`/`BTreeMap` in non-comment code across all four).
+  Non-vacuously tested by `ac_p3_02_resolution_is_invariant_to_civ_index_permutation` (:~1870) which
+  permutes the FULL per-civ input (content + home-cell resources), runs, un-permutes, asserts
+  byte-identity — and notes a naive presentation-order resolver would diverge. The co-located
+  index-keyed trade tie-break is the one permitted index dependence, pinned separately.
+- **AC-P3-03 — capability ONLY where subgraph × manipulator × resources coincide; a foundation-poor
+  world takes a DIFFERENT road, no universal late catch-up. → DELIVERED (mechanism) / PARTIAL (the
+  "no single ladder" form).** The three-way coincidence is genuine: a rung is realized iff confirmed
+  node count ≥ floor AND manipulator ≥ floor AND the bound resource arm ≥ floor, re-derived every step,
+  never latched (`technology.rs:368-374`). Negative controls (missing subgraph / manipulator /
+  resources) and `ac_p3_03_no_catch_up_late_without_the_foundation` (20 steps, manipulator=0 → still
+  EMPTY) pass. BUT see F-M5-2: the capability SPACE is a hardcoded 4-rung `RUNGS` array (one rung per
+  resource arm, monotone subgraph_floor 1→4) — an authored linear tier ladder gated by a node COUNT,
+  not "whatever subgraph the civilization discovered." The spec's "combustion is not a menu entry /
+  not an authored tree node" is not met at the mechanism level (each rung IS an arm-labelled menu
+  entry). The "different road" is real only across arm-disjoint foundations, not from subgraph shape.
+- **AC-P3-04 — terminal-capability sets form a road-incomparability antichain (≥ k clusters,
+  k ≥ k_floor). → DELIVERED (teeth 1-2) / MISSING (teeth 3-4).** GENUINELY end-to-end:
+  `harness/oracle/tests/p3_antichain.rs:330` drives a real multi-seed ensemble of full-P3 runs
+  (`full_p3_set`, `step_with`) over 4 different foundation menus, extracts each world's realized-rung
+  set from the LIVE engine, and grades it with `grade_antichain` against a SYMBOLIC `k_floor` read from
+  the constants table (`N_foundations`) — achieving 4 pairwise-incomparable clusters. Positive +
+  negative controls (dominance / subset / single-cluster / identical) all discriminate. The grader
+  (`harness/oracle/src/antichain.rs`) is pure/total. This satisfies tooth-1 (road-incomparability) and
+  tooth-2 (per-foundation parity, via arm-disjoint menus). Teeth 3 (grammar-symmetry) and 4
+  (path-divergence: minimal foundational subgraphs an antichain, no shared early trunk) are NOT
+  mechanized — within one foundation the rungs are a count-chain, so the formative-phase divergence
+  the spec's fourth tooth demands is unproven. (Build labels this an antichain "seed"; consistent.)
+- **AC-P3-05 — inheritance partition deterministic in collapse-time state; myth re-enters the
+  successor worldview durably. → DELIVERED.** `inheritance_partition` (`knowledge.rs:355-388`) is a
+  pure function of the collapse-time committed knowledge readout + the collapsing civ's bands, with
+  the TWO thresholds genuinely DECOUPLED: mythologize = breadth × severity (`tag_product`, MIN of
+  ranks), corrupt = infra-dependence (independent), plus a survival partition vector + a cross-age
+  unease band. Myth re-enters via `reenter_myth_into_worldview` writing `next.belief[idx].worldview[0]`
+  at the collapse boundary (`knowledge.rs:258-262`). DURABILITY is real, not a blip: the deposit lands
+  in the persistent `inheritance` SoA, and Belief reads `prev.inheritance` to RAISE the worldview
+  TARGET FLOOR so the bounded blend SETTLES and HOLDS at the myth-raised level (`belief.rs:244-267`,
+  `MYTH_FLOOR_BASE`), tested by `myth_reentry_raises_a_durable_worldview_floor`. Deterministic +
+  byte-identical on repeat (tested).
+
+### NF integrity
+
+- **Bit-determinism. → DELIVERED.** Zero `HashMap`/`HashSet`/`BTreeMap` iteration, zero
+  `sin/cos/tan/exp/powf/ln/sqrt/expm1/erf`, zero `thread::`/`rand::`/`SystemTime`/`Instant` in the
+  four engines' non-test code. All draws go through `ages_numerics::{draw_unit, DrawAddr}` coordinate
+  addresses with FROZEN, distinct `purpose_tag` consts per engine (`belief.rs:86-97`,
+  `civilizations.rs:104-`, `technology.rs:97-100`, `knowledge.rs:85-93`). `purpose_tags_are_frozen_and_distinct`
+  schema tests pin them. Real-ensemble re-run byte-identity proven (`p3_antichain.rs:401`).
+- **Conservation closure per transition. → DELIVERED.** Every P3 conserved move is a paired
+  `transfer_arm` / `transfer_population` (both legs from one `amount` binding). The host runs
+  `assert_closure` over every named invariant after each transition and returns
+  `StepError::ConservationResidual` — NEVER clamps/rescales (`engine/src/lib.rs:477-494`). Over-large
+  back-action / social-mortality shrink the step via `propose_fluxes` (tested:
+  `over_large_back_action_shrinks_the_step_not_clamps`). Trade rides the existing Phosphorus arm;
+  back-action rides Carbon/Redox/Volatile/Phosphorus arms shared with Geology/Climate as distinct
+  paired fluxes (single-writer-per-process). No new conserved arm introduced (tested).
+- **Bounded growth. → DELIVERED.** Civs bounded by `CIV_CEILING=64`, figures cast a
+  `FixedCap<FIGURE_CAP=512>` (compile-fail-proven `FixedCap`, `world/src/arena.rs:52-80`); all P3 SoAs
+  are int-indexed arrays sized once at genesis (`with_dims`), keyed `cell*n_civ+civ` / civ. No
+  unbounded `Vec`/counter growth in any engine `advance` (the only `Vec`s are bounded `evs`/`fluxes`).
+- **Engine-host contract / §7 DAG. → DELIVERED.** IDs 9/10/11/12 in canonical order; downward-only
+  reads of `prev`; no I/O / logging / clock; failures-as-values (`let _ = transfer(...)`, `.get()`,
+  `unwrap_or`, returns `Result<(), StepError>`); zero panics/unwraps/expects in non-test code;
+  `#![forbid(unsafe_code)]`. No network/LLM. No security surface (pure kernel, no external input).
+
+### FINDINGS (must open backlog tasks before milestone close)
+
+- **F-M5-1 (BLOCKER — claimed-but-inert): the belief→demography coupling moves no population.** R1
+  requires belief to "shape how many children a people raises" through "a bounded multiplier within
+  a stated band to the realized births entering the youngest cohort." The implementation declares the
+  disposition ONLY in `BeliefEngine::propose_fluxes` (`belief.rs:315-344`) — which by the host's own
+  contract (`engine/src/lib.rs:181-203`) "mutates NOTHING, moves no quantity"; it is read solely by
+  the scheduler to SIZE dt for admissibility. NO engine `advance` ever applies a belief-driven birth
+  multiplier: Life owns recruitment and reads NOTHING from `belief`/`worldview` (grep confirms zero
+  belief reads in `life.rs`). So a pronatal/ascetic creed never actually tilts births — the spec's
+  stated demographic driver is a dead declaration. (Contrast: social-mortality IS applied by Life;
+  tech back-action IS applied in `advance`.) Open `BELIEF-BIRTH-INFLOW-APPLY`.
+- **F-M5-2 (BLOCKER — partial/faked: technology is a single authored ladder, the exact thing the
+  spec forbids).** R3 is emphatic: "deliberately NO single ladder of progress," capability "not an
+  authored tree node on a menu," "combustion is not a menu entry," capability = "whatever capability
+  emerges from the subgraph the civilization actually discovered." The implementation hardcodes a
+  4-element `RUNGS` ladder (`technology.rs:151-184`), each rung an arm-labelled menu entry gated by a
+  node COUNT (`subgraph_floor: usize`), monotone 1→4. There is no subgraph-SHAPE gating, no
+  graph-derived foundation, no grammar-symmetry, and no path-divergence (teeth 3-4 of §4.4). The
+  ensemble antichain (AC-P3-04) clears ONLY because the build chose arm-disjoint menus; it does not
+  witness genuine formative-phase road divergence. "No single ladder mechanized by the graph, not
+  asserted in prose" (R3) is not met. Open `TECH-CAPABILITY-FROM-SUBGRAPH-SHAPE` (+ grammar-symmetry /
+  path-divergence teeth).
+- **F-M5-3 (BLOCKER — MISSING: territory/influence is not a per-cell stock with cell-to-cell flux /
+  frontier gradients).** R2 requires civilizations to hold territory as "a per-cell, area-normalized
+  influence/control stock, one per civilization," advancing/receding as "a conservative cell-to-cell
+  influence flux," "frontiers are gradients," powered by surplus / checked by scarcity. The
+  implementation carries influence as a per-CIV coarse `u8` `influence_level` (`state.rs:412`) and
+  pins each civ to a fixed home cell `civ % n_cells` (`civilizations.rs:603-608`). There is NO per-cell
+  influence stock, NO influence flux, NO frontier gradient, NO expansion/contest dynamics — civs never
+  move across the grid. The doc comment at `state.rs:410-411` ("the conserved influence flux itself —
+  that is a paired transfer_arm move") is aspirational: the only `transfer_arm` in the engine is the
+  Phosphorus TRADE flux, not an influence flux. Surplus-triggered EMERGENCE exists (qualitative band
+  promotion) but spatial territory does not. Open `CIV-PERCELL-INFLUENCE-FLUX`.
+- **F-M5-4 (BLOCKER — MISSING: trade moves resources but NOT knowledge).** R2 states a trade outcome
+  "moves resources AND knowledge between the two peoples" — "a flow of knowledge-graph nodes along the
+  contact link." `resolve_trade_or_war` (`civilizations.rs:934-1003`) performs ONLY the Phosphorus
+  resource `transfer_arm`; there is zero knowledge-graph node transfer on trade (grep: no knowledge
+  reference in `civilizations.rs`). The cross-civ knowledge-spread half of the trade closure is absent.
+  Open `CIV-TRADE-KNOWLEDGE-FLUX`.
+- **F-M5-5 (CONCERN — PARTIAL: collapse does not write the named downstream scalars the spec
+  requires.** R2 requires collapse to write **severity** (accumulated stress-vs-resilience ratio at
+  collapse), **survivor fraction** (post/pre population in vacated cells from the conserved reservoir),
+  the **ranked dominant-pressure vector** (famine/war/stagnation/zealotry/plague/resource-exhaustion/
+  disaster ordered by stress contribution, ties by enum order), and **final population** — all carried
+  for the record + read by the inheritance partition. Knowledge derives a coarse `collapse_severity`
+  internally from the collapsing civ's bands (`knowledge.rs:393-403`) — NOT the stress/resilience
+  ratio — and there is no `survivor_fraction`, no ranked dominant-pressure vector, no final-population
+  scalar written anywhere. The multi-pressure collapse model (resilience from surplus reserve +
+  cohesion/complexity + belief-flexibility; resource-exhaustion-as-pressure; plague reading Life's
+  disease; disaster reading the impact path) is reduced to a single deterministic predicate on
+  resource status + cohesion (`civilizations.rs:808-812`). Inheritance reads only band-derived
+  severity, so AC-P3-05's "reads them rather than re-inventing any split" is not literally satisfied.
+  Open `CIV-COLLAPSE-SCALARS-AND-PRESSURE-VECTOR`.
+- **F-M5-6 (CONCERN — MISSING: knowledge→survival feedback loop is absent).** R3's "knowledge →
+  survival → more surplus" loop (agriculture/husbandry raise per-cell carrying capacity; medicine
+  lowers Life's disease mortality term; defensive/engineering capability blunts a named hazard) is not
+  implemented: `life.rs` reads NO `tech_capability` (grep: zero readers outside `technology.rs`).
+  Technology back-action (the world→consumer direction) IS delivered, but the survival-feedback
+  direction the spec calls "the engine the long-lived, capability-rich civilization needs" is missing,
+  as is land-use driving other lineages locally extinct / domestication through Life's trait-frequency
+  biosphere. Open `TECH-KNOWLEDGE-TO-SURVIVAL-FEEDBACK`.
+- **F-M5-7 (CONCERN — PARTIAL: dogmatism + standing-relations are stubs).** Dogmatism is computed as
+  a closed-enum band from mind-type + religion (`belief.rs` `dogmatism_band`) — it does NOT implement
+  the rise drivers (stability/isolation/threat/past-success-saturating) or the fall drivers
+  (discrediting shocks + bounded complacency relief), and the spec's "long-lived stable belief-flexible
+  trajectory is a stated non-attractor" checkable property is not demonstrated. The per-civ-pair
+  standing-relations leaky accumulator (R2) is not present at all. Both are PROVISIONAL per the engine
+  doc-comments. Open `BELIEF-DOGMATISM-DYNAMICS` and `CIV-STANDING-RELATIONS`.
+- **F-M5-8 (NOTE): the dedicated harness arms (conservation, determinism) carry no P3 coverage.** The
+  P3 acceptance properties are verified by in-crate `#[cfg(test)]` unit tests + the oracle
+  `p3_antichain` integration test (which IS genuinely end-to-end), but `harness/conservation` and
+  `harness/determinism` still operate on civ-free worlds. Recommend extending those arms to a full-P3
+  world so the standing acceptance suite exercises P3 closure + determinism outside the engine crate.
+
+### MILESTONE VERDICT: **NO-GO**
+
+The P3 engines are real, well-architected, and the four hardest STRUCTURAL guarantees are genuinely
+and non-vacuously delivered: AC-P3-01 (no off-book death — structurally airtight, Life is the sole
+death mover, civ has no population-write route), AC-P3-02 (multi-civ determinism, real permutation
+test), AC-P3-05 (decoupled-threshold inheritance partition + DURABLE myth re-entry via a worldview
+target-floor), and the NF discipline (bit-determinism, conservation-closure-never-clamped, type-level
+bounded growth, no-panic engine-host contract, §7 DAG order). The AC-P3-04 antichain is graded
+end-to-end on a real multi-seed full-P3 ensemble (a genuine strength).
+
+But M5 does NOT yet faithfully deliver what the docs require for P3, on FOUR blocking gaps and three
+concerns. The belief→demography driver is a dead `propose_fluxes` declaration that moves no population
+(F-M5-1). Technology is precisely the "single authored ladder / menu" the spec forbids, gated by a
+node count rather than a discovered subgraph shape, with teeth 3-4 of the no-single-ladder property
+unmechanized (F-M5-2). Civilization territory/influence is a per-civ byte with a fixed home cell —
+there is no per-cell influence stock, no conservative influence flux, no frontier (F-M5-3); civs do
+not occupy or contest space. Trade moves resources but not knowledge (F-M5-4). And collapse writes
+none of the named downstream scalars (severity-as-stress/resilience, survivor fraction, ranked
+dominant-pressure vector, final population) the record and the inheritance partition are specified to
+read (F-M5-5), with the knowledge→survival feedback loop absent entirely (F-M5-6) and
+dogmatism-dynamics / standing-relations stubbed (F-M5-7). These are not polish items: influence-flux,
+trade-knowledge, the belief-birth coupling, capability-from-subgraph, and the collapse pressure-vector
+are first-class P3 mechanics the docs make load-bearing. F-M5-1 through F-M5-6 must open backlog tasks
+and close before the milestone does.
+
+---
+
+## M5-DEEPEN re-audit (P3 deepening close-out) — Independent Audit (2026-06-07)
+
+Auditor: fresh independent reviewer (did NOT build M5 or the M5-DEEPEN effort). Method: re-derived
+each finding's REQUIREMENTS design (Belief ~L2140-2219, Civilizations ~L2221-2388, Tools ~L2390-2512,
+Knowledge ~L2514-2574), then verified the deepened engine code + its witness test directly. Read
+DECISIONS D-043..D-049 + M5-DEEPEN-PLAN as CLAIMS to verify, not trust. Ran all six gates; spot-checked
+the mutation report against source. The original M5 NO-GO (F-M5-1..8) is the worklist.
+
+### Gate results (run by this auditor)
+- `cargo build --workspace --all-targets` — **GREEN**.
+- `cargo clippy --workspace --all-targets -- -D warnings` — **GREEN** (no warnings).
+- `cargo fmt --all -- --check` — **GREEN** (exit 0; only nightly-feature notices).
+- `cargo test --workspace` — **GREEN, 0 failed** across every test binary (engines 347, oracle 15,
+  p3_antichain 9, world 55, p3_integration_closure 3, p3_multiciv_deepen{,_closure} 4+4, etc.).
+- `cargo tree -p ages-cli -e features | grep testonly` — **EMPTY** (no production testonly leak).
+- Mutation (`build/MUTATION-M5-DEEPEN.md`) — 100% of viable-non-equivalent caught on the changed code;
+  13 documented equivalents. Honesty spot-check below.
+
+### Per-finding judgment
+- **F-M5-1 belief→demography LIVE — CLOSED.** Belief WRITES `belief_disposition` (non-Lamarckian
+  DriverBand, self-damping on prev surplus, genesis-None; `belief.rs:359`, `disposition_band` :769).
+  Life CONSUMES it: `cell_belief_disposition` (life.rs:290) folds the band, `disposition_modulated_births`
+  (:312) applies a bounded `[1.0, BIRTH_DISPOSITION_MAX]` multiplier re-clamped to the SEED reservoir
+  (non-Lamarckian), `None`=neutral 1×. Wired into `advance` at life.rs:584; the conserved SEED→LIVE move
+  stays Life's single writer. Witnesses genuine: `fm5_1_none_is_neutral_not_zero_births` (byte-identical),
+  monotone-band lift, `fm5_1_is_non_lamarckian_reservoir_untouched_and_population_closes`.
+- **F-M5-2 capability from subgraph SHAPE — CLOSED (residual D-047 acceptable).** Capability identity is
+  now `capability_bit(form, depth) = form_id*DEPTH_BANDS + depth_band` (technology.rs:201), read per
+  CONFIRMED node off the real subgraph (relation FORM + a real `dependency_depth` graph walk,
+  `for_each_realized_foundation` :641). The authored RUNGS count-ladder is GONE; structurally-different
+  subgraphs realize different roads (`capability_identity_comes_from_subgraph_shape_not_node_count`,
+  `dependency_depth_changes_the_realized_capability_bit`). The AC-P3-04 oracle
+  (`real_ensemble_of_subgraph_shapes_clears_the_antichain_property`, p3_antichain.rs:409) drives a real
+  multi-seed full-P3 ensemble through `step_with`, extracts live SHAPE bits, REFUSES to grade unless
+  tooth-3 (grammar-symmetry) holds, grades pairwise-incomparability + ≥k_floor (symbolic) clusters, and
+  mechanizes tooth-4 (seed-excluding minimal foundational subgraph). The grader's teeth are proven by
+  planted-set rejection.
+- **F-M5-3 spatial influence FLUX + frontier gradients — CLOSED (residual D-048#4 acceptable).** Per-(cell,
+  civ) influence FIELD with a surplus-driven/scarcity-checked seed driver (the sole total-changing term,
+  mind-type/mobility-conditioned) + a TOTAL-PRESERVING gradient flux (down-gradient, one bound binding,
+  never inverts; `advance_influence_field` :1457, `gradient_flux` :1566). Frontiers ARE gradients.
+  Witnesses assert total grows on seed then flux preserves it, frontier advances into a lower neighbour,
+  determinism, and NO new conserved arm.
+- **F-M5-4 trade moves KNOWLEDGE nodes — CLOSED.** `resolve_trade_or_war` (:1122) performs BOTH the
+  paired Phosphorus `transfer_arm` AND `flow_knowledge_nodes` (:1195), which copies CONFIRMED knowledge
+  nodes exporter→importer arena in canonical content-key order via the science graph ops (non-conserved,
+  dedup'd, draw-gated). Witness `trade_moves_knowledge_nodes_into_the_partner_arena_...` proves nodes
+  flow, it's a COPY (exporter keeps its corpus), a beat fires, deterministic, no new arm.
+- **F-M5-5 collapse named scalars (write+read) — CLOSED (residual D-048#1 acceptable).** Civ WRITES
+  `next.collapse[civ]` (:940) = `{severity (stress/resilience ratio band, no division), survivor_fraction
+  (LITERAL post/pre Life-reservoir ratio — D-048#2 fixed inline, :1966), final_population, ranked
+  dominant-pressure vector (stress-desc, enum-order tie-break, :1979)}`. Knowledge's
+  `inheritance_partition` (knowledge.rs:398) READS severity (`severity_to_myth`), survivor+final
+  (`remnant_lift`), pressures[0] (`dominant_pressure`) — NOT re-derived. Witnesses
+  `partition_reads_the_civ_written_severity_scalar`, `..._remnant_scalars_...`,
+  `..._ranked_dominant_pressure_vector_for_unease`, `survivor_fraction_is_literal_post_over_pre...` +
+  `..._tracks_population_ratio_not_severity`.
+- **F-M5-6 knowledge→survival feedback — CLOSED.** Tech WRITES `survival_lift` (three named bands,
+  monotone in capability breadth; technology.rs:530/795). Life CONSUMES all three in `integrate_cohort`:
+  capacity ceiling lift `capacity*(1+frac)` (:755), disease term `*(1-disease_reduction)` (:789), hazard
+  `*(1-hazard_blunt)` (:784). One-step lag from `prev.survival_lift`; Population stays the single sink.
+  Per D-045 the three terms suffice; land-use extinction is a separately-deferred non-gating task.
+- **F-M5-7 dynamic dogmatism + standing-relations — CLOSED (residual D-049 acceptable).** Dogmatism is a
+  real leaky accumulator (`advance_dogmatism` belief.rs:672): rises (stability/threat/past-success-
+  SATURATING via clamp), falls (discrediting shock + BOUNDED complacency relief gated by
+  `!sustained_pressure`, with the structural `COMPLACENCY_RELIEF_MAX < SUSTAINED_RISE_MIN` ordering),
+  rate-bounded. The non-attractor PROPERTY is witnessed by
+  `sustained_threat_is_not_overpowered_by_complacency_relief`. Standing-relations
+  (`advance_standing_relations` civilizations.rs:1636, `step_standing` :1703) is a step-size-independent
+  per-directional-pair leaky accumulator (warm/cool/leak) read back as a one-band TILT on `is_war` (:1082).
+- **F-M5-8 multi-civ harness arms — CLOSED.** `harness/determinism/tests/p3_multiciv_deepen.rs` (4) +
+  `harness/conservation/tests/p3_multiciv_deepen_closure.rs` (4) drive the LIVE 12-engine `full_p3_set`
+  on `n_civ>=2` worlds far enough to exercise the deepened mechanics, asserting per-transition closure +
+  `conserved_arm_magnitudes()` bit-identical (the non-conserved layers leak nothing). Replaces the
+  original civ-free harness coverage.
+
+### Residual rulings (against REQUIREMENTS, not the team's say-so)
+- **D-047 (tech form→arm/bit authored, not channel-binding) — ACCEPTABLE, non-blocking.** The forbidden
+  mechanic — a "single ladder / authored menu gated by node count" (L2400-2417) — is genuinely gone;
+  capability emerges from the discovered subgraph SHAPE via a real graph walk. The form→process binding
+  is content-free over the FROZEN universal grammar discriminant (the spec itself frames the grammar as
+  "universal but not uniformly activatable", L2438) — it is a property of the universal grammar, not a
+  per-capability authored precondition. Channel-binding (which observed channels the relation binds) is a
+  deeper fidelity layer needing a science-graph schema change; a legitimate deferral, not a thin proxy.
+- **D-048 (#1 N_PRESSURES=4<5; #4 1-D adjacency) — ACCEPTABLE, non-blocking.** #4: the load-bearing
+  physics (per-cell influence stock, surplus-driven/scarcity-checked, total-preserving conservative
+  cell-to-cell flux, frontiers-as-gradients) is genuinely delivered; only the spatial TOPOLOGY is a 1-D
+  index-chain + trade-route-link proxy for 2-D. Verified that `StepCtx` (engine/src/lib.rs:62) exposes
+  NO Grid/neighbor accessor, so real grid-neighbor flux needs a cross-cutting engine-interface change —
+  a defensible deferral. #1: the engine's internal stress vector is the FULL 5 axes (`PRESSURE_AXES=5`);
+  only the STORED ranked vector is width-4, dropping at most the single least-dominant pressure in the
+  rare all-5-active case — it still faithfully carries "the ranked DOMINANT pressures." (Note: the
+  PressureKind enum folds the spec's 7 named pressures into 5 categories — defensible as banding, no
+  behavior loss.) Neither blocks the finding.
+- **D-049 (Life's redundant self-damp) — ACCEPTABLE, non-blocking.** The F-M5-1 self-damping requirement
+  (the famine-runaway stabilizer, L2206-2211) is genuinely satisfied at the Belief layer (`disposition_band`
+  damps on surplus, with a real test). Life's edge-damp is a belt-and-suspenders stabilizer; its
+  redundancy is a cleanup, not a fidelity gap. The witness still directly asserts `band_down` lowers the
+  multiplier.
+
+### ACs + NF guarantees (must not have regressed)
+- AC-P3-01 (no off-book death / no private ledger) — HOLDS; `seed_lineage_population` stays
+  `#[cfg(any(test, feature="testonly"))]`; social death routes once through Life's one field. All
+  `ac_p3_01_*` pass.
+- AC-P3-02 (multi-civ determinism, permutation invariance) — HOLDS; all `ac_p3_02_*` pass.
+- AC-P3-03 (different foundation → different road) — HOLDS + STRENGTHENED (now SHAPE-driven); all
+  `ac_p3_03_*` pass incl. no-catch-up.
+- AC-P3-04 (road-incomparability antichain) — HOLDS + DEEPENED (real SHAPE ensemble, mechanized teeth
+  3+4); p3_antichain 9/9 pass.
+- AC-P3-05 (collapse→inheritance + durable myth re-entry) — HOLDS; decoupled thresholds + durable
+  worldview floor; live `ac_p3_05_*` pass.
+- NF-1 bit-determinism — HOLDS; zero HashMap/clock/thread/rand/transcendental in all four deepened
+  engines (grep-verified).
+- NF-2 conservation-closure-never-clamped — HOLDS; `p3_deepen_adds_no_conserved_arm_magnitudes_byte_identical`
+  pins the frozen 9-arm map; influence/belief/knowledge/survival drivers are non-conserved (D-044);
+  multi-civ closure harness green.
+- NF-3 type-level bounded growth — HOLDS; fixed-width int-indexed SoAs, bounded enums, `[PressureKind;
+  N_PRESSURES]` array bound, capability basis bound.
+
+### Mutation honesty spot-check
+- Equivalent #1 (`technology.rs:210 <→<=`): verified — `TECH_CAPABILITY_BASIS=32`, max reachable bit =
+  Periodic(form_id 5)*3+2 = 17, so bit==32 (where `<`/`<=` differ) is structurally unreachable. Genuinely
+  equivalent; backed by `capability_bit_boundary_is_unreachable_...`.
+- Equivalent #2 (`life.rs:235 >→>=` in `band_peak`): verified — `band_rank` is injective, so the differing
+  case (b==a) returns the same band either way. Genuinely equivalent.
+- Killed #1 (survivor-fraction ratio): `survivor_fraction_is_literal_post_over_pre_population_ratio`
+  asserts EXACT band edges (post*4==pre, post*2==pre) — a real boundary-mutant killer; paired with
+  `..._tracks_population_ratio_not_severity` (the D-048#2 fix).
+- Killed #2 (depth_band): `capability_bit_is_exact_at_the_depth_band_edges` asserts Threshold@{0,1,2} =
+  {9,10,11} — distinct exact values that kill the depth_band arm mutants.
+  Report is HONEST.
+
+### MILESTONE VERDICT: **GO**
+
+The M5-DEEPEN effort genuinely closes all eight findings against the REQUIREMENTS design, not as thin
+proxies. F-M5-1 (live belief→births, non-Lamarckian, self-damping), F-M5-2 (capability from discovered
+subgraph SHAPE with mechanized antichain teeth 1-4), F-M5-3 (per-cell influence field, surplus-driven
+total-preserving gradient flux), F-M5-4 (knowledge-node trade flow), F-M5-5 (the four named collapse
+scalars written by Civ and READ by Knowledge's partition), F-M5-6 (knowledge→survival capacity/disease/
+hazard feedback), F-M5-7 (dynamic non-attractor dogmatism + step-size-independent standing-relations),
+and F-M5-8 (multi-civ harness arms) are each delivered with a faithful mechanic and a genuine, non-vacuous
+witness. All five ACs and every hard NF guarantee still hold (and AC-P3-03/04 are strengthened). All six
+gates are green, the testonly firewall is intact, and the mutation evidence is honest (verified
+equivalents are genuinely unobservable; verified kills have real exact-edge assertions). The three
+documented residuals (D-047 channel-binding, D-048 grid-topology/pressure-width, D-049 redundant damp)
+are legitimately-deferred deeper refinements requiring schema/interface changes — each finding is
+faithfully delivered WITHOUT them, grounded in REQUIREMENTS. No blocking item remains. M5 may close.

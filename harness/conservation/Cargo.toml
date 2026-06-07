@@ -22,3 +22,10 @@ ages-engines = { path = "../../crates/engines" }
 ages-schedule = { path = "../../crates/schedule" }
 ages-numerics = { path = "../../crates/numerics" }
 ages-constants = { path = "../../crates/constants" }
+
+[dev-dependencies]
+# The P3 closure arm (`tests/p3_closure.rs`) seeds CONFIRMED knowledge nodes via the public
+# `ages_science::graph` ops to stand up the Technology subgraph foundation (so the back-action fires
+# and its resource arms are a non-vacuous closure target). Test-target ONLY (no `testonly`, no leak —
+# a leaf science dep, L122); the lib does not depend on it.
+ages-science = { path = "../../crates/science" }

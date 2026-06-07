@@ -1115,3 +1115,160 @@ FULL workspace 792/0 · firewall testonly==0. (NOTE: the first INTEGRATION criti
   by kernel assert_closure + the leak test; small grid is a faithful smoke deferring heavy validation to the isolation
   oracle, D-031). No regression, public-API-only, firewall-clean.
 - **Wave 6 P2-INTEGRATION: CLEAN ROUND — accepted. M4 = 9/9, all P2 tasks done.**
+
+---
+## M5 Wave 0 — P3-SCHEMA (shared P3 substrate foundation) — 2026-06-05
+
+**Objective gates (orchestrator + both critics re-ran):** build `--all-targets` ✓ · clippy `--all-targets -D warnings` ✓ · fmt `--check` ✓ · `cargo test --workspace` **815 passed / 0 failed** ✓. constants byte-len assert pins 262 (was 238); schema v2→3; draw/feed schema untouched (NF-6).
+
+**Round 1 — two fresh parallel critics (neither implemented):**
+- **Critic A (code-review / contract / constants byte-layout):** VERDICT CLEAN. Verified the atomic 5-part constants edit (238→262, +6×u32 appended after `graph_depth_cap`, round-trip exact, schema v3, fingerprint-perturbation test per cap), keying per D-039/OQ-P3-C (belief/tech/inheritance per-(cell,civ)=`n_cells*n_civ`; civ_state per-civ; `social_mortality` per-cell carrier), register ids 9/10/11/12 (D-033), genesis-default byte-identity preserved (new SoA WorldState-internal, not in record/keyframe), NF-3 array-bound growth, stubs doc-only. Out-of-scope `solver.rs` clippy-allow JUDGED justified (value moved into `self.base`; `&` would force a clone).
+- **Critic B (EX-CONS conservation/determinism):** VERDICT FINDINGS (0/0/0/1 NIT). Re-ran gates (815/0). Confirmed `conserved_arm_magnitudes()` byte-identical to pre-P3 (9 P0/P1 invariants, references no new field) → **zero new conserved arm**; `social_mortality` is a plain `Vec<f64>` named-term carrier (no Stock/transfer); the only `&mut`-to-population route is the pre-existing testonly `seed_lineage_population` → a private civ death ledger is **structurally unavailable** (AC-P3-01 holds structurally). No HashMap-key/NaN/ordering determinism hazard; NF-3 bounded; constants reproduce-axis-only.
+
+**Findings ledger:**
+- F-M5W0-1 (NIT, both critics) — `state.rs:465` `TechCapabilitySet` doc prose wrote the bitset as `[u8; BASIS/8 …]` while the field is `[u64; BASIS.div_ceil(64)]`. **RESOLVED** inline (orchestrator) → doc prose aligned to `[u64; …]`; re-gated (build/clippy/fmt green). Comment-only, no semantic change.
+
+**CLEAN ROUND** (lone NIT inline-resolved per SPEED POLICY; no fresh re-review round warranted). Wave accepted. COMPOUND: L45 appended by implementer (arm-ownership map, arena keying, social_mortality carrier, constants offsets, 256-byte by-value gotcha). **P3-SCHEMA = done.**
+
+---
+## M5 Wave 1a — P3-CIV-LIFE-MORTALITY (AC-P3-01 social-mortality named-term contract) — 2026-06-05
+
+**Objective gates (orchestrator + both critics re-ran):** build/clippy/fmt `--all-targets` green · `cargo test -p ages-engines` 168/0 · `-p ages-world` 51/0 + doctests. Civ NOT in `full_life_set` (golden P0/P1/P2 unperturbed; reachable only via own `civilizations_engine_set()`).
+
+**Round 1 — two fresh expert critics (neither implemented):**
+- **EX-CONS (conservation crux):** VERDICT CLEAN. Exhaustively verified the no-private-ledger STRUCTURAL guarantee: the only Population mutator is `integrate_social_mortality_term`'s single paired `transfer_population(LIVE→DEATH)` over the PRIVATE `lineage_population` array; `social_mortality` carrier is a plain `Vec<f64>` (no Stock); §C trybuild route-closure fixtures pass → off-book social death is compile-impossible. Closes to ε_tol (naive re-sum, not to_bits). Admissibility: uncapped `-rate` flux → `WouldGoNegative` → step-shrink, non-vacuous (benign control does not shrink). `worst_social_mortality` deterministic (cross-multiplied, strict-`>` tie-break, mirrors life.rs). Seam moves Population EXACTLY once (advance does not transfer).
+- **EX-POL (contract/scope/tests):** VERDICT FINDINGS (0/0/0/3 NIT). Scope discipline CLEAN (only mortality contract + skeleton; influence/trade/collapse/succession left as marked seams for P3-CIV; id=10/Fast correct; not in full_life_set). Contract+seam CLEAN, `pub use` minimal. Tests prove carrier↔flux consistency (non-tautological sub-stock case), ε_tol closure, non-vacuous admissibility, structural no-ledger.
+
+**Findings ledger:**
+- F-M5W1a-1 (NIT, EX-POL) — `civilizations.rs` `CivPhase::Succeeded => 0.5` stress lacked inline rationale. **RESOLVED** inline → added a rationale comment (residual post-collapse instability; provisional, P3-CIV owns the phase machine). Re-gated green.
+- F-M5W1a-2 (NIT, EX-POL) — multi-cell carrier-consistency test where binding cell ≠ cell 0 not exercised. **DISMISSED-DEFERRED** → low value (per-cell derivation is shared code); P3-CIV's richer multi-cell worlds will cover it.
+- F-M5W1a-3 (NIT, EX-POL) — L46 LEARNINGS verbose. **DISMISSED-DEFERRED** → folded into the next LEARNINGS dedup pass; content correct.
+
+**CLEAN ROUND** (3 NIT: 1 inline-fixed, 2 dismissed-with-rationale; no fresh re-review round per SPEED POLICY). COMPOUND: L46 appended (Civ→Life social-mortality contract shape, structural no-ledger, LIFE-AMEND seam). **P3-CIV-LIFE-MORTALITY = done.**
+
+---
+## M5 Wave 1b — P3-LIFE-AMEND (Life folds social-mortality into its one mortality field, AC-P3-01) — 2026-06-05
+
+**Objective gates (both critics re-ran):** build/clippy/fmt `--all-targets` green · `cargo test -p ages-engines` 171/0 · `-p ages-world` 56/0.
+
+**Round 1 — two fresh expert critics (neither implemented):**
+- **EX-CONS:** VERDICT FINDINGS (0/0/2 MINOR/1 NIT). Central risks all SOUND: no double-count (Life calls `integrate_social_mortality_term` once/cell; Civ `advance` doesn't transfer; Life `propose_fluxes` untouched — endogenous-only); prev/next timing SOUND (Life id6 reads immutable `prev.social_mortality` before Civ id10 writes `next` — one Fast-firing lag, deterministic, no read-before-write; re-clamp on post-endogenous `next` standing prevents over-debit, stays paired); closure to ε_tol; inertness byte-level; observable consistency (same `deaths` binding folded into `next.mortality` AND DEATH sink — cannot diverge).
+- **EX-BIO:** VERDICT FINDINGS (0/**1 MAJOR**/2 MINOR/2 NIT). Production code minimal+additive (endogenous path untouched; fold order correct — re-clamp sees post-endogenous standing; indistinguishable mechanism; re-clamp biologically sound). All findings are TEST-coverage gaps.
+
+**Aggregated findings ledger:**
+- F-M5W1b-1 (**MAJOR**, EX-BIO) — `term > standing` clamp path UNTESTED (standing always ≫ term → `.min(standing)` re-clamp inert → mutation-survivable). → fresh fixer adds tiny-standing/large-term test (realized==post-endogenous remaining standing, LIVE≥0, closes to ε_tol). **MANDATES fresh re-review round.**
+- F-M5W1b-2 (MINOR, EX-CONS+EX-BIO) — hand-rolled closure tolerance (`EPSILON*mag*256`) instead of kernel `epsilon_tolerance`. → switch all new ac_p3_01 closure asserts to the canonical helper.
+- F-M5W1b-3 (MINOR, EX-BIO) — inert-test `bits()` omits `biosphere`(pathogen/backlog)+`gpp`. → extend bit-vector to witness boom-bust untouched.
+- F-M5W1b-4 (MINOR, EX-BIO) — no multi-cell heterogeneous clamp fixture. → add ample/near-exhausted mixed world (per-cell clamp independence, no cross-cell leak).
+- F-M5W1b-5 (MINOR, EX-CONS) — `no_double_count` comment overclaims (life_only doesn't exercise Civ's no-move leg). → add integrated Life+Civ assertion (real two-engine no-double-count) OR scope the comment.
+- F-M5W1b-6 (NIT, both) — standalone multi-sub-step lag test. **DISMISSED-DEFERRED** to P3-INTEGRATION (both critics agree).
+
+**Status:** round-1 MAJOR → fresh fixer dispatched (tests only; production logic unchanged), then a FRESH re-review round before acceptance. NOT yet done.
+
+**Round 2 (fresh re-review critic, EX-CONS+EX-TEST, saw neither prior round):** VERDICT CLEAN. Diff confirmed test-only (life.rs ≥line 769 inside `#[cfg(test)]`; production `advance`/`propose_fluxes`/`integrate_cohort` byte-unchanged). Per-finding: F-M5W1b-1 PASS (clamp test non-tautological — a dropped `.min(standing)` drives LIVE→−4.5 / mortality→endo+5.0, each assertion fails independently; transfer permits negative so the guard is real); F-M5W1b-2 PASS (all ac_p3_01 closures via `assert_population_closes`→`epsilon_tolerance`); F-M5W1b-3 PASS (inert bits() now includes gpp+pathogen+maturation_backlog); F-M5W1b-4 PASS (heterogeneous per-cell clamp independence); F-M5W1b-5 PASS (integrated Life+Civ set proves sink_delta==term once AND ==life_only_delta, not self-comparison; exercises prev-read lag); F-M5W1b-6 PASS (lag deferral honest). No flakiness (fixed seeds, no HashMap/time). No new findings. Gates 174/0 engines, 56/0 world.
+
+**CLEAN ROUND** (round-1 MAJOR fixed via tests-only + verified by a fresh re-review). COMPOUND: L47 (implementer) + L48 (fixer) — Life-side fold timing/no-double-count + the clamp/integrated/heterogeneous test patterns. **P3-LIFE-AMEND = done. Wave 1 COMPLETE → AC-P3-01 delivered end-to-end (Civ writes carrier → Life integrates through its one mortality field → Population closes; private death ledger structurally impossible).**
+
+---
+## M5 Wave 2 — P3-BELIEF (engine 9) ∥ P3-TECH (engine 11) — 2026-06-05
+
+**Objective gates:** combined crate green — build/clippy/fmt `--all-targets`; `cargo test -p ages-engines` 212/0 (after BELIEF fixes), `-p ages-world` 56/0, `-p ages-science` 110/0. Neither engine in `full_life_set`; both carry a temporary module `#![allow(dead_code)]` export seam (removed at P3-INTEGRATION).
+
+### P3-BELIEF — 1 fresh critic (EX-ANTH/EX-RUST/EX-TEST): FINDINGS (0/0/2 MINOR/1 NIT) → CLEAN after inline fix
+All load-bearing invariants CLEAR: non-Lamarckian (writes only `next.belief`; disposition is a bounded `propose_fluxes` Population-inflow DRIVER `|rate|≤0.05`, never a heritable-trait/off-book write; calls no `transfer_*`); conservation-inert (`conserved_arm_magnitudes` byte-identical); deterministic (rational maps, frozen DrawAddr{9}, canonical order); bounded (worldview ≤1/component/step, saturates; closed-enum bands); total.
+- F-M5W2-B1 (MINOR) — reserved `TAG_DOGMA`/`TAG_DISPOSITION` would become `-D dead_code` once the module allow is lifted. **FIXED** inline → per-const `#[allow(dead_code)]` (mirrors technology.rs).
+- F-M5W2-B2 (MINOR) — frozen purpose_tag values unpinned by any test (determinism footgun). **FIXED** inline → added `purpose_tags_are_frozen_and_distinct` (pins 0/1/2 + distinctness, references reserved tags). engines 211→212.
+- F-M5W2-B3 (NIT) — AC-P0-04 test perturbs derivation not literal draw-coordinate. **DISMISSED** → mirrors canonical senses_minds proxy; independence structurally guaranteed by the address layout.
+**CLEAN ROUND** (2 MINOR inline-fixed, NIT dismissed; no MAJOR → no fresh round). COMPOUND: L48. **P3-BELIEF = done.**
+
+### P3-TECH — 2 fresh critics (EX-CONS conservation; EX-TECH AC-P3-03): round 1 = 1 MAJOR / 4 MINOR / 4 NIT (dedup)
+Core verdicts: **conservation CLOSED** (every back-action + experiment leg a paired `transfer_arm`, all 9 invariants close to ε_tol via host `assert_closure`; no unpaired/clamp/new-arm; both L49 arm-index traps correct; determinism clean). **AC-P3-03 CORRECT** (genuine 3-way coincidence; no-latch/no-catch-up — re-derived from EMPTY each step; subgraph read from live graph public fields, no parallel arena; NF-3 bitset; Beat on 0→1 only).
+- F-M5W2-T1 (**MAJOR**, EX-CONS) — docstrings + L45 + the "sole-writer" test name OVERCLAIM exclusive leg ownership; Geology-surface/Climate write the same Carbon/Redox/Volatile legs as distinct paired fluxes. Conservation NOT violated → claim/test-strength defect. → fixer corrects technology.rs docstrings + renames test + propagates D-040 reframe to L45 + P3-SCHEMA WorldState ownership-map doc. **MANDATES fresh re-review round.**
+- F-M5W2-T2 (MINOR, both) — experiment sink-leg outflow not in `propose_fluxes` (an over-large experiment could drive a sink negative unshrunk; tiny ≤0.5% magnitude, conservation still closes). → gate experiment on `sink_balance > amount` OR document positivity-exempt-by-bound.
+- F-M5W2-T3 (MINOR, EX-TECH+EX-CONS) — `propose_fluxes` doc claims it reports "the SAME outflow advance applies"; it is a conservative OVER-estimate (prev-snapshot sum vs live sequential decay). → correct doc to "conservative upper bound" (safe — over-shrinks, never under).
+- F-M5W2-T4 (MINOR, EX-TECH) — no AC-P3-04 antichain-SEED test (two different-foundation worlds → pairwise non-subset/incomparable rung sets). → add it (the property the P3-ANTICHAIN-ORACLE later grades).
+- F-M5W2-T5 (NIT, EX-TECH) — unused `prev` param in `source_balance_via_arms`. → drop it.
+- F-M5W2-T6 (NIT, EX-TECH) — subgraph negative-control not a pure single-variable drop. → tighten (derive from the positive world, clear only the arena).
+- F-M5W2-T7 (NIT, EX-CONS) — intra-step realization order-dependence on shared global arms (deterministic, conservation-safe). → DOCUMENT as intended.
+**Status:** round-1 MAJOR → fresh TECH fixer dispatched (technology.rs + doc-only L45/state.rs corrections per D-040), then a FRESH re-review round. P3-TECH NOT yet done.
+
+**P3-TECH Round 2 (fresh re-review critic, EX-CONS+EX-TECH+EX-TEST, saw neither prior round):** VERDICT CLEAN. Scope respected (3 permitted files; state.rs diff doc-comment-only). Sibling fact-check CONFIRMS D-040 accuracy (geology_surface co-writes Carbon biomass↔atm-CO2 + Redox; climate co-writes Volatile→escape — same legs Tech uses, distinct paired fluxes). Per-finding: T1 PASS (docstrings+renamed test+L45+state.rs ownership-map doc all now single-writer-per-PROCESS, not over-corrected); T2 PASS (experiment gated `sink_balance>amount` sub-stock; still paired-closes when it fires; new near-zero-sink test real via `assert_arm_closes`); T3 PASS (doc=conservative upper bound, logic unchanged); T4 PASS (antichain-seed: A{0,2} vs B{1,3}, menu-only differentiator, real bitset `!a⊆b && !b⊆a`, non-vacuous); T5/T6/T7 PASS. Core invariants re-confirmed (paired closure to ε_tol, AC-P3-03 coincidence + no-catch-up, determinism DrawAddr{11}, NF-3 bitset). No new defect. Gates 214/0 engines, 56/0 world, science green.
+
+**CLEAN ROUND** (round-1 MAJOR + 4 MINOR fixed + verified by fresh re-review). COMPOUND: L49 (positivity-exempt-by-bound gate, propose-vs-apply doc traps, antichain-seed recipe). **P3-TECH = done. Wave 2 COMPLETE (BELIEF + TECH).**
+
+---
+## M5 Wave 2b — P3-CIV (engine 10) ∥ P3-KNOWLEDGE (engine 12) — 2026-06-05
+
+**Objective gates:** combined crate green — build/clippy/fmt `--all-targets`; `cargo test -p ages-engines` 242/0, `-p ages-world` 56/0, `-p ages-science` green.
+
+### P3-KNOWLEDGE — 1 fresh critic (EX-EPI/EX-ANTH/EX-RUST/EX-TEST): FINDINGS (0/0/0/5 NIT) → CLEAN after inline fix
+All AC-P3-05 load-bearing claims hold: partition CONTENT a pure fn of committed `prev` (next read ONLY for the phase-edge), boundary `into && !was` fires once; thresholds genuinely decoupled (mythologize=breadth×severity MIN-product needs BOTH; corrupt=infra map; both directions + decoupled in EFFECTS — corrupt-only seeds no myth); myth re-enters the EXACT `belief.worldview[0]` field Belief re-reads (engine order id12-after-id9, raise-only, bounded); conservation-inert; deterministic; register id 12 (D-033). NITs: doc contradiction (reworded inline), `mythologize_fires_without_corrupt` used infra=Low→tightened to Unknown asserting `corrupt==None` (inline), 3 defensive/deferred NITs dismissed (unreachable cap relies on Belief cap equality; end-to-end myth-carry test → P3-INTEGRATION). **CLEAN ROUND** (no MAJOR → no fresh round). COMPOUND: L50. **P3-KNOWLEDGE = done.**
+
+### P3-CIV — 2 fresh critics (EX-CONS conservation; EX-POL AC-P3-02): round 1 = 2 MAJOR / 3 MINOR / 3 NIT
+- **EX-CONS: VERDICT CLEAN** (1 NIT comment imprecision). Conservation fully sound: trade = paired `transfer_arm(Phosphorus)` sub-stock from LIVE arm (never over-debits across sequential canonical-order trades); displacement = paired LIVE→LIVE `transfer_population` sub-stock; NO new conserved arm; AC-P3-01 preserved (war moves NOTHING — conflict mortality routes via the social-mortality carrier; displacement is redistribution not death; `integrate_social_mortality_term` not called from Civ advance). Determinism clean (canonical civ-index order, frozen DrawAddr{10}).
+- **EX-POL: FINDINGS (0/2 MAJOR/3 MINOR/2 NIT).** Conservation/figures CLEAN, but AC-P3-02 equivariance gaps where the permutation test steers around the failure:
+  - F-M5W2b-C1 (**MAJOR**) — succession draw addressed by `(home_cell, civ_index)` writes `civ_state.phase` (asserted output) → a civ-index permutation can flip Succeeded↔Collapsing; permutation test uses only Rising civs (dodges it).
+  - F-M5W2b-C2 (**MAJOR**) — `home_cell=civ%n_cells`; when n_civ>n_cells co-located exporters' sequential live trade is order-dependent, not permutation-recoverable; test uses only n_civ==n_cells.
+  - F-M5W2b-C3 (MINOR) — `non_vacuous_naive_order_would_differ` proves pairing order-sensitivity, not a canonical-vs-naive divergence.
+  - F-M5W2b-C4 (MINOR) — `collapse..then_succession` scans 16 seeds for a success (loose); negative succession arm untested.
+  - F-M5W2b-C5 (MINOR) — war branch emits the DEVELOPMENT beat label (mislabeled) + war path entirely untested.
+  - F-M5W2b-C6 (NIT) — `TRADE_DECISION_BASE` reused as the succession threshold (un-rationalized const overload).
+  - F-M5W2b-C7 (NIT) — activation→evolution one-step lag undocumented/untested.
+  - F-M5W2b-C8 (NIT, EX-CONS) — displacement-test comment imprecise (civ-only set → no social deaths).
+**Status:** the 2 AC-P3-02 MAJORs hinge on the contract's exact strength (literal SPEC permits index-dependence; the plan demanded strict permutation-equivariance) → a fresh DECISION AGENT is ruling (D-041 pending). Then a fresh fixer resolves per the ruling + the MINOR/NITs, followed by a fresh re-review round. P3-CIV NOT yet done.
+
+**P3-CIV Round 2 (fresh re-review critic, EX-POL+EX-CONS+EX-TEST, saw neither prior round):** VERDICT CLEAN. Scope: 2 permitted files; ZERO `transfer_*` call added/removed/modified (conserved-move behavior unchanged, EX-CONS stays CLEAN). Per-finding: C1 PASS (succession now `succeeds_from_collapse(status,committed)` pure-content; CIV_SUCCESSION retired to reserved `#[allow(dead_code)]`, coordinate ==3 preserved; own `SUCCESSION_INSTITUTION_BAND` threshold; collapse test = single fixed seed +/- arms; new `ac_p3_02_succession_phase_travels_with_the_civ_index_permutation` passes non-vacuously because succession is content-equivariant); C2 PASS + **honest finding ADJUDICATED CORRECT** (independently verified: co-located per-cell Phosphorus distribution IS permutation-invariant — importer decision from fixed `prev`, sum of constant-fraction sequential drains is order-independent, each cell monotonic source/sink → STRONGER than D-041 assumed; stored `civ_state` bands computed from own content + prev only → σ-equivariant; the substitute test honestly pins the genuine index-keyed per-exporter split, not dodged); C3/C4/C5/C6/C7/C8 PASS (non-vacuous test strengthened + equivariance test scoped to n_civ≤n_cells; war emits CIV_WAR_BEAT_LABEL + war-branch test; negative succession arm; separate succession const; activation lag doc+test; displacement comment). L51 narrowed accurately. Conservation/AC-P3-01/determinism/figures re-confirmed. Gates 246/0 engines, 56/0 world.
+
+**CLEAN ROUND** (round-1 2 MAJOR resolved per D-041 ruling + verified by fresh re-review; honest finding adjudicated → P3-CIV is MORE AC-P3-02-compliant than assumed). COMPOUND: L51 narrowed (D-041 R2 exclusion-clause reading + co-located carve-out). **P3-CIV = done. ALL P3 ENGINES COMPLETE.**
+
+---
+## M5 Wave 3 — verification harness arms (CONSERVE ∥ DETERMINISM ∥ ANTICHAIN) — 2026-06-05
+
+**Objective gates:** each harness crate build/clippy/fmt `--all-targets` green; conservation 5 p3 tests, determinism 5, oracle 8+5 grader; testonly leak guard clean (`cargo tree -p ages-cli` testonly-empty) on all three. All drive the new `full_p3_set()`.
+
+### P3-CONSERVE-HARNESS — 1 fresh critic (EX-CONS/EX-TEST): FINDINGS (0/0/1 MINOR/2 NIT)
+AC-P3-01 genuinely demonstrated (non-vacuous: collapsing civ → non-zero social_mortality → closes via kernel ε_tol NOT to_bits → enters only Life's one mortality field/one DEATH sink); leak-catcher has real TEETH (baseline = 10-engine set minus Belief/Knowledge; verified neither contains any transfer_*; `assert_ne!(final,genesis)` + measured arm deltas).
+- F-M5W3-CO1 (MINOR) — trade (b) + back-action (c) closure tests don't assert the arm MOVED non-zero → would pass green on a future inert-engine regression. → add movement witness (Σ|after-before|>0).
+- F-M5W3-CO2 (NIT) — harness ε_tol basis (`n_cells`) tighter than kernel per-invariant basis (`arm.len()`) → errs STRICT, safe. DISMISSED.
+- F-M5W3-CO3 (NIT) — redundant hardcoded `1e-6` belt-and-suspenders bound atop the real per-step kernel check. DISMISSED.
+
+### P3-DETERMINISM-HARNESS — 1 fresh critic (EX-POL/EX-NUM/EX-TEST): FINDINGS (0/**1 MAJOR**/1 MINOR/1 NIT)
+Scoping ADJUDICATED honest + sufficient for determinism + index/cell-equivariance (verified: engines 1..8 draw RNG keyed by raw cell_index → full-set multi-step cell-permutation-equivariance is impossible AND permitted by D-041 R2; Tech co-writes Phosphorus → conserved-trade equivariance correctly proven on the ISOLATED civ set; succession now content-deterministic so civ_state σ-equivariance is real). Checks (a) determinism, (b) 1-step civ_state σ-equivariance, (c) isolated cell-reorder, (d) order-sensitive non-vacuity — all genuine/non-vacuous.
+- F-M5W3-DE1 (**MAJOR**) — the headline D-041 R2 property (NO registration/iteration-order dependence) is asserted NOWHERE end-to-end; only inferable from the host `sort_by_key` (unit-tested on a 2-engine toy). → add a registration-order-independence test (register all 12 in scrambled order → byte-identical committed world). **MANDATES fresh re-review round.**
+- F-M5W3-DE2 (MINOR) — check (b) hand-inlines the σ-world seeding (drift risk if `multi_civ_world` changes). → derive σ-world from the single canonical builder via a permute helper.
+- F-M5W3-DE3 (NIT) — `conserved_bits` surface not self-documenting (a `conserved_arm_magnitudes()` reorder would silently change what (a) compares). → assert arm count/identity once.
+
+### P3-ANTICHAIN-ORACLE — 1 fresh critic (EX-TECH/EX-CAL/EX-TEST): FINDINGS (0/1 MAJOR[self-probe artifact]/0/1 NIT) → deliverable CLEAN
+Grader has TEETH (planted dominated/subset/single-cluster all rejected; bitset ops exact); k_floor SYMBOLIC (`ConstantsTable::provisional().caps.k_floor`, always an argument, OQ-3 honored); real ensemble drives `full_p3_set()` over 4 foundation menus → 4 pairwise-incomparable clusters ≥ symbolic floor 2; AC-P3-03 different-road non-vacuous (counterpart proves it's the MISSING FOUNDATION not a ceiling). **Union-over-trajectory semantics ADJUDICATED CORRECT + non-gaming** (empirically: {Carbon,Volatile} union {0,2} vs depleted end-state {0}; the end-state reading would manufacture false dominance from depletion artifacts — "terminal-capability" = the road's discovered footprint, menu-determined + trajectory-length-stable; every union rung was genuinely realized at some tick, cannot fabricate a missing-foundation rung).
+- F-M5W3-AN1 ("MAJOR", self-inflicted) — the critic's OWN temporary `probe_union_vs_final_state` test (panic + clippy fail). **RESOLVED** by orchestrator → reverted to committed `51c90b2`; oracle green (15+8). Not a deliverable defect.
+- F-M5W3-AN2 (NIT) — ragged trailing-zero words over-count the `distinct_sets` DIAGNOSTIC only (subset both-ways → comparable → unaffected cluster_count/is_antichain; unreachable in the uniform-length real ensemble). DISMISSED.
+
+**Status:** ANTICHAIN deliverable CLEAN (accepted). CONSERVE 1 MINOR + DETERMINISM 1 MAJOR + 1 MINOR → fresh fixer dispatched (tests-only, both harness files); DETERMINISM MAJOR → FRESH re-review round before acceptance. NITs dismissed-with-rationale.
+
+### M5 Wave 3 — fix re-review (fresh critic, EX-POL+EX-NUM+EX-CONS+EX-TEST): FINDINGS (0/0/1 MINOR/0) → CLEAN after inline fix
+Re-ran gates at HEAD: both harness crates clippy-CLEAN (no stalled lint), determinism 6/6 + conservation 5/5 + sibling arms green. Per-finding: **F-M5W3-DE1 (was MAJOR) PASS** — `ac_p3_02_registration_order_does_not_change_the_committed_world` registers all 12 engines in strictly DESCENDING id order (genuine maximal non-identity permutation), asserts byte-identity vs canonical `full_p3_set()` across the full surface; critic EMPIRICALLY PROVED THE TEETH (disabling the host `sort_by_key` → the test fails loudly). DE2 PASS (`permute_civ_world` derives σ-world from the single canonical builder, no drift). DE3 PASS (`assert_conserved_arm_surface` pins the invariant set). CO1 (b) trade movement witness PASS.
+- F-RR-1 (MINOR) — the CONSERVE (c) Tech-back-action test lacked the `arm_abs_movement` non-vacuity witness (would pass green on an inert-resource regression). **RESOLVED** inline (orchestrator) → accumulate `Σ_t Σ_inv arm_abs_movement` over the 4 resource arms, assert `> 1e-9`. Re-gated: conservation 5/5 green, clippy clean.
+- Process note: the re-review's own `sort_by_key`-disable non-vacuity probe was restored before its gates; NOT in HEAD; orchestrator independently confirmed the tree clean + sort intact.
+
+**CLEAN ROUND** (DETERMINISM MAJOR closed + teeth-verified; all MINOR/NIT resolved or dismissed). COMPOUND: L52/L53/L54 (conserve baseline leak-catcher; determinism full-set permutation-oracle scope + registration-order; antichain union-over-trajectory). **P3-ANTICHAIN-ORACLE + P3-DETERMINISM-HARNESS + P3-CONSERVE-HARNESS = done. Wave 3 COMPLETE.**
+
+---
+## M5 Wave 4 — P3-INTEGRATION (live engines-1..12 smoke) — 2026-06-05
+
+**Objective gates:** both harness crates build/clippy/fmt `--all-targets` green; determinism 4 + conservation 3 new tests + sibling suites (53 total) green; testonly leak guard clean; tree clean. No lib.rs edit (reused `full_p3_set()`).
+
+**Round 1 — two fresh critics (neither implemented):**
+- **EX-ANTH (AC-P3-05 + non-vacuity): FINDINGS (0/1 MAJOR/1 MINOR/0).** Inheritance-partition determinism PASS (pure fn of collapse-time state, driven through a REAL boundary). Collapse-via-exhaustion + no-collapse control PASS. Fewer-engines discriminator PASS (correctly scoped — knowledge shared via Science id8, not over-claimed).
+  - F-M5W4-1 (**MAJOR**, adjudicated genuine ENGINE GAP) — myth re-entry is a DECAYING TRANSIENT (Knowledge raises current worldview[0]; Belief blends toward a myth-independent entertainment floor → erodes within one macro-step; test reads only n_sub=1/tick-1). AC-P3-05 "successor worldview" NOT met end-to-end. → **D-042**: Belief's worldview_target reads prev.inheritance unease/myth → durable floor. **MANDATES fresh re-review.**
+  - F-M5W4-2 (MINOR) — the myth-level corroborating assert is a vacuous `||` (right disjunct always true). → tighten to the exact `myth_reentry_level` map.
+- **EX-CONS (conservation/caps/determinism): FINDINGS (0/0/3 MINOR/1 NIT).** Conservation closes to ε_tol per transition (kernel helper, tight vs leak ~1e-13); no-leak baseline correctly drops only inert Belief/Knowledge with `assert_ne!` teeth; determinism full-surface non-vacuous; knowledge-arena caps a GENUINE catcher (depth+headroom).
+  - F-M5W4-3 (MINOR) — tech-cap assert `!set.has(BASIS)` tautological (has() always false past basis). → assert a meaningful property (bit-count ≤ basis or a Tech liveness witness).
+  - F-M5W4-4 (MINOR) — `civ_state.len() ≤ CIV_CEILING` structural/never-near-cap. → acceptable; optional seed-near-cap. (Likely DISMISS.)
+  - F-M5W4-5 (MINOR) — per-invariant movement witness is AGGREGATE (a single silenced arm would pass behind a live one). → accumulate per-invariant, assert each > threshold.
+  - F-M5W4-6 (NIT) — same vacuous myth disjunction as F-M5W4-2.
+
+**Status:** round-1 MAJOR (engine gap) → D-042 fix (belief.rs durable myth floor + integration persistence assertion + the test-quality MINORs) → fresh engine re-review + integration re-review. P3-INTEGRATION NOT yet done; belief.rs RE-OPENED.
+
+**D-042 fix re-review (fresh critic, EX-ANTH+EX-EPI+EX-RUST+EX-TEST, saw neither prior round):** VERDICT CLEAN. Scope = belief.rs (engine) + the 2 integration test files only (no knowledge/world/host change). Gates: belief 250, conservation 3, determinism 4, world 51+ green; clippy clean; testonly empty. Per-finding: **F-M5W4-1 (was MAJOR) PASS — AC-P3-05 NOW genuinely met end-to-end**: `worldview_target` computes `inherited_myth_floor(prev.inheritance)` FIRST (independent of transient mind, cures the L55 blanked-mind erosion), raises `target[0]` via `.max(myth_floor)`, and since the blend moves TOWARD the (durable, prev-read) floor the successor worldview SETTLES and HOLDS — not a transient; the persistence test drives both worlds under the production n_sub=4 schedule, requires ≥3 persisted ticks + final-state, asserts collapse floor ≥ myth_floor AND strictly > control (High×High→4 vs control ≤2) — real teeth (pre-fix erosion → persisted_ticks→0 → fail). Determinism/NF-3 PASS (closed-enum/saturating-int, ≤WORLDVIEW_LEVEL_MAX). Non-Lamarckian/conservation PASS (no transfer_*, leak-catcher bit-identical vs inert baseline). Goldens PASS (Belief not in full_life_set). F-M5W4-2/6 PASS (exact `expected_myth_floor` mirror, constants cross-checked vs belief + knowledge maps). F-M5W4-3/5 PASS (popcount tech-cap catcher; per-invariant movement). F-M5W4-4 dismissed (structural). No new findings, no regression.
+
+**CLEAN ROUND** (round-1 MAJOR engine gap fixed per D-042 across belief.rs + integration tests, verified by fresh re-review with empirical teeth). COMPOUND: L55 (impl) + L56 (durable-coupling pattern). **P3-INTEGRATION = done. ALL M5/P3 TASKS COMPLETE (11/11).**
