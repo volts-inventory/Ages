@@ -34,6 +34,14 @@
 
 use ages_conserve::{assert_closure, ClosureResidual, Flux, Invariant};
 use ages_numerics::SLOW_TIER_SENTINEL;
+
+/// The real equal-area 2-D cell topology (ARCHITECTURE §3.5) carried by [`StepCtx`] (D-048#4 / OQ-2).
+///
+/// Re-exported from the std-only leaf `ages-grid` so a registered engine (only
+/// `ages-engines::civilizations` today) can name the type behind `ctx.grid` WITHOUT taking its own
+/// direct dependency on `ages-grid` — the grid arrives THROUGH `ages-engine`, the single seam that
+/// owns the `StepCtx` contract.
+pub use ages_grid::Grid;
 use ages_schedule::{MacroStepPlan, RateTier, Schedule, SubStepPlan};
 use ages_world::{Event, StepError, WorldState};
 
@@ -58,8 +66,19 @@ use ages_world::{Event, StepError, WorldState};
 ///
 /// Determinism (AC-P0-01) and perturbation independence (AC-P0-04) are preserved: each draw is still
 /// a pure function of a distinct address (the coordinate RNG is stateless).
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct StepCtx {
+///
+/// # Real-grid topology (OQ-2, D-048#4)
+///
+/// `StepCtx<'g>` also carries a borrowed [`Grid`] (`grid`) — the real equal-area 2-D cell topology
+/// (ARCHITECTURE §3.5) the host builds ONCE per run from `header.grid` and lends to every firing. The
+/// influence flux (F-M5-3, `ages-engines::civilizations`) advances over `grid.neighbors(c)` (the
+/// canonical neighbor adjacency) instead of the 1-D cell-index chain. The borrow keeps `StepCtx`
+/// `Copy` (a shared `&Grid` is `Copy`) and adds no per-firing allocation. Every OTHER engine's
+/// `advance`/`propose_fluxes` ignores `grid`; the method SIGNATURES are unchanged (the grid rides
+/// inside the existing `&StepCtx`). `PartialEq` is NOT derived: [`Grid`] is not `PartialEq` and the
+/// equality was never used (engines compare the scalar coordinate fields they need directly).
+#[derive(Clone, Copy, Debug)]
+pub struct StepCtx<'g> {
     /// The run seed (the single addressing primitive — from the [`ages_world::Header`], host-held).
     pub seed: u64,
     /// The RNG draw-schema version (from the [`ages_world::Header`], host-held).
@@ -71,6 +90,10 @@ pub struct StepCtx {
     pub sub_step_coord: u32,
     /// The current (sub-)step size (`Schedule::dt_macro`); `r̄ · dt` is the integrated amount.
     pub dt: f64,
+    /// The real equal-area 2-D cell [`Grid`] (D-048#4 / OQ-2): the canonical neighbor adjacency the
+    /// influence flux advances over. Built ONCE per run by the host from `header.grid` and lent by
+    /// shared borrow to every firing (so `StepCtx` stays `Copy`). Only `civilizations` reads it.
+    pub grid: &'g Grid,
 }
 
 /// The run-level coordinate the host needs to build a [`StepCtx`] for each firing: the seed +
@@ -101,19 +124,21 @@ impl RunCtx {
     }
 
     /// Build the [`StepCtx`] for one tier firing: this run coordinate, the firing's `sub_step_coord`,
-    /// and the (sub-)step size `dt`.
+    /// the (sub-)step size `dt`, and the host's borrowed real-grid topology `grid` (D-048#4 / OQ-2).
     ///
     /// Public so the flux-channel host (D-021) can build the per-firing `StepCtx` to pass to
     /// [`EngineSet::proposed_fluxes`] when sizing `dt` for admissibility (e.g. the macro-start firing
-    /// uses `sub_step_coord = SLOW_TIER_SENTINEL` and the candidate macro `dt`).
+    /// uses `sub_step_coord = SLOW_TIER_SENTINEL` and the candidate macro `dt`). The host lends the
+    /// SAME `&grid` it built once from `header.grid`; the borrow keeps the returned `StepCtx` `Copy`.
     #[must_use]
-    pub fn step_ctx(self, sub_step_coord: u32, dt: f64) -> StepCtx {
+    pub fn step_ctx(self, grid: &Grid, sub_step_coord: u32, dt: f64) -> StepCtx<'_> {
         StepCtx {
             seed: self.seed,
             draw_schema_version: self.draw_schema_version,
             macro_tick: self.macro_tick,
             sub_step_coord,
             dt,
+            grid,
         }
     }
 }
@@ -170,7 +195,7 @@ pub trait Engine {
     /// propagates it up unchanged.
     fn advance(
         &self,
-        ctx: &StepCtx,
+        ctx: &StepCtx<'_>,
         prev: &WorldState,
         next: &mut WorldState,
         arms: &mut Reservoirs,
@@ -200,7 +225,7 @@ pub trait Engine {
     /// nondeterministic iteration) so the collected flux set — and thus the planned `dt` — is
     /// byte-identical run-to-run (AC-P1-05).
     #[must_use]
-    fn propose_fluxes(&self, prev: &WorldState, ctx: &StepCtx) -> Vec<Flux> {
+    fn propose_fluxes(&self, prev: &WorldState, ctx: &StepCtx<'_>) -> Vec<Flux> {
         let _ = (prev, ctx);
         Vec::new()
     }
@@ -217,7 +242,7 @@ struct EngineSlot {
     #[allow(clippy::type_complexity)]
     advance: Box<
         dyn Fn(
-            &StepCtx,
+            &StepCtx<'_>,
             &WorldState,
             &mut WorldState,
             &mut Reservoirs,
@@ -230,7 +255,7 @@ struct EngineSlot {
     /// and feeds them to the step policy so the scheduler sizes `dt` for admissibility BEFORE the
     /// `advance` commit. The default-empty trait method means non-overriding engines contribute none.
     #[allow(clippy::type_complexity)]
-    propose_fluxes: Box<dyn Fn(&WorldState, &StepCtx) -> Vec<Flux>>,
+    propose_fluxes: Box<dyn Fn(&WorldState, &StepCtx<'_>) -> Vec<Flux>>,
 }
 
 impl EngineSlot {
@@ -344,7 +369,7 @@ impl EngineSet {
     /// admissibility probe is order-independent anyway (it takes the worst ceiling / first negative
     /// projection), but the fixed order makes the channel deterministic regardless.
     #[must_use]
-    pub fn proposed_fluxes(&self, prev: &WorldState, ctx: &StepCtx) -> Vec<Flux> {
+    pub fn proposed_fluxes(&self, prev: &WorldState, ctx: &StepCtx<'_>) -> Vec<Flux> {
         let mut fluxes = Vec::new();
         for slot in &self.engines {
             fluxes.extend((slot.propose_fluxes)(prev, ctx));
@@ -366,7 +391,7 @@ impl EngineSet {
     /// `sub_step_coord = SLOW_TIER_SENTINEL`; a fine sub-step carries its own sim-time fraction).
     fn fire_tier(
         &self,
-        ctx: &StepCtx,
+        ctx: &StepCtx<'_>,
         tier: RateClass,
         prev: &WorldState,
         next: &mut WorldState,
@@ -436,6 +461,36 @@ pub fn step_with(
     engines: &EngineSet,
     run: RunCtx,
 ) -> Result<(WorldState, Vec<Event>), StepError> {
+    // Build the real-grid topology from the committed world's cell count and lend it to the firing
+    // chain (D-048#4 / OQ-2). The neighbor topology is a pure function of `n_cells` ALONE (radius
+    // never changes adjacency — `ages_grid` `neighbor_order_is_stable_per_cell`), so a fixture grid
+    // built here with the default unit radius yields the IDENTICAL neighbor sequences a host would get
+    // from `header.grid`. This keeps `step_with`'s frozen 4-arg signature — the ~150 in-crate /
+    // feasibility call sites are UNCHANGED — while the influence flux still advances over the real
+    // 2-D adjacency. A host that already holds a precise `Grid` (the CLI) calls `step_with_grid`.
+    let grid = Grid::new(prev.n_cells, 1.0);
+    step_with_grid(prev, schedule, engines, run, &grid)
+}
+
+/// The pure deterministic step kernel driving a registered [`EngineSet`] over an EXPLICIT real-grid
+/// topology (D-048#4 / OQ-2). The host (the CLI) builds the [`Grid`] ONCE per run from `header.grid`
+/// and lends `&grid` so the influence flux advances over the real 2-D neighbor adjacency (F-M5-3).
+///
+/// [`step_with`] is the convenience entry that builds the grid from `prev.n_cells` (the neighbor
+/// topology is radius-independent, so the two agree); this is the entry a host with a precise grid
+/// uses to avoid rebuilding it per macro-step.
+///
+/// # Errors
+///
+/// Returns the [`StepError`] an engine returned, or [`StepError::ConservationResidual`] if the
+/// committed transition's nutrient closure exceeded tolerance (NEVER clamped).
+pub fn step_with_grid(
+    prev: &WorldState,
+    schedule: &Schedule,
+    engines: &EngineSet,
+    run: RunCtx,
+    grid: &Grid,
+) -> Result<(WorldState, Vec<Event>), StepError> {
     let plan = MacroStepPlan::new(schedule.n_sub);
     let mut evs: Vec<Event> = Vec::new();
 
@@ -453,7 +508,7 @@ pub fn step_with(
     // by `SLOW_TIER_SENTINEL`, distinct from every fine sub-step fraction).
     {
         let mut next = committed.clone();
-        let ctx = run.step_ctx(SLOW_TIER_SENTINEL, schedule.dt_macro);
+        let ctx = run.step_ctx(grid, SLOW_TIER_SENTINEL, schedule.dt_macro);
         engines.fire_tier(
             &ctx,
             RateTier::Slow,
@@ -469,7 +524,7 @@ pub fn step_with(
     // intermediate state and writing a fresh one (read-old / write-new recurses into the sub-steps).
     // Each sub-step's `StepCtx` carries ITS sim-time fraction coordinate (`sub.sub_step_coord`).
     for sub in &plan.sub_steps {
-        drive_sub_step(sub, &mut committed, schedule, engines, run, &mut evs)?;
+        drive_sub_step(sub, &mut committed, schedule, engines, run, grid, &mut evs)?;
     }
 
     // The committed `next` is now the macro-step transition (the final sub-step). Run the read-only
@@ -506,10 +561,12 @@ fn drive_sub_step(
     schedule: &Schedule,
     engines: &EngineSet,
     run: RunCtx,
+    grid: &Grid,
     evs: &mut Vec<Event>,
 ) -> Result<(), StepError> {
-    // Every tier firing in this fine sub-step is addressed by the sub-step's sim-time fraction.
-    let ctx = run.step_ctx(sub.sub_step_coord, schedule.dt_macro);
+    // Every tier firing in this fine sub-step is addressed by the sub-step's sim-time fraction; the
+    // host's real-grid topology rides into every `StepCtx` (D-048#4).
+    let ctx = run.step_ctx(grid, sub.sub_step_coord, schedule.dt_macro);
     for phase in &sub.phases {
         let mut next = committed.clone();
         engines.fire_tier(&ctx, phase.tier, committed, &mut next, schedule, evs)?;
@@ -565,7 +622,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
-            _ctx: &StepCtx,
+            _ctx: &StepCtx<'_>,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -584,7 +641,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
-            _ctx: &StepCtx,
+            _ctx: &StepCtx<'_>,
             _prev: &WorldState,
             _next: &mut WorldState,
             arms: &mut Reservoirs,
@@ -613,7 +670,7 @@ mod tests {
                 const RATE: RateClass = $rate;
                 fn advance(
                     &self,
-                    _ctx: &StepCtx,
+                    _ctx: &StepCtx<'_>,
                     _prev: &WorldState,
                     _next: &mut WorldState,
                     _arms: &mut Reservoirs,
@@ -637,7 +694,7 @@ mod tests {
         const RATE: RateClass = RateClass::Intermediate;
         fn advance(
             &self,
-            _ctx: &StepCtx,
+            _ctx: &StepCtx<'_>,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -808,7 +865,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
-            _ctx: &StepCtx,
+            _ctx: &StepCtx<'_>,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -824,7 +881,7 @@ mod tests {
         const RATE: RateClass = RateClass::Slow;
         fn advance(
             &self,
-            _ctx: &StepCtx,
+            _ctx: &StepCtx<'_>,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -840,7 +897,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
-            _ctx: &StepCtx,
+            _ctx: &StepCtx<'_>,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,
@@ -856,7 +913,7 @@ mod tests {
         const RATE: RateClass = RateClass::Fast;
         fn advance(
             &self,
-            _ctx: &StepCtx,
+            _ctx: &StepCtx<'_>,
             _prev: &WorldState,
             _next: &mut WorldState,
             _arms: &mut Reservoirs,

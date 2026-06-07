@@ -15,3 +15,8 @@ ages-numerics = { path = "../numerics" }
 ages-conserve = { path = "../conserve" }
 ages-world = { path = "../world" }
 ages-schedule = { path = "../schedule" }
+# D-048#4 (OQ-2): the real-grid neighbor topology the host lends into `StepCtx<'g>` so the influence
+# flux advances over the 2-D grid (F-M5-3). `ages-grid` is a std-only leaf (deps DOWN only on
+# constants), so this edge adds no DAG cycle. Only `ages-engines::civilizations` reads the grid; the
+# `Engine::advance`/`propose_fluxes` method signatures are UNCHANGED (the grid rides inside `&StepCtx`).
+ages-grid = { path = "../grid" }
