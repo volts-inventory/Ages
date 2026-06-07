@@ -5,6 +5,11 @@
 //! stream is **sparse** — never a dense per-step dump (NF-4). FROZEN (ARCHITECTURE §3.8): the
 //! enumerated variants. PROVISIONAL: the payload LAYOUT of each variant, which is versioned by the
 //! header's `feed_schema_version` (a layout change bumps that axis and gates re-render only — NF-6).
+//!
+//! The RenderState-payload docs are jargon-heavy (`SoA`, `n_cells`, `RenderState`, the per-engine
+//! field names) — a module-scoped `doc_markdown` allow is cleaner than backticking every prose token
+//! (LEARNINGS §D), keeping the FROZEN doc comments readable.
+#![allow(clippy::doc_markdown)]
 
 /// The committed epoch class carried by a [`Keyframe`].
 ///
@@ -46,12 +51,562 @@ pub struct Keyframe {
     pub render_state: RenderState,
 }
 
-/// PROVISIONAL committed render-state payload. Empty in P0; grows per engine (feed-versioned).
-#[derive(Clone, PartialEq, Debug, Default)]
+/// PROVISIONAL committed render-state payload (M6/P4, P4-FEED-SCHEMA — DECISIONS D-054/D-056).
+///
+/// A **read-only PROJECTION** of committed [`crate::WorldState`] for the tellings: every field below
+/// MIRRORS an existing committed `WorldState` field/accessor (the source is cited in each doc comment)
+/// — the feed AUTHORS NO new kernel facts (REQUIREMENTS L2651). It is a SNAPSHOT VALUE: it holds
+/// `f64`/scalar COPIES of committed quantities, NEVER a [`ages_conserve::Stock`] / `&mut`-to-stock /
+/// any route that could move conserved quantity off-book (the §C encapsulation rule — RenderState is a
+/// read-only projection, never a second writer of committed state).
+///
+/// # Bounded growth (NF-3)
+///
+/// Every array is bounded at the type level: the per-cell SoA vectors have `len == n_cells`, the
+/// per-civ vector is bounded by `CIV_CEILING`, each cell's biosphere is the fixed-`K` lineage-slot
+/// array, and the figures cast is the `FixedCap<_, FIGURE_CAP>` clone (the ONE per-entity surface —
+/// everything else is group-level/cell aggregate, NF-3). No field is an unbounded counter.
+///
+/// # Determinism / emit-policy
+///
+/// Derives `Clone, PartialEq, Debug, Default`: the emit policy `.clone()`s it into a [`Keyframe`], the
+/// determinism gate compares two committed payloads with `==`, and the genesis/empty keyframe is built
+/// via [`RenderState::default`] (an all-empty payload — `n_cells == n_civ == 0`).
+///
+/// FROZEN: that it is a read-only projection of committed state carrying every aggregate field a
+/// telling reads (REQUIREMENTS L2655-2719). PROVISIONAL: the concrete field LAYOUT, versioned by the
+/// header's `feed_schema_version` (P4-FEED-SCHEMA bumps it 1 → 2). The variant set of [`Event`] /
+/// [`Beat`] / [`Keyframe`] is UNCHANGED (D-039) — only this payload LAYOUT grows.
+///
+/// `Default` is implemented MANUALLY (not derived): the `figures` field is a `FixedCap` whose only
+/// constructor is [`crate::FixedCap::filled`], so the empty cast is built explicitly. Every other
+/// field is its own (derived/manual) `Default` — an all-empty payload (`n_cells == n_civ == 0`).
+#[derive(Clone, PartialEq, Debug)]
 pub struct RenderState {
-    /// Placeholder for the committed per-cell/per-civ projections the renderer consumes. The layout
-    /// is versioned by `feed_schema_version`; P0 carries none.
-    pub reserved: (),
+    /// The once-per-keyframe **global / aggregate** facts (activity, catastrophe, the committed modes,
+    /// civ/cell counts, the aggregate atmospheric composition incl. biogenic free-oxygen, and the
+    /// planet-card placeholders). MIRRORS the committed `WorldState` scalar fields + arm accessors.
+    pub global: GlobalRender,
+    /// The **per-cell aggregate map fields** a spatial view needs — SoA, each `Vec` `len == n_cells`,
+    /// a typed mirror of the committed `WorldState` per-cell SoA fields + the per-cell lineage census.
+    pub map: PerCellMapRender,
+    /// The **per-cell biosphere composition** — one fixed-`K` lineage-slot projection per cell (a
+    /// `Vec` `len == n_cells` of `[LineageRender; K]`), mirroring `WorldState::biosphere` +
+    /// `WorldState::lineage_population()`. Group-level aggregate only (never per-organism).
+    pub biosphere: Vec<CellBiosphereRender>,
+    /// The **per-civilization group-level scalars** a sidebar reads — `Vec` bounded by `CIV_CEILING`,
+    /// one [`CivRender`] per stable civ index, mirroring `WorldState::civ_state` / `collapse` /
+    /// `belief` / `dogmatism_accumulator`.
+    pub civs: Vec<CivRender>,
+    /// The **standing-relations** directional stance matrix between civ pairs (a `Vec` `len ==
+    /// n_civ * n_civ`, indexed `a * n_civ + b`), mirroring `WorldState::standing_relations`.
+    pub standing_relations: Vec<u8>,
+    /// A **bounded knowledge-graph render summary** per `(cell, civ)` (a `Vec` `len ==
+    /// n_cells * n_civ`, indexed `cell * n_civ + civ`), an aggregate projection of
+    /// `WorldState::knowledge` + the inheritance descriptors. Group-level aggregate, bounded.
+    pub knowledge: Vec<KnowledgeSummaryRender>,
+    /// The **bounded notable-figures cast** — a CLONE of `WorldState::figures` (the ONE per-entity
+    /// surface, NF-3; capped at `FIGURE_CAP` by the `FixedCap` bound).
+    pub figures: crate::FixedCap<crate::FigureSlot, { crate::FIGURE_CAP }>,
+}
+
+impl Default for RenderState {
+    /// The all-empty genesis render-state (`n_cells == n_civ == 0`): every per-cell/per-civ `Vec` is
+    /// empty and the figures cast is an empty `FixedCap`. This is the payload the genesis keyframe
+    /// carries (every consumer constructs `RenderState::default()` for the empty/P0 case).
+    fn default() -> Self {
+        Self {
+            global: GlobalRender::default(),
+            map: PerCellMapRender::default(),
+            biosphere: Vec::new(),
+            civs: Vec::new(),
+            standing_relations: Vec::new(),
+            knowledge: Vec::new(),
+            figures: crate::FixedCap::filled(crate::FigureSlot::Empty),
+        }
+    }
+}
+
+/// The once-per-keyframe **global / aggregate** render facts (M6/P4 — D-054/D-056). Each field MIRRORS
+/// a committed `WorldState` scalar field or a derived aggregate over the committed arm accessors. A
+/// read-only projection (scalar copies only — no `Stock`).
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct GlobalRender {
+    /// Committed dynamical-activity scalar in `[0, 1]`. MIRRORS `WorldState::activity`.
+    pub activity: f64,
+    /// Committed open-catastrophe flag. MIRRORS `WorldState::catastrophe_open`.
+    pub catastrophe_open: bool,
+    /// Committed tectonic mode. MIRRORS `WorldState::tectonic_mode`.
+    pub tectonic_mode: crate::TectonicMode,
+    /// Committed climate mode. MIRRORS `WorldState::climate_mode`.
+    pub climate_mode: crate::ClimateMode,
+    /// Committed planetary dynamo state (the magnetosphere planet-card scalar). MIRRORS
+    /// `WorldState::dynamo_state`.
+    pub dynamo_state: crate::DynamoState,
+    /// Committed civilization count. MIRRORS `WorldState::n_civ` (clamped into `u32`).
+    pub n_civ: u32,
+    /// Committed cell count (the run constant the map is sized to). MIRRORS `WorldState::n_cells`
+    /// (clamped into `u32`).
+    pub n_cells: u32,
+    /// The aggregate atmospheric composition incl. the biogenic free-oxygen level — DERIVED from the
+    /// committed `Volatile` / `Redox` / `Carbon` arm accessors + `pressure` (see [`AtmosphereRender`]).
+    pub atmosphere: AtmosphereRender,
+    /// The planet-card framing scalars NOT yet a kernel field (moon count / obliquity / day length) —
+    /// a stable NOT-MODELED placeholder (DECISIONS D-056; the renderer never invents a kernel fact —
+    /// REQUIREMENTS L2651). The deferred follow-up to model them is `PLANET-CARD-SCALARS` (M7-adjacent).
+    pub planet_card: PlanetCardPlaceholders,
+}
+
+/// The aggregate **atmospheric composition** the planet-card / oxygenation telling reports (M6/P4 —
+/// D-056). DERIVED from the committed conserved-arm accessors (`WorldState::volatile_arms()` /
+/// `redox_arms()` / `carbon_arms()`) + the per-cell `pressure` aggregate. Scalar COPIES only — a
+/// read-only projection, NEVER a `Stock` (the conserved quantity stays in `WorldState`, §C).
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct AtmosphereRender {
+    /// Aggregate atmospheric volatile level — a COPY of the committed
+    /// `WorldState::volatile_arms()[VOLATILE_ARM_ATMOSPHERE]` balance.
+    pub atmospheric_volatile: f64,
+    /// The **biogenic free-oxygen** level — a COPY of the committed
+    /// `WorldState::redox_arms()[REDOX_ARM_ATM_O2]` balance (the biogenic O2 the Redox arm tracks).
+    pub free_oxygen: f64,
+    /// Aggregate atmospheric CO2 level — a COPY of the committed
+    /// `WorldState::carbon_arms()[CARBON_ARM_ATM_CO2]` balance.
+    pub atmospheric_co2: f64,
+    /// Mean committed surface pressure — the per-cell-mean of `WorldState::pressure` (the planet-card
+    /// framing scalar D-056 says to render from MODELED state).
+    pub mean_pressure: f64,
+}
+
+/// The planet-card framing scalars that are NOT yet kernel fields (DECISIONS D-056). The renderer may
+/// not invent a kernel fact (REQUIREMENTS L2651), so each is a stable NOT-MODELED placeholder; a
+/// telling prints "not modeled". The deferred follow-up `PLANET-CARD-SCALARS` would model them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct PlanetCardPlaceholders {
+    /// Moon count — NOT yet a kernel field. `true` ⇒ the value below is meaningful; genesis `false`
+    /// ⇒ render the "not modeled" placeholder (D-056).
+    pub modeled: bool,
+}
+
+/// The **per-cell aggregate map fields** (SoA, M6/P4). Every `Vec` is `len == n_cells` (the type-level
+/// bound is the cell count, NF-3). Each field is a typed COPY-mirror of a committed `WorldState`
+/// per-cell SoA field, or a per-cell aggregate over the committed lineage/influence arenas (cited per
+/// field). NO `Stock` — read-only `f64`/scalar copies.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct PerCellMapRender {
+    /// Per-cell surface temperature. MIRRORS `WorldState::surface_temp`.
+    pub surface_temp: Vec<f64>,
+    /// Per-cell albedo. MIRRORS `WorldState::albedo`.
+    pub albedo: Vec<f64>,
+    /// Per-cell atmospheric pressure. MIRRORS `WorldState::pressure`.
+    pub pressure: Vec<f64>,
+    /// Per-cell sea level (the solvent-budget land/ocean partition driver). MIRRORS
+    /// `WorldState::sea_level`.
+    pub sea_level: Vec<f64>,
+    /// Per-cell continental area (the land-vs-ocean partition + coastline). MIRRORS
+    /// `WorldState::continental_area`.
+    pub continental_area: Vec<f64>,
+    /// Per-cell two-component radiation dose. MIRRORS `WorldState::radiation_dose`.
+    pub radiation_dose: Vec<f64>,
+    /// Per-cell surface mineral / resource-reservoir stocks (the per-cell stocks a tool-using people
+    /// draws down — read as the same per-cell stocks the engines own). MIRRORS
+    /// `WorldState::mineral_stocks`.
+    pub mineral_stocks: Vec<f64>,
+    /// Per-cell available nutrient / resource-reservoir balance — a COPY of the committed per-cell
+    /// `WorldState::nutrient()` reservoir balance (read-only `f64`, never the `Stock` itself, §C).
+    pub nutrient: Vec<f64>,
+    /// Per-cell gross-primary-productivity driver (producer biomass driver). MIRRORS `WorldState::gpp`.
+    pub gpp: Vec<f64>,
+    /// Per-cell standing **population** — the per-cell SUM over the committed
+    /// `WorldState::lineage_population()` cell arena (read-only `f64` copies of the conserved stock
+    /// balances; never a `Stock`).
+    pub population: Vec<f64>,
+    /// Per-cell **carrying-capacity** proxy — a COPY of the committed `WorldState::gpp` (the producer
+    /// productivity that sets the cohort's carrying capacity — REQUIREMENTS L2666 "population against
+    /// carrying capacity"). The SAME committed driver, surfaced as the capacity axis.
+    pub carrying_capacity: Vec<f64>,
+    /// Per-cell **civilization influence** peak — the MAX over civs of the committed
+    /// `WorldState::influence` field at the cell (the per-cell civ influence/territory level). A `u8`
+    /// COPY of the committed bounded intensity.
+    pub influence_peak: Vec<u8>,
+    /// Per-cell **mortality** field (the single committed death magnitude). MIRRORS
+    /// `WorldState::mortality`.
+    pub mortality: Vec<f64>,
+}
+
+/// The **per-cell biosphere composition** projection (M6/P4). One fixed-`K` lineage-slot array per
+/// cell (the type-level bound is `K`, NF-3) + the cell's focal lineage slot index. MIRRORS
+/// `WorldState::biosphere` (the slot descriptors) + `WorldState::lineage_population()` (the population
+/// balances). Group-level aggregate only (never per-organism — NF-3).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct CellBiosphereRender {
+    /// One projection per fixed-`K` lineage slot (the array bound IS the lineage-slot cap — NF-3).
+    pub slots: [LineageRender; crate::K],
+    /// The **focal lineage** slot index for this cell — the slot with the largest committed
+    /// population (the group-level "focal lineage" a telling summarizes; `0` when the cell is empty).
+    pub focal_lineage: u32,
+}
+
+impl Default for CellBiosphereRender {
+    // The fixed-`K` lineage-slot array IS the type-level bounded-growth discipline (NF-3); its
+    // stack size is an intrinsic consequence of the frozen `K` cap (it mirrors the committed
+    // `CellArena<LineageSlot, K>` per cell), not an accidental large local.
+    #[allow(clippy::large_stack_arrays)]
+    fn default() -> Self {
+        Self {
+            slots: [LineageRender::EMPTY; crate::K],
+            focal_lineage: 0,
+        }
+    }
+}
+
+/// One lineage-slot's group-level render projection (M6/P4). A read-only aggregate of one committed
+/// `WorldState::biosphere` slot + its `WorldState::lineage_population()` balance — trophic level,
+/// biomass/population, and the aggregate trait distribution over the versioned trait basis. NEVER a
+/// `Stock`: `population` is an `f64` COPY of the committed balance.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct LineageRender {
+    /// The slot's trophic level (producer / herbivore / higher consumer). MIRRORS
+    /// `LineageSlot::trophic`.
+    pub trophic: u8,
+    /// The slot's standing **population** — a COPY of the committed
+    /// `WorldState::lineage_population()[cell][slot]` balance (read-only `f64`, never a `Stock`).
+    pub population: f64,
+    /// The slot's **biomass** proxy — the same committed population balance surfaced as the biomass
+    /// axis (REQUIREMENTS L2671 "its biomass and population"); a read-only `f64` copy.
+    pub biomass: f64,
+    /// The aggregate **trait distribution** over the versioned trait-axis basis — a COPY of the
+    /// committed `LineageSlot::traits` bins (`N_BINS`-wide; the array bound IS the basis, NF-3).
+    pub traits: [f64; crate::N_BINS],
+}
+
+impl LineageRender {
+    /// The empty lineage-slot projection (a dead / unoccupied slot — genesis default).
+    pub const EMPTY: Self = Self {
+        trophic: 0,
+        population: 0.0,
+        biomass: 0.0,
+        traits: [0.0; crate::N_BINS],
+    };
+}
+
+/// The **per-civilization group-level scalars** a sidebar reads (M6/P4). One per stable civ index
+/// (the `Vec` is bounded by `CIV_CEILING`, NF-3). MIRRORS `WorldState::civ_state` (the bands + phase),
+/// `WorldState::collapse` (the collapse scalar), `WorldState::belief` (worldview / dogmatism), and
+/// `WorldState::dogmatism_accumulator`. All qualitative bands / small copies — no `Stock`.
+///
+/// `Default` is implemented MANUALLY: `CivState` / `CollapseScalar` / `BeliefDescriptor` expose an
+/// `EMPTY` const (the genesis-default) rather than deriving `Default`, so the dormant civ-render is
+/// built from those consts.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct CivRender {
+    /// The civ's qualitative civilization-state descriptor (institutions / cohesion / complexity /
+    /// influence level / phase). MIRRORS `WorldState::civ_state[civ]`.
+    pub state: crate::CivState,
+    /// The civ's collapse-scalar descriptor (severity / survivor-fraction / final-population +
+    /// the ranked dominant-pressure vector). MIRRORS `WorldState::collapse[civ]`.
+    pub collapse: crate::CollapseScalar,
+    /// The civ's worldview / dogmatism cultural state at its home cell — MIRRORS the committed
+    /// `WorldState::belief[home_cell * n_civ + civ]` descriptor (worldview vector + dogmatism /
+    /// cultural-distance bands + religion id).
+    pub belief: crate::BeliefDescriptor,
+    /// The civ's committed dogmatism leaky-accumulator level at its home cell — a `u8` COPY of
+    /// `WorldState::dogmatism_accumulator[home_cell * n_civ + civ]`.
+    pub dogmatism_accumulator: u8,
+}
+
+impl Default for CivRender {
+    /// The dormant-civ render (genesis): the `EMPTY` consts of each descriptor + a zero dogmatism.
+    fn default() -> Self {
+        Self {
+            state: crate::CivState::EMPTY,
+            collapse: crate::CollapseScalar::EMPTY,
+            belief: crate::BeliefDescriptor::EMPTY,
+            dogmatism_accumulator: 0,
+        }
+    }
+}
+
+/// A **bounded knowledge-graph render summary** for one `(cell, civ)` (M6/P4). An AGGREGATE projection
+/// of the committed `WorldState::knowledge[cell * n_civ + civ]` arena + the per-`(cell, civ)`
+/// `WorldState::inheritance` descriptor — confirmed / overturned / proposed node counts (the
+/// science-and-knowledge lifecycle), a transmitted/mythologized count, and a coarse entrenchment
+/// summary. Group-level aggregate, bounded by the arena cap `H` — NO per-node detail, NO `Stock`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct KnowledgeSummaryRender {
+    /// Count of **confirmed** live hypothesis nodes — a bounded aggregate over
+    /// `WorldState::knowledge[idx].nodes` (`Node::Live { confirmation: Confirmed, .. }`). Bounded by
+    /// the arena cap `H` (NF-3).
+    pub confirmed: u32,
+    /// Count of **overturned** live hypothesis nodes (`confirmation: Overturned`). Bounded aggregate.
+    pub overturned: u32,
+    /// Count of **proposed** (un-confirmed) live hypothesis nodes (`confirmation: Proposed`). Bounded
+    /// aggregate.
+    pub proposed: u32,
+    /// Count of **transmitted / mythologized** relations entering the successor — a bounded aggregate
+    /// derived from the committed `WorldState::inheritance[idx]` myth tags (`mythologize` /
+    /// `corrupt` / `unease` ranks). REQUIREMENTS L2685 "transmitted, mythologized".
+    pub mythologized: u32,
+    /// A coarse **entrenchment** rank in `0..=3` — the aggregate over the confirmed nodes'
+    /// `institutional_breadth` collapse tag (REQUIREMENTS L2686 "each relation's entrenchment carried
+    /// as part of the exposed knowledge-graph state"). `0` when the arena is empty.
+    pub entrenchment: u8,
+}
+
+impl RenderState {
+    /// Build the committed render-state PROJECTION from a committed [`crate::WorldState`] (M6/P4 —
+    /// the read-only mirror, REQUIREMENTS L2651). PURE / read-only: it only READS committed
+    /// `WorldState` fields + accessors and COPIES the scalars — it moves NO conserved quantity and
+    /// holds NO `Stock`. Every field maps to its cited committed source (§G mirror discipline). The
+    /// per-cell `Vec`s are sized to `n_cells`, the per-civ `Vec` to `n_civ`, so the bounded-growth
+    /// (NF-3) invariant holds against the committed counts.
+    #[must_use]
+    pub fn from_committed(world: &crate::WorldState) -> Self {
+        let n_cells = world.n_cells;
+        let n_civ = world.n_civ;
+
+        let global = GlobalRender {
+            activity: world.activity,
+            catastrophe_open: world.catastrophe_open,
+            tectonic_mode: world.tectonic_mode,
+            climate_mode: world.climate_mode,
+            dynamo_state: world.dynamo_state,
+            n_civ: u32::try_from(n_civ).unwrap_or(u32::MAX),
+            n_cells: u32::try_from(n_cells).unwrap_or(u32::MAX),
+            atmosphere: AtmosphereRender::from_committed(world),
+            // D-056: the moon-count / obliquity / day-length planet-card scalars are NOT yet kernel
+            // fields, so emit the stable NOT-MODELED placeholder (the renderer never invents one).
+            planet_card: PlanetCardPlaceholders::default(),
+        };
+
+        // Per-cell population sum over the committed lineage-population arena (read-only `f64` copies
+        // of the conserved stock balances — never a `Stock`).
+        let population: Vec<f64> = world
+            .lineage_population()
+            .iter()
+            .map(|cell| cell.iter().map(ages_conserve::Stock::value).sum())
+            .collect();
+        // Per-cell influence peak = MAX over civs of the committed influence field at the cell.
+        let influence_peak: Vec<u8> = (0..n_cells)
+            .map(|cell| {
+                (0..n_civ)
+                    .map(|civ| {
+                        world
+                            .influence
+                            .get(cell * n_civ + civ)
+                            .copied()
+                            .unwrap_or(0)
+                    })
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+        let map = PerCellMapRender {
+            surface_temp: world.surface_temp.clone(),
+            albedo: world.albedo.clone(),
+            pressure: world.pressure.clone(),
+            sea_level: world.sea_level.clone(),
+            continental_area: world.continental_area.clone(),
+            radiation_dose: world.radiation_dose.clone(),
+            mineral_stocks: world.mineral_stocks.clone(),
+            nutrient: world
+                .nutrient()
+                .iter()
+                .map(ages_conserve::Stock::value)
+                .collect(),
+            gpp: world.gpp.clone(),
+            carrying_capacity: world.gpp.clone(),
+            population,
+            influence_peak,
+            mortality: world.mortality.clone(),
+        };
+
+        let biosphere: Vec<CellBiosphereRender> = (0..n_cells)
+            .map(|cell| project_cell_biosphere(world, cell))
+            .collect();
+
+        let civs: Vec<CivRender> = (0..n_civ)
+            .map(|civ| project_civ(world, civ, n_cells, n_civ))
+            .collect();
+
+        let knowledge: Vec<KnowledgeSummaryRender> = (0..world.knowledge.len())
+            .map(|idx| project_knowledge(world, idx))
+            .collect();
+
+        Self {
+            global,
+            map,
+            biosphere,
+            civs,
+            standing_relations: world.standing_relations.clone(),
+            knowledge,
+            figures: world.figures.clone(),
+        }
+    }
+}
+
+impl AtmosphereRender {
+    /// Derive the aggregate atmospheric composition from the committed conserved-arm accessors +
+    /// the per-cell pressure mean (read-only scalar copies — never a `Stock`).
+    fn from_committed(world: &crate::WorldState) -> Self {
+        let atmospheric_volatile = world
+            .volatile_arms()
+            .get(crate::VOLATILE_ARM_ATMOSPHERE)
+            .map_or(0.0, ages_conserve::Stock::value);
+        let free_oxygen = world
+            .redox_arms()
+            .get(crate::REDOX_ARM_ATM_O2)
+            .map_or(0.0, ages_conserve::Stock::value);
+        let atmospheric_co2 = world
+            .carbon_arms()
+            .get(crate::CARBON_ARM_ATM_CO2)
+            .map_or(0.0, ages_conserve::Stock::value);
+        let mean_pressure = if world.pressure.is_empty() {
+            0.0
+        } else {
+            let sum: f64 = world.pressure.iter().sum();
+            // The cell count is a small grid size (< 2^53); the cast is exact (the mean is a render
+            // projection, not a conserved quantity).
+            #[allow(clippy::cast_precision_loss)]
+            let n = world.pressure.len() as f64;
+            sum / n
+        };
+        Self {
+            atmospheric_volatile,
+            free_oxygen,
+            atmospheric_co2,
+            mean_pressure,
+        }
+    }
+}
+
+/// Project one cell's committed biosphere arena + lineage-population balances into a fixed-`K`
+/// [`CellBiosphereRender`] (read-only aggregate; the focal lineage is the largest-population slot).
+#[allow(clippy::large_stack_arrays)] // the fixed-K lineage-slot array IS the NF-3 bound (frozen `K`).
+fn project_cell_biosphere(world: &crate::WorldState, cell: usize) -> CellBiosphereRender {
+    let slots_arena = world.biosphere.get(cell);
+    let pop_arena = world.lineage_population().get(cell);
+    let mut slots = [LineageRender::EMPTY; crate::K];
+    let mut focal_lineage = 0u32;
+    let mut focal_pop = f64::NEG_INFINITY;
+    for (s, slot) in slots.iter_mut().enumerate() {
+        let trophic = slots_arena
+            .and_then(|a| a.get(s))
+            .map_or(0, |ls| ls.trophic);
+        let traits = slots_arena
+            .and_then(|a| a.get(s))
+            .map_or([0.0; crate::N_BINS], |ls| ls.traits.bins);
+        let population = pop_arena
+            .and_then(|a| a.get(s))
+            .map_or(0.0, ages_conserve::Stock::value);
+        *slot = LineageRender {
+            trophic,
+            population,
+            biomass: population,
+            traits,
+        };
+        if population > focal_pop {
+            focal_pop = population;
+            focal_lineage = u32::try_from(s).unwrap_or(0);
+        }
+    }
+    CellBiosphereRender {
+        slots,
+        focal_lineage,
+    }
+}
+
+/// Project one civ's committed per-civ + home-cell descriptors into a [`CivRender`] (read-only). The
+/// belief / dogmatism are read at the civ's stable HOME cell (`civ % n_cells`, the Civ engine's home
+/// convention — L61) in the per-`(cell, civ)` arenas.
+fn project_civ(world: &crate::WorldState, civ: usize, n_cells: usize, n_civ: usize) -> CivRender {
+    let state = world
+        .civ_state
+        .get(civ)
+        .copied()
+        .unwrap_or(crate::CivState::EMPTY);
+    let collapse = world
+        .collapse
+        .get(civ)
+        .copied()
+        .unwrap_or(crate::CollapseScalar::EMPTY);
+    let (belief, dogmatism_accumulator) = if n_cells == 0 {
+        (crate::BeliefDescriptor::EMPTY, 0)
+    } else {
+        let idx = (civ % n_cells) * n_civ + civ;
+        (
+            world
+                .belief
+                .get(idx)
+                .copied()
+                .unwrap_or(crate::BeliefDescriptor::EMPTY),
+            world.dogmatism_accumulator.get(idx).copied().unwrap_or(0),
+        )
+    };
+    CivRender {
+        state,
+        collapse,
+        belief,
+        dogmatism_accumulator,
+    }
+}
+
+/// Project one `(cell, civ)` knowledge arena + inheritance descriptor into a bounded
+/// [`KnowledgeSummaryRender`] (read-only aggregate counts; bounded by the arena cap `H`).
+fn project_knowledge(world: &crate::WorldState, idx: usize) -> KnowledgeSummaryRender {
+    use crate::{CollapseTag, ConfirmationState, Node};
+    let mut confirmed = 0u32;
+    let mut overturned = 0u32;
+    let mut proposed = 0u32;
+    let mut entrench_rank = 0u8;
+    if let Some(arena) = world.knowledge.get(idx) {
+        for node in &arena.nodes {
+            if let Node::Live {
+                confirmation,
+                institutional_breadth,
+                ..
+            } = node
+            {
+                match confirmation {
+                    ConfirmationState::Confirmed => confirmed += 1,
+                    ConfirmationState::Overturned => overturned += 1,
+                    ConfirmationState::Proposed => proposed += 1,
+                }
+                if *confirmation == ConfirmationState::Confirmed {
+                    let rank = match institutional_breadth {
+                        CollapseTag::Unknown => 0,
+                        CollapseTag::Low => 1,
+                        CollapseTag::Medium => 2,
+                        CollapseTag::High => 3,
+                    };
+                    entrench_rank = entrench_rank.max(rank);
+                }
+            }
+        }
+    }
+    // Transmitted / mythologized count from the committed inheritance descriptor's myth tags.
+    let mythologized = world.inheritance.get(idx).map_or(0, |inh| {
+        u32::from(myth_rank(inh.mythologize))
+            + u32::from(myth_rank(inh.corrupt))
+            + u32::from(myth_rank(inh.unease))
+    });
+    KnowledgeSummaryRender {
+        confirmed,
+        overturned,
+        proposed,
+        mythologized,
+        entrenchment: entrench_rank,
+    }
+}
+
+/// The rank (`0..=3`) of a committed [`crate::MythTag`] — the bounded aggregate weight a myth tag
+/// contributes to the transmitted/mythologized count.
+fn myth_rank(tag: crate::MythTag) -> u8 {
+    match tag {
+        crate::MythTag::None => 0,
+        crate::MythTag::Low => 1,
+        crate::MythTag::Medium => 2,
+        crate::MythTag::High => 3,
+    }
 }
 
 /// A typed beat event carrying the **core-emitted archetype label** field (SPEC §3.4, AC-P4-04).
@@ -100,6 +655,13 @@ pub enum AbortCause {
 /// Sparse (NF-4): the kernel emits these in emit order; the edge serializes them as NDJSON with the
 /// header leading. FROZEN variant set (ARCHITECTURE §3.8); PROVISIONAL payload layouts (versioned by
 /// `feed_schema_version`).
+///
+/// `large_enum_variant`: the `Keyframe` variant is INTENTIONALLY large — it carries the complete
+/// `RenderState` render-snapshot (REQUIREMENTS L2706 "complete enough"), grown at P4-FEED-SCHEMA. The
+/// variant set is FROZEN (D-039), so boxing the keyframe would change the frozen payload type that
+/// consumers pattern-match; the size asymmetry is by design (keyframes are sparse — NF-4 — so the
+/// per-event footprint is dominated by the rare keyframe regardless).
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, PartialEq, Debug)]
 pub enum Event {
     /// Committed render-state incl. committed epoch class; EXCLUDES scheduler/pending-integration
@@ -118,4 +680,151 @@ pub enum Event {
     RunEnd,
     /// An aborted run; the edge renders this from a returned [`crate::StepError`] (NF-7).
     RunAborted(AbortCause),
+}
+
+#[cfg(test)]
+#[allow(clippy::float_cmp)]
+mod tests {
+    use super::*;
+    use crate::{
+        CivPhase, ClimateMode, DynamoState, FigureSlot, TectonicMode, WorldState, CIV_CEILING,
+        FIGURE_CAP, K, N_BINS,
+    };
+
+    #[test]
+    fn default_render_state_is_an_empty_payload() {
+        // The genesis/empty payload (every consumer builds `RenderState::default()`): all per-cell /
+        // per-civ vectors empty, the figures cast an empty FixedCap of FIGURE_CAP.
+        let rs = RenderState::default();
+        assert!(rs.map.surface_temp.is_empty());
+        assert!(rs.biosphere.is_empty());
+        assert!(rs.civs.is_empty());
+        assert!(rs.standing_relations.is_empty());
+        assert!(rs.knowledge.is_empty());
+        assert_eq!(rs.figures.capacity(), FIGURE_CAP);
+        assert_eq!(rs.global, GlobalRender::default());
+    }
+
+    #[test]
+    fn render_state_is_clone_partialeq_debug() {
+        // The emit policy `.clone()`s RenderState into a Keyframe; the determinism gate compares with
+        // `==`; Debug is needed for assertion messages. (A compile-level check + a value round-trip.)
+        let w = WorldState::with_dims(4, 2);
+        let rs = RenderState::from_committed(&w);
+        let cloned = rs.clone();
+        assert_eq!(rs, cloned); // PartialEq
+        let _ = format!("{rs:?}"); // Debug
+    }
+
+    #[test]
+    fn from_committed_mirrors_global_aggregate_fields() {
+        // Field-presence (global): every global aggregate MIRRORS its committed WorldState source.
+        let mut w = WorldState::with_dims(3, 2);
+        w.activity = 0.7;
+        w.catastrophe_open = true;
+        w.tectonic_mode = TectonicMode::Mobile;
+        w.climate_mode = ClimateMode::Snowball;
+        w.dynamo_state = DynamoState::On;
+
+        let rs = RenderState::from_committed(&w);
+        assert_eq!(rs.global.activity, 0.7);
+        assert!(rs.global.catastrophe_open);
+        assert_eq!(rs.global.tectonic_mode, TectonicMode::Mobile);
+        assert_eq!(rs.global.climate_mode, ClimateMode::Snowball);
+        assert_eq!(rs.global.dynamo_state, DynamoState::On);
+        assert_eq!(rs.global.n_cells, 3);
+        assert_eq!(rs.global.n_civ, 2);
+        // D-056: the planet-card scalars are NOT modeled (a stable placeholder, never invented).
+        assert!(!rs.global.planet_card.modeled);
+    }
+
+    #[test]
+    fn from_committed_mirrors_per_cell_map_fields() {
+        // Field-presence (per-cell map): each per-cell SoA mirror copies its committed source AND is
+        // sized to n_cells (the NF-3 type-level bound, realized against the committed count).
+        let mut w = WorldState::with_dims(3, 0);
+        w.surface_temp = vec![280.0, 290.0, 300.0];
+        w.albedo = vec![0.1, 0.2, 0.3];
+        w.continental_area = vec![0.4, 0.5, 0.6];
+        w.gpp = vec![0.7, 0.8, 0.9];
+        w.mortality = vec![1.0, 1.1, 1.2];
+
+        let rs = RenderState::from_committed(&w);
+        assert_eq!(rs.map.surface_temp, vec![280.0, 290.0, 300.0]);
+        assert_eq!(rs.map.albedo, vec![0.1, 0.2, 0.3]);
+        assert_eq!(rs.map.continental_area, vec![0.4, 0.5, 0.6]);
+        assert_eq!(rs.map.gpp, vec![0.7, 0.8, 0.9]);
+        // carrying_capacity surfaces the SAME committed gpp driver (REQUIREMENTS L2666).
+        assert_eq!(rs.map.carrying_capacity, rs.map.gpp);
+        assert_eq!(rs.map.mortality, vec![1.0, 1.1, 1.2]);
+        // population/nutrient are read-only f64 copies of the committed reservoir balances (genesis 0).
+        assert_eq!(rs.map.population, vec![0.0, 0.0, 0.0]);
+        assert_eq!(rs.map.nutrient.len(), 3);
+    }
+
+    #[test]
+    fn from_committed_mirrors_per_civ_and_relations() {
+        // Field-presence (per-civ + standing relations): one CivRender per stable civ index, the
+        // directional relations matrix n_civ*n_civ.
+        let mut w = WorldState::with_dims(2, 2);
+        w.civ_state[0].phase = CivPhase::Mature;
+        w.civ_state[1].phase = CivPhase::Collapsing;
+
+        let rs = RenderState::from_committed(&w);
+        assert_eq!(rs.civs.len(), 2);
+        assert_eq!(rs.civs[0].state.phase, CivPhase::Mature);
+        assert_eq!(rs.civs[1].state.phase, CivPhase::Collapsing);
+        assert_eq!(rs.standing_relations.len(), 2 * 2);
+        assert_eq!(rs.knowledge.len(), 2 * 2);
+    }
+
+    #[test]
+    fn nf3_every_payload_array_is_bounded() {
+        // NF-3: every payload array is fixed-K / fixed-cap / len==n_cells (or n_civ) at the type
+        // level — bounded growth, no unbounded counter.
+        let n_cells = 5usize;
+        let n_civ = 3usize;
+        let w = WorldState::with_dims(n_cells, n_civ);
+        let rs = RenderState::from_committed(&w);
+
+        // Per-cell SoA vectors are len == n_cells.
+        assert_eq!(rs.map.surface_temp.len(), n_cells);
+        assert_eq!(rs.map.albedo.len(), n_cells);
+        assert_eq!(rs.map.pressure.len(), n_cells);
+        assert_eq!(rs.map.population.len(), n_cells);
+        assert_eq!(rs.map.influence_peak.len(), n_cells);
+        assert_eq!(rs.map.mortality.len(), n_cells);
+        assert_eq!(rs.biosphere.len(), n_cells);
+        // Each cell's biosphere is the fixed-K lineage-slot array (the array bound IS K).
+        assert_eq!(rs.biosphere[0].slots.len(), K);
+        // Each lineage slot's trait distribution is the fixed N_BINS basis.
+        assert_eq!(rs.biosphere[0].slots[0].traits.len(), N_BINS);
+        // Per-civ vector bounded by CIV_CEILING (realized at n_civ here).
+        assert_eq!(rs.civs.len(), n_civ);
+        assert!(rs.civs.len() <= CIV_CEILING);
+        // The figures cast is the FixedCap of FIGURE_CAP (the ONE per-entity surface, NF-3).
+        assert_eq!(rs.figures.capacity(), FIGURE_CAP);
+    }
+
+    #[test]
+    fn from_committed_clones_the_bounded_figures_cast() {
+        // The figures cast is the ONE per-entity surface (NF-3) — a faithful clone of the committed
+        // FixedCap (capacity preserved; an Empty cast stays Empty).
+        let w = WorldState::with_dims(2, 1);
+        let rs = RenderState::from_committed(&w);
+        assert_eq!(rs.figures.capacity(), FIGURE_CAP);
+        assert_eq!(rs.figures.get(0), Some(&FigureSlot::Empty));
+        assert_eq!(rs.figures, w.figures);
+    }
+
+    #[test]
+    fn projection_is_deterministic() {
+        // NF-1: the projection is a pure function of committed state — two projections of the same
+        // committed world are byte-identical (the determinism `==` the emit policy relies on).
+        let w = WorldState::with_dims(4, 2);
+        assert_eq!(
+            RenderState::from_committed(&w),
+            RenderState::from_committed(&w)
+        );
+    }
 }
