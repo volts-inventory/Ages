@@ -77,7 +77,8 @@ pub struct RunArgs {
 pub enum Telling {
     /// The written-history telling (`history::render_history` + `maps::render_maps`).
     History,
-    /// The terminal live view (`live::render_live`, fed via the CLI-local `view_to_events` adapter).
+    /// The terminal live view (`live::render_live_from_record`, rendered DIRECTLY from the parsed
+    /// view — no lossy kernel round-trip; L83).
     Live,
     /// The template/grammar prose telling (`prose::render_prose` + `highlight::render_highlights`).
     Prose,
@@ -213,7 +214,8 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
 ///
 /// Mirrors [`parse_run`]'s flag loop but with one leading positional first (so a positional + an
 /// optional flag both parse). Total / no-panic (NF-7): a missing record is
-/// [`ArgError::MissingPositional`], an unknown flag [`ArgError::UnknownFlag`], `--telling` with no
+/// [`ArgError::MissingPositional`], a SECOND bare positional [`ArgError::UnexpectedPositional`]
+/// (matching `reproduce`'s behavior), an unknown flag [`ArgError::UnknownFlag`], `--telling` with no
 /// value [`ArgError::MissingValue`], and an unrecognized telling value [`ArgError::InvalidValue`].
 fn parse_render<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<Command, ArgError> {
     let record = iter
@@ -237,7 +239,12 @@ fn parse_render<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<Comma
                     }
                 };
             }
-            other => return Err(ArgError::UnknownFlag(other.to_string())),
+            // A flag-shaped token (`--…`) is an unknown flag; a bare token is an extra positional
+            // (the record was already consumed) — matching `reproduce`'s UnexpectedPositional.
+            other if other.starts_with('-') => {
+                return Err(ArgError::UnknownFlag(other.to_string()))
+            }
+            other => return Err(ArgError::UnexpectedPositional(other.to_string())),
         }
     }
     Ok(Command::Render { record, telling })
@@ -478,12 +485,21 @@ mod tests {
     }
 
     #[test]
-    fn render_extra_positional_is_unknown_flag() {
-        // `render` now parses a positional + optional flags (parse_render, not parse_one_positional),
-        // so a SECOND bare token is treated as an unknown flag (it is not `--telling`).
+    fn render_extra_positional_is_unexpected_positional() {
+        // A SECOND bare token is an extra positional (matching `reproduce`'s behavior), NOT an unknown
+        // flag — only a `--`-prefixed token is an unknown flag.
         assert_eq!(
             parse(&argv(&["render", "a", "b"])),
-            Err(ArgError::UnknownFlag("b".to_string()))
+            Err(ArgError::UnexpectedPositional("b".to_string()))
+        );
+    }
+
+    #[test]
+    fn render_unknown_dash_flag_is_unknown_flag() {
+        // A `--`-prefixed token after the record is still an unknown flag (not a positional).
+        assert_eq!(
+            parse(&argv(&["render", "a", "--bogus"])),
+            Err(ArgError::UnknownFlag("--bogus".to_string()))
         );
     }
 
