@@ -443,18 +443,92 @@ pub struct CivState {
     /// The civilization's lifecycle phase (dormant / rising / mature / collapsing / succeeded) — the
     /// collapse/succession state machine Civilizations drives (AC-P3-02 resolution reads it).
     pub phase: CivPhase,
+    /// The civilization's qualitative **surplus-reserve** band (M6/P4, CIV-RENDER-SCALARS — D-062).
+    /// A coarse closed enum (exhausted / deficit / stable / surplus), NEVER a continuous quantity
+    /// (D-006 anti-omniscience). The Civilizations engine writes it each firing from the home-cell
+    /// resource STATUS (`resource_status` / `SURPLUS_THRESHOLD`). REQUIREMENTS L2728 names it as
+    /// keyframe-CARRIED committed leaky-accumulator render-state.
+    ///
+    /// CAVEAT (PROVISIONAL D-006, flagged for the auditor): the band reads the HOME-fold cell's
+    /// (`civ % n_cells`) resource status — a per-civ PROXY, not a claimed-cell AGGREGATE — and is an
+    /// INSTANTANEOUS status read, NOT the leaky-accumulator "reserve" L2728 literally implies (no
+    /// charge/drain dynamics). Acceptable as a PROVISIONAL band; a true leaky reserve is a follow-up.
+    /// NON-conserved (a band, not a `Stock`).
+    pub surplus_reserve: SurplusReserveBand,
+    /// The civilization's qualitative **life-expectancy** band (M6/P4, CIV-RENDER-SCALARS — D-062).
+    /// A coarse closed enum (low / medium / high), NEVER a continuous quantity (D-006). The
+    /// Civilizations engine writes it each firing, aggregated from a committed per-cell PER-CAPITA death
+    /// RATE (deaths / standing population) over the civ's CLAIMED cells (`influence[cell * n_civ + civ] >
+    /// 0`): a LOW per-capita rate → a HIGH life-expectancy band, a HIGH rate → a LOW band. The RATE (not
+    /// the absolute death magnitude) decouples longevity from population SIZE. NON-conserved (a band, not
+    /// a `Stock`).
+    pub life_expectancy: LifeExpectancyBand,
+    /// The civilization's **founding tick** (M6/P4, CIV-RENDER-SCALARS — D-062). The committed
+    /// macro-tick this civ SLOT was FOUNDED at (its OWN Dormant→Rising activation). [`FOUNDING_TICK_UNFOUNDED`]
+    /// (`u32::MAX`) is the documented sentinel for "not yet founded" (a Dormant civ slot). Each slot founds
+    /// exactly ONCE: set at its own activation and carried forward verbatim (`Succeeded` is a terminal phase
+    /// never re-entered). A REQUIREMENTS-style succession (L2266 "Babylon rose where Sumer had been";
+    /// L2334-2335 "a succession is a surplus-gated RE-founding") is a NEW civilization with its OWN founding
+    /// year — realized as a DIFFERENT slot's own Dormant→Rising (which stamps its OWN tick), NOT the same
+    /// slot keeping an inherited tick. If a `Succeeded` slot ever re-rises in place, it MUST re-found (a
+    /// fresh tick). NON-conserved (a `u32` tick, bounded by type, not a `Stock`).
+    pub founding_tick: u32,
 }
 
 impl CivState {
     /// The genesis-default civ state — a dormant, un-seeded civ slot (all bands `None`, dormant
-    /// phase, no influence). The Civilizations engine seeds a rising civ once it activates a slot.
+    /// phase, no influence, neutral surplus/life-expectancy bands, the unfounded founding-tick
+    /// sentinel). The Civilizations engine seeds a rising civ once it activates a slot.
     pub const EMPTY: Self = Self {
         institutions: CivBand::None,
         cohesion: CivBand::None,
         complexity: CivBand::None,
         influence_level: 0,
         phase: CivPhase::Dormant,
+        // A dormant un-seeded civ has no resource base and no people: the neutral genesis bands
+        // (Stable surplus, Medium life-expectancy) + the unfounded founding-tick sentinel.
+        surplus_reserve: SurplusReserveBand::Stable,
+        life_expectancy: LifeExpectancyBand::Medium,
+        founding_tick: FOUNDING_TICK_UNFOUNDED,
     };
+}
+
+/// The documented sentinel founding-tick for a NOT-YET-FOUNDED (Dormant) civ slot (M6/P4,
+/// CIV-RENDER-SCALARS — D-062). A founded civ's [`CivState::founding_tick`] is a real macro-tick
+/// `< u32::MAX`; this sentinel distinguishes a Dormant civ from one founded at the (unreachable) max
+/// tick. A founding at an overflowing macro-tick is clamped to `u32::MAX - 1`, so the sentinel is
+/// never a false positive.
+pub const FOUNDING_TICK_UNFOUNDED: u32 = u32::MAX;
+
+/// A coarse qualitative **surplus-reserve band** (M6/P4, Civilizations — D-062). A small closed enum
+/// over the home-cell resource status (exhausted / deficit / stable / surplus), NEVER a continuous
+/// quantity (D-006 anti-omniscience). Ordered low→high. The genesis-neutral default is [`Self::Stable`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum SurplusReserveBand {
+    /// The home cell is at/below the exhaustion floor — no reserve (a collapse driver).
+    Exhausted,
+    /// The home cell is resource-stressed (below the deficit threshold) — a depleted reserve.
+    Deficit,
+    /// The home cell is stable (between deficit and surplus) — the neutral baseline (genesis default).
+    #[default]
+    Stable,
+    /// The home cell is at/above the surplus threshold — an abundant reserve.
+    Surplus,
+}
+
+/// A coarse qualitative **life-expectancy band** (M6/P4, Civilizations — D-062). A small closed enum
+/// (low / medium / high), NEVER a continuous quantity (D-006 anti-omniscience). Aggregated from the
+/// committed per-cell `mortality` over the civ's claimed cells: low mortality → a HIGH band. Ordered
+/// low→high. The genesis-neutral default is [`Self::Medium`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum LifeExpectancyBand {
+    /// High mortality over the claimed cells — a LOW life-expectancy band.
+    Low,
+    /// Moderate mortality — a MEDIUM life-expectancy band (the neutral baseline; genesis default).
+    #[default]
+    Medium,
+    /// Low mortality over the claimed cells — a HIGH life-expectancy band.
+    High,
 }
 
 /// A coarse qualitative **civilization band** (M5/P3, Civilizations — D-039). A small closed enum

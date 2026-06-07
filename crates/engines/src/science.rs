@@ -72,12 +72,14 @@
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
 use ages_schedule::Schedule;
 use ages_world::{
-    DynamoState, Event, PhenomenonId, SenseId, SenseModalitySet, StepError, WorldState,
+    ChannelState, DerivedChannel, DynamoState, Event, KnowledgeArena, NodeId, PhenomenonId,
+    SenseId, SenseModalitySet, StepError, WorldState,
 };
 
 use ages_constants::ConstantsTable;
 use ages_science::channel::{Channel, JointSummary};
 use ages_science::gate::{observe, RawObservation, SenseResponse};
+use ages_science::graph::dependency_depth;
 use ages_science::search::{step as science_step, ObservedChannel, SCIENCE_ENGINE_ID};
 
 /// Engine 7's REGISTER `const ID = 8` (D-033 — conceptual engine 7 → register slot 8, NOT 7; the
@@ -125,6 +127,20 @@ const BIT_TOUCH: u8 = 5;
 /// One phenomenon per modality keeps the channel basis minimal and distinct (the sense id carries the
 /// channel identity); PROVISIONAL (D-006).
 const PHENOMENON_FIELD: u16 = 0;
+
+/// The sense-id BASE for a RE-INJECTED derived / published phase channel (F-M4-1). A published derived
+/// channel sourced from arena slot `s` re-injects as content-key `(DERIVED_SENSE_BASE + s, source_node)`
+/// — DISTINCT from every raw observed channel (sense ids 0..=5, phenomenon 0) AND distinct per published
+/// slot, so the search forms a NEW co-periodic content-key node that COMPOSES atop the producer (it does
+/// not collide with the raw base). The high base keeps the derived content-keys above the raw band.
+/// PROVISIONAL versioned basis (D-006) — perturbing it is a draw-schema bump, not a silent reorder.
+const DERIVED_SENSE_BASE: u16 = 0x1000;
+
+/// The gate window a re-injected derived phase channel is degraded through — `[0.0, 8.0]`, a graded band
+/// wide enough that the structured spread (re-derived from the cell's observable physical state) lands a
+/// rich multi-band phase-lock pattern (so the co-periodic clears `base - occam` on its joint merit, the
+/// D-035 (b) scoring). The structuring VALUE is a deterministic function of committed observable state.
+const DERIVED_WINDOW: (f64, f64) = (0.0, 8.0);
 
 // --- Sense-response WINDOWS for the gate (PROVISIONAL, D-006). The `[threshold, ceiling]` window each
 //     modality degrades its observable field through — chosen so the gate's banded resolution lands a
@@ -248,17 +264,55 @@ impl Engine for ScienceEngine {
                 dynamo_on,
             );
 
+            // The deterministic STRUCTURING value for a re-injected derived (phase) channel (F-M4-1):
+            // the cell's strongest OBSERVABLE physical field this step (NEVER a conserved Stock — same
+            // observable basis the raw channels use). A re-injected derived channel folds a structured
+            // anti-diagonal spread scaled by this value into its JointSummary so the co-periodic over it
+            // has genuine phase-lock support; a flat / zero observable world produces no spread (no
+            // spurious deep node). Deterministic — a pure function of committed `prev` observable state.
+            let structuring = insolation
+                .max(temp)
+                .max(dose)
+                .max(medium)
+                .max(chemical_gradient);
+
+            // The graph depth cap (NF-3): a re-injected derived operand whose composition would exceed
+            // the cap is NOT fed (the search's own cap enforcement also holds; we never feed an
+            // over-cap depth — F-M4-1).
+            let depth_cap = constants.caps.graph_depth_cap;
+
             // --- Run ONE bounded search step per (cell, civ), mutating that civ's knowledge arena. The
             //     search reads ONLY the post-gate readouts (anti-omniscience) and stays within its caps
             //     (AC-P2-06). The rotation cursor is RE-DERIVED each step (prev_cursor = None — see the
             //     module docs; deterministic, NF-1). ---
             for civ in 0..n_civ {
                 let idx = cell.saturating_mul(n_civ).saturating_add(civ);
+
+                // F-M4-1 RE-INJECTION: in ADDITION to the raw depth-0 channels, re-emit each PUBLISHED
+                // derived (phase) channel committed in `prev`'s per-(cell,civ) arena as a DERIVED
+                // ObservedChannel (`derived_source = Some((source, depth))`). This feeds the live search
+                // a derived operand it can compose a depth>0 co-periodic ATOP — exactly what the isolated
+                // oracle proved. Read from the COMMITTED `prev` arena (NOT `next`, which the search
+                // mutates in-loop) in CANONICAL DerivedChannelId slot order, so the reinjection is a pure,
+                // deterministic function of committed state (NF-1). Bounded by `max_derived_channels`.
+                let derived_channels = match prev.knowledge.get(idx) {
+                    Some(prev_arena) => {
+                        reinject_derived_channels(prev_arena, structuring, depth_cap)
+                    }
+                    None => Vec::new(),
+                };
+
                 let Some(arena) = next.knowledge.get_mut(idx) else {
                     continue; // total (NF-7): an out-of-range index is a no-op.
                 };
+
+                // The per-(cell,civ) channel set: the raw depth-0 channels PLUS the re-injected derived
+                // operands. A clone of the raw set keeps the per-cell base channels intact across civs.
+                let mut civ_channels = channels.clone();
+                civ_channels.extend(derived_channels);
+
                 let input = ages_science::search::StepInput {
-                    channels: &channels,
+                    channels: &civ_channels,
                     constants: &constants,
                     seed: ctx.seed,
                     macro_tick: ctx.macro_tick,
@@ -366,6 +420,122 @@ fn raw_channel(sense: u16, window: (f64, f64), field: f64) -> ObservedChannel {
         channel,
         observation: RawObservation::new(response, &samples),
         derived_source: None,
+    }
+}
+
+/// Re-inject every PUBLISHED derived (phase) channel committed in `prev_arena` as a DERIVED
+/// [`ObservedChannel`] the live search can compose a depth>0 co-periodic ATOP (F-M4-1, audit finding —
+/// closes the gap where the live adapter only ever fed raw depth-0 channels so the live engine stayed
+/// pinned at depth 0 even though [`ages_science::search::step`] supports depth>0).
+///
+/// # The read (CANONICAL order, committed `prev` — NF-1)
+///
+/// Scans `prev_arena.derived` in STABLE [`ages_world::DerivedChannelId`] SLOT order (never an unsorted
+/// map, never a float) and re-emits each [`DerivedChannel::Live`] whose [`ChannelState`] is `Active`
+/// (its publishing node is Confirmed — the D-032 co-periodic prerequisite). `prev_arena` is the
+/// COMMITTED arena (the immutable search input), NOT the `next` arena the search mutates in-loop, so the
+/// reinjection is a pure deterministic function of committed state. The producer [`NodeId`] is a slot ref
+/// that is identical in `next` (a clone of `prev` at fire start), so the search's `producer_is_publishing`
+/// gate sees the same Active channel.
+///
+/// # The depth carry + cap guard (NF-3)
+///
+/// Each re-injected channel carries `derived_source = Some((source, source_depth))` where `source_depth`
+/// is the producer node's [`dependency_depth`] in `prev_arena` — so the search forms a `1 + source_depth`
+/// co-periodic (the operand-kind depth, D-032). A channel whose composition would EXCEED `graph_depth_cap`
+/// (`source_depth + 1 > cap`) is NOT fed (the search's own cap enforcement also holds; we never feed an
+/// over-cap depth). The re-injected count is bounded by the arena's `max_derived_channels` slot count.
+///
+/// # The shape (mirrors `structured_channel` / `raw_channel`)
+///
+/// Each re-injected channel gets a DISTINCT content-key `(DERIVED_SENSE_BASE + slot, source_node)` (above
+/// the raw band, distinct per published slot) and a structured anti-diagonal [`JointSummary`] scaled by
+/// the committed observable `structuring` value (so the co-periodic has genuine phase-lock support; a
+/// flat observable world yields no spread → no spurious deep node). NEVER reads a conserved Stock.
+/// Bounded / total / no panic (NF-7).
+fn reinject_derived_channels<const HH: usize, const EE: usize, const DD: usize>(
+    prev_arena: &KnowledgeArena<HH, EE, DD>,
+    structuring: f64,
+    graph_depth_cap: u32,
+) -> Vec<ObservedChannel> {
+    let mut out: Vec<ObservedChannel> = Vec::new();
+    // CANONICAL DerivedChannelId slot order (NF-1) — never a map iteration.
+    for slot in 0..prev_arena.derived.capacity() {
+        let Some(&DerivedChannel::Live {
+            source,
+            state: ChannelState::Active,
+        }) = prev_arena.derived.get(slot)
+        else {
+            continue; // Empty / Deprecated / Retired slots carry no live phase signal — skip.
+        };
+        // The producer's dependency depth in the COMMITTED arena (the operand-kind depth, D-032).
+        // `dependency_depth` returns a `u32` bounded by `graph_depth_cap`.
+        let source_depth = dependency_depth(prev_arena, source, graph_depth_cap);
+        // CAP GUARD (NF-3): the co-periodic atop this operand would sit at `source_depth + 1`. If that
+        // would exceed the cap, do NOT feed it (never feed an over-cap depth).
+        if source_depth.saturating_add(1) > graph_depth_cap {
+            continue;
+        }
+        // After the cap guard `source_depth < graph_depth_cap`; the cap is a small u8-range depth, so
+        // the cast is lossless. `u8::MAX` is a never-taken total fallback (NF-7).
+        let depth = u8::try_from(source_depth).unwrap_or(u8::MAX);
+        // A DISTINCT content-key per published slot (above the raw band) so the co-periodic is a NEW node.
+        let sense = DERIVED_SENSE_BASE.saturating_add(u16::try_from(slot).unwrap_or(u16::MAX));
+        out.push(derived_channel(sense, source.0, source, depth, structuring));
+    }
+    out
+}
+
+/// Build ONE re-injected DERIVED [`ObservedChannel`] (F-M4-1) — a published phase channel re-emitted as a
+/// derived operand the search composes a depth>0 co-periodic atop. Mirrors `raw_channel`'s structured
+/// JointSummary fold (an anti-diagonal co-variation scaled by the observable `structuring` value, so the
+/// co-periodic has genuine phase-lock support — D-035 (b)) but flags `derived_source = Some((source,
+/// source_depth))` (operand kind `Derived`, D-032). The content-key `(sense, phenomenon)` is DISTINCT
+/// from every raw channel + per published slot. The structuring value is committed OBSERVABLE state —
+/// NEVER a conserved Stock (anti-omniscience, AC-P2-04). Bounded / total / no panic (NF-7).
+fn derived_channel(
+    sense: u16,
+    phenomenon: u16,
+    source: NodeId,
+    source_depth: u8,
+    structuring: f64,
+) -> ObservedChannel {
+    let response = SenseResponse::linear(DERIVED_WINDOW.0, DERIVED_WINDOW.1);
+    let mut channel = Channel::new(SenseId(sense), PhenomenonId(phenomenon));
+
+    // Fold a STRUCTURED anti-diagonal spread across the FULL gate window (A rises 0→hi while B mirror-
+    // falls hi→0) — a phase-lock signature that occupies the grid's anti-diagonal at every band so the
+    // co-periodic has genuine phase-lock support (>= SUPPORT_FLOOR, mirroring the oracle's structured
+    // periodicity channel). The spread is GATED on the observable structuring value: a flat / zero
+    // observable world (`structuring == 0`) collapses every sample to the floor band (no anti-diagonal
+    // spread → low phase-lock → no spurious deep node, the non-vacuity guarantee). Each sample is lowered
+    // THROUGH the gate (`observe`) — the sole observation writer (AC-P2-04). The structuring value is
+    // committed OBSERVABLE state, NEVER a conserved Stock.
+    let v = finite_nonneg(structuring);
+    let lo = DERIVED_WINDOW.0.max(0.0);
+    let hi = DERIVED_WINDOW.1.max(lo);
+    let span = (hi - lo).max(0.0);
+    // The structuring value gates whether a phase-lock spread forms at all (a present observable signal
+    // ⇒ a full-window anti-diagonal; a zero signal ⇒ no spread). Bounded `{0, 1}`-style strength.
+    let present = if v > 0.0 { 1.0 } else { 0.0 };
+    let mut summ = JointSummary::empty();
+    for k in 0..=4u8 {
+        let frac = f64::from(k) / 4.0;
+        let a = lo + span * frac * present;
+        let b = lo + span * (1.0 - frac) * present;
+        let ga = observe(&RawObservation::new(response, &[a]));
+        let gb = observe(&RawObservation::new(response, &[b]));
+        summ.observe_joint(&ga, &gb);
+    }
+    *channel.summary_mut() = summ;
+
+    // This step's passive-observation sample (a strong registering observation) — the +registered
+    // support bonus. 3 samples ≤ MAX_SAMPLES; total. The structuring value carries the phase signal.
+    let samples = [v, v, v];
+    ObservedChannel {
+        channel,
+        observation: RawObservation::new(response, &samples),
+        derived_source: Some((source, source_depth)),
     }
 }
 
@@ -724,5 +894,158 @@ mod tests {
         assert_eq!(caps.h_live_hypotheses as usize, H);
         assert_eq!(caps.max_edges as usize, MAX_EDGES);
         assert_eq!(caps.max_derived_channels as usize, MAX_DERIVED_CHANNELS);
+    }
+
+    // =================================================================================================
+    // F-M4-1 — the depth>0 WITNESS: re-injection makes the LIVE engine compose a depth>0 science wave.
+    // =================================================================================================
+
+    /// Plant a CONFIRMED base periodicity node that has PUBLISHED an Active derived (phase) channel into
+    /// cell-0's arena (mirroring the AC-P2-01 bootstrap a real first step produces) — the committed
+    /// prerequisite the F-M4-1 reinjection re-emits. Returns the producer node id.
+    fn plant_published_base(ws: &mut WorldState) -> NodeId {
+        use ages_science::graph::{confirm_node, insert_node, publish_channel, InsertOutcome};
+        use ages_world::{QualBand, QualSign, RelationType};
+        let arena = &mut ws.knowledge[0];
+        let key = ages_world::ContentKey {
+            sense: SenseId(0),
+            phenomenon: PhenomenonId(PHENOMENON_FIELD),
+            relation: RelationType::Periodic,
+        };
+        let InsertOutcome::Inserted(id) =
+            insert_node(arena, key, QualBand::Strong, QualSign::Positive)
+        else {
+            panic!("planted base inserts into the empty arena");
+        };
+        assert!(confirm_node(arena, id), "planted base confirms");
+        assert!(
+            matches!(
+                publish_channel(arena, id),
+                ages_science::graph::PublishOutcome::Published(_)
+            ),
+            "the confirmed base publishes a derived phase channel"
+        );
+        id
+    }
+
+    #[test]
+    fn reinjection_lets_the_live_engine_climb_depth_one_f_m4_1() {
+        // F-M4-1 (the headline AC): with a PUBLISHED derived channel committed in `prev`, the live
+        // adapter re-injects it as a DERIVED operand, so the live search COMPOSES a depth-1 co-periodic
+        // ATOP it (a DependsOn edge onto the producer) — the live engine genuinely climbs depth>0.
+        //
+        // REGRESSION GUARD for the old raw-only adapter: before this fix `build_channels` produced ONLY
+        // `derived_source: None` channels, so the search could never generate a co-periodic over a
+        // published channel and the live graph stayed pinned at depth 0. The `>= 1` assertion below
+        // would FAIL under that old adapter (no derived operand is ever fed).
+        let mut prev = perceiving_world(1, 1);
+        let producer = plant_published_base(&mut prev);
+        let cap = ConstantsTable::provisional().caps.graph_depth_cap;
+
+        // Baseline (committed prev): the producer is at depth 0 with no dependent — the wave has not
+        // composed yet, so the graph depth is 0.
+        assert_eq!(
+            dependency_depth(&prev.knowledge[0], producer, cap + 4),
+            0,
+            "planted base periodicity node is at depth 0"
+        );
+        assert_eq!(
+            max_graph_depth(&prev.knowledge[0], cap + 4),
+            0,
+            "baseline graph depth is 0 (no wave has composed)"
+        );
+
+        // Drive the live engine: the reinjection feeds the published derived channel every step; once the
+        // depth-0 raw frontier is exhausted (every raw base + binary content-key confirmed → excluded by
+        // the D-035 (a) progress filter), the co-periodic over the re-injected derived operand becomes the
+        // best candidate, COMMITS, and wires the DependsOn edge — the live graph climbs to depth 1.
+        let next = run_many(&prev, 0x0DE9_7C11_u64, 32);
+        let arena = &next.knowledge[0];
+        assert!(
+            max_graph_depth(arena, cap + 4) >= 1,
+            "F-M4-1: the LIVE engine composes a depth>0 science wave (got depth {})",
+            max_graph_depth(arena, cap + 4)
+        );
+        // The producer now has a live descendant — a co-periodic composed onto it (the wave is real, not
+        // a stray deep node).
+        assert!(
+            ages_science::graph::has_live_descendant(arena, producer),
+            "F-M4-1: a co-periodic composed onto the published base periodicity node"
+        );
+        // BOUNDED (NF-3): the depth never exceeds the cap.
+        assert!(
+            max_graph_depth(arena, cap + 4) <= cap,
+            "depth stays within graph_depth_cap"
+        );
+    }
+
+    #[test]
+    fn reinjecting_step_is_byte_identical_and_touches_no_conserved_stock() {
+        // F-M4-1 determinism + non-conserved: a step that RE-INJECTS published channels is byte-identical
+        // on repeat (NF-1, canonical-order read of committed prev) AND moves no conserved quantity (the
+        // 9 P0/P1 arm magnitudes are byte-identical — no new conserved arm, §C / NF-2).
+        let mut prev = perceiving_world(2, 1);
+        let _ = plant_published_base(&mut prev);
+
+        let before_arms = prev.conserved_arm_magnitudes();
+        let a = advance_once(&prev, 0xABCD_1234_5678_9F0E);
+        let b = advance_once(&prev, 0xABCD_1234_5678_9F0E);
+        assert_eq!(
+            a.knowledge, b.knowledge,
+            "a reinjecting step is byte-identical on repeat (NF-1)"
+        );
+        assert_eq!(
+            before_arms,
+            a.conserved_arm_magnitudes(),
+            "no conserved quantity moved by a reinjecting step (no new arm, NF-2)"
+        );
+        // The 9 P0/P1 conserved arms — the reinjection adds NONE.
+        assert_eq!(before_arms.len(), 9, "still the 9 P0/P1 conserved arms");
+    }
+
+    #[test]
+    fn reinjection_respects_the_depth_cap_and_channel_bound() {
+        // F-M4-1 bounded (NF-3): the re-injected channel set never feeds an over-cap depth, and its count
+        // is bounded by the arena's derived-channel slot count (max_derived_channels). We build the
+        // reinjection directly against a planted arena and assert the cap guard + bound.
+        let mut prev = perceiving_world(1, 1);
+        let _ = plant_published_base(&mut prev);
+        let arena = &prev.knowledge[0];
+
+        // A generous cap: the single published channel (producer depth 0) re-injects at depth 0.
+        let cap = ConstantsTable::provisional().caps.graph_depth_cap;
+        let chans = reinject_derived_channels(arena, 1.5_f64, cap);
+        assert_eq!(chans.len(), 1, "one published Active channel re-injects");
+        let (src, depth) = chans[0]
+            .derived_source
+            .expect("a re-injected channel carries a derived source");
+        assert_eq!(depth, 0, "the producer (depth 0) re-injects at depth 0");
+        assert_eq!(src.0, 0, "the source node is the planted producer (slot 0)");
+        // BOUND: the count cannot exceed the arena's derived-channel slot count.
+        assert!(
+            chans.len() <= arena.derived.capacity(),
+            "re-injected count bounded by max_derived_channels"
+        );
+
+        // CAP GUARD: with `graph_depth_cap = 0`, composing atop the depth-0 producer would be depth 1 >
+        // 0, so the channel is NOT fed (never feed an over-cap depth).
+        let none = reinject_derived_channels(arena, 1.5_f64, 0);
+        assert!(
+            none.is_empty(),
+            "the cap guard drops a channel whose composition would exceed the cap"
+        );
+    }
+
+    #[test]
+    fn empty_arena_reinjects_no_derived_channel() {
+        // Non-vacuity: a cell with NO published derived channel re-injects NOTHING (the reinjection only
+        // re-emits genuinely-published Active channels — no spurious derived operand).
+        let prev = perceiving_world(1, 1); // genesis-empty arena, no published channel
+        let cap = ConstantsTable::provisional().caps.graph_depth_cap;
+        let chans = reinject_derived_channels(&prev.knowledge[0], 2.0_f64, cap);
+        assert!(
+            chans.is_empty(),
+            "an arena with no published channel re-injects no derived operand"
+        );
     }
 }

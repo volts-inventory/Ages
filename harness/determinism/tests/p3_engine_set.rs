@@ -220,6 +220,7 @@ fn multi_civ_world(n_cells: usize, n_civ: usize) -> WorldState {
         complexity: CivBand::Developed,
         influence_level: 96,
         phase: CivPhase::Rising,
+        ..CivState::EMPTY
     };
     for v in 0..n_civ {
         if let Some(slot) = ws.civ_state.get_mut(v) {

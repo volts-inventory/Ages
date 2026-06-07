@@ -206,6 +206,7 @@ fn deepen_world(n_cells: usize, n_civ: usize) -> WorldState {
         complexity: CivBand::Advanced,
         influence_level: 192,
         phase: CivPhase::Mature,
+        ..CivState::EMPTY
     };
     for v in 0..n_civ {
         if let Some(slot) = ws.civ_state.get_mut(v) {

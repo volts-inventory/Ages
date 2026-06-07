@@ -193,3 +193,70 @@ P3-CIV (id10, influence/trade/war/collapse/succession/figures + AC-P3-02; 2 MAJO
 content-deterministic, co-located trade carve-out documented+tested, honest finding = co-located per-cell IS
 permutation-invariant). All critic rounds CLEAN. lib.rs exports wired (deferred seam removed). M5 7/11.
 NEXT: Wave 3 (P3-ANTICHAIN-ORACLE + determinism/conservation harness arms), then Wave 4 (P3-INTEGRATION).
+
+## M5 + M5R — P3 CLOSED (PR #8 + PR #9)
+M5 (P3) closed via PR #8 (`8492265`) — all 11 M5 tasks done through the fresh-eyes loop; four P3 engines
+(Belief id9 / Civilizations id10 / Technology id11 / Knowledge id12) deepened to full design fidelity;
+independent milestone Auditor GO; AC-P3-01..05 met. M5R residual-fidelity track closed via PR #9 (`67262f3`):
+D-047 (Technology capability/bound-arm keyed on CHANNEL content, not authored form table), D-048#4 (influence
+flux over the REAL 2-D grid neighbors), D-049 (drop Life's redundant inert self-damp) — focused re-audit GO;
+GitHub Actions CI removed (D-053, user does not pay for Actions; local cargo gates + critic/audit loop remain
+the verification mechanism). Decisions thru D-053, Learnings thru L66.
+
+## M6 — P4 (Tellings): OPEN (resume 2026-06-07)
+Resumed in a fresh session. Reconciled stale records against the CODE (on-disk STATUS/PROGRESS lagged at M5
+Wave 2b): trusted git/code per the resume protocol. Re-verified clean baseline at `67262f3` — build ✓, full
+`cargo test --workspace` ✓ (exit 0), fmt ✓, clippy ✓. Established the key P4 reality: the render feed is EMPTY
+(`RenderState { reserved: () }`; `RenderStateLine {}`; `cli/render.rs` is a thin classify-only stub), so P4
+must expand the render-feed payload (feed_schema_version bump) + wire engine-12 emission + edge projection,
+fold in the two deferred full-chain tasks (CLI-ENGINE-SET-ADVANCE D-036, ENGINE7-DERIVED-CHANNEL-REINJECTION
+F-M4-1), then build the three tellings + the split-gate re-render/reproduce verification harness (AC-P4-01..04).
+Dispatched a fresh Planner to decompose M6 into a dependency-ordered task graph. NEXT: integrate the plan into
+BACKLOG.json and run Wave 0 (render-feed-schema foundation).
+
+## M6 Wave 0-2 + Wave 3 head — build narrative (2026-06-07)
+Planner decomposed M6 into a 15-task / 5-wave graph (build/M6-PLAN.md); a decision panel ruled D-054 (the
+feed-schema fingerprint defect) + D-055..D-058. Then the BUILD LOOP:
+- **Wave 0** P4-RENDER-GATE-PROTO (isolation-first split-gate risk-retirement harness `harness/render`; critic
+  CLEAN) + P4-TELLINGS-SCAFFOLD (`crates/tellings` pure-view crate, 7 doc-only module stubs verified to match
+  the Wave-3 ownership map exactly).
+- **Wave 1** (serial cross-cutting) P4-FEED-SCHEMA grew the EMPTY `RenderState{reserved:()}` into the full
+  render-feed payload (`RenderState::from_committed`, a read-only mirror of committed WorldState — no new
+  kernel facts) + landed D-054 (feed_schema_version excluded from constants_content_fp; v4→v5; feed v1→2).
+  Two critics: Critic A (D-054+types) CLEAN; Critic B (domain fidelity) found BLOCKER-1/2+MAJOR — a fixer
+  added tech-capability state, claimed-cell count, tool count, separated knowledge counts, trophic split.
+  D-059 deferred the 4 genuinely-unmodeled per-civ scalars. Then P4-EDGE-PROJ (serde DTOs) + P4-EMIT-WIRE
+  (carry payload, NF-4 sparsity unchanged).
+- **Wave 1.5** CIV-RENDER-SCALARS (D-062 — user-prompted "fix before moving on"): a decision panel ruled the
+  4 per-civ scalars (population/surplus/life-exp/founding) ARE cheap+in-scope ⇒ pulled INTO M6 (one additive
+  v2 pass, before the tellings consume the feed) while the 4 planet-card scalars stay deferred (P1 reach-back).
+  Two-round critic loop: round 1 found a real fidelity defect (life-expectancy inverted an absolute death
+  MAGNITUDE not a per-capita rate) + a backwards founding-succession comment; the fix made it per-capita
+  (round-2 critic CLEAN) + corrected the comment (D-063). The σ-multi-civ-permutation oracle carve for the
+  new cell-keyed bands was independently VALIDATED legit (same class as the collapse-scalar carve).
+- **Wave 2** P4-ENGINE7-REINJECT (F-M4-1 — the live engine-7 adapter re-injects committed published derived
+  channels so the LIVE chain composes depth>0 science; EX-EPI critic CLEAN — anti-omniscience firewall intact,
+  genuine DependsOn composition, deterministic). P4-ENGINE-SET-ADVANCE (D-036, the milestone HINGE) advanced
+  `ages run` to the full 12-engine chain + wired live RenderState::from_committed; runtime smoke run→RunEnd
+  (conservation closes live) + reproduce BYTE-MATCH on multiple seeds; depth>0 reaches production (40-step
+  seeded, minus-Science discriminator); critic CLEAN. No golden literal to re-bless (relative self-consistency).
+- **Wave 3 head** P4-LABELS (the canonical frozen archetype-label table + verbatim-unknown fallback AC-P4-04;
+  critic CLEAN, table fidelity id-by-id verified) surfaced D-065 (a REAL co-occurring 0x7E00 beat-label
+  collision — interior tectonic vs technology capability-rung — opened LABEL-NAMESPACE-COLLISION-FIX in M6).
+  D-064 ruled the reader uses serde_json + tellings-local Deserialize view structs (rejecting a kernel-importing
+  edge dependency and a fragile hand-rolled parser). P4-FEED-READ in progress.
+M6 9/16 done. Next: FEED-READ critic → collision-fix → the 3 parallel tellings → Wave 4 → milestone gates +
+audit → PR+merge+pause (D-060). All deferred items tracked in M7/M8 (audited; none M6-scope except the
+in-milestone collision fix).
+
+## M6 — USER-DIRECTED PAUSE CHECKPOINT (mid-M6, 2026-06-07)
+P4-FEED-READ (the tellings record reader, D-064 serde_json + local Deserialize view structs) landed gate-green;
+its fresh-eyes critic returned CLEAN/mergeable (wire-shape fidelity field/tag-exact vs projection.rs; the
+version gate keys on feed_schema_version=2 not CURRENT_SCHEMA_VERSION; determinism + structural absence + NF-7
+all hold) — 5 MINOR/NIT fast-follows captured in P4-FEED-READ-FASTFOLLOW (esp. an edge-generated populated-civ
+fixture + a parse_header guard). The user directed a pause + PR + merge to checkpoint before switching sessions.
+M6 is 10/17 (Waves 0/1/1.5/2 + LABELS + FEED-READ done); every committed task is gate-green AND fresh-eyes
+critic-clean. Pre-merge full gate suite GREEN (workspace 1126 tests, fmt, clippy, cargo-deny; `ages run` +
+reproduce byte-match). Opened a PR and merged to main as a WIP checkpoint (decisions thru D-065, learnings thru
+L75). RESUME: P4-FEED-READ-FASTFOLLOW → LABEL-NAMESPACE-COLLISION-FIX → the 3 parallel tellings → Wave 4 →
+M6 milestone gates + audit → M6 PR+merge+pause (D-060) before M7. All deferred items tracked in M7/M8.

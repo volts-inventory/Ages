@@ -1,0 +1,42 @@
+[package]
+name = "ages-tellings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# A pure-VIEW LEAF crate (M6/P4, DECISIONS D-054 / D-064): the three tellings (written history + maps +
+# highlight reel, live view, template/grammar prose) as deterministic views OVER the already-stored
+# canonical record. It depends DOWN ONLY on the two foundation data crates plus serde/serde_json (the
+# record reader — D-064 Option B):
+#   - ages-world      — the FROZEN Event / Keyframe / RenderState / Header value types it reads.
+#   - ages-constants  — the constants table carrying the supported feed_schema_version it gates on.
+#   - serde/serde_json — the record reader's deserialize-into-typed-struct path (D-064). serde is
+#                        NEITHER an LLM NOR a network NOR a subgraph-classifier, so it does NOT breach
+#                        the structural firewall below (LEARNINGS §F).
+# It depends on NO engine / scheduler / kernel / edge crate (it never re-runs the sim — re-render only).
+#
+# STRUCTURAL FIREWALL (AC-P4-03 / AC-P4-04 — the AC-P2-04 structural-absence pattern): this manifest
+# deliberately declares NO reqwest/tokio/hyper/ureq or any network crate, NO LLM/AI crate, NO
+# ages-classifier / subgraph-classifier crate, and NO ages-engine/ages-edge/scheduler/kernel crate. The
+# tellings are template-and-grammar / table-driven views; "no LLM, no network, no subgraph-classifier in
+# the renderer path" is proven by this ABSENCE (cargo tree -p ages-tellings -e normal shows none
+# reachable; serde/serde_json/itoa/ryu/memchr/serde_core are PERMITTED — D-064), not by a runtime check.
+# Do NOT add any network / LLM / classifier / engine / edge dependency here — that absence IS the
+# acceptance guarantee.
+ages-world = { path = "../world" }
+ages-constants = { path = "../constants" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# The record reader's round-trip / determinism test (AC-P4-01) needs a REAL stored record to parse. A
+# dev-dependency on ages-cli generates one (its `run_to_bytes` writes the canonical NDJSON via the edge's
+# ONE shared projection). A dev-dep does NOT enter the lib's structural-absence surface — `cargo tree -p
+# ages-tellings -e normal` stays clean (it omits dev-deps); the test target alone links it (D-064).
+ages-cli = { path = "../cli" }

@@ -237,7 +237,15 @@ impl ConstantsTable {
     /// untouched (a WorldState-internal arena cap append does not change the draw/feed schema —
     /// NF-6 / §I). NO new `Invariant` / conserved arm is added (D-044): the influence field is a
     /// NON-conserved transported field, so `conserved_arm_magnitudes()` stays byte-identical.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 4;
+    ///
+    /// Bumped 4 → 5 at M6/P4 (DECISIONS D-054, P4-FEED-SCHEMA): `feed_schema_version` was REMOVED from
+    /// `canonical_bytes` (it is a PROJECTION-layer axis carried separately on the header, NOT a
+    /// run-determining constant — REQUIREMENTS L2628-2630 / the NF-6 split gate), shrinking the
+    /// canonical buffer by one u16 (278 → 276) and moving the `constants_content_fp`. Removing a field
+    /// from `canonical_bytes` is a byte-LAYOUT change the contract below mandates a schema bump for.
+    /// This decouples a feed-only bump (1 → 2 in P4) from `reproduce_key`: a feed bump now moves
+    /// `render_key` ONLY (D-054 / `AC-D054-01..03`), never the constants-content fingerprint.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 5;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -246,7 +254,11 @@ impl ConstantsTable {
     pub const fn provisional() -> Self {
         Self {
             draw_schema_version: 1,
-            feed_schema_version: 1,
+            // Bumped 1 → 2 at M6/P4 (P4-FEED-SCHEMA): the keyframe `RenderState` payload LAYOUT grew
+            // (the tellings render-feed payload — REQUIREMENTS L2655-2719). A feed-layout change bumps
+            // this axis and gates RE-RENDER only (NF-6); it does NOT move `constants_content_fp` /
+            // `reproduce_key` (D-054 removed feed_schema_version from `canonical_bytes` below).
+            feed_schema_version: 2,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [
@@ -316,14 +328,25 @@ impl ConstantsTable {
     /// function of the value (no formatting, no locale, no rounding). The byte order here is
     /// the contract the fingerprint is taken over — appending or reordering a field is a
     /// schema change and MUST bump `constants_schema_version`.
+    ///
+    /// `feed_schema_version` is DELIBERATELY NOT serialized here (DECISIONS D-054): it is a
+    /// PROJECTION-layer identity axis carried SEPARATELY on the header (`Header::render_key`), distinct
+    /// from the run-constants schema, the constants-content fingerprint, and the build fingerprint
+    /// (REQUIREMENTS L2628-2630). It never affects kernel arithmetic (the feed is read-only and never
+    /// writes back), so folding it into the content fingerprint would spuriously move `reproduce_key`
+    /// on a feed-only bump — the exact NF-6 split-gate defect. Only `draw_schema_version` (pins kernel
+    /// draws) and `constants_schema_version` (versions the run-determining constant LAYOUT) are
+    /// serialized. REMOVING `feed_schema_version` from this buffer at P4 is itself a byte-LAYOUT change
+    /// → it bumped `constants_schema_version` 4 → 5 (above).
     #[must_use]
     pub fn canonical_bytes(&self) -> Vec<u8> {
         // Buffer sized for the current field set; over-allocation is harmless.
         let mut out = Vec::with_capacity(256);
 
-        // Schema versions.
+        // Schema versions. `feed_schema_version` is DELIBERATELY EXCLUDED (D-054 — a projection-layer
+        // axis carried separately on the header; see the contract doc above). Only the draw-schema
+        // and constants-schema versions are run-determining content.
         out.extend_from_slice(&self.draw_schema_version.to_be_bytes());
-        out.extend_from_slice(&self.feed_schema_version.to_be_bytes());
         out.extend_from_slice(&self.constants_schema_version.to_be_bytes());
 
         // Calibration table.
@@ -551,10 +574,11 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v4_at_m5_deepen() {
-        // The constants-content schema is at v4 after the M5-DEEPEN Wave-0 P3-deepening cap append
-        // (D-044/D-045): the four new caps were APPENDED after `n_foundations`.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 4);
+    fn schema_version_is_v5_at_m6_p4() {
+        // The constants-content schema is at v5 after the M6/P4 REMOVAL of `feed_schema_version` from
+        // `canonical_bytes` (D-054 — feed is a projection-layer axis carried separately on the header,
+        // not run-determining content; removing a serialized field is a byte-layout change).
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 5);
     }
 
     #[test]
@@ -581,29 +605,45 @@ mod tests {
 
     #[test]
     fn schema_versions_are_distinct_axes() {
-        // Bumping each schema-version axis independently changes the fingerprint, proving
-        // the three versions are serialized as distinct fields (NF-6 split gate).
+        // The content fingerprint folds the DRAW-schema and CONSTANTS-schema versions ONLY (D-054).
+        // Bumping each of those two axes independently changes the fingerprint, proving they are
+        // serialized as distinct fields (NF-6 split gate). The FEED-schema version is DELIBERATELY
+        // NOT folded into the fingerprint (D-054 — it is a projection-layer axis carried separately
+        // on the header); a feed bump must NOT move the content fingerprint (asserted below + in
+        // `feed_schema_version_is_not_in_the_content_fingerprint`).
         let base = ConstantsTable::provisional();
 
         let mut draw = base;
         draw.draw_schema_version += 1;
-        let mut feed = base;
-        feed.feed_schema_version += 1;
         let mut sch = base;
         sch.constants_schema_version += 1;
 
         let fp_base = base.constants_content_fingerprint();
         let fp_draw = draw.constants_content_fingerprint();
-        let fp_feed = feed.constants_content_fingerprint();
         let fp_sch = sch.constants_content_fingerprint();
 
         assert_ne!(fp_base, fp_draw);
-        assert_ne!(fp_base, fp_feed);
         assert_ne!(fp_base, fp_sch);
-        // The three perturbations land at different field offsets, so they differ too.
-        assert_ne!(fp_draw, fp_feed);
+        // The two perturbations land at different field offsets, so they differ too.
         assert_ne!(fp_draw, fp_sch);
-        assert_ne!(fp_feed, fp_sch);
+    }
+
+    #[test]
+    fn feed_schema_version_is_not_in_the_content_fingerprint() {
+        // D-054: `feed_schema_version` is a PROJECTION-layer axis (REQUIREMENTS L2628-2630) and is
+        // DELIBERATELY excluded from `canonical_bytes` — so a feed-only bump leaves the content
+        // fingerprint (and therefore `reproduce_key`) UNCHANGED. This is the constants-crate half of
+        // AC-D054-01..03 (the header-level halves live in `ages-world` header.rs).
+        let base = ConstantsTable::provisional();
+        let mut feed = base;
+        feed.feed_schema_version = feed.feed_schema_version.wrapping_add(1);
+        assert_eq!(
+            base.constants_content_fingerprint(),
+            feed.constants_content_fingerprint(),
+            "a feed-only bump MUST NOT move the constants-content fingerprint (D-054)"
+        );
+        // The canonical bytes are byte-IDENTICAL across the feed bump (it is not serialized at all).
+        assert_eq!(base.canonical_bytes(), feed.canonical_bytes());
     }
 
     #[test]
@@ -616,7 +656,7 @@ mod tests {
     #[test]
     fn canonical_bytes_length_matches_field_layout() {
         // Exact serialized size of the current field set (the fingerprint contract):
-        //   3 * u16 (schema versions)                                  =  6
+        //   2 * u16 (schema versions: DRAW + CONSTANTS only — feed EXCLUDED, D-054)  =  4
         //   N_GATE_BANDS * 2 * u64 (gate bands: center + half_width)   = 64
         //   1 * u64 (prior_spread)                                      =  8
         //   N_EPOCHS * u64 (lambda)                                     = 40
@@ -633,10 +673,12 @@ mod tests {
         // myth_inheritance_width, k_floor, n_foundations = 6 × u32 = 24 bytes) made it 262 bytes at
         // schema v3 (DECISIONS D-039). The M5-DEEPEN Wave-0 append of the FOUR P3-deepening caps
         // (influence_level_max, n_pressures, standing_relations_max, dogmatism_accumulator_max =
-        // 4 × u32 = 16 bytes) makes it 278 bytes at schema v4 (DECISIONS D-044/D-045). This
+        // 4 × u32 = 16 bytes) made it 278 bytes at schema v4 (DECISIONS D-044/D-045). The M6/P4
+        // REMOVAL of `feed_schema_version` from `canonical_bytes` (one u16 = 2 bytes) makes it 276
+        // bytes at schema v5 (DECISIONS D-054 — feed is a projection-layer axis, not content). This
         // length-assert and the round-trip decoder move TOGETHER with the serialization and the
         // schema-version bump in ONE coherent edit (the atomic byte-layout change).
-        let expected = 6
+        let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
             + N_EPOCHS * 8
@@ -646,8 +688,8 @@ mod tests {
             + 8
             + 21 * 4;
         assert_eq!(
-            expected, 278,
-            "constants schema v4 canonical length (M5-DEEPEN, D-044/D-045)"
+            expected, 276,
+            "constants schema v5 canonical length (M6/P4, D-054 — feed_schema_version removed)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -708,7 +750,11 @@ mod tests {
         let mut at = 0usize;
 
         let draw_schema_version = take_u16(bytes, &mut at);
-        let feed_schema_version = take_u16(bytes, &mut at);
+        // D-054: `feed_schema_version` is NOT serialized in `canonical_bytes` (a projection-layer
+        // axis), so it is NOT read here. The decoder is `#[cfg(test)]`-only (no production impact);
+        // to round-trip the table we supply it from the fixed `provisional()` default — the
+        // round-trip equals the original because the original's feed version IS that default.
+        let feed_schema_version = ConstantsTable::provisional().feed_schema_version;
         let constants_schema_version = take_u16(bytes, &mut at);
 
         let mut gate_bands = [GateBand {
