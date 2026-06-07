@@ -163,7 +163,9 @@ dependencies = [
 name = "ages-harness-render"
 version = "0.0.0"
 dependencies = [
+ "ages-cli",
  "ages-constants",
+ "ages-tellings",
  "ages-world",
 ]
 
