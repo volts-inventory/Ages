@@ -2183,7 +2183,8 @@
    "job_to_be_done": "Replace RenderState { reserved: () } with the real committed render-state payload enumerated in REQUIREMENTS (planet-card/species block, per-cell aggregate map fields, per-cell fixed-K biosphere composition + focal lineage, per-civ group scalars, carried collapse/standing-relations/knowledge-entrenchment/worldview-dogmatism state) — a pure restatement of EXISTING committed WorldState fields (no new kernel facts). Bump feed_schema_version 1->2. FROZEN variant set untouched (reuse Beat/Event). NOTE: D-054 ruling may also require excluding feed_schema_version from constants/canonical_bytes() — apply per the ruling (this task owns constants/lib.rs).",
    "files_owned": [
     "crates/world/src/event.rs",
-    "crates/constants/src/lib.rs"
+    "crates/constants/src/lib.rs",
+    "crates/world/src/header.rs"
    ],
    "dependencies": [
     "P4-RENDER-GATE-PROTO"
@@ -2563,6 +2564,38 @@
    ],
    "retries_remaining": 3,
    "status": "pending"
+  },
+  {
+   "id": "CIV-RENDER-SCALARS",
+   "milestone": "M6",
+   "title": "Commit the 4 unmodeled per-civ render scalars (population/surplus/life-expectancy/founding-year)",
+   "job_to_be_done": "Per D-059: REQUIREMENTS L2674/2715 list 7 per-civ feed scalars; 3 are now rendered (cohesion band, claimed-cell count from influence, tool count from tech_capability) but population(per-civ)/surplus-reserve/life-expectancy/founding-year have NO committed WorldState source. This task commits them from the civ engine (a WorldState schema change: per-civ founding-tick, surplus-reserve band, per-civ population aggregate, life-expectancy band) so the render feed can mirror them. The M6 milestone AUDITOR rules whether this must land before M6 closes or defers to a P3-amendment.",
+   "files_owned": [
+    "crates/world/src/state.rs",
+    "crates/engines/src/civilizations.rs",
+    "crates/world/src/event.rs"
+   ],
+   "dependencies": [
+    "P4-FEED-SCHEMA"
+   ],
+   "role": "expert-implementer",
+   "required_experts": [
+    "EX-POL",
+    "EX-REC",
+    "EX-RUST"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "the 4 scalars are committed per-civ state written by the civ engine",
+    "RenderState mirrors them",
+    "no conserved-arm change (NON-conserved descriptors)",
+    "determinism + bounded NF-3 preserved"
+   ],
+   "retries_remaining": 3,
+   "status": "deferred",
+   "decisions": [
+    "D-059"
+   ]
   }
  ]
 }
