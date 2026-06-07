@@ -8,7 +8,7 @@
 - **Prior phases CLOSED:** M1/P0, M2/P1, M3/P1.5, M4/P2, M5/P3 (PR #8) + M5R residuals (PR #9) — all with
   independent milestone-Auditor GO. The full 12 engines (ids 1-12) exist; AC-P0..P3 met.
 
-- **M6 PROGRESS — 9/16 active tasks done (Waves 0, 1, 1.5, 2 COMPLETE; Wave 3 head in progress).**
+- **M6 PROGRESS — 10/17 active tasks done (Waves 0, 1, 1.5, 2 COMPLETE; Wave 3 head DONE: LABELS + FEED-READ).**
   - **Wave 0 ✓** P4-RENDER-GATE-PROTO (split-gate risk harness, critic CLEAN) · P4-TELLINGS-SCAFFOLD
     (`crates/tellings` pure-view crate, 7 module stubs).
   - **Wave 1 ✓** P4-FEED-SCHEMA (grew the EMPTY RenderState → full render-feed payload + landed **D-054** —
@@ -30,7 +30,7 @@
 - **★ USER-DIRECTED PAUSE CHECKPOINT (2026-06-07, mid-M6):** the user asked to pause + PR + merge to checkpoint
   before switching sessions. M6 is 10/17 done; everything committed is gate-green AND fresh-eyes critic-clean
   (every task incl. FEED-READ was critic'd before this merge). Pre-merge full gate suite GREEN: workspace 1126
-  tests, fmt, clippy, cargo-deny all clean; `ages run` + reproduce byte-match. PR opened + merged to main as a
+  tests, fmt, clippy, cargo-deny all clean; `ages run` + reproduce byte-match. PR #10 merged to main (merge f4d28fc) as a
   WIP checkpoint (NOT an M6-completion merge — D-060's milestone-boundary merge still happens when M6 closes).
 - **NEXT-ACTION (RESUME POINT for the next session):** (1) **P4-FEED-READ-FASTFOLLOW** (the 5 FEED-READ critic
   MINOR/NIT — esp. #1 the edge-generated populated-civ/figure round-trip fixture + #2 the parse_header guard;
