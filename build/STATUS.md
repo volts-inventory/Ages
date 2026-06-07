@@ -8,7 +8,7 @@
 - **Prior phases CLOSED:** M1/P0, M2/P1, M3/P1.5, M4/P2, M5/P3 (PR #8) + M5R residuals (PR #9) — all with
   independent milestone-Auditor GO. The full 12 engines (ids 1-12) exist; AC-P0..P3 met.
 
-- **M6 PROGRESS — 9/16 active tasks done (Waves 0, 1, 1.5, 2 COMPLETE; Wave 3 head in progress).**
+- **M6 PROGRESS — 10/17 active tasks done (Waves 0, 1, 1.5, 2 COMPLETE; Wave 3 head DONE: LABELS + FEED-READ).**
   - **Wave 0 ✓** P4-RENDER-GATE-PROTO (split-gate risk harness, critic CLEAN) · P4-TELLINGS-SCAFFOLD
     (`crates/tellings` pure-view crate, 7 module stubs).
   - **Wave 1 ✓** P4-FEED-SCHEMA (grew the EMPTY RenderState → full render-feed payload + landed **D-054** —
