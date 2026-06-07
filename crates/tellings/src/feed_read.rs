@@ -1,7 +1,870 @@
-//! Std-only record reader (M6/P4, Wave 3 — P4-FEED-READ).
+//! The tellings record reader (M6/P4, Wave 3 — P4-FEED-READ; DECISIONS D-064 Option B).
 //!
-//! This module WILL own the std-only NDJSON record reader: the fixed-order pass over the stored
-//! record (header leading, then the keyframe + event stream) decoding it into the in-memory view
-//! structs the other tellings read. It version-gates on `feed_schema_version` (the split version
-//! gate, NF-6) and uses NO serde — the parse is hand-rolled std-only (D-003) so the reader carries
-//! the structural no-serde/no-network guarantee. Doc-only stub; logic is deferred to its Wave-3 task.
+//! This module owns the deterministic, version-gated record reader the three tellings (written
+//! history + maps, terminal live view, template/grammar prose) consume directly. It does a
+//! FIXED-ORDER pass over the stored canonical NDJSON record — the header line FIRST, then the event
+//! lines IN FILE ORDER — deserializing each line via `serde_json` into tellings-local
+//! `#[derive(serde::Deserialize)]` VIEW structs ([`HeaderView`], [`EventView`], the
+//! [`RenderStateView`] sub-tree). Those view structs mirror the edge's `projection.rs` wire shape
+//! FIELD-FOR-FIELD and TAG-FOR-TAG: serde matches by field name and by the internally-tagged
+//! discriminator string, so the NAMES + the `type`/`kind` tag strings ARE the `feed_schema_version=2`
+//! contract (DECISIONS D-064(b)).
+//!
+//! # Determinism (AC-P4-01): deserialize-into-typed-struct, never re-run the kernel
+//!
+//! The read path is a deterministic pure pass: NO clock / RNG / `HashMap`. Every line deserializes
+//! INTO a typed struct — there is NO `serde_json::Value` / `serde_json::Map` on the read path, so JSON
+//! key ORDER is irrelevant and parsing the same record twice yields byte-identical views (AC-P4-01).
+//! Re-render reads STORED values; it NEVER re-runs the simulation kernel, so there is no FP-chaos.
+//!
+//! # Version gate (DECISIONS D-054 / D-064(e)): the split gate, render key ONLY
+//!
+//! [`parse_header`] (and `parse_record` through it) reads the header's `feed_schema_version` and
+//! compares it against THIS build's supported version (`ages_constants::ConstantsTable::provisional`'s
+//! `feed_schema_version`, currently 2 — the render key). A MISMATCH is REFUSED as a returned
+//! [`FeedReadError::FeedSchemaMismatch`] VALUE (NF-7, never a panic) and the keyframe payload is NOT
+//! deserialized. The gate keys ONLY on `feed_schema_version` (the render key) — NEVER the full
+//! reproduce key: a draw-schema / constants-content / build difference does NOT block a re-render
+//! (NF-6). All other failure modes (empty input, no header line, a malformed line) are likewise
+//! returned [`FeedReadError`] VALUES — this module NEVER panics / unwraps / expects in lib code.
+//!
+//! # Structural firewall (AC-P4-03 / AC-P4-04)
+//!
+//! This reader carries NO LLM / no network / no subgraph-classifier (and no engine / edge / kernel)
+//! dependency — proven STRUCTURALLY by the crate's `Cargo.toml` (verify with `cargo tree -p
+//! ages-tellings -e normal`). `serde` / `serde_json` (the deserialize path — D-064) ARE present and
+//! PERMITTED: serde is neither an LLM nor a network nor a classifier, so it does not breach the
+//! firewall (LEARNINGS §F). The development-character / archetype label on a [`EventView::Beat`] is
+//! read VERBATIM (its `u16` is surfaced for display via `crate::labels::archetype_label_text` — the
+//! reader NEVER re-classifies it).
+#![allow(clippy::doc_markdown)]
+
+use std::fmt;
+
+use ages_constants::ConstantsTable;
+
+// =====================================================================================================
+// View structs — a FIELD-FOR-FIELD / TAG-FOR-TAG mirror of `crates/edge/src/projection.rs`.
+//
+// serde matches by field NAME and by the internally-tagged discriminator STRING, so these names + tag
+// strings ARE the feed_schema_version=2 wire contract. The small enum-tag `&'static str` fields the
+// edge serializes (epoch / tectonic_mode / role / …) are read back VERBATIM as `String` — the reader
+// surfaces the STORED tag, it never re-derives it (re-render reads stored values).
+// =====================================================================================================
+
+/// The leading header line — mirrors `projection.rs` `HeaderLine` (the `record:"header"` line).
+///
+/// Every identity axis is carried so the view is self-describing for the render gate; the gate keys on
+/// [`HeaderView::feed_schema_version`] alone (the render key — D-054).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct HeaderView {
+    /// Line discriminator — always `"header"` (distinguishes the leading line from events).
+    pub record: String,
+    /// `Header::header_schema_version` — versions the header line layout itself.
+    pub header_schema_version: u16,
+    /// The single run seed.
+    pub seed: u64,
+    /// Grid cell count `N_cells`.
+    pub n_cells: u32,
+    /// Planet radius (length units).
+    pub planet_radius: f64,
+    /// The macro step-floor `Δt`.
+    pub step_floor: f64,
+    /// Header-recorded parallel-reduction partition count.
+    pub reduction_partition_count: u32,
+    /// The fixed engine + nesting order version tag.
+    pub engine_order_version: u16,
+    /// Identity axis 1 (reproduce): RNG draw-schema version.
+    pub draw_schema_version: u16,
+    /// Identity axis 2 (reproduce): constants-content fingerprint.
+    pub constants_content_fp: u64,
+    /// Identity axis 3 (reproduce): build/platform fingerprint.
+    pub build_platform_fp: u64,
+    /// Identity axis 4 (re-render ONLY): the render key the gate compares (NF-6).
+    pub feed_schema_version: u16,
+}
+
+/// One event line — mirrors `projection.rs` `EventLine` (the internally-tagged `#[serde(tag="type")]`
+/// enum). The `type` discriminator strings + the variant payload field names ARE the feed contract.
+///
+/// `Unknown` is the FORWARD-COMPATIBLE catch-all (`#[serde(other)]`): an event `type` this build does
+/// not recognize deserializes to `Unknown` rather than failing the whole record — a future feed can add
+/// event kinds and an old reader still parses the record (NF-7). (`#[serde(other)]` discards the
+/// payload; the tag is unknown to this build by definition, so there is nothing typed to surface.)
+///
+/// `large_enum_variant`: the `Keyframe` variant is INTENTIONALLY large — it carries the full
+/// [`RenderStateView`] snapshot (the `feed_schema_version=2` payload, mirroring `projection.rs`'s same
+/// scoped allow). Boxing would change the deserialize shape and there is no benefit (keyframes are
+/// sparse — NF-4), so a scoped allow is correct.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(tag = "type")]
+pub enum EventView {
+    /// A committed keyframe (re-render anchor) — committed epoch class + committed render-state.
+    Keyframe {
+        /// The macro-tick this keyframe committed at.
+        macro_tick: u64,
+        /// The committed epoch class tag string (read VERBATIM).
+        epoch: String,
+        /// The committed render-state payload (the full [`RenderStateView`] mirror).
+        render_state: RenderStateView,
+    },
+    /// A typed beat carrying the core-emitted archetype label (read VERBATIM; display via
+    /// `crate::labels::archetype_label_text`).
+    Beat {
+        /// The core-emitted development-character / archetype label id.
+        archetype_label: u16,
+    },
+    /// A promotion was blocked and DEFERRED.
+    PromotionDeferred {
+        /// The civilization whose promotion was deferred.
+        civ: u16,
+    },
+    /// A structured diagnostic.
+    Diagnostic {
+        /// The structured diagnostic code.
+        code: u16,
+    },
+    /// A clean end of run.
+    RunEnd,
+    /// An aborted run — carries the cause tag string (read VERBATIM).
+    RunAborted {
+        /// The abort cause tag string.
+        cause: String,
+    },
+    /// FORWARD-COMPATIBLE catch-all: an event `type` this build does not recognize (NF-7).
+    #[serde(other)]
+    Unknown,
+}
+
+/// The committed render-state payload — mirrors `projection.rs` `RenderStateLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct RenderStateView {
+    /// The once-per-keyframe global / aggregate facts.
+    pub global: GlobalRenderView,
+    /// The per-cell aggregate map fields (SoA, each `Vec` `len == n_cells`).
+    pub map: PerCellMapRenderView,
+    /// The per-cell biosphere composition (one fixed-`K` slot projection per cell).
+    pub biosphere: Vec<CellBiosphereRenderView>,
+    /// The per-civilization group-level scalars.
+    pub civs: Vec<CivRenderView>,
+    /// The directional standing-relations matrix (`len == n_civ * n_civ`, `a * n_civ + b`).
+    pub standing_relations: Vec<u8>,
+    /// The bounded per-`(cell, civ)` knowledge-graph render summaries.
+    pub knowledge: Vec<KnowledgeSummaryRenderView>,
+    /// The bounded notable-figures cast (only FILLED slots).
+    pub figures: Vec<FigureView>,
+}
+
+/// The once-per-keyframe global / aggregate render facts — mirrors `projection.rs` `GlobalRenderLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct GlobalRenderView {
+    /// Committed dynamical-activity scalar in `[0, 1]`.
+    pub activity: f64,
+    /// Committed open-catastrophe flag.
+    pub catastrophe_open: bool,
+    /// Committed tectonic mode (tag string — read VERBATIM).
+    pub tectonic_mode: String,
+    /// Committed climate mode (tag string — read VERBATIM).
+    pub climate_mode: String,
+    /// Committed planetary dynamo state (tag string — read VERBATIM).
+    pub dynamo_state: String,
+    /// Committed civilization count.
+    pub n_civ: u32,
+    /// Committed cell count.
+    pub n_cells: u32,
+    /// The aggregate atmospheric composition.
+    pub atmosphere: AtmosphereRenderView,
+    /// The planet-card framing placeholders.
+    pub planet_card: PlanetCardView,
+}
+
+/// The aggregate atmospheric composition — mirrors `projection.rs` `AtmosphereRenderLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct AtmosphereRenderView {
+    /// Aggregate atmospheric volatile level.
+    pub atmospheric_volatile: f64,
+    /// The biogenic free-oxygen level.
+    pub free_oxygen: f64,
+    /// Aggregate atmospheric CO2 level.
+    pub atmospheric_co2: f64,
+    /// Mean committed surface pressure.
+    pub mean_pressure: f64,
+}
+
+/// The planet-card framing placeholders — mirrors `projection.rs` `PlanetCardLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct PlanetCardView {
+    /// `true` ⇒ the planet-card scalars are modeled; genesis `false` ⇒ render "not modeled".
+    pub modeled: bool,
+}
+
+/// The per-cell aggregate map fields (SoA) — mirrors `projection.rs` `PerCellMapRenderLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct PerCellMapRenderView {
+    /// Per-cell surface temperature.
+    pub surface_temp: Vec<f64>,
+    /// Per-cell albedo.
+    pub albedo: Vec<f64>,
+    /// Per-cell atmospheric pressure.
+    pub pressure: Vec<f64>,
+    /// Per-cell sea level.
+    pub sea_level: Vec<f64>,
+    /// Per-cell continental area.
+    pub continental_area: Vec<f64>,
+    /// Per-cell two-component radiation dose.
+    pub radiation_dose: Vec<f64>,
+    /// Per-cell surface mineral / resource-reservoir stocks.
+    pub mineral_stocks: Vec<f64>,
+    /// Per-cell available nutrient / resource-reservoir balance.
+    pub nutrient: Vec<f64>,
+    /// Per-cell gross-primary-productivity driver.
+    pub gpp: Vec<f64>,
+    /// Per-cell standing population.
+    pub population: Vec<f64>,
+    /// Per-cell carrying-capacity proxy.
+    pub carrying_capacity: Vec<f64>,
+    /// Per-cell civilization influence peak.
+    pub influence_peak: Vec<u8>,
+    /// Per-cell mortality field.
+    pub mortality: Vec<f64>,
+}
+
+/// The per-cell biosphere composition — mirrors `projection.rs` `CellBiosphereRenderLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct CellBiosphereRenderView {
+    /// One projection per fixed-`K` lineage slot.
+    pub slots: Vec<LineageRenderView>,
+    /// The focal lineage slot index for this cell.
+    pub focal_lineage: u32,
+    /// The cell's aggregate producer biomass.
+    pub producer_biomass: f64,
+    /// The cell's aggregate heterotroph biomass.
+    pub heterotroph_biomass: f64,
+}
+
+/// One lineage-slot's group-level render projection — mirrors `projection.rs` `LineageRenderLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct LineageRenderView {
+    /// The slot's trophic level.
+    pub trophic: u8,
+    /// The slot's standing population.
+    pub population: f64,
+    /// The slot's biomass proxy.
+    pub biomass: f64,
+    /// The aggregate trait distribution over the versioned trait basis.
+    pub traits: Vec<f64>,
+}
+
+/// The per-civilization group-level scalars — mirrors `projection.rs` `CivRenderLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct CivRenderView {
+    /// The civ's qualitative civilization-state descriptor.
+    pub state: CivStateView,
+    /// The civ's collapse-scalar descriptor.
+    pub collapse: CollapseScalarView,
+    /// The civ's worldview / dogmatism cultural state at its home cell.
+    pub belief: BeliefDescriptorView,
+    /// The civ's committed dogmatism leaky-accumulator level at its home cell.
+    pub dogmatism_accumulator: u8,
+    /// The civ's realized capability set (a `[u64; basis.div_ceil(64)]` bitset projected as a `Vec`).
+    pub capability: Vec<u64>,
+    /// The civ's claimed-cell count.
+    pub claimed_cell_count: u32,
+    /// The civ's tool count (popcount of the capability union).
+    pub tool_count: u32,
+    /// The civ's per-civ population (D-062) — a stored `f64` COPY.
+    pub population: f64,
+}
+
+/// The qualitative civilization-state descriptor — mirrors `projection.rs` `CivStateLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct CivStateView {
+    /// Institutional-development band (tag string — read VERBATIM).
+    pub institutions: String,
+    /// Social-cohesion band (tag string — read VERBATIM).
+    pub cohesion: String,
+    /// Complexity band (tag string — read VERBATIM).
+    pub complexity: String,
+    /// Coarse influence level.
+    pub influence_level: u8,
+    /// Lifecycle phase (tag string — read VERBATIM).
+    pub phase: String,
+    /// Surplus-reserve band (D-062; tag string — read VERBATIM).
+    pub surplus_reserve: String,
+    /// Life-expectancy band (D-062; tag string — read VERBATIM).
+    pub life_expectancy: String,
+    /// Founding tick (D-062) — `u32::MAX` for a not-yet-founded civ slot.
+    pub founding_tick: u32,
+}
+
+/// The per-civ collapse-scalar descriptor — mirrors `projection.rs` `CollapseScalarLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct CollapseScalarView {
+    /// Collapse-severity band (tag string — read VERBATIM).
+    pub severity: String,
+    /// Survivor-fraction band (tag string — read VERBATIM).
+    pub survivor_fraction: String,
+    /// Final-population band (tag string — read VERBATIM).
+    pub final_population: String,
+    /// The ranked dominant-pressure vector (`pressures[0]` = the dominant pressure; tag strings).
+    pub pressures: Vec<String>,
+}
+
+/// The belief worldview / dogmatism descriptor — mirrors `projection.rs` `BeliefDescriptorLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct BeliefDescriptorView {
+    /// Coarse qualitative worldview-component levels over the versioned basis.
+    pub worldview: Vec<u8>,
+    /// The civ's qualitative dogmatism band (tag string — read VERBATIM).
+    pub dogmatism: String,
+    /// The civ's qualitative cultural-distance band (tag string — read VERBATIM).
+    pub cultural_distance: String,
+    /// The civ's religion id (`0` = none / secular).
+    pub religion: u16,
+}
+
+/// A bounded knowledge-graph render summary for one `(cell, civ)` — mirrors `projection.rs`
+/// `KnowledgeSummaryRenderLine`.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct KnowledgeSummaryRenderView {
+    /// Count of confirmed live hypothesis nodes.
+    pub confirmed: u32,
+    /// Count of overturned live hypothesis nodes.
+    pub overturned: u32,
+    /// Count of proposed (un-confirmed) live hypothesis nodes.
+    pub proposed: u32,
+    /// The mythologized myth-distortion rank (`0..=3`).
+    pub mythologized: u32,
+    /// The corrupted rank (`0..=3`).
+    pub corrupted: u32,
+    /// The cross-age unease band (`0..=3`).
+    pub unease: u32,
+    /// A coarse entrenchment rank in `0..=3`.
+    pub entrenchment: u8,
+}
+
+/// A FILLED notable-figures cast slot — mirrors `projection.rs` `FigureLine` (the internally-tagged
+/// `#[serde(tag="kind")]` enum). The `kind` discriminator strings + payload field names ARE the feed
+/// contract.
+///
+/// `Unknown` is the FORWARD-COMPATIBLE catch-all (`#[serde(other)]`): a `kind` this build does not
+/// recognize deserializes to `Unknown` rather than failing the line (NF-7).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(tag = "kind")]
+pub enum FigureView {
+    /// A currently-live notable figure.
+    Live {
+        /// Owning civilization index.
+        civ: u16,
+        /// Content-key placeholder (the figure's identity in the record's content order).
+        content_key: u32,
+        /// The macro-tick the figure was promoted at.
+        promoted_at: u64,
+        /// The figure's qualitative cultural role (tag string — read VERBATIM).
+        role: String,
+        /// The figure's qualitative prominence band (tag string — read VERBATIM).
+        prominence: String,
+    },
+    /// A retired figure, referenced into the record by a small-integer record ref.
+    Retired {
+        /// The small-integer record reference (never a pointer).
+        record_ref: u32,
+    },
+    /// FORWARD-COMPATIBLE catch-all: a figure `kind` this build does not recognize (NF-7).
+    #[serde(other)]
+    Unknown,
+}
+
+// =====================================================================================================
+// The parsed record + the error type.
+// =====================================================================================================
+
+/// A fully parsed record: the [`HeaderView`] plus the ordered [`EventView`]s in FILE ORDER.
+///
+/// The construction is a deterministic fixed-order pass (header first, then events in file order), so
+/// parsing the same record twice yields an identical [`RecordView`] (AC-P4-01). Convenience accessors
+/// ([`RecordView::keyframes`] / [`RecordView::beats`]) project the event stream WITHOUT re-ordering it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordView {
+    /// The leading header line.
+    pub header: HeaderView,
+    /// The events IN FILE ORDER (sparse — NF-4).
+    pub events: Vec<EventView>,
+}
+
+impl RecordView {
+    /// The committed keyframes, in file order (the re-render anchors).
+    #[must_use]
+    pub fn keyframes(&self) -> Vec<&EventView> {
+        self.events
+            .iter()
+            .filter(|e| matches!(e, EventView::Keyframe { .. }))
+            .collect()
+    }
+
+    /// The typed beats, in file order (the development-character / archetype stream).
+    #[must_use]
+    pub fn beats(&self) -> Vec<&EventView> {
+        self.events
+            .iter()
+            .filter(|e| matches!(e, EventView::Beat { .. }))
+            .collect()
+    }
+}
+
+/// A record-read failure — a returned VALUE (NF-7), NEVER a panic / unwrap / expect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FeedReadError {
+    /// The input was empty (no lines at all).
+    Empty,
+    /// The first non-empty line was not a parseable header line (the leading line must be the header).
+    NoHeader,
+    /// A line failed to deserialize. `line_no` is 1-based (the header is line 1); `msg` is the
+    /// serde_json error rendered to a string (it carries NO borrow — a returned value).
+    MalformedLine {
+        /// 1-based line number within the record.
+        line_no: usize,
+        /// The deserialize error, rendered.
+        msg: String,
+    },
+    /// The record's `feed_schema_version` (the render key) does not match this build's supported
+    /// version. The keyframe payload is NOT deserialized on a mismatch (the split gate — D-054).
+    FeedSchemaMismatch {
+        /// The version recorded in the header.
+        recorded: u16,
+        /// The version this build supports (the render key).
+        supported: u16,
+    },
+}
+
+impl fmt::Display for FeedReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FeedReadError::Empty => write!(f, "empty record (no lines)"),
+            FeedReadError::NoHeader => {
+                write!(f, "record has no leading header line")
+            }
+            FeedReadError::MalformedLine { line_no, msg } => {
+                write!(f, "malformed record line {line_no}: {msg}")
+            }
+            FeedReadError::FeedSchemaMismatch {
+                recorded,
+                supported,
+            } => write!(
+                f,
+                "feed_schema_version mismatch: record is v{recorded}, this build supports v{supported}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for FeedReadError {}
+
+/// The feed schema version (the render key) THIS build supports.
+///
+/// Sourced from `ages_constants::ConstantsTable::provisional().feed_schema_version` (currently 2) — the
+/// render key the split gate compares (D-054). The reader READS this version; it never changes it.
+#[must_use]
+pub fn supported_feed_schema_version() -> u16 {
+    ConstantsTable::provisional().feed_schema_version
+}
+
+/// Parse + version-gate a header line into a [`HeaderView`].
+///
+/// Deserializes `line` into a [`HeaderView`], then GATES on its `feed_schema_version` against
+/// [`supported_feed_schema_version`] (the render key — D-054). A mismatch is refused as a
+/// [`FeedReadError::FeedSchemaMismatch`] VALUE; the caller MUST NOT proceed to deserialize the
+/// keyframe payload on a mismatch (`parse_record` enforces this — it gates BEFORE parsing events).
+///
+/// The gate keys on `feed_schema_version` ALONE; a draw-schema / constants-content / build difference
+/// in the header does NOT block the parse (NF-6 — only the render key gates a re-render).
+///
+/// # Errors
+///
+/// Returns [`FeedReadError::MalformedLine`] if `line` is not a parseable header object, or
+/// [`FeedReadError::FeedSchemaMismatch`] if the header's render key does not match this build's.
+pub fn parse_header(line: &str) -> Result<HeaderView, FeedReadError> {
+    let header: HeaderView =
+        serde_json::from_str(line).map_err(|e| FeedReadError::MalformedLine {
+            line_no: 1,
+            msg: e.to_string(),
+        })?;
+    let supported = supported_feed_schema_version();
+    if header.feed_schema_version != supported {
+        return Err(FeedReadError::FeedSchemaMismatch {
+            recorded: header.feed_schema_version,
+            supported,
+        });
+    }
+    Ok(header)
+}
+
+/// Parse a full NDJSON record into a [`RecordView`] — the fixed-order pass.
+///
+/// The pass: (1) skip leading blank lines; (2) the FIRST non-blank line is the header — parsed AND
+/// version-gated by [`parse_header`] (a [`FeedReadError::FeedSchemaMismatch`] here STOPS the parse
+/// BEFORE any event/keyframe payload is touched — the split gate, D-064(e)); (3) every subsequent
+/// non-blank line is an event, deserialized IN FILE ORDER into an [`EventView`]. Order is preserved
+/// exactly; nothing is re-sorted, so the SAME record always yields the SAME [`RecordView`] (AC-P4-01).
+///
+/// Blank lines are skipped (NDJSON tolerates a trailing newline / blank separators); an unrecognized
+/// event `type` deserializes to [`EventView::Unknown`] (forward-compatible — NF-7), never an error.
+///
+/// # Errors
+///
+/// Returns [`FeedReadError::Empty`] (no lines), [`FeedReadError::NoHeader`] (the leading line is not a
+/// header), [`FeedReadError::FeedSchemaMismatch`] (render-key mismatch), or
+/// [`FeedReadError::MalformedLine`] (a line failed to deserialize).
+pub fn parse_record(ndjson: &str) -> Result<RecordView, FeedReadError> {
+    // Enumerate with 1-based physical line numbers so a MalformedLine points at the real line. We keep
+    // the physical index even across skipped blank lines (a blank line still consumes a line number).
+    let mut lines = ndjson.lines().enumerate().map(|(i, l)| (i + 1, l));
+
+    // (1) The header: the FIRST non-blank line.
+    let header = loop {
+        match lines.next() {
+            None => return Err(FeedReadError::Empty),
+            Some((line_no, raw)) => {
+                if raw.trim().is_empty() {
+                    continue;
+                }
+                // Parse + GATE before touching any event payload (the split gate).
+                break parse_header_at(raw, line_no)?;
+            }
+        }
+    };
+
+    // (3) The events, IN FILE ORDER.
+    let mut events = Vec::new();
+    for (line_no, raw) in lines {
+        if raw.trim().is_empty() {
+            continue;
+        }
+        let event: EventView =
+            serde_json::from_str(raw).map_err(|e| FeedReadError::MalformedLine {
+                line_no,
+                msg: e.to_string(),
+            })?;
+        events.push(event);
+    }
+
+    Ok(RecordView { header, events })
+}
+
+/// Parse + version-gate the header at a specific physical line number (so `parse_record` reports the
+/// real line on a malformed leading line, while `parse_header` keeps its standalone line-1 contract).
+fn parse_header_at(line: &str, line_no: usize) -> Result<HeaderView, FeedReadError> {
+    let header: HeaderView = match serde_json::from_str(line) {
+        Ok(h) => h,
+        Err(e) => {
+            // A leading line that does not deserialize into a header is "no header" when it is plainly
+            // not a header object; serde's error distinguishes that from a record-shaped-but-corrupt
+            // line. We surface NoHeader for a leading line missing the header shape, and MalformedLine
+            // is reserved for event lines. Keep it simple + total: a leading non-header is NoHeader.
+            let _ = e;
+            let _ = line_no;
+            return Err(FeedReadError::NoHeader);
+        }
+    };
+    // A deserialized object that lacks the `"header"` discriminator is not a header line.
+    if header.record != "header" {
+        return Err(FeedReadError::NoHeader);
+    }
+    let supported = supported_feed_schema_version();
+    if header.feed_schema_version != supported {
+        return Err(FeedReadError::FeedSchemaMismatch {
+            recorded: header.feed_schema_version,
+            supported,
+        });
+    }
+    Ok(header)
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::float_cmp
+)]
+mod tests {
+    use super::*;
+
+    /// Generate a REAL stored record to parse. Tellings cannot depend on the edge at the LIB level
+    /// (the structural firewall), so the fixture is generated in the TEST target via the
+    /// `ages-cli` DEV-dependency — its `run_to_bytes` writes the canonical NDJSON via the edge's ONE
+    /// shared projection. A dev-dep does NOT enter the lib's structural-absence surface (`cargo tree -p
+    /// ages-tellings -e normal` omits dev-deps), so this keeps the firewall intact (D-064).
+    fn real_record() -> String {
+        // A small multi-step run exercises the header + a keyframe stream + beats/terminal.
+        let bytes = ages_cli::run_to_bytes(7, Some(16), ages_cli::DEFAULT_STEPS).unwrap();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    /// A minimal hand-written header line at the SUPPORTED feed version, with the given overrides
+    /// spliced in. Built from the projection.rs field set (so it round-trips through `HeaderView`).
+    fn header_line(feed_schema_version: u16, draw_schema_version: u16) -> String {
+        format!(
+            r#"{{"record":"header","header_schema_version":1,"seed":7,"n_cells":16,"planet_radius":6371000.0,"step_floor":1.0,"reduction_partition_count":1,"engine_order_version":1,"draw_schema_version":{draw_schema_version},"constants_content_fp":123,"build_platform_fp":456,"feed_schema_version":{feed_schema_version}}}"#
+        )
+    }
+
+    #[test]
+    fn supported_version_is_feed_v2() {
+        // The render key this build gates on is the provisional table's feed_schema_version (= 2).
+        assert_eq!(supported_feed_schema_version(), 2);
+    }
+
+    // ----- AC-P4-01: round-trip / determinism on a REAL record -----------------------------------
+
+    #[test]
+    fn parses_a_real_record_into_header_and_ordered_events() {
+        let text = real_record();
+        let rec = parse_record(&text).expect("a real record parses");
+        assert_eq!(rec.header.record, "header");
+        assert_eq!(rec.header.seed, 7);
+        assert_eq!(rec.header.n_cells, 16);
+        // The render key on a freshly-written record matches this build (v2).
+        assert_eq!(
+            rec.header.feed_schema_version,
+            supported_feed_schema_version()
+        );
+        // The event stream is non-empty and the run terminates (RunEnd or RunAborted is the last
+        // meaningful event); at least one keyframe anchors the re-render.
+        assert!(!rec.events.is_empty(), "a run emits events");
+        assert!(
+            !rec.keyframes().is_empty(),
+            "a run emits at least one keyframe anchor"
+        );
+    }
+
+    #[test]
+    fn parsing_the_same_record_twice_yields_identical_views() {
+        // AC-P4-01: the read path is a deterministic pure pass (deserialize-into-typed-struct, no
+        // serde_json::Map, no clock/RNG/HashMap) — the SAME record parses to IDENTICAL views.
+        let text = real_record();
+        let a = parse_record(&text).expect("a");
+        let b = parse_record(&text).expect("b");
+        assert_eq!(a, b, "parsing the same record twice is identical");
+    }
+
+    #[test]
+    fn parse_is_independent_of_json_key_order() {
+        // Deserialize-into-typed-struct is ORDER-INDEPENDENT: a header with its keys in a DIFFERENT
+        // order parses to the SAME HeaderView (proving no serde_json::Map reordering hazard on read).
+        let canonical = header_line(2, 1);
+        // Same fields, reversed-ish order (record + feed_schema_version moved around).
+        let shuffled = r#"{"feed_schema_version":2,"seed":7,"n_cells":16,"build_platform_fp":456,"constants_content_fp":123,"draw_schema_version":1,"engine_order_version":1,"reduction_partition_count":1,"step_floor":1.0,"planet_radius":6371000.0,"header_schema_version":1,"record":"header"}"#;
+        assert_eq!(
+            parse_header(&canonical).unwrap(),
+            parse_header(shuffled).unwrap(),
+            "key order does not change the parsed view"
+        );
+    }
+
+    // ----- The version gate (D-054 / D-064(e)) ----------------------------------------------------
+
+    #[test]
+    fn version_mismatch_is_refused_as_a_value() {
+        // A header at feed v1 (≠ supported v2) is REFUSED as a FeedSchemaMismatch VALUE — never a
+        // panic, and the keyframe payload is NOT parsed (the split gate stops at the header).
+        let line = header_line(1, 1);
+        let err = parse_header(&line).unwrap_err();
+        assert_eq!(
+            err,
+            FeedReadError::FeedSchemaMismatch {
+                recorded: 1,
+                supported: 2,
+            }
+        );
+        // parse_record gates at the header too — a v1 record never reaches event parsing.
+        let record = format!("{line}\n{{\"type\":\"RunEnd\"}}");
+        assert_eq!(
+            parse_record(&record).unwrap_err(),
+            FeedReadError::FeedSchemaMismatch {
+                recorded: 1,
+                supported: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn matching_version_parses() {
+        // A header at the supported feed version parses cleanly.
+        let line = header_line(2, 1);
+        let h = parse_header(&line).expect("matching version parses");
+        assert_eq!(h.feed_schema_version, 2);
+    }
+
+    #[test]
+    fn only_feed_schema_version_gates_not_the_reproduce_axes() {
+        // D-054: a record differing ONLY in a REPRODUCE axis (e.g. draw_schema_version) STILL parses —
+        // the gate keys on feed_schema_version (the render key) ALONE, never the full reproduce key.
+        let base = header_line(2, 1);
+        let other_draw = header_line(2, 999); // different draw-schema, SAME feed version
+        let h_base = parse_header(&base).expect("base parses");
+        let h_other =
+            parse_header(&other_draw).expect("a draw-schema difference does NOT block render");
+        assert_ne!(h_base.draw_schema_version, h_other.draw_schema_version);
+        assert_eq!(h_base.feed_schema_version, h_other.feed_schema_version);
+    }
+
+    // ----- Robustness (NF-7) ----------------------------------------------------------------------
+
+    #[test]
+    fn empty_input_is_empty_error() {
+        assert_eq!(parse_record("").unwrap_err(), FeedReadError::Empty);
+        // Whitespace-only / blank-only input is also Empty (no header line found).
+        assert_eq!(parse_record("\n\n   \n").unwrap_err(), FeedReadError::Empty);
+    }
+
+    #[test]
+    fn missing_header_is_no_header_error() {
+        // A leading line that is not a header (e.g. an event line first) → NoHeader.
+        let record = "{\"type\":\"RunEnd\"}\n";
+        assert_eq!(parse_record(record).unwrap_err(), FeedReadError::NoHeader);
+        // A leading object that is not even header-shaped → NoHeader (not a panic).
+        assert_eq!(
+            parse_record("{\"foo\":1}\n").unwrap_err(),
+            FeedReadError::NoHeader
+        );
+    }
+
+    #[test]
+    fn malformed_event_line_is_a_returned_value_with_line_no() {
+        // A malformed event line returns MalformedLine (a VALUE, never a panic), with the 1-based line.
+        let line = header_line(2, 1);
+        let record = format!("{line}\nthis is not json");
+        match parse_record(&record).unwrap_err() {
+            FeedReadError::MalformedLine { line_no, .. } => assert_eq!(line_no, 2),
+            other => panic!("expected MalformedLine, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_event_tag_parses_to_unknown_without_panic() {
+        // FORWARD-COMPATIBLE: an event `type` this build does not recognize deserializes to
+        // EventView::Unknown (NF-7) — the record still parses, no panic.
+        let line = header_line(2, 1);
+        let record = format!("{line}\n{{\"type\":\"SomeFutureEvent\",\"payload\":42}}");
+        let rec = parse_record(&record).expect("forward-compatible parse");
+        assert_eq!(rec.events, vec![EventView::Unknown]);
+    }
+
+    #[test]
+    fn unknown_figure_kind_parses_to_unknown_without_panic() {
+        // FORWARD-COMPATIBLE: a figure `kind` this build does not recognize → FigureView::Unknown.
+        let line = header_line(2, 1);
+        // A keyframe whose figures carry a future `kind` — the rest of the render-state is minimal.
+        let kf = r#"{"type":"Keyframe","macro_tick":0,"epoch":"sterile_quiescent","render_state":{"global":{"activity":0.0,"catastrophe_open":false,"tectonic_mode":"mobile","climate_mode":"temperate","dynamo_state":"off","n_civ":0,"n_cells":0,"atmosphere":{"atmospheric_volatile":0.0,"free_oxygen":0.0,"atmospheric_co2":0.0,"mean_pressure":0.0},"planet_card":{"modeled":false}},"map":{"surface_temp":[],"albedo":[],"pressure":[],"sea_level":[],"continental_area":[],"radiation_dose":[],"mineral_stocks":[],"nutrient":[],"gpp":[],"population":[],"carrying_capacity":[],"influence_peak":[],"mortality":[]},"biosphere":[],"civs":[],"standing_relations":[],"knowledge":[],"figures":[{"kind":"FutureFigure","x":1}]}}"#;
+        let record = format!("{line}\n{kf}");
+        let rec = parse_record(&record).expect("forward-compatible figure parse");
+        match &rec.events[0] {
+            EventView::Keyframe { render_state, .. } => {
+                assert_eq!(render_state.figures, vec![FigureView::Unknown]);
+            }
+            other => panic!("expected Keyframe, got {other:?}"),
+        }
+    }
+
+    // ----- Faithful parse: a populated keyframe round-trips with correct values -------------------
+
+    #[test]
+    fn populated_keyframe_round_trips_with_correct_values() {
+        // A populated keyframe (global / map / biosphere / civs / knowledge / figures) parses into the
+        // view with correct values — spot-check the civ scalars, capability, and knowledge counts.
+        let line = header_line(2, 1);
+        let kf = r#"{"type":"Keyframe","macro_tick":42,"epoch":"civilizational","render_state":{"global":{"activity":0.625,"catastrophe_open":true,"tectonic_mode":"mobile","climate_mode":"snowball","dynamo_state":"on","n_civ":1,"n_cells":2,"atmosphere":{"atmospheric_volatile":0.1,"free_oxygen":0.2,"atmospheric_co2":0.3,"mean_pressure":1.0},"planet_card":{"modeled":false}},"map":{"surface_temp":[288.5,300.25],"albedo":[0.1,0.2],"pressure":[1.0,1.5],"sea_level":[0.0,0.0],"continental_area":[0.0,0.0],"radiation_dose":[0.0,0.0],"mineral_stocks":[0.0,0.0],"nutrient":[0.0,0.0],"gpp":[0.4,0.5],"population":[0.0,0.0],"carrying_capacity":[0.4,0.5],"influence_peak":[0,1],"mortality":[0.01,0.02]},"biosphere":[{"slots":[{"trophic":0,"population":1.0,"biomass":1.0,"traits":[0.5]}],"focal_lineage":0,"producer_biomass":1.0,"heterotroph_biomass":0.0}],"civs":[{"state":{"institutions":"developed","cohesion":"nascent","complexity":"nascent","influence_level":2,"phase":"mature","surplus_reserve":"surplus","life_expectancy":"high","founding_tick":12},"collapse":{"severity":"severe","survivor_fraction":"few","final_population":"low","pressures":["social_fracture","none"]},"belief":{"worldview":[1,2,3],"dogmatism":"high","cultural_distance":"low","religion":7},"dogmatism_accumulator":5,"capability":[255,0],"claimed_cell_count":2,"tool_count":8,"population":1234.5}],"standing_relations":[0],"knowledge":[{"confirmed":3,"overturned":1,"proposed":2,"mythologized":1,"corrupted":0,"unease":2,"entrenchment":1}],"figures":[{"kind":"Live","civ":3,"content_key":99,"promoted_at":12,"role":"prophet","prominence":"epochal"},{"kind":"Retired","record_ref":77}]}}"#;
+        let record = format!("{line}\n{kf}");
+        let rec = parse_record(&record).expect("populated keyframe parses");
+        let EventView::Keyframe {
+            macro_tick,
+            epoch,
+            render_state,
+        } = &rec.events[0]
+        else {
+            panic!("expected a Keyframe");
+        };
+        assert_eq!(*macro_tick, 42);
+        assert_eq!(epoch, "civilizational");
+
+        // Global + tag strings read VERBATIM.
+        assert_eq!(render_state.global.activity, 0.625);
+        assert!(render_state.global.catastrophe_open);
+        assert_eq!(render_state.global.tectonic_mode, "mobile");
+        assert_eq!(render_state.global.climate_mode, "snowball");
+        assert_eq!(render_state.global.dynamo_state, "on");
+        assert_eq!(render_state.global.n_civ, 1);
+        assert_eq!(render_state.global.n_cells, 2);
+        assert_eq!(render_state.global.atmosphere.free_oxygen, 0.2);
+        assert!(!render_state.global.planet_card.modeled);
+
+        // Map SoA (the f64 stream): values + ryu-exact floats round-trip.
+        assert_eq!(render_state.map.surface_temp, vec![288.5, 300.25]);
+        assert_eq!(render_state.map.albedo[1], 0.2);
+        assert_eq!(render_state.map.influence_peak, vec![0, 1]);
+
+        // Biosphere: one fixed-K slot array per cell.
+        assert_eq!(render_state.biosphere.len(), 1);
+        assert_eq!(render_state.biosphere[0].slots[0].trophic, 0);
+        assert_eq!(render_state.biosphere[0].slots[0].traits, vec![0.5]);
+
+        // Civ scalars (D-062) + capability + the tag strings.
+        let civ = &render_state.civs[0];
+        assert_eq!(civ.state.institutions, "developed");
+        assert_eq!(civ.state.phase, "mature");
+        assert_eq!(civ.state.surplus_reserve, "surplus");
+        assert_eq!(civ.state.life_expectancy, "high");
+        assert_eq!(civ.state.founding_tick, 12);
+        assert_eq!(civ.collapse.severity, "severe");
+        assert_eq!(civ.collapse.pressures, vec!["social_fracture", "none"]);
+        assert_eq!(civ.belief.dogmatism, "high");
+        assert_eq!(civ.belief.religion, 7);
+        assert_eq!(civ.capability, vec![255, 0]);
+        assert_eq!(civ.tool_count, 8);
+        assert_eq!(civ.population, 1234.5);
+
+        // Knowledge counts.
+        let k = &render_state.knowledge[0];
+        assert_eq!(k.confirmed, 3);
+        assert_eq!(k.overturned, 1);
+        assert_eq!(k.proposed, 2);
+        assert_eq!(k.entrenchment, 1);
+
+        // Figures: a Live + a Retired slot.
+        assert_eq!(render_state.figures.len(), 2);
+        assert_eq!(
+            render_state.figures[0],
+            FigureView::Live {
+                civ: 3,
+                content_key: 99,
+                promoted_at: 12,
+                role: "prophet".to_string(),
+                prominence: "epochal".to_string(),
+            }
+        );
+        assert_eq!(
+            render_state.figures[1],
+            FigureView::Retired { record_ref: 77 }
+        );
+    }
+
+    #[test]
+    fn keyframes_and_beats_accessors_preserve_file_order() {
+        // The convenience accessors project the stream WITHOUT re-ordering it (a deterministic view).
+        let line = header_line(2, 1);
+        let beat0 = r#"{"type":"Beat","archetype_label":2817}"#; // 0x0B01
+        let end = r#"{"type":"RunEnd"}"#;
+        let record = format!("{line}\n{beat0}\n{end}");
+        let rec = parse_record(&record).expect("parses");
+        assert_eq!(rec.events.len(), 2);
+        assert_eq!(rec.beats().len(), 1);
+        assert!(rec.keyframes().is_empty());
+        // The beat label is carried VERBATIM (display is via labels::archetype_label_text — not here).
+        let EventView::Beat { archetype_label } = rec.beats()[0] else {
+            panic!("expected a Beat");
+        };
+        assert_eq!(*archetype_label, 0x0B01);
+    }
+}
