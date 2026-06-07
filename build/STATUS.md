@@ -20,11 +20,20 @@
   prose). Two deferred M6 tasks fold in: `CLI-ENGINE-SET-ADVANCE` (D-036 — advance `ages run` to the full
   12-engine chain + golden re-baseline) and `ENGINE7-DERIVED-CHANNEL-REINJECTION` (F-M4-1) — sequenced early
   so tellings have rich real histories to render.
-- **NEXT-ACTION:** integrate the fresh Planner's M6/P4 task graph into BACKLOG.json (open milestone M6),
-  resolve any flagged ambiguities via a decision agent, then run BUILD LOOP Wave 0 (the render-feed-schema
-  cross-cutting foundation task — single owner on `world/event.rs` + `edge/projection.rs`). Then milestone
-  gates: CODEMAP, full suite, mutation scoped to changed P4 code, runtime smoke (the SPEC core path through
-  the full chain → record → re-render), LEARNINGS dedup, AUDIT loop.
+- **M6 PROGRESS: Wave 0 CLOSED (2/2 done).** P4-RENDER-GATE-PROTO (split-gate risk-retirement harness
+  `harness/render`, critic CLEAN) + P4-TELLINGS-SCAFFOLD (`crates/tellings` pure-view crate, 7 doc-only module
+  stubs, orchestrator-verified). 15 M6 tasks total (3 placeholders superseded). `cargo-deny 0.19.8` installed
+  (was absent in this fresh container; deny gate now reachable). Decisions D-054..D-058 recorded.
+- **NEXT-ACTION:** Wave 1 IN PROGRESS — **P4-FEED-SCHEMA** dispatched (grow the EMPTY RenderState to the full
+  render-feed payload mirroring committed WorldState fields + bump feed_schema_version 1→2 + land D-054 [exclude
+  feed_schema_version from constants canonical_bytes, bump constants_schema_version 4→5, update 4 tests, add
+  AC-D054-01/02/03]). The golden byte-identity baseline WILL move once here (re-frozen jointly in Wave 2
+  P4-ENGINE-SET-ADVANCE). After FEED-SCHEMA: domain-expert critic round → P4-EDGE-PROJ (serde DTOs) →
+  P4-EMIT-WIRE (carry payload, NF-4 sparsity unchanged), all SERIAL. Then Wave 2 (ENGINE7-REINJECT →
+  ENGINE-SET-ADVANCE) · Wave 3 (FEED-READ+LABELS → HISTORY-MAPS∥LIVE-VIEW∥PROSE) · Wave 4 (CLI-WIRE →
+  RERENDER-HARNESS → INTEGRATION). Then M6 milestone gates: CODEMAP, full suite, mutation (changed P4 code,
+  MUTATION-P4.md per D-058), runtime smoke (full 12-engine chain → record → re-render the 3 tellings +
+  reproduce cross-check), LEARNINGS dedup, AUDIT loop. Plan: build/M6-PLAN.md.
 - **AC targets (build/SPEC.md §P4):** AC-P4-01 re-render byte-identity + split gate (re-render gates ONLY on
   feed/projection schema version); AC-P4-02 reproduce-vs-re-render cross-check (full-header re-run = bit-identical
   record; both produce identical tellings); AC-P4-03 NO LLM/network in renderer path (structural); AC-P4-04
