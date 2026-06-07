@@ -2307,7 +2307,7 @@
     "cargo test --workspace green (the re-injection is exactly the class that hides from -p ages-engines)"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "P4-ENGINE-SET-ADVANCE",
@@ -2339,10 +2339,11 @@
     "NF-2: conservation still closes across the full 12-engine run at all step sizes (conservation harness)",
     "the emitted keyframes now carry non-empty RenderState with live aggregate fields (a hand-seeded biospheric run shows non-zero biosphere/civ fields in >=1 keyframe)",
     "NF-4: the record stays sparse — keyframe count unchanged vs the cadence; no per-step dump",
-    "reproduce of the new golden still byte-matches (reproduce_key gate passes on the re-baselined record)"
+    "reproduce of the new golden still byte-matches (reproduce_key gate passes on the re-baselined record)",
+    "SMOKE (critic-folded): the LIVE full 12-engine chain composes science depth>0 over a multi-step run (max_graph_depth>=1 on a knowledge-bearing run) — validating F-M4-1 reaches production beyond the 32-step isolated witness"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "P4-FEED-READ",
@@ -2674,6 +2675,29 @@
     "D-056",
     "D-062"
    ]
+  },
+  {
+   "id": "SCIENCE-PHASE-DISCRIMINATION",
+   "milestone": "M7",
+   "title": "Make the live co-periodic phase-lock a DISCRIMINATING phase test (not adapter-synthesized)",
+   "job_to_be_done": "P4-ENGINE7-REINJECT critic NIT: the re-injected derived channel synthesizes a full anti-diagonal whenever structuring>0, so the depth-1 co-periodic is always-confirmable given a publisher+nonzero field — a structural-capability witness, mirroring the accepted raw_channel convention, NOT a discriminating measurement of a genuine phase relationship between two distinct real fields. If P5/audit requires depth>0 to DISCRIMINATE real co-periodicity, derive the joint phase-lock from an actual cross-field phase relation. Deferred; auditor rules.",
+   "files_owned": [
+    "crates/engines/src/science.rs"
+   ],
+   "dependencies": [
+    "P4-INTEGRATION"
+   ],
+   "role": "expert-implementer",
+   "required_experts": [
+    "EX-EPI",
+    "EX-TECH"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "the co-periodic phase-lock reflects a genuine cross-field phase relation, not a structuring>0 synthesis"
+   ],
+   "retries_remaining": 3,
+   "status": "deferred"
   }
  ]
 }
