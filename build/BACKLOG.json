@@ -2548,7 +2548,7 @@
         "NF-4: the grown-payload golden record is still sparse (keyframe count << step count)"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P4-INTEGRATION",
