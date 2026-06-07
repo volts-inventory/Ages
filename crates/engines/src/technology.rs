@@ -1968,6 +1968,13 @@ mod tests {
         // It reads the SAME property the grammar's own grammar-lock assertion does (a real read, not a
         // hardcoded true).
         assert_eq!(grammar_symmetry_holds(), grammar::assert_lattice_symmetry());
+        // EQUIVALENT MUTANT (technology.rs:732): `grammar_symmetry_holds -> bool` replaced with `true`.
+        // `grammar_symmetry_holds` takes NO arguments and is a pure invariant over the FIXED canonical
+        // grammar lattice — it delegates to `grammar::assert_lattice_symmetry()`, which ranges over the
+        // hard-coded `authored_configs()` with the real `rotation_depth_structural` and is invariantly
+        // `true` for the correctly-authored grammar (the science crate's own non-vacuity test injects a
+        // BROKEN rotation-depth fn to prove the check CAN fail, but that injection is NOT reachable through
+        // this nullary wrapper). No test-constructible input yields `false`, so `-> true` is unobservable.
     }
 
     #[test]
@@ -2154,5 +2161,194 @@ mod tests {
             crust_before.to_bits(),
             "the deep-owned Carbon CRUST cell is NOT a Tech back-action leg — untouched"
         );
+    }
+
+    // =================================================================================================
+    // M5-DEEPEN mutation-hardening: EXACT bit-math kills for `capability_bit` / `depth_band` / the
+    // experiment-magnitude composition in `advance`. These pin the EXACT realized values at the band
+    // edges + the exact moved magnitude (verbatim-mirror oracles), killing the surviving delta-mutants.
+    // =================================================================================================
+
+    #[test]
+    fn depth_band_is_exact_at_every_edge() {
+        // KILLS depth_band line 224/225/226 mutants:
+        //   `delete match arm 0` (0 => 0): depth 0 would fall to band DEPTH_BANDS-1 (=2) ≠ 0.
+        //   `delete match arm 1` (1 => 1): depth 1 would fall to band DEPTH_BANDS-1 (=2) ≠ 1.
+        //   `DEPTH_BANDS - 1` → `+`: band of depth ≥ 2 would be DEPTH_BANDS+1 (=4) ≠ 2.
+        //   `DEPTH_BANDS - 1` → `/`: band of depth ≥ 2 would be DEPTH_BANDS/1 (=3) ≠ 2.
+        // VERBATIM-MIRROR: the EXACT band per depth — distinct values at every edge.
+        assert_eq!(depth_band(0), 0, "depth 0 (base/seed form) is band 0");
+        assert_eq!(depth_band(1), 1, "depth 1 (one DependsOn edge) is band 1");
+        assert_eq!(
+            depth_band(2),
+            DEPTH_BANDS - 1,
+            "depth 2 saturates to the last band (DEPTH_BANDS - 1 = 2)"
+        );
+        // The saturating band is EXACTLY 2 (catches `- → +` (=4) and `- → /` (=3) — both ≠ 2), and the
+        // three bands are PAIRWISE DISTINCT (catches the two arm-deletions collapsing 0/1 onto 2).
+        assert_eq!(DEPTH_BANDS, 3, "three bands key the SHAPE-bit space");
+        assert_eq!(
+            depth_band(2),
+            2,
+            "the saturating band is exactly 2, not 3 (÷) and not 4 (+)"
+        );
+        assert_ne!(
+            depth_band(0),
+            depth_band(2),
+            "depth-0 band ≠ saturating band"
+        );
+        assert_ne!(
+            depth_band(1),
+            depth_band(2),
+            "depth-1 band ≠ saturating band"
+        );
+        assert_ne!(depth_band(0), depth_band(1), "depth-0 band ≠ depth-1 band");
+        // Deeper depths all saturate to the SAME last band (the `_ =>` arm is depth-monotone-flat ≥ 2).
+        assert_eq!(depth_band(3), 2, "depth 3 saturates to band 2");
+        assert_eq!(depth_band(16), 2, "a deep chain still saturates to band 2");
+    }
+
+    #[test]
+    fn capability_bit_is_exact_at_the_depth_band_edges() {
+        // KILLS depth_band mutants THROUGH the public SHAPE→bit map (the band feeds the bit), AND pins the
+        // exact `form_id * DEPTH_BANDS + band` composition. The bit a confirmed Threshold (form_id 3)
+        // realizes is 3*3 + band: depth-0 → 9, depth-1 → 10, depth-2 → 11. A depth_band mutant moves the
+        // band and so moves the bit (e.g. delete-arm-0 makes depth-0 map to band 2 → bit 11 ≠ 9).
+        let form_id = usize::from(grammar::form_of(RelationType::Threshold).relation as u8);
+        assert_eq!(form_id, 3, "Threshold's frozen discriminant id is 3");
+        assert_eq!(
+            capability_bit(RelationType::Threshold, 0),
+            Some(form_id * DEPTH_BANDS), // 9 + band-0
+            "depth-0 Threshold realizes bit 9 (band 0)"
+        );
+        assert_eq!(
+            capability_bit(RelationType::Threshold, 1),
+            Some(form_id * DEPTH_BANDS + 1), // 10
+            "depth-1 Threshold realizes bit 10 (band 1)"
+        );
+        assert_eq!(
+            capability_bit(RelationType::Threshold, 2),
+            Some(form_id * DEPTH_BANDS + 2), // 11
+            "depth-2 Threshold realizes bit 11 (saturating band 2)"
+        );
+        // The three depth bands realize THREE DISTINCT bits (a delete-arm / band-math mutant collapses or
+        // shifts them — caught here too).
+        assert_eq!(capability_bit(RelationType::Threshold, 0), Some(9));
+        assert_eq!(capability_bit(RelationType::Threshold, 1), Some(10));
+        assert_eq!(capability_bit(RelationType::Threshold, 2), Some(11));
+        // And a deep chain saturates onto the SAME bit-11 as depth 2 (the `_ =>` flat arm).
+        assert_eq!(capability_bit(RelationType::Threshold, 9), Some(11));
+    }
+
+    #[test]
+    fn capability_bit_boundary_is_unreachable_so_the_strict_lt_holds_for_every_form() {
+        // The `bit < TECH_CAPABILITY_BASIS` guard (line 210): the MAX bit any authored shape can realize
+        // is Periodic (form_id 5) at the saturating band 2 = 5*3 + 2 = 17, well below the basis (32). So
+        // EVERY authored (form, depth) maps to `Some(bit)` with bit ≤ 17 < 32 — the boundary `bit == 32`
+        // is structurally UNREACHABLE (form_id ∈ 0..=5, band ∈ 0..=2). The `< → <=` mutant only differs
+        // at bit == 32, which no input can produce, so it is an EQUIVALENT MUTANT (documented below). We
+        // still PIN the reachable max + that no shape ever maps out-of-basis (a regression tripwire).
+        let mut max_bit = 0usize;
+        for form in [
+            RelationType::None,
+            RelationType::MonotoneIncreasing,
+            RelationType::MonotoneDecreasing,
+            RelationType::Threshold,
+            RelationType::Conservation,
+            RelationType::Periodic,
+        ] {
+            for depth in 0..32u32 {
+                let bit = capability_bit(form, depth)
+                    .expect("every authored shape maps within the basis (bit ≤ 17 < 32)");
+                assert!(bit < TECH_CAPABILITY_BASIS, "bit {bit} within basis");
+                max_bit = max_bit.max(bit);
+            }
+        }
+        assert_eq!(
+            max_bit, 17,
+            "the MAX reachable SHAPE bit is Periodic@band2 = 5*3+2 = 17 (so bit == 32 is unreachable)"
+        );
+        // EQUIVALENT MUTANT (technology.rs:210): `capability_bit` `< → <=` — the guard only differs at
+        // `bit == TECH_CAPABILITY_BASIS` (== 32); the bit is `form_id * DEPTH_BANDS + band` with
+        // form_id ∈ 0..=5 and band ∈ 0..=2, so the max reachable bit is 17 < 32 — no constructible input
+        // yields bit == 32, hence `<` and `<=` are observationally identical (unobservable mutation).
+    }
+
+    #[test]
+    fn experiment_moves_exactly_base_fraction_times_source_times_jitter() {
+        // KILLS the line-578 experiment-magnitude composition mutants:
+        //   col 64 `EXPERIMENT_BASE_FRACTION * source` → `+` / `/`
+        //   col 73 `source * jitter`                   → `+` / `/`
+        // Drive ONE Carbon-bound rung (MonotoneIncreasing) so EXACTLY one Carbon experiment + back-action
+        // fire, with the atm-CO2 SINK seeded large enough that the experiment GATE passes (sink > amount).
+        // Then assert the EXACT post-advance biomass = source + experiment - back_action, with `jitter`
+        // RECONSTRUCTED from the same DrawAddr `advance` uses (n_sub=1 ⇒ sub_step_coord 0; macro_tick 1).
+        // ANY of the four `*`-mutants changes `experiment`, moving biomass off the verbatim-mirror value.
+        const SEED: u64 = 0x7E51;
+        let mut ws = WorldState::with_dims(1, 1);
+        ws.manipulator_capability[0] = 0.9;
+        seed_form_node(&mut ws, 0, 0, RelationType::MonotoneIncreasing, 1); // a single Carbon-bound FORM
+                                                                            // Seed the biomass SOURCE from the CRUST cell (so atm-CO2 stays clean), then seed the atm-CO2 SINK
+                                                                            // positive (big enough the experiment gate `sink > amount` passes). The experiment moves
+                                                                            // sink → source, the back-action source → sink — both read `source` once (= biomass at line 570).
+        ws.with_reservoirs(|_n, arms| {
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_BIOMASS,
+                100.0,
+            )
+            .expect("seed biomass source from crust");
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_ATM_CO2,
+                50.0,
+            )
+            .expect("seed atm-CO2 sink positive so the experiment gate passes");
+        });
+        let source = source_balance(&ws, ResourceArm::Carbon);
+        assert_eq!(
+            source, 100.0,
+            "the biomass source is exactly 100 (clears the floor)"
+        );
+
+        // Reconstruct the EXACT jitter `advance` draws: the same (seed, dsv, macro_tick=1, sub_step_coord=0,
+        // engine 11, cell 0, civ 0, TECH_EXPERIMENT) coordinate (n_sub=1 ⇒ the fine sub-step coord is 0).
+        let jitter = draw_unit(TechnologyEngine::cell_addr(
+            &sub_ctx(SEED, 1),
+            0,
+            0,
+            TECH_EXPERIMENT,
+        ));
+        let experiment = (EXPERIMENT_BASE_FRACTION * source * jitter).max(0.0);
+        let back = (BACK_ACTION_FRACTION * source).max(0.0);
+        // The experiment must actually FIRE (gate: sink 50 > amount) — else the line-578 value is unused
+        // and the mutants survive. With source 100 and jitter < 1, amount = 0.005·100·jitter < 0.5 < 50.
+        assert!(
+            experiment > 0.0 && 50.0 > experiment,
+            "the experiment fires (gate passes): amount={experiment}"
+        );
+
+        let (next, _evs) = advance_once(&ws, SEED);
+        // biomass_after = source + experiment (sink→source) − back_action (source→sink). VERBATIM-MIRROR:
+        // a `*`→`+`/`/` mutant on either factor changes `experiment` ⇒ biomass_after diverges from this.
+        let biomass_after = next.carbon_arms()[CARBON_ARM_BIOMASS].value();
+        let expected = source + experiment - back;
+        assert!(
+            (biomass_after - expected).abs() <= 1e-9,
+            "biomass moved by EXACTLY (experiment − back_action): got {biomass_after}, expected {expected} \
+             (experiment={experiment}, back={back}, jitter={jitter})"
+        );
+        // And the atm-CO2 SINK mirrors it (it received back, gave up experiment) — the paired-leg witness.
+        let atm_after = next.carbon_arms()[CARBON_ARM_ATM_CO2].value();
+        let atm_expected = 50.0 - experiment + back;
+        assert!(
+            (atm_after - atm_expected).abs() <= 1e-9,
+            "atm-CO2 moved by EXACTLY (back_action − experiment): got {atm_after}, expected {atm_expected}"
+        );
+        // (Conservation closure is already proven by `advance_once`'s `step_with` `expect`, which runs the
+        // host per-invariant closure check; we don't re-assert it here — the per-arm ε_tol over this tiny
+        // value set is degenerate-zero, so the host's basis is the canonical witness.)
     }
 }
