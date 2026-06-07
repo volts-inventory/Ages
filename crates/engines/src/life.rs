@@ -2641,4 +2641,591 @@ mod tests {
         );
         assert_population_closes(&ws, &a, ws.n_cells);
     }
+
+    // ============================================================================================
+    // M5-DEEPEN MUTATION HARDENING (test-only — logic byte-identical to HEAD).
+    //
+    // The pure demographic helpers (`band_peak`, `cell_survival_lift`, `cell_belief_disposition`,
+    // `disposition_modulated_births`, `integrate_cohort`) and the `advance` commit arithmetic carry
+    // delta-mutants that the property tests above survive because their inputs are not at the
+    // operator's BINDING term. The tests below pin EXACT realized values / band boundaries so each
+    // mutated operator changes an observed value. Where the integrator depends on a draw, the test
+    // RE-DERIVES the expected value through the SAME `draw_unit` / `accumulate` primitives at the
+    // SAME address (a byte-exact mirror), so the assertion is exact, not an ordering heuristic.
+    // ============================================================================================
+
+    /// Mirror of `integrate_cohort`'s pathogen integration for a given crowding (re-derives the draw
+    /// at the same address, so the expected pathogen is byte-exact). Used to pin the crowding/pathogen
+    /// arithmetic mutants (lines 763/764/789) by exact value.
+    fn expected_pathogen(ctx: &StepCtx, cell: u32, prev_pathogen: f64, crowding: f64) -> f64 {
+        let disease_draw = draw_unit(LifeEngine::cell_addr(ctx, cell, LIFE_DISEASE));
+        let transmission =
+            PATHOGEN_TRANSMISSION * crowding * (0.9 + 0.2 * clamp_unit(disease_draw));
+        accumulate(prev_pathogen, PATHOGEN_RECOVERY, transmission, ctx.dt).max(0.0)
+    }
+
+    /// Mirror of `integrate_cohort`'s mortality-RATE assembly (senescence + disease term), re-deriving
+    /// the mortality draw at the same address. Pins the senescence/disease arithmetic (lines 784/789).
+    fn expected_mortality_rate(
+        ctx: &StepCtx,
+        cell: u32,
+        prev_pathogen: f64,
+        hazard_blunt_band: DriverBand,
+        disease_reduction_band: DriverBand,
+    ) -> f64 {
+        let mortality_draw = draw_unit(LifeEngine::cell_addr(ctx, cell, LIFE_MORTALITY));
+        let hazard_blunt = survival_fraction(hazard_blunt_band).clamp(0.0, 1.0);
+        let senescence =
+            SENESCENCE_RATE * (0.9 + 0.2 * clamp_unit(mortality_draw)) * (1.0 - hazard_blunt);
+        let disease_reduction = survival_fraction(disease_reduction_band).clamp(0.0, 1.0);
+        let disease_term = DISEASE_MORTALITY_GAIN * prev_pathogen * (1.0 - disease_reduction);
+        (senescence + disease_term).max(0.0)
+    }
+
+    /// A `CohortState` with all knobs explicit (so a test can pin the binding term).
+    fn cohort_state(
+        standing: f64,
+        reservoir: f64,
+        capacity: f64,
+        pathogen: f64,
+        backlog: f64,
+        survival_lift: CellSurvivalLift,
+    ) -> CohortState {
+        CohortState {
+            standing,
+            reservoir,
+            capacity,
+            pathogen,
+            backlog,
+            survival_lift,
+        }
+    }
+
+    // --- band_peak (line 235): `band_rank(b) > band_rank(a)` ↔ `>=`. band_rank is INJECTIVE (None=0,
+    //     Low=1, Moderate=2, High=3), so the ONLY case `>` and `>=` differ is `band_rank(b)==band_rank(a)`,
+    //     which (by injectivity) means `b == a`, and BOTH branches then return that SAME band. We still
+    //     pin the full truth-table to lock the PEAK semantics (the `>` is exercised in both orders so a
+    //     swap to `<`/`==` — not in the missed set but adjacent — would be caught too). The `>`→`>=`
+    //     case is EQUIVALENT and is justified below in the report. ---
+    #[test]
+    fn band_peak_picks_the_strictly_higher_rank_in_both_argument_orders() {
+        // Every ordered pair: the result is the higher-rank band regardless of position.
+        let bands = [
+            DriverBand::None,
+            DriverBand::Low,
+            DriverBand::Moderate,
+            DriverBand::High,
+        ];
+        for &a in &bands {
+            for &b in &bands {
+                let want = if band_rank(b) > band_rank(a) { b } else { a };
+                assert_eq!(band_peak(a, b), want, "band_peak({a:?},{b:?})");
+            }
+        }
+        // Equal-rank (b == a) returns that band — the `>` vs `>=` boundary is unobservable here
+        // (injective rank ⇒ equal rank ⇒ equal band ⇒ same return). EQUIVALENT MUTANT (life.rs:235).
+        assert_eq!(
+            band_peak(DriverBand::Moderate, DriverBand::Moderate),
+            DriverBand::Moderate
+        );
+        // A strict step on EACH edge: peak must pick the higher neighbour (not the lower), so a
+        // `>`→`<` flip is caught (the `>` operator is load-bearing, not vacuous).
+        assert_eq!(
+            band_peak(DriverBand::None, DriverBand::Low),
+            DriverBand::Low
+        );
+        assert_eq!(
+            band_peak(DriverBand::Low, DriverBand::None),
+            DriverBand::Low
+        );
+        assert_eq!(
+            band_peak(DriverBand::Moderate, DriverBand::High),
+            DriverBand::High
+        );
+        assert_eq!(
+            band_peak(DriverBand::High, DriverBand::Moderate),
+            DriverBand::High
+        );
+    }
+
+    // --- cell_survival_lift (line 277): `prev.survival_lift.get(cell * n_civ + civ)`. The mutants are
+    //     `*`→`/` and `+`→`*` on the FLAT INDEX `cell * n_civ + civ`. To make the index the binding term
+    //     we use a >=2-cell, >=2-civ world and place DISTINCT bands at distinct (cell, civ) coords so a
+    //     mis-indexed fold reads the WRONG civ's band and the per-cell PEAK changes. ---
+    #[test]
+    fn cell_survival_lift_uses_the_exact_flat_index_cell_times_nciv_plus_civ() {
+        // 2 cells, 2 civs ⇒ flat layout [c0v0, c0v1, c1v0, c1v1].
+        let mut ws = quiescent_biosphere_with_civs(2, 2);
+        // Put the ONLY non-None capacity lift at cell 1, civ 0 (flat index 1*2+0 = 2). Cell 0 must fold
+        // to None on capacity; cell 1 must fold to High.
+        ws.survival_lift[2] = SurvivalLift {
+            carrying_capacity_lift: DriverBand::High,
+            ..SurvivalLift::EMPTY
+        };
+        // Correct: cell 0 reads indices {0,1} (both EMPTY) ⇒ None; cell 1 reads {2,3} ⇒ High.
+        assert_eq!(cell_survival_lift(&ws, 0).capacity_lift, DriverBand::None);
+        assert_eq!(cell_survival_lift(&ws, 1).capacity_lift, DriverBand::High);
+        // A `*`→`/` mutant computes `cell / n_civ + civ`: cell 0 → 0/2+civ = {0,1}; cell 1 → 1/2+civ =
+        // {0,1} ⇒ cell 1 would ALSO read None (wrong) — caught by the cell-1 assertion above.
+        // A `+`→`*` mutant computes `cell * n_civ * civ`: cell 1 → {1*2*0, 1*2*1} = {0, 2} ⇒ cell 1
+        // would read index 0 (EMPTY) and index 2 (High) ⇒ still High, BUT cell 0 → {0*2*0, 0*2*1} =
+        // {0,0} ⇒ never reads index 1; harmless here. To bind the `+`, put a band that ONLY a correct
+        // index reaches for cell 0:
+        let mut ws2 = quiescent_biosphere_with_civs(2, 2);
+        ws2.survival_lift[1] = SurvivalLift {
+            disease_reduction: DriverBand::High, // cell 0, civ 1 (flat index 0*2+1 = 1)
+            ..SurvivalLift::EMPTY
+        };
+        // Correct: cell 0 folds {0,1} ⇒ disease_reduction High. A `+`→`*` mutant for cell 0 reads
+        // {0,0} (never index 1) ⇒ None. A `*`→`/` mutant reads {0,1} ⇒ still High (cell 0 unaffected),
+        // but its cell-1 misread is caught by ws above.
+        assert_eq!(
+            cell_survival_lift(&ws2, 0).disease_reduction,
+            DriverBand::High
+        );
+    }
+
+    // --- cell_belief_disposition (line 294): `prev.belief_disposition.get(cell * n_civ + civ)`,
+    //     mutants `*`→`/` and `+`→`*`. Same flat-index binding strategy. ---
+    #[test]
+    fn cell_belief_disposition_uses_the_exact_flat_index() {
+        let mut ws = quiescent_biosphere_with_civs(2, 2);
+        // Only cell 1, civ 1 (flat 1*2+1 = 3) is High; cell 0, civ 1 (flat 1) is Moderate.
+        ws.belief_disposition[3] = DriverBand::High;
+        ws.belief_disposition[1] = DriverBand::Moderate;
+        // Correct: cell 0 folds {0,1} ⇒ Moderate; cell 1 folds {2,3} ⇒ High.
+        assert_eq!(cell_belief_disposition(&ws, 0), DriverBand::Moderate);
+        assert_eq!(cell_belief_disposition(&ws, 1), DriverBand::High);
+        // `*`→`/`: cell 1 → 1/2+civ = {0,1} ⇒ would fold to Moderate (wrong) — caught by cell-1.
+        // `+`→`*`: cell 0 → {0,0} ⇒ would never read index 1 ⇒ None (wrong) — caught by cell-0.
+    }
+
+    // --- disposition_modulated_births (line 322): `lifted_capacity = (capacity*(1.0+lift_frac)).max(0.0)`.
+    //     Mutants `*`→`+`, `*`→`/`, `+`→`-`. This value is the surplus-erosion THRESHOLD
+    //     (`standing >= lifted_capacity` ⇒ damp the disposition one band). We pick `standing` STRICTLY
+    //     between the correct lifted_capacity and every mutant's value so the damping branch FLIPS, and
+    //     choose `endogenous_births`/`reservoir` so neither `.min(reservoir)` nor `.max(0.0)` clamps —
+    //     the divergence rides entirely on the disposition multiplier (exact realized births). ---
+    #[test]
+    fn disposition_modulated_births_lifted_capacity_threshold_is_capacity_times_one_plus_frac() {
+        // capacity = 10, capacity_lift = High ⇒ lift_frac = survival_fraction(High) = 0.45.
+        //   correct lifted_capacity = 10 * 1.45            = 14.5
+        //   `*`→`+`                = 10 + 1.45             = 11.45
+        //   `*`→`/`                = 10 / 1.45             ≈  6.90
+        //   `+`→`-`                = 10 * (1.0 - 0.45)     =  5.5
+        // standing = 12 ⇒ correct: 12 >= 14.5 is FALSE (head-room) ⇒ disposition NOT damped (full High);
+        //   every mutant: 12 >= {11.45, 6.90, 5.5} is TRUE ⇒ disposition damped to Moderate.
+        let births = 10.0_f64;
+        let reservoir = 1_000.0_f64; // huge ⇒ `.min(reservoir)` never binds
+        let got = disposition_modulated_births(
+            births,
+            DriverBand::High,
+            12.0, // standing
+            10.0, // capacity
+            DriverBand::High,
+            reservoir,
+        );
+        // Correct multiplier = birth_disposition_multiplier(High) = 1.4 ⇒ 10 * 1.4 = 14.0.
+        let want = births * birth_disposition_multiplier(DriverBand::High);
+        assert_eq!(
+            got.to_bits(),
+            want.to_bits(),
+            "head-room (standing<lifted_capacity) ⇒ undamped High multiplier; got {got}, want {want}"
+        );
+        // The damped value every mutant would produce (Moderate multiplier) is STRICTLY different.
+        let damped = births * birth_disposition_multiplier(DriverBand::Moderate);
+        assert_ne!(
+            got.to_bits(),
+            damped.to_bits(),
+            "undamped must differ from damped"
+        );
+    }
+
+    // --- integrate_cohort line 763 (`if capacity > 0.0` ↔ `>= 0.0`). At capacity == 0.0 the branch
+    //     flips: correct ⇒ crowding 0 (no transmission, pathogen DECAYS); mutant ⇒ `standing/0.0`→∞
+    //     →clamp 4.0 (max transmission, pathogen GROWS). With capacity==0 the lift cannot revive it
+    //     (`0 * (1+frac) = 0`), so the guard is the binding term. ---
+    #[test]
+    fn integrate_cohort_zero_capacity_guard_decays_pathogen() {
+        let ctx = sub_ctx(0x7E57, 3);
+        let s = cohort_state(5.0, 0.0, 0.0, 2.0, 0.0, CellSurvivalLift::default());
+        let step = integrate_cohort(&ctx, 0, s);
+        // Correct: crowding == 0 ⇒ transmission == 0 ⇒ pathogen = accumulate(2.0, 0.25, 0, dt) (pure
+        // decay) ⇒ STRICTLY below the initial 2.0. The `>=` mutant gives crowding 4.0 ⇒ pathogen RISES
+        // toward ~0.9*4/0.25 ≈ 14, i.e. ABOVE 2.0. Pin the exact decayed value.
+        let want = expected_pathogen(&ctx, 0, 2.0, 0.0);
+        assert_eq!(
+            step.pathogen.to_bits(),
+            want.to_bits(),
+            "zero-capacity ⇒ pathogen pure-decays"
+        );
+        assert!(
+            step.pathogen < 2.0,
+            "pathogen decays below the initial load (mutant would grow it)"
+        );
+    }
+
+    // --- integrate_cohort line 764 (`s.standing / capacity` ↔ `s.standing % capacity`). crowding drives
+    //     transmission ⇒ pathogen. Pick standing/capacity where `/` clamps to 4.0 but `%` gives 1.0, so
+    //     the resulting pathogen differs; pin the EXACT value via the re-derived mirror. ---
+    #[test]
+    fn integrate_cohort_crowding_is_division_not_modulo() {
+        let ctx = sub_ctx(0x0CAB, 5);
+        // standing 9, capacity 2: `9/2 = 4.5` → clamp(0,4) = 4.0 ; `9%2 = 1.0`. Distinct crowding.
+        let s = cohort_state(9.0, 0.0, 2.0, 0.0, 0.0, CellSurvivalLift::default());
+        let step = integrate_cohort(&ctx, 0, s);
+        let crowding_div = (9.0_f64 / 2.0).clamp(0.0, 4.0); // 4.0
+        let want = expected_pathogen(&ctx, 0, 0.0, crowding_div);
+        assert_eq!(
+            step.pathogen.to_bits(),
+            want.to_bits(),
+            "crowding uses division"
+        );
+        // The modulo crowding (1.0) gives a strictly smaller pathogen — confirm divergence.
+        let modulo = expected_pathogen(&ctx, 0, 0.0, 9.0_f64 % 2.0);
+        assert!(
+            want > modulo,
+            "division crowding (4.0) breeds more pathogen than modulo (1.0)"
+        );
+    }
+
+    // --- integrate_cohort line 784 (`SENESCENCE_RATE * (0.9 + 0.2*draw) * (1.0 - hazard_blunt)`),
+    //     mutants `*`→`+` at col 25 (the FIRST `*`) and col 68 (the SECOND `*`). We pin the exact
+    //     mortality RATE for a known hazard_blunt band, with NO disease term (pathogen 0) so the
+    //     senescence product is the WHOLE rate and either `*`→`+` swap diverges. To make the
+    //     `(1.0 - hazard_blunt)` factor non-trivial (≠ 1, so the second `*` binds) use a hazard_blunt
+    //     band ⇒ factor 0.55 for High. ---
+    #[test]
+    fn integrate_cohort_senescence_is_a_product_of_rate_jitter_and_hazard_factor() {
+        let ctx = sub_ctx(0x5E0E, 7);
+        let lift = CellSurvivalLift {
+            hazard_blunt: DriverBand::High, // ⇒ blunt fraction 0.45 ⇒ factor (1-0.45)=0.55
+            ..CellSurvivalLift::default()
+        };
+        // pathogen == 0 ⇒ disease_term == 0 ⇒ mortality_rate == senescence product exactly.
+        let s = cohort_state(3.0, 0.0, 5.0, 0.0, 0.0, lift);
+        let step = integrate_cohort(&ctx, 0, s);
+        let want = expected_mortality_rate(&ctx, 0, 0.0, DriverBand::High, DriverBand::None);
+        assert_eq!(
+            step.mortality_rate.to_bits(),
+            want.to_bits(),
+            "mortality rate is the senescence product (rate · jitter · hazard-factor)"
+        );
+        // Sanity: the hazard factor (0.55) materially lowers the rate vs an un-blunted senescence, so a
+        // `*`→`+` swap of the `(1.0 - hazard_blunt)` factor (which would ADD ~0.55 instead) diverges.
+        let unblunted = expected_mortality_rate(&ctx, 0, 0.0, DriverBand::None, DriverBand::None);
+        assert!(
+            step.mortality_rate < unblunted,
+            "hazard blunt lowers the senescence rate"
+        );
+    }
+
+    // --- integrate_cohort line 789 (`DISEASE_MORTALITY_GAIN * s.pathogen * (1.0 - disease_reduction)`),
+    //     mutants `*`→`+` at col 47 (FIRST `*`) and col 60 (SECOND `*`). Pin the exact rate with a
+    //     non-zero pathogen and a disease_reduction band (factor 0.55 for High) so BOTH `*` factors are
+    //     non-trivial; senescence is present too but identical between correct and the disease-term
+    //     mutants, so the exact-value assertion isolates them. ---
+    #[test]
+    fn integrate_cohort_disease_term_is_gain_times_pathogen_times_reduction_factor() {
+        let ctx = sub_ctx(0xD15A, 11);
+        let lift = CellSurvivalLift {
+            disease_reduction: DriverBand::High, // factor (1 - 0.45) = 0.55
+            ..CellSurvivalLift::default()
+        };
+        let pathogen = 3.0_f64; // non-1 so `GAIN * pathogen` ≠ `GAIN + pathogen`
+        let s = cohort_state(4.0, 0.0, 5.0, pathogen, 0.0, lift);
+        let step = integrate_cohort(&ctx, 0, s);
+        let want = expected_mortality_rate(&ctx, 0, pathogen, DriverBand::None, DriverBand::High);
+        assert_eq!(
+            step.mortality_rate.to_bits(),
+            want.to_bits(),
+            "mortality rate includes the exact disease term (gain · pathogen · reduction-factor)"
+        );
+        // The disease reduction (0.55 factor) strictly lowers the rate vs no reduction (factor 1.0),
+        // so a `*`→`+` swap of the `(1.0 - disease_reduction)` factor diverges.
+        let no_reduction =
+            expected_mortality_rate(&ctx, 0, pathogen, DriverBand::None, DriverBand::None);
+        assert!(
+            step.mortality_rate < no_reduction,
+            "disease reduction lowers the disease term"
+        );
+    }
+
+    // --- advance line 645 (`activity_accum += transient_activity(...)` ↔ `-=` / `*=`). With ONE living
+    //     cell that has a real boom-bust transient (pathogen seeded), the committed `next.activity` is
+    //     `prev.activity + mean` clamped [0,1]. `+=` ⇒ activity RISES above prev; `-=` ⇒ mean negative ⇒
+    //     clamped down to prev (no rise); `*=` ⇒ accumulator starts 0 so `0 *= x = 0` ⇒ mean 0 ⇒ no rise.
+    //     We assert a STRICT rise, which only `+=` produces. ---
+    #[test]
+    fn advance_accumulates_activity_additively() {
+        let set = life_only();
+        let mut ws = quiescent_biosphere(2);
+        // Seed a pathogen + a standing cohort so transient_activity is strictly positive on cell 0.
+        for c in 0..2 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 5.0);
+            if let Some(s) = ws.biosphere[c].get_mut(LIVE_SLOT) {
+                s.pathogen = 2.0;
+            }
+        }
+        let prev_activity = ws.activity;
+        let (next, _e) = step_with(&ws, &schedule(1), &set, run_ctx(0xAC71, 1)).expect("closes");
+        assert!(
+            next.activity > prev_activity,
+            "additive accumulation raises activity above baseline ({} -> {}); `-=`/`*=` would not",
+            prev_activity,
+            next.activity
+        );
+    }
+
+    // --- advance line 646 (`if standing > 0.0 || realized_births > 0.0`). This gates `cells_with_life`,
+    //     which in turn gates whether `next.activity` is written at all (line 664 `if cells_with_life>0`).
+    //     We construct cases that pin the OR and BOTH `> 0.0` comparisons:
+    //       (1) a cell with standing>0 but ZERO realized births (left disjunct alone must count it),
+    //       (2) a cell with standing==0 but realized births>0 (right disjunct alone must count it),
+    //       (3) a fully EMPTY cell (standing==0, births==0) must NOT count.
+    //     `||`→`&&` breaks (1)&(2); `>`→`>=` breaks (3); `>`→`==`/`<` breaks (1)/(2). Observed via
+    //     whether activity is written (non-zero) for living worlds and left at genesis for the dead one. ---
+    #[test]
+    fn advance_counts_a_cell_as_living_on_either_standing_or_births() {
+        let set = life_only();
+        // (1) standing>0, but suppress births: empty reservoir ⇒ realized_births == 0. activity must
+        //     still be written (cell counts as living via the standing disjunct).
+        let mut only_standing = quiescent_biosphere(2);
+        for c in 0..2 {
+            // Drain the reproduction reservoir so no births recruit; keep a standing cohort + pathogen
+            // so the transient is positive once counted.
+            only_standing.seed_lineage_population(c, LIVE_SLOT, 5.0);
+            if let Some(s) = only_standing.biosphere[c].get_mut(LIVE_SLOT) {
+                s.pathogen = 2.0;
+            }
+        }
+        // Zero the SEED reservoir (births draw from it ⇒ 0 births).
+        for c in 0..2 {
+            let r = only_standing.lineage_population()[c]
+                .get(SEED_SLOT)
+                .map_or(0.0, Stock::value);
+            // Move the reservoir into the DEATH sink so SEED is empty (population still conserved).
+            let _ = only_standing.transfer_population((c, SEED_SLOT), (c, DEATH_SLOT), r);
+        }
+        let (next1, _e1) =
+            step_with(&only_standing, &schedule(1), &set, run_ctx(0xB0B0, 1)).expect("closes");
+        assert!(
+            next1.activity > 0.0,
+            "a standing-only cell counts as living (standing disjunct) ⇒ activity written: {}",
+            next1.activity
+        );
+
+        // (3) a fully EMPTY biosphere world (no standing, no reservoir ⇒ no births) writes NO activity:
+        //     cells_with_life stays 0 (a `>`→`>=` mutant would count the empty cells and write activity).
+        let mut empty = WorldState::with_dims(2, 0);
+        empty.climate_mode = ages_world::ClimateMode::Temperate;
+        for c in 0..2 {
+            empty.surface_temp[c] = 1.5;
+            empty.radiation_dose[c] = 0.1;
+            // no lineage population at all ⇒ standing == 0, reservoir == 0 ⇒ births == 0.
+        }
+        let prev_activity = empty.activity;
+        let (next3, _e3) =
+            step_with(&empty, &schedule(1), &set, run_ctx(0xDEAD, 1)).expect("closes");
+        assert_eq!(
+            next3.activity.to_bits(),
+            prev_activity.to_bits(),
+            "an empty world counts NO living cell (standing==0 && births==0) ⇒ activity untouched; \
+             a `>`→`>=` mutant would write it"
+        );
+
+        // (2) births-only: standing==0 but a recruiting reservoir ⇒ realized_births > 0 ⇒ counts via the
+        //     RIGHT disjunct. A `||`→`&&` mutant requires BOTH and would drop this cell. We need the
+        //     transient positive for the activity write to be observable; a fresh recruit gives a
+        //     birth/death imbalance ⇒ positive transient. Standing starts 0, big reservoir.
+        let mut births_only = WorldState::with_dims(2, 0);
+        births_only.climate_mode = ages_world::ClimateMode::Temperate;
+        for c in 0..2 {
+            births_only.surface_temp[c] = 1.5;
+            births_only.radiation_dose[c] = 0.1;
+            births_only.seed_lineage_population(c, SEED_SLOT, 1000.0); // reservoir only; standing 0
+        }
+        let prev2 = births_only.activity;
+        let (next2, _e2) =
+            step_with(&births_only, &schedule(1), &set, run_ctx(0xB117, 1)).expect("closes");
+        // With standing 0 there are no births this firing either (growth target relaxes from 0 ⇒ the
+        // logistic source is GROWTH_RATE·capacity, so gross_recruits > 0 ⇒ births > 0). Confirm a recruit
+        // happened and activity was written (right disjunct counted the cell).
+        let live_after = next2.lineage_population()[0]
+            .get(LIVE_SLOT)
+            .map_or(0.0, Stock::value);
+        assert!(
+            live_after > 0.0,
+            "births recruited from the reservoir (standing started 0)"
+        );
+        assert!(
+            next2.activity > prev2,
+            "a births-only cell counts as living (births disjunct, `||` not `&&`): {} -> {}",
+            prev2,
+            next2.activity
+        );
+
+        // (4) The `>`→`>=` boundary (BOTH comparisons) is observed through the `cells_with_life`
+        //     DIVISOR: `next.activity = prev.activity + activity_accum / cells_with_life`. We build a
+        //     2-cell world with EXACTLY one living cell (cell 0: standing>0 + pathogen ⇒ positive
+        //     transient) and one fully DEAD cell (cell 1: standing==0, reservoir==0 ⇒ births==0,
+        //     transient==0). Correct ⇒ cells_with_life == 1 ⇒ mean == t0. A `standing > 0.0`→`>= 0.0`
+        //     mutant counts the dead cell's standing==0 ⇒ cells_with_life == 2 ⇒ mean == t0/2 (the dead
+        //     cell adds 0 to the accumulator but DOUBLES the divisor). Likewise `realized_births > 0.0`→
+        //     `>= 0.0` counts the dead cell's births==0. Either way `next.activity` HALVES — observable
+        //     because the transient is well below the [0,1] clamp ceiling.
+        let mut mixed = WorldState::with_dims(2, 0);
+        mixed.climate_mode = ages_world::ClimateMode::Temperate;
+        for c in 0..2 {
+            mixed.surface_temp[c] = 1.5;
+            mixed.radiation_dose[c] = 0.1;
+        }
+        // Cell 0: a living cohort with a pathogen ⇒ a strictly-positive transient. Empty reservoir so
+        // births are 0 (keeps the transient modest, away from the clamp ceiling).
+        mixed.seed_lineage_population(0, LIVE_SLOT, 3.0);
+        if let Some(s) = mixed.biosphere[0].get_mut(LIVE_SLOT) {
+            s.pathogen = 0.3;
+        }
+        // Cell 1: completely empty ⇒ standing==0, reservoir==0 ⇒ births==0, transient==0 (dead).
+        let (next4, _e4) =
+            step_with(&mixed, &schedule(1), &set, run_ctx(0xF00D, 1)).expect("closes");
+        // Re-derive the single living cell's transient (cell 0) and the genesis baseline activity, so we
+        // can pin the EXACT committed activity = prev.activity + transient0 / 1 (one living cell).
+        let cs0 = cohort_state_at(&mixed, 0, 0.0);
+        let step0 = integrate_cohort(&sub_ctx_from(&run_ctx(0xF00D, 1)), 0, cs0);
+        let transient0 = transient_activity(&step0, 3.0);
+        let want_activity = (mixed.activity.max(0.0) + transient0).clamp(0.0, 1.0);
+        assert_eq!(
+            next4.activity.to_bits(),
+            want_activity.to_bits(),
+            "exactly one living cell ⇒ divisor 1 ⇒ activity == prev + transient0; a `>`→`>=` mutant \
+             counts the dead cell ⇒ divisor 2 ⇒ activity halves"
+        );
+        // The half-divisor value a `>=` mutant would commit is strictly different (transient0 > 0).
+        let halved = (mixed.activity.max(0.0) + transient0 / 2.0).clamp(0.0, 1.0);
+        assert_ne!(
+            want_activity.to_bits(),
+            halved.to_bits(),
+            "the one-living-cell activity differs from the two-counted (halved) mutant value"
+        );
+    }
+
+    // --- advance line 653 (`post_standing = (standing + realized_births - step.deaths).max(0.0)`),
+    //     mutants `-`→`+` / `-`→`/` on `... - step.deaths`. `post_standing` is the abiogenesis-beat
+    //     test value: a beat fires iff `standing < THRESHOLD (1.0) && post_standing >= THRESHOLD`. We pin
+    //     the NO-CROSS case where deaths matter: a standing below threshold with a positive births that,
+    //     MINUS deaths, lands BELOW threshold (no beat), but the `+` mutant (births + deaths) and the `/`
+    //     mutant (`births / deaths`, which binds tighter than the `+`) both land AT/ABOVE it (spurious
+    //     beat). Births MUST be non-zero or the `/` mutant is masked (`0 / d == 0`). ---
+    #[test]
+    fn advance_abiogenesis_post_standing_subtracts_deaths() {
+        let set = life_only();
+        // Build a cell with standing just under the threshold and a pathogen-heavy state so deaths are
+        // large enough that (standing + births - deaths) stays BELOW 1.0 while (standing + births +
+        // deaths) would exceed it. Use a high pathogen ⇒ big disease mortality.
+        // No reproduction reservoir ⇒ realized_births == 0, so post_standing is driven purely by
+        // (standing - deaths); a heavy pathogen makes deaths large enough that standing+deaths crosses
+        // the threshold (mutant) while standing-deaths stays below it (correct).
+        // NOTE on precedence (the SNEAKY masking class): in `standing + realized_births - step.deaths`
+        // the `-`→`/` mutant becomes `standing + realized_births / step.deaths` — `/` binds TIGHTER than
+        // `+`, so it is `standing + (realized_births / deaths)`. If births==0 that term is `0/d == 0`,
+        // MASKING the mutant (it would equal the correct value). We therefore need NON-ZERO births so
+        // `realized_births / deaths` ≠ `realized_births - deaths`. We pick standing/births/deaths so:
+        //   correct  `s + b - d   < 1.0`  (no beat)
+        //   `-`→`+`  `s + b + d  >= 1.0`  (spurious beat)
+        //   `-`→`/`  `s + b / d  >= 1.0`  (spurious beat — b/d large since d < 1)
+        // with `rate·dt <= standing` so the AC-P1-02b flux channel does NOT shrink dt (dt stays 1.0 ⇒
+        // the mirror-derived step matches advance's realized values exactly).
+        let standing = 0.5_f64;
+        let mut ws = WorldState::with_dims(1, 0);
+        ws.climate_mode = ages_world::ClimateMode::Temperate;
+        ws.surface_temp[0] = 1.5;
+        ws.radiation_dose[0] = 0.1;
+        ws.seed_lineage_population(0, LIVE_SLOT, standing); // < ABIOGENESIS_THRESHOLD (1.0)
+                                                            // A SMALL reservoir caps births at exactly the reservoir (the growth target far exceeds it), so
+                                                            // births == 0.4: large enough that b + deaths crosses the threshold (the `+` mutant) and b/deaths
+                                                            // is large (the `/` mutant), but b - deaths keeps the correct post below it.
+        ws.seed_lineage_population(0, SEED_SLOT, 0.4);
+        if let Some(s) = ws.biosphere[0].get_mut(LIVE_SLOT) {
+            // A moderate pathogen ⇒ a moderate mortality rate (rate <= standing ⇒ no dt shrink).
+            s.pathogen = 0.3;
+        }
+        let rc = run_ctx(0x0B10, 1);
+        let (next, evs) = step_with(&ws, &schedule(1), &set, rc).expect("closes");
+        // Re-derive the realized births/deaths the CORRECT way (dt=1.0, no shrink) to decide the
+        // expectation. The mirror uses the SAME draws/primitives advance does.
+        let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
+        let cs = cohort_state_at(&ws, 0, phosphorus);
+        let step = integrate_cohort(&sub_ctx_from(&rc), 0, cs);
+        let disposition = cell_belief_disposition(&ws, 0);
+        let realized_births = disposition_modulated_births(
+            step.births,
+            disposition,
+            standing,
+            cs.capacity,
+            cs.survival_lift.capacity_lift,
+            cs.reservoir,
+        );
+        // Use the ACTUAL operator precedence of each mutant.
+        let post_correct = (standing + realized_births - step.deaths).max(0.0);
+        let post_plus = (standing + realized_births + step.deaths).max(0.0);
+        let post_div = (standing + realized_births / step.deaths).max(0.0);
+        // Preconditions: births and deaths are both non-trivial (so neither mutant is masked), no shrink
+        // occurred (deaths < standing ⇒ rate·dt was admissible ⇒ dt stayed 1.0), and the beat presence
+        // flips between correct (below threshold) and BOTH mutants (at/above threshold).
+        assert!(
+            realized_births > 0.0,
+            "precondition: a NON-ZERO births so the `/` mutant is not masked ({realized_births})"
+        );
+        assert!(
+            step.deaths > 0.0 && step.deaths < standing,
+            "precondition: a real death below standing (no dt shrink): {}",
+            step.deaths
+        );
+        assert!(
+            post_correct < ABIOGENESIS_THRESHOLD,
+            "precondition: correct post_standing stays below threshold ({post_correct})"
+        );
+        assert!(
+            post_plus >= ABIOGENESIS_THRESHOLD,
+            "precondition: a `-`→`+` mutant would cross the threshold ({post_plus})"
+        );
+        assert!(
+            post_div >= ABIOGENESIS_THRESHOLD,
+            "precondition: a `-`→`/` mutant would cross the threshold ({post_div})"
+        );
+        // Observable: NO abiogenesis beat fires (correct subtraction keeps it below). A `-`→`+` mutant
+        // would emit one. The abiogenesis beat label is ABIOGENESIS_BEAT_LABEL.
+        let beat_fired = evs
+            .iter()
+            .any(|e| matches!(e, Event::Beat(b) if b.archetype_label == ABIOGENESIS_BEAT_LABEL));
+        assert!(
+            !beat_fired,
+            "no abiogenesis beat: correct post_standing < threshold; a `-`→`+`/`-`→`/` mutant would fire one"
+        );
+        // The committed standing should also reflect the subtraction (deaths removed), so the realized
+        // LIVE slot equals our correctly-derived post value (modulo cross-cell dispersal — single cell,
+        // no neighbour, so dispersal is a no-op here).
+        let live_after = next.lineage_population()[0]
+            .get(LIVE_SLOT)
+            .map_or(0.0, Stock::value);
+        assert_eq!(
+            live_after.to_bits(),
+            post_correct.to_bits(),
+            "committed standing == standing + births - deaths (single cell, no dispersal)"
+        );
+    }
+
+    /// Build a `StepCtx` for the FIRST sub-step of a macro step driven by `rc` (mirrors the host's
+    /// `sub_step_coord = 0`, `dt = dt_macro / n_sub` with `n_sub` = 1 ⇒ dt = 1.0). Lets a unit test
+    /// re-derive the exact per-firing integrator inputs `advance` used.
+    fn sub_ctx_from(rc: &RunCtx) -> StepCtx {
+        StepCtx {
+            seed: rc.seed,
+            draw_schema_version: rc.draw_schema_version,
+            macro_tick: rc.macro_tick,
+            sub_step_coord: 0,
+            dt: 1.0,
+        }
+    }
 }
