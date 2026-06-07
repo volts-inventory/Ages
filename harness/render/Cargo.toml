@@ -1,0 +1,26 @@
+[package]
+name = "ages-harness-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The M6/P4 split-version-gate PROTO harness (P4-RENDER-GATE-PROTO, Wave 0): it RETIRES the biggest M6
+# risk — the split-gate collision with `constants_content_fp` (NF-6) — BEFORE any payload churn, by
+# proving the re-render vs reproduce admission semantics against SYNTHETIC hand-built `Header`s (no
+# engine run, no real render payload). It mirrors harness/oracle: a standalone harness that drives the
+# PUBLIC API of the crates it validates, depending DOWN only on the frozen `ages-world` header types +
+# the `ages-constants` table that seeds a synthetic header.
+#
+# These are plain `[dependencies]` (NOT dev-deps) because the admission-contract helpers
+# (`render_admits` / `reproduce_admits`) live in `src/lib.rs`, a LIBRARY target that cannot see
+# `[dev-dependencies]` (LEARNINGS §F). That is harmless to the firewall: every dep is itself
+# `publish=false`, the harness adds NO `testonly` feature and pulls NO engine crate, so
+# `cargo tree -p ages-cli -e features | grep testonly` stays EMPTY (the AC-P0-06 / D-010 firewall).
+[dependencies]
+ages-world = { path = "../../crates/world" }
+ages-constants = { path = "../../crates/constants" }
