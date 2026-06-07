@@ -25,6 +25,7 @@ members = [
     "harness/multirate",
     "harness/oracle",
     "harness/feasibility",
+    "harness/render",
 ]
 
 [workspace.package]
