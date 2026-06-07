@@ -2018,7 +2018,7 @@
         "F-M5-1"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "RESID-D047-TECH-CHANNELS",
@@ -2043,7 +2043,7 @@
         "F-M5-2"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "RESID-D048-GRID-ADJACENCY",
