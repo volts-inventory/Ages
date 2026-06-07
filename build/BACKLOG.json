@@ -2372,7 +2372,7 @@
     "an unknown/forward epoch tag or label id parses without panic (NF-7, forward-compatible)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "P4-LABELS",
@@ -2397,7 +2397,7 @@
     "the label fn is a pure total fn of the record field only (no WorldState/knowledge-graph argument in its signature — structural guarantee the label is read, not computed)"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "P4-HISTORY-MAPS",
@@ -2698,6 +2698,37 @@
    ],
    "retries_remaining": 3,
    "status": "deferred"
+  },
+  {
+   "id": "LABEL-NAMESPACE-COLLISION-FIX",
+   "milestone": "M6",
+   "title": "Resolve the real 0x7E00 beat-label collision (interior tectonic vs technology capability-rung)",
+   "job_to_be_done": "D-065 (critic-CONFIRMED real+co-occurring): re-assign ONE colliding archetype_label const to a free band so the frozen P4 label namespace is unambiguous — recommend moving technology CAPABILITY_RUNG_BEAT_LABEL (0x7E00) to a free band (e.g. 0x7F00); update the crates/tellings/src/labels.rs table (drop the contested-0x7E00 handling: map the new tech id + the now-unambiguous 0x7E00 tectonic-Stagnant) + fold MINOR-1 doc polish; re-verify golden self-consistency (relative, auto-holds) + the LABELS tests. Sequenced after P4-FEED-READ (serialize on the tellings crate) and BEFORE the 3 parallel tellings (so labels.rs is stable when they build) / before P4-INTEGRATION.",
+   "files_owned": [
+    "crates/engines/src/technology.rs",
+    "crates/tellings/src/labels.rs"
+   ],
+   "dependencies": [
+    "P4-LABELS",
+    "P4-FEED-READ"
+   ],
+   "role": "expert-implementer",
+   "required_experts": [
+    "EX-TECH",
+    "EX-NARR",
+    "EX-REC"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "no two distinct production beat KINDS share an archetype_label id (namespace audit clean)",
+    "the labels.rs table maps the re-assigned tech id + the now-unambiguous 0x7E00 unambiguously (contested handling removed)",
+    "golden self-consistency + LABELS verbatim/structural tests green; determinism byte-identical"
+   ],
+   "retries_remaining": 3,
+   "status": "pending",
+   "decisions": [
+    "D-065"
+   ]
   }
  ]
 }
