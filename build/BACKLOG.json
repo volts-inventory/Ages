@@ -2307,7 +2307,7 @@
     "cargo test --workspace green (the re-injection is exactly the class that hides from -p ages-engines)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "P4-ENGINE-SET-ADVANCE",
@@ -2610,7 +2610,7 @@
     "with_dims positional-literal/genesis-default updated for the new CivState fields (§E); downstream (edge/record/cli) compile + full workspace test green"
    ],
    "retries_remaining": 3,
-   "status": "in_progress",
+   "status": "done",
    "decisions": [
     "D-059",
     "D-062"
