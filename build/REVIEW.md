@@ -1352,3 +1352,19 @@ FINDINGS (all MINOR/NIT, non-blocking → fast-follow `P4-FEED-READ-FASTFOLLOW`)
 
 ## D-064(d) ERRATUM (per FEED-READ critic NIT #3)
 D-064(d) prose says the reader version-gates "vs ages-constants CURRENT_SCHEMA_VERSION" — this is a DRAFTING SLIP. The controlling rule (same sentence + D-054) is "gate ONLY on the render key". The render key is `feed_schema_version` (=2), NOT `CURRENT_SCHEMA_VERSION` (=5, the constants-content schema). The implementation correctly gates on `ConstantsTable::provisional().feed_schema_version`. A future reader must NOT "fix" the code to use CURRENT_SCHEMA_VERSION — that would break the split gate (D-054).
+
+---
+
+## M6 Wave 3-ff — fast-follow critic round (2026-06-07)
+
+### LABEL-NAMESPACE-COLLISION-FIX (D-065) — fresh critic (EX-TECH/EX-NARR/EX-REC)
+- VERDICT: **CLEAN ROUND** (7/7 ACs verified against code).
+- Namespace audit clean: 0x7E00 now interior-only, 0x7F00 technology-only; full_p3_set beat namespace collision-free (0x7F00 verified genuinely free; placeholder.rs draw-band is in a non-production engine_set, out of scope). interior.rs untouched. 0x7E00 control-flow traced → tectonic_band_text(0) "stagnant"; no earlier arm swallows it. Golden is relative (no absolute hash) → auto-holds. Tests non-vacuous (negative-asserts on contested wording).
+- Finding NIT (doc-only) labels.rs:346 — "the collision id" wording stale. RESOLUTION: **fixed inline** (doc reworded + added 0x7F00 to the determinism case list); re-gated green (tellings 26 tests, fmt, clippy clean).
+
+### P4-FEED-READ-FASTFOLLOW — fresh critic (EX-REC/EX-TEST/EX-SEC)
+- VERDICT: **CLEAN ROUND** (8/8 ACs verified against code).
+- Structural absence INTACT: `cargo tree -p ages-tellings --edges normal -i ages-edge` → "nothing to print" (ages-edge dev-only; zero normal reverse-dep path). Round-trip test genuinely load-bearing: seeds populated WorldState (1 civ + Live+Retired figures) through REAL `ages_edge::project_event` producer, parses back, asserts seeded values; field/tag drift would fail. parse_header guard + corrupt-vs-absent header distinction tested. zmij doc name correct (no ryu refs). NF-7 totality + AC-P4-01 determinism preserved (no Value/Map on read path). 26 tests pass.
+- Findings: NONE.
+
+Objective gates (wave): fmt rc=0, clippy --workspace --all-targets clean, changed-crate tests green, `cargo deny check` → advisories/bans/licenses/sources OK.
