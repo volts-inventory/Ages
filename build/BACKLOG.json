@@ -2548,7 +2548,7 @@
         "NF-4: the grown-payload golden record is still sparse (keyframe count << step count)"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P4-INTEGRATION",
@@ -2579,7 +2579,7 @@
         "cargo tree -p ages-cli -e features | grep testonly empty (firewall intact)"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "CIV-RENDER-SCALARS",
