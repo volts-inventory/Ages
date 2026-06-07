@@ -56,6 +56,7 @@ version = "0.0.0"
 dependencies = [
  "ages-conserve",
  "ages-constants",
+ "ages-grid",
  "ages-numerics",
  "ages-schedule",
  "ages-world",

@@ -427,13 +427,23 @@ mod tests {
         full_geology_deep_set().expect("star+interior+climate+geology-deep register")
     }
 
-    fn slow_ctx(seed: u64, macro_tick: u64) -> StepCtx {
+    /// A leaked default fixture grid for this engine's ctx-builder — `GeologyDeep` does NOT read
+    /// `ctx.grid` (only `civilizations` does, D-048#4), so a single small leaked grid satisfies
+    /// the `StepCtx<'g>` borrow without per-call churn.
+    fn fixture_grid() -> &'static ages_engine::Grid {
+        use std::sync::OnceLock;
+        static GRID: OnceLock<ages_engine::Grid> = OnceLock::new();
+        GRID.get_or_init(|| ages_engine::Grid::new(8, 1.0))
+    }
+
+    fn slow_ctx(seed: u64, macro_tick: u64) -> StepCtx<'static> {
         StepCtx {
             seed,
             draw_schema_version: TEST_DSV,
             macro_tick,
             sub_step_coord: SLOW_TIER_SENTINEL,
             dt: 1.0,
+            grid: fixture_grid(),
         }
     }
 

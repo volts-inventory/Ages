@@ -45,7 +45,7 @@
 use ages_conserve::{Invariant, Stock};
 use ages_constants::ConstantsTable;
 use ages_engine::Engine;
-use ages_engine::{step_with, EngineSet, RunCtx, StepCtx};
+use ages_engine::{step_with, EngineSet, Grid, RunCtx, StepCtx};
 use ages_engines::{ClimateEngine, GeologySurfaceEngine, LifeEngine};
 use ages_schedule::{
     canonical_boundary_order, floor_conflict_diagnostic, plan_step_with_boundaries,
@@ -72,14 +72,24 @@ fn run_ctx(seed: u64, macro_tick: u64) -> RunCtx {
     }
 }
 
+/// A leaked default fixture [`Grid`] for the proposed-flux probes (their code path — Climate/Life
+/// `propose_fluxes` — does NOT traverse the grid; only `civilizations` reads it). A single small
+/// leaked grid satisfies the `StepCtx<'g>` borrow without per-call churn (D-048#4 / OQ-2).
+fn fixture_grid() -> &'static Grid {
+    use std::sync::OnceLock;
+    static GRID: OnceLock<Grid> = OnceLock::new();
+    GRID.get_or_init(|| Grid::new(8, 1.0))
+}
+
 /// A per-firing step coordinate (for the proposed-flux probes that size `dt` before the commit).
-fn sub_ctx(seed: u64, macro_tick: u64) -> StepCtx {
+fn sub_ctx(seed: u64, macro_tick: u64) -> StepCtx<'static> {
     StepCtx {
         seed,
         draw_schema_version: TEST_DSV,
         macro_tick,
         sub_step_coord: 0,
         dt: DT_MACRO_BASE,
+        grid: fixture_grid(),
     }
 }
 

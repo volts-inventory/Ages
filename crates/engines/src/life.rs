@@ -979,13 +979,23 @@ mod tests {
         }
     }
 
-    fn sub_ctx(seed: u64, macro_tick: u64) -> StepCtx {
+    /// A leaked default fixture grid for this engine's ctx-builder — Life does NOT read
+    /// `ctx.grid` (only `civilizations` does, D-048#4), so a single small leaked grid satisfies
+    /// the `StepCtx<'g>` borrow without per-call churn.
+    fn fixture_grid() -> &'static ages_engine::Grid {
+        use std::sync::OnceLock;
+        static GRID: OnceLock<ages_engine::Grid> = OnceLock::new();
+        GRID.get_or_init(|| ages_engine::Grid::new(8, 1.0))
+    }
+
+    fn sub_ctx(seed: u64, macro_tick: u64) -> StepCtx<'static> {
         StepCtx {
             seed,
             draw_schema_version: TEST_DSV,
             macro_tick,
             sub_step_coord: 0,
             dt: 1.0,
+            grid: fixture_grid(),
         }
     }
 
@@ -3136,13 +3146,14 @@ mod tests {
     /// Build a `StepCtx` for the FIRST sub-step of a macro step driven by `rc` (mirrors the host's
     /// `sub_step_coord = 0`, `dt = dt_macro / n_sub` with `n_sub` = 1 ⇒ dt = 1.0). Lets a unit test
     /// re-derive the exact per-firing integrator inputs `advance` used.
-    fn sub_ctx_from(rc: &RunCtx) -> StepCtx {
+    fn sub_ctx_from(rc: &RunCtx) -> StepCtx<'static> {
         StepCtx {
             seed: rc.seed,
             draw_schema_version: rc.draw_schema_version,
             macro_tick: rc.macro_tick,
             sub_step_coord: 0,
             dt: 1.0,
+            grid: fixture_grid(),
         }
     }
 }
