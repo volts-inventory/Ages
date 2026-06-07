@@ -1386,3 +1386,8 @@ Objective gates (wave): fmt rc=0, clippy --workspace --all-targets clean, change
 - Verified firewall, viewport binning (display-only, clamped), standing-relations index math (a*n_civ+b matches kernel) + bounds guard (.get→"unknown", no panic), verbatim labels, collapse fidelity, NF-7 totality — all CLEAN.
   - MAJOR: history.rs fmt_f64 did NOT normalize signed zero (-0.0 → "-0.000000"; sub-ulp negatives round to "-0.000000"), contradicting AC-P4-01 + the docstring + L79. RESOLUTION: **FIXED** by a fresh fixer (root cause: normalize the FORMATTED string, catching both -0.0 and rounds-to-negative-zero — stronger than live.rs's value-level fix; L81). Fresh re-review round dispatched (round-1 MAJOR per SPEED POLICY).
   - MINOR: the guard test omitted -0.0. RESOLUTION: FIXED (added -0.0, -1e-7, -0.0000004 assertions).
+
+### P4-HISTORY-MAPS — fresh RE-REVIEW (round 2, EX-TEST/EX-RUST): **CLEAN ROUND — MAJOR resolved**
+- Scoped re-review of the fmt_f64 fix. Verified: -0.0 and rounds-to-negative-zero (-1e-7, -0.0000004) → "0.000000"; non-zero signs preserved; non-finite tokens unchanged; guard test extended (would fail pre-fix); pure/total (no new panic path); NO float site bypasses fmt_f64 (all rendered f64 route through it; all bare-{} fields are String/Vec<u8>). tellings 72 tests, clippy, fmt clean. Open finding CLOSED.
+
+**WAVE 3 VERDICT: CLEAN ROUND** — P4-HISTORY-MAPS ✓ (MAJOR fixed, re-review clean) · P4-LIVE-VIEW ✓ (clean) · P4-PROSE ✓ (substantively clean; MINOR deferred to milestone D-066, NITs dismissed/fixed). All three telling tasks accepted.
