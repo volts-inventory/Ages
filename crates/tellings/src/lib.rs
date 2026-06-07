@@ -49,3 +49,25 @@ pub mod labels;
 pub mod live;
 pub mod maps;
 pub mod prose;
+
+// Deferred `pub use` re-exports (L-D / §D): declaring `pub mod X;` (above) was enough for each
+// Wave-3 telling task to edit ONLY its own file and stay addressable as `ages_tellings::X::item`
+// without colliding on this `lib.rs`. INTEGRATION (Wave 4) lands the crate-root re-exports ONCE so
+// every public telling fn/type is also addressable as `ages_tellings::<Item>` (L58 downstream
+// compile-smoke). The `pub mod` declarations stay (the CLI uses module paths like
+// `ages_tellings::live::render_live_from_record`). The telling fn/type names are all distinct
+// across modules → no collision, so explicit named re-exports (never globs) suffice.
+pub use feed_read::{
+    parse_header, parse_record, supported_feed_schema_version, AtmosphereRenderView,
+    BeliefDescriptorView, CellBiosphereRenderView, CivRenderView, CivStateView, CollapseScalarView,
+    EventView, FeedReadError, FigureView, GlobalRenderView, HeaderView, KnowledgeSummaryRenderView,
+    LineageRenderView, PerCellMapRenderView, PlanetCardView, RecordView, RenderStateView,
+};
+pub use highlight::render_highlights;
+pub use history::render_history;
+pub use labels::archetype_label_text;
+pub use live::{
+    frame_at_keyframe, render_live, render_live_from_record, snapshot_at_keyframe, LivePacing,
+};
+pub use maps::{render_maps, MapViewport};
+pub use prose::render_prose;
