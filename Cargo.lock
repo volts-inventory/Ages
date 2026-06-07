@@ -207,6 +207,7 @@ version = "0.0.0"
 dependencies = [
  "ages-cli",
  "ages-constants",
+ "ages-edge",
  "ages-world",
  "serde",
  "serde_json",

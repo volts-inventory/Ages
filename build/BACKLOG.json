@@ -2725,7 +2725,7 @@
         "golden self-consistency + LABELS verbatim/structural tests green; determinism byte-identical"
       ],
       "retries_remaining": 3,
-      "status": "in_progress",
+      "status": "done",
       "decisions": [
         "D-065"
       ]
@@ -2755,7 +2755,7 @@
         "doc permitted-transitives name matches the lockfile"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     }
   ]
 }
