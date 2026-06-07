@@ -2518,7 +2518,7 @@
         "cargo build -p ages-cli --all-targets green; testonly firewall still empty"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "P4-RERENDER-HARNESS",
