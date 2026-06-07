@@ -2321,7 +2321,8 @@
     "P4-FEED-SCHEMA",
     "P4-EDGE-PROJ",
     "P4-EMIT-WIRE",
-    "P4-ENGINE7-REINJECT"
+    "P4-ENGINE7-REINJECT",
+    "CIV-RENDER-SCALARS"
    ],
    "role": "expert-implementer",
    "required_experts": [
@@ -2582,15 +2583,17 @@
   {
    "id": "CIV-RENDER-SCALARS",
    "milestone": "M6",
-   "title": "Commit the 4 unmodeled per-civ render scalars (population/surplus/life-expectancy/founding-year)",
-   "job_to_be_done": "Per D-059: REQUIREMENTS L2674/2715 list 7 per-civ feed scalars; 3 are now rendered (cohesion band, claimed-cell count from influence, tool count from tech_capability) but population(per-civ)/surplus-reserve/life-expectancy/founding-year have NO committed WorldState source. This task commits them from the civ engine (a WorldState schema change: per-civ founding-tick, surplus-reserve band, per-civ population aggregate, life-expectancy band) so the render feed can mirror them. The M6 milestone AUDITOR rules whether this must land before M6 closes or defers to a P3-amendment.",
+   "title": "Model the 4 per-civ render scalars in M6 (population/surplus/life-expectancy/founding-year)",
+   "job_to_be_done": "D-062: model the 4 REQUIREMENTS-mandatory per-civ feed scalars NOW (one additive feed_schema_version=2 pass, before the tellings consume the feed). population = DERIVED in project_civ (Sum lineage_population over claimed cells, zero kernel change, like claimed_cell_count); surplus_reserve + life_expectancy = new committed per-civ BANDS (D-006) on CivState written by the civ engine (surplus from SURPLUS_THRESHOLD/ResourceStatus; life-expectancy aggregated over committed per-cell mortality on claimed cells); founding_tick = a u32 set on the civ Dormant->Rising transition. Mirror all 4 in CivRender (event.rs) + the edge DTO (projection.rs). NO conserved-arm change (NON-conserved descriptors). The 4 planet-card scalars stay DEFERRED (D-056/PLANET-CARD-SCALARS).",
    "files_owned": [
     "crates/world/src/state.rs",
     "crates/engines/src/civilizations.rs",
-    "crates/world/src/event.rs"
+    "crates/world/src/event.rs",
+    "crates/edge/src/projection.rs"
    ],
    "dependencies": [
-    "P4-FEED-SCHEMA"
+    "P4-EDGE-PROJ",
+    "P4-EMIT-WIRE"
    ],
    "role": "expert-implementer",
    "required_experts": [
@@ -2600,15 +2603,17 @@
    ],
    "parallel_safe": false,
    "acceptance_criteria": [
-    "the 4 scalars are committed per-civ state written by the civ engine",
-    "RenderState mirrors them",
-    "no conserved-arm change (NON-conserved descriptors)",
-    "determinism + bounded NF-3 preserved"
+    "per-civ population is DERIVED in project_civ (Sum lineage_population over the civ claimed cells) — no new kernel field; matches claimed_cell_count pattern",
+    "surplus_reserve + life_expectancy committed as per-civ BANDS (D-006) on CivState, written by the civ engine; founding_tick (u32) set on Dormant->Rising",
+    "all 4 mirrored in CivRender (event.rs) + the edge serde DTO (projection.rs); feed_schema_version STAYS 2 (additive, pre-merge)",
+    "NO conserved-arm change (conserved_arm_magnitudes() byte-identical); §C WorldState encapsulation audit clean; bounded NF-3; determinism NF-1",
+    "with_dims positional-literal/genesis-default updated for the new CivState fields (§E); downstream (edge/record/cli) compile + full workspace test green"
    ],
    "retries_remaining": 3,
-   "status": "deferred",
+   "status": "pending",
    "decisions": [
-    "D-059"
+    "D-059",
+    "D-062"
    ]
   },
   {
@@ -2634,6 +2639,40 @@
    "status": "deferred",
    "decisions": [
     "D-061"
+   ]
+  },
+  {
+   "id": "PLANET-CARD-SCALARS",
+   "milestone": "M7",
+   "title": "Commit the 4 planet-card scalars (moon count, obliquity, day-length, orbital-period)",
+   "job_to_be_done": "D-056/D-062: the 4 once-per-run planet-card framing scalars are NOT committed (a P1 Star/Interior + Header reach-back: moon-count + obliquity unmodeled; day-length/orbital-period only as arms+phase). Model them so the render feed planet-card is complete, replacing the PlanetCardPlaceholders{modeled:false} placeholder. Deferred from M6 as a disproportionate cross-phase reach-back; the milestone auditor rules timing (M7-adjacent or later).",
+   "files_owned": [
+    "crates/engines/src/star.rs",
+    "crates/engines/src/interior.rs",
+    "crates/world/src/header.rs",
+    "crates/world/src/event.rs",
+    "crates/edge/src/projection.rs"
+   ],
+   "dependencies": [
+    "P4-INTEGRATION"
+   ],
+   "role": "expert-implementer",
+   "required_experts": [
+    "EX-ASTRO",
+    "EX-GEO",
+    "EX-REC"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "the 4 planet-card scalars committed (Header/WorldState) from the P1 engines",
+    "RenderState planet_card carries them (placeholder replaced)",
+    "determinism + conservation preserved"
+   ],
+   "retries_remaining": 3,
+   "status": "deferred",
+   "decisions": [
+    "D-056",
+    "D-062"
    ]
   }
  ]
