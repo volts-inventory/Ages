@@ -2343,7 +2343,7 @@
     "SMOKE (critic-folded): the LIVE full 12-engine chain composes science depth>0 over a multi-step run (max_graph_depth>=1 on a knowledge-bearing run) — validating F-M4-1 reaches production beyond the 32-step isolated witness"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "P4-FEED-READ",
