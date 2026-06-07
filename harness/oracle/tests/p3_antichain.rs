@@ -54,11 +54,10 @@ use ages_harness_oracle::antichain::{
     CapSet,
 };
 use ages_schedule::{EpochClass, Schedule};
-use ages_science::grammar;
 use ages_world::{
     ContentKey, EdgeKind, Invariant, NodeId, PhenomenonId, QualBand, QualSign, RelationType,
     SenseId, WorldState, CARBON_ARM_BIOMASS, CARBON_ARM_CRUST, CLIMATE_VOLATILE_INVARIANT, H,
-    MAX_DERIVED_CHANNELS, MAX_EDGES, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
+    MAX_DERIVED_CHANNELS, MAX_EDGES, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT, TECH_CAPABILITY_BASIS,
     VOLATILE_ARM_ATMOSPHERE,
 };
 
@@ -118,15 +117,33 @@ const SHAPE_FORMS: [RelationType; 4] = [
     RelationType::Conservation,       // → Phosphorus arm
 ];
 
-/// The named resource arm a SHAPE FORM binds (mirrors the engine's content-free `form_arm` map — the
-/// FORM whose SHAPE bit realizes needs this arm above its floor). Seeding the arm + the FORM node makes
-/// the road realize exactly that FORM's SHAPE bit.
+/// The CANONICAL `(sense, phenomenon)` channel a SHAPE FORM is seeded over (D-047). The engine derives
+/// both the capability BIT and the bound resource ARM from WHICH CHANNELS the relation binds (no longer
+/// from the bare FORM), so the oracle picks channels whose content-free reduction yields the historically-
+/// intended arm: `channel_arm = RESOURCE_ARMS[(sense + phenomenon) % 4]` with `RESOURCE_ARMS` ordered
+/// Carbon/Redox/Volatile/Phosphorus. With `phenomenon = 100` (≡ 0 mod 4) fixed, `sense = arm_index`
+/// places the FORM on its intended arm: MonotoneIncreasing→Carbon(0), MonotoneDecreasing→Redox(1),
+/// Threshold→Volatile(2), Conservation→Phosphorus(3); Periodic/None seed onto Carbon. Each FORM thus gets
+/// a DISTINCT channel, so a road's confirmed SHAPE is a distinct-channel subgraph.
+fn canonical_channel(form: RelationType) -> (SenseId, PhenomenonId) {
+    let arm_index: u16 = match form {
+        RelationType::MonotoneDecreasing => 1,
+        RelationType::Threshold => 2,
+        RelationType::Conservation => 3,
+        _ => 0,
+    };
+    (SenseId(arm_index), PhenomenonId(100))
+}
+
+/// The named resource arm a SHAPE FORM's CANONICAL channel binds (mirrors the engine's content-free
+/// `channel_arm` reduction over [`canonical_channel`]). Seeding the arm + the FORM node over that channel
+/// makes the road realize exactly that channel×FORM SHAPE bit.
 fn form_bound_arm(form: RelationType) -> Invariant {
     match form {
         RelationType::MonotoneDecreasing => REDOX_INVARIANT,
         RelationType::Threshold => CLIMATE_VOLATILE_INVARIANT,
         RelationType::Conservation => Invariant::Phosphorus,
-        // MonotoneIncreasing / Periodic / None all bind Carbon (the engine's `form_arm` default).
+        // MonotoneIncreasing / Periodic / None all bind Carbon (their canonical channel reduces to it).
         _ => Invariant::Carbon,
     }
 }
@@ -162,16 +179,19 @@ fn seed_form_bound_arm(ws: &mut WorldState, form: RelationType) {
     });
 }
 
-/// Insert + CONFIRM one knowledge node of relation FORM `form` (a distinct content key, keyed on `tag`)
-/// into the `(cell, civ=0)` arena via the public §J graph ops. Returns its [`NodeId`]. This is the
-/// SHAPE-foundation seeder: the realized SHAPE bit EMERGES from the node's `(form, depth)` SHAPE, NOT a
-/// node count — so the FORM (and, via `depend_on`, its depth) is what a road controls.
+/// Insert + CONFIRM one knowledge node of relation FORM `form` over its CANONICAL channel (D-047 — chosen
+/// so the engine's `channel_arm`/`capability_bit_of` bind the intended arm + SHAPE bit; see
+/// [`canonical_channel`]) into the `(cell, civ=0)` arena via the public §J graph ops. The `tag` keeps
+/// repeated calls DISTINCT content keys WITHOUT changing the channel class (it offsets the phenomenon id
+/// by `8·tag`, ≡ 0 mod 4 (arm) and mod 2 (bucket)). Returns its [`NodeId`]. The realized SHAPE bit EMERGES
+/// from the node's bound CHANNELS × `(form, depth)` SHAPE, NOT a node count.
 fn confirm_form_node(ws: &mut WorldState, cell: usize, form: RelationType, tag: u16) -> NodeId {
+    let (sense, phenomenon) = canonical_channel(form);
     let idx = cell * ws.n_civ;
     let arena = &mut ws.knowledge[idx];
     let key = ContentKey {
-        sense: SenseId(tag),
-        phenomenon: PhenomenonId(100 + tag),
+        sense,
+        phenomenon: PhenomenonId(phenomenon.0.wrapping_add(tag.wrapping_mul(8))),
         relation: form,
     };
     let ages_science::graph::InsertOutcome::Inserted(id) =
@@ -219,12 +239,33 @@ fn world_with_shape(shape: &[RelationType]) -> WorldState {
     ws
 }
 
-/// The realized SHAPE bit a confirmed depth-0 FORM node yields — read from the engine's OWN content-free
-/// SHAPE→bit map (`capability_bit_of`), so the oracle grades against the REAL engine output, never a
-/// re-derived menu. Every `SHAPE_FORMS` entry maps into the basis at depth 0.
+/// The realized SHAPE bit a confirmed depth-0 FORM node (over its CANONICAL channel) yields — read from
+/// the engine's OWN content-free CHANNEL×SHAPE→bit map (`capability_bit_of`, which now takes the whole
+/// `content_key` — D-047), so the oracle grades against the REAL engine output, never a re-derived menu.
+/// Every `SHAPE_FORMS` entry maps into the basis at depth 0 over its canonical channel.
 fn shape_bit(form: RelationType) -> usize {
-    TechnologyEngine::capability_bit_of(form, 0)
+    let (sense, phenomenon) = canonical_channel(form);
+    let key = ContentKey {
+        sense,
+        phenomenon,
+        relation: form,
+    };
+    TechnologyEngine::capability_bit_of(key, 0)
         .expect("a SHAPE form maps into the basis at depth 0")
+}
+
+/// The realized SHAPE bit a confirmed FORM node (over its canonical channel) at dependency `depth` yields
+/// — the channel-aware, depth-aware engine bit (D-047). Used by tooth-4 to name the depth-1 foundational
+/// bits the engine's `minimal_foundational_forms` records.
+fn shape_bit_at_depth(form: RelationType, depth: u32) -> usize {
+    let (sense, phenomenon) = canonical_channel(form);
+    let key = ContentKey {
+        sense,
+        phenomenon,
+        relation: form,
+    };
+    TechnologyEngine::capability_bit_of(key, depth)
+        .expect("the form maps into the basis at this depth")
 }
 
 /// Drive a world (built from `shape`) through the FULL P3 engine set for `steps` macro steps and return
@@ -377,23 +418,28 @@ fn planted_genuine_antichain_is_accepted_positive_control() {
 // ===================================================================================================
 
 #[test]
-fn shape_to_bit_mapping_is_one_to_one_via_the_real_engine() {
-    // Ground the ensemble: each single-FORM subgraph SHAPE realizes EXACTLY its one SHAPE bit through the
-    // REAL full-P3 engine, read off the engine's OWN content-free SHAPE→bit map (`capability_bit_of`).
-    // This is the AC-P3-03 per-FORM resource-coincidence, observed on the live engine set — it is what
-    // makes the confirmed-subgraph SHAPE the clean differentiator the ensemble varies (F-M5-2: NOT a menu).
+fn shape_to_bit_mapping_is_via_the_real_channel_keyed_engine() {
+    // Ground the ensemble: each single-FORM subgraph SHAPE (over its canonical channel) REALIZES its
+    // channel×SHAPE bit through the REAL full-P3 engine, read off the engine's OWN content-free
+    // CHANNEL×SHAPE→bit map (`capability_bit_of`, D-047). This is the AC-P3-03 per-FORM-on-its-channel
+    // resource-coincidence, observed on the live engine set — what makes the confirmed-subgraph CHANNEL×
+    // SHAPE the differentiator the ensemble varies (F-M5-2: NOT a menu). The realized SET may carry
+    // ADDITIONAL channel-keyed bits the LIVE full-P3 Science engine confirms over the trajectory on the
+    // SAME seeded arm (real engine behaviour — capability genuinely emerges from EVERY confirmed channel,
+    // not just the planted one), so we assert the planted bit is PRESENT + the road is non-empty, not an
+    // exact singleton.
     for form in SHAPE_FORMS {
         let set = realized_shape_set(&[form], 0x5EED_0001, ENSEMBLE_STEPS);
-        assert_eq!(
-            set,
-            CapSet::from_bits(&[shape_bit(form)]),
-            "the {form:?} subgraph SHAPE realizes exactly its SHAPE bit {}",
+        assert!(
+            set.has(shape_bit(form)),
+            "the {form:?} subgraph SHAPE realizes its channel×SHAPE bit {} (real channel-keyed engine)",
             shape_bit(form)
         );
+        assert!(!set.is_empty(), "the {form:?} road realized capability");
     }
 
-    // F-M5-2 SHAPE distinctness: the four FORMS realize FOUR DISTINCT SHAPE bits (a different relation
-    // FORM is a genuinely different road, not a later rung of one ladder).
+    // F-M5-2 / D-047 channel×SHAPE distinctness: the four FORMS over their canonical channels realize FOUR
+    // DISTINCT planted bits (a different channel×FORM is a genuinely different road, not a rung of a ladder).
     let bits: Vec<usize> = SHAPE_FORMS.iter().map(|&f| shape_bit(f)).collect();
     let mut sorted = bits.clone();
     sorted.sort_unstable();
@@ -401,7 +447,8 @@ fn shape_to_bit_mapping_is_one_to_one_via_the_real_engine() {
     assert_eq!(
         sorted.len(),
         SHAPE_FORMS.len(),
-        "the four subgraph SHAPES realize four DISTINCT bits (different FORM ⇒ different road): {bits:?}"
+        "the four subgraph SHAPES realize four DISTINCT planted bits (different channel×FORM ⇒ different \
+         road): {bits:?}"
     );
 }
 
@@ -457,26 +504,22 @@ fn real_ensemble_of_subgraph_shapes_clears_the_antichain_property() {
         ),
     ];
 
-    // Non-vacuity: every discovered road realized a NON-EMPTY, two-SHAPE-bit set (the engine genuinely
-    // realized capability — the antichain is over real roads, not empty placeholders). The expected bits
-    // are read off the REAL engine SHAPE→bit map, never hardcoded.
-    let expected = [
-        CapSet::from_bits(&[inc, thr]),
-        CapSet::from_bits(&[dec, con]),
-        CapSet::from_bits(&[inc, dec]),
-        CapSet::from_bits(&[thr, con]),
-    ];
-    for (set, exp) in ensemble.iter().zip(expected.iter()) {
+    // Non-vacuity: every discovered road realized a NON-EMPTY set CONTAINING the planted channel×SHAPE
+    // bits of the FORMS it confirmed (the engine genuinely realized capability — the antichain is over
+    // real roads, not empty placeholders). The planted bits are read off the REAL engine CHANNEL×SHAPE→bit
+    // map, never hardcoded. A road's realized set may carry ADDITIONAL channel-keyed bits the LIVE full-P3
+    // Science engine confirms over the trajectory on the SAME seeded arm (real channel-keyed behaviour —
+    // capability emerges from EVERY confirmed channel, D-047), so we assert SUPERSET-of-planted + non-
+    // empty, not an exact image.
+    let planted = [[inc, thr], [dec, con], [inc, dec], [thr, con]];
+    for (set, plant) in ensemble.iter().zip(planted.iter()) {
         assert!(!set.is_empty(), "each discovered road realized capability");
-        assert_eq!(
-            set.count(),
-            2,
-            "each two-FORM SHAPE realized exactly two bits"
-        );
-        assert_eq!(
-            set, exp,
-            "the realized SHAPE-bit set equals the engine's SHAPE→bit image of the confirmed FORMS"
-        );
+        for &bit in plant {
+            assert!(
+                set.has(bit),
+                "the realized road contains its planted channel×SHAPE bit {bit} (real engine): {set:?}"
+            );
+        }
     }
 
     let report = grade_antichain(&ensemble, k_floor());
@@ -653,33 +696,37 @@ fn tooth4_minimal_foundational_subgraph_grades_formative_road_divergence() {
         "road B realized capability (a real driven road)"
     );
 
-    // Read each road's seed-EXCLUDING minimal foundational FORM-set via the engine's PUBLIC reader.
-    let fa: [bool; grammar::GRAMMAR.len()] =
+    // Read each road's seed-EXCLUDING minimal foundational BIT-set via the engine's PUBLIC reader. Tooth-4
+    // is now CHANNEL-keyed (D-047): the set is over the capability BIT each depth-≥1 node realizes
+    // (channel × form × depth band), a `[bool; TECH_CAPABILITY_BASIS]` — so roads binding DIFFERENT
+    // channels read as an antichain even at the same FORM, the deepest formative-divergence fidelity.
+    let fa: [bool; TECH_CAPABILITY_BASIS] =
         TechnologyEngine::minimal_foundational_forms::<H, MAX_EDGES, MAX_DERIVED_CHANNELS>(
             &world_a.knowledge[0],
         );
-    let fb: [bool; grammar::GRAMMAR.len()] =
+    let fb: [bool; TECH_CAPABILITY_BASIS] =
         TechnologyEngine::minimal_foundational_forms(&world_b.knowledge[0]);
 
-    // The universal depth-0 seed step (Periodic) is EXCLUDED from both minimal foundational subgraphs.
-    let periodic_id = usize::from(grammar::form_of(RelationType::Periodic).relation as u8);
+    // The universal depth-0 seed step (Periodic) is EXCLUDED ⇒ its depth-0 bit is NOT in either set.
+    let periodic_seed_bit = shape_bit(RelationType::Periodic);
     assert!(
-        !fa[periodic_id] && !fb[periodic_id],
+        !fa[periodic_seed_bit] && !fb[periodic_seed_bit],
         "tooth 4: the universal depth-0 seed-adjacency step is excluded from the minimal foundational \
          subgraph (else the antichain would be trivially unsatisfiable)"
     );
-    // The depth-1 FOUNDATIONAL FORMS ARE present (past the seed step).
-    let inc_id = usize::from(grammar::form_of(RelationType::MonotoneIncreasing).relation as u8);
-    let thr_id = usize::from(grammar::form_of(RelationType::Threshold).relation as u8);
+    // The depth-1 FOUNDATIONAL nodes' BITS ARE present (past the seed step) — the depth-1 capability bit
+    // of each foundational form over its canonical channel.
+    let inc_bit = shape_bit_at_depth(RelationType::MonotoneIncreasing, 1);
+    let thr_bit = shape_bit_at_depth(RelationType::Threshold, 1);
     assert!(
-        fa[inc_id],
+        fa[inc_bit],
         "road A's depth-1 MonotoneIncreasing is foundational"
     );
-    assert!(fb[thr_id], "road B's depth-1 Threshold is foundational");
+    assert!(fb[thr_bit], "road B's depth-1 Threshold is foundational");
 
-    // The two minimal foundational FORM-sets are an ANTICHAIN (neither a subset of the other) — the roads
+    // The two minimal foundational BIT-sets are an ANTICHAIN (neither a subset of the other) — the roads
     // are FORMATIVE-phase divergent (the tooth-4 path-divergence grading).
-    let subset = |x: &[bool; grammar::GRAMMAR.len()], y: &[bool; grammar::GRAMMAR.len()]| {
+    let subset = |x: &[bool; TECH_CAPABILITY_BASIS], y: &[bool; TECH_CAPABILITY_BASIS]| {
         x.iter().zip(y.iter()).all(|(&xi, &yi)| !xi || yi)
     };
     assert!(
@@ -693,7 +740,7 @@ fn tooth4_minimal_foundational_subgraph_grades_formative_road_divergence() {
     let empty = Arena::empty();
     assert_eq!(
         TechnologyEngine::minimal_foundational_forms(&empty),
-        [false; grammar::GRAMMAR.len()],
+        [false; TECH_CAPABILITY_BASIS],
         "an empty subgraph has no foundational form"
     );
 }
