@@ -881,3 +881,114 @@ CLI's header-radius grid. The StepCtx change is cross-cutting only in plumbing �
 changed. All five ACs + every NF guarantee hold; all six gates green; the testonly firewall is intact; the
 mutation evidence is honest (the 4 survivors I found are genuinely-equivalent and pre-documented). No
 blocking item remains. The residuals branch may merge.
+
+## M6 / P4 Tellings — Independent Audit (cycle 1, 2026-06-07)
+
+Independent auditor (did not build M6). Requirements re-derived from REQUIREMENTS.md (the
+record-and-tellings + render-feed sections, ~L2576-2758, and the no-LLM/no-network/template-grammar/
+verbatim-label rules) and the AC-P4-01..04 / NF-1/NF-4/NF-5 criteria as restated in build/SPEC.md
+(L146-217). All claims verified against CODE + RUN, not build self-reports. Tooling run independently:
+`cargo test --workspace` (1218 passed / 0 failed), `cargo tree -p ages-tellings --edges normal`, and a
+clean SPEC core path (`ages run --seed 12345 --cells 64`, `ages render … --telling history|live|prose`,
+`ages reproduce …`).
+
+### 1. Render feed exists and is faithful — VERIFIED
+Doc: REQUIREMENTS L2655-2719. Code: crates/world/src/event.rs (`RenderState`/`from_committed`),
+crates/edge/src/projection.rs (DTOs), crates/tellings/src/feed_read.rs (view mirror).
+The keyframe `RenderState` carries every enumerated aggregate: per-cell map fields (surface_temp,
+albedo, pressure, sea_level, continental_area, radiation_dose, mineral_stocks, nutrient, gpp,
+population, carrying_capacity, influence_peak, mortality); per-cell biosphere (fixed-K slots, focal
+lineage, producer/heterotroph biomass + trophic split); the SEVEN per-civ group scalars (cohesion,
+surplus_reserve, life_expectancy, founding_tick, population, claimed_cell_count, tool_count — all
+present in `CivStateView`/`CivRenderView`); standing-relations matrix; bounded knowledge summary
+(confirmed/overturned/proposed + distinct mythologized/corrupted/unease ranks + entrenchment);
+bounded figures cast; atmosphere incl. biogenic free-oxygen (Redox ARM_ATM_O2); committed epoch class.
+Honesty of gaps is real, not silent: the planet-card day-length/obliquity/moons scalars are a stable
+`PlanetCardPlaceholders{modeled:false}` and the renderer prints "not modeled (… deferred — D-056)"
+(confirmed in my live `ages render --telling history` output) — per D-056, no kernel fact is invented.
+The four originally-deferred per-civ scalars (D-059) were correctly MODELED in M6 (D-062), not shipped
+absent. The L2685 "transmitted" lifecycle state is honestly omitted with an in-code note (no committed
+`WorldState::knowledge` source exists) — a faithful non-fabrication, not a silent wrong.
+
+OBSERVATION (no severity): per-civ `CivRender::population` over-attributes whole-cell biosphere
+population to a claiming civ (the kernel commits no per-civ cohort, D-059). This is explicitly
+flagged in the source doc-comment as a PROVISIONAL best-derivable proxy and accepted under D-062;
+acceptable for a projection task that may not author kernel facts. Worth the kernel's attention in a
+later phase but not an M6/P4 defect.
+
+### 2. AC-P4-01 re-render byte-identity + split gate — VERIFIED
+Doc: SPEC L214. Code: crates/tellings/src/feed_read.rs (deserialize-into-typed-struct, no
+serde_json::Value/Map → order-independent), `fmt_f64` fixed-precision + signed-zero normalization in
+history/live/prose; harness/render/tests/rerender_byte_identity.rs (two passes byte-identical, with a
+different-seeds non-vacuity control); harness/render/tests/split_gate.rs (single-axis isolation:
+draw bump leaves render_key unchanged, reproduce_key changes). The gate keys ONLY on
+`feed_schema_version` (feed_read `parse_header_at`); `only_feed_schema_version_gates_not_the_reproduce_axes`
+proves a draw-schema difference still re-renders. Real and load-bearing.
+
+### 3. AC-P4-02 reproduce-vs-re-render cross-check — VERIFIED
+Doc: SPEC L215. I independently ran `ages reproduce /tmp/a.ndjson` and `cmp` confirmed BYTE-IDENTICAL
+to the original. harness/render/tests/reproduce_vs_rerender.rs asserts both halves (reproduce-from-header
+bit-identity AND both records render byte-identical tellings across all three tellings and two seeds),
+each with substantial-output non-vacuity controls.
+
+### 4. AC-P4-03 no LLM / no network — VERIFIED (structural)
+Doc: SPEC L216, REQUIREMENTS L2590/L2914-2916. I ran `cargo tree -p ages-tellings --edges normal`
+myself: the renderer's normal graph is exactly ages-constants, ages-world (+ conserve/numerics/grid),
+and serde/serde_json (with zmij the float formatter). NO network crate (reqwest/tokio/hyper/ureq), NO
+LLM/ML crate, NO ages-classifier / ages-engine(s) / ages-edge / ages-science. The firewall is a
+structural ABSENCE in Cargo.toml, not a runtime guard. harness/render/tests/no_llm_structural.rs
+enforces this via cargo-tree with a documented Cargo.toml-section fallback and a non-vacuity control
+(must contain ages-world + serde_json).
+
+### 5. AC-P4-04 verbatim archetype label — VERIFIED (structural + end-to-end)
+Doc: SPEC L217. Code: crates/tellings/src/labels.rs. `archetype_label_text` takes ONLY a `u16` (test
+`fn_takes_only_the_id_no_classifier_arg` pins the `fn(u16)->Cow` signature — a classifier param would
+fail to compile). An unrecognized id falls through to `"unrecognized archetype (0x{id:04X})"`. I
+confirmed end-to-end: my history render printed `stellar pacemaker (0x00A9)` and the harness test
+`an_unknown_archetype_label_prints_verbatim_through_the_cli` proves 0xFFFF surfaces through the real
+CLI, with a recognized-label non-vacuity control. The D-065 engine-namespace collision (0x7E00 shared
+by interior tectonic and technology capability-rung) was genuinely resolved at the SOURCE — verified in
+crates/engines/src/technology.rs L144 (`CAPABILITY_RUNG_BEAT_LABEL = 0x7F00`), so no two production
+beat kinds share an id.
+
+### 6. The three tellings (written history+maps+highlight, live renderer, prose) — VERIFIED
+Doc: REQUIREMENTS L2583-2588, NF-1/NF-5. Code: history.rs / maps.rs / highlight.rs / live.rs /
+prose.rs. All render from the STORED record/view (re-render only; live consumes the same
+`&[Event]`/`RenderStateView`, never re-runs — D-068). All are template/table-assembled, no LLM. I ran
+all three; each produces correct structured output. Determinism (NF-1) is enforced by pure fns of the
+borrowed view (no clock/RNG/HashMap) and fixed-precision float formatting. Collapse memorial names the
+dominant pressure(s) from the ranked `pressures` vector with co-dominant tie detection
+(history.rs `render_collapse`, highlight.rs) — matches REQUIREMENTS L2677-2680. NOTE on live scope:
+per D-061 the FULL interactive TUI is milestone M8; M6 correctly ships the deterministic live-view
+RENDERER only (decoupled display pacing, verbatim labels, read-only). The one-shared-projection
+cross-check (`snapshot_at_keyframe` agrees with the parsed record) is present and tested.
+
+### 7. NF-4 sparsity not regressed by the grown payload — VERIFIED
+Doc: SPEC L149. My seed-12345/64-cell run emitted 4 keyframe lines out of 306 total (300 beats) —
+keyframes are sparse cadence anchors, not per-step dumps, despite the grown feed_schema_version=2
+RenderState payload. harness/render/tests/rerender_byte_identity.rs asserts keyframes < DEFAULT_STEPS/2
+with a non-vacuity floor.
+
+### 8. Architectural drift / full engine chain — VERIFIED
+Doc: REQUIREMENTS engine set. Code: crates/engines/src/lib.rs `full_p3_set()` registers all twelve
+engines (Star..Knowledge, ids 1-12), and crates/cli/src/run.rs drives `ages run` through it. My live
+run produced beats from star, climate, and interior engines, confirming the chain is live. The §7 DAG
+is intact: tellings is a leaf VIEW crate depending only down on world+constants (confirmed by
+cargo-tree). No display knob is in the run-determining set (LivePacing/MapViewport are display-only;
+verified in code). No security gap or missing NF found in the renderer path.
+
+### 9. Mutation honesty — VERIFIED
+build/MUTATION-P4.md reports 136 caught / 2 missed / 124 unviable (100% on logic fns counting the 2 as
+equivalent). I independently verified BOTH justified survivors are genuinely equivalent, not dressed-up
+gaps:
+- history.rs:410 `fmt_f64` `> -> >=`: the branch is inside `else if x.is_infinite()`, so x is always
+  ±inf, never 0.0 — the only value where `>`/`>=` differ. Provably equivalent.
+- maps.rs:201 `intensity_glyph` `|| -> &&`: the divide-by-zero escape is the SEPARATE `max <= 0.0`
+  disjunct (not mutated); any non-positive/non-finite `value` collapses to RAMP[0] via the clamp +
+  `f64_to_bin`'s own `x <= 0.0` guard. Same glyph for all inputs. Provably equivalent.
+The species/belief/collapse/standing-relations kills use exact-value fixtures engineered so each guard
+flip changes the rendered output (e.g. the two-biomass-only + one-all-zero slot set giving three
+distinct filled-count deltas) — these are real, non-vacuous tests, not contortions.
+
+### VERDICT
+AUDIT PASS — M6/P4 delivers what the design documents require.

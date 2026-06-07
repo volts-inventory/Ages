@@ -123,7 +123,7 @@
       "id": "M6",
       "phase": "P4",
       "title": "Tellings (renderers / pure views over the record)",
-      "status": "in_progress",
+      "status": "done",
       "description": "P4: the three tellings as pure deterministic views over the canonical record \u2014 written history+maps+highlight reel, live view, template/grammar prose \u2014 with the development-character/archetype label printed VERBATIM from the core-emitted field (no renderer-side classifier). FIRST expands the EMPTY render-feed payload (RenderState placeholder -> real committed aggregate fields; feed_schema_version 1->2), wires engine-12 emission + edge projection, advances `ages run` to the full 12-engine chain (D-036) and engine-7 derived-channel reinjection (F-M4-1) so histories are rich, then builds the tellings + the split-gate re-render/reproduce cross-check harness. Decomposed by the M6 Planner into 5 waves (build/M6-PLAN.md). D-054 (feed-schema fingerprint coupling) gates Wave 1.",
       "acceptance_criteria": [
         "AC-P4-01",
