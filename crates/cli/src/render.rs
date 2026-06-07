@@ -1,17 +1,46 @@
-//! The `render` subcommand — a THIN P0 stub (matured in P4).
+//! The `render` subcommand — the three-telling dispatch (D-055 / D-067), plus the preserved P0
+//! classify-only census path.
 //!
-//! P0 scope: read an existing NDJSON record, reconstruct the committed `Keyframe`s from the record's
-//! keyframe lines (std-only scan — D-003, no runtime `serde`), run [`ages_classifier::classify_record`]
-//! over them, and print the one-line outcome class. This is the documented re-render PATH (D-006
-//! OQ-1): it reads the RECORD, never re-runs the kernel. The real terminal renderer (the TUI / live
-//! projection) lands in P4; this stub proves the classifier wiring on a stored record.
+//! # Two coexisting surfaces
+//!
+//! 1. **The telling dispatch (P4, D-067 / L83):** `ages render <record> --telling {history|live|prose}`
+//!    reads the record, parses it ONCE via [`ages_tellings::feed_read::parse_record`] (which applies
+//!    the split version gate — a `feed_schema_version` mismatch is a returned value, NF-6/NF-7), and
+//!    dispatches into `ages-tellings`. ALL THREE tellings render DIRECTLY off the parsed
+//!    [`ages_tellings::feed_read::RecordView`] — `history` via `render_history`, `prose` via
+//!    `render_prose`, and `live` via `live::render_live_from_record`. The live telling renders the
+//!    stored view FAITHFULLY (including the conserved-arm-derived atmosphere O2/CO2/volatile and per-civ
+//!    population the kernel can only reconstruct lossily); there is NO `WorldState` round-trip on the
+//!    re-render path (the lossy seam removed in L83). It NEVER re-runs the kernel.
+//!
+//! 2. **The census path (P0, preserved):** [`classify_at`] / [`outcome_label`] / [`render_record`] +
+//!    the std-only keyframe scanners + [`reconstruct_keyframe`] are UNCHANGED — the outcome-census
+//!    harness calls [`classify_at`] directly (D-067), so this surface stays public and behaves
+//!    identically. The census path's [`reconstruct_keyframe`] still maps the epoch tag via
+//!    [`epoch_from_tag`] (kept for that path).
+//!
+//! Both surfaces are RE-RENDER ONLY (they read the stored record, never re-run the kernel — D-006/D-067)
+//! and TOTAL (every failure is a returned [`RenderError`] value, NF-7).
+//!
+//! The doc text names crate identifiers / domain jargon (RenderState, n_cells, the per-engine field
+//! names, O2/CO2); a module-scoped `doc_markdown` allow is cleaner than backticking every token
+//! (LEARNINGS §D).
+#![allow(clippy::doc_markdown)]
 
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 
 use ages_classifier::{classify_record, OutcomeClass};
+use ages_tellings::feed_read::{parse_record, FeedReadError};
+use ages_tellings::highlight::render_highlights;
+use ages_tellings::history::render_history;
+use ages_tellings::live::{render_live_from_record, LivePacing};
+use ages_tellings::maps::{render_maps, MapViewport};
+use ages_tellings::prose::render_prose;
 use ages_world::{CommittedEpochClass, Event, Keyframe, RenderState};
+
+use crate::args::Telling;
 
 /// A `render` failure — a returned VALUE (NF-7).
 #[derive(Debug)]
@@ -25,6 +54,15 @@ pub enum RenderError {
     },
     /// Writing the rendered summary line failed.
     Write(io::Error),
+    /// The tellings record reader refused / failed to parse the record (NF-7): an empty / malformed
+    /// record, a missing header, OR a `feed_schema_version` (render-key) mismatch — all returned as a
+    /// value, never a panic (D-067 / D-064(e)).
+    Feed {
+        /// The record path that could not be parsed.
+        path: String,
+        /// The underlying feed-read error (carries the version mismatch / malformed-line detail).
+        source: FeedReadError,
+    },
 }
 
 impl fmt::Display for RenderError {
@@ -34,6 +72,9 @@ impl fmt::Display for RenderError {
                 write!(f, "cannot read record `{path}`: {source}")
             }
             RenderError::Write(e) => write!(f, "writing render summary failed: {e}"),
+            RenderError::Feed { path, source } => {
+                write!(f, "cannot render record `{path}`: {source}")
+            }
         }
     }
 }
@@ -43,6 +84,7 @@ impl std::error::Error for RenderError {
         match self {
             RenderError::Read { source, .. } => Some(source),
             RenderError::Write(e) => Some(e),
+            RenderError::Feed { source, .. } => Some(source),
         }
     }
 }
@@ -88,11 +130,62 @@ pub fn render_record<O: Write>(path: &str, out: &mut O) -> Result<(), RenderErro
 
 /// Execute the `render` subcommand: classify the record and print its summary line.
 ///
+/// The legacy P0 entry (kept for any caller that wants the census summary line directly); the binary
+/// dispatches through [`execute_telling`] (D-067). Total / no-panic (NF-7).
+///
 /// # Errors
 ///
 /// Returns a [`RenderError`] (see [`render_record`]).
 pub fn execute<O: Write>(record: &str, out: &mut O) -> Result<(), RenderError> {
     render_record(record, out)
+}
+
+/// Execute `ages render <record> --telling {history|live|prose}` — the D-067 telling dispatch.
+///
+/// Reads the record file, parses it ONCE via [`parse_record`] (applying the split version gate), and
+/// dispatches into `ages-tellings`:
+/// - [`Telling::History`] → `render_history` + `render_maps` (default viewport),
+/// - [`Telling::Prose`] → `render_prose` + `render_highlights`,
+/// - [`Telling::Live`] → `live::render_live_from_record` (default pacing) — rendered DIRECTLY from the
+///   parsed view, so the stored atmosphere / per-civ population surface faithfully (no lossy kernel
+///   round-trip; L83).
+///
+/// Re-render only (reads the STORED record, never re-runs the kernel — D-067). Total / no-panic
+/// (NF-7): every failure is a returned [`RenderError`] value.
+///
+/// # Errors
+///
+/// Returns [`RenderError::Read`] if the record file cannot be read, [`RenderError::Feed`] if the
+/// tellings reader refuses it (empty / malformed / missing-header / `feed_schema_version` mismatch),
+/// or [`RenderError::Write`] if the rendered output cannot be written.
+pub fn execute_telling<O: Write>(
+    record: &str,
+    telling: Telling,
+    out: &mut O,
+) -> Result<(), RenderError> {
+    let text = fs::read_to_string(record).map_err(|source| RenderError::Read {
+        path: record.to_string(),
+        source,
+    })?;
+    let rv = parse_record(&text).map_err(|source| RenderError::Feed {
+        path: record.to_string(),
+        source,
+    })?;
+    let rendered = match telling {
+        Telling::History => {
+            let mut s = render_history(&rv);
+            s.push_str(&render_maps(&rv, MapViewport::default()));
+            s
+        }
+        Telling::Prose => {
+            let mut s = render_prose(&rv);
+            s.push_str(&render_highlights(&rv));
+            s
+        }
+        Telling::Live => render_live_from_record(&rv, LivePacing::default()),
+    };
+    out.write_all(rendered.as_bytes())
+        .map_err(RenderError::Write)
 }
 
 /// Reconstruct the committed [`Event::Keyframe`]s from a record's text (std-only — D-003).
@@ -166,7 +259,12 @@ fn scan_str<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::float_cmp
+)]
 mod tests {
     use super::*;
     use crate::run::{run_to_bytes, DEFAULT_STEPS};
@@ -265,5 +363,118 @@ mod tests {
         let mut out = Vec::<u8>::new();
         let res = render_record("/no/such/record.ndjson", &mut out);
         assert!(matches!(res, Err(RenderError::Read { .. })));
+    }
+
+    // =================================================================================================
+    // P4 telling dispatch (D-067).
+    // =================================================================================================
+
+    #[test]
+    fn each_telling_produces_nonempty_output_over_a_real_record() {
+        // Behavioral: render a REAL record (run_to_bytes → temp file) under each telling; each is
+        // non-empty. The default (no flag) == history.
+        let bytes = run_to_bytes(7, Some(16), DEFAULT_STEPS).unwrap();
+        let path = write_record(&bytes, "tellings");
+        for telling in [Telling::History, Telling::Live, Telling::Prose] {
+            let mut out = Vec::<u8>::new();
+            execute_telling(&path, telling, &mut out).unwrap();
+            assert!(!out.is_empty(), "telling {telling:?} produced empty output");
+        }
+        // The default verb (no --telling) is history (D-067): execute_telling with History matches.
+        let mut hist = Vec::<u8>::new();
+        execute_telling(&path, Telling::History, &mut hist).unwrap();
+        let mut live = Vec::<u8>::new();
+        execute_telling(&path, Telling::Live, &mut live).unwrap();
+        assert_ne!(hist, live, "history and live render differently");
+        // The live telling renders frames directly from the parsed view (render_live_from_record).
+        assert!(
+            String::from_utf8(live).unwrap().contains("live view"),
+            "live telling renders the live-view banner"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn missing_record_for_telling_is_read_error_not_panic() {
+        let mut out = Vec::<u8>::new();
+        let res = execute_telling("/no/such/record.ndjson", Telling::History, &mut out);
+        assert!(matches!(res, Err(RenderError::Read { .. })));
+    }
+
+    #[test]
+    fn feed_version_mismatch_is_feed_error_not_panic() {
+        // NF-7 / D-067: a record at the WRONG feed_schema_version returns RenderError::Feed
+        // (FeedSchemaMismatch), never a panic. Build a synthetic header at feed v1 (≠ supported v2).
+        let header = r#"{"record":"header","header_schema_version":1,"seed":7,"n_cells":16,"planet_radius":6371000.0,"step_floor":1.0,"reduction_partition_count":1,"engine_order_version":1,"draw_schema_version":1,"constants_content_fp":123,"build_platform_fp":456,"feed_schema_version":1}"#;
+        let record = format!("{header}\n{{\"type\":\"RunEnd\"}}\n");
+        let path = write_record(record.as_bytes(), "mismatch");
+        let mut out = Vec::<u8>::new();
+        let res = execute_telling(&path, Telling::Live, &mut out);
+        let _ = std::fs::remove_file(&path);
+        match res {
+            Err(RenderError::Feed {
+                source:
+                    FeedReadError::FeedSchemaMismatch {
+                        recorded,
+                        supported,
+                    },
+                ..
+            }) => {
+                assert_eq!(recorded, 1);
+                assert_eq!(supported, 2);
+            }
+            other => panic!("expected RenderError::Feed(FeedSchemaMismatch), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn empty_record_for_telling_is_feed_error() {
+        let path = write_record(b"", "empty");
+        let mut out = Vec::<u8>::new();
+        let res = execute_telling(&path, Telling::History, &mut out);
+        let _ = std::fs::remove_file(&path);
+        assert!(matches!(
+            res,
+            Err(RenderError::Feed {
+                source: FeedReadError::Empty,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn live_telling_renders_atmosphere_faithfully_not_genesis_zero() {
+        // REGRESSION (L83): the live telling renders DIRECTLY from the parsed view, so the stored
+        // conserved-arm atmosphere does NOT collapse to "0.000000". Build a record whose atmosphere is
+        // non-zero by hand (those fields have no public WorldState writer), render via execute_telling
+        // (Live), and assert the stored non-zero atmosphere appears AND the all-zero defect signature
+        // does NOT.
+        let header = format!(
+            r#"{{"record":"header","header_schema_version":1,"seed":7,"n_cells":2,"planet_radius":6371000.0,"step_floor":1.0,"reduction_partition_count":1,"engine_order_version":1,"draw_schema_version":1,"constants_content_fp":123,"build_platform_fp":456,"feed_schema_version":{}}}"#,
+            ages_tellings::feed_read::supported_feed_schema_version()
+        );
+        let kf = r#"{"type":"Keyframe","macro_tick":42,"epoch":"civilizational","render_state":{"global":{"activity":0.625,"catastrophe_open":true,"tectonic_mode":"mobile","climate_mode":"snowball","dynamo_state":"on","n_civ":1,"n_cells":2,"atmosphere":{"atmospheric_volatile":0.111,"free_oxygen":0.222,"atmospheric_co2":0.333,"mean_pressure":1.5},"planet_card":{"modeled":false}},"map":{"surface_temp":[288.5,300.25],"albedo":[0.1,0.2],"pressure":[1.0,1.5],"sea_level":[0.0,0.0],"continental_area":[0.0,0.0],"radiation_dose":[0.0,0.0],"mineral_stocks":[0.0,0.0],"nutrient":[0.0,0.0],"gpp":[0.4,0.5],"population":[0.0,0.0],"carrying_capacity":[0.4,0.5],"influence_peak":[0,1],"mortality":[0.01,0.02]},"biosphere":[],"civs":[{"state":{"institutions":"developed","cohesion":"nascent","complexity":"nascent","influence_level":2,"phase":"mature","surplus_reserve":"surplus","life_expectancy":"high","founding_tick":12},"collapse":{"severity":"severe","survivor_fraction":"few","final_population":"low","pressures":["social_fracture","none"]},"belief":{"worldview":[1,2,3],"dogmatism":"high","cultural_distance":"low","religion":7},"dogmatism_accumulator":5,"capability":[255,0],"claimed_cell_count":2,"tool_count":8,"population":1234.5}],"standing_relations":[0],"knowledge":[],"figures":[]}}"#;
+        let record = format!("{header}\n{kf}\n{{\"type\":\"RunEnd\"}}");
+        let path = write_record(record.as_bytes(), "faithful_atmos");
+        let mut out = Vec::<u8>::new();
+        execute_telling(&path, Telling::Live, &mut out).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.is_empty(), "live telling produced output");
+        assert!(
+            text.contains("live view"),
+            "routes through render_live_from_record"
+        );
+        // The stored non-zero atmosphere + per-civ population surface faithfully (NOT genesis-zero).
+        assert!(text.contains("O2=0.222000"), "free-oxygen faithful: {text}");
+        assert!(text.contains("CO2=0.333000"), "CO2 faithful: {text}");
+        assert!(
+            text.contains("population=1234.500000"),
+            "civ population faithful: {text}"
+        );
+        assert!(
+            !text.contains("atmosphere: O2=0.000000 CO2=0.000000 volatile=0.000000"),
+            "atmosphere is no longer the genesis-zero defect signature: {text}"
+        );
     }
 }

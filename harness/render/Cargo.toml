@@ -24,3 +24,16 @@ workspace = true
 [dependencies]
 ages-world = { path = "../../crates/world" }
 ages-constants = { path = "../../crates/constants" }
+
+# Dev-deps for the P4-RERENDER-HARNESS integration tests (rerender_byte_identity / reproduce_vs_rerender
+# / no_llm_structural). These drive the REAL in-process CLI library (`ages-cli`) — producing real
+# records via `run_to_bytes`, re-rendering via `render::execute_telling`, reproducing via
+# `reproduce_record` — and read the verbatim label table (`ages-tellings`) for the AC-P4-04 recognized-
+# label control. They are `[dev-dependencies]` because ONLY the integration-test target needs them;
+# `src/lib.rs` (the split-gate admission helpers) does NOT, so these never enter the harness LIB's
+# dependency surface. `ages-cli` itself pulls the engine/edge stack, but ONLY into the harness TEST
+# build (a dev-dep), so the AC-P4-03 firewall on the renderer RUNTIME path is unaffected and
+# `cargo tree -p ages-cli -e features | grep testonly` stays EMPTY (no `testonly` feature added here).
+[dev-dependencies]
+ages-cli = { path = "../../crates/cli" }
+ages-tellings = { path = "../../crates/tellings" }

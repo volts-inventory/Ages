@@ -1352,3 +1352,62 @@ FINDINGS (all MINOR/NIT, non-blocking → fast-follow `P4-FEED-READ-FASTFOLLOW`)
 
 ## D-064(d) ERRATUM (per FEED-READ critic NIT #3)
 D-064(d) prose says the reader version-gates "vs ages-constants CURRENT_SCHEMA_VERSION" — this is a DRAFTING SLIP. The controlling rule (same sentence + D-054) is "gate ONLY on the render key". The render key is `feed_schema_version` (=2), NOT `CURRENT_SCHEMA_VERSION` (=5, the constants-content schema). The implementation correctly gates on `ConstantsTable::provisional().feed_schema_version`. A future reader must NOT "fix" the code to use CURRENT_SCHEMA_VERSION — that would break the split gate (D-054).
+
+---
+
+## M6 Wave 3-ff — fast-follow critic round (2026-06-07)
+
+### LABEL-NAMESPACE-COLLISION-FIX (D-065) — fresh critic (EX-TECH/EX-NARR/EX-REC)
+- VERDICT: **CLEAN ROUND** (7/7 ACs verified against code).
+- Namespace audit clean: 0x7E00 now interior-only, 0x7F00 technology-only; full_p3_set beat namespace collision-free (0x7F00 verified genuinely free; placeholder.rs draw-band is in a non-production engine_set, out of scope). interior.rs untouched. 0x7E00 control-flow traced → tectonic_band_text(0) "stagnant"; no earlier arm swallows it. Golden is relative (no absolute hash) → auto-holds. Tests non-vacuous (negative-asserts on contested wording).
+- Finding NIT (doc-only) labels.rs:346 — "the collision id" wording stale. RESOLUTION: **fixed inline** (doc reworded + added 0x7F00 to the determinism case list); re-gated green (tellings 26 tests, fmt, clippy clean).
+
+### P4-FEED-READ-FASTFOLLOW — fresh critic (EX-REC/EX-TEST/EX-SEC)
+- VERDICT: **CLEAN ROUND** (8/8 ACs verified against code).
+- Structural absence INTACT: `cargo tree -p ages-tellings --edges normal -i ages-edge` → "nothing to print" (ages-edge dev-only; zero normal reverse-dep path). Round-trip test genuinely load-bearing: seeds populated WorldState (1 civ + Live+Retired figures) through REAL `ages_edge::project_event` producer, parses back, asserts seeded values; field/tag drift would fail. parse_header guard + corrupt-vs-absent header distinction tested. zmij doc name correct (no ryu refs). NF-7 totality + AC-P4-01 determinism preserved (no Value/Map on read path). 26 tests pass.
+- Findings: NONE.
+
+Objective gates (wave): fmt rc=0, clippy --workspace --all-targets clean, changed-crate tests green, `cargo deny check` → advisories/bans/licenses/sources OK.
+
+---
+
+## M6 Wave 3 — three parallel tellings, fresh-critic round (2026-06-07)
+
+### P4-LIVE-VIEW — fresh critic (EX-TUI/EX-NARR/EX-TEST/EX-SEC): **CLEAN ROUND**
+- Verified all 8 ACs against code. Structural firewall intact (normal graph only ages-constants/ages-world/serde/serde_json; ages-edge/ages-cli dev-only). One-shared-projection cross-check genuinely load-bearing (one Vec<Event> → live snapshot vs real ages_edge::project_event→feed_read::parse_record keyframe; non-vacuous field agreement; typed-enum-vs-verbatim-string compared per-encoding). Pacing display-only proven structural (module holds no mutable state; pacing reaches only banner). fmt_f64 normalizes -0.0. NF-7 totality (.nth(k)? seek, clamped pacing). Renderer-only scope (no crossterm/ratatui). Findings: NONE.
+
+### P4-PROSE — fresh critic (EX-NARR/EX-TEST/EX-SEC): substantively CLEAN on code
+- Verified 8 ACs. Collapse memorial renders severity/survivor_fraction/final_population + ranked pressure vector VERBATIM, names pressures[0]. Significance ordering deterministic (fixed severity_rank + stable idx tiebreak; unrankable still rendered). Selection non-vacuous (variant_index=key%len; two seeds → different prose). Firewall intact. NF-7 totality (try_from total casts, no panics). Findings:
+  - MINOR: build/MUTATION-P4.md (D-058-mandated) absent. RESOLUTION: **DISMISS-as-deferred** — MUTATION-P4.md is a MILESTONE-COMPLETION deliverable (M6-PLAN.md §"Milestone completion": mutation pass runs at milestone close, not per-task). Tracked; authored during M6 gates. Not a wave blocker.
+  - NIT: severity_rank uses ordering not exact-value asserts. RESOLUTION: DISMISS — critic itself rated defensible (rank values are not load-bearing; sort depends only on relative order; ordering+tiebreak+unrankable cases all pinned).
+  - NIT: L80 LEARNINGS test-count stale ("12 highlight" vs actual 11). RESOLUTION: fixed inline (state-file edit).
+
+### P4-HISTORY-MAPS — fresh critic (EX-NARR/EX-POL/EX-BIO/EX-TUI/EX-TEST): NOT clean (1 MAJOR + 1 MINOR)
+- Verified firewall, viewport binning (display-only, clamped), standing-relations index math (a*n_civ+b matches kernel) + bounds guard (.get→"unknown", no panic), verbatim labels, collapse fidelity, NF-7 totality — all CLEAN.
+  - MAJOR: history.rs fmt_f64 did NOT normalize signed zero (-0.0 → "-0.000000"; sub-ulp negatives round to "-0.000000"), contradicting AC-P4-01 + the docstring + L79. RESOLUTION: **FIXED** by a fresh fixer (root cause: normalize the FORMATTED string, catching both -0.0 and rounds-to-negative-zero — stronger than live.rs's value-level fix; L81). Fresh re-review round dispatched (round-1 MAJOR per SPEED POLICY).
+  - MINOR: the guard test omitted -0.0. RESOLUTION: FIXED (added -0.0, -1e-7, -0.0000004 assertions).
+
+### P4-HISTORY-MAPS — fresh RE-REVIEW (round 2, EX-TEST/EX-RUST): **CLEAN ROUND — MAJOR resolved**
+- Scoped re-review of the fmt_f64 fix. Verified: -0.0 and rounds-to-negative-zero (-1e-7, -0.0000004) → "0.000000"; non-zero signs preserved; non-finite tokens unchanged; guard test extended (would fail pre-fix); pure/total (no new panic path); NO float site bypasses fmt_f64 (all rendered f64 route through it; all bare-{} fields are String/Vec<u8>). tellings 72 tests, clippy, fmt clean. Open finding CLOSED.
+
+**WAVE 3 VERDICT: CLEAN ROUND** — P4-HISTORY-MAPS ✓ (MAJOR fixed, re-review clean) · P4-LIVE-VIEW ✓ (clean) · P4-PROSE ✓ (substantively clean; MINOR deferred to milestone D-066, NITs dismissed/fixed). All three telling tasks accepted.
+
+---
+
+## M6 Wave 4 — P4-CLI-WIRE fresh critic (EX-RUST/EX-TUI/EX-REC/EX-TEST), 2026-06-07
+- Verified CLEAN: firewall (testonly=0; tellings normal graph clean), P0 census path preserved (classify_at/outcome_label/reconstruct* unchanged+pub), NF-7 totality (all panics test-only; feed-version mismatch returns RenderError::Feed value), --telling parsing (default history; each value; invalid→InvalidValue; no-value→MissingValue), gates green (59+7 tests, clippy).
+- **MAJOR — live-telling re-render fidelity seam (D-067 reconstruction is lossy).** view_to_events→render_state_from_view rebuilds RenderState via WorldState::with_dims+from_committed; the conserved-arm-derived fields have no public WorldState writer so they reconstruct to GENESIS-ZERO: global.atmosphere.free_oxygen/atmospheric_co2/atmospheric_volatile, map.nutrient, map.population, biosphere lineage population/biomass, per-civ population (influence_peak also lossy: 1 on first claimed cells). `live::render_frame` VISIBLY PRINTS atmosphere O2/CO2/volatile + per-civ population, so `render rec --telling live` shows zeros while `--telling history` shows the faithful stored values from the SAME RecordView — an operator-visible contradiction (AC-P4-02). Data IS present in RecordView (purely a reconstruction-plumbing gap). Drift-guard test masks it (seeds/asserts only the faithful subset). RESOLUTION: **FIX** — add view-based `live::render_live_from_record(&RecordView, LivePacing)` rendering frames directly from RenderStateView (like history/prose), delete the lossy view_to_events/render_state_from_view seam; keep frozen render_live(&[Event]) for the D-057 in-memory case. Fresh fixer dispatched; re-review round to follow (round-1 MAJOR).
+- **MINOR — `render a b` → UnknownFlag("b") instead of UnexpectedPositional.** RESOLUTION: fix in parse_render (treat a 2nd positional as UnexpectedPositional, matching reproduce).
+
+### P4-CLI-WIRE — fresh RE-REVIEW (round 2, EX-TUI/EX-REC/EX-RUST/EX-TEST): **CLEAN ROUND — MAJOR resolved**
+- live telling now renders atmosphere/population FAITHFULLY from RenderStateView (regression tests assert non-zero stored values + absence of all-zero signature + live-agrees-with-history). Lossy seam (view_to_events/render_state_from_view/*_from_tag) fully deleted, no orphaned code (epoch_from_tag kept for the census path). render_live/frame_at_keyframe/snapshot_at_keyframe + cross-check unchanged. P0 census preserved. Determinism/verbatim-labels/NF-7 hold. MINOR fixed. Firewall intact, testonly=0. tellings 77, cli 58+7. Findings: NONE.
+**P4-CLI-WIRE ACCEPTED.**
+
+### P4-RERENDER-HARNESS — fresh critic (EX-REC/EX-TEST/EX-SEC): CLEAN ROUND (1 MINOR fixed inline)
+- All 4 ACs verified GENUINELY non-vacuous against the real CLI: AC-P4-01 (two-pass byte-identity per telling + different-seeds-differ control + NF-4 real 4-keyframes/192-steps sparsity); AC-P4-02 (run_to_bytes==reproduce_record byte-for-byte across 2 seeds, reproduce genuinely re-runs from header gated on reproduce_key, n_steps=DEFAULT_STEPS; orig-vs-repro tellings identical); AC-P4-03 (cargo tree -p ages-tellings --edges normal, fails loud on empty + requires ages-world+serde_json before forbidden-absence loop; verified real path taken; forbidden list adequate); AC-P4-04 (spliced 65535 beat parses against a real header, renders 0xFFFF verbatim — confirmed 0xFFFF appears ZERO times unspliced; recognized-label 0x5101 control on prose, the correct discriminator vs history's raw-hex). Firewall testonly=0; temp files cleaned; deterministic seeds.
+- MINOR: no_llm_structural.rs cargo-tree FALLBACK scanned raw Cargo.toml (comments + dev-dep ages-edge) → would FALSELY FAIL if ever taken (a false-blocker, not vacuous; real path exercised here). RESOLUTION: **fixed inline** — added normal_dependencies_section() to scan ONLY the [dependencies] body (comments stripped, [dev-dependencies] excluded); non-vacuity (ages-world+serde_json present) holds, forbidden names absent. Re-gated: 13 tests, clippy clean.
+**P4-RERENDER-HARNESS ACCEPTED.**
+
+### P4-INTEGRATION — fresh critic (EX-RUST/EX-TEST): CLEAN ROUND
+- All 31 public telling items re-exported at crate root (enumerated public-surface-vs-reexport: feed_read 20 + labels/history/prose/highlight 1 each + maps 2 + live 5 = 31; nothing missing, L58 satisfied). Explicit named re-exports (no globs), no collision, pub mod kept. Gates: tellings build/clippy/77 tests, ages-cli L58 compile-smoke, firewall intact — all green. Scope: only lib.rs (+LEARNINGS). Findings: NONE.
+**P4-INTEGRATION ACCEPTED. M6 Wave 4 COMPLETE — all 18 M6 tasks done; final wave closed on a CLEAN review round.**

@@ -29,13 +29,16 @@
 //! split version gate, NF-6 — re-render gates ONLY on feed/projection schema version, never on the full
 //! reproduce key), and never re-runs the kernel (re-render reads STORED values → no FP-chaos).
 //!
-//! # Scaffold (P4-TELLINGS-SCAFFOLD): modules pre-declared, logic deferred
+//! # Module layout & re-exports (P4-TELLINGS, complete)
 //!
-//! This crate is PRE-DECLARED with doc-only module stubs so each Wave-3 telling task edits ONLY its
-//! own file and never collides on this `lib.rs` (LEARNINGS §D module pre-declaration discipline,
-//! L-D). NO rendering logic lives here yet. `pub use` re-exports are deferred to P4-INTEGRATION
-//! (Wave 4) to avoid a `lib.rs` collision with the parallel Wave-3 module tasks; declaring
-//! `pub mod X;` is enough for each module to compile and be addressable as `ages_tellings::X`.
+//! The tellings are IMPLEMENTED: each module (`feed_read`, `history`, `maps`, `prose`, `live`,
+//! `highlight`, `labels`) carries its own rendering logic. This `lib.rs` both DECLARES the modules
+//! (so consumers can reach `ages_tellings::X::item` — e.g. `ages_tellings::live::render_live_from_record`)
+//! AND re-exports each module's public surface at the crate root (so the same items are addressable as
+//! `ages_tellings::<Item>` — the L58 downstream compile-smoke). The crate was scaffolded with doc-only
+//! module stubs and the `pub use` re-exports were landed once at integration (LEARNINGS §D module
+//! pre-declaration discipline, L-D / L85), so each Wave-3 telling task edited only its own file without
+//! colliding on this root; the named re-exports below are the result of that single integration pass.
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 // The crate doc names crate identifiers as prose firewall jargon (serde_json, feed_schema_version,
@@ -49,3 +52,25 @@ pub mod labels;
 pub mod live;
 pub mod maps;
 pub mod prose;
+
+// Deferred `pub use` re-exports (L-D / §D): declaring `pub mod X;` (above) was enough for each
+// Wave-3 telling task to edit ONLY its own file and stay addressable as `ages_tellings::X::item`
+// without colliding on this `lib.rs`. INTEGRATION (Wave 4) lands the crate-root re-exports ONCE so
+// every public telling fn/type is also addressable as `ages_tellings::<Item>` (L58 downstream
+// compile-smoke). The `pub mod` declarations stay (the CLI uses module paths like
+// `ages_tellings::live::render_live_from_record`). The telling fn/type names are all distinct
+// across modules → no collision, so explicit named re-exports (never globs) suffice.
+pub use feed_read::{
+    parse_header, parse_record, supported_feed_schema_version, AtmosphereRenderView,
+    BeliefDescriptorView, CellBiosphereRenderView, CivRenderView, CivStateView, CollapseScalarView,
+    EventView, FeedReadError, FigureView, GlobalRenderView, HeaderView, KnowledgeSummaryRenderView,
+    LineageRenderView, PerCellMapRenderView, PlanetCardView, RecordView, RenderStateView,
+};
+pub use highlight::render_highlights;
+pub use history::render_history;
+pub use labels::archetype_label_text;
+pub use live::{
+    frame_at_keyframe, render_live, render_live_from_record, snapshot_at_keyframe, LivePacing,
+};
+pub use maps::{render_maps, MapViewport};
+pub use prose::render_prose;

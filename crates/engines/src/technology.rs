@@ -137,9 +137,11 @@ const TECHNOLOGY_REGISTER_ID: u8 = 11;
 
 /// The PROVISIONAL beat archetype label for a capability-rung EMERGENCE (a new rung realized this step).
 /// P3 beats REUSE [`BeatKind`] (no new `Event`/`BeatKind` variant — D-039 / event.rs); the label id
-/// distinguishes the kind. Picked in a distinct band from Life's abiogenesis labels (0x7D0x). PROVISIONAL
+/// distinguishes the kind. Sits in its OWN FREE band `0x7F00` (D-065): re-assigned from the former
+/// `0x7E00`, which COLLIDED with interior's `TECTONIC_BEAT_BASE` Stagnant-mode tip — after the move
+/// `0x7E00` is unambiguously interior-tectonic and `0x7F00` is unambiguously technology. PROVISIONAL
 /// (the label table is versioned, frozen at P4 — AC-P4-04).
-const CAPABILITY_RUNG_BEAT_LABEL: u16 = 0x7E00;
+const CAPABILITY_RUNG_BEAT_LABEL: u16 = 0x7F00;
 
 // --- Frozen `purpose_tag` consts (AC-P0-04 / NF-1). Technology owns these; the enum→u16 mapping is
 //     FROZEN (pinned forever — a draw-schema bump, not a silent reorder, is the only way to change them).
