@@ -2427,7 +2427,7 @@
         "a per-civ chapter renders founding year, collapse (severity + survivor-fraction + final-pop + ranked dominant-pressure vector from the collapse payload), wars/peace, standing-relations stance bands \u2014 read from record fields, not recomputed"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P4-LIVE-VIEW",
@@ -2454,7 +2454,7 @@
         "display pacing is a display-only param; no live knob enters the run-determining set (the live module takes no mutable WorldState)"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "in_progress",
       "decisions": [
         "D-057",
         "D-061"
@@ -2486,7 +2486,7 @@
         "determinism: grammar selection is a pure fn of record content (no clock/HashMap iteration)"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "P4-CLI-WIRE",
