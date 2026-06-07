@@ -74,6 +74,34 @@ fn workspace_root() -> PathBuf {
         .map_or_else(|| manifest.join("..").join(".."), Path::to_path_buf)
 }
 
+/// Extract the body of the `[dependencies]` table from a Cargo.toml, with comment lines and inline
+/// `#` comments stripped and ALL other sections (notably `[dev-dependencies]`) excluded. The fallback
+/// scans THIS, never the raw manifest: the raw text carries forbidden needles in comment prose and in
+/// the `[dev-dependencies]` `ages-edge` entry, which are not part of the renderer's NORMAL graph.
+fn normal_dependencies_section(manifest: &str) -> String {
+    let mut out = String::new();
+    let mut in_deps = false;
+    for line in manifest.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            // A new TOML table header: we are inside the normal deps table only for exactly
+            // `[dependencies]` (not `[dev-dependencies]`, `[build-dependencies]`, `[lints]`, …).
+            in_deps = trimmed == "[dependencies]";
+            continue;
+        }
+        if !in_deps {
+            continue;
+        }
+        // Strip a full-line or trailing inline `#` comment, then keep the dependency line.
+        let code = line.split('#').next().unwrap_or("");
+        if !code.trim().is_empty() {
+            out.push_str(code);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 #[test]
 fn no_llm_or_network_in_the_renderer_normal_dependency_graph() {
     // AC-P4-03 STRUCTURAL: run `cargo tree -p ages-tellings --edges normal` at the workspace root and
@@ -86,12 +114,19 @@ fn no_llm_or_network_in_the_renderer_normal_dependency_graph() {
 
     let tree_text: String = match output {
         Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).into_owned(),
-        // FALLBACK (documented): if `cargo tree` cannot run in this sandbox, scan the tellings
-        // Cargo.toml [dependencies] for the forbidden names. This is a weaker proof (no transitives), so
-        // the preferred `cargo tree` path is attempted first; the non-vacuity control below still holds
-        // because the manifest names ages-world + serde_json as [dependencies].
-        _ => std::fs::read_to_string(root.join("crates").join("tellings").join("Cargo.toml"))
-            .expect("read tellings Cargo.toml fallback"),
+        // FALLBACK (documented): if `cargo tree` cannot run in this sandbox, scan ONLY the tellings
+        // Cargo.toml `[dependencies]` SECTION (comment lines + inline `#` comments stripped, and the
+        // `[dev-dependencies]` section deliberately EXCLUDED) for the forbidden names. This is a weaker
+        // proof (no transitives), so the preferred `cargo tree` path is attempted first; the non-vacuity
+        // control below still holds because that section names ages-world + serde_json. NOTE: scanning
+        // the RAW manifest would falsely fail — the file's comment prose and the dev-dep
+        // `ages-edge` both contain forbidden needles — so the section extraction is load-bearing.
+        _ => {
+            let manifest =
+                std::fs::read_to_string(root.join("crates").join("tellings").join("Cargo.toml"))
+                    .expect("read tellings Cargo.toml fallback");
+            normal_dependencies_section(&manifest)
+        }
     };
 
     // NON-VACUITY control: the source text is non-empty AND names EXPECTED crates, so an empty / failed
