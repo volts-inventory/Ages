@@ -398,7 +398,11 @@ fn render_beats_section(out: &mut String, record: &RecordView) {
 
 /// Render an `f64` deterministically (NF-1): a fixed 6-decimal format so the same value always
 /// renders byte-identically across calls / builds, with no locale / `{}`-shortest-repr drift. A
-/// non-finite value renders as a stable token (it never reaches `{:.6}` ambiguity).
+/// non-finite value renders as a stable token (it never reaches `{:.6}` ambiguity). Signed zero is
+/// normalized: both `-0.0` AND any sub-ulp negative that ROUNDS to `-0.000000` at `{:.6}` render as
+/// `0.000000` (no leading minus) so the sign bit cannot perturb byte-identity (AC-P4-01; L81). A
+/// value-level `if x == 0.0` is INSUFFICIENT — `-0.0000004` rounds to `-0.000000` yet is not
+/// `== 0.0`, so the normalization is done on the FORMATTED string.
 fn fmt_f64(x: f64) -> String {
     if x.is_nan() {
         "NaN".to_string()
@@ -409,7 +413,15 @@ fn fmt_f64(x: f64) -> String {
             "-inf".to_string()
         }
     } else {
-        format!("{x:.6}")
+        let s = format!("{x:.6}");
+        // Normalize a negative-zero render ("-0.000000", reachable from a committed -0.0 OR a sub-ulp
+        // negative that rounds to zero) to the positive form so byte-identity holds regardless of the
+        // committed sign bit.
+        if s == "-0.000000" {
+            "0.000000".to_string()
+        } else {
+            s
+        }
     }
 }
 
@@ -643,6 +655,15 @@ mod tests {
         assert_eq!(fmt_f64(f64::NAN), "NaN");
         assert_eq!(fmt_f64(f64::INFINITY), "+inf");
         assert_eq!(fmt_f64(f64::NEG_INFINITY), "-inf");
+        // Signed-zero normalization (L81): -0.0, a sub-ulp negative, and a value that ROUNDS to
+        // negative zero at {:.6} all render WITHOUT a leading minus (byte-identity, AC-P4-01).
+        assert_eq!(fmt_f64(-0.0), "0.000000");
+        assert_eq!(fmt_f64(-1e-7), "0.000000");
+        // -0.0000004 is NOT == 0.0 yet rounds to "-0.000000" at {:.6} — the formatted-string
+        // normalization (not a value-level == 0.0) is what catches it.
+        assert_eq!(fmt_f64(-0.000_000_4), "0.000000");
+        // Non-zero values keep their sign (only the rounds-to-±0 cases change).
+        assert_eq!(fmt_f64(-0.5), "-0.500000");
     }
 
     /// Generate a REAL record via the ages-cli dev-dep and render its history — proves the renderer

@@ -1368,3 +1368,21 @@ D-064(d) prose says the reader version-gates "vs ages-constants CURRENT_SCHEMA_V
 - Findings: NONE.
 
 Objective gates (wave): fmt rc=0, clippy --workspace --all-targets clean, changed-crate tests green, `cargo deny check` → advisories/bans/licenses/sources OK.
+
+---
+
+## M6 Wave 3 — three parallel tellings, fresh-critic round (2026-06-07)
+
+### P4-LIVE-VIEW — fresh critic (EX-TUI/EX-NARR/EX-TEST/EX-SEC): **CLEAN ROUND**
+- Verified all 8 ACs against code. Structural firewall intact (normal graph only ages-constants/ages-world/serde/serde_json; ages-edge/ages-cli dev-only). One-shared-projection cross-check genuinely load-bearing (one Vec<Event> → live snapshot vs real ages_edge::project_event→feed_read::parse_record keyframe; non-vacuous field agreement; typed-enum-vs-verbatim-string compared per-encoding). Pacing display-only proven structural (module holds no mutable state; pacing reaches only banner). fmt_f64 normalizes -0.0. NF-7 totality (.nth(k)? seek, clamped pacing). Renderer-only scope (no crossterm/ratatui). Findings: NONE.
+
+### P4-PROSE — fresh critic (EX-NARR/EX-TEST/EX-SEC): substantively CLEAN on code
+- Verified 8 ACs. Collapse memorial renders severity/survivor_fraction/final_population + ranked pressure vector VERBATIM, names pressures[0]. Significance ordering deterministic (fixed severity_rank + stable idx tiebreak; unrankable still rendered). Selection non-vacuous (variant_index=key%len; two seeds → different prose). Firewall intact. NF-7 totality (try_from total casts, no panics). Findings:
+  - MINOR: build/MUTATION-P4.md (D-058-mandated) absent. RESOLUTION: **DISMISS-as-deferred** — MUTATION-P4.md is a MILESTONE-COMPLETION deliverable (M6-PLAN.md §"Milestone completion": mutation pass runs at milestone close, not per-task). Tracked; authored during M6 gates. Not a wave blocker.
+  - NIT: severity_rank uses ordering not exact-value asserts. RESOLUTION: DISMISS — critic itself rated defensible (rank values are not load-bearing; sort depends only on relative order; ordering+tiebreak+unrankable cases all pinned).
+  - NIT: L80 LEARNINGS test-count stale ("12 highlight" vs actual 11). RESOLUTION: fixed inline (state-file edit).
+
+### P4-HISTORY-MAPS — fresh critic (EX-NARR/EX-POL/EX-BIO/EX-TUI/EX-TEST): NOT clean (1 MAJOR + 1 MINOR)
+- Verified firewall, viewport binning (display-only, clamped), standing-relations index math (a*n_civ+b matches kernel) + bounds guard (.get→"unknown", no panic), verbatim labels, collapse fidelity, NF-7 totality — all CLEAN.
+  - MAJOR: history.rs fmt_f64 did NOT normalize signed zero (-0.0 → "-0.000000"; sub-ulp negatives round to "-0.000000"), contradicting AC-P4-01 + the docstring + L79. RESOLUTION: **FIXED** by a fresh fixer (root cause: normalize the FORMATTED string, catching both -0.0 and rounds-to-negative-zero — stronger than live.rs's value-level fix; L81). Fresh re-review round dispatched (round-1 MAJOR per SPEED POLICY).
+  - MINOR: the guard test omitted -0.0. RESOLUTION: FIXED (added -0.0, -1e-7, -0.0000004 assertions).
