@@ -2253,7 +2253,7 @@
     "cargo build -p ages-edge --all-targets green; existing epoch/abort-cause tag tests still pass (FROZEN tags untouched)"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "P4-EMIT-WIRE",
@@ -2279,7 +2279,7 @@
     "cargo build -p ages-record --all-targets green"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "P4-ENGINE7-REINJECT",
