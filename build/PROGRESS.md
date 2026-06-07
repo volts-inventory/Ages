@@ -248,3 +248,15 @@ feed-schema fingerprint defect) + D-055..D-058. Then the BUILD LOOP:
 M6 9/16 done. Next: FEED-READ critic → collision-fix → the 3 parallel tellings → Wave 4 → milestone gates +
 audit → PR+merge+pause (D-060). All deferred items tracked in M7/M8 (audited; none M6-scope except the
 in-milestone collision fix).
+
+## M6 — USER-DIRECTED PAUSE CHECKPOINT (mid-M6, 2026-06-07)
+P4-FEED-READ (the tellings record reader, D-064 serde_json + local Deserialize view structs) landed gate-green;
+its fresh-eyes critic returned CLEAN/mergeable (wire-shape fidelity field/tag-exact vs projection.rs; the
+version gate keys on feed_schema_version=2 not CURRENT_SCHEMA_VERSION; determinism + structural absence + NF-7
+all hold) — 5 MINOR/NIT fast-follows captured in P4-FEED-READ-FASTFOLLOW (esp. an edge-generated populated-civ
+fixture + a parse_header guard). The user directed a pause + PR + merge to checkpoint before switching sessions.
+M6 is 10/17 (Waves 0/1/1.5/2 + LABELS + FEED-READ done); every committed task is gate-green AND fresh-eyes
+critic-clean. Pre-merge full gate suite GREEN (workspace 1126 tests, fmt, clippy, cargo-deny; `ages run` +
+reproduce byte-match). Opened a PR and merged to main as a WIP checkpoint (decisions thru D-065, learnings thru
+L75). RESUME: P4-FEED-READ-FASTFOLLOW → LABEL-NAMESPACE-COLLISION-FIX → the 3 parallel tellings → Wave 4 →
+M6 milestone gates + audit → M6 PR+merge+pause (D-060) before M7. All deferred items tracked in M7/M8.
