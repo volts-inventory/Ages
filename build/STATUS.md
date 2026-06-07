@@ -30,7 +30,7 @@
 - **★ USER-DIRECTED PAUSE CHECKPOINT (2026-06-07, mid-M6):** the user asked to pause + PR + merge to checkpoint
   before switching sessions. M6 is 10/17 done; everything committed is gate-green AND fresh-eyes critic-clean
   (every task incl. FEED-READ was critic'd before this merge). Pre-merge full gate suite GREEN: workspace 1126
-  tests, fmt, clippy, cargo-deny all clean; `ages run` + reproduce byte-match. PR opened + merged to main as a
+  tests, fmt, clippy, cargo-deny all clean; `ages run` + reproduce byte-match. PR #10 merged to main (merge f4d28fc) as a
   WIP checkpoint (NOT an M6-completion merge — D-060's milestone-boundary merge still happens when M6 closes).
 - **NEXT-ACTION (RESUME POINT for the next session):** (1) **P4-FEED-READ-FASTFOLLOW** (the 5 FEED-READ critic
   MINOR/NIT — esp. #1 the edge-generated populated-civ/figure round-trip fixture + #2 the parse_header guard;
