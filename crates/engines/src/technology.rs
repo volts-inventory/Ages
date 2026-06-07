@@ -16,19 +16,29 @@
 //! ladder. This module derives the realized-capability identity from the confirmed subgraph's SHAPE:
 //!
 //! - A **foundation** is a CONFIRMED relation node in the cell/civ's `prev.knowledge` arena,
-//!   characterized by its `(relation FORM, dependency DEPTH)` — its position in the knowledge graph,
-//!   read by scanning the arena's PUBLIC `Node` slots + the `DependsOn` edge structure (the §J /
+//!   characterized by its bound CHANNEL identity `(sense, phenomenon)` crossed with its `(relation
+//!   FORM, dependency DEPTH)` — its position in the knowledge graph AND which observed channels the
+//!   relation actually binds, read by scanning the arena's PUBLIC `Node` slots (the `content_key`
+//!   already carries `{sense, phenomenon, relation}`) + the `DependsOn` edge structure (the §J /
 //!   D-035(a) public-field graph query, NF-1; depth via [`ages_science::graph::dependency_depth`],
 //!   form via [`ages_science::grammar`]). NO node count gates anything.
-//! - The realized-capability IDENTITY is [`capability_bit`]`(form, depth)` — a deterministic, content-
-//!   free map of the SHAPE into the versioned basis. Two civs that confirm STRUCTURALLY DIFFERENT
-//!   subgraphs (different relation-FORMS, or the same form at a different DEPTH) realize genuinely
-//!   DIFFERENT capability bits — a different ROAD, not a later rung of one shared ladder (strengthening
-//!   AC-P3-03's "different road" from arm-disjoint-foundation to subgraph SHAPE).
-//! - The named RESOURCE arm a capability acts back on is DERIVED from the relation FORM ([`form_arm`] —
-//!   a content-free form→process map), never an authored per-bit arm label. So the back-action's
-//!   accounting (D-040) is unchanged, but which arm a discovered foundation draws on is read off the
-//!   SHAPE, not picked from a menu.
+//! - The realized-capability IDENTITY is [`capability_bit`]`(content_key, depth)` — a deterministic,
+//!   content-free integer reduction of the SHAPE *and* the bound CHANNELS into the versioned basis
+//!   (the F-M5-2 deepest fidelity, D-047 / D-051 OQ-1(a): module-scope PROVISIONAL integer logic, NOT
+//!   a `ConstantsTable` field — no constants fingerprint move, no schema bump). Two civs that confirm
+//!   relations binding DIFFERENT observed channels — even at the SAME relation FORM and the SAME
+//!   dependency DEPTH — realize genuinely DIFFERENT capability bits (and a DIFFERENT bound resource
+//!   arm); two that confirm the SAME channel realize the SAME bit. A different ROAD, not a later rung
+//!   of one shared ladder (strengthening AC-P3-03's "different road" from FORM-keyed to CHANNEL-CONTENT-
+//!   keyed; REQUIREMENTS L2414-2417 "a fuel channel / an oxidizer channel / an ignition-precedence
+//!   relation — capability = the subgraph the civ discovered crossed with manipulator + resources").
+//! - The named RESOURCE arm a capability acts back on is DERIVED from the bound CHANNEL ([`channel_arm`]
+//!   — a content-free reduction of `(sense, phenomenon)` onto the fixed [`RESOURCE_ARMS`] order), never
+//!   an authored per-bit arm label nor the bare relation FORM. So the back-action's accounting (D-040)
+//!   is unchanged — still the FOUR existing named arms via paired [`Reservoirs::transfer_arm`], so
+//!   [`WorldState::conserved_arm_magnitudes`] stays BYTE-IDENTICAL (D-044, no new arm) and the L60 per-
+//!   arm transfer dedup is preserved — but WHICH arm a discovered foundation draws on is read off the
+//!   bound channel, not the bare form, not picked from a menu.
 //!
 //! # The AC-P3-03 three-way coincidence (subgraph-SHAPE ∩ manipulator ∩ resources)
 //!
@@ -110,11 +120,11 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_science::grammar;
 use ages_world::{
-    BeatKind, ConfirmationState, DriverBand, Event, Invariant, KnowledgeArena, Node, NodeId,
-    RelationType, StepError, Stock, SurvivalLift, TechCapabilitySet, WorldState,
-    CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CLIMATE_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2,
-    REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT, TECH_CAPABILITY_BASIS, VOLATILE_ARM_ATMOSPHERE,
-    VOLATILE_ARM_ESCAPE,
+    BeatKind, ConfirmationState, ContentKey, DriverBand, Event, Invariant, KnowledgeArena, Node,
+    NodeId, PhenomenonId, RelationType, SenseId, StepError, Stock, SurvivalLift, TechCapabilitySet,
+    WorldState, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CLIMATE_VOLATILE_INVARIANT,
+    REDOX_ARM_ATM_O2, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT, TECH_CAPABILITY_BASIS,
+    VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
 };
 
 /// The engine number (`1..=12`). Technology's REGISTER `const ID = 11` (the conceptual engine 10 takes
@@ -188,32 +198,74 @@ const RESOURCE_FLOOR: f64 = 1.0;
 /// deeper-than-cap chain reports the cap (the walk is depth-limited, never unbounded).
 const DEPTH_CAP: u32 = 16;
 
-/// The capability-basis bit a confirmed foundation of relation `form` at dependency `depth` realizes — a
-/// deterministic, content-free map of the subgraph SHAPE into the versioned basis (F-M5-2). The bit is
-/// `relation_form_id * DEPTH_BANDS + depth_band`: two foundations of DIFFERENT relation FORM, or the SAME
-/// form at a DIFFERENT depth band, realize DIFFERENT bits (a genuinely different road). NOT a node count,
-/// NOT an arm-labelled menu entry. Out-of-basis shapes map to no bit (a total `None`).
+/// The capability-basis bit a confirmed foundation of content-key `key` (its bound CHANNELS
+/// `(sense, phenomenon)` + relation FORM) at dependency `depth` realizes — a deterministic, content-free
+/// INTEGER reduction of the subgraph SHAPE *and* the bound channels into the versioned basis (F-M5-2 /
+/// D-047, the deepest fidelity). The bit is
 ///
-/// The depth is BANDED (coarse buckets) so the bit space stays bounded by the basis (NF-3) regardless of
-/// how deep a road's chain grows. The mapping is read-never-chosen: the engine never picks a bit, it
-/// reads the form + depth off the confirmed subgraph and looks the bit up.
+/// ```text
+/// bit = (form_id * DEPTH_BANDS + depth_band) * CHANNEL_BUCKETS + channel_bucket
+/// ```
+///
+/// so two foundations of DIFFERENT relation FORM, the SAME form at a DIFFERENT depth band, OR the SAME
+/// form+depth binding DIFFERENT observed CHANNELS realize DIFFERENT bits (a genuinely different road —
+/// REQUIREMENTS L2414-2417: which channels the relation binds is the capability identity); the SAME
+/// channel+form+depth realizes the SAME bit. NOT a node count, NOT an arm-labelled menu entry. The
+/// channel bucket is a pure integer reduction of the two `u16` channel ids (no float, no HashMap, no
+/// transcendental — NF-1; module-scope PROVISIONAL logic, NOT a `ConstantsTable` field — D-051 OQ-1(a),
+/// no constants fingerprint move). Out-of-basis shapes map to no bit (a total `None`).
+///
+/// The depth is BANDED (coarse buckets) and the channel is BUCKETED so the bit space stays bounded by the
+/// basis (NF-3) regardless of how deep a road's chain grows or how large the channel ids are. The mapping
+/// is read-never-chosen: the engine never picks a bit, it reads the channel + form + depth off the
+/// confirmed subgraph node's `content_key` and reduces it.
 #[must_use]
-fn capability_bit(form: RelationType, depth: u32) -> Option<usize> {
+fn capability_bit(key: ContentKey, depth: u32) -> Option<usize> {
     // The relation-form id (the FROZEN discriminant order shared by the grammar + content-key order).
-    let form_id = usize::from(grammar::form_of(form).relation as u8);
+    let form_id = usize::from(grammar::form_of(key.relation).relation as u8);
     // Coarse depth band (DEPTH_BANDS buckets): a base/seed form (depth 0) is band 0; a derived form one
     // edge deep is band 1; deeper composed forms are band 2 (saturating). Banding keeps the basis bound.
     let band = depth_band(depth);
-    let bit = form_id
+    // The bound-CHANNEL bucket (CHANNEL_BUCKETS): a content-free integer reduction of the two channel
+    // ids onto a small bucket, so a DIFFERENT bound channel lands in a DIFFERENT low bit even at the same
+    // form+depth. Read off the confirmed node's `content_key`, never authored.
+    let channel = channel_bucket(key.sense, key.phenomenon);
+    // The SHAPE coordinate (form × depth band), then crossed with the channel bucket in the low position.
+    let shape = form_id
         .checked_mul(DEPTH_BANDS)
         .and_then(|b| b.checked_add(band))?;
+    let bit = shape
+        .checked_mul(CHANNEL_BUCKETS)
+        .and_then(|b| b.checked_add(channel))?;
     (bit < TECH_CAPABILITY_BASIS).then_some(bit)
 }
 
 /// The number of coarse dependency-DEPTH bands a foundation's bit is keyed on (NF-3 — keeps the
-/// `form_id * DEPTH_BANDS + band` bit space within the basis). A base/seed form is band 0, a derived
-/// form band 1, a deeper composed chain band 2 (saturating).
+/// `(form_id * DEPTH_BANDS + band) * CHANNEL_BUCKETS + channel` bit space within the basis). A base/seed
+/// form is band 0, a derived form band 1, a deeper composed chain band 2 (saturating).
 const DEPTH_BANDS: usize = 3;
+
+/// The number of coarse bound-CHANNEL buckets a foundation's bit is keyed on (D-047). Two so the SHAPE ×
+/// channel cross `(form_id * DEPTH_BANDS + band) * CHANNEL_BUCKETS + channel` stays within the versioned
+/// basis (NF-3): the widest reachable bit is `(form_id 4 × DEPTH_BANDS + band) * 2 + 1`; with the four
+/// binary FORMS (ids 1..=4) at depth band 0 the bits are `{6,7,9,..,25}` and Periodic@band0 maps to
+/// `30/31` — all `< TECH_CAPABILITY_BASIS = 32`. A third bucket would overflow the basis, so two distinct
+/// channel-classes per (form, band) is the channel resolution the basis affords. PROVISIONAL (D-006).
+const CHANNEL_BUCKETS: usize = 2;
+
+/// The bound-CHANNEL bucket (`0..CHANNEL_BUCKETS`) of a confirmed foundation's content key — a CONTENT-
+/// FREE integer reduction of the two `u16` channel ids `(sense, phenomenon)` onto a small bucket (D-047).
+/// The bucket is the parity of `sense XOR phenomenon`: XOR mixes both channel components (so neither is
+/// ignored — swapping sense and phenomenon is the same channel-pair, which is the intended modality/
+/// phenomenon symmetry), and the low-bit reduction is deterministic, total, and free of float / HashMap /
+/// transcendental (NF-1). Two relations binding DIFFERENT channels land (modulo the bucket collision rate
+/// the basis affords) in DIFFERENT buckets ⇒ DIFFERENT bits even at the same form+depth.
+#[must_use]
+fn channel_bucket(sense: SenseId, phenomenon: PhenomenonId) -> usize {
+    // Reduce in the `usize` domain (the XOR of two u16 is a small non-negative integer) to avoid a
+    // lossy `usize → u16` cast on the modulus; CHANNEL_BUCKETS is tiny, so this never overflows.
+    usize::from(sense.0 ^ phenomenon.0) % CHANNEL_BUCKETS
+}
 
 /// Coarse depth band of a confirmed foundation (`0..DEPTH_BANDS`): depth 0 (base/seed, all-raw form) is
 /// band 0; depth 1 (one `DependsOn` edge onto a producer) is band 1; depth ≥ 2 (a deeper composed
@@ -227,27 +279,25 @@ fn depth_band(depth: u32) -> usize {
     }
 }
 
-/// The named RESOURCE arm a relation FORM's process acts back on — a CONTENT-FREE form→process map
-/// (F-M5-2: which arm a discovered foundation draws on is read off the SHAPE, not an authored menu). The
-/// mapping is over the FROZEN relation-form discriminant order; it names a physical PROCESS class per
-/// form (a co-variation / threshold / conservation / periodicity FORM acts back on a particular named
-/// resource process), never a specific capability label. PROVISIONAL (D-006).
+/// The named RESOURCE arm a foundation's process acts back on — a CONTENT-FREE reduction of the bound
+/// CHANNEL `(sense, phenomenon)` onto the fixed [`RESOURCE_ARMS`] order (D-047: which arm a discovered
+/// foundation draws on is read off WHICH CHANNELS the relation binds, not the bare relation FORM nor an
+/// authored menu — REQUIREMENTS L2414-2417, "a fuel channel / an oxidizer channel"). The reduction is the
+/// channel-id SUM modulo the four named arms: a content-free integer fold of the two `u16` ids (no float,
+/// no HashMap, no transcendental — NF-1) that names which of the FOUR physical PROCESS classes (Carbon
+/// land-use / Redox combustion / Volatile draw-down / Phosphorus land-use) the channel's foundation is
+/// bound to. Two foundations binding DIFFERENT channels may draw on DIFFERENT arms even at the same FORM;
+/// the same channel always draws on the same arm. The back-action still moves ONLY these four existing
+/// arms via paired [`Reservoirs::transfer_arm`], so [`WorldState::conserved_arm_magnitudes`] stays
+/// byte-identical (D-040 / D-044). PROVISIONAL (D-006).
 #[must_use]
-fn form_arm(form: RelationType) -> ResourceArm {
-    match form {
-        // A monotone-decreasing co-variation drives a combustion / metallurgy process (Redox).
-        RelationType::MonotoneDecreasing => ResourceArm::Redox,
-        // A threshold / regime relation drives an atmospheric / climate process (Volatile).
-        RelationType::Threshold => ResourceArm::Volatile,
-        // A conserved trade-off relation drives an intensive nutrient land-use process (Phosphorus).
-        RelationType::Conservation => ResourceArm::Phosphorus,
-        // A monotone-increasing co-variation drives a land-use / agriculture process (Carbon); a
-        // periodicity FORM (the bootstrapping base observable) acts back on the same most-basic
-        // world→consumer Carbon flux; the inert `None` binds Carbon too (it realizes no bit anyway).
-        RelationType::MonotoneIncreasing | RelationType::Periodic | RelationType::None => {
-            ResourceArm::Carbon
-        }
-    }
+fn channel_arm(sense: SenseId, phenomenon: PhenomenonId) -> ResourceArm {
+    // A content-free fold of the bound-channel ids onto the fixed four-arm order. The wrapping SUM of the
+    // two ids (widened to usize to avoid a lossy cast on the modulus) mod the arm count mixes both channel
+    // components; the result indexes RESOURCE_ARMS in its frozen scan order. Total / no panic (the index
+    // is always `< RESOURCE_ARMS.len()`).
+    let idx = (usize::from(sense.0) + usize::from(phenomenon.0)) % RESOURCE_ARMS.len();
+    RESOURCE_ARMS[idx]
 }
 
 /// The minimum realized MANIPULATOR capability (engine 6's cohort trait-frequency, `[0, 1]`) a relation
@@ -405,13 +455,16 @@ impl TechnologyEngine {
     // with genuine non-test callers (B2 / Q2). The type is already `pub` (re-exported from `lib.rs`), so
     // these are reachable cross-crate WITHOUT touching the private `mod technology;` declaration.
 
-    /// The capability-basis bit a confirmed foundation of relation `form` at dependency `depth` realizes
-    /// — the engine's OWN content-free SHAPE→bit map ([`capability_bit`]), exposed so the AC-P3-04 oracle
-    /// grades the antichain against the bit the REAL engine emits (not a re-derived menu). `None` for an
-    /// out-of-basis shape (F-M5-2). Pure / total (NF-1 / NF-7).
+    /// The capability-basis bit a confirmed foundation of content-key `key` (its bound CHANNELS
+    /// `(sense, phenomenon)` + relation FORM) at dependency `depth` realizes — the engine's OWN content-
+    /// free CHANNEL×SHAPE→bit map ([`capability_bit`]), exposed so the AC-P3-04 oracle grades the antichain
+    /// against the bit the REAL engine emits (not a re-derived menu). Takes the WHOLE `content_key` (gains
+    /// the channel over the former FORM-only signature — D-047) so two roads binding DIFFERENT channels at
+    /// the same form+depth grade as DISTINCT bits. `None` for an out-of-basis shape (F-M5-2). Pure / total
+    /// (NF-1 / NF-7).
     #[must_use]
-    pub fn capability_bit_of(form: RelationType, depth: u32) -> Option<usize> {
-        capability_bit(form, depth)
+    pub fn capability_bit_of(key: ContentKey, depth: u32) -> Option<usize> {
+        capability_bit(key, depth)
     }
 
     /// **Tooth 3 (grammar-symmetry)** — exposed for the AC-P3-04 oracle to enforce as a REAL precondition
@@ -422,14 +475,18 @@ impl TechnologyEngine {
         grammar_symmetry_holds()
     }
 
-    /// **Tooth 4 (path-divergence)** — the seed-excluding MINIMAL FOUNDATIONAL form-set of one
+    /// **Tooth 4 (path-divergence)** — the seed-excluding MINIMAL FOUNDATIONAL capability-bit set of one
     /// `(cell, civ)` arena ([`minimal_foundational_forms`]), exposed so the AC-P3-04 oracle grades road-
     /// incomparability over the formative subgraph the engine actually reads (the universal depth-0 seed
-    /// step excluded). A `[bool; GRAMMAR.len()]` over the frozen relation-form discriminant order (F-M5-2).
+    /// step excluded). A `[bool; TECH_CAPABILITY_BASIS]` over the capability BIT each foundational node
+    /// realizes — keyed on the bound CHANNELS × FORM × depth band (D-047), so two roads whose foundational
+    /// nodes bind DIFFERENT channels (even at the same FORM) read as an ANTICHAIN, not merely two roads of
+    /// different relation FORMS (the F-M5-2 deepest fidelity — capability from WHICH channels the relation
+    /// binds, not the bare form). Pure / total (NF-1 / NF-7).
     #[must_use]
     pub fn minimal_foundational_forms<const HH: usize, const EE: usize, const DD: usize>(
         arena: &KnowledgeArena<HH, EE, DD>,
-    ) -> [bool; grammar::GRAMMAR.len()] {
+    ) -> [bool; TECH_CAPABILITY_BASIS] {
         minimal_foundational_forms(arena)
     }
 }
@@ -572,17 +629,25 @@ impl Engine for TechnologyEngine {
                         continue;
                     }
                     // EXPERIMENT: a SMALL conserved perturbation, magnitude coordinate-addressed by the
-                    // experiment draw (audit-visible; never perturbs the bits). Paired ⇒ closes.
+                    // experiment draw (audit-visible; never perturbs the bits). Moves sink → source.
                     let jitter =
                         draw_unit(Self::cell_addr(ctx, cell_u32, civ_u16, TECH_EXPERIMENT));
                     let experiment = (EXPERIMENT_BASE_FRACTION * source * jitter).max(0.0);
-                    apply_experiment(arms, f_arm, experiment);
-
-                    // BACK-ACTION: conservative draw-down / emission / land-use, a paired move on the
-                    // arm's named source → sink (both legs ⇒ closes). NEVER clamped/rescaled — the
-                    // over-large case shrinks the step via `propose_fluxes`.
+                    // BACK-ACTION: conservative draw-down / emission / land-use, source → sink. NEVER
+                    // clamped/rescaled — the over-large case shrinks the step via `propose_fluxes`.
                     let back = (BACK_ACTION_FRACTION * source).max(0.0);
-                    apply_back_action(arms, f_arm, back);
+                    // L60 CLOSURE (D-047): the experiment (sink→source) and the back-action (source→sink)
+                    // are BOTH paired moves WITHIN the SAME arm in OPPOSITE directions, so we apply their
+                    // NET as a SINGLE paired `transfer_arm` — HALVING the independent f64 rounding ops on
+                    // every arm (each `transfer_arm`'s two legs round independently, so two moves per
+                    // (cell,civ,arm) accumulate twice the residual). The channel-keyed arm binding (D-047)
+                    // routes MORE (cell,civ) onto the per-cell Phosphorus arm than the former form-keyed
+                    // map did; halving the op count keeps the multi-civ Phosphorus closure within ε_tol
+                    // (the L60 lesson — reduce the rounding-op COUNT, never loosen the tolerance). The net
+                    // is identical in the SUM to applying both separately (both are sum-neutral paired
+                    // moves), and the realized capability bits are untouched (they read the live source
+                    // BEFORE the move, exactly as before — the moves only redistribute within the arm).
+                    apply_experiment_and_back_action(arms, f_arm, experiment, back);
                 }
             }
         }
@@ -655,11 +720,15 @@ fn for_each_realized_foundation<const H: usize, const E: usize, const D: usize>(
         };
         let form = content_key.relation;
         let depth = node_depth(arena, i);
-        let Some(bit) = capability_bit(form, depth) else {
+        // The capability bit is keyed on the bound CHANNELS (content_key) × FORM × depth band (D-047) —
+        // a relation binding DIFFERENT channels realizes a DIFFERENT bit even at the same form+depth.
+        let Some(bit) = capability_bit(content_key, depth) else {
             continue; // a shape that maps outside the basis realizes no capability (total, NF-3).
         };
-        let arm = form_arm(form);
-        // The three-way coincidence over the SHAPE: manipulator demand of the form + form-bound resource.
+        // The bound resource arm is derived from the bound CHANNEL (not the bare form) — which physical
+        // process the discovered foundation draws on is read off WHICH channels the relation binds.
+        let arm = channel_arm(content_key.sense, content_key.phenomenon);
+        // The three-way coincidence: manipulator demand of the form + the channel-bound resource arm.
         if manipulator >= form_manipulator_floor(form) && resource(arm) >= RESOURCE_FLOOR {
             visit(bit, arm);
         }
@@ -732,15 +801,19 @@ fn grammar_symmetry_holds() -> bool {
     grammar::assert_lattice_symmetry()
 }
 
-/// **Tooth 4 (path-divergence).** The MINIMAL FOUNDATIONAL forms of one `(cell, civ)` arena — the set of
-/// relation FORMS of confirmed nodes that are the road's formative PREREQUISITES, EXCLUDING the universal
-/// channel-adjacency SEEDING step (a depth-0 base form with no `DependsOn` prerequisite — universal by
-/// construction, so never a road-distinguishing ancestor; counting it would make the antichain trivially
-/// unsatisfiable). A confirmed node counts as foundational iff it is at dependency DEPTH ≥ 1 (it consumes
-/// a prior producer — it is past the seed step). Returned as a `[bool; 6]` over the FROZEN relation-form
-/// discriminant order (a content-free set membership, NF-1 — no map iteration). Two roads whose minimal
-/// foundational form-sets are an ANTICHAIN (neither a subset of the other) are formative-phase divergent;
-/// the AC-P3-04 ensemble oracle grades the antichain over this seed-excluding set.
+/// **Tooth 4 (path-divergence).** The MINIMAL FOUNDATIONAL capability-bit set of one `(cell, civ)` arena
+/// — the set of capability BITS of confirmed nodes that are the road's formative PREREQUISITES, EXCLUDING
+/// the universal channel-adjacency SEEDING step (a depth-0 base node with no `DependsOn` prerequisite —
+/// universal by construction, so never a road-distinguishing ancestor; counting it would make the
+/// antichain trivially unsatisfiable). A confirmed node counts as foundational iff it is at dependency
+/// DEPTH ≥ 1 (it consumes a prior producer — it is past the seed step). Returned as a
+/// `[bool; TECH_CAPABILITY_BASIS]` over the capability BIT each foundational node realizes — keyed on the
+/// bound CHANNELS × FORM × depth band (D-047, via [`capability_bit`]), so two roads whose foundational
+/// nodes bind DIFFERENT channels (even at the same relation FORM) record DIFFERENT bits and read as an
+/// ANTICHAIN (the F-M5-2 deepest fidelity — formative divergence is over WHICH channels the relation
+/// binds, not merely the bare form). A content-free set membership (NF-1 — no map iteration). A node whose
+/// (channel, form, depth) maps out of basis contributes no bit (total, NF-3/NF-7). Two roads whose minimal
+/// foundational bit-sets are an ANTICHAIN (neither a subset of the other) are formative-phase divergent.
 ///
 /// CONSUMED by [`TechnologyEngine::minimal_foundational_forms`] (the public SHAPE-grading surface) — the
 /// AC-P3-04 ensemble oracle grades road-incomparability over this seed-excluding minimal subgraph, and the
@@ -748,8 +821,8 @@ fn grammar_symmetry_holds() -> bool {
 #[must_use]
 fn minimal_foundational_forms<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
-) -> [bool; grammar::GRAMMAR.len()] {
-    let mut present = [false; grammar::GRAMMAR.len()];
+) -> [bool; TECH_CAPABILITY_BASIS] {
+    let mut present = [false; TECH_CAPABILITY_BASIS];
     for i in 0..arena.nodes.capacity() {
         let Some(&Node::Live {
             content_key,
@@ -759,14 +832,18 @@ fn minimal_foundational_forms<const H: usize, const E: usize, const D: usize>(
         else {
             continue;
         };
-        // EXCLUDE the universal seed-adjacency step: a depth-0 base form (all-raw operands, no DependsOn
+        let depth = node_depth(arena, i);
+        // EXCLUDE the universal seed-adjacency step: a depth-0 base node (all-raw operands, no DependsOn
         // prerequisite) is universal by construction — not a road-distinguishing foundational prerequisite.
-        if node_depth(arena, i) == 0 {
+        if depth == 0 {
             continue;
         }
-        let form_id = usize::from(grammar::form_of(content_key.relation).relation as u8);
-        if let Some(slot) = present.get_mut(form_id) {
-            *slot = true;
+        // The foundational identity is the capability BIT (channel × form × depth band, D-047) — a node
+        // binding a different channel records a different bit even at the same form+depth.
+        if let Some(bit) = capability_bit(content_key, depth) {
+            if let Some(slot) = present.get_mut(bit) {
+                *slot = true;
+            }
         }
     }
     present
@@ -915,36 +992,60 @@ fn back_action_arm_id(arm: ResourceArm) -> ArmId {
     }
 }
 
-/// Apply a realized rung's EXPERIMENT — a SMALL conserved perturbation: a paired [`Reservoirs::transfer_arm`]
-/// within the bound resource arm (both legs from ONE `amount` binding ⇒ the invariant's global sum is
-/// unchanged, closes to `ε_tol`). The perturbation moves quantity from the SINK back toward the SOURCE
-/// (a small "trial" reversing a sliver of the back-action), so it is a genuine intra-arm move distinct
-/// from the back-action.
+/// Apply a realized rung's EXPERIMENT (a SMALL conserved sink→source perturbation) and BACK-ACTION (a
+/// conservative source→sink draw-down / emission / land-use) as a SINGLE NET paired
+/// [`Reservoirs::transfer_arm`] within the bound resource arm (D-047 L60-closure). Both are paired moves
+/// in OPPOSITE directions within the SAME arm; applying their NET as ONE `transfer_arm` HALVES the
+/// independent f64 rounding ops per (cell, civ, arm) versus two separate moves (each move's two legs round
+/// independently, so closure residual scales with the move COUNT — the L60 lesson). The SUM is identical
+/// (both directions are individually sum-neutral), so closure is preserved; the realized capability bits
+/// are untouched (they read the live source BEFORE this redistribution).
 ///
-/// POSITIVITY-EXEMPT-BY-BOUND (F-M5W2-T2): the experiment SINK leg (the arm's named sink cell) is the one
-/// this move DEBITS, and — unlike the back-action — it is NOT reported to the scheduler via
-/// [`TechnologyEngine::propose_fluxes`], so the scheduler does NOT shrink for it. To keep the sink
-/// non-negative WITHOUT a clamp/rescale (which would break the paired-binding closure), the experiment is
-/// GATED to fire ONLY when the live sink balance strictly exceeds the requested `amount` — making the move
-/// sub-stock BY CONSTRUCTION (it can never drive the sink negative). A near-zero sink ⇒ the experiment is
-/// SKIPPED this step (a deterministic no-op; conservation still closes since nothing moves). Total / no
-/// panic: a non-positive / non-finite amount, or an out-of-range / degenerate leg, is a no-op (NF-7).
-fn apply_experiment(arms: &mut Reservoirs, arm: ResourceArm, amount: f64) {
-    if !(amount.is_finite() && amount > 0.0) {
-        return;
-    }
-    // A small perturbation in the REVERSE direction of the back-action (sink → source) — a paired move
-    // (both legs from one binding). Any error (out-of-range / degenerate) is a total no-op (NF-7).
+/// Positivity (preserved leg-for-leg from the separate moves):
+/// - **EXPERIMENT (sink → source)** is POSITIVITY-EXEMPT-BY-BOUND (F-M5W2-T2): it is NOT reported to the
+///   scheduler, so it is GATED to fire ONLY when the live SINK balance strictly exceeds `experiment` —
+///   sub-stock by construction, never driving the sink negative. A near-zero sink ⇒ the experiment is
+///   SKIPPED (only the back-action then runs).
+/// - **BACK-ACTION (source → sink)** is reported via [`TechnologyEngine::propose_fluxes`], so the
+///   scheduler SHRINKS the step if `back` would drive the source negative (never a clamp).
+///
+/// The NET source→sink amount is `back - experiment` (when the experiment fires) or `back` (when it
+/// skips). When the net is POSITIVE it debits the source by `≤ back` (scheduler-covered); when NEGATIVE it
+/// debits the sink by `experiment - back ≤ experiment` (covered by the experiment's `sink > experiment`
+/// gate). Total / no panic: a non-finite / non-positive net, or an out-of-range / degenerate leg, is a
+/// no-op (NF-7).
+fn apply_experiment_and_back_action(
+    arms: &mut Reservoirs,
+    arm: ResourceArm,
+    experiment: f64,
+    back: f64,
+) {
     let (inv, source, sink) = arm_legs(arm);
-    // POSITIVITY GATE (F-M5W2-T2): only fire when the SINK leg (the cell this move debits) has strictly
-    // more standing than `amount` — sub-stock by construction, never driving the sink negative. The
-    // experiment is positivity-exempt-by-bound (it is not in `propose_fluxes`), so this gate IS its
-    // positivity guarantee. A near-zero sink ⇒ skip (deterministic no-op; the invariant still closes).
-    let sink_balance = arm_cell_balance_via_arms(arms, inv, sink);
-    if sink_balance <= amount {
-        return;
+    // The EXPERIMENT fires only when its SINK leg has strictly more standing than `experiment` (the
+    // F-M5W2-T2 positivity gate); a near-zero sink ⇒ it is skipped and only the back-action contributes.
+    let experiment_fires = experiment.is_finite()
+        && experiment > 0.0
+        && arm_cell_balance_via_arms(arms, inv, sink) > experiment;
+    let effective_experiment = if experiment_fires { experiment } else { 0.0 };
+    let effective_back = if back.is_finite() && back > 0.0 {
+        back
+    } else {
+        0.0
+    };
+    // NET source→sink = back - experiment. One paired `transfer_arm` (both legs from one `amount`
+    // binding ⇒ sum-neutral, closes), in whichever direction the net runs.
+    let net = effective_back - effective_experiment;
+    if !net.is_finite() || net == 0.0 {
+        return; // a balanced (or empty) move is a deterministic no-op (NF-7).
     }
-    let _ = arms.transfer_arm(inv, sink, source, amount);
+    if net > 0.0 {
+        // Back-action-dominant: source → sink by `net` (≤ back ⇒ scheduler-covered for positivity).
+        let _ = arms.transfer_arm(inv, source, sink, net);
+    } else {
+        // Experiment-dominant: sink → source by `-net` (= experiment - back ≤ experiment ⇒ covered by
+        // the `sink > experiment` gate above, since the sink debit `-net` is strictly less than `sink`).
+        let _ = arms.transfer_arm(inv, sink, source, -net);
+    }
 }
 
 /// Read one arm CELL's live balance via the `arms` handle (the mid-advance committed-arm read, §G),
@@ -952,26 +1053,6 @@ fn apply_experiment(arms: &mut Reservoirs, arm: ResourceArm, amount: f64) {
 /// other named arms, so a single `arms.arms(inv).get(cell)` serves every resource arm. READ-ONLY.
 fn arm_cell_balance_via_arms(arms: &Reservoirs, inv: Invariant, cell: usize) -> f64 {
     finite_nonneg(arms.arms(inv).get(cell).map_or(0.0, Stock::value))
-}
-
-/// Apply a realized rung's BACK-ACTION — conservative draw-down / emission / land-use: a paired
-/// [`Reservoirs::transfer_arm`] move from the arm's named SOURCE to its named SINK (both legs from ONE
-/// `amount` binding ⇒ the invariant's global sum is unchanged, closes to `ε_tol`). Carbon: biomass →
-/// atmospheric CO2 (land-use respiration). Redox: reduced-gas → atmospheric O2 (combustion oxidizes the
-/// reducing equivalents). Volatile: atmosphere → the TERMINAL escape sink (atmospheric draw-down).
-/// Phosphorus: available (cell 0) → buried (cell 1) (intensive land-use). NEVER clamps/rescales — the
-/// over-large case shrinks the step via `propose_fluxes`. Total / no panic (NF-7).
-fn apply_back_action(arms: &mut Reservoirs, arm: ResourceArm, amount: f64) {
-    if !(amount.is_finite() && amount > 0.0) {
-        return;
-    }
-    let (inv, source, sink) = arm_legs(arm);
-    // The anthropogenic back-action PROCESS mover (single-writer per PROCESS — D-040): a paired source →
-    // sink `transfer_arm`. The Carbon/Redox/Volatile legs are SHARED with Geology-surface (photosynthesis/
-    // respiration) and Climate (thermal escape) as DISTINCT independently-paired fluxes — Tech is the sole
-    // accountant of ITS draw-down/emission flux, not the unique writer of the leg. Any error is a total
-    // no-op for this move (NF-7) — positivity is the scheduler's shrink, never a clamp here.
-    let _ = arms.transfer_arm(inv, source, sink, amount);
 }
 
 /// The `(invariant, source_index, sink_index)` legs of a resource arm's back-action paired move (the
@@ -1051,13 +1132,23 @@ mod tests {
         }
     }
 
-    fn sub_ctx(seed: u64, macro_tick: u64) -> StepCtx {
+    /// A leaked default fixture grid for this engine's ctx-builder — Technology does NOT read
+    /// `ctx.grid` (only `civilizations` does, D-048#4), so a single small leaked grid satisfies
+    /// the `StepCtx<'g>` borrow without per-call churn.
+    fn fixture_grid() -> &'static ages_engine::Grid {
+        use std::sync::OnceLock;
+        static GRID: OnceLock<ages_engine::Grid> = OnceLock::new();
+        GRID.get_or_init(|| ages_engine::Grid::new(8, 1.0))
+    }
+
+    fn sub_ctx(seed: u64, macro_tick: u64) -> StepCtx<'static> {
         StepCtx {
             seed,
             draw_schema_version: TEST_DSV,
             macro_tick,
             sub_step_coord: 0,
             dt: 1.0,
+            grid: fixture_grid(),
         }
     }
 
@@ -1065,11 +1156,31 @@ mod tests {
         technology_engine_set().expect("technology id 11 registers")
     }
 
-    /// Insert + CONFIRM one knowledge node of relation FORM `form` (a distinct content key, keyed on
-    /// `tag` so repeated calls stay distinct) into the `(cell, civ)` arena, via the public §J arena ops.
-    /// Returns its [`NodeId`] (so a caller can wire a `DependsOn` edge to build a DEEPER subgraph). This
-    /// is the SHAPE-foundation seeder: the realized-capability bit EMERGES from the node's `(form, depth)`
-    /// SHAPE ([`capability_bit`]), NOT a node count — so the FORM (and depth) is what the test controls.
+    /// The CANONICAL `(sense, phenomenon)` channel a test FORM binds, chosen (D-047) so the engine's
+    /// content-free [`channel_arm`] reduces it to the historically-intended resource arm for that FORM:
+    /// `MonotoneIncreasing`→Carbon, `MonotoneDecreasing`→Redox, `Threshold`→Volatile, `Conservation`→
+    /// Phosphorus (the inert `None`/`Periodic` seed channels onto Carbon). The arm is now CHANNEL-keyed,
+    /// not form-keyed, so the fixtures pick channels that yield the intended arm: `phenomenon = 100`
+    /// (≡ 0 mod 4) fixed, `sense = arm_index` so `(sense + phenomenon) % 4 == arm_index`. This keeps the
+    /// per-arm AC-P3-03 fixtures readable while exercising the real channel→arm reduction.
+    fn canonical_channel(form: RelationType) -> (SenseId, PhenomenonId) {
+        let arm_index: u16 = match form {
+            RelationType::MonotoneDecreasing => 1, // → Redox
+            RelationType::Threshold => 2,          // → Volatile
+            RelationType::Conservation => 3,       // → Phosphorus
+            // MonotoneIncreasing / Periodic / None → Carbon (arm index 0).
+            _ => 0,
+        };
+        (SenseId(arm_index), PhenomenonId(100))
+    }
+
+    /// Insert + CONFIRM one knowledge node of relation FORM `form` over its CANONICAL channel (D-047 —
+    /// chosen so the engine's [`channel_arm`] binds the historically-intended arm; see
+    /// [`canonical_channel`]) into the `(cell, civ)` arena, via the public §J arena ops. The `tag` keeps
+    /// repeated calls of the SAME form DISTINCT content keys (it offsets the phenomenon id WITHOUT changing
+    /// the form's canonical arm/bucket — see [`seed_form_node_tagged`]). Returns its [`NodeId`] (so a
+    /// caller can wire a `DependsOn` edge to build a DEEPER subgraph). The realized-capability bit EMERGES
+    /// from the node's bound CHANNELS × `(form, depth)` SHAPE ([`capability_bit`]), NOT a node count.
     fn seed_form_node(
         ws: &mut WorldState,
         cell: usize,
@@ -1077,12 +1188,33 @@ mod tests {
         form: RelationType,
         tag: u16,
     ) -> NodeId {
+        let (sense, phenomenon) = canonical_channel(form);
+        seed_form_node_tagged(ws, cell, civ, form, sense, phenomenon, tag)
+    }
+
+    /// Insert + CONFIRM one knowledge node of relation FORM `form` over an EXPLICIT channel
+    /// `(sense, phenomenon)` (D-047 — the channel is the capability-bit + arm differentiator). The `tag`
+    /// offsets the phenomenon id by a multiple of [`CHANNEL_BUCKETS`]×[`RESOURCE_ARMS`] (≡ 0 mod 8) so
+    /// repeated calls stay DISTINCT content keys WITHOUT changing the channel bucket or the bound arm
+    /// (`+8·tag` is ≡ 0 mod 4 and mod 2), letting a test seed several nodes on the "same channel class".
+    /// Returns the [`NodeId`].
+    fn seed_form_node_tagged(
+        ws: &mut WorldState,
+        cell: usize,
+        civ: usize,
+        form: RelationType,
+        sense: SenseId,
+        phenomenon: PhenomenonId,
+        tag: u16,
+    ) -> NodeId {
         let n_civ = ws.n_civ;
         let idx = cell * n_civ + civ;
         let arena = &mut ws.knowledge[idx];
         let key = ContentKey {
-            sense: SenseId(tag),
-            phenomenon: PhenomenonId(100 + tag),
+            sense,
+            // `+8·tag` keeps the content key distinct but preserves the channel class: 8 ≡ 0 mod 4 (arm)
+            // and mod 2 (bucket), so the bound arm + the capability bit are unchanged by the tag.
+            phenomenon: PhenomenonId(phenomenon.0.wrapping_add(tag.wrapping_mul(8))),
             relation: form,
         };
         let outcome =
@@ -1139,11 +1271,26 @@ mod tests {
         seed_form_node(ws, cell, civ, RelationType::Conservation, 4);
     }
 
-    /// The capability bit a confirmed node of relation `form` at depth-0 realizes (the SHAPE→bit map, the
-    /// verbatim-mirror oracle the tests compare against — NOT a `!= None` weak check). Panics on an out-of-
-    /// basis shape (never the case for the authored forms here).
+    /// The capability bit a confirmed node of relation `form` over its CANONICAL channel at depth-0
+    /// realizes (the CHANNEL×SHAPE→bit map, the verbatim-mirror oracle the tests compare against — NOT a
+    /// `!= None` weak check). The channel is [`canonical_channel`] (the same one [`seed_form_node`] seeds),
+    /// so `bit_of(form)` is exactly the bit the seeded node realizes. Panics on an out-of-basis shape
+    /// (never the case for the authored forms over their canonical channels here).
     fn bit_of(form: RelationType) -> usize {
-        capability_bit(form, 0).expect("an authored form maps into the basis at depth 0")
+        let (sense, phenomenon) = canonical_channel(form);
+        let key = ContentKey {
+            sense,
+            phenomenon,
+            relation: form,
+        };
+        capability_bit(key, 0).expect("an authored form maps into the basis at depth 0")
+    }
+
+    /// The capability bit a node of EXPLICIT content key `key` at `depth` realizes — the verbatim-mirror
+    /// channel-aware oracle for tests that vary `(sense, phenomenon)` directly (D-047). Panics on an out-
+    /// of-basis shape.
+    fn bit_of_key(key: ContentKey, depth: u32) -> usize {
+        capability_bit(key, depth).expect("the test content key maps into the basis")
     }
 
     /// Seed a resource arm so its SOURCE balance clears the rung floor. Seeds by a paired `transfer_arm`
@@ -1670,10 +1817,11 @@ mod tests {
 
     #[test]
     fn capability_bits_respect_the_basis_nf3() {
-        // Every confirmable SHAPE (relation FORM × depth band) maps to a bit WITHIN the versioned basis
-        // (NF-3) — `capability_bit` returns `Some(bit < TECH_CAPABILITY_BASIS)` for every authored form at
-        // every band, and `None` (no bit) for an out-of-basis shape. This replaces the old authored-RUNGS
-        // bound check: the bit space is `form_id * DEPTH_BANDS + band`, bounded by the basis.
+        // Every confirmable SHAPE (bound CHANNELS × relation FORM × depth band) maps to a bit WITHIN the
+        // versioned basis (NF-3) — `capability_bit` returns `Some(bit < TECH_CAPABILITY_BASIS)` or `None`
+        // for an out-of-basis shape, for EVERY authored form at every band over EVERY channel bucket. The
+        // bit space is `(form_id * DEPTH_BANDS + band) * CHANNEL_BUCKETS + channel_bucket`, bounded by the
+        // basis (D-047). We sweep channels that produce BOTH buckets (sense 0 → bucket 0, sense 1 → 1).
         for form in [
             RelationType::None,
             RelationType::MonotoneIncreasing,
@@ -1682,12 +1830,19 @@ mod tests {
             RelationType::Conservation,
             RelationType::Periodic,
         ] {
-            for depth in 0..u32::try_from(DEPTH_BANDS).unwrap_or(u32::MAX) {
-                if let Some(bit) = capability_bit(form, depth) {
-                    assert!(
-                        bit < TECH_CAPABILITY_BASIS,
-                        "SHAPE bit {bit} for {form:?}@depth{depth} within the basis {TECH_CAPABILITY_BASIS}"
-                    );
+            for sense in 0..2u16 {
+                for depth in 0..u32::try_from(DEPTH_BANDS).unwrap_or(u32::MAX) {
+                    let key = ContentKey {
+                        sense: SenseId(sense),
+                        phenomenon: PhenomenonId(0),
+                        relation: form,
+                    };
+                    if let Some(bit) = capability_bit(key, depth) {
+                        assert!(
+                            bit < TECH_CAPABILITY_BASIS,
+                            "bit {bit} for {form:?}@depth{depth} ch{sense} within basis {TECH_CAPABILITY_BASIS}"
+                        );
+                    }
                 }
             }
         }
@@ -1934,8 +2089,16 @@ mod tests {
         seed_resource_arm(&mut depth1, ResourceArm::Volatile, 100.0);
         let cap1 = advance_once(&depth1, 0x0DEE).0.tech_capability[0];
 
-        let bit0 = capability_bit(RelationType::Threshold, 0).expect("depth-0 Threshold bit");
-        let bit1 = capability_bit(RelationType::Threshold, 1).expect("depth-1 Threshold bit");
+        let thr_key = {
+            let (sense, phenomenon) = canonical_channel(RelationType::Threshold);
+            ContentKey {
+                sense,
+                phenomenon,
+                relation: RelationType::Threshold,
+            }
+        };
+        let bit0 = capability_bit(thr_key, 0).expect("depth-0 Threshold bit");
+        let bit1 = capability_bit(thr_key, 1).expect("depth-1 Threshold bit");
         assert_ne!(bit0, bit1, "the depth band moves the SHAPE bit");
         assert!(
             cap0.has(bit0) && !cap0.has(bit1),
@@ -1948,6 +2111,150 @@ mod tests {
         assert_ne!(
             cap0, cap1,
             "a deeper subgraph realizes a genuinely different capability"
+        );
+    }
+
+    // =================================================================================================
+    // D-047 — capability from WHICH CHANNELS the confirmed relation binds (the deepest F-M5-2 fidelity):
+    // the SAME form+depth on DIFFERENT channels realizes DISTINCT bits + a DISTINCT bound arm; the SAME
+    // channel realizes the SAME bit + arm. The channel reductions are pure / total / integer (NF-1).
+    // =================================================================================================
+
+    #[test]
+    fn channel_bucket_and_arm_are_pure_integer_reductions_of_the_channel() {
+        // VERBATIM-MIRROR the two channel reductions (no float / HashMap / transcendental — NF-1).
+        // channel_bucket = (sense ^ phenomenon) % CHANNEL_BUCKETS (parity of the XOR).
+        assert_eq!(CHANNEL_BUCKETS, 2, "two channel buckets fit the basis");
+        assert_eq!(channel_bucket(SenseId(0), PhenomenonId(0)), 0);
+        assert_eq!(channel_bucket(SenseId(1), PhenomenonId(0)), 1);
+        assert_eq!(channel_bucket(SenseId(0), PhenomenonId(1)), 1);
+        assert_eq!(
+            channel_bucket(SenseId(3), PhenomenonId(1)),
+            0,
+            "3^1=2 → even → 0"
+        );
+        // The reduction is SYMMETRIC in (sense, phenomenon) (XOR commutes) — the modality/phenomenon
+        // swap is the same channel pair (a deliberate property, not an accident).
+        assert_eq!(
+            channel_bucket(SenseId(7), PhenomenonId(42)),
+            channel_bucket(SenseId(42), PhenomenonId(7))
+        );
+        // channel_arm = RESOURCE_ARMS[(sense + phenomenon) % 4] — the four named arms in scan order.
+        assert_eq!(
+            channel_arm(SenseId(0), PhenomenonId(0)),
+            ResourceArm::Carbon
+        );
+        assert_eq!(channel_arm(SenseId(1), PhenomenonId(0)), ResourceArm::Redox);
+        assert_eq!(
+            channel_arm(SenseId(2), PhenomenonId(0)),
+            ResourceArm::Volatile
+        );
+        assert_eq!(
+            channel_arm(SenseId(3), PhenomenonId(0)),
+            ResourceArm::Phosphorus
+        );
+        assert_eq!(
+            channel_arm(SenseId(4), PhenomenonId(0)),
+            ResourceArm::Carbon,
+            "the fold wraps (4 % 4 = 0 → Carbon)"
+        );
+        // Totality: the largest possible ids never panic (wrapping add, modulo a small constant).
+        let _ = channel_arm(SenseId(u16::MAX), PhenomenonId(u16::MAX));
+        let _ = channel_bucket(SenseId(u16::MAX), PhenomenonId(u16::MAX));
+    }
+
+    #[test]
+    fn same_form_depth_different_channel_realizes_distinct_bits_and_arms() {
+        // D-047 / REQUIREMENTS L2414-2417: two confirmed relations of the SAME relation FORM at the SAME
+        // dependency DEPTH but binding DIFFERENT observed CHANNELS realize DISTINCT capability bits AND a
+        // DISTINCT bound resource arm. We seed two MonotoneIncreasing nodes whose channels reduce to a
+        // DIFFERENT (bucket, arm): channel X = (sense 0, phenomenon 0) → bucket 0, arm Carbon; channel Y =
+        // (sense 1, phenomenon 0) → bucket 1, arm Redox. With EVERY resource arm present, both realize.
+        let chan_x = ContentKey {
+            sense: SenseId(0),
+            phenomenon: PhenomenonId(0),
+            relation: RelationType::MonotoneIncreasing,
+        };
+        let chan_y = ContentKey {
+            sense: SenseId(1),
+            phenomenon: PhenomenonId(0),
+            relation: RelationType::MonotoneIncreasing,
+        };
+        // The pure maps already disagree (the engine's own reductions).
+        assert_ne!(
+            capability_bit(chan_x, 0),
+            capability_bit(chan_y, 0),
+            "same form+depth, different channel ⇒ DIFFERENT bit"
+        );
+        assert_ne!(
+            channel_arm(chan_x.sense, chan_x.phenomenon),
+            channel_arm(chan_y.sense, chan_y.phenomenon),
+            "same form, different channel ⇒ DIFFERENT bound arm"
+        );
+        assert_eq!(
+            channel_arm(chan_x.sense, chan_x.phenomenon),
+            ResourceArm::Carbon
+        );
+        assert_eq!(
+            channel_arm(chan_y.sense, chan_y.phenomenon),
+            ResourceArm::Redox
+        );
+
+        // Observed on the LIVE engine: two worlds differing ONLY in the bound channel realize the two
+        // distinct bits (each on its own bound arm), and NEITHER realizes the other's bit.
+        let build = |key: ContentKey| {
+            let mut ws = WorldState::with_dims(2, 1);
+            ws.manipulator_capability[0] = 0.9;
+            seed_form_node_tagged(&mut ws, 0, 0, key.relation, key.sense, key.phenomenon, 0);
+            seed_resource_arm(&mut ws, ResourceArm::Carbon, 100.0);
+            seed_resource_arm(&mut ws, ResourceArm::Redox, 100.0);
+            seed_resource_arm(&mut ws, ResourceArm::Volatile, 100.0);
+            seed_resource_arm(&mut ws, ResourceArm::Phosphorus, 100.0);
+            advance_once(&ws, 0xC4A0).0.tech_capability[0]
+        };
+        let cap_x = build(chan_x);
+        let cap_y = build(chan_y);
+        let bit_x = bit_of_key(chan_x, 0);
+        let bit_y = bit_of_key(chan_y, 0);
+        assert!(
+            cap_x.has(bit_x) && !cap_x.has(bit_y),
+            "channel X realizes ONLY its bit (not channel Y's)"
+        );
+        assert!(
+            cap_y.has(bit_y) && !cap_y.has(bit_x),
+            "channel Y realizes ONLY its bit (not channel X's)"
+        );
+        assert_ne!(
+            cap_x, cap_y,
+            "the SAME form+depth on DIFFERENT channels realizes a DIFFERENT capability (a different ROAD)"
+        );
+    }
+
+    #[test]
+    fn same_channel_realizes_the_same_bit_and_arm() {
+        // D-047: the SAME bound channel (and form + depth) always realizes the SAME bit + arm — the map is
+        // a deterministic function of the channel content, not the node identity / slot / tag.
+        let key = ContentKey {
+            sense: SenseId(5),
+            phenomenon: PhenomenonId(11),
+            relation: RelationType::Threshold,
+        };
+        assert_eq!(capability_bit(key, 0), capability_bit(key, 0));
+        // Two DISTINCT nodes over the SAME channel class (the +8·tag offset preserves bucket + arm) realize
+        // the same single bit on the same arm — one realized bit, not two.
+        let mut ws = WorldState::with_dims(2, 1);
+        ws.manipulator_capability[0] = 0.9;
+        seed_form_node_tagged(&mut ws, 0, 0, key.relation, key.sense, key.phenomenon, 0);
+        seed_form_node_tagged(&mut ws, 0, 0, key.relation, key.sense, key.phenomenon, 1);
+        for arm in RESOURCE_ARMS {
+            seed_resource_arm(&mut ws, arm, 100.0);
+        }
+        let cap = advance_once(&ws, 0xC4A1).0.tech_capability[0];
+        let mut expected = TechCapabilitySet::EMPTY;
+        set_bit(&mut expected, bit_of_key(key, 0));
+        assert_eq!(
+            cap, expected,
+            "two nodes on the SAME channel realize EXACTLY the one shared bit (idempotent OR)"
         );
     }
 
@@ -2008,27 +2315,44 @@ mod tests {
             1,
         );
 
-        let fa: [bool; grammar::GRAMMAR.len()] =
+        // Tooth-4 is now CHANNEL-keyed (D-047): the minimal foundational set is over the capability BIT
+        // each depth-≥1 node realizes (channel × form × depth band), a `[bool; TECH_CAPABILITY_BASIS]`.
+        let fa: [bool; TECH_CAPABILITY_BASIS] =
             minimal_foundational_forms::<H, MAX_EDGES, MAX_DERIVED_CHANNELS>(&a.knowledge[0]);
-        let fb: [bool; grammar::GRAMMAR.len()] = minimal_foundational_forms(&b.knowledge[0]);
+        let fb: [bool; TECH_CAPABILITY_BASIS] = minimal_foundational_forms(&b.knowledge[0]);
 
-        // The seed step (depth-0 Periodic) is EXCLUDED from both minimal foundational sets.
-        let periodic_id = usize::from(grammar::form_of(RelationType::Periodic).relation as u8);
+        // The seed step (depth-0 Periodic) is EXCLUDED ⇒ its depth-0 bit is NOT in either set.
+        let periodic_seed_bit = bit_of(RelationType::Periodic); // depth-0 Periodic over its canonical channel
         assert!(
-            !fa[periodic_id] && !fb[periodic_id],
+            !fa[periodic_seed_bit] && !fb[periodic_seed_bit],
             "the universal depth-0 seed-adjacency step is excluded from the minimal foundational subgraph"
         );
-        // The depth-1 foundational FORMS ARE present (past the seed step).
-        let inc_id = usize::from(grammar::form_of(RelationType::MonotoneIncreasing).relation as u8);
-        let thr_id = usize::from(grammar::form_of(RelationType::Threshold).relation as u8);
+        // The depth-1 foundational nodes' BITS ARE present (past the seed step). Their bit is the depth-1
+        // capability bit of the foundational form over its canonical channel.
+        let inc_bit = bit_of_key(
+            ContentKey {
+                sense: canonical_channel(RelationType::MonotoneIncreasing).0,
+                phenomenon: canonical_channel(RelationType::MonotoneIncreasing).1,
+                relation: RelationType::MonotoneIncreasing,
+            },
+            1,
+        );
+        let thr_bit = bit_of_key(
+            ContentKey {
+                sense: canonical_channel(RelationType::Threshold).0,
+                phenomenon: canonical_channel(RelationType::Threshold).1,
+                relation: RelationType::Threshold,
+            },
+            1,
+        );
         assert!(
-            fa[inc_id],
+            fa[inc_bit],
             "road A's depth-1 MonotoneIncreasing is foundational"
         );
-        assert!(fb[thr_id], "road B's depth-1 Threshold is foundational");
+        assert!(fb[thr_bit], "road B's depth-1 Threshold is foundational");
 
-        // The two minimal foundational form-sets are an ANTICHAIN (neither a subset of the other).
-        let subset = |x: &[bool; grammar::GRAMMAR.len()], y: &[bool; grammar::GRAMMAR.len()]| {
+        // The two minimal foundational bit-sets are an ANTICHAIN (neither a subset of the other).
+        let subset = |x: &[bool; TECH_CAPABILITY_BASIS], y: &[bool; TECH_CAPABILITY_BASIS]| {
             x.iter().zip(y.iter()).all(|(&xi, &yi)| !xi || yi)
         };
         assert!(
@@ -2040,7 +2364,7 @@ mod tests {
         let empty = Arena::empty();
         assert_eq!(
             minimal_foundational_forms(&empty),
-            [false; grammar::GRAMMAR.len()]
+            [false; TECH_CAPABILITY_BASIS]
         );
     }
 
@@ -2210,44 +2534,72 @@ mod tests {
 
     #[test]
     fn capability_bit_is_exact_at_the_depth_band_edges() {
-        // KILLS depth_band mutants THROUGH the public SHAPE→bit map (the band feeds the bit), AND pins the
-        // exact `form_id * DEPTH_BANDS + band` composition. The bit a confirmed Threshold (form_id 3)
-        // realizes is 3*3 + band: depth-0 → 9, depth-1 → 10, depth-2 → 11. A depth_band mutant moves the
-        // band and so moves the bit (e.g. delete-arm-0 makes depth-0 map to band 2 → bit 11 ≠ 9).
+        // KILLS depth_band mutants THROUGH the CHANNEL×SHAPE→bit map (the band feeds the bit), AND pins
+        // the exact `(form_id * DEPTH_BANDS + band) * CHANNEL_BUCKETS + channel` composition (D-047). A
+        // confirmed Threshold (form_id 3) over a BUCKET-0 channel (sense 0 ^ phenomenon 0 = 0) realizes
+        // `(3*3 + band)*2 + 0`: depth-0 → 18, depth-1 → 20, depth-2 → 22. A depth_band mutant moves the
+        // band and so moves the bit; a CHANNEL_BUCKETS mutant changes the stride.
         let form_id = usize::from(grammar::form_of(RelationType::Threshold).relation as u8);
         assert_eq!(form_id, 3, "Threshold's frozen discriminant id is 3");
+        // A bucket-0 channel: sense ^ phenomenon == 0 (both 0) ⇒ channel_bucket 0.
+        let key = |relation| ContentKey {
+            sense: SenseId(0),
+            phenomenon: PhenomenonId(0),
+            relation,
+        };
+        assert_eq!(channel_bucket(SenseId(0), PhenomenonId(0)), 0, "bucket 0");
+        let thr = key(RelationType::Threshold);
         assert_eq!(
-            capability_bit(RelationType::Threshold, 0),
-            Some(form_id * DEPTH_BANDS), // 9 + band-0
-            "depth-0 Threshold realizes bit 9 (band 0)"
+            capability_bit(thr, 0),
+            Some(form_id * DEPTH_BANDS * CHANNEL_BUCKETS), // (9)*2 + 0 = 18
+            "depth-0 bucket-0 Threshold realizes bit 18 (band 0)"
         );
         assert_eq!(
-            capability_bit(RelationType::Threshold, 1),
-            Some(form_id * DEPTH_BANDS + 1), // 10
-            "depth-1 Threshold realizes bit 10 (band 1)"
+            capability_bit(thr, 1),
+            Some((form_id * DEPTH_BANDS + 1) * CHANNEL_BUCKETS), // (10)*2 = 20
+            "depth-1 bucket-0 Threshold realizes bit 20 (band 1)"
         );
         assert_eq!(
-            capability_bit(RelationType::Threshold, 2),
-            Some(form_id * DEPTH_BANDS + 2), // 11
-            "depth-2 Threshold realizes bit 11 (saturating band 2)"
+            capability_bit(thr, 2),
+            Some((form_id * DEPTH_BANDS + 2) * CHANNEL_BUCKETS), // (11)*2 = 22
+            "depth-2 bucket-0 Threshold realizes bit 22 (saturating band 2)"
         );
         // The three depth bands realize THREE DISTINCT bits (a delete-arm / band-math mutant collapses or
         // shifts them — caught here too).
-        assert_eq!(capability_bit(RelationType::Threshold, 0), Some(9));
-        assert_eq!(capability_bit(RelationType::Threshold, 1), Some(10));
-        assert_eq!(capability_bit(RelationType::Threshold, 2), Some(11));
-        // And a deep chain saturates onto the SAME bit-11 as depth 2 (the `_ =>` flat arm).
-        assert_eq!(capability_bit(RelationType::Threshold, 9), Some(11));
+        assert_eq!(capability_bit(thr, 0), Some(18));
+        assert_eq!(capability_bit(thr, 1), Some(20));
+        assert_eq!(capability_bit(thr, 2), Some(22));
+        // And a deep chain saturates onto the SAME bit-22 as depth 2 (the `_ =>` flat arm).
+        assert_eq!(capability_bit(thr, 9), Some(22));
+        // The SAME form+depth over a BUCKET-1 channel (sense 1 ^ phenomenon 0 = 1) realizes the ADJACENT
+        // odd bit — the channel is what distinguishes them (D-047: different channel → different bit).
+        assert_eq!(channel_bucket(SenseId(1), PhenomenonId(0)), 1, "bucket 1");
+        let thr_b1 = ContentKey {
+            sense: SenseId(1),
+            phenomenon: PhenomenonId(0),
+            relation: RelationType::Threshold,
+        };
+        assert_eq!(
+            capability_bit(thr_b1, 0),
+            Some(form_id * DEPTH_BANDS * CHANNEL_BUCKETS + 1), // 19
+            "depth-0 bucket-1 Threshold realizes bit 19 (a DIFFERENT channel ⇒ a different bit)"
+        );
+        assert_ne!(
+            capability_bit(thr, 0),
+            capability_bit(thr_b1, 0),
+            "same form+depth, DIFFERENT channel ⇒ DIFFERENT capability bit (D-047)"
+        );
     }
 
     #[test]
-    fn capability_bit_boundary_is_unreachable_so_the_strict_lt_holds_for_every_form() {
-        // The `bit < TECH_CAPABILITY_BASIS` guard (line 210): the MAX bit any authored shape can realize
-        // is Periodic (form_id 5) at the saturating band 2 = 5*3 + 2 = 17, well below the basis (32). So
-        // EVERY authored (form, depth) maps to `Some(bit)` with bit ≤ 17 < 32 — the boundary `bit == 32`
-        // is structurally UNREACHABLE (form_id ∈ 0..=5, band ∈ 0..=2). The `< → <=` mutant only differs
-        // at bit == 32, which no input can produce, so it is an EQUIVALENT MUTANT (documented below). We
-        // still PIN the reachable max + that no shape ever maps out-of-basis (a regression tripwire).
+    fn capability_bit_boundary_is_reachable_so_the_strict_lt_is_load_bearing() {
+        // The `bit < TECH_CAPABILITY_BASIS` guard: with the CHANNEL×SHAPE layout (D-047) the bit is
+        // `(form_id * DEPTH_BANDS + band) * CHANNEL_BUCKETS + channel`. The widest reachable IN-BASIS bit
+        // is Periodic (form_id 5) @ band 0 @ bucket 1 = (5*3)*2 + 1 = 31 (< 32). CRUCIALLY, Periodic @
+        // band 1 @ bucket 0 = (5*3+1)*2 = 32 == TECH_CAPABILITY_BASIS — exactly the boundary — and the
+        // guard maps it to `None` (out of basis). So the `< → <=` mutant is now LOAD-BEARING (no longer
+        // equivalent): `<=` would (wrongly) admit bit 32. We pin both: the reachable max IN-basis bit (31)
+        // and the boundary shape that maps to None.
         let mut max_bit = 0usize;
         for form in [
             RelationType::None,
@@ -2257,21 +2609,38 @@ mod tests {
             RelationType::Conservation,
             RelationType::Periodic,
         ] {
-            for depth in 0..32u32 {
-                let bit = capability_bit(form, depth)
-                    .expect("every authored shape maps within the basis (bit ≤ 17 < 32)");
-                assert!(bit < TECH_CAPABILITY_BASIS, "bit {bit} within basis");
-                max_bit = max_bit.max(bit);
+            // Sweep both channel buckets (sense 0 → bucket 0, sense 1 → bucket 1, phenomenon 0 fixed).
+            for sense in 0..2u16 {
+                for depth in 0..32u32 {
+                    let key = ContentKey {
+                        sense: SenseId(sense),
+                        phenomenon: PhenomenonId(0),
+                        relation: form,
+                    };
+                    if let Some(bit) = capability_bit(key, depth) {
+                        assert!(bit < TECH_CAPABILITY_BASIS, "bit {bit} within basis");
+                        max_bit = max_bit.max(bit);
+                    }
+                }
             }
         }
         assert_eq!(
-            max_bit, 17,
-            "the MAX reachable SHAPE bit is Periodic@band2 = 5*3+2 = 17 (so bit == 32 is unreachable)"
+            max_bit, 31,
+            "the MAX reachable IN-basis bit is Periodic@band0@bucket1 = (5*3)*2+1 = 31 (< 32)"
         );
-        // EQUIVALENT MUTANT (technology.rs:210): `capability_bit` `< → <=` — the guard only differs at
-        // `bit == TECH_CAPABILITY_BASIS` (== 32); the bit is `form_id * DEPTH_BANDS + band` with
-        // form_id ∈ 0..=5 and band ∈ 0..=2, so the max reachable bit is 17 < 32 — no constructible input
-        // yields bit == 32, hence `<` and `<=` are observationally identical (unobservable mutation).
+        // The boundary shape Periodic @ band 1 @ bucket 0 maps to EXACTLY bit 32 internally, which the
+        // `< TECH_CAPABILITY_BASIS` guard rejects to `None` — KILLS the `< → <=` mutant (which would admit
+        // it). `depth 1` is band 1; sense 0 ^ phenomenon 0 = 0 ⇒ bucket 0; (5*3+1)*2 + 0 = 32.
+        let periodic_boundary = ContentKey {
+            sense: SenseId(0),
+            phenomenon: PhenomenonId(0),
+            relation: RelationType::Periodic,
+        };
+        assert_eq!(
+            capability_bit(periodic_boundary, 1),
+            None,
+            "Periodic@band1@bucket0 = 32 == basis ⇒ out of basis (the strict `<` guard is load-bearing)"
+        );
     }
 
     #[test]
@@ -2351,4 +2720,181 @@ mod tests {
         // host per-invariant closure check; we don't re-assert it here — the per-arm ε_tol over this tiny
         // value set is degenerate-zero, so the host's basis is the canonical witness.)
     }
+
+    // =================================================================================================
+    // D-047 L60-closure: the combined experiment+back-action NET paired move (a SINGLE transfer_arm,
+    // halving the rounding ops). Direct unit tests over a constructed `Reservoirs` pin the three
+    // behaviours that distinguish the gate + direction edges (mutation-hardening on the new helper).
+    // =================================================================================================
+
+    /// The live Carbon source (biomass) + sink (atm-CO2) balances of a world (helper for the direct tests).
+    fn carbon_legs(ws: &WorldState) -> (f64, f64) {
+        (
+            ws.carbon_arms()[CARBON_ARM_BIOMASS].value(),
+            ws.carbon_arms()[CARBON_ARM_ATM_CO2].value(),
+        )
+    }
+
+    #[test]
+    fn combined_move_back_dominant_pushes_source_to_sink() {
+        // BACK-DOMINANT net (back > experiment): the NET source→sink move debits the source (biomass) and
+        // credits the sink (atm-CO2) by EXACTLY `back - experiment`. The sink is seeded ABOVE `experiment`
+        // so the experiment gate FIRES (so the net is back-experiment, not just back). VERBATIM-MIRROR.
+        let mut ws = WorldState::with_dims(1, 1);
+        ws.with_reservoirs(|_n, arms| {
+            // biomass source 100, atm-CO2 sink 10 (> experiment so the gate fires).
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_BIOMASS,
+                100.0,
+            )
+            .expect("seed source");
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_ATM_CO2,
+                10.0,
+            )
+            .expect("seed sink");
+        });
+        let (src0, sink0) = carbon_legs(&ws);
+        let (experiment, back) = (2.0_f64, 5.0_f64); // back > experiment ⇒ net = +3 source→sink
+        ws.with_reservoirs(|_n, arms| {
+            apply_experiment_and_back_action(arms, ResourceArm::Carbon, experiment, back);
+        });
+        let (src1, sink1) = carbon_legs(&ws);
+        assert!(
+            (src1 - (src0 - (back - experiment))).abs() <= 1e-9,
+            "source fell by EXACTLY back-experiment (net source→sink): {src1}"
+        );
+        assert!(
+            (sink1 - (sink0 + (back - experiment))).abs() <= 1e-9,
+            "sink rose by EXACTLY back-experiment: {sink1}"
+        );
+    }
+
+    #[test]
+    fn combined_move_experiment_dominant_pushes_sink_to_source() {
+        // EXPERIMENT-DOMINANT net (experiment > back): the NET runs sink→source by `experiment - back`.
+        // KILLS `delete -` (the else leg must transfer `-net = experiment-back > 0`, not the negative
+        // `net`). The sink is seeded above `experiment` so the gate fires. VERBATIM-MIRROR.
+        let mut ws = WorldState::with_dims(1, 1);
+        ws.with_reservoirs(|_n, arms| {
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_BIOMASS,
+                100.0,
+            )
+            .expect("seed source");
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_ATM_CO2,
+                50.0,
+            )
+            .expect("seed sink above experiment");
+        });
+        let (src0, sink0) = carbon_legs(&ws);
+        let (experiment, back) = (8.0_f64, 3.0_f64); // experiment > back ⇒ net = -5 ⇒ sink→source by 5
+        ws.with_reservoirs(|_n, arms| {
+            apply_experiment_and_back_action(arms, ResourceArm::Carbon, experiment, back);
+        });
+        let (src1, sink1) = carbon_legs(&ws);
+        assert!(
+            (src1 - (src0 + (experiment - back))).abs() <= 1e-9,
+            "source ROSE by EXACTLY experiment-back (net sink→source): {src1} (kills `delete -`)"
+        );
+        assert!(
+            (sink1 - (sink0 - (experiment - back))).abs() <= 1e-9,
+            "sink FELL by EXACTLY experiment-back: {sink1}"
+        );
+    }
+
+    #[test]
+    fn combined_move_gate_skips_experiment_when_sink_not_strictly_above_amount() {
+        // GATE BOUNDARY: when the live sink balance EQUALS `experiment` (not strictly greater), the
+        // experiment is SKIPPED ⇒ only the back-action contributes ⇒ net = back, source→sink by `back`.
+        // KILLS `>` → `>=` on the sink gate (with `>=` the experiment would fire at sink == experiment,
+        // making net = back - experiment instead of back).
+        let mut ws = WorldState::with_dims(1, 1);
+        ws.with_reservoirs(|_n, arms| {
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_BIOMASS,
+                100.0,
+            )
+            .expect("seed source");
+            arms.transfer_arm(Invariant::Carbon, CARBON_ARM_CRUST, CARBON_ARM_ATM_CO2, 4.0)
+                .expect("seed sink EXACTLY at experiment");
+        });
+        let (src0, sink0) = carbon_legs(&ws);
+        let (experiment, back) = (4.0_f64, 1.0_f64); // sink == experiment ⇒ gate fails ⇒ net = back
+        ws.with_reservoirs(|_n, arms| {
+            apply_experiment_and_back_action(arms, ResourceArm::Carbon, experiment, back);
+        });
+        let (src1, sink1) = carbon_legs(&ws);
+        assert!(
+            (src1 - (src0 - back)).abs() <= 1e-9,
+            "experiment SKIPPED at sink == amount ⇒ net is exactly `back` source→sink: {src1}"
+        );
+        assert!(
+            (sink1 - (sink0 + back)).abs() <= 1e-9,
+            "sink rose by EXACTLY back (experiment did not fire): {sink1}"
+        );
+    }
+
+    #[test]
+    fn combined_move_negative_back_is_treated_as_zero_not_added() {
+        // KILLS `&&` → `||` on the `back.is_finite() && back > 0.0` gate: a NEGATIVE (finite) `back` must
+        // be treated as ZERO (`effective_back = 0`), NOT folded into the net. With the `||` mutant the
+        // negative back would be used (effective_back = back < 0), changing the net. Here experiment fires
+        // (sink above it), back is negative ⇒ effective_back 0 ⇒ net = -experiment ⇒ sink→source by
+        // `experiment`. A `||`-mutant would compute net = back - experiment (more negative) ⇒ a LARGER
+        // sink→source move.
+        let mut ws = WorldState::with_dims(1, 1);
+        ws.with_reservoirs(|_n, arms| {
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_BIOMASS,
+                100.0,
+            )
+            .expect("seed source");
+            arms.transfer_arm(
+                Invariant::Carbon,
+                CARBON_ARM_CRUST,
+                CARBON_ARM_ATM_CO2,
+                50.0,
+            )
+            .expect("seed sink above experiment");
+        });
+        let (src0, sink0) = carbon_legs(&ws);
+        let (experiment, back) = (6.0_f64, -10.0_f64); // back < 0 ⇒ effective_back 0 ⇒ net = -6
+        ws.with_reservoirs(|_n, arms| {
+            apply_experiment_and_back_action(arms, ResourceArm::Carbon, experiment, back);
+        });
+        let (src1, sink1) = carbon_legs(&ws);
+        assert!(
+            (src1 - (src0 + experiment)).abs() <= 1e-9,
+            "negative back is zeroed ⇒ source rose by EXACTLY experiment (sink→source): {src1}"
+        );
+        assert!(
+            (sink1 - (sink0 - experiment)).abs() <= 1e-9,
+            "sink fell by EXACTLY experiment (negative back NOT folded in): {sink1}"
+        );
+    }
+
+    // EQUIVALENT MUTANTS in `apply_experiment_and_back_action` (documented, honest classification):
+    // - `experiment > 0.0` → `>=` (line ~1027): at experiment == 0.0 the `>=` still yields
+    //   `effective_experiment = experiment = 0.0` (the value is 0 either way), so net = back — identical.
+    // - `back > 0.0` → `>=` (line ~1030): at back == 0.0 the true-branch yields `effective_back = 0.0`,
+    //   identical to the false-branch 0.0 — unobservable.
+    // - `!net.is_finite() || net == 0.0` → `&&` (line ~1038): a net of 0.0 falls to the else leg and
+    //   transfers `-0.0` (a zero, no-op move); a non-finite net transfers a non-finite amount which
+    //   `transfer` rejects (no-op) — both observationally identical to the early return.
+    // - `net > 0.0` → `>=` (line ~1041): the early return at line ~1038 guarantees `net != 0.0` here, so
+    //   `>` and `>=` agree on every reachable value.
 }

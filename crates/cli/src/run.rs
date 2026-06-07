@@ -12,7 +12,7 @@ use std::io::{self, BufWriter, Write};
 
 use ages_constants::ConstantsTable;
 use ages_edge::{run_to_writer, EventSink, FeedWriter};
-use ages_engine::{step_with, RunCtx};
+use ages_engine::{step_with_grid, Grid, RunCtx};
 use ages_engines::full_life_set;
 use ages_record::{CommittedTransition, EmissionContext, StepSignals};
 use ages_schedule::{classify, plan_step, EpochClass};
@@ -131,6 +131,12 @@ fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepErr
     let mut world = WorldState::from_header(header);
     let mut epoch = EpochClass::SterileQuiescent;
 
+    // Build the real equal-area 2-D cell grid ONCE per run from the header's grid params (D-048#4 /
+    // OQ-2) and lend `&grid` into every macro-step's `StepCtx` so the Civilizations influence flux
+    // advances over the real neighbor adjacency (F-M5-3). Built once here (not per macro-step) — the
+    // topology is fixed for the run. `Grid::new` clamps its args (no panic, NF-7).
+    let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+
     let context = EmissionContext::new(header);
 
     // `macro_tick` IS the iteration index here (one committed transition per macro-step), so it reads
@@ -144,7 +150,7 @@ fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepErr
         //    threads its run coordinate (seed/draw-schema from the Header + this committed macro tick)
         //    so the engine makes time-addressed draws (D-014); the engine no longer holds the seed.
         let run = RunCtx::from_header(header, macro_tick);
-        let (next_world, events) = step_with(&world, &schedule, &engines, run)?;
+        let (next_world, events) = step_with_grid(&world, &schedule, &engines, run, &grid)?;
         // 4. extract the engine-emitted beats into the per-step signals (in emit order).
         let beats = events
             .iter()

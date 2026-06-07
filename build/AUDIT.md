@@ -743,3 +743,141 @@ equivalents are genuinely unobservable; verified kills have real exact-edge asse
 documented residuals (D-047 channel-binding, D-048 grid-topology/pressure-width, D-049 redundant damp)
 are legitimately-deferred deeper refinements requiring schema/interface changes — each finding is
 faithfully delivered WITHOUT them, grounded in REQUIREMENTS. No blocking item remains. M5 may close.
+
+---
+
+## M5R residuals re-audit (P3 fidelity residuals D-047 / D-048#4 / D-049) — Independent Re-Audit (2026-06-07)
+
+Auditor: fresh independent reviewer (did NOT build M5, M5-DEEPEN, or the M5R residual effort). Branch
+`claude/p3-fidelity-residuals`. Method: re-derived each residual's REQUIREMENTS design + the prior
+AUDIT M5 / M5-DEEPEN sections (where these were first flagged), read DECISIONS D-047..D-051 +
+M5R-PLAN + L65/L66 as CLAIMS to verify (not trust), then verified the engine/grid/host code + its
+witnesses directly. Ran all six gates MYSELF; ran cargo-mutants on the changed functions for the
+honesty spot-check. Read-only.
+
+### Gate results (run by this auditor)
+- `cargo build --workspace --all-targets` — **GREEN**.
+- `cargo clippy --workspace --all-targets -- -D warnings` — **GREEN** (exit 0, no warnings).
+- `cargo fmt --all -- --check` — **GREEN** (exit 0; only nightly-feature notices).
+- `cargo test --workspace` — **GREEN, 0 failed** across all 63 test binaries (engines 356, oracle
+  15, p3_antichain 9, world 55, conservation/determinism multiciv-deepen arms all green).
+- `cargo tree -p ages-cli -e features | grep testonly` — **EMPTY** (no production testonly leak).
+- Mutation (cargo-mutants 27.1.0, scoped to the changed fns) — honesty spot-check below.
+
+### Per-residual judgment
+
+- **D-049 (F-M5-1 — Life's redundant inert self-damp removed) — CLOSED.** F-M5-1's self-damping
+  requirement is GENUINELY satisfied at the Belief layer: `disposition_band` (belief.rs:769-804) damps
+  the pronatal band one notch on Moderate/High per-capita surplus via `lower_driver_band` (:807),
+  driven by `per_capita_surplus_band` (life.rs:611) — a real, tested self-damp
+  (`disposition_never_writes_the_heritable_trait_arena_non_lamarckian` + the belief self-damp test).
+  Life now consumes the band VERBATIM: `disposition_modulated_births` (life.rs:305-314) applies the
+  bounded `[1.0, BIRTH_DISPOSITION_MAX]` multiplier with NO Life-side re-damp; the `band_down`
+  edge-damp is gone. `None`=neutral 1.0× (life.rs:191), non-Lamarckian (re-clamped to the SEED
+  reservoir, reservoir never written — `fm5_1_is_non_lamarckian_reservoir_untouched_and_population_closes`,
+  `fm5_1_none_is_neutral_not_zero_births`). The removal is behavior-neutral: `fm5_n_civ_zero_is_byte_identical_to_pre_amend`
+  + the full-set golden byte-identity tests pass, proving the removed Life damp was inert. CLOSED.
+
+- **D-047 (F-M5-2 — capability + bound arm from CHANNEL content) — CLOSED, with the CHANNEL_BUCKETS=2
+  coarseness ACCEPTABLE-WITH-NOTED-RESIDUAL.** Capability is GENUINELY channel-keyed: `capability_bit`
+  (technology.rs:223) now reads `key.sense`/`key.phenomenon` through `channel_bucket` (:264) and crosses
+  the channel into the bit: `bit = (form_id*DEPTH_BANDS + depth_band)*CHANNEL_BUCKETS + channel_bucket`;
+  `channel_arm` (:294) derives the bound resource arm from `(sense+phenomenon) % 4`. Same form+depth on
+  a different channel → DIFFERENT bit AND DIFFERENT arm, proven non-vacuously by
+  `same_form_depth_different_channel_realizes_distinct_bits_and_arms`. Engine-only: ContentKey already
+  carried `{sense,phenomenon,relation}` (the old code read only `.relation`), so NO schema change, NO
+  fingerprint move (D-051 OQ-1(a) confirmed). Conserved arms byte-identical: the L60 net-fold
+  (`apply_experiment_and_back_action`, :1017-1049) collapses experiment+back-action into ONE net paired
+  `transfer_arm` on the SAME arm — loss-equivalent (halves the rounding ops, preserves the sum + both
+  positivity guards); the leak-catcher harness (`p3_*_closure.rs`, `conserved_arm_magnitudes().to_bits()`
+  vs a fewer-engine baseline) is bit-identical (green). The AC-P3-04 oracle
+  (`real_ensemble_of_subgraph_shapes_clears_the_antichain_property`) now varies `(sense,phenomenon)` via
+  `canonical_channel` and grades the REAL engine's `capability_bit_of(key, depth)`, with teeth intact
+  (grammar-symmetry gate + tooth-4 path-divergence + the `planted_dominated_set_is_not_an_antichain`
+  negative control all pass).
+  **Residual-of-residual judgment (CHANNEL_BUCKETS=2):** ACCEPTABLE-WITH-NOTED-RESIDUAL, not
+  effectively form-keyed. The parity-of-XOR is genuinely thin (2 channel classes), but it is a REAL
+  channel discriminant: it provably splits same-form+depth roads onto distinct bits and distinct arms
+  (the witness above), and the coarseness is a hard structural consequence of the FROZEN 32-bit
+  `TECH_CAPABILITY_BASIS` (a third bucket overflows — Periodic@band1@bucket0 = 32 already hits the
+  boundary; honestly pinned by `capability_bit_boundary_is_reachable_so_the_strict_lt_is_load_bearing`).
+  Crucially, "capability from channels" is no longer effectively form-keyed: the arm + bit now move with
+  the bound channel even at a fixed form. Finer channel resolution needs a basis/schema widen — a
+  legitimately-deferred refinement (same class as the original residuals), faithful in DIRECTION,
+  thin in RESOLUTION. L65's self-description ("faithful in direction, thin in resolution") is HONEST.
+
+- **D-048#4 (F-M5-3 — influence flux on the REAL 2-D grid) — CLOSED.** The flux GENUINELY uses grid
+  neighbors: `gradient_flux` (civilizations.rs:1586-1651) iterates `grid.neighbors(cu)` (:1606), not
+  the 1-D `(c, c±1)` chain. Non-vacuity proven by `gradient_flux_reaches_grid_only_neighbor` (:4426):
+  on a 4-cell grid cell 2 is a GRID neighbor of cell 0 but NOT a chain neighbor, and it receives
+  influence directly — proof the rewrite reaches a grid-only neighbor. Total-preservation (D-044)
+  byte-identical: each move stays a headroom-bounded paired `field[from]-=m; field[to]+=m`
+  (`gradient_flux_total_preserved_under_grid_transport`); NO `grid.area()` is consulted, so the move is
+  purely topological. NO new conserved arm; conserved-arm magnitudes bit-identical (leak-catcher green).
+  AC-P3-02 determinism preserved over real neighbors: the flux is strictly per-civ
+  (`advance_influence_field` :1481 loops `for civ`, reads `prev.influence` per-civ column, write-new),
+  canonical order = ascending civ → ascending cell → stable neighbor role-order → trade link, no
+  same-step cross-civ coupling; `home_cell = civ%n_cells` unchanged → the L64/L66 carve is genuinely
+  doc-only and the permutation oracle (`ac_p3_02_resolution_is_invariant_to_civ_index_permutation`)
+  passes. **RADIUS-INDEPENDENCE — VERIFIED TRUE (load-bearing).** `Grid::neighbors` (grid/src/lib.rs:184)
+  is a pure CSR lookup; the topology (`build_bands(n)` :211, `build_topology(n, bands)` :295) is a
+  function of `n_cells`/bands ALONE — `planet_radius` is stored separately and consumed ONLY in `area()`
+  (:166). Proven by `neighbor_order_is_stable_per_cell` (:666), which builds grids at radius 1.0 and
+  999.0 and asserts byte-identical neighbor sequences. Therefore `step_with`'s internal
+  `Grid::new(prev.n_cells, 1.0)` (engine/src/lib.rs:471) is TOPOLOGICALLY identical to the CLI's
+  header-radius grid (`Grid::new(header.grid.n_cells, header.grid.planet_radius)` → `step_with_grid`,
+  cli/run.rs:138-153), and since the flux never reads `area()` the two agree exactly — `step_with`-driven
+  tests do NOT diverge from real runs. The L66 "reconstruct-from-invariant" trick is sound. CLOSED.
+
+### Regression sweep (M5 must not have broken)
+- The StepCtx change is genuinely confined: only `civilizations.rs` USES `ctx.grid` (12 uses); all
+  other engines' single `ctx.grid` mention is a doc-comment in their test ctx-builder (the leaked
+  OnceLock fixture-grid pattern) — NO other engine's logic changed. Verified by grep across
+  crates/engines/src.
+- AC-P3-01 (no off-book death / no private ledger) — HOLDS; `seed_lineage_population` stays
+  `#[cfg(test/testonly)]`; social death routes once through Life's one field; `social_deaths_still_route_only_through_the_mortality_channel_no_private_ledger` passes.
+- AC-P3-02 (multi-civ determinism + permutation invariance) — HOLDS (over real grid neighbors); all
+  `ac_p3_02_*` + the multiciv-deepen determinism arm pass.
+- AC-P3-03 (different foundation → different road) — HOLDS + STRENGTHENED (now channel-content-keyed);
+  all `ac_p3_03_*` incl. `no_catch_up_late_without_the_foundation` pass.
+- AC-P3-04 (road-incomparability antichain) — HOLDS (real channel-distinct SHAPE ensemble, mechanized
+  teeth); p3_antichain 9/9 pass.
+- AC-P3-05 (collapse→inheritance + durable myth re-entry) — HOLDS; byte-identical partition tests pass.
+- NF guarantees — HOLD: bit-determinism (no HashMap/clock/thread/rand/transcendental in the changed
+  code; byte-identical-on-repeat across all engines + threads); conservation-closure-never-clamped
+  (paired transfers, leak-catcher bit-identical, over-large moves shrink the step); no off-book death;
+  bounded growth (fixed-width SoAs, capability basis bound).
+
+### Mutation-honesty spot-check (run by this auditor)
+- Ran `cargo mutants -F "channel_bucket|channel_arm|gradient_flux|apply_experiment_and_back_action"`
+  on technology.rs: 33 mutants → 25 caught, 4 unviable, **4 missed**. ALL 4 missed are in
+  `apply_experiment_and_back_action` (the L60 net-fold) at lines 1027/1030/1038/1041 — and ALL 4 are
+  EXPLICITLY documented inline as equivalent (technology.rs:2890-2900) with reasoning I independently
+  verified CORRECT: 1027/1030 (`>→>=`) at experiment/back == 0.0 contribute 0 to `net` either way;
+  1038 (`||→&&`) a net of 0.0 falls to the else leg and transfers a 0.0 no-op (non-finite is rejected
+  by `transfer`); 1041 (`>→>=`) the line-1038 early-return guarantees `net != 0.0`, so `>`/`>=` agree.
+  `channel_bucket`/`channel_arm`/`gradient_flux` mutants were fully caught. The "mutation on changed
+  fns" claim is HONEST — the survivors are genuine, observationally-unobservable equivalents, not
+  rationalized real gaps.
+- Verified L65's claimed-load-bearing `<→<=` guard: `capability_bit_boundary_is_reachable_so_the_strict_lt_is_load_bearing`
+  passes — the channel cross makes bit 32 reachable and rejected, so the guard is now genuinely
+  load-bearing (correctly upgraded from the M5-DEEPEN "unreachable/equivalent" classification under the
+  old form-keyed scheme — an honest, code-grounded change).
+
+### VERDICT: **GO**
+
+All three residuals genuinely close their deeper fidelity, not as thin proxies. D-049: the self-damp
+genuinely lives at the Belief layer (tested) and the removed Life damp was provably inert (byte-identical
+goldens); Life consumes the band verbatim, None=neutral, non-Lamarckian. D-047: capability is genuinely
+channel-keyed (distinct bit AND arm at fixed form+depth), engine-only with no schema/fingerprint move,
+conserved arms byte-identical via the loss-equivalent L60 net-fold, and the oracle grades channel-distinct
+roads with teeth intact — the CHANNEL_BUCKETS=2 coarseness is a legitimately-deferred refinement (faithful
+in direction, capped by the frozen 32-bit basis), ACCEPTABLE-WITH-NOTED-RESIDUAL, NOT effectively
+form-keyed. D-048#4: the flux genuinely advances over `Grid::neighbors` (grid-only-neighbor reach proven),
+total-preservation + conserved arms byte-identical, AC-P3-02 determinism preserved (carve doc-only), and
+the LOAD-BEARING radius-independence claim is TRUE (topology is a pure fn of n_cells; verified from the
+grid code + its radius-999-vs-1 test) so `step_with`'s unit-radius grid is topologically identical to the
+CLI's header-radius grid. The StepCtx change is cross-cutting only in plumbing — no other engine's logic
+changed. All five ACs + every NF guarantee hold; all six gates green; the testonly firewall is intact; the
+mutation evidence is honest (the 4 survivors I found are genuinely-equivalent and pre-documented). No
+blocking item remains. The residuals branch may merge.
