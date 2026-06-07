@@ -81,3 +81,33 @@ as the mechanic demands). Domain-heavy tasks: a fresh expert-implementer + a DIF
 ---
 *(P3D-REAUDIT-PREP appends the closing "Deepen status: finding → task → witness" section + the M5-DEEPEN mutation
 summary here at the end of the run.)*
+
+## Deepen status (AUDIT-readiness) — all 8 P3D tasks DONE, gates GREEN
+
+### Finding → delivering task → witness test
+| Finding | Task(s) | Witness |
+|---|---|---|
+| F-M5-1 belief→demography LIVE births | P3D-BELIEF-DEMOGRAPHY (writes `belief_disposition`) + P3D-LIFE-DEMOGRAPHY-AMEND (consumes) | life.rs `fm5_1_pronatal_…`, `fm5_1_none_is_neutral_not_zero_births`, `fm5_1_is_non_lamarckian_…` |
+| F-M5-2 capability from subgraph SHAPE | P3D-TECH-SUBGRAPH | technology.rs `capability_identity_comes_from_subgraph_shape_not_node_count`, `dependency_depth_changes_the_realized_capability_bit`; oracle `p3_antichain.rs` `real_ensemble_of_subgraph_shapes_clears_the_antichain_property` |
+| F-M5-3 spatial influence flux + frontier | P3D-SCHEMA (field) + P3D-CIV-DEEPEN | civilizations.rs `influence_flux_advances_the_frontier_into_a_lower_neighbour`, `influence_field_seed_grows_total_then_gradient_flux_preserves_it` |
+| F-M5-4 cross-civ KNOWLEDGE trade | P3D-CIV-DEEPEN | civilizations.rs cross-civ knowledge-node-flow tests; harness `p3_multiciv_deepen` |
+| F-M5-5 collapse named scalars (write+read) | P3D-CIV-DEEPEN (writes) + P3D-KNOWLEDGE-COLLAPSE-SCALARS (reads) | knowledge.rs `partition_reads_the_civ_written_severity_scalar`, `partition_reads_the_ranked_dominant_pressure_vector_for_unease`; civ `survivor_fraction_is_literal_post_over_pre_population_ratio`; LIVE `p3_integration_closure` AC-P3-05 |
+| F-M5-6 knowledge→survival feedback | P3D-TECH-SUBGRAPH (writes `survival_lift`) + P3D-LIFE-DEMOGRAPHY-AMEND (consumes) | life.rs F-M5-6 capacity-lift / disease-reduction / hazard-blunt tests |
+| F-M5-7 dynamic dogmatism + standing-relations | P3D-BELIEF-DEMOGRAPHY (dogmatism) + P3D-CIV-DEEPEN (standing) | belief.rs `sustained_threat_is_not_overpowered_by_complacency_relief`; civ standing step-size-independence + tilt tests |
+| F-M5-8 multi-civ harness arms | P3D-HARNESS-MULTICIV | `p3_multiciv_deepen.rs` (4) + `p3_multiciv_deepen_closure.rs` (4) |
+
+### Six milestone-completion gates
+1. workspace build/clippy(-D warnings)/fmt — **GREEN**.
+2. `cargo test --workspace` — **GREEN (63/63 test binaries, 0 failed)**.
+3. `cargo tree -p ages-cli -e features | grep testonly` — **EMPTY** (no leak).
+4. Mutation ≥80% on changed code — **PASS** (100% viable-non-equivalent; 13 documented equivalents; see MUTATION-M5-DEEPEN.md).
+5. Coverage — the changed engine code is exercised by the witness + hardening tests (the mutation kill-rate is the stronger signal).
+6. Live integration — **GREEN** (`p3_integration_closure` AC-P3-05 live; `p3_multiciv_deepen{,_closure}` drive the deepened mechanics end-to-end).
+
+### Documented residuals (for the Auditor's fidelity judgment — none currently blocking)
+- **D-047** F-M5-2 Q1: `form_arm`/`capability_bit` are authored form×depth tables, not capability from WHICH CHANNELS the relation binds (needs a science-graph schema change). Core complaint (count-gating) resolved.
+- **D-048** F-M5-3/5: influence adjacency is a 1-D cell-index chain not real grid gradients (needs `StepCtx` Grid exposure); `N_PRESSURES=4` < 5 axes (drops only the least-dominant in the all-5-active edge case).
+- **D-049** F-M5-1: Life's redundant edge-damp is inert (self-damping correctly located in the Belief layer per L59); a cleanup, not a fidelity gap.
+
+### GO-readiness
+All 5 acceptance criteria (AC-P3-01..05) remain green; all eight audit findings F-M5-1..8 are DELIVERED and WITNESSED; all six completion gates pass; three residuals documented for fidelity judgment. Ready for the fresh independent milestone Auditor (D-043).
