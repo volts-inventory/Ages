@@ -205,8 +205,11 @@ dependencies = [
 name = "ages-tellings"
 version = "0.0.0"
 dependencies = [
+ "ages-cli",
  "ages-constants",
  "ages-world",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

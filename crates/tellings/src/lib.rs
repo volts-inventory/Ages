@@ -8,20 +8,26 @@
 //! `feed_schema_version`), and on NO engine / scheduler / kernel crate (preserving the §7 DAG and
 //! keeping `cli` thin).
 //!
-//! # Structural invariant (AC-P4-03 / AC-P4-04): no serde, no network, no LLM
+//! # Structural invariant (AC-P4-03 / AC-P4-04): no LLM, no network, no subgraph-classifier
 //!
-//! This crate carries NO serde / serde_json, NO network crate (reqwest/tokio/hyper/ureq/…), and NO
-//! LLM/AI crate — proven STRUCTURALLY by a `Cargo.toml` that simply lacks them (the AC-P2-04
-//! structural-absence pattern; verify with `cargo tree -p ages-tellings`). Every telling is a
+//! This crate carries NO network crate (reqwest/tokio/hyper/ureq/…), NO LLM/AI crate, NO
+//! ages-classifier / subgraph-classifier crate, and NO engine / scheduler / kernel / edge crate —
+//! proven STRUCTURALLY by a `Cargo.toml` that simply lacks them (the AC-P2-04 structural-absence
+//! pattern; verify with `cargo tree -p ages-tellings -e normal`). serde / serde_json (the record
+//! reader's deserialize path — D-064) ARE present and PERMITTED: serde is neither an LLM nor a network
+//! nor a classifier, so it does not breach the firewall (LEARNINGS §F). Every telling is a
 //! template-and-grammar / table-driven view; the development-character/archetype label is read
-//! VERBATIM from the core-emitted record field (no renderer-side classifier). "No LLM, no network in
-//! the renderer path" is therefore an ABSENCE, not a runtime guard.
+//! VERBATIM from the core-emitted record field (no renderer-side classifier). "No LLM, no network, no
+//! subgraph-classifier in the renderer path" is therefore an ABSENCE, not a runtime guard.
 //!
-//! # Reading discipline (D-003): std-only, deterministic
+//! # Reading discipline (D-064): deterministic deserialize-into-typed-struct
 //!
-//! All reading is std-only and deterministic (NF-1: byte-identical tellings per build): a fixed-order
-//! pass over the stored record, version-gated on `feed_schema_version` (the split version gate, NF-6
-//! — re-render gates ONLY on feed/projection schema version, never on the full reproduce key).
+//! All reading is deterministic (NF-1: byte-identical tellings per build): a fixed-order pass over the
+//! stored record (header line first, then events in file order), deserialized via `serde_json` into
+//! tellings-local `#[derive(Deserialize)]` view structs (NO `serde_json::Value`/`Map` on the read path
+//! → order-independent, AC-P4-01 byte-identity safe). It is version-gated on `feed_schema_version` (the
+//! split version gate, NF-6 — re-render gates ONLY on feed/projection schema version, never on the full
+//! reproduce key), and never re-runs the kernel (re-render reads STORED values → no FP-chaos).
 //!
 //! # Scaffold (P4-TELLINGS-SCAFFOLD): modules pre-declared, logic deferred
 //!
