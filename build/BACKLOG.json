@@ -2397,7 +2397,7 @@
     "the label fn is a pure total fn of the record field only (no WorldState/knowledge-graph argument in its signature — structural guarantee the label is read, not computed)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "P4-HISTORY-MAPS",
