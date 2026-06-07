@@ -318,6 +318,195 @@ fn render_frame(state: &LiveFrameState, frame_no: u64, sub: u32, pacing: LivePac
     f
 }
 
+/// Render the full live session DIRECTLY from a parsed [`crate::feed_read::RecordView`] (M6/P4,
+/// Wave 4 — the FAITHFUL re-render entry point; L83).
+///
+/// This is the entry point the CLI's `ages render <record> --telling live` dispatches into. Unlike
+/// [`render_live`] (which consumes the in-memory `&[Event]` stream — the D-057 one-shared-projection
+/// case), this renders straight off the STORED [`crate::feed_read::RenderStateView`] the parser carries
+/// — so EVERY committed field the record stores (including the conserved-arm-derived atmosphere
+/// O2/CO2/volatile/mean-pressure and the per-civ population) is surfaced FAITHFULLY. It NEVER routes
+/// through a kernel `WorldState` (which can only reconstruct those derived fields LOSSILY to genesis-zero
+/// — the seam this entry point removes; L83). It reads STORED values; it NEVER re-runs the kernel.
+///
+/// It walks `record.events` IN FILE ORDER, adopting each [`crate::feed_read::EventView::Keyframe`]'s
+/// `render_state` as the current frame and emitting [`LivePacing::effective_frames`] display frames
+/// (the DISPLAY-ONLY cadence — AC #4); it surfaces each [`crate::feed_read::EventView::Beat`] label
+/// VERBATIM via [`archetype_label_text`]; it notes the terminal `RunEnd` / `RunAborted`. The committed
+/// enum tags (epoch / tectonic / climate / dynamo / civ phase) are the VERBATIM stored tag STRINGS —
+/// the faithful stored form (it need not match the in-memory enum-Debug form of [`render_live`]).
+///
+/// PURE / deterministic (AC-P4-01): a fixed-order pass with deterministic float formatting via the same
+/// [`fmt_f64`] helper, no clock / RNG / `HashMap` — the same `(record, pacing)` renders BYTE-IDENTICALLY.
+/// Total / no-panic (NF-7): an empty / keyframe-less stream renders the placeholder banner.
+#[must_use]
+// `last_beat_label` is set at each Beat and read at the NEXT keyframe's frames (cleared at each
+// keyframe anchor); a trailing beat with no following keyframe legitimately leaves a final assignment
+// unread (the same per-anchor semantics as `render_live`'s accumulator) — a scoped allow, not a bug.
+#[allow(unused_assignments)]
+pub fn render_live_from_record(
+    record: &crate::feed_read::RecordView,
+    pacing: LivePacing,
+) -> String {
+    use crate::feed_read::EventView;
+
+    let mut out = String::new();
+    let mut frame_no: u64 = 0;
+    let mut keyframes_seen = 0usize;
+    // The current frame state, carried over the view stream (mirrors render_live's accumulator, but the
+    // snapshot is borrowed from the parsed view — no kernel round-trip).
+    let mut current: Option<ViewFrame<'_>> = None;
+    let mut last_beat_label: Option<u16> = None;
+
+    let _ = writeln!(
+        out,
+        "=== live view (pacing: {} frame(s)/keyframe; display-only, decoupled from sim-time) ===",
+        pacing.effective_frames()
+    );
+
+    for event in &record.events {
+        match event {
+            EventView::Keyframe {
+                macro_tick,
+                epoch,
+                render_state,
+            } => {
+                keyframes_seen += 1;
+                // A keyframe is a fresh re-render anchor: clear the per-anchor beat label.
+                last_beat_label = None;
+                current = Some(ViewFrame {
+                    snapshot: render_state,
+                    macro_tick: *macro_tick,
+                    epoch: epoch.as_str(),
+                    keyframe_index: keyframes_seen,
+                });
+                if let Some(frame) = current.as_ref() {
+                    for sub in 0..pacing.effective_frames() {
+                        frame_no += 1;
+                        out.push_str(&render_view_frame(
+                            frame,
+                            frame_no,
+                            sub,
+                            pacing,
+                            last_beat_label,
+                        ));
+                    }
+                }
+            }
+            EventView::Beat { archetype_label } => {
+                last_beat_label = Some(*archetype_label);
+                let tick = current.as_ref().map_or(0, |f| f.macro_tick);
+                let _ = writeln!(
+                    out,
+                    "  beat @ tick {}: {}",
+                    tick,
+                    archetype_label_text(*archetype_label)
+                );
+            }
+            EventView::PromotionDeferred { civ } => {
+                let _ = writeln!(out, "  note: promotion deferred for civ {civ}");
+            }
+            EventView::Diagnostic { code } => {
+                let _ = writeln!(out, "  diagnostic: code {code}");
+            }
+            EventView::RunEnd => {
+                let _ = writeln!(out, "--- run ended (clean) ---");
+            }
+            EventView::RunAborted { cause } => {
+                // The cause is the VERBATIM stored tag string (the faithful stored form).
+                let _ = writeln!(out, "--- run aborted: {cause} ---");
+            }
+            // FORWARD-COMPAT: an event kind this build does not recognize is silently skipped (NF-7).
+            EventView::Unknown => {}
+        }
+    }
+
+    if keyframes_seen == 0 {
+        out.push_str("  (awaiting first keyframe — no render-state snapshot yet)\n");
+    }
+
+    out
+}
+
+/// The current view-side frame: a borrowed stored [`crate::feed_read::RenderStateView`] snapshot plus
+/// the keyframe's `macro_tick` / verbatim epoch tag / 1-based index. A read-only accumulator over the
+/// parsed view — it never touches a kernel `WorldState` (the lossless re-render; L83).
+struct ViewFrame<'a> {
+    /// The current committed render-state snapshot (borrowed from the parsed keyframe).
+    snapshot: &'a crate::feed_read::RenderStateView,
+    /// The macro-tick of the current keyframe.
+    macro_tick: u64,
+    /// The committed epoch class — the VERBATIM stored tag string.
+    epoch: &'a str,
+    /// The 1-based index of the current keyframe in the stream.
+    keyframe_index: usize,
+}
+
+/// Render ONE terminal frame from a [`ViewFrame`] (the view-side analogue of [`render_frame`]).
+///
+/// Surfaces the SAME fields [`render_frame`] does — INCLUDING the previously-dropped conserved-arm
+/// fields (atmosphere O2/CO2/volatile/mean-pressure, per-civ population) — read FAITHFULLY from the
+/// stored [`crate::feed_read::RenderStateView`]. The enum tags are the VERBATIM stored strings. The
+/// committed FACTS are a function of the SNAPSHOT alone, never of `sub` / `pacing` (AC #4).
+fn render_view_frame(
+    frame: &ViewFrame<'_>,
+    frame_no: u64,
+    sub: u32,
+    pacing: LivePacing,
+    last_beat_label: Option<u16>,
+) -> String {
+    let mut f = String::new();
+    let _ = writeln!(
+        f,
+        "  frame {frame_no} [keyframe {} | sub {}/{}] @ macro_tick {}",
+        frame.keyframe_index,
+        sub + 1,
+        pacing.effective_frames(),
+        frame.macro_tick
+    );
+    let _ = writeln!(f, "    epoch: {}", frame.epoch);
+    let g = &frame.snapshot.global;
+    let _ = writeln!(
+        f,
+        "    n_civ={} n_cells={} activity={} catastrophe_open={}",
+        g.n_civ,
+        g.n_cells,
+        fmt_f64(g.activity),
+        g.catastrophe_open
+    );
+    // The committed mode tags are the VERBATIM stored strings (the faithful stored form — L83).
+    let _ = writeln!(
+        f,
+        "    tectonic={} climate={} dynamo={}",
+        g.tectonic_mode, g.climate_mode, g.dynamo_state
+    );
+    // The atmosphere — INCLUDING the conserved-arm-derived O2/CO2/volatile/mean-pressure the lossy
+    // kernel round-trip used to zero out (the MAJOR defect this entry point fixes; L83).
+    let _ = writeln!(
+        f,
+        "    atmosphere: O2={} CO2={} volatile={} mean_pressure={}",
+        fmt_f64(g.atmosphere.free_oxygen),
+        fmt_f64(g.atmosphere.atmospheric_co2),
+        fmt_f64(g.atmosphere.atmospheric_volatile),
+        fmt_f64(g.atmosphere.mean_pressure)
+    );
+    // A per-civ one-line summary — population read FAITHFULLY from the stored view (no genesis-zero).
+    for (i, civ) in frame.snapshot.civs.iter().enumerate() {
+        let _ = writeln!(
+            f,
+            "    civ {i}: phase={} claimed_cells={} tools={} population={}",
+            civ.state.phase,
+            civ.claimed_cell_count,
+            civ.tool_count,
+            fmt_f64(civ.population)
+        );
+    }
+    if let Some(label) = last_beat_label {
+        let _ = writeln!(f, "    latest beat: {}", archetype_label_text(label));
+    }
+    f
+}
+
 /// The stable display string for a committed epoch class (a pure mapping — no classifier).
 fn epoch_text(epoch: CommittedEpochClass) -> &'static str {
     match epoch {
@@ -630,5 +819,117 @@ mod tests {
         let frame = frame_at_keyframe(&events, 1).expect("seek frame");
         assert!(frame.contains("civilizational"));
         assert!(frame.contains("tectonic=Mobile"));
+    }
+
+    // =================================================================================================
+    // render_live_from_record: the FAITHFUL view-based renderer (L83). It renders DIRECTLY from the
+    // stored RenderStateView, so the conserved-arm-derived fields (atmosphere O2/CO2/volatile, per-civ
+    // population) — which the old WorldState round-trip zeroed to genesis (the MAJOR defect) — now
+    // surface with their stored non-zero values.
+    // =================================================================================================
+
+    /// A populated `RecordView` carrying NON-ZERO atmosphere + per-civ population, built by parsing a
+    /// hand-written record line (mirroring feed_read.rs's `populated_keyframe` fixture). Those fields
+    /// have NO public WorldState writer, so they cannot be seeded via the kernel — the view carries
+    /// them directly, which is exactly the point (L83).
+    fn populated_record() -> crate::feed_read::RecordView {
+        let header = format!(
+            r#"{{"record":"header","header_schema_version":1,"seed":7,"n_cells":2,"planet_radius":6371000.0,"step_floor":1.0,"reduction_partition_count":1,"engine_order_version":1,"draw_schema_version":1,"constants_content_fp":123,"build_platform_fp":456,"feed_schema_version":{}}}"#,
+            crate::feed_read::supported_feed_schema_version()
+        );
+        let kf = r#"{"type":"Keyframe","macro_tick":42,"epoch":"civilizational","render_state":{"global":{"activity":0.625,"catastrophe_open":true,"tectonic_mode":"mobile","climate_mode":"snowball","dynamo_state":"on","n_civ":1,"n_cells":2,"atmosphere":{"atmospheric_volatile":0.111,"free_oxygen":0.222,"atmospheric_co2":0.333,"mean_pressure":1.5},"planet_card":{"modeled":false}},"map":{"surface_temp":[288.5,300.25],"albedo":[0.1,0.2],"pressure":[1.0,1.5],"sea_level":[0.0,0.0],"continental_area":[0.0,0.0],"radiation_dose":[0.0,0.0],"mineral_stocks":[0.0,0.0],"nutrient":[0.0,0.0],"gpp":[0.4,0.5],"population":[0.0,0.0],"carrying_capacity":[0.4,0.5],"influence_peak":[0,1],"mortality":[0.01,0.02]},"biosphere":[],"civs":[{"state":{"institutions":"developed","cohesion":"nascent","complexity":"nascent","influence_level":2,"phase":"mature","surplus_reserve":"surplus","life_expectancy":"high","founding_tick":12},"collapse":{"severity":"severe","survivor_fraction":"few","final_population":"low","pressures":["social_fracture","none"]},"belief":{"worldview":[1,2,3],"dogmatism":"high","cultural_distance":"low","religion":7},"dogmatism_accumulator":5,"capability":[255,0],"claimed_cell_count":2,"tool_count":8,"population":1234.5}],"standing_relations":[0],"knowledge":[],"figures":[]}}"#;
+        let beat = r#"{"type":"Beat","archetype_label":20737}"#; // 0x5101 civilization: collapse
+        let end = r#"{"type":"RunEnd"}"#;
+        let record = format!("{header}\n{kf}\n{beat}\n{end}");
+        crate::feed_read::parse_record(&record).expect("populated record parses")
+    }
+
+    #[test]
+    fn from_record_renders_atmosphere_and_population_faithfully() {
+        // The REGRESSION test for the MAJOR defect: the stored NON-ZERO atmosphere + per-civ population
+        // appear in the live telling (they are NOT "0.000000"). The old WorldState round-trip zeroed
+        // these; rendering directly from the view restores them (L83).
+        let rec = populated_record();
+        let out = render_live_from_record(&rec, LivePacing::default());
+        assert!(out.contains("O2=0.222000"), "free-oxygen faithful: {out}");
+        assert!(out.contains("CO2=0.333000"), "CO2 faithful: {out}");
+        assert!(
+            out.contains("volatile=0.111000"),
+            "volatile faithful: {out}"
+        );
+        assert!(
+            out.contains("mean_pressure=1.500000"),
+            "mean pressure faithful: {out}"
+        );
+        assert!(
+            out.contains("population=1234.500000"),
+            "civ population faithful: {out}"
+        );
+        // The atmosphere line is NOT all-zero (the defect signature).
+        assert!(
+            !out.contains("atmosphere: O2=0.000000 CO2=0.000000 volatile=0.000000"),
+            "atmosphere is no longer genesis-zero: {out}"
+        );
+        // The verbatim stored facts/tags also surface.
+        assert!(out.contains("civilizational"));
+        assert!(out.contains("phase=mature"));
+        assert!(out.contains("tectonic=mobile"));
+        assert!(out.contains("activity=0.625000"));
+        assert!(out.contains("run ended (clean)"));
+    }
+
+    #[test]
+    fn from_record_agrees_with_history_on_the_same_view() {
+        // The seam is gone: the live telling and the history telling render the SAME stored
+        // atmosphere/population non-zero values from the SAME RecordView (no lossy round-trip in either).
+        let rec = populated_record();
+        let live = render_live_from_record(&rec, LivePacing::default());
+        let hist = crate::history::render_history(&rec);
+        // History formats free-oxygen 0.222 and population 1234.5 from the stored view; live agrees.
+        assert!(
+            hist.contains("free-oxygen 0.222000"),
+            "history faithful: {hist}"
+        );
+        assert!(live.contains("O2=0.222000"), "live faithful: {live}");
+        assert!(
+            hist.contains("population: 1234.500000"),
+            "history pop: {hist}"
+        );
+        assert!(live.contains("population=1234.500000"), "live pop: {live}");
+    }
+
+    #[test]
+    fn from_record_is_byte_identical_for_same_record_and_pacing() {
+        // AC-P4-01 / NF-1: a pure fn of (record, pacing) — two renders are byte-identical.
+        let rec = populated_record();
+        let pacing = LivePacing {
+            frames_per_keyframe: 3,
+        };
+        let a = render_live_from_record(&rec, pacing);
+        let b = render_live_from_record(&rec, pacing);
+        assert_eq!(a, b, "same record + same pacing renders byte-identically");
+    }
+
+    #[test]
+    fn from_record_surfaces_beat_labels_verbatim() {
+        // AC-P4-04: the beat archetype label is surfaced VERBATIM via crate::labels (the SAME source
+        // history/live use). 0x5101 == "civilization: collapse".
+        let rec = populated_record();
+        let out = render_live_from_record(&rec, LivePacing::default());
+        assert!(out.contains("civilization: collapse"), "{out}");
+        assert!(out.contains(&*archetype_label_text(0x5101)));
+    }
+
+    #[test]
+    fn from_record_empty_and_keyframeless_render_gracefully() {
+        // NF-7 totality: a record with no keyframe still renders the placeholder banner, no panic.
+        let header = format!(
+            r#"{{"record":"header","header_schema_version":1,"seed":7,"n_cells":2,"planet_radius":6371000.0,"step_floor":1.0,"reduction_partition_count":1,"engine_order_version":1,"draw_schema_version":1,"constants_content_fp":123,"build_platform_fp":456,"feed_schema_version":{}}}"#,
+            crate::feed_read::supported_feed_schema_version()
+        );
+        let record = format!("{header}\n{{\"type\":\"RunEnd\"}}");
+        let rec = crate::feed_read::parse_record(&record).expect("parses");
+        let out = render_live_from_record(&rec, LivePacing::default());
+        assert!(out.contains("awaiting first keyframe"), "{out}");
     }
 }
