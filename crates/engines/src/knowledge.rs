@@ -744,6 +744,7 @@ mod tests {
             complexity: CivBand::Developed,
             influence_level: 10,
             phase,
+            ..CivState::EMPTY
         }
     }
 

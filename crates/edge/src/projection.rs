@@ -37,7 +37,8 @@
 use ages_world::{
     AbortCause, BeatKind, BeliefIntensity, CivBand, CivPhase, ClimateMode, CollapseSeverity,
     CommittedEpochClass, Diagnostic, DynamoState, Event, FigureProminence, FigureRole, FigureSlot,
-    FinalPopulation, Header, Keyframe, PressureKind, RenderState, SurvivorFraction, TectonicMode,
+    FinalPopulation, Header, Keyframe, LifeExpectancyBand, PressureKind, RenderState,
+    SurplusReserveBand, SurvivorFraction, TectonicMode,
 };
 
 /// The serializable projection of a run [`Header`] — the LEADING NDJSON line (ARCHITECTURE §3.9).
@@ -294,6 +295,9 @@ pub struct CivRenderLine {
     pub claimed_cell_count: u32,
     /// The civ's tool count (popcount of the capability union).
     pub tool_count: u32,
+    /// The civ's **per-civ population** (D-062) — the sum of the committed `lineage_population()` over
+    /// the civ's claimed cells (DERIVED in `project_civ`; an `f64` COPY, never a `Stock`).
+    pub population: f64,
 }
 
 /// The qualitative civilization-state descriptor. MIRRORS `ages_world` `CivState`.
@@ -309,6 +313,13 @@ pub struct CivStateLine {
     pub influence_level: u8,
     /// Lifecycle phase (stable tag string — see [`civ_phase_tag`]).
     pub phase: &'static str,
+    /// Surplus-reserve band (D-062; stable tag string — see [`surplus_reserve_band_tag`]).
+    pub surplus_reserve: &'static str,
+    /// Life-expectancy band (D-062; stable tag string — see [`life_expectancy_band_tag`]).
+    pub life_expectancy: &'static str,
+    /// Founding tick (D-062) — the committed macro-tick the civ was founded at; `u32::MAX`
+    /// (`FOUNDING_TICK_UNFOUNDED`) for a not-yet-founded (Dormant) civ slot.
+    pub founding_tick: u32,
 }
 
 /// The per-civ collapse-scalar descriptor. MIRRORS `ages_world` `CollapseScalar`.
@@ -498,6 +509,9 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
                 complexity: civ_band_tag(c.state.complexity),
                 influence_level: c.state.influence_level,
                 phase: civ_phase_tag(c.state.phase),
+                surplus_reserve: surplus_reserve_band_tag(c.state.surplus_reserve),
+                life_expectancy: life_expectancy_band_tag(c.state.life_expectancy),
+                founding_tick: c.state.founding_tick,
             },
             collapse: CollapseScalarLine {
                 severity: collapse_severity_tag(c.collapse.severity),
@@ -520,6 +534,7 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
             capability: c.capability.to_vec(),
             claimed_cell_count: c.claimed_cell_count,
             tool_count: c.tool_count,
+            population: c.population,
         })
         .collect();
 
@@ -617,6 +632,29 @@ fn civ_phase_tag(p: CivPhase) -> &'static str {
         CivPhase::Mature => "mature",
         CivPhase::Collapsing => "collapsing",
         CivPhase::Succeeded => "succeeded",
+    }
+}
+
+/// The stable feed tag string for a civ surplus-reserve band (D-062; part of the feed-versioned
+/// contract). Exhaustive over [`SurplusReserveBand`] (no `_` wildcard — a new variant must be tagged).
+#[must_use]
+fn surplus_reserve_band_tag(b: SurplusReserveBand) -> &'static str {
+    match b {
+        SurplusReserveBand::Exhausted => "exhausted",
+        SurplusReserveBand::Deficit => "deficit",
+        SurplusReserveBand::Stable => "stable",
+        SurplusReserveBand::Surplus => "surplus",
+    }
+}
+
+/// The stable feed tag string for a civ life-expectancy band (D-062; part of the feed-versioned
+/// contract). Exhaustive over [`LifeExpectancyBand`] (no `_` wildcard — a new variant must be tagged).
+#[must_use]
+fn life_expectancy_band_tag(b: LifeExpectancyBand) -> &'static str {
+    match b {
+        LifeExpectancyBand::Low => "low",
+        LifeExpectancyBand::Medium => "medium",
+        LifeExpectancyBand::High => "high",
     }
 }
 
@@ -818,6 +856,12 @@ mod tests {
         // Per-civ qualitative state.
         w.civ_state[0].phase = ages_world::CivPhase::Mature;
         w.civ_state[0].institutions = ages_world::CivBand::Developed;
+        // CIV-RENDER-SCALARS (D-062): the 3 committed per-civ render scalars on civ 0 (the per-civ
+        // population derivation is exercised in ages-world's `project_civ` tests; here the DTO mirror of
+        // its `f64` is asserted present below — genesis population is 0.0 with no seeded cohort).
+        w.civ_state[0].surplus_reserve = ages_world::SurplusReserveBand::Surplus;
+        w.civ_state[0].life_expectancy = ages_world::LifeExpectancyBand::High;
+        w.civ_state[0].founding_tick = 12;
         w.civ_state[1].phase = ages_world::CivPhase::Collapsing;
         w.collapse[1].severity = ages_world::CollapseSeverity::Severe;
         w.collapse[1].pressures[0] = ages_world::PressureKind::SocialFracture;
@@ -881,6 +925,17 @@ mod tests {
         assert_eq!(j["civs"][1]["collapse"]["pressures"][0], "social_fracture");
         assert_eq!(j["civs"][0]["belief"]["dogmatism"], "high");
         assert_eq!(j["civs"][0]["belief"]["religion"], 7);
+        // CIV-RENDER-SCALARS (D-062): the 4 per-civ render scalars appear in the DTO JSON with correct
+        // values — the 3 committed bands/tick on `state`, and the derived `population` on the civ line.
+        assert_eq!(j["civs"][0]["state"]["surplus_reserve"], "surplus");
+        assert_eq!(j["civs"][0]["state"]["life_expectancy"], "high");
+        assert_eq!(j["civs"][0]["state"]["founding_tick"], 12);
+        assert_eq!(j["civs"][0]["population"], 0.0); // genesis (no seeded cohort) — DTO mirror present
+                                                     // A dormant civ slot carries the unfounded founding-tick sentinel in the DTO.
+        assert_eq!(
+            j["civs"][1]["state"]["founding_tick"],
+            u64::from(ages_world::FOUNDING_TICK_UNFOUNDED)
+        );
         // Capability bitset projected as a JSON array.
         assert!(
             j["civs"][0]["capability"].is_array(),
@@ -1026,6 +1081,46 @@ mod tests {
             figure_prominence_tag(FigureProminence::Regional),
             "regional"
         );
+        // CIV-RENDER-SCALARS (D-062): the 2 new band tag helpers.
+        assert_eq!(
+            surplus_reserve_band_tag(SurplusReserveBand::Surplus),
+            "surplus"
+        );
+        assert_eq!(life_expectancy_band_tag(LifeExpectancyBand::High), "high");
+    }
+
+    #[test]
+    fn civ_render_scalar_band_tags_are_exhaustive_and_stable() {
+        // CIV-RENDER-SCALARS (D-062): the 2 new band tag helpers map EVERY variant to a distinct, stable
+        // tag string (no `_` wildcard in the helpers — an added variant fails the exhaustive match). The
+        // arrays below enumerate every variant; a new variant would break this list (compile or count).
+        let surplus = [
+            (SurplusReserveBand::Exhausted, "exhausted"),
+            (SurplusReserveBand::Deficit, "deficit"),
+            (SurplusReserveBand::Stable, "stable"),
+            (SurplusReserveBand::Surplus, "surplus"),
+        ];
+        for (band, tag) in surplus {
+            assert_eq!(surplus_reserve_band_tag(band), tag);
+        }
+        // All tags distinct.
+        let mut s: Vec<&str> = surplus.iter().map(|(_, t)| *t).collect();
+        s.sort_unstable();
+        s.dedup();
+        assert_eq!(s.len(), surplus.len(), "surplus-reserve tags are distinct");
+
+        let life = [
+            (LifeExpectancyBand::Low, "low"),
+            (LifeExpectancyBand::Medium, "medium"),
+            (LifeExpectancyBand::High, "high"),
+        ];
+        for (band, tag) in life {
+            assert_eq!(life_expectancy_band_tag(band), tag);
+        }
+        let mut l: Vec<&str> = life.iter().map(|(_, t)| *t).collect();
+        l.sort_unstable();
+        l.dedup();
+        assert_eq!(l.len(), life.len(), "life-expectancy tags are distinct");
     }
 
     #[test]
