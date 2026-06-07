@@ -2372,7 +2372,7 @@
     "an unknown/forward epoch tag or label id parses without panic (NF-7, forward-compatible)"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "P4-LABELS",
@@ -2729,6 +2729,33 @@
    "decisions": [
     "D-065"
    ]
+  },
+  {
+   "id": "P4-FEED-READ-FASTFOLLOW",
+   "milestone": "M6",
+   "title": "FEED-READ critic fast-follows (civ/figure edge fixture + parse_header guard + doc NITs)",
+   "job_to_be_done": "FEED-READ critic findings (round CLEAN, non-blocking): #1 add an EDGE-GENERATED populated-civ/figure round-trip fixture (no production seed populates civs/figures in a short run, so that subtree is currently guarded only by a hand-written fixture — close the both-sides-hand-edited hole using edge project_render_state on a hand-seeded WorldState with civs+figures, like projection.rs seeded_render_state); #2 add the record==\"header\" guard to the public parse_header for consistency with parse_header_at; #4 update the permitted-transitive doc name ryu->zmij in feed_read.rs/Cargo.toml/lib.rs; #5 (optional) distinguish a corrupt-but-header-shaped leading line as MalformedLine vs NoHeader. Address next session before/with the tellings that consume feed_read.",
+   "files_owned": [
+    "crates/tellings/src/feed_read.rs",
+    "crates/tellings/Cargo.toml",
+    "crates/tellings/src/lib.rs"
+   ],
+   "dependencies": [
+    "P4-FEED-READ"
+   ],
+   "role": "expert-implementer",
+   "required_experts": [
+    "EX-REC",
+    "EX-TEST"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "an edge-generated populated-civ/figure record round-trips through parse_record with correct values",
+    "public parse_header rejects a non-header record discriminator",
+    "doc permitted-transitives name matches the lockfile"
+   ],
+   "retries_remaining": 3,
+   "status": "pending"
   }
  ]
 }

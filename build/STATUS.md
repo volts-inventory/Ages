@@ -23,19 +23,25 @@
     now drives the full 12-engine chain + live RenderState::from_committed; runtime smoke run→RunEnd +
     reproduce BYTE-MATCH on multiple seeds; critic CLEAN).
   - **Wave 3 head:** P4-LABELS ✓ (canonical frozen archetype-label table + verbatim-unknown AC-P4-04; critic
-    CLEAN; surfaced **D-065** the real 0x7E00 collision) · **P4-FEED-READ ← IN PROGRESS** (the tellings record
-    reader; **D-064** = serde_json + tellings-local Deserialize view structs mirroring projection.rs + the
-    feed_schema_version split gate).
+    CLEAN; surfaced **D-065** the real 0x7E00 collision) · **P4-FEED-READ ✓** (the tellings record reader;
+    **D-064** = serde_json + tellings-local Deserialize view structs mirroring projection.rs + the
+    feed_schema_version split gate; critic CLEAN/mergeable — 5 MINOR/NIT fast-follows in P4-FEED-READ-FASTFOLLOW).
 
-- **NEXT-ACTION:** finish P4-FEED-READ (critic it: wire-shape fidelity vs projection.rs, the version gate,
-  structural absence, determinism). Then **LABEL-NAMESPACE-COLLISION-FIX** (D-065 engine const re-assignment,
-  serialized on the tellings crate, before the parallel tellings). Then **Wave 3 parallel tellings**
-  (P4-HISTORY-MAPS ∥ P4-LIVE-VIEW [renderer only — full TUI is M8] ∥ P4-PROSE — disjoint pre-declared module
-  files, depend on FEED-READ + LABELS). Then **Wave 4** serial (P4-CLI-WIRE `ages render` dispatch →
-  P4-RERENDER-HARNESS [AC-P4-01 re-render byte-identity + AC-P4-02 reproduce cross-check + AC-P4-03 no-LLM
-  structural] → P4-INTEGRATION [tellings/lib.rs pub-use + golden re-freeze + workspace gate]). Then **M6
-  milestone gates** (CODEMAP, full suite, mutation on changed P4 code → MUTATION-P4.md per D-058, runtime
-  smoke, LEARNINGS dedup, AUDIT loop) → **PR + merge + PAUSE** (D-060) before M7.
+- **★ USER-DIRECTED PAUSE CHECKPOINT (2026-06-07, mid-M6):** the user asked to pause + PR + merge to checkpoint
+  before switching sessions. M6 is 10/17 done; everything committed is gate-green AND fresh-eyes critic-clean
+  (every task incl. FEED-READ was critic'd before this merge). Pre-merge full gate suite GREEN: workspace 1126
+  tests, fmt, clippy, cargo-deny all clean; `ages run` + reproduce byte-match. PR opened + merged to main as a
+  WIP checkpoint (NOT an M6-completion merge — D-060's milestone-boundary merge still happens when M6 closes).
+- **NEXT-ACTION (RESUME POINT for the next session):** (1) **P4-FEED-READ-FASTFOLLOW** (the 5 FEED-READ critic
+  MINOR/NIT — esp. #1 the edge-generated populated-civ/figure round-trip fixture + #2 the parse_header guard;
+  cheap). (2) **LABEL-NAMESPACE-COLLISION-FIX** (D-065 — re-assign the colliding 0x7E00 const, before the
+  tellings build). (3) **Wave 3 parallel tellings** (P4-HISTORY-MAPS ∥ P4-LIVE-VIEW [renderer only — full TUI
+  is M8] ∥ P4-PROSE — disjoint pre-declared module files; depend on FEED-READ + LABELS, both done). (4) **Wave 4**
+  serial (P4-CLI-WIRE `ages render` dispatch → P4-RERENDER-HARNESS [AC-P4-01 re-render byte-identity + AC-P4-02
+  reproduce cross-check + AC-P4-03 no-LLM structural] → P4-INTEGRATION [tellings/lib.rs pub-use + golden re-freeze
+  + workspace gate]). (5) **M6 milestone gates** (CODEMAP, full suite, mutation on changed P4 code → MUTATION-P4.md
+  per D-058, runtime smoke, LEARNINGS dedup, AUDIT loop) → **M6 PR + merge + PAUSE** (D-060) before M7.
+  The tellings consume `ages_tellings::feed_read::{parse_record, RecordView, ...}` + `labels::archetype_label_text`.
 
 - **DEFERRED ITEMS (all tracked; audited 2026-06-07 — none are M6-scope):**
   - M6 (being fixed in-milestone, NOT deferred): LABEL-NAMESPACE-COLLISION-FIX (D-065 — fix before the label
