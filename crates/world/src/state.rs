@@ -447,20 +447,31 @@ pub struct CivState {
     /// A coarse closed enum (exhausted / deficit / stable / surplus), NEVER a continuous quantity
     /// (D-006 anti-omniscience). The Civilizations engine writes it each firing from the home-cell
     /// resource STATUS (`resource_status` / `SURPLUS_THRESHOLD`). REQUIREMENTS L2728 names it as
-    /// keyframe-CARRIED committed leaky-accumulator render-state. NON-conserved (a band, not a `Stock`).
+    /// keyframe-CARRIED committed leaky-accumulator render-state.
+    ///
+    /// CAVEAT (PROVISIONAL D-006, flagged for the auditor): the band reads the HOME-fold cell's
+    /// (`civ % n_cells`) resource status — a per-civ PROXY, not a claimed-cell AGGREGATE — and is an
+    /// INSTANTANEOUS status read, NOT the leaky-accumulator "reserve" L2728 literally implies (no
+    /// charge/drain dynamics). Acceptable as a PROVISIONAL band; a true leaky reserve is a follow-up.
+    /// NON-conserved (a band, not a `Stock`).
     pub surplus_reserve: SurplusReserveBand,
     /// The civilization's qualitative **life-expectancy** band (M6/P4, CIV-RENDER-SCALARS — D-062).
     /// A coarse closed enum (low / medium / high), NEVER a continuous quantity (D-006). The
-    /// Civilizations engine writes it each firing, aggregated from the committed per-cell `mortality`
-    /// over the civ's CLAIMED cells (`influence[cell * n_civ + civ] > 0`): low mortality → a HIGH
-    /// life-expectancy band. NON-conserved (a band, not a `Stock`).
+    /// Civilizations engine writes it each firing, aggregated from a committed per-cell PER-CAPITA death
+    /// RATE (deaths / standing population) over the civ's CLAIMED cells (`influence[cell * n_civ + civ] >
+    /// 0`): a LOW per-capita rate → a HIGH life-expectancy band, a HIGH rate → a LOW band. The RATE (not
+    /// the absolute death magnitude) decouples longevity from population SIZE. NON-conserved (a band, not
+    /// a `Stock`).
     pub life_expectancy: LifeExpectancyBand,
     /// The civilization's **founding tick** (M6/P4, CIV-RENDER-SCALARS — D-062). The committed
-    /// macro-tick the civ was FOUNDED at (its Dormant→Rising activation). [`FOUNDING_TICK_UNFOUNDED`]
-    /// (`u32::MAX`) is the documented sentinel for "not yet founded" (a Dormant civ slot). Set ONCE at
-    /// activation and carried forward thereafter (a re-rise from collapse does NOT re-found — the
-    /// successor inherits the original founding tick, consistent with the AC-P3-05 succession-inheritance
-    /// semantics). NON-conserved (a `u32` tick, bounded by type, not a `Stock`).
+    /// macro-tick this civ SLOT was FOUNDED at (its OWN Dormant→Rising activation). [`FOUNDING_TICK_UNFOUNDED`]
+    /// (`u32::MAX`) is the documented sentinel for "not yet founded" (a Dormant civ slot). Each slot founds
+    /// exactly ONCE: set at its own activation and carried forward verbatim (`Succeeded` is a terminal phase
+    /// never re-entered). A REQUIREMENTS-style succession (L2266 "Babylon rose where Sumer had been";
+    /// L2334-2335 "a succession is a surplus-gated RE-founding") is a NEW civilization with its OWN founding
+    /// year — realized as a DIFFERENT slot's own Dormant→Rising (which stamps its OWN tick), NOT the same
+    /// slot keeping an inherited tick. If a `Succeeded` slot ever re-rises in place, it MUST re-found (a
+    /// fresh tick). NON-conserved (a `u32` tick, bounded by type, not a `Stock`).
     pub founding_tick: u32,
 }
 
