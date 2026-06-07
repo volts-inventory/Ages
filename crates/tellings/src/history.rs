@@ -435,8 +435,8 @@ fn fmt_f64(x: f64) -> String {
 mod tests {
     use super::*;
     use crate::feed_read::{
-        AtmosphereRenderView, CivStateView, GlobalRenderView, HeaderView, PerCellMapRenderView,
-        PlanetCardView,
+        AtmosphereRenderView, CellBiosphereRenderView, CivStateView, GlobalRenderView, HeaderView,
+        LineageRenderView, PerCellMapRenderView, PlanetCardView,
     };
 
     /// A header view at the supported feed version.
@@ -529,9 +529,43 @@ mod tests {
         }
     }
 
+    /// A lineage slot with the given trophic level + population + biomass (traits irrelevant here).
+    fn slot(trophic: u8, population: f64, biomass: f64) -> LineageRenderView {
+        LineageRenderView {
+            trophic,
+            population,
+            biomass,
+            traits: vec![],
+        }
+    }
+
+    /// A biosphere cell with explicit producer/heterotroph biomass + the given lineage slots.
+    fn bcell(
+        producer_biomass: f64,
+        heterotroph_biomass: f64,
+        slots: Vec<LineageRenderView>,
+    ) -> CellBiosphereRenderView {
+        CellBiosphereRenderView {
+            slots,
+            focal_lineage: 0,
+            producer_biomass,
+            heterotroph_biomass,
+        }
+    }
+
     /// A record with one populated keyframe carrying `n_civ` civilizations + a standing-relations
     /// matrix, a beat, and a RunEnd.
     fn record_with(n_civ: usize, standing_relations: Vec<u8>, foundings: &[u32]) -> RecordView {
+        record_with_biosphere(n_civ, standing_relations, foundings, vec![])
+    }
+
+    /// As [`record_with`] but with an explicit biosphere.
+    fn record_with_biosphere(
+        n_civ: usize,
+        standing_relations: Vec<u8>,
+        foundings: &[u32],
+        biosphere: Vec<CellBiosphereRenderView>,
+    ) -> RecordView {
         let civs: Vec<CivRenderView> = (0..n_civ)
             .map(|i| seeded_civ(foundings.get(i).copied().unwrap_or(0)))
             .collect();
@@ -539,7 +573,7 @@ mod tests {
         let state = RenderStateView {
             global: empty_global(n_civ_u32, 2),
             map: empty_map(),
-            biosphere: vec![],
+            biosphere,
             civs,
             standing_relations,
             knowledge: vec![],
@@ -679,5 +713,197 @@ mod tests {
         assert!(a.contains("= WRITTEN HISTORY ="), "{a}");
         assert!(a.contains("-- THE PLANET --"), "{a}");
         assert!(a.contains("-- THE SPECIES (biosphere) --"), "{a}");
+    }
+
+    /// The SPECIES section aggregates (sums) biomass + per-trophic population across cells and counts
+    /// filled slots EXACTLY. Pinning the EXACT summed values kills the `+=`→`-=`/`*=` accumulator
+    /// mutants (168/169/172/174/176), BOTH `> 0.0` filled-slot guards AND the `||` between them (171),
+    /// the trophic `== 0` branch select (173), and the focal-lineage `find(!empty)` `delete !` (203).
+    #[test]
+    fn species_section_aggregates_biomass_and_population_exactly() {
+        // The slot set is engineered so each guard is INDEPENDENTLY load-bearing:
+        //   - a biomass-ONLY slot (pop 0, biomass 7): filled via `biomass > 0.0` alone — an `||`→`&&`
+        //     flip (needs BOTH) OR a `biomass > 0.0`→`< 0.0` flip drops it;
+        //   - a population-ONLY slot (pop 50, biomass 0): filled via `population > 0.0` alone — an
+        //     `||`→`&&` flip OR a `population > 0.0`→`< 0.0` flip drops it (and removes 50 from producers).
+        // Cell A is FIRST and has EMPTY slots: the focal-lineage `find(|c| !c.slots.is_empty())` must
+        // skip it and land on cell B (focal_lineage 9). Deleting the `!` finds cell A (focal 0) instead.
+        // The slot set is engineered so EACH boundary flip of the `> 0.0` filled-guards changes the
+        // EXACT filled count and/or the producer-pop sum: two biomass-only slots + one all-zero slot
+        // means `<` drops both biomass-only (count -2), `==` swaps them for the all-zero (count -1),
+        // and `>=` ADDS the all-zero (count +1) — three distinct deltas, so none survives.
+        let biosphere = vec![
+            bcell(10.0, 4.0, vec![]), // first cell, EMPTY slots, focal 0 (the delete-! decoy)
+            {
+                let mut c = bcell(
+                    5.0,
+                    2.0,
+                    vec![
+                        slot(0, 100.0, 1.0), // producer, both > 0
+                        slot(1, 20.0, 1.0),  // CONSUMER (trophic 1), pop 20 → non-zero consumer_pop
+                        slot(0, 50.0, 0.0),  // producer, population-ONLY (biomass 0)
+                        slot(1, 7.0, 0.0), // consumer, population-ONLY → consumer_pop also via pop guard
+                        slot(0, 0.0, 9.0), // producer, biomass-ONLY #1 (pop 0)
+                        slot(0, 0.0, 3.0), // producer, biomass-ONLY #2 (pop 0)
+                        slot(0, 0.0, 0.0), // all-zero → unfilled with `>`, the `>=`/`==` discriminator
+                    ],
+                );
+                c.focal_lineage = 9;
+                c
+            },
+        ];
+        let rec = record_with_biosphere(1, vec![8], &[0], biosphere);
+        let out = render_history(&rec);
+        // Producer biomass = 10 + 5 = 15; heterotroph biomass = 4 + 2 = 6 (kills 168/169 += mutants).
+        assert!(
+            out.contains("producer biomass: 15.000000 | heterotroph biomass: 6.000000"),
+            "{out}"
+        );
+        // Producer population = 100 + 50 = 150 (trophic-0 slots; the biomass-only producers add 0);
+        // consumer population = 20 + 7 = 27. The NON-ZERO consumer sum kills the 176 `+=`→`-=`/`*=`
+        // mutants (a zero sum hid them); the 174 producer `+=` + the 173 trophic select are pinned by
+        // producers=150. The pop-only slots land in their tiers ONLY if the `population > 0.0` guard holds.
+        assert!(
+            out.contains("trophic split (population): producers 150.000000 | consumers 27.000000"),
+            "{out}"
+        );
+        // Exactly 6 filled slots (s0..s5); the 7th (all-zero) is unfilled. A `<` flip drops the two
+        // biomass-only slots (→4), an `==` flip swaps them for the all-zero (→5), a `>=` flip adds the
+        // all-zero (→7), and an `||`→`&&` flip drops every single-field slot (→2) — all ≠ 6.
+        assert!(
+            out.contains("living lineage slots across 2 cells: 6"),
+            "{out}"
+        );
+        // The focal lineage comes from cell B (the first cell with NON-empty slots): focal 9. Deleting
+        // the `!` in `find(|c| !c.slots.is_empty())` lands on cell A (focal 0) instead.
+        assert!(out.contains("focal lineage slot: 9"), "{out}");
+    }
+
+    /// The belief paragraph: the worldview comma-join (273 `i > 0`) and the religion `== 0` branch
+    /// (280) both change rendered TEXT. Assert the EXACT worldview string + each religion branch.
+    #[test]
+    fn belief_worldview_join_and_religion_branch_are_exact() {
+        // religion 7 (non-zero) → "religion #7"; worldview [1,2,3] → "1,2,3" (comma between, not "12,3"
+        // which a `i == 0` flip produces, nor "1,2,3," extremes).
+        let rec = record_with(1, vec![8], &[0]);
+        let out = render_history(&rec);
+        assert!(out.contains("religion #7"), "{out}");
+        assert!(out.contains("worldview [1,2,3]"), "{out}");
+        assert!(
+            !out.contains("worldview [12,3]"),
+            "i>0 flipped to i==0: {out}"
+        );
+
+        // religion 0 → the secular branch (kills the 280 `== 0`→`!= 0` flip).
+        let mut civ = seeded_civ(0);
+        civ.belief.religion = 0;
+        let state = RenderStateView {
+            global: empty_global(1, 2),
+            map: empty_map(),
+            biosphere: vec![],
+            civs: vec![civ],
+            standing_relations: vec![8],
+            knowledge: vec![],
+            figures: vec![],
+        };
+        let rec2 = RecordView {
+            header: header(),
+            events: vec![
+                EventView::Keyframe {
+                    macro_tick: 1,
+                    epoch: "civilizational".to_string(),
+                    render_state: state,
+                },
+                EventView::RunEnd,
+            ],
+        };
+        let out2 = render_history(&rec2);
+        assert!(out2.contains("secular (none)"), "{out2}");
+        assert!(!out2.contains("religion #0"), "{out2}");
+    }
+
+    /// The collapse memorial co-dominant detection (322 `*p == dominant`): with a tied dominant
+    /// pressure the memorial names co-dominant pressures; with distinct pressures it does not. Flipping
+    /// `==`→`!=` inverts which fixture produces the co-dominant clause.
+    #[test]
+    fn collapse_memorial_detects_co_dominant_pressures() {
+        // Distinct pressures (seeded_civ): no co-dominant → "fell chiefly to <p>" with no "(and N ...)".
+        let rec = record_with(1, vec![8], &[0]);
+        let out = render_history(&rec);
+        assert!(
+            out.contains("memorial: fell chiefly to social_fracture"),
+            "{out}"
+        );
+        assert!(
+            !out.contains("co-dominant pressure"),
+            "distinct pressures → no co-dominant: {out}"
+        );
+
+        // Tied dominant pressure: pressures[0] == pressures[1] → ONE co-dominant.
+        let mut civ = seeded_civ(0);
+        civ.collapse.pressures = vec![
+            "famine".to_string(),
+            "famine".to_string(),
+            "war".to_string(),
+        ];
+        let state = RenderStateView {
+            global: empty_global(1, 2),
+            map: empty_map(),
+            biosphere: vec![],
+            civs: vec![civ],
+            standing_relations: vec![8],
+            knowledge: vec![],
+            figures: vec![],
+        };
+        let rec2 = RecordView {
+            header: header(),
+            events: vec![
+                EventView::Keyframe {
+                    macro_tick: 1,
+                    epoch: "civilizational".to_string(),
+                    render_state: state,
+                },
+                EventView::RunEnd,
+            ],
+        };
+        let out2 = render_history(&rec2);
+        assert!(
+            out2.contains("fell chiefly to famine (and 1 co-dominant pressure(s))"),
+            "tied dominant → co-dominant clause: {out2}"
+        );
+    }
+
+    /// standing-relations separator (352 `!line.is_empty()`): with THREE civs, civ 0's line lists two
+    /// others joined by " | ". Deleting the `!` drops the separator (or doubles it). Assert the exact
+    /// joined form so the guard is load-bearing.
+    #[test]
+    fn standing_relations_join_separator_is_load_bearing() {
+        // 3 civs. civ 0 -> civ 1 = 12 (warm), civ 0 -> civ 2 = 2 (hostile). Matrix idx a*3+b.
+        // Row 0: [-, 12, 2]; rows 1,2 neutral 8s.
+        let matrix = vec![8, 12, 2, 8, 8, 8, 8, 8, 8];
+        let rec = record_with(3, matrix, &[0, 0, 0]);
+        let out = render_history(&rec);
+        assert!(
+            out.contains(
+                "standing relations: civ 1: warm (trade partner) | civ 2: hostile (rivalry)"
+            ),
+            "the two stances must be joined by ' | ' (kills the delete-! separator mutant): {out}"
+        );
+    }
+
+    /// `stance_band` arm 4..=6 ("cool") is the previously-unasserted band (371). Assert every band's
+    /// representative level maps to its EXACT string so deleting any arm is caught.
+    #[test]
+    fn stance_band_every_range_maps_to_its_string() {
+        assert_eq!(stance_band(0), "hostile (rivalry)");
+        assert_eq!(stance_band(3), "hostile (rivalry)");
+        assert_eq!(stance_band(4), "cool"); // arm 4..=6 — previously unasserted
+        assert_eq!(stance_band(5), "cool");
+        assert_eq!(stance_band(6), "cool");
+        assert_eq!(stance_band(7), "neutral");
+        assert_eq!(stance_band(9), "neutral");
+        assert_eq!(stance_band(10), "warm (trade partner)");
+        assert_eq!(stance_band(12), "warm (trade partner)");
+        assert_eq!(stance_band(13), "allied");
     }
 }

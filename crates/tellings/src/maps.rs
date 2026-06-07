@@ -447,4 +447,123 @@ mod tests {
         assert!(a.contains("-- TERRITORY"), "{a}");
         assert!(a.contains("-- POPULATION INTENSITY"), "{a}");
     }
+
+    /// `MapViewport::rows` must return the clamped HEIGHT, not a constant 1 (the `-> 1` mutant at :69).
+    /// A height-3 viewport must report "viewport WxH" with H=3 AND emit 3 territory rows.
+    #[test]
+    fn viewport_rows_reflects_height_not_a_constant() {
+        let rec = record_with(vec![1, 2, 3, 4], vec![0.0, 0.0, 0.0, 0.0]);
+        let out = render_maps(
+            &rec,
+            MapViewport {
+                width: 2,
+                height: 3,
+            },
+        );
+        // The banner reports the actual clamped rows (3), not 1.
+        assert!(out.contains("viewport 2x3"), "{out}");
+        // The territory map body is 3 rows of width 2 (a `rows -> 1` mutant emits a single row).
+        let territory = out
+            .split("-- TERRITORY")
+            .nth(1)
+            .and_then(|s| s.split("legend:").next())
+            .unwrap_or("");
+        let body_rows = territory
+            .lines()
+            .filter(|l| {
+                l.len() == 2
+                    && l.chars()
+                        .all(|c| c == '.' || c.is_ascii_alphabetic() || c == '+')
+            })
+            .count();
+        assert_eq!(
+            body_rows, 3,
+            "rows() must yield 3 territory rows, got: {territory:?}"
+        );
+    }
+
+    /// The intensity map's OWN `n == 0` early-return (:133): a record with a populated TERRITORY field
+    /// but an EMPTY population field must show "(no cells)" UNDER the POPULATION INTENSITY heading
+    /// (not rasterize a zero-length field). Flipping `== 0`→`!= 0` would skip the early-return.
+    #[test]
+    fn intensity_map_handles_empty_population_independently() {
+        // influence_peak has 4 cells; population is empty. surface_temp len follows max(4,0)=4 so the
+        // keyframe is otherwise well-formed; only the population field is empty.
+        let rec = record_with(vec![1, 2, 3, 4], vec![]);
+        let out = render_maps(&rec, MapViewport::default());
+        let intensity = out.split("-- POPULATION INTENSITY").nth(1).unwrap_or("");
+        assert!(
+            intensity.contains("(no cells)"),
+            "the intensity section must report (no cells) for an empty population field: {intensity}"
+        );
+    }
+
+    /// `rasterize` maps canvas position → cell by `pos * n_cells / total` (:171). The `/`→`*` mutant
+    /// makes every position past 0 index OOB (clamped to the LAST cell), so a graded territory field
+    /// would collapse to a single glyph. Pin the exact one-row layout that only the `/` math produces.
+    #[test]
+    fn rasterize_distributes_cells_across_the_row_not_collapsed() {
+        // 4 cells, distinct civ glyphs a,b,c,d; viewport 4x1 → one position per cell → "abcd".
+        let rec = record_with(vec![1, 2, 3, 4], vec![0.0; 4]);
+        let out = render_maps(
+            &rec,
+            MapViewport {
+                width: 4,
+                height: 1,
+            },
+        );
+        // With pos*n/total = pos (total==4, n==4): positions 0,1,2,3 → cells 0,1,2,3 → "abcd".
+        // The `/`→`*` mutant gives pos*n*total which clamps every pos>=1 to the last cell → "addd"/"aaaa".
+        assert!(
+            out.contains("abcd"),
+            "cells must spread across the row: {out}"
+        );
+        assert!(
+            !out.contains("addd"),
+            "the / -> * mutant collapses to the last cell: {out}"
+        );
+    }
+
+    /// `intensity_glyph` binning math (:206 `/`, :210 `*`). Pin EXACT glyphs for specific (value, max)
+    /// pairs so the division (value/max) and the scale (frac*last) are load-bearing. (The :201 `||`→`&&`
+    /// guard flips are EQUIVALENT mutants — justified in MUTATION-P4.md: the downstream
+    /// `(value/max).clamp(0,1)` + round-to-nearest collapses any non-positive/non-finite value to the
+    /// empty glyph regardless, and the separate `max <= 0.0` disjunct (NOT one of the mutated `||`)
+    /// always guards the max==0 divide.)
+    #[test]
+    fn intensity_glyph_binning_is_exact() {
+        const RAMP: [char; 10] = [' ', '.', ':', '-', '=', '+', '*', '#', '%', '@'];
+        // frac = value/max; bin = round(frac*9 + 0.5). value/max = 0.5 → 0.5*9+0.5 = 5.0 → bin 5 → '+'.
+        // The `/`→`*` mutant gives value*max = 50 → clamps to '@'; the `*`→`+` mutant gives
+        // (0.5 + 9 + 0.5 = 10) → clamps to '@'. So '+' pins BOTH 206 and 210.
+        assert_eq!(intensity_glyph(5.0, 10.0), RAMP[5]); // '+'
+                                                         // value/max = 1/9 ≈ 0.111 → *9 = 1.0 → +0.5 = 1.5 → bin 1 → '.'.
+        assert_eq!(intensity_glyph(1.0, 9.0), RAMP[1]); // '.'
+                                                        // value/max = 4/9 → *9 = 4 → +0.5 = 4.5 → bin 4 → '='.
+        assert_eq!(intensity_glyph(4.0, 9.0), RAMP[4]); // '='
+                                                        // The empty-glyph guard cases (documented total behavior, not a 201 kill).
+        assert_eq!(intensity_glyph(0.0, 10.0), RAMP[0]); // value <= 0
+        assert_eq!(intensity_glyph(5.0, 0.0), RAMP[0]); // max <= 0 (the separate disjunct)
+        assert_eq!(intensity_glyph(f64::INFINITY, 10.0), RAMP[0]); // !value.is_finite()
+        assert_eq!(intensity_glyph(5.0, f64::INFINITY), RAMP[0]); // !max.is_finite()
+    }
+
+    /// `f64_to_bin` saturation + the guard disjunct (:225). At/above the top the bin is `last`; below
+    /// it truncates; non-finite / non-positive short-circuit to 0. (The :229 `>=`→`<` flip is an
+    /// EQUIVALENT mutant — justified in MUTATION-P4.md: when reached, `x as usize` already floors to
+    /// `top == last` so `(x as usize).min(last) == last`, identical to the `>=` return.)
+    #[test]
+    fn f64_to_bin_saturates_and_truncates() {
+        assert_eq!(f64_to_bin(9.0, 9), 9);
+        assert_eq!(f64_to_bin(9.5, 9), 9);
+        // Just below: x = 8.4 → bin 8.
+        assert_eq!(f64_to_bin(8.4, 9), 8);
+        // The empty/guard cases (225): a non-finite OR non-positive x → bin 0. Each disjunct alone.
+        assert_eq!(f64_to_bin(0.0, 9), 0); // x <= 0 alone
+        assert_eq!(f64_to_bin(-1.0, 9), 0); // x <= 0 (negative)
+        assert_eq!(f64_to_bin(f64::NAN, 9), 0); // !x.is_finite() alone
+        assert_eq!(f64_to_bin(f64::INFINITY, 9), 0); // !x.is_finite() (inf) — finite & positive but inf
+                                                     // The ramp TOP via the public glyph: value==max → frac 1.0 → 1.0*9+0.5 = 9.5 → '@'.
+        assert_eq!(intensity_glyph(10.0, 10.0), '@');
+    }
 }

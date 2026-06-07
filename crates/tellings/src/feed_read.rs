@@ -769,7 +769,19 @@ mod tests {
         // header), pinned at line 1 (the standalone contract). NF-7: a returned VALUE, never a panic.
         let not_header = r#"{"record":"event","type":"RunEnd"}"#;
         match parse_header(not_header).unwrap_err() {
-            FeedReadError::MalformedLine { line_no, .. } => assert_eq!(line_no, 1),
+            FeedReadError::MalformedLine { line_no, msg } => {
+                assert_eq!(line_no, 1);
+                // The classification is via the DISCRIMINATOR guard (`tag != "header"`), which produces
+                // this DISTINCTIVE message. A `tag != "header"` → `false` mutant would instead fall
+                // through to the full-header deserialize and yield a generic serde error message — so
+                // pinning the discriminator-guard message kills that mutant (the two paths are otherwise
+                // both MalformedLine at line 1).
+                assert!(
+                    msg.contains("record-shaped but its discriminator is")
+                        && msg.contains("\"event\""),
+                    "the discriminator-guard message must name the wrong tag, got: {msg}"
+                );
+            }
             other => panic!("expected MalformedLine, got {other:?}"),
         }
         // A genuinely-absent header (no `record` field at all) stays NoHeader, even via `parse_header`.
