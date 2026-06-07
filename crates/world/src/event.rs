@@ -244,6 +244,15 @@ pub struct CellBiosphereRender {
     /// The **focal lineage** slot index for this cell — the slot with the largest committed
     /// population (the group-level "focal lineage" a telling summarizes; `0` when the cell is empty).
     pub focal_lineage: u32,
+    /// The cell's aggregate **producer biomass** — the sum of slot `biomass` over PRODUCER slots
+    /// (`LineageSlot::trophic == 0`, the primary-producer trophic level). A read-only `f64` aggregate
+    /// over the committed population balances (REQUIREMENTS L2665-2666 "producer biomass AND
+    /// heterotroph biomass and trophic split"); never a `Stock`.
+    pub producer_biomass: f64,
+    /// The cell's aggregate **heterotroph biomass** — the sum of slot `biomass` over
+    /// HETEROTROPH / higher-consumer slots (`LineageSlot::trophic >= 1`). A read-only `f64` aggregate
+    /// over the committed population balances (REQUIREMENTS L2665-2666 trophic split); never a `Stock`.
+    pub heterotroph_biomass: f64,
 }
 
 impl Default for CellBiosphereRender {
@@ -255,6 +264,8 @@ impl Default for CellBiosphereRender {
         Self {
             slots: [LineageRender::EMPTY; crate::K],
             focal_lineage: 0,
+            producer_biomass: 0.0,
+            heterotroph_biomass: 0.0,
         }
     }
 }
@@ -272,7 +283,9 @@ pub struct LineageRender {
     /// `WorldState::lineage_population()[cell][slot]` balance (read-only `f64`, never a `Stock`).
     pub population: f64,
     /// The slot's **biomass** proxy — the same committed population balance surfaced as the biomass
-    /// axis (REQUIREMENTS L2671 "its biomass and population"); a read-only `f64` copy.
+    /// axis (REQUIREMENTS L2671 "its biomass and population"); a read-only `f64` copy. NOTE: biomass
+    /// ≡ the committed population balance — the kernel has NO separate biomass stock, so this mirrors
+    /// `population` exactly (honest projection, never an invented kernel fact — §C / REQUIREMENTS L2651).
     pub biomass: f64,
     /// The aggregate **trait distribution** over the versioned trait-axis basis — a COPY of the
     /// committed `LineageSlot::traits` bins (`N_BINS`-wide; the array bound IS the basis, NF-3).
@@ -312,6 +325,22 @@ pub struct CivRender {
     /// The civ's committed dogmatism leaky-accumulator level at its home cell — a `u8` COPY of
     /// `WorldState::dogmatism_accumulator[home_cell * n_civ + civ]`.
     pub dogmatism_accumulator: u8,
+    /// The civ's **realized capability set** — the bitwise-OR (UNION) of the committed
+    /// `WorldState::tech_capability[cell * n_civ + civ].bits` over the cells the civ CLAIMS
+    /// (claimed = `WorldState::influence[cell * n_civ + civ] > 0`). This IS the set of capabilities
+    /// the people holds, so a telling can name them (REQUIREMENTS L2684/L2713 "technology and
+    /// capability unlocks" / "accumulated science AND capability state"). A fixed-width
+    /// `[u64; TECH_CAPABILITY_BASIS.div_ceil(64)]` bitset — the array bound IS the versioned basis
+    /// (NF-3); a read-only COPY/OR over the committed `TechCapabilitySet`, never a `Stock`.
+    pub capability: [u64; crate::TECH_CAPABILITY_BASIS.div_ceil(64)],
+    /// The civ's **claimed-cell count** — the number of cells where the committed
+    /// `WorldState::influence[cell * n_civ + civ] > 0` (the per-civ territory extent, REQUIREMENTS
+    /// L2674/L2715). A bounded `u32` aggregate (≤ `n_cells`) over the committed influence field.
+    pub claimed_cell_count: u32,
+    /// The civ's **tool count** — the popcount of the realized [`Self::capability`] union (the number
+    /// of distinct capabilities / tools the civ holds, REQUIREMENTS L2674). A bounded `u32`
+    /// (≤ `TECH_CAPABILITY_BASIS`) `count_ones()` aggregate over the capability-union bits.
+    pub tool_count: u32,
 }
 
 impl Default for CivRender {
@@ -322,6 +351,9 @@ impl Default for CivRender {
             collapse: crate::CollapseScalar::EMPTY,
             belief: crate::BeliefDescriptor::EMPTY,
             dogmatism_accumulator: 0,
+            capability: [0; crate::TECH_CAPABILITY_BASIS.div_ceil(64)],
+            claimed_cell_count: 0,
+            tool_count: 0,
         }
     }
 }
@@ -329,8 +361,10 @@ impl Default for CivRender {
 /// A **bounded knowledge-graph render summary** for one `(cell, civ)` (M6/P4). An AGGREGATE projection
 /// of the committed `WorldState::knowledge[cell * n_civ + civ]` arena + the per-`(cell, civ)`
 /// `WorldState::inheritance` descriptor — confirmed / overturned / proposed node counts (the
-/// science-and-knowledge lifecycle), a transmitted/mythologized count, and a coarse entrenchment
-/// summary. Group-level aggregate, bounded by the arena cap `H` — NO per-node detail, NO `Stock`.
+/// science-and-knowledge lifecycle), the DISTINCT mythologized / corrupted / unease myth-distortion
+/// ranks (one per committed [`crate::MythTag`] kind — NOT summed, REQUIREMENTS L2685 keeps them
+/// distinct), and a coarse entrenchment summary. Group-level aggregate, bounded by the arena cap `H`
+/// — NO per-node detail, NO `Stock`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct KnowledgeSummaryRender {
     /// Count of **confirmed** live hypothesis nodes — a bounded aggregate over
@@ -342,10 +376,23 @@ pub struct KnowledgeSummaryRender {
     /// Count of **proposed** (un-confirmed) live hypothesis nodes (`confirmation: Proposed`). Bounded
     /// aggregate.
     pub proposed: u32,
-    /// Count of **transmitted / mythologized** relations entering the successor — a bounded aggregate
-    /// derived from the committed `WorldState::inheritance[idx]` myth tags (`mythologize` /
-    /// `corrupt` / `unease` ranks). REQUIREMENTS L2685 "transmitted, mythologized".
+    /// The **mythologized** myth-distortion rank entering the successor — the committed
+    /// `WorldState::inheritance[idx].mythologize` tag rank (`0..=3`). REQUIREMENTS L2685 lists
+    /// "mythologized" as a DISTINCT lifecycle state; kept SEPARATE from `corrupted` / `unease` (a
+    /// breadth × severity decoupled threshold — AC-P3-05).
     pub mythologized: u32,
+    /// The **corrupted** rank entering the successor — the committed
+    /// `WorldState::inheritance[idx].corrupt` tag rank (`0..=3`). A DISTINCT myth-distortion signal
+    /// (infrastructure-dependence decoupled threshold — AC-P3-05), decoupled from `mythologized`.
+    pub corrupted: u32,
+    /// The cross-age **unease** band re-entering the successor worldview — the committed
+    /// `WorldState::inheritance[idx].unease` tag rank (`0..=3`). A DISTINCT signal (AC-P3-05), kept
+    /// separate (faithful transmission vs myth-distortion are opposite signals — REQUIREMENTS L2685).
+    pub unease: u32,
+    // NOTE on REQUIREMENTS L2685 "transmitted": there is NO distinct committed "transmitted" relation
+    // state in the `WorldState::knowledge` arena (its `Node` lifecycle exposes only
+    // Proposed/Confirmed/Overturned `ConfirmationState`s — see [`crate::ConfirmationState`]) and no
+    // dedicated transmitted MythTag, so it is NOT projected here (the feed authors no kernel fact — §C).
     /// A coarse **entrenchment** rank in `0..=3` — the aggregate over the confirmed nodes'
     /// `institutional_breadth` collapse tag (REQUIREMENTS L2686 "each relation's entrenchment carried
     /// as part of the exposed knowledge-graph state"). `0` when the arena is empty.
@@ -488,6 +535,12 @@ fn project_cell_biosphere(world: &crate::WorldState, cell: usize) -> CellBiosphe
     let mut slots = [LineageRender::EMPTY; crate::K];
     let mut focal_lineage = 0u32;
     let mut focal_pop = f64::NEG_INFINITY;
+    // Trophic split (MINOR, REQUIREMENTS L2665-2666): the per-cell producer biomass aggregate is the
+    // sum of slot `biomass` over PRODUCER slots (`LineageSlot::trophic == 0`), heterotroph biomass the
+    // sum over HETEROTROPH / higher-consumer slots (`trophic >= 1`). A read-only `f64` sum over the
+    // same committed population balances the slots carry — never a `Stock`.
+    let mut producer_biomass = 0.0f64;
+    let mut heterotroph_biomass = 0.0f64;
     for (s, slot) in slots.iter_mut().enumerate() {
         let trophic = slots_arena
             .and_then(|a| a.get(s))
@@ -504,6 +557,11 @@ fn project_cell_biosphere(world: &crate::WorldState, cell: usize) -> CellBiosphe
             biomass: population,
             traits,
         };
+        if trophic == 0 {
+            producer_biomass += population;
+        } else {
+            heterotroph_biomass += population;
+        }
         if population > focal_pop {
             focal_pop = population;
             focal_lineage = u32::try_from(s).unwrap_or(0);
@@ -512,6 +570,8 @@ fn project_cell_biosphere(world: &crate::WorldState, cell: usize) -> CellBiosphe
     CellBiosphereRender {
         slots,
         focal_lineage,
+        producer_biomass,
+        heterotroph_biomass,
     }
 }
 
@@ -542,11 +602,36 @@ fn project_civ(world: &crate::WorldState, civ: usize, n_cells: usize, n_civ: usi
             world.dogmatism_accumulator.get(idx).copied().unwrap_or(0),
         )
     };
+    // Realized capability state (BLOCKER-1) + claimed-cell count (BLOCKER-2): aggregate the
+    // committed per-(cell, civ) `tech_capability` / `influence` over the cells this civ CLAIMS
+    // (claimed = `influence[cell * n_civ + civ] > 0`). The capability set is the bitwise-OR UNION of
+    // the realized `TechCapabilitySet::bits` across those claimed cells — a fixed-width read-only
+    // copy/OR over committed state (NF-3); claimed_cell_count is the count of those claimed cells.
+    let mut capability = [0u64; crate::TECH_CAPABILITY_BASIS.div_ceil(64)];
+    let mut claimed_cells = 0u32;
+    for cell in 0..n_cells {
+        let cc_idx = cell * n_civ + civ;
+        let claimed = world.influence.get(cc_idx).copied().unwrap_or(0) > 0;
+        if claimed {
+            claimed_cells += 1;
+            if let Some(set) = world.tech_capability.get(cc_idx) {
+                for (word, src) in capability.iter_mut().zip(set.bits.iter()) {
+                    *word |= *src;
+                }
+            }
+        }
+    }
+    // Tool count (MAJOR-1): the popcount of the realized capability union — the number of distinct
+    // capabilities / tools the civ holds.
+    let tool_count: u32 = capability.iter().map(|w| w.count_ones()).sum();
     CivRender {
         state,
         collapse,
         belief,
         dogmatism_accumulator,
+        capability,
+        claimed_cell_count: claimed_cells,
+        tool_count,
     }
 }
 
@@ -583,17 +668,24 @@ fn project_knowledge(world: &crate::WorldState, idx: usize) -> KnowledgeSummaryR
             }
         }
     }
-    // Transmitted / mythologized count from the committed inheritance descriptor's myth tags.
-    let mythologized = world.inheritance.get(idx).map_or(0, |inh| {
-        u32::from(myth_rank(inh.mythologize))
-            + u32::from(myth_rank(inh.corrupt))
-            + u32::from(myth_rank(inh.unease))
+    // DISTINCT myth-lifecycle ranks from the committed inheritance descriptor (MAJOR-3): mythologize
+    // / corrupt / unease are THREE SEPARATE committed `MythTag`s (faithful transmission vs
+    // myth-distortion are opposite signals — REQUIREMENTS L2685), so they are projected as separate
+    // ranks, NOT summed into one count.
+    let (mythologized, corrupted, unease) = world.inheritance.get(idx).map_or((0, 0, 0), |inh| {
+        (
+            u32::from(myth_rank(inh.mythologize)),
+            u32::from(myth_rank(inh.corrupt)),
+            u32::from(myth_rank(inh.unease)),
+        )
     });
     KnowledgeSummaryRender {
         confirmed,
         overturned,
         proposed,
         mythologized,
+        corrupted,
+        unease,
         entrenchment: entrench_rank,
     }
 }
@@ -687,8 +779,9 @@ pub enum Event {
 mod tests {
     use super::*;
     use crate::{
-        CivPhase, ClimateMode, DynamoState, FigureSlot, TectonicMode, WorldState, CIV_CEILING,
-        FIGURE_CAP, K, N_BINS,
+        CivPhase, ClimateMode, DynamoState, FigureSlot, InheritanceDescriptor, MythTag,
+        TechCapabilitySet, TectonicMode, WorldState, CIV_CEILING, FIGURE_CAP, K, N_BINS,
+        TECH_CAPABILITY_BASIS,
     };
 
     #[test]
@@ -779,6 +872,98 @@ mod tests {
     }
 
     #[test]
+    fn from_committed_projects_realized_capability_claimed_cells_and_tool_count() {
+        // BLOCKER-1 / BLOCKER-2 / MAJOR-1: the per-civ capability set is the bitwise-OR UNION of the
+        // committed `tech_capability` over the cells the civ CLAIMS (claimed = `influence > 0`);
+        // claimed_cell_count counts those cells; tool_count is the popcount of the union.
+        let n_cells = 4usize;
+        let n_civ = 2usize;
+        let mut w = WorldState::with_dims(n_cells, n_civ);
+        let civ = 0usize;
+        let cc = |cell: usize| cell * n_civ + civ;
+        // Civ 0 claims cells 1 and 3 (influence > 0); cells 0 and 2 are unclaimed (influence 0).
+        w.influence[cc(1)] = 3; // claimed
+        w.influence[cc(3)] = 1; // claimed
+                                // Seed distinct capability bits on the claimed cells; the UNION must OR them together.
+        w.tech_capability[cc(1)] = TechCapabilitySet { bits: [0b0001] };
+        w.tech_capability[cc(3)] = TechCapabilitySet { bits: [0b0100] };
+        // An UNCLAIMED cell's capability bit must NOT enter the union (influence == 0 there).
+        w.tech_capability[cc(0)] = TechCapabilitySet { bits: [0b1000] };
+
+        let rs = RenderState::from_committed(&w);
+        // Union over the two claimed cells = 0b0001 | 0b0100 = 0b0101; the unclaimed 0b1000 is excluded.
+        assert_eq!(rs.civs[civ].capability[0], 0b0101);
+        // Claimed-cell count = the two cells with influence > 0.
+        assert_eq!(rs.civs[civ].claimed_cell_count, 2);
+        // Tool count = popcount of the union (two bits set).
+        assert_eq!(rs.civs[civ].tool_count, 2);
+        // Civ 1 claims nothing → empty capability, zero counts (the dormant projection).
+        assert_eq!(rs.civs[1].capability[0], 0);
+        assert_eq!(rs.civs[1].claimed_cell_count, 0);
+        assert_eq!(rs.civs[1].tool_count, 0);
+    }
+
+    #[test]
+    fn from_committed_keeps_knowledge_myth_tags_distinct() {
+        // MAJOR-3: mythologize / corrupt / unease are THREE SEPARATE committed MythTags — the
+        // projection must surface them as DISTINCT ranks, NOT sum them into one count.
+        let n_cells = 2usize;
+        let n_civ = 1usize;
+        let mut w = WorldState::with_dims(n_cells, n_civ);
+        let idx = 0usize; // (cell 0, civ 0)
+        w.inheritance[idx] = InheritanceDescriptor {
+            mythologize: MythTag::High, // rank 3
+            corrupt: MythTag::Low,      // rank 1
+            unease: MythTag::Medium,    // rank 2
+            ..InheritanceDescriptor::EMPTY
+        };
+
+        let rs = RenderState::from_committed(&w);
+        // Each tag projects to its OWN rank — the old summing bug would have produced 6 in one field.
+        assert_eq!(rs.knowledge[idx].mythologized, 3);
+        assert_eq!(rs.knowledge[idx].corrupted, 1);
+        assert_eq!(rs.knowledge[idx].unease, 2);
+        // A descriptor with no tags projects all-zero (genesis EMPTY).
+        assert_eq!(rs.knowledge[1].mythologized, 0);
+        assert_eq!(rs.knowledge[1].corrupted, 0);
+        assert_eq!(rs.knowledge[1].unease, 0);
+    }
+
+    #[test]
+    fn from_committed_splits_biosphere_trophic_biomass() {
+        // MINOR: producer_biomass = Σ biomass over PRODUCER slots (trophic == 0); heterotroph_biomass
+        // = Σ over HETEROTROPH / higher-consumer slots (trophic >= 1). biomass ≡ population balance.
+        let mut w = WorldState::with_dims(1, 0);
+        let cell = 0usize;
+        // Slot 0: producer (trophic 0), population 10. Slot 1: herbivore (trophic 1), population 4.
+        // Slot 2: higher consumer (trophic 2), population 3.
+        if let Some(slot) = w.biosphere[cell].get_mut(0) {
+            slot.trophic = 0;
+        }
+        if let Some(slot) = w.biosphere[cell].get_mut(1) {
+            slot.trophic = 1;
+        }
+        if let Some(slot) = w.biosphere[cell].get_mut(2) {
+            slot.trophic = 2;
+        }
+        assert!(w.seed_lineage_population(cell, 0, 10.0));
+        assert!(w.seed_lineage_population(cell, 1, 4.0));
+        assert!(w.seed_lineage_population(cell, 2, 3.0));
+
+        let rs = RenderState::from_committed(&w);
+        // Producer biomass = slot-0 population only.
+        assert_eq!(rs.biosphere[cell].producer_biomass, 10.0);
+        // Heterotroph biomass = slot-1 + slot-2 populations (trophic >= 1).
+        assert_eq!(rs.biosphere[cell].heterotroph_biomass, 7.0);
+        // biomass ≡ the committed population balance (the kernel has no separate biomass stock).
+        assert_eq!(rs.biosphere[cell].slots[0].biomass, 10.0);
+        assert_eq!(
+            rs.biosphere[cell].slots[0].biomass,
+            rs.biosphere[cell].slots[0].population
+        );
+    }
+
+    #[test]
     fn nf3_every_payload_array_is_bounded() {
         // NF-3: every payload array is fixed-K / fixed-cap / len==n_cells (or n_civ) at the type
         // level — bounded growth, no unbounded counter.
@@ -802,6 +987,16 @@ mod tests {
         // Per-civ vector bounded by CIV_CEILING (realized at n_civ here).
         assert_eq!(rs.civs.len(), n_civ);
         assert!(rs.civs.len() <= CIV_CEILING);
+        // Per-civ capability is the fixed-width [u64; basis.div_ceil(64)] bitset (the array bound IS
+        // the versioned basis, NF-3); the counts are bounded u32 (claimed ≤ n_cells, tools ≤ basis).
+        assert_eq!(
+            rs.civs[0].capability.len(),
+            TECH_CAPABILITY_BASIS.div_ceil(64)
+        );
+        for civ in &rs.civs {
+            assert!(civ.claimed_cell_count as usize <= n_cells);
+            assert!(civ.tool_count as usize <= TECH_CAPABILITY_BASIS);
+        }
         // The figures cast is the FixedCap of FIGURE_CAP (the ONE per-entity surface, NF-3).
         assert_eq!(rs.figures.capacity(), FIGURE_CAP);
     }
@@ -820,8 +1015,23 @@ mod tests {
     #[test]
     fn projection_is_deterministic() {
         // NF-1: the projection is a pure function of committed state — two projections of the same
-        // committed world are byte-identical (the determinism `==` the emit policy relies on).
-        let w = WorldState::with_dims(4, 2);
+        // committed world are byte-identical (the determinism `==` the emit policy relies on). Seed
+        // the new aggregation sources (influence / tech_capability / inheritance / trophic) so the
+        // `==` exercises the new capability-union / claimed-count / myth-split / trophic-split paths.
+        let mut w = WorldState::with_dims(4, 2);
+        w.influence[1] = 2; // (cell 0, civ 1) = 0 * 2 + 1
+        w.tech_capability[1] = TechCapabilitySet { bits: [0b1010] };
+        w.inheritance[0] = InheritanceDescriptor {
+            mythologize: MythTag::Medium,
+            corrupt: MythTag::High,
+            unease: MythTag::Low,
+            ..InheritanceDescriptor::EMPTY
+        };
+        if let Some(slot) = w.biosphere[0].get_mut(1) {
+            slot.trophic = 1;
+        }
+        assert!(w.seed_lineage_population(0, 0, 5.0));
+        assert!(w.seed_lineage_population(0, 1, 2.0));
         assert_eq!(
             RenderState::from_committed(&w),
             RenderState::from_committed(&w)
