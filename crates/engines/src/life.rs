@@ -239,19 +239,6 @@ fn band_peak(a: DriverBand, b: DriverBand) -> DriverBand {
     }
 }
 
-/// Step DOWN a [`DriverBand`] by one notch (`High → Moderate → Low → None`) — the F-M5-1 surplus
-/// self-damping: a pronatal disposition that erodes per-capita surplus damps its OWN pronatalism by one
-/// band (REQUIREMENTS "Belief and culture": a pronatal boom that erodes per-capita surplus damps its own
-/// pronatalism — an explicit stabilizer against a famine runaway, not an unbounded push). `None` stays
-/// `None`. Deterministic, total.
-fn band_down(band: DriverBand) -> DriverBand {
-    match band {
-        DriverBand::High => DriverBand::Moderate,
-        DriverBand::Moderate => DriverBand::Low,
-        DriverBand::Low | DriverBand::None => DriverBand::None,
-    }
-}
-
 /// The aggregated per-CELL survival-lift bands (F-M5-6), folded from the per-(cell, civ)
 /// `prev.survival_lift` driver by taking the PEAK band on each axis across the civs sharing the cell. An
 /// `n_civ=0` / no-civ-in-cell world yields all-`None` (the genesis-EMPTY identity ⇒ byte-identical Life).
@@ -303,30 +290,25 @@ fn cell_belief_disposition(prev: &WorldState, cell: usize) -> DriverBand {
 /// (`[1.0, BIRTH_DISPOSITION_MAX]`); `DriverBand::None` is the NEUTRAL `1×` point (NOT zero births —
 /// ascetic maps to `None`, L59). NON-LAMARCKIAN: the result is re-clamped to the heritable reproduction
 /// `reservoir` (`SEED_SLOT`) — births stay a CONSERVED recruitment (a draw from the reservoir, never
-/// creation); the reservoir itself is NEVER written. SELF-DAMPING (the REQUIREMENTS famine-runaway
-/// stabilizer): when per-capita surplus is ERODED — the `standing` cohort has reached/over-run the
-/// F-M5-6-LIFTED carrying capacity (no head-room) — the disposition is damped ONE band before the
-/// multiplier, so a pronatal boom that erodes surplus damps its own pronatalism. The surplus edge is a
-/// DIVISION-FREE comparison (`standing >= lifted_capacity`) — NF-1, no transcendental. `None` band +
-/// no lift ⇒ multiplier `1.0` ⇒ `endogenous_births.min(reservoir)` = the pre-amend value (byte-identical).
+/// creation); the reservoir itself is NEVER written.
+///
+/// SELF-DAMPING lives in the BELIEF layer, NOT here (D-049 / L59): the famine-runaway stabilizer (a
+/// pronatal boom that erodes per-capita surplus damps its own pronatalism) is correctly located in the
+/// Belief worldview-drift engine, which writes the ALREADY-self-damped disposition band Life READS.
+/// Life therefore FAITHFULLY CONSUMES the band verbatim — there is NO Life-side re-damp (the prior
+/// `band_down` edge-damp at `standing >= lifted_capacity` was structurally INERT in its own trigger
+/// regime — births ≈ 0 at saturation, so damping a ~0 base changed nothing — and redundant with Belief's
+/// real self-damp; removed per D-049). The Belief-layer self-damp is covered by belief.rs's test.
+///
+/// `None` band ⇒ multiplier `1.0` ⇒ `endogenous_births.min(reservoir)` = the pre-amend value
+/// (byte-identical). The multiplier is bounded to `[1.0, BIRTH_DISPOSITION_MAX]` (NF-3).
 fn disposition_modulated_births(
     endogenous_births: f64,
     disposition: DriverBand,
-    standing: f64,
-    capacity: f64,
-    capacity_lift: DriverBand,
     reservoir: f64,
 ) -> f64 {
-    // The F-M5-6-LIFTED carrying ceiling the cohort relaxes toward (matches `integrate_cohort`).
-    let lift_frac = survival_fraction(capacity_lift).clamp(0.0, CAPACITY_LIFT_MAX);
-    let lifted_capacity = (capacity * (1.0 + lift_frac)).max(0.0);
-    // Per-capita surplus is eroded when the standing cohort has no head-room under its ceiling.
-    let effective_band = if standing >= lifted_capacity {
-        band_down(disposition)
-    } else {
-        disposition
-    };
-    let multiplier = birth_disposition_multiplier(effective_band).clamp(1.0, BIRTH_DISPOSITION_MAX);
+    // Faithfully consume the (Belief-)self-damped band as-is — no Life-side re-damp (D-049 / L59).
+    let multiplier = birth_disposition_multiplier(disposition).clamp(1.0, BIRTH_DISPOSITION_MAX);
     // Re-clamp the nudged inflow to the heritable reservoir (conserved recruitment, never creation).
     (endogenous_births * multiplier).min(reservoir).max(0.0)
 }
@@ -581,14 +563,7 @@ impl Engine for LifeEngine {
             // Lamarckian nudge on the SEED→LIVE inflow; `None` ⇒ neutral 1× — see
             // `disposition_modulated_births`). The conserved birth MOVE below stays Life's.
             let disposition = cell_belief_disposition(prev, cell);
-            let realized_births = disposition_modulated_births(
-                step.births,
-                disposition,
-                standing,
-                capacity,
-                survival_lift.capacity_lift,
-                reservoir,
-            );
+            let realized_births = disposition_modulated_births(step.births, disposition, reservoir);
 
             // --- Realize the conserved Population moves (the SOLE death sink; ONLY Population — D-020).
             //     All paired ⇒ Population closes per transition (AC-P1-01). Over-range / over-debit is a
@@ -2263,11 +2238,6 @@ mod tests {
         assert_eq!(survival_fraction(DriverBand::None), 0.0);
         assert!(survival_fraction(DriverBand::Low) < survival_fraction(DriverBand::High));
         assert!(survival_fraction(DriverBand::High) <= CAPACITY_LIFT_MAX);
-        // band_down steps one notch; None is a fixed point.
-        assert_eq!(band_down(DriverBand::High), DriverBand::Moderate);
-        assert_eq!(band_down(DriverBand::Moderate), DriverBand::Low);
-        assert_eq!(band_down(DriverBand::Low), DriverBand::None);
-        assert_eq!(band_down(DriverBand::None), DriverBand::None);
         // band_peak picks the higher rank.
         assert_eq!(
             band_peak(DriverBand::Low, DriverBand::High),
@@ -2378,73 +2348,68 @@ mod tests {
     }
 
     #[test]
-    fn fm5_1_self_damps_on_eroded_per_capita_surplus() {
-        // F-M5-1 (the famine-runaway stabilizer): when per-capita surplus is ERODED — the standing cohort
-        // already crowds/over-runs its carrying capacity — a pronatal disposition is DAMPED one band
-        // before the multiplier, so a pronatal boom that erodes surplus damps its own pronatalism. We
-        // build a world whose standing cohort already EXCEEDS the capacity (no head-room) and confirm the
-        // High band's realized births are damped DOWN to the Moderate band's (one notch), while on a
-        // head-room world High > Moderate (the un-damped case).
+    fn fm5_1_life_consumes_band_verbatim_no_life_side_redamp() {
+        // D-049 / L59: the famine-runaway self-damp lives in the BELIEF layer (Belief writes the
+        // ALREADY-self-damped disposition band Life reads — covered by belief.rs's test). Life therefore
+        // FAITHFULLY CONSUMES the band: `disposition_modulated_births` applies the band's VERBATIM
+        // multiplier (re-clamped only to the reservoir), with NO extra Life-side notch-down — regardless
+        // of how crowded the standing cohort is relative to its (possibly lifted) carrying capacity. This
+        // test is NON-VACUOUS: it would FAIL if the removed `band_down` edge-damp at
+        // `standing >= lifted_capacity` were reintroduced (the High band would then realize the Moderate
+        // multiplier on a crowded cell instead of the verbatim High one).
+        //
+        // We assert at the function boundary (the unit under test) so the assertion binds on the exact
+        // multiplier, not on the noisy whole-firing trajectory. The reservoir is set generous so the
+        // `.min(reservoir)` re-clamp never bites (it would mask the multiplier otherwise).
+        let endogenous = 2.0_f64;
+        let reservoir = 1.0e9_f64; // far above any nudged inflow ⇒ the re-clamp is inert here
+
+        // The band's verbatim multiplier — NO Life-side re-damp regardless of standing/capacity.
+        for band in [
+            DriverBand::None,
+            DriverBand::Low,
+            DriverBand::Moderate,
+            DriverBand::High,
+        ] {
+            let expect = (endogenous * birth_disposition_multiplier(band)).min(reservoir);
+            let got = disposition_modulated_births(endogenous, band, reservoir);
+            assert_eq!(
+                got.to_bits(),
+                expect.to_bits(),
+                "Life consumes the band VERBATIM (no re-damp): band={band:?}, got={got}, expect={expect}"
+            );
+        }
+
+        // The crux: the High band yields STRICTLY MORE than Moderate, even though a (now-removed)
+        // standing>=capacity edge-damp would have collapsed High → Moderate on a crowded cell. Because
+        // the consumption no longer depends on standing/capacity at all, there is no notch-down to apply.
+        let high = disposition_modulated_births(endogenous, DriverBand::High, reservoir);
+        let moderate = disposition_modulated_births(endogenous, DriverBand::Moderate, reservoir);
+        assert!(
+            high > moderate,
+            "High consumed verbatim out-recruits Moderate (no Life-side damp): high={high}, mod={moderate}"
+        );
+
+        // End-to-end sanity through `advance`: a High-band cell whose standing already exceeds capacity
+        // still recruits at least as much as a Moderate-band cell at the SAME crowding — confirming the
+        // engine path applies no crowding-conditional damp (it would be ≈ equal if High were damped to
+        // Moderate). The self-damp that DOES exist is the Belief layer's (belief.rs's test covers it).
         let set = life_only();
-        // Helper: realized LIVE growth for a band, on a world with a given starting standing cohort.
-        let run = |band: DriverBand, standing: f64| -> f64 {
+        let run = |band: DriverBand| -> f64 {
             let mut ws = quiescent_biosphere_with_civs(1, 1);
-            ws.seed_lineage_population(0, LIVE_SLOT, standing);
+            ws.seed_lineage_population(0, LIVE_SLOT, 500.0); // 500 ≫ gpp·30 capacity ⇒ crowded
             ws.belief_disposition[0] = band;
             let (next, _e) =
                 step_with(&ws, &schedule(1), &set, run_ctx(0x5A1F, 1)).expect("closes");
-            let live = next.lineage_population()[0]
+            next.lineage_population()[0]
                 .get(LIVE_SLOT)
-                .map_or(0.0, Stock::value);
-            (live - standing).max(0.0) // realized net growth (recruits dominate at low mortality)
-        };
-        // Capacity ≈ gpp·30. The starter standing 0.2 has ample head-room ⇒ NO damping ⇒ High > Moderate.
-        let headroom_high = run(DriverBand::High, 0.2);
-        let headroom_mod = run(DriverBand::Moderate, 0.2);
-        assert!(
-            headroom_high > headroom_mod,
-            "with head-room a High band out-recruits Moderate (un-damped): high={headroom_high}, mod={headroom_mod}"
-        );
-        // An OVER-CAPACITY standing cohort (surplus eroded) ⇒ High is damped to Moderate. The cohort is
-        // crowded, so births relax toward the (reached) ceiling; the damp makes High behave as Moderate.
-        // We assert the damped High recruits NO MORE than the damped Moderate would AT that crowding (the
-        // High band is stepped down one notch — High→Moderate, Moderate→Low).
-        let mut crowded = quiescent_biosphere_with_civs(1, 1);
-        // Standing far above capacity (gpp·30 ≈ a few units): 500 ≫ capacity ⇒ surplus_eroded = true.
-        crowded.seed_lineage_population(0, LIVE_SLOT, 500.0);
-        let cap = {
-            let temp = crowded.surface_temp[0];
-            let dose = crowded.radiation_dose[0];
-            let phos = crowded
-                .nutrient()
-                .first()
                 .map_or(0.0, Stock::value)
-                .max(0.0);
-            (productivity(temp, dose, phos) * CAPACITY_SCALE).max(0.0)
         };
+        let high_crowded = run(DriverBand::High);
+        let mod_crowded = run(DriverBand::Moderate);
         assert!(
-            500.0 >= cap,
-            "the crowded cohort (500) exceeds its capacity ({cap}) — surplus is eroded"
-        );
-        // Confirm the damping logic directly: surplus_eroded ⇒ effective band is one notch down.
-        assert_eq!(band_down(DriverBand::High), DriverBand::Moderate);
-        // Operational: at the crowded standing, the High-band realized births equal the Moderate-band's
-        // un-damped births (both reduce to the Moderate multiplier on an eroded-surplus cell).
-        let high_crowded = run(DriverBand::High, 500.0);
-        // The Moderate band on a crowded cell ALSO damps (Moderate→Low), so compare High(→Mod) to a cell
-        // we KNOW maps to Moderate: an un-eroded Moderate is the wrong control. Instead assert the High
-        // crowded births are STRICTLY BELOW the un-damped High head-room births scaled — simplest robust
-        // check: the damp REDUCES realized births vs an identical un-damped High at the same crowding.
-        // We emulate "un-damped High at this crowding" by reading birth_disposition_multiplier directly.
-        let damped = birth_disposition_multiplier(band_down(DriverBand::High));
-        let undamped = birth_disposition_multiplier(DriverBand::High);
-        assert!(
-            damped < undamped,
-            "the self-damp lowers the High multiplier ({damped} < {undamped})"
-        );
-        assert!(
-            high_crowded >= 0.0,
-            "crowded realized births stay finite/non-negative: {high_crowded}"
+            high_crowded >= mod_crowded,
+            "even crowded, High consumes its band verbatim (≥ Moderate, no damp): high={high_crowded}, mod={mod_crowded}"
         );
     }
 
@@ -2800,47 +2765,6 @@ mod tests {
         // `+`→`*`: cell 0 → {0,0} ⇒ would never read index 1 ⇒ None (wrong) — caught by cell-0.
     }
 
-    // --- disposition_modulated_births (line 322): `lifted_capacity = (capacity*(1.0+lift_frac)).max(0.0)`.
-    //     Mutants `*`→`+`, `*`→`/`, `+`→`-`. This value is the surplus-erosion THRESHOLD
-    //     (`standing >= lifted_capacity` ⇒ damp the disposition one band). We pick `standing` STRICTLY
-    //     between the correct lifted_capacity and every mutant's value so the damping branch FLIPS, and
-    //     choose `endogenous_births`/`reservoir` so neither `.min(reservoir)` nor `.max(0.0)` clamps —
-    //     the divergence rides entirely on the disposition multiplier (exact realized births). ---
-    #[test]
-    fn disposition_modulated_births_lifted_capacity_threshold_is_capacity_times_one_plus_frac() {
-        // capacity = 10, capacity_lift = High ⇒ lift_frac = survival_fraction(High) = 0.45.
-        //   correct lifted_capacity = 10 * 1.45            = 14.5
-        //   `*`→`+`                = 10 + 1.45             = 11.45
-        //   `*`→`/`                = 10 / 1.45             ≈  6.90
-        //   `+`→`-`                = 10 * (1.0 - 0.45)     =  5.5
-        // standing = 12 ⇒ correct: 12 >= 14.5 is FALSE (head-room) ⇒ disposition NOT damped (full High);
-        //   every mutant: 12 >= {11.45, 6.90, 5.5} is TRUE ⇒ disposition damped to Moderate.
-        let births = 10.0_f64;
-        let reservoir = 1_000.0_f64; // huge ⇒ `.min(reservoir)` never binds
-        let got = disposition_modulated_births(
-            births,
-            DriverBand::High,
-            12.0, // standing
-            10.0, // capacity
-            DriverBand::High,
-            reservoir,
-        );
-        // Correct multiplier = birth_disposition_multiplier(High) = 1.4 ⇒ 10 * 1.4 = 14.0.
-        let want = births * birth_disposition_multiplier(DriverBand::High);
-        assert_eq!(
-            got.to_bits(),
-            want.to_bits(),
-            "head-room (standing<lifted_capacity) ⇒ undamped High multiplier; got {got}, want {want}"
-        );
-        // The damped value every mutant would produce (Moderate multiplier) is STRICTLY different.
-        let damped = births * birth_disposition_multiplier(DriverBand::Moderate);
-        assert_ne!(
-            got.to_bits(),
-            damped.to_bits(),
-            "undamped must differ from damped"
-        );
-    }
-
     // --- integrate_cohort line 763 (`if capacity > 0.0` ↔ `>= 0.0`). At capacity == 0.0 the branch
     //     flips: correct ⇒ crowding 0 (no transmission, pathogen DECAYS); mutant ⇒ `standing/0.0`→∞
     //     →clamp 4.0 (max transmission, pathogen GROWS). With capacity==0 the lift cannot revive it
@@ -3158,14 +3082,7 @@ mod tests {
         let cs = cohort_state_at(&ws, 0, phosphorus);
         let step = integrate_cohort(&sub_ctx_from(&rc), 0, cs);
         let disposition = cell_belief_disposition(&ws, 0);
-        let realized_births = disposition_modulated_births(
-            step.births,
-            disposition,
-            standing,
-            cs.capacity,
-            cs.survival_lift.capacity_lift,
-            cs.reservoir,
-        );
+        let realized_births = disposition_modulated_births(step.births, disposition, cs.reservoir);
         // Use the ACTUAL operator precedence of each mutant.
         let post_correct = (standing + realized_births - step.deaths).max(0.0);
         let post_plus = (standing + realized_births + step.deaths).max(0.0);
