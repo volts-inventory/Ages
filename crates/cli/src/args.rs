@@ -10,19 +10,24 @@ ages — deterministic world-history kernel (P0)
 USAGE:
     ages run --seed <u64> [--cells <n>] [--out <path>]
     ages reproduce <record>
-    ages render <record>
+    ages render <record> [--telling {history|live|prose}]
     ages help
 
 SUBCOMMANDS:
     run         Expand a seed into a run and write its NDJSON record (stdout if --out is omitted).
     reproduce   Re-run from an existing record's header alone (gated on reproduce_key) and write a
                 byte-identical record.
-    render      Read a record and print its classified outcome (P0 stub; matured in P4).
+    render      Read a record and render one of the three tellings of it (re-render only — never
+                re-runs the kernel; D-067).
 
 run FLAGS:
     --seed <u64>     REQUIRED. The single run seed.
     --cells <n>      Override the default grid cell count (u32, capped at MAX_CELLS).
     --out <path>     Write the record to <path> instead of stdout.
+
+render FLAGS:
+    --telling <t>    Which telling to render: history (written history + maps), live (terminal live
+                     view), or prose (template/grammar prose + highlights). DEFAULT: history (D-067).
 ";
 
 /// The upper bound on `--cells` (P0 safety cap, NF-7).
@@ -66,6 +71,18 @@ pub struct RunArgs {
     pub out: Option<String>,
 }
 
+/// Which telling the `render` verb dispatches into (D-055 / D-067). `--telling <value>` selects one;
+/// no flag defaults to [`Telling::History`] (the canonical default — D-067).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Telling {
+    /// The written-history telling (`history::render_history` + `maps::render_maps`).
+    History,
+    /// The terminal live view (`live::render_live`, fed via the CLI-local `view_to_events` adapter).
+    Live,
+    /// The template/grammar prose telling (`prose::render_prose` + `highlight::render_highlights`).
+    Prose,
+}
+
 /// The dispatched subcommand after parsing.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Command {
@@ -76,10 +93,12 @@ pub enum Command {
         /// Path to the existing NDJSON record to reproduce from.
         record: String,
     },
-    /// `ages render <record>`.
+    /// `ages render <record> [--telling {history|live|prose}]`.
     Render {
-        /// Path to the existing NDJSON record to classify.
+        /// Path to the existing NDJSON record to render.
         record: String,
+        /// Which telling to render (default [`Telling::History`] — D-067).
+        telling: Telling,
     },
     /// `ages help` / no args.
     Help,
@@ -149,7 +168,7 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
         "reproduce" => {
             parse_one_positional("record", iter).map(|record| Command::Reproduce { record })
         }
-        "render" => parse_one_positional("record", iter).map(|record| Command::Render { record }),
+        "render" => parse_render(iter),
         "help" | "--help" | "-h" => Ok(Command::Help),
         other => Err(ArgError::UnknownSubcommand(other.to_string())),
     }
@@ -187,6 +206,41 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
 
     let seed = seed.ok_or(ArgError::MissingFlag("--seed"))?;
     Ok(RunArgs { seed, cells, out })
+}
+
+/// Parse the `render` argument set: one leading positional `<record>` then an OPTIONAL
+/// `--telling {history|live|prose}` flag (default [`Telling::History`] — D-067).
+///
+/// Mirrors [`parse_run`]'s flag loop but with one leading positional first (so a positional + an
+/// optional flag both parse). Total / no-panic (NF-7): a missing record is
+/// [`ArgError::MissingPositional`], an unknown flag [`ArgError::UnknownFlag`], `--telling` with no
+/// value [`ArgError::MissingValue`], and an unrecognized telling value [`ArgError::InvalidValue`].
+fn parse_render<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<Command, ArgError> {
+    let record = iter
+        .next()
+        .ok_or(ArgError::MissingPositional("record"))?
+        .clone();
+    let mut telling = Telling::History;
+    while let Some(flag) = iter.next() {
+        match flag.as_str() {
+            "--telling" => {
+                let raw = take_value("--telling", &mut iter)?;
+                telling = match raw.as_str() {
+                    "history" => Telling::History,
+                    "live" => Telling::Live,
+                    "prose" => Telling::Prose,
+                    _ => {
+                        return Err(ArgError::InvalidValue {
+                            flag: "--telling",
+                            value: raw,
+                        })
+                    }
+                };
+            }
+            other => return Err(ArgError::UnknownFlag(other.to_string())),
+        }
+    }
+    Ok(Command::Render { record, telling })
 }
 
 /// Parse exactly one positional argument (a record path) and reject any extras.
@@ -334,18 +388,76 @@ mod tests {
     }
 
     #[test]
-    fn reproduce_and_render_take_one_positional() {
+    fn reproduce_takes_one_positional() {
         assert_eq!(
             parse(&argv(&["reproduce", "rec.ndjson"])).unwrap(),
             Command::Reproduce {
                 record: "rec.ndjson".to_string()
             }
         );
+    }
+
+    #[test]
+    fn render_no_flag_defaults_to_history() {
+        // D-067: `ages render <record>` with NO --telling defaults to the history telling.
         assert_eq!(
             parse(&argv(&["render", "rec.ndjson"])).unwrap(),
             Command::Render {
-                record: "rec.ndjson".to_string()
+                record: "rec.ndjson".to_string(),
+                telling: Telling::History,
             }
+        );
+    }
+
+    #[test]
+    fn render_each_explicit_telling_parses() {
+        for (value, expected) in [
+            ("history", Telling::History),
+            ("live", Telling::Live),
+            ("prose", Telling::Prose),
+        ] {
+            assert_eq!(
+                parse(&argv(&["render", "rec.ndjson", "--telling", value])).unwrap(),
+                Command::Render {
+                    record: "rec.ndjson".to_string(),
+                    telling: expected,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn render_invalid_telling_is_invalid_value() {
+        match parse(&argv(&["render", "rec.ndjson", "--telling", "bogus"])) {
+            Err(ArgError::InvalidValue { flag, value }) => {
+                assert_eq!(flag, "--telling");
+                assert_eq!(value, "bogus");
+            }
+            other => panic!("expected InvalidValue, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn render_telling_without_value_is_missing_value() {
+        assert_eq!(
+            parse(&argv(&["render", "rec.ndjson", "--telling"])),
+            Err(ArgError::MissingValue("--telling"))
+        );
+    }
+
+    #[test]
+    fn render_missing_path_is_error() {
+        assert_eq!(
+            parse(&argv(&["render"])),
+            Err(ArgError::MissingPositional("record"))
+        );
+    }
+
+    #[test]
+    fn render_unknown_flag_is_error() {
+        assert_eq!(
+            parse(&argv(&["render", "rec.ndjson", "--bogus"])),
+            Err(ArgError::UnknownFlag("--bogus".to_string()))
         );
     }
 
@@ -360,8 +472,18 @@ mod tests {
     #[test]
     fn reproduce_extra_positional_is_error() {
         assert_eq!(
-            parse(&argv(&["render", "a", "b"])),
+            parse(&argv(&["reproduce", "a", "b"])),
             Err(ArgError::UnexpectedPositional("b".to_string()))
+        );
+    }
+
+    #[test]
+    fn render_extra_positional_is_unknown_flag() {
+        // `render` now parses a positional + optional flags (parse_render, not parse_one_positional),
+        // so a SECOND bare token is treated as an unknown flag (it is not `--telling`).
+        assert_eq!(
+            parse(&argv(&["render", "a", "b"])),
+            Err(ArgError::UnknownFlag("b".to_string()))
         );
     }
 

@@ -11,8 +11,10 @@
 //!   edge's FP-owning thread, and persist the NDJSON record (stdout when `--out` is omitted).
 //! - `ages reproduce <record>` — read the header from an existing record, reconstruct the run from
 //!   THAT header alone (gated on `Header::reproduce_key`), re-run, and emit a byte-identical record.
-//! - `ages render <record>` — a THIN P0 stub (matured in P4): run `ages_classifier` over the record
-//!   and print the outcome class.
+//! - `ages render <record> [--telling {history|live|prose}]` — re-render one of the three tellings of
+//!   an existing record (history+maps / live view / prose+highlights), dispatching into
+//!   `ages-tellings` (re-render only, never re-runs the kernel — D-067; default `history`). The P0
+//!   outcome-census core (`render::classify_at`) stays public for the census harness.
 //!
 //! # Determinism (AC-P0-01)
 //!
@@ -27,7 +29,7 @@ pub mod render;
 pub mod reproduce;
 pub mod run;
 
-pub use args::{ArgError, Command, RunArgs};
+pub use args::{ArgError, Command, RunArgs, Telling};
 pub use render::{render_record, RenderError};
 pub use reproduce::{reproduce_record, ReproduceError};
 pub use run::{run_to_bytes, run_to_writer_for, RunError, DEFAULT_STEPS, PLANET_RADIUS};
@@ -118,8 +120,8 @@ fn dispatch<O: Write>(args: &[String], out: &mut O) -> Result<(), CliError> {
             reproduce::execute(&record, out)?;
             Ok(())
         }
-        Command::Render { record } => {
-            render::execute(&record, out)?;
+        Command::Render { record, telling } => {
+            render::execute_telling(&record, telling, out)?;
             Ok(())
         }
         Command::Help => {

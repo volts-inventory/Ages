@@ -88,14 +88,25 @@ fn run_then_reproduce_then_render_pipeline() {
     assert_eq!(cr2, EXIT_OK);
     assert_eq!(std::fs::read(&repro).unwrap(), original);
 
-    // Render the record: a one-line outcome summary, exit OK.
+    // Render the record: `ages render <rec>` with no --telling defaults to the HISTORY telling
+    // (D-067), exit OK with non-empty rendered output (NOT the old P0 "outcome:" census summary —
+    // that census core stays available via render::classify_at, called directly by the harness).
     let (cd, render_out, _ed) = cli(&["render", &rec_s]);
     assert_eq!(cd, EXIT_OK);
-    let summary = String::from_utf8(render_out).unwrap();
     assert!(
-        summary.starts_with("outcome: "),
-        "render summary: {summary}"
+        !render_out.is_empty(),
+        "the default (history) telling renders non-empty output"
     );
+    // Each explicit telling also renders OK + non-empty.
+    for telling in ["history", "live", "prose"] {
+        let (ct, out_t, _et) = cli(&["render", &rec_s, "--telling", telling]);
+        assert_eq!(ct, EXIT_OK, "render --telling {telling} exits OK");
+        assert!(!out_t.is_empty(), "render --telling {telling} is non-empty");
+    }
+    // An unrecognized telling value is a usage error (non-zero exit, stderr message).
+    let (cbad, _obad, ebad) = cli(&["render", &rec_s, "--telling", "bogus"]);
+    assert_eq!(cbad, EXIT_ERR);
+    assert!(!ebad.is_empty(), "invalid --telling reports on stderr");
 
     let _ = std::fs::remove_file(&rec);
     let _ = std::fs::remove_file(&repro);
