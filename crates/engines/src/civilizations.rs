@@ -84,7 +84,7 @@
 #![allow(clippy::doc_markdown)] // domain jargon (SoA, NF-*, AC-*, D-0*, P3-*) reads better unbackticked
 
 use ages_conserve::{ArmId, Flux};
-use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
+use ages_engine::{Engine, EngineSet, EngineSetError, Grid, RateClass, Reservoirs, StepCtx};
 use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
@@ -470,7 +470,7 @@ impl Engine for CivilizationsEngine {
         // CANONICAL civ-index then stable cell order, reading the COMMITTED `prev.influence` and writing the
         // disjoint `next.influence` (read-old/write-new, D-041 R2). Keeps the coarse `next.civ_state[civ]
         // .influence_level` summary CONSISTENT with the field (no harness enforces it — Civ OWNS it, L57).
-        advance_influence_field(prev, next);
+        advance_influence_field(ctx, prev, next);
         Ok(())
     }
 
@@ -667,6 +667,20 @@ pub fn integrate_social_mortality_term(next: &mut WorldState, cell: usize, term:
 //     permutation that REORDERS co-located civs — BY DESIGN (the index IS the one axis the SPEC lets the
 //     split depend on). This index-keyed tie-break is pinned explicitly by
 //     `ac_p3_02_colocated_civs_split_is_index_keyed_and_deterministic` (C1 note, D-041(B)).
+//
+// REAL-GRID ADJACENCY & THE L64 CELL-KEYED CARVE (D-048#4 / OQ-4 — DOC-ONLY): the influence flux now
+// advances over the REAL 2-D grid neighbor adjacency (`ctx.grid.neighbors`, replacing the 1-D chain) but
+// this does NOT change the AC-P3-02 equivariance class. The per-cell influence FIELD was always
+// CELL-ADDRESSED — it is the one per-civ output the SPEC carve never required to be civ-index-equivariant
+// (and the permutation proxy above deliberately asserts equivariance ONLY of `civ_state` content + the
+// conserved Phosphorus arm, never the influence field). The flux stays SAFELY inside the carve because:
+// (i) it is PER-CIV (each civ advances its OWN influence column, no same-step cross-civ field coupling);
+// (ii) it is TOTAL-PRESERVING transport (paired debit/credit) reading the COMMITTED `prev.influence`
+// (read-old / write-new — never a same-step mid-write); (iii) `home_cell = civ % n_cells` is unchanged;
+// and (iv) `Grid::neighbors` is a pure deterministic function of `n_cells` in a FIXED canonical role order
+// (NF-1 — no HashMap, no draw, no discovery order). Grid adjacency is NOT symmetric under an arbitrary
+// CELL relabel (cell 0 is the south pole), but no equivariance obligation rides on the cell-addressed
+// influence field, so the carve is exactly as wide as before — only the topology under it changed.
 // =====================================================================================================
 
 /// A civ's stable HOME cell — its civ index folded into the cell grid (`civ % n_cells`), a fixed
@@ -1436,25 +1450,29 @@ fn maybe_promote_figure(
 // bound binding, so the per-civ field total is INVARIANT under the gradient move alone — it changes ONLY by
 // the SEED. NON-conserved (D-044): NO new Invariant, NO arm, `conserved_arm_magnitudes()` byte-identical.
 //
-// ADJACENCY: the engine has no `Grid` handle (no radius in `StepCtx`), so it uses the STABLE LINEAR
-// cell-index chain (`c` neighbours `c-1` and `c+1`) as the deterministic cell adjacency, PLUS the
-// trade-route HOME-CELL link (the contact link D-044 names) — a deterministic, index-keyed cell topology
-// (the same index-keyed cell ordering the rest of the engine uses). Frontiers are GRADIENTS in this field;
-// influence flows DOWN the gradient (toward lower-influence neighbours) — surplus BEHIND the frontier drives
-// the advance, scarcity AHEAD checks it. Sign/shape is MIND-TYPE- and MOBILITY-conditioned (a mobile /
-// expansive mind pushes the front harder). Resolved in CANONICAL civ-index then stable cell order,
-// reading the COMMITTED `prev.influence` and writing the disjoint `next.influence` (read-old/write-new).
+// ADJACENCY (D-048#4 / OQ-2): the host lends the REAL equal-area 2-D cell `Grid` inside `StepCtx<'g>`,
+// so the flux advances over `ctx.grid.neighbors(c)` — the canonical, stable neighbor adjacency of the
+// actual spherical tessellation (ARCHITECTURE §3.5) — replacing the old 1-D linear cell-index chain
+// (`c↔c±1`). The home-cell trade-route link (the contact link D-044 names) is STILL appended after the
+// grid neighbors, in fixed order. `Grid::neighbors` is a pure function of `n_cells` (radius-independent)
+// emitting a FIXED ROLE ORDER, so the adjacency stays fully deterministic (NF-1 — no HashMap, no draw, no
+// discovery order). Frontiers are GRADIENTS in this field; influence flows DOWN the gradient (toward
+// lower-influence neighbours) — surplus BEHIND the frontier drives the advance, scarcity AHEAD checks it.
+// Sign/shape is MIND-TYPE- and MOBILITY-conditioned (a mobile / expansive mind pushes the front harder).
+// Resolved in CANONICAL civ-index then ascending-cell-then-stable-neighbor order, reading the COMMITTED
+// `prev.influence` and writing the disjoint `next.influence` (read-old/write-new).
 // =====================================================================================================
 
 /// Advance the per-(cell, civ) influence FIELD one firing (F-M5-3 / D-044). For each civ in canonical index
 /// order: (1) the SEED driver — a SURPLUS home cell injects influence (the per-civ total grows), a SCARCITY
 /// (Exhausted) home cell drains it (the total falls); (2) the TOTAL-PRESERVING gradient FLUX — influence
-/// flows down the gradient to lower-influence linear-chain neighbours + the home-cell trade-route link, each
-/// move a paired debit/credit sharing ONE bound binding (the per-civ total is invariant under transport).
-/// Reads `prev.influence`, writes `next.influence` (read-old/write-new). Finally re-derives the coarse
-/// `next.civ_state[civ].influence_level` summary from the field (keeping it CONSISTENT — Civ OWNS it, L57).
+/// flows down the gradient to lower-influence REAL-GRID neighbours (`ctx.grid.neighbors`, D-048#4) + the
+/// home-cell trade-route link, each move a paired debit/credit sharing ONE bound binding (the per-civ total
+/// is invariant under transport). Reads `prev.influence`, writes `next.influence` (read-old/write-new).
+/// Finally re-derives the coarse `next.civ_state[civ].influence_level` summary from the field (keeping it
+/// CONSISTENT — Civ OWNS it, L57).
 /// Total / no-panic (NF-7): a no-civ / 0-cell world is a no-op; every read is a total `.get(..)`.
-fn advance_influence_field(prev: &WorldState, next: &mut WorldState) {
+fn advance_influence_field(ctx: &StepCtx<'_>, prev: &WorldState, next: &mut WorldState) {
     let n_civ = prev.n_civ;
     let n_cells = prev.n_cells;
     if n_civ == 0 || n_cells == 0 {
@@ -1507,7 +1525,8 @@ fn advance_influence_field(prev: &WorldState, next: &mut WorldState) {
         }
 
         // (2) TOTAL-PRESERVING gradient FLUX (the transport). For each DIRECTED adjacency (from, to) in a
-        //     fixed canonical order — the linear chain (c→c+1, c→c-1) plus the home trade-route link — move
+        //     fixed canonical order — the REAL-GRID neighbors (`ctx.grid.neighbors(c)`, ascending `c`) plus
+        //     the home trade-route link — move
         //     INFLUENCE_FLUX_STEP DOWN the gradient (from the higher-influence cell to the lower) iff a
         //     gradient exists AND the destination is not scarcity-blocked. Surplus BEHIND drives, scarcity
         //     AHEAD checks. Each move debits `from` and credits `to` by the SAME amount (ONE binding) ⇒ the
@@ -1515,7 +1534,7 @@ fn advance_influence_field(prev: &WorldState, next: &mut WorldState) {
         //     are applied SEQUENTIALLY to the working buffer in canonical order (deterministic; the field is
         //     re-read each move so an over-large move shrinks against the live buffer — never goes negative).
         let push = home_cell(civ, n_cells).map_or(1, |home| mind_mobility_push(prev, home));
-        gradient_flux(&mut field, prev, civ, n_cells, push);
+        gradient_flux(&mut field, ctx.grid, prev, civ, n_cells, push);
 
         // WRITE the evolved field back into `next.influence` (write-new, stable cell order) + re-derive the
         // coarse `influence_level` summary so it stays CONSISTENT with the field (L57 — Civ OWNS this).
@@ -1558,20 +1577,34 @@ fn mind_mobility_push(prev: &WorldState, cell: usize) -> i32 {
 }
 
 /// Apply the TOTAL-PRESERVING gradient FLUX to a civ's per-cell influence `field` in place (F-M5-3). Moves
-/// `step·push`-bounded influence DOWN each directed adjacency gradient (linear chain + home trade-route
-/// link), in a FIXED canonical adjacency order. Each move debits `from` and credits `to` by the SAME amount
-/// ⇒ the field total is INVARIANT (the transport-conservative property). Surplus behind drives the advance;
-/// scarcity ahead (a destination at/below the deficit-blocked floor) checks it. Sequential against the live
-/// buffer so a move never drives a cell negative (sub-buffer by the gradient). Deterministic.
-fn gradient_flux(field: &mut [i32], prev: &WorldState, civ: usize, n_cells: usize, push: i32) {
-    // The directed adjacency list in a FIXED canonical order (NF-1): forward chain, backward chain, then the
-    // home trade-route link to the canonical trade partner (the contact link D-044 names). Each entry is a
+/// `step·push`-bounded influence DOWN each directed adjacency gradient (the REAL-GRID neighbor adjacency
+/// `grid.neighbors`, D-048#4, + home trade-route link), in a FIXED canonical adjacency order. Each move
+/// debits `from` and credits `to` by the SAME amount ⇒ the field total is INVARIANT (the transport-
+/// conservative property). Surplus behind drives the advance; scarcity ahead (a destination at/below the
+/// deficit-blocked floor) checks it. Sequential against the live buffer so a move never drives a cell
+/// negative (sub-buffer by the gradient). Deterministic.
+fn gradient_flux(
+    field: &mut [i32],
+    grid: &Grid,
+    prev: &WorldState,
+    civ: usize,
+    n_cells: usize,
+    push: i32,
+) {
+    // The directed adjacency list in a FIXED canonical order (NF-1): for each cell `c` in ASCENDING index
+    // order, every REAL-GRID neighbor `nb` (in the grid's stable role order — `Grid::neighbors`, a pure fn
+    // of `n_cells`) as the directed pair `(c, nb)`. Grid adjacency is symmetric (`ages_grid`
+    // `neighbor_relation_is_symmetric`), so scanning every `c`'s neighbors yields each undirected edge in
+    // BOTH directions exactly once — the same bidirectional coverage the old chain had, now over the 2-D
+    // topology. We then append the home trade-route link (the contact link D-044 names). Each entry is a
     // directed (from, to) pair; we move influence DOWN the gradient (only if `from` has strictly more).
     let mut edges: Vec<(usize, usize)> = Vec::new();
     for c in 0..n_cells {
-        if c + 1 < n_cells {
-            edges.push((c, c + 1));
-            edges.push((c + 1, c));
+        let Ok(cu) = u32::try_from(c) else {
+            continue;
+        };
+        for &nb in grid.neighbors(cu) {
+            edges.push((c, nb as usize));
         }
     }
     // The home trade-route link (the contact link): a directed edge from the civ's home cell to its canonical
@@ -2037,13 +2070,33 @@ mod tests {
         }
     }
 
-    fn sub_ctx(seed: u64, macro_tick: u64) -> StepCtx {
+    /// A leaked default fixture [`Grid`] for ctx-builders whose code path does NOT traverse the grid
+    /// (the `proposed_fluxes` admissibility tests, knowledge-flow / draw-coordinate tests). The grid
+    /// topology is irrelevant there — only the scalar coordinate fields are read — so a single small
+    /// leaked grid (test-only, no per-call alloc churn) satisfies the `&'static Grid` borrow and keeps
+    /// the helper's signature `sub_ctx(seed, tick)`. Influence-flux tests that DO traverse adjacency
+    /// build an explicit `Grid` sized to their cells and call `gradient_flux`/`advance_influence_field`
+    /// directly (or `sub_ctx_grid`).
+    fn fixture_grid() -> &'static Grid {
+        use std::sync::OnceLock;
+        static GRID: OnceLock<Grid> = OnceLock::new();
+        GRID.get_or_init(|| Grid::new(8, 1.0))
+    }
+
+    fn sub_ctx(seed: u64, macro_tick: u64) -> StepCtx<'static> {
+        sub_ctx_grid(seed, macro_tick, fixture_grid())
+    }
+
+    /// `sub_ctx` over an EXPLICIT grid — used by the influence-flux tests that exercise real-grid
+    /// adjacency through `advance_influence_field` (which reads `ctx.grid`).
+    fn sub_ctx_grid(seed: u64, macro_tick: u64, grid: &Grid) -> StepCtx<'_> {
         StepCtx {
             seed,
             draw_schema_version: TEST_DSV,
             macro_tick,
             sub_step_coord: 0,
             dt: 1.0,
+            grid,
         }
     }
 
@@ -4221,8 +4274,11 @@ mod tests {
         // step.min(gradient/2 + gradient%2).min(field[from]).min(headroom).max(0). Plant cell0 = 5, cell1 = 0
         // on a 2-cell world. gradient (0→1) = 5: half-ceil = 3, but step caps at 1 ⇒ move 1 ⇒ cell0 4, cell1 1.
         let ws = flux_world(2);
+        // Grid::new(2) topology is `0:[1], 1:[0]` — IDENTICAL to the old 1-D chain for a 2-cell world, so
+        // the exact-move arithmetic assertions below are unchanged by the chain→grid rewrite (D-048#4).
+        let grid2 = Grid::new(2, 1.0);
         let mut field = vec![5, 0];
-        gradient_flux(&mut field, &ws, 0, 2, 1);
+        gradient_flux(&mut field, &grid2, &ws, 0, 2, 1);
         assert_eq!(
             field,
             vec![4, 1],
@@ -4243,7 +4299,7 @@ mod tests {
         //   `%→/` (1605:42) ⇒ 4/2 + 4/2 = 2 + 2 = 4 ⇒ full drain ⇒ [4, 0];
         //   `%→+` (1605:42) ⇒ 2 + (4 + 2 = 6) = 8 (capped 4) ⇒ [4, 0].
         let mut field2 = vec![4, 0];
-        gradient_flux(&mut field2, &ws, 0, 2, 100);
+        gradient_flux(&mut field2, &grid2, &ws, 0, 2, 100);
         assert_eq!(
             field2,
             vec![2, 2],
@@ -4256,57 +4312,66 @@ mod tests {
         // min(1, 3/2 + 3%2 = 2, 3, headroom) = 1 ⇒ [2, 1] (reverse gradient 1-2 < 0 ⇒ no back-move).
         //   `+→-` ⇒ inner term 3/2 - 3%2 = 1 - 1 = 0 ⇒ move min(1, 0, ..) = 0 ⇒ NO move ⇒ [3, 0].
         let mut field3 = vec![3, 0];
-        gradient_flux(&mut field3, &ws, 0, 2, 1);
+        gradient_flux(&mut field3, &grid2, &ws, 0, 2, 1);
         assert_eq!(
             field3,
             vec![2, 1],
             "odd-gradient capped move of 1 (kills 1605 +→- : inner term 0 ⇒ no move ⇒ [3,0])"
         );
 
-        // Line 1572 `c + 1 < n_cells` builds the chain edges. A 2-cell world HAS the (0,1)/(1,0) chain edges,
-        // so a move occurs (the degenerate 1-cell case is covered by the engine-level influence tests).
+        // The grid-neighbor edge builder emits `(c, nb)` for each grid neighbor. A 2-cell world has grid
+        // topology `0:[1], 1:[0]` ⇒ the (0,1)/(1,0) edges exist, so a move occurs (the degenerate
+        // 1-cell case — no neighbors — is covered by the engine-level influence tests).
         let mut field4 = vec![3, 0];
-        gradient_flux(&mut field4, &ws, 0, 2, 1);
+        gradient_flux(&mut field4, &grid2, &ws, 0, 2, 1);
         assert_eq!(
             field4,
             vec![2, 1],
-            "the c+1<n chain edge exists for a 2-cell world (move occurs)"
+            "the grid neighbor edge (0,1) exists for a 2-cell world (move occurs)"
         );
     }
-    // EQUIVALENT MUTANT (civilizations.rs:1603 `-→+`): headroom = INFLUENCE_LEVEL_MAX - field[to]. For any
+    // EQUIVALENT MUTANT (civilizations.rs:1636 `-→+`): headroom = INFLUENCE_LEVEL_MAX - field[to]. For any
     // VALID field (0..=INFLUENCE_LEVEL_MAX), the half-gradient cap `gradient/2 + gradient%2` already bounds
     // the move so the destination never exceeds the cap; `MAX + field[to]` only LOOSENS an upper bound that
     // is never the binding `.min(..)` term for in-range fields (the field is clamped into 0..=MAX before the
     // flux), so the move_amt is unchanged for all valid inputs. (Killable only via an out-of-range planted
     // field, which the engine never produces — `i32_to_level` clamps before write-back.)
-    // EQUIVALENT MUTANT (civilizations.rs:1603 `-→/`): same reasoning — `MAX / field[to]` is a small positive
+    // EQUIVALENT MUTANT (civilizations.rs:1636 `-→/`): same reasoning — `MAX / field[to]` is a small positive
     // bound that, like the `+` variant, never becomes the binding minimum below the half-gradient term for
     // in-range fields, so move_amt is unobservably unchanged.
 
     #[test]
     fn gradient_flux_no_uphill_and_partner_edge() {
-        // Line 1590 length guard / 1582 partner-edge `pcell != home`. With no gradient (equal cells) NO move.
+        // Length guard / partner-edge `pcell != home`. With no gradient (equal cells) NO move.
         let ws = flux_world(3);
+        // Grid::new(3) topology is `0:[1], 1:[0,2], 2:[1]` — the linear chain, so the no-move assertion
+        // is unchanged by the rewrite.
+        let grid3 = Grid::new(3, 1.0);
         let mut flat = vec![4, 4, 4];
-        gradient_flux(&mut flat, &ws, 0, 3, 1);
+        gradient_flux(&mut flat, &grid3, &ws, 0, 3, 1);
         assert_eq!(
             flat,
             vec![4, 4, 4],
             "no gradient ⇒ no transport (gradient <= 0 continue)"
         );
-        // Line 1582 `pcell != home`: the trade-route (contact) edge (home → partner home cell) is added ONLY
-        // when distinct. We build a 4-cell, 3-civ world where civ 0's home is cell 0 and its canonical trade
-        // partner is civ 2 (home cell 2 — NON-adjacent to cell 0 in the chain): civ 1 (cell 1) is made a
-        // SURPLUS (skipped as a partner — needs Deficit/Exhausted), civ 2 (cell 2) is EXHAUSTED ⇒ the partner.
-        let mut prev = WorldState::with_dims(4, 3);
+        // The trade-route (contact) edge (home → partner home cell) is added ONLY when distinct. Grid::new(4)
+        // topology is `0:[1,2], 1:[2,0,3], 2:[1,0,3], 3:[1,2]` — cell 0's grid neighbors are {1, 2}, so cell 3
+        // is NOT a grid neighbor of cell 0. We build a 4-cell, 4-civ world whose canonical trade partner for
+        // civ 0 is civ 3 (home cell 3 — NON-grid-adjacent to cell 0): civ 1 (cell 1) and civ 2 (cell 2) are
+        // both made SURPLUS (skipped as partners — they need Deficit/Exhausted), civ 3 (cell 3) is genesis-0
+        // EXHAUSTED ⇒ the lowest-index deficit partner on a distinct cell.
+        let grid4 = Grid::new(4, 1.0);
+        let mut prev = WorldState::with_dims(4, 4);
         for c in 0..4 {
             prev.seed_lineage_population(c, LIVE_SLOT, 100.0);
         }
-        // cell 0 home: STABLE (no seed interference at the flux level — gradient_flux ignores status anyway).
-        // cell 1 = SURPLUS (>= 50) so civ 1 is NOT a deficit partner; cell 2 = genesis 0 (EXHAUSTED) partner.
-        seed_nutrient(&mut prev, 0, 3, 25.0); // cell0 stable
-        seed_nutrient(&mut prev, 1, 3, 60.0); // cell1 surplus
-        for v in 0..3 {
+        // `seed_nutrient(ws, into, from, amount)` is a paired (conserving) move INTO `into` FROM `from`.
+        // Make cells 1 and 2 SURPLUS (>= 50) by donating from cell 3; cell 3 ends NEGATIVE (clamps to 0
+        // ⇒ EXHAUSTED ⇒ the partner). Cell 0 stays genesis-0 (its own status is irrelevant to partner
+        // selection — `trade_partner` scans the OTHER civs).
+        seed_nutrient(&mut prev, 1, 3, 60.0); // cell1 surplus (not a deficit partner)
+        seed_nutrient(&mut prev, 2, 3, 60.0); // cell2 surplus (not a deficit partner)
+        for v in 0..4 {
             *prev.civ_state.get_mut(v).expect("civ") = CivState {
                 phase: CivPhase::Rising,
                 ..CivState::EMPTY
@@ -4314,19 +4379,41 @@ mod tests {
         }
         assert_eq!(
             trade_partner(&prev, 0, 4),
-            Some(2),
-            "civ 0's canonical partner is civ 2 (home cell 2, non-adjacent to cell 0)"
+            Some(3),
+            "civ 0's canonical partner is civ 3 (home cell 3, NOT a grid neighbor of cell 0)"
         );
-        // Plant field [8, 0, 0, 0]. Trace (push 1, step 1): the chain edges (0,1),(1,0),(1,2),(2,1),(2,3),
-        // (3,2) net-deliver NOTHING durable to cell 2 — (1,2) raises cell2 to 1 but the immediately-following
-        // reverse edge (2,1) drains it straight back to 0 in the same pass. The ONLY durable delivery to cell 2
-        // is the DIRECT partner edge (0 → 2), processed last: cell0 7 → cell2 grad 7 ⇒ move 1 ⇒ cell2 = 1.
-        // With `!=` (original): cell2 = 1. With `==` (the partner edge is dropped): cell2 = 0.
+        // Plant field [8, 0, 0, 0]. Cell 3 is NOT a grid neighbor of cell 0, so the ONLY directed edge from
+        // a high cell into cell 3 that the grid produces is via cells 1/2 (which drain back), while the
+        // DIRECT partner edge (0 → 3) delivers durably. With `!=` (original): cell3 ends > 0 via the partner
+        // edge. With `==` (the partner edge dropped): cell3 stays 0 (it only ever gets transient grid
+        // deliveries that the reverse edges drain back in the same pass).
         let mut field = vec![8, 0, 0, 0];
-        gradient_flux(&mut field, &prev, 0, 4, 1);
+        // Discriminator: run WITHOUT the partner edge by using a world with no deficit partner — every other
+        // cell made SURPLUS (donated from cell 0) so `trade_partner` returns None ⇒ no partner edge appended.
+        let mut no_partner = WorldState::with_dims(4, 4);
+        for c in 0..4 {
+            no_partner.seed_lineage_population(c, LIVE_SLOT, 100.0);
+            if let Some(cs) = no_partner.civ_state.get_mut(c) {
+                *cs = CivState {
+                    phase: CivPhase::Rising,
+                    ..CivState::EMPTY
+                };
+            }
+        }
+        seed_nutrient(&mut no_partner, 1, 0, 60.0); // cell1 surplus
+        seed_nutrient(&mut no_partner, 2, 0, 60.0); // cell2 surplus
+        seed_nutrient(&mut no_partner, 3, 0, 60.0); // cell3 surplus ⇒ no deficit partner
+        assert_eq!(trade_partner(&no_partner, 0, 4), None, "no deficit partner");
+        let mut field_no_partner = vec![8, 0, 0, 0];
+        gradient_flux(&mut field_no_partner, &grid4, &no_partner, 0, 4, 1);
         assert_eq!(
-            field[2], 1,
-            "the partner edge is the SOLE durable delivery to the non-adjacent partner cell (kills 1582 !=→== : would be 0)"
+            field_no_partner[3], 0,
+            "WITHOUT the partner edge, cell 3 (non-grid-neighbor of home) receives no durable influence"
+        );
+        gradient_flux(&mut field, &grid4, &prev, 0, 4, 1);
+        assert!(
+            field[3] > 0,
+            "the partner edge is the SOLE durable delivery to the non-grid-adjacent partner cell (kills 1582 !=→== : would stay 0)"
         );
         assert_eq!(
             field.iter().sum::<i32>(),
@@ -4334,19 +4421,98 @@ mod tests {
             "still total-preserving with the partner edge"
         );
     }
-    // EQUIVALENT MUTANT (civilizations.rs:1572 `<→<=` and `+→*` at the chain builder): for c == n_cells-1 the
-    // `<=` variant pushes an edge (c, c+1) whose `to == n_cells` is out of range and is dropped by the 1590
-    // `to >= field.len()` guard; the reverse (c+1, c) has `from` out of range, also dropped. The `+→*`
-    // variant (`c*1 < n` == `c < n`) is IDENTICAL for the multiplier 1. Both yield byte-identical fields for
-    // every valid field — NOTE: these are listed for completeness; the killable witnesses are pinned above
-    // (the 2-cell move test distinguishes presence of the c+1 edge), so 1572 is NOT relied upon as equivalent.
-    // EQUIVALENT MUTANT (civilizations.rs:1590 `||→&&`): the per-move bounds guard `if from >= field.len() ||
-    // to >= field.len() { continue }`. The `&&` variant only skips a move when BOTH endpoints are out of
-    // range. But every edge `gradient_flux` builds has at least one IN-RANGE endpoint paired with one
-    // possibly-out-of-range endpoint (the chain only emits c < n_cells indices; the partner edge uses valid
-    // home/partner cells). When exactly one endpoint is out of range, indexing `field[from]`/`field[to]` would
-    // PANIC under `&&` — but for the WELL-FORMED fields the engine produces (`field.len() == n_cells`, every
-    // built edge index < n_cells) NEITHER endpoint is ever out of range, so the guard never fires and `||` vs
+
+    #[test]
+    fn gradient_flux_reaches_grid_only_neighbor() {
+        // GRID-vs-CHAIN non-vacuity discriminator (D-048#4): on a 4-cell grid the topology is
+        // `0:[1,2], 1:[2,0,3], 2:[1,0,3], 3:[1,2]`, so cell 2 is a GRID neighbor of cell 0 but NOT a
+        // 1-D chain neighbor (the chain neighbor of 0 is only cell 1). Plant influence at cell 0 with a
+        // big push so a move occurs, and assert cell 2 receives influence DIRECTLY (the (0,2) grid edge).
+        // The OLD chain builder had NO (0,2) edge, so cell 2 could only ever be reached via cell 1 — proving
+        // the rewrite genuinely advances over the 2-D adjacency, not the 1-D chain.
+        let ws = flux_world(4);
+        let grid4 = Grid::new(4, 1.0);
+        // Sanity: cell 2 is a grid neighbor of cell 0 but cell 0's only chain neighbor is cell 1.
+        assert!(
+            grid4.neighbors(0).contains(&2),
+            "cell 2 IS a grid neighbor of cell 0 (the 2-D adjacency)"
+        );
+        // Plant [9, 0, 0, 0]; push 9 so the move is gradient-bounded (half-ceil), not step-capped, and a
+        // single pass delivers to BOTH grid neighbors {1, 2} of cell 0.
+        let mut field = vec![9, 0, 0, 0];
+        gradient_flux(&mut field, &grid4, &ws, 0, 4, 9);
+        assert!(
+            field[2] > 0,
+            "influence reached cell 2 — a GRID-only neighbor of cell 0 (NOT a chain neighbor): {field:?}"
+        );
+        assert_eq!(
+            field.iter().sum::<i32>(),
+            9,
+            "grid transport is total-preserving"
+        );
+    }
+
+    #[test]
+    fn gradient_flux_total_preserved_under_grid_transport() {
+        // The transport (absent the seed driver) preserves the per-civ field total EXACTLY under the real
+        // grid adjacency, at every tested grid size and an arbitrary planted field. This is the D-044
+        // total-preservation invariant carried verbatim from chain to grid: each move is a paired
+        // debit/credit of ONE bound `move_amt`, headroom-bounded so the credit never clamps.
+        for &n in &[2usize, 3, 4, 6, 8, 12] {
+            let ws = flux_world(n);
+            let grid = Grid::new(n, 1.0);
+            // A non-trivial planted field (deterministic, within 0..=INFLUENCE_LEVEL_MAX).
+            let mut field: Vec<i32> = (0..n)
+                .map(|c| {
+                    let k = i32::try_from(c % 3).unwrap_or(0);
+                    i32::from(INFLUENCE_LEVEL_MAX) * k / 2
+                })
+                .collect();
+            let before: i32 = field.iter().sum();
+            gradient_flux(&mut field, &grid, &ws, 0, n, 3);
+            let after: i32 = field.iter().sum();
+            assert_eq!(
+                before, after,
+                "n={n}: grid transport preserves the per-civ field total (D-044)"
+            );
+            // No cell ever goes negative or over the cap (the bounds carried from the chain logic).
+            for (c, &v) in field.iter().enumerate() {
+                assert!(
+                    (0..=i32::from(INFLUENCE_LEVEL_MAX)).contains(&v),
+                    "n={n} cell={c} value {v} out of range"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn gradient_flux_advances_frontier_to_real_grid_neighbor() {
+        // The frontier advances DOWN-gradient to a REAL grid neighbor: plant a high cell and assert that
+        // EVERY grid neighbor it has a positive gradient toward receives influence (and that no NON-neighbor
+        // of the source is touched directly in a single 2-cell-isolated case). On a 4-cell grid, cell 0's
+        // grid neighbors are {1, 2}; both should receive from a planted [6,0,0,0] with a moderate push.
+        let ws = flux_world(4);
+        let grid4 = Grid::new(4, 1.0);
+        let mut field = vec![6, 0, 0, 0];
+        gradient_flux(&mut field, &grid4, &ws, 0, 4, 9);
+        for &nb in grid4.neighbors(0) {
+            assert!(
+                field[nb as usize] > 0,
+                "frontier advanced to real grid neighbor {nb} of cell 0: {field:?}"
+            );
+        }
+        assert_eq!(field.iter().sum::<i32>(), 6, "still total-preserving");
+    }
+
+    // GRID-vs-CHAIN edge builder (D-048#4): the edge set is now `(c, nb)` for each `c` ascending and each
+    // grid neighbor `nb` (`grid.neighbors`), replacing the old `(c, c±1)` chain. The grid-neighbor delivery
+    // to a NON-chain neighbor is the non-vacuity proof pinned by `gradient_flux_reaches_grid_only_neighbor`
+    // (cell 0 → cell 2 on a 4-cell grid, where 2 is a grid neighbor of 0 but NOT a chain neighbor).
+    // EQUIVALENT MUTANT (the per-move bounds guard `if from >= field.len() || to >= field.len() { continue }`):
+    // the `&&` variant only skips a move when BOTH endpoints are out of range. But `Grid::neighbors` only ever
+    // emits IN-RANGE cell indices (`ages_grid` `every_neighbor_is_in_range`) and the partner edge uses valid
+    // home/partner cells, so for the WELL-FORMED fields the engine produces (`field.len() == n_cells`, every
+    // built edge index < n_cells) NEITHER endpoint is ever out of range — the guard never fires and `||` vs
     // `&&` are observationally identical (both fall through to the move). Killable only via a malformed
     // shorter-than-n_cells field, which `advance_influence_field` never constructs.
     // EQUIVALENT MUTANT (civilizations.rs:1843 `<→<=`): `if s < worst_inbound { worst_inbound = s }` is a
@@ -4377,8 +4543,11 @@ mod tests {
                                             // Genesis influence is 0 everywhere. After one advance, the home cell (0) = seed = 2 BEFORE the
                                             // gradient pushes some to cell1; the per-civ TOTAL equals the seed (2) since the flux is
                                             // total-preserving. So influence_total == 2 pins seed = 1*2 (kills 1497 *→+ ⇒ total 3, *→/ ⇒ total 0).
+                                            // Grid::new(2) is the chain `0:[1], 1:[0]`, so seed arithmetic + total are unchanged by the rewrite.
+        let grid2 = Grid::new(2, 1.0);
+        let ctx2 = sub_ctx_grid(0, 0, &grid2);
         let mut next = w2.clone();
-        advance_influence_field(&w2, &mut next);
+        advance_influence_field(&ctx2, &w2, &mut next);
         assert_eq!(
             influence_total(&next, 0),
             2,
@@ -4404,15 +4573,17 @@ mod tests {
             w3.influence[i] = 5; // planted home field
         }
         // cell1 influence stays 0; the home drain happens before the flux. Total before = 5.
+        let grid2b = Grid::new(2, 1.0);
+        let ctx2b = sub_ctx_grid(0, 0, &grid2b);
         let mut next3 = w3.clone();
-        advance_influence_field(&w3, &mut next3);
+        advance_influence_field(&ctx2b, &w3, &mut next3);
         assert_eq!(
             influence_total(&next3, 0),
             3,
             "exhausted home drains 5 - 1*2 = 3 (kills 1503 -→+ : 7, -→/ : 2)"
         );
     }
-    // EQUIVALENT MUTANT (civilizations.rs:1460 `||→&&`): the guard `if n_civ == 0 || n_cells == 0 { return }`
+    // EQUIVALENT MUTANT (civilizations.rs:1478 `||→&&`): the guard `if n_civ == 0 || n_cells == 0 { return }`
     // protects the per-cell field allocation/indexing. The `&&` mutant only returns early when BOTH are zero.
     // BUT `WorldState::with_dims` constructs `influence`/`civ_state` sized by n_civ and n_cells; a world with
     // n_civ > 0 and n_cells == 0 has empty per-cell vectors, so the `for civ` loop's `home_cell`/`arena_idx`
@@ -4424,8 +4595,10 @@ mod tests {
         // A 0-civ world: the loop body never runs; influence stays empty. (Pins the guard's no-op contract;
         // the `||→&&` mutant is equivalent for well-formed worlds per the note above.)
         let prev = WorldState::with_dims(3, 0);
+        let grid3 = Grid::new(3, 1.0);
+        let ctx = sub_ctx_grid(0, 0, &grid3);
         let mut next = prev.clone();
-        advance_influence_field(&prev, &mut next);
+        advance_influence_field(&ctx, &prev, &mut next);
         assert_eq!(
             next.influence, prev.influence,
             "0-civ world ⇒ influence unchanged"
