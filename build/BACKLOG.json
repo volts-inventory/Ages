@@ -3078,7 +3078,7 @@
         "production ages run now genesis-endows instantiable capacity (SEED_SLOT > 0) non-vacuously; determinism NF-1 + conservation NF-2 preserved"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M7E-ABIOGENESIS",
@@ -3089,6 +3089,7 @@
         "crates/engines/src/life.rs"
       ],
       "dependencies": [
+        "M7E-BIOMASS-GATE",
         "M7E-GENESIS",
         "M7E-SCHEMA"
       ],
@@ -3239,6 +3240,32 @@
       ],
       "retries_remaining": 3,
       "status": "pending"
+    },
+    {
+      "id": "M7E-BIOMASS-GATE",
+      "milestone": "M7",
+      "title": "Biomass/epoch classification counts INSTANTIATED (LIVE) population only, not the uninstantiated SEED reservoir",
+      "job_to_be_done": "M7E-GENESIS confirmed (L94) that ages_schedule::classify::committed_aggregates (classify.rs ~:80-85) sums EVERY lineage slot incl. the uninstantiated SEED_SLOT (the genesis primordial reservoir) into biomass, so once T6 raises genesis_primordial_charge above the sterile band (0.26) genesis worlds FALSELY classify biospheric with zero instantiated life. Fix: biomass / the sterile->biospheric epoch gate must count ONLY instantiated living population (LIVE_SLOT=0), excluding the uninstantiated SEED reservoir and the DEATH slot. Update any testonly-seeded tests that relied on the old all-slot sum; add a regression test (genesis-with-primordial-charge classifies STERILE at any charge level; a LIVE cohort classifies biospheric).",
+      "files_owned": [
+        "crates/schedule/src/classify.rs"
+      ],
+      "dependencies": [
+        "M7E-GENESIS"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-SCHED",
+        "EX-BIO"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "biomass / the epoch gate counts only instantiated LIVE_SLOT population (uninstantiated SEED + DEATH excluded); documented",
+        "a genesis world holding only the primordial SEED charge classifies STERILE at ANY charge level (regression test across charge magnitudes, removing the 0.26-band accident)",
+        "a world with a real LIVE cohort still classifies biospheric (non-vacuous); existing classify tests updated for the LIVE-only semantics; determinism NF-1 preserved",
+        "conservation NF-2 unaffected (biomass is a classification aggregate, not a conserved reservoir; Population conservation still sums all slots elsewhere)"
+      ],
+      "retries_remaining": 3,
+      "status": "in_progress"
     }
   ]
 }
