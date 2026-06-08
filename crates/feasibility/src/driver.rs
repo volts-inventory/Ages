@@ -625,6 +625,7 @@ mod tests {
             activity_trace: &o.activity_trace,
             stub_params: &[],
             conservation_residual: &o.conservation_residual,
+            census: None,
         };
         let amplitude = ScalarSource::BoomBustAmplitude.evaluate(&input);
         assert!(

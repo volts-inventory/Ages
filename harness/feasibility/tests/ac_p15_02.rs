@@ -140,6 +140,8 @@ fn straddle_scalar(initial: &WorldState, seed: u64, stub_params: &[f64]) -> f64 
         activity_trace: &outcome.activity_trace,
         stub_params,
         conservation_residual: &outcome.conservation_residual,
+        // M7-LEDGER-CENSUS-AXES additive optional field; this stub-straddle path supplies no census.
+        census: None,
     })
 }
 
