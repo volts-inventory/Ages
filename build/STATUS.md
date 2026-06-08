@@ -8,7 +8,7 @@ Microbial-final + Intelligence 0/N; **GAP 2** the thermal split reads MODULE con
 Frozen/Boiled/Runaway/Snowball untunable. Both PLAUSIBLE (panel verified: surface_temp non-degenerate; senescence amplitude-only ⇒ ring-safe; disjoint
 populations compose). The emergence+census MECHANISM otherwise complete (R1..R5 + persistence + census-classification + census axes, all critic-clean).
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7-THERMAL-THREADING** (D-083 Fix B — FIRST: pure wiring, no schema bump).
+### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-SENESCENCE-LEVER** (D-083 Fix A — senescence_persistence lever; M7-THERMAL-THREADING/Fix B is DONE).
 Dispatch a fresh implementer (EX-CAL + EX-EPI). Owns `crates/classifier/src/lib.rs` + `harness/census/src/lib.rs`. Thread the two thresholds (pass two
 f64s — NOT &ConstantsTable; ages_classifier deps only ages-record) into `thermal_extreme`/`classify_lifeless_thermal`/`classify_keyframe`; route ALL
 census-harness AND production ages-render/telling call sites through `table.census.freezing_mean`/`boiling_mean` (shared-verdict L104 — census + production
@@ -24,7 +24,7 @@ Then **re-run M7-CONSTANTS-FREEZE** (now full control basis: persistence_damping
 **M7-STANDING-ACCEPTANCE** -> cleanup **M7-TELLINGS-FMT-CONSOLIDATE**. THEN milestone close (CODEMAP, full suite, MUTATION, RUNTIME SMOKE, AUDIT) ->
 PR+merge to main -> ★ PAUSE (user directive: do NOT start M8 this session).
 
-### M7 TASK STATE (25 active; 16 done, 0 in_progress, 9 pending — +2 structural fixes D-083; M7-CONSTANTS-FREEZE -> pending re-run)
+### M7 TASK STATE (25 active; 17 done, 0 in_progress, 8 pending — Fix B done; Fix A next)
 - **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (W0); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS, M7E-INTEGRATION** (ladder W-E0..W-E5 — R1..R5 wired, DoFs registered, ladder PROVEN + OD-6 bottleneck measured).
 - **M7E-PERSISTENCE** (D-082) — DONE + critic-clean (the Life-persistence damping lever; AC-P5-02 floor now mechanically reachable).
 - **M7-CENSUS-HARNESS** — DONE + critic-clean (2 deferred MAJORs fixed: keyframe_due sparse cadence + shared thermal_extreme; fresh re-review CLEAN).
