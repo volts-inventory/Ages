@@ -27,6 +27,7 @@ members = [
     "harness/oracle",
     "harness/feasibility",
     "harness/render",
+    "harness/census",
 ]
 
 [workspace.package]

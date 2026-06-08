@@ -505,10 +505,12 @@ mod tests {
         assert_eq!(o.activity_trace.len(), MACRO_TICK_BUDGET as usize);
     }
 
-    /// The driver's conserved `standing_population_total` helper EQUALS the ledger's `PopulationArmSum`
-    /// closure-axis reader on the SAME committed state — proving the membership-reader representation
-    /// matches (so the solver's `ScalarInput`-built closure readings agree with the driver's view).
-    /// (The `population_trace` itself samples the LIVE cohort, a DIFFERENT channel — see
+    /// The driver's conserved `standing_population_total` helper EQUALS the ledger's
+    /// `PopulationArmSum` ARM-MAGNITUDE reader (`arm_magnitude`, the Σ|slots| inventory) on the SAME
+    /// committed state — proving the membership-reader representation matches the driver's view.
+    /// (NOTE: `PopulationArmSum.evaluate()` is a DIFFERENT channel — the conservation CLOSURE residual,
+    /// ≈0 for any completed run — so this compares against `arm_magnitude`, not `evaluate`. The
+    /// `population_trace` samples the LIVE cohort, yet another channel — see
     /// `population_trace_samples_the_live_cohort`.)
     #[test]
     fn standing_population_matches_ledger_population_arm_sum() {
@@ -516,11 +518,13 @@ mod tests {
         let c = ConstantsTable::provisional();
         let o = run_reduced(&c, 11).expect("reduced run closes");
         let input = ScalarInput::from_state(&o.state);
-        let ledger_sum = ScalarSource::PopulationArmSum.evaluate(&input);
+        let ledger_sum = ScalarSource::PopulationArmSum
+            .arm_magnitude(&input)
+            .expect("PopulationArmSum exposes an arm-magnitude inventory reader");
         assert_eq!(
             standing_population_total(&o.state).to_bits(),
             ledger_sum.to_bits(),
-            "the driver's standing-Population total must equal the ledger's PopulationArmSum reader"
+            "the driver's standing-Population total must equal the ledger's PopulationArmSum arm-magnitude reader"
         );
     }
 

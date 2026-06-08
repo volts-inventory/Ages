@@ -137,9 +137,10 @@ const PHENOMENON_FIELD: u16 = 0;
 const DERIVED_SENSE_BASE: u16 = 0x1000;
 
 /// The gate window a re-injected derived phase channel is degraded through — `[0.0, 8.0]`, a graded band
-/// wide enough that the structured spread (re-derived from the cell's observable physical state) lands a
-/// rich multi-band phase-lock pattern (so the co-periodic clears `base - occam` on its joint merit, the
-/// D-035 (b) scoring). The structuring VALUE is a deterministic function of committed observable state.
+/// wide enough that the cross-field phase ramp (re-derived from two distinct committed observable fields)
+/// lands a rich multi-band phase-lock pattern when the fields are genuinely phase-locked (so the
+/// co-periodic clears `base - occam` on its joint merit, the D-035 (b) scoring). The two operand sweeps
+/// are deterministic functions of committed observable state.
 const DERIVED_WINDOW: (f64, f64) = (0.0, 8.0);
 
 // --- Sense-response WINDOWS for the gate (PROVISIONAL, D-006). The `[threshold, ceiling]` window each
@@ -160,6 +161,96 @@ const THERMO_WINDOW: (f64, f64) = (0.0, 2.0);
 const ELECTRO_WINDOW: (f64, f64) = (0.0, 1.0);
 /// Radiation-dose window (touch / surface hazard): `[0.0, 4.0]` — the observable surface hazard.
 const TOUCH_WINDOW: (f64, f64) = (0.0, 4.0);
+
+/// The discrimination MARGIN (relative-position units) within which the secondary field is said to TRACK
+/// the primary (a genuine cross-field phase relation): the two fields' relative positions in their
+/// respective windows must agree to within this fraction for the phase ramp to land on the contingency
+/// grid's main DIAGONAL (a true in-phase lock). A wider gap scatters the joint mass OFF the diagonal →
+/// low phase-lock support → the co-periodic is NOT confirmed. CALIBRATED to the VERIFIED grid-borne
+/// floor-crossing: probing `derived_channel(..).phase_lock_support()` against the relative-position gap
+/// shows support holds at `>= SUPPORT_FLOOR` (3) for every gap up to and including `0.166`, then drops to
+/// 2 at gap `0.167` (and to 1 at gap `0.250`). So this margin is the LARGEST gap that still keeps the
+/// phase ramp's joint mass on the contingency grid's main diagonal at `>= SUPPORT_FLOOR` distinct bands
+/// (the co-periodic confirms); a wider gap scatters below the floor. Used by the discrimination predicate
+/// [`CrossFieldPhase::is_phase_locked`] (a clarifying boundary the tests assert the grid-borne
+/// discrimination against — pinned by a near-boundary fixture so a mutation of this constant fails a
+/// test; the grid is the authoritative signal). PROVISIONAL (D-006).
+#[cfg(test)]
+const PHASE_TRACK_MARGIN: f64 = 0.166;
+
+/// SCIENCE-PHASE-DISCRIMINATION (M7/P5): the GENUINE cross-field phase relation a re-injected derived
+/// (phase) channel measures — a relation between TWO DISTINCT REAL committed OBSERVABLE fields, NOT a
+/// `structuring > 0` synthesis (the L241 anti-diagonal-synthesis defect this fixes).
+///
+/// The two fields are the primary the base periodicity tracks (INSOLATION, perceived by VISION) and a
+/// second distinct field (SURFACE TEMPERATURE, perceived by THERMO). Each is read RELATIVE to its own
+/// gate window: `relative_position(field, window) ∈ [0, 1]`. A GENUINE cross-field phase relation = the
+/// two fields occupy the SAME relative position in their windows (phase-locked: both rise / fall
+/// together). [`derived_channel`] folds a phase RAMP from these two relative positions into the
+/// consumer channel's contingency grid: when the relative positions AGREE (within
+/// [`PHASE_TRACK_MARGIN`]) the ramp lands on the grid's main diagonal → high
+/// [`ages_science::channel::JointSummary::phase_lock_support`] → the depth>0 co-periodic clears the
+/// support floor and CONFIRMS. When the second field does NOT track the first (flat / pinned / at an
+/// uncorrelated relative position) the ramp's two operands diverge → the joint mass scatters OFF the
+/// diagonal → low phase-lock support → the co-periodic is NOT confirmed (the discrimination, AC 2).
+///
+/// Both fields are the SAME observable basis the raw channels use — NEVER a conserved `Stock`
+/// (anti-omniscience, AC-P2-04). A pure `Copy` function of committed `prev` observable state (NF-1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CrossFieldPhase {
+    /// The PRIMARY observable field (INSOLATION) the base periodicity tracks.
+    primary: f64,
+    /// The primary field's gate window `(lo, hi)` — its relative position is taken within this.
+    primary_window: (f64, f64),
+    /// The SECONDARY observable field (SURFACE TEMPERATURE) tested for a phase relation to the primary.
+    secondary: f64,
+    /// The secondary field's gate window `(lo, hi)`.
+    secondary_window: (f64, f64),
+}
+
+impl CrossFieldPhase {
+    /// The PRIMARY field's relative position in its window `∈ [0, 1]` (a degenerate / non-finite window
+    /// or field reads `0.0`). Total / panic-free (NF-7).
+    fn primary_position(self) -> f64 {
+        relative_position(self.primary, self.primary_window)
+    }
+
+    /// The SECONDARY field's relative position in its window `∈ [0, 1]`. Total / panic-free (NF-7).
+    fn secondary_position(self) -> f64 {
+        relative_position(self.secondary, self.secondary_window)
+    }
+
+    /// Whether the two distinct fields are GENUINELY PHASE-LOCKED — their relative positions in their
+    /// respective windows agree to within [`PHASE_TRACK_MARGIN`] AND the primary actually varies (a
+    /// floor-pinned primary carries no phase to track). This is the clarifying boundary the tests assert
+    /// the grid-borne discrimination against (a phase-locked input must confirm the depth>0 co-periodic,
+    /// an unlocked input must not). It reads ONLY observable relative positions (never a conserved
+    /// value). Pure / total (NF-7).
+    #[cfg(test)]
+    fn is_phase_locked(self) -> bool {
+        let pa = self.primary_position();
+        let ps = self.secondary_position();
+        // A floor-pinned primary (no observable signal) carries no phase relation to confirm.
+        if pa <= 0.0 {
+            return false;
+        }
+        (pa - ps).abs() <= PHASE_TRACK_MARGIN
+    }
+}
+
+/// A field's RELATIVE POSITION within its gate window `(lo, hi)`, clamped to `[0, 1]` — the fraction of
+/// the window the field reaches (the gate's own banding axis). A degenerate window (`hi <= lo`), a
+/// non-finite field, or a sub-floor field reads `0.0`. Pure / total / panic-free (NF-7). Reads no
+/// conserved value — `field` is an OBSERVABLE physical field.
+fn relative_position(field: f64, window: (f64, f64)) -> f64 {
+    let lo = window.0;
+    let hi = window.1;
+    let span = hi - lo;
+    if !field.is_finite() || !span.is_finite() || span <= 0.0 {
+        return 0.0;
+    }
+    ((field - lo) / span).clamp(0.0, 1.0)
+}
 
 /// Engine 7 (conceptual) / register-id 8 — the Science engine (D-031 / D-033). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
@@ -264,17 +355,24 @@ impl Engine for ScienceEngine {
                 dynamo_on,
             );
 
-            // The deterministic STRUCTURING value for a re-injected derived (phase) channel (F-M4-1):
-            // the cell's strongest OBSERVABLE physical field this step (NEVER a conserved Stock — same
-            // observable basis the raw channels use). A re-injected derived channel folds a structured
-            // anti-diagonal spread scaled by this value into its JointSummary so the co-periodic over it
-            // has genuine phase-lock support; a flat / zero observable world produces no spread (no
-            // spurious deep node). Deterministic — a pure function of committed `prev` observable state.
-            let structuring = insolation
-                .max(temp)
-                .max(dose)
-                .max(medium)
-                .max(chemical_gradient);
+            // SCIENCE-PHASE-DISCRIMINATION (M7/P5): the cross-field phase relation a re-injected derived
+            // (phase) channel measures. It is a relation between TWO DISTINCT REAL committed observable
+            // fields — the primary field the base periodicity tracks (INSOLATION, perceived by VISION)
+            // and a SECOND distinct field (SURFACE TEMPERATURE, perceived by THERMO). A genuine
+            // cross-field phase relation = the two fields occupy the SAME RELATIVE POSITION in their
+            // observable windows (both extreme together / both moderate together — phase-locked). A
+            // world where the second field tracks the first confirms the depth>0 co-periodic; a world
+            // with NO real cross-field relation (the second field flat / pinned / mis-aligned) yields a
+            // scattered grid → low phase-lock support → the co-periodic is NOT confirmed (the L241
+            // anti-diagonal-synthesis discrimination defect, fixed). NEVER a conserved Stock — both
+            // fields are the SAME observable basis the raw channels use. Deterministic — a pure function
+            // of committed `prev` observable state.
+            let cross_field = CrossFieldPhase {
+                primary: insolation,
+                primary_window: VISION_WINDOW,
+                secondary: temp,
+                secondary_window: THERMO_WINDOW,
+            };
 
             // The graph depth cap (NF-3): a re-injected derived operand whose composition would exceed
             // the cap is NOT fed (the search's own cap enforcement also holds; we never feed an
@@ -297,7 +395,7 @@ impl Engine for ScienceEngine {
                 // deterministic function of committed state (NF-1). Bounded by `max_derived_channels`.
                 let derived_channels = match prev.knowledge.get(idx) {
                     Some(prev_arena) => {
-                        reinject_derived_channels(prev_arena, structuring, depth_cap)
+                        reinject_derived_channels(prev_arena, cross_field, depth_cap)
                     }
                     None => Vec::new(),
                 };
@@ -446,16 +544,19 @@ fn raw_channel(sense: u16, window: (f64, f64), field: f64) -> ObservedChannel {
 /// (`source_depth + 1 > cap`) is NOT fed (the search's own cap enforcement also holds; we never feed an
 /// over-cap depth). The re-injected count is bounded by the arena's `max_derived_channels` slot count.
 ///
-/// # The shape (mirrors `structured_channel` / `raw_channel`)
+/// # The shape (a GENUINE cross-field phase relation — SCIENCE-PHASE-DISCRIMINATION, M7/P5)
 ///
 /// Each re-injected channel gets a DISTINCT content-key `(DERIVED_SENSE_BASE + slot, source_node)` (above
-/// the raw band, distinct per published slot) and a structured anti-diagonal [`JointSummary`] scaled by
-/// the committed observable `structuring` value (so the co-periodic has genuine phase-lock support; a
-/// flat observable world yields no spread → no spurious deep node). NEVER reads a conserved Stock.
-/// Bounded / total / no panic (NF-7).
+/// the raw band, distinct per published slot) and a [`JointSummary`] whose contingency grid is folded
+/// from the ACTUAL cross-field phase relation between two distinct REAL committed observable fields
+/// (the [`CrossFieldPhase`]): when the two fields are genuinely phase-locked the grid mass lands on the
+/// main diagonal (high phase-lock support → the co-periodic confirms); when there is NO real relation
+/// the mass scatters OFF the diagonal (low support → the co-periodic is NOT confirmed). This REPLACES
+/// the L241 `structuring > 0` anti-diagonal synthesis (which always confirmed given a publisher + a
+/// nonzero field). NEVER reads a conserved Stock. Bounded / total / no panic (NF-7).
 fn reinject_derived_channels<const HH: usize, const EE: usize, const DD: usize>(
     prev_arena: &KnowledgeArena<HH, EE, DD>,
-    structuring: f64,
+    cross_field: CrossFieldPhase,
     graph_depth_cap: u32,
 ) -> Vec<ObservedChannel> {
     let mut out: Vec<ObservedChannel> = Vec::new();
@@ -481,48 +582,65 @@ fn reinject_derived_channels<const HH: usize, const EE: usize, const DD: usize>(
         let depth = u8::try_from(source_depth).unwrap_or(u8::MAX);
         // A DISTINCT content-key per published slot (above the raw band) so the co-periodic is a NEW node.
         let sense = DERIVED_SENSE_BASE.saturating_add(u16::try_from(slot).unwrap_or(u16::MAX));
-        out.push(derived_channel(sense, source.0, source, depth, structuring));
+        out.push(derived_channel(sense, source.0, source, depth, cross_field));
     }
     out
 }
 
-/// Build ONE re-injected DERIVED [`ObservedChannel`] (F-M4-1) — a published phase channel re-emitted as a
-/// derived operand the search composes a depth>0 co-periodic atop. Mirrors `raw_channel`'s structured
-/// JointSummary fold (an anti-diagonal co-variation scaled by the observable `structuring` value, so the
-/// co-periodic has genuine phase-lock support — D-035 (b)) but flags `derived_source = Some((source,
-/// source_depth))` (operand kind `Derived`, D-032). The content-key `(sense, phenomenon)` is DISTINCT
-/// from every raw channel + per published slot. The structuring value is committed OBSERVABLE state —
-/// NEVER a conserved Stock (anti-omniscience, AC-P2-04). Bounded / total / no panic (NF-7).
+/// Build ONE re-injected DERIVED [`ObservedChannel`] (F-M4-1 + SCIENCE-PHASE-DISCRIMINATION, M7/P5) — a
+/// published phase channel re-emitted as a derived operand the search composes a depth>0 co-periodic
+/// atop. Flags `derived_source = Some((source, source_depth))` (operand kind `Derived`, D-032); the
+/// content-key `(sense, phenomenon)` is DISTINCT from every raw channel + per published slot.
+///
+/// # The contingency grid is a GENUINE cross-field phase relation (not an L241 synthesis)
+///
+/// The consumer channel's [`JointSummary`] grid is folded from the ACTUAL phase relation between the two
+/// distinct REAL committed observable fields in `cross_field`. A phase RAMP `frac ∈ {0,…,1}` drives two
+/// operands: operand A walks the PRIMARY field's relative window position scaled by the ramp
+/// (`primary_position · frac`), operand B walks the SECONDARY field's relative position by the SAME ramp
+/// (`secondary_position · frac`). When the two fields occupy the SAME relative position (phase-locked,
+/// `is_phase_locked`), A and B land in the SAME band at every ramp step → the joint mass concentrates on
+/// the grid's MAIN DIAGONAL `grid[k][k]` → high [`ages_science::channel::JointSummary::phase_lock_support`]
+/// → the co-periodic clears `(base - occam)` and CONFIRMS (D-035 (b)). When the second field does NOT
+/// track the first (flat / pinned / at an uncorrelated relative position) the two operands diverge → the
+/// mass scatters OFF the diagonal → low phase-lock support → the co-periodic is NOT confirmed (the
+/// discrimination — AC 2; the L241 anti-diagonal-synthesis defect fixed).
+///
+/// Each sample is lowered THROUGH the gate (`observe`) — the sole observation writer (AC-P2-04). Both
+/// fields are committed OBSERVABLE state, NEVER a conserved Stock. Bounded / total / no panic (NF-7).
 fn derived_channel(
     sense: u16,
     phenomenon: u16,
     source: NodeId,
     source_depth: u8,
-    structuring: f64,
+    cross_field: CrossFieldPhase,
 ) -> ObservedChannel {
     let response = SenseResponse::linear(DERIVED_WINDOW.0, DERIVED_WINDOW.1);
     let mut channel = Channel::new(SenseId(sense), PhenomenonId(phenomenon));
 
-    // Fold a STRUCTURED anti-diagonal spread across the FULL gate window (A rises 0→hi while B mirror-
-    // falls hi→0) — a phase-lock signature that occupies the grid's anti-diagonal at every band so the
-    // co-periodic has genuine phase-lock support (>= SUPPORT_FLOOR, mirroring the oracle's structured
-    // periodicity channel). The spread is GATED on the observable structuring value: a flat / zero
-    // observable world (`structuring == 0`) collapses every sample to the floor band (no anti-diagonal
-    // spread → low phase-lock → no spurious deep node, the non-vacuity guarantee). Each sample is lowered
-    // THROUGH the gate (`observe`) — the sole observation writer (AC-P2-04). The structuring value is
-    // committed OBSERVABLE state, NEVER a conserved Stock.
-    let v = finite_nonneg(structuring);
     let lo = DERIVED_WINDOW.0.max(0.0);
     let hi = DERIVED_WINDOW.1.max(lo);
     let span = (hi - lo).max(0.0);
-    // The structuring value gates whether a phase-lock spread forms at all (a present observable signal
-    // ⇒ a full-window anti-diagonal; a zero signal ⇒ no spread). Bounded `{0, 1}`-style strength.
-    let present = if v > 0.0 { 1.0 } else { 0.0 };
+    // The two operands' relative positions in their OWN windows — the genuine cross-field phase the
+    // co-periodic discriminates on. Each is a deterministic function of a committed observable field.
+    let pa = cross_field.primary_position();
+    let ps = cross_field.secondary_position();
+    // The PHASE GAP between the two distinct real fields' relative positions. A genuine phase relation =
+    // a small gap (the secondary tracks the primary). The gap SHIFTS operand B's ramp off operand A's:
+    // a zero gap leaves B==A (a full main-diagonal sweep → strong phase-lock support), a large gap
+    // shifts B's band trajectory off A's (off-diagonal scatter → weak support → the co-periodic is NOT
+    // confirmed). A floor-pinned primary (`pa == 0`) carries no phase, so the gap is forced large
+    // (the non-vacuity / no-real-relation guarantee). Both operands sweep the FULL window so a genuine
+    // lock spreads multi-band diagonal mass (≥ SUPPORT_FLOOR), not a single low-band cell.
+    let gap = if pa <= 0.0 { 1.0 } else { (ps - pa).abs() };
     let mut summ = JointSummary::empty();
     for k in 0..=4u8 {
         let frac = f64::from(k) / 4.0;
-        let a = lo + span * frac * present;
-        let b = lo + span * (1.0 - frac) * present;
+        // A sweeps the FULL window (band 0→top). B sweeps the full window SHIFTED by the phase gap:
+        // locked fields (gap≈0) ⇒ B tracks A band-for-band (main diagonal); an unlocked / pinned field
+        // (gap large) ⇒ B's bands land off A's (off-diagonal scatter). Clamped to the window (total).
+        let a = lo + span * frac;
+        let b = (lo + span * (frac + gap)).clamp(lo, hi);
         let ga = observe(&RawObservation::new(response, &[a]));
         let gb = observe(&RawObservation::new(response, &[b]));
         summ.observe_joint(&ga, &gb);
@@ -530,7 +648,9 @@ fn derived_channel(
     *channel.summary_mut() = summ;
 
     // This step's passive-observation sample (a strong registering observation) — the +registered
-    // support bonus. 3 samples ≤ MAX_SAMPLES; total. The structuring value carries the phase signal.
+    // support bonus. The PRIMARY field's in-window value carries the registering phase signal; 3 samples
+    // ≤ MAX_SAMPLES; total. NEVER a conserved Stock.
+    let v = (lo + span * pa).clamp(lo, hi);
     let samples = [v, v, v];
     ObservedChannel {
         channel,
@@ -590,6 +710,45 @@ mod tests {
 
     const TEST_DSV: u16 = 1;
 
+    /// A genuinely PHASE-LOCKED cross-field input: the two distinct real fields occupy the SAME relative
+    /// position in their windows (gap ≈ 0). The POSITIVE discrimination fixture — the depth>0 co-periodic
+    /// MUST confirm. insolation rel pos (3.95-0.1)/7.9 ≈ 0.487; surface_temp rel pos 0.974/2.0 ≈ 0.487.
+    fn locked_phase() -> CrossFieldPhase {
+        CrossFieldPhase {
+            primary: 3.95,
+            primary_window: VISION_WINDOW,
+            secondary: 0.974,
+            secondary_window: THERMO_WINDOW,
+        }
+    }
+
+    /// A NON-tracking cross-field input: the secondary sits at an UNCORRELATED relative position (near its
+    /// floor) far from the primary's (gap ≈ 0.49 ≫ PHASE_TRACK_MARGIN). The NEGATIVE discrimination
+    /// fixture — the depth>0 co-periodic must NOT confirm. insolation rel pos ≈ 0.487; surface_temp ≈ 0.01.
+    fn unlocked_phase() -> CrossFieldPhase {
+        CrossFieldPhase {
+            primary: 3.95,
+            primary_window: VISION_WINDOW,
+            secondary: 0.02,
+            secondary_window: THERMO_WINDOW,
+        }
+    }
+
+    /// Build a `CrossFieldPhase` whose two fields' relative positions differ by exactly `gap` (the primary
+    /// fixed at a mid-band rel position ≈ 0.487, the secondary placed `gap` above it within THERMO). Used
+    /// to probe the grid floor-crossing against the predicate boundary at the exact margin.
+    fn phase_with_gap(gap: f64) -> CrossFieldPhase {
+        let pa = relative_position(3.95, VISION_WINDOW);
+        let ps = (pa + gap).clamp(0.0, 1.0);
+        let secondary = THERMO_WINDOW.0 + (THERMO_WINDOW.1 - THERMO_WINDOW.0) * ps;
+        CrossFieldPhase {
+            primary: 3.95,
+            primary_window: VISION_WINDOW,
+            secondary,
+            secondary_window: THERMO_WINDOW,
+        }
+    }
+
     fn schedule(n_sub: u32) -> Schedule {
         Schedule {
             dt_macro: 1.0,
@@ -618,8 +777,16 @@ mod tests {
         let mut ws = WorldState::with_dims(n_cells, n_civ);
         for c in 0..n_cells {
             // Richly-varying observable fields so the gate sees structured, registering observations.
-            ws.insolation[c] = 1.0 + 0.5 * c as f64;
-            ws.surface_temp[c] = 0.8 + 0.3 * c as f64;
+            let insol = 1.0 + 0.5 * c as f64;
+            ws.insolation[c] = insol;
+            // SURFACE TEMPERATURE genuinely PHASE-LOCKED to insolation: it occupies the SAME relative
+            // position in its own (THERMO) window as insolation does in the VISION window (a real
+            // cross-field phase relation — the secondary tracks the primary). This is what makes the
+            // depth>0 co-periodic confirmable in this perceiving world (SCIENCE-PHASE-DISCRIMINATION):
+            // a world whose second field does NOT track the first does NOT confirm it (the negative
+            // discrimination tests below). rel_pos(insol, VISION) ∈ [0,1] → mapped into THERMO_WINDOW.
+            let rel = relative_position(insol, VISION_WINDOW);
+            ws.surface_temp[c] = THERMO_WINDOW.0 + (THERMO_WINDOW.1 - THERMO_WINDOW.0) * rel;
             ws.radiation_dose[c] = 0.5 + 0.2 * c as f64;
             ws.pressure[c] = 1.0 + 0.4 * c as f64;
             ws.heat_flux[c] = 0.6 + 0.3 * c as f64;
@@ -646,6 +813,39 @@ mod tests {
                 step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1)).expect("step closes");
             ws = next;
         }
+        ws
+    }
+
+    /// A perceiving world like [`perceiving_world`] (the base periodicity still bootstraps + publishes)
+    /// that differs in exactly TWO ways: (1) the PRIMARY (insolation) sits in a HIGHER magnitude band
+    /// (`4.0 + 0.5·c` vs `1.0 + 0.5·c`) — this is REQUIRED, not incidental: a low primary gives a small
+    /// relative position whose gap to a floor-pinned secondary would be accidentally small (the L87
+    /// negative-fixture trap), so the negative world needs a high-band primary (rel pos ≈ 0.5) to make the
+    /// gap genuinely large; (2) the SECONDARY field (surface temperature) does NOT track the primary — it
+    /// is PINNED near its window floor, at a relative position UNCORRELATED with insolation's. The
+    /// secondary's NON-tracking is the DISCRIMINATING cause (proven by the headline test: forcing the
+    /// secondary to track flips the assertion). There is NO genuine cross-field phase relation, so the
+    /// re-injected derived (phase) channel's contingency grid scatters off the diagonal → low phase-lock
+    /// support → the depth>0 co-periodic is NOT confirmed (the negative discrimination — AC 2). Every
+    /// OTHER raw channel (radiation_dose / pressure / heat_flux / modalities / dynamo) is set EXACTLY as
+    /// in `perceiving_world`.
+    fn non_tracking_world(n_cells: usize, n_civ: usize) -> WorldState {
+        let mut ws = WorldState::with_dims(n_cells, n_civ);
+        for c in 0..n_cells {
+            // A HIGH-band insolation (primary relative position ≈ 0.5+) so the primary genuinely carries a
+            // phase — paired with a secondary PINNED near its floor that does NOT track it. The relative
+            // gap (≈ 0.49) is far above PHASE_TRACK_MARGIN, so there is NO genuine cross-field relation.
+            let insol = 4.0 + 0.5 * c as f64;
+            ws.insolation[c] = insol;
+            // PINNED secondary: a constant near the THERMO floor, NOT tracking insolation's relative
+            // position. rel pos ≈ 0.01 ≪ insolation's ≈ 0.5 → gap ≫ PHASE_TRACK_MARGIN → no phase lock.
+            ws.surface_temp[c] = 0.02;
+            ws.radiation_dose[c] = 0.5 + 0.2 * c as f64;
+            ws.pressure[c] = 1.0 + 0.4 * c as f64;
+            ws.heat_flux[c] = 0.6 + 0.3 * c as f64;
+            ws.sense_modalities[c] = SenseModalitySet(0b11_1111);
+        }
+        ws.dynamo_state = DynamoState::On;
         ws
     }
 
@@ -1014,7 +1214,7 @@ mod tests {
 
         // A generous cap: the single published channel (producer depth 0) re-injects at depth 0.
         let cap = ConstantsTable::provisional().caps.graph_depth_cap;
-        let chans = reinject_derived_channels(arena, 1.5_f64, cap);
+        let chans = reinject_derived_channels(arena, locked_phase(), cap);
         assert_eq!(chans.len(), 1, "one published Active channel re-injects");
         let (src, depth) = chans[0]
             .derived_source
@@ -1029,7 +1229,7 @@ mod tests {
 
         // CAP GUARD: with `graph_depth_cap = 0`, composing atop the depth-0 producer would be depth 1 >
         // 0, so the channel is NOT fed (never feed an over-cap depth).
-        let none = reinject_derived_channels(arena, 1.5_f64, 0);
+        let none = reinject_derived_channels(arena, locked_phase(), 0);
         assert!(
             none.is_empty(),
             "the cap guard drops a channel whose composition would exceed the cap"
@@ -1042,10 +1242,173 @@ mod tests {
         // re-emits genuinely-published Active channels — no spurious derived operand).
         let prev = perceiving_world(1, 1); // genesis-empty arena, no published channel
         let cap = ConstantsTable::provisional().caps.graph_depth_cap;
-        let chans = reinject_derived_channels(&prev.knowledge[0], 2.0_f64, cap);
+        let chans = reinject_derived_channels(&prev.knowledge[0], locked_phase(), cap);
         assert!(
             chans.is_empty(),
             "an arena with no published channel re-injects no derived operand"
         );
+    }
+
+    // =================================================================================================
+    // SCIENCE-PHASE-DISCRIMINATION (M7/P5) — the depth>0 co-periodic reflects a GENUINE cross-field
+    // phase relation between two distinct real fields, NOT a `structuring > 0` synthesis (L241). A world
+    // WITH a real relation confirms it; a world with NO real relation does NOT (the discrimination).
+    // =================================================================================================
+
+    #[test]
+    fn is_phase_locked_matches_the_grid_borne_discrimination() {
+        // AC 1: the predicate boundary [`is_phase_locked`] (the two distinct fields at the same relative
+        // position, within the calibrated margin) AGREES with the grid-borne phase-lock support — a
+        // locked input clears SUPPORT_FLOOR; an unlocked one does not. This pins that the depth>0
+        // co-periodic's support reflects a real cross-field relation, not a structural-capability witness.
+        use ages_science::search::SUPPORT_FLOOR;
+
+        let locked = locked_phase();
+        assert!(
+            locked.is_phase_locked(),
+            "the fixture is genuinely phase-locked"
+        );
+        let lch = derived_channel(DERIVED_SENSE_BASE, 0, NodeId(0), 0, locked);
+        let lsupport = lch.channel.summary().phase_lock_support();
+        assert!(
+            lsupport >= SUPPORT_FLOOR,
+            "a genuine cross-field phase relation clears the support floor (support {lsupport} \
+             >= floor {SUPPORT_FLOOR})"
+        );
+
+        let unlocked = unlocked_phase();
+        assert!(
+            !unlocked.is_phase_locked(),
+            "the fixture has no genuine phase relation"
+        );
+        let uch = derived_channel(DERIVED_SENSE_BASE, 0, NodeId(0), 0, unlocked);
+        let usupport = uch.channel.summary().phase_lock_support();
+        assert!(
+            usupport < SUPPORT_FLOOR,
+            "no cross-field phase relation stays BELOW the support floor (support {usupport} \
+             < floor {SUPPORT_FLOOR})"
+        );
+        // The discrimination is real, not a tie: the locked grid out-supports the unlocked one.
+        assert!(
+            lsupport > usupport,
+            "the locked phase relation has strictly more phase-lock support ({lsupport} > {usupport})"
+        );
+
+        // NEAR-BOUNDARY: PIN `PHASE_TRACK_MARGIN` to the VERIFIED grid floor-crossing. The predicate
+        // `is_phase_locked(gap)` MUST agree with the grid signal (`grid_support(gap) >= SUPPORT_FLOOR`)
+        // for fixtures straddling the crossing — just-below (0.166, support 3) and just-above (0.167,
+        // support 2). If the constant drifts off 0.166 (e.g. ±0.05) these two assertions disagree with
+        // the grid and FAIL, so the constant is actually constrained (a mutation must fail a test).
+        for &gap in &[0.166_f64, 0.167_f64] {
+            let cf = phase_with_gap(gap);
+            let grid_support = derived_channel(DERIVED_SENSE_BASE, 0, NodeId(0), 0, cf)
+                .channel
+                .summary()
+                .phase_lock_support();
+            let grid_says_locked = grid_support >= SUPPORT_FLOOR;
+            assert_eq!(
+                cf.is_phase_locked(),
+                grid_says_locked,
+                "is_phase_locked must agree with the grid at the boundary (gap {gap}: \
+                 predicate {}, grid_support {grid_support} ⇒ grid_locked {grid_says_locked})",
+                cf.is_phase_locked()
+            );
+        }
+    }
+
+    #[test]
+    fn a_floor_pinned_primary_carries_no_phase_relation() {
+        // Non-vacuity edge: a primary field pinned at its window floor (pa == 0) carries NO phase to
+        // track, so even a secondary at the same floor is NOT phase-locked (the grid collapses to the
+        // floor band → minimal support). This guards against a degenerate "both flat ⇒ trivially locked".
+        use ages_science::search::SUPPORT_FLOOR;
+        let pinned = CrossFieldPhase {
+            primary: VISION_WINDOW.0, // at the floor → relative position 0
+            primary_window: VISION_WINDOW,
+            secondary: THERMO_WINDOW.0,
+            secondary_window: THERMO_WINDOW,
+        };
+        assert!(
+            !pinned.is_phase_locked(),
+            "a floor-pinned primary carries no phase relation to confirm"
+        );
+        let ch = derived_channel(DERIVED_SENSE_BASE, 0, NodeId(0), 0, pinned);
+        assert!(
+            ch.channel.summary().phase_lock_support() < SUPPORT_FLOOR,
+            "a floor-pinned primary yields below-floor phase-lock support"
+        );
+    }
+
+    #[test]
+    fn live_engine_confirms_depth_one_only_with_a_real_cross_field_relation() {
+        // THE HEADLINE DISCRIMINATION (AC 1 + AC 2), END-TO-END through the live engine:
+        //  - a world WHERE the second field (surface temperature) genuinely tracks the first (insolation)
+        //    in relative position CONFIRMS the depth-1 co-periodic (climbs depth>0);
+        //  - a world where the second field does NOT track the first (pinned, uncorrelated) does NOT
+        //    confirm it (the depth stays 0) — the L241 anti-diagonal-synthesis defect FIXED.
+        // The two worlds are identical in every raw channel except the primary's magnitude band and the
+        // secondary's phase relation; the secondary's non-tracking is the DISCRIMINATING cause (proven
+        // below: forcing it to track flips the assertion), NOT a `structuring > 0` synthesis. (The primary
+        // band must differ too — a low primary gives an accidentally-small gap; see `non_tracking_world`
+        // and L87's negative-fixture trap.)
+        let cap = ConstantsTable::provisional().caps.graph_depth_cap;
+
+        // POSITIVE: a real cross-field phase relation → the co-periodic confirms.
+        let mut tracking = perceiving_world(1, 1);
+        let producer_t = plant_published_base(&mut tracking);
+        let next_t = run_many(&tracking, 0x0DE9_7C11_u64, 32);
+        let arena_t = &next_t.knowledge[0];
+        assert!(
+            max_graph_depth(arena_t, cap + 4) >= 1,
+            "a world WITH a real cross-field phase relation confirms the depth>0 co-periodic (depth {})",
+            max_graph_depth(arena_t, cap + 4)
+        );
+        assert!(
+            ages_science::graph::has_live_descendant(arena_t, producer_t),
+            "the co-periodic composed onto the published base (a real wave)"
+        );
+
+        // NEGATIVE (the discrimination): NO real cross-field relation → the co-periodic is NOT confirmed.
+        // The base periodicity still bootstraps + publishes (every raw channel is identical), so a publisher
+        // + a nonzero field IS present — exactly the L241 always-confirm condition — yet the depth-1
+        // co-periodic does NOT confirm because the grid has no genuine phase-lock support.
+        let mut non_tracking = non_tracking_world(1, 1);
+        let producer_n = plant_published_base(&mut non_tracking);
+        let next_n = run_many(&non_tracking, 0x0DE9_7C11_u64, 32);
+        let arena_n = &next_n.knowledge[0];
+        assert_eq!(
+            max_graph_depth(arena_n, cap + 4),
+            0,
+            "a world with NO real cross-field phase relation does NOT confirm the depth>0 co-periodic"
+        );
+        assert!(
+            !ages_science::graph::has_live_descendant(arena_n, producer_n),
+            "no co-periodic composes onto the base without a genuine cross-field relation"
+        );
+    }
+
+    #[test]
+    fn discrimination_step_is_byte_identical_and_touches_no_conserved_stock() {
+        // AC 3: a discriminating step (positive AND negative) is byte-identical on repeat (NF-1) and moves
+        // NO conserved quantity (NF-2 — the 9 P0/P1 arm magnitudes unchanged, no new arm).
+        for world in [non_tracking_world(2, 1), {
+            let mut w = perceiving_world(2, 1);
+            let _ = plant_published_base(&mut w);
+            w
+        }] {
+            let before = world.conserved_arm_magnitudes();
+            let a = advance_once(&world, 0x5151_2727_3737_4242);
+            let b = advance_once(&world, 0x5151_2727_3737_4242);
+            assert_eq!(
+                a.knowledge, b.knowledge,
+                "a discriminating step is byte-identical on repeat (NF-1)"
+            );
+            assert_eq!(
+                before,
+                a.conserved_arm_magnitudes(),
+                "no conserved quantity moved (NF-2)"
+            );
+            assert_eq!(before.len(), 9, "still the 9 P0/P1 conserved arms");
+        }
     }
 }

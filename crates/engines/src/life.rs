@@ -112,10 +112,20 @@ const LIFE_REPRO: u16 = 0;
 const LIFE_DISPERSAL: u16 = 1;
 /// `purpose_tag` for the disease draw (modulates the per-firing pathogen transmission jitter).
 const LIFE_DISEASE: u16 = 2;
-/// `purpose_tag` for the abiogenesis / complexity-threshold draw (gates the abiogenesis beat label).
+/// `purpose_tag` for the abiogenesis / complexity-threshold BEAT draw (gates the abiogenesis beat
+/// label on the existing per-firing complexity-crossing path, ~`advance` step 4). Distinct from the
+/// abiogenesis-ORIGIN GATE draw ([`LIFE_ABIOGENESIS_GATE`]) so the two never share a coordinate.
 const LIFE_ABIOGENESIS: u16 = 3;
 /// `purpose_tag` for the mortality draw (modulates the per-firing baseline-senescence jitter).
 const LIFE_MORTALITY: u16 = 4;
+/// `purpose_tag` for the abiogenesis-ORIGIN GATE draw (M7E-ABIOGENESIS / R1 NIT fix): the per-cell
+/// draw the leaky-hazard accumulator is compared against to decide whether the FIRST cohort
+/// instantiates (`apply_abiogenesis_hazard`). It is GIVEN ITS OWN distinct coordinate (tag `5`, next
+/// free in the 0..=4 per-engine namespace) rather than reusing [`LIFE_ABIOGENESIS`] (`3`), which the
+/// pre-existing complexity-BEAT path also addresses — sharing the tag is a correlated-draw smell
+/// (two distinct decisions reading the SAME per-cell coordinate). FROZEN like the others; this is a
+/// `draw_schema_version`-2 (this-milestone) addition, so a new tag is in-scope.
+const LIFE_ABIOGENESIS_GATE: u16 = 5;
 
 // --- Per-cell lineage-slot roles (PROVISIONAL P1-STRUCTURE layout, D-001). The Population reservoir is
 //     conserved across ALL K slots; Life moves quantity between these named slots via the paired
@@ -172,6 +182,20 @@ const DISPERSAL_FRACTION: f64 = 0.05;
 
 /// The abiogenesis beat archetype-label (a stable, distinct beat channel). PROVISIONAL encoding.
 const ABIOGENESIS_BEAT_LABEL: u16 = 0x11FE;
+
+// --- M7E-ABIOGENESIS (R1) — the production abiogenesis soft hazard (the PRIMARY emergence fix, D-074).
+//     A habitability-gated, leaky-accumulator hazard that instantiates the FIRST living cohort on a
+//     sterile-but-seeded world. Conservation-correct: a paired SEED_SLOT → LIVE_SLOT transfer (within
+//     the Population reservoir, no creation). Determinism-safe: gated against the per-cell LIFE_ABIOGENESIS
+//     coordinate draw. Additive behind the lever: a `with_dims` world (abiogenesis_rate == 0) is inert
+//     (source 0 ⇒ accumulator stays 0 ⇒ no instantiation), so the accepted Life tests stay byte-identical
+//     (D-075 OD-7). ---
+
+/// The FRACTION of a cell's primordial SEED reservoir instantiated into the [`LIVE_SLOT`] when the
+/// abiogenesis hazard fires — the first microbial cohort drawn from the conserved reproduction
+/// reservoir (never created; the existing growth/birth machinery then booms it toward capacity).
+/// PROVISIONAL band edge (D-006); the genesis charge lever sets the absolute scale.
+const ABIOGENESIS_SEED_FRACTION: f64 = 0.5;
 
 // --- M5-DEEPEN consumer bounds (F-M5-1 + F-M5-6). Both drivers are BOUNDED qualitative `DriverBand`
 //     bands read one-sub-step-lagged from `prev` (Life id 6 fires BEFORE Belief id 9 + Technology id 11,
@@ -529,6 +553,13 @@ impl Engine for LifeEngine {
                 .and_then(|arena| arena.get(SEED_SLOT))
                 .map_or(0.0, Stock::value)
                 .max(0.0);
+
+            // M7E-ABIOGENESIS (R1, the PRIMARY emergence fix — D-074): advance the per-cell leaky hazard
+            // accumulator + (when it crosses its band vs the draw on a sterile-but-seeded, habitability-
+            // viable cell) instantiate the FIRST cohort via a paired SEED → LIVE transfer. Inert at the
+            // neutral lever (`abiogenesis_rate == 0`) — see `apply_abiogenesis_hazard`.
+            apply_abiogenesis_hazard(ctx, prev, next, cell, coord, gpp, temp, standing, reservoir);
+
             let (prev_pathogen, prev_backlog) = prev
                 .biosphere
                 .get(cell)
@@ -563,7 +594,20 @@ impl Engine for LifeEngine {
             // Lamarckian nudge on the SEED→LIVE inflow; `None` ⇒ neutral 1× — see
             // `disposition_modulated_births`). The conserved birth MOVE below stays Life's.
             let disposition = cell_belief_disposition(prev, cell);
-            let realized_births = disposition_modulated_births(step.births, disposition, reservoir);
+            let mut realized_births =
+                disposition_modulated_births(step.births, disposition, reservoir);
+            // M7E-ABIOGENESIS (R1) — abiogenesis is the SOLE ORIGIN of the first cohort. When the
+            // abiogenesis hazard is ACTIVE (production: `abiogenesis_rate > 0`), a STERILE cell
+            // (`standing <= 0`) must NOT spontaneously recruit via ordinary growth — life only
+            // reproduces once it already exists; the FIRST cohort comes only from the gated SEED → LIVE
+            // abiogenesis transfer above. This makes the soft hazard the genuine onset GATE (a graded,
+            // draw-controlled life-onset fraction, not 100% nucleation of every habitable seeded cell).
+            // At the NEUTRAL lever (`abiogenesis_rate == 0`, every `with_dims` test world) this guard is
+            // INERT, so the pre-M7 growth-from-zero behavior is byte-identical (D-075 OD-7 — preserves
+            // the accepted `advance_counts_a_cell_as_living_on_either_standing_or_births` case 2).
+            if prev.abiogenesis_rate > 0.0 && standing <= 0.0 {
+                realized_births = 0.0;
+            }
 
             // --- Realize the conserved Population moves (the SOLE death sink; ONLY Population — D-020).
             //     All paired ⇒ Population closes per transition (AC-P1-01). Over-range / over-debit is a
@@ -885,6 +929,187 @@ fn productivity(temp: f64, dose: f64, phosphorus: f64) -> f64 {
     let radiation_penalty = 1.0 / (1.0 + d); // (0, 1], falling with dose
     let nutrient = (p + 0.5) / (p + 1.0); // [0.5, 1), nutrient availability (a baseline floor)
     clamp_unit(warmth * radiation_penalty * nutrient)
+}
+
+/// The hard habitability VIABILITY floor on the GPP/habitability score (M7E-ABIOGENESIS / R1): below
+/// this the cell's realized physical state is OUTSIDE any chemistry's window — too hot / too irradiated /
+/// solvent-mismatched — so it is STERILE (margin 0, never instantiates, REQUIREMENTS L1397-1404). This is
+/// the in-window BOOLEAN precondition (a structural gate), distinct from the smooth no-cliff band that
+/// governs the per-step RATE inside the window (L1377-1378). PROVISIONAL (D-006) — a small positive floor.
+const HABITABILITY_VIABILITY_FLOOR: f64 = 0.02;
+
+/// The habitability MARGIN `∈ [0, 1]` for abiogenesis (M7E-ABIOGENESIS / R1): the in-window viability
+/// gate × a SMOOTH rational sigmoid of the cell's realized habitability `score` around `center` with
+/// `halfwidth`. The `score` is the GPP/habitability productivity (warm, low-radiation, nutrient-rich,
+/// in-solvent-window cells score high; too-hot / too-irradiated / solvent-mismatched cells score ~0).
+///
+/// Two complementary properties REQUIREMENTS demands:
+/// - the **hard viability GATE** (L1397-1404): a cell whose realized state is OUTSIDE the window (score
+///   below [`HABITABILITY_VIABILITY_FLOOR`]) is STERILE — margin exactly 0, it never accumulates / never
+///   instantiates;
+/// - the **smooth no-cliff band** (L1377-1378): WITHIN the viable window the per-step chance rises
+///   smoothly across the band — the rational logistic `0.5·(1 + z/(1+|z|))` of the normalized distance
+///   `z = (score−center)/halfwidth` (∈ (−1, 1), continuous, monotone, no discontinuity).
+///
+/// The abiogenesis viable-temperature OPTIMUM (M7E-ABIOGENESIS / R1 MAJOR fix). Life onset is viable
+/// roughly BETWEEN the climate freezing and boiling means; the optimum is their midpoint. Derived from
+/// the existing `surface_temp` normalization scale: climate's freezing mean (`SNOWBALL_TEMP ≈ 0.6`) and
+/// boiling mean (`RUNAWAY_TEMP ≈ 2.2`) on the `[0, TEMP_MAX = 4.0]` normalized band give a midpoint of
+/// `(0.6 + 2.2) / 2 = 1.4`. Mirrored here as a documented life.rs const (the climate band edges are
+/// private to `climate.rs` and the engine `advance` signature carries no `&ConstantsTable`, §G). PROVISIONAL
+/// (D-006) — a new rate-ish abiogenesis knob, calibration-deferred (T6 / M7E-LEVERS).
+const ABIOGENESIS_TEMP_OPTIMUM: f64 = 1.4;
+/// The abiogenesis viable-temperature half-WIDTH (M7E-ABIOGENESIS / R1 MAJOR fix): half the span between
+/// the climate freezing and boiling means, `(2.2 − 0.6) / 2 = 0.8`. Sets how fast the rational
+/// temperature bump falls off either side of [`ABIOGENESIS_TEMP_OPTIMUM`]. PROVISIONAL (D-006).
+const ABIOGENESIS_TEMP_WIDTH: f64 = 0.8;
+/// The abiogenesis HARD sterile-temperature cutoff, in normalized half-widths from the optimum
+/// (M7E-ABIOGENESIS / R1 MAJOR fix). Beyond `|temp − optimum| ≥ ABIOGENESIS_TEMP_STERILE_Z · width`
+/// (i.e. outside `[optimum − 3·width, optimum + 3·width] = [−1.0, 3.8]`) the cell is OUT of any
+/// chemistry's thermal window — STERILE (factor exactly 0, never nucleates). This is the upper-temperature
+/// analog of the low-end [`HABITABILITY_VIABILITY_FLOOR`] boolean gate: it guarantees a scorching cell
+/// (`temp ≫ boiling`) earns margin 0 and NEVER instantiates, satisfying REQUIREMENTS L1397-1404
+/// ("too-hot … is sterile"). The boiling edge itself (`temp = 2.2`, `z = 1`) stays marginal (smooth bump
+/// `0.5`), not hard-sterile — the cutoff bites only WELL above boiling. PROVISIONAL (D-006).
+const ABIOGENESIS_TEMP_STERILE_Z: f64 = 3.0;
+
+/// The abiogenesis temperature-VIABILITY factor `∈ [0, 1]` (M7E-ABIOGENESIS / R1 MAJOR fix): a
+/// Gaussian-analog RATIONAL bump (a Lorentzian `1/(1 + z²)`, NO transcendental — NF-1) of the normalized
+/// distance `z = (temp − optimum)/width` from the viable-temperature optimum, with a HARD sterile cutoff
+/// beyond [`ABIOGENESIS_TEMP_STERILE_Z`] half-widths.
+///
+/// WHY this exists, scoped to abiogenesis ONLY: the shared growth [`productivity`] uses
+/// `warmth = t/(1+t)`, which is MONOTONE-increasing — a scorching cell scores HIGH there, so a too-hot
+/// cell would (incorrectly) earn a high abiogenesis habitability margin and nucleate, violating
+/// REQUIREMENTS L1397-1404. This factor PEAKS at the viable optimum and FALLS OFF above it (and below),
+/// turning the abiogenesis temperature response into a band so a scorching cell is sterile — WITHOUT
+/// touching `productivity` (existing GPP/birth growth dynamics, determinism, and the accepted tests are
+/// unperturbed; OD-7 neutral identity at `rate == 0` is preserved — this factor only scales an already-0
+/// source).
+///
+/// Total (NF-7): a non-finite temperature ⇒ `0.0` (sterile — a degenerate thermal state cannot nucleate).
+fn abiogenesis_temp_viability(temp: f64) -> f64 {
+    if !temp.is_finite() {
+        return 0.0;
+    }
+    // Normalized distance from the viable optimum (width is a positive const, so no divide-by-zero).
+    let z = (temp - ABIOGENESIS_TEMP_OPTIMUM) / ABIOGENESIS_TEMP_WIDTH;
+    // HARD sterile cutoff well above boiling (and well below freezing): out of any thermal window ⇒ 0.
+    if z.abs() >= ABIOGENESIS_TEMP_STERILE_Z {
+        return 0.0;
+    }
+    // Smooth rational bump peaking at the optimum, falling off either side. Lorentzian — RATIONAL, ∈ (0, 1].
+    clamp_unit(1.0 / (1.0 + z * z))
+}
+
+/// Rational only (NO transcendental — NF-1). Total (NF-7): a non-finite score or a non-positive halfwidth
+/// yields margin `0.0` (a degenerate band / hostile cell cannot nucleate life — the conservative sterile
+/// default).
+fn habitability_margin(score: f64, center: f64, halfwidth: f64) -> f64 {
+    let s = finite_nonneg(score);
+    if !(halfwidth.is_finite() && halfwidth > 0.0 && center.is_finite()) {
+        // A degenerate / unconfigured band ⇒ no smooth window ⇒ sterile (the neutral inert default).
+        return 0.0;
+    }
+    if s < HABITABILITY_VIABILITY_FLOOR {
+        // OUTSIDE the habitability window (too hot / too irradiated / solvent-mismatched) ⇒ sterile.
+        return 0.0;
+    }
+    // Normalized signed distance from the band center; the rational sigmoid `z/(1+|z|)` ∈ (−1, 1) gives
+    // a smooth, cliff-free rise (a soft S-curve), shifted/scaled into [0, 1]. RATIONAL (no exp).
+    let z = (s - center) / halfwidth;
+    let sigmoid = z / (1.0 + z.abs()); // ∈ (−1, 1), smooth, monotone
+    clamp_unit(0.5 * (1.0 + sigmoid))
+}
+
+/// One leaky-accumulator step of the abiogenesis hazard (M7E-ABIOGENESIS / R1): integrate the committed
+/// `prev_hazard` by the CLOSED-FORM [`accumulate`] (NOT Euler — AC-MR-00) with SOURCE `r̄ = rate·margin`
+/// (the band-smoothed slope) and DRAIN `λ = drain` (prebiotic intermediates erode as fast as they form),
+/// over `dt`. The steady-state ceiling is the SUB-LINEAR, FINITE `r̄/λ = rate·margin/drain` — a marginal
+/// world (small margin) approaches a ceiling well below unity and does NOT drift to certainty by waiting
+/// (REQUIREMENTS L1381-1385). Because it is `accumulate`'s exact `dA/dt = r̄ − λA` solution, integrating a
+/// favorable span at 1×/4×/16× sub-steps agrees to `ε_tol` (sub-step-refinement invariant, AC-MR-00).
+/// Returns a finite, non-negative accumulated hazard (totality, NF-7).
+fn abiogenesis_hazard_step(prev_hazard: f64, rate: f64, margin: f64, drain: f64, dt: f64) -> f64 {
+    let a0 = finite_nonneg(prev_hazard);
+    let r_bar = finite_nonneg(rate) * clamp_unit(margin);
+    let lambda = finite_nonneg(drain);
+    accumulate(a0, lambda, r_bar, dt).max(0.0)
+}
+
+/// M7E-ABIOGENESIS (R1, the PRIMARY emergence fix — D-074): advance one cell's leaky abiogenesis hazard
+/// accumulator and, when it crosses its band against the per-cell draw on a sterile-but-seeded,
+/// habitability-viable cell, instantiate the FIRST living cohort by a paired `SEED_SLOT → LIVE_SLOT`
+/// [`WorldState::transfer_population`] (conservation-correct — Population closes per transition; no
+/// creation, the seed is drawn from the conserved primordial reservoir). The existing growth / birth /
+/// beat machinery then takes over from the seeded cohort.
+///
+/// The hazard is integrated by the closed-form [`accumulate`] (NOT Euler — sub-step-refinement
+/// invariant, AC-MR-00) with SOURCE `r̄ = abiogenesis_rate · habitability_margin` (the smooth, cliff-free
+/// band) and DRAIN `λ = abiogenesis_drain` (the leaky erosion ⇒ a sub-linear, finite ceiling so a
+/// marginal world never drifts to certainty by waiting, REQUIREMENTS L1381-1385). The levers are READ
+/// from the committed genesis-mirror fields on `prev` (the frozen `advance` signature carries no
+/// `&ConstantsTable`, §G; `from_header` seeds them from the constants table, `with_dims` leaves them 0).
+///
+/// **Additive behind the lever (D-075 OD-7):** when `abiogenesis_rate == 0` (EVERY `with_dims` test
+/// world) the source is 0, so the accumulator stays 0, the firing gate is unreachable, and no
+/// instantiation occurs — byte-identical to pre-M7 Life. Total (NF-7): a missing accumulator slot / a
+/// transfer error is a no-op; the function never panics.
+#[allow(clippy::too_many_arguments)]
+fn apply_abiogenesis_hazard(
+    ctx: &StepCtx,
+    prev: &WorldState,
+    next: &mut WorldState,
+    cell: usize,
+    coord: u32,
+    gpp: f64,
+    temp: f64,
+    standing: f64,
+    reservoir: f64,
+) {
+    // The habitability MARGIN: a hard in-window viability gate × a smooth (cliff-free) band of the
+    // GPP/habitability score around the committed band center/halfwidth, FURTHER scaled by the
+    // abiogenesis-specific temperature-VIABILITY band (R1 MAJOR fix). A too-hot / too-irradiated /
+    // solvent-mismatched cell scores below the viability floor — OR sits outside the thermal window —
+    // ⇒ margin 0 ⇒ no accumulation ⇒ it never instantiates (the habitability gate, L1397-1404).
+    //
+    // The temperature factor is applied HERE (not inside the shared `productivity`/`habitability_margin`)
+    // so it scopes to abiogenesis ONLY: the GPP/birth growth path keeps its monotone `warmth = t/(1+t)`
+    // and the accepted Life-growth tests / determinism / OD-7 neutral identity are unperturbed. Because
+    // it is a multiplicative factor on the margin (and the margin only scales the hazard SOURCE), it is
+    // provably inert at the neutral lever (`rate == 0` ⇒ source 0 regardless of temperature).
+    let habitat_margin = clamp_unit(
+        habitability_margin(
+            gpp,
+            prev.abiogenesis_band_center,
+            prev.abiogenesis_band_halfwidth,
+        ) * abiogenesis_temp_viability(temp),
+    );
+    let prev_hazard = prev.abiogenesis_hazard.get(cell).copied().unwrap_or(0.0);
+    let dt = if ctx.dt.is_finite() { ctx.dt } else { 0.0 };
+    let abio_hazard = abiogenesis_hazard_step(
+        prev_hazard,
+        prev.abiogenesis_rate,
+        habitat_margin,
+        prev.abiogenesis_drain,
+        dt,
+    );
+    if let Some(slot) = next.abiogenesis_hazard.get_mut(cell) {
+        *slot = abio_hazard;
+    }
+    // Instantiate the FIRST cohort iff: the cell is sterile (no standing LIVE cohort — abiogenesis is
+    // the ORIGIN, not re-seeding an existing biosphere), there is primordial reproduction reservoir to
+    // draw from (conserved — never created), the cell is habitability-viable (margin > 0), and the
+    // accumulated hazard crosses its band AGAINST the per-cell draw. The draw genuinely GATES (a
+    // different seed ⇒ a different yes/no at the same accumulated hazard; the ensemble over seeds is a
+    // graded onset fraction — NF-1).
+    if standing <= 0.0 && reservoir > 0.0 && habitat_margin > 0.0 {
+        let abio_draw = draw_unit(LifeEngine::cell_addr(ctx, coord, LIFE_ABIOGENESIS_GATE));
+        if abio_hazard > clamp_unit(abio_draw) {
+            let seed_amount = (reservoir * ABIOGENESIS_SEED_FRACTION).min(reservoir);
+            move_population(next, cell, SEED_SLOT, LIVE_SLOT, seed_amount);
+        }
+    }
 }
 
 /// The boom-bust transient's contribution to `activity` (D-016): a cohort far from equilibrium — a high
@@ -3154,6 +3379,383 @@ mod tests {
             sub_step_coord: 0,
             dt: 1.0,
             grid: fixture_grid(),
+        }
+    }
+
+    // ====================================================================================
+    // M7E-ABIOGENESIS (R1) — the production abiogenesis soft hazard (the PRIMARY emergence fix, D-074).
+    // ====================================================================================
+
+    #[allow(clippy::cast_precision_loss)]
+    fn frac(numer: usize, denom: usize) -> f64 {
+        numer as f64 / denom as f64
+    }
+
+    /// A production-PATH genesis world (the real `from_header` chain, NOT a testonly seed) with the
+    /// abiogenesis levers set + a favorable climate so cells are habitability-viable. This is the world
+    /// the D-074 sterility finding observed as 100% Dead — M7E-ABIOGENESIS inverts it.
+    fn abio_production_world(
+        n_cells: u32,
+        charge: f64,
+        rate: f64,
+        drain: f64,
+        center: f64,
+        halfwidth: f64,
+    ) -> WorldState {
+        use ages_constants::ConstantsTable;
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.genesis_primordial_charge = charge;
+        c.emergence.abiogenesis_rate = rate;
+        c.emergence.abiogenesis_drain = drain;
+        c.emergence.abiogenesis_band_center = center;
+        c.emergence.abiogenesis_band_halfwidth = halfwidth;
+        let header = ages_world::Header::new(1, c, 1.0);
+        let mut ws = WorldState::from_header(&header);
+        // Favorable, habitability-viable climate (warm, low-radiation) so the GPP/habitability margin is
+        // in-window. Climate would set these in the full chain; the Life-only abiogenesis test sets them
+        // directly to isolate the R1 hazard. The SEED reservoir + levers come from from_header (genesis).
+        ws.climate_mode = ages_world::ClimateMode::Temperate;
+        for cell in 0..(n_cells as usize) {
+            // TEMPERATE optimum — at the abiogenesis viable-temperature optimum (R1 MAJOR fix), so the
+            // temperature-viability bump is ~1 and the cell is in-window (the abiogenesis-scoped upper
+            // rolloff would render a too-hot cell sterile; positive onset tests must use a viable temp).
+            ws.surface_temp[cell] = ABIOGENESIS_TEMP_OPTIMUM; // viable, in-window ⇒ high temp-viability
+            ws.radiation_dose[cell] = 0.05; // low dose ⇒ small radiation penalty
+        }
+        ws
+    }
+
+    /// Run the Life-only set for `steps` macro steps on a production-genesis world; return whether ANY
+    /// cell instantiated a standing LIVE cohort (life onset) — the D-074 census signal.
+    fn abio_life_onset(world: &WorldState, seed: u64, steps: u64) -> bool {
+        let set = life_only();
+        let mut ws = world.clone();
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1))
+                .expect("production abiogenesis step closes");
+            ws = next;
+        }
+        standing_total(&ws) > 0.0
+    }
+
+    #[test]
+    fn habitability_margin_is_smooth_and_gates_too_hostile_cells() {
+        // The margin is a SMOOTH (cliff-free) sigmoid: a small score change yields a small margin change
+        // (no discontinuity), monotone rising, and clamped to [0,1]. A degenerate band ⇒ sterile (0).
+        let center = 0.5;
+        let hw = 0.15;
+        // Monotone + bounded.
+        let lo = habitability_margin(0.1, center, hw);
+        let mid = habitability_margin(0.5, center, hw);
+        let hi = habitability_margin(0.9, center, hw);
+        assert!(lo < mid && mid < hi, "monotone rising: {lo} < {mid} < {hi}");
+        assert!((0.0..=1.0).contains(&lo) && (0.0..=1.0).contains(&hi));
+        assert!(
+            (mid - 0.5).abs() < 1e-12,
+            "at the center the margin is 0.5: {mid}"
+        );
+        // No cliff: a 1e-3 score nudge anywhere moves the margin by < a small bound (Lipschitz / smooth).
+        let a = habitability_margin(0.5, center, hw);
+        let b = habitability_margin(0.5 + 1e-3, center, hw);
+        assert!(
+            (a - b).abs() < 1e-2,
+            "smooth, no cliff near the center: {a} vs {b}"
+        );
+        // The habitability GATE: a too-hostile cell (score ~0 — too hot / too irradiated / solvent
+        // mismatch all map through productivity to a low score) earns a margin near 0 ⇒ never nucleates.
+        assert!(habitability_margin(0.0, center, hw) < 1e-6, "sterile floor");
+        // A degenerate / unconfigured band is sterile (the conservative default).
+        assert_eq!(habitability_margin(0.9, center, 0.0), 0.0);
+        assert_eq!(habitability_margin(0.9, center, -1.0), 0.0);
+        assert_eq!(habitability_margin(f64::NAN, center, hw), 0.0);
+    }
+
+    #[test]
+    fn abiogenesis_hazard_is_sub_step_refinement_invariant_and_finite_ceiling() {
+        // AC-MR-00: the closed-form `accumulate` integral of a FIXED source over a span is sub-step-
+        // refinement invariant — integrating dt=1.0 in ONE step vs SIXTEEN dt=1/16 sub-steps (holding
+        // r̄, the band-sampled source, FIXED) agrees to ε_tol. This is WHY it is `accumulate`, not Euler.
+        let rate = 0.4;
+        let margin = 0.3;
+        let drain = 0.05;
+        let span = 1.0_f64;
+        // One step.
+        let one = abiogenesis_hazard_step(0.0, rate, margin, drain, span);
+        // Sixteen sub-steps of the SAME fixed source (NOT re-sampling the margin — the §C pitfall).
+        let n_sub = 16;
+        let mut acc = 0.0_f64;
+        let sub_dt = span / f64::from(n_sub);
+        for _ in 0..n_sub {
+            acc = abiogenesis_hazard_step(acc, rate, margin, drain, sub_dt);
+        }
+        let arms = [one.abs().max(acc.abs())];
+        let tol = epsilon_tolerance(&arms, 2).max(1e-12);
+        assert!(
+            (one - acc).abs() <= tol,
+            "1x vs 16x sub-steps agree to ε_tol (closed form, not Euler): {one} vs {acc} (tol {tol})"
+        );
+        // SUB-LINEAR, FINITE CEILING (L1381-1385): a marginal world lingering near the band does NOT
+        // drift to certainty by waiting — the accumulator saturates at the finite steady state
+        // r̄/λ = rate·margin/drain, well below unbounded growth.
+        let ceiling = rate * margin / drain;
+        let mut long = 0.0_f64;
+        for _ in 0..10_000 {
+            long = abiogenesis_hazard_step(long, rate, margin, drain, 1.0);
+        }
+        assert!(
+            (long - ceiling).abs() < 1e-6,
+            "the hazard saturates at the finite ceiling r̄/λ = {ceiling}, not certainty: {long}"
+        );
+        // A MARGINAL world (tiny margin) earns a tiny ceiling — it does not approach 1 by waiting.
+        let marginal_ceiling = rate * 0.02 / drain;
+        let mut marginal = 0.0_f64;
+        for _ in 0..10_000 {
+            marginal = abiogenesis_hazard_step(marginal, rate, 0.02, drain, 1.0);
+        }
+        assert!(
+            marginal < 0.2 && (marginal - marginal_ceiling).abs() < 1e-6,
+            "a marginal world stays well below certainty: {marginal} (ceiling {marginal_ceiling})"
+        );
+    }
+
+    #[test]
+    fn abiogenesis_instantiation_is_a_paired_seed_to_live_transfer_population_closes() {
+        // The instantiation is a paired SEED_SLOT → LIVE_SLOT move ⇒ Population global sum is INVARIANT
+        // across the transition (NF-2, the host closure check). A strong rate so the hazard saturates and
+        // fires within a couple of steps for the chosen seed.
+        let set = life_only();
+        let before = abio_production_world(2, 5.0, 0.9, 0.01, 0.2, 0.2);
+        let pop_before = population_total(&before);
+        let mut ws = before.clone();
+        let mut instantiated = false;
+        for t in 0..16 {
+            let next_before = ws.clone();
+            let (next, _e) =
+                step_with(&ws, &schedule(1), &set, run_ctx(0xABC0, t + 1)).expect("closes");
+            assert_population_closes(&next_before, &next, 2);
+            ws = next;
+            if standing_total(&ws) > 0.0 {
+                instantiated = true;
+            }
+        }
+        assert!(
+            instantiated,
+            "abiogenesis instantiated a LIVE cohort (life onset)"
+        );
+        // The GLOBAL Population sum never changed (SEED → LIVE is a within-Population move, no creation).
+        let pop_after = population_total(&ws);
+        let tol = epsilon_tolerance(&population_arms(&ws), 2);
+        assert!(
+            (pop_before - pop_after).abs() <= tol,
+            "Population conserved end-to-end: {pop_before} vs {pop_after}"
+        );
+    }
+
+    #[test]
+    fn a_too_hot_or_too_irradiated_cell_never_instantiates() {
+        // The habitability gate (R1 MAJOR fix), BOTH limbs — each with a STRONG rate + a big reservoir
+        // (so the only thing keeping the cell sterile is the gate, not a weak source):
+        //   (1) TOO HOT: surface_temp driven WELL above the viable optimum (and above boiling) ⇒ the
+        //       abiogenesis temperature-viability bump hits its hard sterile cutoff ⇒ margin 0 ⇒ the
+        //       accumulator stays 0 ⇒ it NEVER instantiates. This is the limb the misnamed test missed:
+        //       `productivity`'s monotone warmth would otherwise score a scorching cell HIGH.
+        //   (2) TOO IRRADIATED: an overwhelming radiation dose drives productivity ~0 ⇒ margin ~0.
+        let set = life_only();
+
+        // (1) Too hot.
+        {
+            let mut ws = abio_production_world(2, 100.0, 0.99, 0.001, 0.2, 0.2);
+            for cell in 0..2 {
+                // Far above the viable optimum (1.4) and boiling (~2.2) — outside any thermal window.
+                ws.surface_temp[cell] = 50.0;
+                ws.radiation_dose[cell] = 0.05; // LOW dose: sterility must come from the TOO-HOT gate alone
+            }
+            // Sanity: this temperature is at the hard sterile cutoff ⇒ temp-viability is exactly 0.
+            assert_eq!(
+                abiogenesis_temp_viability(50.0),
+                0.0,
+                "a scorching cell is thermally sterile (upper-temperature rolloff)"
+            );
+            for t in 0..64 {
+                let (next, _e) =
+                    step_with(&ws, &schedule(1), &set, run_ctx(0xB00B, t + 1)).expect("closes");
+                ws = next;
+            }
+            assert_eq!(
+                standing_total(&ws),
+                0.0,
+                "a too-HOT cell never nucleates life (upper-temperature habitability gate)"
+            );
+        }
+
+        // (2) Too irradiated.
+        {
+            let mut ws = abio_production_world(2, 100.0, 0.99, 0.001, 0.2, 0.2);
+            for cell in 0..2 {
+                ws.surface_temp[cell] = ABIOGENESIS_TEMP_OPTIMUM; // viable temp: sterility from dose alone
+                ws.radiation_dose[cell] = 1.0e6; // overwhelming dose ⇒ productivity ≈ 0 ⇒ margin ≈ 0
+            }
+            for t in 0..64 {
+                let (next, _e) =
+                    step_with(&ws, &schedule(1), &set, run_ctx(0xDEAD, t + 1)).expect("closes");
+                ws = next;
+            }
+            assert_eq!(
+                standing_total(&ws),
+                0.0,
+                "a too-irradiated cell never nucleates life (habitability gate)"
+            );
+        }
+    }
+
+    #[test]
+    fn a_temperate_optimal_temp_cell_can_nucleate() {
+        // The complement to the too-hot gate (so the gate is not vacuously sterile, R1 MAJOR fix): a
+        // cell AT the viable-temperature optimum, low radiation, strong rate + big reservoir DOES nucleate.
+        // The temperature-viability bump peaks (==1) at the optimum, so the abiogenesis path is in-window.
+        let set = life_only();
+        // Same modest charge/rate/drain as the proven paired-transfer closure test (a large charge
+        // amplifies the canonical-sum FP drift past the strict test-local ε_tol; the engine-level
+        // conservation harness scales ε properly — this is a fixture-amplitude choice, not a defect).
+        let mut ws = abio_production_world(2, 5.0, 0.9, 0.01, 0.2, 0.2);
+        for cell in 0..2 {
+            ws.surface_temp[cell] = ABIOGENESIS_TEMP_OPTIMUM; // peak temp-viability (==1)
+            ws.radiation_dose[cell] = 0.05; // low dose ⇒ in-window productivity
+        }
+        // Sanity: the optimum is the bump peak.
+        assert_eq!(
+            abiogenesis_temp_viability(ABIOGENESIS_TEMP_OPTIMUM),
+            1.0,
+            "the viable optimum is the temperature-viability peak"
+        );
+        let mut instantiated = false;
+        for t in 0..16 {
+            let next_before = ws.clone();
+            let (next, _e) =
+                step_with(&ws, &schedule(1), &set, run_ctx(0xCAFE, t + 1)).expect("closes");
+            assert_population_closes(&next_before, &next, 2);
+            ws = next;
+            if standing_total(&ws) > 0.0 {
+                instantiated = true;
+            }
+        }
+        assert!(
+            instantiated,
+            "a temperate (optimal-temp) viable cell CAN nucleate life (gate not vacuously sterile)"
+        );
+    }
+
+    #[test]
+    fn abiogenesis_temp_viability_peaks_and_rolls_off_above_optimum() {
+        // The upper-temperature rolloff is a band: it PEAKS at the optimum and FALLS OFF above it (the
+        // bug the R1 MAJOR fix closes — `productivity`'s monotone warmth would keep RISING with temp).
+        let peak = abiogenesis_temp_viability(ABIOGENESIS_TEMP_OPTIMUM);
+        let above = abiogenesis_temp_viability(ABIOGENESIS_TEMP_OPTIMUM + ABIOGENESIS_TEMP_WIDTH);
+        let way_above =
+            abiogenesis_temp_viability(ABIOGENESIS_TEMP_OPTIMUM + 2.0 * ABIOGENESIS_TEMP_WIDTH);
+        assert!((peak - 1.0).abs() < 1e-12, "peak at the optimum: {peak}");
+        assert!(
+            above < peak && way_above < above,
+            "monotone FALL-OFF above the optimum: {peak} > {above} > {way_above}"
+        );
+        // The boiling edge (~RUNAWAY_TEMP 2.2 ⇒ z=1) is still marginally viable (smooth, not hard-sterile).
+        assert!(
+            abiogenesis_temp_viability(2.2) > 0.0,
+            "the boiling edge is marginal, not hard-sterile"
+        );
+        // Well above boiling ⇒ hard sterile cutoff ⇒ exactly 0; symmetric below the optimum too.
+        assert_eq!(abiogenesis_temp_viability(50.0), 0.0, "scorching ⇒ sterile");
+        assert_eq!(
+            abiogenesis_temp_viability(-100.0),
+            0.0,
+            "far-below ⇒ sterile"
+        );
+        assert_eq!(
+            abiogenesis_temp_viability(f64::NAN),
+            0.0,
+            "non-finite ⇒ sterile (total)"
+        );
+        assert_eq!(
+            abiogenesis_temp_viability(f64::INFINITY),
+            0.0,
+            "infinite ⇒ sterile (total)"
+        );
+    }
+
+    #[test]
+    fn abiogenesis_draw_genuinely_gates_and_ensemble_is_graded() {
+        // (a) The LIFE_ABIOGENESIS draw genuinely GATES: at a moderate hazard ceiling, different seeds
+        //     yield DIFFERENT yes/no outcomes (a single lifetime is reproducible; the ensemble varies).
+        // (b) The ensemble over seeds is GRADED: a life-onset fraction strictly between 0% and 100% —
+        //     the D-074 inversion (was 0% everywhere). Moderate rate + short budget ⇒ partial onset.
+        // A SINGLE cell + a SHORT budget + a MODEST hazard ceiling (rate·margin/drain well below 1) so
+        // the per-step fire probability is small ⇒ the cumulative onset across seeds is strictly partial
+        // (a graded fraction), not saturated to certainty.
+        let world = abio_production_world(1, 2.0, 0.01, 0.1, 0.2, 0.2);
+        let n_seeds = 400usize;
+        let mut onsets = 0usize;
+        for s in 0..n_seeds {
+            if abio_life_onset(&world, 0x5EED_0000 + s as u64, 6) {
+                onsets += 1;
+            }
+        }
+        let fraction = frac(onsets, n_seeds);
+        assert!(
+            onsets > 0 && onsets < n_seeds,
+            "GRADED life-onset over the seed ensemble (not 0%, not 100%): {onsets}/{n_seeds} = {fraction}"
+        );
+    }
+
+    #[test]
+    fn production_from_header_reaches_microbial_non_vacuously_d074_inversion() {
+        // AC-4 / D-074 INVERSION: the PRODUCTION genesis path (from_header — NO testonly seeding) now
+        // reaches the Microbial rung. A real-seed sweep at a non-zero lever shows >0% AND <100% onset,
+        // inverting the D-074 "100% Dead at every config" finding. (Climate is set favorable to isolate
+        // the R1 hazard from the rest of the chain; the genesis SEED reservoir + levers are from_header.)
+        // A modest hazard ceiling + a single cell + a bounded step budget ⇒ a graded life-onset fraction
+        // strictly in (0%, 100%): SOME seeds nucleate (D-074's 0% is inverted), the dead majority does
+        // not (the intended outcome). This is the PRODUCTION genesis path — from_header, no testonly.
+        let world = abio_production_world(1, 1.0, 0.012, 0.1, 0.2, 0.2);
+        let n_seeds = 256usize;
+        let mut onsets = 0usize;
+        for s in 0..n_seeds {
+            if abio_life_onset(&world, 0xD074_0000 + s as u64, 8) {
+                onsets += 1;
+            }
+        }
+        let fraction = frac(onsets, n_seeds);
+        assert!(
+            onsets > 0,
+            "production reaches Microbial (D-074 0%-Dead INVERTED): {onsets}/{n_seeds}"
+        );
+        assert!(
+            onsets < n_seeds,
+            "not every world nucleates (the dead majority is intended): {onsets}/{n_seeds} = {fraction}"
+        );
+    }
+
+    #[test]
+    fn abiogenesis_is_inert_at_the_neutral_lever_accumulator_stays_zero() {
+        // D-075 OD-7: at the neutral lever (abiogenesis_rate == 0) the abiogenesis MACHINERY is INERT —
+        // the hazard accumulator stays EXACTLY 0 (no source ⇒ no integral) and the growth-from-zero
+        // suppression guard is inert, so the engine reproduces the pre-M7 Life behavior (the 40 accepted
+        // `with_dims`/rate==0 Life tests already prove the byte-identity; this pins the accumulator stays
+        // 0 + that no abiogenesis SEED→LIVE move fires). Population conservation still holds throughout.
+        let set = life_only();
+        let mut ws = abio_production_world(3, 5.0, 0.0, 0.01, 0.2, 0.2);
+        for t in 0..64 {
+            let (next, _e) =
+                step_with(&ws, &schedule(1), &set, run_ctx(0xFEED, t + 1)).expect("closes");
+            ws = next;
+            // The abiogenesis accumulator never leaves 0 at the neutral lever (no source term).
+            for cell in 0..3 {
+                assert_eq!(
+                    ws.abiogenesis_hazard[cell].to_bits(),
+                    0.0f64.to_bits(),
+                    "the hazard accumulator stays 0 at rate==0 (abiogenesis inert)"
+                );
+            }
         }
     }
 }

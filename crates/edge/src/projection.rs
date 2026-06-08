@@ -212,11 +212,21 @@ pub struct AtmosphereRenderLine {
     pub mean_pressure: f64,
 }
 
-/// The planet-card framing placeholders. MIRRORS `ages_world` `PlanetCardPlaceholders`.
+/// The once-per-run planet-card framing scalars. MIRRORS `ages_world` `PlanetCardScalars`
+/// (DECISIONS D-056/D-062, `PLANET-CARD-SCALARS`, feed v3) — each is a deterministic projection of the
+/// committed Star/Interior conserved-arm state (the renderer authors no kernel fact).
 #[derive(serde::Serialize)]
 pub struct PlanetCardLine {
-    /// `true` ⇒ the planet-card scalars are modeled; genesis `false` ⇒ render "not modeled" (D-056).
+    /// `true` ⇒ the planet-card scalars below are modeled; genesis `false` ⇒ the un-modeled default.
     pub modeled: bool,
+    /// Modeled moon / companion count (from the committed companion angular-momentum arm).
+    pub moon_count: u8,
+    /// Modeled axial obliquity (tilt) in degrees, `[0, 90)` (from the spin-vs-orbital AM partition).
+    pub axial_obliquity_deg: f64,
+    /// Modeled rotation / day length (`> 0`; from the committed spin energy arm).
+    pub day_length: f64,
+    /// Modeled orbital period (`> 0`; from the committed orbital angular-momentum arm).
+    pub orbital_period: f64,
 }
 
 /// The per-cell aggregate map fields (`SoA`, each `Vec` `len == n_cells`). MIRRORS `ages_world`
@@ -453,6 +463,10 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
         },
         planet_card: PlanetCardLine {
             modeled: rs.global.planet_card.modeled,
+            moon_count: rs.global.planet_card.moon_count,
+            axial_obliquity_deg: rs.global.planet_card.axial_obliquity_deg,
+            day_length: rs.global.planet_card.day_length,
+            orbital_period: rs.global.planet_card.orbital_period,
         },
     };
 
@@ -788,6 +802,68 @@ mod tests {
     }
 
     #[test]
+    fn planet_card_feed_layout_bump_is_feed_axis_only() {
+        // PLANET-CARD-SCALARS AC #3 (the split version gate, NF-6): the planet-card feed-layout change
+        // moves the FEED axis (render_key / projected feed_schema_version) ONLY — the reproduce axes
+        // (draw_schema_version, constants_content_fp) are UNCHANGED. Proven on the projected header line
+        // for two tables differing ONLY in feed_schema_version (the v2 layout vs the v3 planet-card
+        // layout). The projection mirrors whatever feed version the header carries.
+        let mut pre = ConstantsTable::provisional();
+        pre.feed_schema_version = 2;
+        let mut post = ConstantsTable::provisional();
+        post.feed_schema_version = 3;
+        let h_pre = Header::new(7, pre, 1.0);
+        let h_post = Header::new(7, post, 1.0);
+        let j_pre = to_value(&project_header(&h_pre));
+        let j_post = to_value(&project_header(&h_post));
+
+        // The feed axis moved on the wire ...
+        assert_eq!(j_pre["feed_schema_version"], 2);
+        assert_eq!(j_post["feed_schema_version"], 3);
+        assert_eq!(h_pre.render_key(), 2);
+        assert_eq!(h_post.render_key(), 3);
+        // ... while the reproduce axes did NOT (D-054 / NF-6).
+        assert_eq!(
+            j_pre["constants_content_fp"],
+            j_post["constants_content_fp"]
+        );
+        assert_eq!(j_pre["draw_schema_version"], j_post["draw_schema_version"]);
+        assert_eq!(h_pre.reproduce_key(), h_post.reproduce_key());
+    }
+
+    #[test]
+    fn planet_card_scalars_surface_in_the_projected_feed() {
+        // PLANET-CARD-SCALARS AC #2: the planet-card scalars surface in the projected DTO with their
+        // modeled values (here a genesis-zero-arm world → the documented baselines), and the
+        // NOT-MODELED placeholder is gone (modeled is now true).
+        let w = ages_world::WorldState::with_dims(2, 0);
+        let rs = RenderState::from_committed(&w);
+        let j = to_value(&project_render_state(&rs));
+        let pc = &j["global"]["planet_card"];
+        assert!(pc["modeled"].as_bool().expect("bool"));
+        assert_eq!(pc["moon_count"], 0);
+        assert_eq!(pc["axial_obliquity_deg"], 0.0);
+        assert_eq!(pc["day_length"], 24.0);
+        assert_eq!(pc["orbital_period"], 365.0);
+        // Declaration-ordered keys inside the planet_card sub-object (NF-6 byte-stability).
+        let s = serde_json::to_string(&project_render_state(&rs)).expect("json");
+        let mut last = 0usize;
+        for k in [
+            "modeled",
+            "moon_count",
+            "axial_obliquity_deg",
+            "day_length",
+            "orbital_period",
+        ] {
+            let at = s
+                .find(&format!("\"{k}\""))
+                .expect("planet_card key present");
+            assert!(at >= last, "planet_card key `{k}` in declaration order");
+            last = at;
+        }
+    }
+
+    #[test]
     fn keyframe_projection_carries_committed_epoch_and_render_state_tree() {
         // The Keyframe variant projects its committed epoch class as a stable tag plus the full
         // RenderState DTO tree (the genesis/empty payload still has every sub-tree key present —
@@ -885,9 +961,16 @@ mod tests {
         assert_eq!(j["global"]["dynamo_state"], "on");
         assert_eq!(j["global"]["n_cells"], 3);
         assert_eq!(j["global"]["n_civ"], 2);
-        assert!(!j["global"]["planet_card"]["modeled"]
+        // PLANET-CARD-SCALARS (D-056/D-062): the planet-card scalars are now MODELED and present in the
+        // DTO. A genesis-zero-arm fixture surfaces the documented baselines (moon 0, obliquity 0,
+        // day_length 24, orbital_period 365) — the renderer mirrors committed state, never invents one.
+        assert!(j["global"]["planet_card"]["modeled"]
             .as_bool()
             .expect("bool"));
+        assert_eq!(j["global"]["planet_card"]["moon_count"], 0);
+        assert_eq!(j["global"]["planet_card"]["axial_obliquity_deg"], 0.0);
+        assert_eq!(j["global"]["planet_card"]["day_length"], 24.0);
+        assert_eq!(j["global"]["planet_card"]["orbital_period"], 365.0);
         // Atmosphere sub-tree present (four f64 axes).
         let atmo = j["global"]["atmosphere"].as_object().expect("atmosphere");
         for key in [

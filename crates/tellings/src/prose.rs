@@ -168,15 +168,47 @@ fn planet_globals(g: &GlobalRenderView, out: &mut String) {
         "The air carried free oxygen {} and carbon dioxide {}.",
         g.atmosphere.free_oxygen, g.atmosphere.atmospheric_co2
     );
-    // D-056: report the planet card HONESTLY. If the framing scalars are not modeled, SAY so —
-    // never fabricate a day-length / obliquity / moon count the record does not hold.
-    if g.planet_card.modeled {
-        let _ = writeln!(out, "Its planet-card framing scalars are modeled.");
+    // D-056/D-062 (feed v3): the planet-card framing scalars are now MODELED — tell them with their
+    // committed values (read VERBATIM). A genesis `modeled == false` still SAYS so honestly, never
+    // fabricating a scalar the record does not hold.
+    let pc = &g.planet_card;
+    if pc.modeled {
+        let _ = writeln!(
+            out,
+            "Its sky held {} moon(s); the world tilted {} degrees on its axis, turned once every {} hours, and circled its star every {} days.",
+            pc.moon_count,
+            fmt_planet_card_f64(pc.axial_obliquity_deg),
+            fmt_planet_card_f64(pc.day_length),
+            fmt_planet_card_f64(pc.orbital_period)
+        );
     } else {
         let _ = writeln!(
             out,
             "Its planet-card framing scalars (day length, obliquity, moons) are not modeled and so are not told."
         );
+    }
+}
+
+/// Render an `f64` planet-card scalar deterministically (NF-1): a fixed 6-decimal format so the same
+/// committed value always prints byte-identically, with `-0.0` normalized to the positive form so a
+/// committed sign bit cannot perturb byte-identity (AC-P4-01). Mirrors the fixed-precision style the
+/// other tellings use for committed scalars.
+fn fmt_planet_card_f64(x: f64) -> String {
+    if x.is_nan() {
+        "NaN".to_string()
+    } else if x.is_infinite() {
+        if x > 0.0 {
+            "+inf".to_string()
+        } else {
+            "-inf".to_string()
+        }
+    } else {
+        let s = format!("{x:.6}");
+        if s == "-0.000000" {
+            "0.000000".to_string()
+        } else {
+            s
+        }
     }
 }
 
@@ -324,7 +356,7 @@ mod tests {
             draw_schema_version: 1,
             constants_content_fp: 123,
             build_platform_fp: 456,
-            feed_schema_version: 2,
+            feed_schema_version: 3,
         }
     }
 
@@ -343,7 +375,13 @@ mod tests {
                 atmospheric_co2: 0.04,
                 mean_pressure: 1.0,
             },
-            planet_card: PlanetCardView { modeled: false },
+            planet_card: PlanetCardView {
+                modeled: true,
+                moon_count: 2,
+                axial_obliquity_deg: 23.5,
+                day_length: 24.0,
+                orbital_period: 365.0,
+            },
         }
     }
 
@@ -559,12 +597,52 @@ mod tests {
     // ----- Honest framing (D-056) + committed band/tag strings -----------------------------------
 
     #[test]
-    fn planet_card_is_reported_honestly_when_not_modeled() {
+    fn planet_card_modeled_scalars_are_told() {
+        // PLANET-CARD-SCALARS (D-056/D-062, feed v3): a MODELED planet card tells the 4 committed
+        // scalars VERBATIM. The fixture seeds moons 2, obliquity 23.5, day length 24, orbital 365.
         let rec = populated_record(7);
+        let prose = render_prose(&rec);
+        assert!(
+            prose.contains(
+                "Its sky held 2 moon(s); the world tilted 23.500000 degrees on its axis, turned once every 24.000000 hours, and circled its star every 365.000000 days."
+            ),
+            "the modeled planet-card scalars are told (D-056/D-062): {prose}"
+        );
+    }
+
+    #[test]
+    fn planet_card_is_reported_honestly_when_not_modeled() {
+        // A genesis `modeled == false` still reports the deferred-scalars framing honestly (never
+        // fabricating a scalar) — the modeled / not-modeled branch select is load-bearing.
+        let mut g = empty_global();
+        g.planet_card = PlanetCardView {
+            modeled: false,
+            moon_count: 0,
+            axial_obliquity_deg: 0.0,
+            day_length: 0.0,
+            orbital_period: 0.0,
+        };
+        let rs = RenderStateView {
+            global: g,
+            map: empty_map(),
+            biosphere: vec![],
+            civs: vec![surviving_civ()],
+            standing_relations: vec![],
+            knowledge: vec![],
+            figures: vec![],
+        };
+        let rec = RecordView {
+            header: header(7),
+            events: vec![keyframe("civilizational", rs)],
+        };
         let prose = render_prose(&rec);
         assert!(
             prose.contains("not modeled and so are not told"),
             "an unmodeled planet card is reported honestly (D-056): {prose}"
+        );
+        assert!(
+            !prose.contains("Its sky held"),
+            "a not-modeled card does not tell the scalars: {prose}"
         );
     }
 
