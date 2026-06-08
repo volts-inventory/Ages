@@ -1,5 +1,17 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
+## ★ ACTIVE SESSION (2026-06-08): M7 / P5 — Outcome-census calibration + acceptance (BUILD IN PROGRESS)
+- RESUME baseline re-verified GREEN (build/1218 tests/fmt/clippy/deny). cargo-deny + cargo-mutants reinstalled.
+- STEP 3 PLANNING DONE: fresh Planner decomposed M7/P5 → build/M7-PLAN.md → **11 M7 tasks in 5 waves** integrated into BACKLOG.json (M7-PLACEHOLDER superseded). New expert **EX-STAT** added (AC-P5-02 stats).
+- **Key Planner discovery (G1):** classifier still emits only Dead/Microbial (Frozen/Boiled never produced) — `M7-CLASSIFY-EXTREMES` (T1) widens the taxonomy and GATES the census.
+- DECISION PANEL dispatched for OD-1..OD-5 (corpus size M / floor N / α; named-extreme list + bands; fit scope; schema bump; thermal aggregate) → D-069+ pending.
+- **Wave plan:** W0 = M7-CLASSIFY-EXTREMES ‖ PLANET-CARD-SCALARS ‖ SCIENCE-PHASE-DISCRIMINATION (disjoint files); W1 = M7-CENSUS-HARNESS; W2 = LEDGER-CENSUS-AXES→CONSTANTS-FREEZE→BAND-TIGHTEN→BOOMBUST-DEPTH (serialized on ledger.rs/constants); W3 = CONFIDENCE-FAMILYWISE ‖ STRADDLE-NUMBERED-CHECKS; W4 = STANDING-ACCEPTANCE.
+- **NEXT-ACTION:** await DECISION PANEL (OD-2 named-extreme list is a hard prereq for T1); record D-069+ in DECISIONS.md; then dispatch **W0** implementers (T1 needs OD-2; T9/T10 have no decision dependency and can start immediately). Then BUILD LOOP per wave with the CRITIC LOOP.
+- Workflow (D-060): build M7 to completion → PR+merge → pause → M8/TUI.
+
+---
+## (prior M6 snapshot retained below)
+
 - **★ M6 / P4 (Tellings — the renderers / pure views over the record) is COMPLETE and CLOSED.** PR opened +
   merged to main as the M6-completion merge (D-060 milestone-boundary merge). **PAUSED for a new session**
   per the user directive (D-060: PR+merge+PAUSE at each remaining milestone boundary).
