@@ -3078,7 +3078,7 @@
         "production ages run now genesis-endows instantiable capacity (SEED_SLOT > 0) non-vacuously; determinism NF-1 + conservation NF-2 preserved"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M7E-ABIOGENESIS",
