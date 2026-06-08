@@ -1425,3 +1425,11 @@ Objective gates (wave): fmt rc=0, clippy --workspace --all-targets clean, change
 - highlight.rs (not in owned files) had a test-only PlanetCardView fixture (now requires 5 fields) + stale v2 literal; the implementer applied the MINIMAL test-fixture-only fix to keep the mandated full-workspace gate green. ACCEPTED (no lib logic touched; necessary for compile). Folds into the feed-consumer scope.
 
 ### Pending W0 critics: M7-CLASSIFY-EXTREMES (T1), PLANET-CARD-SCALARS (T9), M7-FEED-CONSUMERS-PLANETCARD.
+
+### M7-CLASSIFY-EXTREMES (T1) — critic ae06bfb7 — CLEAN ROUND
+- Thermal totality (empty/NaN/±inf -> Dead), Intelligence separability (n_civ>0 AND (tool>=thr OR knowledge>0)), D-070 fidelity all verified + well-tested. No BLOCKER/MAJOR.
+- NIT commit-msg vs L88-landing-commit: no code impact, dismissed. NIT degenerate-threshold tie untested: harmless (real values differ), dismissed. MINOR mean-vs-representative aggregation differs from climate.rs: D-073-ratified design (classifier owns a documented per-world reduction; thresholds provisional until T6) — dismissed-with-rationale (not a defect).
+
+### PLANET-CARD-SCALARS (T9) + M7-FEED-CONSUMERS-PLANETCARD — critic a724608b — CLEAN ROUND
+- Genuine derivations (D-001), real non-vacuous split-version gate (feed 2->3 render_key only; reproduce/constants/draw byte-identical), re-render byte-identity, conservation inertness, D-018 boundary all verified. No BLOCKER/MAJOR.
+- MINOR triple fmt_f64 duplication (history/prose/live) w/ divergent -0.0 handling: confirmed never diverges for committed values -> TRACKED as M7-TELLINGS-FMT-CONSOLIDATE (milestone-cleanup). MINOR obliquity "Interior/geophysical" wording: consistent w/ L89 (Star owns the AM arm; tilt is geophysical) -> dismissed-with-rationale. NIT redundant moon cap: defensive, leave. NIT BACKLOG status: fixed (->done).

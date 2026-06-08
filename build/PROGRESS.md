@@ -295,3 +295,9 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - RESUME from M6 boundary (D-060 pause). Reconciled state files vs code: branch in sync with origin/main (M6 PR #12 merged); working tree clean.
 - Re-verified resume baseline = ALL GATES GREEN: `cargo build --workspace` ok; `cargo test --workspace` 1218 passed/0 failed; `cargo fmt --check` clean; `cargo clippy --workspace --all-targets -D warnings` clean; `cargo deny check` ok (advisories/bans/licenses/sources). cargo-deny + cargo-mutants reinstalled (absent in fresh container).
 - STEP 3 PLANNING dispatched: fresh Planner decomposing M7/P5 (outcome-census calibration + standing acceptance) → build/M7-PLAN.md.
+
+### M7 W0 COMPLETE (2026-06-08)
+- 4 tasks done, all fresh-eyes critic-clean (implementer != critic): SCIENCE-PHASE-DISCRIMINATION (1 critic round CLEAN + 3 inline MINOR/NIT fixes pinned), M7-CLASSIFY-EXTREMES (CLEAN), PLANET-CARD-SCALARS + M7-FEED-CONSUMERS-PLANETCARD (CLEAN, reviewed as a unit).
+- Decisions D-069..D-073 (census grid/corpus, extreme list, fit scope, constants 5->6, thermal wiring). LEARNINGS L87-L90.
+- Workspace GREEN: cargo test 1243/0; clippy --all-targets -D warnings clean; fmt clean. feed_schema_version 2->3 (render axis only).
+- NEXT: W1 M7-CENSUS-HARNESS.

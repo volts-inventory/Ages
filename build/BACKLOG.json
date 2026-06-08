@@ -2695,7 +2695,7 @@
         "thermal thresholds + any new label constants are declared as ConstantsTable fields owned by T6 (placeholder values until T6 freezes them)"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M7-CENSUS-HARNESS",
@@ -2913,7 +2913,7 @@
         "determinism (NF-1) + conservation closure (NF-2) preserved; --all-targets + the relative goldens green"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "SCIENCE-PHASE-DISCRIMINATION",
@@ -2999,7 +2999,32 @@
         "full workspace: cargo test --workspace green; clippy --workspace --all-targets -D warnings clean; the tellings firewall (no engine/edge/network) intact"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
+    },
+    {
+      "id": "M7-TELLINGS-FMT-CONSOLIDATE",
+      "milestone": "M7",
+      "title": "Consolidate the triple fmt_f64 (history/prose/live) into one shared deterministic formatter",
+      "job_to_be_done": "W0 critic MINOR: history.rs/prose.rs/live.rs each carry a near-duplicate fmt_f64 with divergent -0.0 normalization (string-compare vs ==0.0-before-format). Never diverges for committed values today, but a latent re-render byte-identity hazard. Hoist ONE shared tellings-internal fmt_f64 (the robust string-compare -0.0 normalization) and route all three call sites through it.",
+      "files_owned": [
+        "crates/tellings/src/history.rs",
+        "crates/tellings/src/prose.rs",
+        "crates/tellings/src/live.rs"
+      ],
+      "dependencies": [
+        "M7-FEED-CONSUMERS-PLANETCARD"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-NARR"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "one shared deterministic fmt_f64 used by history/prose/live (no behavioral divergence on -0.0/sub-ulp)",
+        "re-render byte-identity (AC-P4-01) preserved; tellings tests green"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
     }
   ]
 }
