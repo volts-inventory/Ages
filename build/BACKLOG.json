@@ -3236,7 +3236,9 @@
     "a frozen-seed sweep at grid 64 shows life-onset >0% and <100% (D-074 0%-Dead finding inverted) and at least one seed each reaching complex, mind, and n_civ>0",
     "the run is byte-reproducible across re-runs (NF-1); the census is a pure function of the corpus",
     "no testonly symbol in the production chain (cargo tree -p ages-cli -e features | grep testonly empty); conserved_arm_magnitudes() unchanged",
-    "realized fractions reported for T6 lever calibration; determinism NF-1 + conservation NF-2 preserved"
+    "realized fractions reported for T6 lever calibration; determinism NF-1 + conservation NF-2 preserved",
+    "D-081 actuation-boundary: rebuild the solver candidate state from each perturbed ConstantsTable (re-mirror the emergence lever fields via from_header per candidate) so perturbing an emergence rate genuinely MOVES the realized census trajectory (the true non-inertness contra D-028, completing M7E-LEVERS from_header-only proof)",
+    "D-081/D-071: an EmptyRegion over the REAL emergence-lever lattice when a D-070 Microbial/Intelligence census band is unreachable (never an auto-widen); plus the Critic-B production-rate rarity ENSEMBLE assertion (intelligence is the exception, L1713) folded here"
    ],
    "retries_remaining": 3,
    "status": "pending"
