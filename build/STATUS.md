@@ -1,22 +1,26 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — persistence lever DONE; census-fix NEXT
-**M7E-PERSISTENCE (D-082) is DONE + critic-clean (2 fresh critics CLEAN — schema/conservation/OD-7 + boom-bust-preservation; ★ EX-CAL critic
-confirmed a feasible JOINT Intelligence-floor + boom-bust calibration value PLAUSIBLY EXISTS).** The `persistence_damping` lever (× (1-damping) on
-the disease mortality amplitude) lifts the boom-bust survival floor — neutral-default 0.0 byte-identical, ring un-flattenable (amplitude scalar on an
-untouched oscillator), registered as the 17th feasibility DoF. **The AC-P5-02 Intelligence floor is now MECHANICALLY REACHABLE** (the realized value is
-M7-CONSTANTS-FREEZE). Tree GREEN: ages-engines 416 + ages-constants 23 / 0 failed; full workspace exit 0; fmt + clippy --workspace clean. The full
-M7 emergence+persistence MECHANISM is complete; what remains is the census-classification fix + P5 calibration + milestone gates. Resume from here.
+## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — emergence+persistence MECHANISM complete; P5 CALIBRATION chain NEXT
+**M7-CENSUS-HARNESS is DONE + critic-clean (the 2 deferred MAJORs fixed; fresh re-review CLEAN — census now classifies EXACTLY as the production
+telling: keyframe_due sparse cadence + shared `thermal_extreme` source-of-truth).** With M7E-PERSISTENCE (D-082) also done, the ENTIRE M7
+emergence+persistence MECHANISM is complete and the AC-P5-02 Intelligence floor is mechanically reachable. Tree GREEN: full workspace **1326 passed /
+0 failed**; fmt + clippy --workspace clean. What remains is PURE P5 CALIBRATION (feed the census into the ledger as graded constraints, then set the
+calibrated constant VALUES) + the standing-acceptance suite + the milestone close. Resume from here.
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): fix **M7-CENSUS-HARNESS** (2 open MAJORs, now un-gated — the ladder+persistence produce a real distribution).
-Dispatch a fresh implementer (EX-CAL). It owns the census classification path (PIN the file at dispatch — `harness/census/src/lib.rs` + the production
-`classify_record`/`classify` it must mirror; grep `keyframe_due`, `classify_record`, `climate_mode`, `surface_temp`). The 2 OPEN MAJORs (build/REVIEW.md):
-**MAJOR-1** census classifies the final TRANSITION (tick 191) not the last sparse KEYFRAME the production `classify_record` reads — fix: mirror the
-`keyframe_due` sparse sampling so the census verdict == the production telling. **MAJOR-2** Runaway/Snowball gates bound to `climate_mode` not the
-D-070 `surface_temp` cell-mean aggregate — fix: bind to the same aggregate (ideally a SHARED classifier thermal-verdict fn so census + production
-agree). Plus the tracked MINORs (every-tick vs sparse record; smoke 256->48; non-vacuity softening). Then a FRESH RE-REVIEW round (the 2 MAJORs were
-deferred-tracked, so they get fresh critics now that a real distribution exists). Then P5 calibration -> milestone close.
-(below: the SUPERSEDED M7E-PERSISTENCE NEXT-ACTION is retained for context — IGNORE, M7E-PERSISTENCE is DONE.)
+### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7-LEDGER-CENSUS-AXES** (the first P5-calibration task; deps M7-CENSUS-HARNESS now done).
+Dispatch a fresh implementer (EX-CAL). Owns `crates/feasibility/src/ledger.rs` (APPEND-ONLY — §G/§E discipline). Job: turn the census-relevant axes the
+P1.5 ledger deferred to P5 into REAL graded constraints fed by the T2 real-chain Census artifact (NOT reduced-grid stubs): **AC-P5-01** per-outcome-class
+target-band constraints, **AC-P5-02** per-extreme rarity-FLOOR constraints (incl. the now-reachable Intelligence floor), **AC-P5-03** per-path-parity
+(each chemistry / mind-type / foundation on its OWN coordinate + OWN band lever). Add the `ScalarSource` variants that read the Census artifact (per-class
+fraction, per-extreme count, per-path band/floor) — mirror the M7E-LEVERS EmergenceField/ScalarSource pattern + the honest from_header-vs-solve actuation
+boundary (D-081: the solve-path per-candidate census re-mirror is still deferred — these constraints DEFINE the axes; note where solve-path actuation is
+needed). Then fresh critic loop.
+After M7-LEDGER-CENSUS-AXES: **M7-CONSTANTS-FREEZE** (VALUE-ONLY per D-075 OD-5 — owns constants/lib.rs; set CALIBRATED values for every provisional M7
+field incl. **persistence_damping (D-082) + the emergence rates JOINTLY** so the realized census clears the AC-P5-01 bands + AC-P5-02 Intelligence floor
+AND ac_p1_04 boom-bust holds; constants_content_fp moves via canonical_bytes; NO schema bump — schema is settled at v7; values only; fold the D-079
+surplus-proxy debt + the deferred runtime `ages-constants::validate()` zero-drain guard). Then **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2**
+(serialized on ledger.rs/constants) -> **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS** -> **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07);
+cleanup **M7-TELLINGS-FMT-CONSOLIDATE**. THEN milestone close (CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge+pause -> M8/TUI.
 
 ### (SUPERSEDED) prior NEXT-ACTION: build M7E-PERSISTENCE (D-082 — the pre-authorized D-071/D-029 persistence lever) — DONE.
 Dispatch a fresh implementer (EX-BIO + EX-CONS + EX-CAL). Owns `crates/engines/src/life.rs`, `crates/world/src/state.rs`, `crates/constants/src/lib.rs`,
@@ -36,10 +40,10 @@ persistence_damping + emergence rates JOINTLY so AC-P5-02 Intelligence floor CLE
 DEFERRED runtime ages-constants::validate() zero-drain guard] -> band-tighten/boombust -> confidence/straddle -> standing-acceptance -> tellings-fmt).
 THEN milestone close (CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge+pause -> M8/TUI.
 
-### M7 TASK STATE (23 active; 14 done, 1 in_progress-with-open-findings, 8 pending)
+### M7 TASK STATE (23 active; 15 done, 0 in_progress, 8 pending)
 - **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (W0); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS, M7E-INTEGRATION** (ladder W-E0..W-E5 — R1..R5 wired, DoFs registered, ladder PROVEN + OD-6 bottleneck measured).
 - **M7E-PERSISTENCE** (D-082) — DONE + critic-clean (the Life-persistence damping lever; AC-P5-02 floor now mechanically reachable).
-- **IN_PROGRESS w/ 2 OPEN MAJOR (gated on the ladder):** **M7-CENSUS-HARNESS** — built + gates green, but critic round-1 (build/REVIEW.md) found 2 MAJOR still OPEN: **MAJOR-1** census classifies the final TRANSITION (tick 191) not the last sparse KEYFRAME (production `classify_record`) — fix: mirror `keyframe_due` sampling; **MAJOR-2** Runaway/Snowball gates bound to `climate_mode` not the D-070 `surface_temp` cell-mean aggregate — fix: bind to the same aggregate (ideally a shared classifier thermal-verdict fn). Plus MINORs (every-tick vs sparse record; smoke 256->48; non-vacuity softening). Fix + a fresh RE-REVIEW round AFTER the ladder produces a real distribution.
+- **M7-CENSUS-HARNESS** — DONE + critic-clean (2 deferred MAJORs fixed: keyframe_due sparse cadence + shared thermal_extreme; fresh re-review CLEAN).
 - **PENDING — census fix + P5 calibration (build NEXT; ladder+persistence now produce a real distribution):** fix M7-CENSUS-HARNESS MAJOR-1/2 + re-review; then **M7-LEDGER-CENSUS-AXES** -> **M7-CONSTANTS-FREEZE** (VALUE-ONLY freeze per D-075 OD-5 — calibrate the emergence levers + census constants so the realized census lands in the AC-P5-01 bands + AC-P5-02 floors; M7E-SCHEMA already did the 5->6 schema append) -> **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants); then **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS**; then **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07). Cleanup: **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup).
 - **MILESTONE CLOSE (after all tasks done):** regenerate CODEMAP (STALE — not updated since M6); full suite; MUTATION on M7-changed code; RUNTIME SMOKE (the now-non-sterile core path); AUDIT loop; then PR+merge+pause -> **M8 (full interactive TUI, fresh Planner over REQUIREMENTS-TUI.md)**.
 

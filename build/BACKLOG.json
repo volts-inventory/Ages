@@ -2724,7 +2724,7 @@
     "non-vacuity: the corpus yields a NON-degenerate spread of outcome classes (not all one bucket)"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7-LEDGER-CENSUS-AXES",

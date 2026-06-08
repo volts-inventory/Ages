@@ -356,3 +356,10 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - Process note: a critic with Edit access transiently mutated life.rs to run sweeps then reverted (tree returned clean); captured as L103.
 - Decisions: D-082. Learnings: L102, L103. Gates: fmt/clippy --workspace clean; ages-engines 416 + ages-constants 23; full workspace exit 0.
 - NEXT: M7-CENSUS-HARNESS fix (2 deferred MAJORs, now un-gated) -> P5 calibration -> milestone close.
+
+## 2026-06-08 #3 — M7: M7-CENSUS-HARNESS DONE (2 deferred MAJORs fixed + fresh re-review CLEAN)
+- MAJOR-1: census gates last_outcome on ages_record::keyframe_due (args byte-identical to production emit.rs:153) -> census verdict == classify_record over the SPARSE keyframe stream. MAJOR-2: shared pub ages_classifier::thermal_extreme (single source of truth over surface_temp_mean vs BOILING/FREEZING); classify_lifeless_thermal routed through it (byte-identical); census Runaway/Snowball gates bind to it over render.map.surface_temp (not climate_mode). +ages-record dep (firewall clean).
+- Fresh re-review (new critic): both MAJORs RESOLVED, thermal_extreme a PURE extraction (operators unchanged; only the unreachable equal-threshold tie flips), no new defects. MINORs (smoke 256->48; final-class non-vacuity) correctly deferred (T6 const-owner / degenerate-by-design pre-calibration).
+- Learnings: L104 (census must mirror production sparse cadence + share the classification source-of-truth). Gates: full workspace 1326 passed / 0 failed; fmt/clippy clean.
+- ★ The ENTIRE M7 emergence+persistence MECHANISM is now complete (R1..R5 ladder + persistence lever + correct census classification). Remaining M7: pure P5 calibration (LEDGER-CENSUS-AXES -> CONSTANTS-FREEZE -> band/boombust -> confidence/straddle -> standing-acceptance) + milestone close.
+- NEXT: M7-LEDGER-CENSUS-AXES (census-fed feasibility constraints AC-P5-01/02/03).
