@@ -29,6 +29,10 @@ ages-constants = { path = "../../crates/constants" }
 # (`RenderState::from_committed` is a `WorldState` method), so the projection is reached through
 # `ages-world` directly; `ages-classifier` is the pure record reader.
 ages-classifier = { path = "../../crates/classifier" }
+# The keyframe-cadence policy (`keyframe_due` / NF-4): the census samples its outcome at EXACTLY the
+# production sparse cadence (the same predicate + arguments the emitter uses — emit.rs:153), so the
+# census `outcome` equals `classify_record` over the run's sparse keyframe stream (MAJOR-1).
+ages-record = { path = "../../crates/record" }
 
 # NO `ages-world/testonly` here — the census drives genesis worlds from the seed via the PRODUCTION
 # `WorldState::from_header` path (exactly what `ages run` does), so it needs no test-only biosphere
