@@ -2750,7 +2750,7 @@
     "each new ScalarSource reads the T2 Census artifact; existing P1.5 ledger tests stay green; new constraints are non-vacuous (an injected out-of-band census FAILS)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "M7-CONFIDENCE-FAMILYWISE",
