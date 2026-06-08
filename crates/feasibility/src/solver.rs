@@ -759,8 +759,9 @@ mod tests {
             full.constraints.len(),
             p1_seed_constraints().len() + stub_constraints().len()
         );
-        // 71 seed DoFs + 5 stub DoFs.
-        assert_eq!(full.dofs.len(), 76);
+        // 71 §5 seed DoFs + the M7E-LEVERS emergence append + 5 stub DoFs (derived from the seed/stub
+        // builders so a lever add/remove does not re-hardcode a literal here).
+        assert_eq!(full.dofs.len(), p1_seed_dofs().len() + 5);
         // The stub constraints land at the TAIL (canonical order preserved).
         let tail = &full.constraints[p1_seed_constraints().len()..];
         assert_eq!(tail.len(), 5);

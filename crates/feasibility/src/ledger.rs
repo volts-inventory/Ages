@@ -95,6 +95,68 @@ pub enum TableField {
     HysteresisWidth(usize),
     /// One of the seven `caps.*` bounded-growth ceilings, addressed by [`CapField`].
     Cap(CapField),
+    /// One of the M7 emergence-ladder `emergence.*` calibration levers, addressed by
+    /// [`EmergenceField`] (M7E-LEVERS). These are the GENUINE solver-actuatable emergence rates /
+    /// gate levels: unlike the §H "7 inert substrate levers" (D-028), every variant registered as a
+    /// live DoF below is read by an engine THROUGH the `WorldState` lever-mirror `from_header` writes
+    /// (L95) — so perturbing it GENUINELY moves the realized census (the headline non-inertness AC,
+    /// contra D-028).
+    Emergence(EmergenceField),
+}
+
+/// The M7 emergence-ladder `ages_constants::EmergenceLevers` scalar slots, addressed for
+/// [`TableField::Emergence`] (M7E-LEVERS).
+///
+/// Each variant names ONE `table.emergence.*` `f64` lever. The discriminant set is EXHAUSTIVE over
+/// the struct (totality / append-discipline — a future lever add is a compile error here, not a
+/// silent gap), but NOT every variant is registered as a live DoF: `MindBandCenter` is read by NO
+/// engine and is NOT mirrored into `WorldState` by `from_header`, so registering it would be a
+/// D-028 INERT lever (a DoF that does NOT move the simulation — worthless). It is addressable for
+/// totality / a future promotion but is DELIBERATELY left out of [`emergence_dofs`] (see there).
+///
+/// The genuinely live levers reach an engine via the `from_header` lever-mirror (L95 — the frozen
+/// `advance` carries no `&ConstantsTable`, so a lever is delivered by mirroring it into a committed
+/// `WorldState` scalar the engine reads): abiogenesis (R1) → complexity/oxidant (R2) →
+/// focal/isolation (R3) → the three per-type mind rates (R4) → civ emergence (R5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EmergenceField {
+    /// `emergence.genesis_primordial_charge` (R0 — the per-cell primordial SEED-slot endowment;
+    /// a genesis-CONSTRUCTOR magnitude read by `from_header`, sets the life ceiling).
+    GenesisPrimordialCharge,
+    /// `emergence.abiogenesis_rate` (R1 — the abiogenesis soft-hazard SOURCE rate `r̄`).
+    AbiogenesisRate,
+    /// `emergence.abiogenesis_drain` (R1 — the leaky-accumulator DRAIN rate `λ`; a leaky-accumulator
+    /// guard floors this strictly above 0, see [`p1_seed_constraints`] / D-077/D-079).
+    AbiogenesisDrain,
+    /// `emergence.abiogenesis_band_center` (R1 — the habitability-margin band center).
+    AbiogenesisBandCenter,
+    /// `emergence.abiogenesis_band_halfwidth` (R1 — the habitability-margin band half-width).
+    AbiogenesisBandHalfwidth,
+    /// `emergence.complexity_rate` (R2 — the complexity soft-hazard SOURCE rate).
+    ComplexityRate,
+    /// `emergence.complexity_drain` (R2 — the sustained-surplus accumulator DRAIN rate; floored > 0).
+    ComplexityDrain,
+    /// `emergence.oxidant_gate_level` (R2 — the free-oxidant co-gate LEVEL).
+    OxidantGateLevel,
+    /// `emergence.focal_split_rate` (R3 — the focal-lineage slot-split hazard rate).
+    FocalSplitRate,
+    /// `emergence.isolation_criterion` (R3 — the habitability-barrier divergence split threshold).
+    IsolationCriterion,
+    /// `emergence.mind_rate_solitary` (R4 — the solitary-mind emergence soft-hazard rate).
+    MindRateSolitary,
+    /// `emergence.mind_rate_hive` (R4 — the hive-mind emergence soft-hazard rate).
+    MindRateHive,
+    /// `emergence.mind_rate_diffuse` (R4 — the diffuse-mind emergence soft-hazard rate).
+    MindRateDiffuse,
+    /// `emergence.mind_band_center` (R4 — the complexity band center the mind hazards smooth around).
+    /// INERT: NOT mirrored by `from_header`, read by NO engine (D-028) → NOT a registered live DoF.
+    MindBandCenter,
+    /// `emergence.civ_emergence_rate` (R5 — the civilization-emergence soft-hazard rate).
+    CivEmergenceRate,
+    /// `emergence.civ_surplus_accumulator_drain` (R5 — the territory-surplus DRAIN rate; floored > 0).
+    CivSurplusAccumulatorDrain,
+    /// `emergence.civ_density_secondary_threshold` (R5 — the focal-species density secondary gate).
+    CivDensitySecondaryThreshold,
 }
 
 /// The seven `ages_constants::GrowthCaps` bounded-growth ceilings, addressed for [`TableField::Cap`].
@@ -138,6 +200,7 @@ impl TableField {
                 table.hysteresis_widths.get(i).copied().unwrap_or(0.0)
             }
             TableField::Cap(c) => f64::from(c.read(&table.caps)),
+            TableField::Emergence(e) => e.read(&table.emergence),
         }
     }
 
@@ -178,6 +241,9 @@ impl TableField {
                 }
             }
             TableField::Cap(c) => c.write(&mut out.caps, f64_to_u32(value)),
+            // Replace EXACTLY this emergence slot (pure — no other emergence/table slot touched; the
+            // canonical-bytes purity test pins this byte-for-byte).
+            TableField::Emergence(e) => e.write(&mut out.emergence, value),
         }
         out
     }
@@ -208,6 +274,63 @@ impl CapField {
             CapField::MaxDerivedChannels => caps.max_derived_channels = value,
             CapField::FigureCap => caps.figure_cap = value,
             CapField::NBins => caps.n_bins = value,
+        }
+    }
+}
+
+impl EmergenceField {
+    /// Read this emergence lever's current value out of `levers` (a total function — every variant is
+    /// a plain scalar field read, no indexing, no panic).
+    #[must_use]
+    pub fn read(self, levers: &ages_constants::EmergenceLevers) -> f64 {
+        match self {
+            EmergenceField::GenesisPrimordialCharge => levers.genesis_primordial_charge,
+            EmergenceField::AbiogenesisRate => levers.abiogenesis_rate,
+            EmergenceField::AbiogenesisDrain => levers.abiogenesis_drain,
+            EmergenceField::AbiogenesisBandCenter => levers.abiogenesis_band_center,
+            EmergenceField::AbiogenesisBandHalfwidth => levers.abiogenesis_band_halfwidth,
+            EmergenceField::ComplexityRate => levers.complexity_rate,
+            EmergenceField::ComplexityDrain => levers.complexity_drain,
+            EmergenceField::OxidantGateLevel => levers.oxidant_gate_level,
+            EmergenceField::FocalSplitRate => levers.focal_split_rate,
+            EmergenceField::IsolationCriterion => levers.isolation_criterion,
+            EmergenceField::MindRateSolitary => levers.mind_rate_solitary,
+            EmergenceField::MindRateHive => levers.mind_rate_hive,
+            EmergenceField::MindRateDiffuse => levers.mind_rate_diffuse,
+            EmergenceField::MindBandCenter => levers.mind_band_center,
+            EmergenceField::CivEmergenceRate => levers.civ_emergence_rate,
+            EmergenceField::CivSurplusAccumulatorDrain => levers.civ_surplus_accumulator_drain,
+            EmergenceField::CivDensitySecondaryThreshold => levers.civ_density_secondary_threshold,
+        }
+    }
+
+    /// Set this emergence lever's value in `levers` (in place, exactly one slot — the pure perturbation
+    /// [`TableField::perturbed`] applies). `f64` levers are stored raw (NO rounding/clamping — these are
+    /// continuous rates / gate levels, unlike the integer-valued caps); the drain-floor / unit bounds
+    /// live in the ledger's `search_bounds` + the [`p1_seed_constraints`] zero-drain guard, NOT here.
+    fn write(self, levers: &mut ages_constants::EmergenceLevers, value: f64) {
+        match self {
+            EmergenceField::GenesisPrimordialCharge => levers.genesis_primordial_charge = value,
+            EmergenceField::AbiogenesisRate => levers.abiogenesis_rate = value,
+            EmergenceField::AbiogenesisDrain => levers.abiogenesis_drain = value,
+            EmergenceField::AbiogenesisBandCenter => levers.abiogenesis_band_center = value,
+            EmergenceField::AbiogenesisBandHalfwidth => levers.abiogenesis_band_halfwidth = value,
+            EmergenceField::ComplexityRate => levers.complexity_rate = value,
+            EmergenceField::ComplexityDrain => levers.complexity_drain = value,
+            EmergenceField::OxidantGateLevel => levers.oxidant_gate_level = value,
+            EmergenceField::FocalSplitRate => levers.focal_split_rate = value,
+            EmergenceField::IsolationCriterion => levers.isolation_criterion = value,
+            EmergenceField::MindRateSolitary => levers.mind_rate_solitary = value,
+            EmergenceField::MindRateHive => levers.mind_rate_hive = value,
+            EmergenceField::MindRateDiffuse => levers.mind_rate_diffuse = value,
+            EmergenceField::MindBandCenter => levers.mind_band_center = value,
+            EmergenceField::CivEmergenceRate => levers.civ_emergence_rate = value,
+            EmergenceField::CivSurplusAccumulatorDrain => {
+                levers.civ_surplus_accumulator_drain = value;
+            }
+            EmergenceField::CivDensitySecondaryThreshold => {
+                levers.civ_density_secondary_threshold = value;
+            }
         }
     }
 }
@@ -598,6 +721,18 @@ pub enum ScalarSource {
     /// two-sided band centered on the gate). Dispatches to [`crate::stubs::per_path_parity_straddle`].
     /// NOT a real per-path parity engine (D-001).
     PerPathParityStraddle,
+    // --- M7E-LEVERS leaky-accumulator DRAIN readers (the D-077/D-079 zero-drain guard) ------------
+    // Each reads the committed `WorldState` MIRROR of a leaky-accumulator drain lever (`from_header`
+    // writes these, L95). A drain of 0 makes a leaky accumulator's closed-form ceiling r̄/λ
+    // UNBOUNDED (D-077/D-079), so a `Band::floor(DRAIN_FLOOR)` constraint over THIS scalar REJECTS a
+    // zero-drain region (→ `Verdict::EmptyRegion` if a band ever demanded it) — the lattice-native
+    // form of the runtime zero-drain guard. Pure committed-field reads (NF-1/NF-7).
+    /// The committed `WorldState::abiogenesis_drain` mirror (R1 leaky-accumulator drain `λ`).
+    AbiogenesisDrainLever,
+    /// The committed `WorldState::complexity_drain` mirror (R2 sustained-surplus accumulator drain).
+    ComplexityDrainLever,
+    /// The committed `WorldState::civ_surplus_accumulator_drain` mirror (R5 territory-surplus drain).
+    CivSurplusDrainLever,
 }
 
 impl ScalarSource {
@@ -636,6 +771,11 @@ impl ScalarSource {
             ScalarSource::IntelligenceRarity => crate::stubs::intelligence_rarity(input),
             ScalarSource::RoadAntichainClusters => crate::stubs::road_antichain_clusters(input),
             ScalarSource::PerPathParityStraddle => crate::stubs::per_path_parity_straddle(input),
+            // M7E-LEVERS zero-drain guard: read the committed drain-lever mirror directly off the
+            // committed state (a pure field read, the value the engine's leaky accumulator divides by).
+            ScalarSource::AbiogenesisDrainLever => st.abiogenesis_drain,
+            ScalarSource::ComplexityDrainLever => st.complexity_drain,
+            ScalarSource::CivSurplusDrainLever => st.civ_surplus_accumulator_drain,
         }
     }
 
@@ -1017,16 +1157,26 @@ fn src_unit(id: &'static str, owner: Owner, value: f64) -> Dof {
 }
 
 /// The P1-PLAN §5 71-degree-of-freedom seed (8 substrate + 12 Star + 9 Interior + 17 Climate +
-/// 5 Geology-deep + 10 Geology-surface + 10 Life).
+/// 5 Geology-deep + 10 Geology-surface + 10 Life) PLUS the M7 emergence-ladder levers (M7E-LEVERS).
 ///
 /// The substrate (§5.0) rows are the GENUINE `ConstantsTable` levers ([`Actuation::LiveTableField`]);
 /// every engine row is a module-scope `const` ([`Actuation::SourceConst`]) — the honest split
 /// (D-026 / D-001). Values are the CURRENT accepted code values (D-006); the tuned Climate /
 /// Geology-deep consts use the post-D-022 values verified in engine source (RUNAWAY_TEMP=2.2,
 /// SNOWBALL_TEMP=0.6, FORCING_SWING=5.0, LIP_THRESHOLD=0.993, LIP_TECTONIC_BIAS=0.005).
+///
+/// # M7E-LEVERS — the emergence rates are now solver-actuatable
+///
+/// The §5 "71" is the FROZEN P1 transcription; the emergence-ladder levers are a SEPARATE M7 append
+/// ([`emergence_dofs`]) of genuine [`Actuation::LiveTableField`] DoFs ([`TableField::Emergence`]).
+/// They are LIVE but owned by [`Owner::Life`] (the nearest real owner per the stub-owner convention,
+/// §H), so the seed's live set is no longer "exactly the 8 substrate rows" — it is the 8 substrate
+/// rows PLUS the registered emergence levers. UNLIKE the §H 7 inert substrate levers (D-028), every
+/// registered emergence lever is read by an engine through the `from_header` lever-mirror (L95), so
+/// perturbing it GENUINELY moves the realized census (the non-inertness AC — proven in tests).
 #[must_use]
 pub fn p1_seed_dofs() -> Vec<Dof> {
-    let mut dofs = Vec::with_capacity(71);
+    let mut dofs = Vec::with_capacity(71 + EMERGENCE_DOF_COUNT);
     dofs.extend(substrate_dofs()); // §5.0 — 8 genuine ConstantsTable levers
     dofs.extend(star_dofs()); // §5.1 — 12
     dofs.extend(interior_dofs()); // §5.2 — 9
@@ -1034,6 +1184,7 @@ pub fn p1_seed_dofs() -> Vec<Dof> {
     dofs.extend(geology_deep_dofs()); // §5.4 — 5
     dofs.extend(geology_surface_dofs()); // §5.5 — 10
     dofs.extend(life_dofs()); // §5.6 — 10
+    dofs.extend(emergence_dofs()); // M7E-LEVERS — the solver-actuatable emergence rates
     dofs
 }
 
@@ -1171,6 +1322,158 @@ fn life_dofs() -> Vec<Dof> {
     ]
 }
 
+/// The number of registered M7 emergence-ladder live DoFs ([`emergence_dofs`]) — the 17
+/// `EmergenceLevers` slots MINUS the one INERT lever (`mind_band_center`, read by no engine, D-028).
+/// Pinned in the per-owner DoF-count test so a future lever add/remove updates BOTH this and the test.
+const EMERGENCE_DOF_COUNT: usize = 16;
+
+/// A live emergence-ladder lever DoF (M7E-LEVERS): an [`Actuation::LiveTableField`] over a
+/// [`TableField::Emergence`] slot, owned by [`Owner::Life`] (the nearest real owner per the §H
+/// stub-owner convention — the emergence ladder is the Life/Senses/Civ production hazard chain). The
+/// id is prefixed `emergence.` so the live/source split test can recognise the M7 append distinctly
+/// from the §5.0 substrate rows.
+fn live_emergence(id: &'static str, value: f64, field: EmergenceField, bounds: (f64, f64)) -> Dof {
+    Dof {
+        id,
+        owner: Owner::Life,
+        provisional_value: value,
+        search_bounds: bounds,
+        actuation: Actuation::LiveTableField(TableField::Emergence(field)),
+    }
+}
+
+/// The M7 emergence-ladder levers as solver-actuatable live DoFs (M7E-LEVERS).
+///
+/// One row per SOLVER-RELEVANT emergence lever — i.e. every `emergence.*` slot the `from_header`
+/// lever-mirror writes into a committed `WorldState` field an engine reads (L95). The one EXCLUDED
+/// slot is `mind_band_center`: it is read by NO engine and NOT mirrored, so registering it would be a
+/// D-028 INERT lever (a DoF that does not move the simulation). Excluding it is the whole point of the
+/// non-inertness AC (contra D-028 / the §H "7 inert substrate levers" precedent).
+///
+/// Values are the `ConstantsTable::provisional()` emergence figures (D-006). `search_bounds` follow
+/// the §5 convention: a fraction/probability/gate-level lever is clamped to `[0, 1]` ([`bounds_unit`]);
+/// a positive RATE / DRAIN gets the symmetric multiplicative `±SWEEP_FRAC` interval ([`bounds_around`])
+/// — a drain's lower bound therefore stays STRICTLY above 0 (provisional `> 0` × `(1 − SWEEP_FRAC)`),
+/// which the zero-drain feasibility constraint (D-077/D-079, see [`p1_seed_constraints`]) makes binding.
+///
+/// The builder is a flat one-row-per-lever table (16 rows × the `live_emergence(...)` call shape); the
+/// §D-sanctioned fix for a legitimately-large single-narrative literal is a scoped allow (L96), NOT a
+/// split that would obscure the rung-ordered (R0→R5) DoF list. `fmt` re-expands each multi-arg call to
+/// one-arg-per-line, so the row count drives the line count.
+#[allow(clippy::too_many_lines)]
+fn emergence_dofs() -> Vec<Dof> {
+    use EmergenceField as E;
+    let p = ConstantsTable::provisional().emergence;
+    let dofs = vec![
+        // R0 genesis — the primordial SEED-slot charge; a genesis-constructor magnitude read by
+        // `from_header` (sets the life ceiling), a positive multiplicative rate-like sweep.
+        live_emergence(
+            "emergence.genesis_primordial_charge",
+            p.genesis_primordial_charge,
+            E::GenesisPrimordialCharge,
+            bounds_around(p.genesis_primordial_charge),
+        ),
+        // R1 abiogenesis (the primary Microbial-onset fix, D-074): source rate + leaky drain + a
+        // [0,1] habitability-margin band (center + half-width).
+        live_emergence(
+            "emergence.abiogenesis_rate",
+            p.abiogenesis_rate,
+            E::AbiogenesisRate,
+            bounds_around(p.abiogenesis_rate),
+        ),
+        live_emergence(
+            "emergence.abiogenesis_drain",
+            p.abiogenesis_drain,
+            E::AbiogenesisDrain,
+            bounds_around(p.abiogenesis_drain),
+        ),
+        live_emergence(
+            "emergence.abiogenesis_band_center",
+            p.abiogenesis_band_center,
+            E::AbiogenesisBandCenter,
+            bounds_unit(p.abiogenesis_band_center),
+        ),
+        live_emergence(
+            "emergence.abiogenesis_band_halfwidth",
+            p.abiogenesis_band_halfwidth,
+            E::AbiogenesisBandHalfwidth,
+            bounds_unit(p.abiogenesis_band_halfwidth),
+        ),
+        // R2 complexity: source rate + leaky drain + a [0,1] oxidant co-gate level.
+        live_emergence(
+            "emergence.complexity_rate",
+            p.complexity_rate,
+            E::ComplexityRate,
+            bounds_around(p.complexity_rate),
+        ),
+        live_emergence(
+            "emergence.complexity_drain",
+            p.complexity_drain,
+            E::ComplexityDrain,
+            bounds_around(p.complexity_drain),
+        ),
+        live_emergence(
+            "emergence.oxidant_gate_level",
+            p.oxidant_gate_level,
+            E::OxidantGateLevel,
+            bounds_unit(p.oxidant_gate_level),
+        ),
+        // R3 focal lineage: split rate + a [0,1] isolation-divergence criterion.
+        live_emergence(
+            "emergence.focal_split_rate",
+            p.focal_split_rate,
+            E::FocalSplitRate,
+            bounds_around(p.focal_split_rate),
+        ),
+        live_emergence(
+            "emergence.isolation_criterion",
+            p.isolation_criterion,
+            E::IsolationCriterion,
+            bounds_unit(p.isolation_criterion),
+        ),
+        // R4 mind (per-type rates — the most-constrained, last-tuned DoF, AC-P5-02 rarity floors).
+        live_emergence(
+            "emergence.mind_rate_solitary",
+            p.mind_rate_solitary,
+            E::MindRateSolitary,
+            bounds_around(p.mind_rate_solitary),
+        ),
+        live_emergence(
+            "emergence.mind_rate_hive",
+            p.mind_rate_hive,
+            E::MindRateHive,
+            bounds_around(p.mind_rate_hive),
+        ),
+        live_emergence(
+            "emergence.mind_rate_diffuse",
+            p.mind_rate_diffuse,
+            E::MindRateDiffuse,
+            bounds_around(p.mind_rate_diffuse),
+        ),
+        // R5 civilization emergence: rate + leaky surplus drain + a [0,1] secondary density gate.
+        live_emergence(
+            "emergence.civ_emergence_rate",
+            p.civ_emergence_rate,
+            E::CivEmergenceRate,
+            bounds_around(p.civ_emergence_rate),
+        ),
+        live_emergence(
+            "emergence.civ_surplus_accumulator_drain",
+            p.civ_surplus_accumulator_drain,
+            E::CivSurplusAccumulatorDrain,
+            bounds_around(p.civ_surplus_accumulator_drain),
+        ),
+        live_emergence(
+            "emergence.civ_density_secondary_threshold",
+            p.civ_density_secondary_threshold,
+            E::CivDensitySecondaryThreshold,
+            bounds_unit(p.civ_density_secondary_threshold),
+        ),
+    ];
+    debug_assert_eq!(dofs.len(), EMERGENCE_DOF_COUNT);
+    dofs
+}
+
 /// The real-P1 census-relevant deciding-scalar constraints (P1-PLAN §5 "Census-relevant deciding
 /// scalar(s)" lines). Each band is PROVISIONAL (D-006: SPEC grades band MEMBERSHIP, not specific
 /// numbers — so a provisional center/half_width/floor is correct here); the one-line justification
@@ -1241,7 +1544,46 @@ pub fn p1_seed_constraints() -> Vec<Constraint> {
         ),
     ];
     out.extend(arm_balance_constraints());
+    out.extend(drain_floor_constraints());
     out
+}
+
+/// The M7E-LEVERS zero-drain GUARD, expressed as feasibility CONSTRAINTS (D-077/D-079).
+///
+/// For each leaky-accumulator DRAIN lever (abiogenesis_drain / complexity_drain /
+/// civ_surplus_accumulator_drain), a `Band::floor(DRAIN_FLOOR)` over the committed drain-lever scalar
+/// floors the drain STRICTLY above 0. RATIONALE (D-077/D-079): a leaky accumulator's closed-form
+/// ceiling is `r̄/λ` — a drain `λ == 0` makes that ceiling UNBOUNDED, so a marginal world could reach
+/// certainty merely by waiting (the bug the leaky form exists to PREVENT, L95/L1381-1385). Expressing
+/// `drain > 0` as a feasibility constraint means the solver REJECTS a zero-drain region (→
+/// [`crate::solver::Verdict::EmptyRegion`] if a band ever demanded `drain == 0`) — the lattice-native
+/// form of the guard. The focal hazard REUSES `complexity_drain` (no own-drain lever exists — L96/R3),
+/// so the `complexity_drain` floor covers the focal path too; no separate focal-drain row is needed.
+///
+/// DEFERRED (D-077/D-079): the RUNTIME `ages-constants::validate()` zero-drain fail-fast (a
+/// `debug_assert`/`Result` rejecting a constructed `EmergenceLevers` with a zero drain) lives in the
+/// constants crate, which is OUTSIDE this owned file — it is deferred to M7-CONSTANTS-FREEZE. This
+/// feasibility constraint is the design-SPACE guard; the runtime validate is the construction-TIME
+/// guard. Both express the same `drain > 0` invariant.
+fn drain_floor_constraints() -> Vec<Constraint> {
+    let floor = || Band::floor(DRAIN_FLOOR);
+    vec![
+        con(
+            "abiogenesis_drain_positive",
+            ScalarSource::AbiogenesisDrainLever,
+            floor(),
+        ),
+        con(
+            "complexity_drain_positive",
+            ScalarSource::ComplexityDrainLever,
+            floor(),
+        ),
+        con(
+            "civ_surplus_drain_positive",
+            ScalarSource::CivSurplusDrainLever,
+            floor(),
+        ),
+    ]
 }
 
 /// The conserved-arm-balance CONSERVATION-CLOSURE constraints (DECISIONS D-029) — one per invariant
@@ -1348,8 +1690,24 @@ fn reach(id: &'static str, deciding_scalar: ScalarSource) -> Constraint {
 /// magnitude band (the magnitude axis is deferred to P5 — D-029).
 const CONSERVATION_CLOSURE_TOL: f64 = 1.0e-3;
 
+/// The strict-positivity FLOOR for the leaky-accumulator drain levers (M7E-LEVERS zero-drain guard,
+/// D-077/D-079). A leaky accumulator's closed-form ceiling is `r̄/λ`; `λ <= 0` makes it unbounded, so
+/// the drain must be STRICTLY above 0. PROVISIONAL (D-006 — grades band MEMBERSHIP, not a calibrated
+/// number): a tiny positive floor that REJECTS exactly the degenerate `drain == 0` (and any negative
+/// drain — a sign error) while admitting every honest provisional drain (the smallest provisional
+/// drain is `1e-2`, three orders of magnitude above this floor). NOT a tuned minimum drain rate; that
+/// calibration is a P5 / T6 concern. The §5 `bounds_around` sweep keeps a provisional drain's lower
+/// search bound at `provisional × (1 − SWEEP_FRAC) > 0`, so the live lattice never proposes a
+/// zero/negative drain — the constraint is the EXPLICIT design-space statement of that invariant.
+const DRAIN_FLOOR: f64 = 1.0e-12;
+
 #[cfg(test)]
-#[allow(clippy::float_cmp)]
+#[allow(
+    clippy::float_cmp,
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic
+)]
 mod tests {
     use super::*;
     use ages_world::WorldState;
@@ -1488,14 +1846,28 @@ mod tests {
     // ---------------- DoF seed ----------------
 
     #[test]
-    fn seed_has_exactly_71_dofs() {
-        assert_eq!(p1_seed_dofs().len(), 71);
+    fn seed_has_exactly_71_section5_plus_emergence_dofs() {
+        // The FROZEN §5 transcription is 71; M7E-LEVERS appends the registered emergence levers.
+        assert_eq!(p1_seed_dofs().len(), 71 + EMERGENCE_DOF_COUNT);
+        // The §5 subset (everything NOT an `emergence.*` row) is STILL exactly 71 — the M7 append did
+        // not perturb the frozen transcription.
+        let section5 = p1_seed_dofs()
+            .into_iter()
+            .filter(|d| !d.id.starts_with("emergence."))
+            .count();
+        assert_eq!(section5, 71, "the frozen §5 transcription stays 71");
     }
 
     #[test]
     fn per_owner_dof_counts_match_section_5_tables() {
         let dofs = p1_seed_dofs();
-        let count = |o: Owner| dofs.iter().filter(|d| d.owner == o).count();
+        // Count only the FROZEN §5 rows per owner (exclude the M7E-LEVERS `emergence.*` append, which
+        // is owned by Life but is a SEPARATE M7 set, not a §5.6 row).
+        let count = |o: Owner| {
+            dofs.iter()
+                .filter(|d| d.owner == o && !d.id.starts_with("emergence."))
+                .count()
+        };
         assert_eq!(count(Owner::Substrate), 8, "§5.0 substrate");
         assert_eq!(count(Owner::Star), 12, "§5.1 Star");
         assert_eq!(count(Owner::Interior), 9, "§5.2 Interior");
@@ -1503,22 +1875,37 @@ mod tests {
         assert_eq!(count(Owner::GeologyDeep), 5, "§5.4 Geology-deep");
         assert_eq!(count(Owner::GeologySurface), 10, "§5.5 Geology-surface");
         assert_eq!(count(Owner::Life), 10, "§5.6 Life");
+        // The M7E-LEVERS emergence append: EMERGENCE_DOF_COUNT live Life-owned rows.
+        let emergence = dofs
+            .iter()
+            .filter(|d| d.id.starts_with("emergence."))
+            .count();
+        assert_eq!(
+            emergence, EMERGENCE_DOF_COUNT,
+            "M7E-LEVERS emergence levers"
+        );
     }
 
     #[test]
-    fn live_table_field_subset_is_exactly_the_substrate_rows() {
+    fn live_table_field_subset_is_substrate_plus_emergence_rows() {
         let dofs = p1_seed_dofs();
-        // The genuine ConstantsTable levers are EXACTLY the §5.0 substrate rows.
+        // The genuine, solver-actuatable ConstantsTable levers are EXACTLY the §5.0 substrate rows
+        // PLUS the M7E-LEVERS `emergence.*` rows (the M7 promotion — contra D-028's inert-lever risk).
         for d in &dofs {
+            let expected_live = d.owner == Owner::Substrate || d.id.starts_with("emergence.");
             assert_eq!(
                 d.actuation.is_live(),
-                d.owner == Owner::Substrate,
-                "DoF {} live/source split must match Substrate ownership",
+                expected_live,
+                "DoF {} live/source split must match Substrate-or-emergence ownership",
                 d.id
             );
         }
         let live_count = dofs.iter().filter(|d| d.actuation.is_live()).count();
-        assert_eq!(live_count, 8, "exactly the 8 substrate levers are live");
+        assert_eq!(
+            live_count,
+            8 + EMERGENCE_DOF_COUNT,
+            "the 8 substrate levers + the registered emergence levers are live"
+        );
     }
 
     #[test]
@@ -1917,7 +2304,20 @@ mod tests {
     fn p1_seed_constraints_are_satisfied_at_genesis() {
         // Genesis state: zero arms (closure ≈ 0), quiescent, stagnant, temperate. The reachability /
         // floor / arm-balance bands are all satisfied by this baseline (the membership the seed grades).
-        let st = WorldState::with_dims(8, 0);
+        //
+        // The state is built via `from_header(provisional)` — the REALISTIC committed t=0 state the
+        // solver actually evaluates against (NOT a bare `with_dims`): `from_header` mirrors the
+        // PROVISIONAL emergence drains (1e-2 ≫ DRAIN_FLOOR) into `WorldState`, so the M7E-LEVERS
+        // drain-floor constraints (D-077/D-079) are satisfied. A bare `with_dims` world leaves the
+        // drain mirrors at their genesis-0 NEUTRAL default (OD-7), which would correctly VIOLATE the
+        // drain-floor guard — the zero-drain region the guard exists to REJECT (proven in
+        // `drain_floor_constraint_rejects_zero_drain` below). The hazard accumulators stay genesis-zero
+        // either way, so every other axis (reachability / boom-bust / quiescent / closure) is unchanged.
+        let c = ConstantsTable::provisional();
+        // `reduced_header` clamps the grid to REDUCED_N_CELLS (8) while fingerprinting the FULL table —
+        // the exact header the driver/solver build from, sized cheaply for a unit test.
+        let header = crate::driver::reduced_header(&c, 7);
+        let st = WorldState::from_header(&header);
         let input = ScalarInput::from_state(&st);
         for con in p1_seed_constraints() {
             assert!(
@@ -1946,8 +2346,9 @@ mod tests {
     #[test]
     fn constraint_count_is_the_full_census_set() {
         // 3 tectonic + 2 climate + 1 LIP + 1 boom-bust + 1 quiescent + 1 depletion + 9 arm-balance
-        // (the 9 = Energy/AngMom/Volatile/Carbon/Nitrogen/deepVolatile/Redox + Phosphorus + Population).
-        assert_eq!(p1_seed_constraints().len(), 18);
+        // (the 9 = Energy/AngMom/Volatile/Carbon/Nitrogen/deepVolatile/Redox + Phosphorus + Population)
+        // + 3 M7E-LEVERS drain-floor (D-077/D-079: abiogenesis/complexity/civ-surplus drains > 0).
+        assert_eq!(p1_seed_constraints().len(), 18 + 3);
     }
 
     #[test]
@@ -2115,11 +2516,12 @@ mod tests {
     }
 
     #[test]
-    fn ledger_live_dofs_are_the_eight_substrate_levers() {
+    fn ledger_live_dofs_are_substrate_plus_emergence_levers() {
         let ledger = Ledger::p1_seed();
-        assert_eq!(ledger.dofs.len(), 71);
-        assert_eq!(ledger.constraints.len(), 18);
-        assert_eq!(ledger.live_dofs().len(), 8);
+        assert_eq!(ledger.dofs.len(), 71 + EMERGENCE_DOF_COUNT);
+        assert_eq!(ledger.constraints.len(), 18 + 3);
+        // 8 substrate + EMERGENCE_DOF_COUNT emergence — the M7E-LEVERS promotion (contra D-028).
+        assert_eq!(ledger.live_dofs().len(), 8 + EMERGENCE_DOF_COUNT);
         for d in ledger.live_dofs() {
             assert!(d.actuation.is_live());
         }
@@ -2131,10 +2533,371 @@ mod tests {
         let a = ledger.dump();
         let b = ledger.dump();
         assert_eq!(a, b, "dump must be byte-stable (NF-1)");
-        assert!(a.contains("dofs: 71 (8 live, 63 source-const)"));
+        let total = 71 + EMERGENCE_DOF_COUNT;
+        let live = 8 + EMERGENCE_DOF_COUNT;
+        let source = total - live;
+        assert!(a.contains(&format!(
+            "dofs: {total} ({live} live, {source} source-const)"
+        )));
         assert!(a.contains("RUNAWAY_TEMP"));
         assert!(a.contains("energy_arm_balance"));
         // A live lever shows its TableField selector.
         assert!(a.contains("LIVE PriorSpread"));
+        // A live emergence lever shows its Emergence(...) selector + the drain-floor constraint.
+        assert!(a.contains("LIVE Emergence(AbiogenesisRate)"));
+        assert!(a.contains("abiogenesis_drain_positive"));
+    }
+
+    // ---------------- M7E-LEVERS: emergence levers as solver-actuatable DoFs ----------------
+
+    /// A `(field, reader)` pair: an emergence field selector + a fn pulling that slot off the levers.
+    type EmergenceProbe = (EmergenceField, fn(&ages_constants::EmergenceLevers) -> f64);
+
+    /// Total `usize -> f64` for the small (`< 17`) emergence-field index — exact, but annotated since
+    /// the crate denies the pedantic precision-loss lint.
+    #[allow(clippy::cast_precision_loss)]
+    fn usize_to_f64_probe(i: usize) -> f64 {
+        i as f64
+    }
+
+    /// The full set of emergence fields the EmergenceField enum addresses, in struct order, paired
+    /// with a reader that pulls the same slot off an `EmergenceLevers` value (for the purity test).
+    fn all_emergence_fields() -> Vec<EmergenceProbe> {
+        use EmergenceField as E;
+        vec![
+            (E::GenesisPrimordialCharge, |l| l.genesis_primordial_charge),
+            (E::AbiogenesisRate, |l| l.abiogenesis_rate),
+            (E::AbiogenesisDrain, |l| l.abiogenesis_drain),
+            (E::AbiogenesisBandCenter, |l| l.abiogenesis_band_center),
+            (E::AbiogenesisBandHalfwidth, |l| {
+                l.abiogenesis_band_halfwidth
+            }),
+            (E::ComplexityRate, |l| l.complexity_rate),
+            (E::ComplexityDrain, |l| l.complexity_drain),
+            (E::OxidantGateLevel, |l| l.oxidant_gate_level),
+            (E::FocalSplitRate, |l| l.focal_split_rate),
+            (E::IsolationCriterion, |l| l.isolation_criterion),
+            (E::MindRateSolitary, |l| l.mind_rate_solitary),
+            (E::MindRateHive, |l| l.mind_rate_hive),
+            (E::MindRateDiffuse, |l| l.mind_rate_diffuse),
+            (E::MindBandCenter, |l| l.mind_band_center),
+            (E::CivEmergenceRate, |l| l.civ_emergence_rate),
+            (E::CivSurplusAccumulatorDrain, |l| {
+                l.civ_surplus_accumulator_drain
+            }),
+            (E::CivDensitySecondaryThreshold, |l| {
+                l.civ_density_secondary_threshold
+            }),
+        ]
+    }
+
+    #[test]
+    fn emergence_field_read_write_roundtrips_every_slot() {
+        // Each EmergenceField reads back exactly what perturbed wrote (a pure scalar setter — no
+        // rounding/clamping, unlike the integer caps). 17 distinct probe values pin per-slot identity.
+        let base = ConstantsTable::provisional();
+        for (i, (field, _)) in all_emergence_fields().into_iter().enumerate() {
+            let probe = 0.123_456 + usize_to_f64_probe(i) * 0.01;
+            let tf = TableField::Emergence(field);
+            let out = tf.perturbed(&base, probe);
+            assert_eq!(tf.read(&out), probe, "{field:?} read/write must roundtrip");
+        }
+    }
+
+    #[test]
+    fn emergence_perturbed_setter_is_pure_changes_only_that_slot() {
+        // PURITY (the canonical-bytes test): perturbing emergence field X leaves EVERY OTHER table
+        // field (and every other emergence slot) byte-identical — the canonical bytes differ in
+        // EXACTLY that slot. This is the pure-setter contract the solver relies on (no cross-talk).
+        let base = ConstantsTable::provisional();
+        let base_bytes = base.canonical_bytes();
+        let fields = all_emergence_fields();
+        for (field, reader) in &fields {
+            let tf = TableField::Emergence(*field);
+            // Perturb to a value provably different from the provisional (×2 + 1, never a fixed point).
+            let original = tf.read(&base);
+            let new_value = original * 2.0 + 1.0;
+            let out = tf.perturbed(&base, new_value);
+
+            // (a) every OTHER emergence slot is unchanged.
+            for (other, other_reader) in &fields {
+                if other == field {
+                    continue;
+                }
+                assert_eq!(
+                    other_reader(&out.emergence),
+                    other_reader(&base.emergence),
+                    "perturbing {field:?} must not touch {other:?}"
+                );
+            }
+            // (b) this slot DID change.
+            assert_eq!(reader(&out.emergence), new_value);
+
+            // (c) canonical bytes differ ONLY in this field's 8-byte big-endian slot — every other
+            // byte of the WHOLE table is identical.
+            let out_bytes = out.canonical_bytes();
+            assert_eq!(
+                base_bytes.len(),
+                out_bytes.len(),
+                "perturb must not change the byte layout"
+            );
+            let differing: Vec<usize> = base_bytes
+                .iter()
+                .zip(&out_bytes)
+                .enumerate()
+                .filter_map(|(i, (a, b))| (a != b).then_some(i))
+                .collect();
+            // Exactly one contiguous 8-byte f64 slot differs (≤ 8 differing bytes, contiguous).
+            assert!(
+                !differing.is_empty() && differing.len() <= 8,
+                "{field:?}: expected ≤ one f64 slot to differ, got {} bytes",
+                differing.len()
+            );
+            let span = differing[differing.len() - 1] - differing[0];
+            assert!(
+                span < 8,
+                "{field:?}: differing bytes must be within ONE f64 slot (span {span})"
+            );
+        }
+    }
+
+    #[test]
+    fn every_registered_emergence_dof_is_non_inert_through_from_header() {
+        // THE HEADLINE NON-INERTNESS AC (contra D-028 / the §H 7-inert-substrate precedent): for EACH
+        // registered emergence DoF, perturbing it via the DoF's OWN `TableField::perturbed` and pulling
+        // it through the REAL production `from_header` lever-mirror MOVES the committed `WorldState`
+        // (the exact field an engine reads, L95) — proving the DoF→field→engine-read chain is LIVE, not
+        // a registered-but-dead lever. This is the table→header→world-read path the driver/solver run
+        // through (NOT a grep): a moved committed mirror is a moved realized run (the engines read
+        // these mirrors — confirmed: life.rs reads abiogenesis_*/complexity_*, senses read mind_rate_*,
+        // civilizations read civ_*). `genesis_primordial_charge` moves the committed SEED-slot charge
+        // (a t=0 census-ceiling move) rather than a scalar mirror, so it is asserted on the SEED total.
+        let base = ConstantsTable::provisional();
+        let base_world = WorldState::from_header(&crate::driver::reduced_header(&base, 7));
+
+        for dof in p1_seed_dofs()
+            .into_iter()
+            .filter(|d| d.id.starts_with("emergence."))
+        {
+            let Actuation::LiveTableField(tf @ TableField::Emergence(field)) = dof.actuation else {
+                panic!(
+                    "emergence DoF {} must be a LiveTableField(Emergence(..))",
+                    dof.id
+                );
+            };
+            // Perturb well off the provisional (the solver's actuation path), staying within the
+            // lever's defensible range: double the rate-like, or move a fraction to 0.9.
+            let provisional = tf.read(&base);
+            let perturbed_value = if provisional > 0.0 && provisional < 0.5 {
+                provisional * 4.0 + 0.05
+            } else {
+                0.9
+            };
+            let perturbed_table = tf.perturbed(&base, perturbed_value);
+            let world =
+                WorldState::from_header(&crate::driver::reduced_header(&perturbed_table, 7));
+
+            // The committed state MOVED — the DoF is non-inert through the real from_header path.
+            assert!(
+                committed_emergence_signature(&world, field)
+                    != committed_emergence_signature(&base_world, field),
+                "emergence DoF {} ({field:?}) is INERT through from_header — perturbing it did not \
+                 move the committed WorldState (a D-028 dead lever)",
+                dof.id
+            );
+        }
+    }
+
+    /// The committed-`WorldState` signature the registered emergence DoF `field` moves through
+    /// `from_header` — the mirrored scalar for the mirrored levers, or the SEED-slot Population total
+    /// for `genesis_primordial_charge` (which charges the SEED reservoir, not a scalar mirror).
+    fn committed_emergence_signature(world: &WorldState, field: EmergenceField) -> f64 {
+        use EmergenceField as E;
+        match field {
+            E::GenesisPrimordialCharge => {
+                // The genesis charge fills each cell's SEED slot — sum the committed Population to see it.
+                population_arm_sum(world)
+            }
+            E::AbiogenesisRate => world.abiogenesis_rate,
+            E::AbiogenesisDrain => world.abiogenesis_drain,
+            E::AbiogenesisBandCenter => world.abiogenesis_band_center,
+            E::AbiogenesisBandHalfwidth => world.abiogenesis_band_halfwidth,
+            E::ComplexityRate => world.complexity_rate,
+            E::ComplexityDrain => world.complexity_drain,
+            E::OxidantGateLevel => world.oxidant_gate_level,
+            E::FocalSplitRate => world.focal_split_rate,
+            E::IsolationCriterion => world.isolation_criterion,
+            E::MindRateSolitary => world.mind_rate_solitary,
+            E::MindRateHive => world.mind_rate_hive,
+            E::MindRateDiffuse => world.mind_rate_diffuse,
+            E::CivEmergenceRate => world.civ_emergence_rate,
+            E::CivSurplusAccumulatorDrain => world.civ_surplus_accumulator_drain,
+            E::CivDensitySecondaryThreshold => world.civ_density_secondary_threshold,
+            // MindBandCenter is NOT mirrored (the inert lever) — never reached: not a registered DoF.
+            E::MindBandCenter => f64::NAN,
+        }
+    }
+
+    #[test]
+    fn mind_band_center_is_inert_and_deliberately_unregistered() {
+        // D-028 DISCIPLINE: MindBandCenter is addressable (totality) but read by NO engine and NOT
+        // mirrored by `from_header`, so registering it would be a DEAD lever. Assert (a) NO registered
+        // DoF addresses it, and (b) perturbing it does NOT move ANY committed `from_header` mirror —
+        // the exact inertness that justifies excluding it (the whole point of the non-inertness AC).
+        let registers_mind_band = p1_seed_dofs().into_iter().any(|d| {
+            matches!(
+                d.actuation,
+                Actuation::LiveTableField(TableField::Emergence(EmergenceField::MindBandCenter))
+            )
+        });
+        assert!(
+            !registers_mind_band,
+            "MindBandCenter is INERT (D-028) — it must NOT be a registered live DoF"
+        );
+
+        // It genuinely doesn't reach the committed state: perturb it and confirm every mirrored
+        // emergence scalar is byte-identical to the unperturbed from_header world.
+        let base = ConstantsTable::provisional();
+        let base_world = WorldState::from_header(&crate::driver::reduced_header(&base, 7));
+        let tf = TableField::Emergence(EmergenceField::MindBandCenter);
+        let perturbed = tf.perturbed(&base, base.emergence.mind_band_center * 2.0 + 1.0);
+        let world = WorldState::from_header(&crate::driver::reduced_header(&perturbed, 7));
+        for (field, _) in all_emergence_fields() {
+            if field == EmergenceField::MindBandCenter {
+                continue;
+            }
+            assert_eq!(
+                committed_emergence_signature(&world, field),
+                committed_emergence_signature(&base_world, field),
+                "perturbing the INERT MindBandCenter must not move {field:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn drain_floor_constraint_rejects_zero_and_negative_drain() {
+        // D-077/D-079 zero-drain GUARD as a feasibility constraint: a leaky-accumulator drain of 0
+        // (and any negative drain — a sign error) is INFEASIBLE; an honest positive drain satisfies.
+        let constraints = p1_seed_constraints();
+        let drain_con = constraints
+            .iter()
+            .find(|c| c.id == "abiogenesis_drain_positive")
+            .expect("the abiogenesis drain-floor constraint must be present");
+
+        let mut st = WorldState::with_dims(4, 0);
+
+        // Zero drain → unbounded leaky ceiling r̄/λ → the design fault the guard rejects.
+        st.abiogenesis_drain = 0.0;
+        let input = ScalarInput::from_state(&st);
+        assert!(
+            !drain_con.is_satisfied(&input),
+            "drain == 0 must VIOLATE the floor (unbounded leaky ceiling, D-077/D-079)"
+        );
+        assert!(drain_con.violation_magnitude(&input) > 0.0);
+
+        // A negative drain (sign error) → also infeasible.
+        st.abiogenesis_drain = -1.0e-3;
+        let input_neg = ScalarInput::from_state(&st);
+        assert!(
+            !drain_con.is_satisfied(&input_neg),
+            "negative drain infeasible"
+        );
+
+        // The honest provisional positive drain SATISFIES the floor.
+        st.abiogenesis_drain = 1.0e-2;
+        let input_ok = ScalarInput::from_state(&st);
+        assert!(
+            drain_con.is_satisfied(&input_ok),
+            "a positive drain (1e-2) must satisfy the floor"
+        );
+
+        // All three drain-floor constraints use a strict-positive floor (NOT center 0).
+        for id in [
+            "abiogenesis_drain_positive",
+            "complexity_drain_positive",
+            "civ_surplus_drain_positive",
+        ] {
+            let c = constraints.iter().find(|c| c.id == id).unwrap();
+            assert_eq!(c.band, Band::floor(DRAIN_FLOOR), "{id} floors drain > 0");
+        }
+    }
+
+    #[test]
+    fn unreachable_emergence_band_yields_empty_region_not_did_not_converge() {
+        // AC-P5-06 / AC-P15-02 (the EmptyRegion arm over an emergence lever): a census/emergence band
+        // UNATTAINABLE over the WHOLE emergence-lever lattice yields `Verdict::EmptyRegion` (a DESIGN
+        // FAULT — fix by the NEXT lever promotion), NEVER `DidNotConverge` and NEVER an auto-widen /
+        // band relax. Synthetic ledger (mirrors solver.rs's synthetic-ledger discipline that kills the
+        // EmptyRegion/DidNotConverge confusion): one ACTIVE emergence DoF (abiogenesis_drain — its
+        // committed mirror moves across the sweep, so the lever is genuinely active) + a constraint
+        // demanding that committed drain sit at 1000 ± 0.5, far outside its ±50% search interval
+        // (~5e-3..1.5e-2). No node on the lattice reaches the band ⇒ EmptyRegion.
+        use crate::solver::{solve, Verdict};
+
+        let drain_dof = p1_seed_dofs()
+            .into_iter()
+            .find(|d| d.id == "emergence.abiogenesis_drain")
+            .expect("the abiogenesis_drain emergence DoF must be registered");
+
+        let ledger = Ledger {
+            dofs: vec![drain_dof],
+            constraints: vec![Constraint {
+                id: "SYNTH:emergence_drain_unreachable_band",
+                deciding_scalar: ScalarSource::AbiogenesisDrainLever,
+                band: Band::center(1000.0, 0.5),
+            }],
+        };
+
+        let c = ConstantsTable::provisional();
+        let seed = 7;
+        let initial = WorldState::from_header(&crate::driver::reduced_header(&c, seed));
+        match solve(&ledger, &initial, seed) {
+            Verdict::EmptyRegion {
+                offending_constraint,
+                attainable,
+                band,
+            } => {
+                assert_eq!(
+                    offending_constraint,
+                    "SYNTH:emergence_drain_unreachable_band"
+                );
+                assert!(
+                    attainable.1 < 999.0,
+                    "attainable drain max {} must miss the band at 1000 (EmptyRegion, not auto-widen)",
+                    attainable.1
+                );
+                assert_eq!(band, Band::center(1000.0, 0.5));
+            }
+            other => panic!(
+                "an unreachable emergence band must be EmptyRegion (a design fault, AC-P5-06), \
+                 NOT {other:?}"
+            ),
+        }
+    }
+
+    #[test]
+    fn registering_emergence_dofs_does_not_perturb_the_seed_table_or_a_default_run() {
+        // DETERMINISM / NEUTRALITY (NF-1/NF-2, OD-7): registering the emergence DoFs is pure
+        // CALIBRATION METADATA — it does NOT mutate any constants or perturb a default run. The seed
+        // table the solver starts from is the unmodified provisional (the DoFs only DESCRIBE levers;
+        // the solver perturbs a COPY). Two `from_header` worlds from the provisional table are
+        // byte-identical, and the provisional emergence levers are untouched by building the ledger.
+        let before = ConstantsTable::provisional();
+        let _ledger = Ledger::p1_seed(); // building the ledger must not touch any global / the table
+        let after = ConstantsTable::provisional();
+        assert_eq!(
+            before.canonical_bytes(),
+            after.canonical_bytes(),
+            "registering DoFs must not perturb the provisional table (calibration metadata only)"
+        );
+
+        // A default-table from_header run is reproducible (the DoF registration adds no state).
+        let w1 = WorldState::from_header(&crate::driver::reduced_header(&before, 7));
+        let w2 = WorldState::from_header(&crate::driver::reduced_header(&before, 7));
+        assert_eq!(
+            population_arm_sum(&w1),
+            population_arm_sum(&w2),
+            "the seed run is deterministic; DoF registration perturbs nothing"
+        );
     }
 }
