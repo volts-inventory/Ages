@@ -546,13 +546,32 @@ pub fn run_deep_census() -> Census {
 /// aggregates the per-run records into a [`Census`]. No RNG, no clock, no threads, no I/O (NF-1 / §F).
 #[must_use]
 pub fn run_corpus(corpus_size: u32) -> Census {
+    run_corpus_with_constants(corpus_size, &ConstantsTable::provisional())
+}
+
+/// Drive a census over the first `corpus_size` FROZEN corpus seeds at the census grid, with a
+/// CALLER-SUPPLIED constants table (M7E-INTEGRATION / W-E5).
+///
+/// [`run_corpus`] is exactly `run_corpus_with_constants(corpus_size, &ConstantsTable::provisional())`
+/// — this is the table-injecting variant the integration proof drives. Per D-081, each swept table
+/// flows through [`WorldState::from_header`] PER candidate (the census re-mirrors the committed
+/// emergence levers from `constants` for every run), so a perturbed emergence lever genuinely MOVES
+/// the realized census (unlike `solver::solve`, which runs every candidate from a single pre-built
+/// `initial` and never re-mirrors — D-081/L100). This is the census-level per-candidate re-mirror
+/// that lets the M7 ladder's levers actuate the OUTCOME DISTRIBUTION, completing the actuation-boundary
+/// proof at the census surface.
+///
+/// Pure deterministic function of `(corpus_size, constants)`: no RNG, no clock, no threads, no I/O
+/// (NF-1 / §F). At `ConstantsTable::provisional()` it is byte-identical to [`run_corpus`].
+#[must_use]
+pub fn run_corpus_with_constants(corpus_size: u32, constants: &ConstantsTable) -> Census {
     let mut runs: Vec<RunCensus> = Vec::with_capacity(corpus_size as usize);
     let mut class_counts = ClassCounts::default();
     let mut gate_counts = [0u32; CensusGate::COUNT];
 
     for i in 0..corpus_size {
         let seed = census_constants::nth_seed(i);
-        let run = run_one(seed);
+        let run = run_one_with_constants(seed, constants);
 
         match run.outcome {
             OutcomeClass::Dead => class_counts.dead = class_counts.dead.saturating_add(1),
@@ -591,7 +610,23 @@ pub fn run_corpus(corpus_size: u32) -> Census {
 /// `Aborted` outcome (NF-7) — never a panic.
 #[must_use]
 pub fn run_one(seed: u64) -> RunCensus {
-    let mut constants = ConstantsTable::provisional();
+    run_one_with_constants(seed, &ConstantsTable::provisional())
+}
+
+/// Drive ONE seed through the REAL production chain at the census grid with a CALLER-SUPPLIED
+/// constants table (M7E-INTEGRATION / W-E5) — the table-injecting core [`run_one`] delegates to.
+///
+/// IDENTICAL to [`run_one`] except the constants table is supplied by the caller rather than
+/// hardcoded `ConstantsTable::provisional()`. The census FORCES the census grid
+/// ([`census_constants::CENSUS_GRID_CELLS`]) onto a COPY of `constants` (so a swept table need not
+/// pre-set `n_cells_default`), then builds the genesis world from the per-candidate header via
+/// [`WorldState::from_header`] — which mirrors `constants.emergence` into the committed
+/// `WorldState` lever fields the Life/Senses/Civilizations engines read (L95/M7E-LEVERS). This is the
+/// per-candidate re-mirror (D-081) that makes an elevated emergence lever genuinely move the realized
+/// census. At `ConstantsTable::provisional()` it is byte-identical to the pre-refactor [`run_one`].
+#[must_use]
+pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensus {
+    let mut constants = *constants;
     constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
     // The production header-build path (cli/src/run.rs `header_for`): expand the seed + census grid.
     let header = Header::new(seed, constants, PLANET_RADIUS);
