@@ -1,31 +1,30 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — emergence ladder W-E2 DONE; W-E3 NEXT
-**M7E-MIND (W-E2, R4 per-type mind-emergence) is DONE + critic-clean (both fresh critics CLEAN; batched fixer applied D-078 fill-only
-precedence + NIT cleanups; re-gate GREEN).** Tree is GREEN at the changed scope (ages-engines 403 + ages-world 83 pass / 0 failed; fmt +
-clippy `-D warnings` clean). Full `cargo test --workspace` was 1295/0 at the implementer pass; the fixer re-ran workspace green. The M7
-emergence ladder is now wired through **R4 (W-E0 + W-E1 + W-E2 complete)**; R5 (civ emergence) is NEXT. Resume from this state.
+## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — EMERGENCE LADDER COMPLETE (R1..R5 wired); W-E4 NEXT
+**M7E-CIV-EMERGENCE (W-E3, R5 grow n_civ + OD-4 seam closure) is DONE + critic-clean (both fresh critics CLEAN incl. the 15-call-site OD-4
+seam; fresh test-only fixer made the OD-7 neutrality test load-bearing; re-gate GREEN).** Tree GREEN: ages-engines 411 + ages-world 83 / 0
+failed; fmt + clippy `-D warnings` clean; full workspace green at implementer pass. **The M7 emergence ladder is now FULLY WIRED R1
+(abiogenesis) -> R2 (complexity) -> R3 (focal) -> R4 (mind) -> R5 (civ).** What remains is the LEVER DoF registration + the integration/census
+proof + calibration. Resume from this state.
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-CIV-EMERGENCE** (W-E3, R5 grow n_civ).
-Dispatch a fresh implementer (EX-CIV/EX-COG). It owns **`crates/engines/src/civilizations.rs`** (serialized on state.rs as the ladder is).
-Job: a sustained territory-surplus leaky-accumulator (closed-form `accumulate`, sub-step invariant AC-MR-00) + secondary density driver,
-gated on a **MIND-BEARING cohort** (a cell whose committed `mind_type != None` — the R4 order parameter M7E-MIND just wired), behind the
-`civ_emergence_rate` lever (confirm it exists on ConstantsTable + needs a WorldState mirror, mirroring the M7E-MIND `mind_rate_*` pattern in
-state.rs: from_header set + with_dims neutral 0.0). On fire, call **`WorldState::emerge_civilization(home_cell)`** (already exists, built by
-M7E-GENESIS — the SOLE n_civ grower; moves no conserved quantity). draw **`CIV_EMERGENCE`** (Civ-engine namespace, next free). **★ ALSO close
-the OD-4 seam:** switch `civilizations.rs::home_cell` (currently `civ % n_cells`, ~line 688) to read the new `WorldState::civ_home_cell`
-accessor. ADDITIVE behind the lever (OD-7 neutral byte-identity — at rate 0 every with_dims world byte-identical); NON-conserved markers; per-cell
-coordinate draws (NF-1). If a live incumbent civ route exists, decide same-tick precedence EXPLICITLY (L97/D-078 fill-only default). Then critic loop.
-After W-E3: **W-E4 M7E-LEVERS** (owns `crates/feasibility/src/ledger.rs` — register §4 emergence rates as `Actuation::LiveTableField` DoFs;
-wire AC-P5-06 EmptyRegion; depends on ALL hazard tasks; FOLD IN the D-077 `ages-constants::validate()` zero-drain guard), **W-E5 M7E-INTEGRATION**
-(owns `harness/census/tests/ladder_integration.rs` — frozen-seed grid-64 sweep asserting Dead→Microbial→complex→mind→n_civ>0 reachable; INVERT
-the D-074 0%-Dead; ★ MEASURES OD-6 alive-window vs gate-crossing + the L97/D-078 combined-incidence rarity note). THEN census-fix + calibration.
+### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-LEVERS** (W-E4).
+Dispatch a fresh implementer (EX-FEAS/EX-CONS). It owns **`crates/feasibility/src/ledger.rs`**. Job: register the §4 emergence rates
+(abiogenesis_rate, complexity_rate, focal_split_rate, oxidant_gate_level, isolation_criterion, mind_rate_{solitary,hive,diffuse},
+civ_emergence_rate, civ_surplus_accumulator_drain, civ_density_secondary_threshold — the full reserved EmergenceLevers set on ConstantsTable)
+as `Actuation::LiveTableField` DoFs in the feasibility ledger, and wire the **AC-P5-06 EmptyRegion** arm. **FOLD IN the D-077 + D-079 zero-drain
+guard:** add/extend `ages-constants::validate()` (or the ledger's validate path — PIN which at dispatch by grepping `fn validate`) to FORBID a
+zero erosion drain on every leaky accumulator (abiogenesis_drain / complexity_drain / civ_surplus_accumulator_drain / any reused focal drain) —
+a `drain==0` makes a leaky accumulator's ceiling unbounded. Depends on ALL hazard tasks (now done). Then critic loop (fresh critics; EX-FEAS critic).
+After W-E4: **W-E5 M7E-INTEGRATION** (owns `harness/census/tests/ladder_integration.rs` — frozen-seed grid-64 sweep asserting
+Dead->Microbial->complex->mind->n_civ>0 reachable; INVERT the D-074 0%-Dead; ★ MEASURES OD-6 alive-window vs summed gate-crossing time; FOLD the
+Critic-B production-rate rarity-ensemble assertion here + the L97/D-078 combined-incidence note). THEN census-fix (M7-CENSUS-HARNESS MAJOR-1/2 +
+re-review) + P5 calibration (M7-LEDGER-CENSUS-AXES -> M7-CONSTANTS-FREEZE [+ D-079 surplus-proxy debt] -> band-tighten/boombust -> confidence/straddle
+-> standing-acceptance -> tellings-fmt cleanup). THEN milestone close (CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop).
 
-### M7 TASK STATE (22 active; 10 done, 1 in_progress-with-open-findings, 11 pending)
-- **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (the W0 carry-overs); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND** (emergence ladder W-E0 + W-E1 + W-E2 — R4 now wired).
+### M7 TASK STATE (22 active; 11 done, 1 in_progress-with-open-findings, 10 pending)
+- **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (the W0 carry-overs); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE** (emergence ladder W-E0..W-E3 — R1..R5 FULLY WIRED).
 - **IN_PROGRESS w/ 2 OPEN MAJOR (gated on the ladder):** **M7-CENSUS-HARNESS** — built + gates green, but critic round-1 (build/REVIEW.md) found 2 MAJOR still OPEN: **MAJOR-1** census classifies the final TRANSITION (tick 191) not the last sparse KEYFRAME (production `classify_record`) — fix: mirror `keyframe_due` sampling; **MAJOR-2** Runaway/Snowball gates bound to `climate_mode` not the D-070 `surface_temp` cell-mean aggregate — fix: bind to the same aggregate (ideally a shared classifier thermal-verdict fn). Plus MINORs (every-tick vs sparse record; smoke 256->48; non-vacuity softening). Fix + a fresh RE-REVIEW round AFTER the ladder produces a real distribution.
-- **PENDING — emergence ladder (build NEXT, serialized on the named single-owner files):**
-  - **M7E-CIV-EMERGENCE** (R5 grow n_civ; owns `crates/engines/src/civilizations.rs`) — sustained territory-surplus accumulator + secondary density, gated on a mind-bearing cohort; on fire calls `WorldState::emerge_civilization(home_cell)` (already exists, M7E-GENESIS). **MUST also switch `civilizations.rs::home_cell` (currently `civ % n_cells`, ~line 688) to read the new `WorldState::civ_home_cell` accessor** (the open OD-4 seam from M7E-GENESIS). draw `CIV_EMERGENCE`.
+- **PENDING — emergence ladder lever/integration (build NEXT, serialized on their single-owner files):**
   - **M7E-LEVERS** (owns `crates/feasibility/src/ledger.rs`) — register the §4 emergence rates as `Actuation::LiveTableField` DoFs; wire the AC-P5-06 EmptyRegion arm. Depends on all hazard tasks.
   - **M7E-INTEGRATION** (owns `harness/census/tests/ladder_integration.rs`) — frozen-seed sweep at grid 64 asserting the full Dead->Microbial->complex->mind->n_civ>0 range is reachable (INVERT the D-074 0%-Dead). **★ MEASURES OD-6** (alive-window vs summed gate-crossing time); if the Intelligence floor is unreachable by emergence-rate levers, the D-071/D-029 PERSISTENCE-side lever promotion is PRE-AUTHORIZED (escalate a panel if non-obvious).
 - **PENDING — census fix + P5 calibration (AFTER the ladder):** fix M7-CENSUS-HARNESS MAJOR-1/2 + re-review; then **M7-LEDGER-CENSUS-AXES** -> **M7-CONSTANTS-FREEZE** (VALUE-ONLY freeze per D-075 OD-5 — calibrate the emergence levers + census constants so the realized census lands in the AC-P5-01 bands + AC-P5-02 floors; M7E-SCHEMA already did the 5->6 schema append) -> **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants); then **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS**; then **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07). Cleanup: **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup).

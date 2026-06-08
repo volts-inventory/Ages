@@ -324,3 +324,12 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - Gates: fmt clean; clippy -D warnings clean; ages-engines 403 + ages-world 83 pass / 0 failed; full workspace green (1295+).
 - Decisions: D-078 (R4-fills-None precedence). Learnings: L97 (post-incumbent fill-only gating trap).
 - NEXT: M7E-CIV-EMERGENCE (W-E3, R5 grow n_civ; owns civilizations.rs; close OD-4 home_cell seam).
+
+## 2026-06-08 #3 — M7/P5 W-E3: M7E-CIV-EMERGENCE (R5 civ emergence) DONE + critic-clean — EMERGENCE LADDER COMPLETE
+- civilizations.rs: CIV_EMERGENCE=6 draw tag; per-cell surplus-above-maintenance leaky accumulator (closed-form, sub-step invariant) x density secondary necessary cofactor x mind-bearing gate -> emerge_civilization(cell) (sole n_civ grower) -> Dormant->Rising via existing machine. ADDITIVE behind civ_emergence_rate (OD-7). Emergence(surplus) vs collapse(famine) provably-disjoint bands (no funnel).
+- OD-4 SEAM CLOSED: home_cell reads civ_home_cell slice (unwrap_or civ%n_cells); with_dims genesis-init civ_home_cell=civ%n_cells preserves byte-identity for existing civs; 15 call sites threaded (3 via new home_cells param). Critic A verified all 15 + universal genesis coverage.
+- state.rs: 3 lever mirrors (all pre-reserved in constants schema) + per-cell civ_emergence_hazard; neutral_header zeroes the 3 levers (L96).
+- REVIEW: 2 fresh critics (code/arch/determinism/OD-4-seam + EX-POL/EX-CONS) both CLEAN. 1 actionable MINOR (neutrality test non-distinguishing) + NIT fixed by fresh test-only fixer; re-gate GREEN. Critic-B 2 MINOR = D-079 calibration debt (stock-vs-flow + single-home-cell proxies, sanctioned).
+- Gates: fmt/clippy clean; ages-engines 411 + ages-world 83 / 0 failed; full workspace green.
+- Decisions: D-079 (surplus-proxy calibration debt). Learnings: L98 (OD-4 seam genesis-alignment).
+- NEXT: M7E-LEVERS (W-E4; owns crates/feasibility/src/ledger.rs — register §4 emergence rates as Actuation::LiveTableField DoFs; AC-P5-06 EmptyRegion; fold D-077/D-079 zero-drain validate guard).
