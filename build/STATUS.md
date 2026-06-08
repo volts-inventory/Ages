@@ -1,14 +1,24 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — ladder PROVEN + OD-6 bottleneck found; M7E-PERSISTENCE NEXT
-**M7E-INTEGRATION (W-E5) is DONE + critic-clean (2 fresh critics CLEAN; the OD-6 negative result independently CONFIRMED REAL — a genuine
-Life-persistence bottleneck, not a test artifact).** The wired ladder PROVABLY reaches LifeOnset+MindDiffuse (inverting D-074 sterility) — BUT
-final-class Microbial + Intelligence/n_civ>0 are STRUCTURALLY UNREACHABLE by emergence-rate levers (the Life cohort boom-busts within ~1-3/192
-ticks; integrate_cohort is a host-pathogen oscillator on hardcoded consts; emergence levers gate ONSET only, never enter integrate_cohort). A fresh
-decision panel ruled (D-082, conf 0.85) **BUILD a persistence lever NOW**: the D-074 deferred-with-EmptyRegion arm CANNOT satisfy AC-P5-02 (SPEC.md:221
-needs a realized lower confidence bound CLEARING the floor; an EmptyRegion is the opposite). Tree GREEN (census 5 standing pass; full workspace green).
+## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — persistence lever DONE; census-fix NEXT
+**M7E-PERSISTENCE (D-082) is DONE + critic-clean (2 fresh critics CLEAN — schema/conservation/OD-7 + boom-bust-preservation; ★ EX-CAL critic
+confirmed a feasible JOINT Intelligence-floor + boom-bust calibration value PLAUSIBLY EXISTS).** The `persistence_damping` lever (× (1-damping) on
+the disease mortality amplitude) lifts the boom-bust survival floor — neutral-default 0.0 byte-identical, ring un-flattenable (amplitude scalar on an
+untouched oscillator), registered as the 17th feasibility DoF. **The AC-P5-02 Intelligence floor is now MECHANICALLY REACHABLE** (the realized value is
+M7-CONSTANTS-FREEZE). Tree GREEN: ages-engines 416 + ages-constants 23 / 0 failed; full workspace exit 0; fmt + clippy --workspace clean. The full
+M7 emergence+persistence MECHANISM is complete; what remains is the census-classification fix + P5 calibration + milestone gates. Resume from here.
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-PERSISTENCE** (D-082 — the pre-authorized D-071/D-029 persistence lever).
+### ★ NEXT-ACTION (RESUME POINT — deterministic): fix **M7-CENSUS-HARNESS** (2 open MAJORs, now un-gated — the ladder+persistence produce a real distribution).
+Dispatch a fresh implementer (EX-CAL). It owns the census classification path (PIN the file at dispatch — `harness/census/src/lib.rs` + the production
+`classify_record`/`classify` it must mirror; grep `keyframe_due`, `classify_record`, `climate_mode`, `surface_temp`). The 2 OPEN MAJORs (build/REVIEW.md):
+**MAJOR-1** census classifies the final TRANSITION (tick 191) not the last sparse KEYFRAME the production `classify_record` reads — fix: mirror the
+`keyframe_due` sparse sampling so the census verdict == the production telling. **MAJOR-2** Runaway/Snowball gates bound to `climate_mode` not the
+D-070 `surface_temp` cell-mean aggregate — fix: bind to the same aggregate (ideally a SHARED classifier thermal-verdict fn so census + production
+agree). Plus the tracked MINORs (every-tick vs sparse record; smoke 256->48; non-vacuity softening). Then a FRESH RE-REVIEW round (the 2 MAJORs were
+deferred-tracked, so they get fresh critics now that a real distribution exists). Then P5 calibration -> milestone close.
+(below: the SUPERSEDED M7E-PERSISTENCE NEXT-ACTION is retained for context — IGNORE, M7E-PERSISTENCE is DONE.)
+
+### (SUPERSEDED) prior NEXT-ACTION: build M7E-PERSISTENCE (D-082 — the pre-authorized D-071/D-029 persistence lever) — DONE.
 Dispatch a fresh implementer (EX-BIO + EX-CONS + EX-CAL). Owns `crates/engines/src/life.rs`, `crates/world/src/state.rs`, `crates/constants/src/lib.rs`,
 `crates/feasibility/src/ledger.rs` (serialized — touches the shared schema). Job (FULL spec in DECISIONS D-082): add `persistence_damping: f64` to
 EmergenceLevers (constants append: struct + to_bytes + from_bytes + byte-accounting + fingerprint tests; constants_schema_version LAYOUT bump, NO draw
@@ -26,9 +36,9 @@ persistence_damping + emergence rates JOINTLY so AC-P5-02 Intelligence floor CLE
 DEFERRED runtime ages-constants::validate() zero-drain guard] -> band-tighten/boombust -> confidence/straddle -> standing-acceptance -> tellings-fmt).
 THEN milestone close (CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge+pause -> M8/TUI.
 
-### M7 TASK STATE (23 active; 13 done, 1 in_progress-with-open-findings, 9 pending)
+### M7 TASK STATE (23 active; 14 done, 1 in_progress-with-open-findings, 8 pending)
 - **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (W0); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS, M7E-INTEGRATION** (ladder W-E0..W-E5 — R1..R5 wired, DoFs registered, ladder PROVEN + OD-6 bottleneck measured).
-- **NEW (D-082, build NEXT):** **M7E-PERSISTENCE** — the Life-persistence damping lever (unblocks the AC-P5-02 Intelligence floor; runs BEFORE census-fix/calibration).
+- **M7E-PERSISTENCE** (D-082) — DONE + critic-clean (the Life-persistence damping lever; AC-P5-02 floor now mechanically reachable).
 - **IN_PROGRESS w/ 2 OPEN MAJOR (gated on the ladder):** **M7-CENSUS-HARNESS** — built + gates green, but critic round-1 (build/REVIEW.md) found 2 MAJOR still OPEN: **MAJOR-1** census classifies the final TRANSITION (tick 191) not the last sparse KEYFRAME (production `classify_record`) — fix: mirror `keyframe_due` sampling; **MAJOR-2** Runaway/Snowball gates bound to `climate_mode` not the D-070 `surface_temp` cell-mean aggregate — fix: bind to the same aggregate (ideally a shared classifier thermal-verdict fn). Plus MINORs (every-tick vs sparse record; smoke 256->48; non-vacuity softening). Fix + a fresh RE-REVIEW round AFTER the ladder produces a real distribution.
 - **PENDING — persistence unblock (build NEXT, before census-fix/calibration):**
   - **M7E-PERSISTENCE** (D-082; owns life.rs + state.rs + constants/lib.rs + ledger.rs) — `persistence_damping` lever × `(1-damping)` on the disease mortality term (neutral default 0.0 byte-identical; raised ⇒ a rare fraction persist to Microbial/Intelligence); boom-bust ring preserved; registered as a bounded [0,1) feasibility DoF. Unblocks AC-P5-02.

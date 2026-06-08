@@ -2200,6 +2200,22 @@ mod tests {
             traj[trough],
             traj[peak]
         );
+
+        // DEPTH guard (P5-BOOMBUST-DEPTH): ring-existence alone is tautological here — the lever is a
+        // pure mortality-amplitude scalar on an UNTOUCHED oscillator, so SOME trough < peak holds at
+        // EVERY damping < 1. The real failure mode the calibrator cares about is OVER-DAMPING shrinking
+        // the boom-bust DEPTH (trough/peak → 1, the bust vanishing). Assert the trough is still at least
+        // 25% below the peak at this aggressive 0.6 damping — a meaningful DEPTH lower bound (measured
+        // depth ratio at d=0.6 is ~0.55, so the trough sits ~45% below the peak; comfortable margin). As
+        // damping → 1 this ratio collapses toward 1 and this bound would FAIL, catching the over-damp.
+        let depth_ceiling = 0.75 * traj[peak];
+        assert!(
+            traj[trough] <= depth_ceiling,
+            "the boom-bust DEPTH survives raised damping: trough ({}) stays >=25% below peak ({}) — \
+             over-damping has not shrunk the bust toward a flat ring",
+            traj[trough],
+            traj[peak]
+        );
     }
 
     #[test]
@@ -2254,6 +2270,81 @@ mod tests {
         assert!(
             tail_total(&damped) > tail_total(&base),
             "raised persistence_damping leaves MORE standing population alive across the post-bust tail"
+        );
+    }
+
+    /// M7E-PERSISTENCE (D-082): a SMALL-reservoir / small-starter quiescent biosphere where the base
+    /// (un-damped) cohort actually goes EXTINCT early — the regime where the alive-window claim is
+    /// LOAD-BEARING. Mirrors `quiescent_biosphere(n_cells)` exactly except for the reservoir/starter
+    /// magnitudes (a small reproduction reservoir cannot keep replenishing the bust, so the floor
+    /// collapses to zero in the base run; raising the lever lifts it enough to survive longer).
+    fn extinction_biosphere(n_cells: usize, starter: f64, reservoir: f64) -> WorldState {
+        let mut ws = WorldState::with_dims(n_cells, 0);
+        ws.climate_mode = ages_world::ClimateMode::Temperate;
+        for c in 0..n_cells {
+            ws.surface_temp[c] = 1.5;
+            ws.radiation_dose[c] = 0.1;
+            ws.seed_lineage_population(c, LIVE_SLOT, starter);
+            ws.seed_lineage_population(c, SEED_SLOT, reservoir);
+        }
+        ws
+    }
+
+    /// Same runner as `run_trajectory_damped` but on the small-reservoir EXTINCTION biosphere.
+    fn run_extinction_trajectory_damped(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        persistence_damping: f64,
+    ) -> Vec<f64> {
+        let set = quiescent_set();
+        let mut ws = extinction_biosphere(4, 0.05, 5.0);
+        ws.persistence_damping = persistence_damping;
+        let mut traj = vec![standing_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            ws = next;
+        }
+        traj
+    }
+
+    #[test]
+    fn m7e_persistence_lengthens_alive_window_in_the_extinction_regime() {
+        // ★ D-082 PERSISTENCE EFFECT (OD-6, NON-VACUOUS): the sibling alive-window test
+        // `..._lifts_the_survival_floor_and_alive_window` runs in a HIGH-RESERVOIR (res≈1000) biosphere
+        // where the cohort NEVER goes extinct (alive == N/N at EVERY damping), so its `damped >= base`
+        // window assertion is VACUOUS (41 >= 41 can never fail). The load-bearing OD-6 claim — that
+        // raising the lever lets a cohort that WOULD die persist LONGER — only has teeth in an
+        // EXTINCTION regime. Here we use a SMALL reservoir (5) + small starter (0.05) so the base run
+        // goes extinct EARLY (alive-window STRICTLY below the full horizon), then assert a RAISED damping
+        // makes the alive-window STRICTLY LARGER. This FAILS if the lever did not lengthen the window.
+        const SEED: u64 = 0x0;
+        let horizon = 80u64;
+        let base = run_extinction_trajectory_damped(SEED, 1, horizon, 0.0);
+        let damped = run_extinction_trajectory_damped(SEED, 1, horizon, 0.60);
+
+        // The alive-window: count of samples whose standing cohort clears a small viability epsilon,
+        // scaled to the base run's own peak (mirrors the sibling test's `alive` measure).
+        let scale = base.iter().copied().fold(0.0_f64, f64::max).max(1.0);
+        let alive_eps = scale * 1.0e-3;
+        let alive = |traj: &[f64]| traj.iter().filter(|&&v| v > alive_eps).count();
+        let base_alive = alive(&base);
+        let damped_alive = alive(&damped);
+        let full = base.len(); // horizon + 1 samples (genesis + each committed step)
+
+        // (a) The base cohort really DOES go extinct early — the window is STRICTLY sub-full. Without
+        //     this the `damped > base` assertion below could not distinguish the lever's effect.
+        assert!(
+            base_alive < full,
+            "base (un-damped) cohort goes extinct before the horizon (alive {base_alive} < full {full})"
+        );
+        // (b) Raising the lever STRICTLY LENGTHENS the alive-window — the OD-6 persistence effect, with a
+        //     comfortable margin (the reference regime measures ~11 → full at d=0.60).
+        assert!(
+            damped_alive > base_alive,
+            "raised persistence_damping LENGTHENS the alive-window (damped {damped_alive} > base {base_alive})"
         );
     }
 
