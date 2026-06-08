@@ -369,3 +369,9 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - REVIEW: 2 fresh critics CLEAN. Critic A verified the NaN-sentinel (non-census solve byte-unperturbed, no spurious EmptyRegion — the design crux). Critic B verified AC-P5-01 sum-feasibility ([0.56,1.38] contains 1.0) + AC-P5-02/03 soundness. Doc-rot nits fixed inline.
 - Learnings: L105 (the NaN-ungraded-sentinel vs 0.0 for an unfed census axis). Gates: clippy clean; full workspace 1334 passed / 0 failed.
 - NEXT: M7-CONSTANTS-FREEZE (VALUE-ONLY calibration of the provisional M7 fields — emergence rates + persistence_damping + census band centers/floors — so the realized census clears AC-P5-01/02 AND ac_p1_04 boom-bust holds).
+
+## 2026-06-08 #3 — M7: M7-CONSTANTS-FREEZE NON-CONVERGED -> D-083 panel -> 2 structural fixes
+- Bounded value-only calibration could NOT hit AC-P5-01/02 (best-achieved: Dead 1.0, others 0; LifeOnset 0.484 + MindDiffuse 0.984 fire). 2 STRUCTURAL gaps. Committed checkpoint: D-077/D-079 validate() guard (+tests), best-achieved values, test-ripple fixes; full workspace 1339/0.
+- Decision panel D-083 (conf 0.80): GAP 1 senescence floor caps alive-window ~50-60/192 (persistence_damping damps only disease_term); GAP 2 thermal split reads module consts not the dead census.freezing_mean/boiling_mean table fields. PATH A: build both fixes then re-calibrate. Feasibility verified (surface_temp non-degenerate; senescence amplitude-only ring-safe; disjoint populations). CONVERGING (the 2 census axes' completion) + a MANDATORY tripwire (after Fix A measure on the REAL census chain; 3rd gap -> escalate to user).
+- NEW TASKS: M7-THERMAL-THREADING (Fix B, first — pure wiring no schema bump) -> M7E-SENESCENCE-LEVER (Fix A, second — senescence_persistence lever, schema 7->8, mirror D-082) -> re-run M7-CONSTANTS-FREEZE.
+- NEXT: M7-THERMAL-THREADING.

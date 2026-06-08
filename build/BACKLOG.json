@@ -2810,6 +2810,66 @@
    "status": "pending"
   },
   {
+   "id": "M7-THERMAL-THREADING",
+   "milestone": "M7",
+   "title": "Thread census.freezing_mean/boiling_mean into the classifier (activate the dead thermal table fields) \u2014 D-083 Fix B",
+   "job_to_be_done": "The census/production thermal verdict reads MODULE consts FREEZING_MEAN=0.6/BOILING_MEAN=2.2; the ConstantsTable.census.freezing_mean/boiling_mean fields exist (in canonical_bytes) but are DEAD. Thread the two thresholds (pass two f64s, NOT &ConstantsTable \u2014 ages_classifier deps only ages-record) into thermal_extreme / classify_lifeless_thermal / classify_keyframe. ALL census-harness AND production ages-render/telling call sites pass table.census.freezing_mean/boiling_mean (shared-verdict discipline L104 \u2014 census + production agree by construction). Keep the module consts as the documented default for non-table callers. Byte-identical at 0.6/2.2 (verify classify_keyframe(kf,0.6,2.2)==old over a fixture). NO schema bump (fields already at v7). Makes Frozen/Boiled + Runaway/Snowball VALUE-tunable for the re-run of M7-CONSTANTS-FREEZE.",
+   "files_owned": [
+    "crates/classifier/src/lib.rs",
+    "harness/census/src/lib.rs"
+   ],
+   "dependencies": [
+    "M7-CENSUS-HARNESS",
+    "M7-LEDGER-CENSUS-AXES"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-CAL",
+    "EX-EPI"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "thermal_extreme/classify_lifeless_thermal/classify_keyframe take the two thresholds as params; ALL census + production render call sites pass table.census.freezing_mean/boiling_mean (no production/census caller still reads the module consts)",
+    "byte-identical at the current 0.6/2.2 (a fixture test asserts classify_keyframe(kf,0.6,2.2) == the pre-change verdict); census Runaway/Snowball gates + the classifier thermal class agree BY CONSTRUCTION (shared source, L104)",
+    "moving the table thresholds changes the realized Frozen/Boiled split (a test perturbs them + asserts the verdict moves); NO schema/layout/version change; full workspace green",
+    "determinism NF-1 + totality NF-7 preserved (empty/non-finite surface_temp -> None/Dead unchanged)"
+   ],
+   "retries_remaining": 3,
+   "status": "pending"
+  },
+  {
+   "id": "M7E-SENESCENCE-LEVER",
+   "milestone": "M7",
+   "title": "Senescence-side persistence lever (senescence_persistence) \u2014 D-083 Fix A \u2014 extend the alive-window past the senescence floor",
+   "job_to_be_done": "mortality = senescence + disease_term; D-082 persistence_damping damps only disease_term, so the untouched senescence floor busts the cohort by ~tick 60 (alive-window caps ~50-60/192) -> Microbial-final + Intelligence unreachable. Add senescence_persistence to EmergenceLevers (mirror D-082 persistence_damping EXACTLY: constants struct+canonical_bytes+from_bytes+byte-accounting/fingerprint+provisional; WorldState from_header mirror + with_dims 0.0 neutral + neutral_header zeroing L96; CohortState field threaded at BOTH build sites via a clamp_senescence_persistence helper [0,1-EPS]). At life.rs:975-976 multiply senescence by (1 - senescence_persistence) \u2014 damps the senescence AMPLITUDE only (it does NOT feed the pathogen oscillator, so the ring is un-flattenable; ac_p1_04 + boom-bust-depth hold at all values). constants_schema_version 7->8 (NO draw bump). Register as a bounded [0,1) feasibility DoF (NOT a drain; EMERGENCE_DOF_COUNT 17->18). No new draw (deterministic); mortality stays the pre-clamped paired transfer. See D-083 for the full spec + the MANDATORY post-build tripwire (measure the alive-window + Intelligence on the REAL census chain; if still capped/0 -> ESCALATE TO USER, do NOT add a 3rd knob).",
+   "files_owned": [
+    "crates/constants/src/lib.rs",
+    "crates/world/src/state.rs",
+    "crates/engines/src/life.rs",
+    "crates/feasibility/src/ledger.rs"
+   ],
+   "dependencies": [
+    "M7-THERMAL-THREADING",
+    "M7E-PERSISTENCE"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-BIO",
+    "EX-CONS",
+    "EX-CAL"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "senescence_persistence at neutral default 0.0 is OD-7 byte-identical (with_dims + from_header(neutral)==with_dims oracle; neutral_header zeroes it); senescence *= (1-senescence_persistence) inert at default",
+    "at a raised value the alive-window extends PAST the senescence floor (a cohort dead-by-~tick-60 at 0.0 survives toward 191 at a raised value); \u2605 TRIPWIRE: measured on the REAL 64-cell census chain (run_corpus_with_constants), not an isolated cohort",
+    "boom-bust PRESERVED (ac_p1_04 non-monotonic + depth hold \u2014 senescence is amplitude-only, not a shape-generator term); conservation NF-2 (pre-clamped paired transfer, no off-book) + determinism NF-1 (no new draw)",
+    "constants_schema_version 7->8 (byte-accounting/fingerprint/length tests updated; draw+feed versions UNCHANGED); registered as a bounded [0,1) LiveTableField feasibility DoF (NOT a drain-floor)",
+    "full workspace green"
+   ],
+   "retries_remaining": 3,
+   "status": "pending"
+  },
+  {
    "id": "M7-CONSTANTS-FREEZE",
    "milestone": "M7",
    "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
@@ -2818,8 +2878,10 @@
     "crates/constants/src/lib.rs"
    ],
    "dependencies": [
-    "M7-LEDGER-CENSUS-AXES",
-    "M7E-INTEGRATION"
+    "M7E-INTEGRATION",
+    "M7E-SENESCENCE-LEVER",
+    "M7-THERMAL-THREADING",
+    "M7-LEDGER-CENSUS-AXES"
    ],
    "role": "implementer",
    "required_experts": [
@@ -2835,7 +2897,7 @@
     "the realized census lands inside the AC-P5-01 bands + AC-P5-02 floors with the frozen levers (or the EmptyRegion->promotion loop is invoked, never a band relax)"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "pending"
   },
   {
    "id": "P5-BAND-TIGHTEN-F-M3-1",
