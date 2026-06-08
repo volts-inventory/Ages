@@ -43,7 +43,7 @@
 #![allow(clippy::doc_markdown)] // domain jargon (SoA, NF-*, AC-*, D-0*, gpp) reads better unbackticked
 
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
-use ages_numerics::{draw_unit, DrawAddr};
+use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
     BodyPlan, BodySizeClass, DynamoState, Event, MetabolicTempo, MindType, SenseModalitySet,
@@ -63,6 +63,21 @@ const SENSES_MINDS_ENGINE_ID: u8 = 7;
 /// `purpose_tag` for the mind-type emergence draw (the per-event seed-addressed coordinate the soft
 /// hazard is compared against, per cell).
 const TAG_MIND_EMERGENCE: u16 = 0;
+
+// --- M7/R4 (M7E-MIND): the THREE per-type mind-emergence draw tags. Each emergence ROUTE
+//     {Solitary, Hive, Diffuse} gets its OWN coordinate draw so no type is structurally easier — a
+//     type's rarity is set by its OWN per-type rate lever × source gain, NOT by sharing a draw stream
+//     (L1719-1721). These are the constants doc's reserved "LIFE_MIND_*" draws; the namespace is engine
+//     6's because engine 6 OWNS the mind-type writer (and already owns `TAG_MIND_EMERGENCE`). The
+//     draw-schema bump that reserved this whole emergence draw set is M7E-SCHEMA's (`draw_schema_version`
+//     1→2, constants/src/lib.rs:311-326) — we do NOT bump it here; we only PIN the local tag values
+//     (the next free numbers AFTER `TAG_MIND_EMERGENCE = 0`). ---
+/// `purpose_tag` for the R4 SOLITARY-mind emergence draw (its own per-cell coordinate, AC-P5-03).
+const TAG_MIND_SOLITARY: u16 = 1;
+/// `purpose_tag` for the R4 HIVE-mind emergence draw (its own per-cell coordinate, AC-P5-03).
+const TAG_MIND_HIVE: u16 = 2;
+/// `purpose_tag` for the R4 DIFFUSE-mind emergence draw (its own per-cell coordinate, AC-P5-03).
+const TAG_MIND_DIFFUSE: u16 = 3;
 
 // =====================================================================================================
 // Provisional module-scope physics consts (D-028). DIRECTIONALLY sensible, NOT P5-calibrated (D-006).
@@ -167,6 +182,40 @@ const DIFFUSE_CONNECTIVITY_THRESHOLD: f64 = 1.0;
 /// PROVISIONAL.
 const HIVE_SIGNALLING_THRESHOLD: f64 = 0.6;
 
+// =====================================================================================================
+// M7/R4 (M7E-MIND) — the per-type mind-emergence SOFT HAZARD source-gain shaping (PROVISIONAL, D-006).
+//
+// Each of the three minds {Solitary, Hive, Diffuse} has its OWN per-cell leaky-accumulator hazard
+// (`mind_hazard_{solitary,hive,diffuse}` on WorldState), fired against its OWN per-cell draw
+// (`TAG_MIND_{SOLITARY,HIVE,DIFFUSE}`) — so no type is structurally easier (L1719-1721). The accumulator
+// only FILLS on a COMPLEX FOCAL cohort (the gate `complexity[cell] >= isolation_criterion &&
+// focal_lineage[cell]`); each type's source GAIN ∈ [0, 1] is then shaped by the GROUP-LEVEL drivers
+// REQUIREMENTS demands (L1783-1804) — resource patchiness, communication bandwidth BOUNDED BY THE
+// REALIZED SENSE SET, and density — so a sense profile biases WHICH type fills fastest WITHOUT starving
+// any (a touch/thermo-only lineage biases Solitary; chemoreception alone carries Hive/Diffuse on a dead
+// dynamo, L1792-1794; Diffuse is a parallel OR, L1795-1799). The RATE lever is the binding scarcity —
+// the gain only re-weights WHICH type, the rate floor (1e-6) keeps minds the EXCEPTION even with the
+// gate at the LOOSE end of its band (L1713/L1722-1726 anti-tautology).
+// =====================================================================================================
+
+/// Base source gain a route carries once the complex-focal gate is open and the route's channel is
+/// present (so even a sparse sense set keeps SOME drive — no type is starved to a flat zero). PROVISIONAL.
+const MIND_SOURCE_BASE: f64 = 0.2;
+/// How strongly the realized COMMUNICATION-BANDWIDTH channel (chemo-backed signalling, electro additive)
+/// boosts the HIVE source gain (high-bandwidth collective signalling favours a hive). PROVISIONAL.
+const MIND_BANDWIDTH_GAIN: f64 = 0.8;
+/// How strongly the physical/chemical CONNECTIVITY (dense medium, chemo syncytium, electrochemical
+/// overlap) boosts the DIFFUSE source gain (a distributed no-locus mind). PROVISIONAL.
+const MIND_CONNECTIVITY_GAIN: f64 = 0.6;
+/// The electro-signalling ADDEND a present dynamo contributes to the Hive/Diffuse bandwidth/connectivity
+/// — an ADDITIVE bonus only, NEVER a gate: a dead dynamo merely drops this addend, it does not zero the
+/// chemo-backed channel (L1792-1794 — Hive/Diffuse must not be starved by a dead dynamo). PROVISIONAL.
+const MIND_ELECTRO_ADDEND: f64 = 0.4;
+/// The SOLITARY bias a LOW-bandwidth lineage carries: a sense set with NO chemo-backed signalling channel
+/// (touch/thermo-only, dead dynamo) cannot coordinate a collective, so individual cognition dominates —
+/// this addend lifts the solitary source gain when the bandwidth channel is absent. PROVISIONAL.
+const MIND_SOLITARY_BIAS: f64 = 0.6;
+
 /// Engine 6 (conceptual) / register-id 7 — the Senses / Minds engine (D-031). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
 ///
@@ -246,6 +295,14 @@ impl Engine for SensesMindsEngine {
         // Elapsed alive-time proxy for the mind-emergence hazard: `macro_tick × dt` (D-014 — engines
         // derive elapsed time locally from the tick, never a carried `t`). Bounded finite.
         let elapsed = elapsed_time(ctx);
+        // The per-firing span the R4 leaky-accumulator hazard integrates over (the closed-form
+        // `accumulate` is the EXACT `dA/dt = r̄ − λA` solution, so a span integrated at 1×/4×/16×
+        // sub-steps agrees to ε_tol — sub-step invariant, AC-MR-00). Non-finite ⇒ 0.0 (NF-7).
+        let dt = if ctx.dt.is_finite() {
+            ctx.dt.max(0.0)
+        } else {
+            0.0
+        };
 
         let n = next.n_cells;
         for cell in 0..n {
@@ -286,9 +343,22 @@ impl Engine for SensesMindsEngine {
                 *slot = modalities;
             }
 
-            // --- 4. Mind-type emergence (soft hazard vs the per-event seed-addressed draw). ---
+            // --- 4. Mind-type emergence (soft hazard vs the per-event seed-addressed draw). The
+            //     pre-existing INSTANTANEOUS route (`mind_type`) is UNCHANGED — its draw stays on
+            //     `TAG_MIND_EMERGENCE`, so the R4 overlay below never perturbs its addressing (OD-7). ---
             let draw = draw_unit(Self::cell_addr(ctx, coord, TAG_MIND_EMERGENCE));
             let mind = mind_type(complexity, elapsed, draw, modalities, medium, dynamo_on);
+
+            // --- 4b. M7/R4 (M7E-MIND): the per-type leaky-accumulator SOFT HAZARD overlay. ADDITIVE
+            //     behind the three rate levers (D-075 OD-7): at the neutral operating point
+            //     (`mind_rate_* == 0` — every `with_dims` test world) `apply_mind_hazard` early-returns,
+            //     touching NO accumulator and returning the pre-existing `mind` unchanged ⇒ byte-identical
+            //     to pre-M7E-MIND. When active it advances the three accumulators (closed-form `accumulate`
+            //     — sub-step invariant, AC-MR-00) and, on a COMPLEX FOCAL cohort that is still mind-`None`,
+            //     fires None->{Solitary,Hive,Diffuse} via each type's OWN per-cell draw. ---
+            let mind = apply_mind_hazard(
+                ctx, prev, next, cell, coord, complexity, medium, modalities, dynamo_on, mind, dt,
+            );
             if let Some(slot) = next.mind_type.get_mut(cell) {
                 *slot = mind;
             }
@@ -527,6 +597,226 @@ fn mind_type(
 
     // --- Solitary (the default emerged individual mind) ---
     MindType::Solitary
+}
+
+/// The per-type R4 mind-emergence SOURCE GAINS `[solitary, hive, diffuse]` ∈ [0, 1], shaped by the
+/// GROUP-LEVEL drivers REQUIREMENTS demands (L1783-1804) bounded by the REALIZED sense set:
+///
+/// - **communication bandwidth** = a chemo-backed signalling channel (chemoreception present ⇒ the
+///   collective can chemically signal, scaled by realized complexity) PLUS an ADDITIVE electro addend
+///   when the dynamo is present. The electro addend is a BONUS, never a gate — a DEAD-DYNAMO chemo
+///   lineage keeps the chemo channel, so Hive/Diffuse are NOT starved by a dead dynamo (L1792-1794).
+/// - **connectivity** (density) = a dense / present medium (physical syncytial contact) OR an
+///   electrochemical overlap (dynamo + medium) OR the chemo syncytium — a PARALLEL OR (L1795-1799).
+/// - **Solitary** is biased UP when the bandwidth channel is ABSENT (a touch/thermo-only, dead-dynamo
+///   lineage cannot coordinate a collective ⇒ individual cognition dominates) — so a touch/thermo-only
+///   profile biases Solitary while a chemo profile biases Hive/Diffuse.
+///
+/// Every gain is `MIND_SOURCE_BASE + <driver>` CLAMPED to [0, 1] (a non-zero base so NO type is starved
+/// to a flat zero — each stays REACHABLE, AC-P5-03; the per-type RATE lever is the binding scarcity, not
+/// the gain — L1722-1726). RATIONAL only (no transcendental, NF-1); total (NF-7).
+fn mind_source_gains(
+    complexity: f64,
+    medium: f64,
+    modalities: SenseModalitySet,
+    dynamo_on: bool,
+) -> [f64; 3] {
+    let has_chemo = modalities.has(BIT_CHEMO);
+    let electro_addend = if dynamo_on { MIND_ELECTRO_ADDEND } else { 0.0 };
+
+    // Communication BANDWIDTH (bounded by the realized sense set): chemo-backed signalling (chemical
+    // signalling among many bodies, scaled by realized complexity) + the additive electro bonus. A
+    // dead-dynamo chemo lineage retains the chemo leg (the electro addend is just 0 there).
+    let chemo_signalling = if has_chemo { complexity } else { 0.0 };
+    let bandwidth = chemo_signalling + electro_addend;
+
+    // CONNECTIVITY (density): the parallel-OR of physical (dense medium), electrochemical (dynamo +
+    // medium), and chemo-syncytial (chemo-backed metabolic coupling) routes — the strongest leg.
+    let physical = medium;
+    let electrochemical = if dynamo_on && medium > 0.0 {
+        MIND_ELECTRO_ADDEND
+    } else {
+        0.0
+    };
+    let chemo_syncytial = if has_chemo { complexity } else { 0.0 };
+    let connectivity = physical.max(electrochemical).max(chemo_syncytial);
+
+    // SOLITARY bias: high when the bandwidth channel is ABSENT (no chemo signalling AND no electro) — a
+    // low-bandwidth lineage falls back on individual cognition.
+    let low_bandwidth = if bandwidth <= 0.0 {
+        MIND_SOLITARY_BIAS
+    } else {
+        0.0
+    };
+
+    let solitary = clamp_unit(MIND_SOURCE_BASE + low_bandwidth);
+    let hive = clamp_unit(MIND_SOURCE_BASE + MIND_BANDWIDTH_GAIN * bandwidth);
+    let diffuse = clamp_unit(MIND_SOURCE_BASE + MIND_CONNECTIVITY_GAIN * connectivity);
+    [solitary, hive, diffuse]
+}
+
+/// One leaky-accumulator step of a per-type R4 mind hazard (M7E-MIND): integrate the committed
+/// `prev_hazard` by the CLOSED-FORM [`accumulate`] (NOT Euler — AC-MR-00) with SOURCE `r̄ = rate · gain`
+/// (the per-type rate lever × the [`mind_source_gains`] shaping) GATED to `0.0` off a complex focal
+/// cohort, and DRAIN `λ = drain` (the shared `complexity_drain` mirror — there is NO distinct
+/// `mind_drain` lever, that axis is M7E-SCHEMA's). SYMMETRIC with the R2/R3 hazards: because it is
+/// `accumulate`'s exact `dA/dt = r̄ − λA` solution, a fixed-source span integrated at 1×/4×/16× sub-steps
+/// agrees to ε_tol — a per-sub-step MEMORYLESS Bernoulli (`rate > draw`) would instead get `n_sub`
+/// firing opportunities and its realized incidence would SCALE with the sub-step count (AC-MR-00). The
+/// steady-state ceiling is the SUB-LINEAR, FINITE `r̄/λ` (a marginal world does NOT drift to certainty by
+/// waiting). Finite + non-negative (NF-7). At the neutral lever (`rate == 0`) the source is 0 ⇒ the
+/// accumulator stays 0 (D-075 OD-7).
+fn mind_hazard_step(prev_hazard: f64, rate: f64, gain: f64, gate: f64, drain: f64, dt: f64) -> f64 {
+    let a0 = finite_nonneg(prev_hazard);
+    let r_bar = finite_nonneg(rate) * clamp_unit(gain) * clamp_unit(gate);
+    let lambda = finite_nonneg(drain);
+    accumulate(a0, lambda, r_bar, dt).max(0.0)
+}
+
+/// M7/R4 (M7E-MIND): the per-type mind-emergence SOFT HAZARD overlay. Advance the three per-cell
+/// accumulators (`mind_hazard_{solitary,hive,diffuse}`) by the closed-form [`mind_hazard_step`] and, on a
+/// COMPLEX FOCAL cohort that is still mind-`None`, fire `None -> {Solitary, Hive, Diffuse}` via each
+/// type's OWN per-cell draw (`TAG_MIND_{SOLITARY,HIVE,DIFFUSE}`) — so no type is structurally easier
+/// (L1719-1721) and all three are reachable (AC-P5-03). Returns the committed mind for the cell.
+///
+/// **The complex-focal GATE** (the orchestrator-pinned R4 condition): the accumulator only FILLS while
+/// `complexity[cell] >= isolation_criterion && focal_lineage[cell]` — a complex, isolated (focal) cohort.
+/// Off the gate the source is 0 (the hazard only drains). The rate lever is the BINDING scarcity, NOT the
+/// gate: even with the gate at the LOOSE end of its band, the per-type rate (≈1e-6) keeps a mind the
+/// EXCEPTION on a THIN fraction of worlds (L1713/L1722-1726 anti-tautology).
+///
+/// **Persistence (no regression, AC #1):** a cell whose PREV mind is already non-`None` KEEPS its mind —
+/// the R4 route only ever lifts `None -> X`, never overwrites/regresses an emerged mind (this also
+/// defends against the L55 transient-`None` the instantaneous route can blank to for a tick). When PREV
+/// is `None` and no R4 type fires, the pre-existing instantaneous `prior` value is returned UNCHANGED.
+///
+/// **OD-7 neutrality (D-075):** at the neutral levers (`mind_rate_* == 0` — every `with_dims` world) the
+/// function EARLY-RETURNS `prior` before touching ANY accumulator slot, so a `with_dims` world is
+/// byte-identical to pre-M7E-MIND (no draw consumed on the new tags, no accumulator written, no
+/// transition). Total (NF-7): a missing slot is a no-op; every map is rational + bounded; never panics.
+#[allow(clippy::too_many_arguments)]
+fn apply_mind_hazard(
+    ctx: &StepCtx,
+    prev: &WorldState,
+    next: &mut WorldState,
+    cell: usize,
+    coord: u32,
+    complexity: f64,
+    medium: f64,
+    modalities: SenseModalitySet,
+    dynamo_on: bool,
+    prior: MindType,
+    dt: f64,
+) -> MindType {
+    // ADDITIVE-BEHIND-THE-LEVER (D-075 OD-7): at the neutral operating point (all three per-type rates
+    // zero — every `with_dims` world) do NOTHING — leave every R4 accumulator at its genesis value and
+    // return the pre-existing `prior` mind so the engine output is byte-identical to pre-M7E-MIND. The
+    // mechanism is "off" when ALL three mind rates are zero (no per-type hazard can fire). This early
+    // return is the structural neutrality guarantee (L95 pattern). No draw is consumed on the new tags.
+    if !(prev.mind_rate_solitary > 0.0 || prev.mind_rate_hive > 0.0 || prev.mind_rate_diffuse > 0.0)
+    {
+        return prior;
+    }
+
+    // The COMPLEX-FOCAL gate (the R4 firing precondition): a complex, isolated (focal) cohort. The
+    // accumulators fill ONLY while it holds (else the source is 0 — the hazard only drains). Reads the
+    // committed R2/R3 order parameters from `prev` (Life id 6 committed them earlier this sub-step).
+    let prev_complexity = clamp_unit(prev.complexity.get(cell).copied().unwrap_or(0.0));
+    let focal = prev.focal_lineage.get(cell).copied().unwrap_or(false);
+    let gate =
+        if focal && prev.isolation_criterion > 0.0 && prev_complexity >= prev.isolation_criterion {
+            1.0
+        } else {
+            0.0
+        };
+
+    // The per-type source GAINS (group-level drivers bounded by the realized sense set). Computed even
+    // off the gate so the accumulators DRAIN consistently — the gate (not the gain) shuts the source.
+    let gains = mind_source_gains(complexity, medium, modalities, dynamo_on);
+
+    // Advance the three per-type accumulators by the closed-form `accumulate` (sub-step invariant). Each
+    // has its OWN rate lever × its OWN gain, gated by the shared complex-focal gate, draining at the
+    // shared `complexity_drain` (no distinct `mind_drain` lever — that axis is M7E-SCHEMA's).
+    let prev_sol = prev.mind_hazard_solitary.get(cell).copied().unwrap_or(0.0);
+    let prev_hiv = prev.mind_hazard_hive.get(cell).copied().unwrap_or(0.0);
+    let prev_dif = prev.mind_hazard_diffuse.get(cell).copied().unwrap_or(0.0);
+    let haz_sol = mind_hazard_step(
+        prev_sol,
+        prev.mind_rate_solitary,
+        gains[0],
+        gate,
+        prev.complexity_drain,
+        dt,
+    );
+    let haz_hiv = mind_hazard_step(
+        prev_hiv,
+        prev.mind_rate_hive,
+        gains[1],
+        gate,
+        prev.complexity_drain,
+        dt,
+    );
+    let haz_dif = mind_hazard_step(
+        prev_dif,
+        prev.mind_rate_diffuse,
+        gains[2],
+        gate,
+        prev.complexity_drain,
+        dt,
+    );
+    if let Some(slot) = next.mind_hazard_solitary.get_mut(cell) {
+        *slot = haz_sol;
+    }
+    if let Some(slot) = next.mind_hazard_hive.get_mut(cell) {
+        *slot = haz_hiv;
+    }
+    if let Some(slot) = next.mind_hazard_diffuse.get_mut(cell) {
+        *slot = haz_dif;
+    }
+
+    // PERSISTENCE (no regression, AC #1): an already-emerged mind on `prev` KEEPS its type — the R4
+    // route only lifts `None -> X` (this also defends against the L55 transient-`None` the instantaneous
+    // route may blank to for a tick).
+    let prev_mind = prev.mind_type.get(cell).copied().unwrap_or(MindType::None);
+    if !matches!(prev_mind, MindType::None) {
+        return prev_mind;
+    }
+
+    // FIRE `None -> {Solitary, Hive, Diffuse}`: each type vs its OWN per-cell draw (so no type is
+    // structurally easier — L1719-1721). The draws genuinely GATE (a different seed ⇒ a different yes/no
+    // at the same accumulated hazard; the ensemble over seeds is a graded onset fraction — NF-1). The
+    // type whose accumulator has crossed its OWN draw by the WIDEST margin wins a same-tick tie (a
+    // deterministic, draw-seeded resolution — no allocation/iteration order, NF-1).
+    let draw_sol = draw_unit(SensesMindsEngine::cell_addr(ctx, coord, TAG_MIND_SOLITARY));
+    let draw_hiv = draw_unit(SensesMindsEngine::cell_addr(ctx, coord, TAG_MIND_HIVE));
+    let draw_dif = draw_unit(SensesMindsEngine::cell_addr(ctx, coord, TAG_MIND_DIFFUSE));
+    let margin_sol = haz_sol - clamp_unit(draw_sol);
+    let margin_hiv = haz_hiv - clamp_unit(draw_hiv);
+    let margin_dif = haz_dif - clamp_unit(draw_dif);
+
+    // Choose the type whose accumulator crossed its OWN draw by the WIDEST margin (a type fires only if
+    // its margin is strictly positive). The selection rides ordered `>` compares against a running best —
+    // NO float-equality (clippy::float_cmp) — with a FIXED precedence on a tie (Solitary > Hive >
+    // Diffuse): a later type must STRICTLY EXCEED the incumbent to displace it, so an exact tie keeps the
+    // earlier-precedence type (a deterministic, draw-seeded resolution — no allocation/iteration order,
+    // NF-1). All-non-positive ⇒ no R4 fire (the pre-existing `prior` stands).
+    let mut chosen = MindType::None;
+    let mut best = 0.0_f64;
+    if margin_sol > best {
+        best = margin_sol;
+        chosen = MindType::Solitary;
+    }
+    if margin_hiv > best {
+        best = margin_hiv;
+        chosen = MindType::Hive;
+    }
+    if margin_dif > best {
+        chosen = MindType::Diffuse;
+    }
+    if matches!(chosen, MindType::None) {
+        return prior;
+    }
+    chosen
 }
 
 /// Map any input to a finite, non-negative value (`NaN` / `∞` → `0.0`). Keeps the rational maps TOTAL
@@ -1166,5 +1456,325 @@ mod tests {
         assert_eq!(elapsed_time(&sub_ctx(0, 0, 1.0)), 0.0);
         assert_eq!(elapsed_time(&sub_ctx(0, 5, 2.0)), 10.0);
         assert_eq!(elapsed_time(&sub_ctx(0, 5, f64::NAN)), 0.0);
+    }
+
+    // =================================================================================================
+    // M7/R4 (M7E-MIND) — the per-type mind-emergence SOFT HAZARD overlay (the new route, behind the
+    // `mind_rate_*` levers + the complex-focal gate). Mirrors the M7E-COMPLEXITY discipline.
+    // =================================================================================================
+
+    use ages_numerics::epsilon_tolerance;
+
+    /// Build a COMPLEX-FOCAL world that OPENS the R4 gate (`complexity >= isolation_criterion &&
+    /// focal_lineage`) on every cell, with the three mind-rate levers set LIVE. `gpp` puts every cell
+    /// above the mind floor; the caller tunes the sense profile (chemo via gpp, dynamo, medium).
+    fn gated_world(n_cells: usize, rate: f64) -> WorldState {
+        let mut ws = WorldState::with_dims(n_cells, 0);
+        for c in 0..n_cells {
+            ws.gpp[c] = 0.5; // realized complexity above the mind floor; chemo present (>=0.02)
+            ws.complexity[c] = 1.0; // R2 order parameter at the top
+            ws.focal_lineage[c] = true; // R3 focal daughter present
+        }
+        ws.isolation_criterion = 0.6; // complexity (1.0) >= criterion ⇒ the gate is OPEN
+        ws.complexity_drain = 1.0e-2; // the shared drain λ (the provisional() value)
+        ws.mind_rate_solitary = rate;
+        ws.mind_rate_hive = rate;
+        ws.mind_rate_diffuse = rate;
+        ws
+    }
+
+    #[test]
+    fn r4_all_three_mind_types_reachable_via_their_own_route() {
+        // AC-P5-03 per-path parity: each of Solitary, Hive, Diffuse is reachable END-TO-END via the R4
+        // route on a complex-focal cohort, biased by the GROUP-LEVEL drivers bounded by the sense set.
+        //
+        // To ISOLATE the R4 route from the pre-existing INSTANTANEOUS route we hold `gpp` BELOW the
+        // instantaneous `MIND_COMPLEXITY_FLOOR` (0.2) so the instantaneous route always returns None —
+        // any committed non-None mind here is therefore the R4 overlay's doing. The R4 GATE rides the R2
+        // `complexity` ORDER PARAMETER (1.0, set in `gated_world`), which is DISTINCT from the gpp
+        // complexity proxy the instantaneous route reads — so the gate stays wide open even at low gpp.
+        // A generous rate so the thin per-type floor crosses within the horizon (the rarity floor itself
+        // is asserted by the anti-tautology test below).
+        let rate = 0.5;
+
+        // (Solitary) NO bandwidth channel: gpp below the CHEMO_GRADIENT_MIN (0.02) ⇒ chemo OFF, dead
+        // dynamo ⇒ no electro ⇒ bandwidth 0 ⇒ the solitary low-bandwidth bias dominates.
+        let mut sol = gated_world(1, rate);
+        sol.gpp[0] = 0.01; // below the chemo gate ⇒ no bandwidth; below the instantaneous mind floor
+        sol.pressure[0] = 0.0; // thin medium ⇒ no connectivity
+        sol.dynamo_state = DynamoState::Off; // dead dynamo ⇒ no electro addend
+        let sol_next = run_many(&sol, 0x5011_7A47, 80);
+        assert!(
+            sol_next.mind_type.contains(&MindType::Solitary),
+            "a low-bandwidth dead-dynamo lineage reaches Solitary via R4 (got {:?})",
+            sol_next.mind_type
+        );
+
+        // (Hive) a chemo lineage with a present dynamo ⇒ high communication bandwidth ⇒ the hive source
+        // gain dominates. Thin medium so the diffuse connectivity stays low relative to hive bandwidth.
+        let mut hive = gated_world(1, rate);
+        hive.gpp[0] = 0.15; // chemo present (>=0.02) ⇒ bandwidth; below the instantaneous mind floor
+        hive.pressure[0] = 0.0; // thin medium ⇒ weak connectivity
+        hive.dynamo_state = DynamoState::On; // electro addend boosts bandwidth above connectivity
+        let hive_next = run_many(&hive, 0x4111_9E37, 80);
+        assert!(
+            hive_next.mind_type.contains(&MindType::Hive),
+            "a high-bandwidth chemo+dynamo lineage reaches Hive via R4 (got {:?})",
+            hive_next.mind_type
+        );
+
+        // (Diffuse) a DENSE-MEDIUM lineage ⇒ strong physical connectivity ⇒ the diffuse source gain
+        // dominates (the parallel-OR connectivity route, L1795-1799). Dead dynamo proves diffuse is not
+        // dynamo-gated (L1792-1794).
+        let mut diff = gated_world(1, rate);
+        diff.gpp[0] = 0.15; // below the instantaneous mind floor
+        diff.pressure[0] = 5.0; // dense medium ⇒ strong connectivity ⇒ diffuse bias
+        diff.dynamo_state = DynamoState::Off; // dead dynamo (diffuse reachable without it)
+        let diff_next = run_many(&diff, 0xD1FF_0011, 80);
+        assert!(
+            diff_next.mind_type.contains(&MindType::Diffuse),
+            "a dense-medium lineage reaches Diffuse via R4 (got {:?})",
+            diff_next.mind_type
+        );
+    }
+
+    #[test]
+    fn r4_neutral_lever_is_byte_identical_no_new_route_fires() {
+        // OD-7 (D-075): at the neutral levers (`mind_rate_* == 0` — every `with_dims` world) the R4
+        // overlay early-returns: the three accumulators stay 0 AND the committed mind is EXACTLY the
+        // pre-existing instantaneous route's value (byte-identical to pre-M7E-MIND). We build a world
+        // that WOULD open the R4 gate (complex focal cohort) but leave the rate levers at the neutral 0,
+        // and assert (a) no accumulator moved off 0, and (b) the committed mind matches the engine run
+        // with the R4 overlay logically absent (the instantaneous `mind_type` alone).
+        let mut ws = gated_world(3, 0.0); // rate 0 ⇒ neutral
+        ws.gpp[0] = 0.5;
+        ws.pressure[1] = 5.0;
+        ws.dynamo_state = DynamoState::On;
+        let next = run_many(&ws, 0x0D70_BABE, 40);
+        // (a) the new accumulators never left genesis-zero (no source at the neutral lever).
+        for c in 0..3 {
+            assert_eq!(
+                next.mind_hazard_solitary[c].to_bits(),
+                0.0f64.to_bits(),
+                "solitary accumulator stays 0 at the neutral lever (cell {c})"
+            );
+            assert_eq!(next.mind_hazard_hive[c].to_bits(), 0.0f64.to_bits());
+            assert_eq!(next.mind_hazard_diffuse[c].to_bits(), 0.0f64.to_bits());
+        }
+        // (b) the committed mind equals the pre-existing instantaneous route alone (the R4 overlay is a
+        // no-op at rate 0). We recompute the instantaneous route per cell and compare.
+        let elapsed = 40.0; // macro_tick 40 × dt 1.0 at the last firing
+        for c in 0..3 {
+            let complexity = next.gpp[c];
+            let modalities = next.sense_modalities[c];
+            let draw = draw_unit(SensesMindsEngine::cell_addr(
+                &sub_ctx(0x0D70_BABE, 40, 1.0),
+                c as u32,
+                TAG_MIND_EMERGENCE,
+            ));
+            let instant = mind_type(
+                complexity,
+                elapsed,
+                draw,
+                modalities,
+                next.pressure[c],
+                true,
+            );
+            assert_eq!(
+                next.mind_type[c], instant,
+                "neutral-lever mind equals the instantaneous route alone (cell {c})"
+            );
+        }
+    }
+
+    #[test]
+    fn r4_mind_hazard_is_sub_step_refinement_invariant() {
+        // AC-MR-00: the per-type mind hazard is integrated by the SAME closed-form `accumulate`, so a
+        // FIXED source (rate · gain · gate) over a span is sub-step-refinement invariant — integrating a
+        // span at 1× vs 4× vs 16× sub-steps agrees to ε_tol. This is the property a memoryless per-step
+        // Bernoulli (`rate > draw`) LACKS (n_sub firing chances ⇒ incidence scales with n_sub).
+        let rate = 0.5;
+        let gain = 0.7;
+        let gate = 1.0;
+        let drain = 0.07;
+        let span = 1.0_f64;
+        let one = mind_hazard_step(0.0, rate, gain, gate, drain, span);
+        for &n_sub in &[1u32, 4u32, 16u32] {
+            let mut acc = 0.0_f64;
+            let sub_dt = span / f64::from(n_sub);
+            for _ in 0..n_sub {
+                acc = mind_hazard_step(acc, rate, gain, gate, drain, sub_dt);
+            }
+            let arms = [one.abs().max(acc.abs())];
+            let tol = epsilon_tolerance(&arms, 2).max(1e-12);
+            assert!(
+                (one - acc).abs() <= tol,
+                "mind hazard 1x vs {n_sub}x sub-steps agree to ε_tol: {one} vs {acc} (tol {tol})"
+            );
+        }
+    }
+
+    #[test]
+    fn r4_mind_hazard_has_a_finite_sub_linear_ceiling() {
+        // REQUIREMENTS L1381-1385 (symmetric with the complexity/focal hazards): the mind hazard is a
+        // LEAKY integral with a SUB-LINEAR FINITE ceiling `r̄/λ = rate·gain·gate/drain` — a complex-focal
+        // cohort sitting at the gate does NOT drift to certainty by waiting.
+        let rate = 0.3;
+        let gain = 1.0;
+        let gate = 1.0;
+        let drain = 0.5;
+        let mut acc = 0.0_f64;
+        for _ in 0..1000 {
+            acc = mind_hazard_step(acc, rate, gain, gate, drain, 1.0);
+        }
+        let ceiling = rate * gain * gate / drain; // 0.6
+        assert!(
+            acc <= ceiling + 1e-9 && acc > 0.5 * ceiling,
+            "mind hazard converges to its finite sub-linear ceiling {ceiling}: {acc}"
+        );
+    }
+
+    #[test]
+    fn r4_off_the_complex_focal_gate_the_hazard_only_drains() {
+        // The gate is the firing precondition: off a complex-focal cohort (no focal lineage, or
+        // complexity below the isolation criterion) the source is 0 ⇒ the accumulator only drains ⇒ no
+        // R4 transition. A NON-focal world with rich complexity + the levers LIVE stays mind-`None` via
+        // the new route (the instantaneous route is separately tunable; here gpp 0.5 + dead dynamo +
+        // thin medium keeps even the instantaneous route from a guaranteed fire, but the ASSERTION is on
+        // the new accumulators staying 0).
+        let mut ws = gated_world(2, 0.5);
+        for c in 0..2 {
+            ws.focal_lineage[c] = false; // NOT a focal cohort ⇒ the R4 gate is SHUT
+        }
+        let next = run_many(&ws, 0x6A7E_5407, 60);
+        for c in 0..2 {
+            assert_eq!(
+                next.mind_hazard_solitary[c].to_bits(),
+                0.0f64.to_bits(),
+                "off the gate the solitary accumulator never fills (cell {c})"
+            );
+            assert_eq!(next.mind_hazard_hive[c].to_bits(), 0.0f64.to_bits());
+            assert_eq!(next.mind_hazard_diffuse[c].to_bits(), 0.0f64.to_bits());
+        }
+    }
+
+    #[test]
+    fn r4_rarity_floor_holds_at_the_loose_gate_end_anti_tautology() {
+        // L1722-1726 ANTI-TAUTOLOGY: the per-type RATE is the binding scarcity, NOT the gate being easy.
+        // With the gate at its LOOSE end (every cell a complex focal cohort — the gate is maximally OPEN)
+        // but the rate at the PRODUCTION floor (1e-6), only a THIN fraction of cells cross within a long
+        // run — a mind is the EXCEPTION (L1713). We sweep many cells/seeds and assert the crossed
+        // fraction is small (well below half) even though the gate is wide open everywhere.
+        let production_rate = 1.0e-6;
+        let n_cells = 64usize;
+        let mut crossed = 0usize;
+        let mut total = 0usize;
+        for seed in 0..16u64 {
+            let mut ws = gated_world(n_cells, production_rate);
+            // ISOLATE the R4 route: hold gpp BELOW the instantaneous `MIND_COMPLEXITY_FLOOR` so the
+            // pre-existing instantaneous route returns None — any crossing here is the R4 overlay. The R4
+            // gate still rides the R2 `complexity` order parameter (1.0), so it stays maximally OPEN.
+            for c in 0..n_cells {
+                ws.gpp[c] = 0.15; // < the instantaneous mind floor; chemo on (>=0.02) ⇒ bandwidth present
+                ws.pressure[c] = (c % 8) as f64; // a spread of densities (all three routes represented)
+                ws.dynamo_state = DynamoState::On;
+            }
+            let next = run_many(&ws, 0xA571_0000 ^ seed, 200);
+            for c in 0..n_cells {
+                total += 1;
+                if next.mind_type[c] != MindType::None {
+                    crossed += 1;
+                }
+            }
+        }
+        let fraction = crossed as f64 / total as f64;
+        assert!(
+            fraction < 0.25,
+            "at the production rate floor a mind stays the EXCEPTION even with the gate wide open \
+             (crossed {crossed}/{total} = {fraction})"
+        );
+    }
+
+    #[test]
+    fn r4_sense_set_bias_solitary_vs_collective_dead_dynamo_not_starved() {
+        // L1783-1804 / L1792-1794: the sense set biases WHICH type fills fastest WITHOUT starving any.
+        // (a) A touch/thermo-only, dead-dynamo, NO-bandwidth profile biases SOLITARY (the low-bandwidth
+        //     addend lifts the solitary gain ABOVE hive/diffuse).
+        let sparse = mind_source_gains(
+            0.3,
+            0.0,
+            SenseModalitySet(1 << BIT_TOUCH | 1 << BIT_THERMO),
+            false,
+        );
+        assert!(
+            sparse[0] > sparse[1] && sparse[0] > sparse[2],
+            "a touch/thermo-only dead-dynamo profile biases Solitary (gains {sparse:?})"
+        );
+        // (b) CHEMORECEPTION alone on a DEAD dynamo still carries Hive/Diffuse — the chemo channel is NOT
+        //     starved by the absent dynamo (the electro addend is a bonus, never a gate, L1792-1794).
+        let chemo_dead = mind_source_gains(0.6, 0.0, SenseModalitySet(1 << BIT_CHEMO), false);
+        assert!(
+            chemo_dead[1] > MIND_SOURCE_BASE,
+            "chemo alone (dead dynamo) carries a non-floor HIVE bandwidth (gains {chemo_dead:?})"
+        );
+        assert!(
+            chemo_dead[2] > MIND_SOURCE_BASE,
+            "chemo alone (dead dynamo) carries a non-floor DIFFUSE connectivity (gains {chemo_dead:?})"
+        );
+        // And the chemo collective gains EXCEED the solitary gain (bandwidth present ⇒ no solitary bias).
+        assert!(
+            chemo_dead[1] > chemo_dead[0] || chemo_dead[2] > chemo_dead[0],
+            "chemo present ⇒ a collective gain exceeds solitary (gains {chemo_dead:?})"
+        );
+    }
+
+    #[test]
+    fn r4_determinism_same_seed_identical_mind_vector() {
+        // NF-1: same world + seed ⇒ byte-identical committed mind_type vector AND the three R4
+        // accumulators, across the whole R4 route (the per-type draws are seed-addressed by ctx +
+        // engine_id + per-cell coordinate + the per-type purpose tag).
+        let mut ws = gated_world(6, 0.3);
+        for c in 0..6 {
+            ws.pressure[c] = (c as f64) * 0.8;
+            ws.dynamo_state = DynamoState::On;
+        }
+        let a = run_many(&ws, 0xDE7E_4311, 50);
+        let b = run_many(&ws, 0xDE7E_4311, 50);
+        assert_eq!(
+            a.mind_type, b.mind_type,
+            "mind_type vector is deterministic"
+        );
+        for c in 0..6 {
+            assert_eq!(
+                a.mind_hazard_solitary[c].to_bits(),
+                b.mind_hazard_solitary[c].to_bits()
+            );
+            assert_eq!(
+                a.mind_hazard_hive[c].to_bits(),
+                b.mind_hazard_hive[c].to_bits()
+            );
+            assert_eq!(
+                a.mind_hazard_diffuse[c].to_bits(),
+                b.mind_hazard_diffuse[c].to_bits()
+            );
+        }
+    }
+
+    #[test]
+    fn r4_persistence_an_emerged_mind_does_not_regress() {
+        // AC #1: a cell whose PREV mind is already non-None KEEPS its mind under the R4 route (no
+        // overwrite/regression) — this also defends against the L55 transient-None the instantaneous
+        // route can blank to for a tick. Seed a Hive mind on prev, then advance one R4-active step with a
+        // sense profile that the instantaneous route alone would NOT classify Hive: the committed mind
+        // stays Hive (carried by R4 persistence), not blanked/regressed.
+        let mut ws = gated_world(1, 0.5);
+        ws.gpp[0] = 0.05; // BELOW the mind floor ⇒ the instantaneous route returns None this tick
+        ws.mind_type[0] = MindType::Hive; // an already-emerged mind on prev
+        let next = advance_once(&ws, 0x9EE9_9EE9);
+        assert_eq!(
+            next.mind_type[0],
+            MindType::Hive,
+            "an emerged mind persists under R4 (does not regress to None)"
+        );
     }
 }

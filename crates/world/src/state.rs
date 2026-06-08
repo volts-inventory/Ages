@@ -1084,6 +1084,50 @@ pub struct WorldState {
     /// `0.0`. NON-conserved.
     pub isolation_criterion: f64,
 
+    // --- M7/R4 mind-emergence (M7E-MIND) per-type soft-hazard ACCUMULATORS + lever mirrors. SYMMETRIC
+    //     with the R2/R3 complexity/focal hazards above: a leaky-accumulator soft hazard integrated by
+    //     the closed-form `accumulate` (sub-step invariant, AC-MR-00), gated on a COMPLEX FOCAL cohort
+    //     (`complexity[cell] >= isolation_criterion && focal_lineage[cell]`). EACH of the three mind
+    //     types {Solitary, Hive, Diffuse} has its OWN accumulator + its OWN lever + its OWN per-cell
+    //     draw so no type is structurally easier (L1719-1721). NON-conserved (D-044/D-075 OD-1 — a trait
+    //     of the standing biosphere, NOT a population slot; the conservation ledger /
+    //     `conserved_arm_magnitudes()` is UNCHANGED, NF-2/NF-6). Genesis-ZERO in BOTH `with_dims` and
+    //     `from_header`. Additive behind the levers (D-075 OD-7): at the neutral levers
+    //     (`mind_rate_* == 0` — every `with_dims` test world) every source is 0 ⇒ all three accumulators
+    //     stay 0 ⇒ no None->X transition fires via the new route, and the pre-existing instantaneous
+    //     mind hazard (engine-6 `TAG_MIND_EMERGENCE`) is untouched ⇒ byte-identical to pre-M7E-MIND. ---
+    /// Per-cell **SOLITARY-mind soft-hazard accumulator** (Senses/Minds engine, M7/R4; D-044 internal
+    /// non-conserved order parameter — SYMMETRIC with [`WorldState::complexity_hazard`]). The leaky
+    /// integral of the solitary emergence hazard (source `r̄ = mind_rate_solitary · gate · source_gain`,
+    /// DRAIN `λ = complexity_drain` — there is no distinct `mind_drain` lever, so the mind hazards reuse
+    /// the shared complexity drain, NOT a constants-schema add). Genesis default `0.0`; NON-conserved.
+    /// At the neutral lever (`mind_rate_solitary == 0`) the source is 0 ⇒ the accumulator stays 0 ⇒ no
+    /// solitary mind sets via the new route (D-075 OD-7).
+    pub mind_hazard_solitary: Vec<f64>,
+    /// Per-cell **HIVE-mind soft-hazard accumulator** (Senses/Minds engine, M7/R4; D-044 internal
+    /// non-conserved order parameter, SYMMETRIC with [`WorldState::mind_hazard_solitary`]). Source
+    /// `r̄ = mind_rate_hive · gate · source_gain`, DRAIN `λ = complexity_drain`. Genesis default `0.0`;
+    /// NON-conserved. Inert at the neutral lever (D-075 OD-7).
+    pub mind_hazard_hive: Vec<f64>,
+    /// Per-cell **DIFFUSE-mind soft-hazard accumulator** (Senses/Minds engine, M7/R4; D-044 internal
+    /// non-conserved order parameter, SYMMETRIC with [`WorldState::mind_hazard_solitary`]). Source
+    /// `r̄ = mind_rate_diffuse · gate · source_gain`, DRAIN `λ = complexity_drain`. Genesis default `0.0`;
+    /// NON-conserved. Inert at the neutral lever (D-075 OD-7).
+    pub mind_hazard_diffuse: Vec<f64>,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::mind_rate_solitary`] — the R4 SOLITARY-mind
+    /// soft-hazard SOURCE rate `r̄` (per unit alive-time, gated on a complex focal cohort). `from_header`-
+    /// written from the constants table; **genesis-default `0.0` in `with_dims`** so every `with_dims`
+    /// world has an INERT mind hazard (D-075 OD-7). NON-conserved scalar.
+    pub mind_rate_solitary: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::mind_rate_hive`] — the R4 HIVE-mind soft-
+    /// hazard source rate. `from_header`-written, genesis-default `0.0` in `with_dims` (D-075 OD-7).
+    /// NON-conserved scalar.
+    pub mind_rate_hive: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::mind_rate_diffuse`] — the R4 DIFFUSE-mind
+    /// soft-hazard source rate. `from_header`-written, genesis-default `0.0` in `with_dims` (D-075 OD-7).
+    /// NON-conserved scalar.
+    pub mind_rate_diffuse: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1451,6 +1495,14 @@ impl WorldState {
         world.oxidant_gate_level = emergence.oxidant_gate_level;
         world.focal_split_rate = emergence.focal_split_rate;
         world.isolation_criterion = emergence.isolation_criterion;
+        // R4 (M7E-MIND): mirror the three per-type mind-emergence rate levers from the constants table
+        // into the committed WorldState (the Senses/Minds engine carries no `&ConstantsTable`, §G). The
+        // three accumulators (`mind_hazard_{solitary,hive,diffuse}`) stay genesis-zero (no cognition at
+        // t=0); only the lever mirrors are set here. At the neutral levers (`mind_rate_* == 0`) a neutral
+        // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.mind_rate_solitary = emergence.mind_rate_solitary;
+        world.mind_rate_hive = emergence.mind_rate_hive;
+        world.mind_rate_diffuse = emergence.mind_rate_diffuse;
         world
     }
 
@@ -1539,6 +1591,19 @@ impl WorldState {
             oxidant_gate_level: 0.0,
             focal_split_rate: 0.0,
             isolation_criterion: 0.0,
+            // M7/R4 (M7E-MIND): the three per-type mind-emergence hazard accumulators start EMPTY (no
+            // cognition at t=0) and the three rate-lever mirrors default to the NEUTRAL `0.0` — SYMMETRIC
+            // with the R2/R3 complexity block above. `from_header` overwrites the lever mirrors from the
+            // constants table for the production path; the accumulators stay genesis-zero in BOTH paths.
+            // At the neutral levers (`mind_rate_* == 0`) every source is 0 ⇒ all three accumulators stay
+            // 0 ⇒ no None->X transition fires via the new route, so a `with_dims` world is byte-identical
+            // to pre-M7E-MIND (D-075 OD-7) and `from_header == with_dims` at the neutral point.
+            mind_hazard_solitary: vec![0.0; n_cells],
+            mind_hazard_hive: vec![0.0; n_cells],
+            mind_hazard_diffuse: vec![0.0; n_cells],
+            mind_rate_solitary: 0.0,
+            mind_rate_hive: 0.0,
+            mind_rate_diffuse: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -3689,6 +3754,14 @@ mod tests {
         c.emergence.oxidant_gate_level = 0.0;
         c.emergence.focal_split_rate = 0.0;
         c.emergence.isolation_criterion = 0.0;
+        // M7E-MIND (R4): the three per-type mind-emergence rate levers also default NON-zero in
+        // `provisional()` (1e-6); zero them too so the neutral header stays the TRUE neutral operating
+        // point (every emergence lever mirror == 0 ⇒ from_header == pre-M7 with_dims, D-075 OD-7). This
+        // is the L96 "extend the neutral helper every time a rung adds lever mirrors" discipline — a
+        // missed lever here would leave a non-zero mirror and break the from_header == with_dims oracle.
+        c.emergence.mind_rate_solitary = 0.0;
+        c.emergence.mind_rate_hive = 0.0;
+        c.emergence.mind_rate_diffuse = 0.0;
         Header::new(1, c, 1.0)
     }
 
