@@ -265,6 +265,20 @@ P2 minds+science · P3 social engines · P4 tellings · P5 calibration+acceptanc
 - **When consulted:** P1.5 thin census slice; P5 full fit; any constant-value change thereafter.
 - **Role:** BOTH (critic-heavy — guards against a privileged-path pass). **Earliest phase:** P1.5.
 
+### EX-STAT — Computational statistics: confidence bounds & multiple-comparison correction
+- **Scope:** Deterministic one-sided (lower) confidence bounds on rare-event counts over a fixed corpus
+  (exact binomial/Poisson, no RNG, pinned-libm-safe); family-wise / multiple-comparison correction
+  (Bonferroni/Šidák) across the K rarity checks; the M ≫ N corpus-sizing argument so the corrected
+  lower bound clears each floor with margin; expected-count-after-α-adjustment target sizing.
+- **Standards:** AC-P5-02 verbatim — every rarity floor met with a one-sided lower-confidence margin
+  under a family-wise correction; ~20–30 expected count per check after α-adjustment; build-time only,
+  no runtime randomness, deterministic + pinned-FP (NF-1). Confidence-bound arithmetic is mutation-
+  covered by exact-value boundary probes (§E), not `<=` ordering asserts.
+- **When consulted:** M7-CONFIDENCE-FAMILYWISE (AC-P5-02); the corpus-size M and floor-N defaults
+  (OD-1/OD-2); any later re-pass that changes the corpus or the rarity set.
+- **Role:** BOTH (critic pairs with EX-CAL). **Earliest phase:** P5. *(Added M7 — the AC-P5-02
+  statistics is a distinct competency from EX-CAL's ensemble design.)*
+
 ---
 
 *Roster owns the staffing of implementer/critic pairs. A domain-heavy task names its expert ID;

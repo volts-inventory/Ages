@@ -1410,48 +1410,20 @@
         "AC-P5-07"
       ],
       "retries_remaining": 3,
-      "status": "deferred"
-    },
-    {
-      "id": "P5-BAND-TIGHTEN-F-M3-1",
-      "milestone": "M7",
-      "title": "P5: tighten soft real-P1 feasibility bands (audit F-M3-1)",
-      "job_to_be_done": "From the M3 audit (build/AUDIT.md F-M3-1): at P1.5 several real-P1 constraints are soft/un-failable by design (D-006 grades MEMBERSHIP not numbers): lip_catastrophe_rate band spans the indicator full range, reachability AtLeast lower-edge-0 bands, boom_bust Floor(0.0). At P5 (full outcome-census fit) tighten these to sub-unit / minimum-depth bands and feed windowed averaged rates so a degenerate always/never-fire rate or too-shallow oscillation can actually fail. Consumes the P1.5 feasibility ledger.",
-      "files_owned": [
-        "crates/feasibility/src/ledger.rs"
-      ],
-      "dependencies": [],
-      "role": "implementer",
-      "required_experts": [
-        "EX-CAL"
-      ],
-      "parallel_safe": false,
-      "acceptance_criteria": [
-        "AC-P5-01",
-        "AC-P5-04"
-      ],
-      "retries_remaining": 3,
-      "status": "deferred"
-    },
-    {
-      "id": "P5-BOOMBUST-DEPTH-F-M3-2",
-      "milestone": "M7",
-      "title": "P5: set minimum boom-bust amplitude depth (audit F-M3-2)",
-      "job_to_be_done": "From the M3 audit (build/AUDIT.md F-M3-2): the boom-bust amplitude axis is graded Floor(0.0) at P1.5 (any oscillation passes; the structural AC-P1-04 non-monotonicity is verified by P1 life harness). At P5 set a minimum amplitude depth so a too-shallow oscillation fails the census band.",
-      "files_owned": [
-        "crates/feasibility/src/ledger.rs"
-      ],
-      "dependencies": [],
-      "role": "implementer",
-      "required_experts": [
-        "EX-CAL"
-      ],
-      "parallel_safe": false,
-      "acceptance_criteria": [
-        "AC-P5-01"
-      ],
-      "retries_remaining": 3,
-      "status": "deferred"
+      "status": "superseded",
+      "superseded_by": [
+        "M7-CENSUS-HARNESS",
+        "M7-CLASSIFY-EXTREMES",
+        "M7-CONFIDENCE-FAMILYWISE",
+        "M7-CONSTANTS-FREEZE",
+        "M7-LEDGER-CENSUS-AXES",
+        "M7-STANDING-ACCEPTANCE",
+        "M7-STRADDLE-NUMBERED-CHECKS",
+        "P5-BAND-TIGHTEN-F-M3-1",
+        "P5-BOOMBUST-DEPTH-F-M3-2",
+        "PLANET-CARD-SCALARS",
+        "SCIENCE-PHASE-DISCRIMINATION"
+      ]
     },
     {
       "id": "CLI-ENGINE-SET-ADVANCE",
@@ -2643,63 +2615,6 @@
       ]
     },
     {
-      "id": "PLANET-CARD-SCALARS",
-      "milestone": "M7",
-      "title": "Commit the 4 planet-card scalars (moon count, obliquity, day-length, orbital-period)",
-      "job_to_be_done": "D-056/D-062: the 4 once-per-run planet-card framing scalars are NOT committed (a P1 Star/Interior + Header reach-back: moon-count + obliquity unmodeled; day-length/orbital-period only as arms+phase). Model them so the render feed planet-card is complete, replacing the PlanetCardPlaceholders{modeled:false} placeholder. Deferred from M6 as a disproportionate cross-phase reach-back; the milestone auditor rules timing (M7-adjacent or later).",
-      "files_owned": [
-        "crates/engines/src/star.rs",
-        "crates/engines/src/interior.rs",
-        "crates/world/src/header.rs",
-        "crates/world/src/event.rs",
-        "crates/edge/src/projection.rs"
-      ],
-      "dependencies": [
-        "P4-INTEGRATION"
-      ],
-      "role": "expert-implementer",
-      "required_experts": [
-        "EX-ASTRO",
-        "EX-GEO",
-        "EX-REC"
-      ],
-      "parallel_safe": false,
-      "acceptance_criteria": [
-        "the 4 planet-card scalars committed (Header/WorldState) from the P1 engines",
-        "RenderState planet_card carries them (placeholder replaced)",
-        "determinism + conservation preserved"
-      ],
-      "retries_remaining": 3,
-      "status": "deferred",
-      "decisions": [
-        "D-056",
-        "D-062"
-      ]
-    },
-    {
-      "id": "SCIENCE-PHASE-DISCRIMINATION",
-      "milestone": "M7",
-      "title": "Make the live co-periodic phase-lock a DISCRIMINATING phase test (not adapter-synthesized)",
-      "job_to_be_done": "P4-ENGINE7-REINJECT critic NIT: the re-injected derived channel synthesizes a full anti-diagonal whenever structuring>0, so the depth-1 co-periodic is always-confirmable given a publisher+nonzero field \u2014 a structural-capability witness, mirroring the accepted raw_channel convention, NOT a discriminating measurement of a genuine phase relationship between two distinct real fields. If P5/audit requires depth>0 to DISCRIMINATE real co-periodicity, derive the joint phase-lock from an actual cross-field phase relation. Deferred; auditor rules.",
-      "files_owned": [
-        "crates/engines/src/science.rs"
-      ],
-      "dependencies": [
-        "P4-INTEGRATION"
-      ],
-      "role": "expert-implementer",
-      "required_experts": [
-        "EX-EPI",
-        "EX-TECH"
-      ],
-      "parallel_safe": false,
-      "acceptance_criteria": [
-        "the co-periodic phase-lock reflects a genuine cross-field phase relation, not a structuring>0 synthesis"
-      ],
-      "retries_remaining": 3,
-      "status": "deferred"
-    },
-    {
       "id": "LABEL-NAMESPACE-COLLISION-FIX",
       "milestone": "M6",
       "title": "Resolve the real 0x7E00 beat-label collision (interior tectonic vs technology capability-rung)",
@@ -2756,6 +2671,303 @@
       ],
       "retries_remaining": 3,
       "status": "done"
+    },
+    {
+      "id": "M7-CLASSIFY-EXTREMES",
+      "milestone": "M7",
+      "title": "Widen the committed outcome taxonomy: wire the thermal split + add the named census extremes",
+      "job_to_be_done": "G1 blocker. crates/classifier/src/lib.rs:104-108 classify_lifeless_thermal still returns OutcomeClass::Dead unconditionally ('P1-DEFERRED'), so Frozen/Boiled are never produced and Microbial conflates biospheric/civilizational/intelligence. P5's per-extreme bands+floors cannot be graded on a 2-class-in-practice classifier. (a) Read the now-committed RenderState.map.surface_temp (event.rs:196-197) in classify_lifeless_thermal and return Frozen/Boiled/Dead against versioned freezing/boiling aggregate thresholds (new ConstantsTable fields, declared to T6). (b) Extend OutcomeClass / add an orthogonal census-tier readout so the named extremes the rarity floors grade (at minimum INTELLIGENCE = a committed Civilizational life signal distinct from microbial; plus any extreme OD-2 enumerates) are each a distinct, classifier-derivable label read from committed record values ONLY (no renderer-side classifier \u2014 the classifier crate is the kernel-side reader). Pure/total/deterministic; reads committed values only.",
+      "files_owned": [
+        "crates/classifier/src/lib.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-CLIM",
+        "EX-CAL"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "classify_record produces all of Dead/Frozen/Boiled/Microbial on hand-picked records (the Frozen/Boiled branches reachable from committed surface_temp, non-vacuously tested)",
+        "a distinct INTELLIGENCE/civilizational census label is derivable from committed values and separable from microbial",
+        "classifier remains pure/total/deterministic; reads only committed record values; no panic (NF-7)",
+        "thermal thresholds + any new label constants are declared as ConstantsTable fields owned by T6 (placeholder values until T6 freezes them)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-CENSUS-HARNESS",
+      "milestone": "M7",
+      "title": "Standing outcome-census harness over the REAL 12-engine chain (the P5 census engine)",
+      "job_to_be_done": "Create harness/census (a new publish=false workspace member; ages-world/testonly as a DEV-dep so it can seed a biosphere, LEARNINGS \u00a7F/L242 \u2014 keep grep -c testonly on ages-cli = 0). src/lib.rs drives the SAME full_p3_set() production chain (D-036) over a frozen seed corpus, projects each committed next_world via RenderState::from_committed (the exact production wire), classifies via ages-classifier (T1's widened taxonomy), and produces a deterministic Census artifact: per-outcome-class counts, per-extreme rarity counts, AND a per-run GATE-CROSSING LOG (which gates crossed + the macro_tick each crossed at + total alive-time) so the straddle/alive-time checks (T4/T5) are computable. Pre-declare the module/data-model so downstream test-tasks (T3/T4/T5) add only their own tests/*.rs file (no lib.rs collision, \u00a7D). The corpus seed list + size M is read from a versioned source (declared to T6). Pure, no RNG/clock/threads beyond the kernel's own; byte-identical re-run.",
+      "files_owned": [
+        "harness/census/src/lib.rs",
+        "harness/census/Cargo.toml",
+        "Cargo.toml"
+      ],
+      "dependencies": [
+        "M7-CLASSIFY-EXTREMES"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "harness/census builds as a workspace member; cargo tree -p ages-cli -e features | grep -c testonly == 0 (ages-world/testonly is a DEV-dep only)",
+        "Census artifact carries per-class counts + per-extreme rarity counts + per-run gate-crossing log (gate id, crossing macro_tick, alive-time)",
+        "the census drives full_p3_set (production chain), classifies via ages-classifier, projects via RenderState::from_committed (the production wire)",
+        "re-running the corpus is byte-identical (NF-1); the artifact is deterministic and inspectable (a dump method like Ledger::dump)",
+        "non-vacuity: the corpus yields a NON-degenerate spread of outcome classes (not all one bucket)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-LEDGER-CENSUS-AXES",
+      "milestone": "M7",
+      "title": "Extend the feasibility ledger with the REAL-census deciding scalars + bands (band+floor membership)",
+      "job_to_be_done": "Extend crates/feasibility/src/ledger.rs (append-only \u2014 the \u00a7G/\u00a7E discipline; serialized owner before T7/T8) so the census-relevant axes the P1.5 ledger deferred to P5 become real graded constraints fed by the T2 real-chain census (not the reduced-grid stubs): per-outcome-class target-band constraints (AC-P5-01), per-extreme rarity-FLOOR constraints (AC-P5-02), and per-path-parity constraints (AC-P5-03, each chemistry/mind-type/foundation on its OWN coordinate/own band lever). Add the ScalarSource variants that read the T2 Census artifact (per-class fraction, per-extreme count, per-path band/floor). Keep the Band/Floor/BandSense/Constraint vocabulary already in ledger.rs (Band::center/Band::floor lib.rs:355-365). Re-use the antichain grader (harness/oracle/src/antichain.rs) for the AC-P3-04 tooth of AC-P5-03. Numeric centers/widths/floor-N are PLACEHOLDERS pending T6 freeze; the SHAPES land here.",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [
+        "M7-CENSUS-HARNESS"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "ledger carries a target-band constraint per outcome class (AC-P5-01) fed by the T2 census fractions",
+        "ledger carries a rarity-floor constraint per named extreme (AC-P5-02) as a Band::floor / one-sided lower bound",
+        "ledger carries per-path-parity constraints (AC-P5-03): each chemistry / mind-type / foundation independently, on its own coordinate; the antichain grader is invoked for the AC-P3-04 tooth",
+        "each new ScalarSource reads the T2 Census artifact; existing P1.5 ledger tests stay green; new constraints are non-vacuous (an injected out-of-band census FAILS)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-CONFIDENCE-FAMILYWISE",
+      "milestone": "M7",
+      "title": "One-sided lower confidence bound + family-wise correction for the rarity floors",
+      "job_to_be_done": "AC-P5-02's statistical teeth. In harness/census (its own tests/ file + a pure stats helper module the harness owns, NOT ledger.rs), implement the one-sided lower confidence bound on each per-extreme rarity COUNT over the standing corpus (binomial/Poisson exact lower bound \u2014 deterministic, pinned-libm-safe, no RNG) and a FAMILY-WISE correction across the K rarity checks (e.g. Bonferroni/Sidak on \u03b1), so the ~20-30 expected-count-after-correction target (SPEC.md:221) is the per-check standard. Assert each extreme's lower confidence bound still clears its floor N under the corrected \u03b1 with M >> N. Pure, deterministic, total (NF-7).",
+      "files_owned": [
+        "harness/census/tests/ac_p5_02_rarity_floors.rs",
+        "harness/census/src/stats.rs"
+      ],
+      "dependencies": [
+        "M7-LEDGER-CENSUS-AXES",
+        "M7-CONSTANTS-FREEZE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-STAT",
+        "EX-CAL"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "a deterministic one-sided lower confidence bound is computed per extreme over the corpus (no RNG, pinned-FP-safe)",
+        "a family-wise (multiple-comparison) correction is applied across all rarity checks and is exercised by a test",
+        "each named extreme's corrected lower bound clears its floor N with M >> N and margin (AC-P5-02)",
+        "non-vacuity: a synthetic corpus with one extreme just under floor FAILS; the helper is pure/total"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-STRADDLE-NUMBERED-CHECKS",
+      "milestone": "M7",
+      "title": "Straddle (marginal + conditional + time-to-cross) and the two numbered census checks",
+      "job_to_be_done": "AC-P5-04 + AC-P5-05. In harness/census/tests, reading the T2 per-run gate-crossing log: (04) assert each gate's deciding scalar has non-trivial mass on BOTH sides incl. the un-Earth-like side (marginal straddle); among survivors past each late gate, non-trivial mass on the un-Earth-like side of upstream scalars (conditional/joint straddle); and a time-to-cross straddle (the crossing macro_tick distribution is non-degenerate). (05a) active OR-path count > 1 per floored gate; (05b) expected alive-time > summed expected gate-crossing time (with margin) on the favorable sub-ensemble. Each check pure/deterministic over the census artifact, with a non-vacuity counterexample.",
+      "files_owned": [
+        "harness/census/tests/ac_p5_04_straddle.rs",
+        "harness/census/tests/ac_p5_05_numbered.rs"
+      ],
+      "dependencies": [
+        "M7-LEDGER-CENSUS-AXES",
+        "M7-CONSTANTS-FREEZE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "marginal straddle: each gate's deciding scalar carries non-trivial mass on both sides incl. un-Earth-like (AC-P5-04)",
+        "conditional/joint straddle among late-gate survivors + a non-degenerate time-to-cross distribution (AC-P5-04)",
+        "active OR-path count > 1 per floored gate (AC-P5-05a)",
+        "expected alive-time > summed expected gate-crossing time with margin on the favorable sub-ensemble (AC-P5-05b)",
+        "each check has a non-vacuity counterexample (a degenerate one-sided / single-path corpus fails)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-CONSTANTS-FREEZE",
+      "milestone": "M7",
+      "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
+      "job_to_be_done": "The single-owner edit to crates/constants/src/lib.rs. Replace the PROVISIONAL placeholder calibration values (gate_bands [GateBand;4] lib.rs:182-183; \u03b5_depletion/step_floor/hysteresis_widths lib.rs:190-198; caps.k_floor/caps.n_foundations lib.rs:126-133; any new fields T1/T2/T4 declared: thermal thresholds, the named-extreme list, target-band centers/widths, rarity-floor N, corpus size M, family-wise alpha) with the values the T2 census fit + the OD-1/OD-2 defaults dictate. Follow the \u00a7G atomic byte-layout edit: if the field SET changes, BUMP CURRENT_SCHEMA_VERSION (5->6), update canonical_bytes + its length-assert + the version-pin test + the decode_canonical mirror (grep '== 5'/the byte-length literal/SCHEMA_VERSION before trusting any list \u2014 LEARNINGS \u00a7G/D-054). If only VALUES change (no field set change), the fingerprint moves automatically via canonical_bytes with no schema bump. Document the bump in the lib.rs CURRENT_SCHEMA_VERSION history block (lib.rs:217-248) and a DECISIONS entry.",
+      "files_owned": [
+        "crates/constants/src/lib.rs"
+      ],
+      "dependencies": [
+        "M7-LEDGER-CENSUS-AXES"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-REC",
+        "EX-NUM"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "every 'frozen at P5' PROVISIONAL field carries a calibrated, justified value (no remaining 'PROVISIONAL/frozen at P5' on a census-relevant field)",
+        "constants_content_fp moves exactly once (canonical_bytes); if the field set changed, CURRENT_SCHEMA_VERSION bumped 5->6 with length-assert + version-pin + decode mirror updated, and the history block extended",
+        "draw_schema_version and feed_schema_version are UNCHANGED (split version gate NF-6: only the constants/reproduce axis moves)",
+        "round-trip + fingerprint tests pass; a DECISIONS entry records the freeze"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "P5-BAND-TIGHTEN-F-M3-1",
+      "milestone": "M7",
+      "title": "P5: tighten the soft real-P1 feasibility bands (audit F-M3-1)",
+      "job_to_be_done": "AUDIT F-M3-1 (lines 147-154). Tighten the soft/un-failable real-P1 constraints in crates/feasibility/src/ledger.rs now that the real-chain census exists: lip_catastrophe_rate (band [0,1] spans the indicator's full range, un-failable, ledger.rs:1210-1222) -> a sub-unit two-sided band fed a WINDOWED averaged rate from the census driver; the reachability AtLeast lower-edge-0 bands (ledger.rs:1314-1331) -> meaningful lower edges where a degenerate never-fire must fail. Append-only; serialized AFTER T3 (shares ledger.rs). Re-uses the T2 census windowed-rate feed.",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [
+        "M7-LEDGER-CENSUS-AXES"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-GEO"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "lip_catastrophe_rate is graded against a sub-unit band on a WINDOWED averaged rate so a degenerate always-/never-fire rate FAILS (non-vacuously tested)",
+        "the reachability AtLeast bands carry meaningful lower edges; a wholly-degenerate scalar fails",
+        "existing ledger tests stay green; the tightened bands are exercised by the real-chain census"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "P5-BOOMBUST-DEPTH-F-M3-2",
+      "milestone": "M7",
+      "title": "P5: set a minimum boom-bust amplitude depth (audit F-M3-2)",
+      "job_to_be_done": "AUDIT F-M3-2 (lines 155-157). The boom_bust_amplitude axis is Floor(0.0) at P1.5 (any oscillation passes, ledger.rs:1226-1230). At P5 set a minimum amplitude depth so a too-shallow oscillation FAILS the census band. Replace Band::floor(0.0) with a calibrated minimum-depth Band::floor(min>0) (the min value declared to T6 / frozen there). Append-only; serialized AFTER P5-BAND-TIGHTEN-F-M3-1 (shares ledger.rs).",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [
+        "P5-BAND-TIGHTEN-F-M3-1"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-BIO"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "boom_bust_amplitude is a Band::floor(min>0) calibrated minimum depth (value frozen by T6)",
+        "a too-shallow oscillation FAILS the band (non-vacuously tested); a genuine boom-bust passes with margin",
+        "existing ledger + life-harness boom-bust tests stay green"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "PLANET-CARD-SCALARS",
+      "milestone": "M7",
+      "title": "Commit the 4 planet-card scalars (moon count, obliquity, day-length, orbital-period)",
+      "job_to_be_done": "D-056/D-062 deferred cross-phase reach-back. Model the 4 once-per-run planet-card framing scalars currently NOT committed (moon-count + obliquity unmodeled; day-length/orbital-period only as arms+phase). Commit them from the P1 Star/Interior engines into Header/WorldState, surface them in RenderState planet_card, replacing the PlanetCardPlaceholders{modeled:false} placeholder (LEARNINGS \u00a7L D-056). COLLISION HAZARD: event.rs/projection.rs/header.rs are cross-cutting feed files \u2014 this task is their SINGLE owner for M7 (serialize against any other feed touch). A feed-layout change bumps feed_schema_version ONLY (NF-6), not the constants/draw axes. Watch the \u00a7C WorldState-encapsulation audit + the \u00a7E with_dims positional-literal break + the \u00a7L manual-Default/project_* dual-edit (E0063, --all-targets).",
+      "files_owned": [
+        "crates/engines/src/star.rs",
+        "crates/engines/src/interior.rs",
+        "crates/world/src/header.rs",
+        "crates/world/src/event.rs",
+        "crates/edge/src/projection.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-ASTRO",
+        "EX-GEO",
+        "EX-REC"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "the 4 planet-card scalars are committed (Header/WorldState) from the Star/Interior engines",
+        "RenderState planet_card carries them; the PlanetCardPlaceholders{modeled:false} placeholder is replaced",
+        "feed_schema_version bumps (feed axis only, NF-6); constants_content_fp + draw_schema_version UNCHANGED",
+        "determinism (NF-1) + conservation closure (NF-2) preserved; --all-targets + the relative goldens green"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "SCIENCE-PHASE-DISCRIMINATION",
+      "milestone": "M7",
+      "title": "Make the live co-periodic phase-lock a DISCRIMINATING phase test (not a structuring>0 synthesis)",
+      "job_to_be_done": "P4-ENGINE7-REINJECT critic NIT (deferred). crates/engines/src/science.rs re-injects a derived channel that synthesizes a full anti-diagonal whenever structuring>0 (LEARNINGS \u00a7L/L241), so the depth-1 co-periodic is always-confirmable given a publisher + nonzero field \u2014 a structural-capability witness, not a discriminating measurement of a genuine cross-field phase relationship. Derive the joint phase-lock from an ACTUAL cross-field phase relation between two distinct real committed fields, so depth>0 DISCRIMINATES real co-periodicity. Leaf engine edit; keep NF-1 byte-identity + conservation unchanged.",
+      "files_owned": [
+        "crates/engines/src/science.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-EPI",
+        "EX-COG"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "the co-periodic phase-lock reflects a genuine cross-field phase relation between two distinct real fields (not a structuring>0 synthesis)",
+        "a world with NO real cross-field phase relation does NOT confirm the depth-1 co-periodic (discrimination, non-vacuous)",
+        "a world WITH a real phase relation still composes the depth>0 wave; NF-1 byte-identity + conservation preserved"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-STANDING-ACCEPTANCE",
+      "milestone": "M7",
+      "title": "The NF-8 standing acceptance test + the AC-P5-06/07 convergence-vs-empty + re-pass guard",
+      "job_to_be_done": "The terminal P5 deliverable. In harness/census/tests: (NF-8 + AC-P5-01/02/03) a single standing acceptance test that re-runs the frozen corpus and asserts the census lands inside EVERY target band + meets EVERY rarity floor with margin (delegating to the T3 ledger constraints + the T4 confidence bounds). (AC-P5-06) re-use/extend the P1.5 solver Verdict (solver.rs:131) so the harness reports 'did not converge' vs 'feasible region empty' distinctly over the real-chain census (both arms exercised with synthetic ledgers, mirroring ac_p15_02.rs). (AC-P5-07) a re-pass guard: perturb a calibration constant and assert the standing test RE-EVALUATES against the FROZEN corpus (the corpus is the fixed oracle; a constant change must re-pass). Pure/deterministic; the corpus is byte-identical on re-run (NF-1).",
+      "files_owned": [
+        "harness/census/tests/nf8_standing_acceptance.rs",
+        "harness/census/tests/ac_p5_06_07.rs"
+      ],
+      "dependencies": [
+        "M7-CONFIDENCE-FAMILYWISE",
+        "M7-STRADDLE-NUMBERED-CHECKS",
+        "P5-BOOMBUST-DEPTH-F-M3-2",
+        "PLANET-CARD-SCALARS",
+        "SCIENCE-PHASE-DISCRIMINATION"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "NF-8 standing test: census inside every target band + every rarity floor met with margin (AC-P5-01/02/03)",
+        "AC-P5-06: 'did not converge' vs 'feasible region empty' reported distinctly over the real-chain census; both arms exercised",
+        "AC-P5-07: a calibration-constant change re-evaluates against the frozen corpus (re-pass guard, non-vacuous)",
+        "the corpus re-runs byte-identically (NF-1); the whole suite is deterministic and green"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
     }
   ]
 }
