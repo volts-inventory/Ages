@@ -96,11 +96,14 @@ pub enum TableField {
     /// One of the seven `caps.*` bounded-growth ceilings, addressed by [`CapField`].
     Cap(CapField),
     /// One of the M7 emergence-ladder `emergence.*` calibration levers, addressed by
-    /// [`EmergenceField`] (M7E-LEVERS). These are the GENUINE solver-actuatable emergence rates /
-    /// gate levels: unlike the §H "7 inert substrate levers" (D-028), every variant registered as a
-    /// live DoF below is read by an engine THROUGH the `WorldState` lever-mirror `from_header` writes
-    /// (L95) — so perturbing it GENUINELY moves the realized census (the headline non-inertness AC,
-    /// contra D-028).
+    /// [`EmergenceField`] (M7E-LEVERS). These are the from_header-actuatable emergence rates / gate
+    /// levels: unlike the §H "7 inert substrate levers" (D-028), every variant registered as a live
+    /// DoF below is read by an engine THROUGH the `WorldState` lever-mirror `from_header` writes (L95)
+    /// — so perturbing the DoF and rebuilding via `from_header` GENUINELY moves the committed mirror
+    /// the engine reads (the non-inertness AC, contra D-028). NOTE on the actuation BOUNDARY: full
+    /// SOLVE-PATH lattice actuation (re-mirror per candidate so the swept lever moves the census within
+    /// one `solver::solve`) is deferred to M7E-INTEGRATION (D-081); under `solve` today the committed
+    /// mirror is constant across a sweep.
     Emergence(EmergenceField),
 }
 
@@ -1165,7 +1168,7 @@ fn src_unit(id: &'static str, owner: Owner, value: f64) -> Dof {
 /// Geology-deep consts use the post-D-022 values verified in engine source (RUNAWAY_TEMP=2.2,
 /// SNOWBALL_TEMP=0.6, FORCING_SWING=5.0, LIP_THRESHOLD=0.993, LIP_TECTONIC_BIAS=0.005).
 ///
-/// # M7E-LEVERS — the emergence rates are now solver-actuatable
+/// # M7E-LEVERS — the emergence rates are now from_header-actuatable
 ///
 /// The §5 "71" is the FROZEN P1 transcription; the emergence-ladder levers are a SEPARATE M7 append
 /// ([`emergence_dofs`]) of genuine [`Actuation::LiveTableField`] DoFs ([`TableField::Emergence`]).
@@ -1173,7 +1176,10 @@ fn src_unit(id: &'static str, owner: Owner, value: f64) -> Dof {
 /// §H), so the seed's live set is no longer "exactly the 8 substrate rows" — it is the 8 substrate
 /// rows PLUS the registered emergence levers. UNLIKE the §H 7 inert substrate levers (D-028), every
 /// registered emergence lever is read by an engine through the `from_header` lever-mirror (L95), so
-/// perturbing it GENUINELY moves the realized census (the non-inertness AC — proven in tests).
+/// perturbing the DoF and rebuilding via `from_header` GENUINELY moves the committed mirror the engine
+/// reads (the non-inertness AC — proven in tests). ACTUATION BOUNDARY: full SOLVE-PATH lattice
+/// actuation (re-mirror per candidate within one `solver::solve`) is deferred to M7E-INTEGRATION
+/// (D-081); under `solve` today the committed mirror is constant across a sweep.
 #[must_use]
 pub fn p1_seed_dofs() -> Vec<Dof> {
     let mut dofs = Vec::with_capacity(71 + EMERGENCE_DOF_COUNT);
@@ -1184,7 +1190,7 @@ pub fn p1_seed_dofs() -> Vec<Dof> {
     dofs.extend(geology_deep_dofs()); // §5.4 — 5
     dofs.extend(geology_surface_dofs()); // §5.5 — 10
     dofs.extend(life_dofs()); // §5.6 — 10
-    dofs.extend(emergence_dofs()); // M7E-LEVERS — the solver-actuatable emergence rates
+    dofs.extend(emergence_dofs()); // M7E-LEVERS — the from_header-actuatable emergence rates
     dofs
 }
 
@@ -1342,13 +1348,15 @@ fn live_emergence(id: &'static str, value: f64, field: EmergenceField, bounds: (
     }
 }
 
-/// The M7 emergence-ladder levers as solver-actuatable live DoFs (M7E-LEVERS).
+/// The M7 emergence-ladder levers as from_header-actuatable live DoFs (M7E-LEVERS).
 ///
 /// One row per SOLVER-RELEVANT emergence lever — i.e. every `emergence.*` slot the `from_header`
-/// lever-mirror writes into a committed `WorldState` field an engine reads (L95). The one EXCLUDED
-/// slot is `mind_band_center`: it is read by NO engine and NOT mirrored, so registering it would be a
-/// D-028 INERT lever (a DoF that does not move the simulation). Excluding it is the whole point of the
-/// non-inertness AC (contra D-028 / the §H "7 inert substrate levers" precedent).
+/// lever-mirror writes into a committed `WorldState` field an engine reads (L95): perturbing the DoF
+/// and rebuilding via `from_header` moves the committed mirror. (Full SOLVE-PATH lattice actuation —
+/// re-mirror per candidate within one `solver::solve` — is deferred to M7E-INTEGRATION, D-081.) The
+/// one EXCLUDED slot is `mind_band_center`: it is read by NO engine and NOT mirrored, so registering it
+/// would be a D-028 INERT lever (a DoF that does not move the simulation). Excluding it is the whole
+/// point of the non-inertness AC (contra D-028 / the §H "7 inert substrate levers" precedent).
 ///
 /// Values are the `ConstantsTable::provisional()` emergence figures (D-006). `search_bounds` follow
 /// the §5 convention: a fraction/probability/gate-level lever is clamped to `[0, 1]` ([`bounds_unit`]);
@@ -2548,7 +2556,7 @@ mod tests {
         assert!(a.contains("abiogenesis_drain_positive"));
     }
 
-    // ---------------- M7E-LEVERS: emergence levers as solver-actuatable DoFs ----------------
+    // ---------------- M7E-LEVERS: emergence levers as from_header-actuatable DoFs ----------------
 
     /// A `(field, reader)` pair: an emergence field selector + a fn pulling that slot off the levers.
     type EmergenceProbe = (EmergenceField, fn(&ages_constants::EmergenceLevers) -> f64);
@@ -2685,7 +2693,8 @@ mod tests {
                     dof.id
                 );
             };
-            // Perturb well off the provisional (the solver's actuation path), staying within the
+            // Perturb well off the provisional (the from_header actuation path — re-mirror per
+            // candidate on the SOLVE path is deferred to M7E-INTEGRATION, D-081), staying within the
             // lever's defensible range: double the rate-like, or move a fraction to 0.9.
             let provisional = tf.read(&base);
             let perturbed_value = if provisional > 0.0 && provisional < 0.5 {
@@ -2741,9 +2750,11 @@ mod tests {
     #[test]
     fn mind_band_center_is_inert_and_deliberately_unregistered() {
         // D-028 DISCIPLINE: MindBandCenter is addressable (totality) but read by NO engine and NOT
-        // mirrored by `from_header`, so registering it would be a DEAD lever. Assert (a) NO registered
-        // DoF addresses it, and (b) perturbing it does NOT move ANY committed `from_header` mirror —
-        // the exact inertness that justifies excluding it (the whole point of the non-inertness AC).
+        // mirrored by `from_header`, so registering it would be a DEAD lever. INERTNESS is carried by
+        // arm (a) — it is absent from the live DoFs — plus the fact it has no `from_header` mirror and
+        // no engine reader. Assert (a) NO registered DoF addresses it; arm (b) below is a separate
+        // NO-CROSS-TALK / purity check (perturbing MindBandCenter leaves the OTHER emergence mirrors
+        // unchanged), NOT itself the inertness proof.
         let registers_mind_band = p1_seed_dofs().into_iter().any(|d| {
             matches!(
                 d.actuation,
@@ -2755,8 +2766,9 @@ mod tests {
             "MindBandCenter is INERT (D-028) — it must NOT be a registered live DoF"
         );
 
-        // It genuinely doesn't reach the committed state: perturb it and confirm every mirrored
-        // emergence scalar is byte-identical to the unperturbed from_header world.
+        // (b) NO-CROSS-TALK / purity check (NOT the inertness proof): perturbing MindBandCenter must
+        // not leak into ANY OTHER committed emergence mirror — confirm every other mirrored emergence
+        // scalar is byte-identical to the unperturbed from_header world.
         let base = ConstantsTable::provisional();
         let base_world = WorldState::from_header(&crate::driver::reduced_header(&base, 7));
         let tf = TableField::Emergence(EmergenceField::MindBandCenter);
@@ -2823,27 +2835,30 @@ mod tests {
     }
 
     #[test]
-    fn unreachable_emergence_band_yields_empty_region_not_did_not_converge() {
-        // AC-P5-06 / AC-P15-02 (the EmptyRegion arm over an emergence lever): a census/emergence band
-        // UNATTAINABLE over the WHOLE emergence-lever lattice yields `Verdict::EmptyRegion` (a DESIGN
-        // FAULT — fix by the NEXT lever promotion), NEVER `DidNotConverge` and NEVER an auto-widen /
-        // band relax. Synthetic ledger (mirrors solver.rs's synthetic-ledger discipline that kills the
-        // EmptyRegion/DidNotConverge confusion): one ACTIVE emergence DoF (abiogenesis_drain — its
-        // committed mirror moves across the sweep, so the lever is genuinely active) + a constraint
-        // demanding that committed drain sit at 1000 ± 0.5, far outside its ±50% search interval
-        // (~5e-3..1.5e-2). No node on the lattice reaches the band ⇒ EmptyRegion.
+    fn unreachable_band_over_a_varying_lever_yields_empty_region_not_did_not_converge() {
+        // AC-P15-02 EmptyRegion MECHANISM test (the SOLVE-PATH distinction between EmptyRegion and
+        // DidNotConverge), proven over a deciding scalar that GENUINELY VARIES across the swept lattice.
+        //
+        // HONESTY (D-081): this is NOT an emergence-lever lattice-unreachability proof. Under
+        // `solver::solve` the emergence DoFs are from_header-actuatable ONLY — their committed mirrors
+        // (e.g. `AbiogenesisDrainLever => st.abiogenesis_drain`) are written by `from_header` and stay
+        // CONSTANT across a solve sweep (the candidate re-runs the engine from a fixed `initial` and
+        // never re-mirrors the perturbed lever), so a drain-lever EmptyRegion would be a DEGENERATE
+        // point and would pass IDENTICALLY for a fully-inert lever — it would NOT discriminate. The
+        // emergence-lever CENSUS-chain EmptyRegion (re-mirror per candidate) is deferred to
+        // M7E-INTEGRATION (D-081). To prove the MECHANISM honestly we use the stub Straddle lever, whose
+        // deciding scalar `PerPathParityStraddle = k·(activity − biosphere)` is GENUINELY moved by the
+        // swept `k` (a non-degenerate attainable interval ~[0, 8·d]), and demand it sit at 1000 ± 0.5 —
+        // far above the whole interval ⇒ no node reaches the band ⇒ EmptyRegion (a DESIGN FAULT — fix by
+        // the next lever promotion), NEVER `DidNotConverge` and NEVER an auto-widen / band relax.
         use crate::solver::{solve, Verdict};
-
-        let drain_dof = p1_seed_dofs()
-            .into_iter()
-            .find(|d| d.id == "emergence.abiogenesis_drain")
-            .expect("the abiogenesis_drain emergence DoF must be registered");
+        use crate::stubs::{stub_dofs, StubParam};
 
         let ledger = Ledger {
-            dofs: vec![drain_dof],
+            dofs: vec![stub_dofs()[StubParam::Straddle.index()]],
             constraints: vec![Constraint {
-                id: "SYNTH:emergence_drain_unreachable_band",
-                deciding_scalar: ScalarSource::AbiogenesisDrainLever,
+                id: "SYNTH:straddle_unreachable_band",
+                deciding_scalar: ScalarSource::PerPathParityStraddle,
                 band: Band::center(1000.0, 0.5),
             }],
         };
@@ -2857,20 +2872,28 @@ mod tests {
                 attainable,
                 band,
             } => {
-                assert_eq!(
-                    offending_constraint,
-                    "SYNTH:emergence_drain_unreachable_band"
+                assert_eq!(offending_constraint, "SYNTH:straddle_unreachable_band");
+                // The swept lever moves the scalar across a GENUINE, non-degenerate interval — this is
+                // what makes the test discriminate EmptyRegion from DidNotConverge (the interval was
+                // OBSERVED, it simply never intersects the band), not a degenerate point that would
+                // pass for an inert lever.
+                assert!(
+                    attainable.1 > attainable.0,
+                    "the swept Straddle lever must move the scalar across a REAL interval \
+                     (got the degenerate point [{}, {}])",
+                    attainable.0,
+                    attainable.1
                 );
                 assert!(
                     attainable.1 < 999.0,
-                    "attainable drain max {} must miss the band at 1000 (EmptyRegion, not auto-widen)",
+                    "attainable max {} must miss the band at 1000 (EmptyRegion, not auto-widen)",
                     attainable.1
                 );
                 assert_eq!(band, Band::center(1000.0, 0.5));
             }
             other => panic!(
-                "an unreachable emergence band must be EmptyRegion (a design fault, AC-P5-06), \
-                 NOT {other:?}"
+                "an unreachable band over a genuinely-varying lever must be EmptyRegion (a design \
+                 fault, AC-P15-02), NOT {other:?}"
             ),
         }
     }
