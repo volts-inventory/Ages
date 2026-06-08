@@ -973,6 +973,43 @@ pub struct WorldState {
     /// writes it (Wave 3). Rational-only (no transcendental — NF-1).
     pub mortality: Vec<f64>,
 
+    // --- M7E-ABIOGENESIS (R1) — the soft-hazard abiogenesis ACCUMULATOR + its lever mirror.
+    //     A WorldState-INTERNAL, NON-conserved committed order parameter (D-044): NOT a conserved arm
+    //     (`conserved_arm_magnitudes()` stays the frozen 9), NOT emitted to the render/keyframe feed
+    //     (NF-6). It is the leaky integral the Life engine advances by the closed-form `accumulate`
+    //     (source = abiogenesis_rate × habitability-margin, drain = abiogenesis_drain) — sub-linear with
+    //     a finite ceiling so a marginal world never drifts to certainty (REQUIREMENTS L1381-1385). When
+    //     the accumulated hazard crosses its band against the LIFE_ABIOGENESIS draw on a sterile-but-
+    //     seeded, habitability-viable cell, Life instantiates the first cohort via a paired
+    //     `SEED_SLOT → LIVE_SLOT` `transfer_population`. Genesis-ZERO in BOTH `with_dims` and
+    //     `from_header` (the integral starts empty — no life at t=0). ---
+    /// Per-cell **abiogenesis hazard accumulator** (Life engine, M7/R1; D-044 internal non-conserved
+    /// order parameter — NOT a conserved arm, NOT emitted to the feed). The leaky integral of the
+    /// abiogenesis soft hazard over realized alive-time (closed-form `accumulate`); the Life engine
+    /// reads + writes it. Genesis default `0.0` (no accumulated hazard at t=0). Rational-only except the
+    /// `accumulate` integrator (NF-1).
+    pub abiogenesis_hazard: Vec<f64>,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::abiogenesis_rate`] — the abiogenesis
+    /// soft-hazard SOURCE rate `r̄` (per unit alive-time, scaled by the habitability margin). Written by
+    /// [`WorldState::from_header`] from the constants table; **genesis-default `0.0` in `with_dims`** so
+    /// every `with_dims` test world has an INERT hazard (source 0 ⇒ accumulator stays 0 ⇒ no
+    /// instantiation ⇒ byte-identical pre-M7 Life — the D-075 OD-7 neutrality). The engine reads no
+    /// `&ConstantsTable` (frozen `advance` signature, §G); the lever reaches Life through this committed
+    /// genesis-mirror field instead. NON-conserved scalar.
+    pub abiogenesis_rate: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::abiogenesis_drain`] — the hazard-
+    /// accumulator DRAIN rate `λ` (the leaky-accumulator erosion giving the sub-linear finite ceiling).
+    /// `from_header`-written, genesis-default `0.0` in `with_dims` (inert at neutral). NON-conserved.
+    pub abiogenesis_drain: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::abiogenesis_band_center`] — the center of
+    /// the habitability-margin band the abiogenesis hazard smooths around (the smooth-band, no-cliff
+    /// property). `from_header`-written, genesis-default `0.0` in `with_dims`. NON-conserved.
+    pub abiogenesis_band_center: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::abiogenesis_band_halfwidth`] — the
+    /// half-width of the habitability-margin band. `from_header`-written, genesis-default `0.0` in
+    /// `with_dims`. NON-conserved.
+    pub abiogenesis_band_halfwidth: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1318,6 +1355,17 @@ impl WorldState {
             // always `< K`, so this writes the charge into every cell's reproduction reservoir.
             cell.set(GENESIS_PRIMORDIAL_SLOT, primordial);
         }
+        // R1 (M7E-ABIOGENESIS): mirror the abiogenesis levers from the constants table into the
+        // committed WorldState so the Life engine (which carries no `&ConstantsTable` — frozen
+        // `advance` signature, §G) can read them. The hazard ACCUMULATOR stays genesis-zero (no life at
+        // t=0); only the lever mirror is set here. A pure t=0 read, deterministic (NF-1). At the
+        // neutral lever (`abiogenesis_rate == 0.0`) the hazard is inert, so a neutral `from_header`
+        // world is byte-identical to a neutral `with_dims` world (D-075 OD-7 — see the genesis tests).
+        let emergence = &header.constants.emergence;
+        world.abiogenesis_rate = emergence.abiogenesis_rate;
+        world.abiogenesis_drain = emergence.abiogenesis_drain;
+        world.abiogenesis_band_center = emergence.abiogenesis_band_center;
+        world.abiogenesis_band_halfwidth = emergence.abiogenesis_band_halfwidth;
         world
     }
 
@@ -1377,6 +1425,15 @@ impl WorldState {
             // from the committed surface_temp / radiation_dose / Phosphorus + the cohort oscillator.
             gpp: vec![0.0; n_cells],
             mortality: vec![0.0; n_cells],
+            // M7E-ABIOGENESIS (R1): the leaky hazard accumulator starts EMPTY (no accumulated hazard
+            // at t=0), and the lever mirror is NEUTRAL (rate 0 ⇒ the hazard is INERT in every
+            // `with_dims` test world ⇒ byte-identical pre-M7 Life — D-075 OD-7). `from_header`
+            // overwrites the lever mirror from the constants table for the production path.
+            abiogenesis_hazard: vec![0.0; n_cells],
+            abiogenesis_rate: 0.0,
+            abiogenesis_drain: 0.0,
+            abiogenesis_band_center: 0.0,
+            abiogenesis_band_halfwidth: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -3507,17 +3564,33 @@ mod tests {
         }
     }
 
+    /// A FULLY-neutral header (D-075 OD-7): both `genesis_primordial_charge == 0.0` AND the abiogenesis
+    /// soft-hazard rate `== 0.0`, so the production `from_header` genesis is byte-identical to the
+    /// pre-M7 neutral `with_dims` (empty SEED reservoir + an inert hazard lever mirror). M7E-ABIOGENESIS
+    /// added the abiogenesis lever mirror to the committed state; the neutral point zeroes the rate too.
+    fn neutral_header(n_cells: u32) -> Header {
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.genesis_primordial_charge = 0.0;
+        c.emergence.abiogenesis_rate = 0.0;
+        c.emergence.abiogenesis_drain = 0.0;
+        c.emergence.abiogenesis_band_center = 0.0;
+        c.emergence.abiogenesis_band_halfwidth = 0.0;
+        Header::new(1, c, 1.0)
+    }
+
     #[test]
     fn genesis_charge_is_byte_identical_to_with_dims_at_the_neutral_lever() {
-        // (c1) D-075 OD-7 byte-identity-at-NEUTRAL: with genesis_primordial_charge == 0.0 the
-        // from_header genesis world is BYTE-IDENTICAL to the pre-M7 neutral with_dims(n_cells, 0)
-        // (sterile, Population sum 0). Proves the charge is purely additive behind the lever.
+        // (c1) D-075 OD-7 byte-identity-at-NEUTRAL: with genesis_primordial_charge == 0.0 AND the
+        // abiogenesis rate == 0.0 (M7E-ABIOGENESIS) the from_header genesis world is BYTE-IDENTICAL to
+        // the pre-M7 neutral with_dims(n_cells, 0) (sterile, Population sum 0, inert hazard lever
+        // mirror). Proves both the charge AND the abiogenesis hazard are purely additive behind levers.
         let n_cells: u32 = 7;
-        let neutral = WorldState::from_header(&header_with_charge(n_cells, 0.0));
+        let neutral = WorldState::from_header(&neutral_header(n_cells));
         let pre_m7 = WorldState::with_dims(n_cells as usize, 0);
         assert_eq!(
             neutral, pre_m7,
-            "zero-charge from_header == pre-M7 with_dims"
+            "neutral-lever from_header == pre-M7 with_dims"
         );
         assert_eq!(population_sum(&neutral).to_bits(), 0.0f64.to_bits());
 
