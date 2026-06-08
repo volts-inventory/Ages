@@ -183,6 +183,25 @@ const SENESCENCE_RATE: f64 = 0.02;
 /// The pathogen-driven mortality gain: realized disease mortality rate scales with the pathogen load.
 /// Large enough that a built-up pathogen wave forces a BUST (mortality ≫ births). PROVISIONAL.
 const DISEASE_MORTALITY_GAIN: f64 = 1.4;
+/// M7E-PERSISTENCE (D-082): the STRICT upper bound the genesis `persistence_damping` lever is clamped to
+/// on read (the `[0, 1)` half-open contract, NF-7 totality). Just below 1.0 so `(1 - persistence_damping)`
+/// stays STRICTLY POSITIVE — SOME pathogen mortality always remains, the boom-bust ring is DAMPED, never
+/// erased (a damping of exactly 1.0 would zero the disease term and could flatten the oscillation, which
+/// D-082 forbids — the ring shape AC-P1-04 / P5-BOOMBUST-DEPTH must survive a raised lever).
+const PERSISTENCE_DAMPING_CEILING: f64 = 1.0 - f64::EPSILON;
+
+/// M7E-PERSISTENCE (D-082): TOTAL read of the committed genesis `persistence_damping` lever into the
+/// half-open `[0, 1)` contract. A non-finite lever falls back to the NEUTRAL 0.0 (no damping) — never a
+/// NaN mortality rate (NF-7; `clamp` would otherwise propagate a NaN input). Shared by both `CohortState`
+/// build sites (`advance` + `cohort_state_at`) so the proposed flux equals the realized rate.
+#[inline]
+fn clamp_persistence_damping(lever: f64) -> f64 {
+    if lever.is_finite() {
+        lever.clamp(0.0, PERSISTENCE_DAMPING_CEILING)
+    } else {
+        0.0
+    }
+}
 /// The pathogen transmission rate: the pathogen GROWS at this rate scaled by host crowding
 /// (population / capacity) — high population breeds a pathogen wave. PROVISIONAL.
 const PATHOGEN_TRANSMISSION: f64 = 0.9;
@@ -708,6 +727,10 @@ impl Engine for LifeEngine {
                     pathogen: prev_pathogen,
                     backlog: prev_backlog,
                     survival_lift,
+                    // M7E-PERSISTENCE (D-082): the committed genesis lever, clamped to `[0, 1)` on read
+                    // (totality, NF-7). MUST match the `cohort_state_at` read so the proposed mortality
+                    // flux equals the rate `advance` realizes. Neutral 0.0 ⇒ inert (OD-7).
+                    persistence_damping: clamp_persistence_damping(prev.persistence_damping),
                 },
             );
 
@@ -874,6 +897,15 @@ struct CohortState {
     /// named mortality terms; `None` everywhere ⇒ the pre-amend formula, byte-identical). Read one-step-
     /// lagged from `prev.survival_lift` (Technology writes it; D-045).
     survival_lift: CellSurvivalLift,
+    /// M7E-PERSISTENCE (D-082): the GENESIS Life-persistence DAMPING fraction `[0,1)`, mirrored from
+    /// `prev.persistence_damping` (the committed lever, written by `from_header`; §G — no `&ConstantsTable`).
+    /// Multiplies the host-pathogen MORTALITY AMPLITUDE (`disease_term *= (1 - persistence_damping)`) — the
+    /// SAME arithmetic shape as the F-M5-6 civ `disease_reduction`, but sourced GENESIS-WIDE so it fires in
+    /// the pre-civ window (no civ ⇒ no `survival_lift`). At the NEUTRAL 0.0 the factor is `* 1.0` ⇒ this
+    /// cohort step is BYTE-IDENTICAL to pre-M7E-PERSISTENCE (OD-7). CLAMPED to `[0, 1)` on read (totality,
+    /// NF-7 — no panic, the bust floor never inverts). Damps the bust AMPLITUDE only; the pathogen /
+    /// maturation dynamics are untouched, so the boom-bust RING is preserved (AC-P1-04). PROVISIONAL (D-006).
+    persistence_damping: f64,
 }
 
 /// The realized per-firing demographic update produced by [`integrate_cohort`].
@@ -946,7 +978,19 @@ fn integrate_cohort(ctx: &StepCtx, cell: u32, s: CohortState) -> CohortStep {
     // BOUNDED fraction. `None` ⇒ 0 ⇒ the full disease term (byte-identical). Same conserved death sink;
     // this only reshapes the RATE, never the sink.
     let disease_reduction = survival_fraction(s.survival_lift.disease_reduction).clamp(0.0, 1.0);
-    let disease_term = DISEASE_MORTALITY_GAIN * s.pathogen * (1.0 - disease_reduction);
+    // M7E-PERSISTENCE (D-082): the GENESIS persistence-damping lever multiplies the host-pathogen
+    // MORTALITY AMPLITUDE by a SECOND bounded factor `(1 - persistence_damping)`, alongside the F-M5-6
+    // civ `disease_reduction` — the SAME arithmetic shape, but it fires in the pre-civ window (no civ ⇒
+    // no `survival_lift`). It damps the BUST amplitude ONLY: `s.pathogen` (the predator state) and the
+    // maturation backlog are UNTOUCHED, so the boom-bust RING shape is preserved (AC-P1-04) while the
+    // survival FLOOR lifts — a RARE fraction of worlds (L1713) then persist past the bust long enough for
+    // the census to reach Microbial-final / Intelligence (the OD-6 ceiling, L101). At the NEUTRAL 0.0 the
+    // factor is `* 1.0` ⇒ this term is BYTE-IDENTICAL to pre-M7E-PERSISTENCE (OD-7). No new draw; the
+    // mortality stays the existing pre-clamped within-Population paired transfer (conserved — unchanged).
+    let disease_term = DISEASE_MORTALITY_GAIN
+        * s.pathogen
+        * (1.0 - disease_reduction)
+        * (1.0 - s.persistence_damping);
     let mortality_rate = (senescence + disease_term).max(0.0);
     // Cohort decay under the mortality rate (closed form): survivors = accumulate(standing, rate, 0, dt).
     let survivors = accumulate(s.standing, mortality_rate, 0.0, dt).max(0.0);
@@ -1021,6 +1065,12 @@ fn cohort_state_at(prev: &WorldState, cell: usize, phosphorus: f64) -> CohortSta
         // F-M5-6: the SAME one-step-lagged survival lift `advance` reads, so the proposed mortality
         // flux (which derives its rate through `integrate_cohort`) matches the rate `advance` realizes.
         survival_lift: cell_survival_lift(prev, cell),
+        // M7E-PERSISTENCE (D-082): the committed GENESIS persistence-damping lever (mirrored by
+        // `from_header`; 0.0 in every `with_dims` world ⇒ OD-7 byte-identity). CLAMPED to `[0, 1)` on
+        // read (totality, NF-7 — a non-finite / out-of-range lever can never panic or invert the bust
+        // floor; the strict upper bound `PERSISTENCE_DAMPING_CEILING` keeps `(1 - d) > 0` so SOME
+        // mortality always remains — the ring is damped, never erased).
+        persistence_damping: clamp_persistence_damping(prev.persistence_damping),
     }
 }
 
@@ -1720,8 +1770,23 @@ mod tests {
     /// Run the quiescent set for `steps` macro steps on a quiescent world with `seed`, returning the
     /// standing live-population trajectory (one sample per committed macro step, plus the genesis sample).
     fn run_trajectory(seed: u64, n_sub: u32, steps: u64) -> (Vec<f64>, Vec<WorldState>) {
+        run_trajectory_damped(seed, n_sub, steps, 0.0)
+    }
+
+    /// M7E-PERSISTENCE (D-082): same as `run_trajectory` but the quiescent world carries a genesis
+    /// `persistence_damping` lever (mirrored onto the committed `WorldState`, exactly as `from_header`
+    /// would). At 0.0 this is byte-identical to `run_trajectory` (the neutral oracle); raised, it damps
+    /// the bust amplitude so the survival floor lifts. Life carries the mirror forward each step (the
+    /// engine commits a `next` from `prev` and the lever is a committed scalar — Life never zeroes it).
+    fn run_trajectory_damped(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        persistence_damping: f64,
+    ) -> (Vec<f64>, Vec<WorldState>) {
         let set = quiescent_set();
         let mut ws = quiescent_biosphere(4);
+        ws.persistence_damping = persistence_damping;
         let mut traj = vec![standing_total(&ws)];
         let mut states = vec![ws.clone()];
         for t in 0..steps {
@@ -2082,6 +2147,139 @@ mod tests {
             found,
             "a boom-bust seed is reachable on the quiescent world"
         );
+    }
+
+    #[test]
+    fn m7e_persistence_neutral_lever_is_byte_identical_boom_bust() {
+        // M7E-PERSISTENCE / OD-7: the genesis persistence-damping lever at the NEUTRAL 0.0 produces a
+        // BYTE-IDENTICAL trajectory to the un-levered run (the `run_trajectory` default IS 0.0, but pin
+        // the equality explicitly via the damped runner so a regression in the inertness is caught).
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 24);
+        let (neutral, _ns) = run_trajectory_damped(BOOM_BUST_SEED, 1, 24, 0.0);
+        assert_eq!(base.len(), neutral.len());
+        for (b, n) in base.iter().zip(neutral.iter()) {
+            assert_eq!(
+                b.to_bits(),
+                n.to_bits(),
+                "persistence_damping == 0.0 is byte-identical to the pre-M7E-PERSISTENCE trajectory (OD-7)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_persistence_raised_lever_preserves_the_boom_bust_ring() {
+        // ★ D-082: a RAISED persistence_damping must DAMP the bust amplitude but NOT flatten the
+        // oscillation — the boom-bust RING (AC-P1-04, P5-BOOMBUST-DEPTH) must survive. We assert the
+        // SAME non-monotonic rise-then-fall structure (an interior boom peak followed by a later bust
+        // trough below it) still holds at an aggressively raised damping. If raising damping FLATTENED
+        // the ring (no interior peak/trough), the damping would be too strong / wrong-placed (D-082's
+        // STOP condition) and this test would FAIL.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let damping = 0.6_f64; // well above the provisional 0.05 — an aggressive probe of the ring
+        let (traj, states) = run_trajectory_damped(BOOM_BUST_SEED, 1, 24, damping);
+
+        // Still endogenous (catastrophe-free) — the ring is not an exogenous artifact.
+        for st in &states {
+            assert!(
+                !st.catastrophe_open,
+                "stays catastrophe-free under raised damping"
+            );
+        }
+
+        // The non-monotonic rise-then-fall structure SURVIVES (a boom peak, then a bust trough below it).
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect("a boom: an interior local maximum still forms under raised damping (ring preserved)");
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is DAMPED, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+    }
+
+    #[test]
+    fn m7e_persistence_raised_lever_lifts_the_survival_floor_and_alive_window() {
+        // ★ D-082 PERSISTENCE EFFECT: a RAISED persistence_damping lifts the bust survival FLOOR so the
+        // cohort persists LONGER — the exact mechanism the census needs to reach Microbial-final /
+        // Intelligence (OD-6, L101). We compare the un-damped run to a raised-damping run on the SAME
+        // seed and assert (a) the bust trough is HIGHER under damping (the floor lifts), and (b) the
+        // alive-window (steps with a non-trivial standing cohort) is at least as long under damping.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let damping = 0.6_f64;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 40);
+        let (damped, _ds) = run_trajectory_damped(BOOM_BUST_SEED, 1, 40, damping);
+
+        // (a) The minimum standing population AFTER the boom peak is STRICTLY HIGHER under damping (the
+        //     bust does not crash as deep — the survival floor lifts). Find each run's post-peak trough.
+        let base_peak = (1..base.len())
+            .max_by(|&a, &b| {
+                base[a]
+                    .partial_cmp(&base[b])
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .expect("a peak");
+        let base_floor = base[base_peak..]
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let damped_floor = damped[base_peak..]
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            damped_floor > base_floor,
+            "raised persistence_damping lifts the post-boom survival floor (damped {damped_floor} > base {base_floor})"
+        );
+
+        // (b) The alive-window (count of steps whose standing cohort clears a small viability epsilon) is
+        //     at least as long under damping — a cohort that is near-extinct in the base run survives
+        //     longer with the floor lifted. The peak standing is the natural scale for the epsilon.
+        let scale = base.iter().copied().fold(0.0_f64, f64::max).max(1.0);
+        let alive_eps = scale * 1.0e-3;
+        let alive = |traj: &[f64]| traj.iter().filter(|&&v| v > alive_eps).count();
+        let base_alive = alive(&base);
+        let damped_alive = alive(&damped);
+        assert!(
+            damped_alive >= base_alive,
+            "raised persistence_damping does not SHORTEN the alive-window (damped {damped_alive} >= base {base_alive})"
+        );
+        // And the damped trajectory's LATER-window total standing strictly exceeds the base's (the floor
+        // lift is REAL post-bust survival, not just a transient): sum the tail past the base peak.
+        let tail_total = |traj: &[f64]| traj[base_peak..].iter().sum::<f64>();
+        assert!(
+            tail_total(&damped) > tail_total(&base),
+            "raised persistence_damping leaves MORE standing population alive across the post-bust tail"
+        );
+    }
+
+    #[test]
+    fn m7e_persistence_raised_lever_conserves_population_and_is_deterministic() {
+        // D-082: the damping reshapes a mortality RATE only — it adds NO new conserved arm and NO new
+        // draw. So under a raised lever (a) Population still CLOSES across every step (the paired
+        // pre-clamped LIVE→DEATH transfer is unchanged), and (b) the SAME seed + SAME lever yields a
+        // BYTE-IDENTICAL trajectory (seed-determinism, no new draw — NF-1).
+        const SEED: u64 = 0x0;
+        let damping = 0.6_f64;
+        let (traj_a, states) = run_trajectory_damped(SEED, 1, 24, damping);
+        // (a) conservation across each committed step.
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        // (b) determinism: re-run identical inputs, assert byte-identical trajectory.
+        let (traj_b, _sb) = run_trajectory_damped(SEED, 1, 24, damping);
+        assert_eq!(traj_a.len(), traj_b.len());
+        for (a, b) in traj_a.iter().zip(traj_b.iter()) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "same seed + same lever ⇒ byte-identical (no new draw)"
+            );
+        }
     }
 
     #[test]
@@ -3291,16 +3489,41 @@ mod tests {
         hazard_blunt_band: DriverBand,
         disease_reduction_band: DriverBand,
     ) -> f64 {
+        // The default-neutral persistence damping (0.0) — the existing pins use this overload.
+        expected_mortality_rate_damped(
+            ctx,
+            cell,
+            prev_pathogen,
+            hazard_blunt_band,
+            disease_reduction_band,
+            0.0,
+        )
+    }
+
+    /// M7E-PERSISTENCE (D-082): the mortality-rate mirror WITH the genesis persistence-damping factor
+    /// `(1 - persistence_damping)` multiplied into the disease term (the exact production arithmetic).
+    fn expected_mortality_rate_damped(
+        ctx: &StepCtx,
+        cell: u32,
+        prev_pathogen: f64,
+        hazard_blunt_band: DriverBand,
+        disease_reduction_band: DriverBand,
+        persistence_damping: f64,
+    ) -> f64 {
         let mortality_draw = draw_unit(LifeEngine::cell_addr(ctx, cell, LIFE_MORTALITY));
         let hazard_blunt = survival_fraction(hazard_blunt_band).clamp(0.0, 1.0);
         let senescence =
             SENESCENCE_RATE * (0.9 + 0.2 * clamp_unit(mortality_draw)) * (1.0 - hazard_blunt);
         let disease_reduction = survival_fraction(disease_reduction_band).clamp(0.0, 1.0);
-        let disease_term = DISEASE_MORTALITY_GAIN * prev_pathogen * (1.0 - disease_reduction);
+        let damping = clamp_persistence_damping(persistence_damping);
+        let disease_term =
+            DISEASE_MORTALITY_GAIN * prev_pathogen * (1.0 - disease_reduction) * (1.0 - damping);
         (senescence + disease_term).max(0.0)
     }
 
-    /// A `CohortState` with all knobs explicit (so a test can pin the binding term).
+    /// A `CohortState` with all knobs explicit (so a test can pin the binding term). The genesis
+    /// persistence-damping lever defaults to the NEUTRAL 0.0 (the `with_dims` mirror value) so the
+    /// existing mortality pins stay byte-identical; `cohort_state_damped` overrides it.
     fn cohort_state(
         standing: f64,
         reservoir: f64,
@@ -3309,6 +3532,28 @@ mod tests {
         backlog: f64,
         survival_lift: CellSurvivalLift,
     ) -> CohortState {
+        cohort_state_damped(
+            standing,
+            reservoir,
+            capacity,
+            pathogen,
+            backlog,
+            survival_lift,
+            0.0,
+        )
+    }
+
+    /// M7E-PERSISTENCE (D-082): a `CohortState` with the genesis persistence-damping lever set explicitly
+    /// (so a test can RAISE it and observe the lifted survival floor / preserved ring).
+    fn cohort_state_damped(
+        standing: f64,
+        reservoir: f64,
+        capacity: f64,
+        pathogen: f64,
+        backlog: f64,
+        survival_lift: CellSurvivalLift,
+        persistence_damping: f64,
+    ) -> CohortState {
         CohortState {
             standing,
             reservoir,
@@ -3316,6 +3561,7 @@ mod tests {
             pathogen,
             backlog,
             survival_lift,
+            persistence_damping,
         }
     }
 
@@ -3525,6 +3771,41 @@ mod tests {
         assert!(
             step.mortality_rate < no_reduction,
             "disease reduction lowers the disease term"
+        );
+
+        // M7E-PERSISTENCE (D-082): the disease term now also carries the genesis `(1 - persistence_damping)`
+        // factor. At the NEUTRAL 0.0 it is INERT — the rate is byte-identical to the un-damped expectation
+        // (OD-7). Re-run the SAME inputs with damping 0.0 explicitly to pin the factor == 1.0.
+        let s_neutral = cohort_state_damped(4.0, 0.0, 5.0, pathogen, 0.0, lift, 0.0);
+        let step_neutral = integrate_cohort(&ctx, 0, s_neutral);
+        assert_eq!(
+            step_neutral.mortality_rate.to_bits(),
+            want.to_bits(),
+            "persistence_damping == 0.0 is INERT: the disease-term factor is exactly 1.0 (OD-7 byte-identity)"
+        );
+
+        // RAISED damping (0.5) HALVES the disease amplitude ⇒ the exact rate matches the damped mirror,
+        // proving the `*(1 - persistence_damping)` factor is wired (NOT a `+` mutant) and strictly LOWERS
+        // the mortality rate (the survival-floor lift).
+        let damping = 0.5_f64;
+        let s_damped = cohort_state_damped(4.0, 0.0, 5.0, pathogen, 0.0, lift, damping);
+        let step_damped = integrate_cohort(&ctx, 0, s_damped);
+        let want_damped = expected_mortality_rate_damped(
+            &ctx,
+            0,
+            pathogen,
+            DriverBand::None,
+            DriverBand::High,
+            damping,
+        );
+        assert_eq!(
+            step_damped.mortality_rate.to_bits(),
+            want_damped.to_bits(),
+            "raised persistence_damping multiplies the disease term by (1 - damping) exactly"
+        );
+        assert!(
+            step_damped.mortality_rate < step.mortality_rate,
+            "raised persistence_damping strictly LOWERS the mortality rate (survival floor lifts)"
         );
     }
 
