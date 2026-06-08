@@ -166,6 +166,13 @@ pub enum EmergenceField {
     /// Life engine ⇒ a LIVE DoF. It is a DAMPING FRACTION, NOT a drain — a damping of 0 is the valid
     /// neutral, so it carries NO zero-drain floor (NOT in [`p1_seed_constraints`]); bounded `[0,1)`.
     PersistenceDamping,
+    /// `emergence.senescence_persistence` (M7E-SENESCENCE-LEVER, D-083 Fix A — the SECOND-mortality-term
+    /// twin of `persistence_damping`: the Life-persistence DAMPING fraction `[0,1)` the Life engine
+    /// multiplies into the integrate_cohort SENESCENCE term, closing the D-083 GAP-1 alive-window ceiling
+    /// that `persistence_damping` — damping ONLY `disease_term` — cannot reach, L106). Mirrored by
+    /// `from_header`, read by the Life engine ⇒ a LIVE DoF. A DAMPING FRACTION, NOT a drain — a damping
+    /// of 0 is the valid neutral, so NO zero-drain floor (NOT in [`p1_seed_constraints`]); bounded `[0,1)`.
+    SenescencePersistence,
 }
 
 /// The seven `ages_constants::GrowthCaps` bounded-growth ceilings, addressed for [`TableField::Cap`].
@@ -311,6 +318,7 @@ impl EmergenceField {
             EmergenceField::CivSurplusAccumulatorDrain => levers.civ_surplus_accumulator_drain,
             EmergenceField::CivDensitySecondaryThreshold => levers.civ_density_secondary_threshold,
             EmergenceField::PersistenceDamping => levers.persistence_damping,
+            EmergenceField::SenescencePersistence => levers.senescence_persistence,
         }
     }
 
@@ -342,6 +350,7 @@ impl EmergenceField {
                 levers.civ_density_secondary_threshold = value;
             }
             EmergenceField::PersistenceDamping => levers.persistence_damping = value,
+            EmergenceField::SenescencePersistence => levers.senescence_persistence = value,
         }
     }
 }
@@ -1641,13 +1650,16 @@ fn life_dofs() -> Vec<Dof> {
     ]
 }
 
-/// The number of registered M7 emergence-ladder live DoFs ([`emergence_dofs`]) — the 18
+/// The number of registered M7 emergence-ladder live DoFs ([`emergence_dofs`]) — the 19
 /// `EmergenceLevers` slots MINUS the one INERT lever (`mind_band_center`, read by no engine, D-028).
 /// Bumped 16 → 17 at M7E-PERSISTENCE (D-082): the new `persistence_damping` lever is mirrored by
 /// `from_header` and read by the Life engine ⇒ a LIVE Life-owned DoF, bounded `[0,1)` (a damping
-/// fraction, NOT a drain — NO zero-drain floor in `p1_seed_constraints`). Pinned in the per-owner
-/// DoF-count test so a future lever add/remove updates BOTH this and the test.
-const EMERGENCE_DOF_COUNT: usize = 17;
+/// fraction, NOT a drain — NO zero-drain floor in `p1_seed_constraints`). Bumped 17 → 18 at
+/// M7E-SENESCENCE-LEVER (D-083 Fix A): the new `senescence_persistence` lever (the SECOND-mortality-term
+/// twin) is ALSO mirrored by `from_header` + read by the Life engine ⇒ a LIVE Life-owned DoF, bounded
+/// `[0,1)` (a damping fraction, NOT a drain — NO zero-drain floor). Pinned in the per-owner DoF-count
+/// test so a future lever add/remove updates BOTH this and the test.
+const EMERGENCE_DOF_COUNT: usize = 18;
 
 /// A live emergence-ladder lever DoF (M7E-LEVERS): an [`Actuation::LiveTableField`] over a
 /// [`TableField::Emergence`] slot, owned by [`Owner::Life`] (the nearest real owner per the §H
@@ -1802,6 +1814,17 @@ fn emergence_dofs() -> Vec<Dof> {
             p.persistence_damping,
             E::PersistenceDamping,
             bounds_unit(p.persistence_damping),
+        ),
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): the SECOND-mortality-term twin — the Life-persistence
+        // DAMPING fraction `[0,1)` the Life engine multiplies into the integrate_cohort SENESCENCE term
+        // (closing the D-083 GAP-1 ceiling persistence_damping cannot reach, L106). A DAMPING FRACTION
+        // (NOT a drain): `bounds_unit` clamps the sweep to `[0,1]` and it carries NO zero-drain floor
+        // (damping 0 is the valid neutral — deliberately EXCLUDED from `p1_seed_constraints`).
+        live_emergence(
+            "emergence.senescence_persistence",
+            p.senescence_persistence,
+            E::SenescencePersistence,
+            bounds_unit(p.senescence_persistence),
         ),
     ];
     debug_assert_eq!(dofs.len(), EMERGENCE_DOF_COUNT);
@@ -3372,13 +3395,15 @@ mod tests {
             }),
             // M7E-PERSISTENCE (D-082): the Life-persistence damping lever.
             (E::PersistenceDamping, |l| l.persistence_damping),
+            // M7E-SENESCENCE-LEVER (D-083 Fix A): the SECOND-mortality-term twin.
+            (E::SenescencePersistence, |l| l.senescence_persistence),
         ]
     }
 
     #[test]
     fn emergence_field_read_write_roundtrips_every_slot() {
         // Each EmergenceField reads back exactly what perturbed wrote (a pure scalar setter — no
-        // rounding/clamping, unlike the integer caps). 17 distinct probe values pin per-slot identity.
+        // rounding/clamping, unlike the integer caps). 19 distinct probe values pin per-slot identity.
         let base = ConstantsTable::provisional();
         for (i, (field, _)) in all_emergence_fields().into_iter().enumerate() {
             let probe = 0.123_456 + usize_to_f64_probe(i) * 0.01;
@@ -3526,6 +3551,8 @@ mod tests {
             E::CivDensitySecondaryThreshold => world.civ_density_secondary_threshold,
             // M7E-PERSISTENCE (D-082): the Life-persistence damping committed mirror.
             E::PersistenceDamping => world.persistence_damping,
+            // M7E-SENESCENCE-LEVER (D-083 Fix A): the SECOND-mortality-term twin committed mirror.
+            E::SenescencePersistence => world.senescence_persistence,
             // MindBandCenter is NOT mirrored (the inert lever) — never reached: not a registered DoF.
             E::MindBandCenter => f64::NAN,
         }
@@ -3616,6 +3643,50 @@ mod tests {
             let c = constraints.iter().find(|c| c.id == id).unwrap();
             assert_eq!(c.band, Band::floor(DRAIN_FLOOR), "{id} floors drain > 0");
         }
+    }
+
+    #[test]
+    fn senescence_persistence_is_a_live_unit_bounded_dof_not_a_drain() {
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence-persistence lever is the 18th live emergence
+        // DoF (EMERGENCE_DOF_COUNT). (a) It is REGISTERED as a Life-owned LiveTableField over the
+        // Emergence(SenescencePersistence) slot, bounded `[0,1]`. (b) Perturbing it via TableField MOVES
+        // the committed `WorldState::senescence_persistence` mirror through `from_header` (LIVE, not a
+        // D-028 dead lever). (c) It carries NO zero-drain floor in `p1_seed_constraints` (a damping of 0
+        // is the valid neutral — it is NOT a drain).
+        let dof = p1_seed_dofs()
+            .into_iter()
+            .find(|d| d.id == "emergence.senescence_persistence")
+            .expect("senescence_persistence must be a registered DoF");
+        assert_eq!(dof.owner, Owner::Life);
+        let Actuation::LiveTableField(TableField::Emergence(EmergenceField::SenescencePersistence)) =
+            dof.actuation
+        else {
+            panic!("must be a LiveTableField(Emergence(SenescencePersistence))");
+        };
+        // (a) bounded `[0,1]` (a unit damping fraction, NOT a wide rate range).
+        assert!(dof.search_bounds.0 >= 0.0 && dof.search_bounds.1 <= 1.0);
+
+        // (b) the from_header mirror MOVES under a perturbation (non-inert, contra D-028).
+        let base = ConstantsTable::provisional();
+        let base_world = WorldState::from_header(&crate::driver::reduced_header(&base, 7));
+        let tf = TableField::Emergence(EmergenceField::SenescencePersistence);
+        // Provisional is 0.9; step to a DISTINCT in-range fraction so the mirror genuinely moves.
+        let perturbed = tf.perturbed(&base, 0.3);
+        let world = WorldState::from_header(&crate::driver::reduced_header(&perturbed, 7));
+        assert_eq!(world.senescence_persistence, 0.3);
+        assert!(
+            (world.senescence_persistence - base_world.senescence_persistence).abs() > 1.0e-9,
+            "perturbing senescence_persistence must move the committed mirror (LIVE DoF)"
+        );
+
+        // (c) NOT a drain — no `senescence*` floor constraint exists in p1_seed_constraints.
+        let has_floor = p1_seed_constraints()
+            .iter()
+            .any(|c| c.id.contains("senescence_persistence"));
+        assert!(
+            !has_floor,
+            "senescence_persistence must carry NO zero-drain floor (a damping of 0 is the valid neutral)"
+        );
     }
 
     #[test]

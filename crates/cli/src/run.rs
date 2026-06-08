@@ -76,7 +76,34 @@ pub fn header_for(seed: u64, cells: Option<u32>) -> Header {
     if let Some(n) = cells {
         constants.n_cells_default = n;
     }
-    Header::new(seed, constants, PLANET_RADIUS)
+    validated_header(seed, constants, PLANET_RADIUS)
+}
+
+/// Build a [`Header`] from a constants table, FAIL-FASTING on a malformed (zero/non-finite-drain)
+/// table before any world is built.
+///
+/// FAIL-FAST construction guard (D-077 intent / M7-CONSTANTS-FREEZE checkpoint LOW fold-in): the
+/// zero-drain [`ConstantsTable::validate`] guard (D-077/D-079 — a zero/non-finite leaky-accumulator
+/// erosion drain unbounds the rarity ceiling) was previously exposed + tested but UNCALLED on any real
+/// construction path. Wire it HERE, on the SINGLE production header-build path (NOT in the shared
+/// `WorldState::from_header`/`Header::new` constructors, which the OD-7 neutral-header test fixtures
+/// deliberately drive with ZERO drains for byte-identity — `validate()` correctly REJECTS a zero-drain
+/// table, L99, so a guard there would trip the legitimate neutral oracle). A `debug_assert!` so debug +
+/// test builds catch a malformed PRODUCTION table before a world is built, WITHOUT making the
+/// infallible API fallible (release keeps the total NF-7 signature). `persistence_damping` /
+/// `senescence_persistence` are NOT drains and are not floored by `validate()`.
+#[must_use]
+// The `ConstantsTable` is large (one full table, ~576 bytes) and is MOVED into the owning `Header`
+// (`Header::new` takes it by value), so passing by value is correct — a reference would force a clone.
+#[allow(clippy::large_types_passed_by_value)]
+fn validated_header(seed: u64, constants: ConstantsTable, planet_radius: f64) -> Header {
+    debug_assert!(
+        constants.validate().is_ok(),
+        "production ConstantsTable::validate() failed in validated_header \
+         (a zero/non-finite leaky-accumulator drain unbounds the rarity ceiling — D-077/D-079): {:?}",
+        constants.validate()
+    );
+    Header::new(seed, constants, planet_radius)
 }
 
 /// Drive a full run into `writer` (the generic-sink core — AC-P0-01).
@@ -242,6 +269,25 @@ mod tests {
         text.lines()
             .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("each line is valid JSON"))
             .collect()
+    }
+
+    #[test]
+    fn header_for_builds_a_valid_production_table() {
+        // The production header-build path passes the zero-drain validate() guard at the provisional
+        // table (positive drains). A normal `header_for` does not panic.
+        let h = header_for(7, Some(TEST_CELLS));
+        assert!(h.constants.validate().is_ok());
+    }
+
+    #[test]
+    #[should_panic(expected = "validate")]
+    fn validated_header_trips_on_a_zero_drain_table() {
+        // FAIL-FAST guard (D-077/D-079 fold-in): a malformed table with a zero leaky-accumulator drain
+        // (which unbounds the rarity ceiling) must trip the construction-time debug_assert BEFORE a
+        // world is built. (`debug_assert!` fires under `cargo test`, which is a debug build.)
+        let mut bad = ConstantsTable::provisional();
+        bad.emergence.abiogenesis_drain = 0.0;
+        let _ = validated_header(1, bad, PLANET_RADIUS);
     }
 
     #[test]
