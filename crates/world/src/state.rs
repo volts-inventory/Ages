@@ -1128,6 +1128,45 @@ pub struct WorldState {
     /// NON-conserved scalar.
     pub mind_rate_diffuse: f64,
 
+    // --- R5 (M7E-CIV-EMERGENCE): the FINAL emergence-ladder rung — civilization emergence. The
+    //     Civilizations engine carries no `&ConstantsTable` (frozen `advance` signature, §G), so the
+    //     three R5 levers are MIRRORED here and the per-cell surplus-accumulator is a committed
+    //     WorldState field (the L95 lever-mirror channel, SYMMETRIC with R1-R4). A civilization arises
+    //     from a SUSTAINED energy/biomass surplus-ABOVE-maintenance over a MIND-BEARING cohort
+    //     (REQUIREMENTS L2223-2228 — civilizations arise from PLENTY, NOT scarcity), with focal-species
+    //     DENSITY a SECONDARY NECESSARY co-factor (NOT the trigger — density-at-capacity is the
+    //     famine/COLLAPSE condition; emergence reads the OPPOSITE cell state, L2231-2234). Additive
+    //     behind the lever (D-075 OD-7): at the neutral lever (`civ_emergence_rate == 0` — every
+    //     `with_dims` test world) the source is 0 ⇒ the accumulator stays genesis-zero ⇒ no civ emerges
+    //     via the new route ⇒ byte-identical to pre-M7E-CIV-EMERGENCE. The `n_civ` growth that an
+    //     emergence triggers flows through the SOLE grower `emerge_civilization` (non-conserved, D-040/
+    //     D-044 — `conserved_arm_magnitudes()` byte-identical). ---
+    /// Per-cell **civilization-emergence soft-hazard accumulator** (Civilizations engine, M7/R5; D-044
+    /// internal non-conserved order parameter — SYMMETRIC with [`WorldState::complexity_hazard`] /
+    /// [`WorldState::mind_hazard_solitary`]). The leaky integral of the civ-emergence hazard (source
+    /// `r̄ = civ_emergence_rate · f(territory_surplus) · density_cofactor · mind_gate`, DRAIN
+    /// `λ = civ_surplus_accumulator_drain` — the R5 lever owns its OWN drain, NOT the shared
+    /// `complexity_drain`). Genesis default `0.0`; NON-conserved (NOT a `Stock`, NOT a conserved arm,
+    /// NOT fed). At the neutral lever (`civ_emergence_rate == 0`) the source is 0 ⇒ the accumulator
+    /// stays 0 ⇒ no civ emerges via the new route (D-075 OD-7).
+    pub civ_emergence_hazard: Vec<f64>,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_emergence_rate`] — the R5 civilization-
+    /// emergence soft-hazard SOURCE rate `r̄` (per unit territory-alive-time, gated on a mind-bearing
+    /// surplus cohort). `from_header`-written from the constants table; **genesis-default `0.0` in
+    /// `with_dims`** so every `with_dims` world has an INERT civ-emergence hazard (D-075 OD-7).
+    /// NON-conserved scalar.
+    pub civ_emergence_rate: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_surplus_accumulator_drain`] — the R5
+    /// surplus-accumulator DRAIN rate `λ` (the leaky erosion of the territory surplus). `from_header`-
+    /// written, genesis-default `0.0` in `with_dims` (D-075 OD-7). NON-conserved scalar.
+    pub civ_surplus_accumulator_drain: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_density_secondary_threshold`] — the R5
+    /// focal-species density SECONDARY-necessary co-factor threshold (density is a multiplicative
+    /// NECESSARY co-factor, NOT the trigger — density-at-capacity is the famine/COLLAPSE condition,
+    /// L2231-2234). `from_header`-written, genesis-default `0.0` in `with_dims` (D-075 OD-7).
+    /// NON-conserved scalar.
+    pub civ_density_secondary_threshold: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1503,6 +1542,15 @@ impl WorldState {
         world.mind_rate_solitary = emergence.mind_rate_solitary;
         world.mind_rate_hive = emergence.mind_rate_hive;
         world.mind_rate_diffuse = emergence.mind_rate_diffuse;
+        // R5 (M7E-CIV-EMERGENCE): mirror the three civilization-emergence levers from the constants
+        // table into the committed WorldState (the Civilizations engine carries no `&ConstantsTable`,
+        // §G). The per-cell `civ_emergence_hazard` accumulator stays genesis-zero (no civilizations at
+        // t=0; `n_civ == 0`); only the lever mirrors are set here. At the neutral lever
+        // (`civ_emergence_rate == 0`) a neutral `from_header` world is byte-identical to a neutral
+        // `with_dims` world (D-075 OD-7).
+        world.civ_emergence_rate = emergence.civ_emergence_rate;
+        world.civ_surplus_accumulator_drain = emergence.civ_surplus_accumulator_drain;
+        world.civ_density_secondary_threshold = emergence.civ_density_secondary_threshold;
         world
     }
 
@@ -1604,6 +1652,18 @@ impl WorldState {
             mind_rate_solitary: 0.0,
             mind_rate_hive: 0.0,
             mind_rate_diffuse: 0.0,
+            // R5 (M7E-CIV-EMERGENCE): the per-cell civ-emergence soft-hazard accumulator stays
+            // genesis-zero (no civilization at t=0) and the three rate/drain/density-threshold lever
+            // mirrors default to the NEUTRAL `0.0` — SYMMETRIC with the R2/R3 complexity + R4 mind
+            // blocks above. `from_header` overwrites the lever mirrors from the constants table for the
+            // production path; the accumulator stays genesis-zero in BOTH paths. At the neutral lever
+            // (`civ_emergence_rate == 0`) the source is 0 ⇒ the accumulator stays 0 ⇒ no civ emerges via
+            // the new route, so a `with_dims` world is byte-identical to pre-M7E-CIV-EMERGENCE (D-075
+            // OD-7) and `from_header == with_dims` at the neutral point.
+            civ_emergence_hazard: vec![0.0; n_cells],
+            civ_emergence_rate: 0.0,
+            civ_surplus_accumulator_drain: 0.0,
+            civ_density_secondary_threshold: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -1638,9 +1698,19 @@ impl WorldState {
             survival_lift: vec![SurvivalLift::EMPTY; knowledge_len],
             dogmatism_accumulator: vec![0u8; knowledge_len],
             standing_relations: vec![STANDING_RELATIONS_NEUTRAL; n_civ.saturating_mul(n_civ)],
-            // M7E-GENESIS / D-075 OD-4: the explicit per-civ home-cell array. Genesis-empty
-            // (n_civ == 0 ⇒ length 0), grown only by `emerge_civilization`. NON-conserved.
-            civ_home_cell: vec![0usize; n_civ],
+            // M7E-GENESIS / D-075 OD-4: the explicit per-civ home-cell array — the SINGLE source of
+            // truth `home_cell` (in `civilizations.rs`) reads (replacing the implicit `civ % n_cells`
+            // fold). Genesis-empty for a no-civ world (`n_civ == 0` ⇒ length 0); grown only by
+            // `emerge_civilization` (which pushes the real emerged home). M7E-CIV-EMERGENCE OD-4 SEAM
+            // TRAP: any initial civ (built via `with_dims(n_cells, n_civ>0)` in tests/fixtures) MUST be
+            // genesis-initialized to AGREE with the old `civ % n_cells` fold — a naive `0usize` would
+            // send EVERY pre-existing civ's home to cell 0 the moment `home_cell` switched to read this
+            // field (a catastrophic behavior change + byte-identity break). The `0` fallback (instead of
+            // `civ % n_cells`) is used ONLY on a degenerate `n_cells == 0` world (where `home_cell`
+            // returns `None` anyway — the value is never observed). NON-conserved.
+            civ_home_cell: (0..n_civ)
+                .map(|civ| if n_cells == 0 { 0 } else { civ % n_cells })
+                .collect(),
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -3762,6 +3832,14 @@ mod tests {
         c.emergence.mind_rate_solitary = 0.0;
         c.emergence.mind_rate_hive = 0.0;
         c.emergence.mind_rate_diffuse = 0.0;
+        // M7E-CIV-EMERGENCE (R5): the three civilization-emergence levers also default NON-zero in
+        // `provisional()` (rate 1e-6, drain 1e-2, density-threshold 0.4); zero them too so the neutral
+        // header stays the TRUE neutral operating point (every emergence lever mirror == 0 ⇒ from_header
+        // == pre-M7 with_dims, D-075 OD-7). Same L96 discipline — a missed lever here would leave a
+        // non-zero mirror and break the from_header == with_dims oracle.
+        c.emergence.civ_emergence_rate = 0.0;
+        c.emergence.civ_surplus_accumulator_drain = 0.0;
+        c.emergence.civ_density_secondary_threshold = 0.0;
         Header::new(1, c, 1.0)
     }
 
