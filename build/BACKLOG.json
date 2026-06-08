@@ -3107,7 +3107,7 @@
         "determinism NF-1 + conservation NF-2 preserved (per-cell coordinate draw; per-transition closure)"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M7E-COMPLEXITY",
