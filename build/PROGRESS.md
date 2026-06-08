@@ -363,3 +363,9 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - Learnings: L104 (census must mirror production sparse cadence + share the classification source-of-truth). Gates: full workspace 1326 passed / 0 failed; fmt/clippy clean.
 - ★ The ENTIRE M7 emergence+persistence MECHANISM is now complete (R1..R5 ladder + persistence lever + correct census classification). Remaining M7: pure P5 calibration (LEDGER-CENSUS-AXES -> CONSTANTS-FREEZE -> band/boombust -> confidence/straddle -> standing-acceptance) + milestone close.
 - NEXT: M7-LEDGER-CENSUS-AXES (census-fed feasibility constraints AC-P5-01/02/03).
+
+## 2026-06-08 #3 — M7: M7-LEDGER-CENSUS-AXES DONE + critic-clean (census-fed AC-P5-01/02/03 feasibility constraints)
+- ledger.rs (append-only): feasibility-internal CensusSummary (3 local index enums, NO dep inversion) via optional ScalarInput::census; 3 ScalarSource readers (CensusClassFraction/ExtremeFloor/PathParity) with f64::NAN ungraded sentinel; 17 PROVISIONAL constraints (4 AC-P5-01 class bands + 6 AC-P5-02 rarity floors incl Intelligence 1/512 + 7 AC-P5-03 per-path floors each own coordinate). Crude stubs retained. D-081 boundary honest (constraint defn + static-summary grading wired; solve-path feed deferred).
+- REVIEW: 2 fresh critics CLEAN. Critic A verified the NaN-sentinel (non-census solve byte-unperturbed, no spurious EmptyRegion — the design crux). Critic B verified AC-P5-01 sum-feasibility ([0.56,1.38] contains 1.0) + AC-P5-02/03 soundness. Doc-rot nits fixed inline.
+- Learnings: L105 (the NaN-ungraded-sentinel vs 0.0 for an unfed census axis). Gates: clippy clean; full workspace 1334 passed / 0 failed.
+- NEXT: M7-CONSTANTS-FREEZE (VALUE-ONLY calibration of the provisional M7 fields — emergence rates + persistence_damping + census band centers/floors — so the realized census clears AC-P5-01/02 AND ac_p1_04 boom-bust holds).
