@@ -3265,7 +3265,7 @@
         "conservation NF-2 unaffected (biomass is a classification aggregate, not a conserved reservoir; Population conservation still sums all slots elsewhere)"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     }
   ]
 }
