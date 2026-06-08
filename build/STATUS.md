@@ -1,30 +1,30 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION PAUSE (2026-06-08 #2): M7 / P5 — CHECKPOINT MERGE after M7E-COMPLEXITY (user-directed)
-**The user directed: finish M7E-COMPLEXITY, update all progress docs, PR + merge to main as a resumable checkpoint; resume in a new session.** Tree is GREEN
-(full `cargo test --workspace` **1286 passed / 0 failed**; clippy `--workspace --all-targets -D warnings` clean; `fmt --check`
-clean; cargo-deny clean). M7E-COMPLEXITY (R2 complexity + R3 focal slot-split) is DONE + critic-clean. M7 emergence ladder is now wired
-through R3 (W-E0 + W-E1 complete); W-E2 (mind) is NEXT. Resume from this state.
+## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — emergence ladder W-E2 DONE; W-E3 NEXT
+**M7E-MIND (W-E2, R4 per-type mind-emergence) is DONE + critic-clean (both fresh critics CLEAN; batched fixer applied D-078 fill-only
+precedence + NIT cleanups; re-gate GREEN).** Tree is GREEN at the changed scope (ages-engines 403 + ages-world 83 pass / 0 failed; fmt +
+clippy `-D warnings` clean). Full `cargo test --workspace` was 1295/0 at the implementer pass; the fixer re-ran workspace green. The M7
+emergence ladder is now wired through **R4 (W-E0 + W-E1 + W-E2 complete)**; R5 (civ emergence) is NEXT. Resume from this state.
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-MIND** (W-E2, R4 mind-emergence).
-Dispatch a fresh implementer (EX-COG + EX-BIO). It owns ONE file — **PIN at dispatch**: confirm whether `mind_type` is written by
-`crates/engines/src/science.rs` or `crates/engines/src/senses_minds.rs` and own that ONE (BACKLOG lists science.rs; verify against the
-actual writer before dispatch). Job: a per-type leaky-accumulator soft hazard on a COMPLEX FOCAL cohort (gate on the committed
-`complexity >= isolation_criterion` / `focal_lineage` markers M7E-COMPLEXITY just added — NOT the FOCAL_SLOT population, which is a parked
-stock) that sets committed `mind_type[cell]` None→{Solitary,Hive,Diffuse} via the per-type draws **LIFE_MIND_SOLITARY/HIVE/DIFFUSE** (tags
-must be the next free in the Life namespace AFTER 7 — confirm M7E-SCHEMA reserved them; if not, that is a draw-schema task, escalate not
-self-bump) vs the `mind_rate_{solitary,hive,diffuse}` levers (already on ConstantsTable + WorldState-mirrored). Each type its OWN draw/route
-(no type structurally easier, L1719-1721); rarity floor holds even with upstream gates at the LOOSE end (anti-tautology L1722-1726). MIRROR
-the M7E-COMPLEXITY pattern: closed-form `accumulate`, sub-step invariant (AC-MR-00), ADDITIVE behind the lever (OD-7 neutral byte-identity),
-NON-conserved (mind_type is an order parameter, no population move), per-cell coordinate draws (NF-1). Then critic loop (fresh critics).
-After W-E2: **W-E3 M7E-CIV-EMERGENCE** (owns civilizations.rs; also switch `home_cell` to the `civ_home_cell` accessor — the open OD-4 seam),
-**W-E4 M7E-LEVERS** (ledger.rs), **W-E5 M7E-INTEGRATION** (harness/census ladder test). THEN census-fix + calibration (see the task list below).
+### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-CIV-EMERGENCE** (W-E3, R5 grow n_civ).
+Dispatch a fresh implementer (EX-CIV/EX-COG). It owns **`crates/engines/src/civilizations.rs`** (serialized on state.rs as the ladder is).
+Job: a sustained territory-surplus leaky-accumulator (closed-form `accumulate`, sub-step invariant AC-MR-00) + secondary density driver,
+gated on a **MIND-BEARING cohort** (a cell whose committed `mind_type != None` — the R4 order parameter M7E-MIND just wired), behind the
+`civ_emergence_rate` lever (confirm it exists on ConstantsTable + needs a WorldState mirror, mirroring the M7E-MIND `mind_rate_*` pattern in
+state.rs: from_header set + with_dims neutral 0.0). On fire, call **`WorldState::emerge_civilization(home_cell)`** (already exists, built by
+M7E-GENESIS — the SOLE n_civ grower; moves no conserved quantity). draw **`CIV_EMERGENCE`** (Civ-engine namespace, next free). **★ ALSO close
+the OD-4 seam:** switch `civilizations.rs::home_cell` (currently `civ % n_cells`, ~line 688) to read the new `WorldState::civ_home_cell`
+accessor. ADDITIVE behind the lever (OD-7 neutral byte-identity — at rate 0 every with_dims world byte-identical); NON-conserved markers; per-cell
+coordinate draws (NF-1). If a live incumbent civ route exists, decide same-tick precedence EXPLICITLY (L97/D-078 fill-only default). Then critic loop.
+After W-E3: **W-E4 M7E-LEVERS** (owns `crates/feasibility/src/ledger.rs` — register §4 emergence rates as `Actuation::LiveTableField` DoFs;
+wire AC-P5-06 EmptyRegion; depends on ALL hazard tasks; FOLD IN the D-077 `ages-constants::validate()` zero-drain guard), **W-E5 M7E-INTEGRATION**
+(owns `harness/census/tests/ladder_integration.rs` — frozen-seed grid-64 sweep asserting Dead→Microbial→complex→mind→n_civ>0 reachable; INVERT
+the D-074 0%-Dead; ★ MEASURES OD-6 alive-window vs gate-crossing + the L97/D-078 combined-incidence rarity note). THEN census-fix + calibration.
 
-### M7 TASK STATE (22 active; 9 done, 1 in_progress-with-open-findings, 12 pending)
-- **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (the W0 carry-overs); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY** (emergence ladder W-E0 + W-E1 — R3 now wired).
+### M7 TASK STATE (22 active; 10 done, 1 in_progress-with-open-findings, 11 pending)
+- **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (the W0 carry-overs); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND** (emergence ladder W-E0 + W-E1 + W-E2 — R4 now wired).
 - **IN_PROGRESS w/ 2 OPEN MAJOR (gated on the ladder):** **M7-CENSUS-HARNESS** — built + gates green, but critic round-1 (build/REVIEW.md) found 2 MAJOR still OPEN: **MAJOR-1** census classifies the final TRANSITION (tick 191) not the last sparse KEYFRAME (production `classify_record`) — fix: mirror `keyframe_due` sampling; **MAJOR-2** Runaway/Snowball gates bound to `climate_mode` not the D-070 `surface_temp` cell-mean aggregate — fix: bind to the same aggregate (ideally a shared classifier thermal-verdict fn). Plus MINORs (every-tick vs sparse record; smoke 256->48; non-vacuity softening). Fix + a fresh RE-REVIEW round AFTER the ladder produces a real distribution.
 - **PENDING — emergence ladder (build NEXT, serialized on the named single-owner files):**
-  - **M7E-MIND** (R4 mind-emergence per-type; OD-2 says the mind engine owns it — PIN the file at dispatch: confirm whether `mind_type` is written by `crates/engines/src/science.rs` or `crates/engines/src/senses_minds.rs`, own that ONE; draws `LIFE_MIND_{SOLITARY,HIVE,DIFFUSE}`). Sets `mind_type` None->{Solitary,Hive,Diffuse} on a complex focal cohort; loose-end-of-band rarity guard (L1722-1726).
   - **M7E-CIV-EMERGENCE** (R5 grow n_civ; owns `crates/engines/src/civilizations.rs`) — sustained territory-surplus accumulator + secondary density, gated on a mind-bearing cohort; on fire calls `WorldState::emerge_civilization(home_cell)` (already exists, M7E-GENESIS). **MUST also switch `civilizations.rs::home_cell` (currently `civ % n_cells`, ~line 688) to read the new `WorldState::civ_home_cell` accessor** (the open OD-4 seam from M7E-GENESIS). draw `CIV_EMERGENCE`.
   - **M7E-LEVERS** (owns `crates/feasibility/src/ledger.rs`) — register the §4 emergence rates as `Actuation::LiveTableField` DoFs; wire the AC-P5-06 EmptyRegion arm. Depends on all hazard tasks.
   - **M7E-INTEGRATION** (owns `harness/census/tests/ladder_integration.rs`) — frozen-seed sweep at grid 64 asserting the full Dead->Microbial->complex->mind->n_civ>0 range is reachable (INVERT the D-074 0%-Dead). **★ MEASURES OD-6** (alive-window vs summed gate-crossing time); if the Intelligence floor is unreachable by emergence-rate levers, the D-071/D-029 PERSISTENCE-side lever promotion is PRE-AUTHORIZED (escalate a panel if non-obvious).
