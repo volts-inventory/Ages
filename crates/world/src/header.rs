@@ -347,12 +347,52 @@ mod tests {
     }
 
     #[test]
-    fn provisional_render_key_is_feed_v2_at_m6_p4() {
-        // NF-6 (P4-FEED-SCHEMA): the feed_schema_version is now 2 (the RenderState payload layout
-        // grew), so a header built from the provisional table render-gates on feed v2.
+    fn provisional_render_key_is_feed_v3_at_m7() {
+        // NF-6 (PLANET-CARD-SCALARS, M7): the feed_schema_version is now 3 — the RenderState
+        // planet-card payload grew (the 4 once-per-run framing scalars replaced the NOT-MODELED
+        // placeholder, D-056/D-062). A feed-LAYOUT change bumps this axis (re-render gate) ONLY; it
+        // does NOT move constants_content_fp / reproduce_key (D-054 excludes feed from canonical_bytes).
         let h = base_header();
-        assert_eq!(h.render_key(), 2);
-        assert_eq!(h.feed_schema_version, 2);
+        assert_eq!(h.render_key(), 3);
+        assert_eq!(h.feed_schema_version, 3);
+    }
+
+    #[test]
+    fn planet_card_feed_bump_is_feed_axis_only_not_reproduce_or_constants() {
+        // PLANET-CARD-SCALARS AC #3 (the split version gate, NF-6): the feed-layout change that surfaces
+        // the planet-card scalars moves the FEED axis ONLY. Proven through the REAL `Header::new`
+        // constructor on two tables differing ONLY in feed_schema_version (the v2 layout vs the v3
+        // planet-card layout): render_key DIFFERS, while reproduce_key, constants_content_fp, AND
+        // draw_schema_version are IDENTICAL (D-054 — feed is not folded into the content fingerprint).
+        let mut pre = ConstantsTable::provisional();
+        pre.feed_schema_version = 2; // the M6/P4 layout (pre-planet-card)
+        let mut post = ConstantsTable::provisional();
+        post.feed_schema_version = 3; // the M7 planet-card layout
+
+        let h_pre = Header::new(7, pre, 1.0);
+        let h_post = Header::new(7, post, 1.0);
+
+        // The FEED axis moved (render_key) ...
+        assert_ne!(
+            h_pre.render_key(),
+            h_post.render_key(),
+            "the planet-card feed-layout change MUST move render_key (feed axis)"
+        );
+        assert_eq!((h_pre.render_key(), h_post.render_key()), (2, 3));
+        // ... while the reproduce axes did NOT.
+        assert_eq!(
+            h_pre.reproduce_key(),
+            h_post.reproduce_key(),
+            "the feed bump MUST NOT move reproduce_key (NF-6)"
+        );
+        assert_eq!(
+            h_pre.constants_content_fp, h_post.constants_content_fp,
+            "the feed bump MUST NOT move constants_content_fp (D-054 / NF-6)"
+        );
+        assert_eq!(
+            h_pre.draw_schema_version, h_post.draw_schema_version,
+            "the feed bump MUST NOT move draw_schema_version (NF-6)"
+        );
     }
 
     #[test]

@@ -62,25 +62,53 @@ const GATE_STERILE: usize = 0;
 /// The activity threshold separating biospheric-quiescent from biospheric-active (gate band 1).
 const GATE_BIOSPHERIC_ACTIVE: usize = 1;
 
+/// The **instantiated living cohort** lineage slot (`LIVE_SLOT`, index `0`), the ONLY slot the
+/// classification biomass aggregate counts as living biomass.
+///
+/// # Lineage slot semantics (mirrors the private roles in `ages_engines::life`)
+///
+/// A cell's lineage arena (`ages_world::lineage_population()[cell]`) lays the Population invariant
+/// out across `K` slots with three load-bearing roles:
+/// - `LIVE_SLOT` (index `0`): the **instantiated living cohort** — the standing population that is
+///   actually alive. This is the sterile↔biospheric *classification* axis.
+/// - `SEED_SLOT` (index `1`, == `ages_world::GENESIS_PRIMORDIAL_SLOT`): the **uninstantiated**
+///   reproduction reservoir. Births DRAW from it (`SEED_SLOT → LIVE_SLOT`), but until they do it is
+///   *not yet alive*. M7E-GENESIS endows the genesis primordial charge HERE, so a genesis world with
+///   no `LIVE_SLOT` cohort holds population ONLY in this reservoir — it MUST classify sterile/Dead.
+/// - `DEATH_SLOT` (index `K-1`): the **dead** sink (deceased population) — also not living biomass.
+///
+/// Therefore the epoch *classification* biomass counts ONLY `LIVE_SLOT` and EXCLUDES `SEED_SLOT`
+/// (uninstantiated) and `DEATH_SLOT` (dead). This is purely a CLASSIFICATION concern: Population
+/// CONSERVATION accounting (which legitimately sums ALL slots) lives in `ages_world` and is untouched.
+///
+/// L94 (LEARNINGS): summing every slot here let the `SEED_SLOT` genesis charge masquerade as live
+/// biomass, falsely flipping a zero-population genesis world to biospheric once the charge is
+/// calibrated above the gate band. Counting `LIVE_SLOT` only removes that band-accident at the root.
+const LIVE_SLOT: usize = 0;
+
 /// Extract the committed decision aggregates from a committed [`WorldState`].
 ///
-/// Pure and read-only. Biomass is the sum of every live lineage slot's population over every cell,
-/// reduced with the canonical fixed-shape pairwise tree (a pure function of the element count —
-/// LEARNINGS L02) so the aggregate is partition-invariant and FP-deterministic. The civilization
-/// count is the committed `n_civ`. The activity scalar and catastrophe flag are now READ from the
-/// committed [`WorldState`]'s D-016 fields (un-stubbed — P0 hardcoded them; they are genesis-defaulted
-/// to `activity = 0.0` / `catastrophe_open = false`, so the accepted P0 classify tests stay
+/// Pure and read-only. Biomass is the sum of the **instantiated living cohort** ([`LIVE_SLOT`]) over
+/// every cell — EXCLUDING the uninstantiated `SEED_SLOT` reproduction reservoir and the `DEATH_SLOT`
+/// dead sink (see [`LIVE_SLOT`] for the full slot semantics and the L94 rationale). It is reduced
+/// with the canonical fixed-shape pairwise tree (a pure function of the element count — LEARNINGS L02)
+/// so the aggregate is partition-invariant and FP-deterministic. The civilization count is the
+/// committed `n_civ`. The activity scalar and catastrophe flag are now READ from the committed
+/// [`WorldState`]'s D-016 fields (un-stubbed — P0 hardcoded them; they are genesis-defaulted to
+/// `activity = 0.0` / `catastrophe_open = false`, so the accepted P0 classify tests stay
 /// byte-identical until an engine populates them in P1).
 #[must_use]
 pub fn committed_aggregates(prev: &WorldState) -> CommittedAggregates {
-    // Sum every live lineage slot's population across all cells via the canonical pairwise tree.
-    // Population now lives in the encapsulated `lineage_population` reservoir array (D-011), read
-    // through the read-only accessor and index-aligned with `biosphere`.
+    // Sum ONLY the instantiated living cohort (LIVE_SLOT) across all cells via the canonical pairwise
+    // tree. The uninstantiated SEED_SLOT reservoir (the M7E-GENESIS genesis primordial charge) and the
+    // DEATH_SLOT dead sink are NOT living biomass and are deliberately excluded — L94. Population
+    // lives in the encapsulated `lineage_population` reservoir array (D-011), read through the
+    // read-only accessor and index-aligned with `biosphere`. Iteration order is the deterministic
+    // cell order of the slice (NF-1), and `get(LIVE_SLOT)` is total (a too-short arena contributes 0).
     let mut populations: Vec<f64> = Vec::new();
     for cell in prev.lineage_population() {
-        for stock in cell {
-            populations.push(stock.value());
-        }
+        let live = cell.get(LIVE_SLOT).map_or(0.0, ages_world::Stock::value);
+        populations.push(live);
     }
     let biomass = ages_numerics::canonical_sum(&populations, prev.n_cells);
 
@@ -419,6 +447,106 @@ mod tests {
             out
         };
         assert_eq!(run(&trace), run(&trace));
+    }
+
+    // --- M7E-BIOMASS-GATE (W-E1): classification biomass counts INSTANTIATED life only (L94). ---
+
+    /// The lineage slots these regression tests poke, mirroring the private roles in
+    /// `ages_engines::life` and `ages_world::GENESIS_PRIMORDIAL_SLOT`.
+    const TEST_LIVE_SLOT: usize = 0;
+    const TEST_SEED_SLOT: usize = 1;
+
+    #[test]
+    fn genesis_seed_only_world_is_sterile_across_a_charge_range() {
+        // A genesis-style world holding population ONLY in the uninstantiated SEED_SLOT reservoir
+        // (no LIVE_SLOT cohort) MUST classify STERILE — across a RANGE of charge magnitudes,
+        // INCLUDING values well above the old sterile band (~0.26 with the provisional table). This
+        // removes the band-accident: once T6 raises genesis_primordial_charge, a zero-population
+        // genesis world must still read sterile because LIVE_SLOT is what counts (L94).
+        let c = consts();
+        let sterile_center = c.gate_bands[GATE_STERILE].center;
+        let sterile_w = c.hysteresis_widths[GATE_STERILE];
+        let band_top = sterile_center + sterile_w;
+
+        // Per-cell charges spanning below, at, and FAR above the upper band edge. With 8 cells the
+        // total seeded into SEED_SLOT reaches up to 8 * 1.0e6 — astronomically above the band — yet
+        // the LIVE_SLOT-only biomass stays 0.0 and the world stays sterile.
+        let charges = [0.0, 1.0e-3, band_top, band_top + 1.0, 10.0, 1.0e3, 1.0e6];
+        for &charge in &charges {
+            let mut ws = WorldState::with_dims(8, 0);
+            for cell in 0..8 {
+                assert!(ws.seed_lineage_population(cell, TEST_SEED_SLOT, charge));
+            }
+            let agg = committed_aggregates(&ws);
+            assert_eq!(
+                agg.biomass, 0.0,
+                "SEED_SLOT charge {charge} leaked into classification biomass",
+            );
+            // From sterile it stays sterile, AND it must not even promote on a fresh prior class.
+            assert_eq!(
+                classify(&ws, EpochClass::SterileQuiescent, &c),
+                EpochClass::SterileQuiescent,
+                "genesis SEED_SLOT-only world (charge {charge}) classified non-sterile",
+            );
+        }
+    }
+
+    #[test]
+    fn live_slot_cohort_classifies_biospheric_non_vacuous() {
+        // A world with a real INSTANTIATED LIVE_SLOT cohort clearly above the sterile band classifies
+        // biospheric — proving the gate is not vacuously sterile after the fix.
+        let c = consts();
+        let sterile_center = c.gate_bands[GATE_STERILE].center;
+        let sterile_w = c.hysteresis_widths[GATE_STERILE];
+
+        let mut ws = WorldState::with_dims(8, 0);
+        // One cell carrying a cohort well clear of the upper band edge.
+        let cohort = sterile_center + sterile_w + 100.0;
+        assert!(ws.seed_lineage_population(0, TEST_LIVE_SLOT, cohort));
+
+        let agg = committed_aggregates(&ws);
+        assert_eq!(
+            agg.biomass, cohort,
+            "LIVE_SLOT cohort must count as biomass"
+        );
+        assert_eq!(
+            classify(&ws, EpochClass::SterileQuiescent, &c),
+            EpochClass::BiosphericQuiescent,
+        );
+    }
+
+    #[test]
+    fn live_slot_counts_while_seed_and_death_do_not() {
+        // Mixed world: a sub-threshold LIVE_SLOT cohort plus a huge SEED_SLOT reservoir and a huge
+        // DEATH_SLOT sink. Only the LIVE_SLOT value must surface as biomass.
+        let mut ws = WorldState::with_dims(4, 0);
+        let live = 0.05;
+        ws.seed_lineage_population(0, TEST_LIVE_SLOT, live);
+        ws.seed_lineage_population(0, TEST_SEED_SLOT, 1.0e6); // reservoir, not alive
+        ws.seed_lineage_population(0, ages_world::K - 1, 1.0e6); // DEATH_SLOT, not alive
+
+        let agg = committed_aggregates(&ws);
+        assert_eq!(
+            agg.biomass, live,
+            "biomass must equal LIVE_SLOT only (SEED/DEATH excluded)",
+        );
+    }
+
+    #[test]
+    fn committed_aggregates_biomass_is_a_deterministic_pure_function() {
+        // NF-1: the biomass aggregate is a pure, deterministic, fixed-order reduction — repeated calls
+        // on the same committed world yield byte-identical results and do not mutate the world.
+        let mut ws = WorldState::with_dims(8, 0);
+        for cell in 0u32..8 {
+            let idx = cell as usize;
+            ws.seed_lineage_population(idx, TEST_LIVE_SLOT, f64::from(cell) * 0.5 + 0.1);
+            ws.seed_lineage_population(idx, TEST_SEED_SLOT, 1000.0);
+        }
+        let snapshot = ws.clone();
+        let first = committed_aggregates(&ws);
+        let second = committed_aggregates(&ws);
+        assert_eq!(first, second, "biomass aggregate is not deterministic");
+        assert_eq!(ws, snapshot, "committed_aggregates mutated the world");
     }
 
     #[test]

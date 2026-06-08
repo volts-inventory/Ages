@@ -1,0 +1,877 @@
+//! `ages-harness-census` — the standing **outcome-census engine** over the REAL gate chain
+//! (M7/P5, BACKLOG `M7-CENSUS-HARNESS`; DECISIONS D-069 / D-070 / D-071 / D-036).
+//!
+//! # What this is
+//!
+//! A pure, deterministic function from a FROZEN seed corpus to a [`Census`] artifact. For each seed
+//! it drives the SAME production chain `ages run` drives — the full twelve-engine
+//! [`ages_engines::full_p3_set`] (D-036) at the reduced **64-cell** census grid (D-069), across the
+//! production macro-tick budget [`census_constants::CENSUS_STEPS`] — projects each committed
+//! transition through the production wire [`ages_world::RenderState::from_committed`], and classifies
+//! it through the pure record reader `ages-classifier` (T1). The census then TALLIES:
+//!
+//! - **per-outcome-class counts** — Dead / Frozen / Boiled / Microbial (D-070, via
+//!   [`ages_classifier::classify_record`]);
+//! - **per-named-extreme rarity counts** — the D-070 extremes (intelligence/civilizational, runaway
+//!   / snowball climate tips, the three tectonic modes, the three mind types, the metabolic-tempo
+//!   corners, and the foundation/antichain capability coordinate);
+//! - **a per-run GATE-CROSSING LOG** — for each run, which census gates were crossed and the
+//!   `macro_tick` each was FIRST crossed at, plus the total **alive-time** (the count of macro-ticks
+//!   the world was life-bearing).
+//!
+//! This data model is what the downstream P5 tasks consume: T3 (ledger axes), T4 (the one-sided
+//! binomial confidence bounds over the deep corpus), T5 (the AC-P5-04 straddle + the two numbered
+//! checks — active OR-path count per floored gate, and expected alive-time vs the summed
+//! gate-crossing time). The model is laid out to make all of those computable from the artifact
+//! alone (see [`Census`] / [`RunCensus`] / [`CensusGate`]).
+//!
+//! # Why the census holds the committed `WorldState` directly (the parity-enum resolution)
+//!
+//! Three D-070 parity extremes — `mind_type` {Solitary,Hive,Diffuse}, `tectonic_mode`
+//! {Mobile,Stagnant,Episodic}, `metabolic_tempo` {Slow,Moderate,Fast} — are read here. `tectonic_mode`
+//! IS mirrored into the committed `RenderState` projection; `mind_type` / `metabolic_tempo` are
+//! `WorldState`-only per-cell fields the projection does NOT carry. Because the census HOLDS the
+//! committed `WorldState` for each transition (it drives the chain itself, unlike the record-only
+//! classifier), it reads those per-cell enums DIRECTLY off the committed state — no `ages-record`
+//! re-export is needed (this resolves the T1-flagged parity-enum gap). The OUTCOME-CLASS tally and
+//! the intelligence/thermal extremes still go through the production record wire + the classifier, so
+//! the census exercises the same projection a user's NDJSON record carries.
+//!
+//! # Determinism (NF-1)
+//!
+//! The whole census is a pure deterministic function of the frozen corpus: no RNG, no clock, no
+//! threads beyond the kernel's own deterministic stepping, no I/O. Re-running the corpus yields a
+//! value-identical [`Census`] (asserted in `tests/`). Every run is a pure function of its seed (the
+//! kernel's coordinate-addressed RNG is seeded from the header alone).
+//!
+//! # No `unwrap`/`expect`/`panic` in library code (NF-7)
+//!
+//! Every fallible path returns a value. A kernel `StepError` on a run does not abort the census — the
+//! run is recorded as a [`RunOutcome::Aborted`] and classified `Dead` (a non-finished run carries no
+//! committed life signal), so a single pathological seed cannot crash the standing test.
+//!
+//! # The firewall (D-010 / LEARNINGS §F)
+//!
+//! This crate does NOT enable `ages-world/testonly` — it builds genesis worlds via the PRODUCTION
+//! `WorldState::from_header` path (exactly as `ages run` does), so no test-only seeder is linked, and
+//! nothing depends on this `publish = false` crate. `cargo tree -p ages-cli -e features | grep -c
+//! testonly` stays 0.
+// Domain jargon (D-070, AC-P5-*, NF-*, macro_tick, n_civ, mind_type, tectonic_mode, OR-path, ...)
+// floods `doc_markdown` in this doc-heavy harness; a module-scoped allow is cleaner than backticking
+// every prose token (LEARNINGS §D).
+#![allow(clippy::doc_markdown)]
+#![forbid(unsafe_code)]
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
+
+use ages_classifier::classify_keyframe;
+// Re-export the outcome-class enum the census tallies so downstream tests (T3/T4/T5) read ONE path
+// (`ages_harness_census::OutcomeClass`) without also depending on `ages-classifier` directly.
+pub use ages_classifier::OutcomeClass;
+use ages_constants::ConstantsTable;
+use ages_engine::{step_with_grid, Grid, RunCtx};
+use ages_engines::full_p3_set;
+use ages_schedule::{classify, plan_step, EpochClass};
+use ages_world::{
+    CommittedEpochClass, Header, Keyframe, MetabolicTempo, MindType, RenderState, TectonicMode,
+    WorldState,
+};
+
+/// The FROZEN, versioned census corpus + grid constants (D-069).
+///
+/// # PROVISIONAL — to be promoted to `ConstantsTable` + frozen by T6 (D-069 / D-072)
+///
+/// These are declared here as plain module consts (NOT added to `ConstantsTable` now) deliberately:
+/// adding fields to `ConstantsTable` would force a `canonical_bytes` change owned by T6's single-owner
+/// edit of `constants/src/lib.rs`, which this task must NOT touch (D-072 5→6 bump). T6 promotes these
+/// into the table (`census_grid_cells`, `corpus_size_smoke`, `corpus_size_deep`, plus the seed-list
+/// enumeration policy) and FREEZES them; until then they live here so the census is reachable +
+/// testable without colliding with T6. The grid + corpus sizes are the values D-069 ratified.
+pub mod census_constants {
+    /// PROVISIONAL — T6-frozen (D-069). The reduced census grid: **64 cells** (~1.55s/run). The full
+    /// gate chain + NF-1 + the production macro-tick budget are preserved; only the cell count is
+    /// reduced (the AC-P15 reduced-grid precedent, run.rs:233-238). The non-vacuity spread is
+    /// evaluated AT this grid (D-069 judge requirement).
+    pub const CENSUS_GRID_CELLS: u32 = 64;
+
+    /// PROVISIONAL — T6-frozen (D-069). The production macro-tick budget the census drives each run
+    /// across (the same `DEFAULT_STEPS` the production `ages run` uses — args.rs:55). Mirrored as a
+    /// local const (NOT imported from `ages-cli`, which the census must not depend on) so the census
+    /// is a leaf of the production engine chain, not the CLI.
+    pub const CENSUS_STEPS: u64 = 192;
+
+    /// PROVISIONAL — T6-frozen (D-069). The **always-on** smoke corpus size for the standing
+    /// `cargo test` ([`super::run_smoke_census`]). D-069 ratified `M_smoke = 256`; the MEASURED
+    /// wall-time of 256 runs at 64 cells exceeded the ~3-4 min standing-test budget the brief sets,
+    /// so the ALWAYS-ON corpus is sized DOWN to `SMOKE_CORPUS = 48` (still exercises the full chain +
+    /// the non-vacuity spread + every accessor) and the full `M_smoke = 256` corpus is run behind the
+    /// `census-deep`-adjacent opt-in [`super::run_smoke_full_census`] (`#[ignore]` in tests). The
+    /// exact size + measured wall-time are reported to the orchestrator for reconciliation with D-069
+    /// / T6.
+    pub const SMOKE_CORPUS: u32 = 48;
+
+    /// PROVISIONAL — T6-frozen (D-069). The D-069-ratified always-on size `M_smoke = 256`. Run via the
+    /// opt-in [`super::run_smoke_full_census`] (it sizes the COMMON-class bands + non-vacuity spread,
+    /// ~7 min at 64 cells — too slow for the default standing test, so `#[ignore]`d).
+    pub const SMOKE_CORPUS_FULL: u32 = 256;
+
+    /// PROVISIONAL — T6-frozen (D-069). The opt-in DEEP corpus size `M_deep = 4096` (behind the
+    /// `census-deep` feature + `#[ignore]`, ~1.75h at 64 cells). Sizes the rarest per-extreme floors
+    /// (intelligence / diffuse mind, N up to ~512) the T4 binomial lower bound grades.
+    pub const DEEP_CORPUS: u32 = 4096;
+
+    /// PROVISIONAL — T6-frozen (D-069). The deterministic seed-enumeration base. The corpus is the
+    /// arithmetic sequence `nth_seed(0), nth_seed(1), …` — a FROZEN, deterministically-enumerated
+    /// list (NF-1): no RNG chooses seeds. An odd 64-bit stride (a large odd constant) walks the seed
+    /// space with full period and good low-bit mixing so successive seeds are decorrelated; the base
+    /// offset keeps seed 0 (the all-zero header) out of the corpus.
+    pub const SEED_BASE: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    /// PROVISIONAL — T6-frozen (D-069). The odd stride between successive corpus seeds (golden-ratio
+    /// odd multiplier — full-period over `u64`, decorrelated successive draws).
+    pub const SEED_STRIDE: u64 = 0xD1B5_4A32_D192_ED03;
+
+    /// The `n`-th frozen corpus seed (pure, total — wrapping arithmetic, no overflow panic).
+    #[must_use]
+    pub fn nth_seed(n: u32) -> u64 {
+        SEED_BASE.wrapping_add(u64::from(n).wrapping_mul(SEED_STRIDE))
+    }
+}
+
+/// A single census **gate** — a named, observable crossing the census logs the first-crossing
+/// `macro_tick` of, per run (D-070 named extremes + the life-onset gate the alive-time check needs).
+///
+/// Each gate is a monotone-once "has the world EVER reached this committed condition" signal: the
+/// census records the FIRST `macro_tick` at which the condition holds (gates do not un-cross in the
+/// log — the artifact records first-crossing, which is what T5's gate-crossing-time check consumes).
+/// The set is FROZEN here as the closed list T3/T4/T5 grade against; adding a gate is a single
+/// additive edit to this enum + [`CensusGate::ALL`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum CensusGate {
+    /// A committed LIFE signal appeared (the world became life-bearing). The alive-time check (T5)
+    /// reconciles this against the per-run alive-time count.
+    LifeOnset,
+    /// A committed INTELLIGENCE / civilizational signal appeared (D-070 item 1, floor ≥1/512).
+    Intelligence,
+    /// The committed climate mode reached RUNAWAY greenhouse (D-070 item 2, Boiled; floor ≥1/64).
+    Runaway,
+    /// The committed climate mode reached SNOWBALL (D-070 item 3, Frozen; floor ≥1/64).
+    Snowball,
+    /// The committed planetary tectonic mode reached MOBILE (D-070 item 4; floor ≥1/64).
+    TectonicMobile,
+    /// The committed planetary tectonic mode reached STAGNANT (D-070 item 5; floor ≥1/64). NOTE this
+    /// is the genesis baseline, so it is crossed at tick 0 in practice — recorded for completeness so
+    /// the three-mode parity coordinate is symmetric.
+    TectonicStagnant,
+    /// The committed planetary tectonic mode reached EPISODIC (D-070 item 6; floor ≥1/256).
+    TectonicEpisodic,
+    /// Some committed cell realized a SOLITARY mind (D-070 item 7; per-coordinate, floor ≥1/512).
+    MindSolitary,
+    /// Some committed cell realized a HIVE mind (D-070 item 8; per-coordinate, floor ≥1/512).
+    MindHive,
+    /// Some committed cell realized a DIFFUSE mind (D-070 item 9; per-coordinate, floor ≥1/512).
+    MindDiffuse,
+    /// Some committed cell realized a SLOW metabolic tempo (D-070 item 13+ chemistry proxy corner;
+    /// per-coordinate, floor ≥1/256).
+    MetabolicSlow,
+    /// Some committed cell realized a MODERATE metabolic tempo (D-070 chemistry proxy corner).
+    MetabolicModerate,
+    /// Some committed cell realized a FAST metabolic tempo (D-070 chemistry proxy corner).
+    MetabolicFast,
+    /// The foundation/antichain capability coordinate (D-070 items 10-12): some committed civ realized
+    /// at least one capability bit (a non-empty realized-capability union). The antichain GRADING is a
+    /// T3/T5 concern over the recorded per-run capability union ([`RunCensus::capability_union`]); this
+    /// gate marks the first tick any capability was realized so the OR-path count has a foundation
+    /// tooth to count.
+    FoundationCapability,
+}
+
+impl CensusGate {
+    /// The FROZEN closed list of all census gates, in canonical declaration order. The per-run
+    /// gate-crossing log is keyed by this order so T3/T4/T5 index it stably.
+    pub const ALL: [CensusGate; 14] = [
+        CensusGate::LifeOnset,
+        CensusGate::Intelligence,
+        CensusGate::Runaway,
+        CensusGate::Snowball,
+        CensusGate::TectonicMobile,
+        CensusGate::TectonicStagnant,
+        CensusGate::TectonicEpisodic,
+        CensusGate::MindSolitary,
+        CensusGate::MindHive,
+        CensusGate::MindDiffuse,
+        CensusGate::MetabolicSlow,
+        CensusGate::MetabolicModerate,
+        CensusGate::MetabolicFast,
+        CensusGate::FoundationCapability,
+    ];
+
+    /// The number of distinct census gates.
+    pub const COUNT: usize = Self::ALL.len();
+
+    /// This gate's canonical index into [`CensusGate::ALL`] (stable per build).
+    #[must_use]
+    pub fn index(self) -> usize {
+        // Linear scan over the closed 14-element list — total, no panic, no indexing-that-can-panic.
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            if Self::ALL[i] == self {
+                return i;
+            }
+            i += 1;
+        }
+        // Unreachable: `self` is always one of the listed variants. Total fallback (NF-7).
+        0
+    }
+
+    /// A short stable identifier for the gate (the gate id the dump / downstream ledger keys on).
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            CensusGate::LifeOnset => "life_onset",
+            CensusGate::Intelligence => "intelligence",
+            CensusGate::Runaway => "runaway",
+            CensusGate::Snowball => "snowball",
+            CensusGate::TectonicMobile => "tectonic_mobile",
+            CensusGate::TectonicStagnant => "tectonic_stagnant",
+            CensusGate::TectonicEpisodic => "tectonic_episodic",
+            CensusGate::MindSolitary => "mind_solitary",
+            CensusGate::MindHive => "mind_hive",
+            CensusGate::MindDiffuse => "mind_diffuse",
+            CensusGate::MetabolicSlow => "metabolic_slow",
+            CensusGate::MetabolicModerate => "metabolic_moderate",
+            CensusGate::MetabolicFast => "metabolic_fast",
+            CensusGate::FoundationCapability => "foundation_capability",
+        }
+    }
+}
+
+/// Whether a run reached a clean end or aborted on a kernel `StepError` (NF-7: an abort is a recorded
+/// value, never a panic). An aborted run is classified `Dead` (no committed life signal survives the
+/// abort) and contributes a finished-tick count up to the abort.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RunOutcome {
+    /// The run drove all [`census_constants::CENSUS_STEPS`] macro-steps to a clean end.
+    Finished,
+    /// The run aborted on a kernel `StepError` at the carried `macro_tick` (0-based). Recorded, not
+    /// panicked (NF-7).
+    Aborted {
+        /// The macro-step at which the kernel returned a `StepError`.
+        at_tick: u64,
+    },
+}
+
+/// The per-run census record — everything T3/T4/T5 need about a SINGLE driven seed (D-070 / D-069).
+///
+/// Holds the run's frozen seed, its final [`OutcomeClass`] (via the production record wire + the T1
+/// classifier), its run outcome (finished / aborted), the per-gate first-crossing `macro_tick`, the
+/// total alive-time, and the run's realized-capability UNION (the foundation/antichain coordinate the
+/// T3/T5 antichain grader reads). A pure deterministic function of the seed.
+#[derive(Clone, Debug)]
+pub struct RunCensus {
+    /// The frozen corpus seed that produced this run.
+    pub seed: u64,
+    /// The run's final committed outcome class (Dead / Frozen / Boiled / Microbial), from the LAST
+    /// committed keyframe through [`ages_classifier::classify_keyframe`] (the production record wire).
+    pub outcome: OutcomeClass,
+    /// Whether the run finished cleanly or aborted (NF-7).
+    pub run_outcome: RunOutcome,
+    /// The first-crossing `macro_tick` per census gate, indexed by [`CensusGate::index`]. `None` ⇒
+    /// the gate was never crossed in this run. Length is exactly [`CensusGate::COUNT`].
+    pub gate_first_crossed: [Option<u64>; CensusGate::COUNT],
+    /// The total **alive-time**: the number of macro-ticks (committed transitions) at which the world
+    /// carried a committed LIFE signal. T5's alive-time check reconciles this against the LifeOnset
+    /// gate-crossing tick + the run length.
+    pub alive_ticks: u64,
+    /// The number of committed transitions actually driven (== [`census_constants::CENSUS_STEPS`] for
+    /// a `Finished` run; the abort tick for an `Aborted` run). The denominator for per-run rates.
+    pub committed_ticks: u64,
+    /// The run's realized-capability UNION — the bitwise OR over every committed civ's
+    /// `CivRender.capability` across the whole trajectory (the road footprint, M5 F-M5W3 lesson: a
+    /// single-step bitset de-realizes under back-action depletion, so the UNION over the trajectory is
+    /// the road's capability set). The foundation/antichain coordinate T3/T5 grade. Fixed-width
+    /// `[u64; TECH_CAPABILITY_BASIS.div_ceil(64)]` (the versioned basis bound — currently one word).
+    pub capability_union: [u64; ages_world::TECH_CAPABILITY_BASIS.div_ceil(64)],
+}
+
+impl RunCensus {
+    /// Whether this run crossed `gate` at any point (pure accessor).
+    #[must_use]
+    pub fn crossed(&self, gate: CensusGate) -> bool {
+        self.gate_first_crossed[gate.index()].is_some()
+    }
+
+    /// The first `macro_tick` this run crossed `gate`, if ever (pure accessor).
+    #[must_use]
+    pub fn first_crossed(&self, gate: CensusGate) -> Option<u64> {
+        self.gate_first_crossed[gate.index()]
+    }
+
+    /// The popcount of the run's realized-capability union (the tool-count road footprint).
+    #[must_use]
+    pub fn capability_popcount(&self) -> u32 {
+        self.capability_union.iter().map(|w| w.count_ones()).sum()
+    }
+}
+
+/// The standing outcome-census artifact (D-069 / D-070) — the deterministic, inspectable data model
+/// T3 (ledger axes) / T4 (binomial confidence bounds) / T5 (straddle + the two numbered checks)
+/// consume.
+///
+/// Carries the FULL per-run log ([`Census::runs`]) plus the pre-aggregated counts the common-class
+/// bands + rarity floors read. Every aggregate is recomputable from [`Census::runs`] alone, so the
+/// artifact is self-describing; the pre-aggregates are conveniences (and the basis of the
+/// non-vacuity + straddle checks). A pure deterministic function of the frozen corpus.
+#[derive(Clone, Debug)]
+pub struct Census {
+    /// The census grid (cells/run) this corpus was driven at (D-069 — 64). Recorded so the artifact
+    /// is self-describing (the non-vacuity spread is judged AT this grid).
+    pub grid_cells: u32,
+    /// The macro-tick budget each run was driven across (D-069 — `CENSUS_STEPS`).
+    pub steps: u64,
+    /// The full per-run census log — one [`RunCensus`] per corpus seed, in corpus order. The ground
+    /// truth from which every aggregate is recomputable (T3/T4/T5 axis source).
+    pub runs: Vec<RunCensus>,
+    /// Per-outcome-class counts over the corpus, indexed by [`OutcomeClass`] via
+    /// [`Census::class_count`] (Dead / Frozen / Boiled / Microbial). The common-class band basis
+    /// (AC-P5-01).
+    class_counts: ClassCounts,
+    /// Per-census-gate counts: how many runs crossed each gate at least once, indexed by
+    /// [`CensusGate::index`]. The rarity-floor basis (AC-P5-02 — T4 grades the one-sided binomial
+    /// lower bound over these).
+    gate_counts: [u32; CensusGate::COUNT],
+}
+
+/// The four-class outcome tally (private — read via [`Census::class_count`]).
+#[derive(Clone, Copy, Debug, Default)]
+struct ClassCounts {
+    dead: u32,
+    frozen: u32,
+    boiled: u32,
+    microbial: u32,
+}
+
+impl Census {
+    /// The number of runs in the corpus.
+    #[must_use]
+    pub fn corpus_size(&self) -> usize {
+        self.runs.len()
+    }
+
+    /// The corpus count of runs whose final outcome class is `class` (AC-P5-01 common-class band
+    /// basis).
+    #[must_use]
+    pub fn class_count(&self, class: OutcomeClass) -> u32 {
+        match class {
+            OutcomeClass::Dead => self.class_counts.dead,
+            OutcomeClass::Frozen => self.class_counts.frozen,
+            OutcomeClass::Boiled => self.class_counts.boiled,
+            OutcomeClass::Microbial => self.class_counts.microbial,
+        }
+    }
+
+    /// The corpus fraction of runs whose final outcome class is `class` (the AC-P5-01 band axis). `0.0`
+    /// for an empty corpus (total, no divide-by-zero).
+    #[must_use]
+    pub fn class_fraction(&self, class: OutcomeClass) -> f64 {
+        let n = self.runs.len();
+        if n == 0 {
+            return 0.0;
+        }
+        // The corpus size is small (< 2^53); the cast is exact (this is a rate, not a conserved
+        // quantity).
+        #[allow(clippy::cast_precision_loss)]
+        let denom = n as f64;
+        f64::from(self.class_count(class)) / denom
+    }
+
+    /// The corpus count of runs that crossed `gate` at least once (the AC-P5-02 rarity-floor basis T4
+    /// grades).
+    #[must_use]
+    pub fn gate_count(&self, gate: CensusGate) -> u32 {
+        self.gate_counts[gate.index()]
+    }
+
+    /// The corpus fraction of runs that crossed `gate` at least once. `0.0` for an empty corpus.
+    #[must_use]
+    pub fn gate_fraction(&self, gate: CensusGate) -> f64 {
+        let n = self.runs.len();
+        if n == 0 {
+            return 0.0;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let denom = n as f64;
+        f64::from(self.gate_count(gate)) / denom
+    }
+
+    /// The number of census gates that are PARTIALLY crossed over the corpus — crossed by at least
+    /// one run but NOT by every run (`0 < count < corpus_size`). A partially-crossed gate is genuine
+    /// per-run VARIATION (some worlds reach the extreme, others don't); a collapsed grid (every run
+    /// identical) has ZERO partially-crossed gates. The non-vacuity discriminator (see
+    /// [`Census::discriminating_signal_count`]).
+    #[must_use]
+    pub fn partially_crossed_gate_count(&self) -> usize {
+        let n = u32::try_from(self.runs.len()).unwrap_or(u32::MAX);
+        CensusGate::ALL
+            .into_iter()
+            .filter(|&g| {
+                let c = self.gate_count(g);
+                c > 0 && c < n
+            })
+            .count()
+    }
+
+    /// The corpus **non-vacuity discriminator** — the count of distinct discriminating signals the
+    /// census exhibits AT the census grid: the number of distinct OUTCOME CLASSES that appear
+    /// ([`Census::distinct_class_count`]) PLUS the number of PARTIALLY-crossed gates
+    /// ([`Census::partially_crossed_gate_count`]).
+    ///
+    /// # Why this is the honest non-vacuity measure (D-069 / D-071)
+    ///
+    /// D-069 requires the non-vacuity spread be judged AT the census grid so "a grid that collapses
+    /// the distribution fails loudly". A TRULY collapsed grid produces identical runs: one outcome
+    /// class and zero partially-crossed gates ⇒ discriminator `1`. The census is non-degenerate iff
+    /// this is `>= 2`. This counts BOTH axes (final-class spread AND per-run named-extreme variation)
+    /// because at the PROVISIONAL constants the FINAL-CLASS axis alone is currently degenerate
+    /// (T2 FINDING: at 64 cells / `CENSUS_STEPS` no run becomes life-bearing and transient snowball
+    /// climate tips recover before the final keyframe, so every run's FINAL class is `Dead`), while
+    /// the per-run extreme axis is richly non-degenerate (snowball + metabolic-tempo corners are
+    /// partially crossed). The collapsed FINAL-class axis is a CALIBRATION signal for T6 (D-071: the
+    /// honest fit tunes bands+levers+symbolic-constants so worlds reach life / persistent tips), NOT
+    /// a defect the census fixes by touching engines — recorded so T6 sees it.
+    #[must_use]
+    pub fn discriminating_signal_count(&self) -> usize {
+        self.distinct_class_count() + self.partially_crossed_gate_count()
+    }
+
+    /// The number of DISTINCT outcome classes that appear at least once in the corpus (the FINAL-class
+    /// spread axis). One axis of [`Census::discriminating_signal_count`].
+    #[must_use]
+    pub fn distinct_class_count(&self) -> usize {
+        [
+            OutcomeClass::Dead,
+            OutcomeClass::Frozen,
+            OutcomeClass::Boiled,
+            OutcomeClass::Microbial,
+        ]
+        .into_iter()
+        .filter(|&c| self.class_count(c) > 0)
+        .count()
+    }
+
+    /// Render the census artifact as a deterministic, inspectable multi-line string (mirrors
+    /// `Ledger::dump`): the grid/steps header, the per-class counts+fractions, the per-gate
+    /// counts+fractions, and the corpus size. A pure function of the artifact — stable per build (NF-1).
+    #[must_use]
+    pub fn dump(&self) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        // `writeln!` into a String is infallible; `let _ =` the Result (LEARNINGS §D, no unwrap).
+        let _ = writeln!(
+            out,
+            "census: grid_cells={} steps={} corpus_size={} distinct_classes={} \
+             partial_gates={} discriminator={}",
+            self.grid_cells,
+            self.steps,
+            self.corpus_size(),
+            self.distinct_class_count(),
+            self.partially_crossed_gate_count(),
+            self.discriminating_signal_count()
+        );
+        let _ = writeln!(out, "outcome-classes:");
+        for class in [
+            OutcomeClass::Dead,
+            OutcomeClass::Frozen,
+            OutcomeClass::Boiled,
+            OutcomeClass::Microbial,
+        ] {
+            let _ = writeln!(
+                out,
+                "  {:<10} count={:>6} fraction={:.6}",
+                class_id(class),
+                self.class_count(class),
+                self.class_fraction(class)
+            );
+        }
+        let _ = writeln!(out, "gates:");
+        for gate in CensusGate::ALL {
+            let _ = writeln!(
+                out,
+                "  {:<22} count={:>6} fraction={:.6}",
+                gate.id(),
+                self.gate_count(gate),
+                self.gate_fraction(gate)
+            );
+        }
+        out
+    }
+}
+
+/// The stable identifier for an [`OutcomeClass`] (used by [`Census::dump`]).
+#[must_use]
+fn class_id(class: OutcomeClass) -> &'static str {
+    match class {
+        OutcomeClass::Dead => "Dead",
+        OutcomeClass::Frozen => "Frozen",
+        OutcomeClass::Boiled => "Boiled",
+        OutcomeClass::Microbial => "Microbial",
+    }
+}
+
+/// Run the ALWAYS-ON smoke census (size [`census_constants::SMOKE_CORPUS`]) — the standing
+/// `cargo test` corpus. A pure deterministic function (NF-1): identical [`Census`] on every call.
+#[must_use]
+pub fn run_smoke_census() -> Census {
+    run_corpus(census_constants::SMOKE_CORPUS)
+}
+
+/// Run the D-069 full smoke census (size [`census_constants::SMOKE_CORPUS_FULL`] = 256). Opt-in
+/// (`#[ignore]`d in tests) — sizes the AC-P5-01 common-class bands. Pure / deterministic.
+#[must_use]
+pub fn run_smoke_full_census() -> Census {
+    run_corpus(census_constants::SMOKE_CORPUS_FULL)
+}
+
+/// Run the opt-in DEEP census (size [`census_constants::DEEP_CORPUS`] = 4096) — the rarest-floor
+/// corpus T4 grades the one-sided binomial lower bound over. Gated behind the `census-deep` feature +
+/// `#[ignore]` in tests (~1.75h). Pure / deterministic.
+#[must_use]
+pub fn run_deep_census() -> Census {
+    run_corpus(census_constants::DEEP_CORPUS)
+}
+
+/// Drive a census over the first `corpus_size` FROZEN corpus seeds at the census grid (the core).
+///
+/// Pure deterministic function of `corpus_size`: it enumerates the frozen seed list
+/// ([`census_constants::nth_seed`]), drives each through the production chain via [`run_one`], and
+/// aggregates the per-run records into a [`Census`]. No RNG, no clock, no threads, no I/O (NF-1 / §F).
+#[must_use]
+pub fn run_corpus(corpus_size: u32) -> Census {
+    let mut runs: Vec<RunCensus> = Vec::with_capacity(corpus_size as usize);
+    let mut class_counts = ClassCounts::default();
+    let mut gate_counts = [0u32; CensusGate::COUNT];
+
+    for i in 0..corpus_size {
+        let seed = census_constants::nth_seed(i);
+        let run = run_one(seed);
+
+        match run.outcome {
+            OutcomeClass::Dead => class_counts.dead = class_counts.dead.saturating_add(1),
+            OutcomeClass::Frozen => class_counts.frozen = class_counts.frozen.saturating_add(1),
+            OutcomeClass::Boiled => class_counts.boiled = class_counts.boiled.saturating_add(1),
+            OutcomeClass::Microbial => {
+                class_counts.microbial = class_counts.microbial.saturating_add(1);
+            }
+        }
+        for gate in CensusGate::ALL {
+            if run.crossed(gate) {
+                let idx = gate.index();
+                gate_counts[idx] = gate_counts[idx].saturating_add(1);
+            }
+        }
+        runs.push(run);
+    }
+
+    Census {
+        grid_cells: census_constants::CENSUS_GRID_CELLS,
+        steps: census_constants::CENSUS_STEPS,
+        runs,
+        class_counts,
+        gate_counts,
+    }
+}
+
+/// Drive ONE seed through the REAL production chain at the census grid and build its [`RunCensus`].
+///
+/// This MIRRORS the production `ages run` step loop (cli/src/run.rs `kernel`): build the header from
+/// the seed at the census grid, the genesis `WorldState` from that header, the FULL twelve-engine set
+/// [`full_p3_set`] (D-036), and drive `CENSUS_STEPS` macro-steps under the multi-rate scheduler. For
+/// each committed transition it reads the committed `WorldState` (parity enums) + projects the
+/// production record wire `RenderState::from_committed` + classifies via the T1 classifier, updating
+/// the per-gate first-crossing log + the alive-time count. A kernel `StepError` is recorded as an
+/// `Aborted` outcome (NF-7) — never a panic.
+#[must_use]
+pub fn run_one(seed: u64) -> RunCensus {
+    let mut constants = ConstantsTable::provisional();
+    constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
+    // The production header-build path (cli/src/run.rs `header_for`): expand the seed + census grid.
+    let header = Header::new(seed, constants, PLANET_RADIUS);
+
+    // State carried across the per-run accumulation.
+    let mut gate_first_crossed: [Option<u64>; CensusGate::COUNT] = [None; CensusGate::COUNT];
+    let mut alive_ticks: u64 = 0;
+    let mut capability_union = [0u64; ages_world::TECH_CAPABILITY_BASIS.div_ceil(64)];
+    let mut last_outcome = OutcomeClass::Dead;
+    let mut run_outcome = RunOutcome::Finished;
+    let mut committed_ticks: u64 = 0;
+
+    // `full_p3_set` returns an `EngineSetError` only on a registration bug that this fixed 1..=12
+    // distinct-ID set cannot trigger; a failure is still a VALUE (NF-7) — record an empty Aborted run
+    // (no committed transition) rather than panicking.
+    let Ok(engines) = full_p3_set() else {
+        return RunCensus {
+            seed,
+            outcome: OutcomeClass::Dead,
+            run_outcome: RunOutcome::Aborted { at_tick: 0 },
+            gate_first_crossed,
+            alive_ticks: 0,
+            committed_ticks: 0,
+            capability_union,
+        };
+    };
+
+    let mut world = WorldState::from_header(&header);
+    let mut epoch = EpochClass::SterileQuiescent;
+    // Build the real equal-area grid ONCE per run from the header's grid params (cli/src/run.rs).
+    let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+
+    for macro_tick in 0..census_constants::CENSUS_STEPS {
+        let next_epoch = classify(&world, epoch, &constants);
+        let schedule = plan_step(&world, next_epoch, &constants);
+        let run = RunCtx::from_header(&header, macro_tick);
+        match step_with_grid(&world, &schedule, &engines, run, &grid) {
+            Ok((next_world, _events)) => {
+                committed_ticks = macro_tick + 1;
+                // Project the committed transition through the PRODUCTION record wire (the same
+                // projection a user's NDJSON keyframe carries) — read-only, moves no quantity (§C).
+                let render = RenderState::from_committed(&next_world);
+                // The committed epoch class the keyframe carries (cli/src/run.rs: `next_epoch.into()`).
+                let committed_epoch: CommittedEpochClass = next_epoch.into();
+                let keyframe = Keyframe {
+                    macro_tick,
+                    epoch: committed_epoch,
+                    render_state: render.clone(),
+                };
+                // Classify THIS transition via the T1 record reader (the production classifier wire).
+                last_outcome = classify_keyframe(&keyframe);
+
+                // Accumulate the run's capability UNION (the road footprint — F-M5W3).
+                union_capability(&mut capability_union, &render);
+
+                // The per-transition gate conditions, then fold first-crossings + alive-time.
+                if committed_epoch_has_life(committed_epoch) {
+                    alive_ticks += 1;
+                }
+                for (gate, condition) in gate_conditions(&next_world, &render, committed_epoch) {
+                    if condition {
+                        let idx = gate.index();
+                        if gate_first_crossed[idx].is_none() {
+                            gate_first_crossed[idx] = Some(macro_tick);
+                        }
+                    }
+                }
+
+                world = next_world;
+                epoch = next_epoch;
+            }
+            Err(_step_error) => {
+                // A kernel abort: record it as a value (NF-7). The classified outcome is the LAST
+                // committed transition's (or Dead if none committed). Stop driving this run.
+                run_outcome = RunOutcome::Aborted {
+                    at_tick: macro_tick,
+                };
+                break;
+            }
+        }
+    }
+
+    RunCensus {
+        seed,
+        outcome: last_outcome,
+        run_outcome,
+        gate_first_crossed,
+        alive_ticks,
+        committed_ticks,
+        capability_union,
+    }
+}
+
+/// The fixed planet radius the seed expands into the header — the production value (cli/src/run.rs
+/// `PLANET_RADIUS`, Earth radius in metres). Mirrored locally (NOT imported from `ages-cli`) so the
+/// census is a leaf of the engine chain, not the CLI.
+const PLANET_RADIUS: f64 = 6.371e6;
+
+/// OR the committed render's per-civ realized-capability bitsets into the run's union accumulator (the
+/// road footprint — F-M5W3: the UNION over the trajectory is the road's capability set).
+fn union_capability(
+    acc: &mut [u64; ages_world::TECH_CAPABILITY_BASIS.div_ceil(64)],
+    render: &RenderState,
+) {
+    for civ in &render.civs {
+        for (w, &word) in acc.iter_mut().zip(civ.capability.iter()) {
+            *w |= word;
+        }
+    }
+}
+
+/// The per-transition census-gate CONDITIONS — `(gate, holds)` for every gate at this committed
+/// transition. Reads the committed `WorldState` (the parity enums `mind_type` / `metabolic_tempo` /
+/// `tectonic_mode` / `climate_mode`) + the production render projection (intelligence / capability).
+/// In canonical [`CensusGate::ALL`] order; the caller folds first-crossings.
+fn gate_conditions(
+    world: &WorldState,
+    render: &RenderState,
+    committed_epoch: CommittedEpochClass,
+) -> [(CensusGate, bool); CensusGate::COUNT] {
+    [
+        (
+            CensusGate::LifeOnset,
+            committed_epoch_has_life(committed_epoch),
+        ),
+        (CensusGate::Intelligence, has_intelligence(render)),
+        (
+            CensusGate::Runaway,
+            world.climate_mode == ages_world::ClimateMode::Runaway,
+        ),
+        (
+            CensusGate::Snowball,
+            world.climate_mode == ages_world::ClimateMode::Snowball,
+        ),
+        (
+            CensusGate::TectonicMobile,
+            world.tectonic_mode == TectonicMode::Mobile,
+        ),
+        (
+            CensusGate::TectonicStagnant,
+            world.tectonic_mode == TectonicMode::Stagnant,
+        ),
+        (
+            CensusGate::TectonicEpisodic,
+            world.tectonic_mode == TectonicMode::Episodic,
+        ),
+        (
+            CensusGate::MindSolitary,
+            any_mind(world, MindType::Solitary),
+        ),
+        (CensusGate::MindHive, any_mind(world, MindType::Hive)),
+        (CensusGate::MindDiffuse, any_mind(world, MindType::Diffuse)),
+        (
+            CensusGate::MetabolicSlow,
+            any_tempo(world, MetabolicTempo::Slow),
+        ),
+        (
+            CensusGate::MetabolicModerate,
+            any_tempo(world, MetabolicTempo::Moderate),
+        ),
+        (
+            CensusGate::MetabolicFast,
+            any_tempo(world, MetabolicTempo::Fast),
+        ),
+        (
+            CensusGate::FoundationCapability,
+            render.civs.iter().any(|c| c.tool_count > 0),
+        ),
+    ]
+}
+
+/// Whether a committed epoch class carries a committed life signal (mirrors the classifier's life
+/// axis — biospheric / civilizational ⇒ life; sterile / pure-catastrophe ⇒ no committed life).
+/// Exhaustive over the five [`CommittedEpochClass`] variants (a future variant is a compile error
+/// here — no silent default).
+#[must_use]
+fn committed_epoch_has_life(epoch: CommittedEpochClass) -> bool {
+    match epoch {
+        CommittedEpochClass::BiosphericQuiescent
+        | CommittedEpochClass::BiosphericActive
+        | CommittedEpochClass::Civilizational => true,
+        CommittedEpochClass::SterileQuiescent | CommittedEpochClass::CatastropheActive => false,
+    }
+}
+
+/// Whether the committed render carries an INTELLIGENCE signal (D-070 item 1) — `n_civ > 0` AND some
+/// committed civ holds at least one realized capability (tool_count > 0) OR a confirmed-knowledge
+/// node. Mirrors the classifier's `has_intelligence_signal` over the SAME committed render values
+/// (the census reads the render directly since it holds it).
+#[must_use]
+fn has_intelligence(render: &RenderState) -> bool {
+    if render.global.n_civ == 0 {
+        return false;
+    }
+    let capable = render.civs.iter().any(|c| c.tool_count > 0);
+    let knowledge = render.knowledge.iter().any(|k| k.confirmed > 0);
+    capable || knowledge
+}
+
+/// Whether ANY committed cell realized mind type `m` (reads the `WorldState`-only per-cell `mind_type`
+/// SoA directly — the parity-enum resolution: the census holds the committed `WorldState`).
+#[must_use]
+fn any_mind(world: &WorldState, m: MindType) -> bool {
+    world.mind_type.contains(&m)
+}
+
+/// Whether ANY committed cell realized metabolic tempo `t` (reads the `WorldState`-only per-cell
+/// `metabolic_tempo` SoA directly — the D-070 chemistry-proxy corner).
+#[must_use]
+fn any_tempo(world: &WorldState, t: MetabolicTempo) -> bool {
+    world.metabolic_tempo.contains(&t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Driving the SAME seed twice yields a value-identical run (NF-1). Checks every field of the
+    /// per-run record (outcome, gates, alive-time, capability union).
+    #[test]
+    fn run_one_is_deterministic() {
+        let seed = census_constants::nth_seed(3);
+        let a = run_one(seed);
+        let b = run_one(seed);
+        assert_eq!(a.outcome, b.outcome);
+        assert_eq!(a.run_outcome, b.run_outcome);
+        assert_eq!(a.gate_first_crossed, b.gate_first_crossed);
+        assert_eq!(a.alive_ticks, b.alive_ticks);
+        assert_eq!(a.committed_ticks, b.committed_ticks);
+        assert_eq!(a.capability_union, b.capability_union);
+    }
+
+    /// A finished run committed exactly `CENSUS_STEPS` transitions; alive-time never exceeds them.
+    #[test]
+    fn finished_run_committed_full_budget() {
+        let run = run_one(census_constants::nth_seed(1));
+        if run.run_outcome == RunOutcome::Finished {
+            assert_eq!(run.committed_ticks, census_constants::CENSUS_STEPS);
+        }
+        assert!(run.alive_ticks <= run.committed_ticks);
+    }
+
+    /// The LifeOnset gate-crossing tick + alive-time are consistent: if the world was ever alive, it
+    /// has a LifeOnset crossing tick, and the alive-time is positive (the T5 reconciliation precondition).
+    #[test]
+    fn life_onset_consistent_with_alive_time() {
+        for i in 0..3u32 {
+            let run = run_one(census_constants::nth_seed(i));
+            if run.alive_ticks > 0 {
+                assert!(
+                    run.first_crossed(CensusGate::LifeOnset).is_some(),
+                    "alive ticks but no LifeOnset crossing (seed idx {i})"
+                );
+            } else {
+                assert!(
+                    run.first_crossed(CensusGate::LifeOnset).is_none(),
+                    "no alive ticks but a LifeOnset crossing (seed idx {i})"
+                );
+            }
+        }
+    }
+
+    /// Gate index/id mapping is a stable bijection over the closed list.
+    #[test]
+    fn gate_index_is_stable_bijection() {
+        for (i, gate) in CensusGate::ALL.into_iter().enumerate() {
+            assert_eq!(gate.index(), i, "gate {} index", gate.id());
+        }
+        // Ids are distinct.
+        let mut ids: Vec<&str> = CensusGate::ALL.iter().map(|g| g.id()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), CensusGate::COUNT, "gate ids are distinct");
+    }
+
+    /// The capability popcount equals the union's bit count (accessor sanity).
+    #[test]
+    fn capability_popcount_matches_union() {
+        let run = run_one(census_constants::nth_seed(5));
+        let expected: u32 = run.capability_union.iter().map(|w| w.count_ones()).sum();
+        assert_eq!(run.capability_popcount(), expected);
+    }
+}

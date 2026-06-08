@@ -1410,48 +1410,20 @@
         "AC-P5-07"
       ],
       "retries_remaining": 3,
-      "status": "deferred"
-    },
-    {
-      "id": "P5-BAND-TIGHTEN-F-M3-1",
-      "milestone": "M7",
-      "title": "P5: tighten soft real-P1 feasibility bands (audit F-M3-1)",
-      "job_to_be_done": "From the M3 audit (build/AUDIT.md F-M3-1): at P1.5 several real-P1 constraints are soft/un-failable by design (D-006 grades MEMBERSHIP not numbers): lip_catastrophe_rate band spans the indicator full range, reachability AtLeast lower-edge-0 bands, boom_bust Floor(0.0). At P5 (full outcome-census fit) tighten these to sub-unit / minimum-depth bands and feed windowed averaged rates so a degenerate always/never-fire rate or too-shallow oscillation can actually fail. Consumes the P1.5 feasibility ledger.",
-      "files_owned": [
-        "crates/feasibility/src/ledger.rs"
-      ],
-      "dependencies": [],
-      "role": "implementer",
-      "required_experts": [
-        "EX-CAL"
-      ],
-      "parallel_safe": false,
-      "acceptance_criteria": [
-        "AC-P5-01",
-        "AC-P5-04"
-      ],
-      "retries_remaining": 3,
-      "status": "deferred"
-    },
-    {
-      "id": "P5-BOOMBUST-DEPTH-F-M3-2",
-      "milestone": "M7",
-      "title": "P5: set minimum boom-bust amplitude depth (audit F-M3-2)",
-      "job_to_be_done": "From the M3 audit (build/AUDIT.md F-M3-2): the boom-bust amplitude axis is graded Floor(0.0) at P1.5 (any oscillation passes; the structural AC-P1-04 non-monotonicity is verified by P1 life harness). At P5 set a minimum amplitude depth so a too-shallow oscillation fails the census band.",
-      "files_owned": [
-        "crates/feasibility/src/ledger.rs"
-      ],
-      "dependencies": [],
-      "role": "implementer",
-      "required_experts": [
-        "EX-CAL"
-      ],
-      "parallel_safe": false,
-      "acceptance_criteria": [
-        "AC-P5-01"
-      ],
-      "retries_remaining": 3,
-      "status": "deferred"
+      "status": "superseded",
+      "superseded_by": [
+        "M7-CENSUS-HARNESS",
+        "M7-CLASSIFY-EXTREMES",
+        "M7-CONFIDENCE-FAMILYWISE",
+        "M7-CONSTANTS-FREEZE",
+        "M7-LEDGER-CENSUS-AXES",
+        "M7-STANDING-ACCEPTANCE",
+        "M7-STRADDLE-NUMBERED-CHECKS",
+        "P5-BAND-TIGHTEN-F-M3-1",
+        "P5-BOOMBUST-DEPTH-F-M3-2",
+        "PLANET-CARD-SCALARS",
+        "SCIENCE-PHASE-DISCRIMINATION"
+      ]
     },
     {
       "id": "CLI-ENGINE-SET-ADVANCE",
@@ -2643,63 +2615,6 @@
       ]
     },
     {
-      "id": "PLANET-CARD-SCALARS",
-      "milestone": "M7",
-      "title": "Commit the 4 planet-card scalars (moon count, obliquity, day-length, orbital-period)",
-      "job_to_be_done": "D-056/D-062: the 4 once-per-run planet-card framing scalars are NOT committed (a P1 Star/Interior + Header reach-back: moon-count + obliquity unmodeled; day-length/orbital-period only as arms+phase). Model them so the render feed planet-card is complete, replacing the PlanetCardPlaceholders{modeled:false} placeholder. Deferred from M6 as a disproportionate cross-phase reach-back; the milestone auditor rules timing (M7-adjacent or later).",
-      "files_owned": [
-        "crates/engines/src/star.rs",
-        "crates/engines/src/interior.rs",
-        "crates/world/src/header.rs",
-        "crates/world/src/event.rs",
-        "crates/edge/src/projection.rs"
-      ],
-      "dependencies": [
-        "P4-INTEGRATION"
-      ],
-      "role": "expert-implementer",
-      "required_experts": [
-        "EX-ASTRO",
-        "EX-GEO",
-        "EX-REC"
-      ],
-      "parallel_safe": false,
-      "acceptance_criteria": [
-        "the 4 planet-card scalars committed (Header/WorldState) from the P1 engines",
-        "RenderState planet_card carries them (placeholder replaced)",
-        "determinism + conservation preserved"
-      ],
-      "retries_remaining": 3,
-      "status": "deferred",
-      "decisions": [
-        "D-056",
-        "D-062"
-      ]
-    },
-    {
-      "id": "SCIENCE-PHASE-DISCRIMINATION",
-      "milestone": "M7",
-      "title": "Make the live co-periodic phase-lock a DISCRIMINATING phase test (not adapter-synthesized)",
-      "job_to_be_done": "P4-ENGINE7-REINJECT critic NIT: the re-injected derived channel synthesizes a full anti-diagonal whenever structuring>0, so the depth-1 co-periodic is always-confirmable given a publisher+nonzero field \u2014 a structural-capability witness, mirroring the accepted raw_channel convention, NOT a discriminating measurement of a genuine phase relationship between two distinct real fields. If P5/audit requires depth>0 to DISCRIMINATE real co-periodicity, derive the joint phase-lock from an actual cross-field phase relation. Deferred; auditor rules.",
-      "files_owned": [
-        "crates/engines/src/science.rs"
-      ],
-      "dependencies": [
-        "P4-INTEGRATION"
-      ],
-      "role": "expert-implementer",
-      "required_experts": [
-        "EX-EPI",
-        "EX-TECH"
-      ],
-      "parallel_safe": false,
-      "acceptance_criteria": [
-        "the co-periodic phase-lock reflects a genuine cross-field phase relation, not a structuring>0 synthesis"
-      ],
-      "retries_remaining": 3,
-      "status": "deferred"
-    },
-    {
       "id": "LABEL-NAMESPACE-COLLISION-FIX",
       "milestone": "M6",
       "title": "Resolve the real 0x7E00 beat-label collision (interior tectonic vs technology capability-rung)",
@@ -2753,6 +2668,601 @@
         "an edge-generated populated-civ/figure record round-trips through parse_record with correct values",
         "public parse_header rejects a non-header record discriminator",
         "doc permitted-transitives name matches the lockfile"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M7-CLASSIFY-EXTREMES",
+      "milestone": "M7",
+      "title": "Widen the committed outcome taxonomy: wire the thermal split + add the named census extremes",
+      "job_to_be_done": "G1 blocker. crates/classifier/src/lib.rs:104-108 classify_lifeless_thermal still returns OutcomeClass::Dead unconditionally ('P1-DEFERRED'), so Frozen/Boiled are never produced and Microbial conflates biospheric/civilizational/intelligence. P5's per-extreme bands+floors cannot be graded on a 2-class-in-practice classifier. (a) Read the now-committed RenderState.map.surface_temp (event.rs:196-197) in classify_lifeless_thermal and return Frozen/Boiled/Dead against versioned freezing/boiling aggregate thresholds (new ConstantsTable fields, declared to T6). (b) Extend OutcomeClass / add an orthogonal census-tier readout so the named extremes the rarity floors grade (at minimum INTELLIGENCE = a committed Civilizational life signal distinct from microbial; plus any extreme OD-2 enumerates) are each a distinct, classifier-derivable label read from committed record values ONLY (no renderer-side classifier \u2014 the classifier crate is the kernel-side reader). Pure/total/deterministic; reads committed values only.",
+      "files_owned": [
+        "crates/classifier/src/lib.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-CLIM",
+        "EX-CAL"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "classify_record produces all of Dead/Frozen/Boiled/Microbial on hand-picked records (the Frozen/Boiled branches reachable from committed surface_temp, non-vacuously tested)",
+        "a distinct INTELLIGENCE/civilizational census label is derivable from committed values and separable from microbial",
+        "classifier remains pure/total/deterministic; reads only committed record values; no panic (NF-7)",
+        "thermal thresholds + any new label constants are declared as ConstantsTable fields owned by T6 (placeholder values until T6 freezes them)"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M7-CENSUS-HARNESS",
+      "milestone": "M7",
+      "title": "Standing outcome-census harness over the REAL 12-engine chain (the P5 census engine)",
+      "job_to_be_done": "Create harness/census (a new publish=false workspace member; ages-world/testonly as a DEV-dep so it can seed a biosphere, LEARNINGS \u00a7F/L242 \u2014 keep grep -c testonly on ages-cli = 0). src/lib.rs drives the SAME full_p3_set() production chain (D-036) over a frozen seed corpus, projects each committed next_world via RenderState::from_committed (the exact production wire), classifies via ages-classifier (T1's widened taxonomy), and produces a deterministic Census artifact: per-outcome-class counts, per-extreme rarity counts, AND a per-run GATE-CROSSING LOG (which gates crossed + the macro_tick each crossed at + total alive-time) so the straddle/alive-time checks (T4/T5) are computable. Pre-declare the module/data-model so downstream test-tasks (T3/T4/T5) add only their own tests/*.rs file (no lib.rs collision, \u00a7D). The corpus seed list + size M is read from a versioned source (declared to T6). Pure, no RNG/clock/threads beyond the kernel's own; byte-identical re-run.",
+      "files_owned": [
+        "harness/census/src/lib.rs",
+        "harness/census/Cargo.toml",
+        "Cargo.toml"
+      ],
+      "dependencies": [
+        "M7-CLASSIFY-EXTREMES"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "harness/census builds as a workspace member; cargo tree -p ages-cli -e features | grep -c testonly == 0 (ages-world/testonly is a DEV-dep only)",
+        "Census artifact carries per-class counts + per-extreme rarity counts + per-run gate-crossing log (gate id, crossing macro_tick, alive-time)",
+        "the census drives full_p3_set (production chain), classifies via ages-classifier, projects via RenderState::from_committed (the production wire)",
+        "re-running the corpus is byte-identical (NF-1); the artifact is deterministic and inspectable (a dump method like Ledger::dump)",
+        "non-vacuity: the corpus yields a NON-degenerate spread of outcome classes (not all one bucket)"
+      ],
+      "retries_remaining": 3,
+      "status": "in_progress"
+    },
+    {
+      "id": "M7-LEDGER-CENSUS-AXES",
+      "milestone": "M7",
+      "title": "Extend the feasibility ledger with the REAL-census deciding scalars + bands (band+floor membership)",
+      "job_to_be_done": "Extend crates/feasibility/src/ledger.rs (append-only \u2014 the \u00a7G/\u00a7E discipline; serialized owner before T7/T8) so the census-relevant axes the P1.5 ledger deferred to P5 become real graded constraints fed by the T2 real-chain census (not the reduced-grid stubs): per-outcome-class target-band constraints (AC-P5-01), per-extreme rarity-FLOOR constraints (AC-P5-02), and per-path-parity constraints (AC-P5-03, each chemistry/mind-type/foundation on its OWN coordinate/own band lever). Add the ScalarSource variants that read the T2 Census artifact (per-class fraction, per-extreme count, per-path band/floor). Keep the Band/Floor/BandSense/Constraint vocabulary already in ledger.rs (Band::center/Band::floor lib.rs:355-365). Re-use the antichain grader (harness/oracle/src/antichain.rs) for the AC-P3-04 tooth of AC-P5-03. Numeric centers/widths/floor-N are PLACEHOLDERS pending T6 freeze; the SHAPES land here.",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [
+        "M7-CENSUS-HARNESS"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "ledger carries a target-band constraint per outcome class (AC-P5-01) fed by the T2 census fractions",
+        "ledger carries a rarity-floor constraint per named extreme (AC-P5-02) as a Band::floor / one-sided lower bound",
+        "ledger carries per-path-parity constraints (AC-P5-03): each chemistry / mind-type / foundation independently, on its own coordinate; the antichain grader is invoked for the AC-P3-04 tooth",
+        "each new ScalarSource reads the T2 Census artifact; existing P1.5 ledger tests stay green; new constraints are non-vacuous (an injected out-of-band census FAILS)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-CONFIDENCE-FAMILYWISE",
+      "milestone": "M7",
+      "title": "One-sided lower confidence bound + family-wise correction for the rarity floors",
+      "job_to_be_done": "AC-P5-02's statistical teeth. In harness/census (its own tests/ file + a pure stats helper module the harness owns, NOT ledger.rs), implement the one-sided lower confidence bound on each per-extreme rarity COUNT over the standing corpus (binomial/Poisson exact lower bound \u2014 deterministic, pinned-libm-safe, no RNG) and a FAMILY-WISE correction across the K rarity checks (e.g. Bonferroni/Sidak on \u03b1), so the ~20-30 expected-count-after-correction target (SPEC.md:221) is the per-check standard. Assert each extreme's lower confidence bound still clears its floor N under the corrected \u03b1 with M >> N. Pure, deterministic, total (NF-7).",
+      "files_owned": [
+        "harness/census/tests/ac_p5_02_rarity_floors.rs",
+        "harness/census/src/stats.rs"
+      ],
+      "dependencies": [
+        "M7-LEDGER-CENSUS-AXES",
+        "M7-CONSTANTS-FREEZE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-STAT",
+        "EX-CAL"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "a deterministic one-sided lower confidence bound is computed per extreme over the corpus (no RNG, pinned-FP-safe)",
+        "a family-wise (multiple-comparison) correction is applied across all rarity checks and is exercised by a test",
+        "each named extreme's corrected lower bound clears its floor N with M >> N and margin (AC-P5-02)",
+        "non-vacuity: a synthetic corpus with one extreme just under floor FAILS; the helper is pure/total"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-STRADDLE-NUMBERED-CHECKS",
+      "milestone": "M7",
+      "title": "Straddle (marginal + conditional + time-to-cross) and the two numbered census checks",
+      "job_to_be_done": "AC-P5-04 + AC-P5-05. In harness/census/tests, reading the T2 per-run gate-crossing log: (04) assert each gate's deciding scalar has non-trivial mass on BOTH sides incl. the un-Earth-like side (marginal straddle); among survivors past each late gate, non-trivial mass on the un-Earth-like side of upstream scalars (conditional/joint straddle); and a time-to-cross straddle (the crossing macro_tick distribution is non-degenerate). (05a) active OR-path count > 1 per floored gate; (05b) expected alive-time > summed expected gate-crossing time (with margin) on the favorable sub-ensemble. Each check pure/deterministic over the census artifact, with a non-vacuity counterexample.",
+      "files_owned": [
+        "harness/census/tests/ac_p5_04_straddle.rs",
+        "harness/census/tests/ac_p5_05_numbered.rs"
+      ],
+      "dependencies": [
+        "M7-LEDGER-CENSUS-AXES",
+        "M7-CONSTANTS-FREEZE"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "marginal straddle: each gate's deciding scalar carries non-trivial mass on both sides incl. un-Earth-like (AC-P5-04)",
+        "conditional/joint straddle among late-gate survivors + a non-degenerate time-to-cross distribution (AC-P5-04)",
+        "active OR-path count > 1 per floored gate (AC-P5-05a)",
+        "expected alive-time > summed expected gate-crossing time with margin on the favorable sub-ensemble (AC-P5-05b)",
+        "each check has a non-vacuity counterexample (a degenerate one-sided / single-path corpus fails)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-CONSTANTS-FREEZE",
+      "milestone": "M7",
+      "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
+      "job_to_be_done": "(AMENDED D-075 OD-5 -> VALUE-ONLY FREEZE) M7E-SCHEMA already did the single constants_schema_version 5->6 append of ALL M7 fields (emergence levers + census constants) at PROVISIONAL values. T6's job is now: set the CALIBRATED values (from the T2 census fit + the lever calibration so the realized census lands in the AC-P5-01 bands + AC-P5-02 floors) for every PROVISIONAL M7 field; constants_content_fp moves automatically via canonical_bytes; NO further schema bump (do NOT touch CURRENT_SCHEMA_VERSION/canonical_bytes layout \u2014 values only). Verify draw_schema_version + feed_schema_version UNCHANGED by this task. Document the freeze in DECISIONS.",
+      "files_owned": [
+        "crates/constants/src/lib.rs"
+      ],
+      "dependencies": [
+        "M7-LEDGER-CENSUS-AXES",
+        "M7E-INTEGRATION"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-REC",
+        "EX-NUM"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "every PROVISIONAL M7 ConstantsTable field (emergence levers + census constants) carries a calibrated justified value (no remaining PROVISIONAL on a census-relevant or emergence-rate field)",
+        "constants_content_fp moves (canonical_bytes value change); CURRENT_SCHEMA_VERSION + canonical_bytes LAYOUT UNCHANGED (value-only per D-075 OD-5); length-assert still passes",
+        "draw_schema_version + feed_schema_version UNCHANGED; round-trip + fingerprint tests pass; a DECISIONS entry records the freeze",
+        "the realized census lands inside the AC-P5-01 bands + AC-P5-02 floors with the frozen levers (or the EmptyRegion->promotion loop is invoked, never a band relax)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "P5-BAND-TIGHTEN-F-M3-1",
+      "milestone": "M7",
+      "title": "P5: tighten the soft real-P1 feasibility bands (audit F-M3-1)",
+      "job_to_be_done": "AUDIT F-M3-1 (lines 147-154). Tighten the soft/un-failable real-P1 constraints in crates/feasibility/src/ledger.rs now that the real-chain census exists: lip_catastrophe_rate (band [0,1] spans the indicator's full range, un-failable, ledger.rs:1210-1222) -> a sub-unit two-sided band fed a WINDOWED averaged rate from the census driver; the reachability AtLeast lower-edge-0 bands (ledger.rs:1314-1331) -> meaningful lower edges where a degenerate never-fire must fail. Append-only; serialized AFTER T3 (shares ledger.rs). Re-uses the T2 census windowed-rate feed.",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [
+        "M7-LEDGER-CENSUS-AXES"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-GEO"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "lip_catastrophe_rate is graded against a sub-unit band on a WINDOWED averaged rate so a degenerate always-/never-fire rate FAILS (non-vacuously tested)",
+        "the reachability AtLeast bands carry meaningful lower edges; a wholly-degenerate scalar fails",
+        "existing ledger tests stay green; the tightened bands are exercised by the real-chain census"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "P5-BOOMBUST-DEPTH-F-M3-2",
+      "milestone": "M7",
+      "title": "P5: set a minimum boom-bust amplitude depth (audit F-M3-2)",
+      "job_to_be_done": "AUDIT F-M3-2 (lines 155-157). The boom_bust_amplitude axis is Floor(0.0) at P1.5 (any oscillation passes, ledger.rs:1226-1230). At P5 set a minimum amplitude depth so a too-shallow oscillation FAILS the census band. Replace Band::floor(0.0) with a calibrated minimum-depth Band::floor(min>0) (the min value declared to T6 / frozen there). Append-only; serialized AFTER P5-BAND-TIGHTEN-F-M3-1 (shares ledger.rs).",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [
+        "P5-BAND-TIGHTEN-F-M3-1"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-BIO"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "boom_bust_amplitude is a Band::floor(min>0) calibrated minimum depth (value frozen by T6)",
+        "a too-shallow oscillation FAILS the band (non-vacuously tested); a genuine boom-bust passes with margin",
+        "existing ledger + life-harness boom-bust tests stay green"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "PLANET-CARD-SCALARS",
+      "milestone": "M7",
+      "title": "Commit the 4 planet-card scalars (moon count, obliquity, day-length, orbital-period)",
+      "job_to_be_done": "D-056/D-062 deferred cross-phase reach-back. Model the 4 once-per-run planet-card framing scalars currently NOT committed (moon-count + obliquity unmodeled; day-length/orbital-period only as arms+phase). Commit them from the P1 Star/Interior engines into Header/WorldState, surface them in RenderState planet_card, replacing the PlanetCardPlaceholders{modeled:false} placeholder (LEARNINGS \u00a7L D-056). COLLISION HAZARD: event.rs/projection.rs/header.rs are cross-cutting feed files \u2014 this task is their SINGLE owner for M7 (serialize against any other feed touch). A feed-layout change bumps feed_schema_version ONLY (NF-6), not the constants/draw axes. Watch the \u00a7C WorldState-encapsulation audit + the \u00a7E with_dims positional-literal break + the \u00a7L manual-Default/project_* dual-edit (E0063, --all-targets).",
+      "files_owned": [
+        "crates/engines/src/star.rs",
+        "crates/engines/src/interior.rs",
+        "crates/world/src/header.rs",
+        "crates/world/src/event.rs",
+        "crates/edge/src/projection.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-ASTRO",
+        "EX-GEO",
+        "EX-REC"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "the 4 planet-card scalars are committed (Header/WorldState) from the Star/Interior engines",
+        "RenderState planet_card carries them; the PlanetCardPlaceholders{modeled:false} placeholder is replaced",
+        "feed_schema_version bumps (feed axis only, NF-6); constants_content_fp + draw_schema_version UNCHANGED",
+        "determinism (NF-1) + conservation closure (NF-2) preserved; --all-targets + the relative goldens green"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "SCIENCE-PHASE-DISCRIMINATION",
+      "milestone": "M7",
+      "title": "Make the live co-periodic phase-lock a DISCRIMINATING phase test (not a structuring>0 synthesis)",
+      "job_to_be_done": "P4-ENGINE7-REINJECT critic NIT (deferred). crates/engines/src/science.rs re-injects a derived channel that synthesizes a full anti-diagonal whenever structuring>0 (LEARNINGS \u00a7L/L241), so the depth-1 co-periodic is always-confirmable given a publisher + nonzero field \u2014 a structural-capability witness, not a discriminating measurement of a genuine cross-field phase relationship. Derive the joint phase-lock from an ACTUAL cross-field phase relation between two distinct real committed fields, so depth>0 DISCRIMINATES real co-periodicity. Leaf engine edit; keep NF-1 byte-identity + conservation unchanged.",
+      "files_owned": [
+        "crates/engines/src/science.rs"
+      ],
+      "dependencies": [],
+      "role": "implementer",
+      "required_experts": [
+        "EX-EPI",
+        "EX-COG"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "the co-periodic phase-lock reflects a genuine cross-field phase relation between two distinct real fields (not a structuring>0 synthesis)",
+        "a world with NO real cross-field phase relation does NOT confirm the depth-1 co-periodic (discrimination, non-vacuous)",
+        "a world WITH a real phase relation still composes the depth>0 wave; NF-1 byte-identity + conservation preserved"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M7-STANDING-ACCEPTANCE",
+      "milestone": "M7",
+      "title": "The NF-8 standing acceptance test + the AC-P5-06/07 convergence-vs-empty + re-pass guard",
+      "job_to_be_done": "The terminal P5 deliverable. In harness/census/tests: (NF-8 + AC-P5-01/02/03) a single standing acceptance test that re-runs the frozen corpus and asserts the census lands inside EVERY target band + meets EVERY rarity floor with margin (delegating to the T3 ledger constraints + the T4 confidence bounds). (AC-P5-06) re-use/extend the P1.5 solver Verdict (solver.rs:131) so the harness reports 'did not converge' vs 'feasible region empty' distinctly over the real-chain census (both arms exercised with synthetic ledgers, mirroring ac_p15_02.rs). (AC-P5-07) a re-pass guard: perturb a calibration constant and assert the standing test RE-EVALUATES against the FROZEN corpus (the corpus is the fixed oracle; a constant change must re-pass). Pure/deterministic; the corpus is byte-identical on re-run (NF-1).",
+      "files_owned": [
+        "harness/census/tests/nf8_standing_acceptance.rs",
+        "harness/census/tests/ac_p5_06_07.rs"
+      ],
+      "dependencies": [
+        "M7-CONFIDENCE-FAMILYWISE",
+        "M7-STRADDLE-NUMBERED-CHECKS",
+        "P5-BOOMBUST-DEPTH-F-M3-2",
+        "PLANET-CARD-SCALARS",
+        "SCIENCE-PHASE-DISCRIMINATION"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-CAL",
+        "EX-TEST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "NF-8 standing test: census inside every target band + every rarity floor met with margin (AC-P5-01/02/03)",
+        "AC-P5-06: 'did not converge' vs 'feasible region empty' reported distinctly over the real-chain census; both arms exercised",
+        "AC-P5-07: a calibration-constant change re-evaluates against the frozen corpus (re-pass guard, non-vacuous)",
+        "the corpus re-runs byte-identically (NF-1); the whole suite is deterministic and green"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7-FEED-CONSUMERS-PLANETCARD",
+      "milestone": "M7",
+      "title": "Update feed consumers (tellings + cli) for feed_schema_version 2->3 + surface the 4 planet-card scalars",
+      "job_to_be_done": "T9 (PLANET-CARD-SCALARS) bumped feed_schema_version 2->3 (NF-6 feed axis). Downstream feed-version consumers T9 does not own now break: tellings feed_read supported version must become 3 (~10 tellings fixtures hardcode 2) and the tellings PlanetCardView + history/prose/maps must SURFACE the 4 new scalars; cli render.rs/reproduce.rs fixtures hardcode v1/v2 (feed_version_mismatch_is_feed_error_not_panic fails). Update all version literals to 3, extend PlanetCardView + the three tellings to render moon-count/obliquity/day-length/orbital-period, keep re-render byte-identity (AC-P4-01) + split-version-gate discipline (D-054) + verbatim-label invariant (N-9a).",
+      "files_owned": [
+        "crates/tellings/src/feed_read.rs",
+        "crates/tellings/src/history.rs",
+        "crates/tellings/src/prose.rs",
+        "crates/tellings/src/maps.rs",
+        "crates/tellings/src/live.rs",
+        "crates/cli/src/render.rs",
+        "crates/cli/src/reproduce.rs"
+      ],
+      "dependencies": [
+        "PLANET-CARD-SCALARS"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-REC"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "tellings supported_feed_schema_version()==3; all hardcoded feed-version fixtures updated; the version-gate refuses a true mismatch (no panic, NF-7)",
+        "PlanetCardView + history/prose/maps surface the 4 planet-card scalars (moon count, obliquity, day length, orbital period); modeled values rendered (no NOT-MODELED placeholder text)",
+        "cli render.rs/reproduce.rs fixtures updated; feed_version_mismatch_is_feed_error_not_panic passes; ages render re-renders byte-identically (AC-P4-01)",
+        "full workspace: cargo test --workspace green; clippy --workspace --all-targets -D warnings clean; the tellings firewall (no engine/edge/network) intact"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M7-TELLINGS-FMT-CONSOLIDATE",
+      "milestone": "M7",
+      "title": "Consolidate the triple fmt_f64 (history/prose/live) into one shared deterministic formatter",
+      "job_to_be_done": "W0 critic MINOR: history.rs/prose.rs/live.rs each carry a near-duplicate fmt_f64 with divergent -0.0 normalization (string-compare vs ==0.0-before-format). Never diverges for committed values today, but a latent re-render byte-identity hazard. Hoist ONE shared tellings-internal fmt_f64 (the robust string-compare -0.0 normalization) and route all three call sites through it.",
+      "files_owned": [
+        "crates/tellings/src/history.rs",
+        "crates/tellings/src/prose.rs",
+        "crates/tellings/src/live.rs"
+      ],
+      "dependencies": [
+        "M7-FEED-CONSUMERS-PLANETCARD"
+      ],
+      "role": "implementer",
+      "required_experts": [
+        "EX-NARR"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "one shared deterministic fmt_f64 used by history/prose/live (no behavioral divergence on -0.0/sub-ulp)",
+        "re-render byte-identity (AC-P4-01) preserved; tellings tests green"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-SCHEMA",
+      "milestone": "M7",
+      "title": "Draw-schema + constants-table substrate for the emergence ladder",
+      "job_to_be_done": "Bump draw_schema_version (repurpose LIFE_ABIOGENESIS + reserve the new hazard purpose_tags: LIFE_COMPLEXITY, LIFE_FOCAL, LIFE_MIND_SOLITARY/HIVE/DIFFUSE, CIV_EMERGENCE). APPEND the \u00a74 emergence-lever fields to ConstantsTable (provisional values) + bump constants_schema_version (6->7 batched after the census T6 5->6, or coordinate a single 5->7) per the D-072 mechanical checklist; pre-declare the purpose_tag consts as a frozen block. Touches constants/src/lib.rs ONLY for the table; declares the tag consts that life.rs/civilizations.rs will consume. NO hazard LOGIC here.",
+      "files_owned": [
+        "crates/constants/src/lib.rs"
+      ],
+      "dependencies": [],
+      "role": "fixer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "draw_schema_version is bumped by exactly one; the version-pin test updated; build --all-targets green",
+        "constants_schema_version bumped, canonical_bytes extended append-only, length-assert + decode_canonical mirror + history updated; the byte-length assert passes",
+        "the new emergence-lever fields exist on ConstantsTable with documented PROVISIONAL values (D-006)",
+        "feed_schema_version UNCHANGED; conserved_arm_magnitudes() unchanged (no arm added)",
+        "determinism NF-1 + conservation NF-2 preserved (no logic added \u2014 substrate only)"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M7E-GENESIS",
+      "milestone": "M7",
+      "title": "Genesis primordial SEED_SLOT charge + the n_civ-growth encapsulation method",
+      "job_to_be_done": "In crates/world/src/state.rs: (a) endow each cell's SEED_SLOT with a genesis primordial charge (Stock::genesis) read from the new lever (default provisional), as a t=0 CONSTRUCTOR (D-010) \u2014 the conserved Population genesis baseline; (b) add WorldState::emerge_civilization(home_cell)->Option<usize>: the SOLE n_civ mutator, refuses past civ_ceiling, coherently resizes ALL per-(cell,civ)/per-civ/per-pair SoA arrays preserving entries + inserting Dormant/EMPTY defaults, returns the new stable index. Update genesis tests that assert Population==0 / n_civ-grow impossibility.",
+      "files_owned": [
+        "crates/world/src/state.rs"
+      ],
+      "dependencies": [
+        "M7E-SCHEMA"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-CONS",
+        "EX-RUST",
+        "EX-POL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "genesis SEED_SLOT carries the lever-set primordial charge; conserved_arm_magnitudes() Population vector reflects it; the host per-transition closure check passes on a from_header world (NF-2)",
+        "emerge_civilization is the ONLY route that mutates n_civ; a trybuild/guard test pins no other engine-reachable n_civ write; resizing keeps every SoA array length-coherent (n_cells*n_civ / n_civ / n_civ*n_civ) with existing entries preserved",
+        "emerge_civilization past civ_ceiling returns None (NF-7); the new civ is Dormant + EMPTY + FOUNDING_TICK_UNFOUNDED",
+        "seed_lineage_population stays #[cfg(testonly)]; no testonly symbol enters production (cargo tree -p ages-cli -e features | grep testonly empty)",
+        "production ages run now genesis-endows instantiable capacity (SEED_SLOT > 0) non-vacuously; determinism NF-1 + conservation NF-2 preserved"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M7E-ABIOGENESIS",
+      "milestone": "M7",
+      "title": "R1 abiogenesis soft hazard (the primary fix) in Life",
+      "job_to_be_done": "In crates/engines/src/life.rs: add the habitability-gated, leaky-accumulator abiogenesis hazard. A committed per-cell hazard accumulator (genesis-zero, integrated by accumulate with source=abiogenesis_rate*habitability_margin, drain=abiogenesis_drain \u2014 sub-linear finite ceiling). When the accumulated hazard crosses its band vs draw_unit(LIFE_ABIOGENESIS) AND the cell is habitability-viable (temp/solvent/pressure/light/radiation_dose window, L1397-1404), MOVE a seed_amount SEED_SLOT->LIVE_SLOT (paired transfer_population) \u2014 instantiating the first cohort. Read the new levers. The existing growth/beat then takes over.",
+      "files_owned": [
+        "crates/engines/src/life.rs"
+      ],
+      "dependencies": [
+        "M7E-BIOMASS-GATE",
+        "M7E-GENESIS",
+        "M7E-SCHEMA"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-BIO",
+        "EX-CONS"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "the hazard accumulator is integrated by closed-form accumulate (NOT Euler) and is sub-step-refinement invariant to eps_tol (AC-MR-00); a habitability-marginal world lingering near the band earns sub-linear, finite cumulative probability (L1381-1385)",
+        "the abiogenesis instantiation is a paired SEED_SLOT->LIVE_SLOT transfer_population (Population closes per transition); a too-irradiated/too-hot/solvent-mismatched cell never instantiates (habitability gate)",
+        "the LIFE_ABIOGENESIS draw genuinely GATES the transition (a different seed yields a different yes/no); ensemble over seeds yields a graded life-onset fraction (not 0%, not 100%)",
+        "production ages run (no testonly) now reaches the Microbial rung non-vacuously: a real-seed sweep shows >0% and <100% life-onset (D-074 inversion of the 0% finding)",
+        "determinism NF-1 + conservation NF-2 preserved (per-cell coordinate draw; per-transition closure)"
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M7E-COMPLEXITY",
+      "milestone": "M7",
+      "title": "R2 complexity transition + R3 focal-lineage slot-split in Life",
+      "job_to_be_done": "In crates/engines/src/life.rs (serialized AFTER M7E-ABIOGENESIS): add the sustained-surplus leaky accumulator (fills on per-cell energy surplus above maintenance, drains on lapse, dents-not-erases L1661-1665), oxidant co-gate (read Redox arm READ-ONLY), and the complexity soft hazard vs draw_unit(LIFE_COMPLEXITY) setting a committed complexity order parameter; and the focal-lineage slot-split (a complex cohort branches into a daughter slot via paired transfer_population once an isolation criterion + divergence is met, vs draw_unit(LIFE_FOCAL)). OR-path topology (parallel routes, L1686-1691). Read the new levers.",
+      "files_owned": [
+        "crates/engines/src/life.rs"
+      ],
+      "dependencies": [
+        "M7E-ABIOGENESIS"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-BIO",
+        "EX-CONS"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "the sustained-surplus + hazard accumulators are accumulate-integrated + sub-step invariant (AC-MR-00); a single boom-bust dip dents but does not zero progress (L1661-1665)",
+        "complexity is co-gated on accumulated oxidant where oxidative (a pre-oxygenation world can hold high GPP without crossing \u2014 L1656); anaerobic OR-path reachable",
+        "the focal slot-split is a paired within-Population transfer (parent->daughter slot), each daughter carrying its own reservoir; Population closes per transition",
+        "production ages run reaches the complex/focal rung non-vacuously on a sub-ensemble (most worlds stay microbial \u2014 L1692); determinism NF-1 + conservation NF-2 preserved"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-MIND",
+      "milestone": "M7",
+      "title": "R4 mind-emergence soft hazard (per-type) setting mind_type",
+      "job_to_be_done": "Add the mind-emergence soft hazard: on a complex focal cohort, integrate a per-type leaky-accumulator hazard and, vs the per-type draws (LIFE_MIND_SOLITARY/HIVE/DIFFUSE), set committed mind_type[cell] from None to {Solitary,Hive,Diffuse}. Type selected by group-level drivers (resource patchiness, communication bandwidth bounded by the realized sense set, density \u2014 L1783-1804); the diffuse condition is a parallel OR (L1795-1799). Owner = the Science/mind engine module (id 7/8) OR Life \u2014 resolve per OD-2; this task owns whichever single file. Read the mind_rate_* levers.",
+      "files_owned": [
+        "crates/engines/src/science.rs"
+      ],
+      "dependencies": [
+        "M7E-COMPLEXITY"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-COG",
+        "EX-BIO"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "mind_type transitions None->{Solitary,Hive,Diffuse} only on a complex focal cohort, each type via its OWN draw + own emergence route (no type structurally easier \u2014 L1719-1721)",
+        "the three types are each reachable (AC-P5-03 per-path parity); a touch/thermo-only lineage biases solitary, chemoreception alone can carry hive/diffuse (not starved by a dead dynamo \u2014 L1792-1794)",
+        "mind emergence is a soft hazard integrated over alive-time + sub-step invariant; the rarity floor holds even with upstream gates at the LOOSE end of their bands (L1722-1726 anti-tautology)",
+        "production ages run reaches a mind on only a thin fraction of worlds (intelligence is the exception \u2014 L1713); determinism NF-1 + conservation NF-2 preserved (mind_type is non-conserved; no population move)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-CIV-EMERGENCE",
+      "milestone": "M7",
+      "title": "R5 civilization emergence \u2014 grow n_civ for a mind-bearing surplus cohort",
+      "job_to_be_done": "In crates/engines/src/civilizations.rs: add the civ-emergence trigger \u2014 a sustained per-cell energy/biomass surplus-above-maintenance accumulator over the (proto-)influence territory (L2223-2228), with focal-species density as a SECONDARY necessary condition (NOT the trigger \u2014 L2231-2234), gated on a mind-bearing cohort (mind_type != None at the home cell). When it fires vs draw_unit(CIV_EMERGENCE) and n_civ < civ_ceiling, call WorldState::emerge_civilization(home_cell) to allocate a Dormant slot; the existing Dormant->Rising activation machine (civilizations.rs:960) rises it next step. Read the civ_emergence_* levers. NO population move (n_civ growth is non-conserved).",
+      "files_owned": [
+        "crates/engines/src/civilizations.rs"
+      ],
+      "dependencies": [
+        "M7E-MIND",
+        "M7E-GENESIS"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-POL",
+        "EX-CONS"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "the surplus accumulator is accumulate-integrated + sub-step invariant; emergence reads surplus (plenty), collapse reads density-at-capacity (famine) \u2014 opposite cell states, no rise-and-immediate-fall funnel (L2231-2234)",
+        "civ-emergence fires ONLY on a mind-bearing surplus cohort and calls emerge_civilization (the sole n_civ grower); the new Dormant civ then activates via the EXISTING machine with no new activation code",
+        "conserved_arm_magnitudes() stays byte-identical (n_civ growth + SoA resize are non-conserved \u2014 D-040/D-044); no new arm",
+        "production ages run reaches n_civ>0 (and thence the P3 capability/knowledge loop) on a thin fraction of worlds \u2014 the Intelligence floor (D-070 item 1) becomes meaningful; determinism NF-1 + conservation NF-2 preserved"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-LEVERS",
+      "milestone": "M7",
+      "title": "Promote the emergence rates to LiveTableField levers in the ledger",
+      "job_to_be_done": "In crates/feasibility/src/ledger.rs: register the \u00a74 emergence levers as Actuation::LiveTableField(field) DoFs (the D-028 mechanism) so the P5 solver can sweep them, and wire the AC-P5-06 EmptyRegion arm (D-071) over the real census chain so an unreachable Microbial/Intelligence band triggers the lever-promotion loop, NOT a band relax. Confirm each engine actually READS the lever from ConstantsTable (the D-028 table-into-engine wiring is done in the hazard tasks; this task asserts the DoF<->field<->engine-read chain is live).",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [
+        "M7E-ABIOGENESIS",
+        "M7E-COMPLEXITY",
+        "M7E-MIND",
+        "M7E-CIV-EMERGENCE"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "each emergence rate is a LiveTableField DoF the solver can perturb; perturbing it genuinely moves the realized census trajectory (non-inert \u2014 contra the D-028 7-inert-lever finding)",
+        "the AC-P5-06 EmptyRegion arm is wired over the real chain; an unreachable band yields EmptyRegion (a design fault to fix by the next promotion), never an auto-widen",
+        "determinism NF-1 + conservation NF-2 preserved (levers tune rates, not conservation)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-INTEGRATION",
+      "milestone": "M7",
+      "title": "End-to-end ladder integration smoke + census re-run (non-vacuous distribution)",
+      "job_to_be_done": "A no-testonly integration harness that runs production ages run / the census chain over a frozen seed sweep at grid 64 and asserts the FULL outcome range is now reachable: a graded Dead/Microbial split, complex/focal on a sub-ensemble, mind on a thin fraction, n_civ>0 + capability on a thinner fraction. Confirm 100%-Dead (D-074) is INVERTED. Report the realized fractions to the orchestrator so the W2 ledger/constants calibration (T6) can tune the levers into the AC-P5 bands. NO band freeze here.",
+      "files_owned": [
+        "harness/census/tests/ladder_integration.rs"
+      ],
+      "dependencies": [
+        "M7E-LEVERS"
+      ],
+      "role": "verifier",
+      "required_experts": [
+        "EX-REC",
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "a frozen-seed sweep at grid 64 shows life-onset >0% and <100% (D-074 0%-Dead finding inverted) and at least one seed each reaching complex, mind, and n_civ>0",
+        "the run is byte-reproducible across re-runs (NF-1); the census is a pure function of the corpus",
+        "no testonly symbol in the production chain (cargo tree -p ages-cli -e features | grep testonly empty); conserved_arm_magnitudes() unchanged",
+        "realized fractions reported for T6 lever calibration; determinism NF-1 + conservation NF-2 preserved"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-BIOMASS-GATE",
+      "milestone": "M7",
+      "title": "Biomass/epoch classification counts INSTANTIATED (LIVE) population only, not the uninstantiated SEED reservoir",
+      "job_to_be_done": "M7E-GENESIS confirmed (L94) that ages_schedule::classify::committed_aggregates (classify.rs ~:80-85) sums EVERY lineage slot incl. the uninstantiated SEED_SLOT (the genesis primordial reservoir) into biomass, so once T6 raises genesis_primordial_charge above the sterile band (0.26) genesis worlds FALSELY classify biospheric with zero instantiated life. Fix: biomass / the sterile->biospheric epoch gate must count ONLY instantiated living population (LIVE_SLOT=0), excluding the uninstantiated SEED reservoir and the DEATH slot. Update any testonly-seeded tests that relied on the old all-slot sum; add a regression test (genesis-with-primordial-charge classifies STERILE at any charge level; a LIVE cohort classifies biospheric).",
+      "files_owned": [
+        "crates/schedule/src/classify.rs"
+      ],
+      "dependencies": [
+        "M7E-GENESIS"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-SCHED",
+        "EX-BIO"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "biomass / the epoch gate counts only instantiated LIVE_SLOT population (uninstantiated SEED + DEATH excluded); documented",
+        "a genesis world holding only the primordial SEED charge classifies STERILE at ANY charge level (regression test across charge magnitudes, removing the 0.26-band accident)",
+        "a world with a real LIVE cohort still classifies biospheric (non-vacuous); existing classify tests updated for the LIVE-only semantics; determinism NF-1 preserved",
+        "conservation NF-2 unaffected (biomass is a classification aggregate, not a conserved reservoir; Population conservation still sums all slots elsewhere)"
       ],
       "retries_remaining": 3,
       "status": "done"
