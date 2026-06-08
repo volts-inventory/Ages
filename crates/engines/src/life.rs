@@ -4200,6 +4200,15 @@ mod tests {
         c.emergence.abiogenesis_drain = drain;
         c.emergence.abiogenesis_band_center = center;
         c.emergence.abiogenesis_band_halfwidth = halfwidth;
+        // ISOLATE the R1 abiogenesis hazard (the test's stated intent): zero the DOWNSTREAM emergence
+        // levers so the calibrated provisional() values (complexity_rate/focal_split_rate now 1e-3,
+        // persistence_damping 0.9 — M7-CONSTANTS-FREEZE) do NOT also fire the R2/R3 complexity+focal
+        // split or reshape mortality here. Those would add an extra paired within-Population transfer
+        // (still conserved) whose femto-scale floating-point residual nudges the closure drift past the
+        // very tight ε_tol on this 2-cell fixture. Zeroing them keeps this test exercising ONLY R1.
+        c.emergence.complexity_rate = 0.0;
+        c.emergence.focal_split_rate = 0.0;
+        c.emergence.persistence_damping = 0.0;
         let header = ages_world::Header::new(1, c, 1.0);
         let mut ws = WorldState::from_header(&header);
         // Favorable, habitability-viable climate (warm, low-radiation) so the GPP/habitability margin is

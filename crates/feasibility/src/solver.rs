@@ -1160,9 +1160,26 @@ mod tests {
             conservation_residual: &outcome.conservation_residual,
             census: None,
         });
-        assert!(d > 0.0, "need a positive straddle difference (d={d})");
-        let hi_floor = 1.5 * d;
-        let lo_ceil = 0.5 * d;
+        // The straddle scalar is `k·d` for the swept lever k ∈ (0, 8). We need a SIGN-ROBUST conflict:
+        // the calibrated provisional() (M7-CONSTANTS-FREEZE) nucleates a biosphere at the reduced grid,
+        // so `d = (activity − biosphere)` is now NEGATIVE (was positive pre-freeze) — the old `d > 0`
+        // assumption no longer holds. Build the two conflicting bands at `1.5·d` and `0.5·d` (both
+        // strictly inside the attainable interval between 0 and 8·d, for EITHER sign), and pick the
+        // inequality senses from the sign so the pair stays jointly-impossible-but-individually-
+        // attainable. With d>0: scalar ≥ 1.5·d AND ≤ 0.5·d. With d<0: scalar ≤ 1.5·d (more negative)
+        // AND ≥ 0.5·d (less negative). Both are individually reachable over k ∈ (0, 8); neither pair
+        // has a common point ⇒ DidNotConverge, NOT EmptyRegion. (Magnitude must be non-degenerate.)
+        assert!(
+            d.abs() > 1.0e-9,
+            "need a non-degenerate straddle difference (d={d})"
+        );
+        let far = 1.5 * d; // farther from 0 (needs |k| ≥ 1.5)
+        let near = 0.5 * d; // nearer to 0 (needs |k| ≤ 0.5)
+        let (far_sense, near_sense) = if d > 0.0 {
+            (BandSense::AtLeast, BandSense::AtMost)
+        } else {
+            (BandSense::AtMost, BandSense::AtLeast)
+        };
         Ledger {
             dofs: vec![stub_dofs()[StubParam::Straddle.index()]],
             constraints: vec![
@@ -1170,18 +1187,18 @@ mod tests {
                     id: "SYNTH:straddle_high",
                     deciding_scalar: ScalarSource::PerPathParityStraddle,
                     band: Band::Center {
-                        center: hi_floor,
+                        center: far,
                         half_width: 0.0,
-                        sense: BandSense::AtLeast,
+                        sense: far_sense,
                     },
                 },
                 Constraint {
                     id: "SYNTH:straddle_low",
                     deciding_scalar: ScalarSource::PerPathParityStraddle,
                     band: Band::Center {
-                        center: lo_ceil,
+                        center: near,
                         half_width: 0.0,
-                        sense: BandSense::AtMost,
+                        sense: near_sense,
                     },
                 },
             ],

@@ -101,6 +101,26 @@ fn elevated() -> ConstantsTable {
     t
 }
 
+/// A STERILE reference table — the pre-M7-CONSTANTS-FREEZE provisional emergence values (tiny rates +
+/// a tiny genesis charge) that produce a DEGENERATE / sterile census (LifeOnset 0, MindDiffuse 0) at
+/// the 64-cell grid (L95/D-074). The shipped `provisional()` is now CALIBRATED (M7-CONSTANTS-FREEZE):
+/// it nucleates the reachable rungs (LifeOnset/MindDiffuse fire), so it is NO LONGER a sterile baseline
+/// — the inversion proof contrasts `elevated()` against THIS explicit sterile reference instead.
+fn sterile_reference() -> ConstantsTable {
+    let mut t = ConstantsTable::provisional();
+    let e = &mut t.emergence;
+    e.genesis_primordial_charge = 1.0e-3;
+    e.abiogenesis_rate = 1.0e-4;
+    e.complexity_rate = 1.0e-5;
+    e.focal_split_rate = 1.0e-5;
+    e.mind_rate_solitary = 1.0e-6;
+    e.mind_rate_hive = 1.0e-6;
+    e.mind_rate_diffuse = 1.0e-6;
+    e.civ_emergence_rate = 1.0e-6;
+    e.persistence_damping = 0.05;
+    t
+}
+
 /// The maximum single-run alive-window (committed macro-ticks of life) over a census (the OD-6
 /// persistence measurement).
 fn max_alive_ticks(c: &Census) -> u64 {
@@ -122,7 +142,10 @@ fn max_alive_ticks(c: &Census) -> u64 {
 /// unreachable top; it does not falsely claim the full Dead -> Intelligence range is lever-reachable.
 #[test]
 fn elevated_rates_invert_the_sterile_census_reachability() {
-    let prov = run_corpus_with_constants(STANDING_CORPUS, &ConstantsTable::provisional());
+    // Compare ELEVATED against an explicit STERILE reference (the pre-freeze low-rate values). The
+    // shipped provisional() is now CALIBRATED (M7-CONSTANTS-FREEZE) and NUCLEATES the reachable rungs,
+    // so it is no longer a sterile baseline — the inversion is proven against `sterile_reference()`.
+    let prov = run_corpus_with_constants(STANDING_CORPUS, &sterile_reference());
     let elev = run_corpus_with_constants(STANDING_CORPUS, &elevated());
 
     let prov_life = prov.gate_count(CensusGate::LifeOnset);
@@ -131,16 +154,16 @@ fn elevated_rates_invert_the_sterile_census_reachability() {
     let elev_diffuse = elev.gate_count(CensusGate::MindDiffuse);
     let n = STANDING_CORPUS;
 
-    // PROVISIONAL is degenerate on the emergence-driven signals (the sterile floor, L95/D-074).
+    // The STERILE REFERENCE is degenerate on the emergence-driven signals (the sterile floor, L95/D-074).
     assert_eq!(
         prov_life,
         0,
-        "PROVISIONAL census expected sterile on LifeOnset (L95/D-074), got {prov_life}/{n}\n{}",
+        "STERILE-REFERENCE census expected sterile on LifeOnset (L95/D-074), got {prov_life}/{n}\n{}",
         prov.dump()
     );
     assert_eq!(
         prov_diffuse, 0,
-        "PROVISIONAL census expected 0 emergence MindDiffuse (L95/D-074), got {prov_diffuse}/{n}",
+        "STERILE-REFERENCE census expected 0 emergence MindDiffuse (L95/D-074), got {prov_diffuse}/{n}",
     );
 
     // ELEVATED REACHES both emergence-driven rungs (the inversion).
@@ -436,6 +459,79 @@ fn full_reachability_sweep_holds_the_od6_ceiling_at_scale() {
         0,
         "OD-6 RE-ASSESS at scale: final Microbial reachable ({}/{corpus})",
         elev.class_count(OutcomeClass::Microbial)
+    );
+}
+
+// ─── M7-CONSTANTS-FREEZE — the AC-P5 calibration-EVIDENCE test (#[ignore]d: NON-CONVERGED) ──────────
+
+/// ★ M7-CONSTANTS-FREEZE evidence — does `provisional()` land the realized census in the AC-P5-01
+/// bands + clear the AC-P5-02 floors?
+///
+/// # NON-CONVERGENCE (escalated — `#[ignore]`d, do NOT silently relax)
+///
+/// The bands + floors are NOT jointly satisfiable with the VALUE-ONLY sanctioned knobs (D-075 OD-5).
+/// The calibrated `provisional()` is the BEST-ACHIEVED set; the gaps are STRUCTURAL, not a search miss:
+///
+/// 1. **ALIVE-WINDOW CEILING ⇒ Microbial-final + Intelligence UNREACHABLE.** `persistence_damping`
+///    damps ONLY the disease-amplitude term (D-082, to preserve the boom-bust ring), so total mortality
+///    `senescence + disease_term` keeps the UNTOUCHED senescence floor. Swept to the clamp ceiling
+///    (damping → 1.0) the cohort alive-window caps at ~50-60 of 192 macro-ticks (measured: max_alive
+///    4@d=0.3 → 26@d=0.9 → 60@d≈1.0), so NO world is life-bearing at the final keyframe. Microbial-final
+///    needs life at tick ~190; Intelligence needs a SUSTAINED surplus over many ticks. Both 0/N. The
+///    `census_class_microbial_band` (center 0.18) and `census_extreme_intelligence_floor` (≥1/512) can
+///    NOT be met. RESOLUTION: a senescence-side persistence lever (a NEW knob — M7E-PERSISTENCE-2 —
+///    damping the `senescence` mortality term, NOT just `disease_term`), or a Life-demographics retune.
+///
+/// 2. **THERMAL-SPLIT GAP ⇒ Frozen + Boiled CLASSES (and Runaway/Snowball floors) UNREACHABLE.** The
+///    census Frozen/Boiled classes route through `ages_classifier::classify_keyframe` → `thermal_extreme`,
+///    which reads the MODULE consts `FREEZING_MEAN`(0.6) / `BOILING_MEAN`(2.2) (classifier/src/lib.rs),
+///    NOT the `census.freezing_mean` / `census.boiling_mean` ConstantsTable fields. So NO table field the
+///    census reads controls the realized thermal split — Frozen/Boiled cannot be tuned VALUE-ONLY from
+///    `provisional()`. (Worlds transiently snowball — Snowball GATE ~0.44 — but the tip recovers before
+///    the last sparse keyframe, so the Frozen CLASS stays 0.) RESOLUTION: wire `classify_keyframe` to
+///    read the table thresholds (a classifier change, out of this VALUE-ONLY task's scope).
+///
+/// BEST-ACHIEVED at the calibrated `provisional()` (N=64, measured): Dead 1.000, Frozen 0.000,
+/// Boiled 0.000, Microbial 0.000; gates LifeOnset ~0.48, MindDiffuse ~0.98, Intelligence 0.000.
+/// The reachable rungs (LifeOnset, MindDiffuse) fire; the terminal rungs + thermal classes do NOT.
+///
+/// Run on demand: `cargo test -p ages-harness-census --test ladder_integration -- --ignored census_lands`.
+#[test]
+#[ignore = "NON-CONVERGED (M7-CONSTANTS-FREEZE escalation): AC-P5 bands/floors not jointly reachable \
+            VALUE-ONLY — alive-window ceiling (Microbial/Intelligence) + thermal-split gap (Frozen/Boiled). \
+            Run on demand to re-measure the best-achieved census."]
+fn census_lands_in_ac_p5_bands_and_floors() {
+    // Measure the realized census at the SHIPPED calibrated provisional() over a modest corpus.
+    let corpus = 64;
+    let c = run_corpus_with_constants(corpus, &ConstantsTable::provisional());
+
+    let dead = c.class_fraction(OutcomeClass::Dead);
+    let frozen = c.class_fraction(OutcomeClass::Frozen);
+    let boiled = c.class_fraction(OutcomeClass::Boiled);
+    let microbial = c.class_fraction(OutcomeClass::Microbial);
+    let intel = c.gate_fraction(CensusGate::Intelligence);
+    let life = c.gate_fraction(CensusGate::LifeOnset);
+    let diffuse = c.gate_fraction(CensusGate::MindDiffuse);
+
+    // AC-P5-01 two-sided bands (D-070): Dead 0.55±0.15, Frozen/Boiled 0.12±0.08, Microbial 0.18±0.10.
+    let in_band = |x: f64, c: f64, w: f64| (x - c).abs() <= w;
+    let dead_ok = in_band(dead, 0.55, 0.15);
+    let frozen_ok = in_band(frozen, 0.12, 0.08);
+    let boiled_ok = in_band(boiled, 0.12, 0.08);
+    let microbial_ok = in_band(microbial, 0.18, 0.10);
+    // AC-P5-02 Intelligence floor ≥ 1/512 (a 64-corpus crossing ⇒ life over many ticks).
+    let intel_ok = intel >= 1.0 / 512.0;
+
+    // The CONVERGENCE assertion. It FAILS at the shipped values (documented above) — that is WHY this
+    // test is #[ignore]d. If a future knob (senescence-side persistence + thermal-threshold wiring)
+    // makes it pass, REMOVE the #[ignore] and this becomes the standing freeze evidence.
+    assert!(
+        dead_ok && frozen_ok && boiled_ok && microbial_ok && intel_ok,
+        "M7-CONSTANTS-FREEZE NON-CONVERGED (expected — escalated): \
+         Dead={dead:.3}[{dead_ok}] Frozen={frozen:.3}[{frozen_ok}] Boiled={boiled:.3}[{boiled_ok}] \
+         Microbial={microbial:.3}[{microbial_ok}] Intel={intel:.3}[{intel_ok}] \
+         (reachable: LifeOnset={life:.3} MindDiffuse={diffuse:.3})\n{}",
+        c.dump()
     );
 }
 

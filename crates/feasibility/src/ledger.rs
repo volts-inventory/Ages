@@ -3473,8 +3473,14 @@ mod tests {
             // candidate on the SOLVE path is deferred to M7E-INTEGRATION, D-081), staying within the
             // lever's defensible range: double the rate-like, or move a fraction to 0.9.
             let provisional = tf.read(&base);
+            // Perturb to a value GUARANTEED distinct from the provisional (else the non-inertness probe
+            // is vacuous). The `else` arm targets a bounded fraction; if the provisional already SITS at
+            // that target (e.g. the calibrated `persistence_damping = 0.9`, M7-CONSTANTS-FREEZE), step to
+            // a different in-range fraction so the mirror genuinely moves.
             let perturbed_value = if provisional > 0.0 && provisional < 0.5 {
                 provisional * 4.0 + 0.05
+            } else if (provisional - 0.9).abs() < 1.0e-9 {
+                0.5
             } else {
                 0.9
             };
