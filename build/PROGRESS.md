@@ -340,3 +340,12 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - Decisions: D-080 (descope mind_band_center — hard-step onset sound, rate holds anti-tautology; reserved/inert, T6 debt), D-081 (actuation-boundary split: LEVERS=from_header; solve-path/census actuation -> M7E-INTEGRATION). Learnings: L100 (descope + from_header-vs-solve actuation boundary).
 - Gates: fmt/clippy clean; feasibility 103 + constants 23 / 0 failed; full workspace green.
 - NEXT: M7E-INTEGRATION (W-E5; owns harness/census/tests/ladder_integration.rs) with EXTENDED scope (D-081): direct frozen-seed census sweep proving Dead->Microbial->complex->mind->n_civ>0 reachable + per-candidate re-mirror so emergence levers move the realized census + real census-band EmptyRegion + rarity ensemble + OD-6.
+
+## 2026-06-08 #3 — M7/P5 W-E5: M7E-INTEGRATION (ladder census proof + OD-6) DONE + critic-clean — OD-6 BOTTLENECK FOUND
+- harness/census/src/lib.rs: PURE refactor adding run_one_with_constants / run_corpus_with_constants (table-injecting sweep; D-081 census-level re-mirror). ladder_integration.rs (NEW): 5 standing proofs + 2 #[ignore] sweeps.
+- PROVED: D-074 inversion (provisional degenerate -> elevated reaches LifeOnset 5/8 + MindDiffuse 8/8); census-level non-inertness (mind_rate_diffuse 0->8/8); ladder ordering (kill upstream -> downstream vanishes); rarity dial (1e-4->0.12 .. 5e-3->0.48); determinism.
+- ★ OD-6 NEGATIVE RESULT (both critics CONFIRMED REAL): full Dead->...->Intelligence NOT reachable by emergence-rate levers — Life cohort boom-busts ~1-3/192 ticks (integrate_cohort host-pathogen oscillator on hardcoded consts; emergence levers gate ONSET only). Microbial/Intelligence structurally persistence-bound.
+- REVIEW: 2 fresh critics (code/proof-validity + EX-BIO/EX-CONS/EX-CAL) both CLEAN. 1 wording NIT fixed inline. EmptyRegion-over-census deferred (D-081, solver runs from fixed initial).
+- DECISION PANEL (D-082, conf 0.85): BUILD a persistence lever NOW (not defer) — AC-P5-02 (SPEC.md:221 realized lower confidence bound) cannot be satisfied by a Verdict::EmptyRegion. Full design spec in D-082.
+- Learnings: L101 (OD-6 alive-window ceiling). NEW TASK: M7E-PERSISTENCE (persistence_damping lever; runs before census-fix/calibration).
+- Gates: census 5+5+2 standing pass / 0 failed; full workspace green; fmt/clippy clean.

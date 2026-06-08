@@ -3242,7 +3242,7 @@
     "D-081/D-071: an EmptyRegion over the REAL emergence-lever lattice when a D-070 Microbial/Intelligence census band is unreachable (never an auto-widen); plus the Critic-B production-rate rarity ENSEMBLE assertion (intelligence is the exception, L1713) folded here"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7E-BIOMASS-GATE",
@@ -3269,6 +3269,37 @@
    ],
    "retries_remaining": 3,
    "status": "done"
+  },
+  {
+   "id": "M7E-PERSISTENCE",
+   "milestone": "M7",
+   "title": "Life-persistence damping lever (D-082) \u2014 lengthen alive-window so census reaches Microbial/Intelligence",
+   "job_to_be_done": "Add persistence_damping to EmergenceLevers (constants append + WorldState from_header mirror, neutral default 0.0 byte-identical, neutral_header zeroed); at life.rs:949 multiply disease_term by (1-persistence_damping) clamped [0,1), threaded via CohortState like survival_lift \u2014 damps mortality AMPLITUDE only (boom-bust ring preserved), lifting the bust survival floor so a RARE fraction of worlds persist to the terminal rungs. No new draw (deterministic); mortality stays the existing pre-clamped paired transfer (conserved). Then register persistence_damping as a bounded [0,1) feasibility DoF in ledger.rs (NOT a drain). Re-verify the boom-bust acceptance (ac_p1_04 non-monotonic) holds at neutral AND is calibratable. See D-082 for the full spec.",
+   "files_owned": [
+    "crates/engines/src/life.rs",
+    "crates/world/src/state.rs",
+    "crates/constants/src/lib.rs",
+    "crates/feasibility/src/ledger.rs"
+   ],
+   "dependencies": [
+    "M7E-INTEGRATION"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-BIO",
+    "EX-CONS",
+    "EX-CAL"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "persistence_damping at neutral default 0.0 is OD-7 byte-identical to pre-change (every with_dims world + the from_header==with_dims neutral oracle); neutral_header zeroes it",
+    "at a raised damping, disease_term mortality amplitude lowers so a RARE fraction of census worlds sustain a multi-tick biosphere -> Microbial final-class + Intelligence/n_civ>0 become REACHABLE (the M7E-INTEGRATION od6/intel/microbial pins flip from 0 -> >0, rare per L1713)",
+    "boom-bust PRESERVED: ac_p1_04 non-monotonic boom-bust still holds (the ring shape intact \u2014 damping lifts the trough floor, does not flatten the oscillation); the disease_term-form test updated to include (1-persistence_damping) + assert inert at default",
+    "conservation NF-2 (mortality stays the pre-clamped within-Population paired transfer; no off-book creation) + determinism NF-1 (no new draw) preserved; full-workspace gate green",
+    "persistence_damping registered as a bounded [0,1) LiveTableField feasibility DoF (NOT a drain-floor constraint); from_header-actuation proven"
+   ],
+   "retries_remaining": 3,
+   "status": "pending"
   }
  ]
 }
