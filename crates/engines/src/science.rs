@@ -166,14 +166,17 @@ const TOUCH_WINDOW: (f64, f64) = (0.0, 4.0);
 /// the primary (a genuine cross-field phase relation): the two fields' relative positions in their
 /// respective windows must agree to within this fraction for the phase ramp to land on the contingency
 /// grid's main DIAGONAL (a true in-phase lock). A wider gap scatters the joint mass OFF the diagonal →
-/// low phase-lock support → the co-periodic is NOT confirmed. CALIBRATED to the grid-borne
-/// discrimination (`probe_support_by_gap`): a gap at or below this keeps the phase ramp's joint mass on
-/// the contingency grid's main diagonal at `>= SUPPORT_FLOOR` distinct bands (the co-periodic confirms);
-/// a wider gap scatters below the floor. Used by the discrimination predicate
+/// low phase-lock support → the co-periodic is NOT confirmed. CALIBRATED to the VERIFIED grid-borne
+/// floor-crossing: probing `derived_channel(..).phase_lock_support()` against the relative-position gap
+/// shows support holds at `>= SUPPORT_FLOOR` (3) for every gap up to and including `0.166`, then drops to
+/// 2 at gap `0.167` (and to 1 at gap `0.250`). So this margin is the LARGEST gap that still keeps the
+/// phase ramp's joint mass on the contingency grid's main diagonal at `>= SUPPORT_FLOOR` distinct bands
+/// (the co-periodic confirms); a wider gap scatters below the floor. Used by the discrimination predicate
 /// [`CrossFieldPhase::is_phase_locked`] (a clarifying boundary the tests assert the grid-borne
-/// discrimination against; the grid is the authoritative signal). PROVISIONAL (D-006).
+/// discrimination against — pinned by a near-boundary fixture so a mutation of this constant fails a
+/// test; the grid is the authoritative signal). PROVISIONAL (D-006).
 #[cfg(test)]
-const PHASE_TRACK_MARGIN: f64 = 0.15;
+const PHASE_TRACK_MARGIN: f64 = 0.166;
 
 /// SCIENCE-PHASE-DISCRIMINATION (M7/P5): the GENUINE cross-field phase relation a re-injected derived
 /// (phase) channel measures — a relation between TWO DISTINCT REAL committed OBSERVABLE fields, NOT a
@@ -731,6 +734,21 @@ mod tests {
         }
     }
 
+    /// Build a `CrossFieldPhase` whose two fields' relative positions differ by exactly `gap` (the primary
+    /// fixed at a mid-band rel position ≈ 0.487, the secondary placed `gap` above it within THERMO). Used
+    /// to probe the grid floor-crossing against the predicate boundary at the exact margin.
+    fn phase_with_gap(gap: f64) -> CrossFieldPhase {
+        let pa = relative_position(3.95, VISION_WINDOW);
+        let ps = (pa + gap).clamp(0.0, 1.0);
+        let secondary = THERMO_WINDOW.0 + (THERMO_WINDOW.1 - THERMO_WINDOW.0) * ps;
+        CrossFieldPhase {
+            primary: 3.95,
+            primary_window: VISION_WINDOW,
+            secondary,
+            secondary_window: THERMO_WINDOW,
+        }
+    }
+
     fn schedule(n_sub: u32) -> Schedule {
         Schedule {
             dt_macro: 1.0,
@@ -798,13 +816,19 @@ mod tests {
         ws
     }
 
-    /// A perceiving world identical to [`perceiving_world`] in every RAW observable channel (so the base
-    /// periodicity still bootstraps + publishes) EXCEPT that the SECONDARY field (surface temperature)
-    /// does NOT track the primary (insolation): it is PINNED near its window floor, at a relative
-    /// position UNCORRELATED with insolation's. There is NO genuine cross-field phase relation, so the
+    /// A perceiving world like [`perceiving_world`] (the base periodicity still bootstraps + publishes)
+    /// that differs in exactly TWO ways: (1) the PRIMARY (insolation) sits in a HIGHER magnitude band
+    /// (`4.0 + 0.5·c` vs `1.0 + 0.5·c`) — this is REQUIRED, not incidental: a low primary gives a small
+    /// relative position whose gap to a floor-pinned secondary would be accidentally small (the L87
+    /// negative-fixture trap), so the negative world needs a high-band primary (rel pos ≈ 0.5) to make the
+    /// gap genuinely large; (2) the SECONDARY field (surface temperature) does NOT track the primary — it
+    /// is PINNED near its window floor, at a relative position UNCORRELATED with insolation's. The
+    /// secondary's NON-tracking is the DISCRIMINATING cause (proven by the headline test: forcing the
+    /// secondary to track flips the assertion). There is NO genuine cross-field phase relation, so the
     /// re-injected derived (phase) channel's contingency grid scatters off the diagonal → low phase-lock
     /// support → the depth>0 co-periodic is NOT confirmed (the negative discrimination — AC 2). Every
-    /// other field is set EXACTLY as in `perceiving_world` so the only difference is the phase relation.
+    /// OTHER raw channel (radiation_dose / pressure / heat_flux / modalities / dynamo) is set EXACTLY as
+    /// in `perceiving_world`.
     fn non_tracking_world(n_cells: usize, n_civ: usize) -> WorldState {
         let mut ws = WorldState::with_dims(n_cells, n_civ);
         for c in 0..n_cells {
@@ -1269,6 +1293,27 @@ mod tests {
             lsupport > usupport,
             "the locked phase relation has strictly more phase-lock support ({lsupport} > {usupport})"
         );
+
+        // NEAR-BOUNDARY: PIN `PHASE_TRACK_MARGIN` to the VERIFIED grid floor-crossing. The predicate
+        // `is_phase_locked(gap)` MUST agree with the grid signal (`grid_support(gap) >= SUPPORT_FLOOR`)
+        // for fixtures straddling the crossing — just-below (0.166, support 3) and just-above (0.167,
+        // support 2). If the constant drifts off 0.166 (e.g. ±0.05) these two assertions disagree with
+        // the grid and FAIL, so the constant is actually constrained (a mutation must fail a test).
+        for &gap in &[0.166_f64, 0.167_f64] {
+            let cf = phase_with_gap(gap);
+            let grid_support = derived_channel(DERIVED_SENSE_BASE, 0, NodeId(0), 0, cf)
+                .channel
+                .summary()
+                .phase_lock_support();
+            let grid_says_locked = grid_support >= SUPPORT_FLOOR;
+            assert_eq!(
+                cf.is_phase_locked(),
+                grid_says_locked,
+                "is_phase_locked must agree with the grid at the boundary (gap {gap}: \
+                 predicate {}, grid_support {grid_support} ⇒ grid_locked {grid_says_locked})",
+                cf.is_phase_locked()
+            );
+        }
     }
 
     #[test]
@@ -1301,8 +1346,11 @@ mod tests {
         //    in relative position CONFIRMS the depth-1 co-periodic (climbs depth>0);
         //  - a world where the second field does NOT track the first (pinned, uncorrelated) does NOT
         //    confirm it (the depth stays 0) — the L241 anti-diagonal-synthesis defect FIXED.
-        // The two worlds are IDENTICAL except for the secondary field's phase relation, so the ONLY
-        // cause of the difference is the genuine cross-field relation (not `structuring > 0`).
+        // The two worlds are identical in every raw channel except the primary's magnitude band and the
+        // secondary's phase relation; the secondary's non-tracking is the DISCRIMINATING cause (proven
+        // below: forcing it to track flips the assertion), NOT a `structuring > 0` synthesis. (The primary
+        // band must differ too — a low primary gives an accidentally-small gap; see `non_tracking_world`
+        // and L87's negative-fixture trap.)
         let cap = ConstantsTable::provisional().caps.graph_depth_cap;
 
         // POSITIVE: a real cross-field phase relation → the co-periodic confirms.
