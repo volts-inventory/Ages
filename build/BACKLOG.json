@@ -2708,7 +2708,8 @@
         "Cargo.toml"
       ],
       "dependencies": [
-        "M7-CLASSIFY-EXTREMES"
+        "M7-CLASSIFY-EXTREMES",
+        "M7E-INTEGRATION"
       ],
       "role": "implementer",
       "required_experts": [
@@ -2724,7 +2725,8 @@
         "non-vacuity: the corpus yields a NON-degenerate spread of outcome classes (not all one bucket)"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "in_progress",
+      "gating_note": "Its 2 OPEN critic MAJORs (sampling-tick + climate-gate binding, build/REVIEW.md) are FIXED + a fresh RE-REVIEW run ONLY AFTER M7E-INTEGRATION confirms the emergence ladder produces a real (non-Dead) distribution \u2014 fixing against the sterile 100%-Dead census would be unverifiable + re-done. This dep edge enforces ladder->census-fix->W2. (MAJOR-2 climate-gate could be pulled earlier independently if desired; MAJOR-1 sampling-tick genuinely needs the real distribution.)"
     },
     {
       "id": "M7-LEDGER-CENSUS-AXES",
