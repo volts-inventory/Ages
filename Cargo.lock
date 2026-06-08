@@ -96,6 +96,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ages-harness-census"
+version = "0.0.0"
+dependencies = [
+ "ages-classifier",
+ "ages-constants",
+ "ages-engine",
+ "ages-engines",
+ "ages-schedule",
+ "ages-world",
+]
+
+[[package]]
 name = "ages-harness-conservation"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,36 @@
+[package]
+name = "ages-harness-census"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# `census-deep` gates the opt-in DEEP corpus (M_deep = 4096 seeds, ~hours at the 64-cell grid — D-069).
+# The always-on smoke corpus needs NO feature; the deep corpus is `#[ignore]`d AND feature-gated so the
+# standing `cargo test -p ages-harness-census` stays fast. No default features.
+census-deep = []
+
+[dependencies]
+# The standing outcome-census engine drives the REAL production chain (D-036): build the header +
+# genesis WorldState, register the full twelve-engine set, and step it under the multi-rate scheduler.
+# These are RUNTIME deps of the census LIBRARY (`src/lib.rs` runs the corpus → a `Census` artifact).
+ages-world = { path = "../../crates/world" }
+ages-engine = { path = "../../crates/engine" }
+ages-engines = { path = "../../crates/engines" }
+ages-schedule = { path = "../../crates/schedule" }
+ages-constants = { path = "../../crates/constants" }
+# The committed-record projection wire (`RenderState::from_committed`) + the outcome classifier (T1).
+# `ages-edge` re-exports nothing the census needs beyond what `ages-world` already exposes
+# (`RenderState::from_committed` is a `WorldState` method), so the projection is reached through
+# `ages-world` directly; `ages-classifier` is the pure record reader.
+ages-classifier = { path = "../../crates/classifier" }
+
+# NO `ages-world/testonly` here — the census drives genesis worlds from the seed via the PRODUCTION
+# `WorldState::from_header` path (exactly what `ages run` does), so it needs no test-only biosphere
+# seeder. The firewall gate (`cargo tree -p ages-cli -e features | grep -c testonly` == 0) holds
+# trivially: this crate never enables `testonly`, and nothing depends on this crate.
