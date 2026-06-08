@@ -301,3 +301,10 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - Decisions D-069..D-073 (census grid/corpus, extreme list, fit scope, constants 5->6, thermal wiring). LEARNINGS L87-L90.
 - Workspace GREEN: cargo test 1243/0; clippy --all-targets -D warnings clean; fmt clean. feed_schema_version 2->3 (render axis only).
 - NEXT: W1 M7-CENSUS-HARNESS.
+
+### M7 mid-milestone checkpoint (2026-06-08, D-076) — PAUSE for a new session
+- **Emergence-ladder discovery + full fix in progress (D-074/D-075, user-approved):** production `ages run` was sterile (ladder never wired; P1/P3 used testonly fixtures). Wiring it in M7.
+- **Done this session (all fresh-eyes critic-clean):** W0 carry-overs (SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD); emergence ladder W-E0 (M7E-SCHEMA constants 5->6 + draw 1->2; M7E-GENESIS genesis SEED charge + emerge_civilization) + W-E1 (M7E-BIOMASS-GATE biomass=LIVE-only; M7E-ABIOGENESIS R1 soft hazard — graded life-onset at a calibrated rate, too-hot sterile, conservation+determinism+neutral-identity clean).
+- **Decisions D-069..D-076; Learnings L87..L95.** New expert EX-STAT. New tasks added beyond the original plan: M7E-* ladder (8), M7E-BIOMASS-GATE, M7-FEED-CONSUMERS-PLANETCARD, M7-TELLINGS-FMT-CONSOLIDATE.
+- **Gates at pause:** cargo test --workspace 1273/0; clippy --workspace --all-targets -D warnings clean; fmt clean. (cargo-deny/mutants are milestone-close gates, run at M7 completion.)
+- **NEXT (see STATUS):** emergence ladder M7E-COMPLEXITY -> MIND -> CIV-EMERGENCE -> LEVERS -> INTEGRATION (measures OD-6 alive-window) ; then M7-CENSUS-HARNESS MAJOR fix + re-review ; then P5 calibration (ledger axes -> constants value-freeze -> band-tighten -> boombust-depth) -> confidence/straddle -> standing acceptance ; then milestone close (CODEMAP/mutation/smoke/AUDIT) -> M8 TUI.
