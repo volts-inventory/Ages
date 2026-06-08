@@ -40,6 +40,20 @@ pub const N_EPOCHS: usize = 5;
 /// is frozen at P5; the array length is the versioned basis for P0 (DECISIONS D-006).
 pub const N_GATE_BANDS: usize = 4;
 
+/// Number of per-outcome-class census target bands (M7 census, DECISIONS D-070). The four
+/// classes — `Dead`, `Frozen`, `Boiled`, `Microbial` — are graded as two-sided corpus-fraction
+/// bands (center ± half-width). Indexed in this fixed order in
+/// [`CensusConstants::class_target_bands`]. PROVISIONAL (D-006); value-frozen at T6 (D-075 OD-5).
+pub const N_CENSUS_CLASSES: usize = 4;
+
+/// Number of per-named-extreme rarity floors (M7 census, DECISIONS D-069/D-070). Each named
+/// extreme is graded as a ONE-sided lower binomial bound `≥ 1/N` over the corpus. Indexed in the
+/// fixed order documented on [`CensusConstants::rarity_floor_n`]. PROVISIONAL (D-006); value-frozen
+/// at T6 (D-075 OD-5). The list (12 floors): Intelligence, Runaway(Boiled), Snowball(Frozen),
+/// Tectonic-Mobile, Tectonic-Stagnant, Tectonic-Episodic, Mind-Solitary, Mind-Hive, Mind-Diffuse,
+/// Chemistry-tempo-Slow, Chemistry-tempo-Moderate, Chemistry-tempo-Fast (D-070).
+pub const N_RARITY_FLOORS: usize = 12;
+
 /// FNV-1a 64-bit offset basis (canonical published constant).
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 /// FNV-1a 64-bit prime (canonical published constant).
@@ -164,6 +178,130 @@ pub struct GrowthCaps {
     pub dogmatism_accumulator_max: u32,
 }
 
+/// The M7 emergence-ladder levers (M7-EMERGENCE-PLAN §4, DECISIONS D-074/D-075). These are the
+/// CALIBRATABLE rates / gate levels the production soft-hazard emergence ladder reads (abiogenesis →
+/// complexity → focal lineage → mind → civilization). Each is a `f64` rate / band / level. They are
+/// promoted from module-`const` `SourceConst` to `LiveTableField` levers (D-029 / D-071 lever-promotion)
+/// so the P5 solver can sweep them into the AC-P5 census bands.
+///
+/// SUBSTRATE ONLY (M7E-SCHEMA): this struct adds the FIELDS at PROVISIONAL values (D-006) — NO hazard
+/// logic lives here. The downstream hazard tasks (M7E-ABIOGENESIS / -COMPLEXITY / -MIND /
+/// -CIV-EMERGENCE) read these fields in their own engine files. PROVISIONAL values are deliberately
+/// CONSERVATIVE: the byte-identity-at-neutral discipline (D-075 OD-7) is the engine task's concern —
+/// here the values are just distinct, non-zero placeholders so the fingerprint exercises every field,
+/// frozen by VALUE (not schema) at T6 (D-075 OD-5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EmergenceLevers {
+    // --- Genesis (R0) ---
+    /// Per-cell genesis endowment moved into the Population `SEED_SLOT` at t=0 (the primordial,
+    /// uninstantiated reproduction reservoir — M7-PLAN §3.1). Sets the CEILING on how much life a
+    /// world can instantiate; directly scales the Microbial fraction. A genesis-CONSTRUCTOR magnitude
+    /// (D-010), not a mid-run mutation. PROVISIONAL (D-006).
+    pub genesis_primordial_charge: f64,
+
+    // --- R1 Abiogenesis (the primary fix) ---
+    /// Abiogenesis soft-hazard SOURCE rate `r̄` (per unit alive-time) while the cell is habitability-
+    /// viable. Tunes the Microbial onset fraction (M7-PLAN §4). PROVISIONAL (D-006).
+    pub abiogenesis_rate: f64,
+    /// Abiogenesis hazard-accumulator DRAIN rate `λ` (the leaky-accumulator erosion — prebiotic
+    /// intermediates erode as fast as they form, giving the sub-linear finite ceiling on a marginal
+    /// world, REQUIREMENTS L1381-1385). PROVISIONAL (D-006).
+    pub abiogenesis_drain: f64,
+    /// Center of the habitability-margin band the abiogenesis hazard smooths around (the smooth-band,
+    /// no-cliff property, REQUIREMENTS L1377-1378). PROVISIONAL (D-006).
+    pub abiogenesis_band_center: f64,
+    /// Half-width of the habitability-margin band the abiogenesis hazard smooths around. PROVISIONAL.
+    pub abiogenesis_band_halfwidth: f64,
+
+    // --- R2 Complexity transition ---
+    /// Complexity soft-hazard SOURCE rate (gated on sustained per-cell energy surplus). Tunes the
+    /// complex-biosphere fraction (M7-PLAN §4). PROVISIONAL (D-006).
+    pub complexity_rate: f64,
+    /// Complexity sustained-surplus accumulator DRAIN rate (a boom-bust dip dents but does not erase
+    /// progress, REQUIREMENTS L1661-1665). PROVISIONAL (D-006).
+    pub complexity_drain: f64,
+    /// Accumulated-free-oxidant gate LEVEL the oxidative complexity route is co-gated on (the
+    /// oxygenation transition can be rate-limiting, REQUIREMENTS L1656; anaerobic OR-paths replace it).
+    /// PROVISIONAL (D-006).
+    pub oxidant_gate_level: f64,
+
+    // --- R3 Focal lineage / slot-split ---
+    /// Focal-lineage slot-split hazard rate (a complex cohort branches into a daughter slot). Tunes
+    /// focal-lineage incidence (M7-PLAN §4). PROVISIONAL (D-006).
+    pub focal_split_rate: f64,
+    /// Isolation criterion (the habitability-barrier divergence threshold past which an isolated
+    /// cluster splits off a focal daughter lineage, REQUIREMENTS L1665-1668). PROVISIONAL (D-006).
+    pub isolation_criterion: f64,
+
+    // --- R4 Mind emergence (per-type — the most-constrained, last-tuned DoF) ---
+    /// Solitary-mind emergence soft-hazard rate (its OWN draw / path). PROVISIONAL (D-006).
+    pub mind_rate_solitary: f64,
+    /// Hive-mind emergence soft-hazard rate (its OWN draw / path). PROVISIONAL (D-006).
+    pub mind_rate_hive: f64,
+    /// Diffuse-mind emergence soft-hazard rate (its OWN draw / path). PROVISIONAL (D-006).
+    pub mind_rate_diffuse: f64,
+    /// Center of the complexity band the mind-emergence hazards smooth around; the rarity floor must
+    /// hold even with the upstream gates at the LOOSE end of their bands (the anti-tautology
+    /// constraint, REQUIREMENTS L1722-1726). PROVISIONAL (D-006).
+    pub mind_band_center: f64,
+
+    // --- R5 Civilization emergence ---
+    /// Civilization-emergence soft-hazard rate (fires on a sustained territory-surplus accumulator over
+    /// a mind-bearing cohort — civilizations arise from plenty, REQUIREMENTS L2223-2228). Tunes the
+    /// Intelligence floor (D-070 item 1, ≥ 1/512). PROVISIONAL (D-006).
+    pub civ_emergence_rate: f64,
+    /// Civ surplus-accumulator DRAIN rate (the leaky-accumulator erosion of the territory surplus).
+    /// PROVISIONAL (D-006).
+    pub civ_surplus_accumulator_drain: f64,
+    /// Focal-species density SECONDARY-necessary-condition threshold (density is NOT the trigger —
+    /// density-at-capacity is the famine/collapse condition; emergence and collapse read OPPOSITE cell
+    /// states, REQUIREMENTS L2231-2234). PROVISIONAL (D-006).
+    pub civ_density_secondary_threshold: f64,
+}
+
+/// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
+/// The reduced-grid census harness reads these to grade the realized outcome distribution against the
+/// AC-P5-01 per-class target bands + the AC-P5-02 per-named-extreme rarity floors. All values are
+/// PROVISIONAL (D-006); T6 becomes a VALUE-ONLY freeze (D-075 OD-5 — this M7E-SCHEMA append is the
+/// SINGLE schema bump for all of M7).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CensusConstants {
+    /// `census_grid_cells` — the REDUCED census grid (D-069: 64 cells, ~1.55 s/run; the full
+    /// production grid is intractable as a standing `cargo test`). NOT frozen "as the fix" — the grid
+    /// was never the issue (D-074). PROVISIONAL (D-069 ratified value 64).
+    pub census_grid_cells: u32,
+    /// `corpus_size_smoke` — always-on smoke corpus M (sizes the COMMON-class bands + non-vacuity
+    /// spread, NOT the rarest floor; D-069 ratified value 256). PROVISIONAL.
+    pub census_corpus_size_smoke: u32,
+    /// `corpus_size_deep` — opt-in deep corpus M (behind `#[ignore]` + a `census-deep` feature gate;
+    /// sizes the rarest one-sided floors; D-069 ratified value 4096). PROVISIONAL.
+    pub census_corpus_size_deep: u32,
+    /// `family_wise_alpha` — the family-wise significance level for the multiple rarity-floor checks
+    /// (Bonferroni `α/K` per check; D-069 ratified value 0.05). PROVISIONAL (D-006).
+    pub family_wise_alpha: f64,
+
+    /// Per-outcome-class two-sided target bands (corpus fractions), indexed `Dead`, `Frozen`, `Boiled`,
+    /// `Microbial` (D-070). PROVISIONAL centers/half-widths (D-070: Dead 0.55±0.15, Frozen 0.12±0.08,
+    /// Boiled 0.12±0.08, Microbial 0.18±0.10); value-frozen at T6 (D-075 OD-5).
+    pub class_target_bands: [GateBand; N_CENSUS_CLASSES],
+
+    /// `freezing_mean` — the thermal FREEZING mean threshold (a cell-weighted-mean `surface_temp`
+    /// below this ⇒ `Frozen`/Snowball, D-073). Promoted here from the T1 module const
+    /// `FREEZING_MEAN = 0.6` (D-072). PROVISIONAL (D-006).
+    pub freezing_mean: f64,
+    /// `boiling_mean` — the thermal BOILING mean threshold (a cell-weighted-mean `surface_temp` above
+    /// this ⇒ `Boiled`/runaway-greenhouse, D-073). Promoted here from the T1 module const
+    /// `BOILING_MEAN = 2.2` (D-072). PROVISIONAL (D-006).
+    pub boiling_mean: f64,
+
+    /// Per-named-extreme rarity floor `N` (the extreme must occur `≥ 1/N` over the corpus), indexed in
+    /// the fixed order documented on [`N_RARITY_FLOORS`] (D-069/D-070): Intelligence, Runaway(Boiled),
+    /// Snowball(Frozen), Tectonic-Mobile, Tectonic-Stagnant, Tectonic-Episodic, Mind-Solitary,
+    /// Mind-Hive, Mind-Diffuse, Chemistry-tempo-Slow, Chemistry-tempo-Moderate, Chemistry-tempo-Fast.
+    /// PROVISIONAL (D-006): the D-069/D-070 ratified floor-N's; value-frozen at T6 (D-075 OD-5).
+    pub rarity_floor_n: [u32; N_RARITY_FLOORS],
+}
+
 /// THE single versioned constants table (DECISIONS D-007). All run-determining numeric
 /// constants live here; the header serializes it and fingerprints its canonical bytes.
 ///
@@ -172,6 +310,24 @@ pub struct GrowthCaps {
 pub struct ConstantsTable {
     // --- Schema versions (three independent identity / layout axes) ---
     /// RNG draw-schema version (bump iff a draw is added/removed/repurposed — LEARNINGS L04).
+    ///
+    /// Bumped 1 → 2 at M7 (M7E-SCHEMA, DECISIONS D-074/D-075): the emergence ladder introduces new
+    /// seed-addressed hazard draws AND repurposes the previously-DISCARDED `LIFE_ABIOGENESIS` draw to
+    /// actually GATE abiogenesis (LEARNINGS L04 — adding/repurposing a draw bumps this axis). The
+    /// actual per-engine `purpose_tag` consts are NOT defined here — each lives in its own engine file
+    /// (e.g. `life.rs` `LIFE_* = 0..` in the Life engine's namespace, `civilizations.rs`
+    /// `CIV_EMERGENCE` in the Civ engine's namespace), each picking the next free number in its OWN
+    /// engine namespace, added by the downstream hazard tasks. The reserved emergence draw purposes,
+    /// for the downstream tasks' reference:
+    ///   - `LIFE_ABIOGENESIS` = 3 (EXISTING in `life.rs`, REPURPOSED — was discarded, now gates R1);
+    ///   - `LIFE_COMPLEXITY` (NEW, Life namespace — R2 complexity transition);
+    ///   - `LIFE_FOCAL` (NEW, Life namespace — R3 focal-lineage slot-split);
+    ///   - `LIFE_MIND_SOLITARY` / `LIFE_MIND_HIVE` / `LIFE_MIND_DIFFUSE` (NEW — R4, a per-type draw so
+    ///     no mind type is structurally easier, REQUIREMENTS L1719-1721);
+    ///   - `CIV_EMERGENCE` (NEW, Civ namespace — R5 civilization emergence).
+    ///
+    /// This bump moves `constants_content_fp` / `reproduce_key` (the draw-schema version IS folded into
+    /// `canonical_bytes` below) — EXPECTED for a new mechanism, NOT a build-identity change (NF-6).
     pub draw_schema_version: u16,
     /// Event-field / keyframe-layout version (layout only — NF-6 split gate).
     pub feed_schema_version: u16,
@@ -206,6 +362,15 @@ pub struct ConstantsTable {
     // --- Bounded-growth caps (ARCHITECTURE §6) ---
     /// Type-level ceilings for the fixed-capacity arenas.
     pub caps: GrowthCaps,
+
+    // --- M7 emergence ladder (M7-EMERGENCE-PLAN §4, D-074/D-075 — schema bump 5 → 6) ---
+    /// The CALIBRATABLE emergence-ladder levers (abiogenesis → complexity → focal → mind → civ).
+    /// APPENDED at the M7E-SCHEMA bump; substrate only (no hazard logic here). PROVISIONAL (D-006).
+    pub emergence: EmergenceLevers,
+    /// The M7 census constants (grid / corpus sizes / α / per-class target bands / thermal thresholds /
+    /// per-extreme rarity floors). APPENDED at the M7E-SCHEMA bump (D-075 OD-5 — ONE schema bump for
+    /// all of M7; T6 is a value-only freeze). PROVISIONAL (D-006).
+    pub census: CensusConstants,
 }
 
 impl ConstantsTable {
@@ -245,7 +410,20 @@ impl ConstantsTable {
     /// from `canonical_bytes` is a byte-LAYOUT change the contract below mandates a schema bump for.
     /// This decouples a feed-only bump (1 → 2 in P4) from `reproduce_key`: a feed bump now moves
     /// `render_key` ONLY (D-054 / `AC-D054-01..03`), never the constants-content fingerprint.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 5;
+    ///
+    /// Bumped 5 → 6 at M7 (M7E-SCHEMA, DECISIONS D-074/D-075 OD-5): the SINGLE M7 constants append —
+    /// BOTH the emergence-ladder levers ([`EmergenceLevers`], 17 × f64 = 136 bytes) AND the census
+    /// constants ([`CensusConstants`]: 3 × u32 grid/corpus + 1 × f64 α + 4 × `GateBand` class target
+    /// bands + 2 × f64 thermal thresholds + 12 × u32 rarity floors = 12 + 8 + 64 + 16 + 48 = 148
+    /// bytes) were APPENDED to `ConstantsTable` AFTER `caps`, extending `canonical_bytes` by 136 + 148
+    /// = 284 bytes (276 → 560) and moving the `constants_content_fp`. D-075 OD-5 AMENDS D-072: ONE
+    /// schema bump for ALL of M7 (emergence levers AND census constants), so M7-CONSTANTS-FREEZE (T6)
+    /// becomes a VALUE-ONLY freeze (set the calibrated numbers; `constants_content_fp` moves via
+    /// `canonical_bytes`; NO further schema bump). Existing fields are NOT reordered (FROZEN
+    /// field-order). Split-gate (NF-6): `feed_schema_version` is UNCHANGED; `draw_schema_version`
+    /// bumps SEPARATELY 1 → 2 (above) for the new hazard draws; NO new `Invariant` / conserved arm is
+    /// added (M7-PLAN §3.1 — `conserved_arm_magnitudes()` stays byte-identical, owned by `ages-world`).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 6;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -253,7 +431,11 @@ impl ConstantsTable {
     #[must_use]
     pub const fn provisional() -> Self {
         Self {
-            draw_schema_version: 1,
+            // Bumped 1 → 2 at M7 (M7E-SCHEMA, D-074/D-075): the emergence ladder introduces new
+            // seed-addressed hazard draws and repurposes the discarded `LIFE_ABIOGENESIS` draw to
+            // GATE abiogenesis (LEARNINGS L04). The per-engine `purpose_tag` consts are defined in
+            // each engine file, not here (see the field doc on `draw_schema_version`).
+            draw_schema_version: 2,
             // Bumped 1 → 2 at M6/P4 (P4-FEED-SCHEMA): the keyframe `RenderState` payload LAYOUT grew
             // (the tellings render-feed payload — REQUIREMENTS L2655-2719). Bumped 2 → 3 at M7
             // (PLANET-CARD-SCALARS, D-056/D-062): the `RenderState` planet-card payload grew — the 4
@@ -321,6 +503,72 @@ impl ConstantsTable {
                 n_pressures: 4,
                 standing_relations_max: 16,
                 dogmatism_accumulator_max: 16,
+            },
+
+            // M7 emergence-ladder levers (M7-EMERGENCE-PLAN §4, D-074/D-075 — schema bump 5 → 6).
+            // PROVISIONAL (D-006): deliberately CONSERVATIVE, distinct, non-zero placeholders so the
+            // fingerprint exercises every field; VALUE-frozen (not schema) at T6 (D-075 OD-5). The
+            // byte-identity-at-neutral discipline (OD-7) is the engine task's concern.
+            emergence: EmergenceLevers {
+                // Genesis (R0): a small per-cell primordial SEED_SLOT charge — sets the life ceiling.
+                genesis_primordial_charge: 1.0e-3,
+                // R1 Abiogenesis: a slow source, a faster drain (the leaky-accumulator finite ceiling),
+                // a habitability-margin band centered at the threshold.
+                abiogenesis_rate: 1.0e-4,
+                abiogenesis_drain: 1.0e-2,
+                abiogenesis_band_center: 0.5,
+                abiogenesis_band_halfwidth: 0.15,
+                // R2 Complexity: a slower source than abiogenesis, a leaky drain, an oxidant co-gate.
+                complexity_rate: 1.0e-5,
+                complexity_drain: 1.0e-2,
+                oxidant_gate_level: 0.3,
+                // R3 Focal lineage / slot-split: a low split rate, an isolation-divergence criterion.
+                focal_split_rate: 1.0e-5,
+                isolation_criterion: 0.6,
+                // R4 Mind (per-type — the most-constrained, last-tuned DoF): low per-type rates.
+                mind_rate_solitary: 1.0e-6,
+                mind_rate_hive: 1.0e-6,
+                mind_rate_diffuse: 1.0e-6,
+                mind_band_center: 0.7,
+                // R5 Civilization emergence: a low rate, a leaky surplus drain, a secondary density gate.
+                civ_emergence_rate: 1.0e-6,
+                civ_surplus_accumulator_drain: 1.0e-2,
+                civ_density_secondary_threshold: 0.4,
+            },
+
+            // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
+            // the D-069/D-070 ratified values; VALUE-frozen at T6. APPENDED at the same schema bump.
+            census: CensusConstants {
+                census_grid_cells: 64,
+                census_corpus_size_smoke: 256,
+                census_corpus_size_deep: 4096,
+                family_wise_alpha: 0.05,
+                // Per-outcome-class two-sided target bands (D-070): Dead, Frozen, Boiled, Microbial.
+                class_target_bands: [
+                    GateBand {
+                        center: 0.55,
+                        half_width: 0.15,
+                    },
+                    GateBand {
+                        center: 0.12,
+                        half_width: 0.08,
+                    },
+                    GateBand {
+                        center: 0.12,
+                        half_width: 0.08,
+                    },
+                    GateBand {
+                        center: 0.18,
+                        half_width: 0.10,
+                    },
+                ],
+                // Thermal MEAN thresholds promoted from the T1 module consts (D-072/D-073).
+                freezing_mean: 0.6,
+                boiling_mean: 2.2,
+                // Per-named-extreme rarity floor N (≥ 1/N), in the fixed order on `N_RARITY_FLOORS`:
+                // Intelligence, Runaway(Boiled), Snowball(Frozen), Tectonic-Mobile/Stagnant/Episodic,
+                // Mind-Solitary/Hive/Diffuse, Chemistry-tempo-Slow/Moderate/Fast (D-069/D-070).
+                rarity_floor_n: [512, 64, 64, 32, 32, 32, 1024, 1024, 1024, 16, 16, 16],
             },
         }
     }
@@ -407,6 +655,74 @@ impl ConstantsTable {
         out.extend_from_slice(&self.caps.n_pressures.to_be_bytes());
         out.extend_from_slice(&self.caps.standing_relations_max.to_be_bytes());
         out.extend_from_slice(&self.caps.dogmatism_accumulator_max.to_be_bytes());
+
+        // M7 emergence-ladder levers (M7-EMERGENCE-PLAN §4, D-074/D-075) — APPENDED after the caps
+        // block, big-endian (f64 via `to_bits`), in this fixed field order. Existing fields above are
+        // NOT reordered (the serialization is FROZEN); this append (with the census block below) is
+        // the SINGLE M7 constants-content schema bump (CURRENT_SCHEMA_VERSION 5 → 6, D-075 OD-5).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .genesis_primordial_charge
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(&self.emergence.abiogenesis_rate.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.abiogenesis_drain.to_bits().to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .abiogenesis_band_center
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .abiogenesis_band_halfwidth
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(&self.emergence.complexity_rate.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.complexity_drain.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.oxidant_gate_level.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.focal_split_rate.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.isolation_criterion.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.mind_rate_solitary.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.mind_rate_hive.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.mind_rate_diffuse.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.mind_band_center.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.civ_emergence_rate.to_bits().to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .civ_surplus_accumulator_drain
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .civ_density_secondary_threshold
+                .to_bits()
+                .to_be_bytes(),
+        );
+
+        // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5) — APPENDED after the
+        // emergence levers, big-endian, in this fixed field order. Part of the SAME single M7 bump.
+        out.extend_from_slice(&self.census.census_grid_cells.to_be_bytes());
+        out.extend_from_slice(&self.census.census_corpus_size_smoke.to_be_bytes());
+        out.extend_from_slice(&self.census.census_corpus_size_deep.to_be_bytes());
+        out.extend_from_slice(&self.census.family_wise_alpha.to_bits().to_be_bytes());
+        for band in &self.census.class_target_bands {
+            out.extend_from_slice(&band.center.to_bits().to_be_bytes());
+            out.extend_from_slice(&band.half_width.to_bits().to_be_bytes());
+        }
+        out.extend_from_slice(&self.census.freezing_mean.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.census.boiling_mean.to_bits().to_be_bytes());
+        for n in &self.census.rarity_floor_n {
+            out.extend_from_slice(&n.to_be_bytes());
+        }
 
         out
     }
@@ -577,11 +893,80 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v5_at_m6_p4() {
-        // The constants-content schema is at v5 after the M6/P4 REMOVAL of `feed_schema_version` from
-        // `canonical_bytes` (D-054 — feed is a projection-layer axis carried separately on the header,
-        // not run-determining content; removing a serialized field is a byte-layout change).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 5);
+    fn fingerprint_changes_when_an_emergence_lever_changes() {
+        // M7 (M7E-SCHEMA, D-074/D-075): each appended emergence-ladder lever perturbs the fingerprint
+        // independently, proving it is serialized as its own field in the canonical bytes (the
+        // reproduce axis moves — NF-6 / §I).
+        let base = ConstantsTable::provisional();
+        for mutate in [
+            |c: &mut ConstantsTable| c.emergence.genesis_primordial_charge *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.abiogenesis_rate *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.abiogenesis_drain *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.abiogenesis_band_center += 0.01,
+            |c: &mut ConstantsTable| c.emergence.abiogenesis_band_halfwidth += 0.01,
+            |c: &mut ConstantsTable| c.emergence.complexity_rate *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.complexity_drain *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.oxidant_gate_level += 0.01,
+            |c: &mut ConstantsTable| c.emergence.focal_split_rate *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.isolation_criterion += 0.01,
+            |c: &mut ConstantsTable| c.emergence.mind_rate_solitary *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.mind_rate_hive *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.mind_rate_diffuse *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.mind_band_center += 0.01,
+            |c: &mut ConstantsTable| c.emergence.civ_emergence_rate *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.civ_surplus_accumulator_drain *= 2.0,
+            |c: &mut ConstantsTable| c.emergence.civ_density_secondary_threshold += 0.01,
+        ] {
+            let mut changed = base;
+            mutate(&mut changed);
+            assert_ne!(
+                base.constants_content_fingerprint(),
+                changed.constants_content_fingerprint()
+            );
+        }
+    }
+
+    #[test]
+    fn fingerprint_changes_when_a_census_constant_changes() {
+        // M7 (M7E-SCHEMA, D-069/D-070/D-075): each appended census constant (grid / corpus sizes / α /
+        // per-class target band / thermal threshold / per-extreme rarity floor) perturbs the
+        // fingerprint independently, proving it is serialized as its own field in the canonical bytes.
+        let base = ConstantsTable::provisional();
+        for mutate in [
+            (|c: &mut ConstantsTable| c.census.census_grid_cells += 1) as fn(&mut ConstantsTable),
+            |c: &mut ConstantsTable| c.census.census_corpus_size_smoke += 1,
+            |c: &mut ConstantsTable| c.census.census_corpus_size_deep += 1,
+            |c: &mut ConstantsTable| c.census.family_wise_alpha += 0.01,
+            |c: &mut ConstantsTable| c.census.class_target_bands[0].center += 0.01,
+            |c: &mut ConstantsTable| c.census.class_target_bands[3].half_width += 0.01,
+            |c: &mut ConstantsTable| c.census.freezing_mean += 0.01,
+            |c: &mut ConstantsTable| c.census.boiling_mean += 0.01,
+            |c: &mut ConstantsTable| c.census.rarity_floor_n[0] += 1,
+            |c: &mut ConstantsTable| c.census.rarity_floor_n[N_RARITY_FLOORS - 1] += 1,
+        ] {
+            let mut changed = base;
+            mutate(&mut changed);
+            assert_ne!(
+                base.constants_content_fingerprint(),
+                changed.constants_content_fingerprint()
+            );
+        }
+    }
+
+    #[test]
+    fn draw_schema_version_is_v2_at_m7() {
+        // M7 (M7E-SCHEMA, D-074/D-075, LEARNINGS L04): the draw-schema bumped 1 → 2 for the new
+        // seed-addressed emergence hazard draws + the repurposed `LIFE_ABIOGENESIS` draw.
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 2);
+    }
+
+    #[test]
+    fn schema_version_is_v6_at_m7() {
+        // The constants-content schema is at v6 after the M7 (M7E-SCHEMA, D-074/D-075 OD-5) SINGLE
+        // append of the emergence-ladder levers + the census constants to `canonical_bytes` (one
+        // schema bump for all of M7; T6 is a value-only freeze). The prior milestones: v5 after the
+        // M6/P4 REMOVAL of `feed_schema_version` (D-054).
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 6);
     }
 
     #[test]
@@ -677,10 +1062,20 @@ mod tests {
         // schema v3 (DECISIONS D-039). The M5-DEEPEN Wave-0 append of the FOUR P3-deepening caps
         // (influence_level_max, n_pressures, standing_relations_max, dogmatism_accumulator_max =
         // 4 × u32 = 16 bytes) made it 278 bytes at schema v4 (DECISIONS D-044/D-045). The M6/P4
-        // REMOVAL of `feed_schema_version` from `canonical_bytes` (one u16 = 2 bytes) makes it 276
-        // bytes at schema v5 (DECISIONS D-054 — feed is a projection-layer axis, not content). This
-        // length-assert and the round-trip decoder move TOGETHER with the serialization and the
-        // schema-version bump in ONE coherent edit (the atomic byte-layout change).
+        // REMOVAL of `feed_schema_version` from `canonical_bytes` (one u16 = 2 bytes) made it 276
+        // bytes at schema v5 (DECISIONS D-054 — feed is a projection-layer axis, not content). The
+        // M7 (M7E-SCHEMA, D-074/D-075 OD-5) SINGLE append of:
+        //   EmergenceLevers: 17 × f64                                  = 136
+        //   CensusConstants:
+        //     3 × u32 (grid + 2 corpus sizes)                          =  12
+        //     1 × f64 (family_wise_alpha)                              =   8
+        //     N_CENSUS_CLASSES × GateBand (center+half_width = 2 × f64) =  64
+        //     2 × f64 (freezing_mean, boiling_mean)                    =  16
+        //     N_RARITY_FLOORS × u32 (rarity_floor_n)                   =  48
+        //   subtotal append                                            = 284
+        // makes it 560 bytes at schema v6. This length-assert and the round-trip decoder move
+        // TOGETHER with the serialization and the schema-version bump in ONE coherent edit (the
+        // atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -689,10 +1084,16 @@ mod tests {
             + N_EPOCHS * 4
             + N_GATE_BANDS * 8
             + 8
-            + 21 * 4;
+            + 21 * 4
+            + 17 * 8
+            + 3 * 4
+            + 8
+            + N_CENSUS_CLASSES * 2 * 8
+            + 16
+            + N_RARITY_FLOORS * 4;
         assert_eq!(
-            expected, 276,
-            "constants schema v5 canonical length (M6/P4, D-054 — feed_schema_version removed)"
+            expected, 560,
+            "constants schema v6 canonical length (M7, D-075 OD-5 — emergence levers + census append)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -749,6 +1150,10 @@ mod tests {
         v
     }
 
+    // The decoder mirrors every serialized field one-for-one; the M7 append (emergence + census)
+    // pushed it past 100 lines. It is a flat, test-only field-by-field mirror — splitting it would
+    // obscure the 1:1 correspondence with `canonical_bytes`, so allow the length here.
+    #[allow(clippy::too_many_lines)]
     fn decode_canonical(bytes: &[u8]) -> ConstantsTable {
         let mut at = 0usize;
 
@@ -816,6 +1221,57 @@ mod tests {
             dogmatism_accumulator_max: take_u32(bytes, &mut at),
         };
 
+        // M7 emergence-ladder levers (D-074/D-075) — mirror the canonical_bytes append order.
+        let emergence = EmergenceLevers {
+            genesis_primordial_charge: take_f64(bytes, &mut at),
+            abiogenesis_rate: take_f64(bytes, &mut at),
+            abiogenesis_drain: take_f64(bytes, &mut at),
+            abiogenesis_band_center: take_f64(bytes, &mut at),
+            abiogenesis_band_halfwidth: take_f64(bytes, &mut at),
+            complexity_rate: take_f64(bytes, &mut at),
+            complexity_drain: take_f64(bytes, &mut at),
+            oxidant_gate_level: take_f64(bytes, &mut at),
+            focal_split_rate: take_f64(bytes, &mut at),
+            isolation_criterion: take_f64(bytes, &mut at),
+            mind_rate_solitary: take_f64(bytes, &mut at),
+            mind_rate_hive: take_f64(bytes, &mut at),
+            mind_rate_diffuse: take_f64(bytes, &mut at),
+            mind_band_center: take_f64(bytes, &mut at),
+            civ_emergence_rate: take_f64(bytes, &mut at),
+            civ_surplus_accumulator_drain: take_f64(bytes, &mut at),
+            civ_density_secondary_threshold: take_f64(bytes, &mut at),
+        };
+
+        // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
+        let census_grid_cells = take_u32(bytes, &mut at);
+        let census_corpus_size_smoke = take_u32(bytes, &mut at);
+        let census_corpus_size_deep = take_u32(bytes, &mut at);
+        let family_wise_alpha = take_f64(bytes, &mut at);
+        let mut class_target_bands = [GateBand {
+            center: 0.0,
+            half_width: 0.0,
+        }; N_CENSUS_CLASSES];
+        for band in &mut class_target_bands {
+            band.center = take_f64(bytes, &mut at);
+            band.half_width = take_f64(bytes, &mut at);
+        }
+        let freezing_mean = take_f64(bytes, &mut at);
+        let boiling_mean = take_f64(bytes, &mut at);
+        let mut rarity_floor_n = [0u32; N_RARITY_FLOORS];
+        for n in &mut rarity_floor_n {
+            *n = take_u32(bytes, &mut at);
+        }
+        let census = CensusConstants {
+            census_grid_cells,
+            census_corpus_size_smoke,
+            census_corpus_size_deep,
+            family_wise_alpha,
+            class_target_bands,
+            freezing_mean,
+            boiling_mean,
+            rarity_floor_n,
+        };
+
         assert_eq!(
             at,
             bytes.len(),
@@ -836,6 +1292,8 @@ mod tests {
             partition_count,
             n_cells_default,
             caps,
+            emergence,
+            census,
         }
     }
 }
