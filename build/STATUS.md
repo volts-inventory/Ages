@@ -1,32 +1,31 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — EMERGENCE LADDER COMPLETE (R1..R5 wired); W-E4 NEXT
-**M7E-CIV-EMERGENCE (W-E3, R5 grow n_civ + OD-4 seam closure) is DONE + critic-clean (both fresh critics CLEAN incl. the 15-call-site OD-4
-seam; fresh test-only fixer made the OD-7 neutrality test load-bearing; re-gate GREEN).** Tree GREEN: ages-engines 411 + ages-world 83 / 0
-failed; fmt + clippy `-D warnings` clean; full workspace green at implementer pass. **The M7 emergence ladder is now FULLY WIRED R1
-(abiogenesis) -> R2 (complexity) -> R3 (focal) -> R4 (mind) -> R5 (civ).** What remains is the LEVER DoF registration + the integration/census
-proof + calibration. Resume from this state.
+## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — ladder wired + levers registered; W-E5 INTEGRATION NEXT
+**M7E-LEVERS (W-E4) is DONE + critic-clean (round 1: 2 fresh critics NOT-CLEAN w/ 2 MAJOR honesty findings + a decision panel; batched
+fixer; FRESH RE-REVIEW round CLEAN).** Tree GREEN: feasibility 103 + constants 23 / 0 failed; full workspace green; fmt + clippy clean. The 16
+from_header-mirrored emergence levers are registered as LiveTableField DoFs; zero-drain guard expressed as 3 drain-floor constraints; EmptyRegion
+mechanism honest. **The emergence ladder R1..R5 is wired AND the calibration DoFs are registered.** Resume from this state.
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-LEVERS** (W-E4).
-Dispatch a fresh implementer (EX-FEAS/EX-CONS). It owns **`crates/feasibility/src/ledger.rs`**. Job: register the §4 emergence rates
-(abiogenesis_rate, complexity_rate, focal_split_rate, oxidant_gate_level, isolation_criterion, mind_rate_{solitary,hive,diffuse},
-civ_emergence_rate, civ_surplus_accumulator_drain, civ_density_secondary_threshold — the full reserved EmergenceLevers set on ConstantsTable)
-as `Actuation::LiveTableField` DoFs in the feasibility ledger, and wire the **AC-P5-06 EmptyRegion** arm. **FOLD IN the D-077 + D-079 zero-drain
-guard:** add/extend `ages-constants::validate()` (or the ledger's validate path — PIN which at dispatch by grepping `fn validate`) to FORBID a
-zero erosion drain on every leaky accumulator (abiogenesis_drain / complexity_drain / civ_surplus_accumulator_drain / any reused focal drain) —
-a `drain==0` makes a leaky accumulator's ceiling unbounded. Depends on ALL hazard tasks (now done). Then critic loop (fresh critics; EX-FEAS critic).
-After W-E4: **W-E5 M7E-INTEGRATION** (owns `harness/census/tests/ladder_integration.rs` — frozen-seed grid-64 sweep asserting
-Dead->Microbial->complex->mind->n_civ>0 reachable; INVERT the D-074 0%-Dead; ★ MEASURES OD-6 alive-window vs summed gate-crossing time; FOLD the
-Critic-B production-rate rarity-ensemble assertion here + the L97/D-078 combined-incidence note). THEN census-fix (M7-CENSUS-HARNESS MAJOR-1/2 +
-re-review) + P5 calibration (M7-LEDGER-CENSUS-AXES -> M7-CONSTANTS-FREEZE [+ D-079 surplus-proxy debt] -> band-tighten/boombust -> confidence/straddle
--> standing-acceptance -> tellings-fmt cleanup). THEN milestone close (CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop).
+### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-INTEGRATION** (W-E5 — the ladder proof).
+Dispatch a fresh implementer (EX-CAL/EX-CONS). It owns **`harness/census/tests/ladder_integration.rs`** (PIN at dispatch: confirm the path
+exists / create it; check whether the D-081 per-candidate re-mirror needs a SMALL feasibility-driver change — if so, allow that ONE extra file and
+report it, else keep the proof a direct census sweep). Job (a frozen-seed grid-64 sweep): assert the FULL Dead->Microbial->complex->mind->n_civ>0
+range is REACHABLE (INVERT the D-074 0%-Dead — a default-rate run is sterile, so SWEEP the emergence levers / use calibrated rates to demonstrate
+each rung fires). **★ MEASURES OD-6** (alive-window vs summed gate-crossing time; if the Intelligence floor is unreachable by emergence-rate levers,
+the D-071/D-029 PERSISTENCE-side lever promotion is PRE-AUTHORIZED — escalate a panel if non-obvious). **D-081 EXTENDED SCOPE:** (i) prove
+NON-INERTNESS at the CENSUS level — perturbing an emergence rate MOVES the realized census trajectory (rebuild the world via from_header per swept
+value; this completes M7E-LEVERS' from_header-only proof; if wiring the FEASIBILITY SOLVER to re-mirror per candidate is in-scope, do it in the
+driver and report); (ii) a real census-band EmptyRegion (D-071) when a D-070 Microbial/Intelligence band is unreachable (never an auto-widen);
+(iii) the L1713 production-rate RARITY ENSEMBLE (intelligence is the exception) + the L97/D-078 combined-incidence note. Then critic loop (fresh critics).
+After W-E5: census-fix (M7-CENSUS-HARNESS MAJOR-1/2 + re-review) -> P5 calibration (M7-LEDGER-CENSUS-AXES -> M7-CONSTANTS-FREEZE [+ D-079 surplus-proxy
+debt + the DEFERRED runtime ages-constants::validate() zero-drain fail-fast] -> band-tighten/boombust -> confidence/straddle -> standing-acceptance
+-> tellings-fmt cleanup). THEN milestone close (CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge+pause -> M8/TUI.
 
-### M7 TASK STATE (22 active; 11 done, 1 in_progress-with-open-findings, 10 pending)
-- **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (the W0 carry-overs); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE** (emergence ladder W-E0..W-E3 — R1..R5 FULLY WIRED).
+### M7 TASK STATE (22 active; 12 done, 1 in_progress-with-open-findings, 9 pending)
+- **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (the W0 carry-overs); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS** (emergence ladder W-E0..W-E4 — R1..R5 wired + DoFs registered).
 - **IN_PROGRESS w/ 2 OPEN MAJOR (gated on the ladder):** **M7-CENSUS-HARNESS** — built + gates green, but critic round-1 (build/REVIEW.md) found 2 MAJOR still OPEN: **MAJOR-1** census classifies the final TRANSITION (tick 191) not the last sparse KEYFRAME (production `classify_record`) — fix: mirror `keyframe_due` sampling; **MAJOR-2** Runaway/Snowball gates bound to `climate_mode` not the D-070 `surface_temp` cell-mean aggregate — fix: bind to the same aggregate (ideally a shared classifier thermal-verdict fn). Plus MINORs (every-tick vs sparse record; smoke 256->48; non-vacuity softening). Fix + a fresh RE-REVIEW round AFTER the ladder produces a real distribution.
-- **PENDING — emergence ladder lever/integration (build NEXT, serialized on their single-owner files):**
-  - **M7E-LEVERS** (owns `crates/feasibility/src/ledger.rs`) — register the §4 emergence rates as `Actuation::LiveTableField` DoFs; wire the AC-P5-06 EmptyRegion arm. Depends on all hazard tasks.
-  - **M7E-INTEGRATION** (owns `harness/census/tests/ladder_integration.rs`) — frozen-seed sweep at grid 64 asserting the full Dead->Microbial->complex->mind->n_civ>0 range is reachable (INVERT the D-074 0%-Dead). **★ MEASURES OD-6** (alive-window vs summed gate-crossing time); if the Intelligence floor is unreachable by emergence-rate levers, the D-071/D-029 PERSISTENCE-side lever promotion is PRE-AUTHORIZED (escalate a panel if non-obvious).
+- **PENDING — emergence ladder integration (build NEXT):**
+  - **M7E-INTEGRATION** (owns `harness/census/tests/ladder_integration.rs`; +D-081 extended scope above) — frozen-seed sweep at grid 64 asserting the full Dead->Microbial->complex->mind->n_civ>0 range is reachable (INVERT the D-074 0%-Dead). **★ MEASURES OD-6** (alive-window vs summed gate-crossing time); if the Intelligence floor is unreachable by emergence-rate levers, the D-071/D-029 PERSISTENCE-side lever promotion is PRE-AUTHORIZED (escalate a panel if non-obvious). Plus census-level non-inertness + real census-band EmptyRegion + L1713 rarity ensemble (D-081).
 - **PENDING — census fix + P5 calibration (AFTER the ladder):** fix M7-CENSUS-HARNESS MAJOR-1/2 + re-review; then **M7-LEDGER-CENSUS-AXES** -> **M7-CONSTANTS-FREEZE** (VALUE-ONLY freeze per D-075 OD-5 — calibrate the emergence levers + census constants so the realized census lands in the AC-P5-01 bands + AC-P5-02 floors; M7E-SCHEMA already did the 5->6 schema append) -> **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants); then **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS**; then **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07). Cleanup: **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup).
 - **MILESTONE CLOSE (after all tasks done):** regenerate CODEMAP (STALE — not updated since M6); full suite; MUTATION on M7-changed code; RUNTIME SMOKE (the now-non-sterile core path); AUDIT loop; then PR+merge+pause -> **M8 (full interactive TUI, fresh Planner over REQUIREMENTS-TUI.md)**.
 

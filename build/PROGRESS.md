@@ -333,3 +333,10 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - Gates: fmt/clippy clean; ages-engines 411 + ages-world 83 / 0 failed; full workspace green.
 - Decisions: D-079 (surplus-proxy calibration debt). Learnings: L98 (OD-4 seam genesis-alignment).
 - NEXT: M7E-LEVERS (W-E4; owns crates/feasibility/src/ledger.rs — register §4 emergence rates as Actuation::LiveTableField DoFs; AC-P5-06 EmptyRegion; fold D-077/D-079 zero-drain validate guard).
+
+## 2026-06-08 #3 — M7/P5 W-E4: M7E-LEVERS (emergence DoFs + zero-drain constraints + EmptyRegion) DONE + critic-clean
+- ledger.rs: TableField::Emergence(17-variant EmergenceField) + 16 from_header-actuatable LiveTableField DoFs (Owner::Life); 3 drain-floor constraints (1e-12) = D-077/D-079 zero-drain guard in the lattice; honest EmptyRegion MECHANISM test (varying Straddle scalar); from_header non-inertness proof for all 16.
+- REVIEW: round 1 = 2 fresh critics NOT-CLEAN (2 MAJOR honesty: degenerate EmptyRegion test + 'solver-actuatable' overclaim; 1 MAJOR mind_band_center) + decision panel. Batched fresh fixer; FRESH RE-REVIEW round (new critic) = CLEAN.
+- Decisions: D-080 (descope mind_band_center — hard-step onset sound, rate holds anti-tautology; reserved/inert, T6 debt), D-081 (actuation-boundary split: LEVERS=from_header; solve-path/census actuation -> M7E-INTEGRATION). Learnings: L100 (descope + from_header-vs-solve actuation boundary).
+- Gates: fmt/clippy clean; feasibility 103 + constants 23 / 0 failed; full workspace green.
+- NEXT: M7E-INTEGRATION (W-E5; owns harness/census/tests/ladder_integration.rs) with EXTENDED scope (D-081): direct frozen-seed census sweep proving Dead->Microbial->complex->mind->n_civ>0 reachable + per-candidate re-mirror so emergence levers move the realized census + real census-band EmptyRegion + rarity ensemble + OD-6.
