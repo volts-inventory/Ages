@@ -316,3 +316,11 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - **Decisions:** D-077 (critic-contradiction adjudication + deferred drain-validate). **Learnings:** L96 updated (over-debit-after-pre-debit trap; R3 sub-step-invariance; neutral-header lever-zeroing trap).
 - **Checkpoint merge** (user-directed, this session ends): all M7 progress docs updated; PR `…TpLnN → main` + merge as a resumable checkpoint. CODEMAP intentionally NOT regenerated (stale since M6 — regenerated at the M7 MILESTONE close, not at a mid-milestone checkpoint, consistent with D-076).
 - **M7 state:** 9 done · 1 in_progress-with-findings (M7-CENSUS-HARNESS, gated on the ladder) · 12 pending. NEXT = M7E-MIND (W-E2).
+
+## 2026-06-08 #3 — M7/P5 W-E2: M7E-MIND (R4 per-type mind-emergence) DONE + critic-clean
+- Implemented `senses_minds.rs` (engine 6, the actual mind_type writer; OD-2 resolved the stale BACKLOG science.rs entry): 3 draw tags TAG_MIND_{SOLITARY,HIVE,DIFFUSE}=1,2,3 (engine-6 namespace, NO draw-schema bump — M7E-SCHEMA reserved them at draw_schema_version 1->2); per-type leaky-accumulator soft hazard (mind_hazard_step closed-form accumulate, sub-step invariant AC-MR-00) on the complex-focal gate (prev.complexity>=isolation_criterion && prev.focal_lineage — the R2/R3 order parameter); per-type sense-set gain shaping (Solitary low-bandwidth, Hive chemo+additive-electro never dynamo-starved, Diffuse parallel-OR); ADDITIVE behind mind_rate_* levers (OD-7 neutral byte-identity); D-078 FILL-ONLY precedence (never overrides the incumbent's same-tick classification).
+- state.rs: 3 lever mirrors + 3 non-conserved accumulators (with_dims neutral 0.0 / genesis-zero; neutral_header zeroes the 1e-6 levers per L96).
+- REVIEW: 2 fresh parallel critics (code/arch/determinism + EX-COG/EX-BIO domain) both CLEAN (no BLOCKER/MAJOR). 1 substantive MINOR (same-tick double-route -> D-078) + NITs, all inline-resolved by one batched fixer; re-gate GREEN. No fresh re-review round (SPEED POLICY D).
+- Gates: fmt clean; clippy -D warnings clean; ages-engines 403 + ages-world 83 pass / 0 failed; full workspace green (1295+).
+- Decisions: D-078 (R4-fills-None precedence). Learnings: L97 (post-incumbent fill-only gating trap).
+- NEXT: M7E-CIV-EMERGENCE (W-E3, R5 grow n_civ; owns civilizations.rs; close OD-4 home_cell seam).

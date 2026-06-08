@@ -1520,3 +1520,5 @@ Re-gate after doc edits: build ✓, clippy --workspace -D warnings ✓ (one doc_
 - [NIT] reachability test asserts contains(&Type) not exclusivity. -> optional exclusivity tighten.
 
 **DISPOSITION:** both CLEAN (no BLOCKER/MAJOR). Per SPEED POLICY (D) inline-resolve MINOR/NIT + re-gate = CLEAN; no fresh re-review round (reserved for round-1 BLOCKER/MAJOR). One batched fixer applies all of the above. Resolution of the substantive MINOR recorded as D-078.
+
+**M7E-MIND ROUND 1 CLOSED — CLEAN.** All MINOR/NIT inline-resolved by one batched fresh fixer (D-078 fill-only guard at senses_minds.rs:812 + precedence test r4_does_not_override_same_tick_instantaneous_classification; OD-7 neutral test strengthened with a live-rate witness; Diffuse electrochemical-OR gain assertion; gpp_complexity rename + clarity comments; reachability exclusivity assertions). Independent orchestrator re-gate GREEN: fmt clean, clippy -D warnings clean, ages-engines 403 + ages-world 83 pass / 0 failed. No fresh re-review round (round-1 had no BLOCKER/MAJOR; SPEED POLICY D). M7E-MIND -> done.
