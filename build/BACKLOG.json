@@ -3221,7 +3221,8 @@
    "title": "End-to-end ladder integration smoke + census re-run (non-vacuous distribution)",
    "job_to_be_done": "A no-testonly integration harness that runs production ages run / the census chain over a frozen seed sweep at grid 64 and asserts the FULL outcome range is now reachable: a graded Dead/Microbial split, complex/focal on a sub-ensemble, mind on a thin fraction, n_civ>0 + capability on a thinner fraction. Confirm 100%-Dead (D-074) is INVERTED. Report the realized fractions to the orchestrator so the W2 ledger/constants calibration (T6) can tune the levers into the AC-P5 bands. NO band freeze here.",
    "files_owned": [
-    "harness/census/tests/ladder_integration.rs"
+    "harness/census/tests/ladder_integration.rs",
+    "harness/census/src/lib.rs"
    ],
    "dependencies": [
     "M7E-LEVERS"
@@ -3241,7 +3242,7 @@
     "D-081/D-071: an EmptyRegion over the REAL emergence-lever lattice when a D-070 Microbial/Intelligence census band is unreachable (never an auto-widen); plus the Critic-B production-rate rarity ENSEMBLE assertion (intelligence is the exception, L1713) folded here"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "M7E-BIOMASS-GATE",
