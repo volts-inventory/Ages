@@ -22,33 +22,15 @@ surplus-proxy debt + the deferred runtime `ages-constants::validate()` zero-drai
 (serialized on ledger.rs/constants) -> **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS** -> **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07);
 cleanup **M7-TELLINGS-FMT-CONSOLIDATE**. THEN milestone close (CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge+pause -> M8/TUI.
 
-### (SUPERSEDED) prior NEXT-ACTION: build M7E-PERSISTENCE (D-082 — the pre-authorized D-071/D-029 persistence lever) — DONE.
-Dispatch a fresh implementer (EX-BIO + EX-CONS + EX-CAL). Owns `crates/engines/src/life.rs`, `crates/world/src/state.rs`, `crates/constants/src/lib.rs`,
-`crates/feasibility/src/ledger.rs` (serialized — touches the shared schema). Job (FULL spec in DECISIONS D-082): add `persistence_damping: f64` to
-EmergenceLevers (constants append: struct + to_bytes + from_bytes + byte-accounting + fingerprint tests; constants_schema_version LAYOUT bump, NO draw
-bump), mirror to a committed WorldState scalar via from_header, NEUTRAL DEFAULT 0.0 in with_dims (OD-7 byte-identity), extend the neutral_header helper
-to zero it (L96 trap). At life.rs:949 multiply `disease_term *= (1.0 - persistence_damping)` (clamp [0,1)), threaded through CohortState EXACTLY like
-the existing F-M5-6 `survival_lift` (life.rs:948-949, same arithmetic shape — but from a GENESIS lever, solving the pre-civ chicken-and-egg). Damps
-mortality AMPLITUDE only ⇒ boom-bust RING preserved (ac_p1_04 non-monotonic + P5-BOOMBUST-DEPTH still hold), bust survival floor lifts so a RARE
-fraction persist to the terminal rungs (L1713). No new draw (deterministic); mortality stays the pre-clamped paired transfer (conserved). Then register
-persistence_damping as a bounded [0,1) LiveTableField feasibility DoF (NOT a drain — no zero-drain floor). RUN THE FULL WORKSPACE GATE (state/constants
-change — STATUS process lesson L: a genesis/constants change broke ages-feasibility via a stale invariant). At-risk tests (D-082): ac_p1_04 boom-bust
-(life.rs:2014), disease_term-form test (life.rs:3506 — update + assert inert at default), OD-7 neutral oracles, constants size/fingerprint tests
-(deliberately update). Then critic loop (fresh critics).
-After M7E-PERSISTENCE: census-fix (M7-CENSUS-HARNESS MAJOR-1/2 + re-review) -> P5 calibration (M7-LEDGER-CENSUS-AXES -> M7-CONSTANTS-FREEZE [calibrate
-persistence_damping + emergence rates JOINTLY so AC-P5-02 Intelligence floor CLEARS AND ac_p1_04 boom-bust holds; + D-079 surplus-proxy debt + the
-DEFERRED runtime ages-constants::validate() zero-drain guard] -> band-tighten/boombust -> confidence/straddle -> standing-acceptance -> tellings-fmt).
-THEN milestone close (CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge+pause -> M8/TUI.
-
 ### M7 TASK STATE (23 active; 15 done, 0 in_progress, 8 pending)
 - **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (W0); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS, M7E-INTEGRATION** (ladder W-E0..W-E5 — R1..R5 wired, DoFs registered, ladder PROVEN + OD-6 bottleneck measured).
 - **M7E-PERSISTENCE** (D-082) — DONE + critic-clean (the Life-persistence damping lever; AC-P5-02 floor now mechanically reachable).
 - **M7-CENSUS-HARNESS** — DONE + critic-clean (2 deferred MAJORs fixed: keyframe_due sparse cadence + shared thermal_extreme; fresh re-review CLEAN).
-- **PENDING — census fix + P5 calibration (build NEXT; ladder+persistence now produce a real distribution):** fix M7-CENSUS-HARNESS MAJOR-1/2 + re-review; then **M7-LEDGER-CENSUS-AXES** -> **M7-CONSTANTS-FREEZE** (VALUE-ONLY freeze per D-075 OD-5 — calibrate the emergence levers + census constants so the realized census lands in the AC-P5-01 bands + AC-P5-02 floors; M7E-SCHEMA already did the 5->6 schema append) -> **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants); then **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS**; then **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07). Cleanup: **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup).
+- **PENDING — P5 calibration (build NEXT):** **M7-LEDGER-CENSUS-AXES** -> **M7-CONSTANTS-FREEZE** (VALUE-ONLY freeze per D-075 OD-5 — calibrate the emergence levers + census constants so the realized census lands in the AC-P5-01 bands + AC-P5-02 floors; M7E-SCHEMA already did the 5->6 schema append) -> **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants); then **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS**; then **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07). Cleanup: **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup).
 - **MILESTONE CLOSE (after all tasks done):** regenerate CODEMAP (STALE — not updated since M6); full suite; MUTATION on M7-changed code; RUNTIME SMOKE (the now-non-sterile core path); AUDIT loop; then PR+merge+pause -> **M8 (full interactive TUI, fresh Planner over REQUIREMENTS-TUI.md)**.
 
 ### CRITIC COVERAGE (confirmed at pause)
-- EVERY done M7 task is fresh-eyes critic-clean (implementer != critic), recorded in build/REVIEW.md: SCIENCE-PHASE-DISCRIMINATION, CLASSIFY-EXTREMES, PLANET-CARD-SCALARS+FEED-CONSUMERS, M7E-GENESIS, M7E-BIOMASS-GATE = CLEAN; M7E-SCHEMA = MAJOR+LOW fixed inline; M7E-ABIOGENESIS = round-1 MAJOR+NIT fixed -> RE-REVIEW CLEAN. The 2 orchestrator-applied fixes (M7E-SCHEMA inline + the feasibility test-invariant) got a dedicated fresh critic = CLEAN. M7-CENSUS-HARNESS (in_progress, NOT done) carries 2 tracked OPEN MAJORs whose fix+re-review is deliberately gated on the ladder.
+- EVERY done M7 task is fresh-eyes critic-clean (implementer != critic), recorded in build/REVIEW.md: SCIENCE-PHASE-DISCRIMINATION, CLASSIFY-EXTREMES, PLANET-CARD-SCALARS+FEED-CONSUMERS, M7E-GENESIS, M7E-BIOMASS-GATE = CLEAN; M7E-SCHEMA = MAJOR+LOW fixed inline; M7E-ABIOGENESIS = round-1 MAJOR+NIT fixed -> RE-REVIEW CLEAN. The 2 orchestrator-applied fixes (M7E-SCHEMA inline + the feasibility test-invariant) got a dedicated fresh critic = CLEAN. M7-CENSUS-HARNESS = the 2 deferred MAJORs fixed -> FRESH RE-REVIEW CLEAN (done). M7E-MIND/CIV-EMERGENCE/LEVERS/INTEGRATION/PERSISTENCE all fresh-eyes critic-clean (LEVERS + PERSISTENCE via fresh re-review after MAJOR/honesty fixes).
 
 ### KEY CONTEXT FOR RESUME
 - **★ D-074 / user-approved FULL FIX:** production `ages run` was STERILE (the abiogenesis->...->civ emergence ladder was never wired; P1/P3 validated life/civ only via `#[cfg(testonly)]` fixtures). We are wiring it in M7. **The census full-chain Microbial/Intelligence bands stay DEFERRED-with-EmptyRegion until the ladder + lever calibration land** — a default-rate `ages run` is still sterile (provisional `abiogenesis_rate=1e-4` too low; calibration is M7E-LEVERS + T6). Do NOT mistake a sterile default run for a broken hazard (L95).
