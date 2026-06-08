@@ -349,3 +349,10 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - DECISION PANEL (D-082, conf 0.85): BUILD a persistence lever NOW (not defer) — AC-P5-02 (SPEC.md:221 realized lower confidence bound) cannot be satisfied by a Verdict::EmptyRegion. Full design spec in D-082.
 - Learnings: L101 (OD-6 alive-window ceiling). NEW TASK: M7E-PERSISTENCE (persistence_damping lever; runs before census-fix/calibration).
 - Gates: census 5+5+2 standing pass / 0 failed; full workspace green; fmt/clippy clean.
+
+## 2026-06-08 #3 — M7: M7E-PERSISTENCE (D-082 persistence_damping lever) DONE + critic-clean — AC-P5-02 floor unblocked
+- constants/lib.rs: persistence_damping appended to EmergenceLevers (provisional 0.05); constants_schema_version 6->7 (560->568 bytes; NO draw bump); byte-accounting + fingerprint + round-trip tests updated. state.rs: WorldState mirror (from_header set; with_dims neutral 0.0; neutral_header zeroed, L96). life.rs: disease_term *= (1-persistence_damping) at the mortality amplitude, threaded via CohortState like survival_lift (pathogen dynamics untouched ⇒ ring preserved); no new draw; pre-clamped paired transfer. ledger.rs: 17th bounded [0,1) feasibility DoF (not a drain).
+- REVIEW: 2 fresh critics (schema/conservation/OD-7 + EX-BIO/EX-CAL) both CLEAN. ★ EX-CAL: boom-bust ring is amplitude-only un-flattenable (AC-P1-04 holds at ALL damping); a JOINT Intelligence-floor + boom-bust calibration value PLAUSIBLY EXISTS (only boom-bust DEPTH couples). Test-strength MINORs (vacuous alive-window assertion -> extinction-regime test; ring depth bound) + comment NIT fixed by fresh fixer; re-gate GREEN.
+- Process note: a critic with Edit access transiently mutated life.rs to run sweeps then reverted (tree returned clean); captured as L103.
+- Decisions: D-082. Learnings: L102, L103. Gates: fmt/clippy --workspace clean; ages-engines 416 + ages-constants 23; full workspace exit 0.
+- NEXT: M7-CENSUS-HARNESS fix (2 deferred MAJORs, now un-gated) -> P5 calibration -> milestone close.

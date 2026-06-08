@@ -1133,9 +1133,7 @@ mod tests {
         // (`persistence_damping`, 1 × f64 = 8 — EmergenceLevers 17 → 18 × f64) at the END of the
         // emergence block (FROZEN field-order: existing fields NOT reordered), making it 568 bytes at
         // schema v7 (the constants_content_fp MOVES — EXPECTED for a new lever; no new draw, so
-        // draw_schema_version stays 2; no new conserved arm). The M7E-PERSISTENCE (D-082) append of ONE emergence lever
-        // (`persistence_damping`, 1 × f64 = 8 bytes — the EmergenceLevers block goes 17 → 18 f64 =
-        // 136 → 144) makes it 568 bytes at schema v7. This length-assert and the round-trip decoder
+        // draw_schema_version stays 2; no new conserved arm). This length-assert and the round-trip decoder
         // move TOGETHER with the serialization and the schema-version bump in ONE coherent edit (the
         // atomic byte-layout change, LEARNINGS §G).
         let expected = 4
