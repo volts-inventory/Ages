@@ -849,7 +849,9 @@ pub struct ScalarInput<'a> {
     /// The OPTIONAL T2 outcome-census summary (M7-LEDGER-CENSUS-AXES) the AC-P5-01/02/03
     /// census-driven readers grade against. `None` for a non-census eval (the existing closure /
     /// reachability / stub constraints ignore this field — they read only `state` and the traces), in
-    /// which case the census readers return their documented neutral `0.0` (NF-7). The harness fills
+    /// which case the census readers return their `f64::NAN` ungraded sentinel (NF-7 — NaN reads as
+    /// vacuously SATISFIED so a non-census solve is byte-unperturbed; a `0.0` here would instead make
+    /// every census `Floor` a spurious unmet constraint, see the NaN rationale below). The harness fills
     /// this by projecting a real `ages_harness_census::Census` into a [`CensusSummary`] (the layering
     /// decision — feasibility never depends UP on the harness). Append-only optional field: every
     /// existing reader is unaffected; `None` is the default ([`ScalarInput::from_state`]).
@@ -999,7 +1001,8 @@ pub enum ScalarSource {
     // plain-data projection of the real-chain `ages_harness_census::Census` (NOT a reduced-grid
     // aggregate off a single committed state — that is what the crude stubs above do, which these
     // SUPERSEDE). With NO census summary (`census == None`, e.g. a non-census solve), each returns
-    // the documented neutral `0.0` (NF-7) so the existing closure/stub probes are unaffected.
+    // the `f64::NAN` ungraded sentinel (NF-7 — vacuously satisfied) so the existing closure/stub probes
+    // are unaffected (a `0.0` neutral would instead spuriously FAIL every census `Floor`).
     // DEFERRED (D-081): the SOLVE-PATH feed that fills the summary per candidate — see
     // [`ScalarInput::census`]. These readers DEFINE + grade the axes against a supplied summary.
     /// REAL (AC-P5-01, supersedes no single stub): the corpus FRACTION of runs whose final outcome
@@ -2874,9 +2877,11 @@ mod tests {
     // ---------------- M7-LEDGER-CENSUS-AXES (AC-P5-01/02/03) ----------------
 
     /// A hand-built passing census summary the AC-P5-01/02/03 rows are all satisfied against.
-    /// (Provisional D-070 centers/floors; class fractions sum to 0.97 ⇒ deliberately NOT a full
-    /// partition — the four graded classes are a subset of the realized corpus, so the residual mass
-    /// is the un-named remainder. The point is each graded class lands IN its band.)
+    /// (Provisional D-070 centers/floors. NOTE: the REAL corpus partitions to 1.0 — Dead/Frozen/Boiled/
+    /// Microbial are a total `OutcomeClass` partition. This TEST summary uses fractions summing to 0.97
+    /// purely to exercise each per-band MEMBERSHIP in isolation; the rows grade per-class membership, not
+    /// the sum, so the 0.97 is an artifact of the fixture, not a model claim. The point: each graded
+    /// class lands IN its band.)
     fn passing_summary() -> CensusSummary {
         let mut s = CensusSummary {
             corpus_size: 512,

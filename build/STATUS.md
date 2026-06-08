@@ -7,22 +7,22 @@ emergence+persistence MECHANISM is complete and the AC-P5-02 Intelligence floor 
 0 failed**; fmt + clippy --workspace clean. What remains is PURE P5 CALIBRATION (feed the census into the ledger as graded constraints, then set the
 calibrated constant VALUES) + the standing-acceptance suite + the milestone close. Resume from here.
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7-LEDGER-CENSUS-AXES** (the first P5-calibration task; deps M7-CENSUS-HARNESS now done).
-Dispatch a fresh implementer (EX-CAL). Owns `crates/feasibility/src/ledger.rs` (APPEND-ONLY — §G/§E discipline). Job: turn the census-relevant axes the
-P1.5 ledger deferred to P5 into REAL graded constraints fed by the T2 real-chain Census artifact (NOT reduced-grid stubs): **AC-P5-01** per-outcome-class
-target-band constraints, **AC-P5-02** per-extreme rarity-FLOOR constraints (incl. the now-reachable Intelligence floor), **AC-P5-03** per-path-parity
-(each chemistry / mind-type / foundation on its OWN coordinate + OWN band lever). Add the `ScalarSource` variants that read the Census artifact (per-class
-fraction, per-extreme count, per-path band/floor) — mirror the M7E-LEVERS EmergenceField/ScalarSource pattern + the honest from_header-vs-solve actuation
-boundary (D-081: the solve-path per-candidate census re-mirror is still deferred — these constraints DEFINE the axes; note where solve-path actuation is
-needed). Then fresh critic loop.
-After M7-LEDGER-CENSUS-AXES: **M7-CONSTANTS-FREEZE** (VALUE-ONLY per D-075 OD-5 — owns constants/lib.rs; set CALIBRATED values for every provisional M7
-field incl. **persistence_damping (D-082) + the emergence rates JOINTLY** so the realized census clears the AC-P5-01 bands + AC-P5-02 Intelligence floor
-AND ac_p1_04 boom-bust holds; constants_content_fp moves via canonical_bytes; NO schema bump — schema is settled at v7; values only; fold the D-079
-surplus-proxy debt + the deferred runtime `ages-constants::validate()` zero-drain guard). Then **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2**
-(serialized on ledger.rs/constants) -> **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS** -> **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07);
-cleanup **M7-TELLINGS-FMT-CONSOLIDATE**. THEN milestone close (CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge+pause -> M8/TUI.
+### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7-CONSTANTS-FREEZE** (VALUE-ONLY calibration; deps M7-LEDGER-CENSUS-AXES + M7E-INTEGRATION done).
+M7-LEDGER-CENSUS-AXES is DONE (census-fed AC-P5-01/02/03 constraints; 2 fresh critics CLEAN — NaN-sentinel verified, sum-feasibility confirmed).
+Dispatch a fresh implementer (EX-CAL). Owns `crates/constants/src/lib.rs` (VALUE-ONLY — D-075 OD-5; NO schema/layout/version change — settled at v7).
+Job: EMPIRICALLY CALIBRATE the provisional M7 field VALUES so the realized 64-cell census (run via `ages_harness_census::run_corpus_with_constants`,
+M7E-INTEGRATION) lands in the AC-P5-01 class bands (Dead~.55/Frozen~.12/Boiled~.12/Microbial~.18) + clears the AC-P5-02 floors (esp. Intelligence ≥1/512)
+WHILE `ac_p1_04` boom-bust still holds. JOINT knobs (D-082, EX-CAL green-lit feasible): persistence_damping (survival-to-terminal-rungs), abiogenesis_rate
+(Microbial onset), complexity/focal/mind/civ rates (the ladder), the thermal consts (Frozen/Boiled split). constants_content_fp moves via canonical_bytes
+(update the golden-fp tests deliberately — VALUES, not layout). Fold the D-079 surplus-proxy debt + add the DEFERRED runtime `ages-constants::validate()`
+zero-drain guard (forbid a zero erosion drain). **BOUNDED SEARCH + ESCALATION:** run a bounded calibration sweep; if the bands/floors + boom-bust are NOT
+jointly satisfiable within reasonable effort, REPORT the best-achieved + the gap and ESCALATE (band-widening / grid / corpus adjustment is a
+calibration-authority call — panel it, do NOT silently widen). Then fresh critic loop (EX-CAL + EX-CONS).
+After M7-CONSTANTS-FREEZE: **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants) -> **M7-CONFIDENCE-FAMILYWISE**
+‖ **M7-STRADDLE-NUMBERED-CHECKS** -> **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07); cleanup **M7-TELLINGS-FMT-CONSOLIDATE**. THEN milestone close
+(CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge+pause -> M8/TUI.
 
-### M7 TASK STATE (23 active; 15 done, 0 in_progress, 8 pending)
+### M7 TASK STATE (23 active; 16 done, 0 in_progress, 7 pending)
 - **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (W0); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS, M7E-INTEGRATION** (ladder W-E0..W-E5 — R1..R5 wired, DoFs registered, ladder PROVEN + OD-6 bottleneck measured).
 - **M7E-PERSISTENCE** (D-082) — DONE + critic-clean (the Life-persistence damping lever; AC-P5-02 floor now mechanically reachable).
 - **M7-CENSUS-HARNESS** — DONE + critic-clean (2 deferred MAJORs fixed: keyframe_due sparse cadence + shared thermal_extreme; fresh re-review CLEAN).
