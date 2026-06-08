@@ -2813,12 +2813,13 @@
       "id": "M7-CONSTANTS-FREEZE",
       "milestone": "M7",
       "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
-      "job_to_be_done": "The single-owner edit to crates/constants/src/lib.rs. Replace the PROVISIONAL placeholder calibration values (gate_bands [GateBand;4] lib.rs:182-183; \u03b5_depletion/step_floor/hysteresis_widths lib.rs:190-198; caps.k_floor/caps.n_foundations lib.rs:126-133; any new fields T1/T2/T4 declared: thermal thresholds, the named-extreme list, target-band centers/widths, rarity-floor N, corpus size M, family-wise alpha) with the values the T2 census fit + the OD-1/OD-2 defaults dictate. Follow the \u00a7G atomic byte-layout edit: if the field SET changes, BUMP CURRENT_SCHEMA_VERSION (5->6), update canonical_bytes + its length-assert + the version-pin test + the decode_canonical mirror (grep '== 5'/the byte-length literal/SCHEMA_VERSION before trusting any list \u2014 LEARNINGS \u00a7G/D-054). If only VALUES change (no field set change), the fingerprint moves automatically via canonical_bytes with no schema bump. Document the bump in the lib.rs CURRENT_SCHEMA_VERSION history block (lib.rs:217-248) and a DECISIONS entry.",
+      "job_to_be_done": "(AMENDED D-075 OD-5 -> VALUE-ONLY FREEZE) M7E-SCHEMA already did the single constants_schema_version 5->6 append of ALL M7 fields (emergence levers + census constants) at PROVISIONAL values. T6's job is now: set the CALIBRATED values (from the T2 census fit + the lever calibration so the realized census lands in the AC-P5-01 bands + AC-P5-02 floors) for every PROVISIONAL M7 field; constants_content_fp moves automatically via canonical_bytes; NO further schema bump (do NOT touch CURRENT_SCHEMA_VERSION/canonical_bytes layout \u2014 values only). Verify draw_schema_version + feed_schema_version UNCHANGED by this task. Document the freeze in DECISIONS.",
       "files_owned": [
         "crates/constants/src/lib.rs"
       ],
       "dependencies": [
-        "M7-LEDGER-CENSUS-AXES"
+        "M7-LEDGER-CENSUS-AXES",
+        "M7E-INTEGRATION"
       ],
       "role": "implementer",
       "required_experts": [
@@ -2828,10 +2829,10 @@
       ],
       "parallel_safe": false,
       "acceptance_criteria": [
-        "every 'frozen at P5' PROVISIONAL field carries a calibrated, justified value (no remaining 'PROVISIONAL/frozen at P5' on a census-relevant field)",
-        "constants_content_fp moves exactly once (canonical_bytes); if the field set changed, CURRENT_SCHEMA_VERSION bumped 5->6 with length-assert + version-pin + decode mirror updated, and the history block extended",
-        "draw_schema_version and feed_schema_version are UNCHANGED (split version gate NF-6: only the constants/reproduce axis moves)",
-        "round-trip + fingerprint tests pass; a DECISIONS entry records the freeze"
+        "every PROVISIONAL M7 ConstantsTable field (emergence levers + census constants) carries a calibrated justified value (no remaining PROVISIONAL on a census-relevant or emergence-rate field)",
+        "constants_content_fp moves (canonical_bytes value change); CURRENT_SCHEMA_VERSION + canonical_bytes LAYOUT UNCHANGED (value-only per D-075 OD-5); length-assert still passes",
+        "draw_schema_version + feed_schema_version UNCHANGED; round-trip + fingerprint tests pass; a DECISIONS entry records the freeze",
+        "the realized census lands inside the AC-P5-01 bands + AC-P5-02 floors with the frozen levers (or the EmptyRegion->promotion loop is invoked, never a band relax)"
       ],
       "retries_remaining": 3,
       "status": "pending"
@@ -3022,6 +3023,219 @@
       "acceptance_criteria": [
         "one shared deterministic fmt_f64 used by history/prose/live (no behavioral divergence on -0.0/sub-ulp)",
         "re-render byte-identity (AC-P4-01) preserved; tellings tests green"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-SCHEMA",
+      "milestone": "M7",
+      "title": "Draw-schema + constants-table substrate for the emergence ladder",
+      "job_to_be_done": "Bump draw_schema_version (repurpose LIFE_ABIOGENESIS + reserve the new hazard purpose_tags: LIFE_COMPLEXITY, LIFE_FOCAL, LIFE_MIND_SOLITARY/HIVE/DIFFUSE, CIV_EMERGENCE). APPEND the \u00a74 emergence-lever fields to ConstantsTable (provisional values) + bump constants_schema_version (6->7 batched after the census T6 5->6, or coordinate a single 5->7) per the D-072 mechanical checklist; pre-declare the purpose_tag consts as a frozen block. Touches constants/src/lib.rs ONLY for the table; declares the tag consts that life.rs/civilizations.rs will consume. NO hazard LOGIC here.",
+      "files_owned": [
+        "crates/constants/src/lib.rs"
+      ],
+      "dependencies": [],
+      "role": "fixer",
+      "required_experts": [
+        "EX-RUST",
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "draw_schema_version is bumped by exactly one; the version-pin test updated; build --all-targets green",
+        "constants_schema_version bumped, canonical_bytes extended append-only, length-assert + decode_canonical mirror + history updated; the byte-length assert passes",
+        "the new emergence-lever fields exist on ConstantsTable with documented PROVISIONAL values (D-006)",
+        "feed_schema_version UNCHANGED; conserved_arm_magnitudes() unchanged (no arm added)",
+        "determinism NF-1 + conservation NF-2 preserved (no logic added \u2014 substrate only)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-GENESIS",
+      "milestone": "M7",
+      "title": "Genesis primordial SEED_SLOT charge + the n_civ-growth encapsulation method",
+      "job_to_be_done": "In crates/world/src/state.rs: (a) endow each cell's SEED_SLOT with a genesis primordial charge (Stock::genesis) read from the new lever (default provisional), as a t=0 CONSTRUCTOR (D-010) \u2014 the conserved Population genesis baseline; (b) add WorldState::emerge_civilization(home_cell)->Option<usize>: the SOLE n_civ mutator, refuses past civ_ceiling, coherently resizes ALL per-(cell,civ)/per-civ/per-pair SoA arrays preserving entries + inserting Dormant/EMPTY defaults, returns the new stable index. Update genesis tests that assert Population==0 / n_civ-grow impossibility.",
+      "files_owned": [
+        "crates/world/src/state.rs"
+      ],
+      "dependencies": [
+        "M7E-SCHEMA"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-CONS",
+        "EX-RUST",
+        "EX-POL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "genesis SEED_SLOT carries the lever-set primordial charge; conserved_arm_magnitudes() Population vector reflects it; the host per-transition closure check passes on a from_header world (NF-2)",
+        "emerge_civilization is the ONLY route that mutates n_civ; a trybuild/guard test pins no other engine-reachable n_civ write; resizing keeps every SoA array length-coherent (n_cells*n_civ / n_civ / n_civ*n_civ) with existing entries preserved",
+        "emerge_civilization past civ_ceiling returns None (NF-7); the new civ is Dormant + EMPTY + FOUNDING_TICK_UNFOUNDED",
+        "seed_lineage_population stays #[cfg(testonly)]; no testonly symbol enters production (cargo tree -p ages-cli -e features | grep testonly empty)",
+        "production ages run now genesis-endows instantiable capacity (SEED_SLOT > 0) non-vacuously; determinism NF-1 + conservation NF-2 preserved"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-ABIOGENESIS",
+      "milestone": "M7",
+      "title": "R1 abiogenesis soft hazard (the primary fix) in Life",
+      "job_to_be_done": "In crates/engines/src/life.rs: add the habitability-gated, leaky-accumulator abiogenesis hazard. A committed per-cell hazard accumulator (genesis-zero, integrated by accumulate with source=abiogenesis_rate*habitability_margin, drain=abiogenesis_drain \u2014 sub-linear finite ceiling). When the accumulated hazard crosses its band vs draw_unit(LIFE_ABIOGENESIS) AND the cell is habitability-viable (temp/solvent/pressure/light/radiation_dose window, L1397-1404), MOVE a seed_amount SEED_SLOT->LIVE_SLOT (paired transfer_population) \u2014 instantiating the first cohort. Read the new levers. The existing growth/beat then takes over.",
+      "files_owned": [
+        "crates/engines/src/life.rs"
+      ],
+      "dependencies": [
+        "M7E-GENESIS",
+        "M7E-SCHEMA"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-BIO",
+        "EX-CONS"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "the hazard accumulator is integrated by closed-form accumulate (NOT Euler) and is sub-step-refinement invariant to eps_tol (AC-MR-00); a habitability-marginal world lingering near the band earns sub-linear, finite cumulative probability (L1381-1385)",
+        "the abiogenesis instantiation is a paired SEED_SLOT->LIVE_SLOT transfer_population (Population closes per transition); a too-irradiated/too-hot/solvent-mismatched cell never instantiates (habitability gate)",
+        "the LIFE_ABIOGENESIS draw genuinely GATES the transition (a different seed yields a different yes/no); ensemble over seeds yields a graded life-onset fraction (not 0%, not 100%)",
+        "production ages run (no testonly) now reaches the Microbial rung non-vacuously: a real-seed sweep shows >0% and <100% life-onset (D-074 inversion of the 0% finding)",
+        "determinism NF-1 + conservation NF-2 preserved (per-cell coordinate draw; per-transition closure)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-COMPLEXITY",
+      "milestone": "M7",
+      "title": "R2 complexity transition + R3 focal-lineage slot-split in Life",
+      "job_to_be_done": "In crates/engines/src/life.rs (serialized AFTER M7E-ABIOGENESIS): add the sustained-surplus leaky accumulator (fills on per-cell energy surplus above maintenance, drains on lapse, dents-not-erases L1661-1665), oxidant co-gate (read Redox arm READ-ONLY), and the complexity soft hazard vs draw_unit(LIFE_COMPLEXITY) setting a committed complexity order parameter; and the focal-lineage slot-split (a complex cohort branches into a daughter slot via paired transfer_population once an isolation criterion + divergence is met, vs draw_unit(LIFE_FOCAL)). OR-path topology (parallel routes, L1686-1691). Read the new levers.",
+      "files_owned": [
+        "crates/engines/src/life.rs"
+      ],
+      "dependencies": [
+        "M7E-ABIOGENESIS"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-BIO",
+        "EX-CONS"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "the sustained-surplus + hazard accumulators are accumulate-integrated + sub-step invariant (AC-MR-00); a single boom-bust dip dents but does not zero progress (L1661-1665)",
+        "complexity is co-gated on accumulated oxidant where oxidative (a pre-oxygenation world can hold high GPP without crossing \u2014 L1656); anaerobic OR-path reachable",
+        "the focal slot-split is a paired within-Population transfer (parent->daughter slot), each daughter carrying its own reservoir; Population closes per transition",
+        "production ages run reaches the complex/focal rung non-vacuously on a sub-ensemble (most worlds stay microbial \u2014 L1692); determinism NF-1 + conservation NF-2 preserved"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-MIND",
+      "milestone": "M7",
+      "title": "R4 mind-emergence soft hazard (per-type) setting mind_type",
+      "job_to_be_done": "Add the mind-emergence soft hazard: on a complex focal cohort, integrate a per-type leaky-accumulator hazard and, vs the per-type draws (LIFE_MIND_SOLITARY/HIVE/DIFFUSE), set committed mind_type[cell] from None to {Solitary,Hive,Diffuse}. Type selected by group-level drivers (resource patchiness, communication bandwidth bounded by the realized sense set, density \u2014 L1783-1804); the diffuse condition is a parallel OR (L1795-1799). Owner = the Science/mind engine module (id 7/8) OR Life \u2014 resolve per OD-2; this task owns whichever single file. Read the mind_rate_* levers.",
+      "files_owned": [
+        "crates/engines/src/science.rs"
+      ],
+      "dependencies": [
+        "M7E-COMPLEXITY"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-COG",
+        "EX-BIO"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "mind_type transitions None->{Solitary,Hive,Diffuse} only on a complex focal cohort, each type via its OWN draw + own emergence route (no type structurally easier \u2014 L1719-1721)",
+        "the three types are each reachable (AC-P5-03 per-path parity); a touch/thermo-only lineage biases solitary, chemoreception alone can carry hive/diffuse (not starved by a dead dynamo \u2014 L1792-1794)",
+        "mind emergence is a soft hazard integrated over alive-time + sub-step invariant; the rarity floor holds even with upstream gates at the LOOSE end of their bands (L1722-1726 anti-tautology)",
+        "production ages run reaches a mind on only a thin fraction of worlds (intelligence is the exception \u2014 L1713); determinism NF-1 + conservation NF-2 preserved (mind_type is non-conserved; no population move)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-CIV-EMERGENCE",
+      "milestone": "M7",
+      "title": "R5 civilization emergence \u2014 grow n_civ for a mind-bearing surplus cohort",
+      "job_to_be_done": "In crates/engines/src/civilizations.rs: add the civ-emergence trigger \u2014 a sustained per-cell energy/biomass surplus-above-maintenance accumulator over the (proto-)influence territory (L2223-2228), with focal-species density as a SECONDARY necessary condition (NOT the trigger \u2014 L2231-2234), gated on a mind-bearing cohort (mind_type != None at the home cell). When it fires vs draw_unit(CIV_EMERGENCE) and n_civ < civ_ceiling, call WorldState::emerge_civilization(home_cell) to allocate a Dormant slot; the existing Dormant->Rising activation machine (civilizations.rs:960) rises it next step. Read the civ_emergence_* levers. NO population move (n_civ growth is non-conserved).",
+      "files_owned": [
+        "crates/engines/src/civilizations.rs"
+      ],
+      "dependencies": [
+        "M7E-MIND",
+        "M7E-GENESIS"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-POL",
+        "EX-CONS"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "the surplus accumulator is accumulate-integrated + sub-step invariant; emergence reads surplus (plenty), collapse reads density-at-capacity (famine) \u2014 opposite cell states, no rise-and-immediate-fall funnel (L2231-2234)",
+        "civ-emergence fires ONLY on a mind-bearing surplus cohort and calls emerge_civilization (the sole n_civ grower); the new Dormant civ then activates via the EXISTING machine with no new activation code",
+        "conserved_arm_magnitudes() stays byte-identical (n_civ growth + SoA resize are non-conserved \u2014 D-040/D-044); no new arm",
+        "production ages run reaches n_civ>0 (and thence the P3 capability/knowledge loop) on a thin fraction of worlds \u2014 the Intelligence floor (D-070 item 1) becomes meaningful; determinism NF-1 + conservation NF-2 preserved"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-LEVERS",
+      "milestone": "M7",
+      "title": "Promote the emergence rates to LiveTableField levers in the ledger",
+      "job_to_be_done": "In crates/feasibility/src/ledger.rs: register the \u00a74 emergence levers as Actuation::LiveTableField(field) DoFs (the D-028 mechanism) so the P5 solver can sweep them, and wire the AC-P5-06 EmptyRegion arm (D-071) over the real census chain so an unreachable Microbial/Intelligence band triggers the lever-promotion loop, NOT a band relax. Confirm each engine actually READS the lever from ConstantsTable (the D-028 table-into-engine wiring is done in the hazard tasks; this task asserts the DoF<->field<->engine-read chain is live).",
+      "files_owned": [
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "dependencies": [
+        "M7E-ABIOGENESIS",
+        "M7E-COMPLEXITY",
+        "M7E-MIND",
+        "M7E-CIV-EMERGENCE"
+      ],
+      "role": "fixer",
+      "required_experts": [
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "each emergence rate is a LiveTableField DoF the solver can perturb; perturbing it genuinely moves the realized census trajectory (non-inert \u2014 contra the D-028 7-inert-lever finding)",
+        "the AC-P5-06 EmptyRegion arm is wired over the real chain; an unreachable band yields EmptyRegion (a design fault to fix by the next promotion), never an auto-widen",
+        "determinism NF-1 + conservation NF-2 preserved (levers tune rates, not conservation)"
+      ],
+      "retries_remaining": 3,
+      "status": "pending"
+    },
+    {
+      "id": "M7E-INTEGRATION",
+      "milestone": "M7",
+      "title": "End-to-end ladder integration smoke + census re-run (non-vacuous distribution)",
+      "job_to_be_done": "A no-testonly integration harness that runs production ages run / the census chain over a frozen seed sweep at grid 64 and asserts the FULL outcome range is now reachable: a graded Dead/Microbial split, complex/focal on a sub-ensemble, mind on a thin fraction, n_civ>0 + capability on a thinner fraction. Confirm 100%-Dead (D-074) is INVERTED. Report the realized fractions to the orchestrator so the W2 ledger/constants calibration (T6) can tune the levers into the AC-P5 bands. NO band freeze here.",
+      "files_owned": [
+        "harness/census/tests/ladder_integration.rs"
+      ],
+      "dependencies": [
+        "M7E-LEVERS"
+      ],
+      "role": "verifier",
+      "required_experts": [
+        "EX-REC",
+        "EX-CAL"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "a frozen-seed sweep at grid 64 shows life-onset >0% and <100% (D-074 0%-Dead finding inverted) and at least one seed each reaching complex, mind, and n_civ>0",
+        "the run is byte-reproducible across re-runs (NF-1); the census is a pure function of the corpus",
+        "no testonly symbol in the production chain (cargo tree -p ages-cli -e features | grep testonly empty); conserved_arm_magnitudes() unchanged",
+        "realized fractions reported for T6 lever calibration; determinism NF-1 + conservation NF-2 preserved"
       ],
       "retries_remaining": 3,
       "status": "pending"
