@@ -240,9 +240,13 @@ pub struct EmergenceLevers {
     pub mind_rate_hive: f64,
     /// Diffuse-mind emergence soft-hazard rate (its OWN draw / path). PROVISIONAL (D-006).
     pub mind_rate_diffuse: f64,
-    /// Center of the complexity band the mind-emergence hazards smooth around; the rarity floor must
-    /// hold even with the upstream gates at the LOOSE end of their bands (the anti-tautology
-    /// constraint, REQUIREMENTS L1722-1726). PROVISIONAL (D-006).
+    /// RESERVED (D-080): the INTENDED center of the complexity band the R4 mind-emergence hazard WOULD
+    /// smooth around (PLAN §R4, mirroring `abiogenesis_band_center`'s no-cliff property). M7E-MIND
+    /// instead shipped a HARD-STEP onset (complexity >= `isolation_criterion`), so this lever is
+    /// currently INERT — read by NO engine, not mirrored by `from_header`, excluded from the live
+    /// feasibility `DoFs` (D-028). The L1722-1726 anti-tautology / loose-end rarity floor is held by the
+    /// binding per-type `mind_rate_*` (~1e-6), NOT this band. Pinned inert; T6 band-smoothing wiring
+    /// deferred. PROVISIONAL (D-006).
     pub mind_band_center: f64,
 
     // --- R5 Civilization emergence ---
