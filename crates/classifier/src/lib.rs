@@ -114,15 +114,70 @@ pub enum CensusTier {
 /// band edges (`engines/src/climate.rs` `SNOWBALL_TEMP = 0.6` / `RUNAWAY_TEMP = 2.2`, D-006) so the
 /// classifier's lifeless thermal split lines up with the kernel's own snowball/runaway tips until T6
 /// fits + freezes both ends against the realized census (D-071).
-mod thermal_thresholds {
+pub mod thermal_thresholds {
     /// PROVISIONAL — to be promoted to `ConstantsTable` + frozen by T6 (D-072). Freezing (snowball)
     /// aggregate edge: a lifeless world whose cell-weighted mean surface temperature is AT OR BELOW
     /// this is [`super::OutcomeClass::Frozen`]. Mirrors climate.rs `SNOWBALL_TEMP`.
-    pub(super) const FREEZING_MEAN: f64 = 0.6;
+    ///
+    /// `pub` so the SINGLE thermal rule serves BOTH the classifier's lifeless thermal split AND the
+    /// census's D-070 runaway/snowball gate (one source of truth — see [`super::thermal_extreme`]).
+    pub const FREEZING_MEAN: f64 = 0.6;
     /// PROVISIONAL — to be promoted to `ConstantsTable` + frozen by T6 (D-072). Boiling (runaway)
     /// aggregate edge: a lifeless world whose cell-weighted mean surface temperature is AT OR ABOVE
     /// this is [`super::OutcomeClass::Boiled`]. Mirrors climate.rs `RUNAWAY_TEMP`.
-    pub(super) const BOILING_MEAN: f64 = 2.2;
+    ///
+    /// `pub` so the SINGLE thermal rule serves BOTH the classifier's lifeless thermal split AND the
+    /// census's D-070 runaway/snowball gate (one source of truth — see [`super::thermal_extreme`]).
+    pub const BOILING_MEAN: f64 = 2.2;
+}
+
+/// A named thermal extreme of a committed world's surface-temperature aggregate (D-070 items 2/3).
+///
+/// This is the SINGLE source of truth for "is this committed world thermally tipped, and which
+/// way?" — the [`thermal_extreme`] verdict over the [`surface_temp_mean`] aggregate vs the
+/// [`thermal_thresholds`] edges. BOTH consumers route through it so they agree BY CONSTRUCTION:
+/// - [`classify_lifeless_thermal`] maps `Snowball ⇒ Frozen`, `Runaway ⇒ Boiled`, `None ⇒ Dead`
+///   (the lifeless thermal split — D-073);
+/// - the P5 census's Runaway/Snowball rarity gates bind to this verdict over the SAME committed
+///   `RenderState.map.surface_temp` aggregate (D-070), NOT to the discrete `climate_mode` enum, so
+///   the census's named-extreme axis can never disagree with the classifier's thermal class.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum ThermalExtreme {
+    /// Runaway greenhouse (boiling): the cell-mean surface-temperature aggregate is AT OR ABOVE
+    /// [`thermal_thresholds::BOILING_MEAN`] (D-070 item 2). The classifier's `Boiled` class.
+    Runaway,
+    /// Snowball (freezing): the cell-mean surface-temperature aggregate is AT OR BELOW
+    /// [`thermal_thresholds::FREEZING_MEAN`] (D-070 item 3). The classifier's `Frozen` class.
+    Snowball,
+}
+
+/// The named thermal extreme of a committed world's per-cell surface-temperature slice, if any —
+/// the ONE shared thermal rule (D-070 / D-073).
+///
+/// A PURE function of the committed `RenderState.map.surface_temp` slice (the same aggregate the
+/// production render projects). It reduces the slice to its [`surface_temp_mean`] cell-weighted mean
+/// and grades it against the [`thermal_thresholds`] edges:
+///
+/// - mean AT OR ABOVE [`thermal_thresholds::BOILING_MEAN`] ⇒ `Some(ThermalExtreme::Runaway)`;
+/// - mean AT OR BELOW [`thermal_thresholds::FREEZING_MEAN`] ⇒ `Some(ThermalExtreme::Snowball)`;
+/// - mean strictly between the two ⇒ `None` (temperate — no named extreme);
+/// - no usable aggregate (empty / non-finite map) ⇒ `None` (NF-7 totality — never grades ±∞/NaN).
+///
+/// The `FREEZING_MEAN <= BOILING_MEAN` ordering means the two extreme branches never overlap. The
+/// boiling test comes first so a degenerate `FREEZING_MEAN == BOILING_MEAN` would resolve to
+/// `Runaway`; the lifeless thermal split (`classify_lifeless_thermal`) maps that tie to `Frozen`
+/// independently, but the two are reachable-distinct in practice (0.6 < 2.2).
+///
+/// This is the SINGLE source of truth shared by [`classify_lifeless_thermal`] (production class) and
+/// the P5 census's runaway/snowball gates, so the census and the classifier agree BY CONSTRUCTION.
+#[must_use]
+pub fn thermal_extreme(surface_temp: &[f64]) -> Option<ThermalExtreme> {
+    match surface_temp_mean(surface_temp) {
+        Some(mean) if mean >= thermal_thresholds::BOILING_MEAN => Some(ThermalExtreme::Runaway),
+        Some(mean) if mean <= thermal_thresholds::FREEZING_MEAN => Some(ThermalExtreme::Snowball),
+        // Temperate, OR no usable committed aggregate ⇒ no named thermal extreme.
+        Some(_) | None => None,
+    }
 }
 
 /// PROVISIONAL — to be promoted to `ConstantsTable` + frozen by T6 (D-072). The INTELLIGENCE
@@ -176,7 +231,7 @@ fn epoch_has_life(epoch: CommittedEpochClass) -> bool {
 /// Total over every `&[f64]` input (empty, single-cell, non-finite, descending, …): it never
 /// panics and never indexes-that-can-panic.
 #[must_use]
-fn surface_temp_mean(surface_temp: &[f64]) -> Option<f64> {
+pub fn surface_temp_mean(surface_temp: &[f64]) -> Option<f64> {
     if surface_temp.is_empty() {
         return None;
     }
@@ -212,13 +267,18 @@ fn surface_temp_mean(surface_temp: &[f64]) -> Option<f64> {
 /// Pure / total / deterministic; reads ONLY the committed record. The `FREEZING_MEAN <= BOILING_MEAN`
 /// ordering means the two extreme branches never overlap (a degenerate `FREEZING_MEAN == BOILING_MEAN`
 /// would make Frozen take the tie; both are reachable in practice).
+///
+/// Routes through the SHARED [`thermal_extreme`] verdict (the single source of truth — D-070/D-073)
+/// so this production thermal class and the P5 census's runaway/snowball gates agree BY
+/// CONSTRUCTION. The mapping is byte-identical to the prior inline grading: `Snowball ⇒ Frozen`,
+/// `Runaway ⇒ Boiled`, `None` (temperate / no usable aggregate) ⇒ `Dead`.
 #[must_use]
 fn classify_lifeless_thermal(render_state: &RenderState) -> OutcomeClass {
-    match surface_temp_mean(&render_state.map.surface_temp) {
-        Some(mean) if mean <= thermal_thresholds::FREEZING_MEAN => OutcomeClass::Frozen,
-        Some(mean) if mean >= thermal_thresholds::BOILING_MEAN => OutcomeClass::Boiled,
+    match thermal_extreme(&render_state.map.surface_temp) {
+        Some(ThermalExtreme::Snowball) => OutcomeClass::Frozen,
+        Some(ThermalExtreme::Runaway) => OutcomeClass::Boiled,
         // Temperate-but-lifeless, OR no usable committed aggregate ⇒ the defensible lifeless default.
-        Some(_) | None => OutcomeClass::Dead,
+        None => OutcomeClass::Dead,
     }
 }
 
@@ -553,6 +613,63 @@ mod tests {
             classify_lifeless_thermal(&lifeless_with_temps(vec![cold, hot]).render_state),
             OutcomeClass::Dead
         );
+    }
+
+    // ---- the SHARED thermal verdict (single source of truth) ---------------
+
+    #[test]
+    fn thermal_extreme_grades_the_named_extremes() {
+        let frz = thermal_thresholds::FREEZING_MEAN;
+        let boil = thermal_thresholds::BOILING_MEAN;
+        // Snowball at/below the freezing edge; Runaway at/above the boiling edge; None between.
+        assert_eq!(
+            thermal_extreme(&[frz - 0.1]),
+            Some(ThermalExtreme::Snowball)
+        );
+        assert_eq!(thermal_extreme(&[frz]), Some(ThermalExtreme::Snowball));
+        assert_eq!(
+            thermal_extreme(&[boil + 0.1]),
+            Some(ThermalExtreme::Runaway)
+        );
+        assert_eq!(thermal_extreme(&[boil]), Some(ThermalExtreme::Runaway));
+        assert_eq!(thermal_extreme(&[f64::midpoint(frz, boil)]), None);
+        // Totality: empty / non-finite ⇒ None (never graded).
+        assert_eq!(thermal_extreme(&[]), None);
+        assert_eq!(thermal_extreme(&[f64::INFINITY, 0.0]), None);
+    }
+
+    #[test]
+    fn classify_lifeless_thermal_agrees_with_shared_thermal_extreme() {
+        // The production class is the shared verdict BY CONSTRUCTION: Snowball⇒Frozen, Runaway⇒Boiled,
+        // None⇒Dead. Pin the equivalence over every facet (boundary, between, empty, non-finite) so a
+        // future drift between classify_lifeless_thermal and thermal_extreme is a test failure.
+        let cases: Vec<Vec<f64>> = vec![
+            vec![],
+            vec![f64::INFINITY, 0.0],
+            vec![f64::NAN],
+            vec![thermal_thresholds::FREEZING_MEAN],
+            vec![thermal_thresholds::FREEZING_MEAN - 0.5],
+            vec![thermal_thresholds::BOILING_MEAN],
+            vec![thermal_thresholds::BOILING_MEAN + 0.5],
+            vec![f64::midpoint(
+                thermal_thresholds::FREEZING_MEAN,
+                thermal_thresholds::BOILING_MEAN,
+            )],
+            vec![0.6, 2.2, 1.4],
+        ];
+        for temps in cases {
+            let rs = lifeless_with_temps(temps.clone()).render_state;
+            let expected = match thermal_extreme(&temps) {
+                Some(ThermalExtreme::Snowball) => OutcomeClass::Frozen,
+                Some(ThermalExtreme::Runaway) => OutcomeClass::Boiled,
+                None => OutcomeClass::Dead,
+            };
+            assert_eq!(
+                classify_lifeless_thermal(&rs),
+                expected,
+                "thermal class must equal the shared verdict for {temps:?}"
+            );
+        }
     }
 
     // ---- classify_record produces ALL FOUR OutcomeClass values -------------
