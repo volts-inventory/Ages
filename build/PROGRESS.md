@@ -289,3 +289,9 @@ independent Auditor AUDIT PASS (cycle 1, own verification, 1 non-blocking observ
 
 **Next:** M7 / P5 — Outcome-census calibration + acceptance (cold-start Planner; fold in the deferred
 P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
+
+---
+## Session resume (2026-06-08) — M7/P5 cold start
+- RESUME from M6 boundary (D-060 pause). Reconciled state files vs code: branch in sync with origin/main (M6 PR #12 merged); working tree clean.
+- Re-verified resume baseline = ALL GATES GREEN: `cargo build --workspace` ok; `cargo test --workspace` 1218 passed/0 failed; `cargo fmt --check` clean; `cargo clippy --workspace --all-targets -D warnings` clean; `cargo deny check` ok (advisories/bans/licenses/sources). cargo-deny + cargo-mutants reinstalled (absent in fresh container).
+- STEP 3 PLANNING dispatched: fresh Planner decomposing M7/P5 (outcome-census calibration + standing acceptance) → build/M7-PLAN.md.
