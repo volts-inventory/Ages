@@ -548,6 +548,13 @@ impl<'a> SolveCtx<'a> {
             // Σ|arms| magnitude. The SOLVER path ALWAYS supplies this (an absent residual would default
             // the closure readers clean — but here the real run's residual is wired through).
             conservation_residual: &outcome.conservation_residual,
+            // DEFERRED (D-081): solve-path census feed. `solve` runs every candidate from a FIXED
+            // `initial` and does NOT re-run the T2 outcome census per candidate, so the
+            // M7-LEDGER-CENSUS-AXES (AC-P5-01/02/03) constraints get no summary here. Their readers
+            // return the `f64::NAN` ungraded sentinel ⇒ they are VACUOUSLY satisfied + CONSTANT across
+            // the sweep ⇒ dropped by the active-lever probe (L100/D-081) — they do NOT perturb this
+            // non-census solve. Wiring the per-candidate census run that fills this is M7E-INTEGRATION's.
+            census: None,
         };
         let scalars: Vec<f64> = self
             .ledger
@@ -580,6 +587,7 @@ impl<'a> SolveCtx<'a> {
             activity_trace: &outcome.activity_trace,
             stub_params: &candidate.stub_params,
             conservation_residual: &outcome.conservation_residual,
+            census: None,
         };
         Some(constraint.scalar(&input))
     }
@@ -739,6 +747,9 @@ mod tests {
             // the solver). Wire the REAL run's closure residual so an arm-balance constraint is graded
             // honestly (D-029) — a non-closing run would surface as a violation here too.
             conservation_residual: &outcome.conservation_residual,
+            // DEFERRED (D-081): no per-candidate census here either — the census axes read the NAN
+            // ungraded sentinel (vacuously satisfied), same boundary as the production eval above.
+            census: None,
         };
         ledger
             .constraints
@@ -1147,6 +1158,7 @@ mod tests {
             activity_trace: &outcome.activity_trace,
             stub_params: &one,
             conservation_residual: &outcome.conservation_residual,
+            census: None,
         });
         assert!(d > 0.0, "need a positive straddle difference (d={d})");
         let hi_floor = 1.5 * d;
@@ -1211,6 +1223,7 @@ mod tests {
             activity_trace: &outcome.activity_trace,
             stub_params: &[0.0, 0.0, 0.0, 0.0, 1.0],
             conservation_residual: &outcome.conservation_residual,
+            census: None,
         });
         let feasible = Ledger {
             dofs: vec![stub_dofs()[StubParam::Straddle.index()]],

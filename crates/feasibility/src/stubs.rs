@@ -377,6 +377,9 @@ mod tests {
             // closure readers consume it). Stub readers ignore it; this `#[cfg(test)]` helper supplies
             // the empty default to keep compiling (the only mechanical touch the additive field forces).
             conservation_residual: &[],
+            // M7-LEDGER-CENSUS-AXES: the additive optional census summary (the census readers consume
+            // it). Stub readers ignore it; supply `None` (the non-census default) to keep compiling.
+            census: None,
         }
     }
 

@@ -585,6 +585,229 @@ impl Band {
     }
 }
 
+// =================================================================================================
+// M7-LEDGER-CENSUS-AXES — the REAL census-driven axes (AC-P5-01/02/03), superseding the crude
+// reduced-grid stubs (IntelligenceRarity / RoadAntichainClusters / PerPathParityStraddle).
+// =================================================================================================
+
+/// A minimal, plain-data summary of the T2 outcome-census corpus — the layering-clean projection a
+/// [`ScalarSource`] reads to grade the AC-P5-01/02/03 axes WITHOUT inverting the crate DAG.
+///
+/// # Why a local plain-data mirror, NOT a `Census` (the layering decision)
+///
+/// The real corpus artifact is `ages_harness_census::Census`, but that crate depends DOWN on
+/// `ages-feasibility` (the harness drives the solver/ledger) — so this crate must NOT depend on it
+/// (an UP edge would be a DAG cycle, D-026). Nor does `evaluate` read a `Census` directly. Instead
+/// the harness, when it runs the real census, PROJECTS its `Census` into this plain `f64`/array
+/// summary (a pure read of `class_fraction` / `gate_fraction` / `gate_count` / `corpus_size`) and
+/// hands it to the ledger via [`ScalarInput::census`]. This keeps the feasibility crate a pure leaf
+/// consumer of the kernel crates plus its OWN data model (no new dep — not even `ages-classifier`).
+///
+/// # Index ↔ class/extreme/path mapping (the harness fills these by THIS order)
+///
+/// The summary is keyed by SMALL local index enums that MIRROR the harness/classifier enums
+/// 1-for-1 (documented on each enum). The harness maps `OutcomeClass`→[`CensusOutcomeClass`],
+/// `CensusGate`→[`CensusExtreme`]/[`CensusPath`] by name when it fills the arrays. This crate never
+/// imports `OutcomeClass`/`CensusGate` (that would force an `ages-classifier`/`ages-harness-census`
+/// dep the layering forbids) — the mirror is intentional and documented.
+///
+/// # Totality (NF-7)
+///
+/// Every accessor is total over its fixed-size array. Note the TWO distinct neutrals (do not
+/// conflate): (a) a FED summary whose array slot is `0.0` means that class/extreme/path was
+/// genuinely "never observed" in the corpus — a `Floor` rarity constraint correctly REJECTS it (a
+/// real census failure); (b) NO summary at all (`census == None` on the input) makes the READER
+/// return `f64::NAN` (vacuously satisfied — ungraded), so a non-census solve is unperturbed
+/// ([`ScalarSource::evaluate`] / D-081). The whole-summary [`Default`] is the empty corpus (every
+/// fraction `0.0`, `corpus_size` 0) — distinct from "no summary" (the `Option` being `None`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CensusSummary {
+    /// Number of runs in the corpus the summary was projected from (`Census::corpus_size`). `0` for
+    /// the empty/default summary. Carried for self-description + as the rarity-floor denominator the
+    /// per-extreme COUNT axis is read against (AC-P5-02 grades the fraction here; the count is the
+    /// T4 binomial-bound input, retained for a downstream consumer).
+    pub corpus_size: u32,
+    /// Per-[`CensusOutcomeClass`] corpus FRACTION (`Census::class_fraction`), indexed by
+    /// [`CensusOutcomeClass::index`]. The AC-P5-01 two-sided-band axis. Default all-`0.0`.
+    pub class_fraction: [f64; CensusOutcomeClass::COUNT],
+    /// Per-[`CensusExtreme`] corpus FRACTION (`Census::gate_fraction` of the mirrored gate), indexed
+    /// by [`CensusExtreme::index`]. The AC-P5-02 one-sided rarity-FLOOR axis. Default all-`0.0` (an
+    /// unreached extreme reads `0.0`, which a `Floor` correctly fails — D-070).
+    pub extreme_fraction: [f64; CensusExtreme::COUNT],
+    /// Per-[`CensusPath`] corpus FRACTION (`Census::gate_fraction` of the mirrored parity gate),
+    /// indexed by [`CensusPath::index`]. The AC-P5-03 per-path-parity axis — each path on its OWN
+    /// coordinate + OWN band so no path is structurally easier (L1719-class). Default all-`0.0`.
+    pub path_fraction: [f64; CensusPath::COUNT],
+}
+
+impl CensusSummary {
+    /// The AC-P5-01 deciding scalar for `class`: its corpus fraction (`0.0` for an unfed class). Pure
+    /// total array read (NF-7).
+    #[must_use]
+    pub fn class_fraction(&self, class: CensusOutcomeClass) -> f64 {
+        self.class_fraction[class.index()]
+    }
+
+    /// The AC-P5-02 deciding scalar for `extreme`: its corpus rarity fraction (`0.0` for an unfed /
+    /// never-reached extreme — a `Floor` band correctly REJECTS it). Pure total array read (NF-7).
+    #[must_use]
+    pub fn extreme_fraction(&self, extreme: CensusExtreme) -> f64 {
+        self.extreme_fraction[extreme.index()]
+    }
+
+    /// The AC-P5-03 deciding scalar for `path`: its corpus parity fraction (`0.0` for an unfed /
+    /// starved path — its OWN band fails independently). Pure total array read (NF-7).
+    #[must_use]
+    pub fn path_fraction(&self, path: CensusPath) -> f64 {
+        self.path_fraction[path.index()]
+    }
+}
+
+/// The four FROZEN outcome classes (AC-P5-01) — a local mirror of `ages_classifier::OutcomeClass`
+/// (Dead / Frozen / Boiled / Microbial), kept here so the feasibility crate need not depend on the
+/// classifier (the layering decision on [`CensusSummary`]). Declaration order IS the array index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CensusOutcomeClass {
+    /// Lifeless temperate/indeterminate world (mirrors `OutcomeClass::Dead`). Target ~0.55 (D-070).
+    Dead,
+    /// Lifeless snowball world (mirrors `OutcomeClass::Frozen`). Target ~0.12 (D-070).
+    Frozen,
+    /// Lifeless runaway-greenhouse world (mirrors `OutcomeClass::Boiled`). Target ~0.12 (D-070).
+    Boiled,
+    /// Life-bearing, no-mind world (mirrors `OutcomeClass::Microbial`). Target ~0.18 (D-070).
+    Microbial,
+}
+
+impl CensusOutcomeClass {
+    /// The FROZEN class list in declaration (index) order.
+    pub const ALL: [CensusOutcomeClass; 4] = [
+        CensusOutcomeClass::Dead,
+        CensusOutcomeClass::Frozen,
+        CensusOutcomeClass::Boiled,
+        CensusOutcomeClass::Microbial,
+    ];
+    /// Number of outcome classes.
+    pub const COUNT: usize = Self::ALL.len();
+    /// This class's stable array index (total linear scan — no panic, NF-7).
+    #[must_use]
+    pub fn index(self) -> usize {
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            if Self::ALL[i] == self {
+                return i;
+            }
+            i += 1;
+        }
+        0
+    }
+}
+
+/// The AC-P5-02 named extremes (D-070 items 1-6: intelligence + the climate/tectonic rarity floors)
+/// — a local mirror of the matching `ages_harness_census::CensusGate` variants. Declaration order IS
+/// the array index. Mind-type / metabolic / foundation parity gates are NOT here — they are the
+/// AC-P5-03 [`CensusPath`] coordinates (own band per path), kept separate so the per-path-parity
+/// structure is explicit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CensusExtreme {
+    /// Intelligence / civilizational signal (mirrors `CensusGate::Intelligence`). Floor ≥1/512
+    /// (D-070 item 1 — now REACHABLE post-M7E-PERSISTENCE, D-082/D-070).
+    Intelligence,
+    /// Runaway greenhouse (Boiled tip; mirrors `CensusGate::Runaway`). Floor ≥1/64 (D-070 item 2).
+    Runaway,
+    /// Snowball (Frozen tip; mirrors `CensusGate::Snowball`). Floor ≥1/64 (D-070 item 3).
+    Snowball,
+    /// Mobile tectonic mode (mirrors `CensusGate::TectonicMobile`). Floor ≥1/64 (D-070 item 4).
+    TectonicMobile,
+    /// Stagnant tectonic mode (mirrors `CensusGate::TectonicStagnant`). Floor ≥1/64 (D-070 item 5;
+    /// the genesis baseline, crossed at tick 0 — recorded so the three-mode floor set is symmetric).
+    TectonicStagnant,
+    /// Episodic tectonic mode (mirrors `CensusGate::TectonicEpisodic`). Floor ≥1/256 (D-070 item 6).
+    TectonicEpisodic,
+}
+
+impl CensusExtreme {
+    /// The FROZEN extreme list in declaration (index) order.
+    pub const ALL: [CensusExtreme; 6] = [
+        CensusExtreme::Intelligence,
+        CensusExtreme::Runaway,
+        CensusExtreme::Snowball,
+        CensusExtreme::TectonicMobile,
+        CensusExtreme::TectonicStagnant,
+        CensusExtreme::TectonicEpisodic,
+    ];
+    /// Number of named extremes.
+    pub const COUNT: usize = Self::ALL.len();
+    /// This extreme's stable array index (total linear scan — no panic, NF-7).
+    #[must_use]
+    pub fn index(self) -> usize {
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            if Self::ALL[i] == self {
+                return i;
+            }
+            i += 1;
+        }
+        0
+    }
+}
+
+/// The AC-P5-03 per-path-parity coordinates (D-070 items 7-9 mind-type, 13+ chemistry-proxy
+/// metabolic tempo, and the foundation tooth) — a local mirror of the matching parity
+/// `ages_harness_census::CensusGate` variants. Each path is an INDEPENDENT coordinate with its OWN
+/// band so the ensemble cannot pass by funnelling onto one easy route (AC-P5-03). Declaration order
+/// IS the array index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CensusPath {
+    /// Solitary mind path (mirrors `CensusGate::MindSolitary`; D-070 item 7). Own floor ≥1/512.
+    MindSolitary,
+    /// Hive mind path (mirrors `CensusGate::MindHive`; D-070 item 8). Own floor ≥1/512.
+    MindHive,
+    /// Diffuse mind path (mirrors `CensusGate::MindDiffuse`; D-070 item 9 — the SOLE mind gate the
+    /// emergence levers actually move, L101). Own floor ≥1/512.
+    MindDiffuse,
+    /// Slow metabolic-tempo chemistry-proxy corner (mirrors `CensusGate::MetabolicSlow`; D-070 13+).
+    /// Own floor ≥1/256.
+    MetabolicSlow,
+    /// Moderate metabolic-tempo chemistry-proxy corner (mirrors `CensusGate::MetabolicModerate`).
+    /// Own floor ≥1/256.
+    MetabolicModerate,
+    /// Fast metabolic-tempo chemistry-proxy corner (mirrors `CensusGate::MetabolicFast`). Own floor
+    /// ≥1/256.
+    MetabolicFast,
+    /// The foundation/antichain capability tooth (mirrors `CensusGate::FoundationCapability`; D-070
+    /// items 10-12). The antichain k-cluster GRADING proper is a harness/oracle concern; this
+    /// coordinate marks that SOME foundation capability was realized so the parity set has a
+    /// foundation floor. Own floor ≥1/256.
+    FoundationCapability,
+}
+
+impl CensusPath {
+    /// The FROZEN path list in declaration (index) order.
+    pub const ALL: [CensusPath; 7] = [
+        CensusPath::MindSolitary,
+        CensusPath::MindHive,
+        CensusPath::MindDiffuse,
+        CensusPath::MetabolicSlow,
+        CensusPath::MetabolicModerate,
+        CensusPath::MetabolicFast,
+        CensusPath::FoundationCapability,
+    ];
+    /// Number of parity paths.
+    pub const COUNT: usize = Self::ALL.len();
+    /// This path's stable array index (total linear scan — no panic, NF-7).
+    #[must_use]
+    pub fn index(self) -> usize {
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            if Self::ALL[i] == self {
+                return i;
+            }
+            i += 1;
+        }
+        0
+    }
+}
+
 /// The committed input a [`ScalarSource`] reads to produce its deciding scalar.
 ///
 /// The deciding scalars fall into two shapes: most are pure functions of ONE committed reduced-grid
@@ -623,11 +846,26 @@ pub struct ScalarInput<'a> {
     /// driver-supplied", e.g. a bare membership probe over a static state, which is treated as having
     /// closed). Every reader stays total (NF-7). Non-arm-balance readers ignore this field — additive.
     pub conservation_residual: &'a [(Invariant, f64)],
+    /// The OPTIONAL T2 outcome-census summary (M7-LEDGER-CENSUS-AXES) the AC-P5-01/02/03
+    /// census-driven readers grade against. `None` for a non-census eval (the existing closure /
+    /// reachability / stub constraints ignore this field — they read only `state` and the traces), in
+    /// which case the census readers return their documented neutral `0.0` (NF-7). The harness fills
+    /// this by projecting a real `ages_harness_census::Census` into a [`CensusSummary`] (the layering
+    /// decision — feasibility never depends UP on the harness). Append-only optional field: every
+    /// existing reader is unaffected; `None` is the default ([`ScalarInput::from_state`]).
+    ///
+    /// DEFERRED (D-081): solve-path census feed. The SOLVE path runs every candidate from a FIXED
+    /// `initial` and does NOT re-run the census per candidate, so the solver currently supplies
+    /// `None` here ⇒ the census readers are CONSTANT across a solve sweep (the active-lever probe
+    /// drops them, L100/D-081). These constraints DEFINE + grade the census axes against a SUPPLIED
+    /// summary; wiring the per-candidate census run that FILLS this field is M7E-INTEGRATION's job.
+    pub census: Option<&'a CensusSummary>,
 }
 
 impl<'a> ScalarInput<'a> {
-    /// Build an input from just a committed [`WorldState`] (no window traces). The common case for
-    /// the membership readers; windowed readers return their default with empty traces.
+    /// Build an input from just a committed [`WorldState`] (no window traces, no census summary). The
+    /// common case for the membership readers; windowed readers return their default with empty
+    /// traces, and the census readers return their `f64::NAN` ungraded sentinel with no summary.
     #[must_use]
     pub fn from_state(state: &'a WorldState) -> Self {
         Self {
@@ -636,6 +874,18 @@ impl<'a> ScalarInput<'a> {
             activity_trace: &[],
             stub_params: &[],
             conservation_residual: &[],
+            census: None,
+        }
+    }
+
+    /// Build an input from a committed [`WorldState`] plus a census summary (M7-LEDGER-CENSUS-AXES) —
+    /// the constructor the census harness uses to grade the AC-P5-01/02/03 axes. No window traces (a
+    /// census-axis eval reads the corpus summary, not a per-run trace). Append-only convenience.
+    #[must_use]
+    pub fn from_state_with_census(state: &'a WorldState, census: &'a CensusSummary) -> Self {
+        Self {
+            census: Some(census),
+            ..Self::from_state(state)
         }
     }
 }
@@ -744,6 +994,33 @@ pub enum ScalarSource {
     ComplexityDrainLever,
     /// The committed `WorldState::civ_surplus_accumulator_drain` mirror (R5 territory-surplus drain).
     CivSurplusDrainLever,
+    // --- M7-LEDGER-CENSUS-AXES: the REAL T2-census-driven readers (AC-P5-01/02/03) ----------------
+    // Each reads a SUPPLIED [`CensusSummary`] off [`ScalarInput::census`] — the layering-clean
+    // plain-data projection of the real-chain `ages_harness_census::Census` (NOT a reduced-grid
+    // aggregate off a single committed state — that is what the crude stubs above do, which these
+    // SUPERSEDE). With NO census summary (`census == None`, e.g. a non-census solve), each returns
+    // the documented neutral `0.0` (NF-7) so the existing closure/stub probes are unaffected.
+    // DEFERRED (D-081): the SOLVE-PATH feed that fills the summary per candidate — see
+    // [`ScalarInput::census`]. These readers DEFINE + grade the axes against a supplied summary.
+    /// REAL (AC-P5-01, supersedes no single stub): the corpus FRACTION of runs whose final outcome
+    /// class is the [`CensusOutcomeClass`] carried in the variant — the two-sided target-band axis
+    /// (D-070 per-class centers). Reads [`CensusSummary::class_fraction`]; the `f64::NAN` "ungraded"
+    /// sentinel (vacuously satisfied) when `census` is `None`. The CALIBRATED band centers/widths are
+    /// M7-CONSTANTS-FREEZE's (PROVISIONAL here, D-006).
+    CensusClassFraction(CensusOutcomeClass),
+    /// REAL (AC-P5-02, supersedes the crude `IntelligenceRarity` stub): the corpus rarity FRACTION of
+    /// runs that reached the named [`CensusExtreme`] — the one-sided rarity-FLOOR axis (D-070 per-
+    /// extreme floors, incl. the now-reachable Intelligence floor, D-070/D-082). Reads
+    /// [`CensusSummary::extreme_fraction`]; the `f64::NAN` "ungraded" sentinel when `census` is `None`
+    /// (an absent corpus is not graded — a FED corpus that reached the extreme 0% of the time
+    /// genuinely FAILS the `Floor`). The CALIBRATED floor-N is M7-CONSTANTS-FREEZE's (PROVISIONAL, D-006).
+    CensusExtremeFloor(CensusExtreme),
+    /// REAL (AC-P5-03, supersedes the crude `RoadAntichainClusters` / `PerPathParityStraddle` stubs):
+    /// the corpus parity FRACTION of runs that realized the [`CensusPath`] — each path on its OWN
+    /// coordinate + OWN band so no path is structurally easier (the L1719-class per-path-parity
+    /// property). Reads [`CensusSummary::path_fraction`]; the `f64::NAN` "ungraded" sentinel when
+    /// `census` is `None`. The CALIBRATED per-path floors are M7-CONSTANTS-FREEZE's (PROVISIONAL, D-006).
+    CensusPathParity(CensusPath),
 }
 
 impl ScalarSource {
@@ -787,6 +1064,31 @@ impl ScalarSource {
             ScalarSource::AbiogenesisDrainLever => st.abiogenesis_drain,
             ScalarSource::ComplexityDrainLever => st.complexity_drain,
             ScalarSource::CivSurplusDrainLever => st.civ_surplus_accumulator_drain,
+            // M7-LEDGER-CENSUS-AXES (AC-P5-01/02/03): read the SUPPLIED census summary. With a
+            // summary, the reader returns the REAL corpus fraction (graded against its band). With NO
+            // summary (`census == None`) — a non-census eval, or the D-081-deferred solve path that
+            // supplies no census — the reader returns the documented `f64::NAN` "UNGRADED" sentinel.
+            //
+            // Why NAN, not 0.0 (the "non-census solve unaffected" requirement): every `Band` treats
+            // NAN as SATISFIED (both `scalar > hi` and `scalar < lo` are false for NAN ⇒ `Center`
+            // residual 0.0; `NAN < min` is false ⇒ `Floor` residual 0.0 — see [`Band::signed_residual`]),
+            // so an UNFED census constraint is VACUOUSLY satisfied and does NOT perturb a non-census
+            // `solve` (which would otherwise read a constant-0.0 census Floor as a permanent
+            // `EmptyRegion`). This is the honest "ungraded ≠ failing" sentinel: an absent corpus is NOT
+            // graded (vacuously passes), whereas a FED corpus OUTSIDE its band genuinely VIOLATES. A
+            // `0.0` neutral would conflate "no corpus" with "a corpus that reached this 0% of the time"
+            // — the latter MUST fail a rarity floor, the former must not block the solve. The
+            // `Attain::observe` bounds-fold skips a non-finite scalar, so the NAN never pollutes the
+            // attainable interval either. Pure + total (NF-7).
+            ScalarSource::CensusClassFraction(class) => {
+                input.census.map_or(f64::NAN, |c| c.class_fraction(class))
+            }
+            ScalarSource::CensusExtremeFloor(extreme) => input
+                .census
+                .map_or(f64::NAN, |c| c.extreme_fraction(extreme)),
+            ScalarSource::CensusPathParity(path) => {
+                input.census.map_or(f64::NAN, |c| c.path_fraction(path))
+            }
         }
     }
 
@@ -1574,6 +1876,7 @@ pub fn p1_seed_constraints() -> Vec<Constraint> {
     ];
     out.extend(arm_balance_constraints());
     out.extend(drain_floor_constraints());
+    out.extend(census_axis_constraints());
     out
 }
 
@@ -1611,6 +1914,157 @@ fn drain_floor_constraints() -> Vec<Constraint> {
             "civ_surplus_drain_positive",
             ScalarSource::CivSurplusDrainLever,
             floor(),
+        ),
+    ]
+}
+
+/// The REAL T2-census-driven AC-P5-01/02/03 constraints (M7-LEDGER-CENSUS-AXES) — the graded axes
+/// that SUPERSEDE the crude reduced-grid stubs (`IntelligenceRarity` / `RoadAntichainClusters` /
+/// `PerPathParityStraddle`). Each row's deciding scalar reads a SUPPLIED [`CensusSummary`] (the
+/// layering-clean projection of the real-chain `ages_harness_census::Census`).
+///
+/// # The three axes (D-070 / SPEC AC-P5-01/02/03)
+///
+/// - **AC-P5-01 per-outcome-class target bands** — one [`Band::Center`] (two-sided) per
+///   [`CensusOutcomeClass`]: each class fraction must land inside its band (D-070 provisional
+///   centers: Dead 0.55±0.15, Frozen 0.12±0.08, Boiled 0.12±0.08, Microbial 0.18±0.10).
+/// - **AC-P5-02 per-named-extreme rarity floors** — one [`Band::floor`] per [`CensusExtreme`]: each
+///   extreme must be reached on at least a floor fraction (D-070 floors, incl. the now-reachable
+///   Intelligence floor ≥1/512 — D-070/D-082).
+/// - **AC-P5-03 per-path parity** — one [`Band::floor`] per [`CensusPath`] on its OWN coordinate, so
+///   no path (mind-type / chemistry-proxy / foundation) is structurally easier — the ensemble cannot
+///   pass by funnelling onto one easy route (the L1719-class property).
+///
+/// # PROVISIONAL bands (D-006)
+///
+/// The band centers / widths / floor fractions here are PROVISIONAL placeholders grounded in D-070;
+/// grading band MEMBERSHIP, not a calibrated number. The CALIBRATED values (the frozen census table)
+/// are M7-CONSTANTS-FREEZE's job (T6) — these rows DEFINE the axes + their provisional admissible
+/// regions, T6 freezes the numbers against the realized corpus (D-071).
+///
+/// # ★ D-081 BOUNDARY (honest scope)
+///
+/// These constraints GRADE a SUPPLIED summary (the harness fills [`ScalarInput::census`] from a real
+/// `Census`). The SOLVE-PATH wiring that RUNS the census per candidate + fills the summary inside
+/// `solver::solve` is DEFERRED (M7E-INTEGRATION) — `solve` runs from a fixed `initial` and supplies
+/// `census == None`, so these readers are CONSTANT across a solve sweep (the active-lever probe drops
+/// them, L100/D-081). Do NOT read this as "the solver actuates the census end-to-end". The crude
+/// stub readers are RETAINED (not removed — append-only §E/§G) as the reduced-grid fallback.
+fn census_axis_constraints() -> Vec<Constraint> {
+    let mut out = census_class_band_constraints();
+    out.extend(census_extreme_floor_constraints());
+    out.extend(census_path_parity_constraints());
+    out
+}
+
+/// AC-P5-01: per-outcome-class two-sided target bands (D-070 provisional centers/widths, D-006). One
+/// row per [`CensusOutcomeClass`]; the deciding scalar is the corpus class fraction off the supplied
+/// [`CensusSummary`]. A class fraction OUTSIDE its band VIOLATES (signed residual non-zero).
+fn census_class_band_constraints() -> Vec<Constraint> {
+    vec![
+        con(
+            "census_class_dead_band",
+            ScalarSource::CensusClassFraction(CensusOutcomeClass::Dead),
+            Band::center(0.55, 0.15),
+        ),
+        con(
+            "census_class_frozen_band",
+            ScalarSource::CensusClassFraction(CensusOutcomeClass::Frozen),
+            Band::center(0.12, 0.08),
+        ),
+        con(
+            "census_class_boiled_band",
+            ScalarSource::CensusClassFraction(CensusOutcomeClass::Boiled),
+            Band::center(0.12, 0.08),
+        ),
+        con(
+            "census_class_microbial_band",
+            ScalarSource::CensusClassFraction(CensusOutcomeClass::Microbial),
+            Band::center(0.18, 0.10),
+        ),
+    ]
+}
+
+/// AC-P5-02: per-named-extreme one-sided rarity FLOORS (D-070 provisional floors, D-006). One row per
+/// [`CensusExtreme`]; the deciding scalar is the corpus rarity fraction off the supplied
+/// [`CensusSummary`]. An extreme BELOW its floor VIOLATES (`Band::Floor`); at/above satisfies. The
+/// Intelligence floor (≥1/512) is INCLUDED — now reachable post-M7E-PERSISTENCE (D-070/D-082).
+fn census_extreme_floor_constraints() -> Vec<Constraint> {
+    vec![
+        con(
+            "census_extreme_intelligence_floor",
+            ScalarSource::CensusExtremeFloor(CensusExtreme::Intelligence),
+            Band::floor(FLOOR_1_OVER_512),
+        ),
+        con(
+            "census_extreme_runaway_floor",
+            ScalarSource::CensusExtremeFloor(CensusExtreme::Runaway),
+            Band::floor(FLOOR_1_OVER_64),
+        ),
+        con(
+            "census_extreme_snowball_floor",
+            ScalarSource::CensusExtremeFloor(CensusExtreme::Snowball),
+            Band::floor(FLOOR_1_OVER_64),
+        ),
+        con(
+            "census_extreme_tectonic_mobile_floor",
+            ScalarSource::CensusExtremeFloor(CensusExtreme::TectonicMobile),
+            Band::floor(FLOOR_1_OVER_64),
+        ),
+        con(
+            "census_extreme_tectonic_stagnant_floor",
+            ScalarSource::CensusExtremeFloor(CensusExtreme::TectonicStagnant),
+            Band::floor(FLOOR_1_OVER_64),
+        ),
+        con(
+            "census_extreme_tectonic_episodic_floor",
+            ScalarSource::CensusExtremeFloor(CensusExtreme::TectonicEpisodic),
+            Band::floor(FLOOR_1_OVER_256),
+        ),
+    ]
+}
+
+/// AC-P5-03: per-path parity FLOORS (D-070 provisional floors, D-006). One row per [`CensusPath`] on
+/// its OWN coordinate + OWN band — each mind-type / chemistry-proxy / foundation path graded
+/// INDEPENDENTLY so a starved path fails its own floor and no path is structurally easier (the
+/// L1719-class property). The deciding scalar is the corpus parity fraction off the supplied
+/// [`CensusSummary`].
+fn census_path_parity_constraints() -> Vec<Constraint> {
+    vec![
+        con(
+            "census_path_mind_solitary_floor",
+            ScalarSource::CensusPathParity(CensusPath::MindSolitary),
+            Band::floor(FLOOR_1_OVER_512),
+        ),
+        con(
+            "census_path_mind_hive_floor",
+            ScalarSource::CensusPathParity(CensusPath::MindHive),
+            Band::floor(FLOOR_1_OVER_512),
+        ),
+        con(
+            "census_path_mind_diffuse_floor",
+            ScalarSource::CensusPathParity(CensusPath::MindDiffuse),
+            Band::floor(FLOOR_1_OVER_512),
+        ),
+        con(
+            "census_path_metabolic_slow_floor",
+            ScalarSource::CensusPathParity(CensusPath::MetabolicSlow),
+            Band::floor(FLOOR_1_OVER_256),
+        ),
+        con(
+            "census_path_metabolic_moderate_floor",
+            ScalarSource::CensusPathParity(CensusPath::MetabolicModerate),
+            Band::floor(FLOOR_1_OVER_256),
+        ),
+        con(
+            "census_path_metabolic_fast_floor",
+            ScalarSource::CensusPathParity(CensusPath::MetabolicFast),
+            Band::floor(FLOOR_1_OVER_256),
+        ),
+        con(
+            "census_path_foundation_floor",
+            ScalarSource::CensusPathParity(CensusPath::FoundationCapability),
+            Band::floor(FLOOR_1_OVER_256),
         ),
     ]
 }
@@ -1729,6 +2183,20 @@ const CONSERVATION_CLOSURE_TOL: f64 = 1.0e-3;
 /// search bound at `provisional × (1 − SWEEP_FRAC) > 0`, so the live lattice never proposes a
 /// zero/negative drain — the constraint is the EXPLICIT design-space statement of that invariant.
 const DRAIN_FLOOR: f64 = 1.0e-12;
+
+/// PROVISIONAL census rarity floor `1/512` (the AC-P5-02 Intelligence + the AC-P5-03 mind-type per-
+/// path floors, D-070). Grades MEMBERSHIP, not a calibrated number (D-006) — the realized binomial
+/// lower-bound + family-wise correction (AC-P5-02 wording) is a downstream T4 concern; this row's
+/// floor is the design-space statement that the extreme/path must clear at least this fraction.
+/// M7-CONSTANTS-FREEZE (T6) freezes the calibrated floor-N against the realized corpus (D-071).
+const FLOOR_1_OVER_512: f64 = 1.0 / 512.0;
+/// PROVISIONAL census rarity floor `1/64` (the AC-P5-02 runaway/snowball/tectonic-mobile/-stagnant
+/// floors, D-070). PROVISIONAL membership floor (D-006); calibrated by T6.
+const FLOOR_1_OVER_64: f64 = 1.0 / 64.0;
+/// PROVISIONAL census rarity floor `1/256` (the AC-P5-02 tectonic-episodic floor + the AC-P5-03
+/// metabolic chemistry-proxy / foundation per-path floors, D-070). PROVISIONAL membership floor
+/// (D-006); calibrated by T6.
+const FLOOR_1_OVER_256: f64 = 1.0 / 256.0;
 
 #[cfg(test)]
 #[allow(
@@ -2163,6 +2631,7 @@ mod tests {
             activity_trace: &[],
             stub_params: &[],
             conservation_residual: &[],
+            census: None,
         };
         // amplitude = max - min = 8 - 1 = 7.
         assert_eq!(ScalarSource::BoomBustAmplitude.evaluate(&input), 7.0);
@@ -2183,6 +2652,7 @@ mod tests {
             activity_trace: &trace,
             stub_params: &[],
             conservation_residual: &[],
+            census: None,
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input), 1.0);
 
@@ -2195,6 +2665,7 @@ mod tests {
             activity_trace: &edge,
             stub_params: &[],
             conservation_residual: &[],
+            census: None,
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_edge), 1.0);
 
@@ -2208,6 +2679,7 @@ mod tests {
             activity_trace: &busy,
             stub_params: &[],
             conservation_residual: &[],
+            census: None,
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_busy), 0.0);
 
@@ -2220,6 +2692,7 @@ mod tests {
             activity_trace: &with_nan,
             stub_params: &[],
             conservation_residual: &[],
+            census: None,
         };
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input_nan), 0.0);
 
@@ -2349,6 +2822,20 @@ mod tests {
         let st = WorldState::from_header(&header);
         let input = ScalarInput::from_state(&st);
         for con in p1_seed_constraints() {
+            // The M7-LEDGER-CENSUS-AXES rows (AC-P5-01/02/03) grade a SUPPLIED corpus
+            // [`CensusSummary`], NOT a single committed genesis state. With `census == None` their
+            // deciding scalar is the `f64::NAN` "ungraded" sentinel, which every `Band` treats as
+            // VACUOUSLY SATISFIED (so a non-census solve is unperturbed, D-081) — they pass here
+            // trivially. We ASSERT that explicitly (not skip it) so the vacuous-pass invariant is
+            // pinned; the genuine fed-corpus grading lives in the census-axis tests below.
+            if is_census_axis_constraint(&con) {
+                assert!(
+                    con.is_satisfied(&input),
+                    "an UNFED census axis must be vacuously satisfied (NAN sentinel): {}",
+                    con.id
+                );
+                continue;
+            }
             assert!(
                 con.is_satisfied(&input),
                 "genesis must satisfy seed constraint {}: scalar={}",
@@ -2356,6 +2843,18 @@ mod tests {
                 con.scalar(&input)
             );
         }
+    }
+
+    /// True iff `con`'s deciding scalar is one of the M7-LEDGER-CENSUS-AXES census-driven readers
+    /// (AC-P5-01/02/03) — used to scope the genesis-satisfaction sweep, which grades single-state
+    /// readers only (the census readers need a supplied [`CensusSummary`], D-081).
+    fn is_census_axis_constraint(con: &Constraint) -> bool {
+        matches!(
+            con.deciding_scalar,
+            ScalarSource::CensusClassFraction(_)
+                | ScalarSource::CensusExtremeFloor(_)
+                | ScalarSource::CensusPathParity(_)
+        )
     }
 
     #[test]
@@ -2372,12 +2871,257 @@ mod tests {
         assert!(con.residual(&input) < 0.0);
     }
 
+    // ---------------- M7-LEDGER-CENSUS-AXES (AC-P5-01/02/03) ----------------
+
+    /// A hand-built passing census summary the AC-P5-01/02/03 rows are all satisfied against.
+    /// (Provisional D-070 centers/floors; class fractions sum to 0.97 ⇒ deliberately NOT a full
+    /// partition — the four graded classes are a subset of the realized corpus, so the residual mass
+    /// is the un-named remainder. The point is each graded class lands IN its band.)
+    fn passing_summary() -> CensusSummary {
+        let mut s = CensusSummary {
+            corpus_size: 512,
+            ..CensusSummary::default()
+        };
+        s.class_fraction[CensusOutcomeClass::Dead.index()] = 0.55;
+        s.class_fraction[CensusOutcomeClass::Frozen.index()] = 0.12;
+        s.class_fraction[CensusOutcomeClass::Boiled.index()] = 0.12;
+        s.class_fraction[CensusOutcomeClass::Microbial.index()] = 0.18;
+        for e in CensusExtreme::ALL {
+            // Comfortably above every provisional floor (max floor is 1/64 ≈ 0.0156).
+            s.extreme_fraction[e.index()] = 0.05;
+        }
+        for p in CensusPath::ALL {
+            s.path_fraction[p.index()] = 0.05;
+        }
+        s
+    }
+
+    #[test]
+    fn local_index_enums_have_distinct_stable_indices() {
+        // The index ↔ class/extreme/path mapping the harness fills the arrays by is a bijection onto
+        // 0..COUNT (no collisions), so each coordinate is independently addressable.
+        let cidx: Vec<usize> = CensusOutcomeClass::ALL.iter().map(|c| c.index()).collect();
+        assert_eq!(cidx, (0..CensusOutcomeClass::COUNT).collect::<Vec<_>>());
+        let eidx: Vec<usize> = CensusExtreme::ALL.iter().map(|e| e.index()).collect();
+        assert_eq!(eidx, (0..CensusExtreme::COUNT).collect::<Vec<_>>());
+        let pidx: Vec<usize> = CensusPath::ALL.iter().map(|p| p.index()).collect();
+        assert_eq!(pidx, (0..CensusPath::COUNT).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn census_readers_project_the_supplied_summary() {
+        // Each new ScalarSource reads its keyed fraction off a hand-built summary EXACTLY.
+        let mut s = CensusSummary::default();
+        s.class_fraction[CensusOutcomeClass::Microbial.index()] = 0.18;
+        s.extreme_fraction[CensusExtreme::Intelligence.index()] = 0.004;
+        s.path_fraction[CensusPath::MindDiffuse.index()] = 0.07;
+        let st = WorldState::with_dims(4, 0);
+        let input = ScalarInput::from_state_with_census(&st, &s);
+        assert_eq!(
+            ScalarSource::CensusClassFraction(CensusOutcomeClass::Microbial).evaluate(&input),
+            0.18
+        );
+        assert_eq!(
+            ScalarSource::CensusExtremeFloor(CensusExtreme::Intelligence).evaluate(&input),
+            0.004
+        );
+        assert_eq!(
+            ScalarSource::CensusPathParity(CensusPath::MindDiffuse).evaluate(&input),
+            0.07
+        );
+        // An unfed coordinate reads 0.0 (the array default — "never observed").
+        assert_eq!(
+            ScalarSource::CensusClassFraction(CensusOutcomeClass::Dead).evaluate(&input),
+            0.0
+        );
+    }
+
+    #[test]
+    fn census_readers_return_nan_ungraded_sentinel_with_no_summary() {
+        // With `census == None` every census reader returns the documented NAN ungraded sentinel
+        // (so a non-census solve is unaffected — D-081). NAN ⇒ every Band is vacuously satisfied.
+        let st = WorldState::with_dims(4, 0);
+        let input = ScalarInput::from_state(&st);
+        for src in [
+            ScalarSource::CensusClassFraction(CensusOutcomeClass::Dead),
+            ScalarSource::CensusExtremeFloor(CensusExtreme::Intelligence),
+            ScalarSource::CensusPathParity(CensusPath::MindHive),
+        ] {
+            assert!(src.evaluate(&input).is_nan(), "{src:?} ungraded ⇒ NAN");
+        }
+        // Every census constraint is vacuously satisfied when unfed (the non-perturbation invariant).
+        for con in p1_seed_constraints()
+            .into_iter()
+            .filter(is_census_axis_constraint)
+        {
+            assert!(
+                con.is_satisfied(&input),
+                "unfed census axis must be vacuously satisfied: {}",
+                con.id
+            );
+            assert_eq!(
+                con.violation_magnitude(&input),
+                0.0,
+                "unfed census axis must contribute zero violation: {}",
+                con.id
+            );
+        }
+    }
+
+    #[test]
+    fn ac_p5_01_class_band_violates_outside_satisfies_inside() {
+        // AC-P5-01: a class fraction OUTSIDE its target band VIOLATES (signed residual non-zero);
+        // inside satisfies. Probe the Dead band (0.55 ± 0.15 ⇒ [0.40, 0.70]).
+        let st = WorldState::with_dims(4, 0);
+        let dead = ScalarSource::CensusClassFraction(CensusOutcomeClass::Dead);
+        let con = con("dead", dead, Band::center(0.55, 0.15));
+
+        let mut inside = CensusSummary::default();
+        inside.class_fraction[CensusOutcomeClass::Dead.index()] = 0.60;
+        let inside_in = ScalarInput::from_state_with_census(&st, &inside);
+        assert!(con.is_satisfied(&inside_in));
+        assert_eq!(con.residual(&inside_in), 0.0);
+
+        let mut too_few = CensusSummary::default();
+        too_few.class_fraction[CensusOutcomeClass::Dead.index()] = 0.20; // below the band
+        let few_in = ScalarInput::from_state_with_census(&st, &too_few);
+        assert!(!con.is_satisfied(&few_in));
+        assert!(
+            con.residual(&few_in) < 0.0,
+            "below the band ⇒ negative residual"
+        );
+
+        let mut too_many = CensusSummary::default();
+        too_many.class_fraction[CensusOutcomeClass::Dead.index()] = 0.90; // above the band
+        let many_in = ScalarInput::from_state_with_census(&st, &too_many);
+        assert!(!con.is_satisfied(&many_in));
+        assert!(
+            con.residual(&many_in) > 0.0,
+            "above the band ⇒ positive residual"
+        );
+    }
+
+    #[test]
+    fn ac_p5_02_extreme_floor_violates_below_satisfies_at_or_above() {
+        // AC-P5-02: a named extreme BELOW its rarity floor VIOLATES (Band::Floor); at/above
+        // satisfies. INCLUDES the Intelligence floor (now reachable, D-070/D-082).
+        let st = WorldState::with_dims(4, 0);
+        let intel = ScalarSource::CensusExtremeFloor(CensusExtreme::Intelligence);
+        let con = con("intel", intel, Band::floor(FLOOR_1_OVER_512));
+
+        // Below the floor (corpus reached intelligence 0 times) ⇒ violated.
+        let zero = CensusSummary::default(); // intelligence_fraction == 0.0
+        let zero_in = ScalarInput::from_state_with_census(&st, &zero);
+        assert!(!con.is_satisfied(&zero_in), "0 < 1/512 ⇒ floor violated");
+        assert!(con.violation_magnitude(&zero_in) > 0.0);
+
+        // Exactly AT the floor (1/512) ⇒ satisfied (inclusive floor).
+        let mut at = CensusSummary::default();
+        at.extreme_fraction[CensusExtreme::Intelligence.index()] = FLOOR_1_OVER_512;
+        let at_in = ScalarInput::from_state_with_census(&st, &at);
+        assert!(con.is_satisfied(&at_in), "at the floor ⇒ satisfied");
+
+        // Above the floor ⇒ satisfied.
+        let mut above = CensusSummary::default();
+        above.extreme_fraction[CensusExtreme::Intelligence.index()] = 0.05;
+        let above_in = ScalarInput::from_state_with_census(&st, &above);
+        assert!(con.is_satisfied(&above_in));
+    }
+
+    #[test]
+    fn ac_p5_03_each_path_graded_on_its_own_coordinate() {
+        // AC-P5-03: per-path parity — a STARVED path violates its OWN floor INDEPENDENTLY while the
+        // others pass (no path is structurally easier; the ensemble can't funnel onto one route).
+        let st = WorldState::with_dims(4, 0);
+        // Every path comfortably above its floor EXCEPT MindHive, which is starved to 0.
+        let mut s = CensusSummary::default();
+        for p in CensusPath::ALL {
+            s.path_fraction[p.index()] = 0.05;
+        }
+        s.path_fraction[CensusPath::MindHive.index()] = 0.0; // starved on ONE coordinate only
+        let input = ScalarInput::from_state_with_census(&st, &s);
+
+        let cons = census_path_parity_constraints();
+        let hive = cons
+            .iter()
+            .find(|c| c.deciding_scalar == ScalarSource::CensusPathParity(CensusPath::MindHive))
+            .expect("hive path constraint present");
+        assert!(
+            !hive.is_satisfied(&input),
+            "the starved MindHive path must violate its OWN floor"
+        );
+        // EVERY OTHER path constraint is still satisfied — the starvation is isolated to its coord.
+        for c in &cons {
+            if c.deciding_scalar == ScalarSource::CensusPathParity(CensusPath::MindHive) {
+                continue;
+            }
+            assert!(
+                c.is_satisfied(&input),
+                "a non-starved path must NOT fail because another path is starved: {}",
+                c.id
+            );
+        }
+    }
+
+    #[test]
+    fn census_axis_constraints_satisfied_by_passing_summary() {
+        // All 17 census axes (4 class + 6 extreme + 7 path) pass against a fed PASSING summary —
+        // the positive complement of the violation tests (the rows are genuinely satisfiable).
+        let st = WorldState::with_dims(4, 0);
+        let s = passing_summary();
+        let input = ScalarInput::from_state_with_census(&st, &s);
+        let census: Vec<Constraint> = p1_seed_constraints()
+            .into_iter()
+            .filter(is_census_axis_constraint)
+            .collect();
+        assert_eq!(census.len(), 17, "4 class + 6 extreme + 7 path");
+        for con in census {
+            assert!(
+                con.is_satisfied(&input),
+                "passing summary must satisfy {}: scalar={}",
+                con.id,
+                con.scalar(&input)
+            );
+        }
+    }
+
+    #[test]
+    fn census_axis_constraint_counts_by_axis() {
+        assert_eq!(
+            census_class_band_constraints().len(),
+            4,
+            "AC-P5-01 class bands"
+        );
+        assert_eq!(
+            census_extreme_floor_constraints().len(),
+            6,
+            "AC-P5-02 extreme floors"
+        );
+        assert_eq!(
+            census_path_parity_constraints().len(),
+            7,
+            "AC-P5-03 per-path floors"
+        );
+        // All class bands are two-sided Center; all extreme/path are Floor (the axis-shape invariant).
+        for c in census_class_band_constraints() {
+            assert!(matches!(c.band, Band::Center { .. }));
+        }
+        for c in census_extreme_floor_constraints()
+            .into_iter()
+            .chain(census_path_parity_constraints())
+        {
+            assert!(matches!(c.band, Band::Floor { .. }));
+        }
+    }
+
     #[test]
     fn constraint_count_is_the_full_census_set() {
         // 3 tectonic + 2 climate + 1 LIP + 1 boom-bust + 1 quiescent + 1 depletion + 9 arm-balance
         // (the 9 = Energy/AngMom/Volatile/Carbon/Nitrogen/deepVolatile/Redox + Phosphorus + Population)
-        // + 3 M7E-LEVERS drain-floor (D-077/D-079: abiogenesis/complexity/civ-surplus drains > 0).
-        assert_eq!(p1_seed_constraints().len(), 18 + 3);
+        // + 3 M7E-LEVERS drain-floor (D-077/D-079: abiogenesis/complexity/civ-surplus drains > 0)
+        // + 17 M7-LEDGER-CENSUS-AXES (AC-P5-01 4 class bands + AC-P5-02 6 extreme floors
+        //   + AC-P5-03 7 per-path parity floors).
+        assert_eq!(p1_seed_constraints().len(), 18 + 3 + 17);
     }
 
     #[test]
@@ -2432,6 +3176,7 @@ mod tests {
             activity_trace: &[],
             stub_params: &[],
             conservation_residual: &zero_residual,
+            census: None,
         };
         // A closed run ⇒ residual 0 ⇒ the closure scalar is 0 (satisfies the tight closure band).
         assert_eq!(ScalarSource::CarbonArmSum.evaluate(&input), 0.0);
@@ -2458,6 +3203,7 @@ mod tests {
             activity_trace: &[],
             stub_params: &[],
             conservation_residual: &bad_residual,
+            census: None,
         };
         // The reader returns |residual| = 0.05.
         assert_eq!(ScalarSource::CarbonArmSum.evaluate(&input), 0.05);
@@ -2488,6 +3234,7 @@ mod tests {
             activity_trace: &[],
             stub_params: &[],
             conservation_residual: &neg_residual,
+            census: None,
         };
         assert_eq!(ScalarSource::CarbonArmSum.evaluate(&neg_input), 0.05);
         assert!(!carbon.is_satisfied(&neg_input));
@@ -2536,6 +3283,7 @@ mod tests {
             activity_trace: &[],
             stub_params: &[],
             conservation_residual: &partial,
+            census: None,
         };
         assert_eq!(ScalarSource::PopulationArmSum.evaluate(&input), 0.0);
         // Completely empty residual (the `from_state` default) ⇒ all closure readers clean.
@@ -2548,7 +3296,7 @@ mod tests {
     fn ledger_live_dofs_are_substrate_plus_emergence_levers() {
         let ledger = Ledger::p1_seed();
         assert_eq!(ledger.dofs.len(), 71 + EMERGENCE_DOF_COUNT);
-        assert_eq!(ledger.constraints.len(), 18 + 3);
+        assert_eq!(ledger.constraints.len(), 18 + 3 + 17);
         // 8 substrate + EMERGENCE_DOF_COUNT emergence — the M7E-LEVERS promotion (contra D-028).
         assert_eq!(ledger.live_dofs().len(), 8 + EMERGENCE_DOF_COUNT);
         for d in ledger.live_dofs() {
