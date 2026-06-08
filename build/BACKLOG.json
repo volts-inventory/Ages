@@ -2871,6 +2871,38 @@
    "status": "done"
   },
   {
+   "id": "M7E-SEED-RECYCLE",
+   "milestone": "M7",
+   "title": "Conserved DEATH->SEED recycle lever (seed_recycle_fraction) \u2014 D-085 \u2014 fix the SEED-exhaustion alive-window cap",
+   "job_to_be_done": "ROOT CAUSE (D-085): the alive-window = the SEED-exhaustion tick; SEED is a finite never-replenished reservoir, so after the ~1-tick initial recruitment births=matured.min(0)=0 forever and the cohort ratchets to extinction (mortality damping cannot fix it \u2014 wrong side of the ledger). FIX: add seed_recycle_fraction [0,1) (genesis lever, neutral 0.0). In LifeEngine::advance, AFTER the LIVE->DEATH death transfer (life.rs:807), recycle seed_recycle_fraction * THIS-FIRING endogenous deaths back DEATH->SEED via the existing paired transfer_population(DEATH_SLOT->SEED_SLOT) (decomposition/remineralization). PER-FIRING deaths only (not cumulative DEATH stock). At 0.0 byte-identical (move no-ops on amount<=0; OD-7). Conserved (paired, debit==credit), deterministic (no new draw), boom-bust preserved (refills only the reservoir, oscillator untouched), RARE (modest fraction; solver-tuned). MIRROR the senescence_persistence (D-083 Fix A) pattern EXACTLY across constants/state/life/ledger. See D-085 for the full spec + the MANDATORY re-build tripwire.",
+   "files_owned": [
+    "crates/constants/src/lib.rs",
+    "crates/world/src/state.rs",
+    "crates/engines/src/life.rs",
+    "crates/feasibility/src/ledger.rs"
+   ],
+   "dependencies": [
+    "M7E-SENESCENCE-LEVER",
+    "M7-THERMAL-THREADING"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-BIO",
+    "EX-CONS",
+    "EX-CAL"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "seed_recycle_fraction neutral default 0.0 is OD-7 byte-identical (with_dims + from_header(neutral)==with_dims oracle; neutral_header zeroes it; the recycle move no-ops at 0.0)",
+    "the recycle is a CONSERVED paired DEATH_SLOT->SEED_SLOT transfer of seed_recycle_fraction * THIS-FIRING endogenous deaths (NOT cumulative DEATH stock); Population conservation NF-2 closes (per-cell + global); no off-book population; no new draw (NF-1 determinism)",
+    "at a raised seed_recycle_fraction the SEED reservoir stays non-empty and a cohort that went extinct by ~tick 66 at 0.0 SUSTAINS toward tick 191 (unit/cohort test: seed_empty_at + alive-window both extend); boom-bust PRESERVED (ac_p1_04 non-monotonic + P5-BOOMBUST-DEPTH hold at neutral AND not flattened at the active value \u2014 sourcing per-firing deaths avoids over-replenishment)",
+    "constants_schema_version 8->9 (len 576->584; draw+feed versions UNCHANGED; byte-accounting/fingerprint/length tests updated); registered as a bounded [0,1) LiveTableField feasibility DoF (NOT a drain-floor)",
+    "full workspace green. (\u2605 The orchestrator runs the D-085 real-census TRIPWIRE post-build: max-alive must reach ~150+ / Microbial-final>0 at seed_recycle ~0.1-0.5, else RE-ESCALATE.)"
+   ],
+   "retries_remaining": 3,
+   "status": "in_progress"
+  },
+  {
    "id": "M7-CONSTANTS-FREEZE",
    "milestone": "M7",
    "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
@@ -2882,6 +2914,7 @@
     "M7E-INTEGRATION",
     "M7E-SENESCENCE-LEVER",
     "M7-THERMAL-THREADING",
+    "M7E-SEED-RECYCLE",
     "M7-LEDGER-CENSUS-AXES"
    ],
    "role": "implementer",
