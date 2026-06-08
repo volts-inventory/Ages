@@ -276,6 +276,25 @@ pub struct EmergenceLevers {
     /// solver `DoF`, D-082's flagged calibration-coupling risk). Registered as a bounded `[0,1)`
     /// feasibility `DoF`, NOT a drain. PROVISIONAL (D-006).
     pub persistence_damping: f64,
+
+    // --- Senescence persistence (M7E-SENESCENCE-LEVER, D-083 Fix A — the 2nd-mortality-term lever) ---
+    /// Senescence persistence DAMPING fraction `[0,1)` applied to the `integrate_cohort` SENESCENCE
+    /// mortality term — the STRUCTURAL TWIN of `persistence_damping`, but on the SECOND of the two
+    /// mortality terms (`mortality_rate = senescence + disease_term`, life.rs:994). D-082's
+    /// `persistence_damping` damps ONLY `disease_term`; the UNTOUCHED senescence floor
+    /// (`SENESCENCE_RATE·(0.9+0.2·draw)·(1-hazard_blunt)`, life.rs:975-976) still busts the cohort by
+    /// ~tick 60, capping the alive-window at ~50-60/192 even at `persistence_damping → 1.0` ⇒
+    /// Microbial-final + Intelligence STRUCTURALLY 0/N (D-083 GAP 1, L106 — a unit-proven disease lever
+    /// is NOT a magnitude guarantee on the real chain). This lever closes that 2nd term:
+    /// `senescence *= (1 - senescence_persistence)`. Senescence does NOT feed the pathogen oscillator,
+    /// so this damps the bust AMPLITUDE ONLY — the ring stays un-flattenable at any value `<1` (SAFER
+    /// than D-082; AC-P1-04/P5-BOOMBUST-DEPTH impose NO upper bound, D-083/L103). At the NEUTRAL 0.0 the
+    /// factor is `* 1.0` ⇒ byte-identical (OD-7); the neutral 0.0 lives in the `WorldState` `with_dims`
+    /// mirror, NOT here — THIS `provisional()` carries a production value (the real value is the
+    /// `M7-CONSTANTS-FREEZE` re-run's job / a solver `DoF`). No new kernel draw (onset still draw-gates,
+    /// rarity preserved). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain. PROVISIONAL
+    /// (D-006).
+    pub senescence_persistence: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -454,7 +473,20 @@ impl ConstantsTable {
     /// seed-deterministic); `feed_schema_version` UNCHANGED; NO new `Invariant` / conserved arm
     /// (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0 lives in the `WorldState`
     /// `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical to pre-M7E-PERSISTENCE.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 7;
+    ///
+    /// Bumped 7 → 8 at M7E-SENESCENCE-LEVER (DECISIONS D-083 Fix A): `persistence_damping` damps ONLY the
+    /// disease mortality term, so the UNTOUCHED senescence floor (life.rs:975-976) still caps the
+    /// alive-window at ~50-60/192 (D-083 GAP 1, L106). A SECOND emergence lever
+    /// (`senescence_persistence`, 1 × f64 = 8 bytes) was APPENDED at the END of `EmergenceLevers`
+    /// (18 → 19 × f64, FROZEN field-order — existing fields NOT reordered), extending `canonical_bytes`
+    /// by 8 (568 → 576) and MOVING the `constants_content_fp` (EXPECTED for a new mechanism, NF-6). A NEW
+    /// field is a new schema (NOT folded into the frozen v7, L103). Split-gate (NF-6): NO new kernel draw
+    /// (`draw_schema_version` stays 2 — the lever damps the existing pre-clamped paired transfer, no new
+    /// draw; onset still draw-gates, rarity preserved); `feed_schema_version` UNCHANGED; NO new
+    /// `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0 lives in
+    /// the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical to
+    /// pre-M7E-SENESCENCE-LEVER.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 8;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -616,6 +648,16 @@ impl ConstantsTable {
                 // mortality still busts the cohort by ~tick 60). NOT 0 — the OD-7 neutral is carried by
                 // the with_dims mirror, not here.
                 persistence_damping: 0.9,
+                // Senescence persistence (M7E-SENESCENCE-LEVER, D-083 Fix A): the SECOND-mortality-term
+                // twin of persistence_damping. Carries a production value (same magnitude as
+                // persistence_damping, 0.9) so the lever is non-trivial; the real value is the
+                // M7-CONSTANTS-FREEZE re-run's job (a solver DoF over the FULL life-axis basis —
+                // persistence_damping + senescence_persistence). This damps the UNTOUCHED senescence
+                // floor (life.rs:975-976) that caps the alive-window at ~50-60/192 even at
+                // persistence_damping → 1.0 (D-083 GAP 1, L106). Senescence does NOT feed the pathogen
+                // oscillator ⇒ amplitude-only ⇒ ring un-flattenable at any value < 1 (L103). NOT 0 — the
+                // OD-7 neutral is carried by the with_dims mirror, not here.
+                senescence_persistence: 0.9,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -799,6 +841,16 @@ impl ConstantsTable {
         // M7E-PERSISTENCE (D-082): the persistence-damping lever, appended LAST in the emergence block
         // (NEVER reorder — the byte layout is the fingerprint contract, §G).
         out.extend_from_slice(&self.emergence.persistence_damping.to_bits().to_be_bytes());
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence-persistence lever, appended AFTER
+        // persistence_damping (the new field is the LAST in the emergence block; NEVER reorder — the
+        // byte layout is the fingerprint contract, §G). 568 → 576 (one f64).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .senescence_persistence
+                .to_bits()
+                .to_be_bytes(),
+        );
 
         // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5) — APPENDED after the
         // emergence levers, big-endian, in this fixed field order. Part of the SAME single M7 bump.
@@ -842,8 +894,8 @@ impl ConstantsTable {
     /// grades the committed drain MIRROR on a `from_header` state; this fails FAST on a malformed table
     /// before any world is built. Returns the FIRST violation (NF-7 totality — no panic).
     ///
-    /// `persistence_damping` is NOT a drain (a damping of 0.0 is the valid OD-7 neutral, D-082) and is
-    /// deliberately NOT floored here.
+    /// `persistence_damping` (D-082) and `senescence_persistence` (D-083 Fix A) are NOT drains (a
+    /// damping of 0.0 is the valid OD-7 neutral) and are deliberately NOT floored here.
     ///
     /// # Errors
     ///
@@ -959,6 +1011,16 @@ mod tests {
         // with damping 0.0 (and positive drains) still validates Ok.
         let mut t = ConstantsTable::provisional();
         t.emergence.persistence_damping = 0.0;
+        assert!(t.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_does_not_floor_senescence_persistence() {
+        // senescence_persistence is NOT a drain (a 0.0 damping is the valid OD-7 neutral, D-083 Fix A) —
+        // the SECOND-mortality-term twin of persistence_damping; a table with it 0.0 (and positive
+        // drains) still validates Ok.
+        let mut t = ConstantsTable::provisional();
+        t.emergence.senescence_persistence = 0.0;
         assert!(t.validate().is_ok());
     }
 
@@ -1113,6 +1175,9 @@ mod tests {
             // independently (its own appended field in the canonical bytes — the reproduce axis moves,
             // EXPECTED for a new lever, NF-6).
             |c: &mut ConstantsTable| c.emergence.persistence_damping += 0.01,
+            // M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence-persistence lever (the SECOND
+            // mortality-term twin) perturbs the fingerprint independently (its own appended field).
+            |c: &mut ConstantsTable| c.emergence.senescence_persistence += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -1158,13 +1223,18 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v7_at_m7e_persistence() {
-        // The constants-content schema is at v7 after M7E-PERSISTENCE (D-082) APPENDED the
-        // `persistence_damping` emergence lever to `canonical_bytes` (a new field = a new layout,
-        // distinct from the D-075 OD-5 M7 single-append that landed v6 with 17 levers). Prior
-        // milestones: v6 = M7 emergence+census append (D-074/D-075 OD-5); v5 = M6/P4 REMOVAL of
-        // `feed_schema_version` (D-054). NO draw bump (the lever adds no kernel draw).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 7);
+    fn schema_version_is_v8_at_m7e_senescence_lever() {
+        // The constants-content schema is at v8 after M7E-SENESCENCE-LEVER (D-083 Fix A) APPENDED the
+        // `senescence_persistence` emergence lever to `canonical_bytes` (a new field = a new layout,
+        // distinct from v7's `persistence_damping` append, L103 — do NOT fold a real layout change into
+        // a frozen version). Prior milestones: v7 = M7E-PERSISTENCE `persistence_damping` (D-082);
+        // v6 = M7 emergence+census append (D-074/D-075 OD-5); v5 = M6/P4 REMOVAL of
+        // `feed_schema_version` (D-054). NO draw bump (the lever adds no kernel draw — onset still
+        // draw-gates, rarity preserved); feed_schema_version UNCHANGED.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 8);
+        // The split-gate (NF-6): only the CONTENT layout moved; the draw + feed schema axes are
+        // untouched by a damping factor on the existing pre-clamped paired transfer.
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 2);
     }
 
     #[test]
@@ -1275,9 +1345,13 @@ mod tests {
         // (`persistence_damping`, 1 × f64 = 8 — EmergenceLevers 17 → 18 × f64) at the END of the
         // emergence block (FROZEN field-order: existing fields NOT reordered), making it 568 bytes at
         // schema v7 (the constants_content_fp MOVES — EXPECTED for a new lever; no new draw, so
-        // draw_schema_version stays 2; no new conserved arm). This length-assert and the round-trip decoder
-        // move TOGETHER with the serialization and the schema-version bump in ONE coherent edit (the
-        // atomic byte-layout change, LEARNINGS §G).
+        // draw_schema_version stays 2; no new conserved arm). M7E-SENESCENCE-LEVER (D-083 Fix A) then
+        // APPENDED a SECOND emergence lever (`senescence_persistence`, 1 × f64 = 8 — EmergenceLevers
+        // 18 → 19 × f64) at the END of the emergence block (FROZEN field-order: existing fields NOT
+        // reordered), making it 576 bytes at schema v8 (the constants_content_fp MOVES — EXPECTED for a
+        // new lever; no new draw, so draw_schema_version stays 2; no new conserved arm). This
+        // length-assert and the round-trip decoder move TOGETHER with the serialization and the
+        // schema-version bump in ONE coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -1287,15 +1361,16 @@ mod tests {
             + N_GATE_BANDS * 8
             + 8
             + 21 * 4
-            + 18 * 8
+            + 19 * 8
             + 3 * 4
             + 8
             + N_CENSUS_CLASSES * 2 * 8
             + 16
             + N_RARITY_FLOORS * 4;
         assert_eq!(
-            expected, 568,
-            "constants schema v7 canonical length (M7E-PERSISTENCE, D-082 — persistence_damping lever append)"
+            expected, 576,
+            "constants schema v8 canonical length (M7E-SENESCENCE-LEVER, D-083 Fix A — \
+             senescence_persistence lever append; 568 → 576)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1444,6 +1519,9 @@ mod tests {
             civ_density_secondary_threshold: take_f64(bytes, &mut at),
             // M7E-PERSISTENCE (D-082) — mirror the canonical_bytes append order (appended LAST).
             persistence_damping: take_f64(bytes, &mut at),
+            // M7E-SENESCENCE-LEVER (D-083 Fix A) — mirror the canonical_bytes append order (after
+            // persistence_damping; the new LAST field in the emergence block).
+            senescence_persistence: take_f64(bytes, &mut at),
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.

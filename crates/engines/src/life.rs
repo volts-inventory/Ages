@@ -202,6 +202,29 @@ fn clamp_persistence_damping(lever: f64) -> f64 {
         0.0
     }
 }
+
+/// M7E-SENESCENCE-LEVER (D-083 Fix A): the STRICT upper bound the genesis `senescence_persistence` lever
+/// is clamped to on read (the `[0, 1)` half-open contract, NF-7 totality) — the STRUCTURAL TWIN of
+/// `PERSISTENCE_DAMPING_CEILING`, but on the SECOND mortality term. Just below 1.0 so
+/// `(1 - senescence_persistence)` stays STRICTLY POSITIVE — SOME senescence mortality always remains.
+/// (Senescence does NOT feed the pathogen oscillator, so even a damping of exactly 1.0 would NOT flatten
+/// the ring — D-083/L103 — but the half-open `[0,1)` bound mirrors `persistence_damping` for a uniform
+/// lever contract and keeps the term strictly positive.)
+const SENESCENCE_PERSISTENCE_CEILING: f64 = 1.0 - f64::EPSILON;
+
+/// M7E-SENESCENCE-LEVER (D-083 Fix A): TOTAL read of the committed genesis `senescence_persistence` lever
+/// into the half-open `[0, 1)` contract — the STRUCTURAL TWIN of `clamp_persistence_damping`, on the
+/// SECOND mortality term. A non-finite lever falls back to the NEUTRAL 0.0 (no damping) — never a NaN
+/// mortality rate (NF-7; `clamp` would otherwise propagate a NaN input). Shared by both `CohortState`
+/// build sites (`advance` + `cohort_state_at`) so the proposed flux equals the realized rate.
+#[inline]
+fn clamp_senescence_persistence(lever: f64) -> f64 {
+    if lever.is_finite() {
+        lever.clamp(0.0, SENESCENCE_PERSISTENCE_CEILING)
+    } else {
+        0.0
+    }
+}
 /// The pathogen transmission rate: the pathogen GROWS at this rate scaled by host crowding
 /// (population / capacity) — high population breeds a pathogen wave. PROVISIONAL.
 const PATHOGEN_TRANSMISSION: f64 = 0.9;
@@ -731,6 +754,13 @@ impl Engine for LifeEngine {
                     // (totality, NF-7). MUST match the `cohort_state_at` read so the proposed mortality
                     // flux equals the rate `advance` realizes. Neutral 0.0 ⇒ inert (OD-7).
                     persistence_damping: clamp_persistence_damping(prev.persistence_damping),
+                    // M7E-SENESCENCE-LEVER (D-083 Fix A): the committed genesis lever for the SECOND
+                    // mortality term, clamped to `[0, 1)` on read (totality, NF-7) — the TWIN of
+                    // `persistence_damping`. MUST match the `cohort_state_at` read so the proposed
+                    // mortality flux equals the rate `advance` realizes. Neutral 0.0 ⇒ inert (OD-7).
+                    senescence_persistence: clamp_senescence_persistence(
+                        prev.senescence_persistence,
+                    ),
                 },
             );
 
@@ -906,6 +936,17 @@ struct CohortState {
     /// NF-7 — no panic, the bust floor never inverts). Damps the bust AMPLITUDE only; the pathogen /
     /// maturation dynamics are untouched, so the boom-bust RING is preserved (AC-P1-04). PROVISIONAL (D-006).
     persistence_damping: f64,
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): the GENESIS Life-persistence DAMPING fraction `[0,1)` for the
+    /// SECOND mortality term, mirrored from `prev.senescence_persistence` (the committed lever, written
+    /// by `from_header`; §G — no `&ConstantsTable`). Multiplies the SENESCENCE term
+    /// (`senescence *= (1 - senescence_persistence)`) — the STRUCTURAL TWIN of `persistence_damping`, but
+    /// on the floor `persistence_damping` does NOT touch (`mortality_rate = senescence + disease_term`).
+    /// `persistence_damping` damps ONLY `disease_term`; the UNTOUCHED senescence floor still busts the
+    /// cohort by ~tick 60 (D-083 GAP 1, L106). At the NEUTRAL 0.0 the factor is `* 1.0` ⇒ this cohort step
+    /// is BYTE-IDENTICAL to pre-M7E-SENESCENCE-LEVER (OD-7). CLAMPED to `[0, 1)` on read (totality, NF-7 —
+    /// no panic, the floor never inverts). Senescence does NOT feed the pathogen oscillator, so this damps
+    /// the bust AMPLITUDE only ⇒ the ring stays un-flattenable at any value `<1` (L103). PROVISIONAL (D-006).
+    senescence_persistence: f64,
 }
 
 /// The realized per-firing demographic update produced by [`integrate_cohort`].
@@ -972,8 +1013,21 @@ fn integrate_cohort(ctx: &StepCtx, cell: u32, s: CohortState) -> CohortStep {
     // suffer). `None` ⇒ 0 ⇒ the full senescence (byte-identical). The term only SHRINKS — it never
     // creates population, it lowers a mortality RATE Life already owns.
     let hazard_blunt = survival_fraction(s.survival_lift.hazard_blunt).clamp(0.0, 1.0);
-    let senescence =
-        SENESCENCE_RATE * (0.9 + 0.2 * clamp_unit(mortality_draw)) * (1.0 - hazard_blunt);
+    // M7E-SENESCENCE-LEVER (D-083 Fix A): the GENESIS senescence-persistence lever multiplies the
+    // SENESCENCE term by a bounded factor `(1 - senescence_persistence)` — the STRUCTURAL TWIN of the
+    // `persistence_damping` factor on `disease_term` below, but on the SECOND mortality term that
+    // `persistence_damping` does NOT touch. This closes the D-083 GAP 1 ceiling: with ONLY `disease_term`
+    // damped, the UNTOUCHED senescence floor (~0.02) still busts the cohort by ~tick 60, capping the
+    // alive-window at ~50-60/192 even at `persistence_damping → 1.0` (L106). Senescence does NOT feed the
+    // pathogen oscillator (`s.pathogen`/backlog untouched), so this damps the bust AMPLITUDE only ⇒ the
+    // ring stays un-flattenable at any value `<1` (SAFER than D-082, AC-P1-04/depth impose NO upper bound,
+    // L103). At the NEUTRAL 0.0 the factor is `* 1.0` ⇒ this term is BYTE-IDENTICAL to
+    // pre-M7E-SENESCENCE-LEVER (OD-7). No new draw; mortality stays the existing pre-clamped paired
+    // transfer (conserved — unchanged).
+    let senescence = SENESCENCE_RATE
+        * (0.9 + 0.2 * clamp_unit(mortality_draw))
+        * (1.0 - hazard_blunt)
+        * (1.0 - s.senescence_persistence);
     // F-M5-6 (b): medicine LOWERS the disease/pathogen-driven term in Life's ONE mortality field by a
     // BOUNDED fraction. `None` ⇒ 0 ⇒ the full disease term (byte-identical). Same conserved death sink;
     // this only reshapes the RATE, never the sink.
@@ -1071,6 +1125,12 @@ fn cohort_state_at(prev: &WorldState, cell: usize, phosphorus: f64) -> CohortSta
         // floor; the strict upper bound `PERSISTENCE_DAMPING_CEILING` keeps `(1 - d) > 0` so SOME
         // mortality always remains — the ring is damped, never erased).
         persistence_damping: clamp_persistence_damping(prev.persistence_damping),
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): the SAME committed GENESIS senescence-persistence lever
+        // (mirrored by `from_header`; 0.0 in every `with_dims` world ⇒ OD-7 byte-identity) the `advance`
+        // build site reads, CLAMPED to `[0, 1)` on read (totality, NF-7) — the TWIN of
+        // `persistence_damping`, on the SECOND mortality term. MUST match `advance` so the proposed flux
+        // equals the realized rate.
+        senescence_persistence: clamp_senescence_persistence(prev.senescence_persistence),
     }
 }
 
@@ -1799,6 +1859,54 @@ mod tests {
         (traj, states)
     }
 
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): same as `run_trajectory_damped` but the quiescent world
+    /// carries a genesis `senescence_persistence` lever (the SECOND-mortality-term twin) instead of
+    /// `persistence_damping`. At 0.0 this is byte-identical to `run_trajectory` (the neutral oracle);
+    /// raised, it damps the SENESCENCE floor so the cohort survives the bust longer. Life carries the
+    /// committed mirror forward each step (Life never zeroes it).
+    fn run_trajectory_senescence_damped(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        senescence_persistence: f64,
+    ) -> (Vec<f64>, Vec<WorldState>) {
+        let set = quiescent_set();
+        let mut ws = quiescent_biosphere(4);
+        ws.senescence_persistence = senescence_persistence;
+        let mut traj = vec![standing_total(&ws)];
+        let mut states = vec![ws.clone()];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            states.push(next.clone());
+            ws = next;
+        }
+        (traj, states)
+    }
+
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence twin of `run_extinction_trajectory_damped` —
+    /// the small-reservoir EXTINCTION biosphere where the base cohort dies early, but carrying the
+    /// `senescence_persistence` lever (the SECOND mortality term) instead of `persistence_damping`.
+    fn run_extinction_trajectory_senescence_damped(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        senescence_persistence: f64,
+    ) -> Vec<f64> {
+        let set = quiescent_set();
+        let mut ws = extinction_biosphere(4, 0.05, 5.0);
+        ws.senescence_persistence = senescence_persistence;
+        let mut traj = vec![standing_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            ws = next;
+        }
+        traj
+    }
+
     /// Documented quiescent-span length N for the full-set seed scan (D-022 / AC-P1-01 / AC-P1-04): a
     /// catastrophe-free span of at least this many consecutive committed macro steps with the FULL set.
     const QUIESCENT_SPAN_N: u64 = 24;
@@ -2346,6 +2454,141 @@ mod tests {
             damped_alive > base_alive,
             "raised persistence_damping LENGTHENS the alive-window (damped {damped_alive} > base {base_alive})"
         );
+    }
+
+    #[test]
+    fn m7e_senescence_neutral_lever_is_byte_identical_boom_bust() {
+        // M7E-SENESCENCE-LEVER / OD-7: the genesis senescence-persistence lever at the NEUTRAL 0.0
+        // produces a BYTE-IDENTICAL trajectory to the un-levered run (the `* (1 - 0)` factor is `* 1.0`).
+        // Pin the equality explicitly so a regression in the inertness is caught.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 24);
+        let (neutral, _ns) = run_trajectory_senescence_damped(BOOM_BUST_SEED, 1, 24, 0.0);
+        assert_eq!(base.len(), neutral.len());
+        for (b, n) in base.iter().zip(neutral.iter()) {
+            assert_eq!(
+                b.to_bits(),
+                n.to_bits(),
+                "senescence_persistence == 0.0 is byte-identical to the pre-M7E-SENESCENCE trajectory (OD-7)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_senescence_raised_lever_preserves_the_boom_bust_ring() {
+        // ★ D-083 Fix A: a RAISED senescence_persistence must NOT flatten the oscillation — the boom-bust
+        // RING (AC-P1-04, P5-BOOMBUST-DEPTH) must survive. Senescence does NOT feed the pathogen
+        // oscillator (it is a pure mortality-amplitude scalar on an UNTOUCHED ring), so the ring is
+        // un-flattenable at any value < 1 (SAFER than D-082 — L103). Assert the SAME non-monotonic
+        // rise-then-fall structure still holds at an aggressively raised senescence damping.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let damping = 0.9_f64; // the production provisional value — an aggressive probe of the ring
+        let (traj, states) = run_trajectory_senescence_damped(BOOM_BUST_SEED, 1, 24, damping);
+
+        for st in &states {
+            assert!(
+                !st.catastrophe_open,
+                "stays catastrophe-free under raised senescence damping"
+            );
+        }
+
+        // The non-monotonic rise-then-fall structure SURVIVES (a boom peak, then a bust trough below it).
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect(
+                "a boom: an interior local maximum still forms under raised senescence damping",
+            );
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is DAMPED, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+    }
+
+    #[test]
+    fn m7e_senescence_lengthens_alive_window_in_the_extinction_regime() {
+        // ★ D-083 Fix A SENESCENCE EFFECT (the POINT — GAP 1): persistence_damping (D-082) damps ONLY the
+        // disease term, leaving the UNTOUCHED senescence floor to bust the cohort by ~tick 60 (L106). The
+        // senescence lever closes that 2nd term. In the EXTINCTION regime (small reservoir/starter), the
+        // base run goes extinct EARLY; a RAISED senescence_persistence makes the alive-window STRICTLY
+        // LARGER — proving the lever lengthens persistence on the term persistence_damping cannot reach.
+        // (UNIT/isolated-cohort measure — the REAL 64-cell census-chain ceiling is the orchestrator's
+        // D-083 TRIPWIRE, not this test; L106 — a unit-proven direction-of-effect is not a magnitude
+        // guarantee on the real chain.)
+        const SEED: u64 = 0x0;
+        let horizon = 80u64;
+        let base = run_extinction_trajectory_senescence_damped(SEED, 1, horizon, 0.0);
+        let damped = run_extinction_trajectory_senescence_damped(SEED, 1, horizon, 0.90);
+
+        // The viability floor is an ABSOLUTE small standing-cohort threshold in the POST-BUST DECAY tail
+        // — the regime where the SENESCENCE term is the BINDING mortality (pathogen/crowding have already
+        // collapsed with the bust, so the disease term is negligible and the slow decay is senescence
+        // driven). At this floor the base cohort decays below viability EARLY while the senescence-damped
+        // cohort holds above it far longer (the GAP-1 floor that persistence_damping, on the disease term,
+        // cannot reach). NOT scaled to the boom peak (the boom is disease-shaped, not the senescence tail).
+        let alive_eps = 5.0e-3;
+        let alive = |traj: &[f64]| traj.iter().filter(|&&v| v > alive_eps).count();
+        let base_alive = alive(&base);
+        let damped_alive = alive(&damped);
+        let full = base.len();
+
+        // (a) The base cohort really DOES decay below viability before the horizon — the window is
+        //     STRICTLY sub-full. Without this the `damped > base` assertion could not distinguish the
+        //     lever's effect.
+        assert!(
+            base_alive < full,
+            "base (un-damped) cohort decays below viability before the horizon (alive {base_alive} < full {full})"
+        );
+        // (b) Raising the senescence lever STRICTLY LENGTHENS the alive-window — the GAP-1 effect (the
+        //     senescence-driven decay tail is lifted, so the cohort holds above the viability floor far
+        //     longer; measured ~20 → full-horizon at senescence_persistence 0.90).
+        assert!(
+            damped_alive > base_alive,
+            "raised senescence_persistence LENGTHENS the alive-window (damped {damped_alive} > base {base_alive})"
+        );
+        // (c) The floor lift is REAL post-bust survival, not a transient: the damped trajectory's
+        //     post-peak tail total STRICTLY exceeds the base's (mirrors the sibling persistence-floor
+        //     test). Senescence does NOT feed the oscillator, so this is a pure amplitude-floor lift.
+        let peak = base
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map_or(0, |(i, _)| i);
+        let tail_total = |traj: &[f64]| traj[peak..].iter().sum::<f64>();
+        assert!(
+            tail_total(&damped) > tail_total(&base),
+            "raised senescence_persistence leaves MORE standing population across the post-bust tail \
+             (damped {} > base {})",
+            tail_total(&damped),
+            tail_total(&base)
+        );
+    }
+
+    #[test]
+    fn m7e_senescence_raised_lever_conserves_population_and_is_deterministic() {
+        // D-083 Fix A: the senescence damping reshapes a mortality RATE only — NO new conserved arm, NO
+        // new draw. Under a raised lever (a) Population still CLOSES across every step (the paired
+        // pre-clamped LIVE→DEATH transfer is unchanged), and (b) the SAME seed + lever is BYTE-IDENTICAL
+        // (seed-determinism, no new draw — NF-1).
+        const SEED: u64 = 0x0;
+        let damping = 0.9_f64;
+        let (traj_a, states) = run_trajectory_senescence_damped(SEED, 1, 24, damping);
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        let (traj_b, _sb) = run_trajectory_senescence_damped(SEED, 1, 24, damping);
+        assert_eq!(traj_a.len(), traj_b.len());
+        for (a, b) in traj_a.iter().zip(traj_b.iter()) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "same seed + lever ⇒ byte-identical (no new draw)"
+            );
+        }
     }
 
     #[test]
@@ -3601,10 +3844,36 @@ mod tests {
         disease_reduction_band: DriverBand,
         persistence_damping: f64,
     ) -> f64 {
+        expected_mortality_rate_both_damped(
+            ctx,
+            cell,
+            prev_pathogen,
+            hazard_blunt_band,
+            disease_reduction_band,
+            persistence_damping,
+            0.0,
+        )
+    }
+
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): the mortality-rate mirror WITH BOTH genesis damping factors —
+    /// `(1 - persistence_damping)` on the disease term AND `(1 - senescence_persistence)` on the
+    /// senescence term (the exact production arithmetic for the full life-axis basis).
+    fn expected_mortality_rate_both_damped(
+        ctx: &StepCtx,
+        cell: u32,
+        prev_pathogen: f64,
+        hazard_blunt_band: DriverBand,
+        disease_reduction_band: DriverBand,
+        persistence_damping: f64,
+        senescence_persistence: f64,
+    ) -> f64 {
         let mortality_draw = draw_unit(LifeEngine::cell_addr(ctx, cell, LIFE_MORTALITY));
         let hazard_blunt = survival_fraction(hazard_blunt_band).clamp(0.0, 1.0);
-        let senescence =
-            SENESCENCE_RATE * (0.9 + 0.2 * clamp_unit(mortality_draw)) * (1.0 - hazard_blunt);
+        let sen_damping = clamp_senescence_persistence(senescence_persistence);
+        let senescence = SENESCENCE_RATE
+            * (0.9 + 0.2 * clamp_unit(mortality_draw))
+            * (1.0 - hazard_blunt)
+            * (1.0 - sen_damping);
         let disease_reduction = survival_fraction(disease_reduction_band).clamp(0.0, 1.0);
         let damping = clamp_persistence_damping(persistence_damping);
         let disease_term =
@@ -3653,6 +3922,34 @@ mod tests {
             backlog,
             survival_lift,
             persistence_damping,
+            // M7E-SENESCENCE-LEVER (D-083 Fix A): the SECOND-mortality-term lever defaults to the NEUTRAL
+            // 0.0 (the `with_dims` mirror value) so the existing disease/persistence mortality pins stay
+            // byte-identical; `cohort_state_senescence_damped` overrides it.
+            senescence_persistence: 0.0,
+        }
+    }
+
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): a `CohortState` with the genesis senescence-persistence lever
+    /// set explicitly (so a test can RAISE it and observe the damped senescence term / preserved ring).
+    /// Persistence-damping stays NEUTRAL 0.0 so the two levers are isolated.
+    fn cohort_state_senescence_damped(
+        standing: f64,
+        reservoir: f64,
+        capacity: f64,
+        pathogen: f64,
+        backlog: f64,
+        survival_lift: CellSurvivalLift,
+        senescence_persistence: f64,
+    ) -> CohortState {
+        CohortState {
+            standing,
+            reservoir,
+            capacity,
+            pathogen,
+            backlog,
+            survival_lift,
+            persistence_damping: 0.0,
+            senescence_persistence,
         }
     }
 
@@ -3897,6 +4194,56 @@ mod tests {
         assert!(
             step_damped.mortality_rate < step.mortality_rate,
             "raised persistence_damping strictly LOWERS the mortality rate (survival floor lifts)"
+        );
+    }
+
+    // --- integrate_cohort senescence line (`SENESCENCE_RATE * (0.9+0.2·draw) * (1-hazard_blunt) *
+    //     (1 - senescence_persistence)`), the M7E-SENESCENCE-LEVER (D-083 Fix A) factor. Pin the exact
+    //     rate with pathogen == 0 (⇒ mortality_rate == senescence product alone, isolating the SECOND
+    //     mortality term that persistence_damping does NOT touch). Asserts (a) neutral 0.0 is INERT
+    //     (OD-7 byte-identity) and (b) a raised lever multiplies the senescence term by (1 - damping)
+    //     exactly (NOT a `+` mutant) and strictly LOWERS the rate. ---
+    #[test]
+    fn integrate_cohort_senescence_term_carries_the_senescence_persistence_factor() {
+        let ctx = sub_ctx(0x5E0E, 7);
+        let lift = CellSurvivalLift::default(); // no civ lifts — isolate the genesis lever
+        let pathogen = 0.0_f64; // ⇒ disease_term == 0 ⇒ mortality_rate == the senescence product alone
+                                // Un-damped baseline (the existing senescence product).
+        let want = expected_mortality_rate(&ctx, 0, pathogen, DriverBand::None, DriverBand::None);
+
+        // (a) NEUTRAL 0.0 is INERT — byte-identical to the un-damped expectation (OD-7).
+        let s_neutral = cohort_state_senescence_damped(3.0, 0.0, 5.0, pathogen, 0.0, lift, 0.0);
+        let step_neutral = integrate_cohort(&ctx, 0, s_neutral);
+        assert_eq!(
+            step_neutral.mortality_rate.to_bits(),
+            want.to_bits(),
+            "senescence_persistence == 0.0 is INERT: the senescence factor is exactly 1.0 (OD-7)"
+        );
+
+        // (b) RAISED senescence damping (0.5) HALVES the senescence amplitude ⇒ the exact rate matches
+        //     the both-damped mirror (persistence_damping 0.0, senescence 0.5), proving the
+        //     `*(1 - senescence_persistence)` factor is wired (NOT a `+` mutant) and strictly LOWERS the
+        //     mortality rate (the survival-floor lift on the 2nd term).
+        let damping = 0.5_f64;
+        let s_damped = cohort_state_senescence_damped(3.0, 0.0, 5.0, pathogen, 0.0, lift, damping);
+        let step_damped = integrate_cohort(&ctx, 0, s_damped);
+        let want_damped = expected_mortality_rate_both_damped(
+            &ctx,
+            0,
+            pathogen,
+            DriverBand::None,
+            DriverBand::None,
+            0.0,
+            damping,
+        );
+        assert_eq!(
+            step_damped.mortality_rate.to_bits(),
+            want_damped.to_bits(),
+            "raised senescence_persistence multiplies the senescence term by (1 - damping) exactly"
+        );
+        assert!(
+            step_damped.mortality_rate < step_neutral.mortality_rate,
+            "raised senescence_persistence strictly LOWERS the mortality rate (the 2nd-term floor lifts)"
         );
     }
 
@@ -4209,6 +4556,10 @@ mod tests {
         c.emergence.complexity_rate = 0.0;
         c.emergence.focal_split_rate = 0.0;
         c.emergence.persistence_damping = 0.0;
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): zero the senescence lever too (provisional() now carries
+        // 0.9) — it reshapes the senescence mortality term, adding the same femto-residual to the tight
+        // ε_tol closure. Isolate R1.
+        c.emergence.senescence_persistence = 0.0;
         let header = ages_world::Header::new(1, c, 1.0);
         let mut ws = WorldState::from_header(&header);
         // Favorable, habitability-viable climate (warm, low-radiation) so the GPP/habitability margin is

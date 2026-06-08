@@ -1180,6 +1180,22 @@ pub struct WorldState {
     /// to pre-M7E-PERSISTENCE (and `from_header(neutral) == with_dims`). NON-conserved scalar; no new draw.
     pub persistence_damping: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::senescence_persistence`] — the
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A) Life-persistence DAMPING fraction `[0,1)` the Life engine
+    /// multiplies into the `integrate_cohort` SENESCENCE mortality term
+    /// (`senescence *= (1 - senescence_persistence)`, life.rs ~975-976). The STRUCTURAL TWIN of
+    /// `persistence_damping`, but on the SECOND of the two mortality terms
+    /// (`mortality_rate = senescence + disease_term`): `persistence_damping` damps ONLY `disease_term`,
+    /// leaving the senescence floor to bust the cohort by ~tick 60 (D-083 GAP 1, L106 — a unit-proven
+    /// disease lever is NOT a magnitude guarantee on the real chain). Senescence does NOT feed the
+    /// pathogen oscillator, so this damps the bust AMPLITUDE ONLY — the ring stays un-flattenable at any
+    /// value `<1` (SAFER than D-082; AC-P1-04/P5-BOOMBUST-DEPTH impose NO upper bound, L103).
+    /// `from_header`-written from the constants table; **genesis-default `0.0` in `with_dims`** (D-075
+    /// OD-7) so at the neutral 0.0 the engine factor is `* 1.0` ⇒ every `with_dims` world is
+    /// BYTE-IDENTICAL to pre-M7E-SENESCENCE-LEVER (and `from_header(neutral) == with_dims`).
+    /// NON-conserved scalar; no new draw.
+    pub senescence_persistence: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1569,6 +1585,12 @@ impl WorldState {
         // lever (`persistence_damping == 0`) the Life engine's `disease_term *= (1 - 0)` is `* 1.0` ⇒ a
         // neutral `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
         world.persistence_damping = emergence.persistence_damping;
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): mirror the senescence-persistence lever (the SECOND
+        // mortality-term twin of persistence_damping) from the constants table into the committed
+        // WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral lever
+        // (`senescence_persistence == 0`) the Life engine's `senescence *= (1 - 0)` is `* 1.0` ⇒ a
+        // neutral `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.senescence_persistence = emergence.senescence_persistence;
         world
     }
 
@@ -1688,6 +1710,13 @@ impl WorldState {
             // pre-M7E-PERSISTENCE. `from_header` overwrites it from the constants table for production;
             // at the neutral lever `from_header == with_dims`. NON-conserved scalar, no new draw.
             persistence_damping: 0.0,
+            // M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence-persistence mirror (the SECOND
+            // mortality-term twin) defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity
+            // ANCHOR. At 0.0 the Life engine's `senescence *= (1 - 0)` is `* 1.0`, so every `with_dims`
+            // world's Life mortality is BYTE-IDENTICAL to pre-M7E-SENESCENCE-LEVER. `from_header`
+            // overwrites it from the constants table for production; at the neutral lever
+            // `from_header == with_dims`. NON-conserved scalar, no new draw.
+            senescence_persistence: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -3870,6 +3899,13 @@ mod tests {
         // missed zeroing here leaves the 0.05 mirror in `from_header`, and the `from_header(neutral) ==
         // with_dims` byte-identity oracle (which compares against the with_dims neutral 0.0) BREAKS.
         c.emergence.persistence_damping = 0.0;
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): `senescence_persistence` (the SECOND mortality-term twin)
+        // ALSO defaults NON-zero in `provisional()` (0.9); zero it here too so the neutral header stays
+        // the TRUE neutral operating point (every emergence lever mirror == 0 ⇒ from_header == pre-M7
+        // with_dims, D-075 OD-7). THE L96 TRAP — a missed zeroing here leaves the 0.9 mirror in
+        // `from_header`, and the `from_header(neutral) == with_dims` byte-identity oracle (which compares
+        // against the with_dims neutral 0.0) BREAKS.
+        c.emergence.senescence_persistence = 0.0;
         Header::new(1, c, 1.0)
     }
 
@@ -3887,6 +3923,10 @@ mod tests {
             "neutral-lever from_header == pre-M7 with_dims"
         );
         assert_eq!(population_sum(&neutral).to_bits(), 0.0f64.to_bits());
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): at the neutral header the senescence-persistence mirror
+        // is the with_dims neutral 0.0 (the L96 zeroing held — the full `neutral == pre_m7` equality
+        // above already covers this, but pin the new mirror explicitly for the critic).
+        assert_eq!(neutral.senescence_persistence.to_bits(), 0.0f64.to_bits());
 
         // The conserved-arm KEY set is unchanged at BOTH operating points (D-040): still the frozen 9,
         // and at the neutral point the Population magnitudes are byte-identical to with_dims.
@@ -3919,6 +3959,21 @@ mod tests {
             charged_pop.iter().any(|v| *v != 0.0),
             "charge is in Population"
         );
+    }
+
+    #[test]
+    fn from_header_mirrors_a_raised_senescence_persistence_into_the_committed_state() {
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): the lever reaches the Life engine ONLY via the
+        // `from_header` mirror (the frozen `advance` carries no `&ConstantsTable`, §G / L95). A RAISED
+        // table value must MOVE the committed `WorldState::senescence_persistence` (the exact scalar
+        // `integrate_cohort` reads) — proving the lever is LIVE, not inert. The neutral 0.0 lives in
+        // with_dims; this is the production (non-neutral) path.
+        let n_cells: u32 = 5;
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.senescence_persistence = 0.73;
+        let ws = WorldState::from_header(&Header::new(1, c, 1.0));
+        assert_eq!(ws.senescence_persistence.to_bits(), 0.73f64.to_bits());
     }
 
     #[test]
