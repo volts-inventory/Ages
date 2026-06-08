@@ -563,15 +563,15 @@ impl ConstantsTable {
                 //      life-bearing at the final keyframe ⇒ Microbial-final and Intelligence (sustained
                 //      surplus over many ticks) are STRUCTURALLY UNREACHABLE. A senescence-side
                 //      persistence lever (a NEW knob, M7E-PERSISTENCE-2) is the recommended resolution.
-                //   2. THERMAL-SPLIT GAP: the census Frozen/Boiled classes route through
-                //      `ages_classifier::classify_keyframe` → `thermal_extreme`, which reads the MODULE
-                //      consts `FREEZING_MEAN`/`BOILING_MEAN` (classifier/src/lib.rs:124,131), NOT the
-                //      `census.freezing_mean`/`boiling_mean` ConstantsTable fields. So NO table field the
-                //      census reads controls the realized thermal split — Frozen/Boiled cannot be tuned
-                //      from here. (Worlds transiently snowball — Snowball GATE ~0.44 — but the tip
-                //      recovers before the last sparse keyframe, so the Frozen CLASS stays 0.) Resolution:
-                //      wire `classify_keyframe` to take the table thresholds (a classifier change, out of
-                //      this VALUE-ONLY task's scope).
+                //   2. THERMAL-SPLIT GAP — RESOLVED by D-083 Fix B (M7-THERMAL-THREADING): the census
+                //      Frozen/Boiled classes route through `ages_classifier::classify_keyframe` →
+                //      `thermal_extreme`, which now take the two thermal edges as PARAMS. The census
+                //      harness + production telling thread `census.freezing_mean`/`boiling_mean` from
+                //      this table (the module consts `FREEZING_MEAN`/`BOILING_MEAN` are only the
+                //      no-table DEFAULT now), so these fields ARE the live, VALUE-tunable thermal split.
+                //      (Worlds transiently snowball — Snowball GATE ~0.44 — but the tip can recover
+                //      before the last sparse keyframe; tuning `freezing_mean` UP carves a Frozen-CLASS
+                //      tail. The byte-identity baseline is the canonical 0.6/2.2 here.)
                 //
                 // Genesis (R0): per-cell primordial SEED_SLOT charge — sets the life ceiling. Raised
                 // 1e-3 → 1.0 so the LIVE biomass after abiogenesis can exceed the sterile↔biospheric

@@ -32,6 +32,7 @@ use std::fs;
 use std::io::{self, Write};
 
 use ages_classifier::{classify_record, OutcomeClass};
+use ages_constants::ConstantsTable;
 use ages_tellings::feed_read::{parse_record, FeedReadError};
 use ages_tellings::highlight::render_highlights;
 use ages_tellings::history::render_history;
@@ -115,7 +116,17 @@ pub fn classify_at(path: &str) -> Result<OutcomeClass, RenderError> {
         source,
     })?;
     let events = reconstruct_keyframe_events(&text);
-    Ok(classify_record(&events))
+    // D-083 Fix B / L104: the production telling wire grades the Frozen/Boiled split against the LIVE
+    // `census.freezing_mean`/`boiling_mean` `ConstantsTable` edges — the SAME table the census harness
+    // reads — so the two agree BY CONSTRUCTION. The canonical frozen table is `provisional()` (the
+    // single compile-frozen table the run path also uses, cli/src/run.rs); at its 0.6/2.2 this is
+    // byte-identical to the pre-threading classify.
+    let table = ConstantsTable::provisional();
+    Ok(classify_record(
+        &events,
+        table.census.freezing_mean,
+        table.census.boiling_mean,
+    ))
 }
 
 /// Render the record at `path` to `out` as a one-line summary (the testable core).
@@ -328,7 +339,11 @@ mod tests {
         );
         let events = reconstruct_keyframe_events(text);
         assert_eq!(events.len(), 1, "only the one keyframe line");
-        assert_eq!(classify_record(&events), OutcomeClass::Dead);
+        let t = ConstantsTable::provisional();
+        assert_eq!(
+            classify_record(&events, t.census.freezing_mean, t.census.boiling_mean),
+            OutcomeClass::Dead
+        );
     }
 
     #[test]
@@ -337,8 +352,13 @@ mod tests {
         // wiring is exercised end to end, not just the P0 sterile default).
         let line = r#"{"type":"Keyframe","macro_tick":4,"epoch":"biospheric_quiescent","render_state":{}}"#;
         let kf = reconstruct_keyframe(line).unwrap();
+        let t = ConstantsTable::provisional();
         assert_eq!(
-            classify_record(&[Event::Keyframe(kf)]),
+            classify_record(
+                &[Event::Keyframe(kf)],
+                t.census.freezing_mean,
+                t.census.boiling_mean
+            ),
             OutcomeClass::Microbial
         );
     }
@@ -352,8 +372,13 @@ mod tests {
     #[test]
     fn empty_record_classifies_dead() {
         assert_eq!(reconstruct_keyframe_events("").len(), 0);
+        let t = ConstantsTable::provisional();
         assert_eq!(
-            classify_record(&reconstruct_keyframe_events("")),
+            classify_record(
+                &reconstruct_keyframe_events(""),
+                t.census.freezing_mean,
+                t.census.boiling_mean
+            ),
             OutcomeClass::Dead
         );
     }
