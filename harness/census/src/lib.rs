@@ -691,7 +691,15 @@ pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensu
                 // transition's class win even when no keyframe is emitted there.
                 if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
                     // Classify THIS sparse keyframe via the T1 record reader (the production wire).
-                    last_outcome = classify_keyframe(&keyframe);
+                    // D-083 Fix B / L104: thread the LIVE `census.freezing_mean`/`boiling_mean`
+                    // `ConstantsTable` edges (the same two values the production telling reads from the
+                    // header table) so the census Frozen/Boiled split is VALUE-tunable and agrees with
+                    // the classifier's thermal class BY CONSTRUCTION (shared verdict, one source).
+                    last_outcome = classify_keyframe(
+                        &keyframe,
+                        constants.census.freezing_mean,
+                        constants.census.boiling_mean,
+                    );
                 }
 
                 // Accumulate the run's capability UNION (the road footprint — F-M5W3).
@@ -701,7 +709,13 @@ pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensu
                 if committed_epoch_has_life(committed_epoch) {
                     alive_ticks += 1;
                 }
-                for (gate, condition) in gate_conditions(&next_world, &render, committed_epoch) {
+                for (gate, condition) in gate_conditions(
+                    &next_world,
+                    &render,
+                    committed_epoch,
+                    constants.census.freezing_mean,
+                    constants.census.boiling_mean,
+                ) {
                     if condition {
                         let idx = gate.index();
                         if gate_first_crossed[idx].is_none() {
@@ -761,6 +775,8 @@ fn gate_conditions(
     world: &WorldState,
     render: &RenderState,
     committed_epoch: CommittedEpochClass,
+    freezing_mean: f64,
+    boiling_mean: f64,
 ) -> [(CensusGate, bool); CensusGate::COUNT] {
     [
         (
@@ -770,19 +786,28 @@ fn gate_conditions(
         (CensusGate::Intelligence, has_intelligence(render)),
         // MAJOR-2 (D-070 thermal-extreme fidelity): the named Runaway/Snowball extremes are defined
         // on the committed `RenderState.map.surface_temp` CELL-MEAN aggregate vs the thermal
-        // thresholds (classifier `thermal_extreme` / `surface_temp_mean` vs BOILING_MEAN /
-        // FREEZING_MEAN), NOT on the discrete `climate_mode` enum. Binding to `climate_mode` made the
-        // census's named-extreme gate axis disagree with the production D-070 thermal class (a
+        // thresholds (classifier `thermal_extreme` / `surface_temp_mean` vs `boiling_mean` /
+        // `freezing_mean`), NOT on the discrete `climate_mode` enum. Binding to `climate_mode` made
+        // the census's named-extreme gate axis disagree with the production D-070 thermal class (a
         // different reduction). Both now route through the SHARED `ages_classifier::thermal_extreme`
         // verdict over the SAME committed aggregate the classifier reads — so the census gate and the
         // classifier's Boiled/Frozen class agree BY CONSTRUCTION (one source of truth).
+        //
+        // D-083 Fix B / L104: the two edges are the LIVE `census.freezing_mean`/`boiling_mean`
+        // `ConstantsTable` fields threaded from `run_one_with_constants` — the SAME two values the
+        // run's `classify_keyframe` outcome reads. So the Runaway/Snowball rarity gates and the
+        // classifier's Frozen/Boiled class are VALUE-tunable TOGETHER off one table source and can
+        // never disagree (the shared-verdict invariant, asserted in
+        // `thermal_gates_agree_with_classifier_thermal_verdict`).
         (
             CensusGate::Runaway,
-            thermal_extreme(&render.map.surface_temp) == Some(ThermalExtreme::Runaway),
+            thermal_extreme(&render.map.surface_temp, freezing_mean, boiling_mean)
+                == Some(ThermalExtreme::Runaway),
         ),
         (
             CensusGate::Snowball,
-            thermal_extreme(&render.map.surface_temp) == Some(ThermalExtreme::Snowball),
+            thermal_extreme(&render.map.surface_temp, freezing_mean, boiling_mean)
+                == Some(ThermalExtreme::Snowball),
         ),
         (
             CensusGate::TectonicMobile,
@@ -987,9 +1012,17 @@ mod tests {
             let seed = census_constants::nth_seed(i);
             let run = run_one(seed);
             let sparse = sparse_keyframe_stream(seed);
+            // The census ran at `ConstantsTable::provisional()`, whose `census.freezing_mean`/
+            // `boiling_mean` are the canonical 0.6/2.2; the production telling reads the SAME table
+            // edges (D-083 Fix B / L104) ⇒ the verdicts agree off one source.
+            let table = ConstantsTable::provisional();
             assert_eq!(
                 run.outcome,
-                ages_classifier::classify_record(&sparse),
+                ages_classifier::classify_record(
+                    &sparse,
+                    table.census.freezing_mean,
+                    table.census.boiling_mean,
+                ),
                 "census outcome must equal classify_record over the sparse keyframes (seed idx {i})"
             );
         }
@@ -1031,7 +1064,15 @@ mod tests {
         );
         // And the census outcome agrees with the sparse telling, not a hypothetical final-tick read.
         let run = run_one(seed);
-        assert_eq!(run.outcome, ages_classifier::classify_record(&sparse));
+        let table = ConstantsTable::provisional();
+        assert_eq!(
+            run.outcome,
+            ages_classifier::classify_record(
+                &sparse,
+                table.census.freezing_mean,
+                table.census.boiling_mean,
+            )
+        );
     }
 
     // ---- MAJOR-2: the Runaway/Snowball gates bind to the D-070 thermal aggregate ------------
@@ -1043,49 +1084,61 @@ mod tests {
     /// and confirm the gate condition and the classifier verdict never disagree.
     #[test]
     fn thermal_gates_agree_with_classifier_thermal_verdict() {
-        use ages_classifier::thermal_thresholds::{BOILING_MEAN, FREEZING_MEAN};
+        // D-083 Fix B / L104: BOTH the census gate predicate and the classifier thermal class read
+        // the SAME two `census.freezing_mean`/`boiling_mean` `ConstantsTable` edges (here the
+        // provisional 0.6/2.2) — so they agree BY CONSTRUCTION. We grade the boundary corpus at the
+        // TABLE edges AND at PERTURBED edges (proving the agreement holds under tuning, not just at
+        // the canonical pair — the previously-DEAD fields are now live on both sides at once).
+        let table = ConstantsTable::provisional();
+        let frz = table.census.freezing_mean;
+        let boil = table.census.boiling_mean;
         let aggregates: Vec<Vec<f64>> = vec![
-            vec![BOILING_MEAN + 0.3, BOILING_MEAN + 0.5], // runaway
-            vec![BOILING_MEAN],                           // runaway boundary
-            vec![FREEZING_MEAN - 0.3],                    // snowball
-            vec![FREEZING_MEAN],                          // snowball boundary
-            vec![f64::midpoint(FREEZING_MEAN, BOILING_MEAN)], // temperate
-            vec![],                                       // empty ⇒ no extreme
-            vec![f64::INFINITY, 0.0],                     // non-finite ⇒ no extreme
+            vec![boil + 0.3, boil + 0.5],   // runaway
+            vec![boil],                     // runaway boundary
+            vec![frz - 0.3],                // snowball
+            vec![frz],                      // snowball boundary
+            vec![f64::midpoint(frz, boil)], // temperate
+            vec![],                         // empty ⇒ no extreme
+            vec![f64::INFINITY, 0.0],       // non-finite ⇒ no extreme
         ];
-        for temps in aggregates {
-            // Plant the aggregate on a lifeless committed render and grade it BOTH ways.
-            let mut rs = RenderState::default();
-            rs.map.surface_temp = temps.clone();
-            // The census gate predicates, verbatim from `gate_conditions`.
-            let census_runaway =
-                thermal_extreme(&rs.map.surface_temp) == Some(ThermalExtreme::Runaway);
-            let census_snowball =
-                thermal_extreme(&rs.map.surface_temp) == Some(ThermalExtreme::Snowball);
-            // The PRODUCTION classifier's named thermal class over the SAME committed aggregate (a
-            // lifeless keyframe ⇒ the lifeless thermal split: Boiled⇔Runaway, Frozen⇔Snowball).
-            let kf = Keyframe {
-                macro_tick: 0,
-                epoch: CommittedEpochClass::SterileQuiescent,
-                render_state: rs,
-            };
-            let class = classify_keyframe(&kf);
-            // The census Runaway gate fires IFF the classifier grades Boiled; Snowball IFF Frozen.
-            assert_eq!(
-                census_runaway,
-                class == OutcomeClass::Boiled,
-                "Runaway gate must equal the classifier's Boiled class for {temps:?}"
-            );
-            assert_eq!(
-                census_snowball,
-                class == OutcomeClass::Frozen,
-                "Snowball gate must equal the classifier's Frozen class for {temps:?}"
-            );
-            // A tipped aggregate is gated by EXACTLY one extreme; a temperate/degenerate one by none.
-            assert!(
-                !(census_runaway && census_snowball),
-                "the two thermal gates are mutually exclusive for {temps:?}"
-            );
+        // (edges, label) pairs: the live table edges, then a perturbation that narrows the band so a
+        // formerly-temperate aggregate tips — agreement must hold for whatever edges are threaded.
+        for (efrz, eboil) in [(frz, boil), (1.0_f64, 1.6_f64)] {
+            for temps in &aggregates {
+                // Plant the aggregate on a lifeless committed render and grade it BOTH ways.
+                let mut rs = RenderState::default();
+                rs.map.surface_temp = temps.clone();
+                // The census gate predicates, verbatim from `gate_conditions` — threaded with the SAME
+                // edges the classifier keyframe class below reads.
+                let census_runaway = thermal_extreme(&rs.map.surface_temp, efrz, eboil)
+                    == Some(ThermalExtreme::Runaway);
+                let census_snowball = thermal_extreme(&rs.map.surface_temp, efrz, eboil)
+                    == Some(ThermalExtreme::Snowball);
+                // The PRODUCTION classifier's named thermal class over the SAME committed aggregate (a
+                // lifeless keyframe ⇒ the lifeless thermal split: Boiled⇔Runaway, Frozen⇔Snowball).
+                let kf = Keyframe {
+                    macro_tick: 0,
+                    epoch: CommittedEpochClass::SterileQuiescent,
+                    render_state: rs,
+                };
+                let class = classify_keyframe(&kf, efrz, eboil);
+                // The census Runaway gate fires IFF the classifier grades Boiled; Snowball IFF Frozen.
+                assert_eq!(
+                    census_runaway,
+                    class == OutcomeClass::Boiled,
+                    "Runaway gate must equal the classifier's Boiled class for {temps:?}"
+                );
+                assert_eq!(
+                    census_snowball,
+                    class == OutcomeClass::Frozen,
+                    "Snowball gate must equal the classifier's Frozen class for {temps:?}"
+                );
+                // A tipped aggregate is gated by EXACTLY one extreme; a temperate/degenerate one by none.
+                assert!(
+                    !(census_runaway && census_snowball),
+                    "the two thermal gates are mutually exclusive for {temps:?}"
+                );
+            }
         }
     }
 }
