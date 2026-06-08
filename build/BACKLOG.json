@@ -2868,7 +2868,7 @@
     "FOLD-IN (tracked LOW from the M7-CONSTANTS-FREEZE checkpoint review): wire ages-constants::validate() into a construction/load path so a zero-drain table fails FAST before a world is built (D-077 intent \u2014 currently exposed+tested but uncalled); a fallible load path or a debug_assert at from_header is acceptable."
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7-CONSTANTS-FREEZE",
