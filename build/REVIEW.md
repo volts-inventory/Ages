@@ -1505,3 +1505,18 @@ RESOLUTION (inline, doc-only, per speed policy — no third critic round since 0
 - NIT (drain==0) → DEFERRED-TRACKED (cross-task: ages-constants::validate() to forbid drain==0; pre-existing, also affects abiogenesis_drain). Logged in DECISIONS D-077.
 Re-gate after doc edits: build ✓, clippy --workspace -D warnings ✓ (one doc_markdown backtick fix), fmt ✓, full suite (final) — see STATUS.
 **M7E-COMPLEXITY round closed CLEAN. Implementer ≠ fixer ≠ all 5 critics (3 round-1 + 2 round-2), all fresh.**
+
+---
+## M7E-MIND (M7 W-E2) — CRITIC ROUND 1 (2 fresh parallel critics; implementer != critics)
+
+**Critic A (code/architecture/determinism/conservation):** VERDICT CLEAN. All 8 invariants verified clean against the actual code (OD-7 neutral byte-identity via apply_mind_hazard early-return + distinct tags 1/2/3; AC-MR-00 closed-form mind_hazard_step mirrors focal_hazard_step; NF-1 per-type seed-addressed draws + ordered > select, no float-eq; NF-2 conserved_arm_magnitudes unchanged; PREV-read bounds-safe gate; anti-tautology rate-binding; persistence/no-regress; state wiring compiler-enforced struct-literal init + neutral_header zeroes 1e-6 levers).
+- [MINOR] senses_minds.rs ~307-345 — within-tick double-route: when prev.mind_type==None, gate open, AND incumbent instantaneous mind_type() fired type X this tick, R4 can REPLACE instant-X with R4-Y (persistence guard tests prev_mind, not the same-tick `prior`). Deterministic, breaks no stated invariant; asymmetric latent surprise. -> RESOLVE per D-078 (gate R4 set on prior==None; pin with a test).
+- [NIT] OD-7 accumulator assertion weak (rate==0 ⇒ source 0 regardless of guard; only mind==instant is load-bearing). -> add a non-zero-rate cell so the early-return is load-bearing.
+- [NIT] naming: local `complexity` (gpp proxy, gain input) vs gate field prev.complexity (R2 order param). -> rename the gpp-proxy local for disambiguation.
+
+**Critic B (EX-COG + EX-BIO domain):** VERDICT CLEAN. All 4 domain criteria met + demonstrated (3 reachable none-structurally-easier via MIND_SOURCE_BASE floor; Solitary low-bandwidth bias; Hive not dynamo-starved, electro purely additive L1792-1794; Diffuse parallel-OR L1795-1799; rarity 1e-6-binding L1713; drivers biologically defensible, no gravity/body-size mis-coupling).
+- [MINOR] Diffuse electrochemical-OR leg (dynamo+medium, no chemo) untested at the R4-overlay level (only physical + chemo-syncytial legs exercised end-to-end). -> add a gain-level assertion (no-chemo+dynamo+medium -> gains[2] > base).
+- [NIT] chemo_signalling and chemo_syncytial are the identical `complexity` expression (intentional: signalling cohort -> hive over diffuse) but undocumented coincidence. -> one-line comment.
+- [NIT] reachability test asserts contains(&Type) not exclusivity. -> optional exclusivity tighten.
+
+**DISPOSITION:** both CLEAN (no BLOCKER/MAJOR). Per SPEED POLICY (D) inline-resolve MINOR/NIT + re-gate = CLEAN; no fresh re-review round (reserved for round-1 BLOCKER/MAJOR). One batched fixer applies all of the above. Resolution of the substantive MINOR recorded as D-078.
