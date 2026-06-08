@@ -2835,7 +2835,7 @@
     "determinism NF-1 + totality NF-7 preserved (empty/non-finite surface_temp -> None/Dead unchanged)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "M7E-SENESCENCE-LEVER",
@@ -2864,7 +2864,8 @@
     "at a raised value the alive-window extends PAST the senescence floor (a cohort dead-by-~tick-60 at 0.0 survives toward 191 at a raised value); \u2605 TRIPWIRE: measured on the REAL 64-cell census chain (run_corpus_with_constants), not an isolated cohort",
     "boom-bust PRESERVED (ac_p1_04 non-monotonic + depth hold \u2014 senescence is amplitude-only, not a shape-generator term); conservation NF-2 (pre-clamped paired transfer, no off-book) + determinism NF-1 (no new draw)",
     "constants_schema_version 7->8 (byte-accounting/fingerprint/length tests updated; draw+feed versions UNCHANGED); registered as a bounded [0,1) LiveTableField feasibility DoF (NOT a drain-floor)",
-    "full workspace green"
+    "full workspace green",
+    "FOLD-IN (tracked LOW from the M7-CONSTANTS-FREEZE checkpoint review): wire ages-constants::validate() into a construction/load path so a zero-drain table fails FAST before a world is built (D-077 intent \u2014 currently exposed+tested but uncalled); a fallible load path or a debug_assert at from_header is acceptable."
    ],
    "retries_remaining": 3,
    "status": "pending"
