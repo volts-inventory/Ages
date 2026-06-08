@@ -545,36 +545,77 @@ impl ConstantsTable {
             // fingerprint exercises every field; VALUE-frozen (not schema) at T6 (D-075 OD-5). The
             // byte-identity-at-neutral discipline (OD-7) is the engine task's concern.
             emergence: EmergenceLevers {
-                // Genesis (R0): a small per-cell primordial SEED_SLOT charge — sets the life ceiling.
-                genesis_primordial_charge: 1.0e-3,
-                // R1 Abiogenesis: a slow source, a faster drain (the leaky-accumulator finite ceiling),
-                // a habitability-margin band centered at the threshold.
-                abiogenesis_rate: 1.0e-4,
+                // M7-CONSTANTS-FREEZE (D-075 OD-5): VALUE-ONLY empirical calibration of the M7 levers.
+                // These are the BEST-ACHIEVED values from a guided 48/64-seed census search — NOT a
+                // converged fit. The AC-P5-01 bands + AC-P5-02 floors are NOT jointly reachable with the
+                // sanctioned knobs (see the convergence-FAILURE note below + the #[ignore]d evidence
+                // test `census_lands_in_ac_p5_bands_and_floors`). The reachable rungs (LifeOnset,
+                // MindDiffuse) DO fire at these values; the terminal rungs (Microbial-final,
+                // Intelligence) and the Frozen/Boiled thermal split do NOT (escalated, see the test +
+                // LEARNINGS L104). Values chosen to MAXIMIZE ladder reachability for the escalation
+                // critic while keeping intelligence rare (it is 0 — structurally unreachable, L101).
+                //
+                // ★ NON-CONVERGENCE (escalated, do NOT widen bands here — P5-BAND-TIGHTEN's call):
+                //   1. ALIVE-WINDOW CEILING: persistence_damping damps ONLY the disease amplitude (D-082
+                //      — to preserve the boom-bust ring), so total mortality `senescence + disease_term`
+                //      retains the UNTOUCHED senescence floor. Even at damping → 1.0 the cohort
+                //      alive-window caps at ~50-60 of 192 macro-ticks (measured), so NO world is
+                //      life-bearing at the final keyframe ⇒ Microbial-final and Intelligence (sustained
+                //      surplus over many ticks) are STRUCTURALLY UNREACHABLE. A senescence-side
+                //      persistence lever (a NEW knob, M7E-PERSISTENCE-2) is the recommended resolution.
+                //   2. THERMAL-SPLIT GAP: the census Frozen/Boiled classes route through
+                //      `ages_classifier::classify_keyframe` → `thermal_extreme`, which reads the MODULE
+                //      consts `FREEZING_MEAN`/`BOILING_MEAN` (classifier/src/lib.rs:124,131), NOT the
+                //      `census.freezing_mean`/`boiling_mean` ConstantsTable fields. So NO table field the
+                //      census reads controls the realized thermal split — Frozen/Boiled cannot be tuned
+                //      from here. (Worlds transiently snowball — Snowball GATE ~0.44 — but the tip
+                //      recovers before the last sparse keyframe, so the Frozen CLASS stays 0.) Resolution:
+                //      wire `classify_keyframe` to take the table thresholds (a classifier change, out of
+                //      this VALUE-ONLY task's scope).
+                //
+                // Genesis (R0): per-cell primordial SEED_SLOT charge — sets the life ceiling. Raised
+                // 1e-3 → 1.0 so the LIVE biomass after abiogenesis can exceed the sterile↔biospheric
+                // gate (gate_bands[0].center = 0.25) and LifeOnset fires (~0.48-0.71 at the census grid);
+                // at 1e-3 NO world ever became life-bearing (Dead 100%).
+                genesis_primordial_charge: 1.0,
+                // R1 Abiogenesis: ELEVATED source 1e-4 → 5e-3 (L102 — the onset rate the unit
+                // demonstrates the inversion at); the leaky-accumulator finite ceiling (drain > source),
+                // a habitability-margin band centered at the threshold. Drain UNCHANGED (validate() floor).
+                abiogenesis_rate: 5.0e-3,
                 abiogenesis_drain: 1.0e-2,
                 abiogenesis_band_center: 0.5,
                 abiogenesis_band_halfwidth: 0.15,
-                // R2 Complexity: a slower source than abiogenesis, a leaky drain, an oxidant co-gate.
-                complexity_rate: 1.0e-5,
+                // R2 Complexity: ELEVATED source 1e-5 → 1e-3 (drive the complex-focal order parameter so
+                // the MindDiffuse rung is reachable); a leaky drain (UNCHANGED — validate() floor), an
+                // oxidant co-gate.
+                complexity_rate: 1.0e-3,
                 complexity_drain: 1.0e-2,
                 oxidant_gate_level: 0.3,
-                // R3 Focal lineage / slot-split: a low split rate, an isolation-divergence criterion.
-                focal_split_rate: 1.0e-5,
+                // R3 Focal lineage / slot-split: ELEVATED 1e-5 → 1e-3 (feed the R4 mind gate); an
+                // isolation-divergence criterion (UNCHANGED).
+                focal_split_rate: 1.0e-3,
                 isolation_criterion: 0.6,
-                // R4 Mind (per-type — the most-constrained, last-tuned DoF): low per-type rates.
-                mind_rate_solitary: 1.0e-6,
-                mind_rate_hive: 1.0e-6,
-                mind_rate_diffuse: 1.0e-6,
+                // R4 Mind (per-type — the most-constrained DoF): ELEVATED 1e-6 → 1e-4. Kept the smallest
+                // of the elevated rates (L1713 — intelligence stays rare; the Intelligence CLASS is 0
+                // regardless, alive-window-bound). MindDiffuse GATE then fires (~0.98) so the AC-P5-03
+                // mind-path floors have a tooth; Solitary/Hive ride the instantaneous incumbent route.
+                mind_rate_solitary: 1.0e-4,
+                mind_rate_hive: 1.0e-4,
+                mind_rate_diffuse: 1.0e-4,
                 mind_band_center: 0.7,
-                // R5 Civilization emergence: a low rate, a leaky surplus drain, a secondary density gate.
-                civ_emergence_rate: 1.0e-6,
+                // R5 Civilization emergence: ELEVATED 1e-6 → 1e-4 (the binding Intelligence-floor rate);
+                // a leaky surplus drain (UNCHANGED — validate() floor), a secondary density gate. The
+                // Intelligence CLASS stays 0 (no sustained-surplus window survives the bust — ceiling #1).
+                civ_emergence_rate: 1.0e-4,
                 civ_surplus_accumulator_drain: 1.0e-2,
                 civ_density_secondary_threshold: 0.4,
-                // Persistence damping (M7E-PERSISTENCE, D-082): a SMALL positive provisional fraction
-                // (NOT 0 — the OD-7 neutral is carried by the with_dims mirror, not here; production must
-                // reach the alive-window-lifting region). The REAL value is an M7-CONSTANTS-FREEZE / solver
-                // DoF joint-tuned with boom-bust-depth + the rates (D-082 calibration-coupling). Sized like
-                // oxidant_gate_level/isolation_criterion (a fraction, not the ~1e-6 rate levers).
-                persistence_damping: 0.05,
+                // Persistence damping (M7E-PERSISTENCE, D-082): RAISED 0.05 → 0.9 (the MAX-ladder value
+                // below the ceiling — the boom-bust ring is preserved at all damping < 1.0, L103, so
+                // AC-P1-04 holds). This LENGTHENS the alive-window (max ~4 ticks at 0.05 → ~35 at 0.9)
+                // but CANNOT carry life to the final keyframe (ceiling #1 above — the untouched senescence
+                // mortality still busts the cohort by ~tick 60). NOT 0 — the OD-7 neutral is carried by
+                // the with_dims mirror, not here.
+                persistence_damping: 0.9,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -787,6 +828,50 @@ impl ConstantsTable {
     pub fn constants_content_fingerprint(&self) -> u64 {
         fnv1a_64(&self.canonical_bytes())
     }
+
+    /// Construction-time validation of the calibration table (D-077 / D-079, M7-CONSTANTS-FREEZE).
+    ///
+    /// Forbids a ZERO (or negative) erosion DRAIN on any leaky-accumulator emergence lever. A leaky
+    /// hazard accumulator has a finite ceiling `source / drain` (L95) — but a `drain == 0` makes that
+    /// ceiling UNBOUNDED (`a0 + r̄·t` grows without limit), so the accumulator eventually crosses ANY
+    /// unit draw and the rung fires with certainty by merely waiting (the anti-tautology / rarity
+    /// guarantee collapses). The three drains guarded — `abiogenesis_drain` (R1), `complexity_drain`
+    /// (R2/R3, also the reused focal drain — D-077) and `civ_surplus_accumulator_drain` (R5 — D-079) —
+    /// are the erosion λ of every leaky accumulator in the emergence ladder. This is the construction-
+    /// time twin of the feasibility `Band::floor(DRAIN_FLOOR)` constraint (L99): the feasibility floor
+    /// grades the committed drain MIRROR on a `from_header` state; this fails FAST on a malformed table
+    /// before any world is built. Returns the FIRST violation (NF-7 totality — no panic).
+    ///
+    /// `persistence_damping` is NOT a drain (a damping of 0.0 is the valid OD-7 neutral, D-082) and is
+    /// deliberately NOT floored here.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err(message)` naming the offending field if any guarded drain is not strictly positive
+    /// (`<= 0.0`, including a non-finite NaN/∞ which fails the `> 0.0` test). `Ok(())` otherwise.
+    pub fn validate(&self) -> Result<(), String> {
+        let e = &self.emergence;
+        for (name, drain) in [
+            ("abiogenesis_drain", e.abiogenesis_drain),
+            ("complexity_drain", e.complexity_drain),
+            (
+                "civ_surplus_accumulator_drain",
+                e.civ_surplus_accumulator_drain,
+            ),
+        ] {
+            // Strictly positive AND finite (a NaN/∞ drain is equally non-physical — `<= 0.0` alone
+            // would let a NaN slip through, so test finiteness explicitly rather than `!(drain > 0.0)`
+            // which clippy::neg_cmp_op_on_partial_ord flags).
+            if !drain.is_finite() || drain <= 0.0 {
+                return Err(format!(
+                    "emergence.{name} must be a strictly-positive finite value (a zero/negative/\
+                     non-finite erosion drain unbounds the leaky-accumulator ceiling — D-077/D-079); \
+                     got {drain}"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Default for ConstantsTable {
@@ -818,6 +903,63 @@ mod tests {
     fn fnv1a_empty_is_offset_basis() {
         // FNV-1a of the empty input is the offset basis by definition.
         assert_eq!(fnv1a_64(&[]), FNV_OFFSET_BASIS);
+    }
+
+    // --- D-077/D-079 zero-drain validate() guard (M7-CONSTANTS-FREEZE) -------------------------
+
+    #[test]
+    fn provisional_validates_ok() {
+        // The calibrated provisional table has strictly-positive erosion drains ⇒ Ok.
+        assert!(ConstantsTable::provisional().validate().is_ok());
+    }
+
+    #[test]
+    fn zeroed_drain_is_rejected() {
+        // Each of the three guarded drains, zeroed in isolation, must be rejected (D-077/D-079) — a
+        // zero drain unbounds the leaky-accumulator ceiling.
+        for mutate in [
+            (|c: &mut ConstantsTable| c.emergence.abiogenesis_drain = 0.0)
+                as fn(&mut ConstantsTable),
+            |c: &mut ConstantsTable| c.emergence.complexity_drain = 0.0,
+            |c: &mut ConstantsTable| c.emergence.civ_surplus_accumulator_drain = 0.0,
+        ] {
+            let mut t = ConstantsTable::provisional();
+            mutate(&mut t);
+            assert!(
+                t.validate().is_err(),
+                "a zeroed erosion drain must be rejected by validate()"
+            );
+        }
+    }
+
+    #[test]
+    fn negative_drain_is_rejected() {
+        // A negative drain is also non-physical (and equally unbounding) — rejected.
+        let mut t = ConstantsTable::provisional();
+        t.emergence.complexity_drain = -1.0e-3;
+        assert!(t.validate().is_err());
+    }
+
+    #[test]
+    fn non_finite_drain_is_rejected() {
+        // A NaN / ∞ drain is non-physical and equally unbounding — rejected (the finiteness branch).
+        for bad in [f64::NAN, f64::INFINITY] {
+            let mut t = ConstantsTable::provisional();
+            t.emergence.abiogenesis_drain = bad;
+            assert!(
+                t.validate().is_err(),
+                "non-finite drain {bad} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_does_not_floor_persistence_damping() {
+        // persistence_damping is NOT a drain (a 0.0 damping is the valid OD-7 neutral, D-082) — a table
+        // with damping 0.0 (and positive drains) still validates Ok.
+        let mut t = ConstantsTable::provisional();
+        t.emergence.persistence_damping = 0.0;
+        assert!(t.validate().is_ok());
     }
 
     #[test]
