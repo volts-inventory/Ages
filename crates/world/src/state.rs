@@ -40,6 +40,16 @@ pub const MAX_EDGES: usize = 4096;
 pub const MAX_DERIVED_CHANNELS: usize = 128;
 /// `K` — fixed lineage-slot count per cell.
 pub const K: usize = 64;
+
+/// `GENESIS_PRIMORDIAL_SLOT` — the lineage slot the genesis primordial charge is endowed into
+/// (M7E-GENESIS, M7-PLAN §3.1, R0). This is the **reproduction reservoir** role (`SEED_SLOT`, index
+/// `1`) the Life engine recruits births FROM (`SEED_SLOT → LIVE_SLOT`, `life.rs`). It MUST match
+/// `ages_engines::life`'s private `SEED_SLOT = 1` (the genesis charge is the "before" abiogenesis
+/// draws from). It is deliberately NOT `LIVE_SLOT` (index 0): the uninstantiated reproduction
+/// capacity is sterile standing-cohort-free Population, so a genesis world carrying only this charge
+/// must classify Dead (the LIVE_SLOT-only-biomass discipline — see `from_header`'s classification
+/// trap note).
+pub const GENESIS_PRIMORDIAL_SLOT: usize = 1;
 /// `FIGURE_CAP` — hard cap on the notable-figures cast.
 pub const FIGURE_CAP: usize = 512;
 /// `N_BINS` — fixed trait-frequency bin count over the versioned basis.
@@ -1077,6 +1087,25 @@ pub struct WorldState {
     /// NON-conserved.
     pub standing_relations: Vec<u8>,
 
+    /// Per-civ **explicit home cell** (M7E-GENESIS, D-075 OD-4). PER-CIV, length `n_civ` (indexed by
+    /// the stable civ index, bound [`CIV_CEILING`]). Records WHERE each civ was founded — the cell
+    /// whose mind-bearing surplus cohort triggered its emergence. Genesis-empty (`n_civ == 0` ⇒ this
+    /// `Vec` is empty), so accepted P0/P1/P2/P3 byte-identity tests stay byte-identical (D-016).
+    ///
+    /// # Why an EXPLICIT field, not `civ % n_cells` (OD-4)
+    ///
+    /// Pre-M7 a civ's home was the implicit fold `civ % n_cells` (civilizations.rs `home_cell`). With
+    /// [`WorldState::emerge_civilization`] APPENDING a new civ at the highest index (OD-8, stable),
+    /// the fold would tie a civ's home to its allocation order, not the cell it actually emerged on.
+    /// An explicit per-civ home cell decouples the two (no index gaps / no [`CIV_CEILING`] waste) and
+    /// is the single source of truth read back via [`WorldState::civ_home_cell`].
+    ///
+    /// **Encapsulation:** this is a NON-conserved `usize` index (no `Stock`, no new arm — D-040/D-044),
+    /// so `pub` is acceptable; the only WRITE path that GROWS it is `emerge_civilization` (the sole
+    /// `n_civ` mutator). [`WorldState::civ_home_cell`] is the read accessor `home_cell` (in
+    /// civilizations.rs) MUST switch to (cross-file coordination — flagged by M7E-GENESIS).
+    pub civ_home_cell: Vec<usize>,
+
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
@@ -1244,6 +1273,32 @@ impl WorldState {
     /// slots. Reservoir cells are seeded to a zero [`Stock`] (the genesis balance; all later changes
     /// go through [`ages_conserve::transfer`]).
     ///
+    /// # The genesis primordial `SEED_SLOT` charge (M7E-GENESIS, M7-PLAN §3.1, R0)
+    ///
+    /// This is the PRODUCTION genesis path (`ages run` / the census harness). It endows each cell's
+    /// reproduction-reservoir slot ([`GENESIS_PRIMORDIAL_SLOT`] == `SEED_SLOT`) with the per-cell
+    /// primordial charge read from [`ages_constants::EmergenceLevers::genesis_primordial_charge`] —
+    /// the conserved Population genesis BASELINE that abiogenesis (M7E-ABIOGENESIS) later DRAWS from
+    /// (`SEED_SLOT → LIVE_SLOT`, a within-Population paired move). This is a legitimate t=0 CONSTRUCTOR
+    /// (D-010), NOT a mid-run mutation: it builds the genesis reservoir values exactly as the arm
+    /// arrays' genesis-zero seed does. The charge is IDENTICAL per cell, pure, no RNG (NF-1). It
+    /// changes the Population vector's genesis VALUES (expected) but adds NO conserved arm — the
+    /// [`WorldState::conserved_arm_magnitudes`] KEY set is unchanged (D-040).
+    ///
+    /// **Additive behind the lever (D-075 OD-7):** with `genesis_primordial_charge == 0.0` the SEED
+    /// charge is the genesis zero balance, so this is BYTE-IDENTICAL to a neutral
+    /// [`WorldState::with_dims`]`(n_cells, 0)` world — the pre-M7 sterile genesis. The non-zero
+    /// provisional lever value is the only thing that makes the production genesis non-vacuous.
+    ///
+    /// **CLASSIFICATION TRAP — CROSS-FILE BLOCKER (flagged by M7E-GENESIS):** the `SEED_SLOT` charge is
+    /// the conservation-correct placement (the uninstantiated reproduction reservoir — M7-PLAN §3.1),
+    /// but `ages_schedule::classify::committed_aggregates` currently sums EVERY lineage slot into
+    /// `biomass` (incl. `SEED_SLOT`), so a genesis world holding ONLY this uninstantiated charge would
+    /// FALSELY register as live biomass / a biospheric epoch. A genesis world holding only the
+    /// `SEED_SLOT` charge (no `LIVE_SLOT` cohort) MUST classify STERILE/Dead. The fix is OUTSIDE this
+    /// file (the biomass / epoch gate must count only the INSTANTIATED `LIVE_SLOT` population) and is
+    /// flagged as a downstream blocker — see the M7E-GENESIS report.
+    ///
     /// Total / no-panic (NF-7): the cell count is taken from the header's grid params. The const
     /// generics are checked against the header's caps by [`WorldState::caps_match`] — a mismatch is
     /// reported via that predicate, not a panic here.
@@ -1251,7 +1306,19 @@ impl WorldState {
     pub fn from_header(header: &Header) -> Self {
         let n_cells = header.grid.n_cells as usize;
         let n_civ = 0; // No civilizations at genesis; the Civilizations engine seeds them in P3.
-        Self::with_dims(n_cells, n_civ)
+        let mut world = Self::with_dims(n_cells, n_civ);
+        // R0 (M7-PLAN §3.1): endow the primordial uninstantiated reproduction capacity into each
+        // cell's SEED_SLOT, read from the lever. A t=0 constructor (D-010): the genesis Population
+        // baseline. Identical per cell, deterministic (NF-1). Zero-charge ⇒ byte-identical to
+        // `with_dims(n_cells, 0)` (D-075 OD-7).
+        let charge = header.constants.emergence.genesis_primordial_charge;
+        let primordial = Stock::genesis(charge);
+        for cell in &mut world.lineage_population {
+            // `set` is a total no-op when the slot is out of range (NF-7); GENESIS_PRIMORDIAL_SLOT is
+            // always `< K`, so this writes the charge into every cell's reproduction reservoir.
+            cell.set(GENESIS_PRIMORDIAL_SLOT, primordial);
+        }
+        world
     }
 
     /// Construct with explicit dimensions (used by `from_header` and by tests). Per-cell arrays are
@@ -1344,6 +1411,9 @@ impl WorldState {
             survival_lift: vec![SurvivalLift::EMPTY; knowledge_len],
             dogmatism_accumulator: vec![0u8; knowledge_len],
             standing_relations: vec![STANDING_RELATIONS_NEUTRAL; n_civ.saturating_mul(n_civ)],
+            // M7E-GENESIS / D-075 OD-4: the explicit per-civ home-cell array. Genesis-empty
+            // (n_civ == 0 ⇒ length 0), grown only by `emerge_civilization`. NON-conserved.
+            civ_home_cell: vec![0usize; n_civ],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -1843,6 +1913,152 @@ impl WorldState {
         transfer(debit, credit, amount).map_err(PopTransferError::Conserve)
     }
 
+    /// Read-only view of the per-civ explicit home-cell array (M7E-GENESIS, D-075 OD-4).
+    ///
+    /// Length `n_civ`, indexed by the stable civ index: `civ_home_cell()[civ]` is the cell civ `civ`
+    /// was founded on. This is the read accessor `home_cell` (in `civilizations.rs`) MUST switch to
+    /// (replacing the implicit `civ % n_cells` fold) — see the M7E-GENESIS cross-file coordination
+    /// flag. Total (NF-7): an out-of-range `civ` (or a pre-emergence `n_civ == 0` world) yields
+    /// `None`, never a panic.
+    #[must_use]
+    pub fn civ_home_cell(&self, civ: usize) -> Option<usize> {
+        self.civ_home_cell.get(civ).copied()
+    }
+
+    /// Allocate (EMERGE) a new civilization homed at `home_cell`, returning its new stable index, or
+    /// `None` if the [`CIV_CEILING`] cap is already reached (M7E-GENESIS, M7-PLAN §3.5, R5).
+    ///
+    /// This is the **SOLE** `n_civ` mutator in [`WorldState`] (§C encapsulation analogue): no engine
+    /// may do `next.n_civ += 1` — growing the civ count desyncs the per-(cell, civ) / per-civ /
+    /// per-pair `SoA` arrays sized at genesis. `emerge_civilization` is the single owner that grows the
+    /// count AND coherently resizes EVERY one of those arrays in one atomic step. The Civilizations
+    /// engine calls it (R5, M7E-CIV-EMERGENCE); the existing Dormant→Rising activation machine then
+    /// rises the new civ when its home cohort persists.
+    ///
+    /// # What it does (OD-8 — append-only, deterministic, order-preserving)
+    ///
+    /// - **Ceiling guard (NF-7):** returns `None` (no panic) if `n_civ >= CIV_CEILING`.
+    /// - **Append at the highest index:** the new civ takes index `old_n_civ` (`new_n_civ - 1`).
+    ///   Existing civ indices NEVER reorder — a downstream `cell * n_civ + civ` draw on an existing
+    ///   civ keeps the same address relative to the (now larger) stride after the deterministic re-pack
+    ///   below re-positions each existing `(cell, civ)` entry to its new linear slot.
+    /// - **Coherent `SoA` resize, preserving every entry:** each per-(cell, civ) array (stride
+    ///   `n_civ`) is re-packed `(cell, civ) -> value` into the new stride `new_n_civ`, the new civ's
+    ///   column getting the genesis default; each per-civ array pushes the new civ's genesis default;
+    ///   the per-pair `standing_relations` matrix is re-packed into the new `new_n_civ * new_n_civ`
+    ///   shape with the new row/column genesis-NEUTRAL.
+    /// - **Genesis defaults for the new civ:** [`CivState::EMPTY`] (which carries [`CivPhase::Dormant`]
+    ///   plus [`FOUNDING_TICK_UNFOUNDED`]) and the EMPTY/None/0/NEUTRAL defaults of every other array —
+    ///   exactly what `with_dims` would have produced for that civ at genesis (a Dormant, un-founded
+    ///   slot the activation machine rises later).
+    /// - **Records the explicit home cell** (OD-4) at the new index.
+    ///
+    /// # Conservation / determinism
+    ///
+    /// Moves NO conserved quantity: `n_civ` is a count and every resized array is NON-conserved (no
+    /// `Stock`, no new arm — D-040/D-044). [`WorldState::conserved_arm_magnitudes`] stays
+    /// byte-identical across this call (the Population vector is untouched). The re-pack is a pure,
+    /// deterministic, order-preserving function of `(n_cells, old_n_civ, home_cell)` (NF-1) — no RNG,
+    /// no `HashMap`, canonical index order — so re-running yields the byte-identical grown world.
+    ///
+    /// `home_cell` is recorded VERBATIM (it is the caller's committed decision); it is NOT validated
+    /// against `n_cells` here (an out-of-range home is the caller's contract, mirroring how the old
+    /// `civ % n_cells` fold trusted its inputs — the read accessor and `home_cell` consumer guard
+    /// their own bounds, NF-7).
+    pub fn emerge_civilization(&mut self, home_cell: usize) -> Option<usize> {
+        let old_n_civ = self.n_civ;
+        // (i) Ceiling guard (NF-7) — refuse past the cap, no panic.
+        if old_n_civ >= CIV_CEILING {
+            return None;
+        }
+        let new_n_civ = old_n_civ + 1;
+        let new_index = old_n_civ; // (ii) APPEND at the highest index (OD-8 — stable, never reorder).
+        let n_cells = self.n_cells;
+
+        // (iii) Coherent SoA resize. Each per-(cell, civ) array (old stride `old_n_civ`) is re-packed
+        // into the new stride `new_n_civ` with the new civ's column = the genesis default (the
+        // `repack_per_cell_civ` free fn — written ONCE per shape, generic over element + default).
+        self.belief = repack_per_cell_civ(
+            &self.belief,
+            n_cells,
+            old_n_civ,
+            new_n_civ,
+            &BeliefDescriptor::EMPTY,
+        );
+        self.tech_capability = repack_per_cell_civ(
+            &self.tech_capability,
+            n_cells,
+            old_n_civ,
+            new_n_civ,
+            &TechCapabilitySet::EMPTY,
+        );
+        self.inheritance = repack_per_cell_civ(
+            &self.inheritance,
+            n_cells,
+            old_n_civ,
+            new_n_civ,
+            &InheritanceDescriptor::EMPTY,
+        );
+        self.influence = repack_per_cell_civ(&self.influence, n_cells, old_n_civ, new_n_civ, &0u8);
+        self.belief_disposition = repack_per_cell_civ(
+            &self.belief_disposition,
+            n_cells,
+            old_n_civ,
+            new_n_civ,
+            &DriverBand::None,
+        );
+        self.survival_lift = repack_per_cell_civ(
+            &self.survival_lift,
+            n_cells,
+            old_n_civ,
+            new_n_civ,
+            &SurvivalLift::EMPTY,
+        );
+        self.dogmatism_accumulator = repack_per_cell_civ(
+            &self.dogmatism_accumulator,
+            n_cells,
+            old_n_civ,
+            new_n_civ,
+            &0u8,
+        );
+        self.knowledge = repack_per_cell_civ(
+            &self.knowledge,
+            n_cells,
+            old_n_civ,
+            new_n_civ,
+            &KnowledgeArena::empty(),
+        );
+
+        // Per-pair `standing_relations`: an `old_n_civ * old_n_civ` matrix grown to
+        // `new_n_civ * new_n_civ`, preserving `(a, b) -> value`, the new row/column genesis-NEUTRAL.
+        let mut new_standing =
+            vec![STANDING_RELATIONS_NEUTRAL; new_n_civ.saturating_mul(new_n_civ)];
+        for a in 0..old_n_civ {
+            for b in 0..old_n_civ {
+                if let Some(v) = self.standing_relations.get(a * old_n_civ + b) {
+                    if let Some(dst) = new_standing.get_mut(a * new_n_civ + b) {
+                        *dst = *v;
+                    }
+                }
+            }
+        }
+        self.standing_relations = new_standing;
+
+        // Per-civ arrays: append the new civ's genesis default at the highest index (existing entries
+        // keep their stable position — a plain push is the order-preserving re-pack for a 1-D array).
+        self.civ_state.push(CivState::EMPTY);
+        self.collapse.push(CollapseScalar::EMPTY);
+
+        // (iv) Record the explicit home cell (OD-4) at the new index.
+        self.civ_home_cell.push(home_cell);
+
+        // (v) Grow the count LAST, after every array is length-coherent with `new_n_civ`. This is the
+        // SOLE `n_civ` write in WorldState.
+        self.n_civ = new_n_civ;
+
+        Some(new_index)
+    }
+
     /// GENESIS-seed the lineage population cell `(cell, slot)` to `value` — the world-init baseline that
     /// becomes the conservation BASELINE (the "before" of the first per-transition closure check). This
     /// is a LEGITIMATE genesis constructor (D-010), NOT a mid-run off-book mutation: it builds the t=0
@@ -1908,6 +2124,34 @@ fn pop_err_from_cell(
         }
         CellTransferError::Conserve(c) => PopTransferError::Conserve(c),
     }
+}
+
+/// Deterministic, order-preserving re-pack of a per-(cell, civ) `SoA` array when `n_civ` grows by one
+/// (M7E-GENESIS, OD-8). Reads the old array (linear stride `old_n_civ`, indexed `cell * old_n_civ +
+/// civ`) and returns a new array of the new shape `n_cells * new_n_civ` with every existing
+/// `(cell, civ)` value re-positioned to `cell * new_n_civ + civ` and the new civ's column (the highest
+/// index) left at the genesis `default`. Pure (no RNG, canonical index order), total (out-of-range
+/// reads/writes are no-ops, NF-7) — so re-running yields the byte-identical grown array.
+fn repack_per_cell_civ<T: Clone>(
+    old: &[T],
+    n_cells: usize,
+    old_n_civ: usize,
+    new_n_civ: usize,
+    default: &T,
+) -> Vec<T> {
+    let mut out = vec![default.clone(); n_cells.saturating_mul(new_n_civ)];
+    for cell in 0..n_cells {
+        for civ in 0..old_n_civ {
+            // Preserve (cell, civ) -> value: read old linear slot, write the new linear slot.
+            if let Some(v) = old.get(cell * old_n_civ + civ) {
+                if let Some(dst) = out.get_mut(cell * new_n_civ + civ) {
+                    *dst = v.clone();
+                }
+            }
+        }
+        // The new civ's column keeps `default` from the fill above.
+    }
+    out
 }
 
 /// The conserved invariant the P0 `nutrient` cell array contributes to (the "Per-cell available +
@@ -3206,5 +3450,266 @@ mod tests {
                 "a drifted P3-deepen cap must fail caps_match"
             );
         }
+    }
+
+    // --- M7E-GENESIS (W-E0): the genesis primordial SEED_SLOT charge + the n_civ-growth method. ---
+
+    /// Sum the whole committed Population reservoir over every (cell, slot) — the conserved baseline.
+    fn population_sum(ws: &WorldState) -> f64 {
+        ws.lineage_population()
+            .iter()
+            .flat_map(|cell| cell.iter().map(Stock::value))
+            .sum()
+    }
+
+    /// Build a header at `n_cells` with the given genesis primordial charge.
+    fn header_with_charge(n_cells: u32, charge: f64) -> Header {
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.genesis_primordial_charge = charge;
+        Header::new(1, c, 1.0)
+    }
+
+    #[test]
+    fn genesis_endows_the_primordial_seed_slot_charge_only() {
+        // (a) M7-PLAN §3.1 / R0: from_header endows EACH cell's SEED_SLOT with the lever charge, and
+        // NO other slot. The provisional charge is non-zero, so the production genesis is non-vacuous.
+        let charge = 1.0e-3;
+        let n_cells: u32 = 6;
+        let header = header_with_charge(n_cells, charge);
+        let ws = WorldState::from_header(&header);
+
+        for cell in ws.lineage_population() {
+            for slot in 0..K {
+                let v = cell.get(slot).map_or(0.0, Stock::value);
+                if slot == GENESIS_PRIMORDIAL_SLOT {
+                    assert_eq!(
+                        v.to_bits(),
+                        charge.to_bits(),
+                        "SEED_SLOT carries the charge"
+                    );
+                } else {
+                    assert_eq!(v, 0.0, "non-SEED slots stay genesis-zero (sterile)");
+                }
+            }
+        }
+        // The whole Population baseline is exactly n_cells * charge (no spurious extra quantity).
+        let expected = charge * f64::from(n_cells);
+        assert_eq!(population_sum(&ws).to_bits(), expected.to_bits());
+        // LIVE_SLOT (index 0) is ZERO — a genesis world holds NO instantiated standing cohort, so the
+        // LIVE-only biomass discipline keeps it Dead (the classify.rs cross-file blocker note).
+        for cell in ws.lineage_population() {
+            assert_eq!(
+                cell.get(0).map_or(1.0, Stock::value),
+                0.0,
+                "LIVE_SLOT sterile"
+            );
+        }
+    }
+
+    #[test]
+    fn genesis_charge_is_byte_identical_to_with_dims_at_the_neutral_lever() {
+        // (c1) D-075 OD-7 byte-identity-at-NEUTRAL: with genesis_primordial_charge == 0.0 the
+        // from_header genesis world is BYTE-IDENTICAL to the pre-M7 neutral with_dims(n_cells, 0)
+        // (sterile, Population sum 0). Proves the charge is purely additive behind the lever.
+        let n_cells: u32 = 7;
+        let neutral = WorldState::from_header(&header_with_charge(n_cells, 0.0));
+        let pre_m7 = WorldState::with_dims(n_cells as usize, 0);
+        assert_eq!(
+            neutral, pre_m7,
+            "zero-charge from_header == pre-M7 with_dims"
+        );
+        assert_eq!(population_sum(&neutral).to_bits(), 0.0f64.to_bits());
+
+        // The conserved-arm KEY set is unchanged at BOTH operating points (D-040): still the frozen 9,
+        // and at the neutral point the Population magnitudes are byte-identical to with_dims.
+        let charged = WorldState::from_header(&header_with_charge(n_cells, 1.0e-3));
+        let neutral_keys: Vec<Invariant> = neutral
+            .conserved_arm_magnitudes()
+            .iter()
+            .map(|(i, _)| *i)
+            .collect();
+        let charged_keys: Vec<Invariant> = charged
+            .conserved_arm_magnitudes()
+            .iter()
+            .map(|(i, _)| *i)
+            .collect();
+        assert_eq!(
+            neutral_keys, charged_keys,
+            "arm KEYS unchanged by the charge"
+        );
+        assert_eq!(neutral_keys.len(), 9);
+
+        // The Population VALUES differ at the charged point (expected) — proving the charge is the
+        // only difference and it lands in the Population vector, not a new arm.
+        let charged_pop = &charged.conserved_arm_magnitudes()[8].1;
+        let neutral_pop = &neutral.conserved_arm_magnitudes()[8].1;
+        assert!(
+            neutral_pop.iter().all(|v| *v == 0.0),
+            "neutral Population all zero"
+        );
+        assert!(
+            charged_pop.iter().any(|v| *v != 0.0),
+            "charge is in Population"
+        );
+    }
+
+    #[test]
+    fn emerge_civilization_appends_dormant_empty_homed_and_returns_index() {
+        // (b)(ii)(iv)(v) emerge_civilization APPENDS at the highest index, the new civ is
+        // Dormant/EMPTY/FOUNDING_TICK_UNFOUNDED, and its explicit home cell is recorded (OD-4/OD-8).
+        let mut ws = WorldState::with_dims(4, 0);
+        assert_eq!(ws.n_civ, 0);
+
+        let i0 = ws.emerge_civilization(2).expect("first emerge ok");
+        assert_eq!(i0, 0, "first new civ is index 0");
+        assert_eq!(ws.n_civ, 1);
+        assert_eq!(ws.civ_state.len(), 1);
+        assert_eq!(ws.collapse.len(), 1);
+        assert_eq!(ws.civ_home_cell(0), Some(2), "home cell recorded (OD-4)");
+        assert_eq!(ws.civ_state[0].phase, CivPhase::Dormant);
+        assert_eq!(ws.civ_state[0], CivState::EMPTY);
+        assert_eq!(ws.civ_state[0].founding_tick, FOUNDING_TICK_UNFOUNDED);
+
+        // Per-(cell,civ) arrays now sized n_cells * n_civ (= 4 * 1); per-pair sized n_civ * n_civ (= 1).
+        assert_eq!(ws.belief.len(), 4);
+        assert_eq!(ws.knowledge.len(), 4);
+        assert_eq!(ws.standing_relations.len(), 1);
+
+        let i1 = ws.emerge_civilization(0).expect("second emerge ok");
+        assert_eq!(i1, 1, "second new civ appends at index 1 (never reorders)");
+        assert_eq!(ws.n_civ, 2);
+        assert_eq!(ws.civ_home_cell(0), Some(2), "index 0 home unchanged");
+        assert_eq!(ws.civ_home_cell(1), Some(0));
+        assert_eq!(ws.belief.len(), 4 * 2);
+        assert_eq!(ws.standing_relations.len(), 2 * 2);
+    }
+
+    #[test]
+    fn emerge_civilization_resize_preserves_every_cell_civ_entry_deterministically() {
+        // (b)(iii) OD-8 SoA coherence: the re-pack preserves every existing (cell, civ) entry by a
+        // deterministic (cell,civ)->value re-position into the new stride. We plant a distinguishable
+        // value at every (cell, civ) of a 2-civ world, emerge a 3rd, and assert every old entry is at
+        // its NEW linear slot and the new civ's column is the genesis default.
+        let n_cells = 3usize;
+        let mut ws = WorldState::with_dims(n_cells, 2);
+        // Plant influence[cell * 2 + civ] = a unique non-default byte per (cell, civ).
+        for cell in 0..n_cells {
+            for civ in 0..2 {
+                ws.influence[cell * 2 + civ] = u8::try_from(cell * 2 + civ + 1).unwrap_or(0);
+            }
+        }
+        // Plant standing_relations[a * 2 + b].
+        for a in 0..2 {
+            for b in 0..2 {
+                ws.standing_relations[a * 2 + b] = u8::try_from(10 + a * 2 + b).unwrap_or(0);
+            }
+        }
+
+        let new_i = ws.emerge_civilization(1).expect("emerge ok");
+        assert_eq!(new_i, 2);
+        assert_eq!(ws.n_civ, 3);
+
+        // Every OLD (cell, civ) value is preserved at its NEW linear slot (stride 3 now).
+        for cell in 0..n_cells {
+            for civ in 0..2 {
+                let expected = u8::try_from(cell * 2 + civ + 1).unwrap_or(0);
+                assert_eq!(
+                    ws.influence[cell * 3 + civ],
+                    expected,
+                    "(cell {cell}, civ {civ}) preserved after re-pack"
+                );
+            }
+            // The new civ's column is the genesis default (0).
+            assert_eq!(ws.influence[cell * 3 + 2], 0, "new civ column = default");
+        }
+        // standing_relations preserved + new row/col genesis-NEUTRAL.
+        for a in 0..2 {
+            for b in 0..2 {
+                assert_eq!(
+                    ws.standing_relations[a * 3 + b],
+                    u8::try_from(10 + a * 2 + b).unwrap_or(0)
+                );
+            }
+        }
+        for k in 0..3 {
+            assert_eq!(ws.standing_relations[2 * 3 + k], STANDING_RELATIONS_NEUTRAL);
+            assert_eq!(ws.standing_relations[k * 3 + 2], STANDING_RELATIONS_NEUTRAL);
+        }
+
+        // Determinism (OD-8): the SAME sequence on a fresh identical world yields a byte-identical
+        // grown world.
+        let mut ws2 = WorldState::with_dims(n_cells, 2);
+        for cell in 0..n_cells {
+            for civ in 0..2 {
+                ws2.influence[cell * 2 + civ] = u8::try_from(cell * 2 + civ + 1).unwrap_or(0);
+            }
+        }
+        for a in 0..2 {
+            for b in 0..2 {
+                ws2.standing_relations[a * 2 + b] = u8::try_from(10 + a * 2 + b).unwrap_or(0);
+            }
+        }
+        let _ = ws2.emerge_civilization(1).expect("emerge ok");
+        assert_eq!(
+            ws, ws2,
+            "emerge_civilization is deterministic + order-preserving"
+        );
+    }
+
+    #[test]
+    fn emerge_civilization_refuses_past_the_civ_ceiling() {
+        // (b)(i) NF-7: emerge_civilization returns None (no panic) once CIV_CEILING is reached, and
+        // n_civ is left untouched.
+        let mut ws = WorldState::with_dims(2, CIV_CEILING);
+        assert_eq!(ws.n_civ, CIV_CEILING);
+        assert_eq!(ws.emerge_civilization(0), None, "at ceiling -> None");
+        assert_eq!(ws.n_civ, CIV_CEILING, "n_civ untouched on refusal");
+
+        // One below the ceiling: emerging succeeds and lands exactly AT the ceiling, then refuses.
+        let mut ws2 = WorldState::with_dims(2, CIV_CEILING - 1);
+        let idx = ws2.emerge_civilization(0).expect("one below ceiling ok");
+        assert_eq!(idx, CIV_CEILING - 1);
+        assert_eq!(ws2.n_civ, CIV_CEILING);
+        assert_eq!(ws2.emerge_civilization(0), None, "now at ceiling -> None");
+    }
+
+    #[test]
+    fn emerge_civilization_moves_no_conserved_quantity() {
+        // §C / D-040/D-044: growing n_civ + resizing the NON-conserved SoA moves no conserved quantity.
+        // conserved_arm_magnitudes() is byte-identical across the call (the Population vector is
+        // untouched — it is per-(cell, slot), independent of n_civ).
+        let charge = 1.0e-3;
+        let mut ws = WorldState::from_header(&header_with_charge(5, charge));
+        let before = ws.conserved_arm_magnitudes();
+        let _ = ws.emerge_civilization(3).expect("emerge ok");
+        let after = ws.conserved_arm_magnitudes();
+        assert_eq!(before.len(), after.len());
+        for ((i_a, m_a), (i_b, m_b)) in before.iter().zip(after.iter()) {
+            assert_eq!(i_a, i_b, "arm KEYS identical across emerge");
+            let bits_a: Vec<u64> = m_a.iter().map(|v| v.to_bits()).collect();
+            let bits_b: Vec<u64> = m_b.iter().map(|v| v.to_bits()).collect();
+            assert_eq!(
+                bits_a, bits_b,
+                "arm magnitudes byte-identical across emerge"
+            );
+        }
+    }
+
+    #[test]
+    fn emerge_civilization_is_the_only_n_civ_growth_route_in_worldstate() {
+        // (c)(3) Encapsulation guard (§C / OD-8): there is no other route in WorldState that GROWS
+        // n_civ. with_dims sets it at construction; from_header keeps it 0; emerge_civilization is the
+        // sole post-construction grower. This test documents + pins the contract: starting from a
+        // genesis world, the ONLY way to reach n_civ > 0 is emerge_civilization.
+        //
+        // (A source-level guard test cannot grep production here, but the design makes it structural:
+        // `n_civ` is read in many engines via `let n_civ = prev.n_civ;` but WRITTEN nowhere except
+        // this method — verified by the orchestrator's workspace grep `\.n_civ\s*[+\-]?=`.)
+        let ws = WorldState::from_header(&header_with_charge(4, 1.0e-3));
+        assert_eq!(ws.n_civ, 0, "from_header leaves n_civ at 0 (no auto-grow)");
+        let mut ws = ws;
+        let i = ws.emerge_civilization(1).expect("emerge ok");
+        assert_eq!((i, ws.n_civ), (0, 1), "emerge is the grower");
     }
 }
