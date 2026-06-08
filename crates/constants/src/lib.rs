@@ -568,7 +568,10 @@ impl ConstantsTable {
                 // Per-named-extreme rarity floor N (≥ 1/N), in the fixed order on `N_RARITY_FLOORS`:
                 // Intelligence, Runaway(Boiled), Snowball(Frozen), Tectonic-Mobile/Stagnant/Episodic,
                 // Mind-Solitary/Hive/Diffuse, Chemistry-tempo-Slow/Moderate/Fast (D-069/D-070).
-                rarity_floor_n: [512, 64, 64, 32, 32, 32, 1024, 1024, 1024, 16, 16, 16],
+                // D-070 ratified floors (PROVISIONAL until T6 value-freeze): Intelligence 1/512;
+                // Runaway 1/64; Snowball 1/64; Tectonic Mobile 1/64, Stagnant 1/64, Episodic 1/256;
+                // Mind Solitary/Hive/Diffuse 1/512 each; Chemistry Slow/Moderate/Fast 1/256 each.
+                rarity_floor_n: [512, 64, 64, 64, 64, 256, 512, 512, 512, 256, 256, 256],
             },
         }
     }
@@ -590,6 +593,10 @@ impl ConstantsTable {
     /// serialized. REMOVING `feed_schema_version` from this buffer at P4 is itself a byte-LAYOUT change
     /// → it bumped `constants_schema_version` 4 → 5 (above).
     #[must_use]
+    // The flat field-by-field byte append (one line per scalar `.to_be_bytes()`) crosses the
+    // pedantic `too_many_lines` ceiling once the M7 emergence+census fields land; a scoped allow
+    // keeps the 1:1 correspondence with `decode_canonical` readable rather than splitting it (L93).
+    #[allow(clippy::too_many_lines)]
     pub fn canonical_bytes(&self) -> Vec<u8> {
         // Buffer sized for the current field set; over-allocation is harmless.
         let mut out = Vec::with_capacity(256);
