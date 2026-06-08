@@ -3299,7 +3299,7 @@
     "persistence_damping registered as a bounded [0,1) LiveTableField feasibility DoF (NOT a drain-floor constraint); from_header-actuation proven"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   }
  ]
 }
