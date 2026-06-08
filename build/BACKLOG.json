@@ -94,7 +94,7 @@
       "id": "M6",
       "phase": "P4",
       "title": "Tellings (pure views)",
-      "status": "open",
+      "status": "superseded",
       "description": "Written history + maps + highlight reel; live view; template/grammar prose; verbatim archetype label; re-render byte-identical and split-gated on feed-schema version only.",
       "acceptance_criteria": [
         "AC-P4-01",
