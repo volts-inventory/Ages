@@ -3050,7 +3050,7 @@
         "determinism NF-1 + conservation NF-2 preserved (no logic added \u2014 substrate only)"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M7E-GENESIS",
