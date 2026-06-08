@@ -375,3 +375,8 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - Decision panel D-083 (conf 0.80): GAP 1 senescence floor caps alive-window ~50-60/192 (persistence_damping damps only disease_term); GAP 2 thermal split reads module consts not the dead census.freezing_mean/boiling_mean table fields. PATH A: build both fixes then re-calibrate. Feasibility verified (surface_temp non-degenerate; senescence amplitude-only ring-safe; disjoint populations). CONVERGING (the 2 census axes' completion) + a MANDATORY tripwire (after Fix A measure on the REAL census chain; 3rd gap -> escalate to user).
 - NEW TASKS: M7-THERMAL-THREADING (Fix B, first — pure wiring no schema bump) -> M7E-SENESCENCE-LEVER (Fix A, second — senescence_persistence lever, schema 7->8, mirror D-082) -> re-run M7-CONSTANTS-FREEZE.
 - NEXT: M7-THERMAL-THREADING.
+
+## 2026-06-08 #3 — M7: M7-THERMAL-THREADING (D-083 Fix B) DONE + critic-clean
+- Threaded census.freezing_mean/boiling_mean (two f64 params, no &ConstantsTable dep) into thermal_extreme/classify_lifeless_thermal/classify_keyframe/classify_record; routed ALL census + production (cli/render.rs classify_at) call sites through table.census.* (shared-verdict L104). Dead table fields now LIVE. byte-identical at 0.6/2.2 (non-tautological re-derived test); Frozen/Boiled + Runaway/Snowball now VALUE-tunable. NO schema/value change.
+- Critic CLEAN (all 6 axes, no findings). Gates: full workspace 1341 passed / 0 failed; fmt/clippy clean.
+- NEXT: M7E-SENESCENCE-LEVER (D-083 Fix A) — the senescence_persistence lever (schema 7->8, mirror D-082) + the folded validate()-wiring LOW + the MANDATORY real-census-chain tripwire.
