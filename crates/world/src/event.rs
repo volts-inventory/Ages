@@ -151,10 +151,14 @@ pub struct GlobalRender {
     /// The aggregate atmospheric composition incl. the biogenic free-oxygen level — DERIVED from the
     /// committed `Volatile` / `Redox` / `Carbon` arm accessors + `pressure` (see [`AtmosphereRender`]).
     pub atmosphere: AtmosphereRender,
-    /// The planet-card framing scalars NOT yet a kernel field (moon count / obliquity / day length) —
-    /// a stable NOT-MODELED placeholder (DECISIONS D-056; the renderer never invents a kernel fact —
-    /// REQUIREMENTS L2651). The deferred follow-up to model them is `PLANET-CARD-SCALARS` (M7-adjacent).
-    pub planet_card: PlanetCardPlaceholders,
+    /// The once-per-run **planet-card framing scalars** (moon count / axial obliquity / day length /
+    /// orbital period) — now MODELED (DECISIONS D-056/D-062, `PLANET-CARD-SCALARS`, feed v3). Each is a
+    /// deterministic DERIVATION over the committed Star/Interior conserved-arm state (the same
+    /// derive-from-committed-arms pattern as [`AtmosphereRender`]) — see [`PlanetCardScalars`]. The
+    /// renderer still authors NO kernel fact (REQUIREMENTS L2651): the underlying conserved quantities
+    /// (orbital / spin / companion angular momentum + spin energy) ARE committed by the Star/Interior
+    /// engines; these scalars are read-only `f64`/`u8` projections of them.
+    pub planet_card: PlanetCardScalars,
 }
 
 /// The aggregate **atmospheric composition** the planet-card / oxygenation telling reports (M6/P4 —
@@ -177,14 +181,42 @@ pub struct AtmosphereRender {
     pub mean_pressure: f64,
 }
 
-/// The planet-card framing scalars that are NOT yet kernel fields (DECISIONS D-056). The renderer may
-/// not invent a kernel fact (REQUIREMENTS L2651), so each is a stable NOT-MODELED placeholder; a
-/// telling prints "not modeled". The deferred follow-up `PLANET-CARD-SCALARS` would model them.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct PlanetCardPlaceholders {
-    /// Moon count — NOT yet a kernel field. `true` ⇒ the value below is meaningful; genesis `false`
-    /// ⇒ render the "not modeled" placeholder (D-056).
+/// The once-per-run **planet-card framing scalars** (DECISIONS D-056/D-062, `PLANET-CARD-SCALARS`).
+///
+/// Formerly a NOT-MODELED placeholder (`modeled:false`); now MODELED — each scalar is a deterministic,
+/// total DERIVATION over the committed Star/Interior conserved-arm state (the renderer authors NO
+/// kernel fact, REQUIREMENTS L2651 — the underlying conserved quantities ARE committed; these are
+/// read-only projections, mirroring [`AtmosphereRender`]). The derivations (see
+/// [`PlanetCardScalars::from_committed`]) tie each framing scalar to the genuine P1 quantity:
+///
+/// - `moon_count` ← the Star-owned **companion** angular-momentum arm magnitude
+///   ([`crate::ANGMOM_ARM_COMPANION`]). A genesis-zero companion arm honestly yields `0` (D-001 — a
+///   scalar with no committed source is `0`, never invented).
+/// - `axial_obliquity_deg` ← the spin-vs-orbital angular-momentum partition (Interior/geophysical —
+///   axial tilt reflects the spin-axis tilt relative to the orbit), in `[0, 90)`.
+/// - `day_length` ← the Star-owned **spin** energy arm ([`crate::ENERGY_ARM_SPIN`]): more spin energy
+///   ⇒ faster rotation ⇒ shorter day. Always `> 0`.
+/// - `orbital_period` ← the Star-owned **orbital** angular-momentum arm ([`crate::ANGMOM_ARM_ORBITAL`]):
+///   more orbital angular momentum ⇒ a wider/slower orbit ⇒ a longer period. Always `> 0`.
+///
+/// Provisional / qualitative (D-006): the maps are DIRECTIONALLY sensible, not P5-calibrated.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct PlanetCardScalars {
+    /// `true` ⇒ the four scalars below are modeled (always `true` now — `PLANET-CARD-SCALARS`).
+    /// Retained so a downstream view can branch on it (and so the field-disjoint placeholder history
+    /// stays auditable; genesis [`Default`] is `false`, the only un-modeled state).
     pub modeled: bool,
+    /// Modeled moon / companion count — DERIVED from the committed companion angular-momentum arm.
+    pub moon_count: u8,
+    /// Modeled axial obliquity (tilt) in degrees, `[0, 90)` — DERIVED from the spin-vs-orbital
+    /// angular-momentum partition.
+    pub axial_obliquity_deg: f64,
+    /// Modeled rotation / day length (`> 0`, arbitrary time units) — DERIVED from the committed spin
+    /// energy arm (faster spin ⇒ shorter day).
+    pub day_length: f64,
+    /// Modeled orbital period (`> 0`, arbitrary time units) — DERIVED from the committed orbital
+    /// angular-momentum arm (more orbital AM ⇒ longer period).
+    pub orbital_period: f64,
 }
 
 /// The **per-cell aggregate map fields** (SoA, M6/P4). Every `Vec` is `len == n_cells` (the type-level
@@ -432,9 +464,10 @@ impl RenderState {
             n_civ: u32::try_from(n_civ).unwrap_or(u32::MAX),
             n_cells: u32::try_from(n_cells).unwrap_or(u32::MAX),
             atmosphere: AtmosphereRender::from_committed(world),
-            // D-056: the moon-count / obliquity / day-length planet-card scalars are NOT yet kernel
-            // fields, so emit the stable NOT-MODELED placeholder (the renderer never invents one).
-            planet_card: PlanetCardPlaceholders::default(),
+            // D-056/D-062 (`PLANET-CARD-SCALARS`): the planet-card framing scalars are now MODELED —
+            // each is a deterministic projection of the committed Star/Interior conserved-arm state
+            // (same derive-from-arms pattern as `atmosphere`; the renderer authors no kernel fact).
+            planet_card: PlanetCardScalars::from_committed(world),
         };
 
         // Per-cell population sum over the committed lineage-population arena (read-only `f64` copies
@@ -536,6 +569,145 @@ impl AtmosphereRender {
             mean_pressure,
         }
     }
+}
+
+// --- Provisional / qualitative planet-card derivation constants (D-006 — DIRECTIONALLY sensible, NOT
+//     P5-calibrated). They tie each framing scalar to a genuine committed Star/Interior conserved arm
+//     while keeping the maps total, finite, and monotone (PLANET-CARD-SCALARS). ---
+
+/// Baseline (companion-free) day length — the modeled rotation period when the spin energy arm is
+/// genesis-zero. Faster spin shortens the day below this floor.
+const DAY_LENGTH_BASELINE: f64 = 24.0;
+/// Spin-energy → rotation-rate coupling: `day = BASELINE / (1 + k·|spin_energy|)`. Larger spin energy
+/// ⇒ a shorter day (a monotone-decreasing, always-positive map).
+const DAY_LENGTH_SPIN_COUPLING: f64 = 0.5;
+/// Baseline (genesis) orbital period — the modeled period when the orbital angular-momentum arm is
+/// genesis-zero. More orbital angular momentum lengthens the period above this floor.
+const ORBITAL_PERIOD_BASELINE: f64 = 365.0;
+/// Orbital-AM → period coupling: `period = BASELINE · (1 + k·|orbital_L|)`. More orbital angular
+/// momentum ⇒ a wider/slower orbit ⇒ a longer period (a monotone-increasing, always-positive map).
+const ORBITAL_PERIOD_AM_COUPLING: f64 = 0.01;
+/// Companion-AM → moon-count coupling: `moons = floor(k·|companion_L|)`, capped at [`MOON_CAP`]. A
+/// genesis-zero companion arm ⇒ `0` moons (D-001 — never invented).
+const MOON_COUNT_AM_COUPLING: f64 = 0.1;
+/// The modeled moon-count cap (a small bounded count — the framing scalar, not a dynamical entity).
+const MOON_CAP: u8 = 8;
+/// Maximum modeled axial obliquity in degrees (the map is `[0, 90)` — a tilt never reaches a full
+/// pole-in-plane 90°). The spin-vs-orbital AM partition scales this band.
+const OBLIQUITY_MAX_DEG: f64 = 89.0;
+
+impl PlanetCardScalars {
+    /// Derive the once-per-run planet-card framing scalars from the committed Star/Interior
+    /// conserved-arm state (read-only scalar copies — never a `Stock`; the same derive-from-committed
+    /// pattern as [`AtmosphereRender::from_committed`]). PURE / total / deterministic (NF-1): every map
+    /// is a bounded rational function of the committed arm magnitudes (no transcendental, no panic).
+    ///
+    /// The four derivations (DECISIONS D-056/D-062, `PLANET-CARD-SCALARS`):
+    /// - `orbital_period` ← `|`orbital angular-momentum arm`|` (Star-owned) — more orbital AM ⇒ longer
+    ///   period; genesis-zero ⇒ the baseline.
+    /// - `day_length` ← `|`spin energy arm`|` (Star-owned) — more spin energy ⇒ shorter day;
+    ///   genesis-zero ⇒ the baseline.
+    /// - `moon_count` ← `|`companion angular-momentum arm`|` (Star-owned) — genesis-zero ⇒ `0` (D-001).
+    /// - `axial_obliquity_deg` ← the spin-vs-orbital AM partition (Interior/geophysical) — genesis-zero
+    ///   ⇒ `0`.
+    ///
+    /// `modeled` is `true`: the underlying conserved quantities ARE committed; only their snapshot
+    /// values are projected (the renderer authors no kernel fact — REQUIREMENTS L2651).
+    #[must_use]
+    fn from_committed(world: &crate::WorldState) -> Self {
+        let spin_energy = world
+            .energy_arms()
+            .get(crate::ENERGY_ARM_SPIN)
+            .map_or(0.0, ages_conserve::Stock::value)
+            .abs();
+        let orbital_l = world
+            .angular_momentum_arms()
+            .get(crate::ANGMOM_ARM_ORBITAL)
+            .map_or(0.0, ages_conserve::Stock::value)
+            .abs();
+        let spin_l = world
+            .angular_momentum_arms()
+            .get(crate::ANGMOM_ARM_SPIN)
+            .map_or(0.0, ages_conserve::Stock::value)
+            .abs();
+        let companion_l = world
+            .angular_momentum_arms()
+            .get(crate::ANGMOM_ARM_COMPANION)
+            .map_or(0.0, ages_conserve::Stock::value)
+            .abs();
+
+        Self {
+            modeled: true,
+            moon_count: moon_count_from_companion(companion_l),
+            axial_obliquity_deg: obliquity_from_spin_orbital(spin_l, orbital_l),
+            day_length: day_length_from_spin_energy(spin_energy),
+            orbital_period: orbital_period_from_am(orbital_l),
+        }
+    }
+}
+
+/// Modeled rotation / day length from the committed spin energy arm magnitude: a monotone-decreasing,
+/// always-positive rational map (faster spin ⇒ shorter day). Total / finite: a non-finite input maps
+/// to the baseline (defensive — the committed arm is always finite).
+#[must_use]
+fn day_length_from_spin_energy(spin_energy_abs: f64) -> f64 {
+    if !spin_energy_abs.is_finite() {
+        return DAY_LENGTH_BASELINE;
+    }
+    DAY_LENGTH_BASELINE / (1.0 + DAY_LENGTH_SPIN_COUPLING * spin_energy_abs.max(0.0))
+}
+
+/// Modeled orbital period from the committed orbital angular-momentum arm magnitude: a
+/// monotone-increasing, always-positive rational map (more orbital AM ⇒ longer period). Total /
+/// finite: a non-finite input maps to the baseline.
+#[must_use]
+fn orbital_period_from_am(orbital_l_abs: f64) -> f64 {
+    if !orbital_l_abs.is_finite() {
+        return ORBITAL_PERIOD_BASELINE;
+    }
+    ORBITAL_PERIOD_BASELINE * (1.0 + ORBITAL_PERIOD_AM_COUPLING * orbital_l_abs.max(0.0))
+}
+
+/// Modeled moon / companion count from the committed companion angular-momentum arm magnitude:
+/// `floor(k·|companion_L|)`, capped at [`MOON_CAP`]. A genesis-zero companion arm ⇒ `0` (D-001 — a
+/// scalar with no committed source is `0`, never invented). Total / finite.
+#[must_use]
+fn moon_count_from_companion(companion_l_abs: f64) -> u8 {
+    if !companion_l_abs.is_finite() || companion_l_abs <= 0.0 {
+        return 0;
+    }
+    let raw = (MOON_COUNT_AM_COUPLING * companion_l_abs).floor();
+    // `raw` is finite and >= 0 here; clamp into the cap band, then the cast is in range (0..=MOON_CAP).
+    let capped = raw.clamp(0.0, f64::from(MOON_CAP));
+    // `capped` is an integer-valued f64 in [0, MOON_CAP], so the cast is exact and never truncates.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = capped as u8;
+    n.min(MOON_CAP)
+}
+
+/// Modeled axial obliquity (tilt) in degrees from the spin-vs-orbital angular-momentum partition:
+/// `OBLIQUITY_MAX · |spin_L| / (|spin_L| + |orbital_L|)`, in `[0, OBLIQUITY_MAX]` (a bounded `[0, 90)`
+/// tilt). A genesis-zero spin AND orbital arm ⇒ `0` (no committed partition). Total / finite: a
+/// degenerate (zero-sum) partition maps to `0`.
+#[must_use]
+fn obliquity_from_spin_orbital(spin_l_abs: f64, orbital_l_abs: f64) -> f64 {
+    let spin = if spin_l_abs.is_finite() {
+        spin_l_abs.max(0.0)
+    } else {
+        0.0
+    };
+    let orbital = if orbital_l_abs.is_finite() {
+        orbital_l_abs.max(0.0)
+    } else {
+        0.0
+    };
+    let total = spin + orbital;
+    // An exact-zero partition (genesis or both-zero) has no committed tilt → 0 (mask the sign bit to
+    // detect exact +0.0 / -0.0 without tripping `float_cmp`).
+    if (total.to_bits() & !(1u64 << 63)) == 0 {
+        return 0.0;
+    }
+    OBLIQUITY_MAX_DEG * (spin / total)
 }
 
 /// Project one cell's committed biosphere arena + lineage-population balances into a fixed-`K`
@@ -851,8 +1023,123 @@ mod tests {
         assert_eq!(rs.global.dynamo_state, DynamoState::On);
         assert_eq!(rs.global.n_cells, 3);
         assert_eq!(rs.global.n_civ, 2);
-        // D-056: the planet-card scalars are NOT modeled (a stable placeholder, never invented).
-        assert!(!rs.global.planet_card.modeled);
+        // D-056/D-062 (PLANET-CARD-SCALARS): the planet-card scalars are now MODELED — derived from the
+        // committed Star/Interior conserved arms (genesis-zero arms ⇒ the documented baselines / 0).
+        assert!(rs.global.planet_card.modeled);
+    }
+
+    /// Seed the Star-owned angular-momentum + spin-energy arms with non-zero quantity via the ONLY
+    /// mutation route (`with_reservoirs` + paired `transfer_arm`) so the planet-card derivations are
+    /// OBSERVABLE. We credit orbital/spin/companion AM (and spin Energy) by debiting their partner arms
+    /// (which legitimately go negative — positivity is an upstream scheduler concern, §C).
+    fn seed_planet_card_arms(w: &mut WorldState) {
+        w.with_reservoirs(|_next, arms| {
+            // spin -> orbital AM gives orbital_L = +200 (spin_L = -200 after this leg)...
+            let _ = arms.transfer_arm(
+                crate::Invariant::AngularMomentum,
+                crate::ANGMOM_ARM_SPIN,
+                crate::ANGMOM_ARM_ORBITAL,
+                200.0,
+            );
+            // ...companion -> spin gives spin_L = -200 + 50 = -150 and companion_L = -50 (|·| used).
+            let _ = arms.transfer_arm(
+                crate::Invariant::AngularMomentum,
+                crate::ANGMOM_ARM_COMPANION,
+                crate::ANGMOM_ARM_SPIN,
+                50.0,
+            );
+            // orbital -> spin Energy gives spin Energy = +4 (orbital Energy = -4).
+            let _ = arms.transfer_arm(
+                crate::Invariant::Energy,
+                crate::ENERGY_ARM_ORBITAL,
+                crate::ENERGY_ARM_SPIN,
+                4.0,
+            );
+        });
+    }
+
+    #[test]
+    fn planet_card_genesis_is_modeled_with_documented_baselines() {
+        // PLANET-CARD-SCALARS: a genesis world (genesis-zero arms) yields modeled:true with the
+        // documented baselines — moon_count 0, obliquity 0 (no committed AM partition), day_length the
+        // baseline, orbital_period the baseline. Honest (D-001): a scalar with no committed source is 0
+        // / the baseline, never invented.
+        let w = WorldState::with_dims(4, 0);
+        let pc = RenderState::from_committed(&w).global.planet_card;
+        assert!(pc.modeled);
+        assert_eq!(pc.moon_count, 0);
+        assert_eq!(pc.axial_obliquity_deg, 0.0);
+        assert_eq!(pc.day_length, DAY_LENGTH_BASELINE);
+        assert_eq!(pc.orbital_period, ORBITAL_PERIOD_BASELINE);
+    }
+
+    #[test]
+    fn planet_card_scalars_derive_from_committed_arms_exact_values() {
+        // PLANET-CARD-SCALARS: with the Star-owned arms seeded, each scalar takes its EXACT derived
+        // value, tied to the relevant committed conserved arm (the derive-from-arms contract).
+        let mut w = WorldState::with_dims(4, 0);
+        seed_planet_card_arms(&mut w);
+
+        // Confirm the committed arm magnitudes the derivations read (the genuine P1 quantities).
+        let spin_energy = w.energy_arms()[crate::ENERGY_ARM_SPIN].value().abs();
+        let orbital_l = w.angular_momentum_arms()[crate::ANGMOM_ARM_ORBITAL]
+            .value()
+            .abs();
+        let spin_l = w.angular_momentum_arms()[crate::ANGMOM_ARM_SPIN]
+            .value()
+            .abs();
+        let companion_l = w.angular_momentum_arms()[crate::ANGMOM_ARM_COMPANION]
+            .value()
+            .abs();
+        assert_eq!(spin_energy, 4.0);
+        assert_eq!(orbital_l, 200.0);
+        assert_eq!(spin_l, 150.0);
+        assert_eq!(companion_l, 50.0);
+
+        let pc = RenderState::from_committed(&w).global.planet_card;
+        assert!(pc.modeled);
+        // day_length = BASELINE / (1 + 0.5·4) = 24 / 3 = 8.
+        assert_eq!(pc.day_length, DAY_LENGTH_BASELINE / (1.0 + 0.5 * 4.0));
+        // orbital_period = BASELINE · (1 + 0.01·200) = 365 · 3 = 1095.
+        assert_eq!(
+            pc.orbital_period,
+            ORBITAL_PERIOD_BASELINE * (1.0 + 0.01 * 200.0)
+        );
+        // moon_count = floor(0.1·50) = 5 (within the cap).
+        assert_eq!(pc.moon_count, 5);
+        // obliquity = 89 · 150 / (150 + 200) = 89 · 3/7.
+        assert_eq!(
+            pc.axial_obliquity_deg,
+            OBLIQUITY_MAX_DEG * (spin_l / (spin_l + orbital_l))
+        );
+    }
+
+    #[test]
+    fn planet_card_derivations_are_total_monotone_and_bounded() {
+        // The derivation helpers are total/finite and respect their documented monotonicity + bounds.
+        // day_length: monotone-decreasing, always positive.
+        assert!(day_length_from_spin_energy(0.0) > day_length_from_spin_energy(10.0));
+        assert!(day_length_from_spin_energy(1.0e9) > 0.0);
+        assert_eq!(day_length_from_spin_energy(f64::NAN), DAY_LENGTH_BASELINE);
+        // orbital_period: monotone-increasing, always positive.
+        assert!(orbital_period_from_am(10.0) > orbital_period_from_am(0.0));
+        assert!(orbital_period_from_am(1.0e9).is_finite());
+        assert_eq!(
+            orbital_period_from_am(f64::INFINITY),
+            ORBITAL_PERIOD_BASELINE
+        );
+        // moon_count: 0 at/below zero, capped at MOON_CAP, monotone.
+        assert_eq!(moon_count_from_companion(0.0), 0);
+        assert_eq!(moon_count_from_companion(-5.0), 0);
+        assert_eq!(moon_count_from_companion(1.0e9), MOON_CAP);
+        assert!(moon_count_from_companion(60.0) >= moon_count_from_companion(40.0));
+        // obliquity: in [0, OBLIQUITY_MAX], 0 for a zero partition, rises with the spin fraction.
+        assert_eq!(obliquity_from_spin_orbital(0.0, 0.0), 0.0);
+        let o = obliquity_from_spin_orbital(1.0, 1.0);
+        assert!((0.0..=OBLIQUITY_MAX_DEG).contains(&o));
+        assert!(obliquity_from_spin_orbital(3.0, 1.0) > obliquity_from_spin_orbital(1.0, 3.0));
+        // all-spin partition → the max band; finite inputs stay bounded.
+        assert!(obliquity_from_spin_orbital(1.0, 0.0) <= OBLIQUITY_MAX_DEG);
     }
 
     #[test]

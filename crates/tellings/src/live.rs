@@ -490,6 +490,22 @@ fn render_view_frame(
         fmt_f64(g.atmosphere.atmospheric_volatile),
         fmt_f64(g.atmosphere.mean_pressure)
     );
+    // The planet-card framing scalars (D-056/D-062, feed v3) — read FAITHFULLY from the stored view
+    // (moons / axial obliquity / day length / orbital period). A genesis `modeled == false` renders
+    // the honest "not modeled" framing (never fabricating a scalar).
+    let pc = &g.planet_card;
+    if pc.modeled {
+        let _ = writeln!(
+            f,
+            "    planet_card: moons={} obliquity_deg={} day_length={} orbital_period={}",
+            pc.moon_count,
+            fmt_f64(pc.axial_obliquity_deg),
+            fmt_f64(pc.day_length),
+            fmt_f64(pc.orbital_period)
+        );
+    } else {
+        let _ = writeln!(f, "    planet_card: not modeled");
+    }
     // A per-civ one-line summary — population read FAITHFULLY from the stored view (no genesis-zero).
     for (i, civ) in frame.snapshot.civs.iter().enumerate() {
         let _ = writeln!(
@@ -837,7 +853,7 @@ mod tests {
             r#"{{"record":"header","header_schema_version":1,"seed":7,"n_cells":2,"planet_radius":6371000.0,"step_floor":1.0,"reduction_partition_count":1,"engine_order_version":1,"draw_schema_version":1,"constants_content_fp":123,"build_platform_fp":456,"feed_schema_version":{}}}"#,
             crate::feed_read::supported_feed_schema_version()
         );
-        let kf = r#"{"type":"Keyframe","macro_tick":42,"epoch":"civilizational","render_state":{"global":{"activity":0.625,"catastrophe_open":true,"tectonic_mode":"mobile","climate_mode":"snowball","dynamo_state":"on","n_civ":1,"n_cells":2,"atmosphere":{"atmospheric_volatile":0.111,"free_oxygen":0.222,"atmospheric_co2":0.333,"mean_pressure":1.5},"planet_card":{"modeled":false}},"map":{"surface_temp":[288.5,300.25],"albedo":[0.1,0.2],"pressure":[1.0,1.5],"sea_level":[0.0,0.0],"continental_area":[0.0,0.0],"radiation_dose":[0.0,0.0],"mineral_stocks":[0.0,0.0],"nutrient":[0.0,0.0],"gpp":[0.4,0.5],"population":[0.0,0.0],"carrying_capacity":[0.4,0.5],"influence_peak":[0,1],"mortality":[0.01,0.02]},"biosphere":[],"civs":[{"state":{"institutions":"developed","cohesion":"nascent","complexity":"nascent","influence_level":2,"phase":"mature","surplus_reserve":"surplus","life_expectancy":"high","founding_tick":12},"collapse":{"severity":"severe","survivor_fraction":"few","final_population":"low","pressures":["social_fracture","none"]},"belief":{"worldview":[1,2,3],"dogmatism":"high","cultural_distance":"low","religion":7},"dogmatism_accumulator":5,"capability":[255,0],"claimed_cell_count":2,"tool_count":8,"population":1234.5}],"standing_relations":[0],"knowledge":[],"figures":[]}}"#;
+        let kf = r#"{"type":"Keyframe","macro_tick":42,"epoch":"civilizational","render_state":{"global":{"activity":0.625,"catastrophe_open":true,"tectonic_mode":"mobile","climate_mode":"snowball","dynamo_state":"on","n_civ":1,"n_cells":2,"atmosphere":{"atmospheric_volatile":0.111,"free_oxygen":0.222,"atmospheric_co2":0.333,"mean_pressure":1.5},"planet_card":{"modeled":true,"moon_count":2,"axial_obliquity_deg":23.5,"day_length":24.0,"orbital_period":365.0}},"map":{"surface_temp":[288.5,300.25],"albedo":[0.1,0.2],"pressure":[1.0,1.5],"sea_level":[0.0,0.0],"continental_area":[0.0,0.0],"radiation_dose":[0.0,0.0],"mineral_stocks":[0.0,0.0],"nutrient":[0.0,0.0],"gpp":[0.4,0.5],"population":[0.0,0.0],"carrying_capacity":[0.4,0.5],"influence_peak":[0,1],"mortality":[0.01,0.02]},"biosphere":[],"civs":[{"state":{"institutions":"developed","cohesion":"nascent","complexity":"nascent","influence_level":2,"phase":"mature","surplus_reserve":"surplus","life_expectancy":"high","founding_tick":12},"collapse":{"severity":"severe","survivor_fraction":"few","final_population":"low","pressures":["social_fracture","none"]},"belief":{"worldview":[1,2,3],"dogmatism":"high","cultural_distance":"low","religion":7},"dogmatism_accumulator":5,"capability":[255,0],"claimed_cell_count":2,"tool_count":8,"population":1234.5}],"standing_relations":[0],"knowledge":[],"figures":[]}}"#;
         let beat = r#"{"type":"Beat","archetype_label":20737}"#; // 0x5101 civilization: collapse
         let end = r#"{"type":"RunEnd"}"#;
         let record = format!("{header}\n{kf}\n{beat}\n{end}");
@@ -864,6 +880,14 @@ mod tests {
         assert!(
             out.contains("population=1234.500000"),
             "civ population faithful: {out}"
+        );
+        // PLANET-CARD-SCALARS (D-056/D-062, feed v3): the modeled planet-card scalars surface faithfully
+        // from the stored view (moons 2, obliquity 23.5, day length 24, orbital period 365).
+        assert!(
+            out.contains(
+                "planet_card: moons=2 obliquity_deg=23.500000 day_length=24.000000 orbital_period=365.000000"
+            ),
+            "planet-card scalars faithful: {out}"
         );
         // The atmosphere line is NOT all-zero (the defect signature).
         assert!(

@@ -136,10 +136,20 @@ fn render_planet_section(out: &mut String, macro_tick: u64, epoch: &str, g: &Glo
         fmt_f64(a.atmospheric_co2),
         fmt_f64(a.mean_pressure)
     );
-    // D-056: the planet-card framing scalars (day length, obliquity, moons, ...) are NOT modeled at
-    // P4. Render that honestly — NEVER fabricate the deferred scalars.
-    if g.planet_card.modeled {
-        let _ = writeln!(out, "planet card: modeled");
+    // D-056/D-062 (feed v3): the planet-card framing scalars are now MODELED committed render
+    // projections (moon count / axial obliquity / day length / orbital period) — surface them with
+    // their real values (read VERBATIM, never recomputed). A genesis `modeled == false` still renders
+    // the honest "not modeled" framing (the deferred scalars are never fabricated).
+    let pc = &g.planet_card;
+    if pc.modeled {
+        let _ = writeln!(
+            out,
+            "planet card: moons {} | axial obliquity {}° | day length {} | orbital period {}",
+            pc.moon_count,
+            fmt_f64(pc.axial_obliquity_deg),
+            fmt_f64(pc.day_length),
+            fmt_f64(pc.orbital_period)
+        );
     } else {
         let _ = writeln!(
             out,
@@ -453,7 +463,7 @@ mod tests {
             draw_schema_version: 1,
             constants_content_fp: 123,
             build_platform_fp: 456,
-            feed_schema_version: 2,
+            feed_schema_version: 3,
         }
     }
 
@@ -472,7 +482,13 @@ mod tests {
                 atmospheric_co2: 0.04,
                 mean_pressure: 1.0,
             },
-            planet_card: PlanetCardView { modeled: false },
+            planet_card: PlanetCardView {
+                modeled: true,
+                moon_count: 2,
+                axial_obliquity_deg: 23.5,
+                day_length: 24.0,
+                orbital_period: 365.0,
+            },
         }
     }
 
@@ -662,12 +678,58 @@ mod tests {
     }
 
     #[test]
-    fn planet_card_not_modeled_is_honest() {
+    fn planet_card_modeled_scalars_are_surfaced() {
+        // PLANET-CARD-SCALARS (D-056/D-062, feed v3): a MODELED planet card surfaces the 4 committed
+        // scalars (moon count / axial obliquity / day length / orbital period) with their real values
+        // (read VERBATIM through fmt_f64 — deterministic). The fixture seeds moons 2, obliquity 23.5,
+        // day length 24, orbital period 365.
         let rec = record_with(1, vec![8], &[0]);
         let out = render_history(&rec);
-        assert!(out.contains("planet card: not modeled"), "{out}");
-        // The honest free-oxygen value is surfaced.
+        assert!(
+            out.contains(
+                "planet card: moons 2 | axial obliquity 23.500000° | day length 24.000000 | orbital period 365.000000"
+            ),
+            "{out}"
+        );
+        // The honest free-oxygen value is surfaced too.
         assert!(out.contains("free-oxygen 0.210000"), "{out}");
+    }
+
+    #[test]
+    fn planet_card_not_modeled_is_honest() {
+        // A genesis `modeled == false` still renders the honest deferred-scalars framing (never
+        // fabricating the scalars) — the modeled / not-modeled branch select is load-bearing.
+        let mut g = empty_global(1, 2);
+        g.planet_card = PlanetCardView {
+            modeled: false,
+            moon_count: 0,
+            axial_obliquity_deg: 0.0,
+            day_length: 0.0,
+            orbital_period: 0.0,
+        };
+        let state = RenderStateView {
+            global: g,
+            map: empty_map(),
+            biosphere: vec![],
+            civs: vec![seeded_civ(0)],
+            standing_relations: vec![8],
+            knowledge: vec![],
+            figures: vec![],
+        };
+        let rec = RecordView {
+            header: header(),
+            events: vec![
+                EventView::Keyframe {
+                    macro_tick: 1,
+                    epoch: "civilizational".to_string(),
+                    render_state: state,
+                },
+                EventView::RunEnd,
+            ],
+        };
+        let out = render_history(&rec);
+        assert!(out.contains("planet card: not modeled"), "{out}");
+        assert!(!out.contains("planet card: moons"), "{out}");
     }
 
     #[test]

@@ -1411,3 +1411,17 @@ Objective gates (wave): fmt rc=0, clippy --workspace --all-targets clean, change
 ### P4-INTEGRATION — fresh critic (EX-RUST/EX-TEST): CLEAN ROUND
 - All 31 public telling items re-exported at crate root (enumerated public-surface-vs-reexport: feed_read 20 + labels/history/prose/highlight 1 each + maps 2 + live 5 = 31; nothing missing, L58 satisfied). Explicit named re-exports (no globs), no collision, pub mod kept. Gates: tellings build/clippy/77 tests, ages-cli L58 compile-smoke, firewall intact — all green. Scope: only lib.rs (+LEARNINGS). Findings: NONE.
 **P4-INTEGRATION ACCEPTED. M6 Wave 4 COMPLETE — all 18 M6 tasks done; final wave closed on a CLEAN review round.**
+
+---
+## M7 W0 — review ledger (2026-06-08)
+### SCIENCE-PHASE-DISCRIMINATION (T10) — critic a65f0275 — CLEAN ROUND (after inline fix)
+- Verdict: discrimination GENUINE (critic verified by computation + mutation; true-negative for the right reason). No BLOCKER/MAJOR.
+- F1 MINOR — PHASE_TRACK_MARGIN mis-calibrated (0.15 vs verified 3->2 crossing 0.166) + under-constrained (test-only). RESOLVED: set to 0.166, added near-boundary assertion pinning it (mutation +-0.05 fails). commit 085e057.
+- F2 NIT — test comment overstated "IDENTICAL except secondary". RESOLVED: reworded to accurate "primary magnitude band + secondary phase relation". commit 085e057.
+- F3 NIT — L87 numbers imprecise (0.15/0.286). RESOLVED: corrected to 0.166/0.250 (verified). W0 feed-wave commit.
+- Production discrimination behavior unchanged (margin/predicate are #[cfg(test)]). 371 engine tests pass.
+
+### M7-FEED-CONSUMERS-PLANETCARD — accepted deviation
+- highlight.rs (not in owned files) had a test-only PlanetCardView fixture (now requires 5 fields) + stale v2 literal; the implementer applied the MINIMAL test-fixture-only fix to keep the mandated full-workspace gate green. ACCEPTED (no lib logic touched; necessary for compile). Folds into the feed-consumer scope.
+
+### Pending W0 critics: M7-CLASSIFY-EXTREMES (T1), PLANET-CARD-SCALARS (T9), M7-FEED-CONSUMERS-PLANETCARD.

@@ -804,6 +804,62 @@ mod tests {
     }
 
     #[test]
+    fn planet_card_scalars_derive_from_star_committed_arms() {
+        // PLANET-CARD-SCALARS (D-056/D-062): the once-per-run planet-card framing scalars are derived
+        // from the Star-owned committed conserved arms (the orbital / spin / companion angular-momentum
+        // arms + the spin energy arm this engine is the sole writer of). After a Star firing on a world
+        // with those arms seeded, the projected planet-card scalars reflect the committed arm
+        // magnitudes — the genuine P1-quantity tie (not a hardcoded constant).
+        let mut prev = world(4);
+        seed_arms(&mut prev);
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("ok");
+
+        // The committed Star-owned arm magnitudes the planet-card derivations read.
+        let orbital_l = next.angular_momentum_arms()[ANGMOM_ARM_ORBITAL]
+            .value()
+            .abs();
+        let spin_energy = next.energy_arms()[ENERGY_ARM_SPIN].value().abs();
+        let companion_l = next.angular_momentum_arms()[ANGMOM_ARM_COMPANION]
+            .value()
+            .abs();
+        // The seed put non-zero quantity on the orbital / companion AM arms (the tidal moves keep them
+        // non-zero), so the scalars are non-degenerate (the tie is OBSERVABLE).
+        assert!(
+            orbital_l > 0.0,
+            "orbital AM committed (drives orbital_period)"
+        );
+        assert!(
+            companion_l > 0.0,
+            "companion AM committed (drives moon_count)"
+        );
+
+        let pc = ages_world::RenderState::from_committed(&next)
+            .global
+            .planet_card;
+        assert!(pc.modeled, "the planet-card scalars are modeled");
+        // orbital_period is monotone-increasing in orbital AM ⇒ above the genesis baseline (365).
+        assert!(
+            pc.orbital_period > 365.0,
+            "more committed orbital AM ⇒ a longer modeled orbital period"
+        );
+        // day_length is monotone-decreasing in spin energy: seeded spin energy ⇒ below the baseline 24.
+        if spin_energy > 0.0 {
+            assert!(
+                pc.day_length < 24.0,
+                "committed spin energy ⇒ a shorter modeled day length"
+            );
+        }
+        // a non-zero companion arm ⇒ at least one modeled moon (the companion-AM tie).
+        assert!(
+            pc.moon_count >= 1,
+            "committed companion AM ⇒ a non-zero modeled moon count"
+        );
+        // obliquity is in the documented [0, 90) band.
+        assert!((0.0..90.0).contains(&pc.axial_obliquity_deg));
+    }
+
+    #[test]
     fn multi_sub_step_still_fires_star_once() {
         // The slow tier fires ONCE at macro start regardless of n_sub: one beat, and closure holds.
         let mut prev = world(5);

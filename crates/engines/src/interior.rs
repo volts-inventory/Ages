@@ -378,7 +378,9 @@ mod tests {
     use super::*;
     use ages_engine::{step_with, RunCtx};
     use ages_schedule::EpochClass;
-    use ages_world::{Stock, ENERGY_ARM_ORBITAL, ENERGY_ARM_SPIN};
+    use ages_world::{
+        Stock, ANGMOM_ARM_ORBITAL, ANGMOM_ARM_SPIN, ENERGY_ARM_ORBITAL, ENERGY_ARM_SPIN,
+    };
 
     const TEST_SEED: u64 = 0x0123_4567_89ab_cdef;
     const TEST_DSV: u16 = 1;
@@ -486,6 +488,91 @@ mod tests {
                 amount,
             );
         });
+    }
+
+    /// Seed the spin / orbital angular-momentum partition (the geophysical obliquity driver) via the
+    /// only mutation route, so a test can observe the planet-card obliquity DISCRIMINATE the partition.
+    fn seed_angmom_partition(ws: &mut WorldState, spin: f64, orbital: f64) {
+        ws.with_reservoirs(|_n, arms| {
+            // companion -> spin gives spin_L = +spin (companion goes negative — positivity is upstream).
+            let _ = arms.transfer_arm(
+                Invariant::AngularMomentum,
+                ages_world::ANGMOM_ARM_COMPANION,
+                ANGMOM_ARM_SPIN,
+                spin,
+            );
+            let _ = arms.transfer_arm(
+                Invariant::AngularMomentum,
+                ages_world::ANGMOM_ARM_COMPANION,
+                ANGMOM_ARM_ORBITAL,
+                orbital,
+            );
+        });
+    }
+
+    #[test]
+    fn planet_card_obliquity_discriminates_the_spin_orbital_partition() {
+        // PLANET-CARD-SCALARS (D-056/D-062): the planet-card axial obliquity is the Interior-domain
+        // (geophysical) framing scalar — it is DERIVED from the committed spin-vs-orbital angular-
+        // momentum partition (axial tilt reflects the spin-axis orientation relative to the orbit). Two
+        // worlds with a DIFFERENT committed partition yield a DIFFERENT modeled obliquity (the genuine
+        // cross-quantity tie, not a hardcoded constant).
+        let mut spin_heavy = world(4);
+        seed_angmom_partition(&mut spin_heavy, 300.0, 100.0);
+        let mut orbit_heavy = world(4);
+        seed_angmom_partition(&mut orbit_heavy, 100.0, 300.0);
+
+        let o_spin = ages_world::RenderState::from_committed(&spin_heavy)
+            .global
+            .planet_card
+            .axial_obliquity_deg;
+        let o_orbit = ages_world::RenderState::from_committed(&orbit_heavy)
+            .global
+            .planet_card
+            .axial_obliquity_deg;
+        assert!(
+            o_spin > o_orbit,
+            "a spin-heavier partition ⇒ a larger modeled obliquity ({o_spin} vs {o_orbit})"
+        );
+        assert!((0.0..90.0).contains(&o_spin) && (0.0..90.0).contains(&o_orbit));
+    }
+
+    #[test]
+    fn interior_firing_does_not_perturb_the_angmom_derived_planet_card_scalars() {
+        // PLANET-CARD-SCALARS + D-018 single-writer: Interior is NOT the writer of any AngularMomentum
+        // arm (Star is). So an Interior firing leaves the AngularMomentum-DERIVED planet-card scalars
+        // (moon_count, obliquity, orbital_period) BYTE-identical — the ownership boundary is observable
+        // through the feed. Energy moves (radiogenic/tidal commit) do not touch the spin energy arm
+        // either, so day_length is also unchanged.
+        let mut prev = world(4);
+        seed_angmom_partition(&mut prev, 200.0, 120.0);
+        seed_energy(&mut prev);
+        let before = ages_world::RenderState::from_committed(&prev)
+            .global
+            .planet_card;
+
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &interior_only(), run_ctx(TEST_SEED, 1)).expect("ok");
+        let after = ages_world::RenderState::from_committed(&next)
+            .global
+            .planet_card;
+
+        assert_eq!(before.moon_count, after.moon_count);
+        assert_eq!(
+            before.axial_obliquity_deg.to_bits(),
+            after.axial_obliquity_deg.to_bits(),
+            "Interior is not the AngularMomentum writer ⇒ obliquity unchanged"
+        );
+        assert_eq!(
+            before.orbital_period.to_bits(),
+            after.orbital_period.to_bits(),
+            "Interior is not the AngularMomentum writer ⇒ orbital_period unchanged"
+        );
+        assert_eq!(
+            before.day_length.to_bits(),
+            after.day_length.to_bits(),
+            "Interior does not touch the spin energy arm ⇒ day_length unchanged"
+        );
     }
 
     #[test]
