@@ -6042,6 +6042,35 @@ mod tests {
                 "conserved-arm magnitudes byte-identical (NF-2)"
             );
         }
+
+        // (c) LOAD-BEARING witness (mirrors R4's `r4_neutral_lever_is_byte_identical_no_new_route_fires`
+        // live-rate control): the neutral early-return is only meaningful if the SAME mind-bearing /
+        // surplus / dense cohort, with the rate lever LIVE, would actually emerge a civ. Flip the rate to
+        // the unit-demonstration 0.5 and assert the accumulator advances above 0 AND a civ emerges — so the
+        // rate-0 inertness above is the early-return SUPPRESSING an otherwise-firing route, not a vacuous
+        // no-op. If the neutral guard were deleted, the accumulator at rate 0 would still be untouched only
+        // because the source is 0; this witness pins that the route is genuinely live at a positive rate.
+        let live = emergence_world(0.5, MindType::Solitary, 200.0);
+        let mut cur = live;
+        let mut emerged = false;
+        for tick in 1..=8 {
+            let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0x5E1F, tick))
+                .expect("live step");
+            assert!(
+                next.civ_emergence_hazard.iter().any(|h| *h > 0.0),
+                "the emergence accumulator advances above 0 at the LIVE rate (tick {tick})"
+            );
+            if next.n_civ > cur.n_civ {
+                emerged = true;
+                break;
+            }
+            cur = next;
+        }
+        assert!(
+            emerged,
+            "with the rate lever LIVE the SAME qualifying cohort DOES emerge a civ — so the rate-0 \
+             inertness above is the early-return at work, not a vacuous test"
+        );
     }
 
     #[test]
@@ -6157,8 +6186,12 @@ mod tests {
     #[test]
     fn emergence_and_collapse_key_off_opposite_cell_states_no_funnel() {
         // L2231-2234 distinctness: emergence reads SURPLUS (plenty); collapse reads density-at-capacity /
-        // resource EXHAUSTION (famine). They key off OPPOSITE cell states, so a newly-emerged civ does NOT
-        // rise-and-immediately-fall. WHITE-BOX on the pure source shapers + the collapse trigger.
+        // resource EXHAUSTION (famine). This is a WHITE-BOX test on the pure source shapers + the
+        // `resource_status` bands ONLY: it asserts the surplus-drive and the collapse-trigger key on
+        // DISJOINT resource-status bands (Surplus vs Exhausted). It does NOT step an actually-emerged civ
+        // through a collapse assessment — a freshly-emerged civ is Dormant and is not collapse-assessed
+        // until risen (that rise/no-immediate-fall edge is covered by the activation/emergence step tests),
+        // so the claim here is band-disjointness, not an end-to-end no-funnel run.
         //
         // (1) The emergence surplus gain is strictly POSITIVE only above the maintenance floor and ZERO at
         //     subsistence — the OPPOSITE end from the collapse trigger.
