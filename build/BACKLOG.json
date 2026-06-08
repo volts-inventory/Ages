@@ -2695,7 +2695,7 @@
         "thermal thresholds + any new label constants are declared as ConstantsTable fields owned by T6 (placeholder values until T6 freezes them)"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M7-CENSUS-HARNESS",
@@ -2913,7 +2913,7 @@
         "determinism (NF-1) + conservation closure (NF-2) preserved; --all-targets + the relative goldens green"
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "SCIENCE-PHASE-DISCRIMINATION",
