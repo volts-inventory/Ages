@@ -261,6 +261,21 @@ pub struct EmergenceLevers {
     /// density-at-capacity is the famine/collapse condition; emergence and collapse read OPPOSITE cell
     /// states, REQUIREMENTS L2231-2234). PROVISIONAL (D-006).
     pub civ_density_secondary_threshold: f64,
+
+    // --- Persistence damping (M7E-PERSISTENCE, D-082 — the OD-6 alive-window lever) ---
+    /// Life-persistence DAMPING fraction `[0,1)` applied to the `integrate_cohort` host-pathogen
+    /// MORTALITY AMPLITUDE (`disease_term *= (1 - persistence_damping)`, life.rs:949 — the SAME
+    /// arithmetic shape as the F-M5-6 civ `survival_lift`/`disease_reduction`, but sourced from a
+    /// GENESIS lever so it fires in the pre-civ window where no civ exists to lift). Damps ONLY the
+    /// bust amplitude — NOT the pathogen/maturation dynamics — so the boom-bust RING shape (AC-P1-04,
+    /// P5-BOOMBUST-DEPTH) is preserved while the survival FLOOR lifts, letting a RARE fraction of worlds
+    /// (L1713) persist long enough for the census to reach Microbial-final / Intelligence (OD-6 ceiling,
+    /// L101/D-082). At the NEUTRAL 0.0 the factor is `* 1.0` ⇒ byte-identical to pre-M7E-PERSISTENCE
+    /// (OD-7); the neutral 0.0 lives in the `WorldState` `with_dims` mirror, NOT here — THIS
+    /// `provisional()` carries a small production value (the calibration is `M7-CONSTANTS-FREEZE` / a
+    /// solver `DoF`, D-082's flagged calibration-coupling risk). Registered as a bounded `[0,1)`
+    /// feasibility `DoF`, NOT a drain. PROVISIONAL (D-006).
+    pub persistence_damping: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -427,12 +442,28 @@ impl ConstantsTable {
     /// field-order). Split-gate (NF-6): `feed_schema_version` is UNCHANGED; `draw_schema_version`
     /// bumps SEPARATELY 1 → 2 (above) for the new hazard draws; NO new `Invariant` / conserved arm is
     /// added (M7-PLAN §3.1 — `conserved_arm_magnitudes()` stays byte-identical, owned by `ages-world`).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 6;
+    ///
+    /// Bumped 6 → 7 at M7E-PERSISTENCE (DECISIONS D-082): the OD-6 persistence bottleneck (L101) is not
+    /// reachable by the emergence-RATE levers (they gate ONSET, never enter `integrate_cohort`), so a
+    /// SINGLE new emergence lever (`persistence_damping`, 1 × f64 = 8 bytes) was APPENDED at the END of
+    /// `EmergenceLevers` (17 → 18 × f64, FROZEN field-order — existing fields NOT reordered), extending
+    /// `canonical_bytes` by 8 (560 → 568) and MOVING the `constants_content_fp` (EXPECTED for a new
+    /// mechanism, NF-6). This is a LAYOUT change distinct from the D-075 OD-5 M7 single-append (which
+    /// budgeted 17 levers); a NEW field is a new schema. Split-gate (NF-6): NO new kernel draw
+    /// (`draw_schema_version` stays 2 — the lever damps the existing pre-clamped paired transfer,
+    /// seed-deterministic); `feed_schema_version` UNCHANGED; NO new `Invariant` / conserved arm
+    /// (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0 lives in the `WorldState`
+    /// `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical to pre-M7E-PERSISTENCE.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 7;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
     /// fingerprint and round-trip tests exercise every field.
     #[must_use]
+    // The flat one-field-per-line constructor crosses the pedantic `too_many_lines` ceiling once the M7
+    // emergence ladder + census + the M7E-PERSISTENCE lever land; a scoped allow keeps the single
+    // field-by-field narrative readable rather than splitting the one provisional table (L93/L96).
+    #[allow(clippy::too_many_lines)]
     pub const fn provisional() -> Self {
         Self {
             // Bumped 1 → 2 at M7 (M7E-SCHEMA, D-074/D-075): the emergence ladder introduces new
@@ -538,6 +569,12 @@ impl ConstantsTable {
                 civ_emergence_rate: 1.0e-6,
                 civ_surplus_accumulator_drain: 1.0e-2,
                 civ_density_secondary_threshold: 0.4,
+                // Persistence damping (M7E-PERSISTENCE, D-082): a SMALL positive provisional fraction
+                // (NOT 0 — the OD-7 neutral is carried by the with_dims mirror, not here; production must
+                // reach the alive-window-lifting region). The REAL value is an M7-CONSTANTS-FREEZE / solver
+                // DoF joint-tuned with boom-bust-depth + the rates (D-082 calibration-coupling). Sized like
+                // oxidant_gate_level/isolation_criterion (a fraction, not the ~1e-6 rate levers).
+                persistence_damping: 0.05,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -718,6 +755,9 @@ impl ConstantsTable {
                 .to_bits()
                 .to_be_bytes(),
         );
+        // M7E-PERSISTENCE (D-082): the persistence-damping lever, appended LAST in the emergence block
+        // (NEVER reorder — the byte layout is the fingerprint contract, §G).
+        out.extend_from_slice(&self.emergence.persistence_damping.to_bits().to_be_bytes());
 
         // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5) — APPENDED after the
         // emergence levers, big-endian, in this fixed field order. Part of the SAME single M7 bump.
@@ -927,6 +967,10 @@ mod tests {
             |c: &mut ConstantsTable| c.emergence.civ_emergence_rate *= 2.0,
             |c: &mut ConstantsTable| c.emergence.civ_surplus_accumulator_drain *= 2.0,
             |c: &mut ConstantsTable| c.emergence.civ_density_secondary_threshold += 0.01,
+            // M7E-PERSISTENCE (D-082): the new persistence-damping lever perturbs the fingerprint
+            // independently (its own appended field in the canonical bytes — the reproduce axis moves,
+            // EXPECTED for a new lever, NF-6).
+            |c: &mut ConstantsTable| c.emergence.persistence_damping += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -972,12 +1016,13 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v6_at_m7() {
-        // The constants-content schema is at v6 after the M7 (M7E-SCHEMA, D-074/D-075 OD-5) SINGLE
-        // append of the emergence-ladder levers + the census constants to `canonical_bytes` (one
-        // schema bump for all of M7; T6 is a value-only freeze). The prior milestones: v5 after the
-        // M6/P4 REMOVAL of `feed_schema_version` (D-054).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 6);
+    fn schema_version_is_v7_at_m7e_persistence() {
+        // The constants-content schema is at v7 after M7E-PERSISTENCE (D-082) APPENDED the
+        // `persistence_damping` emergence lever to `canonical_bytes` (a new field = a new layout,
+        // distinct from the D-075 OD-5 M7 single-append that landed v6 with 17 levers). Prior
+        // milestones: v6 = M7 emergence+census append (D-074/D-075 OD-5); v5 = M6/P4 REMOVAL of
+        // `feed_schema_version` (D-054). NO draw bump (the lever adds no kernel draw).
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 7);
     }
 
     #[test]
@@ -1084,8 +1129,14 @@ mod tests {
         //     2 × f64 (freezing_mean, boiling_mean)                    =  16
         //     N_RARITY_FLOORS × u32 (rarity_floor_n)                   =  48
         //   subtotal append                                            = 284
-        // makes it 560 bytes at schema v6. This length-assert and the round-trip decoder move
-        // TOGETHER with the serialization and the schema-version bump in ONE coherent edit (the
+        // made it 560 bytes at schema v6. M7E-PERSISTENCE (D-082) then APPENDED one emergence lever
+        // (`persistence_damping`, 1 × f64 = 8 — EmergenceLevers 17 → 18 × f64) at the END of the
+        // emergence block (FROZEN field-order: existing fields NOT reordered), making it 568 bytes at
+        // schema v7 (the constants_content_fp MOVES — EXPECTED for a new lever; no new draw, so
+        // draw_schema_version stays 2; no new conserved arm). The M7E-PERSISTENCE (D-082) append of ONE emergence lever
+        // (`persistence_damping`, 1 × f64 = 8 bytes — the EmergenceLevers block goes 17 → 18 f64 =
+        // 136 → 144) makes it 568 bytes at schema v7. This length-assert and the round-trip decoder
+        // move TOGETHER with the serialization and the schema-version bump in ONE coherent edit (the
         // atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
@@ -1096,15 +1147,15 @@ mod tests {
             + N_GATE_BANDS * 8
             + 8
             + 21 * 4
-            + 17 * 8
+            + 18 * 8
             + 3 * 4
             + 8
             + N_CENSUS_CLASSES * 2 * 8
             + 16
             + N_RARITY_FLOORS * 4;
         assert_eq!(
-            expected, 560,
-            "constants schema v6 canonical length (M7, D-075 OD-5 — emergence levers + census append)"
+            expected, 568,
+            "constants schema v7 canonical length (M7E-PERSISTENCE, D-082 — persistence_damping lever append)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1251,6 +1302,8 @@ mod tests {
             civ_emergence_rate: take_f64(bytes, &mut at),
             civ_surplus_accumulator_drain: take_f64(bytes, &mut at),
             civ_density_secondary_threshold: take_f64(bytes, &mut at),
+            // M7E-PERSISTENCE (D-082) — mirror the canonical_bytes append order (appended LAST).
+            persistence_damping: take_f64(bytes, &mut at),
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.

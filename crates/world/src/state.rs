@@ -1167,6 +1167,19 @@ pub struct WorldState {
     /// NON-conserved scalar.
     pub civ_density_secondary_threshold: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::persistence_damping`] — the
+    /// M7E-PERSISTENCE (D-082) Life-persistence DAMPING fraction `[0,1)` the Life engine multiplies into
+    /// the `integrate_cohort` host-pathogen MORTALITY AMPLITUDE (`disease_term *= (1 - persistence_damping)`,
+    /// life.rs ~949 — the SAME arithmetic shape as the F-M5-6 civ `survival_lift`/`disease_reduction`, but
+    /// sourced from a GENESIS lever so it fires in the pre-civ window where no civ exists to lift). Damps
+    /// ONLY the bust amplitude (NOT the pathogen/maturation dynamics) so the boom-bust RING is preserved
+    /// (AC-P1-04, P5-BOOMBUST-DEPTH) while the survival FLOOR lifts, letting a RARE fraction of worlds
+    /// (L1713) persist long enough for the census to reach Microbial-final / Intelligence (OD-6, L101).
+    /// `from_header`-written from the constants table; **genesis-default `0.0` in `with_dims`** (D-075
+    /// OD-7) so at the neutral 0.0 the engine factor is `* 1.0` ⇒ every `with_dims` world is BYTE-IDENTICAL
+    /// to pre-M7E-PERSISTENCE (and `from_header(neutral) == with_dims`). NON-conserved scalar; no new draw.
+    pub persistence_damping: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1551,6 +1564,11 @@ impl WorldState {
         world.civ_emergence_rate = emergence.civ_emergence_rate;
         world.civ_surplus_accumulator_drain = emergence.civ_surplus_accumulator_drain;
         world.civ_density_secondary_threshold = emergence.civ_density_secondary_threshold;
+        // M7E-PERSISTENCE (D-082): mirror the persistence-damping lever from the constants table into
+        // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral
+        // lever (`persistence_damping == 0`) the Life engine's `disease_term *= (1 - 0)` is `* 1.0` ⇒ a
+        // neutral `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.persistence_damping = emergence.persistence_damping;
         world
     }
 
@@ -1664,6 +1682,12 @@ impl WorldState {
             civ_emergence_rate: 0.0,
             civ_surplus_accumulator_drain: 0.0,
             civ_density_secondary_threshold: 0.0,
+            // M7E-PERSISTENCE (D-082): the persistence-damping mirror defaults to the NEUTRAL `0.0` —
+            // THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Life engine's `disease_term *= (1 - 0)`
+            // is `* 1.0`, so every `with_dims` world's Life mortality is BYTE-IDENTICAL to
+            // pre-M7E-PERSISTENCE. `from_header` overwrites it from the constants table for production;
+            // at the neutral lever `from_header == with_dims`. NON-conserved scalar, no new draw.
+            persistence_damping: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -3840,6 +3864,12 @@ mod tests {
         c.emergence.civ_emergence_rate = 0.0;
         c.emergence.civ_surplus_accumulator_drain = 0.0;
         c.emergence.civ_density_secondary_threshold = 0.0;
+        // M7E-PERSISTENCE (D-082): `persistence_damping` ALSO defaults NON-zero in `provisional()`
+        // (0.05); zero it here too so the neutral header stays the TRUE neutral operating point (every
+        // emergence lever mirror == 0 ⇒ from_header == pre-M7 with_dims, D-075 OD-7). THE L96 TRAP — a
+        // missed zeroing here leaves the 0.05 mirror in `from_header`, and the `from_header(neutral) ==
+        // with_dims` byte-identity oracle (which compares against the with_dims neutral 0.0) BREAKS.
+        c.emergence.persistence_damping = 0.0;
         Header::new(1, c, 1.0)
     }
 

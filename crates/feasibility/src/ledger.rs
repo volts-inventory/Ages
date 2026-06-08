@@ -160,6 +160,12 @@ pub enum EmergenceField {
     CivSurplusAccumulatorDrain,
     /// `emergence.civ_density_secondary_threshold` (R5 — the focal-species density secondary gate).
     CivDensitySecondaryThreshold,
+    /// `emergence.persistence_damping` (M7E-PERSISTENCE, D-082 — the Life-persistence DAMPING fraction
+    /// `[0,1)` the Life engine multiplies into the integrate_cohort MORTALITY AMPLITUDE, lifting the
+    /// boom-bust survival floor so the alive-window lengthens). Mirrored by `from_header`, read by the
+    /// Life engine ⇒ a LIVE DoF. It is a DAMPING FRACTION, NOT a drain — a damping of 0 is the valid
+    /// neutral, so it carries NO zero-drain floor (NOT in [`p1_seed_constraints`]); bounded `[0,1)`.
+    PersistenceDamping,
 }
 
 /// The seven `ages_constants::GrowthCaps` bounded-growth ceilings, addressed for [`TableField::Cap`].
@@ -304,6 +310,7 @@ impl EmergenceField {
             EmergenceField::CivEmergenceRate => levers.civ_emergence_rate,
             EmergenceField::CivSurplusAccumulatorDrain => levers.civ_surplus_accumulator_drain,
             EmergenceField::CivDensitySecondaryThreshold => levers.civ_density_secondary_threshold,
+            EmergenceField::PersistenceDamping => levers.persistence_damping,
         }
     }
 
@@ -334,6 +341,7 @@ impl EmergenceField {
             EmergenceField::CivDensitySecondaryThreshold => {
                 levers.civ_density_secondary_threshold = value;
             }
+            EmergenceField::PersistenceDamping => levers.persistence_damping = value,
         }
     }
 }
@@ -1328,10 +1336,13 @@ fn life_dofs() -> Vec<Dof> {
     ]
 }
 
-/// The number of registered M7 emergence-ladder live DoFs ([`emergence_dofs`]) — the 17
+/// The number of registered M7 emergence-ladder live DoFs ([`emergence_dofs`]) — the 18
 /// `EmergenceLevers` slots MINUS the one INERT lever (`mind_band_center`, read by no engine, D-028).
-/// Pinned in the per-owner DoF-count test so a future lever add/remove updates BOTH this and the test.
-const EMERGENCE_DOF_COUNT: usize = 16;
+/// Bumped 16 → 17 at M7E-PERSISTENCE (D-082): the new `persistence_damping` lever is mirrored by
+/// `from_header` and read by the Life engine ⇒ a LIVE Life-owned DoF, bounded `[0,1)` (a damping
+/// fraction, NOT a drain — NO zero-drain floor in `p1_seed_constraints`). Pinned in the per-owner
+/// DoF-count test so a future lever add/remove updates BOTH this and the test.
+const EMERGENCE_DOF_COUNT: usize = 17;
 
 /// A live emergence-ladder lever DoF (M7E-LEVERS): an [`Actuation::LiveTableField`] over a
 /// [`TableField::Emergence`] slot, owned by [`Owner::Life`] (the nearest real owner per the §H
@@ -1364,7 +1375,7 @@ fn live_emergence(id: &'static str, value: f64, field: EmergenceField, bounds: (
 /// — a drain's lower bound therefore stays STRICTLY above 0 (provisional `> 0` × `(1 − SWEEP_FRAC)`),
 /// which the zero-drain feasibility constraint (D-077/D-079, see [`p1_seed_constraints`]) makes binding.
 ///
-/// The builder is a flat one-row-per-lever table (16 rows × the `live_emergence(...)` call shape); the
+/// The builder is a flat one-row-per-lever table (17 rows × the `live_emergence(...)` call shape); the
 /// §D-sanctioned fix for a legitimately-large single-narrative literal is a scoped allow (L96), NOT a
 /// split that would obscure the rung-ordered (R0→R5) DoF list. `fmt` re-expands each multi-arg call to
 /// one-arg-per-line, so the row count drives the line count.
@@ -1476,6 +1487,16 @@ fn emergence_dofs() -> Vec<Dof> {
             p.civ_density_secondary_threshold,
             E::CivDensitySecondaryThreshold,
             bounds_unit(p.civ_density_secondary_threshold),
+        ),
+        // M7E-PERSISTENCE (D-082): the Life-persistence DAMPING fraction `[0,1)` — the OD-6 alive-window
+        // lever the Life engine multiplies into the integrate_cohort mortality amplitude. A DAMPING
+        // FRACTION (NOT a drain): `bounds_unit` clamps the sweep to `[0,1]` and it carries NO zero-drain
+        // floor (damping 0 is the valid neutral — it is deliberately EXCLUDED from `p1_seed_constraints`).
+        live_emergence(
+            "emergence.persistence_damping",
+            p.persistence_damping,
+            E::PersistenceDamping,
+            bounds_unit(p.persistence_damping),
         ),
     ];
     debug_assert_eq!(dofs.len(), EMERGENCE_DOF_COUNT);
@@ -2596,6 +2617,8 @@ mod tests {
             (E::CivDensitySecondaryThreshold, |l| {
                 l.civ_density_secondary_threshold
             }),
+            // M7E-PERSISTENCE (D-082): the Life-persistence damping lever.
+            (E::PersistenceDamping, |l| l.persistence_damping),
         ]
     }
 
@@ -2742,6 +2765,8 @@ mod tests {
             E::CivEmergenceRate => world.civ_emergence_rate,
             E::CivSurplusAccumulatorDrain => world.civ_surplus_accumulator_drain,
             E::CivDensitySecondaryThreshold => world.civ_density_secondary_threshold,
+            // M7E-PERSISTENCE (D-082): the Life-persistence damping committed mirror.
+            E::PersistenceDamping => world.persistence_damping,
             // MindBandCenter is NOT mirrored (the inert lever) — never reached: not a registered DoF.
             E::MindBandCenter => f64::NAN,
         }
