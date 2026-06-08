@@ -1,28 +1,30 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — emergence+persistence MECHANISM complete; P5 CALIBRATION chain NEXT
-**M7-CENSUS-HARNESS is DONE + critic-clean (the 2 deferred MAJORs fixed; fresh re-review CLEAN — census now classifies EXACTLY as the production
-telling: keyframe_due sparse cadence + shared `thermal_extreme` source-of-truth).** With M7E-PERSISTENCE (D-082) also done, the ENTIRE M7
-emergence+persistence MECHANISM is complete and the AC-P5-02 Intelligence floor is mechanically reachable. Tree GREEN: full workspace **1326 passed /
-0 failed**; fmt + clippy --workspace clean. What remains is PURE P5 CALIBRATION (feed the census into the ledger as graded constraints, then set the
-calibrated constant VALUES) + the standing-acceptance suite + the milestone close. Resume from here.
+## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — calibration found 2 STRUCTURAL gaps (D-083); building the 2 fixes, then re-calibrate
+**M7-CONSTANTS-FREEZE NON-CONVERGED (committed checkpoint: best-achieved values + the D-077/D-079 validate() guard + test-ripple fixes; full workspace
+1339/0).** A fresh decision panel (D-083, conf 0.80) ruled the AC-P5-01/02 bands are NOT satisfiable VALUE-ONLY due to TWO structural gaps, and to BUILD
+both fixes then re-calibrate: **GAP 1** the senescence mortality floor caps the alive-window ~50-60/192 (persistence_damping damps only disease_term) ->
+Microbial-final + Intelligence 0/N; **GAP 2** the thermal split reads MODULE consts, not the dead census.freezing_mean/boiling_mean table fields ->
+Frozen/Boiled/Runaway/Snowball untunable. Both PLAUSIBLE (panel verified: surface_temp non-degenerate; senescence amplitude-only ⇒ ring-safe; disjoint
+populations compose). The emergence+census MECHANISM otherwise complete (R1..R5 + persistence + census-classification + census axes, all critic-clean).
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7-CONSTANTS-FREEZE** (VALUE-ONLY calibration; deps M7-LEDGER-CENSUS-AXES + M7E-INTEGRATION done).
-M7-LEDGER-CENSUS-AXES is DONE (census-fed AC-P5-01/02/03 constraints; 2 fresh critics CLEAN — NaN-sentinel verified, sum-feasibility confirmed).
-Dispatch a fresh implementer (EX-CAL). Owns `crates/constants/src/lib.rs` (VALUE-ONLY — D-075 OD-5; NO schema/layout/version change — settled at v7).
-Job: EMPIRICALLY CALIBRATE the provisional M7 field VALUES so the realized 64-cell census (run via `ages_harness_census::run_corpus_with_constants`,
-M7E-INTEGRATION) lands in the AC-P5-01 class bands (Dead~.55/Frozen~.12/Boiled~.12/Microbial~.18) + clears the AC-P5-02 floors (esp. Intelligence ≥1/512)
-WHILE `ac_p1_04` boom-bust still holds. JOINT knobs (D-082, EX-CAL green-lit feasible): persistence_damping (survival-to-terminal-rungs), abiogenesis_rate
-(Microbial onset), complexity/focal/mind/civ rates (the ladder), the thermal consts (Frozen/Boiled split). constants_content_fp moves via canonical_bytes
-(update the golden-fp tests deliberately — VALUES, not layout). Fold the D-079 surplus-proxy debt + add the DEFERRED runtime `ages-constants::validate()`
-zero-drain guard (forbid a zero erosion drain). **BOUNDED SEARCH + ESCALATION:** run a bounded calibration sweep; if the bands/floors + boom-bust are NOT
-jointly satisfiable within reasonable effort, REPORT the best-achieved + the gap and ESCALATE (band-widening / grid / corpus adjustment is a
-calibration-authority call — panel it, do NOT silently widen). Then fresh critic loop (EX-CAL + EX-CONS).
-After M7-CONSTANTS-FREEZE: **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants) -> **M7-CONFIDENCE-FAMILYWISE**
-‖ **M7-STRADDLE-NUMBERED-CHECKS** -> **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07); cleanup **M7-TELLINGS-FMT-CONSOLIDATE**. THEN milestone close
-(CODEMAP regen, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge+pause -> M8/TUI.
+### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7-THERMAL-THREADING** (D-083 Fix B — FIRST: pure wiring, no schema bump).
+Dispatch a fresh implementer (EX-CAL + EX-EPI). Owns `crates/classifier/src/lib.rs` + `harness/census/src/lib.rs`. Thread the two thresholds (pass two
+f64s — NOT &ConstantsTable; ages_classifier deps only ages-record) into `thermal_extreme`/`classify_lifeless_thermal`/`classify_keyframe`; route ALL
+census-harness AND production ages-render/telling call sites through `table.census.freezing_mean`/`boiling_mean` (shared-verdict L104 — census + production
+agree by construction); keep the module consts as the documented default for non-table callers. BYTE-IDENTICAL at the current 0.6/2.2 (assert
+classify_keyframe(kf,0.6,2.2)==old over a fixture). NO schema/version change (fields already at v7). Makes Frozen/Boiled + Runaway/Snowball VALUE-tunable.
+Then fresh critic loop. **(Full spec: DECISIONS D-083.)**
+After M7-THERMAL-THREADING: **M7E-SENESCENCE-LEVER** (D-083 Fix A — add `senescence_persistence` to EmergenceLevers mirroring D-082 EXACTLY:
+`senescence *= (1-senescence_persistence)` at life.rs:975-976, OD-7 neutral 0.0, constants_schema_version 7->8, bounded [0,1) DoF; owns constants/state/life/ledger).
+★ MANDATORY POST-BUILD TRIPWIRE (D-083): measure the alive-window + realized Intelligence on the REAL 64-cell census chain; if still capped<191 or
+Intelligence 0/N (a 3rd binding constraint) -> STOP + ESCALATE TO USER (do NOT add a 3rd knob; band-widening is the user's authority).
+Then **re-run M7-CONSTANTS-FREEZE** (now full control basis: persistence_damping + senescence_persistence [life axis] + census.freezing_mean/boiling_mean
+[thermal axis]) -> **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** -> **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS** ->
+**M7-STANDING-ACCEPTANCE** -> cleanup **M7-TELLINGS-FMT-CONSOLIDATE**. THEN milestone close (CODEMAP, full suite, MUTATION, RUNTIME SMOKE, AUDIT) ->
+PR+merge to main -> ★ PAUSE (user directive: do NOT start M8 this session).
 
-### M7 TASK STATE (23 active; 16 done, 0 in_progress, 7 pending)
+### M7 TASK STATE (25 active; 16 done, 0 in_progress, 9 pending — +2 structural fixes D-083; M7-CONSTANTS-FREEZE -> pending re-run)
 - **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (W0); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS, M7E-INTEGRATION** (ladder W-E0..W-E5 — R1..R5 wired, DoFs registered, ladder PROVEN + OD-6 bottleneck measured).
 - **M7E-PERSISTENCE** (D-082) — DONE + critic-clean (the Life-persistence damping lever; AC-P5-02 floor now mechanically reachable).
 - **M7-CENSUS-HARNESS** — DONE + critic-clean (2 deferred MAJORs fixed: keyframe_due sparse cadence + shared thermal_extreme; fresh re-review CLEAN).
