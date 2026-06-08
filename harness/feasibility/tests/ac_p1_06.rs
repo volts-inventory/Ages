@@ -22,11 +22,17 @@ use common::genesis_state;
 #[test]
 fn ac_p1_06_full_ledger_builds_and_concatenates_seed_plus_stubs() {
     let full = full_ledger();
-    // The full DoF set = 71 P1 seed DoFs + 5 stub levers.
+    // The full DoF set = the §5 seed (71 frozen rows) + the M7E-LEVERS emergence append + 5 stub
+    // levers. The §5 transcription stays 71 (the rows NOT prefixed `emergence.`); the M7 append added
+    // the solver-actuatable emergence levers (a SEPARATE M7 set), so the seed length is 71 + that
+    // append. Assert the FROZEN §5 subset is still exactly 71, then derive the rest from the builders.
+    let section5 = p1_seed_dofs()
+        .into_iter()
+        .filter(|d| !d.id.starts_with("emergence."))
+        .count();
     assert_eq!(
-        p1_seed_dofs().len(),
-        71,
-        "the P1 seed must carry 71 DoFs (§5.7)"
+        section5, 71,
+        "the frozen §5 seed transcription stays 71 (§5.7)"
     );
     assert_eq!(
         stub_dofs().len(),
@@ -35,8 +41,8 @@ fn ac_p1_06_full_ledger_builds_and_concatenates_seed_plus_stubs() {
     );
     assert_eq!(
         full.dofs.len(),
-        71 + 5,
-        "the full ledger DoF set = 71 seed + 5 stub = 76"
+        p1_seed_dofs().len() + 5,
+        "the full ledger DoF set = §5 seed + emergence append + 5 stub"
     );
     // Constraints concatenate seed ⧺ stub, with the stub fragment at the TAIL (canonical order).
     assert_eq!(
@@ -120,6 +126,13 @@ fn ac_p1_06_ledger_dump_renders_a_non_empty_inspectable_string() {
     // The `Ledger::p1_seed()` convenience ctor also produces an inspectable, non-empty dump (the P1
     // seed alone, without the late-gate stubs).
     let seed_only: Ledger = Ledger::p1_seed();
-    assert_eq!(seed_only.dofs.len(), 71);
+    // The §5 transcription stays 71; the M7E-LEVERS emergence append makes the total larger (assert
+    // the frozen §5 subset, not a hardcoded total that a lever add/remove would invalidate).
+    let section5 = seed_only
+        .dofs
+        .iter()
+        .filter(|d| !d.id.starts_with("emergence."))
+        .count();
+    assert_eq!(section5, 71);
     assert!(!seed_only.dump().is_empty());
 }
