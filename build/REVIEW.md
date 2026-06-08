@@ -1467,3 +1467,41 @@ Objective gates (wave): fmt rc=0, clippy --workspace --all-targets clean, change
 
 ### Orchestrator-applied fixes — fresh critic a7f057c5 — CLEAN ROUND
 - Closes the fresh-eyes gap on the two fixes the orchestrator applied directly (not via a fresh implementer): FIX A (M7E-SCHEMA 831e42a — clippy allow on canonical_bytes + rarity_floor_n -> D-070 ratified values) verified value-only (no schema/layout change; CURRENT_SCHEMA_VERSION still 6, length 560; D-070 order exact; round-trip 23/0). FIX B (feasibility driver.rs 917db5b — test compares standing_population_total vs arm_magnitude not evaluate) verified a genuine stale-invariant fix (two Σ|slots| readers; production ledger untouched; conservation independently re-confirmed 3/0+4/0). No defects. ALL M7 done-tasks + applied fixes are now fresh-eyes critic-clean.
+
+## M7E-COMPLEXITY — critic round 1 (W-E1, 2026-06-08)
+Objective gates GREEN (build/clippy/fmt/deny; full workspace 1283 passed/0 failed, orchestrator-reconfirmed). Three fresh parallel critics (none implemented):
+- **Critic C (Security/Safety): CLEAN.** No panic/NaN/unsafe/dep/data-loss/nondeterminism introduced; focal split is a verified paired transfer; no testonly leak (`cargo tree | grep testonly` empty); new Vecs sized once at genesis. `dt`-negativity note = pre-existing R1 convention, not a regression.
+- **Critic B (EX-CONS conservation/determinism/numerics): FINDINGS(1 MAJOR, 1 LOW).**
+  - **[MAJOR] OPEN — life.rs ~358 split + ~714 mortality move:** focal split debits `next.LIVE_SLOT` by `0.2·standing` (prev), then the later mortality move debits `step.deaths` (clamped to FULL prev standing, not post-split LIVE) → `next.LIVE_SLOT` can go NEGATIVE in a high-mortality+active-focal firing. Global Population still closes (paired) so closure check + the new test pass; global closure can't see a per-cell negative. Only when `focal_split_rate>0` (OD-7 neutral intact). FIX: re-clamp the death debit to post-split `next.LIVE_SLOT` (precedent: integrate_social_mortality_term re-clamp), or order split last + clamp against post-mortality LIVE; NEVER rescale to pass.
+  - **[LOW] OPEN — life.rs ~636 test:** conservation test asserts GLOBAL closure only; cannot catch the per-cell negative. Add a per-cell `LIVE_SLOT ≥ 0` assertion under a high-mortality + active-focal regime (regression for the MAJOR).
+  - CLEAN: conserved key-set byte-identical (frozen 9), draw determinism (tags 6/7 distinct), closed-form sub-step invariance (genuine 1×/4×/16× + finite-ceiling tests), OD-7 neutral byte-identity (real end-to-end test), NF-6 feed isolation (name-collision only).
+- **Critic A (code+EX-BIO):** pending.
+
+### Critic A (code-review + EX-BIO): FINDINGS(0 blockers, 0 majors-claimed, 3 minors, 2 nits)
+A verified CLEAN: closed-form integration (R2), leaky accumulator dents-not-erases, OR-gate (not AND), Redox read-only, own coordinates (tags 6/7), standing-LIVE gate, OD-7 neutrality, biology (rare/thin, gravity-omission documented). A's findings:
+- **[MINOR→ELEVATED] R3 is a memoryless per-step Bernoulli (`focal_split_rate > draw`), NOT an integrated soft hazard** — no `focal_hazard` accumulator, unlike R2. ORCHESTRATOR: elevated — a per-sub-step memoryless Bernoulli is NOT sub-step invariant (AC-MR-00 risk: firing prob scales with n_sub). FIX with #1 below.
+- **[MINOR] "divergence" folded into the complexity threshold** (gates on `complexity >= isolation_criterion` only) — acceptable simplification; add a one-line comment it's proxied by the order-parameter crossing.
+- **[MINOR] COMPLEXITY_SURPLUS_SCALE=1.0 saturates flat** in the production regime (surplus ~21 ⇒ s/(s+1)≈0.95) — calibration smell, T6-deferred; flag for T6 to pick a scale ~ typical surplus.
+- **[NIT] three near-identical leaky-step wrappers** (sustained_surplus_step/complexity_hazard_step/abiogenesis_hazard_step) — could collapse to one `leaky_step(a0,λ,r̄,dt)` helper.
+- **[NIT] byte-identity test re-runs same seed** (proves determinism, not equality to a stored pre-M7 baseline); the zero-field asserts carry the real OD-7 claim — tighten the comment.
+
+### ORCHESTRATOR ADJUDICATION (cross-checked vs the code — trust the code)
+- A vs B contradiction on over-debit RESOLVED in B's favor: conserve/transfer.rs:69 `from.debit(amount)` is unconditional (no over-debit guard); life.rs:714 death debit is clamped to full prev `standing`, not post-split `next.LIVE`. The MAJOR is REACHABLE when `focal_split_rate>0` + a high-mortality focal-bearing firing. CONFIRMED OPEN.
+- RESOLUTION SET (one fresh fixer, root-cause; files_owned life.rs + state.rs):
+  1. **[MAJOR]** re-clamp the endogenous death debit to the post-split `next.LIVE_SLOT` (precedent: integrate_social_mortality_term re-clamp), OR order the focal split after the death/birth moves and clamp against post-mortality LIVE. Conservation-correct; NEVER rescale.
+  2. **[MAJOR/sub-step]** make R3 sub-step invariant (AC-MR-00): add a leaky `focal_hazard` accumulator symmetric with R2 (preferred — compounding + resolves A's MINOR-1 wording), with a 1×/4×/16× test.
+  3. **[LOW]** add a per-cell `LIVE_SLOT ≥ 0` regression assertion under a high-mortality + active-focal regime (catches #1).
+  4. **[MINOR]** divergence-proxy comment. 5. **[MINOR]** COMPLEXITY_SURPLUS_SCALE T6 note. 6. **[NIT]** optional `leaky_step` dedup. 7. **[NIT]** byte-identity test comment.
+  Then a FRESH re-review round (round-1 MAJOR ⇒ fresh critics).
+
+### M7E-COMPLEXITY — RE-REVIEW round 2 (fresh critics, post-fix) → CLEAN
+Two fresh critics (neither saw round 1; both read the full fixed diff):
+- **Re-review EX-CONS: CLEAN.** Death re-clamp verified correct+complete (per-cell LIVE_SLOT ≥0; paired closure debit==credit; re-clamped value propagated to mortality record + beat threshold; OD-7 neutral no-op; no bad interaction with abiogenesis [sterile-only, credit-only] or social-mortality [also re-clamps]). focal_hazard accumulator genuine closed-form + sub-step invariant (1×/4×/16×) + finite ceiling. Conserved key-set = frozen 9. Determinism (tags 6/7 distinct, per-coordinate). Totality OK. ONE NIT: drain==0 degenerate ceiling — PRE-EXISTING, shared with the accepted abiogenesis accumulator, NOT a regression → deferred-tracked (future ages-constants::validate()).
+- **Re-review code+EX-BIO: core CLEAN; 2 LOW (provisional/doc), 0 blocking.** R2 hazard, R3 focal split, death re-clamp semantics (non-double-counting, conservation-correct), no abiogenesis regression, biology thinness preserved, tests genuine/non-vacuous, no dead code from the Bernoulli→accumulator rewrite. LOW-1: anaerobic OR-floor (2.0) trivially cleared vs production surplus (~21) ⇒ oxidant gate rarely binds (calibration smell). LOW-2: FOCAL_SLOT daughter is a demographically-inert parked stock at this milestone.
+
+RESOLUTION (inline, doc-only, per speed policy — no third critic round since 0 round-2 MAJOR/BLOCKER):
+- LOW-1 → added a T6 calibration note on COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR (raise floor / rescale surplus so the oxidant gate binds). DONE.
+- LOW-2 → added a SCOPE NOTE on FOCAL_SLOT (daughter demographically inert / parked branch; downstream rungs key off complexity/focal_lineage markers, not FOCAL_SLOT population). DONE.
+- NIT (drain==0) → DEFERRED-TRACKED (cross-task: ages-constants::validate() to forbid drain==0; pre-existing, also affects abiogenesis_drain). Logged in DECISIONS D-077.
+Re-gate after doc edits: build ✓, clippy --workspace -D warnings ✓ (one doc_markdown backtick fix), fmt ✓, full suite (final) — see STATUS.
+**M7E-COMPLEXITY round closed CLEAN. Implementer ≠ fixer ≠ all 5 critics (3 round-1 + 2 round-2), all fresh.**
