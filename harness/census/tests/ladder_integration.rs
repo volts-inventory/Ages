@@ -46,9 +46,12 @@
 //! `mind_type` Solitary/Hive are set by an INSTANTANEOUS incumbent route (senses_minds.rs) that does
 //! NOT read the emergence `mind_rate_*` levers — they cross even at the PROVISIONAL (and even at
 //! `mind_rate_* == 0`) on any complex cell. So `MindSolitary`/`MindHive` are NOT clean emergence-ladder
-//! signals. The R4 soft-hazard is a `None`-FILLER: the ONE mind type the incumbent route never
-//! classifies is DIFFUSE, so `MindDiffuse` is the SOLE mind gate that is purely emergence-lever driven.
-//! The non-inertness + ladder-ordering proofs therefore key on `MindDiffuse` (and `LifeOnset`).
+//! signals. The R4 soft-hazard is a `None`-FILLER: the incumbent `mind_type` CAN in principle return
+//! Diffuse under high connectivity (senses_minds.rs:601), but MEASURED at the 64-cell census grid it
+//! does NOT (the zeroed-lever A/B in `mind_rate_diffuse_lever_moves_the_census` reads 0/N — empirical
+//! proof census worlds never hit that incumbent path), so `MindDiffuse` is the one mind gate that is
+//! purely emergence-lever driven AT THIS GRID. The non-inertness + ladder-ordering proofs therefore key
+//! on `MindDiffuse` (and `LifeOnset`).
 //!
 //! # Determinism (NF-1) + grid/steps parity (D-069)
 //!
@@ -171,8 +174,8 @@ fn elevated_rates_invert_the_sterile_census_reachability() {
 /// elevated) collapses `MindDiffuse` to ZERO. This DIRECTLY proves the lever is non-inert THROUGH the
 /// realized census (not merely the `from_header` mirror M7E-LEVERS asserted) — the production
 /// per-candidate re-mirror path actuates the OUTCOME DISTRIBUTION. `MindDiffuse` is the chosen rung
-/// because it is the SOLE mind type the non-emergence incumbent route never classifies (Solitary/Hive
-/// would cross regardless — a false A/B; see the module header).
+/// because, MEASURED at the census grid, it is the one mind type the non-emergence incumbent route does
+/// not classify (Solitary/Hive cross regardless — a false A/B; see the module header).
 #[test]
 fn mind_rate_diffuse_lever_moves_the_census() {
     let base = elevated();
