@@ -2936,7 +2936,7 @@
         "a world WITH a real phase relation still composes the depth>0 wave; NF-1 byte-identity + conservation preserved"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M7-STANDING-ACCEPTANCE",
@@ -2968,6 +2968,38 @@
       ],
       "retries_remaining": 3,
       "status": "pending"
+    },
+    {
+      "id": "M7-FEED-CONSUMERS-PLANETCARD",
+      "milestone": "M7",
+      "title": "Update feed consumers (tellings + cli) for feed_schema_version 2->3 + surface the 4 planet-card scalars",
+      "job_to_be_done": "T9 (PLANET-CARD-SCALARS) bumped feed_schema_version 2->3 (NF-6 feed axis). Downstream feed-version consumers T9 does not own now break: tellings feed_read supported version must become 3 (~10 tellings fixtures hardcode 2) and the tellings PlanetCardView + history/prose/maps must SURFACE the 4 new scalars; cli render.rs/reproduce.rs fixtures hardcode v1/v2 (feed_version_mismatch_is_feed_error_not_panic fails). Update all version literals to 3, extend PlanetCardView + the three tellings to render moon-count/obliquity/day-length/orbital-period, keep re-render byte-identity (AC-P4-01) + split-version-gate discipline (D-054) + verbatim-label invariant (N-9a).",
+      "files_owned": [
+        "crates/tellings/src/feed_read.rs",
+        "crates/tellings/src/history.rs",
+        "crates/tellings/src/prose.rs",
+        "crates/tellings/src/maps.rs",
+        "crates/tellings/src/live.rs",
+        "crates/cli/src/render.rs",
+        "crates/cli/src/reproduce.rs"
+      ],
+      "dependencies": [
+        "PLANET-CARD-SCALARS"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-REC"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "tellings supported_feed_schema_version()==3; all hardcoded feed-version fixtures updated; the version-gate refuses a true mismatch (no panic, NF-7)",
+        "PlanetCardView + history/prose/maps surface the 4 planet-card scalars (moon count, obliquity, day length, orbital period); modeled values rendered (no NOT-MODELED placeholder text)",
+        "cli render.rs/reproduce.rs fixtures updated; feed_version_mismatch_is_feed_error_not_panic passes; ages render re-renders byte-identically (AC-P4-01)",
+        "full workspace: cargo test --workspace green; clippy --workspace --all-targets -D warnings clean; the tellings firewall (no engine/edge/network) intact"
+      ],
+      "retries_remaining": 3,
+      "status": "in_progress"
     }
   ]
 }

@@ -245,7 +245,7 @@ mod tests {
             draw_schema_version: 1,
             constants_content_fp: 123,
             build_platform_fp: 456,
-            feed_schema_version: 2,
+            feed_schema_version: 3,
         }
     }
 
@@ -264,7 +264,13 @@ mod tests {
                 atmospheric_co2: 0.0,
                 mean_pressure: 0.0,
             },
-            planet_card: PlanetCardView { modeled: false },
+            planet_card: PlanetCardView {
+                modeled: true,
+                moon_count: 0,
+                axial_obliquity_deg: 0.0,
+                day_length: 24.0,
+                orbital_period: 365.0,
+            },
         }
     }
 
