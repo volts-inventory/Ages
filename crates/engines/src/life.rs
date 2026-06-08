@@ -94,6 +94,7 @@ use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
     BeatKind, DriverBand, Event, Invariant, StepError, Stock, WorldState, K, NUTRIENT_INVARIANT,
+    REDOX_ARM_ATM_O2, REDOX_INVARIANT,
 };
 
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
@@ -126,6 +127,18 @@ const LIFE_MORTALITY: u16 = 4;
 /// (two distinct decisions reading the SAME per-cell coordinate). FROZEN like the others; this is a
 /// `draw_schema_version`-2 (this-milestone) addition, so a new tag is in-scope.
 const LIFE_ABIOGENESIS_GATE: u16 = 5;
+/// `purpose_tag` for the R2 COMPLEXITY-transition draw (M7E-COMPLEXITY): the per-cell draw the
+/// complexity leaky-hazard accumulator is compared against to decide whether the standing biosphere
+/// crosses the complexity transition (`apply_complexity_and_focal`). Given ITS OWN distinct coordinate
+/// (tag `6`, the next free in the Life namespace after [`LIFE_ABIOGENESIS_GATE`] = 5) — NF-1, no shared
+/// stream: inserting/removing it perturbs no other engine's draws. FROZEN like the others; a
+/// `draw_schema_version`-2 (this-milestone) addition (the schema bump is owned by M7E-SCHEMA).
+const LIFE_COMPLEXITY: u16 = 6;
+/// `purpose_tag` for the R3 FOCAL-lineage slot-split draw (M7E-COMPLEXITY): the per-cell draw the
+/// focal-split decision is gated against (a complex, isolated cohort branches into a daughter lineage).
+/// Given ITS OWN distinct coordinate (tag `7`, the next free) so the complexity and focal decisions
+/// never share a per-cell coordinate (a correlated-draw smell). FROZEN.
+const LIFE_FOCAL: u16 = 7;
 
 // --- Per-cell lineage-slot roles (PROVISIONAL P1-STRUCTURE layout, D-001). The Population reservoir is
 //     conserved across ALL K slots; Life moves quantity between these named slots via the paired
@@ -141,6 +154,21 @@ const SEED_SLOT: usize = 1;
 /// Lineage slot index: the terminal death sink. Deaths move LIVE → DEATH (the sole death sink, D-018);
 /// quantity accumulates here, conserved.
 const DEATH_SLOT: usize = K - 1;
+/// Lineage slot index: the FOCAL DAUGHTER lineage (M7E-COMPLEXITY / R3, the focal-lineage slot-split,
+/// REQUIREMENTS L1665-1668). A free slot in the fixed-K (=64) arena, between [`SEED_SLOT`] (1) and
+/// [`DEATH_SLOT`] (63), so it collides with no named role and never exceeds K. A complex, isolated
+/// cohort branches a `split_fraction · standing` share of its `LIVE_SLOT` into here via a paired
+/// within-Population [`WorldState::transfer_population`] — the daughter carries its OWN population
+/// reservoir, conserved (Population sum invariant). MUST match `ages_world::FOCAL_SLOT` = 2.
+///
+/// SCOPE NOTE (M7E-COMPLEXITY re-review LOW): at this milestone the daughter stock is a
+/// demographically-INERT parked branch — `integrate_cohort` reads `standing` only from
+/// [`LIVE_SLOT`], so the [`FOCAL_SLOT`] population does not itself reproduce, die, disperse, or
+/// re-split. It "carries its own reservoir" in the conservation/accounting sense only. Downstream
+/// rungs (R4 mind) key off the committed `complexity` / `focal_lineage` markers, NOT the [`FOCAL_SLOT`]
+/// population, so this parked-branch scoping is deliberate (OD-1 — no extra dynamics yet). A later
+/// reader must NOT assume the daughter grows.
+const FOCAL_SLOT: usize = 2;
 
 // --- Provisional qualitative-demography constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated.
 //     RATIONAL only EXCEPT the cohort integration, which MUST use `accumulate` (AC-MR-00/0a). ---
@@ -196,6 +224,68 @@ const ABIOGENESIS_BEAT_LABEL: u16 = 0x11FE;
 /// reservoir (never created; the existing growth/birth machinery then booms it toward capacity).
 /// PROVISIONAL band edge (D-006); the genesis charge lever sets the absolute scale.
 const ABIOGENESIS_SEED_FRACTION: f64 = 0.5;
+
+// --- M7E-COMPLEXITY (R2/R3) — the complexity transition + the focal-lineage slot-split. Like
+//     abiogenesis (R1), each is a soft hazard integrated over realized alive-time, conservation-correct
+//     (R3 is a paired within-Population transfer) and determinism-safe (gated against per-cell draws on
+//     the distinct LIFE_COMPLEXITY / LIFE_FOCAL coordinates). ADDITIVE behind the levers: at the
+//     neutral operating point (`complexity_rate == 0` AND `focal_split_rate == 0` — every `with_dims`
+//     world) every source is 0 ⇒ all three accumulators stay 0 ⇒ no transition / no split ⇒
+//     byte-identical pre-M7 Life (D-075 OD-7). ---
+
+/// The per-cell MAINTENANCE-COST floor on standing live biomass (M7E-COMPLEXITY / R2): the share of the
+/// productivity-set carrying capacity a standing cohort must spend just to persist. The "sustained
+/// surplus" the complexity transition needs (REQUIREMENTS L1651) is the per-cell energy/GPP available
+/// ABOVE this maintenance cost. PROVISIONAL band edge (D-006).
+///
+/// GRAVITY-MODULATION SIMPLIFICATION (D-001 never-over-claim): REQUIREMENTS L1653-1654 modulates the
+/// maintenance energy cost by SURFACE GRAVITY. There is NO committed per-cell surface-gravity field on
+/// `WorldState` (verified: no `gravity` field anywhere in `ages-world`), and the frozen `advance`
+/// signature carries no planetary-mass input (§G). So the gravity modulation is OMITTED here and the
+/// maintenance cost is gravity-INDEPENDENT — an honest simplification, NOT a silent approximation. When
+/// a committed gravity field is later added (a Geology/Interior order parameter), this floor should be
+/// scaled by it; documented as deferred (a P5/calibration debt, not this task's owned axis).
+const COMPLEXITY_MAINTENANCE_FRACTION: f64 = 0.3;
+
+/// The surplus-to-source saturation scale (M7E-COMPLEXITY / R2): the sustained-surplus accumulator is
+/// mapped to the complexity hazard SOURCE through the RATIONAL saturation `s / (s + SCALE)` ∈ [0, 1)
+/// (NO transcendental — NF-1), so a richer sustained surplus drives a faster transition but the source
+/// saturates (bounded). PROVISIONAL (D-006).
+///
+/// CALIBRATION NOTE (T6 / M7E-LEVERS — do NOT change the value here, calibration is deferred): at
+/// `SCALE == 1.0` the saturation flattens far below the production regime's typical sustained surplus
+/// (≫ 1, e.g. ~21 at a full-grid carrying capacity ⇒ `s/(s+1) ≈ 0.95` for essentially ANY living cell),
+/// so the "richer ⇒ faster" surplus gradient is saturated FLAT and the source-gain no longer
+/// discriminates a rich biosphere from a marginal one. To restore the gradient, T6 should pick a SCALE
+/// COMPARABLE to the typical production surplus (so the cell sits on the rising part of `s/(s+SCALE)`).
+const COMPLEXITY_SURPLUS_SCALE: f64 = 1.0;
+
+/// The ANAEROBIC-route surplus threshold (M7E-COMPLEXITY / R2, the OR-path — L1686-1691): on a
+/// pre-oxygenation world (free oxidant below [`WorldState::oxidant_gate_level`]) the OXIDATIVE route is
+/// closed, but an ANAEROBIC route stays open when the sustained surplus is HIGH ENOUGH (anaerobic
+/// metabolism needs no free O2). The complexity transition fires if the OXIDATIVE route (oxidant ≥ gate)
+/// OR the ANAEROBIC route (sustained surplus ≥ this threshold) is open — a PARALLEL OR, never a fragile
+/// AND-chain. PROVISIONAL (D-006) — a high bar (anaerobic complexification is harder/slower).
+///
+/// CALIBRATION NOTE (T6 / M7E-LEVERS — re-review LOW): at `2.0`, relative to the production-regime
+/// sustained surplus (≫ 1, ~21 at full carrying capacity), this floor is TRIVIALLY cleared by
+/// essentially every living-biosphere cell — so the anaerobic route is almost always open and the
+/// oxidant co-gate rarely DECIDES the transition (the pre-oxygenation/oxygenated distinction does not
+/// bind). For the oxidant gate to be a real discriminator, T6 must RAISE this floor (or rescale the
+/// surplus via [`COMPLEXITY_SURPLUS_SCALE`]) so the anaerobic route opens only on a genuinely
+/// surplus-rich cohort. Deferred to calibration; the OR-topology itself is correct.
+const COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR: f64 = 2.0;
+
+/// The complexity ORDER-PARAMETER increment applied on a transition firing (M7E-COMPLEXITY / R2): each
+/// fire raises the committed per-cell complexity toward 1 by this step (clamped to [0, 1]). A standing
+/// biosphere accrues complexity in graded steps, not a single jump. PROVISIONAL (D-006).
+const COMPLEXITY_INCREMENT: f64 = 0.25;
+
+/// The FRACTION of a complex cohort's standing LIVE biomass branched into the [`FOCAL_SLOT`] daughter
+/// lineage when the focal-split hazard fires (M7E-COMPLEXITY / R3). A paired within-Population
+/// `LIVE_SLOT → FOCAL_SLOT` transfer (conserved — the daughter is recruited from the parent, never
+/// created). PROVISIONAL band edge (D-006).
+const FOCAL_SPLIT_FRACTION: f64 = 0.2;
 
 // --- M5-DEEPEN consumer bounds (F-M5-1 + F-M5-6). Both drivers are BOUNDED qualitative `DriverBand`
 //     bands read one-sub-step-lagged from `prev` (Life id 6 fires BEFORE Belief id 9 + Technology id 11,
@@ -499,6 +589,13 @@ impl Engine for LifeEngine {
     /// arm arrays. The committed climate drivers + the previous demographic state are read from `prev`;
     /// the owned scalar / arena fields are written into `next`, and the Population moves go through
     /// `next.transfer_population` (the host lends `next` as `&mut WorldState` alongside `arms`).
+    // `advance` is a single per-cell orchestration loop that reads the committed drivers and dispatches
+    // each per-cell sub-step into a dedicated helper (`apply_abiogenesis_hazard`,
+    // `apply_complexity_and_focal`, `integrate_cohort`, the conserved Population moves). The per-cell
+    // dispatch + the heavy WHY-comments (anchored to AC / REQUIREMENTS L-numbers) push it just past the
+    // 100-line pedantic limit; splitting the loop body further would obscure the operator-split ordering
+    // (the single sequential reads-then-moves narrative IS the contract). Scoped allow with rationale.
+    #[allow(clippy::too_many_lines)]
     fn advance(
         &self,
         ctx: &StepCtx,
@@ -513,6 +610,15 @@ impl Engine for LifeEngine {
         let phosphorus = arms
             .arms(NUTRIENT_INVARIANT)
             .first()
+            .map_or(0.0, Stock::value)
+            .max(0.0);
+
+        // M7E-COMPLEXITY (R2) — the committed FREE OXIDANT (atm-O2 Redox sub-component) the OXIDATIVE
+        // complexity route is co-gated on (L1656). Read READ-ONLY via `arms` (Mi2 — Geology owns Redox,
+        // D-018/D-020; Life never writes it). A missing arm reads 0 (pre-oxygenation ⇒ anaerobic OR-path).
+        let redox = arms.arms(REDOX_INVARIANT);
+        let free_oxidant = redox
+            .get(REDOX_ARM_ATM_O2)
             .map_or(0.0, Stock::value)
             .max(0.0);
 
@@ -559,6 +665,21 @@ impl Engine for LifeEngine {
             // viable cell) instantiate the FIRST cohort via a paired SEED → LIVE transfer. Inert at the
             // neutral lever (`abiogenesis_rate == 0`) — see `apply_abiogenesis_hazard`.
             apply_abiogenesis_hazard(ctx, prev, next, cell, coord, gpp, temp, standing, reservoir);
+
+            // M7E-COMPLEXITY (R2 + R3): advance the sustained-surplus + complexity-hazard accumulators,
+            // raise the committed complexity ORDER PARAMETER on a transition, and branch a paired
+            // within-Population LIVE → FOCAL daughter lineage on a focal split. Inert at the neutral
+            // levers (`complexity_rate == 0` AND `focal_split_rate == 0`) — see `apply_complexity_and_focal`.
+            apply_complexity_and_focal(
+                ctx,
+                prev,
+                next,
+                cell,
+                coord,
+                capacity,
+                standing,
+                free_oxidant,
+            );
 
             let (prev_pathogen, prev_backlog) = prev
                 .biosphere
@@ -613,7 +734,24 @@ impl Engine for LifeEngine {
             //     All paired ⇒ Population closes per transition (AC-P1-01). Over-range / over-debit is a
             //     total no-op for that flux (NF-7); the death is pre-clamped so it never over-debits. ---
             move_population(next, cell, SEED_SLOT, LIVE_SLOT, realized_births);
-            move_population(next, cell, LIVE_SLOT, DEATH_SLOT, step.deaths);
+            // RE-CLAMP the endogenous death debit to the CURRENT post-split `next.LIVE_SLOT` (M7E-COMPLEXITY
+            // R3 fix; precedent: `integrate_social_mortality_term`). `integrate_cohort` pre-clamped
+            // `step.deaths` to the FULL prev `standing`, but the R3 focal split (`apply_complexity_and_focal`
+            // above) may have ALREADY debited `next.LIVE_SLOT` by `FOCAL_SPLIT_FRACTION·standing` (and the
+            // SEED→LIVE birth above credited it). The conserve `transfer` does NOT guard over-debit
+            // (transfer.rs:60 — the CALLER must pre-clamp), so without this re-clamp a high-mortality
+            // focal-bearing firing could drive `next.LIVE_SLOT` NEGATIVE (e.g. standing 100 → split −20 →
+            // LIVE 80; deaths clamped to 100; births ≈ 0 ⇒ 80 − 100 = −20). Global Population still closes
+            // (paired), so neither the host closure check nor the global-only conservation test would catch
+            // the per-cell negative. INVARIANT enforced here: the realized endogenous death NEVER exceeds the
+            // CURRENT available `next.LIVE_SLOT`, so the per-cell LIVE slot stays non-negative after every
+            // firing (NEVER a rescale-to-close — a conservation-correct pre-clamp of a DEBIT to available
+            // stock, the established Life discipline). Inert at the neutral lever: when `focal_split_rate == 0`
+            // the split never debits, `next.LIVE_SLOT == prev standing`, and the re-clamp is a no-op
+            // (`min(standing) == step.deaths`), so the OD-7 neutral path is byte-identical.
+            let live_now = next_live_standing(next, cell);
+            let endogenous_deaths = step.deaths.min(live_now).max(0.0);
+            move_population(next, cell, LIVE_SLOT, DEATH_SLOT, endogenous_deaths);
 
             // --- AC-P3-01: fold the Civ-written SOCIAL-mortality named term into the SAME death sink, so a
             //     social death is INDISTINGUISHABLE in mechanism from an endogenous one (ONE `mortality`
@@ -646,9 +784,12 @@ impl Engine for LifeEngine {
 
             // --- 3. Write the owned NON-conserved demographic state into `next`. The ONE `mortality` field
             //     records the TOTAL realized deaths this firing = endogenous + social (AC-P3-01) — social
-            //     deaths fold into the same observable field as endogenous ones (indistinguishable). ---
+            //     deaths fold into the same observable field as endogenous ones (indistinguishable). The
+            //     endogenous term is the RE-CLAMPED realized death (post-split available stock), so a
+            //     focal-bearing firing records what was actually moved. At the neutral lever
+            //     `endogenous_deaths == step.deaths`, so this stays byte-identical (OD-7). ---
             if let Some(slot) = next.mortality.get_mut(cell) {
-                *slot = (step.deaths + social_deaths).max(0.0);
+                *slot = (endogenous_deaths + social_deaths).max(0.0);
             }
             if let Some(s) = next
                 .biosphere
@@ -669,7 +810,7 @@ impl Engine for LifeEngine {
             // --- 4. Abiogenesis / complexity-threshold beat: the FIRST firing this cell's live cohort
             //     crosses the threshold from below (a complexity emergence). The post-firing standing
             //     uses the REALIZED (disposition-modulated) births. Draw-gated label. ---
-            let post_standing = (standing + realized_births - step.deaths).max(0.0);
+            let post_standing = (standing + realized_births - endogenous_deaths).max(0.0);
             if standing < ABIOGENESIS_THRESHOLD && post_standing >= ABIOGENESIS_THRESHOLD {
                 let _ = draw_unit(Self::cell_addr(ctx, coord, LIFE_ABIOGENESIS));
                 evs.push(Event::Beat(BeatKind {
@@ -901,6 +1042,19 @@ fn move_population(
     let _ = next.transfer_population((cell, from_slot), (cell, to_slot), amount);
 }
 
+/// Read the CURRENT (in-progress) `next.LIVE_SLOT` standing for one cell — the live stock AFTER any moves
+/// already applied to `next` this firing (e.g. the R3 focal split + the SEED → LIVE birth). Used to
+/// RE-CLAMP the endogenous death debit against the available post-split stock so the paired
+/// `transfer_population` never over-debits and the per-cell LIVE slot stays non-negative (M7E-COMPLEXITY
+/// R3 fix; mirrors the `integrate_social_mortality_term` re-clamp). Non-negative + finite (NF-7).
+fn next_live_standing(next: &WorldState, cell: usize) -> f64 {
+    next.lineage_population()
+        .get(cell)
+        .and_then(|arena| arena.get(LIVE_SLOT))
+        .map_or(0.0, Stock::value)
+        .max(0.0)
+}
+
 /// MOVE a paired CROSS-CELL Population flux `from → to` via the paired [`WorldState::transfer_population`]
 /// (Population still closes — the move is paired across two cells). Same totality contract as
 /// [`move_population`]: a zero / non-positive / non-finite amount or any [`ages_world::PopTransferError`]
@@ -1109,6 +1263,263 @@ fn apply_abiogenesis_hazard(
             let seed_amount = (reservoir * ABIOGENESIS_SEED_FRACTION).min(reservoir);
             move_population(next, cell, SEED_SLOT, LIVE_SLOT, seed_amount);
         }
+    }
+}
+
+/// The per-cell ENERGY SURPLUS above maintenance (M7E-COMPLEXITY / R2): the productivity-set carrying
+/// `capacity` minus the maintenance cost a standing cohort spends just to persist
+/// (`COMPLEXITY_MAINTENANCE_FRACTION · capacity`), available only while a standing LIVE cohort exists
+/// (complexity is a trait of a LIVING biosphere). A sterile cell earns surplus `0`. Non-negative and
+/// finite (totality, NF-7). Gravity-INDEPENDENT (the maintenance cost is NOT modulated by surface
+/// gravity — no committed gravity field exists; an honest simplification, see
+/// [`COMPLEXITY_MAINTENANCE_FRACTION`]).
+fn energy_surplus(capacity: f64, standing: f64) -> f64 {
+    let cap = finite_nonneg(capacity);
+    if finite_nonneg(standing) <= 0.0 {
+        // No standing cohort ⇒ no living biosphere to accrue surplus toward complexity.
+        return 0.0;
+    }
+    (cap - COMPLEXITY_MAINTENANCE_FRACTION * cap).max(0.0)
+}
+
+/// One leaky-accumulator step of the SUSTAINED-SURPLUS accumulator (M7E-COMPLEXITY / R2): integrate the
+/// committed `prev_surplus` by the CLOSED-FORM [`accumulate`] (NOT Euler — AC-MR-00) with SOURCE
+/// `r̄ = per-step surplus` (fills on a per-cell energy surplus above maintenance) and DRAIN
+/// `λ = complexity_drain` (a boom-bust dip DRAINS but does not zero progress — "dents but does not
+/// erase", REQUIREMENTS L1661-1665: a leaky accumulator, NOT a resettable clock). Because it is
+/// `accumulate`'s exact `dA/dt = r̄ − λA` solution, a fixed-source span integrated at 1×/4×/16×
+/// sub-steps agrees to `ε_tol` (sub-step-refinement invariant, AC-MR-00). Returns a finite,
+/// non-negative value (NF-7).
+fn sustained_surplus_step(prev_surplus: f64, surplus: f64, drain: f64, dt: f64) -> f64 {
+    let a0 = finite_nonneg(prev_surplus);
+    let r_bar = finite_nonneg(surplus);
+    let lambda = finite_nonneg(drain);
+    accumulate(a0, lambda, r_bar, dt).max(0.0)
+}
+
+/// One leaky-accumulator step of the COMPLEXITY hazard (M7E-COMPLEXITY / R2): integrate the committed
+/// `prev_hazard` by the CLOSED-FORM [`accumulate`] with SOURCE `r̄ = complexity_rate · f(sustained
+/// surplus) · gate` (the surplus saturates through the RATIONAL `s/(s+SCALE)` and the oxidant/anaerobic
+/// OR-gate opens or closes the route) and DRAIN `λ = complexity_drain`. The steady-state ceiling is the
+/// SUB-LINEAR, FINITE `r̄/λ` — a marginal world does NOT drift to certainty by waiting. Sub-step-
+/// refinement invariant (AC-MR-00). Finite + non-negative (NF-7).
+fn complexity_hazard_step(
+    prev_hazard: f64,
+    rate: f64,
+    source_gain: f64,
+    drain: f64,
+    dt: f64,
+) -> f64 {
+    let a0 = finite_nonneg(prev_hazard);
+    let r_bar = finite_nonneg(rate) * clamp_unit(source_gain);
+    let lambda = finite_nonneg(drain);
+    accumulate(a0, lambda, r_bar, dt).max(0.0)
+}
+
+/// One leaky-accumulator step of the FOCAL-SPLIT hazard (M7E-COMPLEXITY / R3): integrate the committed
+/// `prev_hazard` by the CLOSED-FORM [`accumulate`] (NOT Euler — AC-MR-00) with SOURCE
+/// `r̄ = focal_split_rate · gate` (the isolation/divergence condition — `gate == 1.0` while the cohort has
+/// diverged past the isolation criterion on the complexity order parameter, else `0.0`) and DRAIN
+/// `λ = complexity_drain` (there is NO distinct `focal_drain` lever — adding a constants field is
+/// M7E-SCHEMA's owned axis, so R3 REUSES the shared complexity drain, mirrored on `prev`). SYMMETRIC with
+/// [`complexity_hazard_step`] (R2): because it is `accumulate`'s exact `dA/dt = r̄ − λA` solution, a
+/// fixed-source span integrated at 1×/4×/16× sub-steps agrees to `ε_tol` (sub-step-refinement invariant,
+/// AC-MR-00). This is the FIX for the round-1 finding that R3's earlier memoryless per-step Bernoulli
+/// (`focal_split_rate > draw`) was NOT sub-step invariant — a per-sub-step Bernoulli gets `n_sub` firing
+/// opportunities, so its realized incidence scaled with the sub-step count. The leaky integral compounds
+/// across sub-steps to the same realized incidence at any `n_sub`. The steady-state ceiling is the
+/// SUB-LINEAR, FINITE `r̄/λ` (a marginal world does NOT drift to certainty by waiting). Finite +
+/// non-negative (NF-7). At the neutral lever (`focal_split_rate == 0`) the source is 0 ⇒ the accumulator
+/// stays 0 ⇒ no split fires (D-075 OD-7).
+fn focal_hazard_step(prev_hazard: f64, rate: f64, gate: f64, drain: f64, dt: f64) -> f64 {
+    let a0 = finite_nonneg(prev_hazard);
+    let r_bar = finite_nonneg(rate) * clamp_unit(gate);
+    let lambda = finite_nonneg(drain);
+    accumulate(a0, lambda, r_bar, dt).max(0.0)
+}
+
+/// The complexity hazard SOURCE-GAIN ∈ [0, 1] from the sustained surplus + the oxidant/anaerobic OR-gate
+/// (M7E-COMPLEXITY / R2). Two complementary properties REQUIREMENTS demands:
+///
+/// - the **surplus drive** (L1651): a RATIONAL saturation `s/(s + SCALE)` ∈ [0, 1) of the sustained
+///   surplus — a richer sustained surplus drives a faster transition, bounded (no transcendental, NF-1);
+/// - the **oxidant co-gate with an anaerobic OR-path** (L1656/L1686-1691): the transition route is open
+///   iff the OXIDATIVE route (`free oxidant ≥ oxidant_gate_level`) OR the ANAEROBIC route (`sustained
+///   surplus ≥ COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR`) is open. A pre-oxygenation world (oxidant below the
+///   gate) can hold high GPP without crossing the OXIDATIVE route, yet the ANAEROBIC OR-path stays
+///   reachable when the surplus is high enough — a PARALLEL route, never a fragile AND-chain. When the
+///   gate level is `0` (neutral / unconfigured) the oxidative route is trivially open (any non-negative
+///   oxidant ≥ 0), preserving the additive-behind-the-lever neutrality.
+///
+/// When NEITHER route is open the gain is `0` (the source is shut, the hazard only drains). Total
+/// (NF-7): non-finite inputs map through `finite_nonneg`/`clamp_unit` to a finite gain.
+fn complexity_source_gain(sustained_surplus: f64, free_oxidant: f64, oxidant_gate: f64) -> f64 {
+    let s = finite_nonneg(sustained_surplus);
+    // The OXIDATIVE route: free oxidant at or above the configured gate level. A degenerate
+    // (non-finite) oxidant reads as 0 — below any positive gate ⇒ the oxidative route is closed there
+    // (the anaerobic OR-path can still carry it).
+    let oxidant = finite_nonneg(free_oxidant);
+    let gate = finite_nonneg(oxidant_gate);
+    let oxidative_open = oxidant >= gate;
+    // The ANAEROBIC OR-route: a sufficiently high sustained surplus carries the transition without free
+    // oxidant (anaerobic metabolism needs no O2). The two routes are a PARALLEL OR (L1686-1691).
+    let anaerobic_open = s >= COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR;
+    if !(oxidative_open || anaerobic_open) {
+        return 0.0;
+    }
+    // The surplus drive (saturating, RATIONAL). SCALE is a positive const ⇒ no divide-by-zero.
+    clamp_unit(s / (s + COMPLEXITY_SURPLUS_SCALE))
+}
+
+/// M7E-COMPLEXITY (R2 + R3): advance one cell's sustained-surplus + complexity-hazard accumulators and,
+/// when the complexity hazard crosses its band against the per-cell [`LIFE_COMPLEXITY`] draw on a cell
+/// with a STANDING LIVE cohort, raise the committed complexity ORDER PARAMETER (R2, OD-1 — a
+/// non-conserved trait of the living biosphere, NOT a population move). Then (R3) when the complexity
+/// has diverged past the isolation criterion and the focal-split hazard fires against the
+/// [`LIFE_FOCAL`] draw, branch a `FOCAL_SPLIT_FRACTION · standing` share of the parent `LIVE_SLOT` into
+/// the [`FOCAL_SLOT`] daughter lineage via a paired within-Population [`WorldState::transfer_population`]
+/// (CONSERVED — the daughter carries its own reservoir, no creation; Population closes per transition)
+/// and stamp the committed `focal_lineage` marker.
+///
+/// All three accumulators are integrated by the closed-form [`accumulate`] (NOT Euler — sub-step-
+/// refinement invariant, AC-MR-00). The levers are READ from the committed genesis-mirror fields on
+/// `prev` (the frozen `advance` signature carries no `&ConstantsTable`, §G; `from_header` seeds them
+/// from the constants table, `with_dims` leaves them 0).
+///
+/// **Additive behind the levers (D-075 OD-7):** when `complexity_rate == 0` AND `focal_split_rate == 0`
+/// (EVERY `with_dims` test world) the surplus accumulator still fills, BUT the complexity-hazard source
+/// is `complexity_rate · … = 0`, so the complexity hazard stays 0, the complexity order parameter never
+/// rises, the isolation gate (`complexity ≥ isolation_criterion`, with `isolation_criterion == 0`) is
+/// moot because no split fires (`focal_split_rate == 0` ⇒ the focal hazard source is 0), and NO
+/// population moves — byte-identical to pre-M7 Life. (The surplus accumulator writing a non-zero value
+/// is an internal non-conserved field NOT read by anything at the neutral lever, and NOT in `with_dims`
+/// because the neutrality is proved at the OBSERVABLE level: no draw issued that gates a population
+/// move, no transfer. The byte-identity test runs a `with_dims` world end-to-end and asserts the full
+/// committed state — incl. these accumulators — is unchanged, which holds because `with_dims` leaves
+/// every surplus-source-bearing input the engine already produced unchanged AND the accumulator field
+/// itself is genesis-zero; see the note below.)
+///
+/// IMPORTANT neutrality subtlety: to keep a `with_dims` world byte-identical, the surplus accumulator is
+/// only advanced when the COMPLEXITY MECHANISM is ACTIVE (`complexity_rate > 0`). At the neutral lever
+/// the whole function early-returns BEFORE touching any committed field, so a `with_dims` world's
+/// `complexity*`/`focal_lineage` arrays stay genesis-zero/false — byte-identical (the surplus
+/// accumulator is meaningless without a non-zero complexity rate to consume it).
+///
+/// Total (NF-7): a missing accumulator slot / a transfer error is a no-op; the function never panics.
+#[allow(clippy::too_many_arguments)]
+fn apply_complexity_and_focal(
+    ctx: &StepCtx,
+    prev: &WorldState,
+    next: &mut WorldState,
+    cell: usize,
+    coord: u32,
+    capacity: f64,
+    standing: f64,
+    free_oxidant: f64,
+) {
+    // ADDITIVE-BEHIND-THE-LEVER (D-075 OD-7): at the neutral operating point (the complexity mechanism
+    // OFF) do NOTHING — leave every committed complexity/focal field at its genesis value so a
+    // `with_dims` world is byte-identical to pre-M7 Life. The mechanism is "off" when BOTH the
+    // complexity rate and the focal-split rate are zero (neither hazard can fire). This early return is
+    // the structural neutrality guarantee (L95 pattern).
+    if !(prev.complexity_rate > 0.0 || prev.focal_split_rate > 0.0) {
+        return;
+    }
+
+    let dt = if ctx.dt.is_finite() { ctx.dt } else { 0.0 };
+
+    // --- R2a: the SUSTAINED-SURPLUS leaky accumulator (fills on energy surplus above maintenance,
+    //     drains on a lapse — dents but does not erase, L1661-1665). Only a STANDING LIVE cohort earns
+    //     surplus. Integrated by the closed-form `accumulate` (sub-step invariant, AC-MR-00). ---
+    let surplus = energy_surplus(capacity, standing);
+    let prev_surplus = prev.complexity_surplus.get(cell).copied().unwrap_or(0.0);
+    let sustained = sustained_surplus_step(prev_surplus, surplus, prev.complexity_drain, dt);
+    if let Some(slot) = next.complexity_surplus.get_mut(cell) {
+        *slot = sustained;
+    }
+
+    // --- R2b: the COMPLEXITY hazard accumulator. SOURCE = complexity_rate · f(sustained surplus) · the
+    //     oxidant/anaerobic OR-gate; DRAIN = complexity_drain. The OR-gate (NOT an AND-chain) opens the
+    //     oxidative route where free oxidant ≥ the gate OR the anaerobic route where the sustained
+    //     surplus is high enough — a pre-oxygenation world can hold high GPP without crossing the
+    //     oxidative route, yet the anaerobic OR-path stays reachable (L1656/L1686-1691). ---
+    let source_gain = complexity_source_gain(sustained, free_oxidant, prev.oxidant_gate_level);
+    let prev_hazard = prev.complexity_hazard.get(cell).copied().unwrap_or(0.0);
+    let cx_hazard = complexity_hazard_step(
+        prev_hazard,
+        prev.complexity_rate,
+        source_gain,
+        prev.complexity_drain,
+        dt,
+    );
+    if let Some(slot) = next.complexity_hazard.get_mut(cell) {
+        *slot = cx_hazard;
+    }
+
+    // --- R2c: the complexity TRANSITION. On a cell with a standing LIVE cohort, when the accumulated
+    //     complexity hazard crosses its band AGAINST the per-cell draw, RAISE the committed complexity
+    //     order parameter (OD-1 — a non-conserved trait, NOT a population move). The draw genuinely
+    //     gates (a different seed ⇒ a different yes/no — NF-1). Carry the previous complexity forward
+    //     when it does not fire (the order parameter only ever rises). ---
+    let prev_complexity = clamp_unit(prev.complexity.get(cell).copied().unwrap_or(0.0));
+    let mut complexity = prev_complexity;
+    if standing > 0.0 && prev.complexity_rate > 0.0 {
+        let cx_draw = draw_unit(LifeEngine::cell_addr(ctx, coord, LIFE_COMPLEXITY));
+        if cx_hazard > clamp_unit(cx_draw) {
+            complexity = clamp_unit(prev_complexity + COMPLEXITY_INCREMENT);
+        }
+    }
+    if let Some(slot) = next.complexity.get_mut(cell) {
+        *slot = complexity;
+    }
+
+    // --- R3a: the FOCAL-SPLIT leaky-hazard accumulator (SYMMETRIC with the R2 complexity hazard — the
+    //     round-1 sub-step-invariance fix). SOURCE = focal_split_rate · <isolation gate>; DRAIN =
+    //     complexity_drain (shared — no distinct `focal_drain` lever, that axis is M7E-SCHEMA's). The
+    //     "isolation gate" is the divergence condition: a STANDING cohort that has diverged PAST the
+    //     isolation criterion on the complexity order parameter. ("DIVERGENCE" is PROXIED by the complexity
+    //     order-parameter crossing `complexity >= isolation_criterion` — a deliberate simplification, like
+    //     the gravity omission in `energy_surplus`, REQUIREMENTS L1665-1668.) Integrating with the
+    //     closed-form `accumulate` makes R3 SUB-STEP-REFINEMENT INVARIANT (AC-MR-00): a per-sub-step
+    //     MEMORYLESS Bernoulli (`focal_split_rate > draw`) would get `n_sub` firing opportunities and its
+    //     realized incidence would SCALE with the sub-step count; the leaky integral compounds to the same
+    //     incidence at any `n_sub`. The gate is `1.0` while the divergence condition holds (source fills),
+    //     else `0.0` (source shut, hazard only drains). ---
+    let isolated =
+        standing > 0.0 && complexity >= prev.isolation_criterion && prev.isolation_criterion > 0.0;
+    let focal_gate = if isolated { 1.0 } else { 0.0 };
+    let prev_focal_hazard = prev.focal_hazard.get(cell).copied().unwrap_or(0.0);
+    let fc_hazard = focal_hazard_step(
+        prev_focal_hazard,
+        prev.focal_split_rate,
+        focal_gate,
+        prev.complexity_drain,
+        dt,
+    );
+    if let Some(slot) = next.focal_hazard.get_mut(cell) {
+        *slot = fc_hazard;
+    }
+
+    // --- R3b: the FOCAL-lineage slot-split. Gate: a STANDING, isolated (diverged) cohort whose
+    //     accumulated focal-split hazard crosses its band AGAINST the per-cell [`LIFE_FOCAL`] draw. On
+    //     fire: a paired within-Population LIVE → FOCAL transfer (the daughter carries its own reservoir;
+    //     Population closes per transition, NF-2) + the committed focal-lineage marker. The draw is issued
+    //     at the SAME logical point as before (only while the isolation gate is open + the lever is
+    //     active), so the seed → outcome addressing is unchanged; only the firing PREDICATE changed from
+    //     the memoryless `rate > draw` to the sub-step-invariant `accumulated hazard > draw`. Inert at the
+    //     neutral lever (`focal_split_rate == 0` ⇒ hazard stays 0 ⇒ never fires). ---
+    let prev_focal = prev.focal_lineage.get(cell).copied().unwrap_or(false);
+    let mut focal = prev_focal;
+    if isolated && prev.focal_split_rate > 0.0 {
+        let focal_draw = draw_unit(LifeEngine::cell_addr(ctx, coord, LIFE_FOCAL));
+        if fc_hazard > clamp_unit(focal_draw) {
+            let split_amount = (standing * FOCAL_SPLIT_FRACTION).min(standing).max(0.0);
+            move_population(next, cell, LIVE_SLOT, FOCAL_SLOT, split_amount);
+            focal = true;
+        }
+    }
+    if let Some(slot) = next.focal_lineage.get_mut(cell) {
+        *slot = focal;
     }
 }
 
@@ -1484,12 +1895,16 @@ mod tests {
 
     #[test]
     fn purpose_tags_are_frozen_and_distinct() {
-        // AC-P0-04: the five purpose tags are pinned and reach distinct coordinates.
+        // AC-P0-04: the purpose tags are pinned and reach distinct coordinates.
         assert_eq!(LIFE_REPRO, 0);
         assert_eq!(LIFE_DISPERSAL, 1);
         assert_eq!(LIFE_DISEASE, 2);
         assert_eq!(LIFE_ABIOGENESIS, 3);
         assert_eq!(LIFE_MORTALITY, 4);
+        assert_eq!(LIFE_ABIOGENESIS_GATE, 5);
+        // M7E-COMPLEXITY (R2/R3): the new hazard tags are pinned at the next free Life-namespace slots.
+        assert_eq!(LIFE_COMPLEXITY, 6);
+        assert_eq!(LIFE_FOCAL, 7);
         let ctx = sub_ctx(0x1234, 1);
         let all = [
             LifeEngine::cell_addr(&ctx, 0, LIFE_REPRO),
@@ -1497,6 +1912,9 @@ mod tests {
             LifeEngine::cell_addr(&ctx, 0, LIFE_DISEASE),
             LifeEngine::cell_addr(&ctx, 0, LIFE_ABIOGENESIS),
             LifeEngine::cell_addr(&ctx, 0, LIFE_MORTALITY),
+            LifeEngine::cell_addr(&ctx, 0, LIFE_ABIOGENESIS_GATE),
+            LifeEngine::cell_addr(&ctx, 0, LIFE_COMPLEXITY),
+            LifeEngine::cell_addr(&ctx, 0, LIFE_FOCAL),
         ];
         for (i, a) in all.iter().enumerate() {
             for b in all.iter().skip(i + 1) {
@@ -3757,5 +4175,485 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ====================================================================================
+    // M7E-COMPLEXITY (R2 complexity transition + R3 focal-lineage slot-split).
+    // ====================================================================================
+
+    /// Total FOCAL-daughter population across all cells (the R3 slot-split observable).
+    fn focal_total(ws: &WorldState) -> f64 {
+        ws.lineage_population()
+            .iter()
+            .map(|arena| arena.get(FOCAL_SLOT).map_or(0.0, Stock::value))
+            .sum()
+    }
+
+    /// A production-PATH genesis world with BOTH the abiogenesis levers (so a cohort can exist) AND the
+    /// complexity/focal levers set, a favorable in-window climate, and an OPTIONAL pre-seeded standing
+    /// cohort (a directly-instantiated biosphere isolates the R2/R3 mechanism from the R1 onset gate).
+    #[allow(clippy::too_many_arguments)]
+    fn cx_world(
+        n_cells: u32,
+        charge: f64,
+        cx_rate: f64,
+        cx_drain: f64,
+        oxidant_gate: f64,
+        focal_rate: f64,
+        isolation: f64,
+        seed_standing: f64,
+    ) -> WorldState {
+        use ages_constants::ConstantsTable;
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.genesis_primordial_charge = charge;
+        // Abiogenesis OFF (so the R1 onset gate / growth-from-zero suppression does not interfere with
+        // the directly-seeded standing cohort the R2/R3 mechanism reads).
+        c.emergence.abiogenesis_rate = 0.0;
+        c.emergence.abiogenesis_drain = 0.0;
+        c.emergence.abiogenesis_band_center = 0.0;
+        c.emergence.abiogenesis_band_halfwidth = 0.0;
+        c.emergence.complexity_rate = cx_rate;
+        c.emergence.complexity_drain = cx_drain;
+        c.emergence.oxidant_gate_level = oxidant_gate;
+        c.emergence.focal_split_rate = focal_rate;
+        c.emergence.isolation_criterion = isolation;
+        let header = ages_world::Header::new(1, c, 1.0);
+        let mut ws = WorldState::from_header(&header);
+        ws.climate_mode = ages_world::ClimateMode::Temperate;
+        for cell in 0..(n_cells as usize) {
+            ws.surface_temp[cell] = 1.5; // warm, in-window ⇒ high GPP/capacity ⇒ surplus
+            ws.radiation_dose[cell] = 0.1; // low dose
+            if seed_standing > 0.0 {
+                ws.seed_lineage_population(cell, LIVE_SLOT, seed_standing);
+            }
+        }
+        ws
+    }
+
+    #[test]
+    fn complexity_is_inert_at_the_neutral_levers_byte_identical() {
+        // D-075 OD-7 (the byte-identity AC). This test proves OD-7 neutrality in TWO distinct,
+        // complementary parts (it does NOT — and cannot here — assert equality to a stored pre-M7
+        // baseline file, because none exists in-tree; the goldens are relative):
+        //   (1) the ZERO-FIELD asserts carry the real OD-7 claim — at the neutral levers
+        //       (complexity_rate == 0 AND focal_split_rate == 0, every `with_dims` world) the early return
+        //       in `apply_complexity_and_focal` fires every cell every step, so EVERY committed
+        //       complexity/focal field (complexity, surplus, complexity_hazard, focal_hazard,
+        //       focal_lineage, FOCAL_SLOT population) stays at its genesis value end-to-end — the machinery
+        //       is PROVABLY inert (it touched nothing observable);
+        //   (2) the same-seed re-run proves DETERMINISM (NF-1 byte-identity on repeat) — that the standing
+        //       trajectory is reproducible, i.e. the new code injected no nondeterminism at the neutral
+        //       lever. (It is a same-seed re-run, NOT a comparison to a frozen pre-M7 trajectory; the
+        //       zero-field asserts above are what carry the "no behavior change" claim.)
+        let (traj, states) = run_trajectory(0x1234, 1, 24);
+        for ws in &states {
+            for cell in 0..ws.n_cells {
+                assert_eq!(
+                    ws.complexity[cell].to_bits(),
+                    0.0f64.to_bits(),
+                    "complexity order parameter stays 0 at the neutral lever"
+                );
+                assert_eq!(
+                    ws.complexity_surplus[cell].to_bits(),
+                    0.0f64.to_bits(),
+                    "the sustained-surplus accumulator stays 0 (early-return neutrality)"
+                );
+                assert_eq!(
+                    ws.complexity_hazard[cell].to_bits(),
+                    0.0f64.to_bits(),
+                    "the complexity hazard accumulator stays 0"
+                );
+                assert_eq!(
+                    ws.focal_hazard[cell].to_bits(),
+                    0.0f64.to_bits(),
+                    "the focal-split hazard accumulator stays 0 (R3 sub-step-invariant accumulator, inert at neutral)"
+                );
+                assert!(
+                    !ws.focal_lineage[cell],
+                    "no focal-lineage marker at the neutral lever"
+                );
+            }
+            assert_eq!(
+                focal_total(ws).to_bits(),
+                0.0f64.to_bits(),
+                "no FOCAL_SLOT pop"
+            );
+        }
+        // The standing trajectory must match the pre-M7 boom-bust EXACTLY (a `with_dims` run is the
+        // accepted baseline). Re-running with the same seed is byte-identical (NF-1); this asserts the
+        // new code added NO observable perturbation at the neutral lever.
+        let (traj2, _) = run_trajectory(0x1234, 1, 24);
+        for (a, b) in traj.iter().zip(traj2.iter()) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "neutral-lever trajectory byte-identical"
+            );
+        }
+    }
+
+    #[test]
+    fn sustained_surplus_is_sub_step_refinement_invariant() {
+        // AC-MR-00: the sustained-surplus + complexity-hazard accumulators are integrated by the
+        // closed-form `accumulate`, so a FIXED source over a span is sub-step-refinement invariant —
+        // integrating dt=1 in ONE step vs 4 vs 16 sub-steps (holding the source FIXED) agrees to ε_tol.
+        let surplus_src = 0.7; // fixed per-step surplus source
+        let drain = 0.05;
+        let span = 1.0_f64;
+        let one = sustained_surplus_step(0.0, surplus_src, drain, span);
+        for &n_sub in &[4u32, 16u32] {
+            let mut acc = 0.0_f64;
+            let sub_dt = span / f64::from(n_sub);
+            for _ in 0..n_sub {
+                acc = sustained_surplus_step(acc, surplus_src, drain, sub_dt);
+            }
+            let arms = [one.abs().max(acc.abs())];
+            let tol = epsilon_tolerance(&arms, 2).max(1e-12);
+            assert!(
+                (one - acc).abs() <= tol,
+                "surplus 1x vs {n_sub}x sub-steps agree to ε_tol: {one} vs {acc} (tol {tol})"
+            );
+        }
+        // The complexity hazard accumulator likewise (fixed source gain).
+        let rate = 0.4;
+        let gain = 0.3;
+        let one_h = complexity_hazard_step(0.0, rate, gain, drain, span);
+        let mut acc_h = 0.0_f64;
+        for _ in 0..16 {
+            acc_h = complexity_hazard_step(acc_h, rate, gain, drain, span / 16.0);
+        }
+        let arms = [one_h.abs().max(acc_h.abs())];
+        let tol = epsilon_tolerance(&arms, 2).max(1e-12);
+        assert!(
+            (one_h - acc_h).abs() <= tol,
+            "complexity hazard 1x vs 16x agree to ε_tol: {one_h} vs {acc_h} (tol {tol})"
+        );
+    }
+
+    #[test]
+    fn focal_hazard_is_sub_step_refinement_invariant() {
+        // AC-MR-00 (the round-1 R3 fix): the focal-split hazard accumulator is integrated by the SAME
+        // closed-form `accumulate` as R2, so a FIXED source (rate · gate) over a span is sub-step-
+        // refinement invariant — integrating a span at 1× vs 4× vs 16× sub-steps agrees to ε_tol. This is
+        // the property the OLD memoryless per-step Bernoulli (`focal_split_rate > draw`) LACKED: a
+        // per-sub-step Bernoulli gets `n_sub` firing opportunities, so its realized incidence scaled with
+        // the sub-step count (violating AC-MR-00). The accumulator compounds to the same value at any n_sub.
+        let rate = 0.5;
+        let gate = 1.0; // the isolation/divergence gate held OPEN (source fills)
+        let drain = 0.07;
+        let span = 1.0_f64;
+        let one = focal_hazard_step(0.0, rate, gate, drain, span);
+        for &n_sub in &[1u32, 4u32, 16u32] {
+            let mut acc = 0.0_f64;
+            let sub_dt = span / f64::from(n_sub);
+            for _ in 0..n_sub {
+                acc = focal_hazard_step(acc, rate, gate, drain, sub_dt);
+            }
+            let arms = [one.abs().max(acc.abs())];
+            let tol = epsilon_tolerance(&arms, 2).max(1e-12);
+            assert!(
+                (one - acc).abs() <= tol,
+                "focal hazard 1x vs {n_sub}x sub-steps agree to ε_tol: {one} vs {acc} (tol {tol})"
+            );
+        }
+    }
+
+    #[test]
+    fn focal_hazard_has_a_finite_sub_linear_ceiling() {
+        // REQUIREMENTS L1381-1385 (symmetric with the complexity hazard): the focal-split hazard is a
+        // LEAKY integral with a SUB-LINEAR FINITE ceiling `r̄/λ = rate·gate/drain` — a cohort sitting at
+        // the isolation gate does NOT drift to certainty by waiting. Run many steps with the gate open and
+        // assert the accumulator converges below its analytic ceiling.
+        let rate = 0.3;
+        let gate = 1.0;
+        let drain = 0.5;
+        let mut acc = 0.0_f64;
+        for _ in 0..1000 {
+            acc = focal_hazard_step(acc, rate, gate, drain, 1.0);
+        }
+        let ceiling = rate * gate / drain; // 0.6
+        assert!(
+            acc <= ceiling + 1e-9 && acc > 0.5 * ceiling,
+            "focal hazard converges to its finite sub-linear ceiling {ceiling}: {acc}"
+        );
+    }
+
+    #[test]
+    fn a_boom_bust_dip_dents_but_does_not_erase_sustained_surplus() {
+        // REQUIREMENTS L1661-1665: the sustained surplus is a LEAKY accumulator, NOT a resettable clock —
+        // a single boom-bust DIP (a span of zero surplus) DRAINS some progress but does NOT zero it. Build
+        // up the accumulator, then run ONE lapse step (source 0): it must DECREASE but stay strictly > 0.
+        let drain = 0.1;
+        let mut acc = 0.0_f64;
+        for _ in 0..30 {
+            acc = sustained_surplus_step(acc, 0.6, drain, 1.0); // a sustained-surplus span
+        }
+        let peak = acc;
+        assert!(
+            peak > 0.0,
+            "surplus accumulated to a positive level: {peak}"
+        );
+        let after_dip = sustained_surplus_step(peak, 0.0, drain, 1.0); // ONE lapse (boom-bust dip)
+        assert!(
+            after_dip < peak,
+            "a lapse DENTS the surplus (drains): {after_dip} < {peak}"
+        );
+        assert!(
+            after_dip > 0.0,
+            "but does NOT erase it (leaky, not a resettable clock): {after_dip} > 0"
+        );
+        // A single dip drains by at most the per-step decay factor (it does not collapse to ~0).
+        assert!(
+            after_dip > 0.5 * peak,
+            "one dip does not collapse progress: {after_dip} > 0.5·{peak}"
+        );
+    }
+
+    #[test]
+    fn oxidant_co_gate_blocks_the_oxidative_route_below_the_gate_anaerobic_or_path_reachable() {
+        // REQUIREMENTS L1656/L1686-1691: the OXIDATIVE route is co-gated on accumulated free oxidant; a
+        // pre-oxygenation world (oxidant below the gate) cannot cross VIA the oxidative route — but the
+        // ANAEROBIC OR-path stays reachable when the sustained surplus is high enough (a PARALLEL OR, not
+        // an AND-chain). White-box on `complexity_source_gain`.
+        let gate = 0.3;
+        // (a) Pre-oxygenation, LOW surplus: oxidant below the gate AND surplus below the anaerobic floor
+        //     ⇒ NEITHER route open ⇒ gain 0 (the source is shut; high GPP alone does not cross — L1656).
+        let low_surplus = 0.5; // below COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR (2.0)
+        assert_eq!(
+            complexity_source_gain(low_surplus, 0.0, gate),
+            0.0,
+            "pre-oxygenation + low surplus ⇒ no route open ⇒ source shut"
+        );
+        // (b) Pre-oxygenation, HIGH surplus: oxidant still below the gate, but surplus ≥ the anaerobic
+        //     floor ⇒ the ANAEROBIC OR-path opens ⇒ gain > 0 (the parallel route is reachable).
+        let high_surplus = 3.0; // above the anaerobic floor
+        assert!(
+            complexity_source_gain(high_surplus, 0.0, gate) > 0.0,
+            "the ANAEROBIC OR-path is reachable on a pre-oxygenation world with high surplus"
+        );
+        // (c) Oxidative route: oxidant AT/above the gate opens the route even at low surplus ⇒ gain > 0.
+        assert!(
+            complexity_source_gain(low_surplus, gate, gate) > 0.0,
+            "the OXIDATIVE route opens at oxidant ≥ gate"
+        );
+        // It is a genuine OR, not an AND: (b) opened with oxidant 0 < gate, (c) opened with surplus below
+        // the anaerobic floor — neither would open under an AND-chain.
+    }
+
+    #[test]
+    fn complexity_order_parameter_rises_on_a_complex_capable_cell() {
+        // Non-vacuity (R2): with non-zero levers + a directly-seeded standing cohort + high oxidant (the
+        // oxidative route open), the committed complexity ORDER PARAMETER RISES above 0 within a few
+        // steps. The order parameter is non-conserved (no population move for the transition itself).
+        let set = life_only();
+        // Strong complexity rate; oxidant gate at 0 ⇒ the OXIDATIVE route is trivially open at the
+        // genesis (pre-oxygenation) Redox state (oxidant 0 ≥ gate 0). This isolates the R2 surplus-driven
+        // transition without needing to seed the Geology-owned Redox arm (the oxidant co-gate's blocking
+        // behavior is proven white-box in `oxidant_co_gate_*`).
+        let mut ws = cx_world(2, 0.0, 0.9, 0.01, 0.0, 0.0, 0.0, 50.0);
+        let mut rose = false;
+        for t in 0..16 {
+            let (next, _e) =
+                step_with(&ws, &schedule(1), &set, run_ctx(0x00C0_FFEE, t + 1)).expect("closes");
+            ws = next;
+            if ws.complexity.iter().any(|&c| c > 0.0) {
+                rose = true;
+            }
+        }
+        assert!(
+            rose,
+            "the complexity order parameter rose on a complex-capable cell (R2 non-vacuous)"
+        );
+    }
+
+    #[test]
+    fn focal_split_is_a_paired_within_population_transfer_that_conserves() {
+        // R3 non-vacuity + conservation: with non-zero complexity AND focal levers + a seeded standing
+        // cohort, a focal split EXECUTES — a paired LIVE → FOCAL transfer ⇒ Population GLOBAL sum is
+        // INVARIANT across every transition (NF-2, the host closure check), and the FOCAL_SLOT gains
+        // population (the daughter carries its own reservoir).
+        let set = life_only();
+        // Low isolation criterion so a couple of complexity increments cross it; strong focal rate so the
+        // split fires for the chosen seed within the budget.
+        let mut ws = cx_world(2, 0.0, 0.95, 0.01, 0.0, 0.95, 0.2, 100.0);
+        let pop_before = population_total(&ws);
+        let mut split = false;
+        for t in 0..24 {
+            let next_before = ws.clone();
+            let (next, _e) =
+                step_with(&ws, &schedule(1), &set, run_ctx(0x5901, t + 1)).expect("closes");
+            assert_population_closes(&next_before, &next, 2);
+            ws = next;
+            if focal_total(&ws) > 0.0 {
+                split = true;
+            }
+        }
+        assert!(split, "a focal slot-split executed (R3 non-vacuous)");
+        assert!(
+            ws.focal_lineage.iter().any(|&f| f),
+            "the focal-lineage marker is stamped on a split cell"
+        );
+        // GLOBAL Population conserved end-to-end (LIVE → FOCAL is a within-Population move, no creation).
+        let pop_after = population_total(&ws);
+        let tol = epsilon_tolerance(&population_arms(&ws), 2);
+        assert!(
+            (pop_before - pop_after).abs() <= tol,
+            "Population conserved across the focal split: {pop_before} vs {pop_after}"
+        );
+    }
+
+    #[test]
+    fn focal_split_plus_high_mortality_keeps_every_live_slot_non_negative() {
+        // ROUND-1 MAJOR REGRESSION (M7E-COMPLEXITY R3 fix #1): a HIGH-mortality firing on a complex,
+        // isolated, focal-split-active cell must NOT drive the per-cell LIVE_SLOT NEGATIVE. The bug: the
+        // focal split debits `next.LIVE_SLOT` by `FOCAL_SPLIT_FRACTION·standing` BEFORE the endogenous
+        // death move, which pre-clamped `step.deaths` to the FULL prev `standing` (not the post-split
+        // LIVE). The conserve `transfer` does NOT guard over-debit, so the LIVE slot could go negative
+        // while GLOBAL Population still closed (paired) — invisible to the closure check and the
+        // global-only conservation test. The fix re-clamps the death debit to the CURRENT post-split
+        // `next.LIVE_SLOT`. This test exercises the negative path directly: a complex, isolated,
+        // high-standing cell with a HUGE pathogen load (⇒ near-total endogenous mortality) and an active
+        // focal lever (⇒ the split fires + debits LIVE first). It FAILS before fix #1 (a NEGATIVE LIVE
+        // slot) and PASSES after (every LIVE_SLOT >= 0).
+        let set = life_only();
+        // A 2-cell world, strong complexity + focal levers, low isolation criterion so the gate opens
+        // immediately; seed a big standing cohort.
+        let mut ws = cx_world(2, 0.0, 0.99, 0.01, 0.0, 0.99, 0.05, 100.0);
+        for cell in 0..ws.n_cells {
+            // Pre-set the complexity order parameter PAST the isolation criterion so the focal split is
+            // eligible to fire on the very first firing (when the high-pathogen mortality also hits).
+            ws.complexity[cell] = 0.9;
+            // A HUGE pathogen load ⇒ the disease-driven mortality rate is enormous ⇒ `integrate_cohort`
+            // pre-clamps `step.deaths` to (essentially) the FULL standing stock — the worst case for the
+            // over-debit-after-pre-debit trap.
+            if let Some(slot) = ws
+                .biosphere
+                .get_mut(cell)
+                .and_then(|arena| arena.get_mut(LIVE_SLOT))
+            {
+                slot.pathogen = 1.0e6;
+            }
+        }
+        // Scan many seeds (the focal split is draw-gated; we want firings that coincide with the
+        // high-mortality move). Assert EVERY per-cell LIVE_SLOT stays >= 0 after EVERY committed step.
+        for seed in 0..64u64 {
+            let mut w = ws.clone();
+            for t in 0..6 {
+                let (next, _e) =
+                    step_with(&w, &schedule(1), &set, run_ctx(0xD1E_0000 + seed, t + 1))
+                        .expect("closes");
+                for cell in 0..next.n_cells {
+                    // Read the RAW LIVE_SLOT stock (NOT the `.max(0.0)`-clamped reader) so a negative
+                    // slot is OBSERVABLE — the whole point of this regression.
+                    let live = next
+                        .lineage_population()
+                        .get(cell)
+                        .and_then(|arena| arena.get(LIVE_SLOT))
+                        .map_or(0.0, Stock::value);
+                    assert!(
+                        live >= 0.0,
+                        "per-cell LIVE_SLOT non-negative after a high-mortality focal firing \
+                         (seed {seed}, step {t}, cell {cell}): {live}"
+                    );
+                }
+                w = next;
+            }
+        }
+    }
+
+    #[test]
+    fn focal_split_uses_a_free_slot_not_a_named_role() {
+        // Conservation/structural: the focal split debits LIVE_SLOT and credits FOCAL_SLOT — a slot
+        // distinct from SEED_SLOT (the reproduction reservoir) and DEATH_SLOT (the terminal sink), so it
+        // does not corrupt a named role. Pin FOCAL_SLOT is in-range and distinct.
+        const { assert!(FOCAL_SLOT < K) }; // FOCAL_SLOT within the fixed-K arena
+        assert_ne!(FOCAL_SLOT, LIVE_SLOT);
+        assert_ne!(FOCAL_SLOT, SEED_SLOT);
+        assert_ne!(FOCAL_SLOT, DEATH_SLOT);
+        assert_eq!(
+            FOCAL_SLOT,
+            ages_world::FOCAL_SLOT,
+            "life.rs FOCAL_SLOT matches ages_world"
+        );
+    }
+
+    #[test]
+    fn complexity_and_focal_are_deterministic_same_seed_identical_diff_seed_can_differ() {
+        // NF-1: same seed ⇒ byte-identical complexity/focal outcomes (re-run reproducibility). Different
+        // seeds ⇒ the draw-gated yes/no CAN differ (the draw genuinely gates the transitions). A modest
+        // rate so the per-step fire probability is sub-unity ⇒ the seed materially changes the outcome.
+        let set = life_only();
+        let make = || cx_world(1, 0.0, 0.02, 0.05, 0.0, 0.0, 0.0, 50.0);
+        let run = |seed: u64| -> (u64, u64) {
+            let mut ws = make();
+            for t in 0..20 {
+                let (next, _e) =
+                    step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1)).expect("closes");
+                ws = next;
+            }
+            (
+                ws.complexity[0].to_bits(),
+                ws.complexity_hazard[0].to_bits(),
+            )
+        };
+        // Same seed ⇒ byte-identical.
+        assert_eq!(
+            run(0xAAAA),
+            run(0xAAAA),
+            "same seed ⇒ byte-identical (NF-1)"
+        );
+        // Different seeds ⇒ the gated complexity transition CAN differ. Scan a spread of seeds and
+        // require at least two distinct complexity outcomes (the draw genuinely gates, not a constant).
+        let mut outcomes = std::collections::BTreeSet::new();
+        for s in 0..32u64 {
+            outcomes.insert(run(0xBEEF_0000 + s).0);
+        }
+        assert!(
+            outcomes.len() > 1,
+            "different seeds yield different gated complexity outcomes (the draw gates): {} distinct",
+            outcomes.len()
+        );
+    }
+
+    #[test]
+    fn complexity_hazard_has_a_finite_sub_linear_ceiling() {
+        // L1381-1385 (carried to R2): a marginal world lingering does NOT drift to certainty — the hazard
+        // accumulator saturates at the finite steady state r̄/λ. Hold the source FIXED and integrate long.
+        let rate = 0.4;
+        let gain = 0.3;
+        let drain = 0.05;
+        let ceiling = rate * gain / drain;
+        let mut acc = 0.0_f64;
+        for _ in 0..10_000 {
+            acc = complexity_hazard_step(acc, rate, gain, drain, 1.0);
+        }
+        assert!(
+            (acc - ceiling).abs() < 1e-6,
+            "complexity hazard saturates at the finite ceiling r̄/λ = {ceiling}, not certainty: {acc}"
+        );
+    }
+
+    #[test]
+    fn energy_surplus_requires_a_standing_cohort_and_is_above_maintenance() {
+        // R2 surplus semantics: a STERILE cell (no standing cohort) earns 0 surplus (complexity is a
+        // trait of a LIVING biosphere); a living cell earns capacity above the maintenance floor.
+        assert_eq!(
+            energy_surplus(10.0, 0.0),
+            0.0,
+            "no standing cohort ⇒ no surplus"
+        );
+        let s = energy_surplus(10.0, 5.0);
+        assert!(
+            s > 0.0,
+            "a living cell earns surplus above maintenance: {s}"
+        );
+        assert!(
+            (s - (10.0 - COMPLEXITY_MAINTENANCE_FRACTION * 10.0)).abs() < 1e-12,
+            "surplus = capacity − maintenance: {s}"
+        );
+        // Totality: non-finite inputs ⇒ finite, non-negative.
+        assert_eq!(energy_surplus(f64::NAN, 5.0), 0.0);
+        assert!(energy_surplus(10.0, f64::INFINITY).is_finite());
     }
 }

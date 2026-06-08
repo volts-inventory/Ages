@@ -50,6 +50,15 @@ pub const K: usize = 64;
 /// must classify Dead (the LIVE_SLOT-only-biomass discipline — see `from_header`'s classification
 /// trap note).
 pub const GENESIS_PRIMORDIAL_SLOT: usize = 1;
+/// `FOCAL_SLOT` — the lineage slot a focal DAUGHTER lineage branches into (M7E-COMPLEXITY, R3, the
+/// focal-lineage slot-split, REQUIREMENTS L1665-1668). A free slot in the fixed-K [`K`]=64 arena
+/// chosen between the reproduction reservoir ([`GENESIS_PRIMORDIAL_SLOT`]/`SEED_SLOT` = 1) and the
+/// terminal death sink (`DEATH_SLOT` = `K - 1` = 63), so it never collides with a named role and never
+/// exceeds K (slots `2..=62` are free at P1-STRUCTURE; index `2` is the first). It MUST match
+/// `ages_engines::life`'s private `FOCAL_SLOT = 2` (Life is the SOLE Population mover, D-020). The
+/// daughter carries its own population reservoir (a within-Population paired
+/// [`WorldState::transfer_population`] from the parent `LIVE_SLOT`, conserved — no creation).
+pub const FOCAL_SLOT: usize = 2;
 /// `FIGURE_CAP` — hard cap on the notable-figures cast.
 pub const FIGURE_CAP: usize = 512;
 /// `N_BINS` — fixed trait-frequency bin count over the versioned basis.
@@ -1010,6 +1019,71 @@ pub struct WorldState {
     /// `with_dims`. NON-conserved.
     pub abiogenesis_band_halfwidth: f64,
 
+    // --- M7E-COMPLEXITY (R2/R3) — the complexity transition + focal-lineage slot-split substrate.
+    //     ALL the per-cell fields below are WorldState-INTERNAL, NON-conserved committed ORDER
+    //     PARAMETERS (D-044/D-075 OD-1: complexity is a trait of the standing biosphere, NOT a new
+    //     population reservoir slot — the conservation ledger / `conserved_arm_magnitudes()` is
+    //     UNCHANGED, NOT emitted to the render/keyframe feed, NF-6/OD-3). Genesis-ZERO in BOTH
+    //     `with_dims` and `from_header`. The Life engine advances them by the closed-form `accumulate`;
+    //     the lever mirrors carry the calibration levers in (the frozen `advance` signature has no
+    //     `&ConstantsTable`, §G). Additive behind the lever (D-075 OD-7): at the neutral levers
+    //     (`complexity_rate == 0` AND `focal_split_rate == 0` — every `with_dims` test world) every
+    //     source is 0, so all three accumulators stay 0, no transition / no split fires, and Life is
+    //     byte-identical to pre-M7. ---
+    /// Per-cell **complexity ORDER PARAMETER** `∈ [0, 1]` (Life engine, M7/R2; D-044/D-075 OD-1 — a
+    /// NON-conserved committed trait of the standing biosphere, NOT a population slot). Rises when the
+    /// complexity soft hazard crosses its band on a LIVE cell; the R3 focal-split + downstream R4 mind
+    /// hazard read it. Genesis default `0.0` (a simple/microbial biosphere at onset).
+    pub complexity: Vec<f64>,
+    /// Per-cell **sustained-surplus leaky accumulator** (Life engine, M7/R2). Fills on a per-cell
+    /// energy/GPP surplus above maintenance and DRAINS on a lapse — a boom-bust dip DENTS but does not
+    /// erase progress (REQUIREMENTS L1661-1665, "not a resettable clock"). Integrated by the closed-form
+    /// `accumulate` (sub-step invariant, AC-MR-00). Genesis default `0.0`. NON-conserved.
+    pub complexity_surplus: Vec<f64>,
+    /// Per-cell **complexity hazard accumulator** (Life engine, M7/R2; D-044 internal non-conserved
+    /// order parameter — like [`WorldState::abiogenesis_hazard`]). The leaky integral of the complexity
+    /// soft hazard (source `r̄ = complexity_rate · f(sustained_surplus) · gate`, drain `complexity_drain`)
+    /// — sub-linear with a finite ceiling. Genesis default `0.0`. NON-conserved.
+    pub complexity_hazard: Vec<f64>,
+    /// Per-cell **focal-lineage marker** (Life engine, M7/R3; NON-conserved committed flag, OD-3
+    /// census-derivable). Set `true` the first time a complex cohort branches off a daughter lineage
+    /// into [`crate::FOCAL_SLOT`] via a paired `transfer_population`. Genesis default `false`.
+    pub focal_lineage: Vec<bool>,
+    /// Per-cell **focal-split hazard accumulator** (Life engine, M7/R3; D-044 internal non-conserved
+    /// order parameter — SYMMETRIC with [`WorldState::complexity_hazard`]). The leaky integral of the
+    /// focal-split soft hazard (source `r̄ = focal_split_rate · <isolation gate>`, DRAIN `λ =
+    /// complexity_drain` — there is no distinct `focal_drain` lever, so the focal hazard reuses the
+    /// shared complexity drain, NOT a constants-schema add; that axis is M7E-SCHEMA's). Integrated by
+    /// the closed-form `accumulate` so R3 is SUB-STEP-REFINEMENT INVARIANT (AC-MR-00) — symmetric with
+    /// R2, NOT a memoryless per-sub-step Bernoulli (whose realized incidence would scale with `n_sub`).
+    /// Genesis default `0.0`; NON-conserved. At the neutral lever (`focal_split_rate == 0`) the source
+    /// is 0 ⇒ the accumulator stays 0 ⇒ the split is inert (D-075 OD-7).
+    pub focal_hazard: Vec<f64>,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::complexity_rate`] — the R2 complexity
+    /// soft-hazard SOURCE rate `r̄` (per unit alive-time, gated on sustained surplus + the oxidant
+    /// co-gate). `from_header`-written from the constants table; **genesis-default `0.0` in `with_dims`**
+    /// so every `with_dims` world has an INERT hazard (D-075 OD-7). NON-conserved scalar.
+    pub complexity_rate: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::complexity_drain`] — the DRAIN rate `λ`
+    /// shared by the sustained-surplus accumulator and the complexity hazard accumulator (a dip dents
+    /// but does not erase, L1661-1665). `from_header`-written, genesis-default `0.0`. NON-conserved.
+    pub complexity_drain: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::oxidant_gate_level`] — the accumulated-
+    /// free-oxidant LEVEL the OXIDATIVE complexity route is co-gated on (read READ-ONLY from the Redox
+    /// arm; a pre-oxygenation world can hold high GPP without crossing the oxidative route — the
+    /// anaerobic OR-path is the parallel route, REQUIREMENTS L1656/L1686-1691). `from_header`-written,
+    /// genesis-default `0.0`. NON-conserved.
+    pub oxidant_gate_level: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::focal_split_rate`] — the R3 focal-lineage
+    /// slot-split hazard rate. `from_header`-written, genesis-default `0.0` in `with_dims` (so the split
+    /// is inert at the neutral lever — D-075 OD-7). NON-conserved scalar.
+    pub focal_split_rate: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::isolation_criterion`] — the R3 isolation /
+    /// divergence threshold (on the complexity order parameter) past which an isolated cluster splits
+    /// off a focal daughter lineage (REQUIREMENTS L1665-1668). `from_header`-written, genesis-default
+    /// `0.0`. NON-conserved.
+    pub isolation_criterion: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1366,6 +1440,17 @@ impl WorldState {
         world.abiogenesis_drain = emergence.abiogenesis_drain;
         world.abiogenesis_band_center = emergence.abiogenesis_band_center;
         world.abiogenesis_band_halfwidth = emergence.abiogenesis_band_halfwidth;
+        // R2/R3 (M7E-COMPLEXITY): mirror the complexity + focal-lineage levers from the constants table
+        // into the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). The three
+        // accumulators (`complexity` / `complexity_surplus` / `complexity_hazard`) + the `focal_lineage`
+        // marker stay genesis-zero/false (no complex biosphere at t=0); only the lever mirror is set
+        // here. At the neutral levers (`complexity_rate == 0` AND `focal_split_rate == 0`) a neutral
+        // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.complexity_rate = emergence.complexity_rate;
+        world.complexity_drain = emergence.complexity_drain;
+        world.oxidant_gate_level = emergence.oxidant_gate_level;
+        world.focal_split_rate = emergence.focal_split_rate;
+        world.isolation_criterion = emergence.isolation_criterion;
         world
     }
 
@@ -1434,6 +1519,26 @@ impl WorldState {
             abiogenesis_drain: 0.0,
             abiogenesis_band_center: 0.0,
             abiogenesis_band_halfwidth: 0.0,
+            // M7E-COMPLEXITY (R2/R3): the complexity order parameter, the sustained-surplus + complexity
+            // hazard accumulators, and the focal-lineage marker all start EMPTY (no complex biosphere at
+            // t=0), and the lever mirrors are NEUTRAL (complexity_rate == 0 AND focal_split_rate == 0 ⇒
+            // every source is 0 ⇒ all accumulators stay 0 ⇒ no transition / no split ⇒ byte-identical
+            // pre-M7 Life in every `with_dims` world — D-075 OD-7). `from_header` overwrites the lever
+            // mirrors from the constants table for the production path.
+            complexity: vec![0.0; n_cells],
+            complexity_surplus: vec![0.0; n_cells],
+            complexity_hazard: vec![0.0; n_cells],
+            focal_lineage: vec![false; n_cells],
+            // M7E-COMPLEXITY (R3): the focal-split hazard accumulator starts EMPTY (no complex daughter
+            // lineage at t=0). Genesis-zero in BOTH `with_dims` and `from_header` (no lever mirror —
+            // the focal hazard reuses the `focal_split_rate` source + `complexity_drain` drain that are
+            // already mirrored), so a neutral world stays byte-identical and `from_header == with_dims`.
+            focal_hazard: vec![0.0; n_cells],
+            complexity_rate: 0.0,
+            complexity_drain: 0.0,
+            oxidant_gate_level: 0.0,
+            focal_split_rate: 0.0,
+            isolation_criterion: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -3576,6 +3681,14 @@ mod tests {
         c.emergence.abiogenesis_drain = 0.0;
         c.emergence.abiogenesis_band_center = 0.0;
         c.emergence.abiogenesis_band_halfwidth = 0.0;
+        // M7E-COMPLEXITY (R2/R3): the complexity + focal-lineage levers default NON-zero in
+        // `provisional()`; zero them too so the neutral header is the TRUE neutral operating point
+        // (every emergence lever mirror == 0 ⇒ from_header == pre-M7 with_dims, D-075 OD-7).
+        c.emergence.complexity_rate = 0.0;
+        c.emergence.complexity_drain = 0.0;
+        c.emergence.oxidant_gate_level = 0.0;
+        c.emergence.focal_split_rate = 0.0;
+        c.emergence.isolation_criterion = 0.0;
         Header::new(1, c, 1.0)
     }
 
