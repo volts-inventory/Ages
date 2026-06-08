@@ -39,6 +39,7 @@ After M7-CONSTANTS-FREEZE: **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M
 - Decisions thru **D-077** (D-076 = prior checkpoint-merge; D-077 = M7E-COMPLEXITY critic-contradiction adjudication + deferred drain-validate). Learnings thru **L96** (over-debit-after-pre-debit trap; R3 sub-step-invariance; neutral-header lever-zeroing trap). Toolchain: Rust 1.94.1; reinstall cargo-deny + cargo-mutants each fresh container (absent on clone) for the milestone gates (done this session).
 - **DEFERRED-TRACKED (D-077):** add `ages-constants::validate()` forbidding a zero erosion drain (abiogenesis_drain / complexity_drain / reused focal drain) — a `drain==0` makes every leaky accumulator ceiling unbounded; fold into M7-CONSTANTS-FREEZE / M7E-LEVERS. Also T6 calibration: raise COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR (or rescale COMPLEXITY_SURPLUS_SCALE) so the oxidant co-gate binds (re-review LOW).
 - Workflow (D-060): build M7 to completion → PR+merge+pause → M8/TUI. (This session's merge is an EXTRA mid-milestone checkpoint per the user, NOT the M7-completion merge.)
+- **★ ACTIVE USER DIRECTIVE (2026-06-08 #3): PAUSE AFTER M7.** Drive M7 to FULL completion (all 23 tasks done + milestone close: CODEMAP regen, full suite, mutation on M7 code, runtime smoke, AUDIT loop) → PR + merge to main → **STOP. Do NOT start M8/TUI this session.** Next session cold-starts M8 from REQUIREMENTS-TUI.md.
 
 ---
 ## (prior M6 snapshot retained below)
