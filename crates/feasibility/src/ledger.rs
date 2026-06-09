@@ -192,6 +192,16 @@ pub enum EmergenceField {
     /// DoF. It is a RECRUITMENT/RECYCLE FRACTION, NOT a drain — a leak of 0 is the valid OD-7 neutral, so it
     /// carries NO zero-drain floor (NOT in [`p1_seed_constraints`]); bounded `[0,1)`.
     DetritusDecompositionFraction,
+    /// `emergence.luminosity_spread` (M7-WORLD-LUMINOSITY-SPREAD, D-096 — the PER-WORLD genesis
+    /// baseline-luminosity spread `[0,1)` the STAR engine reads to size the world-ensemble thermal-
+    /// diversity factor `world_lum ∈ [1−spread, 1+spread]`, applied to the age-luminosity before the
+    /// per-cell jitter). Mirrored by `from_header` into the committed `WorldState.luminosity_spread`, read
+    /// by the Star engine ⇒ a LIVE DoF (the world-ensemble diversity SOURCE — the D-096 calibration knob
+    /// that carves Frozen/Boiled off 0 and dials Microbial from 0.97 toward 0.18). It is a SPREAD FRACTION,
+    /// NOT a drain — a spread of 0 is the valid OD-7 neutral, so it carries NO zero-drain floor (NOT in
+    /// [`p1_seed_constraints`]); bounded `[0,1)`. UNLIKE the other emergence levers it is owned by
+    /// [`Owner::Star`] (the Star engine reads it), not [`Owner::Life`].
+    LuminositySpread,
 }
 
 /// The seven `ages_constants::GrowthCaps` bounded-growth ceilings, addressed for [`TableField::Cap`].
@@ -340,6 +350,7 @@ impl EmergenceField {
             EmergenceField::SenescencePersistence => levers.senescence_persistence,
             EmergenceField::SeedRecycleFraction => levers.seed_recycle_fraction,
             EmergenceField::DetritusDecompositionFraction => levers.detritus_decomposition_fraction,
+            EmergenceField::LuminositySpread => levers.luminosity_spread,
         }
     }
 
@@ -376,6 +387,7 @@ impl EmergenceField {
             EmergenceField::DetritusDecompositionFraction => {
                 levers.detritus_decomposition_fraction = value;
             }
+            EmergenceField::LuminositySpread => levers.luminosity_spread = value,
         }
     }
 }
@@ -1692,7 +1704,10 @@ fn life_dofs() -> Vec<Dof> {
 /// the bulk the per-firing recycle never touches) is ALSO mirrored by `from_header` + read by the Life
 /// engine ⇒ a LIVE Life-owned DoF, bounded `[0,1)` (a recycle fraction, NOT a drain — NO zero-drain floor).
 /// Pinned in the per-owner DoF-count test so a future lever add/remove updates BOTH this and the test.
-const EMERGENCE_DOF_COUNT: usize = 20;
+/// 20 → 21 at M7-WORLD-LUMINOSITY-SPREAD (D-096): the `luminosity_spread` per-world genesis lever (the
+/// world-ensemble thermal-diversity SOURCE the Star engine reads). UNLIKE the other emergence rows it is
+/// owned by [`Owner::Star`], NOT [`Owner::Life`].
+const EMERGENCE_DOF_COUNT: usize = 21;
 
 /// A live emergence-ladder lever DoF (M7E-LEVERS): an [`Actuation::LiveTableField`] over a
 /// [`TableField::Emergence`] slot, owned by [`Owner::Life`] (the nearest real owner per the §H
@@ -1885,6 +1900,21 @@ fn emergence_dofs() -> Vec<Dof> {
             E::DetritusDecompositionFraction,
             bounds_unit(p.detritus_decomposition_fraction),
         ),
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096): the PER-WORLD genesis baseline-luminosity spread `[0,1)` the
+        // STAR engine reads to size the world-ensemble thermal-diversity factor (the SOURCE fix that
+        // carves Frozen/Boiled off 0 + dials Microbial from 0.97 toward 0.18). Mirrored by `from_header`
+        // into `WorldState.luminosity_spread`, read by the Star engine ⇒ a LIVE DoF. A SPREAD FRACTION
+        // (NOT a drain): NO zero-drain floor (a spread of 0 is the valid OD-7 neutral). The provisional is
+        // the NEUTRAL 0.0, so `bounds_unit(0.0)` would be the DEGENERATE `(0,0)` — the solver could never
+        // sweep it; instead pin the EXPLICIT full unit interval `(0.0, 1.0)` so the D-096 census sweep can
+        // actuate it from the neutral default. UNLIKE the other emergence rows this is `Owner::Star`.
+        Dof {
+            id: "emergence.luminosity_spread",
+            owner: Owner::Star,
+            provisional_value: p.luminosity_spread,
+            search_bounds: (0.0, 1.0),
+            actuation: Actuation::LiveTableField(TableField::Emergence(E::LuminositySpread)),
+        },
     ];
     debug_assert_eq!(dofs.len(), EMERGENCE_DOF_COUNT);
     dofs
@@ -2457,7 +2487,10 @@ mod tests {
         assert_eq!(count(Owner::GeologyDeep), 5, "§5.4 Geology-deep");
         assert_eq!(count(Owner::GeologySurface), 10, "§5.5 Geology-surface");
         assert_eq!(count(Owner::Life), 10, "§5.6 Life");
-        // The M7E-LEVERS emergence append: EMERGENCE_DOF_COUNT live Life-owned rows.
+        // The M7E-LEVERS emergence append: EMERGENCE_DOF_COUNT live `emergence.*` rows — 20 Life-owned
+        // (the R0..R5 ladder + persistence/recycle levers) PLUS 1 Star-owned (M7-WORLD-LUMINOSITY-SPREAD,
+        // D-096 — the per-world luminosity spread the Star engine reads). All carry the `emergence.` id
+        // prefix, so they are excluded from the per-engine §5 counts above by the `count` filter.
         let emergence = dofs
             .iter()
             .filter(|d| d.id.starts_with("emergence."))
@@ -2466,6 +2499,12 @@ mod tests {
             emergence, EMERGENCE_DOF_COUNT,
             "M7E-LEVERS emergence levers"
         );
+        // The Star-owned emergence row (D-096) is the SINGLE non-Life emergence DoF.
+        let star_emergence = dofs
+            .iter()
+            .filter(|d| d.id.starts_with("emergence.") && d.owner == Owner::Star)
+            .count();
+        assert_eq!(star_emergence, 1, "D-096 luminosity_spread is Star-owned");
     }
 
     #[test]
@@ -3465,6 +3504,8 @@ mod tests {
             (E::DetritusDecompositionFraction, |l| {
                 l.detritus_decomposition_fraction
             }),
+            // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world genesis baseline-luminosity spread.
+            (E::LuminositySpread, |l| l.luminosity_spread),
         ]
     }
 
@@ -3625,6 +3666,9 @@ mod tests {
             E::SeedRecycleFraction => world.seed_recycle_fraction,
             // M7E-DETRITAL-LEAK (D-087): the STANDING-DEATH-STOCK detrital-leak committed mirror.
             E::DetritusDecompositionFraction => world.detritus_decomposition_fraction,
+            // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world luminosity-spread committed mirror (read
+            // by the Star engine, not the Life engine).
+            E::LuminositySpread => world.luminosity_spread,
             // MindBandCenter is NOT mirrored (the inert lever) — never reached: not a registered DoF.
             E::MindBandCenter => f64::NAN,
         }

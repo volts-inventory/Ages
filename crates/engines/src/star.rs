@@ -59,6 +59,13 @@ const STAR_XUV: u16 = 1;
 const STAR_ORBITAL_PHASE: u16 = 2;
 /// `purpose_tag` for the companion (tidal-coupling) draw that sizes the tidal flux fraction.
 const STAR_COMPANION: u16 = 3;
+/// `purpose_tag` for the PER-WORLD genesis baseline-luminosity draw (M7-WORLD-LUMINOSITY-SPREAD, D-096).
+/// The NEXT free value in the Star namespace; pinned forever (its addition bumps the draw-schema version,
+/// NOT a silent reorder — see `ConstantsTable::draw_schema_version`). Drawn ONCE per world at a
+/// TICK-INVARIANT cell-0 coordinate (the addr pins `macro_tick`/`sub_step` to 0): a stellar baseline is a
+/// PERSISTENT property, so the SAME seed yields the SAME factor on EVERY firing (D-096 #1 RISK — a
+/// per-tick-varying draw would thermal-walk the world back to the mean and collapse the spread).
+const STAR_WORLD_LUMINOSITY: u16 = 4;
 
 // --- Provisional qualitative-physics constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated. ---
 
@@ -144,6 +151,26 @@ impl StarEngine {
             ..Self::base_addr(ctx)
         }
     }
+
+    /// The PER-WORLD baseline-luminosity [`DrawAddr`] (M7-WORLD-LUMINOSITY-SPREAD, D-096). A single
+    /// TICK-INVARIANT cell-0 coordinate: `macro_tick` AND `sub_step_coord` are PINNED to 0 (NOT the
+    /// per-firing `ctx` values), so the SAME `(seed, draw_schema_version)` reaches the SAME address on
+    /// EVERY firing across all 192 ticks — a stellar baseline luminosity is a PERSISTENT genesis property,
+    /// NOT re-randomized each step. ★ This tick-invariance is LOAD-BEARING (D-096 #1 RISK): if the address
+    /// varied per tick, the per-world factor would re-randomize and the world thermal-walks back to the
+    /// ensemble mean, COLLAPSING the spread. The other fields (`seed` / `engine_id` / `cell_index` 0 /
+    /// `purpose_tag`) come from `base_addr` (which already pins `cell_index` 0). The distinct
+    /// `STAR_WORLD_LUMINOSITY` `purpose_tag` keeps this draw on its OWN coordinate (perturbs no existing
+    /// Star draw — NF-1 / AC-P0-04).
+    fn world_luminosity_addr(ctx: &StepCtx) -> DrawAddr {
+        DrawAddr {
+            macro_tick: 0,
+            sub_step_coord: 0,
+            cell_index: 0,
+            purpose_tag: STAR_WORLD_LUMINOSITY,
+            ..Self::base_addr(ctx)
+        }
+    }
 }
 
 impl Engine for StarEngine {
@@ -218,6 +245,32 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, a
     // jitter is the only per-cell-varying term. Bounded by the saturating maps in the helpers.
     let luminosity = main_sequence_luminosity(age);
     let xuv = xuv_flux(age);
+
+    // --- M7-WORLD-LUMINOSITY-SPREAD (D-096): the PER-WORLD baseline-luminosity factor `world_lum`. ---
+    // The world-ensemble thermal-diversity SOURCE fix: `main_sequence_luminosity(age)` is a PURE function
+    // of age, and the ±5% per-cell jitter AVERAGES OUT over the grid, so the un-spread ensemble is
+    // uniformly temperate (Microbial 0.97, Frozen/Boiled 0 — D-095/D-096 AUDIT). Drawing a per-world
+    // factor ONCE at a TICK-INVARIANT coordinate (`world_luminosity_addr`) maps a unit draw to
+    // `[1−spread, 1+spread]`, giving a cold tail (→ Frozen) + a hot tail (→ Boiled) the climate attractor
+    // can no longer wash out (the factor is a CONSTANT baseline per world, applied EVERY firing).
+    //
+    // ★ GATED behind `spread > 0.0` (the OD-7 / P0-P4 byte-identity anchor — the `abiogenesis_rate > 0`
+    // inert-at-neutral pattern, D-096): at the NEUTRAL default (`luminosity_spread == 0.0`, every
+    // `with_dims` world + a neutral `from_header`) the new `STAR_WORLD_LUMINOSITY` draw is NOT issued and
+    // `world_lum == 1.0`, so `luminosity · 1.0` is BIT-IDENTICAL to pre-D-096 and consumes NO draw. The
+    // spread is read from the committed `prev.luminosity_spread` mirror (`from_header` writes it; the Star
+    // engine carries no `&ConstantsTable` — frozen `advance` signature, §G — exactly like the Life
+    // engine's emergence-lever mirrors).
+    let spread = prev.luminosity_spread;
+    let world_lum = if spread > 0.0 {
+        // The draw is at the TICK-INVARIANT cell-0 coordinate, so it is CONSTANT across all firings for a
+        // fixed seed (the spread does not collapse — D-096 #1 RISK). `jitter` maps the unit draw `[0,1)`
+        // to `[-1, 1)`, so `world_lum ∈ [1−spread, 1+spread]`.
+        let lum_draw = draw_unit(StarEngine::world_luminosity_addr(ctx));
+        1.0 + spread * jitter(lum_draw)
+    } else {
+        1.0
+    };
     for cell in 0..n {
         // `cell` indexes length-`n` arrays; the `u32` cast is for the draw coordinate (cell indices
         // are bounded by the grid's `u32` cell count). On the rare `cell > u32::MAX` we saturate the
@@ -229,8 +282,11 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, a
             coord,
             STAR_LUMINOSITY,
         )));
+        // D-096: the per-world baseline factor multiplies the age-luminosity BEFORE the per-cell jitter
+        // (so the whole world's insolation shifts together — a cold world's cells are ALL cold). At the
+        // neutral spread `world_lum == 1.0` ⇒ this is byte-identical to the pre-D-096 expression.
         next.insolation[cell] =
-            clamp_unit_band(luminosity * (1.0 + INSOLATION_JITTER * lum_jitter));
+            clamp_unit_band(luminosity * world_lum * (1.0 + INSOLATION_JITTER * lum_jitter));
 
         let xuv_jitter = jitter(draw_unit(StarEngine::cell_addr(ctx, coord, STAR_XUV)));
         next.spectrum_xuv[cell] = (xuv * (1.0 + XUV_JITTER * xuv_jitter)).max(0.0);
@@ -632,7 +688,10 @@ mod tests {
         let xuv = StarEngine::cell_addr(&ctx, 0, STAR_XUV);
         let orb = StarEngine::cell_addr(&ctx, 0, STAR_ORBITAL_PHASE);
         let comp = StarEngine::companion_addr(&ctx);
-        let all = [lum, xuv, orb, comp];
+        // D-096: the new per-world luminosity draw is on its OWN distinct coordinate (perturbs no
+        // existing Star draw — NF-1 / AC-P0-04).
+        let wlum = StarEngine::world_luminosity_addr(&ctx);
+        let all = [lum, xuv, orb, comp, wlum];
         for (i, a) in all.iter().enumerate() {
             for b in all.iter().skip(i + 1) {
                 assert_ne!(a, b, "purpose coordinates must be distinct");
@@ -648,6 +707,7 @@ mod tests {
         assert_eq!(STAR_XUV, 1);
         assert_eq!(STAR_ORBITAL_PHASE, 2);
         assert_eq!(STAR_COMPANION, 3);
+        assert_eq!(STAR_WORLD_LUMINOSITY, 4);
     }
 
     #[test]
@@ -873,5 +933,178 @@ mod tests {
             arm_sum(&next, Invariant::Energy),
             "Energy conserved"
         );
+    }
+
+    // ---------------- M7-WORLD-LUMINOSITY-SPREAD (D-096) ----------------
+
+    /// A `with_dims` world with the per-world luminosity-spread mirror SET (the production `from_header`
+    /// path mirrors it; tests set it directly since `with_dims` is genesis-neutral 0.0).
+    fn world_with_spread(n_cells: usize, spread: f64) -> WorldState {
+        let mut ws = world(n_cells);
+        ws.luminosity_spread = spread;
+        ws
+    }
+
+    /// Cell-weighted mean of the committed insolation (the per-world baseline shows up here).
+    #[allow(clippy::cast_precision_loss)]
+    fn mean_insolation(ws: &WorldState) -> f64 {
+        ws.insolation.iter().sum::<f64>() / ws.insolation.len() as f64
+    }
+
+    #[test]
+    fn od7_neutral_spread_is_byte_identical_and_consumes_no_draw() {
+        // OD-7 / P0-P4 (D-096): at the NEUTRAL spread (0.0) the Star engine uses `world_lum == 1.0` and
+        // issues NO `STAR_WORLD_LUMINOSITY` draw, so the committed insolation is BIT-IDENTICAL to the
+        // pre-D-096 expression `clamp_unit_band(luminosity * (1 + INSOLATION_JITTER*jitter))`. We compare
+        // a neutral run against the hand-recomputed pre-D-096 value (the world_lum==1.0 multiply is a
+        // no-op on the bits).
+        let prev = world(8); // genesis-neutral luminosity_spread == 0.0
+        assert_eq!(prev.luminosity_spread.to_bits(), 0.0_f64.to_bits());
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 7)).expect("ok");
+
+        // Recompute the pre-D-096 insolation directly (no world_lum factor) and require bit-identity.
+        let ctx = slow_ctx(TEST_SEED, 7);
+        let age = 7.0; // macro_tick * dt = 7 * 1.0
+        let luminosity = main_sequence_luminosity(age);
+        for cell in 0..prev.n_cells {
+            let coord = u32::try_from(cell).expect("cell index fits u32");
+            let lum_jitter = jitter(draw_unit(StarEngine::cell_addr(
+                &ctx,
+                coord,
+                STAR_LUMINOSITY,
+            )));
+            let expected = clamp_unit_band(luminosity * (1.0 + INSOLATION_JITTER * lum_jitter));
+            assert_eq!(
+                next.insolation[cell].to_bits(),
+                expected.to_bits(),
+                "neutral spread must be byte-identical to pre-D-096 (cell {cell})"
+            );
+        }
+    }
+
+    #[test]
+    fn world_luminosity_factor_is_tick_invariant() {
+        // ★ TICK-INVARIANCE (D-096 #1 RISK): the per-world baseline factor is drawn at a coordinate that
+        // pins macro_tick AND sub_step to 0, so it is CONSTANT across all firings for a fixed seed — a
+        // stellar baseline is a PERSISTENT property, NOT re-randomized each step (else the world
+        // thermal-walks back to the mean and the spread collapses). We prove invariance at the SOURCE: the
+        // unit draw at the `world_luminosity_addr` is BIT-IDENTICAL across wildly different ticks (the
+        // committed insolation is a pure function of it, so the factor it yields is identical too).
+        let spread = 0.5;
+
+        // The per-world unit draw + the derived world_lum factor at several very different ticks.
+        let factor_at = |macro_tick: u64| -> (u64, f64) {
+            let ctx = slow_ctx(TEST_SEED, macro_tick);
+            let lum_draw = draw_unit(StarEngine::world_luminosity_addr(&ctx));
+            let world_lum = 1.0 + spread * jitter(lum_draw);
+            (lum_draw.to_bits(), world_lum)
+        };
+        let (draw5, wl5) = factor_at(5);
+        let (draw100, wl100) = factor_at(100);
+        let (draw0, wl0) = factor_at(0);
+        let (draw191, wl191) = factor_at(191); // the last census tick
+        assert_eq!(
+            draw5, draw100,
+            "the per-world draw must be identical at tick 5 and 100"
+        );
+        assert_eq!(
+            draw5, draw0,
+            "the per-world draw must be identical at tick 0 and 5"
+        );
+        assert_eq!(
+            draw5, draw191,
+            "the per-world draw must be invariant across the whole 192-tick run"
+        );
+        assert_eq!(wl5.to_bits(), wl100.to_bits());
+        assert_eq!(wl5.to_bits(), wl0.to_bits());
+        assert_eq!(wl5.to_bits(), wl191.to_bits());
+
+        // And the factor is genuinely off-1.0 (the spread is live) within [1-spread, 1+spread].
+        assert!(
+            (wl5 - 1.0).abs() > 1e-9,
+            "at spread 0.5 the factor must differ from the neutral 1.0"
+        );
+        assert!((1.0 - spread - 1e-9..=1.0 + spread + 1e-9).contains(&wl5));
+
+        // END-TO-END: the COMMITTED insolation at cell 0 also reflects the SAME factor across ticks (the
+        // baseline shifts together at every firing). We divide out the per-tick age-luminosity + per-cell
+        // jitter; allow a 1-ULP tolerance because the reconstruction's division rounds (the SOURCE draw
+        // above is the exact-bits proof; this is the realized-field corroboration).
+        let prev = world_with_spread(4, spread);
+        let recovered = |macro_tick: u64| -> f64 {
+            let (next, _) =
+                step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, macro_tick)).expect("ok");
+            let ctx = slow_ctx(TEST_SEED, macro_tick);
+            #[allow(clippy::cast_precision_loss)]
+            let age = macro_tick as f64;
+            let lum = main_sequence_luminosity(age);
+            let j = jitter(draw_unit(StarEngine::cell_addr(&ctx, 0, STAR_LUMINOSITY)));
+            next.insolation[0] / (lum * (1.0 + INSOLATION_JITTER * j))
+        };
+        assert!(
+            (recovered(5) - recovered(100)).abs() < 1e-12,
+            "the realized baseline factor must be (FP-)invariant across ticks"
+        );
+    }
+
+    #[test]
+    fn spread_makes_different_seeds_get_different_baselines() {
+        // SPREAD EFFECT (D-096): at spread>0 two DIFFERENT seeds draw DIFFERENT per-world factors ⇒
+        // different baseline insolation (the ensemble diversity exists). At the SAME tick + age, the only
+        // difference between two seeds' insolation is the per-world (and per-cell) draw — so the means
+        // differ. We compare cell-0 insolation across two seeds at spread 0.6.
+        let spread = 0.6;
+        let prev_a = world_with_spread(8, spread);
+        let prev_b = world_with_spread(8, spread);
+        let seed_a = 0x1111_2222_3333_4444;
+        let seed_b = 0xaaaa_bbbb_cccc_dddd;
+        let a = step_with(&prev_a, &schedule(1), &set(), run_ctx(seed_a, 3)).expect("a");
+        let b = step_with(&prev_b, &schedule(1), &set(), run_ctx(seed_b, 3)).expect("b");
+        // The mean insolation differs across seeds (the per-world factor shifts the WHOLE world).
+        assert_ne!(
+            mean_insolation(&a.0).to_bits(),
+            mean_insolation(&b.0).to_bits(),
+            "two seeds at spread>0 must get different baseline luminosities"
+        );
+    }
+
+    #[test]
+    fn spread_widens_insolation_relative_to_neutral() {
+        // A spread>0 world's mean insolation departs from the neutral (spread==0) baseline by the
+        // per-world factor — proving the lever is LIVE on the committed field (a cold-draw world is
+        // colder, a hot-draw world hotter). We pick a seed whose factor is off-1 and check the spread
+        // run's mean differs from the neutral run's mean at the same seed/tick.
+        let seed = 0x5151_5151_5151_5151;
+        let neutral =
+            step_with(&world(8), &schedule(1), &set(), run_ctx(seed, 4)).expect("neutral");
+        let spread_run = step_with(
+            &world_with_spread(8, 0.7),
+            &schedule(1),
+            &set(),
+            run_ctx(seed, 4),
+        )
+        .expect("spread");
+        assert_ne!(
+            mean_insolation(&neutral.0).to_bits(),
+            mean_insolation(&spread_run.0).to_bits(),
+            "a spread>0 world's mean insolation must depart from the neutral baseline"
+        );
+    }
+
+    #[test]
+    fn spread_run_is_deterministic_on_repeat() {
+        // DETERMINISM (NF-1): the spread draw is seed-addressed, so a spread>0 run is byte-identical on
+        // repeat (the new draw introduces no nondeterminism).
+        let prev = world_with_spread(6, 0.4);
+        let a = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 9)).expect("a");
+        let b = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 9)).expect("b");
+        for (x, y) in a.0.insolation.iter().zip(&b.0.insolation) {
+            assert_eq!(
+                x.to_bits(),
+                y.to_bits(),
+                "spread run insolation bit-identical"
+            );
+        }
     }
 }

@@ -354,6 +354,33 @@ pub struct EmergenceLevers {
     /// preservation, D-087). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain.
     /// PROVISIONAL (D-006).
     pub detritus_decomposition_fraction: f64,
+
+    // --- World-ensemble thermal diversity (M7-WORLD-LUMINOSITY-SPREAD, D-096 — the per-world
+    //     genesis luminosity spread) ---
+    /// PER-WORLD genesis BASELINE-LUMINOSITY SPREAD `[0,1)` (D-096 — the world-ensemble thermal-diversity
+    /// SOURCE fix). The Star engine draws a per-world unit value ONCE at a TICK-INVARIANT cell-0
+    /// coordinate and maps it to a baseline multiplier `world_lum = 1 + spread·(2·draw − 1)` ∈
+    /// `[1−spread, 1+spread]`, applied as `luminosity · world_lum` BEFORE the per-cell `INSOLATION_JITTER`
+    /// (star.rs `write_owned_fields`). This is the missing per-world (seed-addressed) luminosity term:
+    /// `main_sequence_luminosity(age)` is a PURE function of age, and the ±5% per-cell jitter AVERAGES OUT
+    /// over 64 cells (measured final-insolation spread ~1.8%), so the un-spread ensemble is uniformly
+    /// temperate (Microbial 0.97, Frozen/Boiled 0 — D-095/D-096 AUDIT). A non-zero spread WIDENS the
+    /// final-temp distribution: a cold-draw world (`world_lum < 1`) ends below `freezing_mean` → Frozen, a
+    /// hot-draw world (`world_lum > 1`) above `boiling_mean` → Boiled, the viable middle nucleates +
+    /// sustains → Microbial, the marginal-lifeless shoulder → Dead. The classifier thermal split +
+    /// the Life temp-viability hard-sterile cutoff ALREADY carve the bands (no classifier/Life change —
+    /// D-096). ★ The draw is TICK-INVARIANT (the `DrawAddr` pins `macro_tick`/`sub_step` to 0): a stellar
+    /// baseline is a PERSISTENT property, NOT re-randomized each step — else the world thermal-walks back
+    /// to the mean and the spread collapses (D-096 #1 RISK).
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor): at `0.0` the Star engine does NOT issue the
+    /// new `STAR_WORLD_LUMINOSITY` draw and uses `world_lum ≡ 1.0`, so `luminosity · 1.0` is BIT-IDENTICAL
+    /// to pre-D-096 + NO draw is consumed (gated behind `spread > 0.0`, the `abiogenesis_rate > 0` inert-
+    /// at-neutral pattern — D-096 / P0-P4 byte-identity). UNLIKE the other M7 levers this carries `0.0` in
+    /// `provisional()` ITSELF (NOT a production value): the REAL spread is the `M7-CONSTANTS-FREEZE` census
+    /// sweep's job (the D-096 tripwire). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain.
+    /// PROVISIONAL (D-006).
+    pub luminosity_spread: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -422,6 +449,11 @@ pub struct ConstantsTable {
     ///   - `LIFE_MIND_SOLITARY` / `LIFE_MIND_HIVE` / `LIFE_MIND_DIFFUSE` (NEW — R4, a per-type draw so
     ///     no mind type is structurally easier, REQUIREMENTS L1719-1721);
     ///   - `CIV_EMERGENCE` (NEW, Civ namespace — R5 civilization emergence).
+    ///
+    /// Bumped 2 → 3 at M7-WORLD-LUMINOSITY-SPREAD (D-096): the Star engine (`star.rs`) adds a NEW
+    /// per-world draw purpose `STAR_WORLD_LUMINOSITY` (the tick-invariant baseline-luminosity factor for
+    /// the world-ensemble thermal-diversity fix). A new draw purpose is a VERSIONED schema change (L04 —
+    /// it must NOT silently reorder existing draws), so this axis bumps.
     ///
     /// This bump moves `constants_content_fp` / `reproduce_key` (the draw-schema version IS folded into
     /// `canonical_bytes` below) — EXPECTED for a new mechanism, NOT a build-identity change (NF-6).
@@ -574,7 +606,7 @@ impl ConstantsTable {
     /// new `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0
     /// lives in the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical
     /// to pre-M7E-DETRITAL-LEAK.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 10;
+    pub const CURRENT_SCHEMA_VERSION: u16 = 11;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -590,7 +622,14 @@ impl ConstantsTable {
             // seed-addressed hazard draws and repurposes the discarded `LIFE_ABIOGENESIS` draw to
             // GATE abiogenesis (LEARNINGS L04). The per-engine `purpose_tag` consts are defined in
             // each engine file, not here (see the field doc on `draw_schema_version`).
-            draw_schema_version: 2,
+            // Bumped 2 → 3 at M7-WORLD-LUMINOSITY-SPREAD (D-096): the Star engine adds a NEW seed-
+            // addressed per-world draw `STAR_WORLD_LUMINOSITY` (the tick-invariant baseline-luminosity
+            // factor). Adding a draw purpose is a VERSIONED schema change (LEARNINGS L04 — a new draw
+            // must NOT silently reorder existing draws), so this axis bumps. The new draw is GATED behind
+            // `luminosity_spread > 0` ⇒ NOT consumed at the neutral default (OD-7); the bump itself moves
+            // every DrawAddr coordinate, but all golden/determinism tests are RELATIVE (run-twice /
+            // parallel-vs-serial byte-identity, NOT pinned hex — L307), so they stay green.
+            draw_schema_version: 3,
             // Bumped 1 → 2 at M6/P4 (P4-FEED-SCHEMA): the keyframe `RenderState` payload LAYOUT grew
             // (the tellings render-feed payload — REQUIREMENTS L2655-2719). Bumped 2 → 3 at M7
             // (PLANET-CARD-SCALARS, D-056/D-062): the `RenderState` planet-card payload grew — the 4
@@ -786,6 +825,13 @@ impl ConstantsTable {
                 // DoF, tuned jointly with abiogenesis_rate). NOT 0 — the OD-7 neutral is carried by the
                 // with_dims mirror, not here.
                 detritus_decomposition_fraction: 0.03,
+                // World-ensemble thermal diversity (M7-WORLD-LUMINOSITY-SPREAD, D-096): the per-world
+                // genesis baseline-luminosity spread. NEUTRAL 0.0 here (UNLIKE the other M7 levers, which
+                // carry production values) — at 0.0 the Star engine issues NO new draw + uses world_lum
+                // 1.0 ⇒ BIT-IDENTICAL to pre-D-096 (OD-7 / P0-P4 byte-identity). The REAL value is the
+                // M7-CONSTANTS-FREEZE census sweep's job (the D-096 tripwire — Frozen/Boiled off 0,
+                // Microbial dials toward 0.18). NOT a production placeholder.
+                luminosity_spread: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1009,6 +1055,11 @@ impl ConstantsTable {
         for n in &self.census.rarity_floor_n {
             out.extend_from_slice(&n.to_be_bytes());
         }
+
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world genesis luminosity-spread lever, APPENDED
+        // LAST in the canonical bytes (after the census block; NEVER reorder — the byte layout is the
+        // fingerprint contract, §G). 592 → 600 (one f64). The constants-content schema bumps 10 → 11.
+        out.extend_from_slice(&self.emergence.luminosity_spread.to_bits().to_be_bytes());
 
         out
     }
@@ -1374,27 +1425,30 @@ mod tests {
     }
 
     #[test]
-    fn draw_schema_version_is_v2_at_m7() {
+    fn draw_schema_version_is_v3_at_m7_world_luminosity_spread() {
         // M7 (M7E-SCHEMA, D-074/D-075, LEARNINGS L04): the draw-schema bumped 1 → 2 for the new
-        // seed-addressed emergence hazard draws + the repurposed `LIFE_ABIOGENESIS` draw.
-        assert_eq!(ConstantsTable::provisional().draw_schema_version, 2);
+        // seed-addressed emergence hazard draws + the repurposed `LIFE_ABIOGENESIS` draw. Bumped 2 → 3 at
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096): the Star engine adds a NEW per-world draw purpose
+        // STAR_WORLD_LUMINOSITY (the tick-invariant baseline-luminosity factor). A new draw purpose is a
+        // VERSIONED schema change (L04 — it must NOT silently reorder existing draws).
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
     }
 
     #[test]
-    fn schema_version_is_v10_at_m7e_detrital_leak() {
-        // The constants-content schema is at v10 after M7E-DETRITAL-LEAK (D-087) APPENDED the
-        // `detritus_decomposition_fraction` emergence lever to `canonical_bytes` (a new field = a new
-        // layout, distinct from v9's `seed_recycle_fraction` append, L103 — do NOT fold a real layout
-        // change into a frozen version). Prior milestones: v9 = M7E-SEED-RECYCLE `seed_recycle_fraction`
-        // (D-085); v8 = M7E-SENESCENCE-LEVER `senescence_persistence` (D-083 Fix A); v7 = M7E-PERSISTENCE
-        // `persistence_damping` (D-082); v6 = M7 emergence+census append (D-074/D-075 OD-5); v5 = M6/P4
-        // REMOVAL of `feed_schema_version` (D-054). NO draw bump (the lever adds no kernel draw — the
-        // fraction multiplies a committed deterministic standing-DEATH-stock quantity, NF-1; rarity
-        // preserved); feed_schema_version UNCHANGED.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 10);
-        // The split-gate (NF-6): only the CONTENT layout moved; the draw + feed schema axes are
-        // untouched by a conserved paired DEATH->SEED transfer on a committed deterministic quantity.
-        assert_eq!(ConstantsTable::provisional().draw_schema_version, 2);
+    fn schema_version_is_v11_at_m7_world_luminosity_spread() {
+        // The constants-content schema is at v11 after M7-WORLD-LUMINOSITY-SPREAD (D-096) APPENDED the
+        // `luminosity_spread` emergence lever to `canonical_bytes` (a new field = a new layout). Prior
+        // milestones: v10 = M7E-DETRITAL-LEAK `detritus_decomposition_fraction` (D-087); v9 =
+        // M7E-SEED-RECYCLE `seed_recycle_fraction` (D-085); v8 = M7E-SENESCENCE-LEVER
+        // `senescence_persistence` (D-083 Fix A); v7 = M7E-PERSISTENCE `persistence_damping` (D-082);
+        // v6 = M7 emergence+census append (D-074/D-075 OD-5); v5 = M6/P4 REMOVAL of `feed_schema_version`
+        // (D-054). UNLIKE the prior emergence-lever appends, this one ALSO bumps draw_schema_version
+        // (2 → 3): the Star engine adds a NEW seed-addressed per-world draw STAR_WORLD_LUMINOSITY (gated
+        // behind spread > 0). feed_schema_version UNCHANGED.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 11);
+        // Both run-determining axes moved (content layout + draw schema); the feed axis is untouched
+        // (NF-6 split gate — the new draw/lever changes no projection-layer payload).
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
     }
 
     #[test]
@@ -1520,9 +1574,15 @@ mod tests {
         // the emergence block (FROZEN field-order: existing fields NOT reordered), making it 592 bytes at
         // schema v10 (the constants_content_fp MOVES — EXPECTED for a new lever; no new draw — the
         // fraction multiplies a committed deterministic quantity, so draw_schema_version stays 2; the
-        // detrital leak is a paired DEATH->SEED transfer, no new conserved arm). This length-assert and
-        // the round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
-        // coherent edit (the atomic byte-layout change, LEARNINGS §G).
+        // detrital leak is a paired DEATH->SEED transfer, no new conserved arm). M7-WORLD-LUMINOSITY-SPREAD
+        // (D-096) then APPENDED the `luminosity_spread` emergence lever (1 × f64 = 8 — EmergenceLevers
+        // 21 → 22 × f64) LAST in the byte stream (after the census block; FROZEN field-order: existing
+        // fields NOT reordered), making it 600 bytes at schema v11 (the constants_content_fp MOVES —
+        // EXPECTED for a new lever). UNLIKE the prior emergence-lever appends, this one DOES bump
+        // draw_schema_version (2 → 3): the Star engine adds a NEW seed-addressed per-world draw
+        // STAR_WORLD_LUMINOSITY (gated behind spread > 0; LEARNINGS L04 — a new draw purpose bumps the
+        // draw axis). This length-assert and the round-trip decoder move TOGETHER with the serialization
+        // and the schema-version bump in ONE coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -1537,11 +1597,12 @@ mod tests {
             + 8
             + N_CENSUS_CLASSES * 2 * 8
             + 16
-            + N_RARITY_FLOORS * 4;
+            + N_RARITY_FLOORS * 4
+            + 8;
         assert_eq!(
-            expected, 592,
-            "constants schema v10 canonical length (M7E-DETRITAL-LEAK, D-087 — \
-             detritus_decomposition_fraction lever append; 584 → 592)"
+            expected, 600,
+            "constants schema v11 canonical length (M7-WORLD-LUMINOSITY-SPREAD, D-096 — \
+             luminosity_spread lever append; 592 → 600)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1670,7 +1731,9 @@ mod tests {
         };
 
         // M7 emergence-ladder levers (D-074/D-075) — mirror the canonical_bytes append order.
-        let emergence = EmergenceLevers {
+        // `mut` because M7-WORLD-LUMINOSITY-SPREAD (D-096) appends `luminosity_spread` to the byte
+        // stream AFTER the census block (it is serialized LAST, §G), so it is read + set below.
+        let mut emergence = EmergenceLevers {
             genesis_primordial_charge: take_f64(bytes, &mut at),
             abiogenesis_rate: take_f64(bytes, &mut at),
             abiogenesis_drain: take_f64(bytes, &mut at),
@@ -1699,6 +1762,9 @@ mod tests {
             // M7E-DETRITAL-LEAK (D-087) — mirror the canonical_bytes append order (after
             // seed_recycle_fraction; the new LAST field in the emergence block).
             detritus_decomposition_fraction: take_f64(bytes, &mut at),
+            // M7-WORLD-LUMINOSITY-SPREAD (D-096): placeholder — the byte is serialized LAST (after the
+            // census block, §G), so it is read + set AFTER the census decode below, not here.
+            luminosity_spread: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -1730,6 +1796,10 @@ mod tests {
             boiling_mean,
             rarity_floor_n,
         };
+
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world luminosity-spread lever is serialized LAST
+        // (after the census block, §G), so it is decoded HERE and set onto the emergence struct.
+        emergence.luminosity_spread = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,
