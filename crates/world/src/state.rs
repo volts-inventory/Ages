@@ -1215,6 +1215,32 @@ pub struct WorldState {
     /// scalar (the lever itself); no new draw (NF-1 — the fraction multiplies a committed quantity).
     pub seed_recycle_fraction: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::detritus_decomposition_fraction`] — the
+    /// M7E-DETRITAL-LEAK (D-087) standing-DEATH-stock detrital leak fraction `[0,1)` the Life engine
+    /// multiplies into the STANDING (cumulative) DEATH STOCK to remineralize sequestered dead biomass
+    /// DEATH->SEED each `LifeEngine::advance` firing (`detritus = detritus_decomposition_fraction ·
+    /// DEATH_stock`, moved via the existing paired `move_population`, life.rs). A STRUCTURAL TWIN of
+    /// `seed_recycle_fraction` (D-085) on the OTHER source: seed-recycle returns a fraction of the
+    /// THIS-FIRING death FLUX; this leak remineralizes a fraction of the SEQUESTERED death STOCK — the
+    /// bulk of the population the per-firing recycle never touches (the D-086 tripwire proved per-firing
+    /// alone moves max-alive only 54->64). ROOT CAUSE it fixes (D-087, the REAL 64-cell census
+    /// diagnosis, NOT a unit probe): on every real world SEED drains 64->~0 within ~3-7 ticks of onset,
+    /// then `births = matured.min(reservoir=0) = 0` FOREVER while the ENTIRE genesis Population charge
+    /// ratchets PERMANENTLY into the standing DEATH sink (~63/cell); gpp/capacity/climate/mortality are
+    /// all non-binding. This leak drains the standing stock back into the recruitable SEED reservoir, so
+    /// the population LOOP closes (DEATH->SEED->LIVE->DEATH cycling around a supra-threshold attractor)
+    /// and a RARE high-productivity world SUSTAINS a biosphere to the final keyframe. The leak is a
+    /// paired within-Population DEATH->SEED transfer (debit==credit), so Population conserves (NF-2); the
+    /// clamp `[0,1-EPS]` keeps `detritus < DEATH_stock` so the move never over-debits. It does NOT touch
+    /// the pathogen/maturation oscillator (the bust still fires) — it only refills the reservoir the
+    /// `births` draw from, so the cohort RE-BLOOMS from refilled SEED instead of going extinct.
+    /// `from_header`-written from the constants table; **genesis-default `0.0` in `with_dims`** (D-075
+    /// OD-7) so at the neutral 0.0 the leak is 0 and the paired move no-ops on `amount <= 0` ⇒ every
+    /// `with_dims` world is BYTE-IDENTICAL to pre-M7E-DETRITAL-LEAK (and `from_header(neutral) ==
+    /// with_dims`). NON-conserved scalar (the lever itself); no new draw (NF-1 — the fraction multiplies
+    /// a committed quantity).
+    pub detritus_decomposition_fraction: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1617,6 +1643,14 @@ impl WorldState {
         // paired DEATH->SEED move no-ops on `amount <= 0` ⇒ a neutral `from_header` world is
         // byte-identical to a neutral `with_dims` world (D-075 OD-7).
         world.seed_recycle_fraction = emergence.seed_recycle_fraction;
+        // M7E-DETRITAL-LEAK (D-087): mirror the detritus-decomposition-fraction lever (the
+        // standing-DEATH-STOCK twin of seed_recycle — it remineralizes the sequestered cumulative DEATH
+        // stock, the bulk the per-firing recycle never touches) from the constants table into the
+        // committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral lever
+        // (`detritus_decomposition_fraction == 0`) the Life engine's leak amount is 0 and the paired
+        // DEATH->SEED move no-ops on `amount <= 0` ⇒ a neutral `from_header` world is byte-identical to a
+        // neutral `with_dims` world (D-075 OD-7).
+        world.detritus_decomposition_fraction = emergence.detritus_decomposition_fraction;
         world
     }
 
@@ -1750,6 +1784,13 @@ impl WorldState {
             // `from_header` overwrites it from the constants table for production; at the neutral lever
             // `from_header == with_dims`. NON-conserved scalar, no new draw.
             seed_recycle_fraction: 0.0,
+            // M7E-DETRITAL-LEAK (D-087): the detritus-decomposition-fraction mirror (the
+            // standing-DEATH-STOCK twin) defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity
+            // ANCHOR. At 0.0 the Life engine's leak amount is `0 · DEATH_stock = 0`, so the paired
+            // DEATH->SEED move no-ops on `amount <= 0` and every `with_dims` world is BYTE-IDENTICAL to
+            // pre-M7E-DETRITAL-LEAK. `from_header` overwrites it from the constants table for production;
+            // at the neutral lever `from_header == with_dims`. NON-conserved scalar, no new draw.
+            detritus_decomposition_fraction: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -3946,6 +3987,13 @@ mod tests {
         // recycle move fires (amount > 0), and the `from_header(neutral) == with_dims` byte-identity
         // oracle (which compares against the with_dims neutral 0.0) BREAKS.
         c.emergence.seed_recycle_fraction = 0.0;
+        // M7E-DETRITAL-LEAK (D-087): `detritus_decomposition_fraction` (the standing-DEATH-STOCK lever)
+        // ALSO defaults NON-zero in `provisional()` (0.03); zero it here too so the neutral header stays
+        // the TRUE neutral operating point (every emergence lever mirror == 0 ⇒ from_header == pre-M7
+        // with_dims, D-075 OD-7). THE L96 TRAP — a missed zeroing here leaves the 0.03 mirror in
+        // `from_header`, the detrital leak move fires (amount > 0), and the `from_header(neutral) ==
+        // with_dims` byte-identity oracle BREAKS.
+        c.emergence.detritus_decomposition_fraction = 0.0;
         Header::new(1, c, 1.0)
     }
 
@@ -3971,6 +4019,13 @@ mod tests {
         // with_dims neutral 0.0 (the L96 zeroing held — the full `neutral == pre_m7` equality above
         // already covers this, but pin the new mirror explicitly for the critic).
         assert_eq!(neutral.seed_recycle_fraction.to_bits(), 0.0f64.to_bits());
+        // M7E-DETRITAL-LEAK (D-087): at the neutral header the detritus-decomposition-fraction mirror is
+        // the with_dims neutral 0.0 (the L96 zeroing held — the full `neutral == pre_m7` equality above
+        // already covers this, but pin the new mirror explicitly for the critic).
+        assert_eq!(
+            neutral.detritus_decomposition_fraction.to_bits(),
+            0.0f64.to_bits()
+        );
 
         // The conserved-arm KEY set is unchanged at BOTH operating points (D-040): still the frozen 9,
         // and at the neutral point the Population magnitudes are byte-identical to with_dims.
@@ -4033,6 +4088,24 @@ mod tests {
         c.emergence.seed_recycle_fraction = 0.41;
         let ws = WorldState::from_header(&Header::new(1, c, 1.0));
         assert_eq!(ws.seed_recycle_fraction.to_bits(), 0.41f64.to_bits());
+    }
+
+    #[test]
+    fn from_header_mirrors_a_raised_detritus_decomposition_fraction_into_the_committed_state() {
+        // M7E-DETRITAL-LEAK (D-087): the lever reaches the Life engine ONLY via the `from_header` mirror
+        // (the frozen `advance` carries no `&ConstantsTable`, §G / L95). A RAISED table value must MOVE
+        // the committed `WorldState::detritus_decomposition_fraction` (the exact scalar `advance` reads to
+        // size the standing-DEATH-STOCK DEATH->SEED leak) — proving the lever is LIVE, not inert. The
+        // neutral 0.0 lives in with_dims; this is the production (non-neutral) path.
+        let n_cells: u32 = 5;
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.detritus_decomposition_fraction = 0.37;
+        let ws = WorldState::from_header(&Header::new(1, c, 1.0));
+        assert_eq!(
+            ws.detritus_decomposition_fraction.to_bits(),
+            0.37f64.to_bits()
+        );
     }
 
     #[test]

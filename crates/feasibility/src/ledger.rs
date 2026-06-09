@@ -181,6 +181,17 @@ pub enum EmergenceField {
     /// FRACTION, NOT a drain — a recycle of 0 is the valid OD-7 neutral, so it carries NO zero-drain floor
     /// (NOT in [`p1_seed_constraints`]); bounded `[0,1)`.
     SeedRecycleFraction,
+    /// `emergence.detritus_decomposition_fraction` (M7E-DETRITAL-LEAK, D-087 — the STANDING-DEATH-STOCK
+    /// detrital leak fraction `[0,1)` the Life engine multiplies into the SEQUESTERED cumulative DEATH stock
+    /// to remineralize dead biomass DEATH->SEED each `advance` firing). The STRUCTURAL TWIN of
+    /// `SeedRecycleFraction` on the OTHER source: seed-recycle returns a fraction of the per-firing death
+    /// FLUX, this leak returns a fraction of the standing death STOCK — the bulk the per-firing recycle never
+    /// touches (the D-086 tripwire proved per-firing alone moves max-alive only 54->64). Closes the
+    /// population loop (DEATH->SEED->LIVE->DEATH) so a RARE high-productivity world sustains a biosphere to
+    /// the final keyframe (D-087 real-chain fix). Mirrored by `from_header`, read by the Life engine ⇒ a LIVE
+    /// DoF. It is a RECRUITMENT/RECYCLE FRACTION, NOT a drain — a leak of 0 is the valid OD-7 neutral, so it
+    /// carries NO zero-drain floor (NOT in [`p1_seed_constraints`]); bounded `[0,1)`.
+    DetritusDecompositionFraction,
 }
 
 /// The seven `ages_constants::GrowthCaps` bounded-growth ceilings, addressed for [`TableField::Cap`].
@@ -328,6 +339,7 @@ impl EmergenceField {
             EmergenceField::PersistenceDamping => levers.persistence_damping,
             EmergenceField::SenescencePersistence => levers.senescence_persistence,
             EmergenceField::SeedRecycleFraction => levers.seed_recycle_fraction,
+            EmergenceField::DetritusDecompositionFraction => levers.detritus_decomposition_fraction,
         }
     }
 
@@ -361,6 +373,9 @@ impl EmergenceField {
             EmergenceField::PersistenceDamping => levers.persistence_damping = value,
             EmergenceField::SenescencePersistence => levers.senescence_persistence = value,
             EmergenceField::SeedRecycleFraction => levers.seed_recycle_fraction = value,
+            EmergenceField::DetritusDecompositionFraction => {
+                levers.detritus_decomposition_fraction = value;
+            }
         }
     }
 }
@@ -1671,9 +1686,12 @@ fn life_dofs() -> Vec<Dof> {
 /// (D-085): the new `seed_recycle_fraction` lever (the RECRUITMENT-side inverse — it replenishes the SEED
 /// reservoir rather than damping a mortality term) is ALSO mirrored by `from_header` + read by the Life
 /// engine ⇒ a LIVE Life-owned DoF, bounded `[0,1)` (a recruitment fraction, NOT a drain — NO zero-drain
-/// floor). Pinned in the per-owner DoF-count test so a future lever add/remove updates BOTH this and the
-/// test.
-const EMERGENCE_DOF_COUNT: usize = 19;
+/// floor). Bumped 19 → 20 at M7E-DETRITAL-LEAK (D-087): the new `detritus_decomposition_fraction` lever
+/// (the STANDING-DEATH-STOCK twin of seed-recycle — it remineralizes the sequestered cumulative DEATH stock,
+/// the bulk the per-firing recycle never touches) is ALSO mirrored by `from_header` + read by the Life
+/// engine ⇒ a LIVE Life-owned DoF, bounded `[0,1)` (a recycle fraction, NOT a drain — NO zero-drain floor).
+/// Pinned in the per-owner DoF-count test so a future lever add/remove updates BOTH this and the test.
+const EMERGENCE_DOF_COUNT: usize = 20;
 
 /// A live emergence-ladder lever DoF (M7E-LEVERS): an [`Actuation::LiveTableField`] over a
 /// [`TableField::Emergence`] slot, owned by [`Owner::Life`] (the nearest real owner per the §H
@@ -1852,6 +1870,19 @@ fn emergence_dofs() -> Vec<Dof> {
             p.seed_recycle_fraction,
             E::SeedRecycleFraction,
             bounds_unit(p.seed_recycle_fraction),
+        ),
+        // M7E-DETRITAL-LEAK (D-087): the STANDING-DEATH-STOCK detrital leak fraction `[0,1)` the Life engine
+        // multiplies into the SEQUESTERED cumulative DEATH stock to remineralize dead biomass DEATH->SEED,
+        // closing the population loop the per-firing recycle could not (it never touched the standing stock —
+        // the D-086 tripwire: 0.2->0.7 moved max-alive only 54->64). The REAL-chain D-087 fix, validated on
+        // the 64-cell census (NOT a unit probe). A RECYCLE FRACTION (NOT a drain): `bounds_unit` clamps the
+        // sweep to `[0,1]` and it carries NO zero-drain floor (a leak of 0 is the valid OD-7 neutral —
+        // deliberately EXCLUDED from `p1_seed_constraints`).
+        live_emergence(
+            "emergence.detritus_decomposition_fraction",
+            p.detritus_decomposition_fraction,
+            E::DetritusDecompositionFraction,
+            bounds_unit(p.detritus_decomposition_fraction),
         ),
     ];
     debug_assert_eq!(dofs.len(), EMERGENCE_DOF_COUNT);
@@ -3426,13 +3457,17 @@ mod tests {
             (E::SenescencePersistence, |l| l.senescence_persistence),
             // M7E-SEED-RECYCLE (D-085): the RECRUITMENT-side recycle fraction.
             (E::SeedRecycleFraction, |l| l.seed_recycle_fraction),
+            // M7E-DETRITAL-LEAK (D-087): the STANDING-DEATH-STOCK detrital leak fraction.
+            (E::DetritusDecompositionFraction, |l| {
+                l.detritus_decomposition_fraction
+            }),
         ]
     }
 
     #[test]
     fn emergence_field_read_write_roundtrips_every_slot() {
         // Each EmergenceField reads back exactly what perturbed wrote (a pure scalar setter — no
-        // rounding/clamping, unlike the integer caps). 19 distinct probe values pin per-slot identity.
+        // rounding/clamping, unlike the integer caps). 20 distinct probe values pin per-slot identity.
         let base = ConstantsTable::provisional();
         for (i, (field, _)) in all_emergence_fields().into_iter().enumerate() {
             let probe = 0.123_456 + usize_to_f64_probe(i) * 0.01;
@@ -3584,6 +3619,8 @@ mod tests {
             E::SenescencePersistence => world.senescence_persistence,
             // M7E-SEED-RECYCLE (D-085): the RECRUITMENT-side recycle-fraction committed mirror.
             E::SeedRecycleFraction => world.seed_recycle_fraction,
+            // M7E-DETRITAL-LEAK (D-087): the STANDING-DEATH-STOCK detrital-leak committed mirror.
+            E::DetritusDecompositionFraction => world.detritus_decomposition_fraction,
             // MindBandCenter is NOT mirrored (the inert lever) — never reached: not a registered DoF.
             E::MindBandCenter => f64::NAN,
         }
@@ -3761,6 +3798,54 @@ mod tests {
         assert!(
             !has_floor,
             "seed_recycle_fraction must carry NO zero-drain floor (a recycle of 0 is the valid neutral)"
+        );
+    }
+
+    #[test]
+    fn detritus_decomposition_fraction_is_a_live_unit_bounded_dof_not_a_drain() {
+        // M7E-DETRITAL-LEAK (D-087): the detritus-decomposition-fraction lever is the 20th live emergence
+        // DoF (EMERGENCE_DOF_COUNT). (a) It is REGISTERED as a Life-owned LiveTableField over the
+        // Emergence(DetritusDecompositionFraction) slot, bounded `[0,1]`. (b) Perturbing it via TableField
+        // MOVES the committed `WorldState::detritus_decomposition_fraction` mirror through `from_header`
+        // (LIVE, not a D-028 dead lever). (c) It carries NO zero-drain floor in `p1_seed_constraints` (a
+        // leak of 0 is the valid OD-7 neutral — it is a RECYCLE fraction, NOT a drain).
+        let dof = p1_seed_dofs()
+            .into_iter()
+            .find(|d| d.id == "emergence.detritus_decomposition_fraction")
+            .expect("detritus_decomposition_fraction must be a registered DoF");
+        assert_eq!(dof.owner, Owner::Life);
+        let Actuation::LiveTableField(TableField::Emergence(
+            EmergenceField::DetritusDecompositionFraction,
+        )) = dof.actuation
+        else {
+            panic!("must be a LiveTableField(Emergence(DetritusDecompositionFraction))");
+        };
+        // (a) bounded `[0,1]` (a unit recycle fraction, NOT a wide rate range).
+        assert!(dof.search_bounds.0 >= 0.0 && dof.search_bounds.1 <= 1.0);
+
+        // (b) the from_header mirror MOVES under a perturbation (non-inert, contra D-028).
+        let base = ConstantsTable::provisional();
+        let base_world = WorldState::from_header(&crate::driver::reduced_header(&base, 7));
+        let tf = TableField::Emergence(EmergenceField::DetritusDecompositionFraction);
+        // Provisional is 0.03; step to a DISTINCT in-range fraction so the mirror genuinely moves.
+        let perturbed = tf.perturbed(&base, 0.55);
+        let world = WorldState::from_header(&crate::driver::reduced_header(&perturbed, 7));
+        assert_eq!(world.detritus_decomposition_fraction, 0.55);
+        assert!(
+            (world.detritus_decomposition_fraction - base_world.detritus_decomposition_fraction)
+                .abs()
+                > 1.0e-9,
+            "perturbing detritus_decomposition_fraction must move the committed mirror (LIVE DoF)"
+        );
+
+        // (c) NOT a drain — no `detritus*` floor constraint exists in p1_seed_constraints.
+        let has_floor = p1_seed_constraints()
+            .iter()
+            .any(|c| c.id.contains("detritus"));
+        assert!(
+            !has_floor,
+            "detritus_decomposition_fraction must carry NO zero-drain floor (a leak of 0 is the valid \
+             neutral)"
         );
     }
 
