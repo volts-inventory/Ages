@@ -527,39 +527,49 @@ fn full_reachability_sweep_holds_the_od6_ceiling_at_scale() {
 /// ★ M7-CONSTANTS-FREEZE evidence — does `provisional()` land the realized census in the AC-P5-01
 /// bands + clear the AC-P5-02 floors?
 ///
-/// # NON-CONVERGENCE (escalated — `#[ignore]`d, do NOT silently relax)
+/// # NON-CONVERGENCE (re-run escalation — `#[ignore]`d, do NOT silently relax)
 ///
 /// The bands + floors are NOT jointly satisfiable with the VALUE-ONLY sanctioned knobs (D-075 OD-5).
-/// The calibrated `provisional()` is the BEST-ACHIEVED set; the gaps are STRUCTURAL, not a search miss:
+/// `provisional()` is the BEST-ACHIEVED set; AFTER the D-092 episodic-catastrophe fix RESOLVED the
+/// extinction saga (life now SUSTAINS to ~tick 187/192) the gaps MOVED — they are STRUCTURAL, not a
+/// search miss, and the pre-D-092 alive-window / thermal-not-wired notes are SUPERSEDED:
 ///
-/// 1. **ALIVE-WINDOW CEILING ⇒ Microbial-final + Intelligence UNREACHABLE.** `persistence_damping`
-///    damps ONLY the disease-amplitude term (D-082, to preserve the boom-bust ring), so total mortality
-///    `senescence + disease_term` keeps the UNTOUCHED senescence floor. Swept to the clamp ceiling
-///    (damping → 1.0) the cohort alive-window caps at ~50-60 of 192 macro-ticks (measured: max_alive
-///    4@d=0.3 → 26@d=0.9 → 60@d≈1.0), so NO world is life-bearing at the final keyframe. Microbial-final
-///    needs life at tick ~190; Intelligence needs a SUSTAINED surplus over many ticks. Both 0/N. The
-///    `census_class_microbial_band` (center 0.18) and `census_extreme_intelligence_floor` (≥1/512) can
-///    NOT be met. RESOLUTION: a senescence-side persistence lever (a NEW knob — M7E-PERSISTENCE-2 —
-///    damping the `senescence` mortality term, NOT just `disease_term`), or a Life-demographics retune.
+/// 1. **CIV-EMERGENCE STRUCTURAL ⇒ Intelligence ≡ 0 at ANY civ_emergence_rate.** The R5 emergence
+///    source `r̄ = civ_emergence_rate · surplus_gain · density · mind_gate` multiplies by
+///    `surplus_gain = s/(s+SCALE)`, `s = max(0, home_resource − MAINTENANCE_FLOOR)`, and `home_resource`
+///    reads the per-cell Phosphorus `nutrient()` reservoir. MEASURED (real 64-cell chain, rate swept
+///    1e-4 → 4.0, the FLAT tripwire): per-cell `nutrient` is IDENTICALLY ~0 across all cells/ticks while
+///    `MAINTENANCE_FLOOR == SURPLUS_THRESHOLD == 50.0` (a HARDCODED civilizations.rs const, NOT a
+///    sanctioned knob). So `surplus_gain ≡ 0 ⇒ r̄ ≡ 0` — no civ ever emerges regardless of the rate
+///    (`mind_cells` reaches 64/64; the source is still 0). The `census_extreme_intelligence_floor`
+///    (≥1/512) can NOT be met VALUE-ONLY. RESOLUTION (out of scope): re-wire the surplus proxy to a
+///    populated resource, or move the 50.0 thresholds into the knob set — a civilizations.rs + schema
+///    change + a real-chain civ-emergence diagnosis (NOT a VALUE freeze).
 ///
-/// 2. **THERMAL-SPLIT GAP ⇒ Frozen + Boiled CLASSES (and Runaway/Snowball floors) UNREACHABLE.** The
-///    census Frozen/Boiled classes route through `ages_classifier::classify_keyframe` → `thermal_extreme`,
-///    which reads the MODULE consts `FREEZING_MEAN`(0.6) / `BOILING_MEAN`(2.2) (classifier/src/lib.rs),
-///    NOT the `census.freezing_mean` / `census.boiling_mean` ConstantsTable fields. So NO table field the
-///    census reads controls the realized thermal split — Frozen/Boiled cannot be tuned VALUE-ONLY from
-///    `provisional()`. (Worlds transiently snowball — Snowball GATE ~0.44 — but the tip recovers before
-///    the last sparse keyframe, so the Frozen CLASS stays 0.) RESOLUTION: wire `classify_keyframe` to
-///    read the table thresholds (a classifier change, out of this VALUE-ONLY task's scope).
+/// 2. **FROZEN/BOILED CLASSES uncarvable ⇒ Frozen ≡ Boiled ≡ 0.** The thermal threshold IS now live
+///    (raising `census.freezing_mean` 0.6 → 1.2 moves the Snowball GATE 0.31 → 1.00 — M7-THERMAL-THREADING
+///    wired it), but the Frozen/Boiled final-CLASSES draw from LIFELESS worlds at the LAST sparse
+///    keyframe, and post-D-092 ~97% of worlds SUSTAIN life to the final keyframe (final-class Microbial),
+///    leaving no lifeless-thermally-extreme worlds to classify. Tied to gap #3.
 ///
-/// BEST-ACHIEVED at the calibrated `provisional()` (N=64, measured): Dead 1.000, Frozen 0.000,
-/// Boiled 0.000, Microbial 0.000; gates LifeOnset ~0.48, MindDiffuse ~0.98, Intelligence 0.000.
-/// The reachable rungs (LifeOnset, MindDiffuse) fire; the terminal rungs + thermal classes do NOT.
+/// 3. **MICROBIAL-FINAL un-dial-downable ⇒ stuck ~0.97 (target 0.18).** The life-axis VALUE knobs do
+///    NOT lower the SUSTAINED-to-final fraction: lowering abiogenesis_rate (5e-3 → 1e-4) or
+///    genesis_primordial_charge (1.0 → 0.05) leaves LifeOnset 1.0 + Microbial 0.97 UNCHANGED (only
+///    MindDiffuse thins). RESOLUTION: a sustain-side extinction lever (the boom-bust must terminate a
+///    tunable ~80% of biospheres BEFORE the final keyframe) — a Life-demographics structural knob.
+///
+/// BEST-ACHIEVED at `provisional()` (N=64, measured): Dead ~0.03, Frozen 0.000, Boiled 0.000,
+/// Microbial ~0.97; gates LifeOnset ~1.0, MindDiffuse ~0.87, Intelligence 0.000. The reachable rungs
+/// (LifeOnset, MindDiffuse) + a sustained biosphere fire; the terminal rung (Intelligence), the thermal
+/// classes (Frozen/Boiled), and the Microbial DIAL do NOT.
 ///
 /// Run on demand: `cargo test -p ages-harness-census --test ladder_integration -- --ignored census_lands`.
 #[test]
-#[ignore = "NON-CONVERGED (M7-CONSTANTS-FREEZE escalation): AC-P5 bands/floors not jointly reachable \
-            VALUE-ONLY — alive-window ceiling (Microbial/Intelligence) + thermal-split gap (Frozen/Boiled). \
-            Run on demand to re-measure the best-achieved census."]
+#[ignore = "NON-CONVERGED (M7-CONSTANTS-FREEZE re-run escalation): AC-P5 bands/floors not jointly \
+            reachable VALUE-ONLY — civ-emergence STRUCTURAL (Intelligence≡0, surplus proxy reads an \
+            empty nutrient reservoir vs a hardcoded 50.0 threshold), Frozen/Boiled uncarvable (no \
+            lifeless worlds post-D-092), Microbial stuck ~0.97 (life-axis knobs don't dial sustain-to-\
+            final). Run on demand to re-measure the best-achieved census."]
 fn census_lands_in_ac_p5_bands_and_floors() {
     // Measure the realized census at the SHIPPED calibrated provisional() over a modest corpus.
     let corpus = 64;

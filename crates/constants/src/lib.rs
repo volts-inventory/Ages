@@ -665,33 +665,51 @@ impl ConstantsTable {
             // fingerprint exercises every field; VALUE-frozen (not schema) at T6 (D-075 OD-5). The
             // byte-identity-at-neutral discipline (OD-7) is the engine task's concern.
             emergence: EmergenceLevers {
-                // M7-CONSTANTS-FREEZE (D-075 OD-5): VALUE-ONLY empirical calibration of the M7 levers.
-                // These are the BEST-ACHIEVED values from a guided 48/64-seed census search — NOT a
-                // converged fit. The AC-P5-01 bands + AC-P5-02 floors are NOT jointly reachable with the
-                // sanctioned knobs (see the convergence-FAILURE note below + the #[ignore]d evidence
-                // test `census_lands_in_ac_p5_bands_and_floors`). The reachable rungs (LifeOnset,
-                // MindDiffuse) DO fire at these values; the terminal rungs (Microbial-final,
-                // Intelligence) and the Frozen/Boiled thermal split do NOT (escalated, see the test +
-                // LEARNINGS L104). Values chosen to MAXIMIZE ladder reachability for the escalation
-                // critic while keeping intelligence rare (it is 0 — structurally unreachable, L101).
+                // M7-CONSTANTS-FREEZE (D-075 OD-5) RE-RUN: VALUE-ONLY empirical calibration of the M7
+                // levers. These are the BEST-ACHIEVED values — NOT a converged fit. After the D-092
+                // episodic-catastrophe fix RESOLVED the extinction saga (life now SUSTAINS to ~tick
+                // 187/192), the AC-P5-01 bands + AC-P5-02 floors are STILL NOT jointly reachable with the
+                // sanctioned VALUE knobs — but the gaps MOVED (the pre-D-092 escalation note below is
+                // SUPERSEDED). The reachable rungs (LifeOnset ~1.0, MindDiffuse ~0.87) fire at these
+                // values; the realized census is stuck at ~Dead 0.03 / Microbial 0.97 / Frozen 0 /
+                // Boiled 0 / Intelligence 0, and NO sanctioned knob moves it toward the bands. Escalated
+                // (re-run) — see the #[ignore]d evidence test `census_lands_in_ac_p5_bands_and_floors`
+                // + LEARNINGS L112.
                 //
-                // ★ NON-CONVERGENCE (escalated, do NOT widen bands here — P5-BAND-TIGHTEN's call):
-                //   1. ALIVE-WINDOW CEILING: persistence_damping damps ONLY the disease amplitude (D-082
-                //      — to preserve the boom-bust ring), so total mortality `senescence + disease_term`
-                //      retains the UNTOUCHED senescence floor. Even at damping → 1.0 the cohort
-                //      alive-window caps at ~50-60 of 192 macro-ticks (measured), so NO world is
-                //      life-bearing at the final keyframe ⇒ Microbial-final and Intelligence (sustained
-                //      surplus over many ticks) are STRUCTURALLY UNREACHABLE. A senescence-side
-                //      persistence lever (a NEW knob, M7E-PERSISTENCE-2) is the recommended resolution.
-                //   2. THERMAL-SPLIT GAP — RESOLVED by D-083 Fix B (M7-THERMAL-THREADING): the census
-                //      Frozen/Boiled classes route through `ages_classifier::classify_keyframe` →
-                //      `thermal_extreme`, which now take the two thermal edges as PARAMS. The census
-                //      harness + production telling thread `census.freezing_mean`/`boiling_mean` from
-                //      this table (the module consts `FREEZING_MEAN`/`BOILING_MEAN` are only the
-                //      no-table DEFAULT now), so these fields ARE the live, VALUE-tunable thermal split.
-                //      (Worlds transiently snowball — Snowball GATE ~0.44 — but the tip can recover
-                //      before the last sparse keyframe; tuning `freezing_mean` UP carves a Frozen-CLASS
-                //      tail. The byte-identity baseline is the canonical 0.6/2.2 here.)
+                // ★ NON-CONVERGENCE (re-run, escalated — do NOT widen bands here, P5-BAND-TIGHTEN's call;
+                //   do NOT force knob values — they don't move the census toward the bands):
+                //   1. CIV-EMERGENCE STRUCTURAL (Intelligence ≡ 0 at ANY rate). The R5 emergence source
+                //      `r̄ = civ_emergence_rate · surplus_gain · density · mind_gate` multiplies by
+                //      `surplus_gain = s/(s+SCALE)` where `s = max(0, home_resource − MAINTENANCE_FLOOR)`
+                //      and `home_resource` reads the per-cell Phosphorus `nutrient()` reservoir. MEASURED
+                //      (real 64-cell chain, civ_emergence_rate swept 1e-4 → 4.0): per-cell `nutrient` is
+                //      IDENTICALLY ~0 across all cells/ticks, while `MAINTENANCE_FLOOR == SURPLUS_THRESHOLD
+                //      == 50.0` (a HARDCODED civilizations.rs engine const, NOT a sanctioned knob). So
+                //      `surplus_gain ≡ 0 ⇒ r̄ ≡ 0` — the hazard never accrues and NO civ emerges regardless
+                //      of the rate (the tripwire is FLAT: identical census at every rate). This is the
+                //      civ-emergence STRUCTURAL gap the tripwire was designed to catch — the surplus proxy
+                //      is mis-wired to an empty reservoir / the 50.0 threshold is out of scale with the
+                //      realized ~0 nutrient. RESOLUTION (out of VALUE-ONLY scope): re-wire `home_resource_at`
+                //      to a populated resource proxy, or move the surplus/maintenance thresholds into the
+                //      sanctioned knob set (a civilizations.rs + schema change). A real-chain civ-emergence
+                //      diagnosis is needed (like the population/extinction saga), NOT a VALUE freeze.
+                //   2. FROZEN/BOILED CLASS uncarvable (Frozen ≡ Boiled ≡ 0). The thermal threshold IS live
+                //      (raising `freezing_mean` 0.6 → 1.2 moves the Snowball GATE 0.31 → 1.00), but the
+                //      Frozen/Boiled final-CLASSES draw from LIFELESS worlds at the LAST sparse keyframe —
+                //      and post-D-092 ~97% of worlds SUSTAIN life to the final keyframe (final-class
+                //      Microbial), leaving essentially no lifeless-thermally-extreme worlds to classify
+                //      Frozen/Boiled. The thermal split has no lifeless population to act on. RESOLUTION:
+                //      tied to gap #3 (the life axis must release ~80% of worlds to a lifeless end before
+                //      the thermal split can carve them).
+                //   3. MICROBIAL-FINAL un-dial-downable (stuck ~0.97, target 0.18). The life-axis VALUE
+                //      knobs do NOT lower the SUSTAINED-to-final fraction: lowering abiogenesis_rate
+                //      (5e-3 → 1e-4) or genesis_primordial_charge (1.0 → 0.05) leaves LifeOnset 1.0 +
+                //      Microbial 0.97 UNCHANGED (only MindDiffuse thins). Post-D-092 the episodic
+                //      catastrophe lets ~every onsetting world persist to the final keyframe, so the
+                //      Microbial dial is INSENSITIVE to the sanctioned onset/sustain knobs. RESOLUTION: a
+                //      sustain-side extinction lever (the boom-bust must terminate a tunable ~80% of
+                //      biospheres BEFORE the final keyframe) — a Life-demographics structural knob, NOT a
+                //      VALUE freeze of the existing set.
                 //
                 // Genesis (R0): per-cell primordial SEED_SLOT charge — sets the life ceiling. Raised
                 // 1e-3 → 1.0 so the LIVE biomass after abiogenesis can exceed the sterile↔biospheric
