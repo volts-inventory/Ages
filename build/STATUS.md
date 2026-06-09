@@ -1,31 +1,25 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION (2026-06-09 #3): M7 / P5 — CORRECTNESS BUG: every biosphere goes extinct by tick ~64; diagnosing on the REAL chain (D-086)
-**The census is blocked by a CORRECTNESS bug, not a calibration gap:** on the real 64-cell census the emergence ladder FIRES (LifeOnset ~48%,
-MindDiffuse ~97%, Snowball-gate ~44%) but EVERY world's final class is Dead — the biosphere collapses by tick ~64/192 regardless of THREE built+critic-clean
-alive-window levers (D-082 disease-damping, D-083 senescence-damping, D-085 seed-recycle). Each lever was UNIT-proven then FAILED the real census (the L106
-trap, 3x — the binding constraint kept moving). The user (D-086) ruled: a sim where life onsets then 100% dies is BROKEN — keep investigating, but DIAGNOSE
-ON THE REAL CHAIN this time (no more isolated-cohort unit-probe guesses). LEADING HYPOTHESIS: climate/habitability (worlds tip frozen/hot -> gpp·CAPACITY_SCALE
-collapses -> extinction), which no Life-internal lever touches.
+## ★ ACTIVE SESSION (2026-06-09 #3): M7 / P5 — ★ EXTINCTION SAGA RESOLVED; the census now shows persistent LIFE; CALIBRATION next
+**★ The simulation now produces a persistent, correctly-classified biosphere.** Real 64-cell census: Microbial-final **63/64** (was 0), max-alive
+**189/192** (was ~66), LifeOnset 64/64, MindDiffuse 55/64. The long extinction saga (D-082..D-092) is closed: the real-chain-diagnosis method
+systematically closed every population + classification constraint — mortality (disease+senescence), the SEED reservoir (detrital leak), the FOCAL sink
+(focal-once → population loop closed, life sustains to 191), and the catastrophe stuck-flag (episodic → sustained biospheres classify Microbial). All
+critic-clean; full workspace 1368/0. TWO gaps remain, both for CALIBRATION/investigation: (1) Microbial 0.98 is WAY above the AC-P5-01 0.18 band +
+Frozen/Boiled=0 (needs value calibration); (2) **Intelligence = 0** (minds emerge but civilizations don't — a separate civ-emergence ceiling, likely a
+civ_emergence_rate calibration now that life+minds sustain, or the next structural finding).
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): a real-chain biosphere-collapse DIAGNOSIS is IN FLIGHT (agent), then build ONE correct fix.
-A fresh DIAGNOSTICIAN is instrumenting the REAL 64-cell census (full 12-engine chain) to trace WHAT kills the biosphere at tick ~64 on real worlds
-(climate tip / gpp-capacity collapse / resource depletion / SEED exhaustion / other) and recommend the SINGLE correct fix direction (likely a CLIMATE/
-habitability or productivity-floor mechanism, NOT another Life lever). WHEN IT REPORTS: panel/record the diagnosis (D-087), build ONE fix validated ON THE
-REAL CENSUS (not a unit probe), re-run the D-085-style tripwire (max-alive must reach ~150+ / Microbial-final>0 for a RARE fraction), THEN re-run
-M7-CONSTANTS-FREEZE. ★ If the real-chain diagnosis shows the model CANNOT sustain a biosphere on ANY world (no sustaining tail), RE-ESCALATE to the user.
-Then: census re-calibration -> P5-BAND-TIGHTEN -> P5-BOOMBUST-DEPTH -> CONFIDENCE/STRADDLE -> STANDING-ACCEPTANCE -> TELLINGS-FMT cleanup -> milestone close
-(CODEMAP, full suite, MUTATION, RUNTIME SMOKE, AUDIT) -> PR+merge to main -> ★ PAUSE (user directive: do NOT start M8 this session).
+### ★ NEXT-ACTION (RESUME POINT — deterministic): re-run **M7-CONSTANTS-FREEZE** (now TRACTABLE — the mechanism produces the full Dead→Microbial→mind range).
+Dispatch a fresh implementer (EX-CAL). Owns `crates/constants/src/lib.rs` (VALUE-ONLY). EMPIRICALLY CALIBRATE the provisional values on the REAL 64-cell
+census (`run_corpus_with_constants`) so it lands in the AC-P5-01 bands (Dead~.55/Frozen~.12/Boiled~.12/Microbial~.18) + clears the AC-P5-02 floors
+(Intelligence ≥1/512). LEVERS: DIAL DOWN the life-axis (abiogenesis_rate / focal_split_rate / detritus / seed_recycle / persistence / senescence) so only
+~18% reach Microbial-FINAL (currently 98% — too easy); tune census.freezing_mean/boiling_mean for Frozen/Boiled tails; RAISE civ_emergence_rate for the
+Intelligence floor. ★ INTELLIGENCE TRIPWIRE: FIRST sweep civ_emergence_rate (with life+minds sustaining) — if Intelligence reaches >0 it's a calibration;
+if it stays 0 even at a high rate -> a civ-emergence STRUCTURAL gap (real-chain diagnose like the saga; do NOT force). Update the golden-fp tests
+(values, not layout). Then fresh critic loop. Then P5-BAND-TIGHTEN -> P5-BOOMBUST-DEPTH -> CONFIDENCE/STRADDLE -> STANDING-ACCEPTANCE -> TELLINGS-FMT
+cleanup -> milestone close (CODEMAP, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge to main -> ★ PAUSE (user: no M8 this session).
 
-### DIVERGENCE HISTORY (the census-reachability saga — for resume context)
-- M7 emergence ladder (R1..R5) + census + acceptance machinery: BUILT + critic-clean (18 M7 tasks done). On the real census the rungs FIRE but life never persists.
-- OD-6 (M7E-INTEGRATION) found life boom-busts ~tick 60. D-082 (persistence_damping, disease term) — failed real census (still ~66). D-083 (senescence_persistence,
-  2nd mortality term) + M7-THERMAL-THREADING — D-083 tripwire FAILED (clamp -> 51->66). D-084: user said investigate+build. D-085 (seed_recycle, SEED-reservoir
-  exhaustion, conserved DEATH->SEED recycle) — D-085 tripwire FAILED (54->64, Microbial-final 0). D-086: user said keep going but diagnose on the REAL chain.
-- ★ ROOT INSIGHT (D-086): all 3 fixes were Life-INTERNAL (mortality x2 + recruitment) and validated on ISOLATED-cohort unit probes; each failed the real 12-engine
-  census. The true cap is almost certainly UPSTREAM of Life (climate/productivity). STOP guessing + unit-validating; diagnose + fix + validate on the REAL census.
-
-### M7 TASK STATE (~26 active; 18 done, 1 in_progress [M7E-SEED-RECYCLE — engine critic-clean but tripwire FAILED], ~7 pending blocked on the diagnosis)
+### M7 TASK STATE (29 active; 22 done, 0 in_progress, 7 pending — the population+classification MECHANISM complete; calibration + acceptance remain)
 - **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (W0); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS, M7E-INTEGRATION** (ladder W-E0..W-E5 — R1..R5 wired, DoFs registered, ladder PROVEN + OD-6 bottleneck measured).
 - **M7E-PERSISTENCE** (D-082) — DONE + critic-clean (the Life-persistence damping lever; AC-P5-02 floor now mechanically reachable).
 - **M7-CENSUS-HARNESS** — DONE + critic-clean (2 deferred MAJORs fixed: keyframe_due sparse cadence + shared thermal_extreme; fresh re-review CLEAN).
