@@ -3025,7 +3025,7 @@
     "the realized census lands inside the AC-P5-01 bands + AC-P5-02 floors with the frozen levers (or the EmptyRegion->promotion loop is invoked, never a band relax)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "P5-BAND-TIGHTEN-F-M3-1",
