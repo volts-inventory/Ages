@@ -2934,6 +2934,34 @@
    "status": "in_progress"
   },
   {
+   "id": "M7E-FOCAL-ONCE",
+   "milestone": "M7",
+   "title": "Focal split fires ONCE per cohort (D-089) \u2014 close the FOCAL population sink (the last sink)",
+   "job_to_be_done": "AUDIT (D-089): FOCAL_SLOT is the LAST open Population sink; the M7E-COMPLEXITY R3 focal split RE-FIRES every tick (no !prev_focal guard) and pumps the whole cohort into the parked/inert FOCAL slot -> extinction. FIX: gate the LIVE->FOCAL transfer in apply_complexity_and_focal (life.rs R3b, ~1736-1743) on  so it fires AT MOST ONCE per cohort (reuse the focal_lineage latch). \u2605 DETERMINISM: issue the LIFE_FOCAL draw BEFORE the !prev_focal gate (draw unconditionally inside isolated&&focal_split_rate>0; gate only the commit) so the seed->draw stream is preserved. NO new lever / NO schema bump. OD-7 byte-identical at focal_split_rate==0. Conserved (single paired LIVE->FOCAL). Boom-bust untouched. \u2605\u2605 VALIDATE ON THE REAL 64-cell CENSUS (D-086): max-alive must reach ~150-191 (the loop closes \u2014 existence proof: focal_split_rate=0 sustains ~26/64 to t119); report the real-census numbers (Microbial-final may be high pre-calibration \u2014 rareness is the M7-CONSTANTS-FREEZE job). See D-089.",
+   "files_owned": [
+    "crates/engines/src/life.rs"
+   ],
+   "dependencies": [
+    "M7E-DETRITAL-LEAK",
+    "M7E-COMPLEXITY"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-BIO",
+    "EX-CONS"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "the focal split fires AT MOST ONCE per cohort (!prev_focal latch on the LIVE->FOCAL commit); FOCAL no longer accrues the whole population (real-chain trace: FOCAL stays a small one-time branch, not 0->64)",
+    "\u2605 DETERMINISM NF-1 preserved: the LIFE_FOCAL draw is issued at the same logical point (before the gate) so the seed stream is byte-identical; the existing determinism/byte-identity + the M7E-COMPLEXITY R3 focal tests stay green (update only those that asserted REPEATED-firing accrual)",
+    "OD-7 byte-identical at focal_split_rate==0 (the R3 neutral path unchanged); conservation NF-2 (single paired LIVE->FOCAL, debit==credit); boom-bust/ac_p1_04 untouched",
+    "\u2605\u2605 REAL-64-CELL-CENSUS VALIDATION (run_corpus_with_constants): max-alive REACHES ~150-191 (the population loop is CLOSED \u2014 the biosphere sustains for onsetting worlds); report max-alive + Microbial-final + Intelligence. If max-alive STILL caps <150 -> REPORT for escalation (do NOT force).",
+    "full workspace green"
+   ],
+   "retries_remaining": 3,
+   "status": "in_progress"
+  },
+  {
    "id": "M7-CONSTANTS-FREEZE",
    "milestone": "M7",
    "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
@@ -2942,12 +2970,13 @@
     "crates/constants/src/lib.rs"
    ],
    "dependencies": [
-    "M7-THERMAL-THREADING",
+    "M7E-INTEGRATION",
     "M7E-DETRITAL-LEAK",
     "M7-LEDGER-CENSUS-AXES",
+    "M7E-SEED-RECYCLE",
     "M7E-SENESCENCE-LEVER",
-    "M7E-INTEGRATION",
-    "M7E-SEED-RECYCLE"
+    "M7E-FOCAL-ONCE",
+    "M7-THERMAL-THREADING"
    ],
    "role": "implementer",
    "required_experts": [
