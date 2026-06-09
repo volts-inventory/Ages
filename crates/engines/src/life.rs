@@ -1730,12 +1730,31 @@ fn apply_complexity_and_focal(
     //     at the SAME logical point as before (only while the isolation gate is open + the lever is
     //     active), so the seed → outcome addressing is unchanged; only the firing PREDICATE changed from
     //     the memoryless `rate > draw` to the sub-step-invariant `accumulated hazard > draw`. Inert at the
-    //     neutral lever (`focal_split_rate == 0` ⇒ hazard stays 0 ⇒ never fires). ---
+    //     neutral lever (`focal_split_rate == 0` ⇒ hazard stays 0 ⇒ never fires).
+    //
+    //     ★ ONCE-PER-COHORT (D-089): the focal split is a ONE-TIME SPECIATION event, NOT a continuous
+    //     pump. R3 semantics CHANGE here from "branches each firing" → "branches ONCE per cohort": the
+    //     LIVE → FOCAL transfer + the `focal = true` stamp COMMIT only when the cohort has NOT already
+    //     split (`!prev_focal`), reusing the existing `focal_lineage` marker as the once-only latch. The
+    //     pre-D-089 code had NO `!prev_focal` guard, so once `focal == true` the hazard kept re-crossing
+    //     the draw EVERY tick and drained ~20% of LIVE → FOCAL repeatedly until the whole cohort
+    //     sequestered in the parked/inert FOCAL_SLOT → extinction (FOCAL was the LAST open Population
+    //     sink, D-088). With the guard, after the single branch FOCAL holds a small parked daughter and
+    //     ~80% of LIVE remains to cycle DEATH → SEED → LIVE and sustain (the population loop closes).
+    //
+    //     ★★ DETERMINISM (NF-1): the [`LIFE_FOCAL`] draw is issued UNCONDITIONALLY inside the existing
+    //     `isolated && focal_split_rate > 0.0` block — at the SAME logical point as before, REGARDLESS of
+    //     `!prev_focal` — so an already-split cohort STILL CONSUMES its draw and the seed → draw stream is
+    //     byte-identical (the existing determinism/byte-identity tests assert this). ONLY the COMMIT (the
+    //     `move_population` + `focal = true`) is gated on `!prev_focal`. Moving or conditionally-skipping
+    //     the draw would shift the stream and break determinism — so the draw stays where it is. ---
     let prev_focal = prev.focal_lineage.get(cell).copied().unwrap_or(false);
     let mut focal = prev_focal;
     if isolated && prev.focal_split_rate > 0.0 {
+        // Issue the draw UNCONDITIONALLY (NF-1: stream preserved even for an already-split cohort).
         let focal_draw = draw_unit(LifeEngine::cell_addr(ctx, coord, LIFE_FOCAL));
-        if fc_hazard > clamp_unit(focal_draw) {
+        // Gate ONLY the COMMIT on `!prev_focal` so the split fires AT MOST ONCE per cohort (D-089).
+        if !prev_focal && fc_hazard > clamp_unit(focal_draw) {
             let split_amount = (standing * FOCAL_SPLIT_FRACTION).min(standing).max(0.0);
             move_population(next, cell, LIVE_SLOT, FOCAL_SLOT, split_amount);
             focal = true;
@@ -5883,6 +5902,103 @@ mod tests {
         assert!(
             (pop_before - pop_after).abs() <= tol,
             "Population conserved across the focal split: {pop_before} vs {pop_after}"
+        );
+    }
+
+    #[test]
+    fn focal_split_fires_at_most_once_per_cohort_focal_does_not_ratchet() {
+        // ★ D-089 ONCE-PER-COHORT (the capstone): the focal split is a ONE-TIME speciation event, NOT a
+        // continuous population PUMP. BEFORE the fix the LIVE → FOCAL split had NO `!prev_focal` guard, so
+        // once `focal == true` the accumulated focal hazard kept re-crossing the draw EVERY tick and
+        // drained ~20% of LIVE → the parked/inert FOCAL_SLOT REPEATEDLY until the whole cohort sequestered
+        // in FOCAL (the LAST open Population sink, D-088: FOCAL 0 → 48/64@t32 → 64/64@t80 → extinction).
+        // The fix gates the COMMIT on `!prev_focal` (the `focal_lineage` marker as a once-only latch), so a
+        // cohort branches AT MOST ONCE.
+        //
+        // CONSTRUCTION: hold the focal gate OPEN for many ticks (pre-set complexity PAST the isolation
+        // criterion + a strong focal_rate so the hazard saturates ABOVE the draw every tick). Once a cell
+        // splits, its committed FOCAL_SLOT stock must STOP GROWING (the inert daughter only ever receives
+        // the single ~20% branch — it never reproduces/dies/disperses, and the split cannot re-fire). The
+        // pre-fix code would keep accruing FOCAL toward the whole standing cohort.
+        let set = life_only();
+        // Strong complexity + focal levers, low isolation criterion; seed a standing cohort so the ~20%
+        // branch is a clearly-measurable, sustained-gate fixture. Standing kept modest (10/cell) so the
+        // strict per-step ε_tol global Population-closure check (asserted EVERY tick over a 40-tick run)
+        // is not nudged past tol by benign f64 boom-bust round-off accumulation at a large stock.
+        let mut ws = cx_world(2, 0.0, 0.99, 0.01, 0.0, 0.99, 0.05, 10.0);
+        for cell in 0..ws.n_cells {
+            // Pre-set the complexity order parameter PAST the isolation criterion so the focal gate is
+            // OPEN from the very first firing and STAYS open (the order parameter only ever rises).
+            ws.complexity[cell] = 0.9;
+        }
+        // Scan seeds for one whose draw lets the split fire (the focal split is draw-gated). For the
+        // firing seed, run the gate OPEN for many ticks and assert FOCAL stops growing after the split.
+        let mut observed_a_split = false;
+        for seed in 0..64u64 {
+            let mut w = ws.clone();
+            let mut split_tick: Option<usize> = None;
+            let mut focal_at_first_split = 0.0_f64;
+            let mut ratcheted = false;
+            for t in 0..40usize {
+                let next_before = w.clone();
+                let (next, _e) = step_with(
+                    &w,
+                    &schedule(1),
+                    &set,
+                    run_ctx(0xF0CA_0000 + seed, (t as u64) + 1),
+                )
+                .expect("closes");
+                // GLOBAL Population closes across EVERY firing (NF-2), split or not. The LIVE → FOCAL
+                // focal split is an EXTRA within-Population transfer (one more pairwise-rounding level)
+                // on top of the boom-bust moves, so the per-step drift can sit ~1 ULP above the bare
+                // `log2(2)` single-transfer ε_tol; budget that extra rounding level with a `log2(4)`
+                // (n_cells=4) closure tolerance — still a machine-precision GLOBAL-conservation check.
+                let close_tol = epsilon_tolerance(&population_arms(&next), 4);
+                let close_drift = (population_total(&next_before) - population_total(&next)).abs();
+                assert!(
+                    close_drift <= close_tol,
+                    "Population closes across the focal split (drift {close_drift} > tol {close_tol})"
+                );
+                let focal_now = focal_total(&next);
+                if split_tick.is_none() {
+                    if focal_now > 0.0 {
+                        // The single speciation branch just fired: record the FOCAL stock.
+                        split_tick = Some(t);
+                        focal_at_first_split = focal_now;
+                    }
+                } else {
+                    // After the first split the gate is STILL open (complexity ≥ isolation), so the
+                    // PRE-FIX code would keep pumping LIVE → FOCAL. With the once-only latch FOCAL is
+                    // FROZEN (the inert daughter never grows). Allow only ε_tol drift.
+                    let tol =
+                        epsilon_tolerance(&[focal_now.max(focal_at_first_split)], 2).max(1e-9);
+                    if focal_now > focal_at_first_split + tol {
+                        ratcheted = true;
+                    }
+                }
+                w = next;
+            }
+            if split_tick.is_some() {
+                observed_a_split = true;
+                assert!(
+                    !ratcheted,
+                    "FOCAL must NOT ratchet after the once-only split (seed {seed}): \
+                     first split FOCAL={focal_at_first_split}, later FOCAL grew (the pre-D-089 pump)"
+                );
+                // The single branch is ~FOCAL_SPLIT_FRACTION of the standing cohort, NOT the whole
+                // cohort — FOCAL parked a SMALL daughter, leaving the bulk of LIVE to cycle. (Standing
+                // was seeded at 10/cell over 2 cells; one cell's single ~20% branch is ~2, far below the
+                // ~20 total population — the loop-closing property.)
+                assert!(
+                    focal_at_first_split > 0.0 && focal_at_first_split < 10.0,
+                    "the single branch parked a SMALL daughter, not the whole cohort (seed {seed}): \
+                     FOCAL={focal_at_first_split}"
+                );
+            }
+        }
+        assert!(
+            observed_a_split,
+            "at least one seed fired the focal split (the once-only property is non-vacuous)"
         );
     }
 
