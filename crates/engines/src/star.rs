@@ -271,6 +271,13 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, a
     } else {
         1.0
     };
+    // M7-CLIMATE-BISTABILITY (D-097 critic-fix): COMMIT the per-world `world_lum` factor so the Climate
+    // engine's bistable feedback can trigger on this TICK-INVARIANT, per-world signal (EXACTLY 1.0 at the
+    // neutral `luminosity_spread == 0`) instead of the noisy per-tick per-cell `insolation` (which dips
+    // below the cold threshold at genesis tick-0 / early young-star ticks for EVERY world, making the
+    // feedback fire at baseline — the ROUND-1 MAJOR). Reading `world_lum` makes the feedback dormant at
+    // baseline at ANY gain (robust OD-7) and selective to genuinely luminosity-displaced worlds.
+    next.world_luminosity_factor = world_lum;
     for cell in 0..n {
         // `cell` indexes length-`n` arrays; the `u32` cast is for the draw coordinate (cell indices
         // are bounded by the grid's `u32` cell count). On the rare `cell > u32::MAX` we saturate the
