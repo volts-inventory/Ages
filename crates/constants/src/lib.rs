@@ -381,6 +381,32 @@ pub struct EmergenceLevers {
     /// sweep's job (the D-096 tripwire). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain.
     /// PROVISIONAL (D-006).
     pub luminosity_spread: f64,
+
+    // --- Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097 — the AMPLIFIER that pairs with the
+    //     D-096 luminosity-spread DRIVER) ---
+    /// CLIMATE-FEEDBACK GAIN `[0,1)` (D-097 — the bistable-feedback strength knob). The D-096 luminosity
+    /// spread is the necessary DRIVER (it widens the per-world final-temp distribution), but the climate
+    /// ATTRACTOR over-regulates the tails into `~[0.94, 1.76]` (greenhouse base floors the cold-final mean
+    /// at ~0.94 > `census.freezing_mean` 0.6; `INSOLATION_GAIN` caps the hot tail at ~1.76 <
+    /// `census.boiling_mean` 2.2), so a spread ALONE never reaches the lethal edges → Frozen/Boiled stay 0
+    /// (D-097 ROOT). This lever scales two POSITIVE feedbacks (climate.rs `bistable_feedback`) that AMPLIFY
+    /// DEVIATIONS from the temperate baseline past a threshold into PERMANENT extremes: an ICE-ALBEDO cold
+    /// latch (below `CLIMATE_COLD_THRESHOLD` more ice ⇒ less absorbed ⇒ colder ⇒ snowball, temp < 0.6 →
+    /// Frozen) + a RUNAWAY-GREENHOUSE hot latch (above `CLIMATE_HOT_THRESHOLD` more vapor/CO₂ ⇒ more forcing
+    /// ⇒ hotter ⇒ runaway, temp > 2.2 → Boiled). ★ TRUE BISTABILITY: the feedback is EXACTLY 0 BETWEEN the
+    /// thresholds, so the temperate MAJORITY (baseline ~1.4) is a STABLE fixed point UNAFFECTED by the gain
+    /// — only the spread-driven tails (driven past a threshold) latch.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor, mirroring `luminosity_spread`): at `0.0` the
+    /// feedback contributes EXACTLY 0 forcing (the gain multiplies it), so the climate computation is
+    /// BIT-IDENTICAL to pre-D-097 AND no new draw is consumed (the feedback is a deterministic function of
+    /// the committed `prev` temperature — NF-1, no RNG). Doubly OD-7-safe: at `luminosity_spread == 0` every
+    /// world sits at the identical sub-threshold baseline so the feedback is dormant REGARDLESS of this gain.
+    /// UNLIKE the other M7 levers it carries `0.0` in `provisional()` ITSELF (NOT a production value): the
+    /// REAL gain is the `M7-CONSTANTS-FREEZE` census sweep's job (the D-097 tripwire — Frozen AND Boiled off
+    /// 0, Microbial dialing from 0.97 toward 0.18). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a
+    /// drain. Owned by `Owner::Climate` (the Climate engine reads it). PROVISIONAL (D-006).
+    pub climate_feedback_gain: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -606,7 +632,7 @@ impl ConstantsTable {
     /// new `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0
     /// lives in the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical
     /// to pre-M7E-DETRITAL-LEAK.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 11;
+    pub const CURRENT_SCHEMA_VERSION: u16 = 12;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -832,6 +858,13 @@ impl ConstantsTable {
                 // M7-CONSTANTS-FREEZE census sweep's job (the D-096 tripwire — Frozen/Boiled off 0,
                 // Microbial dials toward 0.18). NOT a production placeholder.
                 luminosity_spread: 0.0,
+                // Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097): the feedback gain. NEUTRAL
+                // 0.0 here (mirroring luminosity_spread) — at 0.0 the ice-albedo + runaway feedbacks
+                // contribute EXACTLY 0 forcing (the gain multiplies them) ⇒ BIT-IDENTICAL to pre-D-097
+                // (OD-7 / P0-P4 byte-identity) + no new draw (a pure fn of committed temp). The REAL gain
+                // is the M7-CONSTANTS-FREEZE census sweep's job (the D-097 tripwire — Frozen AND Boiled
+                // off 0, Microbial dials from 0.97 toward 0.18). NOT a production placeholder.
+                climate_feedback_gain: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1060,6 +1093,11 @@ impl ConstantsTable {
         // LAST in the canonical bytes (after the census block; NEVER reorder — the byte layout is the
         // fingerprint contract, §G). 592 → 600 (one f64). The constants-content schema bumps 10 → 11.
         out.extend_from_slice(&self.emergence.luminosity_spread.to_bits().to_be_bytes());
+
+        // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain, APPENDED LAST in the
+        // canonical bytes (after the luminosity-spread lever; NEVER reorder — the byte layout is the
+        // fingerprint contract, §G). 600 → 608 (one f64). The constants-content schema bumps 11 → 12.
+        out.extend_from_slice(&self.emergence.climate_feedback_gain.to_bits().to_be_bytes());
 
         out
     }
@@ -1436,16 +1474,18 @@ mod tests {
 
     #[test]
     fn schema_version_is_v11_at_m7_world_luminosity_spread() {
-        // The constants-content schema is at v11 after M7-WORLD-LUMINOSITY-SPREAD (D-096) APPENDED the
-        // `luminosity_spread` emergence lever to `canonical_bytes` (a new field = a new layout). Prior
-        // milestones: v10 = M7E-DETRITAL-LEAK `detritus_decomposition_fraction` (D-087); v9 =
+        // The constants-content schema is at v12 after M7-CLIMATE-BISTABILITY (D-097) APPENDED the
+        // `climate_feedback_gain` emergence lever to `canonical_bytes` (a new field = a new layout), atop
+        // v11 = M7-WORLD-LUMINOSITY-SPREAD (D-096) `luminosity_spread`. Prior milestones: v10 =
+        // M7E-DETRITAL-LEAK `detritus_decomposition_fraction` (D-087); v9 =
         // M7E-SEED-RECYCLE `seed_recycle_fraction` (D-085); v8 = M7E-SENESCENCE-LEVER
         // `senescence_persistence` (D-083 Fix A); v7 = M7E-PERSISTENCE `persistence_damping` (D-082);
         // v6 = M7 emergence+census append (D-074/D-075 OD-5); v5 = M6/P4 REMOVAL of `feed_schema_version`
-        // (D-054). UNLIKE the prior emergence-lever appends, this one ALSO bumps draw_schema_version
-        // (2 → 3): the Star engine adds a NEW seed-addressed per-world draw STAR_WORLD_LUMINOSITY (gated
-        // behind spread > 0). feed_schema_version UNCHANGED.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 11);
+        // (D-054). UNLIKE the D-096 append, the D-097 gain append does NOT bump draw_schema_version (the
+        // feedback is a pure deterministic fn of the committed temperature — NO new draw, NF-1); the
+        // draw schema stays at v3 (the STAR_WORLD_LUMINOSITY purpose D-096 added). feed_schema_version
+        // UNCHANGED.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 12);
         // Both run-determining axes moved (content layout + draw schema); the feed axis is untouched
         // (NF-6 split gate — the new draw/lever changes no projection-layer payload).
         assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
@@ -1581,8 +1621,14 @@ mod tests {
         // EXPECTED for a new lever). UNLIKE the prior emergence-lever appends, this one DOES bump
         // draw_schema_version (2 → 3): the Star engine adds a NEW seed-addressed per-world draw
         // STAR_WORLD_LUMINOSITY (gated behind spread > 0; LEARNINGS L04 — a new draw purpose bumps the
-        // draw axis). This length-assert and the round-trip decoder move TOGETHER with the serialization
-        // and the schema-version bump in ONE coherent edit (the atomic byte-layout change, LEARNINGS §G).
+        // draw axis). M7-CLIMATE-BISTABILITY (D-097) then APPENDED the `climate_feedback_gain` emergence
+        // lever (1 × f64 = 8 — EmergenceLevers 22 → 23 × f64) LAST in the byte stream (after the
+        // luminosity-spread lever; FROZEN field-order: existing fields NOT reordered), making it 608 bytes
+        // at schema v12 (the constants_content_fp MOVES — EXPECTED for a new lever). UNLIKE the D-096
+        // append, this one does NOT bump draw_schema_version (the feedback is a pure deterministic fn of
+        // the committed temperature — NO new draw, NF-1; draw schema stays v3). This length-assert and the
+        // round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
+        // coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -1598,11 +1644,12 @@ mod tests {
             + N_CENSUS_CLASSES * 2 * 8
             + 16
             + N_RARITY_FLOORS * 4
+            + 8
             + 8;
         assert_eq!(
-            expected, 600,
-            "constants schema v11 canonical length (M7-WORLD-LUMINOSITY-SPREAD, D-096 — \
-             luminosity_spread lever append; 592 → 600)"
+            expected, 608,
+            "constants schema v12 canonical length (M7-CLIMATE-BISTABILITY, D-097 — \
+             climate_feedback_gain lever append; 600 → 608)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1765,6 +1812,9 @@ mod tests {
             // M7-WORLD-LUMINOSITY-SPREAD (D-096): placeholder — the byte is serialized LAST (after the
             // census block, §G), so it is read + set AFTER the census decode below, not here.
             luminosity_spread: 0.0,
+            // M7-CLIMATE-BISTABILITY (D-097): placeholder — the byte is serialized LAST (after the
+            // luminosity-spread lever, §G), so it is read + set AFTER the census decode below, not here.
+            climate_feedback_gain: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -1800,6 +1850,10 @@ mod tests {
         // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world luminosity-spread lever is serialized LAST
         // (after the census block, §G), so it is decoded HERE and set onto the emergence struct.
         emergence.luminosity_spread = take_f64(bytes, &mut at);
+
+        // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain is serialized LAST (after
+        // the luminosity-spread lever, §G), so it is decoded HERE and set onto the emergence struct.
+        emergence.climate_feedback_gain = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,

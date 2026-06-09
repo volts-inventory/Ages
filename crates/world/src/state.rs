@@ -1268,6 +1268,27 @@ pub struct WorldState {
     /// `with_dims` world is byte-identical (and `from_header(neutral) == with_dims`). NON-conserved scalar.
     pub luminosity_spread: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::climate_feedback_gain`] — the
+    /// M7-CLIMATE-BISTABILITY (D-097) bistable climate-feedback strength `[0,1)` the CLIMATE engine reads
+    /// to scale two POSITIVE feedbacks that AMPLIFY temp DEVIATIONS from the temperate baseline past a
+    /// threshold into PERMANENT extremes: an ICE-ALBEDO cold latch (below `CLIMATE_COLD_THRESHOLD` → more
+    /// ice → colder → snowball → Frozen) + a RUNAWAY-GREENHOUSE hot latch (above `CLIMATE_HOT_THRESHOLD` →
+    /// more forcing → hotter → runaway → Boiled). The AMPLIFIER that PAIRS with the D-096 luminosity-spread
+    /// DRIVER: the spread widens the per-world temp distribution, this gain latches the spread-driven tails
+    /// into the [`ClimateMode::Snowball`]/[`ClimateMode::Runaway`] extremes the bare attractor
+    /// over-regulates away. ★ TRUE BISTABILITY: the feedback is EXACTLY 0 BETWEEN the thresholds, so the
+    /// temperate majority (baseline ~1.4) stays a stable fixed point unaffected by the gain. The Climate
+    /// engine carries no `&ConstantsTable` (frozen `advance` signature, §G); the lever reaches it through
+    /// THIS committed genesis-mirror field, exactly like the Star engine's `luminosity_spread` mirror.
+    ///
+    /// `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7 byte-identity ANCHOR) — at
+    /// the neutral `0.0` the ice-albedo + runaway feedbacks contribute EXACTLY 0 forcing (the gain
+    /// multiplies them), so the climate computation is BIT-IDENTICAL to pre-D-097 + NO new draw is consumed
+    /// (the feedback is a pure deterministic fn of the committed `surface_temp` — NF-1). Doubly OD-7-safe:
+    /// at `luminosity_spread == 0` every world sits at the identical sub-threshold baseline, so the feedback
+    /// is dormant REGARDLESS of this gain. NON-conserved scalar.
+    pub climate_feedback_gain: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1686,6 +1707,14 @@ impl WorldState {
         // world (D-075 OD-7). The provisional default is ALREADY 0.0, so the FULLY-neutral header needs no
         // extra zeroing for this lever (unlike the production-valued emergence rates).
         world.luminosity_spread = emergence.luminosity_spread;
+        // M7-CLIMATE-BISTABILITY (D-097): mirror the bistable climate-feedback gain from the constants
+        // table into the committed WorldState (the CLIMATE engine carries no `&ConstantsTable`, §G —
+        // exactly like the Star `luminosity_spread` mirror above). At the neutral lever
+        // (`climate_feedback_gain == 0.0`) the ice-albedo + runaway feedbacks contribute EXACTLY 0 forcing
+        // and consume NO new draw ⇒ a neutral `from_header` world is byte-identical to a neutral
+        // `with_dims` world (D-075 OD-7). The provisional default is ALREADY 0.0, so the fully-neutral
+        // header needs no extra zeroing for this lever.
+        world.climate_feedback_gain = emergence.climate_feedback_gain;
         world
     }
 
@@ -1850,6 +1879,13 @@ impl WorldState {
             // overwrites it from the constants table for production; at the neutral lever (provisional
             // 0.0) `from_header == with_dims`. NON-conserved scalar.
             luminosity_spread: 0.0,
+            // M7-CLIMATE-BISTABILITY (D-097): genesis-default 0.0 (the OD-7 byte-identity anchor) — at the
+            // neutral gain the ice-albedo + runaway feedbacks contribute EXACTLY 0 forcing (the gain
+            // multiplies them), so the climate computation is BIT-IDENTICAL to pre-D-097 + NO new draw is
+            // consumed (a pure fn of the committed surface_temp). `from_header` overwrites it from the
+            // constants table for production; at the neutral lever (provisional 0.0) `from_header ==
+            // with_dims`. NON-conserved scalar.
+            climate_feedback_gain: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).

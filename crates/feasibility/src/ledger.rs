@@ -202,6 +202,16 @@ pub enum EmergenceField {
     /// [`p1_seed_constraints`]); bounded `[0,1)`. UNLIKE the other emergence levers it is owned by
     /// [`Owner::Star`] (the Star engine reads it), not [`Owner::Life`].
     LuminositySpread,
+    /// `emergence.climate_feedback_gain` (M7-CLIMATE-BISTABILITY, D-097 — the bistable climate-feedback
+    /// strength `[0,1)` the CLIMATE engine reads to scale the ice-albedo cold latch + the runaway-greenhouse
+    /// hot latch that AMPLIFY temp DEVIATIONS past a threshold into permanent extremes). Mirrored by
+    /// `from_header` into the committed `WorldState.climate_feedback_gain`, read by the Climate engine ⇒ a
+    /// LIVE DoF (the AMPLIFIER that PAIRS with the D-096 luminosity-spread DRIVER: the spread creates the
+    /// deviations, this gain latches the tails — the D-097 calibration knob that carves Frozen AND Boiled
+    /// off 0). It is a FEEDBACK GAIN, NOT a drain — a gain of 0 is the valid OD-7 neutral (the feedback
+    /// contributes EXACTLY 0 forcing), so it carries NO zero-drain floor (NOT in [`p1_seed_constraints`]);
+    /// bounded `[0,1)`. Owned by [`Owner::Climate`] (the Climate engine reads it), not [`Owner::Life`].
+    ClimateFeedbackGain,
 }
 
 /// The seven `ages_constants::GrowthCaps` bounded-growth ceilings, addressed for [`TableField::Cap`].
@@ -351,6 +361,7 @@ impl EmergenceField {
             EmergenceField::SeedRecycleFraction => levers.seed_recycle_fraction,
             EmergenceField::DetritusDecompositionFraction => levers.detritus_decomposition_fraction,
             EmergenceField::LuminositySpread => levers.luminosity_spread,
+            EmergenceField::ClimateFeedbackGain => levers.climate_feedback_gain,
         }
     }
 
@@ -388,6 +399,7 @@ impl EmergenceField {
                 levers.detritus_decomposition_fraction = value;
             }
             EmergenceField::LuminositySpread => levers.luminosity_spread = value,
+            EmergenceField::ClimateFeedbackGain => levers.climate_feedback_gain = value,
         }
     }
 }
@@ -1706,8 +1718,11 @@ fn life_dofs() -> Vec<Dof> {
 /// Pinned in the per-owner DoF-count test so a future lever add/remove updates BOTH this and the test.
 /// 20 → 21 at M7-WORLD-LUMINOSITY-SPREAD (D-096): the `luminosity_spread` per-world genesis lever (the
 /// world-ensemble thermal-diversity SOURCE the Star engine reads). UNLIKE the other emergence rows it is
-/// owned by [`Owner::Star`], NOT [`Owner::Life`].
-const EMERGENCE_DOF_COUNT: usize = 21;
+/// owned by [`Owner::Star`], NOT [`Owner::Life`]. 21 → 22 at M7-CLIMATE-BISTABILITY (D-097): the
+/// `climate_feedback_gain` bistable-feedback lever (the AMPLIFIER that PAIRS with the D-096 spread DRIVER
+/// — the Climate engine reads it to latch the spread-driven tails into Frozen/Boiled). Owned by
+/// [`Owner::Climate`], NOT [`Owner::Life`].
+const EMERGENCE_DOF_COUNT: usize = 22;
 
 /// A live emergence-ladder lever DoF (M7E-LEVERS): an [`Actuation::LiveTableField`] over a
 /// [`TableField::Emergence`] slot, owned by [`Owner::Life`] (the nearest real owner per the §H
@@ -1914,6 +1929,22 @@ fn emergence_dofs() -> Vec<Dof> {
             provisional_value: p.luminosity_spread,
             search_bounds: (0.0, 1.0),
             actuation: Actuation::LiveTableField(TableField::Emergence(E::LuminositySpread)),
+        },
+        // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain `[0,1)` the CLIMATE engine
+        // reads to scale the ice-albedo cold latch + the runaway-greenhouse hot latch (the AMPLIFIER that
+        // carves Frozen AND Boiled off 0 by latching the D-096 spread-driven temp tails). Mirrored by
+        // `from_header` into `WorldState.climate_feedback_gain`, read by the Climate engine ⇒ a LIVE DoF.
+        // A FEEDBACK GAIN (NOT a drain): NO zero-drain floor (a gain of 0 is the valid OD-7 neutral — the
+        // feedback contributes EXACTLY 0 forcing). The provisional is the NEUTRAL 0.0, so `bounds_unit(0.0)`
+        // would be the DEGENERATE `(0,0)`; instead pin the EXPLICIT full unit interval `(0.0, 1.0)` so the
+        // D-097 census sweep can actuate it from the neutral default. UNLIKE the Life rows this is
+        // `Owner::Climate` (the Climate engine reads it).
+        Dof {
+            id: "emergence.climate_feedback_gain",
+            owner: Owner::Climate,
+            provisional_value: p.climate_feedback_gain,
+            search_bounds: (0.0, 1.0),
+            actuation: Actuation::LiveTableField(TableField::Emergence(E::ClimateFeedbackGain)),
         },
     ];
     debug_assert_eq!(dofs.len(), EMERGENCE_DOF_COUNT);
@@ -2489,8 +2520,9 @@ mod tests {
         assert_eq!(count(Owner::Life), 10, "§5.6 Life");
         // The M7E-LEVERS emergence append: EMERGENCE_DOF_COUNT live `emergence.*` rows — 20 Life-owned
         // (the R0..R5 ladder + persistence/recycle levers) PLUS 1 Star-owned (M7-WORLD-LUMINOSITY-SPREAD,
-        // D-096 — the per-world luminosity spread the Star engine reads). All carry the `emergence.` id
-        // prefix, so they are excluded from the per-engine §5 counts above by the `count` filter.
+        // D-096 — the per-world luminosity spread the Star engine reads) PLUS 1 Climate-owned
+        // (M7-CLIMATE-BISTABILITY, D-097 — the bistable feedback gain the Climate engine reads). All carry
+        // the `emergence.` id prefix, so they are excluded from the per-engine §5 counts above by `count`.
         let emergence = dofs
             .iter()
             .filter(|d| d.id.starts_with("emergence."))
@@ -3506,6 +3538,8 @@ mod tests {
             }),
             // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world genesis baseline-luminosity spread.
             (E::LuminositySpread, |l| l.luminosity_spread),
+            // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain.
+            (E::ClimateFeedbackGain, |l| l.climate_feedback_gain),
         ]
     }
 
@@ -3669,6 +3703,9 @@ mod tests {
             // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world luminosity-spread committed mirror (read
             // by the Star engine, not the Life engine).
             E::LuminositySpread => world.luminosity_spread,
+            // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback-gain committed mirror (read
+            // by the Climate engine, not the Life engine).
+            E::ClimateFeedbackGain => world.climate_feedback_gain,
             // MindBandCenter is NOT mirrored (the inert lever) — never reached: not a registered DoF.
             E::MindBandCenter => f64::NAN,
         }
