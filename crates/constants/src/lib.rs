@@ -295,6 +295,34 @@ pub struct EmergenceLevers {
     /// rarity preserved). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain. PROVISIONAL
     /// (D-006).
     pub senescence_persistence: f64,
+
+    // --- Seed recycle (M7E-SEED-RECYCLE, D-085 — the conserved DEATH->SEED recruitment lever) ---
+    /// SEED-reservoir RECYCLE fraction `[0,1)` applied each `LifeEngine::advance` firing to the
+    /// THIS-FIRING endogenous deaths: `recycle = seed_recycle_fraction · deaths_this_firing`, moved
+    /// DEATH->SEED via the existing paired `transfer_population` (D-085). This is NOT a damping factor
+    /// (unlike `persistence_damping`/`senescence_persistence`, which slow the one-way LIVE->DEATH
+    /// drain) — it is on the OTHER side of the ledger: it REPLENISHES the recruitable SEED reservoir.
+    /// ROOT CAUSE it fixes (D-085): the alive-window EQUALS the SEED-exhaustion tick. SEED is a FINITE,
+    /// NEVER-replenished reservoir; Population flows SEED->LIVE->DEATH monotonically (DEATH is a
+    /// permanent one-way sink). After the ~1-tick initial recruitment, `births = matured.min(SEED=0) =
+    /// 0` FOREVER and the permanent DEATH drain ratchets the cohort to extinction — which is exactly
+    /// why the D-082/D-083 mortality DAMPING levers moved the cap only 51→66 (they were on the WRONG
+    /// side of the ledger: drain, not recruitment, L106 humility). This lever closes the loop —
+    /// biological decomposition / nutrient-remineralization recycling dead biomass back into the
+    /// recruitable pool, so SEED is no longer a one-shot charge and a RARE high-productivity world can
+    /// SUSTAIN a supra-threshold oscillating biosphere to the final keyframe. SOURCE = PER-FIRING
+    /// deaths (NOT the cumulative DEATH stock — that over-replenishes + flattens the bust, D-085).
+    /// CONSERVATION (NF-2): a paired within-Population DEATH->SEED transfer (debit==credit), Population
+    /// sum invariant; no off-book population, no Carbon/Redox/Phosphorus touched (D-018/D-020).
+    /// DETERMINISM (NF-1): no new kernel draw — the fraction multiplies a committed deterministic
+    /// quantity. BOOM-BUST: does NOT touch the pathogen/maturation oscillator — only refills the
+    /// reservoir `births` draws from, so the ring is preserved (the source is bounded per-firing
+    /// deaths). At the NEUTRAL 0.0 the recycle is 0 and the paired move no-ops on `amount <= 0` ⇒
+    /// byte-identical (OD-7); the neutral 0.0 lives in the `WorldState` `with_dims` mirror, NOT here —
+    /// THIS `provisional()` carries a production value (the real value is the `M7-CONSTANTS-FREEZE`
+    /// re-run's job / a solver `DoF`). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain.
+    /// PROVISIONAL (D-006).
+    pub seed_recycle_fraction: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -486,7 +514,21 @@ impl ConstantsTable {
     /// `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0 lives in
     /// the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical to
     /// pre-M7E-SENESCENCE-LEVER.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 8;
+    ///
+    /// Bumped 8 → 9 at M7E-SEED-RECYCLE (DECISIONS D-085): the D-082/D-083 mortality DAMPING levers moved
+    /// the alive-window cap only 51 → 66 (D-084 tripwire) because the cap is NOT mortality but SEED-
+    /// reservoir EXHAUSTION (the alive-window == the SEED-empty tick; D-085 root cause). The fix is on the
+    /// recruitment side: a THIRD emergence lever (`seed_recycle_fraction`, 1 × f64 = 8 bytes) was APPENDED
+    /// at the END of `EmergenceLevers` (19 → 20 × f64, FROZEN field-order — existing fields NOT reordered),
+    /// extending `canonical_bytes` by 8 (576 → 584) and MOVING the `constants_content_fp` (EXPECTED for a
+    /// new mechanism, NF-6). A NEW field is a new schema (NOT folded into the frozen v8). Split-gate
+    /// (NF-6): NO new kernel draw (`draw_schema_version` stays 2 — the lever multiplies a committed
+    /// deterministic per-firing deaths quantity, no new draw; onset still draw-gates, rarity preserved);
+    /// `feed_schema_version` UNCHANGED; the recycle is a paired within-Population DEATH->SEED transfer, so
+    /// NO new `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0
+    /// lives in the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical
+    /// to pre-M7E-SEED-RECYCLE.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 9;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -658,6 +700,16 @@ impl ConstantsTable {
                 // oscillator ⇒ amplitude-only ⇒ ring un-flattenable at any value < 1 (L103). NOT 0 — the
                 // OD-7 neutral is carried by the with_dims mirror, not here.
                 senescence_persistence: 0.9,
+                // Seed recycle (M7E-SEED-RECYCLE, D-085): a MODEST fraction of this-firing endogenous
+                // deaths recycled DEATH->SEED so the recruitable reservoir is no longer a one-shot
+                // charge. NOT a damping factor — it attacks the actual binding constraint (SEED
+                // exhaustion, the alive-window == seed_empty_at; D-085 root cause) that the D-082/D-083
+                // mortality levers could not (they damp the drain, not the recruitment). 0.2 is a
+                // modest non-trivial value (> 0 so the lever is exercised); the real value is the
+                // M7-CONSTANTS-FREEZE re-run's job (a solver DoF over the life-axis basis). Source =
+                // per-firing deaths (NOT cumulative DEATH stock — that over-replenishes + flattens the
+                // bust). NOT 0 — the OD-7 neutral is carried by the with_dims mirror, not here.
+                seed_recycle_fraction: 0.2,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -851,6 +903,10 @@ impl ConstantsTable {
                 .to_bits()
                 .to_be_bytes(),
         );
+        // M7E-SEED-RECYCLE (D-085): the seed-recycle-fraction lever, appended AFTER
+        // senescence_persistence (the new LAST field in the emergence block; NEVER reorder — the byte
+        // layout is the fingerprint contract, §G). 576 → 584 (one f64).
+        out.extend_from_slice(&self.emergence.seed_recycle_fraction.to_bits().to_be_bytes());
 
         // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5) — APPENDED after the
         // emergence levers, big-endian, in this fixed field order. Part of the SAME single M7 bump.
@@ -1025,6 +1081,16 @@ mod tests {
     }
 
     #[test]
+    fn validate_does_not_floor_seed_recycle_fraction() {
+        // seed_recycle_fraction is NOT a drain (a 0.0 recycle is the valid OD-7 neutral, D-085) — it is a
+        // RECRUITMENT-side lever (replenishes the SEED reservoir), the inverse of the mortality damping
+        // levers; a table with it 0.0 (and positive drains) still validates Ok.
+        let mut t = ConstantsTable::provisional();
+        t.emergence.seed_recycle_fraction = 0.0;
+        assert!(t.validate().is_ok());
+    }
+
+    #[test]
     fn fnv1a_known_vector() {
         // Canonical FNV-1a/64 test vector: hash of ASCII "a" == 0xaf63dc4c8601ec8c.
         assert_eq!(fnv1a_64(b"a"), 0xaf63_dc4c_8601_ec8c);
@@ -1178,6 +1244,9 @@ mod tests {
             // M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence-persistence lever (the SECOND
             // mortality-term twin) perturbs the fingerprint independently (its own appended field).
             |c: &mut ConstantsTable| c.emergence.senescence_persistence += 0.01,
+            // M7E-SEED-RECYCLE (D-085): the seed-recycle-fraction lever (the recruitment-side
+            // DEATH->SEED recycle) perturbs the fingerprint independently (its own appended field).
+            |c: &mut ConstantsTable| c.emergence.seed_recycle_fraction += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -1223,17 +1292,18 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v8_at_m7e_senescence_lever() {
-        // The constants-content schema is at v8 after M7E-SENESCENCE-LEVER (D-083 Fix A) APPENDED the
-        // `senescence_persistence` emergence lever to `canonical_bytes` (a new field = a new layout,
-        // distinct from v7's `persistence_damping` append, L103 — do NOT fold a real layout change into
-        // a frozen version). Prior milestones: v7 = M7E-PERSISTENCE `persistence_damping` (D-082);
-        // v6 = M7 emergence+census append (D-074/D-075 OD-5); v5 = M6/P4 REMOVAL of
-        // `feed_schema_version` (D-054). NO draw bump (the lever adds no kernel draw — onset still
-        // draw-gates, rarity preserved); feed_schema_version UNCHANGED.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 8);
+    fn schema_version_is_v9_at_m7e_seed_recycle() {
+        // The constants-content schema is at v9 after M7E-SEED-RECYCLE (D-085) APPENDED the
+        // `seed_recycle_fraction` emergence lever to `canonical_bytes` (a new field = a new layout,
+        // distinct from v8's `senescence_persistence` append, L103 — do NOT fold a real layout change
+        // into a frozen version). Prior milestones: v8 = M7E-SENESCENCE-LEVER `senescence_persistence`
+        // (D-083 Fix A); v7 = M7E-PERSISTENCE `persistence_damping` (D-082); v6 = M7 emergence+census
+        // append (D-074/D-075 OD-5); v5 = M6/P4 REMOVAL of `feed_schema_version` (D-054). NO draw bump
+        // (the lever adds no kernel draw — the fraction multiplies a committed deterministic quantity,
+        // NF-1; rarity preserved); feed_schema_version UNCHANGED.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 9);
         // The split-gate (NF-6): only the CONTENT layout moved; the draw + feed schema axes are
-        // untouched by a damping factor on the existing pre-clamped paired transfer.
+        // untouched by a conserved paired DEATH->SEED transfer on a committed deterministic quantity.
         assert_eq!(ConstantsTable::provisional().draw_schema_version, 2);
     }
 
@@ -1349,9 +1419,15 @@ mod tests {
         // APPENDED a SECOND emergence lever (`senescence_persistence`, 1 × f64 = 8 — EmergenceLevers
         // 18 → 19 × f64) at the END of the emergence block (FROZEN field-order: existing fields NOT
         // reordered), making it 576 bytes at schema v8 (the constants_content_fp MOVES — EXPECTED for a
-        // new lever; no new draw, so draw_schema_version stays 2; no new conserved arm). This
-        // length-assert and the round-trip decoder move TOGETHER with the serialization and the
-        // schema-version bump in ONE coherent edit (the atomic byte-layout change, LEARNINGS §G).
+        // new lever; no new draw, so draw_schema_version stays 2; no new conserved arm). M7E-SEED-RECYCLE
+        // (D-085) then APPENDED a THIRD emergence lever (`seed_recycle_fraction`, 1 × f64 = 8 —
+        // EmergenceLevers 19 → 20 × f64) at the END of the emergence block (FROZEN field-order: existing
+        // fields NOT reordered), making it 584 bytes at schema v9 (the constants_content_fp MOVES —
+        // EXPECTED for a new lever; no new draw — the fraction multiplies a committed deterministic
+        // quantity, so draw_schema_version stays 2; the recycle is a paired DEATH->SEED transfer, no new
+        // conserved arm). This length-assert and the round-trip decoder move TOGETHER with the
+        // serialization and the schema-version bump in ONE coherent edit (the atomic byte-layout change,
+        // LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -1361,16 +1437,16 @@ mod tests {
             + N_GATE_BANDS * 8
             + 8
             + 21 * 4
-            + 19 * 8
+            + 20 * 8
             + 3 * 4
             + 8
             + N_CENSUS_CLASSES * 2 * 8
             + 16
             + N_RARITY_FLOORS * 4;
         assert_eq!(
-            expected, 576,
-            "constants schema v8 canonical length (M7E-SENESCENCE-LEVER, D-083 Fix A — \
-             senescence_persistence lever append; 568 → 576)"
+            expected, 584,
+            "constants schema v9 canonical length (M7E-SEED-RECYCLE, D-085 — \
+             seed_recycle_fraction lever append; 576 → 584)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1522,6 +1598,9 @@ mod tests {
             // M7E-SENESCENCE-LEVER (D-083 Fix A) — mirror the canonical_bytes append order (after
             // persistence_damping; the new LAST field in the emergence block).
             senescence_persistence: take_f64(bytes, &mut at),
+            // M7E-SEED-RECYCLE (D-085) — mirror the canonical_bytes append order (after
+            // senescence_persistence; the new LAST field in the emergence block).
+            seed_recycle_fraction: take_f64(bytes, &mut at),
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.

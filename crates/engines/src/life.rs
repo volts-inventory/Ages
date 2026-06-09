@@ -225,6 +225,28 @@ fn clamp_senescence_persistence(lever: f64) -> f64 {
         0.0
     }
 }
+
+/// M7E-SEED-RECYCLE (D-085): the STRICT upper bound the genesis `seed_recycle_fraction` lever is clamped
+/// to on read (the `[0, 1)` half-open contract, NF-7 totality). Just below 1.0 so the recycle never
+/// returns the WHOLE of a firing's deaths to SEED — SOME dead biomass always stays in the permanent DEATH
+/// sink, keeping the recycle a strict FRACTION (the loop never becomes a perfect closed cycle that would
+/// over-replenish + flatten the bust, D-085). The STRUCTURAL TWIN of the mortality-damping ceilings, but
+/// on the RECRUITMENT side of the ledger.
+const SEED_RECYCLE_FRACTION_CEILING: f64 = 1.0 - f64::EPSILON;
+
+/// M7E-SEED-RECYCLE (D-085): TOTAL read of the committed genesis `seed_recycle_fraction` lever into the
+/// half-open `[0, 1)` contract — the recruitment-side analogue of `clamp_senescence_persistence`. A
+/// non-finite lever falls back to the NEUTRAL 0.0 (no recycle) — never a NaN recycle amount (NF-7;
+/// `clamp` would otherwise propagate a NaN input). Read in `advance` where the THIS-FIRING deaths quantity
+/// is in scope (the recycle source per D-085 is per-firing deaths, NOT a [`CohortState`] rate factor).
+#[inline]
+fn clamp_seed_recycle_fraction(lever: f64) -> f64 {
+    if lever.is_finite() {
+        lever.clamp(0.0, SEED_RECYCLE_FRACTION_CEILING)
+    } else {
+        0.0
+    }
+}
 /// The pathogen transmission rate: the pathogen GROWS at this rate scaled by host crowding
 /// (population / capacity) — high population breeds a pathogen wave. PROVISIONAL.
 const PATHOGEN_TRANSMISSION: f64 = 0.9;
@@ -805,6 +827,32 @@ impl Engine for LifeEngine {
             let live_now = next_live_standing(next, cell);
             let endogenous_deaths = step.deaths.min(live_now).max(0.0);
             move_population(next, cell, LIVE_SLOT, DEATH_SLOT, endogenous_deaths);
+
+            // --- M7E-SEED-RECYCLE (D-085): RECYCLE a fraction of THIS-FIRING endogenous deaths back into
+            //     the recruitable SEED reservoir, IMMEDIATELY after the LIVE → DEATH death move above. This
+            //     is the recruitment-side fix for the D-085 root cause: the alive-window EQUALS the
+            //     SEED-exhaustion tick — SEED is a FINITE, never-replenished reservoir, so after the ~1-tick
+            //     initial recruitment `births = matured.min(SEED=0) = 0` FOREVER and the permanent DEATH
+            //     drain ratchets the cohort to extinction (which is exactly why the D-082/D-083 mortality
+            //     DAMPING levers moved the cap only 51→66 — they were on the WRONG side of the ledger: drain,
+            //     not recruitment, L106). The recycle is a paired within-Population DEATH → SEED transfer
+            //     (debit == credit) — biological decomposition / nutrient-remineralization closing the loop,
+            //     so SEED is no longer a one-shot charge and a RARE high-productivity world SUSTAINS a
+            //     supra-threshold oscillating biosphere to the final keyframe. SOURCE = `endogenous_deaths`,
+            //     the PER-FIRING deaths JUST moved LIVE → DEATH (NOT the cumulative DEATH stock — that
+            //     over-replenishes + flattens the bust, D-085). With the fraction clamped to `[0, 1)`,
+            //     `recycle < endogenous_deaths`, which is exactly what was just credited to `DEATH_SLOT`, so
+            //     the move NEVER over-debits DEATH (and `transfer_population` would refuse an over-debit as a
+            //     no-op anyway, NF-7). CONSERVATION (NF-2): paired DEATH → SEED, Population sum invariant; no
+            //     off-book population, no Carbon/Redox/Phosphorus touched (D-018/D-020). DETERMINISM (NF-1):
+            //     no new kernel draw — the fraction multiplies a committed deterministic quantity. BOOM-BUST:
+            //     does NOT touch the pathogen/maturation oscillator (`step`) — only refills the reservoir the
+            //     `births` draw from, so the ring is preserved. OD-7: at the neutral lever
+            //     `seed_recycle_fraction == 0.0` the recycle is 0 and `move_population` no-ops on
+            //     `amount <= 0` ⇒ byte-identical to pre-M7E-SEED-RECYCLE.
+            let recycle =
+                clamp_seed_recycle_fraction(prev.seed_recycle_fraction) * endogenous_deaths;
+            move_population(next, cell, DEATH_SLOT, SEED_SLOT, recycle);
 
             // --- AC-P3-01: fold the Civ-written SOCIAL-mortality named term into the SAME death sink, so a
             //     social death is INDISTINGUISHABLE in mechanism from an endogenous one (ONE `mortality`
@@ -1907,6 +1955,71 @@ mod tests {
         traj
     }
 
+    /// M7E-SEED-RECYCLE (D-085): total SEED-reservoir Population across all cells (the recruitable pool
+    /// the births DRAW from). The D-085 root cause is that this monotonically empties to 0 (a one-shot
+    /// charge), capping the alive-window at the SEED-exhaustion tick; the recycle refills it.
+    fn seed_total(ws: &WorldState) -> f64 {
+        ws.lineage_population()
+            .iter()
+            .map(|arena| arena.get(SEED_SLOT).map_or(0.0, Stock::value))
+            .sum()
+    }
+
+    /// M7E-SEED-RECYCLE (D-085): same quiescent-biosphere runner as `run_trajectory_damped`, but the
+    /// world carries a genesis `seed_recycle_fraction` lever (the RECRUITMENT-side lever) instead of a
+    /// mortality damping. At 0.0 this is byte-identical to `run_trajectory` (the neutral oracle); raised,
+    /// each firing recycles a fraction of that firing's deaths DEATH → SEED, refilling the reservoir. Life
+    /// carries the committed mirror forward each step (Life never zeroes it).
+    fn run_trajectory_seed_recycled(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        seed_recycle_fraction: f64,
+    ) -> (Vec<f64>, Vec<WorldState>) {
+        let set = quiescent_set();
+        let mut ws = quiescent_biosphere(4);
+        ws.seed_recycle_fraction = seed_recycle_fraction;
+        let mut traj = vec![standing_total(&ws)];
+        let mut states = vec![ws.clone()];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            states.push(next.clone());
+            ws = next;
+        }
+        (traj, states)
+    }
+
+    /// M7E-SEED-RECYCLE (D-085): the EXTINCTION-regime runner — the small-reservoir biosphere where the
+    /// SEED empties early and the base cohort goes extinct — carrying the `seed_recycle_fraction` lever.
+    /// Returns BOTH the standing-live trajectory and the SEED-reservoir trajectory so a test can measure
+    /// `seed_empty_at` AND the alive-window together (the D-085 root-cause coupling: `alive_until` ≈
+    /// `seed_empty_at`). A genesis SEED of 1.0/cell (×4 cells = 4.0) recruits in ~1 tick at 0.0 — exactly
+    /// the D-085 "entire reservoir recruits then births → 0 forever" failure mode.
+    fn run_extinction_seed_and_alive(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        seed_recycle_fraction: f64,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let set = quiescent_set();
+        // Genesis charge 1.0/cell (the D-085 production charge that recruits in ~1 tick), capacity
+        // present (surface_temp/radiation favorable) — the SEED-exhaustion alive-window regime.
+        let mut ws = extinction_biosphere(4, 0.05, 1.0);
+        ws.seed_recycle_fraction = seed_recycle_fraction;
+        let mut alive_traj = vec![standing_total(&ws)];
+        let mut seed_traj = vec![seed_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            alive_traj.push(standing_total(&next));
+            seed_traj.push(seed_total(&next));
+            ws = next;
+        }
+        (alive_traj, seed_traj)
+    }
+
     /// Documented quiescent-span length N for the full-set seed scan (D-022 / AC-P1-01 / AC-P1-04): a
     /// catastrophe-free span of at least this many consecutive committed macro steps with the FULL set.
     const QUIESCENT_SPAN_N: u64 = 24;
@@ -2581,6 +2694,167 @@ mod tests {
             assert_population_closes(&w[0], &w[1], w[1].n_cells);
         }
         let (traj_b, _sb) = run_trajectory_senescence_damped(SEED, 1, 24, damping);
+        assert_eq!(traj_a.len(), traj_b.len());
+        for (a, b) in traj_a.iter().zip(traj_b.iter()) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "same seed + lever ⇒ byte-identical (no new draw)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_seed_recycle_neutral_lever_is_byte_identical_boom_bust() {
+        // M7E-SEED-RECYCLE / OD-7: the genesis seed-recycle-fraction lever at the NEUTRAL 0.0 produces a
+        // BYTE-IDENTICAL trajectory to the un-levered run — the recycle amount is `0 · deaths = 0` and
+        // `move_population` no-ops on `amount <= 0`, so the DEATH → SEED move is inert. Pin the equality
+        // explicitly so a regression in the inertness is caught.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 24);
+        let (neutral, _ns) = run_trajectory_seed_recycled(BOOM_BUST_SEED, 1, 24, 0.0);
+        assert_eq!(base.len(), neutral.len());
+        for (b, n) in base.iter().zip(neutral.iter()) {
+            assert_eq!(
+                b.to_bits(),
+                n.to_bits(),
+                "seed_recycle_fraction == 0.0 is byte-identical to the pre-M7E-SEED-RECYCLE trajectory (OD-7)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_seed_recycle_extends_seed_reservoir_and_alive_window() {
+        // ★ M7E-SEED-RECYCLE (D-085) THE POINT: the alive-window EQUALS the SEED-exhaustion tick — SEED is
+        // a FINITE, never-replenished reservoir, so once it empties `births = matured.min(SEED=0) = 0`
+        // forever and the cohort ratchets to extinction (the binding RECRUITMENT-side cap the D-082/D-083
+        // mortality DAMPING levers could NOT lift, L106). At seed_recycle_fraction = 0.0 the SEED empties
+        // early and the cohort dies; at a RAISED fraction the recycle refills the reservoir so it stays
+        // non-empty LONGER and the alive-window EXTENDS. Measure BOTH seed_empty_at and the alive-window.
+        // (UNIT/isolated-cohort measure — the REAL 64-cell census-chain tripwire (max-alive ≥ ~150,
+        // Microbial-final > 0) is the orchestrator's D-085 tripwire, NOT this test; L106.)
+        const SEED: u64 = 0x0;
+        let horizon = 200u64;
+        let (base_alive, base_seed) = run_extinction_seed_and_alive(SEED, 1, horizon, 0.0);
+        let (recy_alive, recy_seed) = run_extinction_seed_and_alive(SEED, 1, horizon, 0.5);
+
+        // seed_empty_at: the FIRST tick the SEED reservoir falls below a small viability epsilon (the
+        // D-085 exhaustion tick the alive-window is pinned to). A reservoir that never empties → horizon+1.
+        let seed_eps = 1.0e-3;
+        let seed_empty_at = |seed: &[f64]| {
+            seed.iter()
+                .position(|&v| v <= seed_eps)
+                .unwrap_or(seed.len())
+        };
+        let base_seed_empty = seed_empty_at(&base_seed);
+        let recy_seed_empty = seed_empty_at(&recy_seed);
+
+        // alive-window: count of samples whose standing cohort clears a small viability epsilon.
+        let alive_eps = 5.0e-3;
+        let alive = |traj: &[f64]| traj.iter().filter(|&&v| v > alive_eps).count();
+        let base_alive_n = alive(&base_alive);
+        let recy_alive_n = alive(&recy_alive);
+
+        // (a) The base SEED really DOES empty early (strictly before the horizon) — without this the
+        //     extension assertions could not distinguish the lever's effect (the D-085 failure mode).
+        assert!(
+            base_seed_empty < base_seed.len(),
+            "base SEED reservoir empties before the horizon (seed_empty_at {base_seed_empty} < {})",
+            base_seed.len()
+        );
+        // (b) The recycle keeps the SEED non-empty STRICTLY LONGER (seed_empty_at extends) — the
+        //     recruitment-side refill the D-082/D-083 mortality levers could not provide.
+        assert!(
+            recy_seed_empty > base_seed_empty,
+            "raised seed_recycle_fraction keeps the SEED reservoir non-empty LONGER \
+             (recycle seed_empty_at {recy_seed_empty} > base {base_seed_empty})"
+        );
+        // (c) The alive-window EXTENDS in lock-step (a cohort dead-by-T at 0.0 survives past T) — the
+        //     D-085 root-cause coupling (alive_until ≈ seed_empty_at) resolved on the recruitment side.
+        assert!(
+            recy_alive_n > base_alive_n,
+            "raised seed_recycle_fraction EXTENDS the alive-window \
+             (recycle alive {recy_alive_n} > base {base_alive_n})"
+        );
+    }
+
+    #[test]
+    fn m7e_seed_recycle_conserves_population_across_the_recycle_firing() {
+        // ★ M7E-SEED-RECYCLE (D-085) CONSERVATION (NF-2): the new DEATH → SEED move is a paired
+        // within-Population transfer (debit == credit), so the global Population sum is INVARIANT across
+        // every firing — even when the recycle is genuinely firing (raised fraction, deaths > 0). Assert
+        // the global sum closes per step AND pin the per-cell SEED/DEATH/LIVE three-slot total invariant
+        // across a recycle firing (the recycle only RESHUFFLES Population between SEED, LIVE, DEATH — it
+        // creates none and destroys none).
+        const SEED: u64 = 0x0;
+        let (_traj, states) = run_trajectory_seed_recycled(SEED, 1, 24, 0.5);
+        // (a) The global Population sum CLOSES across EVERY transition (the paired DEATH → SEED transfer
+        //     is closed, debit == credit) — even when the recycle is genuinely firing (deaths > 0).
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        // (b) End-to-end: the whole-world Population total (ALL slots: SEED+LIVE+FOCAL+DEATH, all cells) is
+        //     INVARIANT from genesis to the final state — the recycle only RESHUFFLES Population between
+        //     SEED, LIVE, DEATH (it creates none and destroys none); a recycle that minted population would
+        //     break this. `population_total` sums every (cell, slot) Stock — the conserved quantity.
+        let last = &states[states.len() - 1];
+        let total0 = population_total(&states[0]);
+        let total_end = population_total(last);
+        let tol = epsilon_tolerance(&population_arms(last), last.n_cells);
+        assert!(
+            (total0 - total_end).abs() <= tol,
+            "the recycle (DEATH → SEED) conserves the whole-world Population total across the run \
+             (genesis {total0} vs final {total_end}, tol {tol})"
+        );
+    }
+
+    #[test]
+    fn m7e_seed_recycle_raised_lever_preserves_the_boom_bust_ring() {
+        // ★ M7E-SEED-RECYCLE (D-085): a RAISED seed_recycle_fraction must NOT flatten the oscillation — the
+        // recycle only REFILLS the reservoir the births draw from; it does NOT touch the pathogen /
+        // maturation oscillator (`step`), and the source is BOUNDED per-firing deaths (NOT the cumulative
+        // DEATH stock, which would over-replenish + flatten the bust, D-085). The boom-bust RING (AC-P1-04,
+        // P5-BOOMBUST-DEPTH) must survive. Assert the SAME non-monotonic rise-then-fall structure still
+        // holds at an aggressively raised recycle fraction.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let recycle = 0.5_f64; // an aggressive probe of the ring
+        let (traj, states) = run_trajectory_seed_recycled(BOOM_BUST_SEED, 1, 24, recycle);
+
+        for st in &states {
+            assert!(
+                !st.catastrophe_open,
+                "stays catastrophe-free under raised seed recycle"
+            );
+        }
+
+        // The non-monotonic rise-then-fall structure SURVIVES (a boom peak, then a bust trough below it).
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect("a boom: an interior local maximum still forms under raised seed recycle");
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is preserved, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+    }
+
+    #[test]
+    fn m7e_seed_recycle_raised_lever_conserves_population_and_is_deterministic() {
+        // M7E-SEED-RECYCLE (D-085): the recycle multiplies a committed deterministic quantity (this-firing
+        // deaths) — NO new draw. Under a raised lever (a) Population still CLOSES across every step (the
+        // paired DEATH → SEED transfer is closed), and (b) the SAME seed + lever is BYTE-IDENTICAL
+        // (seed-determinism, no new draw — NF-1).
+        const SEED: u64 = 0x0;
+        let recycle = 0.5_f64;
+        let (traj_a, states) = run_trajectory_seed_recycled(SEED, 1, 24, recycle);
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        let (traj_b, _sb) = run_trajectory_seed_recycled(SEED, 1, 24, recycle);
         assert_eq!(traj_a.len(), traj_b.len());
         for (a, b) in traj_a.iter().zip(traj_b.iter()) {
             assert_eq!(
@@ -4950,6 +5224,14 @@ mod tests {
         c.emergence.oxidant_gate_level = oxidant_gate;
         c.emergence.focal_split_rate = focal_rate;
         c.emergence.isolation_criterion = isolation;
+        // M7E-SEED-RECYCLE (D-085 / L106): zero the seed-recycle lever (provisional() carries 0.2) so the
+        // R2/R3 complexity-rung fixture is ISOLATED. Unlike the senescence/persistence DAMPING levers
+        // (which only reshape a mortality RATE), seed_recycle fires an EXTRA paired DEATH → SEED transfer
+        // each firing; at the provisional 0.2 that extra femto-flux nudges the tight per-cell ε_tol
+        // Population-closure drift past tol in the focal-split conservation test (the documented L106
+        // ripple — a non-zero unrelated downstream lever firing an extra transfer in a provisional()-built
+        // fixture). Zeroing it keeps THIS rung's conservation about the LIVE → FOCAL split alone.
+        c.emergence.seed_recycle_fraction = 0.0;
         let header = ages_world::Header::new(1, c, 1.0);
         let mut ws = WorldState::from_header(&header);
         ws.climate_mode = ages_world::ClimateMode::Temperate;

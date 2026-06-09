@@ -173,6 +173,14 @@ pub enum EmergenceField {
     /// `from_header`, read by the Life engine ⇒ a LIVE DoF. A DAMPING FRACTION, NOT a drain — a damping
     /// of 0 is the valid neutral, so NO zero-drain floor (NOT in [`p1_seed_constraints`]); bounded `[0,1)`.
     SenescencePersistence,
+    /// `emergence.seed_recycle_fraction` (M7E-SEED-RECYCLE, D-085 — the RECRUITMENT-side recycle fraction
+    /// `[0,1)` the Life engine multiplies into the THIS-FIRING endogenous deaths to recycle dead biomass
+    /// DEATH->SEED each `advance` firing, replenishing the recruitable reservoir so a RARE high-productivity
+    /// world sustains a biosphere past the SEED-exhaustion tick the alive-window was capped at — D-085 root
+    /// cause). Mirrored by `from_header`, read by the Life engine ⇒ a LIVE DoF. It is a RECRUITMENT
+    /// FRACTION, NOT a drain — a recycle of 0 is the valid OD-7 neutral, so it carries NO zero-drain floor
+    /// (NOT in [`p1_seed_constraints`]); bounded `[0,1)`.
+    SeedRecycleFraction,
 }
 
 /// The seven `ages_constants::GrowthCaps` bounded-growth ceilings, addressed for [`TableField::Cap`].
@@ -319,6 +327,7 @@ impl EmergenceField {
             EmergenceField::CivDensitySecondaryThreshold => levers.civ_density_secondary_threshold,
             EmergenceField::PersistenceDamping => levers.persistence_damping,
             EmergenceField::SenescencePersistence => levers.senescence_persistence,
+            EmergenceField::SeedRecycleFraction => levers.seed_recycle_fraction,
         }
     }
 
@@ -351,6 +360,7 @@ impl EmergenceField {
             }
             EmergenceField::PersistenceDamping => levers.persistence_damping = value,
             EmergenceField::SenescencePersistence => levers.senescence_persistence = value,
+            EmergenceField::SeedRecycleFraction => levers.seed_recycle_fraction = value,
         }
     }
 }
@@ -1657,9 +1667,13 @@ fn life_dofs() -> Vec<Dof> {
 /// fraction, NOT a drain — NO zero-drain floor in `p1_seed_constraints`). Bumped 17 → 18 at
 /// M7E-SENESCENCE-LEVER (D-083 Fix A): the new `senescence_persistence` lever (the SECOND-mortality-term
 /// twin) is ALSO mirrored by `from_header` + read by the Life engine ⇒ a LIVE Life-owned DoF, bounded
-/// `[0,1)` (a damping fraction, NOT a drain — NO zero-drain floor). Pinned in the per-owner DoF-count
-/// test so a future lever add/remove updates BOTH this and the test.
-const EMERGENCE_DOF_COUNT: usize = 18;
+/// `[0,1)` (a damping fraction, NOT a drain — NO zero-drain floor). Bumped 18 → 19 at M7E-SEED-RECYCLE
+/// (D-085): the new `seed_recycle_fraction` lever (the RECRUITMENT-side inverse — it replenishes the SEED
+/// reservoir rather than damping a mortality term) is ALSO mirrored by `from_header` + read by the Life
+/// engine ⇒ a LIVE Life-owned DoF, bounded `[0,1)` (a recruitment fraction, NOT a drain — NO zero-drain
+/// floor). Pinned in the per-owner DoF-count test so a future lever add/remove updates BOTH this and the
+/// test.
+const EMERGENCE_DOF_COUNT: usize = 19;
 
 /// A live emergence-ladder lever DoF (M7E-LEVERS): an [`Actuation::LiveTableField`] over a
 /// [`TableField::Emergence`] slot, owned by [`Owner::Life`] (the nearest real owner per the §H
@@ -1825,6 +1839,19 @@ fn emergence_dofs() -> Vec<Dof> {
             p.senescence_persistence,
             E::SenescencePersistence,
             bounds_unit(p.senescence_persistence),
+        ),
+        // M7E-SEED-RECYCLE (D-085): the RECRUITMENT-side recycle fraction `[0,1)` the Life engine
+        // multiplies into the THIS-FIRING endogenous deaths to recycle dead biomass DEATH->SEED, refilling
+        // the recruitable reservoir so a RARE world sustains a biosphere past the SEED-exhaustion tick
+        // (the alive-window cap the D-082/D-083 mortality levers could not lift — they were on the drain
+        // side, not recruitment, L106). A RECRUITMENT FRACTION (NOT a drain): `bounds_unit` clamps the
+        // sweep to `[0,1]` and it carries NO zero-drain floor (a recycle of 0 is the valid OD-7 neutral —
+        // deliberately EXCLUDED from `p1_seed_constraints`).
+        live_emergence(
+            "emergence.seed_recycle_fraction",
+            p.seed_recycle_fraction,
+            E::SeedRecycleFraction,
+            bounds_unit(p.seed_recycle_fraction),
         ),
     ];
     debug_assert_eq!(dofs.len(), EMERGENCE_DOF_COUNT);
@@ -3397,6 +3424,8 @@ mod tests {
             (E::PersistenceDamping, |l| l.persistence_damping),
             // M7E-SENESCENCE-LEVER (D-083 Fix A): the SECOND-mortality-term twin.
             (E::SenescencePersistence, |l| l.senescence_persistence),
+            // M7E-SEED-RECYCLE (D-085): the RECRUITMENT-side recycle fraction.
+            (E::SeedRecycleFraction, |l| l.seed_recycle_fraction),
         ]
     }
 
@@ -3553,6 +3582,8 @@ mod tests {
             E::PersistenceDamping => world.persistence_damping,
             // M7E-SENESCENCE-LEVER (D-083 Fix A): the SECOND-mortality-term twin committed mirror.
             E::SenescencePersistence => world.senescence_persistence,
+            // M7E-SEED-RECYCLE (D-085): the RECRUITMENT-side recycle-fraction committed mirror.
+            E::SeedRecycleFraction => world.seed_recycle_fraction,
             // MindBandCenter is NOT mirrored (the inert lever) — never reached: not a registered DoF.
             E::MindBandCenter => f64::NAN,
         }
@@ -3686,6 +3717,50 @@ mod tests {
         assert!(
             !has_floor,
             "senescence_persistence must carry NO zero-drain floor (a damping of 0 is the valid neutral)"
+        );
+    }
+
+    #[test]
+    fn seed_recycle_fraction_is_a_live_unit_bounded_dof_not_a_drain() {
+        // M7E-SEED-RECYCLE (D-085): the seed-recycle-fraction lever is the 19th live emergence DoF
+        // (EMERGENCE_DOF_COUNT). (a) It is REGISTERED as a Life-owned LiveTableField over the
+        // Emergence(SeedRecycleFraction) slot, bounded `[0,1]`. (b) Perturbing it via TableField MOVES the
+        // committed `WorldState::seed_recycle_fraction` mirror through `from_header` (LIVE, not a D-028
+        // dead lever). (c) It carries NO zero-drain floor in `p1_seed_constraints` (a recycle of 0 is the
+        // valid OD-7 neutral — it is a RECRUITMENT fraction, NOT a drain).
+        let dof = p1_seed_dofs()
+            .into_iter()
+            .find(|d| d.id == "emergence.seed_recycle_fraction")
+            .expect("seed_recycle_fraction must be a registered DoF");
+        assert_eq!(dof.owner, Owner::Life);
+        let Actuation::LiveTableField(TableField::Emergence(EmergenceField::SeedRecycleFraction)) =
+            dof.actuation
+        else {
+            panic!("must be a LiveTableField(Emergence(SeedRecycleFraction))");
+        };
+        // (a) bounded `[0,1]` (a unit recruitment fraction, NOT a wide rate range).
+        assert!(dof.search_bounds.0 >= 0.0 && dof.search_bounds.1 <= 1.0);
+
+        // (b) the from_header mirror MOVES under a perturbation (non-inert, contra D-028).
+        let base = ConstantsTable::provisional();
+        let base_world = WorldState::from_header(&crate::driver::reduced_header(&base, 7));
+        let tf = TableField::Emergence(EmergenceField::SeedRecycleFraction);
+        // Provisional is 0.2; step to a DISTINCT in-range fraction so the mirror genuinely moves.
+        let perturbed = tf.perturbed(&base, 0.55);
+        let world = WorldState::from_header(&crate::driver::reduced_header(&perturbed, 7));
+        assert_eq!(world.seed_recycle_fraction, 0.55);
+        assert!(
+            (world.seed_recycle_fraction - base_world.seed_recycle_fraction).abs() > 1.0e-9,
+            "perturbing seed_recycle_fraction must move the committed mirror (LIVE DoF)"
+        );
+
+        // (c) NOT a drain — no `seed_recycle*` floor constraint exists in p1_seed_constraints.
+        let has_floor = p1_seed_constraints()
+            .iter()
+            .any(|c| c.id.contains("seed_recycle"));
+        assert!(
+            !has_floor,
+            "seed_recycle_fraction must carry NO zero-drain floor (a recycle of 0 is the valid neutral)"
         );
     }
 
