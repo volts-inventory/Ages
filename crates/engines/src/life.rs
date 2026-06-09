@@ -2020,6 +2020,34 @@ mod tests {
         (alive_traj, seed_traj)
     }
 
+    /// M7E-SEED-RECYCLE (D-085): the BINDING-regime runner — a SMALL-reservoir extinction biosphere sized
+    /// so the base (f=0.0) cohort EXHAUSTS the SEED reservoir and ratchets to extinction (births clamp to
+    /// `matured.min(SEED=0)=0`), but with enough standing cohort + horizon that, at a RAISED fraction, the
+    /// recycle GENUINELY ACTS (DEATH → SEED refills the reservoir so it stays non-empty) while the
+    /// pathogen/maturation oscillator still rings. `reservoir=10` is the sweet spot from the probe sweep:
+    /// at f=0.0 the SEED empties ~tick 4 (no post-peak trough — monotonic crash), at f=0.5 the SEED never
+    /// empties and the boom-bust ring re-appears — the regime where the recycle is LIVE, not inert.
+    /// Returns BOTH the standing-live trajectory and the SEED-reservoir trajectory.
+    fn run_seed_recycle_binding(
+        seed: u64,
+        steps: u64,
+        seed_recycle_fraction: f64,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let set = quiescent_set();
+        let mut ws = extinction_biosphere(4, 0.2, 10.0);
+        ws.seed_recycle_fraction = seed_recycle_fraction;
+        let mut alive_traj = vec![standing_total(&ws)];
+        let mut seed_traj = vec![seed_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1))
+                .expect("binding-regime step closes");
+            alive_traj.push(standing_total(&next));
+            seed_traj.push(seed_total(&next));
+            ws = next;
+        }
+        (alive_traj, seed_traj)
+    }
+
     /// Documented quiescent-span length N for the full-set seed scan (D-022 / AC-P1-01 / AC-P1-04): a
     /// catastrophe-free span of at least this many consecutive committed macro steps with the FULL set.
     const QUIESCENT_SPAN_N: u64 = 24;
@@ -2776,6 +2804,12 @@ mod tests {
             "raised seed_recycle_fraction EXTENDS the alive-window \
              (recycle alive {recy_alive_n} > base {base_alive_n})"
         );
+        // NOTE (D-085): this test pins only the MONOTONIC floor-lift (the alive-window extends) in the
+        // extreme reservoir=1.0 "recruits-in-~1-tick" regime — a single spike then decay, NOT a rich
+        // interior boom-bust ring. The NON-MONOTONICITY of the recycle where it BINDS (an interior peak
+        // THEN a deeper trough) is proven by `m7e_seed_recycle_preserves_the_boom_bust_ring_in_the_\
+        // binding_regime` (reservoir=10), which also carries the P5-BOOMBUST-DEPTH guard. We do NOT
+        // duplicate a (fragile) post-peak trough assertion on this 1.0-reservoir spike regime here.
     }
 
     #[test]
@@ -2837,6 +2871,78 @@ mod tests {
         assert!(
             traj[trough] < traj[peak],
             "the bust trough ({}) is still below the boom peak ({}) — the ring is preserved, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+    }
+
+    #[test]
+    fn m7e_seed_recycle_preserves_the_boom_bust_ring_in_the_binding_regime() {
+        // ★ M7E-SEED-RECYCLE (D-085) BINDING-REGIME RING (AC-P1-04, P5-BOOMBUST-DEPTH): the sibling
+        // `..._raised_lever_preserves_the_boom_bust_ring` runs on the QUIESCENT biosphere (SEED=1000/cell)
+        // where births are NEVER reservoir-clamped, so the recycle is PROVABLY INERT there (f=0.5 is
+        // byte-identical to f=0.0) — it pins the ring where the lever does NOTHING. The recycle only ACTS
+        // in the SMALL-reservoir (extinction) regime where the SEED genuinely empties. THIS test pins the
+        // ring in THAT binding regime: at f=0.0 the SEED exhausts early and the cohort ratchets to
+        // extinction (a MONOTONIC post-peak crash — NO trough), but at a RAISED f=0.5 the recycle refills
+        // the reservoir (SEED never empties — the lever is LIVE) AND the boom-bust ring re-rings WITH
+        // depth. If the recycle at f=0.5 FLATTENED the bust (over-replenishing), the trough would vanish or
+        // climb toward the peak and the `.expect`/depth guard below would FAIL.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let horizon = 24u64;
+        let recycle = 0.5_f64; // an aggressive probe of the ring in the regime where it BINDS
+
+        // (0) The lever is genuinely LIVE here: at f=0.0 the SEED reservoir EMPTIES before the horizon
+        //     (the base cohort is recruitment-starved), and at f=0.5 the recycle keeps it non-empty — so
+        //     the ring below is NOT the inert-regime ring. This is the load-bearing pre-condition.
+        let seed_eps = 1.0e-3;
+        let (_base_alive, base_seed) = run_seed_recycle_binding(BOOM_BUST_SEED, horizon, 0.0);
+        let (traj, recy_seed) = run_seed_recycle_binding(BOOM_BUST_SEED, horizon, recycle);
+        let seed_empty_at = |seed: &[f64]| {
+            seed.iter()
+                .position(|&v| v <= seed_eps)
+                .unwrap_or(seed.len())
+        };
+        let base_seed_empty = seed_empty_at(&base_seed);
+        let recy_seed_empty = seed_empty_at(&recy_seed);
+        assert!(
+            base_seed_empty < base_seed.len(),
+            "BINDING pre-condition: at f=0.0 the SEED reservoir EMPTIES before the horizon \
+             (seed_empty_at {base_seed_empty} < {}) — the recycle has real work to do here",
+            base_seed.len()
+        );
+        assert!(
+            recy_seed_empty > base_seed_empty,
+            "BINDING pre-condition: the raised recycle keeps the SEED non-empty STRICTLY LONGER \
+             (recycle seed_empty_at {recy_seed_empty} > base {base_seed_empty}) — the lever is LIVE, not inert"
+        );
+
+        // The non-monotonic rise-then-fall structure SURVIVES even where the recycle is LIVE (a boom peak,
+        // then a bust trough below it). A FLATTENED curve (no interior peak/trough) would `.expect`-panic.
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect("a boom: an interior local maximum still forms with the recycle LIVE (ring preserved)");
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is preserved, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+
+        // DEPTH guard (P5-BOOMBUST-DEPTH): mirror the persistence ring test's 0.75 depth-ratio ceiling —
+        // the trough must stay at least 25% below the peak even with the recycle GENUINELY firing. Where
+        // the recycle BINDS, the real failure mode is OVER-replenishing the reservoir and flattening the
+        // bust (trough/peak → 1). Measured ratio at f=0.5 here is ~0.49 (trough ~51% below peak — a
+        // comfortable margin; the same ~0.49 holds at f=1.0 in the probe sweep, so the recycle does NOT
+        // flatten the bust at any tested fraction). A recycle that flattened the ring would FAIL this.
+        let depth_ceiling = 0.75 * traj[peak];
+        assert!(
+            traj[trough] <= depth_ceiling,
+            "the boom-bust DEPTH survives the LIVE recycle: trough ({}) stays >=25% below peak ({}) — \
+             the recycle has not over-replenished the reservoir into a flat ring",
             traj[trough],
             traj[peak]
         );
