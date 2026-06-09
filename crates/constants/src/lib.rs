@@ -407,6 +407,36 @@ pub struct EmergenceLevers {
     /// 0, Microbial dialing from 0.97 toward 0.18). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a
     /// drain. Owned by `Owner::Climate` (the Climate engine reads it). PROVISIONAL (D-006).
     pub climate_feedback_gain: f64,
+
+    // --- Civ-emergence surplus proxy re-scale (M7-CIV-SURPLUS-GPP, D-094 GAP A — the Intelligence-
+    //     tripwire structural fix) ---
+    /// Civ-emergence MAINTENANCE FLOOR on the GPP scale (D-094 GAP A — the surplus-proxy re-wire). The R5
+    /// civ-emergence surplus drive (civilizations.rs `civ_emergence_surplus_gain`) was keyed off the
+    /// per-cell Phosphorus `nutrient()` against a HARDCODED 50.0 floor (== `SURPLUS_THRESHOLD`); but
+    /// `nutrient()` is IDENTICALLY ~0 across the real 64-cell census (genesis-zero, never rises), so
+    /// `s = max(0, nutrient − 50.0) ≡ 0 ⇒ surplus_gain ≡ 0 ⇒ r̄ ≡ 0` and NO civ ever emerged at ANY
+    /// `civ_emergence_rate` (the D-093 Intelligence tripwire: a FLAT census across 1e-4 → 4.0). D-094
+    /// GAP A re-wires the EMERGENCE-keyed read to the POPULATED `prev.gpp[cell]` (~0.2 on a sustained
+    /// biosphere) and PROMOTES this floor (formerly the engine const `CIV_EMERGENCE_MAINTENANCE_FLOOR`)
+    /// to a sanctioned GPP-scale lever. Default `0.19` sits just UNDER the productive-sustained gpp band
+    /// (audited `gpp_mean` p10≈0.198/p90≈0.205, D-094) so ONLY the MOST productive cells clear it — a
+    /// natural rarity amplifier (the Intelligence floor stays RARE, L1713; the binding scarcity is still
+    /// the `civ_emergence_rate` lever + the mind gate). NOTE: only the EMERGENCE read moves to gpp; the
+    /// civ-ADDRESSED `home_resource` (collapse/trade physics) STAYS on `nutrient()` against the
+    /// engine-local `SURPLUS_THRESHOLD` (no-funnel distinctness — UNCHANGED). This is NOT a hazard rate
+    /// (so NO zero-drain floor + NOT the OD-7 inert anchor — the OD-7 neutral is the `civ_emergence_rate
+    /// == 0` early-return; this threshold is read ONLY inside the rate>0 hazard). PROVISIONAL (D-006).
+    pub civ_emergence_maintenance_floor: f64,
+    /// Civ-emergence surplus saturation SCALE on the GPP scale (M7-CIV-SURPLUS-GPP, D-094 GAP A — the
+    /// twin of `civ_emergence_maintenance_floor`). The R5 source gain is the bounded rational saturation
+    /// `s / (s + SCALE) ∈ [0, 1)` of the surplus `s = max(0, gpp − floor)` above the maintenance floor
+    /// (no transcendental — NF-1; a richer sustained surplus drives faster emergence, asymptotically
+    /// bounded by 1). Re-scaled from the former engine const `CIV_EMERGENCE_SURPLUS_SCALE` (50.0, the
+    /// Phosphorus scale) to a GPP-scale `0.05` (so on the productive tail `gpp ≈ 0.2`, `s ≈ 0.01`,
+    /// `gain ≈ 0.01/0.06 ≈ 0.17` — a healthy positive drive, not a vanishing one). Must be STRICTLY
+    /// positive so the denominator is positive even at `s = 0` (gain 0). NOT a hazard rate (NO zero-drain
+    /// floor; NOT the OD-7 anchor — read only inside the rate>0 hazard). PROVISIONAL (D-006).
+    pub civ_emergence_surplus_scale: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -632,7 +662,7 @@ impl ConstantsTable {
     /// new `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0
     /// lives in the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical
     /// to pre-M7E-DETRITAL-LEAK.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 12;
+    pub const CURRENT_SCHEMA_VERSION: u16 = 13;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -865,6 +895,17 @@ impl ConstantsTable {
                 // is the M7-CONSTANTS-FREEZE census sweep's job (the D-097 tripwire — Frozen AND Boiled
                 // off 0, Microbial dials from 0.97 toward 0.18). NOT a production placeholder.
                 climate_feedback_gain: 0.0,
+                // Civ-emergence surplus proxy re-scale (M7-CIV-SURPLUS-GPP, D-094 GAP A): the GPP-scale
+                // maintenance floor + saturation scale the re-wired surplus proxy keys on. UNLIKE the
+                // OD-7-anchored levers above these are NOT 0 — they are a THRESHOLD + a SCALE, whose
+                // "neutral" is the calibrated value (the OD-7 inert anchor is the `civ_emergence_rate ==
+                // 0` early-return, which suppresses the whole hazard REGARDLESS of these). Floor 0.19 sits
+                // just under the audited productive-sustained gpp band (p90≈0.205) so only the MOST
+                // productive cells clear it (natural rarity, L1713); scale 0.05 makes `s/(s+SCALE)` a
+                // healthy ~0.17 on the productive tail. The real values are the M7-CONSTANTS-FREEZE
+                // re-run's job (solver DoFs). PROVISIONAL (D-006).
+                civ_emergence_maintenance_floor: 0.19,
+                civ_emergence_surplus_scale: 0.05,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1098,6 +1139,26 @@ impl ConstantsTable {
         // canonical bytes (after the luminosity-spread lever; NEVER reorder — the byte layout is the
         // fingerprint contract, §G). 600 → 608 (one f64). The constants-content schema bumps 11 → 12.
         out.extend_from_slice(&self.emergence.climate_feedback_gain.to_bits().to_be_bytes());
+
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): the civ-emergence GPP-scale maintenance floor + saturation
+        // scale (the surplus-proxy re-wire promotion), APPENDED LAST in the canonical bytes (after the
+        // climate-feedback gain; NEVER reorder — the byte layout is the fingerprint contract, §G).
+        // 608 → 624 (two f64). The constants-content schema bumps 12 → 13. NO draw-schema bump (the
+        // re-wire is a committed-state read swap nutrient()->gpp[cell]; no new draw, NF-1).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .civ_emergence_maintenance_floor
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .civ_emergence_surplus_scale
+                .to_bits()
+                .to_be_bytes(),
+        );
 
         out
     }
@@ -1485,9 +1546,13 @@ mod tests {
         // feedback is a pure deterministic fn of the committed temperature — NO new draw, NF-1); the
         // draw schema stays at v3 (the STAR_WORLD_LUMINOSITY purpose D-096 added). feed_schema_version
         // UNCHANGED.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 12);
-        // Both run-determining axes moved (content layout + draw schema); the feed axis is untouched
-        // (NF-6 split gate — the new draw/lever changes no projection-layer payload).
+        // v13 = M7-CIV-SURPLUS-GPP (D-094 GAP A): the civ-emergence GPP-scale maintenance floor +
+        // surplus scale appended to `canonical_bytes` (two new f64 fields = a new layout), atop v12 =
+        // M7-CLIMATE-BISTABILITY (D-097) `climate_feedback_gain`.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 13);
+        // The CONTENT layout moved (the two new levers); the draw axis is UNCHANGED (the surplus-proxy
+        // re-wire is a committed-state read swap nutrient()->gpp[cell], no new draw — NF-1), and the feed
+        // axis is untouched (NF-6 split gate — the new levers change no projection-layer payload).
         assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
     }
 
@@ -1626,9 +1691,16 @@ mod tests {
         // luminosity-spread lever; FROZEN field-order: existing fields NOT reordered), making it 608 bytes
         // at schema v12 (the constants_content_fp MOVES — EXPECTED for a new lever). UNLIKE the D-096
         // append, this one does NOT bump draw_schema_version (the feedback is a pure deterministic fn of
-        // the committed temperature — NO new draw, NF-1; draw schema stays v3). This length-assert and the
-        // round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
-        // coherent edit (the atomic byte-layout change, LEARNINGS §G).
+        // the committed temperature — NO new draw, NF-1; draw schema stays v3). M7-CIV-SURPLUS-GPP
+        // (D-094 GAP A) then APPENDED TWO emergence levers (`civ_emergence_maintenance_floor` +
+        // `civ_emergence_surplus_scale`, 2 × f64 = 16 — EmergenceLevers 23 → 25 × f64) LAST in the byte
+        // stream (after the climate-feedback gain; FROZEN field-order: existing fields NOT reordered),
+        // making it 624 bytes at schema v13 (the constants_content_fp MOVES — EXPECTED for the surplus-
+        // proxy re-scale promotion). Like the D-097 append it does NOT bump draw_schema_version (the
+        // surplus-proxy re-wire is a committed-state read swap nutrient()->gpp[cell] — NO new draw, NF-1;
+        // draw schema stays v3). This length-assert and the round-trip decoder move TOGETHER with the
+        // serialization and the schema-version bump in ONE coherent edit (the atomic byte-layout change,
+        // LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -1645,11 +1717,13 @@ mod tests {
             + 16
             + N_RARITY_FLOORS * 4
             + 8
+            + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 608,
-            "constants schema v12 canonical length (M7-CLIMATE-BISTABILITY, D-097 — \
-             climate_feedback_gain lever append; 600 → 608)"
+            expected, 624,
+            "constants schema v13 canonical length (M7-CIV-SURPLUS-GPP, D-094 GAP A — \
+             civ_emergence_maintenance_floor + civ_emergence_surplus_scale lever append; 608 → 624)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1815,6 +1889,10 @@ mod tests {
             // M7-CLIMATE-BISTABILITY (D-097): placeholder — the byte is serialized LAST (after the
             // luminosity-spread lever, §G), so it is read + set AFTER the census decode below, not here.
             climate_feedback_gain: 0.0,
+            // M7-CIV-SURPLUS-GPP (D-094 GAP A): placeholders — the bytes are serialized LAST (after the
+            // climate-feedback gain, §G), so they are read + set AFTER the census decode below, not here.
+            civ_emergence_maintenance_floor: 0.0,
+            civ_emergence_surplus_scale: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -1854,6 +1932,12 @@ mod tests {
         // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain is serialized LAST (after
         // the luminosity-spread lever, §G), so it is decoded HERE and set onto the emergence struct.
         emergence.climate_feedback_gain = take_f64(bytes, &mut at);
+
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): the civ-emergence GPP-scale maintenance floor + saturation
+        // scale are serialized LAST (after the climate-feedback gain, §G), in this fixed order, so they
+        // are decoded HERE and set onto the emergence struct.
+        emergence.civ_emergence_maintenance_floor = take_f64(bytes, &mut at);
+        emergence.civ_emergence_surplus_scale = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,
