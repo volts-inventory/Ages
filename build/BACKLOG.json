@@ -3085,7 +3085,7 @@
     "constants schema bump (len/byte/fingerprint tests) + draw-schema bump; bounded feasibility DoF; the deliberate ladder_integration 0-Frozen/0-Boiled tripwires re-assessed; full workspace green at neutral"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7-CLIMATE-BISTABILITY",
@@ -3116,7 +3116,7 @@
     "any new feedback lever appended (schema bump, byte/fingerprint tests); bounded feasibility DoF; full workspace green at neutral"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7-CONSTANTS-FREEZE",
