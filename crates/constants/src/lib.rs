@@ -1534,7 +1534,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v11_at_m7_world_luminosity_spread() {
+    fn schema_version_is_v13_at_m7_civ_surplus_gpp() {
         // The constants-content schema is at v12 after M7-CLIMATE-BISTABILITY (D-097) APPENDED the
         // `climate_feedback_gain` emergence lever to `canonical_bytes` (a new field = a new layout), atop
         // v11 = M7-WORLD-LUMINOSITY-SPREAD (D-096) `luminosity_spread`. Prior milestones: v10 =

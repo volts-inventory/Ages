@@ -3053,7 +3053,7 @@
     "constants_schema_version 11->12 (byte/fingerprint tests; draw+feed UNCHANGED); bounded feasibility DoF; full workspace green"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7-WORLD-LUMINOSITY-SPREAD",
