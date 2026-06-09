@@ -3023,7 +3023,7 @@
     "constants_schema_version 10->11 (len 592->600; draw+feed UNCHANGED; byte/fingerprint tests); bounded feasibility DoF; full workspace green"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "blocked"
   },
   {
    "id": "M7-CIV-SURPLUS-GPP",
