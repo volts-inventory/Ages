@@ -1249,6 +1249,25 @@ pub struct WorldState {
     /// a committed quantity).
     pub detritus_decomposition_fraction: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::luminosity_spread`] — the
+    /// M7-WORLD-LUMINOSITY-SPREAD (D-096) PER-WORLD genesis baseline-luminosity spread `[0,1)` the Star
+    /// engine reads to size the world-ensemble thermal-diversity factor. The Star engine draws a per-world
+    /// unit value ONCE at a TICK-INVARIANT cell-0 coordinate and maps it to `world_lum = 1 +
+    /// spread·(2·draw − 1)` ∈ `[1−spread, 1+spread]`, applied as `luminosity · world_lum` BEFORE the
+    /// per-cell `INSOLATION_JITTER` (star.rs `write_owned_fields`). This is the MISSING per-world
+    /// (seed-addressed) luminosity term: `main_sequence_luminosity(age)` is a PURE function of age and the
+    /// ±5% per-cell jitter AVERAGES OUT over the grid, so the un-spread ensemble is uniformly temperate
+    /// (Microbial 0.97, Frozen/Boiled 0 — D-095/D-096 AUDIT). A non-zero spread WIDENS the final-temp
+    /// distribution so a cold tail ends Frozen / a hot tail Boiled / the viable middle Microbial — the
+    /// classifier thermal split + the Life temp-viability cutoff carve the bands (no classifier/Life
+    /// change, D-096). The Star engine carries no `&ConstantsTable` (frozen `advance` signature, §G); the
+    /// lever reaches it through THIS committed genesis-mirror field, exactly like the Life engine's
+    /// emergence-lever mirrors. `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7
+    /// byte-identity ANCHOR) — at the neutral `0.0` the Star engine issues NO new `STAR_WORLD_LUMINOSITY`
+    /// draw and uses `world_lum ≡ 1.0`, so `luminosity · 1.0` is BIT-IDENTICAL to pre-D-096 and every
+    /// `with_dims` world is byte-identical (and `from_header(neutral) == with_dims`). NON-conserved scalar.
+    pub luminosity_spread: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1659,6 +1678,14 @@ impl WorldState {
         // DEATH->SEED move no-ops on `amount <= 0` ⇒ a neutral `from_header` world is byte-identical to a
         // neutral `with_dims` world (D-075 OD-7).
         world.detritus_decomposition_fraction = emergence.detritus_decomposition_fraction;
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096): mirror the per-world luminosity-spread lever from the
+        // constants table into the committed WorldState (the STAR engine carries no `&ConstantsTable`,
+        // §G — exactly like the Life-engine emergence-lever mirrors above). At the neutral lever
+        // (`luminosity_spread == 0.0`) the Star engine issues NO `STAR_WORLD_LUMINOSITY` draw and uses
+        // `world_lum == 1.0` ⇒ a neutral `from_header` world is byte-identical to a neutral `with_dims`
+        // world (D-075 OD-7). The provisional default is ALREADY 0.0, so the FULLY-neutral header needs no
+        // extra zeroing for this lever (unlike the production-valued emergence rates).
+        world.luminosity_spread = emergence.luminosity_spread;
         world
     }
 
@@ -1816,6 +1843,13 @@ impl WorldState {
             // pre-M7E-DETRITAL-LEAK. `from_header` overwrites it from the constants table for production;
             // at the neutral lever `from_header == with_dims`. NON-conserved scalar, no new draw.
             detritus_decomposition_fraction: 0.0,
+            // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world luminosity-spread mirror defaults to the
+            // NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Star engine issues NO new
+            // `STAR_WORLD_LUMINOSITY` draw and uses `world_lum == 1.0`, so `luminosity · 1.0` is
+            // BIT-IDENTICAL to pre-D-096 and every `with_dims` world is byte-identical. `from_header`
+            // overwrites it from the constants table for production; at the neutral lever (provisional
+            // 0.0) `from_header == with_dims`. NON-conserved scalar.
+            luminosity_spread: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
