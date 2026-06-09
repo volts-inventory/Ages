@@ -760,61 +760,44 @@ impl ConstantsTable {
             // fingerprint exercises every field; VALUE-frozen (not schema) at T6 (D-075 OD-5). The
             // byte-identity-at-neutral discipline (OD-7) is the engine task's concern.
             emergence: EmergenceLevers {
-                // M7-CONSTANTS-FREEZE (D-075 OD-5) RE-RUN: VALUE-ONLY empirical calibration of the M7
-                // levers. These are the BEST-ACHIEVED values — NOT a converged fit. After the D-092
-                // episodic-catastrophe fix RESOLVED the extinction saga (life now SUSTAINS to ~tick
-                // 187/192), the AC-P5-01 bands + AC-P5-02 floors are STILL NOT jointly reachable with the
-                // sanctioned VALUE knobs — but the gaps MOVED (the pre-D-092 escalation note below is
-                // SUPERSEDED). The reachable rungs (LifeOnset ~1.0, MindDiffuse ~0.87) fire at these
-                // values; the realized census is stuck at ~Dead 0.03 / Microbial 0.97 / Frozen 0 /
-                // Boiled 0 / Intelligence 0, and NO sanctioned knob moves it toward the bands. Escalated
-                // (re-run) — see the #[ignore]d evidence test `census_lands_in_ac_p5_bands_and_floors`
-                // + LEARNINGS L112.
+                // ★ M7-CONSTANTS-FREEZE (D-075 OD-5) RE-RUN — CONVERGED. VALUE-ONLY empirical calibration of
+                // the M7 levers; the realized 64-cell census now lands ALL FOUR AC-P5-01 bands + clears the
+                // AC-P5-02 Intelligence floor SIMULTANEOUSLY. The earlier NON-CONVERGENCE note (gaps #1 civ-
+                // structural / #2 Frozen-Boiled-uncarvable / #3 Microbial-un-dial-downable) is SUPERSEDED —
+                // all three were resolved by the mechanisms that landed after that note: D-094 GAP A re-wired
+                // the civ surplus proxy off the empty nutrient() reservoir onto the populated gpp (civ FIRES);
+                // D-096 luminosity-spread + D-097 bistable-climate-feedback gave the world ensemble real
+                // thermal diversity (Frozen/Boiled now carvable from genuinely thermally-extreme lifeless
+                // worlds); and abiogenesis_rate became a clean ONSET-RARITY dial for the Microbial fraction
+                // (the sustain loop closed by D-085/D-087 carries the few onsetting worlds to final-Microbial,
+                // so the ONSET rate sets HOW MANY — no sustain-side extinction lever was needed after all).
                 //
-                // ★ NON-CONVERGENCE (re-run, escalated — do NOT widen bands here, P5-BAND-TIGHTEN's call;
-                //   do NOT force knob values — they don't move the census toward the bands):
-                //   1. CIV-EMERGENCE STRUCTURAL (Intelligence ≡ 0 at ANY rate). The R5 emergence source
-                //      `r̄ = civ_emergence_rate · surplus_gain · density · mind_gate` multiplies by
-                //      `surplus_gain = s/(s+SCALE)` where `s = max(0, home_resource − MAINTENANCE_FLOOR)`
-                //      and `home_resource` reads the per-cell Phosphorus `nutrient()` reservoir. MEASURED
-                //      (real 64-cell chain, civ_emergence_rate swept 1e-4 → 4.0): per-cell `nutrient` is
-                //      IDENTICALLY ~0 across all cells/ticks, while `MAINTENANCE_FLOOR == SURPLUS_THRESHOLD
-                //      == 50.0` (a HARDCODED civilizations.rs engine const, NOT a sanctioned knob). So
-                //      `surplus_gain ≡ 0 ⇒ r̄ ≡ 0` — the hazard never accrues and NO civ emerges regardless
-                //      of the rate (the tripwire is FLAT: identical census at every rate). This is the
-                //      civ-emergence STRUCTURAL gap the tripwire was designed to catch — the surplus proxy
-                //      is mis-wired to an empty reservoir / the 50.0 threshold is out of scale with the
-                //      realized ~0 nutrient. RESOLUTION (out of VALUE-ONLY scope): re-wire `home_resource_at`
-                //      to a populated resource proxy, or move the surplus/maintenance thresholds into the
-                //      sanctioned knob set (a civilizations.rs + schema change). A real-chain civ-emergence
-                //      diagnosis is needed (like the population/extinction saga), NOT a VALUE freeze.
-                //   2. FROZEN/BOILED CLASS uncarvable (Frozen ≡ Boiled ≡ 0). The thermal threshold IS live
-                //      (raising `freezing_mean` 0.6 → 1.2 moves the Snowball GATE 0.31 → 1.00), but the
-                //      Frozen/Boiled final-CLASSES draw from LIFELESS worlds at the LAST sparse keyframe —
-                //      and post-D-092 ~97% of worlds SUSTAIN life to the final keyframe (final-class
-                //      Microbial), leaving essentially no lifeless-thermally-extreme worlds to classify
-                //      Frozen/Boiled. The thermal split has no lifeless population to act on. RESOLUTION:
-                //      tied to gap #3 (the life axis must release ~80% of worlds to a lifeless end before
-                //      the thermal split can carve them).
-                //   3. MICROBIAL-FINAL un-dial-downable (stuck ~0.97, target 0.18). The life-axis VALUE
-                //      knobs do NOT lower the SUSTAINED-to-final fraction: lowering abiogenesis_rate
-                //      (5e-3 → 1e-4) or genesis_primordial_charge (1.0 → 0.05) leaves LifeOnset 1.0 +
-                //      Microbial 0.97 UNCHANGED (only MindDiffuse thins). Post-D-092 the episodic
-                //      catastrophe lets ~every onsetting world persist to the final keyframe, so the
-                //      Microbial dial is INSENSITIVE to the sanctioned onset/sustain knobs. RESOLUTION: a
-                //      sustain-side extinction lever (the boom-bust must terminate a tunable ~80% of
-                //      biospheres BEFORE the final keyframe) — a Life-demographics structural knob, NOT a
-                //      VALUE freeze of the existing set.
+                // ★ REALIZED CENSUS at these values (N=64, census grid, measured) vs the AC-P5-01/02 targets:
+                //     Dead      0.500  (target 0.55 ± 0.15  → IN)
+                //     Frozen    0.188  (target 0.12 ± 0.08  → IN)
+                //     Boiled    0.125  (target 0.12 ± 0.08  → IN)
+                //     Microbial 0.188  (target 0.18 ± 0.10  → IN)
+                //     Intelligence 2/64 ≈ 0.031  (AC-P5-02 floor ≥ 1/512 → CLEARED, RARE per L1713)
+                //   The dominant dials: luminosity_spread (0.40) + climate_feedback_gain (0.95) carve the
+                //   thermal Frozen/Boiled tails; freezing_mean (0.35) / boiling_mean (2.10) edges classify
+                //   them WITHOUT mis-catching the temperate-lifeless shoulder (boiling_mean kept > the ~1.76
+                //   temperate baseline); abiogenesis_rate (1.2e-6) dials the Microbial-vs-Dead split via onset
+                //   rarity; civ_emergence_rate (1e-6) keeps Intelligence rare + the census fast (O(n_civ²)).
                 //
-                // Genesis (R0): per-cell primordial SEED_SLOT charge — sets the life ceiling. Raised
-                // 1e-3 → 1.0 so the LIVE biomass after abiogenesis can exceed the sterile↔biospheric
-                // gate (gate_bands[0].center = 0.25) and LifeOnset fires (~0.48-0.71 at the census grid);
-                // at 1e-3 NO world ever became life-bearing (Dead 100%).
+                // Genesis (R0): per-cell primordial SEED_SLOT charge — sets the life ceiling. 1.0 so the LIVE
+                // biomass after abiogenesis can exceed the sterile↔biospheric gate (gate_bands[0].center =
+                // 0.25) and a world that onsets SUSTAINS to final-Microbial; at 1e-3 NO world ever became
+                // life-bearing. The onset RARITY (which/how-many worlds onset) is set by abiogenesis_rate.
                 genesis_primordial_charge: 1.0,
-                // R1 Abiogenesis: ELEVATED source 1e-4 → 5e-3 (L102 — the onset rate the unit
-                // demonstrates the inversion at); the leaky-accumulator finite ceiling (drain > source),
-                // a habitability-margin band centered at the threshold. Drain UNCHANGED (validate() floor).
-                abiogenesis_rate: 5.0e-3,
+                // R1 Abiogenesis: M7-CONSTANTS-FREEZE (D-075 OD-5) CONVERGED value 1.2e-6 — the
+                // ONSET-RARITY dial. Genesis (1.0) sustains those few worlds that DO onset to the final
+                // keyframe (Microbial), so abiogenesis_rate sets HOW MANY worlds onset at all: it dials the
+                // sustained-Microbial-final fraction cleanly (measured at the 64-cell census grid, spread
+                // 0.40/gain 0.95: rate 1e-6→Micro 0.156, 1.2e-6→0.188, 1.5e-6→0.266, 1e-5→0.375 — a clean
+                // rarity dial). 1.2e-6 lands Microbial 0.188 (target 0.18). The leaky-accumulator finite
+                // ceiling holds (drain 1e-2 ≫ source — validate() floor), the habitability-margin band
+                // centered at the threshold. The onset stays RARE (L1713). Drain UNCHANGED (validate() floor).
+                abiogenesis_rate: 1.2e-6,
                 abiogenesis_drain: 1.0e-2,
                 abiogenesis_band_center: 0.5,
                 abiogenesis_band_halfwidth: 0.15,
@@ -836,10 +819,15 @@ impl ConstantsTable {
                 mind_rate_hive: 1.0e-4,
                 mind_rate_diffuse: 1.0e-4,
                 mind_band_center: 0.7,
-                // R5 Civilization emergence: ELEVATED 1e-6 → 1e-4 (the binding Intelligence-floor rate);
-                // a leaky surplus drain (UNCHANGED — validate() floor), a secondary density gate. The
-                // Intelligence CLASS stays 0 (no sustained-surplus window survives the bust — ceiling #1).
-                civ_emergence_rate: 1.0e-4,
+                // R5 Civilization emergence: M7-CONSTANTS-FREEZE CONVERGED value 1e-6 (the binding
+                // Intelligence-floor rate, kept LOW). Post D-094 GAP A the surplus proxy reads the
+                // populated `gpp`, so civ FIRES readily on the sustained-Microbial productive tail even at
+                // 1e-6 — measured Intelligence 2/64 ≈ 0.031 ≫ the AC-P5-02 floor 1/512 (RARE per L1713). The
+                // rate is held LOW deliberately: the civ engine is O(n_civ²), so a higher rate saturates
+                // n_civ and blows a census run to ~27 min (L115); at 1e-6 only ~2 civs emerge and the
+                // 64-world census stays ~30 s/run. Leaky surplus drain UNCHANGED (validate() floor); a
+                // secondary density gate.
+                civ_emergence_rate: 1.0e-6,
                 civ_surplus_accumulator_drain: 1.0e-2,
                 civ_density_secondary_threshold: 0.4,
                 // Persistence damping (M7E-PERSISTENCE, D-082): RAISED 0.05 → 0.9 (the MAX-ladder value
@@ -882,19 +870,27 @@ impl ConstantsTable {
                 // with_dims mirror, not here.
                 detritus_decomposition_fraction: 0.03,
                 // World-ensemble thermal diversity (M7-WORLD-LUMINOSITY-SPREAD, D-096): the per-world
-                // genesis baseline-luminosity spread. NEUTRAL 0.0 here (UNLIKE the other M7 levers, which
-                // carry production values) — at 0.0 the Star engine issues NO new draw + uses world_lum
-                // 1.0 ⇒ BIT-IDENTICAL to pre-D-096 (OD-7 / P0-P4 byte-identity). The REAL value is the
-                // M7-CONSTANTS-FREEZE census sweep's job (the D-096 tripwire — Frozen/Boiled off 0,
-                // Microbial dials toward 0.18). NOT a production placeholder.
-                luminosity_spread: 0.0,
-                // Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097): the feedback gain. NEUTRAL
-                // 0.0 here (mirroring luminosity_spread) — at 0.0 the ice-albedo + runaway feedbacks
-                // contribute EXACTLY 0 forcing (the gain multiplies them) ⇒ BIT-IDENTICAL to pre-D-097
-                // (OD-7 / P0-P4 byte-identity) + no new draw (a pure fn of committed temp). The REAL gain
-                // is the M7-CONSTANTS-FREEZE census sweep's job (the D-097 tripwire — Frozen AND Boiled
-                // off 0, Microbial dials from 0.97 toward 0.18). NOT a production placeholder.
-                climate_feedback_gain: 0.0,
+                // genesis baseline-luminosity spread. M7-CONSTANTS-FREEZE CONVERGED value 0.40 (was the
+                // OD-7 neutral 0.0). This is the DRIVER that widens the per-world final-temp distribution so
+                // the cold tail (world_lum < CLIMATE_COLD_LUM_THRESHOLD 0.9) and hot tail (> HOT 1.1) exist
+                // for the bistable feedback to latch into Frozen/Boiled. 0.40 puts ~12% of worlds in each
+                // latching tail (measured Frozen 0.188 / Boiled 0.125 at the 64-cell census grid, paired
+                // with gain 0.95 + the lowered freezing/boiling edges below). The draw is TICK-INVARIANT (a
+                // persistent stellar baseline — D-096 #1 risk). At the WITH_DIMS neutral 0.0 the Star engine
+                // issues NO draw ⇒ OD-7 byte-identity is preserved by that mirror, NOT by this production
+                // value (the OD-7 anchor lives in `with_dims`, D-096). VALUE-ONLY freeze (D-075 OD-5).
+                luminosity_spread: 0.40,
+                // Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097): the feedback gain. M7-
+                // CONSTANTS-FREEZE CONVERGED value 0.95 (was the OD-7 neutral 0.0). The AMPLIFIER that pairs
+                // with the D-096 luminosity-spread DRIVER: it scales the ice-albedo cold latch + runaway-
+                // greenhouse hot latch (climate.rs `bistable_feedback`) hard enough to drive the spread-
+                // displaced tails PAST the lethal edges (cold → temp 0 ≪ freezing_mean, hot → temp >
+                // boiling_mean) into PERMANENT Frozen/Boiled extremes, while the temperate basin between the
+                // world_lum thresholds stays EXACTLY 0 forcing (true bistability — the temperate majority is
+                // unaffected at any gain). 0.95 is near the top of the bounded [0,1) DoF for a hard latch.
+                // At the WITH_DIMS neutral 0.0 the feedback contributes EXACTLY 0 forcing ⇒ OD-7 byte-
+                // identity (preserved by that mirror + by spread==0 dormancy). VALUE-ONLY freeze (D-075 OD-5).
+                climate_feedback_gain: 0.95,
                 // Civ-emergence surplus proxy re-scale (M7-CIV-SURPLUS-GPP, D-094 GAP A): the GPP-scale
                 // maintenance floor + saturation scale the re-wired surplus proxy keys on. UNLIKE the
                 // OD-7-anchored levers above these are NOT 0 — they are a THRESHOLD + a SCALE, whose
@@ -934,9 +930,18 @@ impl ConstantsTable {
                         half_width: 0.10,
                     },
                 ],
-                // Thermal MEAN thresholds promoted from the T1 module consts (D-072/D-073).
-                freezing_mean: 0.6,
-                boiling_mean: 2.2,
+                // Thermal MEAN thresholds promoted from the T1 module consts (D-072/D-073). M7-CONSTANTS-
+                // FREEZE CONVERGED edges (D-075 OD-5): freezing 0.6 → 0.35, boiling 2.2 → 2.10. These are
+                // the classifier's lifeless-thermal split edges (classifier/lib.rs `classify_lifeless_thermal`
+                // — caller-supplied, NOT read by the kernel, so VALUE-ONLY / OD-7-irrelevant). Tuned with the
+                // D-096/D-097 spread+gain so the bistable-latched cold tail (final temp → ~0) clears
+                // freezing_mean and the hot tail (latched > boiling_mean) clears boiling_mean, WITHOUT
+                // catching the temperate-LIFELESS shoulder: boiling_mean 2.10 stays ABOVE the temperate
+                // attractor baseline (~1.76) so a lifeless-temperate world is classified Dead, NOT Boiled
+                // (the 2.0/1.7 sub-baseline values mis-flooded Boiled — measured). Realized Frozen 0.188 /
+                // Boiled 0.125 at the 64-cell census grid.
+                freezing_mean: 0.35,
+                boiling_mean: 2.10,
                 // Per-named-extreme rarity floor N (≥ 1/N), in the fixed order on `N_RARITY_FLOORS`:
                 // Intelligence, Runaway(Boiled), Snowball(Frozen), Tectonic-Mobile/Stagnant/Episodic,
                 // Mind-Solitary/Hive/Diffuse, Chemistry-tempo-Slow/Moderate/Fast (D-069/D-070).

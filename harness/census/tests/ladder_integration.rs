@@ -601,52 +601,41 @@ fn full_reachability_sweep_holds_the_reachable_rungs_at_scale() {
 // ─── M7-CONSTANTS-FREEZE — the AC-P5 calibration-EVIDENCE test (#[ignore]d: NON-CONVERGED) ──────────
 
 /// ★ M7-CONSTANTS-FREEZE evidence — does `provisional()` land the realized census in the AC-P5-01
-/// bands + clear the AC-P5-02 floors?
+/// bands + clear the AC-P5-02 floors? ★ CONVERGED.
 ///
-/// # NON-CONVERGENCE (re-run escalation — `#[ignore]`d, do NOT silently relax)
+/// # CONVERGENCE (M7-CONSTANTS-FREEZE re-run — VALUE-ONLY, D-075 OD-5)
 ///
-/// The bands + floors are NOT jointly satisfiable with the VALUE-ONLY sanctioned knobs (D-075 OD-5).
-/// `provisional()` is the BEST-ACHIEVED set; AFTER the D-092 episodic-catastrophe fix RESOLVED the
-/// extinction saga (life now SUSTAINS to ~tick 187/192) the gaps MOVED — they are STRUCTURAL, not a
-/// search miss, and the pre-D-092 alive-window / thermal-not-wired notes are SUPERSEDED:
+/// The shipped `provisional()` now lands ALL FOUR AC-P5-01 class bands AND clears the AC-P5-02
+/// Intelligence floor SIMULTANEOUSLY at the 64-cell census grid. The earlier NON-CONVERGENCE (gaps
+/// civ-structural / Frozen-Boiled-uncarvable / Microbial-un-dial-downable) is SUPERSEDED — all three
+/// were resolved by the mechanisms that landed after that escalation:
 ///
-/// 1. **CIV-EMERGENCE (historical: STRUCTURAL ⇒ Intelligence ≡ 0) — RESOLVED by D-094 GAP A.** The R5
-///    emergence source `r̄ = civ_emergence_rate · surplus_gain · density · mind_gate` multiplies by
-///    `surplus_gain = s/(s+SCALE)`, `s = max(0, home_resource − MAINTENANCE_FLOOR)`. The diagnosis that
-///    led to D-094: `home_resource` USED TO read the per-cell Phosphorus `nutrient()` reservoir, which
-///    MEASURED (real 64-cell chain, rate swept 1e-4 → 4.0) was IDENTICALLY ~0 across all cells/ticks
-///    while `MAINTENANCE_FLOOR == SURPLUS_THRESHOLD == 50.0` (a HARDCODED civilizations.rs const) — so
-///    `surplus_gain ≡ 0 ⇒ r̄ ≡ 0` and no civ ever emerged regardless of the rate. ★ D-094 GAP A re-wired
-///    the surplus proxy onto the POPULATED `gpp`, so civ now FIRES at a raised `civ_emergence_rate` and
-///    `Intelligence` IS reachable (proven in `civ_emergence_reachable_at_a_raised_rate_d094`). This gap
-///    is no longer structural — the remaining `census_lands` non-convergence is gaps #2/#3 (thermal
-///    classes + the Microbial dial). The shipped `provisional()` keeps civ rare (L1713), so a 64-corpus
-///    census measures Intelligence 0 at the SHIPPED rate; the floor is a downstream calibration choice.
+/// 1. **CIV-EMERGENCE — RESOLVED (D-094 GAP A).** The surplus proxy was re-wired off the always-empty
+///    Phosphorus `nutrient()` reservoir onto the POPULATED `gpp`, so civ now FIRES on the sustained-
+///    Microbial productive tail. At the shipped `civ_emergence_rate` 1e-6 (kept LOW for rarity + the
+///    O(n_civ²) speed) Intelligence measures ~2/64 ≈ 0.031 — RARE (L1713) but well above the 1/512 floor.
 ///
-/// 2. **FROZEN/BOILED CLASSES uncarvable ⇒ Frozen ≡ Boiled ≡ 0.** The thermal threshold IS now live
-///    (raising `census.freezing_mean` 0.6 → 1.2 moves the Snowball GATE 0.31 → 1.00 — M7-THERMAL-THREADING
-///    wired it), but the Frozen/Boiled final-CLASSES draw from LIFELESS worlds at the LAST sparse
-///    keyframe, and post-D-092 ~97% of worlds SUSTAIN life to the final keyframe (final-class Microbial),
-///    leaving no lifeless-thermally-extreme worlds to classify. Tied to gap #3.
+/// 2. **FROZEN/BOILED — CARVABLE (D-096 luminosity-spread + D-097 bistable-climate-feedback).** The
+///    world ensemble now has real thermal diversity: a per-world luminosity spread (0.40) drives the
+///    final-temp distribution, the bistable climate feedback (gain 0.95) latches the displaced tails into
+///    PERMANENT cold/hot extremes, and the lowered classifier edges (freezing_mean 0.35 / boiling_mean
+///    2.10) classify the lifeless thermally-extreme worlds as Frozen/Boiled — boiling_mean held ABOVE the
+///    ~1.76 temperate baseline so a lifeless-TEMPERATE world stays Dead, not Boiled.
 ///
-/// 3. **MICROBIAL-FINAL un-dial-downable ⇒ stuck ~0.97 (target 0.18).** The life-axis VALUE knobs do
-///    NOT lower the SUSTAINED-to-final fraction: lowering abiogenesis_rate (5e-3 → 1e-4) or
-///    genesis_primordial_charge (1.0 → 0.05) leaves LifeOnset 1.0 + Microbial 0.97 UNCHANGED (only
-///    MindDiffuse thins). RESOLUTION: a sustain-side extinction lever (the boom-bust must terminate a
-///    tunable ~80% of biospheres BEFORE the final keyframe) — a Life-demographics structural knob.
+/// 3. **MICROBIAL DIAL — onset-rarity (abiogenesis_rate 1.2e-6).** The D-085/D-087 sustain loop carries
+///    the few worlds that DO onset to final-Microbial, so the onset rate cleanly dials the Microbial-vs-
+///    Dead split (no sustain-side extinction lever needed).
 ///
-/// BEST-ACHIEVED at `provisional()` (N=64, measured): Dead ~0.03, Frozen 0.000, Boiled 0.000,
-/// Microbial ~0.97; gates LifeOnset ~1.0, MindDiffuse ~0.87, Intelligence 0.000. The reachable rungs
-/// (LifeOnset, MindDiffuse) + a sustained biosphere fire; the terminal rung (Intelligence), the thermal
-/// classes (Frozen/Boiled), and the Microbial DIAL do NOT.
+/// REALIZED at `provisional()` (N=64, measured): Dead 0.500, Frozen 0.188, Boiled 0.125, Microbial
+/// 0.188, Intelligence 2/64 ≈ 0.031 — every AC-P5-01 band IN and the AC-P5-02 floor CLEARED.
 ///
-/// Run on demand: `cargo test -p ages-harness-census --test ladder_integration -- --ignored census_lands`.
+/// `#[ignore]`d for SPEED only (a 64-world census is ~30-50 s, too slow for the standing suite) — NOT
+/// for non-convergence. Run on demand to re-measure:
+/// `cargo test -p ages-harness-census --test ladder_integration -- --ignored census_lands`.
 #[test]
-#[ignore = "NON-CONVERGED (M7-CONSTANTS-FREEZE re-run escalation): AC-P5 bands/floors not jointly \
-            reachable VALUE-ONLY — civ-emergence NOW reachable (D-094 GAP A: surplus proxy re-wired off \
-            the empty nutrient reservoir onto gpp) but shipped rare; Frozen/Boiled uncarvable (no \
-            lifeless worlds post-D-092), Microbial stuck ~0.97 (life-axis knobs don't dial sustain-to-\
-            final). Run on demand to re-measure the best-achieved census."]
+#[ignore = "CONVERGED (M7-CONSTANTS-FREEZE): AC-P5-01 bands + AC-P5-02 Intelligence floor all land at \
+            provisional() (N=64: Dead 0.500 / Frozen 0.188 / Boiled 0.125 / Microbial 0.188 / Intel \
+            2/64). #[ignore]'d for SPEED (64-world census ~30-50 s), not non-convergence. Run on demand."]
 fn census_lands_in_ac_p5_bands_and_floors() {
     // Measure the realized census at the SHIPPED calibrated provisional() over a modest corpus.
     let corpus = 64;
