@@ -2903,6 +2903,37 @@
    "status": "in_progress"
   },
   {
+   "id": "M7E-DETRITAL-LEAK",
+   "milestone": "M7",
+   "title": "Standing-DEATH detrital decomposition leak (D-087) \u2014 close the population loop so a RARE fraction of biospheres persist to tick 191",
+   "job_to_be_done": "REAL-CHAIN DIAGNOSIS (D-087): the biosphere collapses because SEED exhausts in ~3-7 ticks and the whole population sequesters permanently in the standing DEATH stock; D-085 per-firing recycle is the right ledger side but under-dosed (misses the standing stock). FIX: add a detrital decomposition leak \u2014 each LifeEngine::advance firing recycle f * STANDING DEATH-slot stock back DEATH->SEED (the dead pool remineralizing) via the existing paired transfer, so the population LOOP closes (DEATH->SEED->LIVE->DEATH around a supra-threshold attractor) and a fraction of worlds sustain to 191. New lever detritus_decomposition_fraction [0,1) (neutral 0.0 byte-identical; mirror the seed_recycle pattern; schema 9->10). Conserved (paired DEATH->SEED, debit==credit), no new draw, boom-bust PRESERVED (the pathogen oscillator is untouched \u2014 the bust still fires; the cohort recovers instead of going extinct). \u2605\u2605 VALIDATE ON THE REAL 64-cell CENSUS (D-086 \u2014 NOT a unit probe): sweep the leak; PROVE (a) max-alive reaches ~150-191 for some fraction AND (b) Microbial-final is RARE-TUNABLE (varies 0->high as the leak rises so a value gives ~0.18, NOT all-or-nothing). See D-087.",
+   "files_owned": [
+    "crates/constants/src/lib.rs",
+    "crates/world/src/state.rs",
+    "crates/engines/src/life.rs",
+    "crates/feasibility/src/ledger.rs"
+   ],
+   "dependencies": [
+    "M7E-SEED-RECYCLE"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-BIO",
+    "EX-CONS",
+    "EX-CAL"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "detritus_decomposition_fraction neutral default 0.0 is OD-7 byte-identical (with_dims + from_header(neutral)==with_dims oracle; neutral_header zeroes it; the leak move no-ops at 0.0)",
+    "the leak is a CONSERVED paired DEATH_SLOT->SEED_SLOT transfer of f * the STANDING DEATH stock (clamped so it never over-debits DEATH); Population conservation NF-2 closes; no new draw (NF-1 determinism)",
+    "\u2605 REAL-64-CELL-CENSUS VALIDATION (run_corpus_with_constants, NOT a unit probe): at a swept leak fraction, max-alive REACHES ~150-191 for a fraction of worlds AND Microbial-final is RARE-TUNABLE (rises 0->high with the leak so ~0.18 is achievable; report the sweep table). If all-or-nothing or still capped -> REPORT for escalation, do NOT force.",
+    "boom-bust PRESERVED (ac_p1_04 non-monotonic + depth hold at neutral AND at an active leak \u2014 the oscillator is untouched; the cohort re-blooms after each bust rather than going extinct)",
+    "constants_schema_version 9->10 (len 584->592; draw+feed UNCHANGED; byte/fingerprint/length tests); registered as a bounded [0,1) feasibility DoF (NOT a drain). Full workspace green."
+   ],
+   "retries_remaining": 3,
+   "status": "in_progress"
+  },
+  {
    "id": "M7-CONSTANTS-FREEZE",
    "milestone": "M7",
    "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
@@ -2911,11 +2942,12 @@
     "crates/constants/src/lib.rs"
    ],
    "dependencies": [
-    "M7E-INTEGRATION",
-    "M7E-SENESCENCE-LEVER",
     "M7-THERMAL-THREADING",
-    "M7E-SEED-RECYCLE",
-    "M7-LEDGER-CENSUS-AXES"
+    "M7E-DETRITAL-LEAK",
+    "M7-LEDGER-CENSUS-AXES",
+    "M7E-SENESCENCE-LEVER",
+    "M7E-INTEGRATION",
+    "M7E-SEED-RECYCLE"
    ],
    "role": "implementer",
    "required_experts": [
