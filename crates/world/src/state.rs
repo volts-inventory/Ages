@@ -1196,6 +1196,25 @@ pub struct WorldState {
     /// NON-conserved scalar; no new draw.
     pub senescence_persistence: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::seed_recycle_fraction`] — the
+    /// M7E-SEED-RECYCLE (D-085) RECRUITMENT-side recycle fraction `[0,1)` the Life engine multiplies
+    /// into the THIS-FIRING endogenous deaths to recycle dead biomass DEATH->SEED each
+    /// `LifeEngine::advance` firing (`recycle = seed_recycle_fraction · deaths_this_firing`, moved via
+    /// the existing paired `transfer_population`, life.rs ~807). This is NOT a damping factor (unlike
+    /// `persistence_damping`/`senescence_persistence`, which slow the one-way LIVE->DEATH drain) — it is
+    /// on the OTHER side of the ledger: it REPLENISHES the recruitable SEED reservoir, closing the loop
+    /// the D-082/D-083 mortality levers could not (the alive-window == the SEED-exhaustion tick; SEED is
+    /// a FINITE never-replenished reservoir so `births = matured.min(SEED=0) = 0` forever after the
+    /// ~1-tick initial recruitment, ratcheting the cohort to extinction — D-085 root cause). The
+    /// recycle is a paired within-Population DEATH->SEED transfer (debit==credit), so Population
+    /// conserves (NF-2); the source is PER-FIRING deaths (NOT the cumulative DEATH stock — that
+    /// over-replenishes + flattens the bust), so the boom-bust ring is preserved. `from_header`-written
+    /// from the constants table; **genesis-default `0.0` in `with_dims`** (D-075 OD-7) so at the neutral
+    /// 0.0 the recycle is 0 and the paired move no-ops on `amount <= 0` ⇒ every `with_dims` world is
+    /// BYTE-IDENTICAL to pre-M7E-SEED-RECYCLE (and `from_header(neutral) == with_dims`). NON-conserved
+    /// scalar (the lever itself); no new draw (NF-1 — the fraction multiplies a committed quantity).
+    pub seed_recycle_fraction: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1591,6 +1610,13 @@ impl WorldState {
         // (`senescence_persistence == 0`) the Life engine's `senescence *= (1 - 0)` is `* 1.0` ⇒ a
         // neutral `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
         world.senescence_persistence = emergence.senescence_persistence;
+        // M7E-SEED-RECYCLE (D-085): mirror the seed-recycle-fraction lever (the RECRUITMENT-side
+        // inverse — it replenishes the SEED reservoir, not damps a mortality term) from the constants
+        // table into the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the
+        // neutral lever (`seed_recycle_fraction == 0`) the Life engine's recycle amount is 0 and the
+        // paired DEATH->SEED move no-ops on `amount <= 0` ⇒ a neutral `from_header` world is
+        // byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.seed_recycle_fraction = emergence.seed_recycle_fraction;
         world
     }
 
@@ -1717,6 +1743,13 @@ impl WorldState {
             // overwrites it from the constants table for production; at the neutral lever
             // `from_header == with_dims`. NON-conserved scalar, no new draw.
             senescence_persistence: 0.0,
+            // M7E-SEED-RECYCLE (D-085): the seed-recycle-fraction mirror (the RECRUITMENT-side lever)
+            // defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Life
+            // engine's recycle amount is `0 · deaths = 0`, so the paired DEATH->SEED move no-ops on
+            // `amount <= 0` and every `with_dims` world is BYTE-IDENTICAL to pre-M7E-SEED-RECYCLE.
+            // `from_header` overwrites it from the constants table for production; at the neutral lever
+            // `from_header == with_dims`. NON-conserved scalar, no new draw.
+            seed_recycle_fraction: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -3906,6 +3939,13 @@ mod tests {
         // `from_header`, and the `from_header(neutral) == with_dims` byte-identity oracle (which compares
         // against the with_dims neutral 0.0) BREAKS.
         c.emergence.senescence_persistence = 0.0;
+        // M7E-SEED-RECYCLE (D-085): `seed_recycle_fraction` (the RECRUITMENT-side lever) ALSO defaults
+        // NON-zero in `provisional()` (0.2); zero it here too so the neutral header stays the TRUE
+        // neutral operating point (every emergence lever mirror == 0 ⇒ from_header == pre-M7 with_dims,
+        // D-075 OD-7). THE L96 TRAP — a missed zeroing here leaves the 0.2 mirror in `from_header`, the
+        // recycle move fires (amount > 0), and the `from_header(neutral) == with_dims` byte-identity
+        // oracle (which compares against the with_dims neutral 0.0) BREAKS.
+        c.emergence.seed_recycle_fraction = 0.0;
         Header::new(1, c, 1.0)
     }
 
@@ -3927,6 +3967,10 @@ mod tests {
         // is the with_dims neutral 0.0 (the L96 zeroing held — the full `neutral == pre_m7` equality
         // above already covers this, but pin the new mirror explicitly for the critic).
         assert_eq!(neutral.senescence_persistence.to_bits(), 0.0f64.to_bits());
+        // M7E-SEED-RECYCLE (D-085): at the neutral header the seed-recycle-fraction mirror is the
+        // with_dims neutral 0.0 (the L96 zeroing held — the full `neutral == pre_m7` equality above
+        // already covers this, but pin the new mirror explicitly for the critic).
+        assert_eq!(neutral.seed_recycle_fraction.to_bits(), 0.0f64.to_bits());
 
         // The conserved-arm KEY set is unchanged at BOTH operating points (D-040): still the frozen 9,
         // and at the neutral point the Population magnitudes are byte-identical to with_dims.
@@ -3974,6 +4018,21 @@ mod tests {
         c.emergence.senescence_persistence = 0.73;
         let ws = WorldState::from_header(&Header::new(1, c, 1.0));
         assert_eq!(ws.senescence_persistence.to_bits(), 0.73f64.to_bits());
+    }
+
+    #[test]
+    fn from_header_mirrors_a_raised_seed_recycle_fraction_into_the_committed_state() {
+        // M7E-SEED-RECYCLE (D-085): the lever reaches the Life engine ONLY via the `from_header` mirror
+        // (the frozen `advance` carries no `&ConstantsTable`, §G / L95). A RAISED table value must MOVE
+        // the committed `WorldState::seed_recycle_fraction` (the exact scalar `advance` reads to size the
+        // DEATH->SEED recycle) — proving the lever is LIVE, not inert. The neutral 0.0 lives in
+        // with_dims; this is the production (non-neutral) path.
+        let n_cells: u32 = 5;
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.seed_recycle_fraction = 0.41;
+        let ws = WorldState::from_header(&Header::new(1, c, 1.0));
+        assert_eq!(ws.seed_recycle_fraction.to_bits(), 0.41f64.to_bits());
     }
 
     #[test]
