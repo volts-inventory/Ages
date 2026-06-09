@@ -18,28 +18,30 @@
 //! about shipped defaults — production calibration is the downstream `M7-CONSTANTS-FREEZE` task. Every
 //! assertion surfaces the MEASURED census numbers so a critic / calibrator reads the evidence directly.
 //!
-//! # ★ THE OD-6 STRUCTURAL CEILING (reported LOUDLY — see `od6_alive_window_*` + the report)
+//! # ★ THE OD-6 CEILING — SUPERSEDED for `Intelligence` (D-091/D-092 + D-094 GAP A LIFTED it)
 //!
-//! The headline empirical finding, measured here at grid 64 across the full emergence-rate range
-//! (probed up to 10^5× genesis charge and 64× the per-rung rates): the realized ALIVE-WINDOW is
-//! STRUCTURALLY SHORT (~1-3 committed macro-ticks of life per world before the Life predator-prey
-//! cohort booms-then-busts — an intrinsic Life-demographics oscillation, NOT an emergence lever). Life
-//! ONSETS (the `LifeOnset` epoch gate crosses) and a DIFFUSE MIND emerges WITHIN that window, but the
-//! window CANNOT contain the SUSTAINED-surplus accumulation that civilization-emergence (R5) and the
-//! final-class `Microbial` keyframe both require. So at grid 64, by EMERGENCE-RATE levers ALONE:
+//! The ORIGINAL headline finding (D-093, now historical) was a STRUCTURAL CEILING: at grid 64 neither
+//! the final-class `Microbial` nor `Intelligence` was reachable by emergence-rate levers. Two fixes have
+//! since LIFTED both halves of that ceiling, so the old "UNREACHABLE" framing below is OBSOLETE:
 //!
 //! - **`LifeOnset` (epoch life) — REACHABLE.** Crosses on a thin fraction at elevated rates.
 //! - **`MindDiffuse` (R4 mind, the PURELY-emergence rung) — REACHABLE + lever-actuated + chained.**
-//! - **final-class `Microbial` — UNREACHABLE** (the world dies before the FINAL keyframe; alive-window
-//!   too short to be biospheric at tick 191 — an OD-6 persistence-lever escalation finding).
-//! - **`Intelligence` (`n_civ > 0`) — UNREACHABLE** (civ-emergence needs a sustained surplus over a
-//!   mind-bearing cohort over MANY ticks; the ~3-tick window cannot supply it — OD-6).
+//! - **final-class `Microbial` — REACHABLE** (D-091/D-092: the episodic-catastrophe fix cleared the
+//!   stuck `catastrophe_open` latch; the cohort now persists to ~tick 189/192 and final-classifies
+//!   Microbial — see `od6_alive_window_bounds_the_ladder`).
+//! - **`Intelligence` (`n_civ > 0`) — REACHABLE at a RAISED `civ_emergence_rate` (D-094 GAP A).** GAP A
+//!   re-wired the civ surplus proxy off the always-empty `nutrient()` reservoir onto the POPULATED
+//!   `gpp`, so civ now genuinely FIRES on the productive sustained tail. The old "the ~3-tick window
+//!   cannot supply a sustained surplus" claim was an artifact of the pre-D-092 short alive-window AND
+//!   the dead surplus proxy — BOTH fixed. Intelligence-reachability is proven by the dedicated
+//!   `#[ignore]`d `civ_emergence_reachable_at_a_raised_rate_d094` proof below.
 //!
-//! This is reported as an OD-6 finding (the alive-window must contain the SUMMED ladder gate-crossing
-//! time; a world that dies before the ladder completes cannot reach the top — a PERSISTENCE-lever
-//! escalation, NOT papered over) rather than dishonestly cranking a non-existent lever. The persistence
-//! bottleneck lives in the Life-engine cohort demographics, OUTSIDE the emergence-rate DoF band — the
-//! downstream calibration task owns it (`M7-CONSTANTS-FREEZE`).
+//! ★ WHY THE STANDING SUITE STILL HOLDS CIV QUIET (it is NOT a reachability claim — it is SPEED). The
+//! civ engine is O(n_civ²); once a raised `civ_emergence_rate` saturates `n_civ` to the civ ceiling,
+//! each standing run blows up to ~27 minutes (was ~1.55 s) and the workspace hangs. So `elevated()`
+//! pins `civ_emergence_rate` to the sterile floor (`1e-6`) — the 5 standing proofs test LIFE/MIND and
+//! never needed civ. Civilization-emergence is meant to be RARE (L1713) and is proven ON DEMAND in the
+//! `#[ignore]`d civ-reachability proof + the `civilizations.rs` unit tests + M7-CONSTANTS-FREEZE.
 //!
 //! # The MindSolitary / MindHive caveat (why the proofs key on MindDiffuse)
 //!
@@ -76,11 +78,21 @@ const STANDING_CORPUS: u32 = 8;
 
 /// The ELEVATED emergence-rate table the reachability + non-inertness proofs drive (M7E-INTEGRATION).
 ///
-/// All rungs are cranked WELL above the provisional placeholders (abiogenesis 1e-4 → 16, complexity
-/// 1e-5 → 0.5, focal 1e-5 → 0.5, mind 1e-6 → 0.5, civ 1e-6 → 16) so the leaky-accumulator hazards
-/// reach their firing bands within `CENSUS_STEPS`. These are NOT shipped defaults — they demonstrate
+/// The LIFE/MIND rungs are cranked WELL above the provisional placeholders (abiogenesis 1e-4 → 16,
+/// complexity 1e-5 → 0.5, focal 1e-5 → 0.5, mind 1e-6 → 0.5) so the leaky-accumulator hazards reach
+/// their firing bands within `CENSUS_STEPS`. These are NOT shipped defaults — they demonstrate
 /// REACHABILITY (the levers CAN drive the census off the sterile floor), per L95/D-074. The census
 /// FORCES the 64-cell grid onto the table itself, so `n_cells_default` need not be pre-set here.
+///
+/// ★ CIV HELD QUIET HERE (`civ_emergence_rate = 1e-6`, the sterile floor). The 5 STANDING proofs that
+/// drive this table test LIFE/MIND (reachability/inversion/ordering/determinism) — NONE genuinely tests
+/// civilizations. After D-094 GAP A re-wired the civ surplus proxy onto the populated `gpp`, a RAISED
+/// `civ_emergence_rate` makes civ ACTUALLY FIRE and saturate `n_civ` to the civ ceiling; the
+/// O(n_civ²) civ engine then makes each standing run ~27 minutes (was ~1.55 s). So civ is held quiet
+/// at THIS table purely for standing-suite SPEED — it does NOT mean civ is unreachable. Civ-emergence
+/// reachability (the GAP A result, Intelligence reachable) is proven SEPARATELY: the dedicated
+/// `#[ignore]`d `civ_emergence_reachable_at_a_raised_rate_d094` proof below, the `civilizations.rs`
+/// unit tests, and the M7-CONSTANTS-FREEZE calibration.
 fn elevated() -> ConstantsTable {
     let mut t = ConstantsTable::provisional();
     let e = &mut t.emergence;
@@ -96,8 +108,11 @@ fn elevated() -> ConstantsTable {
     e.mind_rate_solitary = 0.5;
     e.mind_rate_hive = 0.5;
     e.mind_rate_diffuse = 0.5;
-    // R5 civilization emergence: cranked (still UNREACHABLE — the OD-6 alive-window ceiling).
-    e.civ_emergence_rate = 16.0;
+    // R5 civilization emergence: HELD QUIET at the sterile floor (1e-6) for standing-suite SPEED. Post
+    // D-094 GAP A the surplus proxy reads gpp, so a raised rate makes civ FIRE + saturate n_civ; the
+    // O(n_civ²) civ engine then makes each run ~27 min. Civ-reachability is proven in the dedicated
+    // #[ignore]'d proof below — NOT held quiet because it is unreachable (it is reachable, D-094).
+    e.civ_emergence_rate = 1.0e-6;
     t
 }
 
@@ -136,10 +151,11 @@ fn max_alive_ticks(c: &Census) -> u64 {
 /// gates are NOT asserted here — they fire via the non-emergence incumbent route at BOTH tables, so
 /// they are not evidence of LEVER actuation; see the module header.)
 ///
-/// HONEST SCOPE (OD-6): final-class `Microbial` and the `Intelligence` (`n_civ > 0`) gate are NOT
-/// reachable by emergence-rate levers at grid 64 (the alive-window is structurally too short — see
-/// `od6_alive_window_bounds_the_ladder`). This proof asserts the REACHABLE rungs and DOCUMENTS the
-/// unreachable top; it does not falsely claim the full Dead -> Intelligence range is lever-reachable.
+/// HONEST SCOPE: this proof keys on the LIFE/MIND rungs (`LifeOnset` + `MindDiffuse`). The
+/// `Intelligence` (`n_civ > 0`) gate IS reachable at a RAISED `civ_emergence_rate` (D-094 GAP A — the
+/// civ surplus proxy now reads the populated `gpp`); it is held OUT of this standing table only because
+/// the O(n_civ²) civ engine makes a saturated census ~27 min/run (see `elevated()` + the dedicated
+/// `#[ignore]`d `civ_emergence_reachable_at_a_raised_rate_d094` proof). This proof does not assert civ.
 #[test]
 fn elevated_rates_invert_the_sterile_census_reachability() {
     // Compare ELEVATED against an explicit STERILE reference (the pre-freeze low-rate values). The
@@ -282,9 +298,16 @@ fn ladder_ordering_downstream_needs_upstream() {
 /// world catastrophe-active forever (so the alive metric stopped ~tick 66 and the world final-classified
 /// Dead). With the flag now DERIVED-and-episodic it CLEARS on recovery — the cohort persists to ~tick
 /// 189/192 and final Microbial is REACHABLE (the WHOLE POINT). So this proof now asserts the NEW (and
-/// correct) reality: the alive-window PERSISTS and Microbial-final is REACHABLE. The `Intelligence`
-/// floor remains UNREACHABLE by emergence-rate levers at grid 64 — a SEPARATE ceiling (the summed
-/// upper-rung ladder time, not the alive-window) for `M7-CONSTANTS-FREEZE`; that tripwire stays.
+/// correct) reality: the alive-window PERSISTS and Microbial-final is REACHABLE.
+///
+/// ★ INTELLIGENCE — NO LONGER an "unreachable" claim (D-094 GAP A). The old framing here asserted
+/// `intel == 0` as a TRIPWIRE for "the upper-rung ceiling lifted; re-grade". That ceiling HAS lifted:
+/// GAP A re-wired the civ surplus proxy onto the populated `gpp`, so at a RAISED `civ_emergence_rate`
+/// civ genuinely fires and `Intelligence` crosses (proven in `civ_emergence_reachable_at_a_raised_rate_d094`).
+/// At THIS standing table `elevated()` deliberately PINS `civ_emergence_rate` to the sterile floor
+/// (1e-6) — civ is held quiet purely for SPEED (the O(n_civ²) civ engine makes a saturated census
+/// ~27 min/run). So `intel == 0` here is true BY CONSTRUCTION (civ held quiet), NOT a claim that
+/// Intelligence is unreachable. The assertion below is a CONSTRUCTION check, not a reachability ceiling.
 #[test]
 fn od6_alive_window_bounds_the_ladder() {
     let elev = run_corpus_with_constants(STANDING_CORPUS, &elevated());
@@ -339,13 +362,16 @@ fn od6_alive_window_bounds_the_ladder() {
          with the episodic-catastrophe fix — the sustained worlds are being misclassified Dead again.\n{}",
         elev.dump()
     );
-    // The `Intelligence` floor remains UNREACHABLE by emergence-rate levers at grid 64 — a SEPARATE
-    // ceiling (the summed upper-rung ladder time, NOT the alive-window) for `M7-CONSTANTS-FREEZE`. If
-    // this fires, the headline intelligence-reachability grade must be re-assessed (a GOOD failure).
+    // `Intelligence` is 0 here BY CONSTRUCTION: `elevated()` pins `civ_emergence_rate` to the sterile
+    // floor (1e-6) so civ stays quiet for standing-suite SPEED (the O(n_civ²) civ engine — see
+    // `elevated()`). This is NOT a reachability ceiling: post D-094 GAP A Intelligence IS reachable at a
+    // RAISED civ rate (proven in `civ_emergence_reachable_at_a_raised_rate_d094`). So this asserts the
+    // civ-quiet construction held — if it fires, civ leaked into the standing table (a SPEED regression).
     assert_eq!(
         intel, 0,
-        "OD-6 RE-ASSESS: Intelligence became reachable ({intel}/{n}) at emergence-rate levers, \
-         alive_max {alive_max}/{} — the upper-rung ceiling lifted; re-grade the headline reachability",
+        "CIV-QUIET CONSTRUCTION BROKEN: Intelligence {intel}/{n} at the civ-quiet standing table \
+         (civ_emergence_rate pinned to 1e-6) — civ leaked in and will blow up the standing-suite \
+         runtime (O(n_civ²)); reachability itself is proven separately (D-094). alive_max {alive_max}/{}",
         census_constants::CENSUS_STEPS
     );
 }
@@ -395,6 +421,46 @@ fn elevated_census_is_deterministic_on_rerun() {
             "capability re-run"
         );
     }
+}
+
+/// ★ D-094 GAP A — CIV-EMERGENCE REACHABILITY PROOF (Intelligence reachable; the OD-6 ceiling LIFTED).
+///
+/// The dedicated proof that `Intelligence` (`n_civ > 0`) IS reachable by a RAISED `civ_emergence_rate`,
+/// realizing the D-093 RE-ASSESS: the old "Intelligence ≡ 0 STRUCTURAL" finding (the surplus proxy read
+/// the always-empty Phosphorus `nutrient()` reservoir vs a hardcoded 50.0 threshold, so `surplus_gain ≡
+/// 0 ⇒ r̄ ≡ 0` regardless of the rate) was FIXED in D-094 GAP A: the civ surplus proxy now reads the
+/// POPULATED `gpp`, so on the sustained (post-D-092) productive tail a raised civ rate makes civ
+/// genuinely FIRE. Builds `elevated()` (the LIFE/MIND ladder cranked) but RAISES `civ_emergence_rate`
+/// back to 0.1 so civ nucleates, then asserts `Intelligence > 0`.
+///
+/// `#[ignore]`d because the O(n_civ²) civ engine makes a saturated `n_civ` census SLOW (~minutes/run —
+/// the very reason `elevated()` holds civ quiet for the standing suite). Run on demand:
+/// `cargo test -p ages-harness-census --test ladder_integration -- --ignored --nocapture civ_emergence_reachable`.
+#[test]
+#[ignore = "civ-engine O(n_civ²) at a saturated n_civ is slow (~minutes) — run on demand (D-094 GAP A proof)"]
+fn civ_emergence_reachable_at_a_raised_rate_d094() {
+    // The LIFE/MIND ladder cranked (so the productive sustained tail the civ surplus proxy reads on gpp
+    // exists), with civ_emergence_rate RAISED off the standing-suite sterile floor so civ FIRES.
+    let mut table = elevated();
+    table.emergence.civ_emergence_rate = 0.1;
+
+    let c = run_corpus_with_constants(STANDING_CORPUS, &table);
+    let n = STANDING_CORPUS;
+    let intel = c.gate_count(CensusGate::Intelligence);
+    println!(
+        "D-094 GAP A CIV-REACHABILITY (corpus {n}, elevated + civ_emergence_rate 0.1): \
+         Intelligence = {intel}/{n}, LifeOnset = {}/{n}, MindDiffuse = {}/{n}",
+        c.gate_count(CensusGate::LifeOnset),
+        c.gate_count(CensusGate::MindDiffuse),
+    );
+    // ★ The GAP A result: Intelligence is REACHABLE once the surplus proxy reads the populated gpp. The
+    // OD-6 "Intelligence UNREACHABLE by emergence-rate levers" ceiling (D-093, historical) is LIFTED.
+    assert!(
+        intel > 0,
+        "D-094 GAP A FAILED: Intelligence still 0 ({intel}/{n}) at a raised civ_emergence_rate — the \
+         civ surplus proxy is not firing on gpp (GAP A regressed / the productive tail vanished)\n{}",
+        c.dump()
+    );
 }
 
 /// ★ D-092 REAL-CENSUS VALIDATION — the episodic-catastrophe fix's decisive evidence.
@@ -452,9 +518,11 @@ fn d092_episodic_catastrophe_real_census_reaches_microbial_final() {
 /// At a MODEST (not maxed) emergence rate, `LifeOnset` is REACHABLE but a THIN fraction of the corpus —
 /// the rarity ensemble. Asserts a small UPPER bound on the LifeOnset-crossing fraction while it is
 /// still > 0. `#[ignore]`d (a larger corpus is needed to estimate a fraction; ~25 runs ≈ 40 s). NOTE
-/// the L1713 "intelligence is the exception" target rung (`Intelligence`) is UNREACHABLE at grid 64
-/// (OD-6), so the rarity ensemble is demonstrated on the highest REACHABLE emergence-driven rung
-/// (`LifeOnset`) at a modest rate — the same thin-fraction property, on the rung the levers can move.
+/// the L1713 "intelligence is the exception" target rung (`Intelligence`) IS reachable at a raised
+/// civ rate (D-094 GAP A — see `civ_emergence_reachable_at_a_raised_rate_d094`) but is held out here
+/// (civ_emergence not raised) because the O(n_civ²) civ engine is slow; the rarity ensemble is therefore
+/// demonstrated on the cheap reachable emergence-driven rung (`LifeOnset`) at a modest rate — the same
+/// thin-fraction property, on a rung the levers move without the civ-engine cost.
 ///
 /// Run on demand: `cargo test -p ages-harness-census --test ladder_integration -- --ignored rarity`.
 #[test]
@@ -489,13 +557,15 @@ fn rarity_ensemble_life_onset_is_thin_at_a_modest_rate() {
 }
 
 /// The broader REACHABILITY sweep over the larger D-069 corpus scale (sizes the thin-fraction estimate
-/// of the emergence-driven rungs). `#[ignore]`d (~48 runs ≈ 75 s). Re-asserts the OD-6 ceiling at scale:
-/// Intelligence + final Microbial stay UNREACHABLE; LifeOnset + MindDiffuse stay reachable.
+/// of the emergence-driven rungs). `#[ignore]`d (~48 runs ≈ 75 s). Drives the CIV-QUIET `elevated()`
+/// table, so LifeOnset + MindDiffuse stay reachable at scale while final Microbial fires; `Intelligence`
+/// is 0 here BY CONSTRUCTION (civ held quiet for speed — NOT a reachability ceiling: it is reachable at
+/// a raised civ rate per D-094 GAP A / `civ_emergence_reachable_at_a_raised_rate_d094`).
 ///
 /// Run: `cargo test -p ages-harness-census --test ladder_integration -- --ignored full_reachability`.
 #[test]
 #[ignore = "full reachability sweep is ~48 runs (~75 s) at 64 cells — run on demand"]
-fn full_reachability_sweep_holds_the_od6_ceiling_at_scale() {
+fn full_reachability_sweep_holds_the_reachable_rungs_at_scale() {
     let corpus = 48;
     let elev = run_corpus_with_constants(corpus, &elevated());
     assert!(
@@ -508,17 +578,23 @@ fn full_reachability_sweep_holds_the_od6_ceiling_at_scale() {
         "MindDiffuse unreachable at scale\n{}",
         elev.dump()
     );
+    // Final Microbial is REACHABLE at scale (D-091/D-092 episodic-catastrophe fix — the cohort persists
+    // to the final keyframe and final-classifies Microbial).
+    assert!(
+        elev.class_count(OutcomeClass::Microbial) > 0,
+        "D-092 REGRESSION at scale: final Microbial unreachable ({}/{corpus})\n{}",
+        elev.class_count(OutcomeClass::Microbial),
+        elev.dump()
+    );
+    // Intelligence is 0 here BY CONSTRUCTION: `elevated()` holds civ quiet (civ_emergence_rate 1e-6) for
+    // speed. This is NOT a reachability ceiling — it is reachable at a raised civ rate (D-094 GAP A,
+    // `civ_emergence_reachable_at_a_raised_rate_d094`). The assert guards the civ-quiet construction.
     assert_eq!(
         elev.gate_count(CensusGate::Intelligence),
         0,
-        "OD-6 RE-ASSESS at scale: Intelligence reachable ({}/{corpus})",
+        "CIV-QUIET CONSTRUCTION BROKEN at scale: Intelligence {}/{corpus} (civ leaked into the \
+         civ-quiet elevated table — a speed regression; reachability is proven separately, D-094)",
         elev.gate_count(CensusGate::Intelligence)
-    );
-    assert_eq!(
-        elev.class_count(OutcomeClass::Microbial),
-        0,
-        "OD-6 RE-ASSESS at scale: final Microbial reachable ({}/{corpus})",
-        elev.class_count(OutcomeClass::Microbial)
     );
 }
 
@@ -534,17 +610,18 @@ fn full_reachability_sweep_holds_the_od6_ceiling_at_scale() {
 /// extinction saga (life now SUSTAINS to ~tick 187/192) the gaps MOVED — they are STRUCTURAL, not a
 /// search miss, and the pre-D-092 alive-window / thermal-not-wired notes are SUPERSEDED:
 ///
-/// 1. **CIV-EMERGENCE STRUCTURAL ⇒ Intelligence ≡ 0 at ANY civ_emergence_rate.** The R5 emergence
-///    source `r̄ = civ_emergence_rate · surplus_gain · density · mind_gate` multiplies by
-///    `surplus_gain = s/(s+SCALE)`, `s = max(0, home_resource − MAINTENANCE_FLOOR)`, and `home_resource`
-///    reads the per-cell Phosphorus `nutrient()` reservoir. MEASURED (real 64-cell chain, rate swept
-///    1e-4 → 4.0, the FLAT tripwire): per-cell `nutrient` is IDENTICALLY ~0 across all cells/ticks while
-///    `MAINTENANCE_FLOOR == SURPLUS_THRESHOLD == 50.0` (a HARDCODED civilizations.rs const, NOT a
-///    sanctioned knob). So `surplus_gain ≡ 0 ⇒ r̄ ≡ 0` — no civ ever emerges regardless of the rate
-///    (`mind_cells` reaches 64/64; the source is still 0). The `census_extreme_intelligence_floor`
-///    (≥1/512) can NOT be met VALUE-ONLY. RESOLUTION (out of scope): re-wire the surplus proxy to a
-///    populated resource, or move the 50.0 thresholds into the knob set — a civilizations.rs + schema
-///    change + a real-chain civ-emergence diagnosis (NOT a VALUE freeze).
+/// 1. **CIV-EMERGENCE (historical: STRUCTURAL ⇒ Intelligence ≡ 0) — RESOLVED by D-094 GAP A.** The R5
+///    emergence source `r̄ = civ_emergence_rate · surplus_gain · density · mind_gate` multiplies by
+///    `surplus_gain = s/(s+SCALE)`, `s = max(0, home_resource − MAINTENANCE_FLOOR)`. The diagnosis that
+///    led to D-094: `home_resource` USED TO read the per-cell Phosphorus `nutrient()` reservoir, which
+///    MEASURED (real 64-cell chain, rate swept 1e-4 → 4.0) was IDENTICALLY ~0 across all cells/ticks
+///    while `MAINTENANCE_FLOOR == SURPLUS_THRESHOLD == 50.0` (a HARDCODED civilizations.rs const) — so
+///    `surplus_gain ≡ 0 ⇒ r̄ ≡ 0` and no civ ever emerged regardless of the rate. ★ D-094 GAP A re-wired
+///    the surplus proxy onto the POPULATED `gpp`, so civ now FIRES at a raised `civ_emergence_rate` and
+///    `Intelligence` IS reachable (proven in `civ_emergence_reachable_at_a_raised_rate_d094`). This gap
+///    is no longer structural — the remaining `census_lands` non-convergence is gaps #2/#3 (thermal
+///    classes + the Microbial dial). The shipped `provisional()` keeps civ rare (L1713), so a 64-corpus
+///    census measures Intelligence 0 at the SHIPPED rate; the floor is a downstream calibration choice.
 ///
 /// 2. **FROZEN/BOILED CLASSES uncarvable ⇒ Frozen ≡ Boiled ≡ 0.** The thermal threshold IS now live
 ///    (raising `census.freezing_mean` 0.6 → 1.2 moves the Snowball GATE 0.31 → 1.00 — M7-THERMAL-THREADING
@@ -566,8 +643,8 @@ fn full_reachability_sweep_holds_the_od6_ceiling_at_scale() {
 /// Run on demand: `cargo test -p ages-harness-census --test ladder_integration -- --ignored census_lands`.
 #[test]
 #[ignore = "NON-CONVERGED (M7-CONSTANTS-FREEZE re-run escalation): AC-P5 bands/floors not jointly \
-            reachable VALUE-ONLY — civ-emergence STRUCTURAL (Intelligence≡0, surplus proxy reads an \
-            empty nutrient reservoir vs a hardcoded 50.0 threshold), Frozen/Boiled uncarvable (no \
+            reachable VALUE-ONLY — civ-emergence NOW reachable (D-094 GAP A: surplus proxy re-wired off \
+            the empty nutrient reservoir onto gpp) but shipped rare; Frozen/Boiled uncarvable (no \
             lifeless worlds post-D-092), Microbial stuck ~0.97 (life-axis knobs don't dial sustain-to-\
             final). Run on demand to re-measure the best-achieved census."]
 fn census_lands_in_ac_p5_bands_and_floors() {
