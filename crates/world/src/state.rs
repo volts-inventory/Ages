@@ -1174,6 +1174,23 @@ pub struct WorldState {
     /// L2231-2234). `from_header`-written, genesis-default `0.0` in `with_dims` (D-075 OD-7).
     /// NON-conserved scalar.
     pub civ_density_secondary_threshold: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_emergence_maintenance_floor`] — the R5
+    /// civ-emergence GPP-scale MAINTENANCE FLOOR (M7-CIV-SURPLUS-GPP, D-094 GAP A). The Civilizations
+    /// engine's EMERGENCE-keyed surplus proxy `civ_emergence_surplus_gain` reads `prev.gpp[cell]` (the
+    /// POPULATED productivity signal, ~0.2 on a sustained biosphere — D-094 GAP A re-wired it off the
+    /// always-empty `nutrient()`, D-093) and the surplus is `max(0, gpp − floor)`. `from_header`-written
+    /// from the constants table; **genesis-default the CALIBRATED value `0.19` in `with_dims`** (NOT 0 —
+    /// this is a THRESHOLD, not a hazard; its "neutral" IS the calibrated value, and the OD-7 inert
+    /// anchor is the separate `civ_emergence_rate == 0` early-return that suppresses the whole hazard
+    /// REGARDLESS of this floor, D-075). NON-conserved scalar.
+    pub civ_emergence_maintenance_floor: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_emergence_surplus_scale`] — the R5
+    /// civ-emergence surplus saturation SCALE (M7-CIV-SURPLUS-GPP, D-094 GAP A; the twin of
+    /// `civ_emergence_maintenance_floor`). The surplus drive is the bounded rational saturation
+    /// `s / (s + scale) ∈ [0, 1)` of `s = max(0, gpp − floor)` (NF-1, no transcendental). `from_header`-
+    /// written; genesis-default the calibrated `0.05` in `with_dims` (NOT 0 — a SCALE, not a hazard; must
+    /// stay strictly positive so the denominator is positive even at `s = 0`). NON-conserved scalar.
+    pub civ_emergence_surplus_scale: f64,
 
     /// Committed mirror of [`ages_constants::EmergenceLevers::persistence_damping`] — the
     /// M7E-PERSISTENCE (D-082) Life-persistence DAMPING fraction `[0,1)` the Life engine multiplies into
@@ -1684,6 +1701,14 @@ impl WorldState {
         world.civ_emergence_rate = emergence.civ_emergence_rate;
         world.civ_surplus_accumulator_drain = emergence.civ_surplus_accumulator_drain;
         world.civ_density_secondary_threshold = emergence.civ_density_secondary_threshold;
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): mirror the GPP-scale maintenance floor + surplus scale the
+        // re-wired civ-emergence surplus proxy keys on (the engine reads `prev.gpp[cell]` against these).
+        // These are THRESHOLD/SCALE shapers (NOT the OD-7 inert anchor — that is `civ_emergence_rate ==
+        // 0`, which suppresses the whole hazard regardless), so a neutral `from_header` world keeps them
+        // at the same calibrated values `with_dims` carries (`from_header == with_dims` at the neutral
+        // rate still holds — the floor/scale are read only inside the rate>0 hazard).
+        world.civ_emergence_maintenance_floor = emergence.civ_emergence_maintenance_floor;
+        world.civ_emergence_surplus_scale = emergence.civ_emergence_surplus_scale;
         // M7E-PERSISTENCE (D-082): mirror the persistence-damping lever from the constants table into
         // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral
         // lever (`persistence_damping == 0`) the Life engine's `disease_term *= (1 - 0)` is `* 1.0` ⇒ a
@@ -1749,6 +1774,11 @@ impl WorldState {
     /// Construct with explicit dimensions (used by `from_header` and by tests). Per-cell arrays are
     /// length `n_cells`; the knowledge arena is length `n_cells * n_civ` (0 when `n_civ == 0`).
     #[must_use]
+    // A flat SoA constructor that enumerates EVERY per-cell field + lever mirror in one literal — the
+    // line count tracks the field set (the M7 emergence-lever appends grow it by design). The §D-
+    // sanctioned fix for a legitimately-large single-construction literal is a scoped allow (L96), NOT a
+    // split that would scatter the genesis-default narrative across helpers.
+    #[allow(clippy::too_many_lines)]
     pub fn with_dims(n_cells: usize, n_civ: usize) -> Self {
         let zero = seed_zero_stock();
         let lineage_proto = LineageSlot {
@@ -1856,6 +1886,11 @@ impl WorldState {
             civ_emergence_rate: 0.0,
             civ_surplus_accumulator_drain: 0.0,
             civ_density_secondary_threshold: 0.0,
+            // M7-CIV-SURPLUS-GPP (D-094 GAP A): the GPP-scale maintenance floor + surplus scale the
+            // re-wired civ-emergence surplus proxy keys on — calibrated (0.19/0.05) NOT 0 (a THRESHOLD +
+            // SCALE whose neutral IS the value; OD-7 is anchored by `civ_emergence_rate == 0`, D-094).
+            civ_emergence_maintenance_floor: 0.19,
+            civ_emergence_surplus_scale: 0.05,
             // M7E-PERSISTENCE (D-082): the persistence-damping mirror defaults to the NEUTRAL `0.0` —
             // THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Life engine's `disease_term *= (1 - 0)`
             // is `* 1.0`, so every `with_dims` world's Life mortality is BYTE-IDENTICAL to
@@ -4107,6 +4142,15 @@ mod tests {
         // `from_header`, the detrital leak move fires (amount > 0), and the `from_header(neutral) ==
         // with_dims` byte-identity oracle BREAKS.
         c.emergence.detritus_decomposition_fraction = 0.0;
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): `civ_emergence_maintenance_floor` (0.19) +
+        // `civ_emergence_surplus_scale` (0.05) are DELIBERATELY NOT zeroed here (UNLIKE every lever
+        // above). They are a THRESHOLD + a SCALE whose neutral IS the calibrated value — and `with_dims`
+        // ALSO genesis-defaults them to the SAME 0.19/0.05, so `from_header(provisional)` already matches
+        // `with_dims` byte-for-byte on these mirrors (zeroing them here would instead BREAK the oracle,
+        // since with_dims carries the non-zero calibrated value). OD-7 byte-identity is anchored by
+        // `civ_emergence_rate == 0` (the `advance_civ_emergence` early-return), which is zeroed above and
+        // suppresses the whole hazard before the floor/scale are ever read (D-094 / D-075). Same pattern
+        // as `luminosity_spread`/`climate_feedback_gain` (provisional 0.0 == with_dims 0.0, not zeroed).
         Header::new(1, c, 1.0)
     }
 

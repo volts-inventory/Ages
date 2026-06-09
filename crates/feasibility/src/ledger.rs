@@ -212,6 +212,25 @@ pub enum EmergenceField {
     /// contributes EXACTLY 0 forcing), so it carries NO zero-drain floor (NOT in [`p1_seed_constraints`]);
     /// bounded `[0,1)`. Owned by [`Owner::Climate`] (the Climate engine reads it), not [`Owner::Life`].
     ClimateFeedbackGain,
+    /// `emergence.civ_emergence_maintenance_floor` (M7-CIV-SURPLUS-GPP, D-094 GAP A — the GPP-scale
+    /// MAINTENANCE FLOOR the re-wired civ-emergence surplus proxy keys on). The R5 emergence read was
+    /// re-wired off the always-empty per-cell `nutrient()` onto the POPULATED `prev.gpp[cell]` (~0.2 on a
+    /// sustained biosphere — D-093/D-094), and the surplus is `max(0, gpp − floor)`. Mirrored by
+    /// `from_header` into `WorldState.civ_emergence_maintenance_floor`, read by the Civilizations engine ⇒
+    /// a LIVE DoF (owned by [`Owner::Life`] per the §H stub-owner convention, like the other R5 levers).
+    /// It is a THRESHOLD (NOT a drain, NOT a [0,1) fraction): the provisional 0.19 sits just under the
+    /// productive gpp band so only the MOST productive cells clear it (the rarity amplifier keeping
+    /// Intelligence the exception, L1713). NO zero-drain floor (it is not a leaky-accumulator λ). The OD-7
+    /// inert anchor is `civ_emergence_rate == 0`, NOT this floor.
+    CivEmergenceMaintenanceFloor,
+    /// `emergence.civ_emergence_surplus_scale` (M7-CIV-SURPLUS-GPP, D-094 GAP A — the GPP-scale surplus
+    /// saturation SCALE, the twin of `CivEmergenceMaintenanceFloor`). The R5 source gain is the bounded
+    /// rational saturation `s / (s + scale) ∈ [0,1)` of `s = max(0, gpp − floor)`. Mirrored by
+    /// `from_header` into `WorldState.civ_emergence_surplus_scale`, read by the Civilizations engine ⇒ a
+    /// LIVE DoF (owned by [`Owner::Life`]). It is a SCALE (must stay strictly positive so the denominator
+    /// is positive even at `s = 0`); NOT a drain (NO zero-drain floor). The OD-7 inert anchor is
+    /// `civ_emergence_rate == 0`, NOT this scale.
+    CivEmergenceSurplusScale,
 }
 
 /// The seven `ages_constants::GrowthCaps` bounded-growth ceilings, addressed for [`TableField::Cap`].
@@ -362,6 +381,8 @@ impl EmergenceField {
             EmergenceField::DetritusDecompositionFraction => levers.detritus_decomposition_fraction,
             EmergenceField::LuminositySpread => levers.luminosity_spread,
             EmergenceField::ClimateFeedbackGain => levers.climate_feedback_gain,
+            EmergenceField::CivEmergenceMaintenanceFloor => levers.civ_emergence_maintenance_floor,
+            EmergenceField::CivEmergenceSurplusScale => levers.civ_emergence_surplus_scale,
         }
     }
 
@@ -400,6 +421,12 @@ impl EmergenceField {
             }
             EmergenceField::LuminositySpread => levers.luminosity_spread = value,
             EmergenceField::ClimateFeedbackGain => levers.climate_feedback_gain = value,
+            EmergenceField::CivEmergenceMaintenanceFloor => {
+                levers.civ_emergence_maintenance_floor = value;
+            }
+            EmergenceField::CivEmergenceSurplusScale => {
+                levers.civ_emergence_surplus_scale = value;
+            }
         }
     }
 }
@@ -1721,8 +1748,12 @@ fn life_dofs() -> Vec<Dof> {
 /// owned by [`Owner::Star`], NOT [`Owner::Life`]. 21 → 22 at M7-CLIMATE-BISTABILITY (D-097): the
 /// `climate_feedback_gain` bistable-feedback lever (the AMPLIFIER that PAIRS with the D-096 spread DRIVER
 /// — the Climate engine reads it to latch the spread-driven tails into Frozen/Boiled). Owned by
-/// [`Owner::Climate`], NOT [`Owner::Life`].
-const EMERGENCE_DOF_COUNT: usize = 22;
+/// [`Owner::Climate`], NOT [`Owner::Life`]. 22 → 24 at M7-CIV-SURPLUS-GPP (D-094 GAP A): the
+/// `civ_emergence_maintenance_floor` + `civ_emergence_surplus_scale` GPP-scale levers (the surplus-proxy
+/// re-wire that re-keyed the R5 emergence read off the empty `nutrient()` onto the populated `gpp`).
+/// BOTH are mirrored by `from_header` + read by the Civilizations engine ⇒ LIVE Life-owned DoFs (the
+/// floor a [0,1] threshold, the scale a positive multiplicative — NEITHER a drain, so NO zero-drain floor).
+const EMERGENCE_DOF_COUNT: usize = 24;
 
 /// A live emergence-ladder lever DoF (M7E-LEVERS): an [`Actuation::LiveTableField`] over a
 /// [`TableField::Emergence`] slot, owned by [`Owner::Life`] (the nearest real owner per the §H
@@ -1946,6 +1977,30 @@ fn emergence_dofs() -> Vec<Dof> {
             search_bounds: (0.0, 1.0),
             actuation: Actuation::LiveTableField(TableField::Emergence(E::ClimateFeedbackGain)),
         },
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): the GPP-scale maintenance FLOOR the re-wired civ-emergence
+        // surplus proxy keys on (the emergence read moved off the empty `nutrient()` onto the populated
+        // `gpp` — D-093). Mirrored by `from_header` into `WorldState.civ_emergence_maintenance_floor`,
+        // read by the Civilizations engine ⇒ a LIVE Life-owned DoF. A THRESHOLD in the gpp band (~[0,1]):
+        // `bounds_unit` clamps the sweep to `[0,1]`. NOT a drain (NO zero-drain floor); the OD-7 anchor is
+        // `civ_emergence_rate == 0`, not this floor.
+        live_emergence(
+            "emergence.civ_emergence_maintenance_floor",
+            p.civ_emergence_maintenance_floor,
+            E::CivEmergenceMaintenanceFloor,
+            bounds_unit(p.civ_emergence_maintenance_floor),
+        ),
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): the GPP-scale surplus saturation SCALE (the twin of the floor).
+        // Mirrored by `from_header` into `WorldState.civ_emergence_surplus_scale`, read by the
+        // Civilizations engine ⇒ a LIVE Life-owned DoF. A positive SCALE: `bounds_around` gives the
+        // symmetric multiplicative ±SWEEP_FRAC interval (lower bound stays STRICTLY > 0, so the saturation
+        // denominator is positive even at surplus 0). NOT a drain (NO zero-drain floor — it is not a leaky-
+        // accumulator λ); the OD-7 anchor is `civ_emergence_rate == 0`, not this scale.
+        live_emergence(
+            "emergence.civ_emergence_surplus_scale",
+            p.civ_emergence_surplus_scale,
+            E::CivEmergenceSurplusScale,
+            bounds_around(p.civ_emergence_surplus_scale),
+        ),
     ];
     debug_assert_eq!(dofs.len(), EMERGENCE_DOF_COUNT);
     dofs
@@ -2518,11 +2573,13 @@ mod tests {
         assert_eq!(count(Owner::GeologyDeep), 5, "§5.4 Geology-deep");
         assert_eq!(count(Owner::GeologySurface), 10, "§5.5 Geology-surface");
         assert_eq!(count(Owner::Life), 10, "§5.6 Life");
-        // The M7E-LEVERS emergence append: EMERGENCE_DOF_COUNT live `emergence.*` rows — 20 Life-owned
-        // (the R0..R5 ladder + persistence/recycle levers) PLUS 1 Star-owned (M7-WORLD-LUMINOSITY-SPREAD,
-        // D-096 — the per-world luminosity spread the Star engine reads) PLUS 1 Climate-owned
-        // (M7-CLIMATE-BISTABILITY, D-097 — the bistable feedback gain the Climate engine reads). All carry
-        // the `emergence.` id prefix, so they are excluded from the per-engine §5 counts above by `count`.
+        // The M7E-LEVERS emergence append: EMERGENCE_DOF_COUNT live `emergence.*` rows — 22 Life-owned
+        // (the R0..R5 ladder + persistence/recycle levers + the M7-CIV-SURPLUS-GPP D-094 GAP A
+        // maintenance-floor + surplus-scale levers the Civilizations engine reads) PLUS 1 Star-owned
+        // (M7-WORLD-LUMINOSITY-SPREAD, D-096 — the per-world luminosity spread the Star engine reads) PLUS
+        // 1 Climate-owned (M7-CLIMATE-BISTABILITY, D-097 — the bistable feedback gain the Climate engine
+        // reads). All carry the `emergence.` id prefix, so they are excluded from the per-engine §5 counts
+        // above by `count`.
         let emergence = dofs
             .iter()
             .filter(|d| d.id.starts_with("emergence."))
@@ -3540,6 +3597,14 @@ mod tests {
             (E::LuminositySpread, |l| l.luminosity_spread),
             // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain.
             (E::ClimateFeedbackGain, |l| l.climate_feedback_gain),
+            // M7-CIV-SURPLUS-GPP (D-094 GAP A): the GPP-scale civ-emergence maintenance floor + surplus
+            // scale (the re-wired surplus proxy's promoted shapers).
+            (E::CivEmergenceMaintenanceFloor, |l| {
+                l.civ_emergence_maintenance_floor
+            }),
+            (E::CivEmergenceSurplusScale, |l| {
+                l.civ_emergence_surplus_scale
+            }),
         ]
     }
 
@@ -3706,6 +3771,10 @@ mod tests {
             // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback-gain committed mirror (read
             // by the Climate engine, not the Life engine).
             E::ClimateFeedbackGain => world.climate_feedback_gain,
+            // M7-CIV-SURPLUS-GPP (D-094 GAP A): the GPP-scale maintenance-floor + surplus-scale committed
+            // mirrors (read by the Civilizations engine's re-wired surplus proxy `civ_emergence_surplus_gain`).
+            E::CivEmergenceMaintenanceFloor => world.civ_emergence_maintenance_floor,
+            E::CivEmergenceSurplusScale => world.civ_emergence_surplus_scale,
             // MindBandCenter is NOT mirrored (the inert lever) — never reached: not a registered DoF.
             E::MindBandCenter => f64::NAN,
         }

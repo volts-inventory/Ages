@@ -206,18 +206,15 @@ const DEFICIT_THRESHOLD: f64 = 10.0;
 const EXHAUSTION_FLOOR: f64 = 1.0;
 
 // --- R5 (M7E-CIV-EMERGENCE) provisional hazard constants (D-006 — DIRECTIONALLY sensible, NOT
-//     P5-calibrated; the binding scarcity is the `civ_emergence_rate` lever, NOT these shapers). ---
-/// The civ-emergence MAINTENANCE FLOOR: the per-cell territory resource a (proto-)society must HOLD before
-/// any SURPLUS-ABOVE-MAINTENANCE accrues (REQUIREMENTS L2223-2228 — civilizations arise from a SUSTAINED
-/// energy/biomass surplus ABOVE maintenance, never bare subsistence). Pinned to the existing surplus band
-/// edge so emergence keys off the SAME "plenty" the rest of the civ physics already calls `Surplus` — and
-/// thereby the OPPOSITE cell state from the collapse trigger (which keys on Exhausted/Deficit at/below
-/// `EXHAUSTION_FLOOR`/`DEFICIT_THRESHOLD`). PROVISIONAL.
-const CIV_EMERGENCE_MAINTENANCE_FLOOR: f64 = SURPLUS_THRESHOLD;
-/// The RATIONAL saturation SCALE for the surplus-above-maintenance drive: the source gain is the bounded
-/// `s/(s + SCALE) ∈ [0, 1)` of the surplus `s` above the maintenance floor (no transcendental, NF-1 — a
-/// richer sustained surplus drives a faster emergence, asymptotically bounded by 1). PROVISIONAL.
-const CIV_EMERGENCE_SURPLUS_SCALE: f64 = SURPLUS_THRESHOLD;
+//     P5-calibrated; the binding scarcity is the `civ_emergence_rate` lever, NOT these shapers).
+//     ★ The civ-emergence MAINTENANCE FLOOR + surplus SCALE (formerly the engine consts
+//     `CIV_EMERGENCE_MAINTENANCE_FLOOR`/`CIV_EMERGENCE_SURPLUS_SCALE`, both pinned to the 50.0
+//     `SURPLUS_THRESHOLD`) were PROMOTED to sanctioned GPP-scale levers at M7-CIV-SURPLUS-GPP (D-094
+//     GAP A) when the EMERGENCE surplus proxy was re-wired off the always-empty `nutrient()` onto the
+//     populated `gpp` (D-093). They now live in the constants table + the `WorldState` mirrors
+//     `civ_emergence_maintenance_floor` (0.19) / `civ_emergence_surplus_scale` (0.05), read by
+//     `civ_emergence_surplus_gain`. The collapse/trade `SURPLUS_THRESHOLD` (50.0, Phosphorus scale) is
+//     a SEPARATE band edge that STAYS — see `home_resource`. ---
 
 /// The FRACTION of an exporter's home-cell surplus moved per step as a cross-civ TRADE flux (a paired
 /// `transfer_arm` on the Phosphorus per-cell arm, exporter home cell → importer home cell). Small +
@@ -553,24 +550,45 @@ fn finite_nonneg(x: f64) -> f64 {
 
 /// The R5 civ-emergence hazard SOURCE-GAIN ∈ [0, 1) from the SUSTAINED energy/biomass surplus ABOVE
 /// MAINTENANCE over the (proto-)influence territory (REQUIREMENTS L2223-2228 — civilizations arise from
-/// PLENTY). The "surplus" proxy is the home-cell territory resource (the SAME committed Phosphorus
-/// `nutrient` the rest of the civ physics reads for its `Surplus`/`Deficit`/`Exhausted` status — a
-/// defensible proxy CONSISTENT with the existing civ physics, NOT an invented omniscient input); the
-/// drive is the RATIONAL saturation `s/(s + SCALE)` of the surplus `s = max(0, resource − maintenance)`
-/// above [`CIV_EMERGENCE_MAINTENANCE_FLOOR`] (bounded, no transcendental — NF-1). A cell merely at
-/// subsistence (resource ≤ the maintenance floor) yields `0` — the source is shut, the hazard only drains.
+/// PLENTY). The "surplus" proxy is the home-cell GPP (gross primary productivity, `prev.gpp[cell]` — the
+/// POPULATED per-cell productivity signal Life writes, ~0.2 on a sustained biosphere). This is the D-094
+/// GAP A / D-093 re-wire: the EMERGENCE proxy formerly read the per-cell Phosphorus `nutrient()`, which
+/// is IDENTICALLY ~0 across the real 64-cell census (genesis-zero, never rises) — so against the (then
+/// hardcoded 50.0) maintenance floor `s ≡ 0 ⇒ gain ≡ 0 ⇒ r̄ ≡ 0` and NO civ EVER emerged at ANY
+/// `civ_emergence_rate` (the FLAT-census Intelligence tripwire, D-093). Reading the populated `gpp`
+/// against the GPP-scale promoted `floor`/`scale` levers OPENS the source on the productive sustained
+/// tail. The drive is the RATIONAL saturation `s/(s + scale)` of the surplus `s = max(0, gpp − floor)`
+/// (bounded, no transcendental — NF-1). A cell merely at subsistence (gpp ≤ floor) yields `0` — the
+/// source is shut, the hazard only drains.
+///
+/// `floor`/`scale` are the committed [`WorldState::civ_emergence_maintenance_floor`] /
+/// [`WorldState::civ_emergence_surplus_scale`] mirrors (`from_header`-written from the sanctioned levers;
+/// promoted from the former engine consts `CIV_EMERGENCE_MAINTENANCE_FLOOR`/`CIV_EMERGENCE_SURPLUS_SCALE`,
+/// D-094 GAP A — the floor 0.19 sits just under the productive gpp band so only the MOST productive cells
+/// clear it, a natural rarity amplifier keeping Intelligence the exception, L1713).
 ///
 /// DISTINCTNESS FROM COLLAPSE (the no-funnel guarantee, L2231-2234): this drive is strictly positive ONLY
-/// for `resource > maintenance` (the `Surplus` end), whereas the collapse trigger keys on the OPPOSITE
-/// cell state (`Exhausted`/`Deficit` — resource at/below `EXHAUSTION_FLOOR`/`DEFICIT_THRESHOLD`). The two
-/// can never both fire on one committed cell state, so a freshly-emerged civ does NOT rise-and-immediately
-/// -fall.
-fn civ_emergence_surplus_gain(home_resource: f64) -> f64 {
+/// for `gpp > floor` (the productive end), whereas the collapse trigger keys on the civ-ADDRESSED home
+/// `nutrient()` `Exhausted`/`Deficit` cell state (at/below `EXHAUSTION_FLOOR`/`DEFICIT_THRESHOLD`) — a
+/// DIFFERENT, still-Phosphorus-keyed signal ([`home_resource`], UNCHANGED by D-094). The emergence proxy
+/// (gpp) and the collapse proxy (nutrient) are now distinct populated/committed reads, so a freshly-
+/// emerged civ does NOT rise-and-immediately-fall.
+fn civ_emergence_surplus_gain(home_resource: f64, floor: f64, scale: f64) -> f64 {
     let resource = finite_nonneg(home_resource);
-    let surplus = (resource - CIV_EMERGENCE_MAINTENANCE_FLOOR).max(0.0);
-    // RATIONAL saturation s/(s + SCALE) ∈ [0, 1): bounded, finite, no transcendental (NF-1). SCALE > 0,
-    // so the denominator is strictly positive even at surplus 0 (gain 0).
-    surplus / (surplus + CIV_EMERGENCE_SURPLUS_SCALE)
+    let floor = finite_nonneg(floor);
+    // SCALE must be strictly positive so the denominator is positive even at surplus 0 (gain 0); a
+    // degenerate (non-finite / ≤ 0) scale falls back to the provisional GPP-scale default (NF-7).
+    let scale = {
+        let s = finite_nonneg(scale);
+        if s > 0.0 {
+            s
+        } else {
+            0.05
+        }
+    };
+    let surplus = (resource - floor).max(0.0);
+    // RATIONAL saturation s/(s + scale) ∈ [0, 1): bounded, finite, no transcendental (NF-1).
+    surplus / (surplus + scale)
 }
 
 /// The R5 focal-species DENSITY SECONDARY co-factor ∈ {0, 1} (REQUIREMENTS L2231-2234): density is a
@@ -637,8 +655,9 @@ fn civ_emergence_hazard_step(
 /// EXCEPTION on a THIN fraction of worlds (the anti-tautology constraint, L1713/L1722-1726).
 ///
 /// **SURPLUS (plenty) is what ACCUMULATES; DENSITY is a SECONDARY NECESSARY co-factor** (L2223-2228 /
-/// L2231-2234): the source is `civ_emergence_surplus_gain(home_resource)` (the sustained surplus-above-
-/// maintenance — PLENTY) MULTIPLIED by `civ_emergence_density_cofactor` (a necessary breeding-population
+/// L2231-2234): the source is `civ_emergence_surplus_gain(gpp, floor, scale)` (the sustained GPP-surplus-
+/// above-maintenance — PLENTY, D-094 GAP A) MULTIPLIED by `civ_emergence_density_cofactor` (a necessary
+/// breeding-population
 /// floor — NOT the trigger) MULTIPLIED by the mind gate. Because the surplus drive is strictly positive
 /// ONLY on the `Surplus` cell state and the COLLAPSE trigger keys on the OPPOSITE `Exhausted`/`Deficit`
 /// state, a newly-emerged civ does NOT rise-and-immediately-fall (no funnel).
@@ -686,11 +705,16 @@ fn advance_civ_emergence(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState
 
         // SOURCE shapers (computed even off the gate so the accumulator DRAINS consistently — the gate,
         // not the gain, shuts the source). SURPLUS (plenty) is what accumulates; DENSITY is a secondary
-        // necessary co-factor (NOT the trigger). The surplus proxy is the committed home-cell territory
-        // resource (the SAME nutrient the civ physics reads for `Surplus`); the density proxy is the
-        // committed standing live cohort (the focal-species density).
+        // necessary co-factor (NOT the trigger). The surplus proxy is the committed home-cell GPP (the
+        // POPULATED productivity signal — D-094 GAP A re-wired it off the always-empty `nutrient()`,
+        // D-093) against the GPP-scale floor/scale lever mirrors; the density proxy is the committed
+        // standing live cohort (the focal-species density).
         let resource = home_resource_at(prev, cell);
-        let surplus_gain = civ_emergence_surplus_gain(resource);
+        let surplus_gain = civ_emergence_surplus_gain(
+            resource,
+            prev.civ_emergence_maintenance_floor,
+            prev.civ_emergence_surplus_scale,
+        );
         let density_cofactor = civ_emergence_density_cofactor(
             standing_at(prev, cell),
             prev.civ_density_secondary_threshold,
@@ -730,15 +754,21 @@ fn advance_civ_emergence(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState
     }
 }
 
-/// The committed home-cell territory resource (the OBSERVABLE per-cell Phosphorus `nutrient`) at `cell`,
-/// read read-only from `prev` (finite + non-negative; missing cells read `0.0`, NF-7). The CELL-addressed
-/// twin of [`home_resource`] (which is civ-addressed) — the R5 emergence hazard keys on a CELL before any
-/// civ exists there.
+/// The committed home-cell EMERGENCE surplus proxy at `cell`: the per-cell GPP (gross primary
+/// productivity, `prev.gpp[cell]` — the POPULATED productivity signal Life writes, ~0.2 on a sustained
+/// biosphere), read read-only from `prev` (finite + non-negative; missing cells read `0.0`, NF-7). The
+/// CELL-addressed twin of [`home_resource`] (which is civ-addressed) — the R5 emergence hazard keys on a
+/// CELL before any civ exists there.
+///
+/// ★ D-094 GAP A / D-093 RE-WIRE: this EMERGENCE read formerly returned the per-cell Phosphorus
+/// `nutrient()`, which is IDENTICALLY ~0 across the real 64-cell census (genesis-zero, never rises) — so
+/// the surplus gain was ≡ 0 and NO civ ever emerged at ANY `civ_emergence_rate` (the FLAT-census
+/// Intelligence tripwire, D-093). It now reads the POPULATED `gpp` so the source OPENS on the productive
+/// sustained tail. NO-FUNNEL DISTINCTNESS: only this EMERGENCE-keyed read moves to gpp; the civ-addressed
+/// [`home_resource`] (the collapse/trade physics) STAYS on `nutrient()` (a DIFFERENT committed signal),
+/// so emergence and collapse remain distinct cell reads.
 fn home_resource_at(prev: &WorldState, cell: usize) -> f64 {
-    let v = prev
-        .nutrient()
-        .get(cell)
-        .map_or(0.0, ages_world::Stock::value);
+    let v = prev.gpp.get(cell).copied().unwrap_or(0.0);
     finite_nonneg(v)
 }
 
@@ -5915,17 +5945,21 @@ mod tests {
 
     /// Build a SINGLE-cell world that is mind-bearing, surplus, and has a positive density co-factor, with
     /// the R5 levers raised to the given `rate`. Cell 0 is the home of a Dormant civ-emergence draw. The
-    /// nutrient is pushed above `CIV_EMERGENCE_MAINTENANCE_FLOOR` from a balancing 2-cell world (so the
-    /// global Phosphorus total stays conserved — `seed_nutrient` is a paired transfer).
+    /// EMERGENCE surplus proxy is the per-cell `gpp` (the POPULATED productivity signal — D-094 GAP A
+    /// re-wired the emergence read off the always-empty `nutrient()`, D-093), so `surplus` is set as cell
+    /// 0's `gpp` (well above the GPP-scale maintenance floor). The floor/scale lever mirrors carry the
+    /// provisional GPP-scale values (0.19/0.05).
     fn emergence_world(rate: f64, mind: MindType, surplus: f64) -> WorldState {
-        // 2 cells so `seed_nutrient` has a donor; cell 0 is the emergence target.
+        // 2 cells (the historical donor shape); cell 0 is the emergence target.
         let mut ws = WorldState::with_dims(2, 0);
         ws.seed_lineage_population(0, LIVE_SLOT, 1000.0); // a dense focal cohort (density co-factor open).
-        seed_nutrient(&mut ws, 0, 1, surplus); // cell 0 nutrient = +surplus, cell 1 = -surplus (total 0).
+        ws.gpp[0] = surplus; // cell 0 GPP = the surplus proxy (>> the 0.19 GPP-scale maintenance floor).
         ws.mind_type[0] = mind;
         ws.civ_emergence_rate = rate;
         ws.civ_surplus_accumulator_drain = 1.0e-2; // the provisional R5 drain (finite ceiling r̄/λ).
         ws.civ_density_secondary_threshold = 0.4; // the provisional density floor (1000 >> 0.4 ⇒ open).
+        ws.civ_emergence_maintenance_floor = 0.19; // the provisional GPP-scale floor (re-wired proxy).
+        ws.civ_emergence_surplus_scale = 0.05; // the provisional GPP-scale saturation scale.
         ws
     }
 
@@ -6125,14 +6159,16 @@ mod tests {
             cur = next;
         }
 
-        // (c) LOW-surplus cell (nutrient 0 ⇒ at/below the maintenance floor) ⇒ no emergence.
+        // (c) LOW-surplus cell (gpp 0 ⇒ at/below the GPP-scale maintenance floor) ⇒ no emergence. The
+        // floor/scale mirrors carry the with_dims GPP-scale defaults (0.19/0.05), so gpp 0 < 0.19 ⇒
+        // surplus gain 0 (D-094 GAP A — the emergence proxy now reads gpp, not the empty nutrient).
         let mut low = WorldState::with_dims(2, 0);
         low.seed_lineage_population(0, LIVE_SLOT, 1000.0);
         low.mind_type[0] = MindType::Solitary;
         low.civ_emergence_rate = rate;
         low.civ_surplus_accumulator_drain = 1.0e-2;
         low.civ_density_secondary_threshold = 0.4;
-        // nutrient stays genesis 0 ⇒ surplus gain 0.
+        // gpp stays genesis 0 ⇒ surplus gain 0.
         let mut cur = low;
         for tick in 1..=8 {
             let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0xE13E, tick))
@@ -6193,25 +6229,30 @@ mod tests {
         // until risen (that rise/no-immediate-fall edge is covered by the activation/emergence step tests),
         // so the claim here is band-disjointness, not an end-to-end no-funnel run.
         //
-        // (1) The emergence surplus gain is strictly POSITIVE only above the maintenance floor and ZERO at
-        //     subsistence — the OPPOSITE end from the collapse trigger.
+        // (1) The emergence surplus gain (now keyed on GPP against the promoted floor/scale levers, D-094
+        //     GAP A) is strictly POSITIVE only above the maintenance floor and ZERO at subsistence — the
+        //     OPPOSITE end from the collapse trigger. Use the provisional GPP-scale floor/scale (0.19/0.05).
+        let floor = 0.19_f64; // the provisional civ_emergence_maintenance_floor (GPP scale).
+        let scale = 0.05_f64; // the provisional civ_emergence_surplus_scale (GPP scale).
         assert_eq!(
-            civ_emergence_surplus_gain(0.0).to_bits(),
+            civ_emergence_surplus_gain(0.0, floor, scale).to_bits(),
             0.0_f64.to_bits(),
-            "subsistence (resource 0) ⇒ surplus gain 0 (no emergence)"
+            "subsistence (gpp 0) ⇒ surplus gain 0 (no emergence)"
         );
         assert_eq!(
-            civ_emergence_surplus_gain(CIV_EMERGENCE_MAINTENANCE_FLOOR).to_bits(),
+            civ_emergence_surplus_gain(floor, floor, scale).to_bits(),
             0.0_f64.to_bits(),
             "exactly at the maintenance floor ⇒ surplus gain 0 (no surplus yet)"
         );
         assert!(
-            civ_emergence_surplus_gain(CIV_EMERGENCE_MAINTENANCE_FLOOR + 100.0) > 0.0,
+            civ_emergence_surplus_gain(floor + 0.05, floor, scale) > 0.0,
             "above the maintenance floor ⇒ positive surplus gain (emergence drive)"
         );
-        // (2) The SAME resource band that drives emergence (>= SURPLUS_THRESHOLD == the maintenance floor)
-        //     is `ResourceStatus::Surplus`, which the collapse trigger NEVER fires on (it fires only on
-        //     Exhausted / Deficit-with-low-cohesion). So the cell states are disjoint.
+        // (2) The collapse trigger keys on the SEPARATE civ-addressed `nutrient()` `resource_status`
+        //     (UNCHANGED, Phosphorus scale): a cell >= SURPLUS_THRESHOLD is `ResourceStatus::Surplus`,
+        //     which the collapse trigger NEVER fires on (it fires only on Exhausted / Deficit-with-low-
+        //     cohesion). The emergence proxy (gpp) and the collapse proxy (nutrient) are now DISTINCT
+        //     populated/committed reads (the no-funnel distinctness D-094 GAP A preserves).
         let surplus_resource = SURPLUS_THRESHOLD + 100.0;
         assert!(
             matches!(resource_status(surplus_resource), ResourceStatus::Surplus),
