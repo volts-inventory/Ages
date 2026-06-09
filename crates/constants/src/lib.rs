@@ -323,6 +323,37 @@ pub struct EmergenceLevers {
     /// re-run's job / a solver `DoF`). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain.
     /// PROVISIONAL (D-006).
     pub seed_recycle_fraction: f64,
+
+    // --- Detrital decomposition (M7E-DETRITAL-LEAK, D-087 — the STANDING-DEATH-STOCK detrital leak) ---
+    /// DETRITAL DECOMPOSITION fraction `[0,1)` applied each `LifeEngine::advance` firing to the STANDING
+    /// (cumulative) DEATH STOCK: `detritus = detritus_decomposition_fraction · DEATH_stock`, moved
+    /// DEATH->SEED via the existing paired `transfer_population` (D-087). A STRUCTURAL TWIN of
+    /// `seed_recycle_fraction` (D-085) on the OTHER source: where seed-recycle returns a fraction of the
+    /// THIS-FIRING death FLUX, this leak remineralizes a fraction of the SEQUESTERED death STOCK.
+    /// ROOT CAUSE it fixes (D-087, the REAL-chain diagnosis — instrumented 64-cell/120-seed census, NOT a
+    /// unit probe): on every real world SEED drains 64->~0 within ~3-7 ticks of onset, then
+    /// `births = matured.min(reservoir=0) = 0` FOREVER (life.rs:1120) while the ENTIRE genesis Population
+    /// charge ratchets PERMANENTLY into the standing DEATH sink (~63/cell). gpp/capacity/climate/mortality
+    /// are ALL non-binding (falsified on the real chain) — the sole binding constraint is SEED exhaustion
+    /// with the population sequestered in the standing DEATH stock. WHY D-085 (per-firing recycle) was
+    /// insufficient: it returns only a fraction of each firing's death FLUX, never touching the bulk
+    /// sequestered in the standing STOCK (the D-086 tripwire: 0.2->0.7 moved max-alive only 54->64). THIS
+    /// leak drains the standing stock, so the sequestered population re-enters the recruitable SEED
+    /// reservoir and the population LOOP closes (DEATH->SEED->LIVE->DEATH cycling around a supra-threshold
+    /// attractor) — a RARE high-productivity world SUSTAINS a biosphere to the final keyframe.
+    /// CONSERVATION (NF-2): a paired within-Population DEATH->SEED transfer (debit==credit), Population
+    /// sum invariant; no off-book population, no Carbon/Redox/Phosphorus touched (D-018/D-020). The clamp
+    /// `[0,1-EPS]` keeps `detritus < DEATH_stock`, so the move never over-debits.
+    /// DETERMINISM (NF-1): no new kernel draw — the fraction multiplies a committed deterministic
+    /// quantity. BOOM-BUST: does NOT touch the pathogen/maturation oscillator (the bust still fires) —
+    /// it only refills the reservoir `births` draw from, so the cohort RE-BLOOMS from the refilled SEED
+    /// instead of going extinct. At the NEUTRAL 0.0 the leak is 0 and the paired move no-ops on
+    /// `amount <= 0` ⇒ byte-identical (OD-7); the neutral 0.0 lives in the `WorldState` `with_dims`
+    /// mirror, NOT here — THIS `provisional()` carries a production value (the real value is the
+    /// `M7-CONSTANTS-FREEZE` re-run's job / a solver `DoF`, tuned jointly with abiogenesis for RARE
+    /// preservation, D-087). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain.
+    /// PROVISIONAL (D-006).
+    pub detritus_decomposition_fraction: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -528,7 +559,22 @@ impl ConstantsTable {
     /// NO new `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0
     /// lives in the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical
     /// to pre-M7E-SEED-RECYCLE.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 9;
+    ///
+    /// Bumped 9 → 10 at M7E-DETRITAL-LEAK (DECISIONS D-087): the D-085 per-firing seed-recycle moved the
+    /// REAL-census alive-window cap only 54 → 64 (D-086 tripwire) because it returns only the death FLUX,
+    /// while the bulk of the population is sequestered in the standing DEATH STOCK it never touches (D-087
+    /// real-chain diagnosis). The fix recycles a fraction of the STANDING DEATH STOCK: a FOURTH emergence
+    /// lever (`detritus_decomposition_fraction`, 1 × f64 = 8 bytes) was APPENDED at the END of
+    /// `EmergenceLevers` (20 → 21 × f64, FROZEN field-order — existing fields NOT reordered), extending
+    /// `canonical_bytes` by 8 (584 → 592) and MOVING the `constants_content_fp` (EXPECTED for a new
+    /// mechanism, NF-6). A NEW field is a new schema (NOT folded into the frozen v9). Split-gate (NF-6):
+    /// NO new kernel draw (`draw_schema_version` stays 2 — the lever multiplies a committed deterministic
+    /// standing-DEATH-stock quantity, no new draw; onset still draw-gates, rarity preserved);
+    /// `feed_schema_version` UNCHANGED; the leak is a paired within-Population DEATH->SEED transfer, so NO
+    /// new `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0
+    /// lives in the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical
+    /// to pre-M7E-DETRITAL-LEAK.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 10;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -710,6 +756,18 @@ impl ConstantsTable {
                 // per-firing deaths (NOT cumulative DEATH stock — that over-replenishes + flattens the
                 // bust). NOT 0 — the OD-7 neutral is carried by the with_dims mirror, not here.
                 seed_recycle_fraction: 0.2,
+                // Detrital decomposition (M7E-DETRITAL-LEAK, D-087): a fraction of the STANDING
+                // (cumulative) DEATH STOCK recycled DEATH->SEED each firing, remineralizing the
+                // sequestered dead pool back into the recruitable reservoir so the population LOOP
+                // closes. This attacks the REAL-chain binding constraint (SEED exhaustion with the
+                // population locked in the standing DEATH stock; D-087 instrumented diagnosis) that the
+                // D-085 per-firing recycle could NOT (it returns only the death flux, not the stock).
+                // The provisional value below is set from the REAL 64-cell census sweep (D-086 mandate)
+                // to the leak fraction that yields a RARE-tunable Microbial-final (~0.18, NOT
+                // all-or-nothing); the canonical value is the M7-CONSTANTS-FREEZE re-run's job (a solver
+                // DoF, tuned jointly with abiogenesis_rate). NOT 0 — the OD-7 neutral is carried by the
+                // with_dims mirror, not here.
+                detritus_decomposition_fraction: 0.03,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -907,6 +965,16 @@ impl ConstantsTable {
         // senescence_persistence (the new LAST field in the emergence block; NEVER reorder — the byte
         // layout is the fingerprint contract, §G). 576 → 584 (one f64).
         out.extend_from_slice(&self.emergence.seed_recycle_fraction.to_bits().to_be_bytes());
+        // M7E-DETRITAL-LEAK (D-087): the detritus-decomposition-fraction lever, appended AFTER
+        // seed_recycle_fraction (the new LAST field in the emergence block; NEVER reorder — the byte
+        // layout is the fingerprint contract, §G). 584 → 592 (one f64).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .detritus_decomposition_fraction
+                .to_bits()
+                .to_be_bytes(),
+        );
 
         // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5) — APPENDED after the
         // emergence levers, big-endian, in this fixed field order. Part of the SAME single M7 bump.
@@ -1247,6 +1315,9 @@ mod tests {
             // M7E-SEED-RECYCLE (D-085): the seed-recycle-fraction lever (the recruitment-side
             // DEATH->SEED recycle) perturbs the fingerprint independently (its own appended field).
             |c: &mut ConstantsTable| c.emergence.seed_recycle_fraction += 0.01,
+            // M7E-DETRITAL-LEAK (D-087): the detritus-decomposition-fraction lever (the standing-DEATH-
+            // stock detrital leak) perturbs the fingerprint independently (its own appended field).
+            |c: &mut ConstantsTable| c.emergence.detritus_decomposition_fraction += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -1292,16 +1363,17 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v9_at_m7e_seed_recycle() {
-        // The constants-content schema is at v9 after M7E-SEED-RECYCLE (D-085) APPENDED the
-        // `seed_recycle_fraction` emergence lever to `canonical_bytes` (a new field = a new layout,
-        // distinct from v8's `senescence_persistence` append, L103 — do NOT fold a real layout change
-        // into a frozen version). Prior milestones: v8 = M7E-SENESCENCE-LEVER `senescence_persistence`
-        // (D-083 Fix A); v7 = M7E-PERSISTENCE `persistence_damping` (D-082); v6 = M7 emergence+census
-        // append (D-074/D-075 OD-5); v5 = M6/P4 REMOVAL of `feed_schema_version` (D-054). NO draw bump
-        // (the lever adds no kernel draw — the fraction multiplies a committed deterministic quantity,
-        // NF-1; rarity preserved); feed_schema_version UNCHANGED.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 9);
+    fn schema_version_is_v10_at_m7e_detrital_leak() {
+        // The constants-content schema is at v10 after M7E-DETRITAL-LEAK (D-087) APPENDED the
+        // `detritus_decomposition_fraction` emergence lever to `canonical_bytes` (a new field = a new
+        // layout, distinct from v9's `seed_recycle_fraction` append, L103 — do NOT fold a real layout
+        // change into a frozen version). Prior milestones: v9 = M7E-SEED-RECYCLE `seed_recycle_fraction`
+        // (D-085); v8 = M7E-SENESCENCE-LEVER `senescence_persistence` (D-083 Fix A); v7 = M7E-PERSISTENCE
+        // `persistence_damping` (D-082); v6 = M7 emergence+census append (D-074/D-075 OD-5); v5 = M6/P4
+        // REMOVAL of `feed_schema_version` (D-054). NO draw bump (the lever adds no kernel draw — the
+        // fraction multiplies a committed deterministic standing-DEATH-stock quantity, NF-1; rarity
+        // preserved); feed_schema_version UNCHANGED.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 10);
         // The split-gate (NF-6): only the CONTENT layout moved; the draw + feed schema axes are
         // untouched by a conserved paired DEATH->SEED transfer on a committed deterministic quantity.
         assert_eq!(ConstantsTable::provisional().draw_schema_version, 2);
@@ -1425,9 +1497,14 @@ mod tests {
         // fields NOT reordered), making it 584 bytes at schema v9 (the constants_content_fp MOVES —
         // EXPECTED for a new lever; no new draw — the fraction multiplies a committed deterministic
         // quantity, so draw_schema_version stays 2; the recycle is a paired DEATH->SEED transfer, no new
-        // conserved arm). This length-assert and the round-trip decoder move TOGETHER with the
-        // serialization and the schema-version bump in ONE coherent edit (the atomic byte-layout change,
-        // LEARNINGS §G).
+        // conserved arm). M7E-DETRITAL-LEAK (D-087) then APPENDED a FOURTH emergence lever
+        // (`detritus_decomposition_fraction`, 1 × f64 = 8 — EmergenceLevers 20 → 21 × f64) at the END of
+        // the emergence block (FROZEN field-order: existing fields NOT reordered), making it 592 bytes at
+        // schema v10 (the constants_content_fp MOVES — EXPECTED for a new lever; no new draw — the
+        // fraction multiplies a committed deterministic quantity, so draw_schema_version stays 2; the
+        // detrital leak is a paired DEATH->SEED transfer, no new conserved arm). This length-assert and
+        // the round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
+        // coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -1437,16 +1514,16 @@ mod tests {
             + N_GATE_BANDS * 8
             + 8
             + 21 * 4
-            + 20 * 8
+            + 21 * 8
             + 3 * 4
             + 8
             + N_CENSUS_CLASSES * 2 * 8
             + 16
             + N_RARITY_FLOORS * 4;
         assert_eq!(
-            expected, 584,
-            "constants schema v9 canonical length (M7E-SEED-RECYCLE, D-085 — \
-             seed_recycle_fraction lever append; 576 → 584)"
+            expected, 592,
+            "constants schema v10 canonical length (M7E-DETRITAL-LEAK, D-087 — \
+             detritus_decomposition_fraction lever append; 584 → 592)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1601,6 +1678,9 @@ mod tests {
             // M7E-SEED-RECYCLE (D-085) — mirror the canonical_bytes append order (after
             // senescence_persistence; the new LAST field in the emergence block).
             seed_recycle_fraction: take_f64(bytes, &mut at),
+            // M7E-DETRITAL-LEAK (D-087) — mirror the canonical_bytes append order (after
+            // seed_recycle_fraction; the new LAST field in the emergence block).
+            detritus_decomposition_fraction: take_f64(bytes, &mut at),
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.

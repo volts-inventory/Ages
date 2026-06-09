@@ -247,6 +247,28 @@ fn clamp_seed_recycle_fraction(lever: f64) -> f64 {
         0.0
     }
 }
+
+/// M7E-DETRITAL-LEAK (D-087): the STRICT upper bound the genesis `detritus_decomposition_fraction` lever is
+/// clamped to on read (the `[0, 1)` half-open contract, NF-7 totality). Just below 1.0 so the leak never
+/// remineralizes the WHOLE standing DEATH STOCK in a single firing — `detritus < DEATH_stock` ALWAYS holds,
+/// so the paired DEATH->SEED move never over-debits the slot (no negative DEATH). The STRUCTURAL TWIN of
+/// `SEED_RECYCLE_FRACTION_CEILING` but on the SEQUESTERED-STOCK source rather than the per-firing flux.
+const DETRITUS_DECOMPOSITION_FRACTION_CEILING: f64 = 1.0 - f64::EPSILON;
+
+/// M7E-DETRITAL-LEAK (D-087): TOTAL read of the committed genesis `detritus_decomposition_fraction` lever
+/// into the half-open `[0, 1)` contract — the standing-DEATH-STOCK analogue of `clamp_seed_recycle_fraction`
+/// (D-085). A non-finite lever falls back to the NEUTRAL 0.0 (no leak) — never a NaN leak amount (NF-7;
+/// `clamp` would otherwise propagate a NaN input). Read in `advance` where the just-updated `next` DEATH
+/// slot stock is in scope (the leak source per D-087 is the STANDING cumulative DEATH stock, NOT the
+/// per-firing death flux the D-085 recycle uses).
+#[inline]
+fn clamp_detritus_decomposition_fraction(lever: f64) -> f64 {
+    if lever.is_finite() {
+        lever.clamp(0.0, DETRITUS_DECOMPOSITION_FRACTION_CEILING)
+    } else {
+        0.0
+    }
+}
 /// The pathogen transmission rate: the pathogen GROWS at this rate scaled by host crowding
 /// (population / capacity) — high population breeds a pathogen wave. PROVISIONAL.
 const PATHOGEN_TRANSMISSION: f64 = 0.9;
@@ -854,6 +876,35 @@ impl Engine for LifeEngine {
                 clamp_seed_recycle_fraction(prev.seed_recycle_fraction) * endogenous_deaths;
             move_population(next, cell, DEATH_SLOT, SEED_SLOT, recycle);
 
+            // --- M7E-DETRITAL-LEAK (D-087): leak a fraction of the STANDING (cumulative) DEATH STOCK back
+            //     into the recruitable SEED reservoir, IMMEDIATELY after the D-085 per-firing recycle above
+            //     (both are DEATH → SEED; ordering them back-to-back, each sized against the CURRENT `next`
+            //     DEATH slot, guarantees neither over-debits the available stock). THIS is the real-chain
+            //     D-087 fix: the REAL 64-cell/120-seed census (NOT a unit probe) showed SEED drains 64 → ~0
+            //     within ~3-7 ticks of onset, then `births = matured.min(reservoir=0) = 0` FOREVER while the
+            //     ENTIRE genesis Population charge ratchets PERMANENTLY into the standing DEATH sink
+            //     (~63/cell) — gpp/capacity/climate/mortality ALL non-binding (falsified on the real chain).
+            //     The D-085 per-firing recycle is the RIGHT ledger side but grossly UNDER-DOSED: it returns
+            //     only a fraction of each firing's death FLUX, never touching the bulk sequestered in the
+            //     STANDING STOCK (the D-086 tripwire: 0.2 → 0.7 moved max-alive only 54 → 64). SOURCE here =
+            //     `next_death_standing` — the SEQUESTERED cumulative DEATH stock (NOT the per-firing flux),
+            //     so the sequestered population RE-ENTERS the recruitable pool and the population LOOP closes
+            //     (DEATH → SEED → LIVE → DEATH cycling around a supra-threshold attractor). With the fraction
+            //     clamped to `[0, 1)`, `detritus < death_stock`, so the move NEVER over-debits DEATH (and
+            //     `move_population` refuses an over-debit as a no-op anyway, NF-7). CONSERVATION (NF-2):
+            //     paired DEATH → SEED, Population sum invariant; no off-book population, no
+            //     Carbon/Redox/Phosphorus touched (D-018/D-020). DETERMINISM (NF-1): no new kernel draw — the
+            //     fraction multiplies a committed deterministic quantity. BOOM-BUST PRESERVED: does NOT touch
+            //     the pathogen/maturation oscillator (`step`) — the bust still FIRES; the cohort RE-BLOOMS
+            //     from the refilled SEED instead of going extinct (a sustained oscillation around a
+            //     supra-threshold attractor, not a flat carrying-capacity line). OD-7: at the neutral lever
+            //     `detritus_decomposition_fraction == 0.0` the leak is 0 and `move_population` no-ops on
+            //     `amount <= 0` ⇒ byte-identical to pre-M7E-DETRITAL-LEAK.
+            let detritus =
+                clamp_detritus_decomposition_fraction(prev.detritus_decomposition_fraction)
+                    * next_death_standing(next, cell);
+            move_population(next, cell, DEATH_SLOT, SEED_SLOT, detritus);
+
             // --- AC-P3-01: fold the Civ-written SOCIAL-mortality named term into the SAME death sink, so a
             //     social death is INDISTINGUISHABLE in mechanism from an endogenous one (ONE `mortality`
             //     field, ONE conserved LIVE → DEATH sink — no second ledger, no new arm; L45/L46). Read the
@@ -1209,6 +1260,20 @@ fn next_live_standing(next: &WorldState, cell: usize) -> f64 {
     next.lineage_population()
         .get(cell)
         .and_then(|arena| arena.get(LIVE_SLOT))
+        .map_or(0.0, Stock::value)
+        .max(0.0)
+}
+
+/// M7E-DETRITAL-LEAK (D-087): read the CURRENT (in-progress) `next.DEATH_SLOT` standing for one cell — the
+/// STANDING (cumulative) DEATH STOCK AFTER the firing's LIVE → DEATH death move and the D-085 per-firing
+/// DEATH → SEED recycle have already been applied to `next`. This is the SEQUESTERED dead pool (~63/cell on
+/// a real census world) the detrital leak remineralizes back to SEED — the bulk the per-firing recycle never
+/// touches (D-087). The DEATH → SEED leak is then sized as `fraction · this stock`; the `[0, 1)` clamp keeps
+/// `detritus < this stock`, so the paired move never over-debits (NF-7). Non-negative + finite.
+fn next_death_standing(next: &WorldState, cell: usize) -> f64 {
+    next.lineage_population()
+        .get(cell)
+        .and_then(|arena| arena.get(DEATH_SLOT))
         .map_or(0.0, Stock::value)
         .max(0.0)
 }
@@ -2036,6 +2101,58 @@ mod tests {
         let set = quiescent_set();
         let mut ws = extinction_biosphere(4, 0.2, 10.0);
         ws.seed_recycle_fraction = seed_recycle_fraction;
+        let mut alive_traj = vec![standing_total(&ws)];
+        let mut seed_traj = vec![seed_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1))
+                .expect("binding-regime step closes");
+            alive_traj.push(standing_total(&next));
+            seed_traj.push(seed_total(&next));
+            ws = next;
+        }
+        (alive_traj, seed_traj)
+    }
+
+    /// M7E-DETRITAL-LEAK (D-087): the quiescent-biosphere runner carrying the genesis
+    /// `detritus_decomposition_fraction` lever (the standing-DEATH-STOCK twin of `run_trajectory_seed_\
+    /// recycled`). At 0.0 this is byte-identical to `run_trajectory` (the neutral oracle); raised, each
+    /// firing leaks a fraction of the SEQUESTERED cumulative DEATH stock DEATH → SEED. Life carries the
+    /// committed mirror forward each step (Life never zeroes it).
+    fn run_trajectory_detritus_leak(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        detritus_decomposition_fraction: f64,
+    ) -> (Vec<f64>, Vec<WorldState>) {
+        let set = quiescent_set();
+        let mut ws = quiescent_biosphere(4);
+        ws.detritus_decomposition_fraction = detritus_decomposition_fraction;
+        let mut traj = vec![standing_total(&ws)];
+        let mut states = vec![ws.clone()];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            states.push(next.clone());
+            ws = next;
+        }
+        (traj, states)
+    }
+
+    /// M7E-DETRITAL-LEAK (D-087): the BINDING-regime runner — the same SMALL-reservoir extinction biosphere
+    /// (`extinction_biosphere(4, 0.2, 10.0)`) as `run_seed_recycle_binding`, but carrying the standing-DEATH
+    /// detrital leak instead of the per-firing recycle. At f=0.0 the SEED exhausts and the cohort ratchets
+    /// to extinction; at a RAISED leak the sequestered standing DEATH stock remineralizes back to SEED so
+    /// the reservoir stays non-empty and the boom-bust ring re-rings. Returns BOTH the standing-live and the
+    /// SEED-reservoir trajectories.
+    fn run_detritus_binding(
+        seed: u64,
+        steps: u64,
+        detritus_decomposition_fraction: f64,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let set = quiescent_set();
+        let mut ws = extinction_biosphere(4, 0.2, 10.0);
+        ws.detritus_decomposition_fraction = detritus_decomposition_fraction;
         let mut alive_traj = vec![standing_total(&ws)];
         let mut seed_traj = vec![seed_total(&ws)];
         for t in 0..steps {
@@ -2969,6 +3086,145 @@ mod tests {
                 "same seed + lever ⇒ byte-identical (no new draw)"
             );
         }
+    }
+
+    #[test]
+    fn m7e_detritus_leak_neutral_lever_is_byte_identical_boom_bust() {
+        // M7E-DETRITAL-LEAK / OD-7: the genesis detritus-decomposition-fraction lever at the NEUTRAL 0.0
+        // produces a BYTE-IDENTICAL trajectory to the un-levered run — the leak amount is
+        // `0 · DEATH_stock = 0` and `move_population` no-ops on `amount <= 0`, so the DEATH → SEED move is
+        // inert. Pin the equality explicitly so a regression in the inertness is caught.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 24);
+        let (neutral, _ns) = run_trajectory_detritus_leak(BOOM_BUST_SEED, 1, 24, 0.0);
+        assert_eq!(base.len(), neutral.len());
+        for (b, n) in base.iter().zip(neutral.iter()) {
+            assert_eq!(
+                b.to_bits(),
+                n.to_bits(),
+                "detritus_decomposition_fraction == 0.0 is byte-identical to the \
+                 pre-M7E-DETRITAL-LEAK trajectory (OD-7)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_detritus_leak_conserves_population_across_the_leak_firing() {
+        // ★ M7E-DETRITAL-LEAK (D-087) CONSERVATION (NF-2): the new standing-DEATH-STOCK DEATH → SEED move is
+        // a paired within-Population transfer (debit == credit), so the global Population sum is INVARIANT
+        // across every firing — even when the leak is genuinely firing (raised fraction, a non-empty DEATH
+        // stock). Assert the global sum closes per step AND pin the whole-world three-slot total invariant
+        // (the leak only RESHUFFLES Population between DEATH and SEED — it creates none and destroys none).
+        const SEED: u64 = 0x0;
+        let (_traj, states) = run_trajectory_detritus_leak(SEED, 1, 24, 0.3);
+        // (a) The global Population sum CLOSES across EVERY transition (the paired DEATH → SEED transfer is
+        //     closed, debit == credit) — even when the leak is genuinely firing (DEATH_stock > 0).
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        // (b) End-to-end: the whole-world Population total (ALL slots, all cells) is INVARIANT from genesis
+        //     to the final state — the leak only RESHUFFLES Population between DEATH and SEED (it creates
+        //     none and destroys none); a leak that minted population would break this.
+        let last = &states[states.len() - 1];
+        let total0 = population_total(&states[0]);
+        let total_end = population_total(last);
+        let tol = epsilon_tolerance(&population_arms(last), last.n_cells);
+        assert!(
+            (total0 - total_end).abs() <= tol,
+            "the detrital leak (DEATH → SEED) conserves the whole-world Population total across the run \
+             (genesis {total0} vs final {total_end}, tol {tol})"
+        );
+    }
+
+    #[test]
+    fn m7e_detritus_leak_raised_lever_conserves_population_and_is_deterministic() {
+        // M7E-DETRITAL-LEAK (D-087): the leak multiplies a committed deterministic quantity (the standing
+        // DEATH stock) — NO new draw. Under a raised lever (a) Population still CLOSES across every step
+        // (the paired DEATH → SEED transfer is closed), and (b) the SAME seed + lever is BYTE-IDENTICAL
+        // (seed-determinism, no new draw — NF-1).
+        const SEED: u64 = 0x0;
+        let leak = 0.3_f64;
+        let (traj_a, states) = run_trajectory_detritus_leak(SEED, 1, 24, leak);
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        let (traj_b, _sb) = run_trajectory_detritus_leak(SEED, 1, 24, leak);
+        assert_eq!(traj_a.len(), traj_b.len());
+        for (a, b) in traj_a.iter().zip(traj_b.iter()) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "same seed + lever ⇒ byte-identical (no new draw)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_detritus_leak_preserves_the_boom_bust_ring_in_the_binding_regime() {
+        // ★ M7E-DETRITAL-LEAK (D-087) BINDING-REGIME RING (AC-P1-04, P5-BOOMBUST-DEPTH): the leak only
+        // ACTS in the SMALL-reservoir (extinction) regime where the SEED genuinely empties. At f=0.0 the
+        // SEED exhausts early and the cohort ratchets to extinction (a MONOTONIC post-peak crash — NO
+        // trough), but at a RAISED f the standing DEATH stock remineralizes back to SEED (the reservoir
+        // stays non-empty — the lever is LIVE) AND the boom-bust ring re-rings WITH depth. Crucially the
+        // leak sources from the STANDING STOCK (the D-087 fix the per-firing recycle could not reach), so a
+        // SMALLER fraction suffices than the per-firing recycle. The bust still FIRES — the leak does NOT
+        // touch the pathogen/maturation oscillator; the cohort RE-BLOOMS from refilled SEED.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let horizon = 24u64;
+        let leak = 0.2_f64; // a standing-stock leak — a SMALLER fraction than the per-firing 0.5 suffices
+
+        // (0) The lever is genuinely LIVE here: at f=0.0 the SEED reservoir EMPTIES before the horizon, and
+        //     at f=leak the standing-DEATH leak keeps it non-empty — so the ring below is NOT the
+        //     inert-regime ring. This is the load-bearing pre-condition.
+        let seed_eps = 1.0e-3;
+        let (_base_alive, base_seed) = run_detritus_binding(BOOM_BUST_SEED, horizon, 0.0);
+        let (traj, leak_seed) = run_detritus_binding(BOOM_BUST_SEED, horizon, leak);
+        let seed_empty_at = |seed: &[f64]| {
+            seed.iter()
+                .position(|&v| v <= seed_eps)
+                .unwrap_or(seed.len())
+        };
+        let base_seed_empty = seed_empty_at(&base_seed);
+        let leak_seed_empty = seed_empty_at(&leak_seed);
+        assert!(
+            base_seed_empty < base_seed.len(),
+            "BINDING pre-condition: at f=0.0 the SEED reservoir EMPTIES before the horizon \
+             (seed_empty_at {base_seed_empty} < {}) — the leak has real work to do here",
+            base_seed.len()
+        );
+        assert!(
+            leak_seed_empty > base_seed_empty,
+            "BINDING pre-condition: the raised detrital leak keeps the SEED non-empty STRICTLY LONGER \
+             (leak seed_empty_at {leak_seed_empty} > base {base_seed_empty}) — the lever is LIVE, not inert"
+        );
+
+        // The non-monotonic rise-then-fall structure SURVIVES even where the leak is LIVE (a boom peak,
+        // then a bust trough below it). A FLATTENED curve (no interior peak/trough) would `.expect`-panic.
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect(
+                "a boom: an interior local maximum still forms with the leak LIVE (ring preserved)",
+            );
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is preserved, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+
+        // DEPTH guard (P5-BOOMBUST-DEPTH): the trough must stay at least 25% below the peak even with the
+        // leak GENUINELY firing — the leak must not over-replenish the reservoir into a flat ring.
+        let depth_ceiling = 0.75 * traj[peak];
+        assert!(
+            traj[trough] <= depth_ceiling,
+            "the boom-bust DEPTH survives the LIVE detrital leak: trough ({}) stays >=25% below peak ({}) \
+             — the leak has not over-replenished the reservoir into a flat ring",
+            traj[trough],
+            traj[peak]
+        );
     }
 
     #[test]
@@ -5338,6 +5594,13 @@ mod tests {
         // ripple — a non-zero unrelated downstream lever firing an extra transfer in a provisional()-built
         // fixture). Zeroing it keeps THIS rung's conservation about the LIVE → FOCAL split alone.
         c.emergence.seed_recycle_fraction = 0.0;
+        // M7E-DETRITAL-LEAK (D-087 / L106): ZERO the detritus-decomposition lever too (provisional()
+        // carries 0.03). Like seed_recycle, the detrital leak fires an EXTRA paired DEATH → SEED transfer
+        // (sourced from the standing DEATH stock) each firing; at 0.03 that extra femto-flux nudges the
+        // tight per-cell ε_tol Population-closure drift past tol in the focal-split conservation test (the
+        // SAME documented L106 ripple). Zeroing it keeps THIS rung's conservation about the LIVE → FOCAL
+        // split alone (the dedicated M7E-DETRITAL-LEAK conservation tests cover the leak's own closure).
+        c.emergence.detritus_decomposition_fraction = 0.0;
         let header = ages_world::Header::new(1, c, 1.0);
         let mut ws = WorldState::from_header(&header);
         ws.climate_mode = ages_world::ClimateMode::Temperate;
