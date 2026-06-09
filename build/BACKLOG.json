@@ -3088,6 +3088,37 @@
    "status": "in_progress"
   },
   {
+   "id": "M7-CLIMATE-BISTABILITY",
+   "milestone": "M7",
+   "title": "Bistable climate feedbacks (D-097) \u2014 ice-albedo + runaway-greenhouse so spread-driven worlds latch to permanent Frozen/Boiled",
+   "job_to_be_done": "The luminosity spread (D-096) reaches climate but the attractor compresses temp to [0.94,1.76] -> no lifeless worlds -> Frozen/Boiled stay 0 (D-097). FIX: add THRESHOLD-gated POSITIVE feedbacks in climate.rs that amplify DEVIATIONS from the temperate baseline into permanent extremes \u2014 ice-albedo (temp below a cold threshold -> albedo boost -> colder -> latches snowball, temp<0.6 -> lifeless -> Frozen) + runaway-greenhouse (temp above a hot threshold -> greenhouse boost -> hotter -> latches runaway, temp>2.2 -> lifeless -> Boiled). \u2605 OD-7-GATED NATURALLY: the feedbacks are EXACTLY 0 at the temperate baseline (~1.4, between the thresholds), so at luminosity_spread=0 (all worlds at baseline, no deviation) the feedback never activates -> byte-identical P0-P4 (additionally gate behind spread>0 if any transient threshold-crossing breaks byte-identity). BISTABILITY: a THRESHOLD so the temperate MAJORITY stays temperate (only spread-driven tails latch) \u2014 must NOT destabilize P1-P4 temperate worlds or blow up. Conserved (climate energy/volatile transfers intact); deterministic. \u2605\u2605 VALIDATE ON THE REAL 64-cell CENSUS (with luminosity_spread>0): sweep -> Frozen AND Boiled move OFF 0 + Microbial dials toward 0.18. See D-097/D-096.",
+   "files_owned": [
+    "crates/engines/src/climate.rs",
+    "crates/constants/src/lib.rs",
+    "crates/world/src/state.rs",
+    "crates/feasibility/src/ledger.rs"
+   ],
+   "dependencies": [
+    "M7-WORLD-LUMINOSITY-SPREAD"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-CLIMATE",
+    "EX-CONS",
+    "EX-CAL"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "positive feedbacks (ice-albedo cold + runaway-greenhouse hot) gated by TEMP thresholds, EXACTLY 0 at the temperate baseline -> at luminosity_spread=0 byte-identical P0-P4 (test it; gate behind spread>0 too if needed)",
+    "BISTABILITY: the temperate majority stays temperate (a small deviation does NOT latch); only worlds driven past the threshold by the luminosity spread latch to permanent Frozen/Boiled. P1-P4 temperate-world acceptance + the climate golden/determinism stay green",
+    "conservation (climate energy/volatile paired transfers intact, no new off-book) + determinism NF-1 (no new draw, or a seed-addressed one; no stream perturbation at neutral)",
+    "\u2605\u2605 REAL-64-CELL-CENSUS (luminosity_spread>0): sweeping the spread/feedback now moves Frozen AND Boiled OFF 0 + Microbial OFF ~0.97 toward 0.18 (report the sweep). If still 0 (feedback too weak / over-regulated) or the temperate worlds destabilize -> REPORT for escalation",
+    "any new feedback lever appended (schema bump, byte/fingerprint tests); bounded feasibility DoF; full workspace green at neutral"
+   ],
+   "retries_remaining": 3,
+   "status": "in_progress"
+  },
+  {
    "id": "M7-CONSTANTS-FREEZE",
    "milestone": "M7",
    "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
@@ -3096,17 +3127,18 @@
     "crates/constants/src/lib.rs"
    ],
    "dependencies": [
-    "M7E-INTEGRATION",
-    "M7E-SEED-RECYCLE",
-    "M7-THERMAL-THREADING",
-    "M7E-FOCAL-ONCE",
     "M7E-SENESCENCE-LEVER",
+    "M7E-INTEGRATION",
+    "M7-CATASTROPHE-EPISODIC",
     "M7-LEDGER-CENSUS-AXES",
-    "M7E-HABITABILITY-SURVIVAL",
-    "M7-CIV-SURPLUS-GPP",
-    "M7-WORLD-LUMINOSITY-SPREAD",
+    "M7-THERMAL-THREADING",
+    "M7-CLIMATE-BISTABILITY",
     "M7E-DETRITAL-LEAK",
-    "M7-CATASTROPHE-EPISODIC"
+    "M7E-HABITABILITY-SURVIVAL",
+    "M7E-SEED-RECYCLE",
+    "M7E-FOCAL-ONCE",
+    "M7-WORLD-LUMINOSITY-SPREAD",
+    "M7-CIV-SURPLUS-GPP"
    ],
    "role": "implementer",
    "required_experts": [
