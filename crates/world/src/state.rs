@@ -1284,10 +1284,21 @@ pub struct WorldState {
     /// `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7 byte-identity ANCHOR) — at
     /// the neutral `0.0` the ice-albedo + runaway feedbacks contribute EXACTLY 0 forcing (the gain
     /// multiplies them), so the climate computation is BIT-IDENTICAL to pre-D-097 + NO new draw is consumed
-    /// (the feedback is a pure deterministic fn of the committed `surface_temp` — NF-1). Doubly OD-7-safe:
-    /// at `luminosity_spread == 0` every world sits at the identical sub-threshold baseline, so the feedback
-    /// is dormant REGARDLESS of this gain. NON-conserved scalar.
+    /// (the feedback is a pure deterministic fn of the committed `world_luminosity_factor` — NF-1). ROBUSTLY
+    /// OD-7-safe: at `luminosity_spread == 0` every world's `world_luminosity_factor` is EXACTLY 1.0 (strictly
+    /// BETWEEN the cold/hot thresholds), so the feedback is dormant REGARDLESS of this gain. NON-conserved scalar.
     pub climate_feedback_gain: f64,
+
+    /// Committed per-world realized luminosity factor `world_lum` (M7-WORLD-LUMINOSITY-SPREAD D-096; written
+    /// by the Star engine each firing). TICK-INVARIANT (a stellar baseline, drawn once per seed) and EXACTLY
+    /// `1.0` at the neutral `luminosity_spread == 0`; spread-displaced worlds carry `world_lum ∈ [1−spread,
+    /// 1+spread]`. The Climate bistable feedback (D-097) TRIGGERS on THIS (the critic ROUND-1 re-target): a
+    /// per-world, tick-invariant signal — NOT the noisy per-cell per-tick `insolation` (which dips below the
+    /// cold threshold at genesis tick-0 / early young-star ticks for EVERY world, firing the feedback at
+    /// baseline and breaking OD-7 except at gain 0). Reading `world_lum` makes the feedback dormant at baseline
+    /// at ANY gain + selective to genuinely luminosity-displaced worlds. **Genesis-default `1.0`** in
+    /// `with_dims`/`from_header` (the neutral baseline, before the Star engine writes it). NON-conserved scalar.
+    pub world_luminosity_factor: f64,
 
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
@@ -1886,6 +1897,10 @@ impl WorldState {
             // constants table for production; at the neutral lever (provisional 0.0) `from_header ==
             // with_dims`. NON-conserved scalar.
             climate_feedback_gain: 0.0,
+            // M7-CLIMATE-BISTABILITY (D-097 critic-fix): the per-world `world_lum` factor (Star-written),
+            // genesis-default 1.0 = the neutral baseline (strictly between the cold/hot thresholds ⇒ the
+            // bistable feedback is dormant ⇒ OD-7 byte-identity, even before the Star engine writes it).
+            world_luminosity_factor: 1.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
