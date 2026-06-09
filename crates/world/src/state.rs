@@ -881,9 +881,17 @@ pub struct WorldState {
     /// Committed dynamical-activity scalar in `[0, 1]` (the biospheric-active axis — boom-bust
     /// demography / fast transients drive it up). Genesis default `0.0`. Read by `committed_aggregates`.
     pub activity: f64,
-    /// Committed open-catastrophe flag (a stiff tipping crossing in progress — the catastrophe axis).
-    /// Genesis default `false`. Read by `committed_aggregates` (dominates the epoch classification).
-    pub catastrophe_open: bool,
+    /// Committed geology-impact catastrophe TTL (D-092): the brief, instantaneous-impact catastrophe
+    /// window for a LIP / bolide fire (`geology_deep`, Slow tier). A `u8` countdown in macro-ticks
+    /// (genesis `0`); the Slow tier decrements it `saturating_sub(1)` each firing BEFORE the LIP gate
+    /// re-arms it to `1` (so a fresh impact overrides the decrement; a non-firing tick decays toward 0).
+    /// The DERIVED [`WorldState::catastrophe_open`] reads `ttl > 0` as one of its three disjuncts.
+    ///
+    /// REPLACES the former stored `catastrophe_open: bool` (D-091/D-092 / REVIEW ITEM 2): that field
+    /// was a ONE-WAY STUCK FLAG — three engines set it `true` but no path EVER set it `false`, so the
+    /// first tip LATCHED the world catastrophe-active forever, misclassifying sustained biospheres as
+    /// Dead. The catastrophe axis is now DERIVED-not-stored (see the accessor), so it CANNOT latch.
+    pub catastrophe_impact_ttl: u8,
     /// Committed tectonic mode (Interior engine, AC-P1-03 fork). Genesis default
     /// [`TectonicMode::Stagnant`]. Render-determining (keyframe-carried).
     pub tectonic_mode: TectonicMode,
@@ -1654,6 +1662,23 @@ impl WorldState {
         world
     }
 
+    /// The DERIVED open-catastrophe axis (D-092 — the SINGLE source of truth, replacing the former
+    /// stored `catastrophe_open: bool`). A catastrophe is a "stiff tipping crossing IN PROGRESS"
+    /// (classify.rs); deriving it from the CURRENT committed state each step (rather than storing a
+    /// set-once flag) makes it EPISODIC — it auto-CLEARS the step the world recovers, instead of
+    /// latching open forever (the D-091 stuck-flag bug / REVIEW ITEM 2). The world is currently
+    /// catastrophic iff it is in an extreme CLIMATE mode (Runaway/Snowball), an Episodic TECTONIC
+    /// regime, OR within the brief geology-impact TTL window. NF-1: a pure read of committed state —
+    /// no RNG draw. OD-7: genesis (Temperate + Stagnant + ttl 0) ⇒ `false` (quiescent-preserving).
+    #[must_use]
+    pub fn catastrophe_open(&self) -> bool {
+        matches!(
+            self.climate_mode,
+            ClimateMode::Runaway | ClimateMode::Snowball
+        ) || self.tectonic_mode == TectonicMode::Episodic
+            || self.catastrophe_impact_ttl > 0
+    }
+
     /// Construct with explicit dimensions (used by `from_header` and by tests). Per-cell arrays are
     /// length `n_cells`; the knowledge arena is length `n_cells * n_civ` (0 when `n_civ == 0`).
     #[must_use]
@@ -1676,7 +1701,7 @@ impl WorldState {
             // is exactly what P0's `committed_aggregates` hardcoded; the modes are render-only and do
             // not feed `classify`). No P0 engine populates these (Waves 1-3 do).
             activity: 0.0,
-            catastrophe_open: false,
+            catastrophe_impact_ttl: 0,
             tectonic_mode: TectonicMode::Stagnant,
             climate_mode: ClimateMode::Temperate,
             // D-016 / Interior (Wave 1): the dynamo is OFF at genesis (a cold-start interior). The
@@ -3663,7 +3688,10 @@ mod tests {
         // baseline modes). No P0 engine populates them.
         let ws = WorldState::with_dims(4, 0);
         assert_eq!(ws.activity, 0.0);
-        assert!(!ws.catastrophe_open);
+        // D-092: catastrophe_open is now DERIVED-not-stored; genesis (Temperate + Stagnant + ttl 0)
+        // ⇒ the accessor reads false (the OD-7 quiescent baseline), and the impact TTL is 0.
+        assert_eq!(ws.catastrophe_impact_ttl, 0);
+        assert!(!ws.catastrophe_open());
         assert_eq!(ws.tectonic_mode, TectonicMode::Stagnant);
         assert_eq!(ws.climate_mode, ClimateMode::Temperate);
         // The enum defaults agree with the genesis defaults (single source of the baseline).

@@ -157,7 +157,8 @@ impl Engine for InteriorEngine {
     /// 3. WRITE the owned `tectonic_mode` (the AC-P1-03 three-way fork) and `dynamo_state` from the heat
     ///    budget + time-addressed draws.
     /// 4. EMIT a [`Event::Beat`] on a tectonic-mode CHANGE; a [`Event::Diagnostic`] on a dynamo
-    ///    on/off transition; and contribute `catastrophe_open`/`activity` where a mode flip is stiff.
+    ///    on/off transition; and raise `activity` where a mode flip is stiff (the DERIVED
+    ///    `catastrophe_open()` reads the `Episodic` tectonic mode directly — D-092, no latch).
     ///
     /// # Totality (NF-7)
     ///
@@ -211,13 +212,15 @@ impl Engine for InteriorEngine {
             evs.push(Event::Beat(ages_world::BeatKind {
                 archetype_label: tectonic_beat_label(new_mode),
             }));
-            // A tectonic-mode flip is a stiff reorganization: contribute to the committed activity /
-            // catastrophe axes (D-016). A flip INTO episodic overturn is the stiffest (intermittent
-            // resurfacing) → open a catastrophe; any flip raises activity. Bounded to [0, 1].
+            // A tectonic-mode flip is a stiff reorganization: contribute to the committed activity
+            // axis (D-016). Any flip raises activity. Bounded to [0, 1].
+            //
+            // D-092 (episodic catastrophe / the D-091 stuck-flag fix): NO `catastrophe_open = true`
+            // latch here any more. `Episodic` is a PERSISTENT committed tectonic mode, so the derived
+            // `WorldState::catastrophe_open()` accessor reads it directly each step — the world stays
+            // open WHILE in the Episodic regime and auto-CLOSES the step it recovers (Mobile/Stagnant).
+            // The former set-once flag never cleared (it latched the world catastrophe-active forever).
             next.activity = (prev.activity + 0.5).clamp(0.0, 1.0);
-            if new_mode == TectonicMode::Episodic {
-                next.catastrophe_open = true;
-            }
         }
         if new_dynamo != prev.dynamo_state {
             let code = match new_dynamo {
@@ -789,7 +792,9 @@ mod tests {
             (next.tectonic_mode == TectonicMode::Episodic).then_some(next)
         });
         let next = hit.expect("at least one Episodic-reaching seed");
-        assert!(next.catastrophe_open, "episodic flip opens catastrophe");
+        // D-092: catastrophe_open is now DERIVED from the committed mode — an Episodic flip reads
+        // catastrophe_open() == true via the persistent tectonic_mode (no stored latch).
+        assert!(next.catastrophe_open(), "episodic flip opens catastrophe");
         assert!(next.activity > 0.0, "a mode flip raises activity");
     }
 

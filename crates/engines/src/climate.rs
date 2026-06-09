@@ -238,8 +238,9 @@ impl Engine for ClimateEngine {
     /// 2. WRITE the owned per-cell `SoA` fields (`surface_temp` via the super-linear OLR balance +
     ///    STIFF greenhouse/vapor feedback, `albedo` + cloud, `pressure`, `sea_level`, two-component
     ///    `radiation_dose`) as bounded, deterministic, RATIONAL functions of the forcing + draws.
-    /// 3. WRITE `climate_mode` (the AC-P1-03 runaway/snowball/tide-lock fork); on a TIP set the mode,
-    ///    contribute `activity` / `catastrophe_open`, and EMIT a mode-tip [`Event::Beat`].
+    /// 3. WRITE `climate_mode` (the AC-P1-03 runaway/snowball/tide-lock fork); on a TIP set the mode
+    ///    (the DERIVED `catastrophe_open()` reads Runaway/Snowball directly — D-092, no latch) and
+    ///    raise `activity`, and EMIT a mode-tip [`Event::Beat`].
     /// 4. MOVE conserved [`Invariant::Volatile`]: escape flux atmosphere → terminal escape sink, the
     ///    SOLE mover (paired ⇒ Volatile closes per transition, AC-P1-01).
     /// 5. EMIT a coupling-CFL [`Event::Diagnostic`] on a coupling-CFL-limited step (AC-MR-0c).
@@ -291,11 +292,14 @@ impl Engine for ClimateEngine {
                 archetype_label: climate_beat_label(new_mode),
             }));
             // A runaway/snowball tip is a stiff, catastrophic climate reorganization (D-016): raise the
-            // committed activity axis and open a catastrophe on the two extreme tips. Bounded to [0, 1].
+            // committed activity axis. Bounded to [0, 1].
+            //
+            // D-092 (episodic catastrophe / the D-091 stuck-flag fix): NO `catastrophe_open = true`
+            // latch here any more. Runaway/Snowball are PERSISTENT committed modes, so the derived
+            // `WorldState::catastrophe_open()` accessor reads them directly each step — the world stays
+            // open WHILE in the extreme mode and auto-CLOSES the step it recovers to Temperate. The
+            // former set-once flag never cleared (it latched the world catastrophe-active forever).
             next.activity = (prev.activity + 0.5).clamp(0.0, 1.0);
-            if matches!(new_mode, ClimateMode::Runaway | ClimateMode::Snowball) {
-                next.catastrophe_open = true;
-            }
         }
 
         // --- 4. MOVE conserved Volatile: escape flux atmosphere → terminal escape sink (SOLE mover,
@@ -972,8 +976,10 @@ mod tests {
             .then_some(next)
         });
         let next = hit.expect("at least one tipping seed");
+        // D-092: catastrophe_open is now DERIVED from the committed mode — a Runaway/Snowball tip
+        // reads catastrophe_open() == true via the persistent climate_mode (no stored latch).
         assert!(
-            next.catastrophe_open,
+            next.catastrophe_open(),
             "a runaway/snowball tip opens catastrophe"
         );
         assert!(next.activity > 0.0, "a mode tip raises activity");

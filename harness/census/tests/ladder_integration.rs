@@ -268,16 +268,23 @@ fn ladder_ordering_downstream_needs_upstream() {
     );
 }
 
-/// ★ PROOF 5 — OD-6 measurement: the alive-window must CONTAIN the ladder gate-crossing time.
+/// ★ PROOF 5 — OD-6 measurement: the alive-window CONTAINS the ladder gate-crossing time.
 ///
 /// MEASURES + asserts the OD-6 relationship from the per-run gate-crossing log + alive-time: every
 /// REACHED ladder gate (`LifeOnset`, `MindDiffuse`) is first-crossed at a tick WITHIN the world's
-/// committed budget AND no LATER than the alive-window's reach; and — the structural ceiling — the
-/// alive-window is SHORT (a few macro-ticks) so the SUMMED downstream ladder time the top rungs
-/// (`Intelligence` / final `Microbial`) need does NOT fit. The Intelligence floor is UNREACHABLE by
-/// emergence-rate levers at grid 64 (the alive-window is structurally too short); this is REPORTED
-/// prominently in the assertion messages with the measured numbers (per the W-E5 OD-6 directive — a
-/// persistence-lever escalation finding for `M7-CONSTANTS-FREEZE`, not a defect to paper over).
+/// committed budget AND no LATER than the alive-window's reach.
+///
+/// ★ D-092 RE-ASSESS (deliberate, NOT papered over): this proof previously asserted a STRUCTURAL
+/// CEILING — that the alive-window was SHORT (a few macro-ticks) so the top rungs (final `Microbial`)
+/// did NOT fit, with `assert_eq!(microbial, 0)` as a tripwire DESIGNED to fire the moment Microbial
+/// became reachable. The D-091/D-092 episodic-catastrophe fix LIFTED that ceiling: the alive-window
+/// was structurally short ONLY because `catastrophe_open` was a one-way STUCK FLAG that latched the
+/// world catastrophe-active forever (so the alive metric stopped ~tick 66 and the world final-classified
+/// Dead). With the flag now DERIVED-and-episodic it CLEARS on recovery — the cohort persists to ~tick
+/// 189/192 and final Microbial is REACHABLE (the WHOLE POINT). So this proof now asserts the NEW (and
+/// correct) reality: the alive-window PERSISTS and Microbial-final is REACHABLE. The `Intelligence`
+/// floor remains UNREACHABLE by emergence-rate levers at grid 64 — a SEPARATE ceiling (the summed
+/// upper-rung ladder time, not the alive-window) for `M7-CONSTANTS-FREEZE`; that tripwire stays.
 #[test]
 fn od6_alive_window_bounds_the_ladder() {
     let elev = run_corpus_with_constants(STANDING_CORPUS, &elevated());
@@ -309,31 +316,36 @@ fn od6_alive_window_bounds_the_ladder() {
         }
     }
 
-    // ★ THE OD-6 STRUCTURAL CEILING — reported LOUDLY with measured numbers. At grid 64, across the
-    // full emergence-rate range, the alive-window is a HANDFUL of macro-ticks (measured ~1-3 of 192)
-    // — far too short for the sustained-surplus accumulation civ-emergence (R5) + final-class Microbial
-    // need. So Intelligence + final Microbial are UNREACHABLE by emergence-rate levers here.
+    // ★ THE OD-6 CEILING — RE-ASSESSED for D-092 (the episodic-catastrophe fix). FORMERLY the
+    // alive-window was a HANDFUL of macro-ticks because `catastrophe_open` LATCHED open forever (the
+    // D-091 stuck flag), so final Microbial was unreachable. With the flag now episodic the catastrophe
+    // CLEARS on recovery and the cohort PERSISTS — so the assertions below now encode the NEW reality.
     let intel = elev.gate_count(CensusGate::Intelligence);
     let microbial = elev.class_count(OutcomeClass::Microbial);
+    // The alive-window now PERSISTS (the catastrophe no longer clamps it). At least one world reaches
+    // well past a quarter of the budget — the D-092 persistence property (measured ~189/192).
     assert!(
-        alive_max < census_constants::CENSUS_STEPS / 4,
-        "OD-6 UNEXPECTED: alive_max {alive_max}/{} >= a quarter of the budget — the cohort \
-         PERSISTED (re-assess: the top of the ladder may now be reachable!)\n{}",
+        alive_max > census_constants::CENSUS_STEPS / 4,
+        "D-092 REGRESSION: alive_max {alive_max}/{} <= a quarter of the budget — the catastrophe is \
+         clamping the alive window again (the stuck flag may have RE-LATCHED).\n{}",
         census_constants::CENSUS_STEPS,
         elev.dump()
     );
-    // Assert + DOCUMENT the unreachable top (the OD-6 finding). If EITHER becomes reachable, this fires
-    // — a signal to re-grade reachability (a GOOD failure).
+    // Final-class Microbial is now REACHABLE — the D-091 counterfactual realized (the persisting
+    // biosphere clears the catastrophe before the final keyframe and final-classifies Microbial).
+    assert!(
+        microbial > 0,
+        "D-092 REGRESSION: final Microbial unreachable ({microbial}/{n}) at the elevated table even \
+         with the episodic-catastrophe fix — the sustained worlds are being misclassified Dead again.\n{}",
+        elev.dump()
+    );
+    // The `Intelligence` floor remains UNREACHABLE by emergence-rate levers at grid 64 — a SEPARATE
+    // ceiling (the summed upper-rung ladder time, NOT the alive-window) for `M7-CONSTANTS-FREEZE`. If
+    // this fires, the headline intelligence-reachability grade must be re-assessed (a GOOD failure).
     assert_eq!(
         intel, 0,
         "OD-6 RE-ASSESS: Intelligence became reachable ({intel}/{n}) at emergence-rate levers, \
-         alive_max {alive_max}/{} — the structural ceiling lifted; re-grade the headline reachability",
-        census_constants::CENSUS_STEPS
-    );
-    assert_eq!(
-        microbial, 0,
-        "OD-6 RE-ASSESS: final-class Microbial became reachable ({microbial}/{n}) at emergence-rate \
-         levers, alive_max {alive_max}/{} — the cohort now persists to the final keyframe; re-grade",
+         alive_max {alive_max}/{} — the upper-rung ceiling lifted; re-grade the headline reachability",
         census_constants::CENSUS_STEPS
     );
 }
@@ -383,6 +395,54 @@ fn elevated_census_is_deterministic_on_rerun() {
             "capability re-run"
         );
     }
+}
+
+/// ★ D-092 REAL-CENSUS VALIDATION — the episodic-catastrophe fix's decisive evidence.
+///
+/// The full 64-world census on the PROVISIONAL (shipped) constants, after making `catastrophe_open`
+/// EPISODIC (D-091 stuck-flag fix / D-092). The D-091 COUNTERFACTUAL predicts: the sustained worlds
+/// (LIVE biomass to ~tick 191) — formerly misclassified Dead because the latched-open catastrophe
+/// shadowed them — now CLEAR the catastrophe before the final keyframe and classify Microbial-final.
+/// Asserts the saga's resolution: Microbial-final > 0 AND max-alive ~191. Pre-calibration the Microbial
+/// fraction may be HIGH (rareness is the M7-CONSTANTS-FREEZE job); the KEY pass is reachability (> 0).
+/// `#[ignore]`d — 64 runs at ~1.55 s/run (~100 s). Run on demand:
+/// `cargo test -p ages-harness-census --test ladder_integration -- --ignored --nocapture d092`.
+#[test]
+#[ignore = "real 64-world census (~100 s) — run on demand (D-092 validation)"]
+fn d092_episodic_catastrophe_real_census_reaches_microbial_final() {
+    let c = run_corpus_with_constants(64, &ConstantsTable::provisional());
+    let n = c.runs.len();
+    let microbial = c.class_count(OutcomeClass::Microbial);
+    let dead = c.class_count(OutcomeClass::Dead);
+    let alive_max = max_alive_ticks(&c);
+    let intel = c.gate_count(CensusGate::Intelligence);
+    let life_onset = c.gate_count(CensusGate::LifeOnset);
+    let mind = c.gate_count(CensusGate::MindDiffuse);
+    println!(
+        "D-092 REAL CENSUS (64 worlds, provisional table, {} steps):\n\
+         Microbial-final = {microbial}/{n}\n\
+         Dead-final      = {dead}/{n}\n\
+         max_alive       = {alive_max}/{}\n\
+         LifeOnset       = {life_onset}/{n}\n\
+         Intelligence    = {intel}/{n}\n\
+         MindDiffuse     = {mind}/{n}",
+        census_constants::CENSUS_STEPS,
+        census_constants::CENSUS_STEPS,
+    );
+    // ★ The saga's resolution: the latched-open catastrophe no longer shadows sustained biospheres.
+    assert!(
+        microbial > 0,
+        "D-092 FAILED TO CLOSE: Microbial-final == 0 even with the episodic-catastrophe fix — the \
+         counterfactual was wrong / a deeper sink remains (ESCALATE). max_alive {alive_max}/{}",
+        census_constants::CENSUS_STEPS,
+    );
+    // ★ The alive-window metric is no longer stuck at ~66 (the catastrophe-clamped reach) — the
+    // recovered sustained worlds reach (near) the full budget.
+    assert!(
+        alive_max > census_constants::CENSUS_STEPS / 2,
+        "D-092: max_alive {alive_max}/{} still short — the catastrophe still clamps the alive window",
+        census_constants::CENSUS_STEPS,
+    );
 }
 
 // ─── PROOF 4 + the broader sweeps — `#[ignore]`d (each is N runs at ~1.55 s/run, too slow standing) ───

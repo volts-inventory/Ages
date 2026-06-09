@@ -919,7 +919,8 @@ mod tests {
         let mut w = ages_world::WorldState::with_dims(n_cells, n_civ);
         // Global / mode scalars + a known f64 we round-trip exactly via ryu below.
         w.activity = 0.625;
-        w.catastrophe_open = true;
+        // D-092: catastrophe_open is DERIVED — the Snowball climate mode below drives the accessor
+        // (and the projected JSON mirror at "catastrophe_open":true) true; no stored flag.
         w.tectonic_mode = ages_world::TectonicMode::Mobile;
         w.climate_mode = ages_world::ClimateMode::Snowball;
         w.dynamo_state = ages_world::DynamoState::On;

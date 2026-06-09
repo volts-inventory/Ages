@@ -2199,7 +2199,7 @@ mod tests {
         for t in 0..steps {
             let (next, _evs) =
                 step_with(&ws, &schedule(1), set, run_ctx(seed, t + 1)).expect("full step closes");
-            if next.catastrophe_open {
+            if next.catastrophe_open() {
                 return (span, false);
             }
             span += 1;
@@ -2277,7 +2277,7 @@ mod tests {
                     step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1)).expect("step closes");
                 let hit = match which {
                     0 => next.climate_mode == ClimateMode::Snowball,
-                    1 => next.tectonic_mode == TectonicMode::Episodic && next.catastrophe_open,
+                    1 => next.tectonic_mode == TectonicMode::Episodic && next.catastrophe_open(),
                     _ => evs.iter().any(|e| {
                         matches!(e, Event::Beat(b) if (0x7D00..0x7D10).contains(&b.archetype_label))
                     }),
@@ -2471,7 +2471,7 @@ mod tests {
         // catastrophe_open is FALSE throughout (proving the oscillation is ENDOGENOUS, not a catastrophe).
         for st in &states {
             assert!(
-                !st.catastrophe_open,
+                !st.catastrophe_open(),
                 "the world stays catastrophe-free (endogenous boom-bust, not an impact)"
             );
             assert!(
@@ -2567,7 +2567,7 @@ mod tests {
         // Still endogenous (catastrophe-free) — the ring is not an exogenous artifact.
         for st in &states {
             assert!(
-                !st.catastrophe_open,
+                !st.catastrophe_open(),
                 "stays catastrophe-free under raised damping"
             );
         }
@@ -2764,7 +2764,7 @@ mod tests {
 
         for st in &states {
             assert!(
-                !st.catastrophe_open,
+                !st.catastrophe_open(),
                 "stays catastrophe-free under raised senescence damping"
             );
         }
@@ -2992,7 +2992,7 @@ mod tests {
 
         for st in &states {
             assert!(
-                !st.catastrophe_open,
+                !st.catastrophe_open(),
                 "stays catastrophe-free under raised seed recycle"
             );
         }

@@ -296,14 +296,19 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let text = String::from_utf8(out).unwrap();
         assert!(text.starts_with("outcome: "), "summary line, got {text:?}");
-        // The real lower-half set on a NON-SEEDED genesis world stays sterile ⇒ the lifeless default
-        // class. `seed_lineage_population` is testonly-gated (D-010) and NOT enabled in the production
-        // CLI, so the genesis world carries no starter biosphere; the run's committed keyframes only
-        // ever reach `sterile_quiescent` / `catastrophe_active`, neither of which is a committed-life
-        // signal (`epoch_has_life` is false for both), so the classifier returns its `Dead` default.
+        // D-092 RE-ASSESS (deliberate, parallel to the ladder_integration guard): a NON-SEEDED genesis
+        // world reaches life via the MODELED abiogenesis hazard (emergence, full_p3_set) over the 192
+        // macro-steps — `seed_lineage_population` is testonly-gated (D-010), but the production CLI runs
+        // the real Life/emergence engines, so a biosphere arises endogenously. FORMERLY this run
+        // classified `Dead` ONLY because `catastrophe_open` was a one-way STUCK FLAG (D-091) that
+        // latched the world catastrophe-active forever, SHADOWING the sustained biomass (the
+        // committed-life signal `epoch_has_life` was masked by the dominating `catastrophe_active`
+        // epoch). With the flag now DERIVED-and-episodic (D-092) the catastrophe CLEARS on recovery,
+        // so the sustained biosphere surfaces and the run final-classifies `microbial` — the same
+        // saga-resolving reachability the 64-world census reports (Microbial-final > 0).
         assert!(
-            text.contains("dead"),
-            "non-seeded genesis run stays sterile ⇒ dead, got {text:?}"
+            text.contains("microbial"),
+            "non-seeded genesis run reaches life via abiogenesis ⇒ microbial (D-092), got {text:?}"
         );
     }
 

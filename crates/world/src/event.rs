@@ -134,7 +134,8 @@ impl Default for RenderState {
 pub struct GlobalRender {
     /// Committed dynamical-activity scalar in `[0, 1]`. MIRRORS `WorldState::activity`.
     pub activity: f64,
-    /// Committed open-catastrophe flag. MIRRORS `WorldState::catastrophe_open`.
+    /// Committed open-catastrophe flag. MIRRORS the DERIVED `WorldState::catastrophe_open()` accessor
+    /// (D-092 — derived from the current climate/tectonic mode + impact TTL, no longer a stored field).
     pub catastrophe_open: bool,
     /// Committed tectonic mode. MIRRORS `WorldState::tectonic_mode`.
     pub tectonic_mode: crate::TectonicMode,
@@ -457,7 +458,9 @@ impl RenderState {
 
         let global = GlobalRender {
             activity: world.activity,
-            catastrophe_open: world.catastrophe_open,
+            // D-092: catastrophe_open is now DERIVED-not-stored on WorldState — call the accessor to
+            // populate the render mirror (the projection's bool interface is preserved).
+            catastrophe_open: world.catastrophe_open(),
             tectonic_mode: world.tectonic_mode,
             climate_mode: world.climate_mode,
             dynamo_state: world.dynamo_state,
@@ -1010,7 +1013,8 @@ mod tests {
         // Field-presence (global): every global aggregate MIRRORS its committed WorldState source.
         let mut w = WorldState::with_dims(3, 2);
         w.activity = 0.7;
-        w.catastrophe_open = true;
+        // D-092: catastrophe_open is now DERIVED — the Snowball climate_mode below makes the accessor
+        // (and thus the render mirror) read true; no stored flag to set.
         w.tectonic_mode = TectonicMode::Mobile;
         w.climate_mode = ClimateMode::Snowball;
         w.dynamo_state = DynamoState::On;
