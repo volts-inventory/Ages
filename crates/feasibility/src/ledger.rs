@@ -949,8 +949,9 @@ pub enum ScalarSource {
     /// `MeanActivity`) to stay honest: there is no mean over a grid here. A later per-cell `activity`
     /// SoA field (if added) would make this a reduction without changing the variant name.
     Activity,
-    /// Catastrophe-open rate: `1.0` if the committed `catastrophe_open` flag is set, else `0.0` (the
-    /// LIP / tip catastrophe axis; over a window the driver averages these).
+    /// Catastrophe-open rate: `1.0` if the DERIVED `catastrophe_open()` accessor is true (D-092 — the
+    /// current climate/tectonic mode or impact TTL), else `0.0` (the LIP / tip catastrophe axis; over a
+    /// window the driver averages these).
     CatastropheRate,
     /// Σ over the committed Energy arm magnitudes — the Energy closure axis (`Σ|arms|`).
     EnergyArmSum,
@@ -1072,7 +1073,7 @@ impl ScalarSource {
             ScalarSource::TectonicEpisodic => indicator(st.tectonic_mode == TectonicMode::Episodic),
             ScalarSource::TectonicMobile => indicator(st.tectonic_mode == TectonicMode::Mobile),
             ScalarSource::Activity => st.activity,
-            ScalarSource::CatastropheRate => indicator(st.catastrophe_open),
+            ScalarSource::CatastropheRate => indicator(st.catastrophe_open()),
             // The 9 arm-balance readers grade conservation CLOSURE (D-029): they return the absolute
             // per-invariant closure residual the driver supplies (`|signed_total(final) − initial|`),
             // NOT the Σ|arms| inventory magnitude. The closure residual is ≈ 0 for any COMPLETED run
@@ -1304,7 +1305,7 @@ const QUIESCENT_ACTIVITY_MAX: f64 = 0.1;
 /// (NF-7), order-invariant (the min is permutation-independent), and panic-free.
 fn quiescent_span(input: &ScalarInput) -> f64 {
     if input.activity_trace.is_empty() {
-        return 1.0 - indicator(input.state.catastrophe_open);
+        return 1.0 - indicator(input.state.catastrophe_open());
     }
     // The MINIMUM activity over the window. A non-finite sample (NaN) does not lower the min (the
     // `<` comparison is false), so it can neither spuriously mark the window quiescent nor panic.
@@ -2858,7 +2859,10 @@ mod tests {
         // the original returns 1.0 - 1.0 = 0.0 (NOT quiescent), the `+` mutant returns 1.0 + 1.0 = 2.0.
         // (With `catastrophe_open == false` both give 1.0, so the open-catastrophe state is required.)
         let mut st = WorldState::with_dims(2, 0);
-        st.catastrophe_open = true;
+        // D-092: catastrophe_open is now DERIVED — drive it true via the persistent Runaway climate
+        // mode (one of the accessor's three disjuncts) instead of a stored flag.
+        st.climate_mode = ClimateMode::Runaway;
+        assert!(st.catastrophe_open());
         let input = ScalarInput::from_state(&st); // empty activity_trace → the fallback path
         assert_eq!(ScalarSource::QuiescentSpan.evaluate(&input), 0.0);
     }

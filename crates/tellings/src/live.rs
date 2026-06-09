@@ -554,7 +554,7 @@ fn fmt_f64(x: f64) -> String {
 mod tests {
     use super::*;
     use ages_world::{
-        AbortCause, BeatKind, CivPhase, Diagnostic, Keyframe, TectonicMode, WorldState,
+        AbortCause, BeatKind, CivPhase, ClimateMode, Diagnostic, Keyframe, TectonicMode, WorldState,
     };
 
     /// Build a small hand-seeded committed world with civs + a couple of distinctive global facts, then
@@ -562,7 +562,9 @@ mod tests {
     fn seeded_render_state() -> RenderState {
         let mut w = WorldState::with_dims(3, 2);
         w.activity = 0.625;
-        w.catastrophe_open = true;
+        // D-092: catastrophe_open is now DERIVED — the Snowball climate mode drives the accessor
+        // (and thus the projected render mirror) true; no stored flag.
+        w.climate_mode = ClimateMode::Snowball;
         w.tectonic_mode = TectonicMode::Mobile;
         w.civ_state[0].phase = CivPhase::Mature;
         w.civ_state[1].phase = CivPhase::Collapsing;

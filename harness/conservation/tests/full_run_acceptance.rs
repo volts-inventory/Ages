@@ -128,7 +128,7 @@ fn ac_p1_01_full_run_conservation_closes_on_the_quiescent_span() {
             "no aborted run on the quiescent span"
         );
         assert!(
-            !next.catastrophe_open,
+            !next.catastrophe_open(),
             "the quiescent hand-seed stays catastrophe-free (transition {t})"
         );
 
@@ -753,7 +753,7 @@ fn ac_p1_03_range_smoke_each_regime_reached() {
     // Tectonic fork (Episodic) — the tectonic-order-parameter fork, with catastrophe.
     assert!(
         reaches_regime(&set, EPISODIC_HAND_SEED, &quiescent_biosphere(4), |w, _| {
-            w.tectonic_mode == TectonicMode::Episodic && w.catastrophe_open
+            w.tectonic_mode == TectonicMode::Episodic && w.catastrophe_open()
         }),
         "tectonic fork (Episodic) reachable with the full set (AC-P1-03)"
     );
@@ -821,7 +821,7 @@ fn ac_p1_04_endogenous_boom_bust_non_monotonic_population() {
     // ENDOGENEITY: catastrophe_open is FALSE and the climate stays temperate/quiescent throughout.
     for (i, st) in states.iter().enumerate() {
         assert!(
-            !st.catastrophe_open,
+            !st.catastrophe_open(),
             "catastrophe-free throughout (endogenous, not an impact) at step {i}"
         );
         assert!(

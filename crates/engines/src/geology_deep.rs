@@ -13,8 +13,8 @@
 //! ([`DEEP_VOLATILE_INVARIANT`], `SpeciesId(1)`, surface ↔ mantle). Each committed move transfers the
 //! fine-tier accumulator's stored `f64` VERBATIM (one binding both legs ⇒ BIT-IDENTICAL, AC-MR-0d),
 //! and every committed move is PAIRED ⇒ those invariants close per transition (AC-P1-01). It EMITS a
-//! [`Event::Beat`] on a LIP / large impact (a catastrophe source — it sets `catastrophe_open` /
-//! raises `activity`). It NEVER panics — degenerate worlds (no cells, empty/absent ledger, genesis-zero
+//! [`Event::Beat`] on a LIP / large impact (a catastrophe source — it arms `catastrophe_impact_ttl` /
+//! raises `activity`; D-092). It NEVER panics — degenerate worlds (no cells, empty/absent ledger, genesis-zero
 //! arms) are total no-ops returning `Ok(())` (NF-7).
 //!
 //! # The AC-MR-0d bit-identity COMMIT role (the task's central deliverable)
@@ -179,8 +179,8 @@ impl Engine for GeologyDeepEngine {
     ///    the POST-commit committed mantle arms (read via `arms` — Mi2) + a time-addressed outgassing
     ///    draw. Bounded, rational, NON-conserved projections.
     /// 3. EMIT a [`Event::Beat`] on a LIP / large impact (a catastrophe source) — gated by a
-    ///    time-addressed draw biased by the Interior tectonic mode; on fire it sets `catastrophe_open`
-    ///    and raises `activity` (D-016).
+    ///    time-addressed draw biased by the Interior tectonic mode; on fire it arms the brief
+    ///    `catastrophe_impact_ttl` window (D-092) and raises `activity` (D-016).
     ///
     /// # Totality (NF-7)
     ///
@@ -229,16 +229,26 @@ impl Engine for GeologyDeepEngine {
 
         // --- 3. LIP / large-impact catastrophe (a catastrophe SOURCE — ARCHITECTURE §4.2). A
         //     time-addressed impact draw, biased DOWN (more likely) by an active interior, gates a rare
-        //     stiff event: a Beat + the committed catastrophe/activity axes (D-016). The tectonic mode
-        //     is read from `prev` (read-old). ---
+        //     stiff event: a Beat + the committed activity axis (D-016) + the EPISODIC impact TTL. The
+        //     tectonic mode is read from `prev` (read-old). ---
+        //
+        // D-092 (episodic catastrophe / the D-091 stuck-flag fix): the geology impact is the one
+        // INSTANTANEOUS catastrophe source (climate/interior are PERSISTENT modes the accessor reads
+        // directly), so it carries a short committed TTL window instead of a latch. DECREMENT the TTL
+        // FIRST — `saturating_sub(1)` decays a prior impact toward 0 (the catastrophe CLOSES when the
+        // afterglow ends) — THEN the LIP gate RE-ARMS it to 1 if it fires (a fresh impact overrides the
+        // decrement). So a firing tick ends at ttl == 1 ("crossing in progress"), a non-firing tick
+        // decays toward 0. N == 1 is a single stiff macro-tick; N is the lone afterglow calibration lever.
+        next.catastrophe_impact_ttl = prev.catastrophe_impact_ttl.saturating_sub(1);
         let lip_draw = draw_unit(Self::addr(ctx, GEODEEP_LIP));
         if lip_fires(lip_draw, prev.tectonic_mode) {
             evs.push(Event::Beat(BeatKind {
                 archetype_label: lip_beat_label(Self::addr(ctx, GEODEEP_LIP)),
             }));
-            // A LIP / large impact is a stiff resurfacing/impact catastrophe (D-016): open a catastrophe
-            // and raise the committed activity axis. Bounded to [0, 1].
-            next.catastrophe_open = true;
+            // A LIP / large impact is a stiff resurfacing/impact catastrophe (D-016): arm the brief
+            // impact TTL (re-arming over the decrement above) and raise the committed activity axis.
+            // Bounded to [0, 1].
+            next.catastrophe_impact_ttl = 1;
             next.activity = (prev.activity + LIP_ACTIVITY_BUMP).clamp(0.0, 1.0);
         }
 
@@ -811,7 +821,7 @@ mod tests {
     #[test]
     fn lip_impact_emits_catastrophe_beat_and_sets_axes() {
         // (d) The LIP / large impact catastrophe: sweep seeds to find a firing whose impact draw fires,
-        // and assert it emits a Beat in the LIP band AND sets catastrophe_open + raises activity (D-016).
+        // and assert it emits a Beat in the LIP band AND arms the impact TTL + raises activity (D-016).
         let hit = (0u64..512).find_map(|seed| {
             let (next, evs) =
                 step_with(&world(4), &schedule(1), &deep_only(), run_ctx(seed, 1)).expect("ok");
@@ -822,8 +832,41 @@ mod tests {
             fired.then_some((next, evs))
         });
         let (next, _evs) = hit.expect("a seed fires a LIP / large impact (AC catastrophe source)");
-        assert!(next.catastrophe_open, "a LIP opens a catastrophe");
+        // D-092: a LIP fire ARMS the brief impact TTL to 1 (catastrophe_open() reads ttl > 0 ⇒ true)
+        // rather than latching a set-once bool.
+        assert_eq!(
+            next.catastrophe_impact_ttl, 1,
+            "a LIP arms the impact TTL to 1"
+        );
+        assert!(next.catastrophe_open(), "a LIP opens a catastrophe");
         assert!(next.activity > 0.0, "a LIP raises activity");
+    }
+
+    #[test]
+    fn lip_impact_ttl_is_episodic_decays_to_closed_when_no_new_impact() {
+        // D-092 (the D-091 stuck-flag fix): the geology impact catastrophe is EPISODIC — the TTL it arms
+        // DECAYS to closed on a subsequent non-firing step, instead of latching open forever. Find a
+        // firing seed (arms ttl == 1 ⇒ open), then re-run from that state with a NON-firing impact draw
+        // and assert the TTL decrements to 0 ⇒ catastrophe_open() goes FALSE (the catastrophe recovers).
+        let hit = (0u64..512).find_map(|seed| {
+            let (next, _evs) =
+                step_with(&world(4), &schedule(1), &deep_only(), run_ctx(seed, 1)).expect("ok");
+            (next.catastrophe_impact_ttl == 1).then_some(next)
+        });
+        let fired = hit.expect("a seed fires a LIP (arms the impact TTL)");
+        assert!(fired.catastrophe_open(), "armed TTL ⇒ catastrophe open");
+        // Re-run from the armed state; sweep seeds for a NON-firing impact draw (the common case at the
+        // raised LIP_THRESHOLD). The decrement-before-rearm ordering ⇒ ttl saturating_sub(1) == 0.
+        let recovered = (0u64..512).find_map(|seed| {
+            let (next, _evs) =
+                step_with(&fired, &schedule(1), &deep_only(), run_ctx(seed, 2)).expect("ok");
+            (next.catastrophe_impact_ttl == 0).then_some(next)
+        });
+        let recovered = recovered.expect("a non-firing step decays the impact TTL to 0");
+        assert!(
+            !recovered.catastrophe_open(),
+            "a recovered world (ttl decayed to 0, no other catastrophe mode) reads catastrophe_open() == false"
+        );
     }
 
     #[test]
