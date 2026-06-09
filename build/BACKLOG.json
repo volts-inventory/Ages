@@ -2962,6 +2962,38 @@
    "status": "in_progress"
   },
   {
+   "id": "M7-CATASTROPHE-EPISODIC",
+   "milestone": "M7",
+   "title": "Make catastrophe_open EPISODIC (D-091/D-092) \u2014 fix the stuck-flag latch so sustained biospheres classify Microbial",
+   "job_to_be_done": "catastrophe_open is a one-way STUCK FLAG (D-091: 3 engines open it, nothing closes it; it latches the first tip forever -> sustained-biomass worlds misclassified Dead). FIX (D-092): derive catastrophe_open from CURRENT state instead of storing+latching. state.rs: remove the stored bool, add catastrophe_impact_ttl:u8 (genesis 0) + a WorldState::catastrophe_open() accessor = matches!(climate_mode,Runaway|Snowball)||tectonic_mode==Episodic||catastrophe_impact_ttl>0. classify.rs committed_aggregates: use the accessor. geology_deep.rs: LIP sets ttl=1; decrement before the gate. climate.rs/interior.rs: delete the catastrophe_open=true lines. Sweep the ~27 non-classifier readers (render/tellings/record/edge/feasibility/cli) field->accessor (compiler-forced). NOT a constants/feed schema change. Determinism NF-1 (no new draw); OD-7/genesis-quiescent preserved; conservation untouched. \u2605\u2605 VALIDATE ON THE REAL 64-cell CENSUS: Microbial-final > 0 + max-alive ~191 (D-091 counterfactual predicts it). See D-092.",
+   "files_owned": [
+    "crates/world/src/state.rs",
+    "crates/schedule/src/classify.rs",
+    "crates/engines/src/climate.rs",
+    "crates/engines/src/interior.rs",
+    "crates/engines/src/geology_deep.rs"
+   ],
+   "dependencies": [
+    "M7E-FOCAL-ONCE"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-CLIMATE",
+    "EX-GEO",
+    "EX-CONS"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "catastrophe_open is DERIVED (not a stored latching bool): the WorldState::catastrophe_open() accessor returns matches!(climate_mode,Runaway|Snowball)||tectonic_mode==Episodic||catastrophe_impact_ttl>0; committed_aggregates + all ~27 non-classifier readers use it (single source of truth); the stored bool is removed",
+    "EPISODIC: a world that tips then RECOVERS (mode back to Temperate/Stagnant/Mobile, no recent LIP) reads catastrophe_open==false again (a real-chain or unit test shows the flag CLOSES); a still-Runaway/Episodic world stays open (persistent-mode correctness); geology LIP gives a 1-macro-tick window (ttl decrement-before-rearm)",
+    "determinism NF-1 (no new draw); OD-7/genesis-quiescent preserved (genesis Temperate+Stagnant+ttl=0 -> catastrophe_open()==false; the P0 classify byte-identity + AC-P1-01/04 quiescent tests stay green); conservation untouched",
+    "\u2605\u2605 REAL-64-CELL-CENSUS VALIDATION (run_corpus_with_constants): Microbial-final > 0 AND max-alive reaches ~191 for the sustained worlds (report the numbers). The ladder_integration.rs OD-6 RE-ASSESS guard fires -> re-assess deliberately (Microbial now reachable). If Microbial-final stays 0 -> REPORT for escalation.",
+    "full workspace green (the ~27-reader accessor sweep + the at-risk test updates)"
+   ],
+   "retries_remaining": 3,
+   "status": "in_progress"
+  },
+  {
    "id": "M7-CONSTANTS-FREEZE",
    "milestone": "M7",
    "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
@@ -2970,11 +3002,12 @@
     "crates/constants/src/lib.rs"
    ],
    "dependencies": [
+    "M7E-SENESCENCE-LEVER",
     "M7E-INTEGRATION",
-    "M7E-DETRITAL-LEAK",
     "M7-LEDGER-CENSUS-AXES",
     "M7E-SEED-RECYCLE",
-    "M7E-SENESCENCE-LEVER",
+    "M7-CATASTROPHE-EPISODIC",
+    "M7E-DETRITAL-LEAK",
     "M7E-FOCAL-ONCE",
     "M7-THERMAL-THREADING"
    ],
