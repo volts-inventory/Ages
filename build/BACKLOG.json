@@ -2994,6 +2994,68 @@
    "status": "done"
   },
   {
+   "id": "M7E-HABITABILITY-SURVIVAL",
+   "milestone": "M7",
+   "title": "Habitability-coupled differential survival (D-094 GAP B) \u2014 couple carrying capacity to temperature so unfavorable worlds die (Microbial dial + lifeless pool)",
+   "job_to_be_done": "Post-saga life is TOO universal (Microbial 0.97). FIX (D-094): in integrate_cohort scale the carrying-capacity relaxation TARGET by a habitability factor = abiogenesis_temp_viability(temp) (the existing Lorentzian, peak 1.4) behind a new lever habitability_survival_floor (EmergenceLevers; neutral 0.0 -> factor 1.0 byte-identical). Too-warm worlds (temp->1.9) -> capacity_effective < alive threshold -> cohort relaxes to extinction via the EXISTING paired LIVE->DEATH transfer (conserved). Tunes surviving fraction 1.0->~0.18; the dying ~80% become the lifeless Frozen/Boiled pool. Boom-bust preserved on survivors (factor~1). Deterministic (no draw). Schema 10->11. Mirror the persistence-lever pattern (constants+state+life). \u2605\u2605 VALIDATE ON THE REAL 64-cell CENSUS: sweep habitability_survival_floor, alive_final moves OFF 0.97 toward TUNABLE ~0.18 + lifeless residue gains thermally-extreme worlds. If FAIL-flat (temp spread compresses) -> REPORT for escalation. See D-094.",
+   "files_owned": [
+    "crates/engines/src/life.rs",
+    "crates/world/src/state.rs",
+    "crates/constants/src/lib.rs",
+    "crates/feasibility/src/ledger.rs"
+   ],
+   "dependencies": [
+    "M7-CATASTROPHE-EPISODIC"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-BIO",
+    "EX-CLIMATE",
+    "EX-CONS",
+    "EX-CAL"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "habitability_survival_floor neutral default 0.0 -> factor 1.0 -> OD-7 byte-identical (with_dims + from_header(neutral)==with_dims oracle; neutral_header zeroed)",
+    "capacity_effective = capacity * habitability_factor(temp) (reusing abiogenesis_temp_viability); on too-warm worlds the cohort relaxes to extinction via the EXISTING paired LIVE->DEATH transfer (conservation NF-2 intact; no new transfer route; no new draw NF-1)",
+    "\u2605\u2605 REAL-64-CELL-CENSUS: sweeping the lever moves alive_final OFF 0.97 toward a TUNABLE fraction (report the sweep: floor -> alive_final/Microbial-final/Frozen/Boiled). The dying worlds give Frozen/Boiled > 0. If FAIL-flat -> REPORT for escalation (no force).",
+    "boom-bust PRESERVED on surviving worlds (ac_p1_04 + depth hold \u2014 survivors have factor~1, oscillator untouched)",
+    "constants_schema_version 10->11 (len 592->600; draw+feed UNCHANGED; byte/fingerprint tests); bounded feasibility DoF; full workspace green"
+   ],
+   "retries_remaining": 3,
+   "status": "in_progress"
+  },
+  {
+   "id": "M7-CIV-SURPLUS-GPP",
+   "milestone": "M7",
+   "title": "Civ-emergence surplus proxy reads gpp not empty nutrient (D-094 GAP A) \u2014 unblock the Intelligence floor",
+   "job_to_be_done": "The civ-emergence surplus proxy reads per-cell nutrient() which is \u22610, so Intelligence never fires at any rate (D-093). FIX (D-094): re-wire civilizations.rs home_resource_at (the EMERGENCE-keyed read ~:737) from prev.nutrient() to the POPULATED prev.gpp[cell] (~0.2 on sustained worlds); rescale CIV_EMERGENCE_MAINTENANCE_FLOOR 50.0 -> a gpp-scale threshold (~0.18-0.19) + promote MAINTENANCE_FLOOR/SURPLUS_SCALE to sanctioned EmergenceLevers (schema 11->12). civ_emergence_rate + mind gate stay the binding scarcity (rare, L1713). n_civ non-conserved (no population move). ONLY the emergence read moves to gpp; the collapse/trade home_resource (:953) STAYS on nutrient (no-funnel distinctness). \u2605\u2605 VALIDATE ON THE REAL 64-cell census (post-GAP-B): sweep civ_emergence_rate -> Intelligence moves OFF flat-0 + is rate-monotone. See D-094.",
+   "files_owned": [
+    "crates/engines/src/civilizations.rs",
+    "crates/world/src/state.rs",
+    "crates/constants/src/lib.rs",
+    "crates/feasibility/src/ledger.rs"
+   ],
+   "dependencies": [
+    "M7E-HABITABILITY-SURVIVAL"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-POL",
+    "EX-CONS",
+    "EX-CAL"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "home_resource_at (emergence read) reads prev.gpp[cell] (populated) not prev.nutrient() (\u22610); the maintenance floor/scale are gpp-scaled + promoted to sanctioned levers; the collapse/trade home_resource (:953) UNCHANGED (no-funnel)",
+    "\u2605\u2605 REAL-64-CELL-CENSUS (post-GAP-B): sweeping civ_emergence_rate moves the Intelligence gate OFF a flat 0 + is rate-monotone (the flat-census tripwire now shows a gradient); Intelligence stays RARE at the calibrated rate. If still flat-0 -> REPORT for escalation",
+    "OD-7 (emergence inert at rate==0); n_civ non-conserved (no population move, D-040); determinism NF-1",
+    "constants_schema_version 11->12 (byte/fingerprint tests; draw+feed UNCHANGED); bounded feasibility DoF; full workspace green"
+   ],
+   "retries_remaining": 3,
+   "status": "pending"
+  },
+  {
    "id": "M7-CONSTANTS-FREEZE",
    "milestone": "M7",
    "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
@@ -3002,14 +3064,16 @@
     "crates/constants/src/lib.rs"
    ],
    "dependencies": [
-    "M7E-SENESCENCE-LEVER",
+    "M7-THERMAL-THREADING",
     "M7E-INTEGRATION",
-    "M7-LEDGER-CENSUS-AXES",
     "M7E-SEED-RECYCLE",
+    "M7E-HABITABILITY-SURVIVAL",
     "M7-CATASTROPHE-EPISODIC",
-    "M7E-DETRITAL-LEAK",
+    "M7-CIV-SURPLUS-GPP",
     "M7E-FOCAL-ONCE",
-    "M7-THERMAL-THREADING"
+    "M7E-SENESCENCE-LEVER",
+    "M7-LEDGER-CENSUS-AXES",
+    "M7E-DETRITAL-LEAK"
    ],
    "role": "implementer",
    "required_experts": [
