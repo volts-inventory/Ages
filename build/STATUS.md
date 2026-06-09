@@ -1,30 +1,31 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION (2026-06-08 #3): M7 / P5 — calibration found 2 STRUCTURAL gaps (D-083); building the 2 fixes, then re-calibrate
-**M7-CONSTANTS-FREEZE NON-CONVERGED (committed checkpoint: best-achieved values + the D-077/D-079 validate() guard + test-ripple fixes; full workspace
-1339/0).** A fresh decision panel (D-083, conf 0.80) ruled the AC-P5-01/02 bands are NOT satisfiable VALUE-ONLY due to TWO structural gaps, and to BUILD
-both fixes then re-calibrate: **GAP 1** the senescence mortality floor caps the alive-window ~50-60/192 (persistence_damping damps only disease_term) ->
-Microbial-final + Intelligence 0/N; **GAP 2** the thermal split reads MODULE consts, not the dead census.freezing_mean/boiling_mean table fields ->
-Frozen/Boiled/Runaway/Snowball untunable. Both PLAUSIBLE (panel verified: surface_temp non-degenerate; senescence amplitude-only ⇒ ring-safe; disjoint
-populations compose). The emergence+census MECHANISM otherwise complete (R1..R5 + persistence + census-classification + census axes, all critic-clean).
+## ★ ACTIVE SESSION (2026-06-09 #3): M7 / P5 — CORRECTNESS BUG: every biosphere goes extinct by tick ~64; diagnosing on the REAL chain (D-086)
+**The census is blocked by a CORRECTNESS bug, not a calibration gap:** on the real 64-cell census the emergence ladder FIRES (LifeOnset ~48%,
+MindDiffuse ~97%, Snowball-gate ~44%) but EVERY world's final class is Dead — the biosphere collapses by tick ~64/192 regardless of THREE built+critic-clean
+alive-window levers (D-082 disease-damping, D-083 senescence-damping, D-085 seed-recycle). Each lever was UNIT-proven then FAILED the real census (the L106
+trap, 3x — the binding constraint kept moving). The user (D-086) ruled: a sim where life onsets then 100% dies is BROKEN — keep investigating, but DIAGNOSE
+ON THE REAL CHAIN this time (no more isolated-cohort unit-probe guesses). LEADING HYPOTHESIS: climate/habitability (worlds tip frozen/hot -> gpp·CAPACITY_SCALE
+collapses -> extinction), which no Life-internal lever touches.
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-SENESCENCE-LEVER** (D-083 Fix A — senescence_persistence lever; M7-THERMAL-THREADING/Fix B is DONE).
-Dispatch a fresh implementer (EX-CAL + EX-EPI). Owns `crates/classifier/src/lib.rs` + `harness/census/src/lib.rs`. Thread the two thresholds (pass two
-f64s — NOT &ConstantsTable; ages_classifier deps only ages-record) into `thermal_extreme`/`classify_lifeless_thermal`/`classify_keyframe`; route ALL
-census-harness AND production ages-render/telling call sites through `table.census.freezing_mean`/`boiling_mean` (shared-verdict L104 — census + production
-agree by construction); keep the module consts as the documented default for non-table callers. BYTE-IDENTICAL at the current 0.6/2.2 (assert
-classify_keyframe(kf,0.6,2.2)==old over a fixture). NO schema/version change (fields already at v7). Makes Frozen/Boiled + Runaway/Snowball VALUE-tunable.
-Then fresh critic loop. **(Full spec: DECISIONS D-083.)**
-After M7-THERMAL-THREADING: **M7E-SENESCENCE-LEVER** (D-083 Fix A — add `senescence_persistence` to EmergenceLevers mirroring D-082 EXACTLY:
-`senescence *= (1-senescence_persistence)` at life.rs:975-976, OD-7 neutral 0.0, constants_schema_version 7->8, bounded [0,1) DoF; owns constants/state/life/ledger).
-★ MANDATORY POST-BUILD TRIPWIRE (D-083): measure the alive-window + realized Intelligence on the REAL 64-cell census chain; if still capped<191 or
-Intelligence 0/N (a 3rd binding constraint) -> STOP + ESCALATE TO USER (do NOT add a 3rd knob; band-widening is the user's authority).
-Then **re-run M7-CONSTANTS-FREEZE** (now full control basis: persistence_damping + senescence_persistence [life axis] + census.freezing_mean/boiling_mean
-[thermal axis]) -> **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** -> **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS** ->
-**M7-STANDING-ACCEPTANCE** -> cleanup **M7-TELLINGS-FMT-CONSOLIDATE**. THEN milestone close (CODEMAP, full suite, MUTATION, RUNTIME SMOKE, AUDIT) ->
-PR+merge to main -> ★ PAUSE (user directive: do NOT start M8 this session).
+### ★ NEXT-ACTION (RESUME POINT — deterministic): a real-chain biosphere-collapse DIAGNOSIS is IN FLIGHT (agent), then build ONE correct fix.
+A fresh DIAGNOSTICIAN is instrumenting the REAL 64-cell census (full 12-engine chain) to trace WHAT kills the biosphere at tick ~64 on real worlds
+(climate tip / gpp-capacity collapse / resource depletion / SEED exhaustion / other) and recommend the SINGLE correct fix direction (likely a CLIMATE/
+habitability or productivity-floor mechanism, NOT another Life lever). WHEN IT REPORTS: panel/record the diagnosis (D-087), build ONE fix validated ON THE
+REAL CENSUS (not a unit probe), re-run the D-085-style tripwire (max-alive must reach ~150+ / Microbial-final>0 for a RARE fraction), THEN re-run
+M7-CONSTANTS-FREEZE. ★ If the real-chain diagnosis shows the model CANNOT sustain a biosphere on ANY world (no sustaining tail), RE-ESCALATE to the user.
+Then: census re-calibration -> P5-BAND-TIGHTEN -> P5-BOOMBUST-DEPTH -> CONFIDENCE/STRADDLE -> STANDING-ACCEPTANCE -> TELLINGS-FMT cleanup -> milestone close
+(CODEMAP, full suite, MUTATION, RUNTIME SMOKE, AUDIT) -> PR+merge to main -> ★ PAUSE (user directive: do NOT start M8 this session).
 
-### M7 TASK STATE (25 active; 17 done, 0 in_progress, 8 pending — Fix B done; Fix A next)
+### DIVERGENCE HISTORY (the census-reachability saga — for resume context)
+- M7 emergence ladder (R1..R5) + census + acceptance machinery: BUILT + critic-clean (18 M7 tasks done). On the real census the rungs FIRE but life never persists.
+- OD-6 (M7E-INTEGRATION) found life boom-busts ~tick 60. D-082 (persistence_damping, disease term) — failed real census (still ~66). D-083 (senescence_persistence,
+  2nd mortality term) + M7-THERMAL-THREADING — D-083 tripwire FAILED (clamp -> 51->66). D-084: user said investigate+build. D-085 (seed_recycle, SEED-reservoir
+  exhaustion, conserved DEATH->SEED recycle) — D-085 tripwire FAILED (54->64, Microbial-final 0). D-086: user said keep going but diagnose on the REAL chain.
+- ★ ROOT INSIGHT (D-086): all 3 fixes were Life-INTERNAL (mortality x2 + recruitment) and validated on ISOLATED-cohort unit probes; each failed the real 12-engine
+  census. The true cap is almost certainly UPSTREAM of Life (climate/productivity). STOP guessing + unit-validating; diagnose + fix + validate on the REAL census.
+
+### M7 TASK STATE (~26 active; 18 done, 1 in_progress [M7E-SEED-RECYCLE — engine critic-clean but tripwire FAILED], ~7 pending blocked on the diagnosis)
 - **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (W0); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS, M7E-INTEGRATION** (ladder W-E0..W-E5 — R1..R5 wired, DoFs registered, ladder PROVEN + OD-6 bottleneck measured).
 - **M7E-PERSISTENCE** (D-082) — DONE + critic-clean (the Life-persistence damping lever; AC-P5-02 floor now mechanically reachable).
 - **M7-CENSUS-HARNESS** — DONE + critic-clean (2 deferred MAJORs fixed: keyframe_due sparse cadence + shared thermal_extreme; fresh re-review CLEAN).
@@ -38,7 +39,7 @@ PR+merge to main -> ★ PAUSE (user directive: do NOT start M8 this session).
 - **★ D-074 / user-approved FULL FIX:** production `ages run` was STERILE (the abiogenesis->...->civ emergence ladder was never wired; P1/P3 validated life/civ only via `#[cfg(testonly)]` fixtures). We are wiring it in M7. **The census full-chain Microbial/Intelligence bands stay DEFERRED-with-EmptyRegion until the ladder + lever calibration land** — a default-rate `ages run` is still sterile (provisional `abiogenesis_rate=1e-4` too low; calibration is M7E-LEVERS + T6). Do NOT mistake a sterile default run for a broken hazard (L95).
 - **Conservation/determinism discipline (NF-1/NF-2):** every hazard ADDITIVE BEHIND ITS LEVER — neutral (0) lever ⇒ byte-identical pre-M7 (OD-7); population moves via paired `transfer_population` only; accumulators are committed WorldState-internal NON-conserved fields (D-044, NOT conserved arms — frozen 9); levers mirrored into committed genesis-written scalar fields written by `from_header`, defaulted 0 in `with_dims` (L95). All draws seed-addressed (NF-1); each new hazard its own `purpose_tag` in the per-engine namespace.
 - **PROCESS LESSON (this session):** a genesis/state change can break crates OUTSIDE the obvious sweep — the genesis SEED charge broke `ages-feasibility` (a stale test invariant) and was caught only by the full-workspace merge gate. RUN THE FULL WORKSPACE GATE after any state.rs/genesis/constants change, not just the changed crate + the usual harnesses.
-- Decisions thru **D-077** (D-076 = prior checkpoint-merge; D-077 = M7E-COMPLEXITY critic-contradiction adjudication + deferred drain-validate). Learnings thru **L96** (over-debit-after-pre-debit trap; R3 sub-step-invariance; neutral-header lever-zeroing trap). Toolchain: Rust 1.94.1; reinstall cargo-deny + cargo-mutants each fresh container (absent on clone) for the milestone gates (done this session).
+- Decisions thru **D-086** (D-082 persistence; D-083 senescence+thermal; D-084/D-085/D-086 the census-extinction saga + the real-chain-diagnosis pivot). Learnings thru **L108** (seed-recycle / recruitment-vs-drain). CONTAINER RESET TWICE this session -> origin is the source of truth; PUSH after every commit. Toolchain: Rust 1.94.1; reinstall cargo-deny + cargo-mutants each fresh container (absent on clone) for the milestone gates (done this session).
 - **DEFERRED-TRACKED (D-077):** add `ages-constants::validate()` forbidding a zero erosion drain (abiogenesis_drain / complexity_drain / reused focal drain) — a `drain==0` makes every leaky accumulator ceiling unbounded; fold into M7-CONSTANTS-FREEZE / M7E-LEVERS. Also T6 calibration: raise COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR (or rescale COMPLEXITY_SURPLUS_SCALE) so the oxidant co-gate binds (re-review LOW).
 - Workflow (D-060): build M7 to completion → PR+merge+pause → M8/TUI. (This session's merge is an EXTRA mid-milestone checkpoint per the user, NOT the M7-completion merge.)
 - **★ ACTIVE USER DIRECTIVE (2026-06-08 #3): PAUSE AFTER M7.** Drive M7 to FULL completion (all 23 tasks done + milestone close: CODEMAP regen, full suite, mutation on M7 code, runtime smoke, AUDIT loop) → PR + merge to main → **STOP. Do NOT start M8/TUI this session.** Next session cold-starts M8 from REQUIREMENTS-TUI.md.
