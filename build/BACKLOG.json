@@ -2900,7 +2900,7 @@
     "full workspace green. (\u2605 The orchestrator runs the D-085 real-census TRIPWIRE post-build: max-alive must reach ~150+ / Microbial-final>0 at seed_recycle ~0.1-0.5, else RE-ESCALATE.)"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7E-DETRITAL-LEAK",
@@ -2931,7 +2931,7 @@
     "constants_schema_version 9->10 (len 584->592; draw+feed UNCHANGED; byte/fingerprint/length tests); registered as a bounded [0,1) feasibility DoF (NOT a drain). Full workspace green."
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7E-FOCAL-ONCE",
@@ -2959,7 +2959,7 @@
     "full workspace green"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7-CATASTROPHE-EPISODIC",
@@ -2991,7 +2991,7 @@
     "full workspace green (the ~27-reader accessor sweep + the at-risk test updates)"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7-CONSTANTS-FREEZE",
