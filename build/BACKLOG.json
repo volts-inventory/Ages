@@ -3056,6 +3056,38 @@
    "status": "pending"
   },
   {
+   "id": "M7-WORLD-LUMINOSITY-SPREAD",
+   "milestone": "M7",
+   "title": "Per-world genesis luminosity spread (D-096) \u2014 thermal diversity so the AC-P5 Dead/Frozen/Boiled/Microbial bands are reachable",
+   "job_to_be_done": "The world ensemble is uniformly temperate (star.rs main_sequence_luminosity is age-only, NO per-world term -> final insolation spread ~1.8% -> all worlds temperate -> Microbial 0.97, Frozen/Boiled 0). FIX (D-096): add a PER-WORLD seed-addressed baseline-luminosity multiplier world_lum (drawn ONCE per world at a TICK-INVARIANT cell-0 coordinate -> a persistent stellar property), applied as luminosity*world_lum in star.rs; world_lum maps a unit draw to [1-SPREAD,1+SPREAD]. New lever luminosity_spread (constants, appended, schema bump); new draw purpose_tag STAR_WORLD_LUMINOSITY (draw-schema bump). SPREAD=0 -> world_lum 1.0 + draw NOT consumed -> byte-identical OD-7/P0-P4. SPREAD>0 widens final-temp -> cold->Frozen, hot->Boiled, viable->Microbial, marginal-lifeless->Dead (the classifier thermal split + Life viability gate ALREADY carve them; NO classifier/Life change). Conservation untouched (insolation non-conserved SoA). Determinism: seed-addressed, pinned coordinate, perturbs no existing stream. \u2605\u2605 VALIDATE ON THE REAL 64-cell CENSUS: sweep luminosity_spread -> Frozen/Boiled move OFF 0 + Microbial dials from 0.97 toward 0.18. See D-096.",
+   "files_owned": [
+    "crates/engines/src/star.rs",
+    "crates/constants/src/lib.rs",
+    "crates/world/src/state.rs",
+    "crates/feasibility/src/ledger.rs"
+   ],
+   "dependencies": [
+    "M7-CATASTROPHE-EPISODIC"
+   ],
+   "role": "fixer",
+   "required_experts": [
+    "EX-ASTRO",
+    "EX-CLIMATE",
+    "EX-CONS",
+    "EX-CAL"
+   ],
+   "parallel_safe": false,
+   "acceptance_criteria": [
+    "luminosity_spread neutral default 0.0 -> world_lum 1.0 + the STAR_WORLD_LUMINOSITY draw NOT consumed -> P0-P4 byte-identical (OD-7; gate the draw behind spread>0, the abiogenesis_rate>0 inert pattern)",
+    "\u2605 the per-world factor is TICK-INVARIANT (constant across all 192 ticks for a seed \u2014 pin macro_tick/sub_step=0 in the DrawAddr) so a cold world stays cold + equilibrates permanently cold; verify a real-chain world keeps a stable baseline",
+    "determinism NF-1 (new seed-addressed draw at a distinct pinned coordinate; perturbs NO existing star/climate draw stream; draw-schema-version bumped \u2014 versioned, not silent); conservation untouched (insolation non-conserved)",
+    "\u2605\u2605 REAL-64-CELL-CENSUS: sweeping luminosity_spread moves Frozen AND Boiled OFF 0 + Microbial OFF 0.97 toward ~0.18 (report the sweep: spread -> Dead/Frozen/Boiled/Microbial). If Frozen/Boiled stay 0 at a meaningful spread (climate over-regulates the tails) -> REPORT for escalation",
+    "constants schema bump (len/byte/fingerprint tests) + draw-schema bump; bounded feasibility DoF; the deliberate ladder_integration 0-Frozen/0-Boiled tripwires re-assessed; full workspace green at neutral"
+   ],
+   "retries_remaining": 3,
+   "status": "in_progress"
+  },
+  {
    "id": "M7-CONSTANTS-FREEZE",
    "milestone": "M7",
    "title": "Freeze the versioned calibration constants + bump the constants-content fingerprint",
@@ -3064,16 +3096,17 @@
     "crates/constants/src/lib.rs"
    ],
    "dependencies": [
-    "M7-THERMAL-THREADING",
     "M7E-INTEGRATION",
     "M7E-SEED-RECYCLE",
-    "M7E-HABITABILITY-SURVIVAL",
-    "M7-CATASTROPHE-EPISODIC",
-    "M7-CIV-SURPLUS-GPP",
+    "M7-THERMAL-THREADING",
     "M7E-FOCAL-ONCE",
     "M7E-SENESCENCE-LEVER",
     "M7-LEDGER-CENSUS-AXES",
-    "M7E-DETRITAL-LEAK"
+    "M7E-HABITABILITY-SURVIVAL",
+    "M7-CIV-SURPLUS-GPP",
+    "M7-WORLD-LUMINOSITY-SPREAD",
+    "M7E-DETRITAL-LEAK",
+    "M7-CATASTROPHE-EPISODIC"
    ],
    "role": "implementer",
    "required_experts": [
