@@ -2778,7 +2778,7 @@
     "non-vacuity: a synthetic corpus with one extreme just under floor FAILS; the helper is pure/total"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "M7-STRADDLE-NUMBERED-CHECKS",
@@ -2807,7 +2807,7 @@
     "each check has a non-vacuity counterexample (a degenerate one-sided / single-path corpus fails)"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "M7-THERMAL-THREADING",
@@ -3179,7 +3179,7 @@
     "existing ledger tests stay green; the tightened bands are exercised by the real-chain census"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "P5-BOOMBUST-DEPTH-F-M3-2",
@@ -3204,7 +3204,7 @@
     "existing ledger + life-harness boom-bust tests stay green"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "in_progress"
   },
   {
    "id": "PLANET-CARD-SCALARS",
@@ -3344,7 +3344,7 @@
     "re-render byte-identity (AC-P4-01) preserved; tellings tests green"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "done"
   },
   {
    "id": "M7E-SCHEMA",
