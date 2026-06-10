@@ -469,9 +469,9 @@ fn evict_node_at<const H: usize, const E: usize, const D: usize>(
 /// chain saturates to the [`u32::MAX`] sentinel. `dependency_depth(id) = min(memo[id], cap)`.
 ///
 /// Determinism (NF-1): the result is the order-independent MAX of child chains, so iteration order
-/// cannot affect it; adjacency is nonetheless built in ascending slot order. The memo is a `Vec` indexed
-/// by node slot — never a hash map. Total / no panic; the only allocation is the per-call index/memo
-/// sized to the (fixed const) arena capacities.
+/// cannot affect it; adjacency is nonetheless built in ascending slot order. The memo is a fixed array
+/// indexed by node slot — never a hash map. Total / no panic; ZERO-ALLOCATION (D-107 fix #3): every
+/// working buffer is a fixed stack array sized to the (compile-time const) arena capacities.
 #[must_use]
 pub fn dependency_depth<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
@@ -493,7 +493,7 @@ pub fn dependency_depth<const H: usize, const E: usize, const D: usize>(
 #[must_use]
 pub fn dependency_depth_memo<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
-) -> Vec<u32> {
+) -> [u32; H] {
     longest_chains(arena)
 }
 
@@ -531,15 +531,16 @@ enum Color {
 /// Byte-identical to the original recursion: the original `depth_walk(id, cap, 0)` returns
 /// `min(memo[id], cap)` for every input (acyclic ⇒ `min(L(id), cap)`; reaches-a-cycle ⇒ `cap`),
 /// proven exhaustively against the retained naive oracle in [`tests`].
-fn longest_chains<const H: usize, const E: usize, const D: usize>(
+/// Fixed-array CSR adjacency over live `DependsOn` edges (both endpoints live), built in ascending
+/// edge-slot order (NF-1). Returns `(start, deg, targets)`: node `n`'s children are
+/// `targets[start[n] .. start[n] + deg[n]]`. Zero-allocation (all buffers are `[_; H]` / `[_; E]`).
+/// Pass 1: out-degree per source. Prefix sum → segment start offsets (last end = `start[n]+deg[n]`;
+/// never `[_; H+1]`, which would need unstable const-expr). Pass 2: scatter each target into its segment.
+fn dependson_csr<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
-) -> Vec<u32> {
-    let n_nodes = arena.nodes.capacity();
+) -> ([usize; H], [usize; H], [usize; E]) {
     let n_edges = arena.edges.capacity();
-
-    // Adjacency built once in ascending EDGE-slot order (NF-1): per source slot, the list of live
-    // `DependsOn` targets that are themselves live nodes. children[src] holds the `to` slots.
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); n_nodes];
+    let mut deg = [0usize; H];
     for i in 0..n_edges {
         if let Some(&Edge::Live {
             from,
@@ -549,46 +550,92 @@ fn longest_chains<const H: usize, const E: usize, const D: usize>(
         {
             if is_live_node(arena, from) && is_live_node(arena, to) {
                 let src = from.0 as usize;
-                if let Some(list) = children.get_mut(src) {
-                    list.push(to.0 as usize);
+                if src < H {
+                    deg[src] += 1;
                 }
             }
         }
     }
+    let mut start = [0usize; H];
+    for i in 1..H {
+        start[i] = start[i - 1] + deg[i - 1];
+    }
+    let mut targets = [0usize; E];
+    let mut fill = [0usize; H];
+    for i in 0..n_edges {
+        if let Some(&Edge::Live {
+            from,
+            to,
+            kind: EdgeKind::DependsOn,
+        }) = arena.edges.get(i)
+        {
+            if is_live_node(arena, from) && is_live_node(arena, to) {
+                let src = from.0 as usize;
+                if src < H {
+                    let p = start[src] + fill[src];
+                    if p < E {
+                        targets[p] = to.0 as usize;
+                    }
+                    fill[src] += 1;
+                }
+            }
+        }
+    }
+    (start, deg, targets)
+}
 
-    let mut memo: Vec<u32> = vec![0; n_nodes];
-    let mut color: Vec<Color> = vec![Color::White; n_nodes];
+fn longest_chains<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> [u32; H] {
+    let n_nodes = arena.nodes.capacity();
+
+    // ZERO-ALLOCATION (D-107 PERF-REPROFILE fix #3): the arena capacities `H` (nodes) and `E` (edges) are
+    // COMPILE-TIME const params, so every working buffer is a fixed STACK array — no malloc. The old
+    // `Vec<Vec<usize>>` adjacency (n_nodes+1 heap allocations) is a fixed-array CSR (see `dependson_csr`):
+    // node `n`'s children are `targets[start[n] .. start[n] + deg[n]]`.
+    let (start, deg, targets) = dependson_csr(arena);
+
+    let mut memo = [0u32; H];
+    let mut color = [Color::White; H];
 
     // Iterative DFS (explicit stack — no recursion, so an arbitrarily deep arena cannot blow the native
-    // stack; totality NF-7). Each stack frame tracks the node and how many of its children remain to
-    // process. A frame is pushed Gray, popped Black with its memoized longest chain.
-    for start in 0..n_nodes {
-        if color.get(start).copied() != Some(Color::White) {
+    // stack; totality NF-7). The stack is a fixed `[(usize, usize); H]` with a manual `top` cursor: depth
+    // is bounded by H because each node is pushed at most once (only while White → Gray). Each frame
+    // tracks the node and how many of its children remain to process. A frame is pushed Gray, popped Black
+    // with its memoized longest chain.
+    let mut stack: [(usize, usize); H] = [(0, 0); H];
+    for start_node in 0..n_nodes {
+        if color.get(start_node).copied() != Some(Color::White) {
             continue;
         }
         // Only live nodes can have outgoing live edges; non-live starts stay memo=0 (a sink), which is
         // exactly what the original walk reports for them.
-        let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
-        if let Some(c) = color.get_mut(start) {
+        let mut top: usize = 0;
+        if top < H {
+            stack[top] = (start_node, 0);
+            top += 1;
+        }
+        if let Some(c) = color.get_mut(start_node) {
             *c = Color::Gray;
         }
-        while let Some(&(node, next_child)) = stack.last() {
-            let kids = children.get(node).map_or(0, Vec::len);
+        while top > 0 {
+            let (node, next_child) = stack[top - 1];
+            // Node `n`'s children live in `targets[start[n] .. start[n] + deg[n]]`.
+            let base = start.get(node).copied().unwrap_or(0);
+            let kids = deg.get(node).copied().unwrap_or(0);
             if next_child < kids {
                 // Advance this frame's cursor, then inspect the child.
-                if let Some(frame) = stack.last_mut() {
-                    frame.1 += 1;
-                }
-                let child = children
-                    .get(node)
-                    .and_then(|l| l.get(next_child).copied())
-                    .unwrap_or(node);
+                stack[top - 1].1 += 1;
+                let child = targets.get(base + next_child).copied().unwrap_or(node);
                 match color.get(child).copied() {
                     Some(Color::White) => {
                         if let Some(c) = color.get_mut(child) {
                             *c = Color::Gray;
                         }
-                        stack.push((child, 0));
+                        if top < H {
+                            stack[top] = (child, 0);
+                            top += 1;
+                        }
                     }
                     Some(Color::Gray) => {
                         // Back-edge to an on-stack node ⇒ `node` can reach a cycle ⇒ saturate.
@@ -609,11 +656,12 @@ fn longest_chains<const H: usize, const E: usize, const D: usize>(
             } else {
                 // All children processed: finalize this node, fold its chain into its parent's max.
                 let done = chain_at(&memo, node);
-                stack.pop();
+                top -= 1;
                 if let Some(c) = color.get_mut(node) {
                     *c = Color::Black;
                 }
-                if let Some(&(parent, _)) = stack.last() {
+                if top > 0 {
+                    let (parent, _) = stack[top - 1];
                     let contrib = done.saturating_add(1);
                     if let Some(m) = memo.get_mut(parent) {
                         if contrib > *m {
