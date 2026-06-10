@@ -53,6 +53,8 @@ pub mod history;
 pub mod labels;
 pub mod live;
 pub mod maps;
+/// Per-world TIME derivation (M75-ORBITAL-TIME) — orbits / days from `macro_tick` + planet-card scalars.
+mod orbital_time;
 pub mod prose;
 
 // Deferred `pub use` re-exports (L-D / §D): declaring `pub mod X;` (above) was enough for each

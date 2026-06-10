@@ -491,3 +491,31 @@ function, a content fp), grep the WHOLE workspace for assertions pinning the OLD
 references it — not just the crate that defines it. A `supported_feed_schema_version()`-style accessor has
 consumers (and pinned-value tests) in cli/, harnesses, and tellings; the gate must span all of them. Cheap
 mitigation: after any schema-version bump, `grep -rn "supported.*<old>\|== <old>" crates/ harness/` before closing.
+
+### L126 (M75-ORBITAL-TIME) — express deep-time in each world's OWN cycles (orbits/days) as a pure DISPLAY-LAYER derivation: zero schema change, honestly labelled approximate
+The record ALREADY carried everything needed to report TIME per-world: the committed final `macro_tick`
+(history.rs) plus the per-world planet-card scalars `orbital_period` (the YEAR) and `day_length` (the
+DAY) — feed v3, D-056/D-062, read VERBATIM at history.rs:148 / live.rs:501. So "time in the planet's own
+cycles" needed NO new render field and NO `feed_schema_version` bump (stays 4): it is a PURE re-render
+DERIVATION over already-stored values. New leaf module `crates/tellings/src/orbital_time.rs`:
+`orbits_elapsed(macro_tick, orbital_period) = (macro_tick * DT_MACRO_BASE_NOMINAL) / orbital_period` and
+`days_elapsed(..)/day_length`, plus a two-decimal `fmt_count`. Wired into the HISTORY telling (a
+`local time: ~N orbits / ~N days of this world` line beside `final committed tick`, and per-civ
+`founding ~N orbits / lived ~N orbits` beside `founding tick`) and the LIVE per-frame planet_card block.
+KEY HONESTY DISCIPLINE (D-001): the mapping is APPROXIMATE, not a kernel fact — the adaptive scheduler may
+`shrink_dt` below `DT_MACRO_BASE` (ages_schedule::plan, =1.0), so true elapsed time is `<= macro_tick*dt`
+and the realized per-tick dt is NOT in the re-render feed. The display deliberately uses the NOMINAL base
+dt (an UPPER bound) and LABELS every number `~ ... (approx, nominal-dt)`; the orbital_phase advances by
+`ORBITAL_RATE(0.25)*dt` per tick (engines/star.rs:309) but that is the PHASE wrap-rate, NOT tied to the
+`orbital_period` scalar (which is a separate AM-derived YEAR length in the SAME arbitrary time-units as
+macro time) — so dividing macro-time by `orbital_period` is the cleanest consistent mapping, and making the
+numbers physically PREDICTIVE is the deferred "Level 2" calibration (M7.5-PLAN, out of scope). PER-WORLD by
+construction: a faster-orbiting world (smaller `orbital_period`) accrues MORE orbits in the SAME deep-time
+(unit-tested). Suppressed entirely when `planet_card.modeled == false` (genesis — no honest period to derive
+against, never fabricate the baseline). Determinism (NF-1) holds TRIVIALLY: the simulation/record bytes are
+byte-identical (only rendered text added); the new counts go through a deterministic fixed-precision
+`fmt_count` (negative-zero normalized) so re-render is byte-stable. Two clippy gotchas in the helper:
+`cast_precision_loss` on the `u64 as f64` (scoped `#[allow]` at one `elapsed_time` site — exact for any
+realistic tick < 2^52) and `float_cmp` on the exact-zero total-fallback asserts (compare `.to_bits()`).
+Stayed strictly within crates/tellings/ — no cli/edge/header touch; ages-tellings + ages-harness-render
+both green.
