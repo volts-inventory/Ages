@@ -412,3 +412,6 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - Diagnosis (D-101): 3 GAP-A mis-scaled prerequisites pinned on the real census; all fixed behind neutral
   levers so the M7 AC-P5 baseline stays byte-identical; default flip deferred to M75-RECALIBRATE.
 - NEXT: M75-ON-CIV-HOTLOOPS (O(n) civ loops) -> ORBITAL-TIME/TICK-BUDGET/STOCHASTIC-SEAMS -> RECALIBRATE -> CONT-*.
+
+## M7.6 wave 1 — M76-SPEC-REWRITE (2026-06-10)
+SPEC §1 vision inverted to D-104 every-world-civ thesis; AC-CIV-01..04 defined (§6 P7.6); AC-P5 demoted to --realistic (not deleted); NF-8 scoped to --realistic. Deterministic check: no residual contradictory rarity language in default-mode prose. Baseline suite 1417 pass / 0 fail / 7 ign (80 suites) green on ARM64. CLEAN round (doc-only). done.

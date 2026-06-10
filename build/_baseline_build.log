@@ -1,0 +1,47 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded zmij v1.0.21
+  Downloaded serde v1.0.228
+  Downloaded itoa v1.0.18
+  Downloaded quote v1.0.45
+  Downloaded serde_derive v1.0.228
+  Downloaded proc-macro2 v1.0.106
+  Downloaded memchr v2.8.1
+  Downloaded serde_core v1.0.228
+  Downloaded serde_json v1.0.150
+  Downloaded syn v2.0.117
+  Downloaded unicode-ident v1.0.24
+   Compiling ages-constants v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/constants)
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.45
+   Compiling unicode-ident v1.0.24
+   Compiling serde_core v1.0.228
+   Compiling zmij v1.0.21
+   Compiling serde_json v1.0.150
+   Compiling serde v1.0.228
+   Compiling itoa v1.0.18
+   Compiling memchr v2.8.1
+   Compiling ages-harness-feasibility v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/feasibility)
+   Compiling ages-numerics v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/numerics)
+   Compiling ages-grid v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/grid)
+   Compiling ages-conserve v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/conserve)
+   Compiling ages-world v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/world)
+   Compiling ages-schedule v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/schedule)
+   Compiling ages-science v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/science)
+   Compiling ages-record v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/record)
+   Compiling ages-harness-render v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/render)
+   Compiling ages-classifier v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/classifier)
+   Compiling ages-engine v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/engine)
+   Compiling ages-harness-multirate v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/multirate)
+   Compiling ages-harness-determinism v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/determinism)
+   Compiling ages-engines v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/engines)
+   Compiling ages-harness-oracle v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/oracle)
+   Compiling syn v2.0.117
+   Compiling ages-feasibility v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/feasibility)
+   Compiling ages-harness-census v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/census)
+   Compiling ages-harness-conservation v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/conservation)
+   Compiling serde_derive v1.0.228
+   Compiling ages-edge v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/edge)
+   Compiling ages-tellings v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/tellings)
+   Compiling ages-cli v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.08s
