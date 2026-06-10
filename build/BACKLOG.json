@@ -3689,7 +3689,7 @@
    "dependencies": [
     "M75-LOCALITY"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "role": "fixer",
    "retries_remaining": 3
   },
