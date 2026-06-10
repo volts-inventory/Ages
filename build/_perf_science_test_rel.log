@@ -1,0 +1,44 @@
+   Compiling serde_core v1.0.228
+   Compiling winnow v1.0.3
+   Compiling target-triple v1.0.0
+   Compiling serde v1.0.228
+   Compiling toml_writer v1.1.1+spec-1.1.0
+   Compiling glob v0.3.3
+   Compiling termcolor v1.4.1
+   Compiling ages-science v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/science)
+   Compiling toml_parser v1.1.2+spec-1.1.0
+   Compiling serde_spanned v1.1.1
+   Compiling toml_datetime v1.1.1+spec-1.1.0
+   Compiling serde_json v1.0.150
+   Compiling toml v1.1.2+spec-1.1.0
+   Compiling trybuild v1.0.116
+    Finished `release` profile [optimized] target(s) in 10.25s
+     Running unittests src/lib.rs (target/release/deps/ages_science-c0e1885a2059cad2)
+
+running 26 tests
+test graph::tests::add_edge_respects_max_edges_and_rejects_dangling ... ok
+test graph::tests::caps_are_respected_for_channels_ac_p2_06 ... ok
+test graph::tests::ac_p2_09_deep_chain_assembles_under_the_cap_foundations_protected ... ok
+test graph::tests::candidate_key_of_reads_a_live_nodes_content_key ... ok
+test graph::tests::channel_active_iff_publisher_confirmed ... ok
+test graph::tests::collapse_tags_are_maintained_and_read_back ... ok
+test graph::tests::dependency_depth_is_longest_dependson_chain_bounded_by_cap ... ok
+test graph::tests::depth_walk_is_bounded_even_with_a_cycle_no_panic ... ok
+test graph::tests::dependency_depth_matches_oracle_on_named_shapes ... ok
+test graph::tests::evict_retires_only_its_own_channels_and_drops_only_its_own_edges ... ok
+test graph::tests::evict_one_returns_none_when_every_node_is_a_protected_foundation ... ok
+test graph::tests::eviction_tie_breaks_on_canonical_content_key_order ... ok
+test graph::tests::insert_confirm_overturn_lifecycle ... ok
+test graph::tests::insert_respects_the_live_hypothesis_cap_h_no_panic ... ok
+test graph::tests::max_graph_depth_returns_the_true_maximum_over_live_nodes ... ok
+test graph::tests::node_score_orders_confirmation_then_band_then_sign ... ok
+test graph::tests::node_score_packs_confirmation_band_sign_with_exact_lexicographic_weights ... ok
+test graph::tests::overturning_publisher_retires_channel_and_retracts_dependents_in_canonical_order ... ok
+test graph::tests::pure_leaf_eviction_picks_lowest_scoring_eligible_leaf_deterministically ... ok
+test graph::tests::resync_channels_enforces_the_coupling_globally ... ok
+test graph::tests::resync_skips_deprecated_and_evict_retires_a_non_active_channel ... ok
+test graph::tests::retraction_pass_order_is_canonical_and_deterministic ... ok
+test graph::tests::retraction_drops_only_dependson_edges_pointing_at_the_overturned_source ... ok
+test graph::tests::same_op_sequence_yields_byte_identical_arena ... ok
+test search::tests::search_refuses_to_grow_a_dependson_chain_past_the_graph_depth_cap ... ok
+test graph::tests::dependency_depth_is_byte_identical_to_the_naive_oracle_under_fuzz has been running for over 60 seconds

@@ -53,6 +53,9 @@ A civ that emerges persists ~46 ticks, builds a 3-tool kit, feels distinct (trad
 supplies the OTHER half: force habitability + abiogenesis + civ-emergence so EVERY seed gets a developing civ.
 
 ## INFRA / PROCESS (carry forward)
+- CLEANUP/WIRING WORKLIST: build/DEAD-CODE-AND-PROPAGATION-AUDIT.md (2026-06-10 review) — dead pub code +
+  TRADE_DECISION_BASE to DELETE (CLEANUP-DEAD-PUB); knowledge-graph topology to PROJECT before M8
+  (PROJ-KNOWLEDGE-GRAPH); census levers stay reserved for --realistic (M76-MODES). Fix from a future session.
 - Origin is the SOLE source of truth; PUSH after EVERY commit. cargo: never `timeout`-wrap `cargo test`; never two
   concurrent `cargo test`; foreground, background heavy harnesses + read the log.
 - COLLISION HAZARD: crates/constants/src/lib.rs (Header/schema/levers) + edge/projection.rs -> serialize tasks
