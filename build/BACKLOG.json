@@ -3682,6 +3682,31 @@
    "retries_remaining": 3
   },
   {
+   "id": "M75-STOCHASTIC-SEAMS",
+   "milestone": "M7.5",
+   "title": "M75-STOCHASTIC-SEAMS",
+   "job_to_be_done": "richness (optional, after core flourish): wire the RESERVED draw purpose_tags (influence/trade-war/collapse/succession, currently #[allow(dead_code)], deterministic decisions) into draw-modulated stochastic decisions so 100 civs feel DISTINCT. Coordinates already pinned (NF-1 stable) -> additive.",
+   "dependencies": [
+    "M75-CIV-PERSISTENCE",
+    "M75-TECH-PREREQ"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-TICK-BUDGET",
+   "milestone": "M7.5",
+   "title": "M75-TICK-BUDGET",
+   "job_to_be_done": "runway: make the tick budget CONFIGURABLE + header-ENCODED (run_to_bytes already takes n_steps; CLI hardcodes 192) so reproduce stays byte-identical AND long runs (1000+) give civs development runway. Re-opens AC-P5 at long windows -> pairs with M75-RECALIBRATE. (Truly-continuous/streaming is an M8 architectural decision \u2014 see M7.5-PLAN.)",
+   "dependencies": [
+    "M75-SPARSE-BIOSPHERE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
    "id": "M75-RECALIBRATE",
    "milestone": "M7.5",
    "title": "M75-RECALIBRATE",
