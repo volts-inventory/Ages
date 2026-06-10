@@ -3620,6 +3620,80 @@
    ],
    "retries_remaining": 3,
    "status": "done"
+  },
+  {
+   "id": "M75-SPARSE-BIOSPHERE",
+   "milestone": "M7.5",
+   "title": "M75-SPARSE-BIOSPHERE",
+   "job_to_be_done": "perf/enabling: per-cell lineage census is dense [LineageRender;K=64] x n_cells (97% empty, traits[32] each) -> 65MB/36s civ keyframes. Make it SPARSE (only non-empty slots, like figures). Feed-schema 2->3 + edge DTO + 4 tellings readers + render-golden re-validation. ~33x smaller. Also fixes the [_;K].is_empty()-always-false latent bug. NON-byte-identical (versioned).",
+   "dependencies": [
+    "M7-STANDING-ACCEPTANCE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-CIV-CEILING",
+   "milestone": "M7.5",
+   "title": "M75-CIV-CEILING",
+   "job_to_be_done": "capacity: raise CIV_CEILING 64->128(+) (state.rs:77) to allow 100+ civs. Ripples: n_civ^2 standing_relations, n_cells x n_civ arena, figures, schema/state sizing, render feed; determinism + AC-P3-02 + conservation re-validate.",
+   "dependencies": [
+    "M75-SPARSE-BIOSPHERE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-TECH-PREREQ",
+   "milestone": "M7.5",
+   "title": "M75-TECH-PREREQ",
+   "job_to_be_done": "the 0-tools fix (GAP-A-style unfed prerequisite): Technology realizes capability only where a confirmed-knowledge SUBGRAPH x manipulators x resources coincide; emerged civs show 0 tools -> the knowledge subgraph is likely never populated for the short-lived civ. Audit + wire it (mirror D-094 discipline).",
+   "dependencies": [
+    "M75-CIV-PERSISTENCE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-CIV-PERSISTENCE",
+   "milestone": "M7.5",
+   "title": "M75-CIV-PERSISTENCE",
+   "job_to_be_done": "the stillborn fix: emerged civs are dormant/collapsing with no runway (emerge ~tick 189/192). Fix activation (Dormant->Rising) + collapse-pressure so civs PERSIST + can develop. May need an earlier/wider civ window or longer post-emergence horizon.",
+   "dependencies": [
+    "M75-CIV-CEILING"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-LOCALITY",
+   "milestone": "M7.5",
+   "title": "M75-LOCALITY",
+   "job_to_be_done": "unused prerequisite -> true O(n) if the ceiling needs it: neighbor-gate advance_standing_relations via Grid::neighbors/home_cell (built but unused; standing_relations is all-pairs). NON-byte-identical (far pairs stop idle-drift) -> AC-P3-02 + determinism re-validate. Only worth it at large n_civ.",
+   "dependencies": [
+    "M75-CIV-CEILING"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-RECALIBRATE",
+   "milestone": "M7.5",
+   "title": "M75-RECALIBRATE",
+   "job_to_be_done": "terminal: abundant civs + raised civ_emergence_rate break M7s rare-Intelligence AC-P5 calibration + goldens. DECISION: abundant-civ as shipped default (re-calibrate AC-P5) OR opt-in civ-rich config (preserve AC-P5). Then re-run the freeze accordingly.",
+   "dependencies": [
+    "M75-TECH-PREREQ",
+    "M75-CIV-PERSISTENCE",
+    "M75-LOCALITY"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
   }
  ]
 }
