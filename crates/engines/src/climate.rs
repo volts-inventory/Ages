@@ -173,6 +173,49 @@ const SNOWBALL_TEMP: f64 = 0.6;
 /// final at P5).
 const FORCING_SWING: f64 = 5.0;
 
+// --- Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097). The D-096 luminosity spread is the
+//     necessary DRIVER (it widens the per-world final-temp distribution), but the bare climate attractor
+//     OVER-REGULATES the tails into ~[0.94, 1.76] (greenhouse base floors the cold-final mean at ~0.94 >
+//     census.freezing_mean 0.6; INSOLATION_GAIN caps the hot tail at ~1.76 < census.boiling_mean 2.2), so
+//     a spread ALONE never reaches the lethal edges (D-097 ROOT). These two POSITIVE feedbacks AMPLIFY
+//     DEVIATIONS from the temperate baseline past a THRESHOLD into PERMANENT extremes — a true bistability
+//     (a stable temperate basin + a cold/hot latched basin). ★ THE TRIGGER IS THE PER-CELL INSOLATION, NOT
+//     the surface temperature: insolation is the PERSISTENT, luminosity-spread-driven quantity (measured
+//     baseline per-cell insol ∈ [1.57, 1.74], TIGHTLY clustered because the ±5% jitter averages out; the
+//     spread WIDENS it — spread 0.6 → [0.72, 2.69]). The surface temperature is dominated by the per-firing
+//     FORCING_SWING (±5 in T⁴ units swings a baseline cell anywhere in [0, 1.7] every tick — the Snowball
+//     GATE fires on 39/64 baseline worlds from transient dips), so a temp-triggered latch would FALSE-FIRE
+//     on noise and snowball EVERY world (the too-strong failure mode). Triggering on insolation makes the
+//     latch fire ONLY on a genuinely spread-DISPLACED cell — immune to the forcing noise. ★ DORMANT-AT-
+//     BASELINE: each feedback is EXACTLY 0 between the insolation thresholds, so the temperate MAJORITY
+//     (baseline insol in [1.57, 1.74], strictly inside [COLD, HOT]) is UNAFFECTED. The feedback is scaled
+//     by the committed `climate_feedback_gain` lever — at the NEUTRAL gain 0.0 it contributes EXACTLY 0
+//     forcing ⇒ BYTE-IDENTICAL to pre-D-097 (OD-7) AND no new draw (a PURE fn of the committed `insolation`
+//     + the committed gain mirror — NF-1, no RNG). ---
+
+/// The COLD-LATCH `world_luminosity_factor` threshold (D-097 critic-fix): a per-WORLD `world_lum` BELOW this
+/// activates the ice-albedo cold feedback. Set BELOW the neutral baseline `world_lum == 1.0` so the temperate
+/// majority sees EXACTLY 0 cold feedback (the bistability dormancy + ROBUST OD-7 byte-identity at ANY gain),
+/// and within the spread-driven cold tail so a luminosity-DISPLACED cold world CROSSES it and latches toward
+/// snowball. Triggering on `world_lum` (tick-invariant, per-world) — NOT the noisy per-tick `insolation`
+/// (which dips below the old 1.45 threshold at genesis/early ticks for EVERY world). PROVISIONAL (final P5).
+const CLIMATE_COLD_LUM_THRESHOLD: f64 = 0.9;
+/// The HOT-LATCH `world_luminosity_factor` threshold (D-097 critic-fix): a per-WORLD `world_lum` ABOVE this
+/// activates the runaway-greenhouse hot feedback. Set ABOVE the neutral baseline `world_lum == 1.0` so the
+/// temperate majority sees EXACTLY 0 hot feedback, and within the spread-driven hot tail so a luminosity-
+/// DISPLACED hot world CROSSES it and latches toward runaway. PROVISIONAL (final at P5).
+const CLIMATE_HOT_LUM_THRESHOLD: f64 = 1.1;
+/// The COLD-feedback forcing SCALE (net-`T⁴`-forcing units per unit `world_lum` deviation BELOW
+/// `CLIMATE_COLD_LUM_THRESHOLD`), before the `climate_feedback_gain` lever. Sized so a displaced cold world
+/// has its net forcing pulled DOWN hard enough to drive the equilibrium temperature toward the snowball
+/// floor (`surface_temp → 0 ≪ census.freezing_mean 0.6` → Frozen). PROVISIONAL (D-006).
+const CLIMATE_COLD_FEEDBACK_SCALE: f64 = 40.0;
+/// The HOT-feedback forcing SCALE (net-`T⁴`-forcing units per unit `world_lum` deviation ABOVE
+/// `CLIMATE_HOT_LUM_THRESHOLD`), before the `climate_feedback_gain` lever. Sized so a displaced hot world
+/// has its net forcing pushed UP hard enough to latch toward runaway (`surface_temp > RUNAWAY_TEMP 2.2 →
+/// boiling_mean → Boiled`). PROVISIONAL (D-006).
+const CLIMATE_HOT_FEEDBACK_SCALE: f64 = 70.0;
+
 /// The coupling rate Climate reports for the climate↔(biology/geology) tight pair (AC-MR-0c). The
 /// per-firing coupling magnitude is `dt · COUPLING_RATE`; a step where it would reach
 /// [`ages_schedule::COUPLING_CFL_CAP`] is coupling-CFL-limited (a [`Event::Diagnostic`] is emitted).
@@ -238,8 +281,9 @@ impl Engine for ClimateEngine {
     /// 2. WRITE the owned per-cell `SoA` fields (`surface_temp` via the super-linear OLR balance +
     ///    STIFF greenhouse/vapor feedback, `albedo` + cloud, `pressure`, `sea_level`, two-component
     ///    `radiation_dose`) as bounded, deterministic, RATIONAL functions of the forcing + draws.
-    /// 3. WRITE `climate_mode` (the AC-P1-03 runaway/snowball/tide-lock fork); on a TIP set the mode,
-    ///    contribute `activity` / `catastrophe_open`, and EMIT a mode-tip [`Event::Beat`].
+    /// 3. WRITE `climate_mode` (the AC-P1-03 runaway/snowball/tide-lock fork); on a TIP set the mode
+    ///    (the DERIVED `catastrophe_open()` reads Runaway/Snowball directly — D-092, no latch) and
+    ///    raise `activity`, and EMIT a mode-tip [`Event::Beat`].
     /// 4. MOVE conserved [`Invariant::Volatile`]: escape flux atmosphere → terminal escape sink, the
     ///    SOLE mover (paired ⇒ Volatile closes per transition, AC-P1-01).
     /// 5. EMIT a coupling-CFL [`Event::Diagnostic`] on a coupling-CFL-limited step (AC-MR-0c).
@@ -291,11 +335,14 @@ impl Engine for ClimateEngine {
                 archetype_label: climate_beat_label(new_mode),
             }));
             // A runaway/snowball tip is a stiff, catastrophic climate reorganization (D-016): raise the
-            // committed activity axis and open a catastrophe on the two extreme tips. Bounded to [0, 1].
+            // committed activity axis. Bounded to [0, 1].
+            //
+            // D-092 (episodic catastrophe / the D-091 stuck-flag fix): NO `catastrophe_open = true`
+            // latch here any more. Runaway/Snowball are PERSISTENT committed modes, so the derived
+            // `WorldState::catastrophe_open()` accessor reads them directly each step — the world stays
+            // open WHILE in the extreme mode and auto-CLOSES the step it recovers to Temperate. The
+            // former set-once flag never cleared (it latched the world catastrophe-active forever).
             next.activity = (prev.activity + 0.5).clamp(0.0, 1.0);
-            if matches!(new_mode, ClimateMode::Runaway | ClimateMode::Snowball) {
-                next.catastrophe_open = true;
-            }
         }
 
         // --- 4. MOVE conserved Volatile: escape flux atmosphere → terminal escape sink (SOLE mover,
@@ -403,10 +450,21 @@ fn write_owned_fields(
         // greenhouse load (Carbon + a Nitrogen pressure-broadening share) + the vapor load.
         let greenhouse = greenhouse_forcing(carbon, nitrogen, atm_volatile, prev_temp);
 
+        // The BISTABLE climate feedback (M7-CLIMATE-BISTABILITY, D-097; critic ROUND-1 re-target): a
+        // deterministic forcing that AMPLIFIES a per-WORLD luminosity deviation past the cold/hot threshold
+        // into a permanent surface-temperature extreme (the ice-albedo cold latch / runaway-greenhouse hot
+        // latch). Triggered on the committed per-world `world_luminosity_factor` (TICK-INVARIANT, EXACTLY 1.0
+        // at the neutral `luminosity_spread == 0`) — NOT the noisy per-tick per-cell `insolation` (which dips
+        // below the cold threshold at genesis tick-0 / early young-star ticks for EVERY world, firing at
+        // baseline — the ROUND-1 MAJOR). EXACTLY 0 between the `world_lum` thresholds (the baseline 1.0 is
+        // strictly inside) AND at gain 0.0 — so the temperate majority + OD-7 are byte-identical at ANY gain
+        // (pure fn of the committed `world_luminosity_factor` + the committed gain mirror — NF-1, no draw).
+        let feedback = bistable_feedback(prev.world_luminosity_factor, prev.climate_feedback_gain);
+
         // The instantaneous radiative-equilibrium target temperature from the energy balance, then a
         // bounded first-order relaxation from the committed previous temperature toward it. The net
         // forcing is in `T⁴` units (the OLR is the super-linear quartic `equilibrium_temp` inverts).
-        let net_forcing = absorbed + GREENHOUSE_FORCING_GAIN * greenhouse + forcing;
+        let net_forcing = absorbed + GREENHOUSE_FORCING_GAIN * greenhouse + forcing + feedback;
         let target = equilibrium_temp(net_forcing);
         let relaxed = prev_temp + RELAX_FRACTION * (target - prev_temp);
         let temp = clamp_temp(relaxed);
@@ -492,6 +550,66 @@ fn arm_value(arms: &Reservoirs, inv: Invariant, arm: usize) -> f64 {
 fn forcing_offset(draw: f64) -> f64 {
     let d = if draw.is_finite() { draw } else { 0.5 };
     FORCING_SWING * (2.0 * d - 1.0)
+}
+
+/// The BISTABLE climate-feedback forcing (M7-CLIMATE-BISTABILITY, D-097; critic ROUND-1 re-target) — a
+/// deterministic function of the per-WORLD committed `world_luminosity_factor` (`world_lum`) and the committed
+/// `gain` lever, added to the net `T⁴` forcing. Two POSITIVE feedbacks AMPLIFY a per-world luminosity
+/// DEVIATION past a `world_lum` THRESHOLD into a permanent surface-temperature extreme:
+///
+/// - **Ice-albedo cold latch:** for `world_lum < CLIMATE_COLD_LUM_THRESHOLD`, a NEGATIVE forcing
+///   `−gain · SCALE · (THRESHOLD − world_lum)` — a low-luminosity (displaced-cold) world gets an
+///   ice-albedo penalty that pulls its net forcing DOWN, driving the surface temperature toward the
+///   snowball floor (the OLR inversion clamps net ≥ 0, so the latched temperature bottoms at
+///   `0 ≪ census.freezing_mean 0.6` → Frozen). The deviation GROWS the colder (lower-`world_lum`) the world.
+/// - **Runaway-greenhouse hot latch:** for `world_lum > CLIMATE_HOT_LUM_THRESHOLD`, a POSITIVE forcing
+///   `+gain · SCALE · (world_lum − THRESHOLD)` — a high-luminosity (displaced-hot) world gets a
+///   water-vapor/CO₂ boost that pushes its net forcing UP toward runaway (`surface_temp > RUNAWAY_TEMP 2.2`
+///   → `boiling_mean` → Boiled).
+///
+/// ★ WHY `world_lum`, NOT INSOLATION OR TEMPERATURE (the critic ROUND-1 MAJOR): `world_lum` is the PER-WORLD,
+/// TICK-INVARIANT luminosity factor (EXACTLY 1.0 at the neutral `luminosity_spread == 0`). The surface
+/// temperature is swamped each firing by the `FORCING_SWING` (a temp trigger false-fires on noise); and the
+/// per-cell per-tick `insolation` DIPS below the cold threshold at genesis tick-0 / early young-star ticks for
+/// EVERY world (so an insolation trigger fires at baseline, breaking OD-7 except at gain 0). `world_lum` fires
+/// ONLY on a genuinely spread-DISPLACED world. ★ TRUE BISTABILITY (the dormancy contract): BETWEEN the
+/// thresholds the feedback is EXACTLY `0.0`, so the temperate majority (baseline `world_lum == 1.0` strictly
+/// inside [COLD, HOT]) is UNAFFECTED — only a luminosity-displaced world latches.
+/// ★ ROBUST OD-7: at `gain == 0.0` the result is EXACTLY `0.0` (the gain multiplies the whole term) AND, at
+/// `luminosity_spread == 0`, every world's `world_lum` is EXACTLY 1.0 (dormant band) regardless of gain, so the
+/// climate computation is BYTE-IDENTICAL to pre-D-097 and NO draw is consumed. RATIONAL / total: non-finite
+/// inputs are clamped (NF-7 / NF-1 — no transcendental, no new RNG).
+fn bistable_feedback(world_lum: f64, gain: f64) -> f64 {
+    // Gate on a strictly-positive finite gain: the neutral 0.0 (and any defensive non-finite) is EXACTLY
+    // 0 forcing — the OD-7 byte-identity anchor.
+    let g = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
+    if g <= 0.0 {
+        return 0.0;
+    }
+    // The per-world `world_lum` factor (Star-written, tick-invariant); a non-finite / non-positive value
+    // (e.g. a genesis-unwritten field) is treated as the neutral baseline 1.0 ⇒ dormant (NF-7 totality).
+    let w = if world_lum.is_finite() && world_lum > 0.0 {
+        world_lum
+    } else {
+        1.0
+    };
+    let feedback = if w < CLIMATE_COLD_LUM_THRESHOLD {
+        // Cold latch: a NEGATIVE forcing proportional to how far below the cold world_lum threshold.
+        -CLIMATE_COLD_FEEDBACK_SCALE * (CLIMATE_COLD_LUM_THRESHOLD - w)
+    } else if w > CLIMATE_HOT_LUM_THRESHOLD {
+        // Hot latch: a POSITIVE forcing proportional to how far above the hot world_lum threshold.
+        CLIMATE_HOT_FEEDBACK_SCALE * (w - CLIMATE_HOT_LUM_THRESHOLD)
+    } else {
+        // The temperate basin BETWEEN the thresholds (the neutral baseline 1.0 is strictly inside):
+        // EXACTLY 0 feedback (the bistability dormancy ⇒ robust OD-7 at ANY gain).
+        0.0
+    };
+    let scaled = g * feedback;
+    if scaled.is_finite() {
+        scaled
+    } else {
+        0.0
+    }
 }
 
 /// The planetary albedo from the previous temperature (ice-albedo feedback) + the cloud fraction, in
@@ -972,8 +1090,10 @@ mod tests {
             .then_some(next)
         });
         let next = hit.expect("at least one tipping seed");
+        // D-092: catastrophe_open is now DERIVED from the committed mode — a Runaway/Snowball tip
+        // reads catastrophe_open() == true via the persistent climate_mode (no stored latch).
         assert!(
-            next.catastrophe_open,
+            next.catastrophe_open(),
             "a runaway/snowball tip opens catastrophe"
         );
         assert!(next.activity > 0.0, "a mode tip raises activity");
@@ -1398,5 +1518,167 @@ mod tests {
         );
         // Monotone: more forcing ⇒ a hotter equilibrium.
         assert!(equilibrium_temp(1.0) < equilibrium_temp(50.0));
+    }
+
+    // --- M7-CLIMATE-BISTABILITY (D-097): the bistable-feedback dormancy + latch unit tests. ---
+
+    #[test]
+    fn d097_feedback_dormant_at_neutral_gain_and_in_baseline_band() {
+        // OD-7: at the neutral gain 0.0 the feedback is EXACTLY 0 for ANY world_lum (the gain multiplies
+        // the whole term) — the byte-identity anchor. And at ANY gain the BASELINE world_lum band
+        // [COLD 0.9, HOT 1.1] (the neutral world_lum == 1.0 is strictly inside) yields EXACTLY 0 — the
+        // bistability dormancy that keeps the temperate majority a stable fixed point at ANY gain.
+        for w in [0.0, 0.4, 0.9, 1.0, 1.1, 1.6, 2.7, f64::NAN] {
+            assert_eq!(
+                bistable_feedback(w, 0.0).to_bits(),
+                0.0_f64.to_bits(),
+                "neutral gain ⇒ EXACTLY 0 forcing (OD-7) for world_lum {w}"
+            );
+        }
+        for w in [0.9, 0.95, 1.0, 1.05, 1.1] {
+            for g in [0.1, 0.3, 0.6, 0.999] {
+                assert_eq!(
+                    bistable_feedback(w, g).to_bits(),
+                    0.0_f64.to_bits(),
+                    "baseline-band world_lum {w} ⇒ EXACTLY 0 feedback at gain {g} (dormancy)"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn d097_feedback_signs_and_monotone_amplification() {
+        // Past the thresholds the feedback has the right SIGN and AMPLIFIES with the deviation: a colder
+        // (lower-insolation) cell gets a MORE-negative forcing; a hotter (higher-insolation) cell gets a
+        // MORE-positive forcing. This is the positive-feedback amplification (the latch direction).
+        let g = 0.5;
+        // Cold side: below COLD_LUM_THRESHOLD 0.9 ⇒ negative, growing more negative as world_lum drops.
+        let cold_mild = bistable_feedback(0.85, g);
+        let cold_deep = bistable_feedback(0.40, g); // the spread-0.6 cold tail (world_lum = 1 − 0.6)
+        assert!(cold_mild < 0.0, "below cold threshold ⇒ negative forcing");
+        assert!(
+            cold_deep < cold_mild,
+            "colder (lower-world_lum) world ⇒ MORE-negative forcing (amplification): \
+             deep={cold_deep} mild={cold_mild}"
+        );
+        // Hot side: above HOT_LUM_THRESHOLD 1.1 ⇒ positive, growing as world_lum rises.
+        let hot_mild = bistable_feedback(1.15, g);
+        let hot_deep = bistable_feedback(1.60, g); // the spread-0.6 hot tail (world_lum = 1 + 0.6)
+        assert!(hot_mild > 0.0, "above hot threshold ⇒ positive forcing");
+        assert!(
+            hot_deep > hot_mild,
+            "hotter (higher-world_lum) world ⇒ MORE-positive forcing (amplification): \
+             deep={hot_deep} mild={hot_mild}"
+        );
+        // Total / finite (NF-7): no non-finite output even at extreme inputs.
+        for w in [-1.0, 0.0, 1e9, f64::INFINITY, f64::NAN] {
+            assert!(bistable_feedback(w, g).is_finite());
+        }
+    }
+
+    #[test]
+    fn d097_baseline_world_is_a_stable_fixed_point_under_the_feedback() {
+        // BISTABILITY (the temperate-stability guard): a baseline-insolation world with the feedback ARMED
+        // (a strong gain) commits the SAME surface temperature as with the feedback OFF — the feedback adds
+        // EXACTLY 0 forcing in the baseline band, so the temperate majority is a stable fixed point the
+        // gain does NOT perturb (P1-P4 safe). We disable the forcing noise (insolation in-band, no draw
+        // dependence on the feedback) and compare the two committed temps cell-by-cell.
+        let mut prev = world(4);
+        for x in &mut prev.insolation {
+            *x = 1.66; // dead-center of the baseline band [1.57, 1.74]
+        }
+        for t in &mut prev.surface_temp {
+            *t = 1.4; // a temperate committed start
+        }
+        let off = {
+            let mut w = prev.clone();
+            w.climate_feedback_gain = 0.0;
+            step_with(&w, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 7))
+                .expect("ok")
+                .0
+        };
+        let on = {
+            let mut w = prev.clone();
+            w.climate_feedback_gain = 0.9; // feedback ARMED
+            step_with(&w, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 7))
+                .expect("ok")
+                .0
+        };
+        for (a, b) in off.surface_temp.iter().zip(&on.surface_temp) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "a baseline-band world is byte-identical with the feedback armed (dormancy / stability)"
+            );
+        }
+    }
+
+    #[test]
+    fn d097_displaced_cold_world_latches_toward_snowball() {
+        // The LATCH (cold): a luminosity-displaced COLD cell (insolation below the cold threshold) with the
+        // feedback armed drives its surface temperature DOWN toward the snowball floor — and stays latched
+        // (a single firing already collapses the equilibrium well below the bare cold-tail floor ~0.94).
+        // Contrast against the SAME world with the feedback OFF (which floors ~0.9+).
+        let cold_insol = 0.72; // the spread-0.6 cold tail
+        let committed_temp = |gain: f64| {
+            let mut w = world(2);
+            for x in &mut w.insolation {
+                *x = cold_insol;
+            }
+            for t in &mut w.surface_temp {
+                *t = 1.0;
+            }
+            w.world_luminosity_factor = 0.4; // a luminosity-displaced COLD world (1 − spread 0.6), < COLD 0.9
+            w.climate_feedback_gain = gain;
+            // Use a seed whose forcing draw is near-neutral so we isolate the feedback effect; average over
+            // a few firings is unnecessary — the cold latch dominates the bounded forcing swing.
+            step_with(&w, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 11))
+                .expect("ok")
+                .0
+                .surface_temp[0]
+        };
+        let off = committed_temp(0.0);
+        let on = committed_temp(0.9);
+        assert!(
+            on < off,
+            "the armed cold feedback drives the temperature DOWN: off={off} on={on}"
+        );
+        assert!(
+            on <= SNOWBALL_TEMP,
+            "the displaced cold cell latches at/below the snowball edge {SNOWBALL_TEMP}: on={on}"
+        );
+    }
+
+    #[test]
+    fn d097_displaced_hot_world_latches_toward_runaway() {
+        // The LATCH (hot): a luminosity-displaced HOT cell (insolation above the hot threshold) with the
+        // feedback armed drives its surface temperature UP past the runaway edge — vs the bare hot-tail cap
+        // ~1.76 (< RUNAWAY_TEMP 2.2) with the feedback off.
+        let hot_insol = 2.69; // the spread-0.6 hot tail
+        let committed_temp = |gain: f64| {
+            let mut w = world(2);
+            for x in &mut w.insolation {
+                *x = hot_insol;
+            }
+            for t in &mut w.surface_temp {
+                *t = 1.8;
+            }
+            w.world_luminosity_factor = 1.6; // a luminosity-displaced HOT world (1 + spread 0.6), > HOT 1.1
+            w.climate_feedback_gain = gain;
+            step_with(&w, &schedule(1), &climate_only(), run_ctx(TEST_SEED, 13))
+                .expect("ok")
+                .0
+                .surface_temp[0]
+        };
+        let off = committed_temp(0.0);
+        let on = committed_temp(0.9);
+        assert!(
+            on > off,
+            "the armed hot feedback drives the temperature UP: off={off} on={on}"
+        );
+        assert!(
+            on >= RUNAWAY_TEMP,
+            "the displaced hot cell latches at/above the runaway edge {RUNAWAY_TEMP}: on={on}"
+        );
     }
 }

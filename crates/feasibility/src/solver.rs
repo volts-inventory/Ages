@@ -548,6 +548,13 @@ impl<'a> SolveCtx<'a> {
             // Σ|arms| magnitude. The SOLVER path ALWAYS supplies this (an absent residual would default
             // the closure readers clean — but here the real run's residual is wired through).
             conservation_residual: &outcome.conservation_residual,
+            // DEFERRED (D-081): solve-path census feed. `solve` runs every candidate from a FIXED
+            // `initial` and does NOT re-run the T2 outcome census per candidate, so the
+            // M7-LEDGER-CENSUS-AXES (AC-P5-01/02/03) constraints get no summary here. Their readers
+            // return the `f64::NAN` ungraded sentinel ⇒ they are VACUOUSLY satisfied + CONSTANT across
+            // the sweep ⇒ dropped by the active-lever probe (L100/D-081) — they do NOT perturb this
+            // non-census solve. Wiring the per-candidate census run that fills this is M7E-INTEGRATION's.
+            census: None,
         };
         let scalars: Vec<f64> = self
             .ledger
@@ -580,6 +587,7 @@ impl<'a> SolveCtx<'a> {
             activity_trace: &outcome.activity_trace,
             stub_params: &candidate.stub_params,
             conservation_residual: &outcome.conservation_residual,
+            census: None,
         };
         Some(constraint.scalar(&input))
     }
@@ -739,6 +747,9 @@ mod tests {
             // the solver). Wire the REAL run's closure residual so an arm-balance constraint is graded
             // honestly (D-029) — a non-closing run would surface as a violation here too.
             conservation_residual: &outcome.conservation_residual,
+            // DEFERRED (D-081): no per-candidate census here either — the census axes read the NAN
+            // ungraded sentinel (vacuously satisfied), same boundary as the production eval above.
+            census: None,
         };
         ledger
             .constraints
@@ -759,8 +770,9 @@ mod tests {
             full.constraints.len(),
             p1_seed_constraints().len() + stub_constraints().len()
         );
-        // 71 seed DoFs + 5 stub DoFs.
-        assert_eq!(full.dofs.len(), 76);
+        // 71 §5 seed DoFs + the M7E-LEVERS emergence append + 5 stub DoFs (derived from the seed/stub
+        // builders so a lever add/remove does not re-hardcode a literal here).
+        assert_eq!(full.dofs.len(), p1_seed_dofs().len() + 5);
         // The stub constraints land at the TAIL (canonical order preserved).
         let tail = &full.constraints[p1_seed_constraints().len()..];
         assert_eq!(tail.len(), 5);
@@ -1146,10 +1158,28 @@ mod tests {
             activity_trace: &outcome.activity_trace,
             stub_params: &one,
             conservation_residual: &outcome.conservation_residual,
+            census: None,
         });
-        assert!(d > 0.0, "need a positive straddle difference (d={d})");
-        let hi_floor = 1.5 * d;
-        let lo_ceil = 0.5 * d;
+        // The straddle scalar is `k·d` for the swept lever k ∈ (0, 8). We need a SIGN-ROBUST conflict:
+        // the calibrated provisional() (M7-CONSTANTS-FREEZE) nucleates a biosphere at the reduced grid,
+        // so `d = (activity − biosphere)` is now NEGATIVE (was positive pre-freeze) — the old `d > 0`
+        // assumption no longer holds. Build the two conflicting bands at `1.5·d` and `0.5·d` (both
+        // strictly inside the attainable interval between 0 and 8·d, for EITHER sign), and pick the
+        // inequality senses from the sign so the pair stays jointly-impossible-but-individually-
+        // attainable. With d>0: scalar ≥ 1.5·d AND ≤ 0.5·d. With d<0: scalar ≤ 1.5·d (more negative)
+        // AND ≥ 0.5·d (less negative). Both are individually reachable over k ∈ (0, 8); neither pair
+        // has a common point ⇒ DidNotConverge, NOT EmptyRegion. (Magnitude must be non-degenerate.)
+        assert!(
+            d.abs() > 1.0e-9,
+            "need a non-degenerate straddle difference (d={d})"
+        );
+        let far = 1.5 * d; // farther from 0 (needs |k| ≥ 1.5)
+        let near = 0.5 * d; // nearer to 0 (needs |k| ≤ 0.5)
+        let (far_sense, near_sense) = if d > 0.0 {
+            (BandSense::AtLeast, BandSense::AtMost)
+        } else {
+            (BandSense::AtMost, BandSense::AtLeast)
+        };
         Ledger {
             dofs: vec![stub_dofs()[StubParam::Straddle.index()]],
             constraints: vec![
@@ -1157,18 +1187,18 @@ mod tests {
                     id: "SYNTH:straddle_high",
                     deciding_scalar: ScalarSource::PerPathParityStraddle,
                     band: Band::Center {
-                        center: hi_floor,
+                        center: far,
                         half_width: 0.0,
-                        sense: BandSense::AtLeast,
+                        sense: far_sense,
                     },
                 },
                 Constraint {
                     id: "SYNTH:straddle_low",
                     deciding_scalar: ScalarSource::PerPathParityStraddle,
                     band: Band::Center {
-                        center: lo_ceil,
+                        center: near,
                         half_width: 0.0,
-                        sense: BandSense::AtMost,
+                        sense: near_sense,
                     },
                 },
             ],
@@ -1210,6 +1240,7 @@ mod tests {
             activity_trace: &outcome.activity_trace,
             stub_params: &[0.0, 0.0, 0.0, 0.0, 1.0],
             conservation_residual: &outcome.conservation_residual,
+            census: None,
         });
         let feasible = Ledger {
             dofs: vec![stub_dofs()[StubParam::Straddle.index()]],

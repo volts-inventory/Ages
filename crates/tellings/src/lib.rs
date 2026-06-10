@@ -46,6 +46,8 @@
 #![allow(clippy::doc_markdown)]
 
 pub mod feed_read;
+/// Shared tellings-internal float formatting (M7-TELLINGS-FMT-CONSOLIDATE) — one byte-stable `fmt_f64`.
+mod fmt;
 pub mod highlight;
 pub mod history;
 pub mod labels;

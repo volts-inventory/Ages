@@ -50,6 +50,9 @@ fn independent_eval(
         activity_trace: &outcome.activity_trace,
         stub_params: &assignment.stub_params,
         conservation_residual: &outcome.conservation_residual,
+        // M7-LEDGER-CENSUS-AXES additive optional field; this AC-P15-01 path supplies no census
+        // summary (the census axes read the NAN ungraded sentinel — D-081 solve-path feed deferred).
+        census: None,
     };
     ledger
         .constraints
@@ -165,6 +168,9 @@ fn ac_p15_01_actuatable_late_gate_axes_clear_their_bands_with_margin() {
         activity_trace: &outcome.activity_trace,
         stub_params: &assignment.stub_params,
         conservation_residual: &outcome.conservation_residual,
+        // M7-LEDGER-CENSUS-AXES additive optional field; this AC-P15-01 path supplies no census
+        // summary (the census axes read the NAN ungraded sentinel — D-081 solve-path feed deferred).
+        census: None,
     };
 
     let mut stub_axes = 0;

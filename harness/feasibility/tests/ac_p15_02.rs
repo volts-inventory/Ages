@@ -140,6 +140,8 @@ fn straddle_scalar(initial: &WorldState, seed: u64, stub_params: &[f64]) -> f64 
         activity_trace: &outcome.activity_trace,
         stub_params,
         conservation_residual: &outcome.conservation_residual,
+        // M7-LEDGER-CENSUS-AXES additive optional field; this stub-straddle path supplies no census.
+        census: None,
     })
 }
 
@@ -148,8 +150,18 @@ fn straddle_scalar(initial: &WorldState, seed: u64, stub_params: &[f64]) -> f64 
 /// single point satisfies BOTH (`>= 1.5·d` needs large k; `<= 0.5·d` needs small k). A CONVERGE
 /// failure, NOT EmptyRegion.
 fn did_not_converge_ledger(d: f64) -> Ledger {
-    let hi_floor = 1.5 * d;
-    let lo_ceil = 0.5 * d;
+    // SIGN-ROBUST conflict (M7-CONSTANTS-FREEZE: the calibrated provisional() now nucleates a biosphere
+    // at the reduced grid, so the straddle `d = activity − biosphere` is NEGATIVE; the old `d > 0`
+    // assumption no longer holds). Both centers (`1.5·d`, `0.5·d`) sit strictly inside the attainable
+    // interval between 0 and 8·d for EITHER sign; the senses flip with the sign so the pair stays
+    // jointly-impossible-but-individually-attainable ⇒ DidNotConverge, NOT EmptyRegion.
+    let far = 1.5 * d;
+    let near = 0.5 * d;
+    let (far_sense, near_sense) = if d > 0.0 {
+        (BandSense::AtLeast, BandSense::AtMost)
+    } else {
+        (BandSense::AtMost, BandSense::AtLeast)
+    };
     Ledger {
         dofs: vec![stub_dofs()[StubParam::Straddle.index()]],
         constraints: vec![
@@ -157,18 +169,18 @@ fn did_not_converge_ledger(d: f64) -> Ledger {
                 id: "SYNTH:straddle_high",
                 deciding_scalar: ScalarSource::PerPathParityStraddle,
                 band: Band::Center {
-                    center: hi_floor,
+                    center: far,
                     half_width: 0.0,
-                    sense: BandSense::AtLeast,
+                    sense: far_sense,
                 },
             },
             Constraint {
                 id: "SYNTH:straddle_low",
                 deciding_scalar: ScalarSource::PerPathParityStraddle,
                 band: Band::Center {
-                    center: lo_ceil,
+                    center: near,
                     half_width: 0.0,
-                    sense: BandSense::AtMost,
+                    sense: near_sense,
                 },
             },
         ],
@@ -179,9 +191,13 @@ fn did_not_converge_ledger(d: f64) -> Ledger {
 fn ac_p15_02_jointly_hard_bands_report_did_not_converge_not_empty_region() {
     let c = ConstantsTable::provisional();
     let initial = genesis_state(&c, SEED);
-    // The straddle scalar at k=1 is k·d for a fixed positive d — calibrate the conflicting bands to it.
+    // The straddle scalar at k=1 is k·d for a fixed d (SIGN may be negative post-M7-CONSTANTS-FREEZE —
+    // a nucleated biosphere flips activity−biosphere) — calibrate the sign-robust conflicting bands to it.
     let d = straddle_scalar(&initial, SEED, &[0.0, 0.0, 0.0, 0.0, 1.0]);
-    assert!(d > 0.0, "need a positive straddle difference (d={d})");
+    assert!(
+        d.abs() > 1.0e-9,
+        "need a non-degenerate straddle difference (d={d})"
+    );
 
     let ledger = did_not_converge_ledger(d);
     match solve(&ledger, &initial, SEED) {

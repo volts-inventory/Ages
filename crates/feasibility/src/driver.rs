@@ -565,13 +565,21 @@ mod tests {
     #[test]
     fn activity_trace_is_non_degenerate() {
         let c = ConstantsTable::provisional();
-        // Seed 7 has a genuine activity transient (0.5 → 1.0) over the window.
-        let o = run_reduced(&c, 7).expect("reduced run closes");
+        // NON-VACUITY is a property of the activity CHANNEL, not of one fixed seed: SOME world must have
+        // a committed `activity` transient over the budget (else the windowed quiescent-span reader is
+        // vacuous). The specific seed that transients is calibration-dependent (M7-CONSTANTS-FREEZE
+        // re-tuned the luminosity-spread/climate levers, so which seeds tip climate / move `activity`
+        // shifted), so scan a small seed range and require at least one varying trace rather than pinning
+        // a single seed.
+        let found = (0u64..32).any(|seed| {
+            run_reduced(&c, seed)
+                .ok()
+                .is_some_and(|o| varies(&o.activity_trace))
+        });
         assert!(
-            varies(&o.activity_trace),
-            "the committed activity trace must MOVE over the budget (else the quiescent-span reader \
-             is vacuous): activity_trace={:?}",
-            o.activity_trace
+            found,
+            "at least one of seeds 0..32 must have a committed activity trace that MOVES over the budget \
+             (else the quiescent-span reader is vacuous)"
         );
     }
 
@@ -625,6 +633,7 @@ mod tests {
             activity_trace: &o.activity_trace,
             stub_params: &[],
             conservation_residual: &o.conservation_residual,
+            census: None,
         };
         let amplitude = ScalarSource::BoomBustAmplitude.evaluate(&input);
         assert!(

@@ -881,9 +881,17 @@ pub struct WorldState {
     /// Committed dynamical-activity scalar in `[0, 1]` (the biospheric-active axis — boom-bust
     /// demography / fast transients drive it up). Genesis default `0.0`. Read by `committed_aggregates`.
     pub activity: f64,
-    /// Committed open-catastrophe flag (a stiff tipping crossing in progress — the catastrophe axis).
-    /// Genesis default `false`. Read by `committed_aggregates` (dominates the epoch classification).
-    pub catastrophe_open: bool,
+    /// Committed geology-impact catastrophe TTL (D-092): the brief, instantaneous-impact catastrophe
+    /// window for a LIP / bolide fire (`geology_deep`, Slow tier). A `u8` countdown in macro-ticks
+    /// (genesis `0`); the Slow tier decrements it `saturating_sub(1)` each firing BEFORE the LIP gate
+    /// re-arms it to `1` (so a fresh impact overrides the decrement; a non-firing tick decays toward 0).
+    /// The DERIVED [`WorldState::catastrophe_open`] reads `ttl > 0` as one of its three disjuncts.
+    ///
+    /// REPLACES the former stored `catastrophe_open: bool` (D-091/D-092 / REVIEW ITEM 2): that field
+    /// was a ONE-WAY STUCK FLAG — three engines set it `true` but no path EVER set it `false`, so the
+    /// first tip LATCHED the world catastrophe-active forever, misclassifying sustained biospheres as
+    /// Dead. The catastrophe axis is now DERIVED-not-stored (see the accessor), so it CANNOT latch.
+    pub catastrophe_impact_ttl: u8,
     /// Committed tectonic mode (Interior engine, AC-P1-03 fork). Genesis default
     /// [`TectonicMode::Stagnant`]. Render-determining (keyframe-carried).
     pub tectonic_mode: TectonicMode,
@@ -1083,6 +1091,231 @@ pub struct WorldState {
     /// off a focal daughter lineage (REQUIREMENTS L1665-1668). `from_header`-written, genesis-default
     /// `0.0`. NON-conserved.
     pub isolation_criterion: f64,
+
+    // --- M7/R4 mind-emergence (M7E-MIND) per-type soft-hazard ACCUMULATORS + lever mirrors. SYMMETRIC
+    //     with the R2/R3 complexity/focal hazards above: a leaky-accumulator soft hazard integrated by
+    //     the closed-form `accumulate` (sub-step invariant, AC-MR-00), gated on a COMPLEX FOCAL cohort
+    //     (`complexity[cell] >= isolation_criterion && focal_lineage[cell]`). EACH of the three mind
+    //     types {Solitary, Hive, Diffuse} has its OWN accumulator + its OWN lever + its OWN per-cell
+    //     draw so no type is structurally easier (L1719-1721). NON-conserved (D-044/D-075 OD-1 — a trait
+    //     of the standing biosphere, NOT a population slot; the conservation ledger /
+    //     `conserved_arm_magnitudes()` is UNCHANGED, NF-2/NF-6). Genesis-ZERO in BOTH `with_dims` and
+    //     `from_header`. Additive behind the levers (D-075 OD-7): at the neutral levers
+    //     (`mind_rate_* == 0` — every `with_dims` test world) every source is 0 ⇒ all three accumulators
+    //     stay 0 ⇒ no None->X transition fires via the new route, and the pre-existing instantaneous
+    //     mind hazard (engine-6 `TAG_MIND_EMERGENCE`) is untouched ⇒ byte-identical to pre-M7E-MIND. ---
+    /// Per-cell **SOLITARY-mind soft-hazard accumulator** (Senses/Minds engine, M7/R4; D-044 internal
+    /// non-conserved order parameter — SYMMETRIC with [`WorldState::complexity_hazard`]). The leaky
+    /// integral of the solitary emergence hazard (source `r̄ = mind_rate_solitary · gate · source_gain`,
+    /// DRAIN `λ = complexity_drain` — there is no distinct `mind_drain` lever, so the mind hazards reuse
+    /// the shared complexity drain, NOT a constants-schema add). Genesis default `0.0`; NON-conserved.
+    /// At the neutral lever (`mind_rate_solitary == 0`) the source is 0 ⇒ the accumulator stays 0 ⇒ no
+    /// solitary mind sets via the new route (D-075 OD-7).
+    pub mind_hazard_solitary: Vec<f64>,
+    /// Per-cell **HIVE-mind soft-hazard accumulator** (Senses/Minds engine, M7/R4; D-044 internal
+    /// non-conserved order parameter, SYMMETRIC with [`WorldState::mind_hazard_solitary`]). Source
+    /// `r̄ = mind_rate_hive · gate · source_gain`, DRAIN `λ = complexity_drain`. Genesis default `0.0`;
+    /// NON-conserved. Inert at the neutral lever (D-075 OD-7).
+    pub mind_hazard_hive: Vec<f64>,
+    /// Per-cell **DIFFUSE-mind soft-hazard accumulator** (Senses/Minds engine, M7/R4; D-044 internal
+    /// non-conserved order parameter, SYMMETRIC with [`WorldState::mind_hazard_solitary`]). Source
+    /// `r̄ = mind_rate_diffuse · gate · source_gain`, DRAIN `λ = complexity_drain`. Genesis default `0.0`;
+    /// NON-conserved. Inert at the neutral lever (D-075 OD-7).
+    pub mind_hazard_diffuse: Vec<f64>,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::mind_rate_solitary`] — the R4 SOLITARY-mind
+    /// soft-hazard SOURCE rate `r̄` (per unit alive-time, gated on a complex focal cohort). `from_header`-
+    /// written from the constants table; **genesis-default `0.0` in `with_dims`** so every `with_dims`
+    /// world has an INERT mind hazard (D-075 OD-7). NON-conserved scalar.
+    pub mind_rate_solitary: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::mind_rate_hive`] — the R4 HIVE-mind soft-
+    /// hazard source rate. `from_header`-written, genesis-default `0.0` in `with_dims` (D-075 OD-7).
+    /// NON-conserved scalar.
+    pub mind_rate_hive: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::mind_rate_diffuse`] — the R4 DIFFUSE-mind
+    /// soft-hazard source rate. `from_header`-written, genesis-default `0.0` in `with_dims` (D-075 OD-7).
+    /// NON-conserved scalar.
+    pub mind_rate_diffuse: f64,
+
+    // --- R5 (M7E-CIV-EMERGENCE): the FINAL emergence-ladder rung — civilization emergence. The
+    //     Civilizations engine carries no `&ConstantsTable` (frozen `advance` signature, §G), so the
+    //     three R5 levers are MIRRORED here and the per-cell surplus-accumulator is a committed
+    //     WorldState field (the L95 lever-mirror channel, SYMMETRIC with R1-R4). A civilization arises
+    //     from a SUSTAINED energy/biomass surplus-ABOVE-maintenance over a MIND-BEARING cohort
+    //     (REQUIREMENTS L2223-2228 — civilizations arise from PLENTY, NOT scarcity), with focal-species
+    //     DENSITY a SECONDARY NECESSARY co-factor (NOT the trigger — density-at-capacity is the
+    //     famine/COLLAPSE condition; emergence reads the OPPOSITE cell state, L2231-2234). Additive
+    //     behind the lever (D-075 OD-7): at the neutral lever (`civ_emergence_rate == 0` — every
+    //     `with_dims` test world) the source is 0 ⇒ the accumulator stays genesis-zero ⇒ no civ emerges
+    //     via the new route ⇒ byte-identical to pre-M7E-CIV-EMERGENCE. The `n_civ` growth that an
+    //     emergence triggers flows through the SOLE grower `emerge_civilization` (non-conserved, D-040/
+    //     D-044 — `conserved_arm_magnitudes()` byte-identical). ---
+    /// Per-cell **civilization-emergence soft-hazard accumulator** (Civilizations engine, M7/R5; D-044
+    /// internal non-conserved order parameter — SYMMETRIC with [`WorldState::complexity_hazard`] /
+    /// [`WorldState::mind_hazard_solitary`]). The leaky integral of the civ-emergence hazard (source
+    /// `r̄ = civ_emergence_rate · f(territory_surplus) · density_cofactor · mind_gate`, DRAIN
+    /// `λ = civ_surplus_accumulator_drain` — the R5 lever owns its OWN drain, NOT the shared
+    /// `complexity_drain`). Genesis default `0.0`; NON-conserved (NOT a `Stock`, NOT a conserved arm,
+    /// NOT fed). At the neutral lever (`civ_emergence_rate == 0`) the source is 0 ⇒ the accumulator
+    /// stays 0 ⇒ no civ emerges via the new route (D-075 OD-7).
+    pub civ_emergence_hazard: Vec<f64>,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_emergence_rate`] — the R5 civilization-
+    /// emergence soft-hazard SOURCE rate `r̄` (per unit territory-alive-time, gated on a mind-bearing
+    /// surplus cohort). `from_header`-written from the constants table; **genesis-default `0.0` in
+    /// `with_dims`** so every `with_dims` world has an INERT civ-emergence hazard (D-075 OD-7).
+    /// NON-conserved scalar.
+    pub civ_emergence_rate: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_surplus_accumulator_drain`] — the R5
+    /// surplus-accumulator DRAIN rate `λ` (the leaky erosion of the territory surplus). `from_header`-
+    /// written, genesis-default `0.0` in `with_dims` (D-075 OD-7). NON-conserved scalar.
+    pub civ_surplus_accumulator_drain: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_density_secondary_threshold`] — the R5
+    /// focal-species density SECONDARY-necessary co-factor threshold (density is a multiplicative
+    /// NECESSARY co-factor, NOT the trigger — density-at-capacity is the famine/COLLAPSE condition,
+    /// L2231-2234). `from_header`-written, genesis-default `0.0` in `with_dims` (D-075 OD-7).
+    /// NON-conserved scalar.
+    pub civ_density_secondary_threshold: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_emergence_maintenance_floor`] — the R5
+    /// civ-emergence GPP-scale MAINTENANCE FLOOR (M7-CIV-SURPLUS-GPP, D-094 GAP A). The Civilizations
+    /// engine's EMERGENCE-keyed surplus proxy `civ_emergence_surplus_gain` reads `prev.gpp[cell]` (the
+    /// POPULATED productivity signal, ~0.2 on a sustained biosphere — D-094 GAP A re-wired it off the
+    /// always-empty `nutrient()`, D-093) and the surplus is `max(0, gpp − floor)`. `from_header`-written
+    /// from the constants table; **genesis-default the CALIBRATED value `0.19` in `with_dims`** (NOT 0 —
+    /// this is a THRESHOLD, not a hazard; its "neutral" IS the calibrated value, and the OD-7 inert
+    /// anchor is the separate `civ_emergence_rate == 0` early-return that suppresses the whole hazard
+    /// REGARDLESS of this floor, D-075). NON-conserved scalar.
+    pub civ_emergence_maintenance_floor: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_emergence_surplus_scale`] — the R5
+    /// civ-emergence surplus saturation SCALE (M7-CIV-SURPLUS-GPP, D-094 GAP A; the twin of
+    /// `civ_emergence_maintenance_floor`). The surplus drive is the bounded rational saturation
+    /// `s / (s + scale) ∈ [0, 1)` of `s = max(0, gpp − floor)` (NF-1, no transcendental). `from_header`-
+    /// written; genesis-default the calibrated `0.05` in `with_dims` (NOT 0 — a SCALE, not a hazard; must
+    /// stay strictly positive so the denominator is positive even at `s = 0`). NON-conserved scalar.
+    pub civ_emergence_surplus_scale: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::persistence_damping`] — the
+    /// M7E-PERSISTENCE (D-082) Life-persistence DAMPING fraction `[0,1)` the Life engine multiplies into
+    /// the `integrate_cohort` host-pathogen MORTALITY AMPLITUDE (`disease_term *= (1 - persistence_damping)`,
+    /// life.rs ~949 — the SAME arithmetic shape as the F-M5-6 civ `survival_lift`/`disease_reduction`, but
+    /// sourced from a GENESIS lever so it fires in the pre-civ window where no civ exists to lift). Damps
+    /// ONLY the bust amplitude (NOT the pathogen/maturation dynamics) so the boom-bust RING is preserved
+    /// (AC-P1-04, P5-BOOMBUST-DEPTH) while the survival FLOOR lifts, letting a RARE fraction of worlds
+    /// (L1713) persist long enough for the census to reach Microbial-final / Intelligence (OD-6, L101).
+    /// `from_header`-written from the constants table; **genesis-default `0.0` in `with_dims`** (D-075
+    /// OD-7) so at the neutral 0.0 the engine factor is `* 1.0` ⇒ every `with_dims` world is BYTE-IDENTICAL
+    /// to pre-M7E-PERSISTENCE (and `from_header(neutral) == with_dims`). NON-conserved scalar; no new draw.
+    pub persistence_damping: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::senescence_persistence`] — the
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A) Life-persistence DAMPING fraction `[0,1)` the Life engine
+    /// multiplies into the `integrate_cohort` SENESCENCE mortality term
+    /// (`senescence *= (1 - senescence_persistence)`, life.rs ~975-976). The STRUCTURAL TWIN of
+    /// `persistence_damping`, but on the SECOND of the two mortality terms
+    /// (`mortality_rate = senescence + disease_term`): `persistence_damping` damps ONLY `disease_term`,
+    /// leaving the senescence floor to bust the cohort by ~tick 60 (D-083 GAP 1, L106 — a unit-proven
+    /// disease lever is NOT a magnitude guarantee on the real chain). Senescence does NOT feed the
+    /// pathogen oscillator, so this damps the bust AMPLITUDE ONLY — the ring stays un-flattenable at any
+    /// value `<1` (SAFER than D-082; AC-P1-04/P5-BOOMBUST-DEPTH impose NO upper bound, L103).
+    /// `from_header`-written from the constants table; **genesis-default `0.0` in `with_dims`** (D-075
+    /// OD-7) so at the neutral 0.0 the engine factor is `* 1.0` ⇒ every `with_dims` world is
+    /// BYTE-IDENTICAL to pre-M7E-SENESCENCE-LEVER (and `from_header(neutral) == with_dims`).
+    /// NON-conserved scalar; no new draw.
+    pub senescence_persistence: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::seed_recycle_fraction`] — the
+    /// M7E-SEED-RECYCLE (D-085) RECRUITMENT-side recycle fraction `[0,1)` the Life engine multiplies
+    /// into the THIS-FIRING endogenous deaths to recycle dead biomass DEATH->SEED each
+    /// `LifeEngine::advance` firing (`recycle = seed_recycle_fraction · deaths_this_firing`, moved via
+    /// the existing paired `transfer_population`, life.rs ~807). This is NOT a damping factor (unlike
+    /// `persistence_damping`/`senescence_persistence`, which slow the one-way LIVE->DEATH drain) — it is
+    /// on the OTHER side of the ledger: it REPLENISHES the recruitable SEED reservoir, closing the loop
+    /// the D-082/D-083 mortality levers could not (the alive-window == the SEED-exhaustion tick; SEED is
+    /// a FINITE never-replenished reservoir so `births = matured.min(SEED=0) = 0` forever after the
+    /// ~1-tick initial recruitment, ratcheting the cohort to extinction — D-085 root cause). The
+    /// recycle is a paired within-Population DEATH->SEED transfer (debit==credit), so Population
+    /// conserves (NF-2); the source is PER-FIRING deaths (NOT the cumulative DEATH stock — that
+    /// over-replenishes + flattens the bust), so the boom-bust ring is preserved. `from_header`-written
+    /// from the constants table; **genesis-default `0.0` in `with_dims`** (D-075 OD-7) so at the neutral
+    /// 0.0 the recycle is 0 and the paired move no-ops on `amount <= 0` ⇒ every `with_dims` world is
+    /// BYTE-IDENTICAL to pre-M7E-SEED-RECYCLE (and `from_header(neutral) == with_dims`). NON-conserved
+    /// scalar (the lever itself); no new draw (NF-1 — the fraction multiplies a committed quantity).
+    pub seed_recycle_fraction: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::detritus_decomposition_fraction`] — the
+    /// M7E-DETRITAL-LEAK (D-087) standing-DEATH-stock detrital leak fraction `[0,1)` the Life engine
+    /// multiplies into the STANDING (cumulative) DEATH STOCK to remineralize sequestered dead biomass
+    /// DEATH->SEED each `LifeEngine::advance` firing (`detritus = detritus_decomposition_fraction ·
+    /// DEATH_stock`, moved via the existing paired `move_population`, life.rs). A STRUCTURAL TWIN of
+    /// `seed_recycle_fraction` (D-085) on the OTHER source: seed-recycle returns a fraction of the
+    /// THIS-FIRING death FLUX; this leak remineralizes a fraction of the SEQUESTERED death STOCK — the
+    /// bulk of the population the per-firing recycle never touches (the D-086 tripwire proved per-firing
+    /// alone moves max-alive only 54->64). ROOT CAUSE it fixes (D-087, the REAL 64-cell census
+    /// diagnosis, NOT a unit probe): on every real world SEED drains 64->~0 within ~3-7 ticks of onset,
+    /// then `births = matured.min(reservoir=0) = 0` FOREVER while the ENTIRE genesis Population charge
+    /// ratchets PERMANENTLY into the standing DEATH sink (~63/cell); gpp/capacity/climate/mortality are
+    /// all non-binding. This leak drains the standing stock back into the recruitable SEED reservoir, so
+    /// the population LOOP closes (DEATH->SEED->LIVE->DEATH cycling around a supra-threshold attractor)
+    /// and a RARE high-productivity world SUSTAINS a biosphere to the final keyframe. The leak is a
+    /// paired within-Population DEATH->SEED transfer (debit==credit), so Population conserves (NF-2); the
+    /// clamp `[0,1-EPS]` keeps `detritus < DEATH_stock` so the move never over-debits. It does NOT touch
+    /// the pathogen/maturation oscillator (the bust still fires) — it only refills the reservoir the
+    /// `births` draw from, so the cohort RE-BLOOMS from refilled SEED instead of going extinct.
+    /// `from_header`-written from the constants table; **genesis-default `0.0` in `with_dims`** (D-075
+    /// OD-7) so at the neutral 0.0 the leak is 0 and the paired move no-ops on `amount <= 0` ⇒ every
+    /// `with_dims` world is BYTE-IDENTICAL to pre-M7E-DETRITAL-LEAK (and `from_header(neutral) ==
+    /// with_dims`). NON-conserved scalar (the lever itself); no new draw (NF-1 — the fraction multiplies
+    /// a committed quantity).
+    pub detritus_decomposition_fraction: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::luminosity_spread`] — the
+    /// M7-WORLD-LUMINOSITY-SPREAD (D-096) PER-WORLD genesis baseline-luminosity spread `[0,1)` the Star
+    /// engine reads to size the world-ensemble thermal-diversity factor. The Star engine draws a per-world
+    /// unit value ONCE at a TICK-INVARIANT cell-0 coordinate and maps it to `world_lum = 1 +
+    /// spread·(2·draw − 1)` ∈ `[1−spread, 1+spread]`, applied as `luminosity · world_lum` BEFORE the
+    /// per-cell `INSOLATION_JITTER` (star.rs `write_owned_fields`). This is the MISSING per-world
+    /// (seed-addressed) luminosity term: `main_sequence_luminosity(age)` is a PURE function of age and the
+    /// ±5% per-cell jitter AVERAGES OUT over the grid, so the un-spread ensemble is uniformly temperate
+    /// (Microbial 0.97, Frozen/Boiled 0 — D-095/D-096 AUDIT). A non-zero spread WIDENS the final-temp
+    /// distribution so a cold tail ends Frozen / a hot tail Boiled / the viable middle Microbial — the
+    /// classifier thermal split + the Life temp-viability cutoff carve the bands (no classifier/Life
+    /// change, D-096). The Star engine carries no `&ConstantsTable` (frozen `advance` signature, §G); the
+    /// lever reaches it through THIS committed genesis-mirror field, exactly like the Life engine's
+    /// emergence-lever mirrors. `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7
+    /// byte-identity ANCHOR) — at the neutral `0.0` the Star engine issues NO new `STAR_WORLD_LUMINOSITY`
+    /// draw and uses `world_lum ≡ 1.0`, so `luminosity · 1.0` is BIT-IDENTICAL to pre-D-096 and every
+    /// `with_dims` world is byte-identical (and `from_header(neutral) == with_dims`). NON-conserved scalar.
+    pub luminosity_spread: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::climate_feedback_gain`] — the
+    /// M7-CLIMATE-BISTABILITY (D-097) bistable climate-feedback strength `[0,1)` the CLIMATE engine reads
+    /// to scale two POSITIVE feedbacks that AMPLIFY temp DEVIATIONS from the temperate baseline past a
+    /// threshold into PERMANENT extremes: an ICE-ALBEDO cold latch (below `CLIMATE_COLD_THRESHOLD` → more
+    /// ice → colder → snowball → Frozen) + a RUNAWAY-GREENHOUSE hot latch (above `CLIMATE_HOT_THRESHOLD` →
+    /// more forcing → hotter → runaway → Boiled). The AMPLIFIER that PAIRS with the D-096 luminosity-spread
+    /// DRIVER: the spread widens the per-world temp distribution, this gain latches the spread-driven tails
+    /// into the [`ClimateMode::Snowball`]/[`ClimateMode::Runaway`] extremes the bare attractor
+    /// over-regulates away. ★ TRUE BISTABILITY: the feedback is EXACTLY 0 BETWEEN the thresholds, so the
+    /// temperate majority (baseline ~1.4) stays a stable fixed point unaffected by the gain. The Climate
+    /// engine carries no `&ConstantsTable` (frozen `advance` signature, §G); the lever reaches it through
+    /// THIS committed genesis-mirror field, exactly like the Star engine's `luminosity_spread` mirror.
+    ///
+    /// `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7 byte-identity ANCHOR) — at
+    /// the neutral `0.0` the ice-albedo + runaway feedbacks contribute EXACTLY 0 forcing (the gain
+    /// multiplies them), so the climate computation is BIT-IDENTICAL to pre-D-097 + NO new draw is consumed
+    /// (the feedback is a pure deterministic fn of the committed `world_luminosity_factor` — NF-1). ROBUSTLY
+    /// OD-7-safe: at `luminosity_spread == 0` every world's `world_luminosity_factor` is EXACTLY 1.0 (strictly
+    /// BETWEEN the cold/hot thresholds), so the feedback is dormant REGARDLESS of this gain. NON-conserved scalar.
+    pub climate_feedback_gain: f64,
+
+    /// Committed per-world realized luminosity factor `world_lum` (M7-WORLD-LUMINOSITY-SPREAD D-096; written
+    /// by the Star engine each firing). TICK-INVARIANT (a stellar baseline, drawn once per seed) and EXACTLY
+    /// `1.0` at the neutral `luminosity_spread == 0`; spread-displaced worlds carry `world_lum ∈ [1−spread,
+    /// 1+spread]`. The Climate bistable feedback (D-097) TRIGGERS on THIS (the critic ROUND-1 re-target): a
+    /// per-world, tick-invariant signal — NOT the noisy per-cell per-tick `insolation` (which dips below the
+    /// cold threshold at genesis tick-0 / early young-star ticks for EVERY world, firing the feedback at
+    /// baseline and breaking OD-7 except at gain 0). Reading `world_lum` makes the feedback dormant at baseline
+    /// at ANY gain + selective to genuinely luminosity-displaced worlds. **Genesis-default `1.0`** in
+    /// `with_dims`/`from_header` (the neutral baseline, before the Star engine writes it). NON-conserved scalar.
+    pub world_luminosity_factor: f64,
 
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
@@ -1451,12 +1684,101 @@ impl WorldState {
         world.oxidant_gate_level = emergence.oxidant_gate_level;
         world.focal_split_rate = emergence.focal_split_rate;
         world.isolation_criterion = emergence.isolation_criterion;
+        // R4 (M7E-MIND): mirror the three per-type mind-emergence rate levers from the constants table
+        // into the committed WorldState (the Senses/Minds engine carries no `&ConstantsTable`, §G). The
+        // three accumulators (`mind_hazard_{solitary,hive,diffuse}`) stay genesis-zero (no cognition at
+        // t=0); only the lever mirrors are set here. At the neutral levers (`mind_rate_* == 0`) a neutral
+        // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.mind_rate_solitary = emergence.mind_rate_solitary;
+        world.mind_rate_hive = emergence.mind_rate_hive;
+        world.mind_rate_diffuse = emergence.mind_rate_diffuse;
+        // R5 (M7E-CIV-EMERGENCE): mirror the three civilization-emergence levers from the constants
+        // table into the committed WorldState (the Civilizations engine carries no `&ConstantsTable`,
+        // §G). The per-cell `civ_emergence_hazard` accumulator stays genesis-zero (no civilizations at
+        // t=0; `n_civ == 0`); only the lever mirrors are set here. At the neutral lever
+        // (`civ_emergence_rate == 0`) a neutral `from_header` world is byte-identical to a neutral
+        // `with_dims` world (D-075 OD-7).
+        world.civ_emergence_rate = emergence.civ_emergence_rate;
+        world.civ_surplus_accumulator_drain = emergence.civ_surplus_accumulator_drain;
+        world.civ_density_secondary_threshold = emergence.civ_density_secondary_threshold;
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): mirror the GPP-scale maintenance floor + surplus scale the
+        // re-wired civ-emergence surplus proxy keys on (the engine reads `prev.gpp[cell]` against these).
+        // These are THRESHOLD/SCALE shapers (NOT the OD-7 inert anchor — that is `civ_emergence_rate ==
+        // 0`, which suppresses the whole hazard regardless), so a neutral `from_header` world keeps them
+        // at the same calibrated values `with_dims` carries (`from_header == with_dims` at the neutral
+        // rate still holds — the floor/scale are read only inside the rate>0 hazard).
+        world.civ_emergence_maintenance_floor = emergence.civ_emergence_maintenance_floor;
+        world.civ_emergence_surplus_scale = emergence.civ_emergence_surplus_scale;
+        // M7E-PERSISTENCE (D-082): mirror the persistence-damping lever from the constants table into
+        // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral
+        // lever (`persistence_damping == 0`) the Life engine's `disease_term *= (1 - 0)` is `* 1.0` ⇒ a
+        // neutral `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.persistence_damping = emergence.persistence_damping;
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): mirror the senescence-persistence lever (the SECOND
+        // mortality-term twin of persistence_damping) from the constants table into the committed
+        // WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral lever
+        // (`senescence_persistence == 0`) the Life engine's `senescence *= (1 - 0)` is `* 1.0` ⇒ a
+        // neutral `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.senescence_persistence = emergence.senescence_persistence;
+        // M7E-SEED-RECYCLE (D-085): mirror the seed-recycle-fraction lever (the RECRUITMENT-side
+        // inverse — it replenishes the SEED reservoir, not damps a mortality term) from the constants
+        // table into the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the
+        // neutral lever (`seed_recycle_fraction == 0`) the Life engine's recycle amount is 0 and the
+        // paired DEATH->SEED move no-ops on `amount <= 0` ⇒ a neutral `from_header` world is
+        // byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.seed_recycle_fraction = emergence.seed_recycle_fraction;
+        // M7E-DETRITAL-LEAK (D-087): mirror the detritus-decomposition-fraction lever (the
+        // standing-DEATH-STOCK twin of seed_recycle — it remineralizes the sequestered cumulative DEATH
+        // stock, the bulk the per-firing recycle never touches) from the constants table into the
+        // committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral lever
+        // (`detritus_decomposition_fraction == 0`) the Life engine's leak amount is 0 and the paired
+        // DEATH->SEED move no-ops on `amount <= 0` ⇒ a neutral `from_header` world is byte-identical to a
+        // neutral `with_dims` world (D-075 OD-7).
+        world.detritus_decomposition_fraction = emergence.detritus_decomposition_fraction;
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096): mirror the per-world luminosity-spread lever from the
+        // constants table into the committed WorldState (the STAR engine carries no `&ConstantsTable`,
+        // §G — exactly like the Life-engine emergence-lever mirrors above). At the neutral lever
+        // (`luminosity_spread == 0.0`) the Star engine issues NO `STAR_WORLD_LUMINOSITY` draw and uses
+        // `world_lum == 1.0` ⇒ a neutral `from_header` world is byte-identical to a neutral `with_dims`
+        // world (D-075 OD-7). The provisional default is ALREADY 0.0, so the FULLY-neutral header needs no
+        // extra zeroing for this lever (unlike the production-valued emergence rates).
+        world.luminosity_spread = emergence.luminosity_spread;
+        // M7-CLIMATE-BISTABILITY (D-097): mirror the bistable climate-feedback gain from the constants
+        // table into the committed WorldState (the CLIMATE engine carries no `&ConstantsTable`, §G —
+        // exactly like the Star `luminosity_spread` mirror above). At the neutral lever
+        // (`climate_feedback_gain == 0.0`) the ice-albedo + runaway feedbacks contribute EXACTLY 0 forcing
+        // and consume NO new draw ⇒ a neutral `from_header` world is byte-identical to a neutral
+        // `with_dims` world (D-075 OD-7). The provisional default is ALREADY 0.0, so the fully-neutral
+        // header needs no extra zeroing for this lever.
+        world.climate_feedback_gain = emergence.climate_feedback_gain;
         world
+    }
+
+    /// The DERIVED open-catastrophe axis (D-092 — the SINGLE source of truth, replacing the former
+    /// stored `catastrophe_open: bool`). A catastrophe is a "stiff tipping crossing IN PROGRESS"
+    /// (classify.rs); deriving it from the CURRENT committed state each step (rather than storing a
+    /// set-once flag) makes it EPISODIC — it auto-CLEARS the step the world recovers, instead of
+    /// latching open forever (the D-091 stuck-flag bug / REVIEW ITEM 2). The world is currently
+    /// catastrophic iff it is in an extreme CLIMATE mode (Runaway/Snowball), an Episodic TECTONIC
+    /// regime, OR within the brief geology-impact TTL window. NF-1: a pure read of committed state —
+    /// no RNG draw. OD-7: genesis (Temperate + Stagnant + ttl 0) ⇒ `false` (quiescent-preserving).
+    #[must_use]
+    pub fn catastrophe_open(&self) -> bool {
+        matches!(
+            self.climate_mode,
+            ClimateMode::Runaway | ClimateMode::Snowball
+        ) || self.tectonic_mode == TectonicMode::Episodic
+            || self.catastrophe_impact_ttl > 0
     }
 
     /// Construct with explicit dimensions (used by `from_header` and by tests). Per-cell arrays are
     /// length `n_cells`; the knowledge arena is length `n_cells * n_civ` (0 when `n_civ == 0`).
     #[must_use]
+    // A flat SoA constructor that enumerates EVERY per-cell field + lever mirror in one literal — the
+    // line count tracks the field set (the M7 emergence-lever appends grow it by design). The §D-
+    // sanctioned fix for a legitimately-large single-construction literal is a scoped allow (L96), NOT a
+    // split that would scatter the genesis-default narrative across helpers.
+    #[allow(clippy::too_many_lines)]
     pub fn with_dims(n_cells: usize, n_civ: usize) -> Self {
         let zero = seed_zero_stock();
         let lineage_proto = LineageSlot {
@@ -1476,7 +1798,7 @@ impl WorldState {
             // is exactly what P0's `committed_aggregates` hardcoded; the modes are render-only and do
             // not feed `classify`). No P0 engine populates these (Waves 1-3 do).
             activity: 0.0,
-            catastrophe_open: false,
+            catastrophe_impact_ttl: 0,
             tectonic_mode: TectonicMode::Stagnant,
             climate_mode: ClimateMode::Temperate,
             // D-016 / Interior (Wave 1): the dynamo is OFF at genesis (a cold-start interior). The
@@ -1539,6 +1861,81 @@ impl WorldState {
             oxidant_gate_level: 0.0,
             focal_split_rate: 0.0,
             isolation_criterion: 0.0,
+            // M7/R4 (M7E-MIND): the three per-type mind-emergence hazard accumulators start EMPTY (no
+            // cognition at t=0) and the three rate-lever mirrors default to the NEUTRAL `0.0` — SYMMETRIC
+            // with the R2/R3 complexity block above. `from_header` overwrites the lever mirrors from the
+            // constants table for the production path; the accumulators stay genesis-zero in BOTH paths.
+            // At the neutral levers (`mind_rate_* == 0`) every source is 0 ⇒ all three accumulators stay
+            // 0 ⇒ no None->X transition fires via the new route, so a `with_dims` world is byte-identical
+            // to pre-M7E-MIND (D-075 OD-7) and `from_header == with_dims` at the neutral point.
+            mind_hazard_solitary: vec![0.0; n_cells],
+            mind_hazard_hive: vec![0.0; n_cells],
+            mind_hazard_diffuse: vec![0.0; n_cells],
+            mind_rate_solitary: 0.0,
+            mind_rate_hive: 0.0,
+            mind_rate_diffuse: 0.0,
+            // R5 (M7E-CIV-EMERGENCE): the per-cell civ-emergence soft-hazard accumulator stays
+            // genesis-zero (no civilization at t=0) and the three rate/drain/density-threshold lever
+            // mirrors default to the NEUTRAL `0.0` — SYMMETRIC with the R2/R3 complexity + R4 mind
+            // blocks above. `from_header` overwrites the lever mirrors from the constants table for the
+            // production path; the accumulator stays genesis-zero in BOTH paths. At the neutral lever
+            // (`civ_emergence_rate == 0`) the source is 0 ⇒ the accumulator stays 0 ⇒ no civ emerges via
+            // the new route, so a `with_dims` world is byte-identical to pre-M7E-CIV-EMERGENCE (D-075
+            // OD-7) and `from_header == with_dims` at the neutral point.
+            civ_emergence_hazard: vec![0.0; n_cells],
+            civ_emergence_rate: 0.0,
+            civ_surplus_accumulator_drain: 0.0,
+            civ_density_secondary_threshold: 0.0,
+            // M7-CIV-SURPLUS-GPP (D-094 GAP A): the GPP-scale maintenance floor + surplus scale the
+            // re-wired civ-emergence surplus proxy keys on — calibrated (0.19/0.05) NOT 0 (a THRESHOLD +
+            // SCALE whose neutral IS the value; OD-7 is anchored by `civ_emergence_rate == 0`, D-094).
+            civ_emergence_maintenance_floor: 0.19,
+            civ_emergence_surplus_scale: 0.05,
+            // M7E-PERSISTENCE (D-082): the persistence-damping mirror defaults to the NEUTRAL `0.0` —
+            // THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Life engine's `disease_term *= (1 - 0)`
+            // is `* 1.0`, so every `with_dims` world's Life mortality is BYTE-IDENTICAL to
+            // pre-M7E-PERSISTENCE. `from_header` overwrites it from the constants table for production;
+            // at the neutral lever `from_header == with_dims`. NON-conserved scalar, no new draw.
+            persistence_damping: 0.0,
+            // M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence-persistence mirror (the SECOND
+            // mortality-term twin) defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity
+            // ANCHOR. At 0.0 the Life engine's `senescence *= (1 - 0)` is `* 1.0`, so every `with_dims`
+            // world's Life mortality is BYTE-IDENTICAL to pre-M7E-SENESCENCE-LEVER. `from_header`
+            // overwrites it from the constants table for production; at the neutral lever
+            // `from_header == with_dims`. NON-conserved scalar, no new draw.
+            senescence_persistence: 0.0,
+            // M7E-SEED-RECYCLE (D-085): the seed-recycle-fraction mirror (the RECRUITMENT-side lever)
+            // defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Life
+            // engine's recycle amount is `0 · deaths = 0`, so the paired DEATH->SEED move no-ops on
+            // `amount <= 0` and every `with_dims` world is BYTE-IDENTICAL to pre-M7E-SEED-RECYCLE.
+            // `from_header` overwrites it from the constants table for production; at the neutral lever
+            // `from_header == with_dims`. NON-conserved scalar, no new draw.
+            seed_recycle_fraction: 0.0,
+            // M7E-DETRITAL-LEAK (D-087): the detritus-decomposition-fraction mirror (the
+            // standing-DEATH-STOCK twin) defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity
+            // ANCHOR. At 0.0 the Life engine's leak amount is `0 · DEATH_stock = 0`, so the paired
+            // DEATH->SEED move no-ops on `amount <= 0` and every `with_dims` world is BYTE-IDENTICAL to
+            // pre-M7E-DETRITAL-LEAK. `from_header` overwrites it from the constants table for production;
+            // at the neutral lever `from_header == with_dims`. NON-conserved scalar, no new draw.
+            detritus_decomposition_fraction: 0.0,
+            // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world luminosity-spread mirror defaults to the
+            // NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Star engine issues NO new
+            // `STAR_WORLD_LUMINOSITY` draw and uses `world_lum == 1.0`, so `luminosity · 1.0` is
+            // BIT-IDENTICAL to pre-D-096 and every `with_dims` world is byte-identical. `from_header`
+            // overwrites it from the constants table for production; at the neutral lever (provisional
+            // 0.0) `from_header == with_dims`. NON-conserved scalar.
+            luminosity_spread: 0.0,
+            // M7-CLIMATE-BISTABILITY (D-097): genesis-default 0.0 (the OD-7 byte-identity anchor) — at the
+            // neutral gain the ice-albedo + runaway feedbacks contribute EXACTLY 0 forcing (the gain
+            // multiplies them), so the climate computation is BIT-IDENTICAL to pre-D-097 + NO new draw is
+            // consumed (a pure fn of the committed surface_temp). `from_header` overwrites it from the
+            // constants table for production; at the neutral lever (provisional 0.0) `from_header ==
+            // with_dims`. NON-conserved scalar.
+            climate_feedback_gain: 0.0,
+            // M7-CLIMATE-BISTABILITY (D-097 critic-fix): the per-world `world_lum` factor (Star-written),
+            // genesis-default 1.0 = the neutral baseline (strictly between the cold/hot thresholds ⇒ the
+            // bistable feedback is dormant ⇒ OD-7 byte-identity, even before the Star engine writes it).
+            world_luminosity_factor: 1.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -1573,9 +1970,19 @@ impl WorldState {
             survival_lift: vec![SurvivalLift::EMPTY; knowledge_len],
             dogmatism_accumulator: vec![0u8; knowledge_len],
             standing_relations: vec![STANDING_RELATIONS_NEUTRAL; n_civ.saturating_mul(n_civ)],
-            // M7E-GENESIS / D-075 OD-4: the explicit per-civ home-cell array. Genesis-empty
-            // (n_civ == 0 ⇒ length 0), grown only by `emerge_civilization`. NON-conserved.
-            civ_home_cell: vec![0usize; n_civ],
+            // M7E-GENESIS / D-075 OD-4: the explicit per-civ home-cell array — the SINGLE source of
+            // truth `home_cell` (in `civilizations.rs`) reads (replacing the implicit `civ % n_cells`
+            // fold). Genesis-empty for a no-civ world (`n_civ == 0` ⇒ length 0); grown only by
+            // `emerge_civilization` (which pushes the real emerged home). M7E-CIV-EMERGENCE OD-4 SEAM
+            // TRAP: any initial civ (built via `with_dims(n_cells, n_civ>0)` in tests/fixtures) MUST be
+            // genesis-initialized to AGREE with the old `civ % n_cells` fold — a naive `0usize` would
+            // send EVERY pre-existing civ's home to cell 0 the moment `home_cell` switched to read this
+            // field (a catastrophic behavior change + byte-identity break). The `0` fallback (instead of
+            // `civ % n_cells`) is used ONLY on a degenerate `n_cells == 0` world (where `home_cell`
+            // returns `None` anyway — the value is never observed). NON-conserved.
+            civ_home_cell: (0..n_civ)
+                .map(|civ| if n_cells == 0 { 0 } else { civ % n_cells })
+                .collect(),
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -3401,7 +3808,10 @@ mod tests {
         // baseline modes). No P0 engine populates them.
         let ws = WorldState::with_dims(4, 0);
         assert_eq!(ws.activity, 0.0);
-        assert!(!ws.catastrophe_open);
+        // D-092: catastrophe_open is now DERIVED-not-stored; genesis (Temperate + Stagnant + ttl 0)
+        // ⇒ the accessor reads false (the OD-7 quiescent baseline), and the impact TTL is 0.
+        assert_eq!(ws.catastrophe_impact_ttl, 0);
+        assert!(!ws.catastrophe_open());
         assert_eq!(ws.tectonic_mode, TectonicMode::Stagnant);
         assert_eq!(ws.climate_mode, ClimateMode::Temperate);
         // The enum defaults agree with the genesis defaults (single source of the baseline).
@@ -3689,6 +4099,67 @@ mod tests {
         c.emergence.oxidant_gate_level = 0.0;
         c.emergence.focal_split_rate = 0.0;
         c.emergence.isolation_criterion = 0.0;
+        // M7E-MIND (R4): the three per-type mind-emergence rate levers also default NON-zero in
+        // `provisional()` (1e-6); zero them too so the neutral header stays the TRUE neutral operating
+        // point (every emergence lever mirror == 0 ⇒ from_header == pre-M7 with_dims, D-075 OD-7). This
+        // is the L96 "extend the neutral helper every time a rung adds lever mirrors" discipline — a
+        // missed lever here would leave a non-zero mirror and break the from_header == with_dims oracle.
+        c.emergence.mind_rate_solitary = 0.0;
+        c.emergence.mind_rate_hive = 0.0;
+        c.emergence.mind_rate_diffuse = 0.0;
+        // M7E-CIV-EMERGENCE (R5): the three civilization-emergence levers also default NON-zero in
+        // `provisional()` (rate 1e-6, drain 1e-2, density-threshold 0.4); zero them too so the neutral
+        // header stays the TRUE neutral operating point (every emergence lever mirror == 0 ⇒ from_header
+        // == pre-M7 with_dims, D-075 OD-7). Same L96 discipline — a missed lever here would leave a
+        // non-zero mirror and break the from_header == with_dims oracle.
+        c.emergence.civ_emergence_rate = 0.0;
+        c.emergence.civ_surplus_accumulator_drain = 0.0;
+        c.emergence.civ_density_secondary_threshold = 0.0;
+        // M7E-PERSISTENCE (D-082): `persistence_damping` ALSO defaults NON-zero in `provisional()`
+        // (0.05); zero it here too so the neutral header stays the TRUE neutral operating point (every
+        // emergence lever mirror == 0 ⇒ from_header == pre-M7 with_dims, D-075 OD-7). THE L96 TRAP — a
+        // missed zeroing here leaves the 0.05 mirror in `from_header`, and the `from_header(neutral) ==
+        // with_dims` byte-identity oracle (which compares against the with_dims neutral 0.0) BREAKS.
+        c.emergence.persistence_damping = 0.0;
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): `senescence_persistence` (the SECOND mortality-term twin)
+        // ALSO defaults NON-zero in `provisional()` (0.9); zero it here too so the neutral header stays
+        // the TRUE neutral operating point (every emergence lever mirror == 0 ⇒ from_header == pre-M7
+        // with_dims, D-075 OD-7). THE L96 TRAP — a missed zeroing here leaves the 0.9 mirror in
+        // `from_header`, and the `from_header(neutral) == with_dims` byte-identity oracle (which compares
+        // against the with_dims neutral 0.0) BREAKS.
+        c.emergence.senescence_persistence = 0.0;
+        // M7E-SEED-RECYCLE (D-085): `seed_recycle_fraction` (the RECRUITMENT-side lever) ALSO defaults
+        // NON-zero in `provisional()` (0.2); zero it here too so the neutral header stays the TRUE
+        // neutral operating point (every emergence lever mirror == 0 ⇒ from_header == pre-M7 with_dims,
+        // D-075 OD-7). THE L96 TRAP — a missed zeroing here leaves the 0.2 mirror in `from_header`, the
+        // recycle move fires (amount > 0), and the `from_header(neutral) == with_dims` byte-identity
+        // oracle (which compares against the with_dims neutral 0.0) BREAKS.
+        c.emergence.seed_recycle_fraction = 0.0;
+        // M7E-DETRITAL-LEAK (D-087): `detritus_decomposition_fraction` (the standing-DEATH-STOCK lever)
+        // ALSO defaults NON-zero in `provisional()` (0.03); zero it here too so the neutral header stays
+        // the TRUE neutral operating point (every emergence lever mirror == 0 ⇒ from_header == pre-M7
+        // with_dims, D-075 OD-7). THE L96 TRAP — a missed zeroing here leaves the 0.03 mirror in
+        // `from_header`, the detrital leak move fires (amount > 0), and the `from_header(neutral) ==
+        // with_dims` byte-identity oracle BREAKS.
+        c.emergence.detritus_decomposition_fraction = 0.0;
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096) + M7-CLIMATE-BISTABILITY (D-097): `luminosity_spread` AND
+        // `climate_feedback_gain` ALSO default NON-zero in `provisional()` AFTER M7-CONSTANTS-FREEZE
+        // (0.40 + 0.95 — the calibrated thermal-diversity drivers); zero them here too so the neutral
+        // header stays the TRUE neutral operating point (with_dims genesis-defaults BOTH to 0.0). THE L96
+        // TRAP — a missed zeroing leaves the calibrated value in the `from_header` mirror, the Star
+        // per-world spread + the bistable climate feedback fire, and the `from_header(neutral) ==
+        // with_dims` byte-identity oracle BREAKS. (Pre-freeze these WERE provisional 0.0 so this was a
+        // no-op; the calibration made them non-zero, so the explicit zeroing is now required.)
+        c.emergence.luminosity_spread = 0.0;
+        c.emergence.climate_feedback_gain = 0.0;
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): `civ_emergence_maintenance_floor` (0.19) +
+        // `civ_emergence_surplus_scale` (0.05) are DELIBERATELY NOT zeroed here (UNLIKE every lever
+        // above). They are a THRESHOLD + a SCALE whose neutral IS the calibrated value — and `with_dims`
+        // ALSO genesis-defaults them to the SAME 0.19/0.05, so `from_header(provisional)` already matches
+        // `with_dims` byte-for-byte on these mirrors (zeroing them here would instead BREAK the oracle,
+        // since with_dims carries the non-zero calibrated value). OD-7 byte-identity is anchored by
+        // `civ_emergence_rate == 0` (the `advance_civ_emergence` early-return), which is zeroed above and
+        // suppresses the whole hazard before the floor/scale are ever read (D-094 / D-075).
         Header::new(1, c, 1.0)
     }
 
@@ -3706,6 +4177,21 @@ mod tests {
             "neutral-lever from_header == pre-M7 with_dims"
         );
         assert_eq!(population_sum(&neutral).to_bits(), 0.0f64.to_bits());
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): at the neutral header the senescence-persistence mirror
+        // is the with_dims neutral 0.0 (the L96 zeroing held — the full `neutral == pre_m7` equality
+        // above already covers this, but pin the new mirror explicitly for the critic).
+        assert_eq!(neutral.senescence_persistence.to_bits(), 0.0f64.to_bits());
+        // M7E-SEED-RECYCLE (D-085): at the neutral header the seed-recycle-fraction mirror is the
+        // with_dims neutral 0.0 (the L96 zeroing held — the full `neutral == pre_m7` equality above
+        // already covers this, but pin the new mirror explicitly for the critic).
+        assert_eq!(neutral.seed_recycle_fraction.to_bits(), 0.0f64.to_bits());
+        // M7E-DETRITAL-LEAK (D-087): at the neutral header the detritus-decomposition-fraction mirror is
+        // the with_dims neutral 0.0 (the L96 zeroing held — the full `neutral == pre_m7` equality above
+        // already covers this, but pin the new mirror explicitly for the critic).
+        assert_eq!(
+            neutral.detritus_decomposition_fraction.to_bits(),
+            0.0f64.to_bits()
+        );
 
         // The conserved-arm KEY set is unchanged at BOTH operating points (D-040): still the frozen 9,
         // and at the neutral point the Population magnitudes are byte-identical to with_dims.
@@ -3737,6 +4223,54 @@ mod tests {
         assert!(
             charged_pop.iter().any(|v| *v != 0.0),
             "charge is in Population"
+        );
+    }
+
+    #[test]
+    fn from_header_mirrors_a_raised_senescence_persistence_into_the_committed_state() {
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): the lever reaches the Life engine ONLY via the
+        // `from_header` mirror (the frozen `advance` carries no `&ConstantsTable`, §G / L95). A RAISED
+        // table value must MOVE the committed `WorldState::senescence_persistence` (the exact scalar
+        // `integrate_cohort` reads) — proving the lever is LIVE, not inert. The neutral 0.0 lives in
+        // with_dims; this is the production (non-neutral) path.
+        let n_cells: u32 = 5;
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.senescence_persistence = 0.73;
+        let ws = WorldState::from_header(&Header::new(1, c, 1.0));
+        assert_eq!(ws.senescence_persistence.to_bits(), 0.73f64.to_bits());
+    }
+
+    #[test]
+    fn from_header_mirrors_a_raised_seed_recycle_fraction_into_the_committed_state() {
+        // M7E-SEED-RECYCLE (D-085): the lever reaches the Life engine ONLY via the `from_header` mirror
+        // (the frozen `advance` carries no `&ConstantsTable`, §G / L95). A RAISED table value must MOVE
+        // the committed `WorldState::seed_recycle_fraction` (the exact scalar `advance` reads to size the
+        // DEATH->SEED recycle) — proving the lever is LIVE, not inert. The neutral 0.0 lives in
+        // with_dims; this is the production (non-neutral) path.
+        let n_cells: u32 = 5;
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.seed_recycle_fraction = 0.41;
+        let ws = WorldState::from_header(&Header::new(1, c, 1.0));
+        assert_eq!(ws.seed_recycle_fraction.to_bits(), 0.41f64.to_bits());
+    }
+
+    #[test]
+    fn from_header_mirrors_a_raised_detritus_decomposition_fraction_into_the_committed_state() {
+        // M7E-DETRITAL-LEAK (D-087): the lever reaches the Life engine ONLY via the `from_header` mirror
+        // (the frozen `advance` carries no `&ConstantsTable`, §G / L95). A RAISED table value must MOVE
+        // the committed `WorldState::detritus_decomposition_fraction` (the exact scalar `advance` reads to
+        // size the standing-DEATH-STOCK DEATH->SEED leak) — proving the lever is LIVE, not inert. The
+        // neutral 0.0 lives in with_dims; this is the production (non-neutral) path.
+        let n_cells: u32 = 5;
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.detritus_decomposition_fraction = 0.37;
+        let ws = WorldState::from_header(&Header::new(1, c, 1.0));
+        assert_eq!(
+            ws.detritus_decomposition_fraction.to_bits(),
+            0.37f64.to_bits()
         );
     }
 

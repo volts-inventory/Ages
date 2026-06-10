@@ -46,6 +46,7 @@ use crate::feed_read::{
     BeliefDescriptorView, CivRenderView, CollapseScalarView, EventView, GlobalRenderView,
     RecordView, RenderStateView,
 };
+use crate::fmt::fmt_f64;
 use crate::labels::archetype_label_text;
 
 /// `u32::MAX` is the not-yet-founded sentinel for `CivStateView::founding_tick` (D-062).
@@ -406,34 +407,7 @@ fn render_beats_section(out: &mut String, record: &RecordView) {
     }
 }
 
-/// Render an `f64` deterministically (NF-1): a fixed 6-decimal format so the same value always
-/// renders byte-identically across calls / builds, with no locale / `{}`-shortest-repr drift. A
-/// non-finite value renders as a stable token (it never reaches `{:.6}` ambiguity). Signed zero is
-/// normalized: both `-0.0` AND any sub-ulp negative that ROUNDS to `-0.000000` at `{:.6}` render as
-/// `0.000000` (no leading minus) so the sign bit cannot perturb byte-identity (AC-P4-01; L81). A
-/// value-level `if x == 0.0` is INSUFFICIENT — `-0.0000004` rounds to `-0.000000` yet is not
-/// `== 0.0`, so the normalization is done on the FORMATTED string.
-fn fmt_f64(x: f64) -> String {
-    if x.is_nan() {
-        "NaN".to_string()
-    } else if x.is_infinite() {
-        if x > 0.0 {
-            "+inf".to_string()
-        } else {
-            "-inf".to_string()
-        }
-    } else {
-        let s = format!("{x:.6}");
-        // Normalize a negative-zero render ("-0.000000", reachable from a committed -0.0 OR a sub-ulp
-        // negative that rounds to zero) to the positive form so byte-identity holds regardless of the
-        // committed sign bit.
-        if s == "-0.000000" {
-            "0.000000".to_string()
-        } else {
-            s
-        }
-    }
-}
+// `fmt_f64` is the shared `crate::fmt::fmt_f64` (M7-TELLINGS-FMT-CONSOLIDATE) — imported at the top.
 
 #[cfg(test)]
 #[allow(

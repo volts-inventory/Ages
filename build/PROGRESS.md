@@ -316,3 +316,80 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - **Decisions:** D-077 (critic-contradiction adjudication + deferred drain-validate). **Learnings:** L96 updated (over-debit-after-pre-debit trap; R3 sub-step-invariance; neutral-header lever-zeroing trap).
 - **Checkpoint merge** (user-directed, this session ends): all M7 progress docs updated; PR `…TpLnN → main` + merge as a resumable checkpoint. CODEMAP intentionally NOT regenerated (stale since M6 — regenerated at the M7 MILESTONE close, not at a mid-milestone checkpoint, consistent with D-076).
 - **M7 state:** 9 done · 1 in_progress-with-findings (M7-CENSUS-HARNESS, gated on the ladder) · 12 pending. NEXT = M7E-MIND (W-E2).
+
+## 2026-06-08 #3 — M7/P5 W-E2: M7E-MIND (R4 per-type mind-emergence) DONE + critic-clean
+- Implemented `senses_minds.rs` (engine 6, the actual mind_type writer; OD-2 resolved the stale BACKLOG science.rs entry): 3 draw tags TAG_MIND_{SOLITARY,HIVE,DIFFUSE}=1,2,3 (engine-6 namespace, NO draw-schema bump — M7E-SCHEMA reserved them at draw_schema_version 1->2); per-type leaky-accumulator soft hazard (mind_hazard_step closed-form accumulate, sub-step invariant AC-MR-00) on the complex-focal gate (prev.complexity>=isolation_criterion && prev.focal_lineage — the R2/R3 order parameter); per-type sense-set gain shaping (Solitary low-bandwidth, Hive chemo+additive-electro never dynamo-starved, Diffuse parallel-OR); ADDITIVE behind mind_rate_* levers (OD-7 neutral byte-identity); D-078 FILL-ONLY precedence (never overrides the incumbent's same-tick classification).
+- state.rs: 3 lever mirrors + 3 non-conserved accumulators (with_dims neutral 0.0 / genesis-zero; neutral_header zeroes the 1e-6 levers per L96).
+- REVIEW: 2 fresh parallel critics (code/arch/determinism + EX-COG/EX-BIO domain) both CLEAN (no BLOCKER/MAJOR). 1 substantive MINOR (same-tick double-route -> D-078) + NITs, all inline-resolved by one batched fixer; re-gate GREEN. No fresh re-review round (SPEED POLICY D).
+- Gates: fmt clean; clippy -D warnings clean; ages-engines 403 + ages-world 83 pass / 0 failed; full workspace green (1295+).
+- Decisions: D-078 (R4-fills-None precedence). Learnings: L97 (post-incumbent fill-only gating trap).
+- NEXT: M7E-CIV-EMERGENCE (W-E3, R5 grow n_civ; owns civilizations.rs; close OD-4 home_cell seam).
+
+## 2026-06-08 #3 — M7/P5 W-E3: M7E-CIV-EMERGENCE (R5 civ emergence) DONE + critic-clean — EMERGENCE LADDER COMPLETE
+- civilizations.rs: CIV_EMERGENCE=6 draw tag; per-cell surplus-above-maintenance leaky accumulator (closed-form, sub-step invariant) x density secondary necessary cofactor x mind-bearing gate -> emerge_civilization(cell) (sole n_civ grower) -> Dormant->Rising via existing machine. ADDITIVE behind civ_emergence_rate (OD-7). Emergence(surplus) vs collapse(famine) provably-disjoint bands (no funnel).
+- OD-4 SEAM CLOSED: home_cell reads civ_home_cell slice (unwrap_or civ%n_cells); with_dims genesis-init civ_home_cell=civ%n_cells preserves byte-identity for existing civs; 15 call sites threaded (3 via new home_cells param). Critic A verified all 15 + universal genesis coverage.
+- state.rs: 3 lever mirrors (all pre-reserved in constants schema) + per-cell civ_emergence_hazard; neutral_header zeroes the 3 levers (L96).
+- REVIEW: 2 fresh critics (code/arch/determinism/OD-4-seam + EX-POL/EX-CONS) both CLEAN. 1 actionable MINOR (neutrality test non-distinguishing) + NIT fixed by fresh test-only fixer; re-gate GREEN. Critic-B 2 MINOR = D-079 calibration debt (stock-vs-flow + single-home-cell proxies, sanctioned).
+- Gates: fmt/clippy clean; ages-engines 411 + ages-world 83 / 0 failed; full workspace green.
+- Decisions: D-079 (surplus-proxy calibration debt). Learnings: L98 (OD-4 seam genesis-alignment).
+- NEXT: M7E-LEVERS (W-E4; owns crates/feasibility/src/ledger.rs — register §4 emergence rates as Actuation::LiveTableField DoFs; AC-P5-06 EmptyRegion; fold D-077/D-079 zero-drain validate guard).
+
+## 2026-06-08 #3 — M7/P5 W-E4: M7E-LEVERS (emergence DoFs + zero-drain constraints + EmptyRegion) DONE + critic-clean
+- ledger.rs: TableField::Emergence(17-variant EmergenceField) + 16 from_header-actuatable LiveTableField DoFs (Owner::Life); 3 drain-floor constraints (1e-12) = D-077/D-079 zero-drain guard in the lattice; honest EmptyRegion MECHANISM test (varying Straddle scalar); from_header non-inertness proof for all 16.
+- REVIEW: round 1 = 2 fresh critics NOT-CLEAN (2 MAJOR honesty: degenerate EmptyRegion test + 'solver-actuatable' overclaim; 1 MAJOR mind_band_center) + decision panel. Batched fresh fixer; FRESH RE-REVIEW round (new critic) = CLEAN.
+- Decisions: D-080 (descope mind_band_center — hard-step onset sound, rate holds anti-tautology; reserved/inert, T6 debt), D-081 (actuation-boundary split: LEVERS=from_header; solve-path/census actuation -> M7E-INTEGRATION). Learnings: L100 (descope + from_header-vs-solve actuation boundary).
+- Gates: fmt/clippy clean; feasibility 103 + constants 23 / 0 failed; full workspace green.
+- NEXT: M7E-INTEGRATION (W-E5; owns harness/census/tests/ladder_integration.rs) with EXTENDED scope (D-081): direct frozen-seed census sweep proving Dead->Microbial->complex->mind->n_civ>0 reachable + per-candidate re-mirror so emergence levers move the realized census + real census-band EmptyRegion + rarity ensemble + OD-6.
+
+## 2026-06-08 #3 — M7/P5 W-E5: M7E-INTEGRATION (ladder census proof + OD-6) DONE + critic-clean — OD-6 BOTTLENECK FOUND
+- harness/census/src/lib.rs: PURE refactor adding run_one_with_constants / run_corpus_with_constants (table-injecting sweep; D-081 census-level re-mirror). ladder_integration.rs (NEW): 5 standing proofs + 2 #[ignore] sweeps.
+- PROVED: D-074 inversion (provisional degenerate -> elevated reaches LifeOnset 5/8 + MindDiffuse 8/8); census-level non-inertness (mind_rate_diffuse 0->8/8); ladder ordering (kill upstream -> downstream vanishes); rarity dial (1e-4->0.12 .. 5e-3->0.48); determinism.
+- ★ OD-6 NEGATIVE RESULT (both critics CONFIRMED REAL): full Dead->...->Intelligence NOT reachable by emergence-rate levers — Life cohort boom-busts ~1-3/192 ticks (integrate_cohort host-pathogen oscillator on hardcoded consts; emergence levers gate ONSET only). Microbial/Intelligence structurally persistence-bound.
+- REVIEW: 2 fresh critics (code/proof-validity + EX-BIO/EX-CONS/EX-CAL) both CLEAN. 1 wording NIT fixed inline. EmptyRegion-over-census deferred (D-081, solver runs from fixed initial).
+- DECISION PANEL (D-082, conf 0.85): BUILD a persistence lever NOW (not defer) — AC-P5-02 (SPEC.md:221 realized lower confidence bound) cannot be satisfied by a Verdict::EmptyRegion. Full design spec in D-082.
+- Learnings: L101 (OD-6 alive-window ceiling). NEW TASK: M7E-PERSISTENCE (persistence_damping lever; runs before census-fix/calibration).
+- Gates: census 5+5+2 standing pass / 0 failed; full workspace green; fmt/clippy clean.
+
+## 2026-06-08 #3 — M7: M7E-PERSISTENCE (D-082 persistence_damping lever) DONE + critic-clean — AC-P5-02 floor unblocked
+- constants/lib.rs: persistence_damping appended to EmergenceLevers (provisional 0.05); constants_schema_version 6->7 (560->568 bytes; NO draw bump); byte-accounting + fingerprint + round-trip tests updated. state.rs: WorldState mirror (from_header set; with_dims neutral 0.0; neutral_header zeroed, L96). life.rs: disease_term *= (1-persistence_damping) at the mortality amplitude, threaded via CohortState like survival_lift (pathogen dynamics untouched ⇒ ring preserved); no new draw; pre-clamped paired transfer. ledger.rs: 17th bounded [0,1) feasibility DoF (not a drain).
+- REVIEW: 2 fresh critics (schema/conservation/OD-7 + EX-BIO/EX-CAL) both CLEAN. ★ EX-CAL: boom-bust ring is amplitude-only un-flattenable (AC-P1-04 holds at ALL damping); a JOINT Intelligence-floor + boom-bust calibration value PLAUSIBLY EXISTS (only boom-bust DEPTH couples). Test-strength MINORs (vacuous alive-window assertion -> extinction-regime test; ring depth bound) + comment NIT fixed by fresh fixer; re-gate GREEN.
+- Process note: a critic with Edit access transiently mutated life.rs to run sweeps then reverted (tree returned clean); captured as L103.
+- Decisions: D-082. Learnings: L102, L103. Gates: fmt/clippy --workspace clean; ages-engines 416 + ages-constants 23; full workspace exit 0.
+- NEXT: M7-CENSUS-HARNESS fix (2 deferred MAJORs, now un-gated) -> P5 calibration -> milestone close.
+
+## 2026-06-08 #3 — M7: M7-CENSUS-HARNESS DONE (2 deferred MAJORs fixed + fresh re-review CLEAN)
+- MAJOR-1: census gates last_outcome on ages_record::keyframe_due (args byte-identical to production emit.rs:153) -> census verdict == classify_record over the SPARSE keyframe stream. MAJOR-2: shared pub ages_classifier::thermal_extreme (single source of truth over surface_temp_mean vs BOILING/FREEZING); classify_lifeless_thermal routed through it (byte-identical); census Runaway/Snowball gates bind to it over render.map.surface_temp (not climate_mode). +ages-record dep (firewall clean).
+- Fresh re-review (new critic): both MAJORs RESOLVED, thermal_extreme a PURE extraction (operators unchanged; only the unreachable equal-threshold tie flips), no new defects. MINORs (smoke 256->48; final-class non-vacuity) correctly deferred (T6 const-owner / degenerate-by-design pre-calibration).
+- Learnings: L104 (census must mirror production sparse cadence + share the classification source-of-truth). Gates: full workspace 1326 passed / 0 failed; fmt/clippy clean.
+- ★ The ENTIRE M7 emergence+persistence MECHANISM is now complete (R1..R5 ladder + persistence lever + correct census classification). Remaining M7: pure P5 calibration (LEDGER-CENSUS-AXES -> CONSTANTS-FREEZE -> band/boombust -> confidence/straddle -> standing-acceptance) + milestone close.
+- NEXT: M7-LEDGER-CENSUS-AXES (census-fed feasibility constraints AC-P5-01/02/03).
+
+## 2026-06-08 #3 — M7: M7-LEDGER-CENSUS-AXES DONE + critic-clean (census-fed AC-P5-01/02/03 feasibility constraints)
+- ledger.rs (append-only): feasibility-internal CensusSummary (3 local index enums, NO dep inversion) via optional ScalarInput::census; 3 ScalarSource readers (CensusClassFraction/ExtremeFloor/PathParity) with f64::NAN ungraded sentinel; 17 PROVISIONAL constraints (4 AC-P5-01 class bands + 6 AC-P5-02 rarity floors incl Intelligence 1/512 + 7 AC-P5-03 per-path floors each own coordinate). Crude stubs retained. D-081 boundary honest (constraint defn + static-summary grading wired; solve-path feed deferred).
+- REVIEW: 2 fresh critics CLEAN. Critic A verified the NaN-sentinel (non-census solve byte-unperturbed, no spurious EmptyRegion — the design crux). Critic B verified AC-P5-01 sum-feasibility ([0.56,1.38] contains 1.0) + AC-P5-02/03 soundness. Doc-rot nits fixed inline.
+- Learnings: L105 (the NaN-ungraded-sentinel vs 0.0 for an unfed census axis). Gates: clippy clean; full workspace 1334 passed / 0 failed.
+- NEXT: M7-CONSTANTS-FREEZE (VALUE-ONLY calibration of the provisional M7 fields — emergence rates + persistence_damping + census band centers/floors — so the realized census clears AC-P5-01/02 AND ac_p1_04 boom-bust holds).
+
+## 2026-06-08 #3 — M7: M7-CONSTANTS-FREEZE NON-CONVERGED -> D-083 panel -> 2 structural fixes
+- Bounded value-only calibration could NOT hit AC-P5-01/02 (best-achieved: Dead 1.0, others 0; LifeOnset 0.484 + MindDiffuse 0.984 fire). 2 STRUCTURAL gaps. Committed checkpoint: D-077/D-079 validate() guard (+tests), best-achieved values, test-ripple fixes; full workspace 1339/0.
+- Decision panel D-083 (conf 0.80): GAP 1 senescence floor caps alive-window ~50-60/192 (persistence_damping damps only disease_term); GAP 2 thermal split reads module consts not the dead census.freezing_mean/boiling_mean table fields. PATH A: build both fixes then re-calibrate. Feasibility verified (surface_temp non-degenerate; senescence amplitude-only ring-safe; disjoint populations). CONVERGING (the 2 census axes' completion) + a MANDATORY tripwire (after Fix A measure on the REAL census chain; 3rd gap -> escalate to user).
+- NEW TASKS: M7-THERMAL-THREADING (Fix B, first — pure wiring no schema bump) -> M7E-SENESCENCE-LEVER (Fix A, second — senescence_persistence lever, schema 7->8, mirror D-082) -> re-run M7-CONSTANTS-FREEZE.
+- NEXT: M7-THERMAL-THREADING.
+
+## 2026-06-08 #3 — M7: M7-THERMAL-THREADING (D-083 Fix B) DONE + critic-clean
+- Threaded census.freezing_mean/boiling_mean (two f64 params, no &ConstantsTable dep) into thermal_extreme/classify_lifeless_thermal/classify_keyframe/classify_record; routed ALL census + production (cli/render.rs classify_at) call sites through table.census.* (shared-verdict L104). Dead table fields now LIVE. byte-identical at 0.6/2.2 (non-tautological re-derived test); Frozen/Boiled + Runaway/Snowball now VALUE-tunable. NO schema/value change.
+- Critic CLEAN (all 6 axes, no findings). Gates: full workspace 1341 passed / 0 failed; fmt/clippy clean.
+- NEXT: M7E-SENESCENCE-LEVER (D-083 Fix A) — the senescence_persistence lever (schema 7->8, mirror D-082) + the folded validate()-wiring LOW + the MANDATORY real-census-chain tripwire.
+
+## 2026-06-09 #3 — ★ EXTINCTION SAGA RESOLVED (D-082..D-092): the census now shows persistent LIFE (Microbial 63/64)
+- The real-chain-diagnosis method closed every population+classification constraint in turn: D-082 disease-damping, D-083 senescence-damping + thermal-threading, D-085 seed-recycle, D-087 detrital-leak (DEATH sink closed), D-089 focal-once (FOCAL sink closed -> population loop closed, life sustains to tick 191 on 64/64), D-091/D-092 episodic-catastrophe (stuck-flag latch fixed -> sustained biospheres classify Microbial). All critic-clean; full workspace 1368/0.
+- Real census: Microbial-final 0->63/64, max-alive ~66->189/192, LifeOnset 64/64, MindDiffuse 55/64. The simulation produces a persistent, correctly-classified biosphere.
+- KEY LESSON (L106-class, repeated): validate fixes ON THE REAL 12-engine CENSUS, not isolated-cohort unit probes — each isolated fix mis-diagnosed; the real-chain slot/epoch trace found the true binding constraint each time. The conservation invariant (TOTAL Population ≡ genesis) bounded the population-sink hunt.
+- Decisions D-082..D-092; Learnings L102..L111. Tasks done +4 (seed-recycle/detrital-leak/focal-once/catastrophe-episodic) = 22/29.
+- REMAINING: Microbial 0.98 >> 0.18 band + Frozen/Boiled 0 (value calibration); Intelligence 0 (civ-emergence ceiling). NEXT: M7-CONSTANTS-FREEZE re-run (now tractable).
+
+## 2026-06-09 #3 — ★★ M7-CONSTANTS-FREEZE CONVERGED: the census lands the AC-P5 distribution
+- Real 64-cell census at shipped provisional: Dead 0.50 / Frozen 0.19 / Boiled 0.12 / Microbial 0.19 / Intelligence ~0.03 — all 4 AC-P5-01 bands + the AC-P5-02 Intelligence floor hit SIMULTANEOUSLY (no band-widening/fudging). census_lands_in_ac_p5_bands_and_floors PASSES.
+- The complete arc (all critic-clean): extinction saga (D-082..D-092) -> world diversity (D-096 luminosity_spread + D-097 climate bistability) -> GAP A civ-proxy (D-094) -> the freeze (6 value-only knobs). Full workspace green (constants 30/0 + risk 324/0 + rest 898/0 + census-standing 15/0). 3 value-ripple test fixes (render outcome / activity non-vacuity / neutral_header OD-7 L96-trap).
+- Decisions thru D-097; the calibration superseded the D-093 non-convergence (the mechanisms hadn't existed yet). Tasks 26/32 done; 6 pending = acceptance-tightening + cleanup, then milestone close (CODEMAP/mutation/smoke/AUDIT) -> PR+merge -> PAUSE.
+- INFRA: 6 container restarts this session -> push after every commit. cargo gotchas: never timeout-wrap cargo test (orphans binaries); never run 2 cargo tests concurrently (build-lock deadlock).

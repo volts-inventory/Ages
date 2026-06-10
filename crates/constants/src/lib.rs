@@ -240,9 +240,13 @@ pub struct EmergenceLevers {
     pub mind_rate_hive: f64,
     /// Diffuse-mind emergence soft-hazard rate (its OWN draw / path). PROVISIONAL (D-006).
     pub mind_rate_diffuse: f64,
-    /// Center of the complexity band the mind-emergence hazards smooth around; the rarity floor must
-    /// hold even with the upstream gates at the LOOSE end of their bands (the anti-tautology
-    /// constraint, REQUIREMENTS L1722-1726). PROVISIONAL (D-006).
+    /// RESERVED (D-080): the INTENDED center of the complexity band the R4 mind-emergence hazard WOULD
+    /// smooth around (PLAN §R4, mirroring `abiogenesis_band_center`'s no-cliff property). M7E-MIND
+    /// instead shipped a HARD-STEP onset (complexity >= `isolation_criterion`), so this lever is
+    /// currently INERT — read by NO engine, not mirrored by `from_header`, excluded from the live
+    /// feasibility `DoFs` (D-028). The L1722-1726 anti-tautology / loose-end rarity floor is held by the
+    /// binding per-type `mind_rate_*` (~1e-6), NOT this band. Pinned inert; T6 band-smoothing wiring
+    /// deferred. PROVISIONAL (D-006).
     pub mind_band_center: f64,
 
     // --- R5 Civilization emergence ---
@@ -257,6 +261,182 @@ pub struct EmergenceLevers {
     /// density-at-capacity is the famine/collapse condition; emergence and collapse read OPPOSITE cell
     /// states, REQUIREMENTS L2231-2234). PROVISIONAL (D-006).
     pub civ_density_secondary_threshold: f64,
+
+    // --- Persistence damping (M7E-PERSISTENCE, D-082 — the OD-6 alive-window lever) ---
+    /// Life-persistence DAMPING fraction `[0,1)` applied to the `integrate_cohort` host-pathogen
+    /// MORTALITY AMPLITUDE (`disease_term *= (1 - persistence_damping)`, life.rs:949 — the SAME
+    /// arithmetic shape as the F-M5-6 civ `survival_lift`/`disease_reduction`, but sourced from a
+    /// GENESIS lever so it fires in the pre-civ window where no civ exists to lift). Damps ONLY the
+    /// bust amplitude — NOT the pathogen/maturation dynamics — so the boom-bust RING shape (AC-P1-04,
+    /// P5-BOOMBUST-DEPTH) is preserved while the survival FLOOR lifts, letting a RARE fraction of worlds
+    /// (L1713) persist long enough for the census to reach Microbial-final / Intelligence (OD-6 ceiling,
+    /// L101/D-082). At the NEUTRAL 0.0 the factor is `* 1.0` ⇒ byte-identical to pre-M7E-PERSISTENCE
+    /// (OD-7); the neutral 0.0 lives in the `WorldState` `with_dims` mirror, NOT here — THIS
+    /// `provisional()` carries a small production value (the calibration is `M7-CONSTANTS-FREEZE` / a
+    /// solver `DoF`, D-082's flagged calibration-coupling risk). Registered as a bounded `[0,1)`
+    /// feasibility `DoF`, NOT a drain. PROVISIONAL (D-006).
+    pub persistence_damping: f64,
+
+    // --- Senescence persistence (M7E-SENESCENCE-LEVER, D-083 Fix A — the 2nd-mortality-term lever) ---
+    /// Senescence persistence DAMPING fraction `[0,1)` applied to the `integrate_cohort` SENESCENCE
+    /// mortality term — the STRUCTURAL TWIN of `persistence_damping`, but on the SECOND of the two
+    /// mortality terms (`mortality_rate = senescence + disease_term`, life.rs:994). D-082's
+    /// `persistence_damping` damps ONLY `disease_term`; the UNTOUCHED senescence floor
+    /// (`SENESCENCE_RATE·(0.9+0.2·draw)·(1-hazard_blunt)`, life.rs:975-976) still busts the cohort by
+    /// ~tick 60, capping the alive-window at ~50-60/192 even at `persistence_damping → 1.0` ⇒
+    /// Microbial-final + Intelligence STRUCTURALLY 0/N (D-083 GAP 1, L106 — a unit-proven disease lever
+    /// is NOT a magnitude guarantee on the real chain). This lever closes that 2nd term:
+    /// `senescence *= (1 - senescence_persistence)`. Senescence does NOT feed the pathogen oscillator,
+    /// so this damps the bust AMPLITUDE ONLY — the ring stays un-flattenable at any value `<1` (SAFER
+    /// than D-082; AC-P1-04/P5-BOOMBUST-DEPTH impose NO upper bound, D-083/L103). At the NEUTRAL 0.0 the
+    /// factor is `* 1.0` ⇒ byte-identical (OD-7); the neutral 0.0 lives in the `WorldState` `with_dims`
+    /// mirror, NOT here — THIS `provisional()` carries a production value (the real value is the
+    /// `M7-CONSTANTS-FREEZE` re-run's job / a solver `DoF`). No new kernel draw (onset still draw-gates,
+    /// rarity preserved). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain. PROVISIONAL
+    /// (D-006).
+    pub senescence_persistence: f64,
+
+    // --- Seed recycle (M7E-SEED-RECYCLE, D-085 — the conserved DEATH->SEED recruitment lever) ---
+    /// SEED-reservoir RECYCLE fraction `[0,1)` applied each `LifeEngine::advance` firing to the
+    /// THIS-FIRING endogenous deaths: `recycle = seed_recycle_fraction · deaths_this_firing`, moved
+    /// DEATH->SEED via the existing paired `transfer_population` (D-085). This is NOT a damping factor
+    /// (unlike `persistence_damping`/`senescence_persistence`, which slow the one-way LIVE->DEATH
+    /// drain) — it is on the OTHER side of the ledger: it REPLENISHES the recruitable SEED reservoir.
+    /// ROOT CAUSE it fixes (D-085): the alive-window EQUALS the SEED-exhaustion tick. SEED is a FINITE,
+    /// NEVER-replenished reservoir; Population flows SEED->LIVE->DEATH monotonically (DEATH is a
+    /// permanent one-way sink). After the ~1-tick initial recruitment, `births = matured.min(SEED=0) =
+    /// 0` FOREVER and the permanent DEATH drain ratchets the cohort to extinction — which is exactly
+    /// why the D-082/D-083 mortality DAMPING levers moved the cap only 51→66 (they were on the WRONG
+    /// side of the ledger: drain, not recruitment, L106 humility). This lever closes the loop —
+    /// biological decomposition / nutrient-remineralization recycling dead biomass back into the
+    /// recruitable pool, so SEED is no longer a one-shot charge and a RARE high-productivity world can
+    /// SUSTAIN a supra-threshold oscillating biosphere to the final keyframe. SOURCE = PER-FIRING
+    /// deaths (NOT the cumulative DEATH stock — that over-replenishes + flattens the bust, D-085).
+    /// CONSERVATION (NF-2): a paired within-Population DEATH->SEED transfer (debit==credit), Population
+    /// sum invariant; no off-book population, no Carbon/Redox/Phosphorus touched (D-018/D-020).
+    /// DETERMINISM (NF-1): no new kernel draw — the fraction multiplies a committed deterministic
+    /// quantity. BOOM-BUST: does NOT touch the pathogen/maturation oscillator — only refills the
+    /// reservoir `births` draws from, so the ring is preserved (the source is bounded per-firing
+    /// deaths). At the NEUTRAL 0.0 the recycle is 0 and the paired move no-ops on `amount <= 0` ⇒
+    /// byte-identical (OD-7); the neutral 0.0 lives in the `WorldState` `with_dims` mirror, NOT here —
+    /// THIS `provisional()` carries a production value (the real value is the `M7-CONSTANTS-FREEZE`
+    /// re-run's job / a solver `DoF`). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain.
+    /// PROVISIONAL (D-006).
+    pub seed_recycle_fraction: f64,
+
+    // --- Detrital decomposition (M7E-DETRITAL-LEAK, D-087 — the STANDING-DEATH-STOCK detrital leak) ---
+    /// DETRITAL DECOMPOSITION fraction `[0,1)` applied each `LifeEngine::advance` firing to the STANDING
+    /// (cumulative) DEATH STOCK: `detritus = detritus_decomposition_fraction · DEATH_stock`, moved
+    /// DEATH->SEED via the existing paired `transfer_population` (D-087). A STRUCTURAL TWIN of
+    /// `seed_recycle_fraction` (D-085) on the OTHER source: where seed-recycle returns a fraction of the
+    /// THIS-FIRING death FLUX, this leak remineralizes a fraction of the SEQUESTERED death STOCK.
+    /// ROOT CAUSE it fixes (D-087, the REAL-chain diagnosis — instrumented 64-cell/120-seed census, NOT a
+    /// unit probe): on every real world SEED drains 64->~0 within ~3-7 ticks of onset, then
+    /// `births = matured.min(reservoir=0) = 0` FOREVER (life.rs:1120) while the ENTIRE genesis Population
+    /// charge ratchets PERMANENTLY into the standing DEATH sink (~63/cell). gpp/capacity/climate/mortality
+    /// are ALL non-binding (falsified on the real chain) — the sole binding constraint is SEED exhaustion
+    /// with the population sequestered in the standing DEATH stock. WHY D-085 (per-firing recycle) was
+    /// insufficient: it returns only a fraction of each firing's death FLUX, never touching the bulk
+    /// sequestered in the standing STOCK (the D-086 tripwire: 0.2->0.7 moved max-alive only 54->64). THIS
+    /// leak drains the standing stock, so the sequestered population re-enters the recruitable SEED
+    /// reservoir and the population LOOP closes (DEATH->SEED->LIVE->DEATH cycling around a supra-threshold
+    /// attractor) — a RARE high-productivity world SUSTAINS a biosphere to the final keyframe.
+    /// CONSERVATION (NF-2): a paired within-Population DEATH->SEED transfer (debit==credit), Population
+    /// sum invariant; no off-book population, no Carbon/Redox/Phosphorus touched (D-018/D-020). The clamp
+    /// `[0,1-EPS]` keeps `detritus < DEATH_stock`, so the move never over-debits.
+    /// DETERMINISM (NF-1): no new kernel draw — the fraction multiplies a committed deterministic
+    /// quantity. BOOM-BUST: does NOT touch the pathogen/maturation oscillator (the bust still fires) —
+    /// it only refills the reservoir `births` draw from, so the cohort RE-BLOOMS from the refilled SEED
+    /// instead of going extinct. At the NEUTRAL 0.0 the leak is 0 and the paired move no-ops on
+    /// `amount <= 0` ⇒ byte-identical (OD-7); the neutral 0.0 lives in the `WorldState` `with_dims`
+    /// mirror, NOT here — THIS `provisional()` carries a production value (the real value is the
+    /// `M7-CONSTANTS-FREEZE` re-run's job / a solver `DoF`, tuned jointly with abiogenesis for RARE
+    /// preservation, D-087). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain.
+    /// PROVISIONAL (D-006).
+    pub detritus_decomposition_fraction: f64,
+
+    // --- World-ensemble thermal diversity (M7-WORLD-LUMINOSITY-SPREAD, D-096 — the per-world
+    //     genesis luminosity spread) ---
+    /// PER-WORLD genesis BASELINE-LUMINOSITY SPREAD `[0,1)` (D-096 — the world-ensemble thermal-diversity
+    /// SOURCE fix). The Star engine draws a per-world unit value ONCE at a TICK-INVARIANT cell-0
+    /// coordinate and maps it to a baseline multiplier `world_lum = 1 + spread·(2·draw − 1)` ∈
+    /// `[1−spread, 1+spread]`, applied as `luminosity · world_lum` BEFORE the per-cell `INSOLATION_JITTER`
+    /// (star.rs `write_owned_fields`). This is the missing per-world (seed-addressed) luminosity term:
+    /// `main_sequence_luminosity(age)` is a PURE function of age, and the ±5% per-cell jitter AVERAGES OUT
+    /// over 64 cells (measured final-insolation spread ~1.8%), so the un-spread ensemble is uniformly
+    /// temperate (Microbial 0.97, Frozen/Boiled 0 — D-095/D-096 AUDIT). A non-zero spread WIDENS the
+    /// final-temp distribution: a cold-draw world (`world_lum < 1`) ends below `freezing_mean` → Frozen, a
+    /// hot-draw world (`world_lum > 1`) above `boiling_mean` → Boiled, the viable middle nucleates +
+    /// sustains → Microbial, the marginal-lifeless shoulder → Dead. The classifier thermal split +
+    /// the Life temp-viability hard-sterile cutoff ALREADY carve the bands (no classifier/Life change —
+    /// D-096). ★ The draw is TICK-INVARIANT (the `DrawAddr` pins `macro_tick`/`sub_step` to 0): a stellar
+    /// baseline is a PERSISTENT property, NOT re-randomized each step — else the world thermal-walks back
+    /// to the mean and the spread collapses (D-096 #1 RISK).
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor): at `0.0` the Star engine does NOT issue the
+    /// new `STAR_WORLD_LUMINOSITY` draw and uses `world_lum ≡ 1.0`, so `luminosity · 1.0` is BIT-IDENTICAL
+    /// to pre-D-096 + NO draw is consumed (gated behind `spread > 0.0`, the `abiogenesis_rate > 0` inert-
+    /// at-neutral pattern — D-096 / P0-P4 byte-identity). UNLIKE the other M7 levers this carries `0.0` in
+    /// `provisional()` ITSELF (NOT a production value): the REAL spread is the `M7-CONSTANTS-FREEZE` census
+    /// sweep's job (the D-096 tripwire). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a drain.
+    /// PROVISIONAL (D-006).
+    pub luminosity_spread: f64,
+
+    // --- Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097 — the AMPLIFIER that pairs with the
+    //     D-096 luminosity-spread DRIVER) ---
+    /// CLIMATE-FEEDBACK GAIN `[0,1)` (D-097 — the bistable-feedback strength knob). The D-096 luminosity
+    /// spread is the necessary DRIVER (it widens the per-world final-temp distribution), but the climate
+    /// ATTRACTOR over-regulates the tails into `~[0.94, 1.76]` (greenhouse base floors the cold-final mean
+    /// at ~0.94 > `census.freezing_mean` 0.6; `INSOLATION_GAIN` caps the hot tail at ~1.76 <
+    /// `census.boiling_mean` 2.2), so a spread ALONE never reaches the lethal edges → Frozen/Boiled stay 0
+    /// (D-097 ROOT). This lever scales two POSITIVE feedbacks (climate.rs `bistable_feedback`) that AMPLIFY
+    /// DEVIATIONS from the temperate baseline past a threshold into PERMANENT extremes: an ICE-ALBEDO cold
+    /// latch (below `CLIMATE_COLD_THRESHOLD` more ice ⇒ less absorbed ⇒ colder ⇒ snowball, temp < 0.6 →
+    /// Frozen) + a RUNAWAY-GREENHOUSE hot latch (above `CLIMATE_HOT_THRESHOLD` more vapor/CO₂ ⇒ more forcing
+    /// ⇒ hotter ⇒ runaway, temp > 2.2 → Boiled). ★ TRUE BISTABILITY: the feedback is EXACTLY 0 BETWEEN the
+    /// thresholds, so the temperate MAJORITY (baseline ~1.4) is a STABLE fixed point UNAFFECTED by the gain
+    /// — only the spread-driven tails (driven past a threshold) latch.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor, mirroring `luminosity_spread`): at `0.0` the
+    /// feedback contributes EXACTLY 0 forcing (the gain multiplies it), so the climate computation is
+    /// BIT-IDENTICAL to pre-D-097 AND no new draw is consumed (the feedback is a deterministic function of
+    /// the committed `prev` temperature — NF-1, no RNG). Doubly OD-7-safe: at `luminosity_spread == 0` every
+    /// world sits at the identical sub-threshold baseline so the feedback is dormant REGARDLESS of this gain.
+    /// UNLIKE the other M7 levers it carries `0.0` in `provisional()` ITSELF (NOT a production value): the
+    /// REAL gain is the `M7-CONSTANTS-FREEZE` census sweep's job (the D-097 tripwire — Frozen AND Boiled off
+    /// 0, Microbial dialing from 0.97 toward 0.18). Registered as a bounded `[0,1)` feasibility `DoF`, NOT a
+    /// drain. Owned by `Owner::Climate` (the Climate engine reads it). PROVISIONAL (D-006).
+    pub climate_feedback_gain: f64,
+
+    // --- Civ-emergence surplus proxy re-scale (M7-CIV-SURPLUS-GPP, D-094 GAP A — the Intelligence-
+    //     tripwire structural fix) ---
+    /// Civ-emergence MAINTENANCE FLOOR on the GPP scale (D-094 GAP A — the surplus-proxy re-wire). The R5
+    /// civ-emergence surplus drive (civilizations.rs `civ_emergence_surplus_gain`) was keyed off the
+    /// per-cell Phosphorus `nutrient()` against a HARDCODED 50.0 floor (== `SURPLUS_THRESHOLD`); but
+    /// `nutrient()` is IDENTICALLY ~0 across the real 64-cell census (genesis-zero, never rises), so
+    /// `s = max(0, nutrient − 50.0) ≡ 0 ⇒ surplus_gain ≡ 0 ⇒ r̄ ≡ 0` and NO civ ever emerged at ANY
+    /// `civ_emergence_rate` (the D-093 Intelligence tripwire: a FLAT census across 1e-4 → 4.0). D-094
+    /// GAP A re-wires the EMERGENCE-keyed read to the POPULATED `prev.gpp[cell]` (~0.2 on a sustained
+    /// biosphere) and PROMOTES this floor (formerly the engine const `CIV_EMERGENCE_MAINTENANCE_FLOOR`)
+    /// to a sanctioned GPP-scale lever. Default `0.19` sits just UNDER the productive-sustained gpp band
+    /// (audited `gpp_mean` p10≈0.198/p90≈0.205, D-094) so ONLY the MOST productive cells clear it — a
+    /// natural rarity amplifier (the Intelligence floor stays RARE, L1713; the binding scarcity is still
+    /// the `civ_emergence_rate` lever + the mind gate). NOTE: only the EMERGENCE read moves to gpp; the
+    /// civ-ADDRESSED `home_resource` (collapse/trade physics) STAYS on `nutrient()` against the
+    /// engine-local `SURPLUS_THRESHOLD` (no-funnel distinctness — UNCHANGED). This is NOT a hazard rate
+    /// (so NO zero-drain floor + NOT the OD-7 inert anchor — the OD-7 neutral is the `civ_emergence_rate
+    /// == 0` early-return; this threshold is read ONLY inside the rate>0 hazard). PROVISIONAL (D-006).
+    pub civ_emergence_maintenance_floor: f64,
+    /// Civ-emergence surplus saturation SCALE on the GPP scale (M7-CIV-SURPLUS-GPP, D-094 GAP A — the
+    /// twin of `civ_emergence_maintenance_floor`). The R5 source gain is the bounded rational saturation
+    /// `s / (s + SCALE) ∈ [0, 1)` of the surplus `s = max(0, gpp − floor)` above the maintenance floor
+    /// (no transcendental — NF-1; a richer sustained surplus drives faster emergence, asymptotically
+    /// bounded by 1). Re-scaled from the former engine const `CIV_EMERGENCE_SURPLUS_SCALE` (50.0, the
+    /// Phosphorus scale) to a GPP-scale `0.05` (so on the productive tail `gpp ≈ 0.2`, `s ≈ 0.01`,
+    /// `gain ≈ 0.01/0.06 ≈ 0.17` — a healthy positive drive, not a vanishing one). Must be STRICTLY
+    /// positive so the denominator is positive even at `s = 0` (gain 0). NOT a hazard rate (NO zero-drain
+    /// floor; NOT the OD-7 anchor — read only inside the rate>0 hazard). PROVISIONAL (D-006).
+    pub civ_emergence_surplus_scale: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -325,6 +505,11 @@ pub struct ConstantsTable {
     ///   - `LIFE_MIND_SOLITARY` / `LIFE_MIND_HIVE` / `LIFE_MIND_DIFFUSE` (NEW — R4, a per-type draw so
     ///     no mind type is structurally easier, REQUIREMENTS L1719-1721);
     ///   - `CIV_EMERGENCE` (NEW, Civ namespace — R5 civilization emergence).
+    ///
+    /// Bumped 2 → 3 at M7-WORLD-LUMINOSITY-SPREAD (D-096): the Star engine (`star.rs`) adds a NEW
+    /// per-world draw purpose `STAR_WORLD_LUMINOSITY` (the tick-invariant baseline-luminosity factor for
+    /// the world-ensemble thermal-diversity fix). A new draw purpose is a VERSIONED schema change (L04 —
+    /// it must NOT silently reorder existing draws), so this axis bumps.
     ///
     /// This bump moves `constants_content_fp` / `reproduce_key` (the draw-schema version IS folded into
     /// `canonical_bytes` below) — EXPECTED for a new mechanism, NOT a build-identity change (NF-6).
@@ -423,19 +608,84 @@ impl ConstantsTable {
     /// field-order). Split-gate (NF-6): `feed_schema_version` is UNCHANGED; `draw_schema_version`
     /// bumps SEPARATELY 1 → 2 (above) for the new hazard draws; NO new `Invariant` / conserved arm is
     /// added (M7-PLAN §3.1 — `conserved_arm_magnitudes()` stays byte-identical, owned by `ages-world`).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 6;
+    ///
+    /// Bumped 6 → 7 at M7E-PERSISTENCE (DECISIONS D-082): the OD-6 persistence bottleneck (L101) is not
+    /// reachable by the emergence-RATE levers (they gate ONSET, never enter `integrate_cohort`), so a
+    /// SINGLE new emergence lever (`persistence_damping`, 1 × f64 = 8 bytes) was APPENDED at the END of
+    /// `EmergenceLevers` (17 → 18 × f64, FROZEN field-order — existing fields NOT reordered), extending
+    /// `canonical_bytes` by 8 (560 → 568) and MOVING the `constants_content_fp` (EXPECTED for a new
+    /// mechanism, NF-6). This is a LAYOUT change distinct from the D-075 OD-5 M7 single-append (which
+    /// budgeted 17 levers); a NEW field is a new schema. Split-gate (NF-6): NO new kernel draw
+    /// (`draw_schema_version` stays 2 — the lever damps the existing pre-clamped paired transfer,
+    /// seed-deterministic); `feed_schema_version` UNCHANGED; NO new `Invariant` / conserved arm
+    /// (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0 lives in the `WorldState`
+    /// `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical to pre-M7E-PERSISTENCE.
+    ///
+    /// Bumped 7 → 8 at M7E-SENESCENCE-LEVER (DECISIONS D-083 Fix A): `persistence_damping` damps ONLY the
+    /// disease mortality term, so the UNTOUCHED senescence floor (life.rs:975-976) still caps the
+    /// alive-window at ~50-60/192 (D-083 GAP 1, L106). A SECOND emergence lever
+    /// (`senescence_persistence`, 1 × f64 = 8 bytes) was APPENDED at the END of `EmergenceLevers`
+    /// (18 → 19 × f64, FROZEN field-order — existing fields NOT reordered), extending `canonical_bytes`
+    /// by 8 (568 → 576) and MOVING the `constants_content_fp` (EXPECTED for a new mechanism, NF-6). A NEW
+    /// field is a new schema (NOT folded into the frozen v7, L103). Split-gate (NF-6): NO new kernel draw
+    /// (`draw_schema_version` stays 2 — the lever damps the existing pre-clamped paired transfer, no new
+    /// draw; onset still draw-gates, rarity preserved); `feed_schema_version` UNCHANGED; NO new
+    /// `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0 lives in
+    /// the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical to
+    /// pre-M7E-SENESCENCE-LEVER.
+    ///
+    /// Bumped 8 → 9 at M7E-SEED-RECYCLE (DECISIONS D-085): the D-082/D-083 mortality DAMPING levers moved
+    /// the alive-window cap only 51 → 66 (D-084 tripwire) because the cap is NOT mortality but SEED-
+    /// reservoir EXHAUSTION (the alive-window == the SEED-empty tick; D-085 root cause). The fix is on the
+    /// recruitment side: a THIRD emergence lever (`seed_recycle_fraction`, 1 × f64 = 8 bytes) was APPENDED
+    /// at the END of `EmergenceLevers` (19 → 20 × f64, FROZEN field-order — existing fields NOT reordered),
+    /// extending `canonical_bytes` by 8 (576 → 584) and MOVING the `constants_content_fp` (EXPECTED for a
+    /// new mechanism, NF-6). A NEW field is a new schema (NOT folded into the frozen v8). Split-gate
+    /// (NF-6): NO new kernel draw (`draw_schema_version` stays 2 — the lever multiplies a committed
+    /// deterministic per-firing deaths quantity, no new draw; onset still draw-gates, rarity preserved);
+    /// `feed_schema_version` UNCHANGED; the recycle is a paired within-Population DEATH->SEED transfer, so
+    /// NO new `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0
+    /// lives in the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical
+    /// to pre-M7E-SEED-RECYCLE.
+    ///
+    /// Bumped 9 → 10 at M7E-DETRITAL-LEAK (DECISIONS D-087): the D-085 per-firing seed-recycle moved the
+    /// REAL-census alive-window cap only 54 → 64 (D-086 tripwire) because it returns only the death FLUX,
+    /// while the bulk of the population is sequestered in the standing DEATH STOCK it never touches (D-087
+    /// real-chain diagnosis). The fix recycles a fraction of the STANDING DEATH STOCK: a FOURTH emergence
+    /// lever (`detritus_decomposition_fraction`, 1 × f64 = 8 bytes) was APPENDED at the END of
+    /// `EmergenceLevers` (20 → 21 × f64, FROZEN field-order — existing fields NOT reordered), extending
+    /// `canonical_bytes` by 8 (584 → 592) and MOVING the `constants_content_fp` (EXPECTED for a new
+    /// mechanism, NF-6). A NEW field is a new schema (NOT folded into the frozen v9). Split-gate (NF-6):
+    /// NO new kernel draw (`draw_schema_version` stays 2 — the lever multiplies a committed deterministic
+    /// standing-DEATH-stock quantity, no new draw; onset still draw-gates, rarity preserved);
+    /// `feed_schema_version` UNCHANGED; the leak is a paired within-Population DEATH->SEED transfer, so NO
+    /// new `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0
+    /// lives in the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical
+    /// to pre-M7E-DETRITAL-LEAK.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 13;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
     /// fingerprint and round-trip tests exercise every field.
     #[must_use]
+    // The flat one-field-per-line constructor crosses the pedantic `too_many_lines` ceiling once the M7
+    // emergence ladder + census + the M7E-PERSISTENCE lever land; a scoped allow keeps the single
+    // field-by-field narrative readable rather than splitting the one provisional table (L93/L96).
+    #[allow(clippy::too_many_lines)]
     pub const fn provisional() -> Self {
         Self {
             // Bumped 1 → 2 at M7 (M7E-SCHEMA, D-074/D-075): the emergence ladder introduces new
             // seed-addressed hazard draws and repurposes the discarded `LIFE_ABIOGENESIS` draw to
             // GATE abiogenesis (LEARNINGS L04). The per-engine `purpose_tag` consts are defined in
             // each engine file, not here (see the field doc on `draw_schema_version`).
-            draw_schema_version: 2,
+            // Bumped 2 → 3 at M7-WORLD-LUMINOSITY-SPREAD (D-096): the Star engine adds a NEW seed-
+            // addressed per-world draw `STAR_WORLD_LUMINOSITY` (the tick-invariant baseline-luminosity
+            // factor). Adding a draw purpose is a VERSIONED schema change (LEARNINGS L04 — a new draw
+            // must NOT silently reorder existing draws), so this axis bumps. The new draw is GATED behind
+            // `luminosity_spread > 0` ⇒ NOT consumed at the neutral default (OD-7); the bump itself moves
+            // every DrawAddr coordinate, but all golden/determinism tests are RELATIVE (run-twice /
+            // parallel-vs-serial byte-identity, NOT pinned hex — L307), so they stay green.
+            draw_schema_version: 3,
             // Bumped 1 → 2 at M6/P4 (P4-FEED-SCHEMA): the keyframe `RenderState` payload LAYOUT grew
             // (the tellings render-feed payload — REQUIREMENTS L2655-2719). Bumped 2 → 3 at M7
             // (PLANET-CARD-SCALARS, D-056/D-062): the `RenderState` planet-card payload grew — the 4
@@ -510,30 +760,148 @@ impl ConstantsTable {
             // fingerprint exercises every field; VALUE-frozen (not schema) at T6 (D-075 OD-5). The
             // byte-identity-at-neutral discipline (OD-7) is the engine task's concern.
             emergence: EmergenceLevers {
-                // Genesis (R0): a small per-cell primordial SEED_SLOT charge — sets the life ceiling.
-                genesis_primordial_charge: 1.0e-3,
-                // R1 Abiogenesis: a slow source, a faster drain (the leaky-accumulator finite ceiling),
-                // a habitability-margin band centered at the threshold.
-                abiogenesis_rate: 1.0e-4,
+                // ★ M7-CONSTANTS-FREEZE (D-075 OD-5) RE-RUN — CONVERGED. VALUE-ONLY empirical calibration of
+                // the M7 levers; the realized 64-cell census now lands ALL FOUR AC-P5-01 bands + clears the
+                // AC-P5-02 Intelligence floor SIMULTANEOUSLY. The earlier NON-CONVERGENCE note (gaps #1 civ-
+                // structural / #2 Frozen-Boiled-uncarvable / #3 Microbial-un-dial-downable) is SUPERSEDED —
+                // all three were resolved by the mechanisms that landed after that note: D-094 GAP A re-wired
+                // the civ surplus proxy off the empty nutrient() reservoir onto the populated gpp (civ FIRES);
+                // D-096 luminosity-spread + D-097 bistable-climate-feedback gave the world ensemble real
+                // thermal diversity (Frozen/Boiled now carvable from genuinely thermally-extreme lifeless
+                // worlds); and abiogenesis_rate became a clean ONSET-RARITY dial for the Microbial fraction
+                // (the sustain loop closed by D-085/D-087 carries the few onsetting worlds to final-Microbial,
+                // so the ONSET rate sets HOW MANY — no sustain-side extinction lever was needed after all).
+                //
+                // ★ REALIZED CENSUS at these values (N=64, census grid, measured) vs the AC-P5-01/02 targets:
+                //     Dead      0.500  (target 0.55 ± 0.15  → IN)
+                //     Frozen    0.188  (target 0.12 ± 0.08  → IN)
+                //     Boiled    0.125  (target 0.12 ± 0.08  → IN)
+                //     Microbial 0.188  (target 0.18 ± 0.10  → IN)
+                //     Intelligence 2/64 ≈ 0.031  (AC-P5-02 floor ≥ 1/512 → CLEARED, RARE per L1713)
+                //   The dominant dials: luminosity_spread (0.40) + climate_feedback_gain (0.95) carve the
+                //   thermal Frozen/Boiled tails; freezing_mean (0.35) / boiling_mean (2.10) edges classify
+                //   them WITHOUT mis-catching the temperate-lifeless shoulder (boiling_mean kept > the ~1.76
+                //   temperate baseline); abiogenesis_rate (1.2e-6) dials the Microbial-vs-Dead split via onset
+                //   rarity; civ_emergence_rate (1e-6) keeps Intelligence rare + the census fast (O(n_civ²)).
+                //
+                // Genesis (R0): per-cell primordial SEED_SLOT charge — sets the life ceiling. 1.0 so the LIVE
+                // biomass after abiogenesis can exceed the sterile↔biospheric gate (gate_bands[0].center =
+                // 0.25) and a world that onsets SUSTAINS to final-Microbial; at 1e-3 NO world ever became
+                // life-bearing. The onset RARITY (which/how-many worlds onset) is set by abiogenesis_rate.
+                genesis_primordial_charge: 1.0,
+                // R1 Abiogenesis: M7-CONSTANTS-FREEZE (D-075 OD-5) CONVERGED value 1.2e-6 — the
+                // ONSET-RARITY dial. Genesis (1.0) sustains those few worlds that DO onset to the final
+                // keyframe (Microbial), so abiogenesis_rate sets HOW MANY worlds onset at all: it dials the
+                // sustained-Microbial-final fraction cleanly (measured at the 64-cell census grid, spread
+                // 0.40/gain 0.95: rate 1e-6→Micro 0.156, 1.2e-6→0.188, 1.5e-6→0.266, 1e-5→0.375 — a clean
+                // rarity dial). 1.2e-6 lands Microbial 0.188 (target 0.18). The leaky-accumulator finite
+                // ceiling holds (drain 1e-2 ≫ source — validate() floor), the habitability-margin band
+                // centered at the threshold. The onset stays RARE (L1713). Drain UNCHANGED (validate() floor).
+                abiogenesis_rate: 1.2e-6,
                 abiogenesis_drain: 1.0e-2,
                 abiogenesis_band_center: 0.5,
                 abiogenesis_band_halfwidth: 0.15,
-                // R2 Complexity: a slower source than abiogenesis, a leaky drain, an oxidant co-gate.
-                complexity_rate: 1.0e-5,
+                // R2 Complexity: ELEVATED source 1e-5 → 1e-3 (drive the complex-focal order parameter so
+                // the MindDiffuse rung is reachable); a leaky drain (UNCHANGED — validate() floor), an
+                // oxidant co-gate.
+                complexity_rate: 1.0e-3,
                 complexity_drain: 1.0e-2,
                 oxidant_gate_level: 0.3,
-                // R3 Focal lineage / slot-split: a low split rate, an isolation-divergence criterion.
-                focal_split_rate: 1.0e-5,
+                // R3 Focal lineage / slot-split: ELEVATED 1e-5 → 1e-3 (feed the R4 mind gate); an
+                // isolation-divergence criterion (UNCHANGED).
+                focal_split_rate: 1.0e-3,
                 isolation_criterion: 0.6,
-                // R4 Mind (per-type — the most-constrained, last-tuned DoF): low per-type rates.
-                mind_rate_solitary: 1.0e-6,
-                mind_rate_hive: 1.0e-6,
-                mind_rate_diffuse: 1.0e-6,
+                // R4 Mind (per-type — the most-constrained DoF): ELEVATED 1e-6 → 1e-4. Kept the smallest
+                // of the elevated rates (L1713 — intelligence stays rare; the Intelligence CLASS is 0
+                // regardless, alive-window-bound). MindDiffuse GATE then fires (~0.98) so the AC-P5-03
+                // mind-path floors have a tooth; Solitary/Hive ride the instantaneous incumbent route.
+                mind_rate_solitary: 1.0e-4,
+                mind_rate_hive: 1.0e-4,
+                mind_rate_diffuse: 1.0e-4,
                 mind_band_center: 0.7,
-                // R5 Civilization emergence: a low rate, a leaky surplus drain, a secondary density gate.
+                // R5 Civilization emergence: M7-CONSTANTS-FREEZE CONVERGED value 1e-6 (the binding
+                // Intelligence-floor rate, kept LOW). Post D-094 GAP A the surplus proxy reads the
+                // populated `gpp`, so civ FIRES readily on the sustained-Microbial productive tail even at
+                // 1e-6 — measured Intelligence 2/64 ≈ 0.031 ≫ the AC-P5-02 floor 1/512 (RARE per L1713). The
+                // rate is held LOW deliberately: the civ engine is O(n_civ²), so a higher rate saturates
+                // n_civ and blows a census run to ~27 min (L115); at 1e-6 only ~2 civs emerge and the
+                // 64-world census stays ~30 s/run. Leaky surplus drain UNCHANGED (validate() floor); a
+                // secondary density gate.
                 civ_emergence_rate: 1.0e-6,
                 civ_surplus_accumulator_drain: 1.0e-2,
                 civ_density_secondary_threshold: 0.4,
+                // Persistence damping (M7E-PERSISTENCE, D-082): RAISED 0.05 → 0.9 (the MAX-ladder value
+                // below the ceiling — the boom-bust ring is preserved at all damping < 1.0, L103, so
+                // AC-P1-04 holds). This LENGTHENS the alive-window (max ~4 ticks at 0.05 → ~35 at 0.9)
+                // but CANNOT carry life to the final keyframe (ceiling #1 above — the untouched senescence
+                // mortality still busts the cohort by ~tick 60). NOT 0 — the OD-7 neutral is carried by
+                // the with_dims mirror, not here.
+                persistence_damping: 0.9,
+                // Senescence persistence (M7E-SENESCENCE-LEVER, D-083 Fix A): the SECOND-mortality-term
+                // twin of persistence_damping. Carries a production value (same magnitude as
+                // persistence_damping, 0.9) so the lever is non-trivial; the real value is the
+                // M7-CONSTANTS-FREEZE re-run's job (a solver DoF over the FULL life-axis basis —
+                // persistence_damping + senescence_persistence). This damps the UNTOUCHED senescence
+                // floor (life.rs:975-976) that caps the alive-window at ~50-60/192 even at
+                // persistence_damping → 1.0 (D-083 GAP 1, L106). Senescence does NOT feed the pathogen
+                // oscillator ⇒ amplitude-only ⇒ ring un-flattenable at any value < 1 (L103). NOT 0 — the
+                // OD-7 neutral is carried by the with_dims mirror, not here.
+                senescence_persistence: 0.9,
+                // Seed recycle (M7E-SEED-RECYCLE, D-085): a MODEST fraction of this-firing endogenous
+                // deaths recycled DEATH->SEED so the recruitable reservoir is no longer a one-shot
+                // charge. NOT a damping factor — it attacks the actual binding constraint (SEED
+                // exhaustion, the alive-window == seed_empty_at; D-085 root cause) that the D-082/D-083
+                // mortality levers could not (they damp the drain, not the recruitment). 0.2 is a
+                // modest non-trivial value (> 0 so the lever is exercised); the real value is the
+                // M7-CONSTANTS-FREEZE re-run's job (a solver DoF over the life-axis basis). Source =
+                // per-firing deaths (NOT cumulative DEATH stock — that over-replenishes + flattens the
+                // bust). NOT 0 — the OD-7 neutral is carried by the with_dims mirror, not here.
+                seed_recycle_fraction: 0.2,
+                // Detrital decomposition (M7E-DETRITAL-LEAK, D-087): a fraction of the STANDING
+                // (cumulative) DEATH STOCK recycled DEATH->SEED each firing, remineralizing the
+                // sequestered dead pool back into the recruitable reservoir so the population LOOP
+                // closes. This attacks the REAL-chain binding constraint (SEED exhaustion with the
+                // population locked in the standing DEATH stock; D-087 instrumented diagnosis) that the
+                // D-085 per-firing recycle could NOT (it returns only the death flux, not the stock).
+                // The provisional value below is set from the REAL 64-cell census sweep (D-086 mandate)
+                // to the leak fraction that yields a RARE-tunable Microbial-final (~0.18, NOT
+                // all-or-nothing); the canonical value is the M7-CONSTANTS-FREEZE re-run's job (a solver
+                // DoF, tuned jointly with abiogenesis_rate). NOT 0 — the OD-7 neutral is carried by the
+                // with_dims mirror, not here.
+                detritus_decomposition_fraction: 0.03,
+                // World-ensemble thermal diversity (M7-WORLD-LUMINOSITY-SPREAD, D-096): the per-world
+                // genesis baseline-luminosity spread. M7-CONSTANTS-FREEZE CONVERGED value 0.40 (was the
+                // OD-7 neutral 0.0). This is the DRIVER that widens the per-world final-temp distribution so
+                // the cold tail (world_lum < CLIMATE_COLD_LUM_THRESHOLD 0.9) and hot tail (> HOT 1.1) exist
+                // for the bistable feedback to latch into Frozen/Boiled. 0.40 puts ~12% of worlds in each
+                // latching tail (measured Frozen 0.188 / Boiled 0.125 at the 64-cell census grid, paired
+                // with gain 0.95 + the lowered freezing/boiling edges below). The draw is TICK-INVARIANT (a
+                // persistent stellar baseline — D-096 #1 risk). At the WITH_DIMS neutral 0.0 the Star engine
+                // issues NO draw ⇒ OD-7 byte-identity is preserved by that mirror, NOT by this production
+                // value (the OD-7 anchor lives in `with_dims`, D-096). VALUE-ONLY freeze (D-075 OD-5).
+                luminosity_spread: 0.40,
+                // Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097): the feedback gain. M7-
+                // CONSTANTS-FREEZE CONVERGED value 0.95 (was the OD-7 neutral 0.0). The AMPLIFIER that pairs
+                // with the D-096 luminosity-spread DRIVER: it scales the ice-albedo cold latch + runaway-
+                // greenhouse hot latch (climate.rs `bistable_feedback`) hard enough to drive the spread-
+                // displaced tails PAST the lethal edges (cold → temp 0 ≪ freezing_mean, hot → temp >
+                // boiling_mean) into PERMANENT Frozen/Boiled extremes, while the temperate basin between the
+                // world_lum thresholds stays EXACTLY 0 forcing (true bistability — the temperate majority is
+                // unaffected at any gain). 0.95 is near the top of the bounded [0,1) DoF for a hard latch.
+                // At the WITH_DIMS neutral 0.0 the feedback contributes EXACTLY 0 forcing ⇒ OD-7 byte-
+                // identity (preserved by that mirror + by spread==0 dormancy). VALUE-ONLY freeze (D-075 OD-5).
+                climate_feedback_gain: 0.95,
+                // Civ-emergence surplus proxy re-scale (M7-CIV-SURPLUS-GPP, D-094 GAP A): the GPP-scale
+                // maintenance floor + saturation scale the re-wired surplus proxy keys on. UNLIKE the
+                // OD-7-anchored levers above these are NOT 0 — they are a THRESHOLD + a SCALE, whose
+                // "neutral" is the calibrated value (the OD-7 inert anchor is the `civ_emergence_rate ==
+                // 0` early-return, which suppresses the whole hazard REGARDLESS of these). Floor 0.19 sits
+                // just under the audited productive-sustained gpp band (p90≈0.205) so only the MOST
+                // productive cells clear it (natural rarity, L1713); scale 0.05 makes `s/(s+SCALE)` a
+                // healthy ~0.17 on the productive tail. The real values are the M7-CONSTANTS-FREEZE
+                // re-run's job (solver DoFs). PROVISIONAL (D-006).
+                civ_emergence_maintenance_floor: 0.19,
+                civ_emergence_surplus_scale: 0.05,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -562,9 +930,18 @@ impl ConstantsTable {
                         half_width: 0.10,
                     },
                 ],
-                // Thermal MEAN thresholds promoted from the T1 module consts (D-072/D-073).
-                freezing_mean: 0.6,
-                boiling_mean: 2.2,
+                // Thermal MEAN thresholds promoted from the T1 module consts (D-072/D-073). M7-CONSTANTS-
+                // FREEZE CONVERGED edges (D-075 OD-5): freezing 0.6 → 0.35, boiling 2.2 → 2.10. These are
+                // the classifier's lifeless-thermal split edges (classifier/lib.rs `classify_lifeless_thermal`
+                // — caller-supplied, NOT read by the kernel, so VALUE-ONLY / OD-7-irrelevant). Tuned with the
+                // D-096/D-097 spread+gain so the bistable-latched cold tail (final temp → ~0) clears
+                // freezing_mean and the hot tail (latched > boiling_mean) clears boiling_mean, WITHOUT
+                // catching the temperate-LIFELESS shoulder: boiling_mean 2.10 stays ABOVE the temperate
+                // attractor baseline (~1.76) so a lifeless-temperate world is classified Dead, NOT Boiled
+                // (the 2.0/1.7 sub-baseline values mis-flooded Boiled — measured). Realized Frozen 0.188 /
+                // Boiled 0.125 at the 64-cell census grid.
+                freezing_mean: 0.35,
+                boiling_mean: 2.10,
                 // Per-named-extreme rarity floor N (≥ 1/N), in the fixed order on `N_RARITY_FLOORS`:
                 // Intelligence, Runaway(Boiled), Snowball(Frozen), Tectonic-Mobile/Stagnant/Episodic,
                 // Mind-Solitary/Hive/Diffuse, Chemistry-tempo-Slow/Moderate/Fast (D-069/D-070).
@@ -714,6 +1091,33 @@ impl ConstantsTable {
                 .to_bits()
                 .to_be_bytes(),
         );
+        // M7E-PERSISTENCE (D-082): the persistence-damping lever, appended LAST in the emergence block
+        // (NEVER reorder — the byte layout is the fingerprint contract, §G).
+        out.extend_from_slice(&self.emergence.persistence_damping.to_bits().to_be_bytes());
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence-persistence lever, appended AFTER
+        // persistence_damping (the new field is the LAST in the emergence block; NEVER reorder — the
+        // byte layout is the fingerprint contract, §G). 568 → 576 (one f64).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .senescence_persistence
+                .to_bits()
+                .to_be_bytes(),
+        );
+        // M7E-SEED-RECYCLE (D-085): the seed-recycle-fraction lever, appended AFTER
+        // senescence_persistence (the new LAST field in the emergence block; NEVER reorder — the byte
+        // layout is the fingerprint contract, §G). 576 → 584 (one f64).
+        out.extend_from_slice(&self.emergence.seed_recycle_fraction.to_bits().to_be_bytes());
+        // M7E-DETRITAL-LEAK (D-087): the detritus-decomposition-fraction lever, appended AFTER
+        // seed_recycle_fraction (the new LAST field in the emergence block; NEVER reorder — the byte
+        // layout is the fingerprint contract, §G). 584 → 592 (one f64).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .detritus_decomposition_fraction
+                .to_bits()
+                .to_be_bytes(),
+        );
 
         // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5) — APPENDED after the
         // emergence levers, big-endian, in this fixed field order. Part of the SAME single M7 bump.
@@ -731,6 +1135,36 @@ impl ConstantsTable {
             out.extend_from_slice(&n.to_be_bytes());
         }
 
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world genesis luminosity-spread lever, APPENDED
+        // LAST in the canonical bytes (after the census block; NEVER reorder — the byte layout is the
+        // fingerprint contract, §G). 592 → 600 (one f64). The constants-content schema bumps 10 → 11.
+        out.extend_from_slice(&self.emergence.luminosity_spread.to_bits().to_be_bytes());
+
+        // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain, APPENDED LAST in the
+        // canonical bytes (after the luminosity-spread lever; NEVER reorder — the byte layout is the
+        // fingerprint contract, §G). 600 → 608 (one f64). The constants-content schema bumps 11 → 12.
+        out.extend_from_slice(&self.emergence.climate_feedback_gain.to_bits().to_be_bytes());
+
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): the civ-emergence GPP-scale maintenance floor + saturation
+        // scale (the surplus-proxy re-wire promotion), APPENDED LAST in the canonical bytes (after the
+        // climate-feedback gain; NEVER reorder — the byte layout is the fingerprint contract, §G).
+        // 608 → 624 (two f64). The constants-content schema bumps 12 → 13. NO draw-schema bump (the
+        // re-wire is a committed-state read swap nutrient()->gpp[cell]; no new draw, NF-1).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .civ_emergence_maintenance_floor
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .civ_emergence_surplus_scale
+                .to_bits()
+                .to_be_bytes(),
+        );
+
         out
     }
 
@@ -742,6 +1176,50 @@ impl ConstantsTable {
     #[must_use]
     pub fn constants_content_fingerprint(&self) -> u64 {
         fnv1a_64(&self.canonical_bytes())
+    }
+
+    /// Construction-time validation of the calibration table (D-077 / D-079, M7-CONSTANTS-FREEZE).
+    ///
+    /// Forbids a ZERO (or negative) erosion DRAIN on any leaky-accumulator emergence lever. A leaky
+    /// hazard accumulator has a finite ceiling `source / drain` (L95) — but a `drain == 0` makes that
+    /// ceiling UNBOUNDED (`a0 + r̄·t` grows without limit), so the accumulator eventually crosses ANY
+    /// unit draw and the rung fires with certainty by merely waiting (the anti-tautology / rarity
+    /// guarantee collapses). The three drains guarded — `abiogenesis_drain` (R1), `complexity_drain`
+    /// (R2/R3, also the reused focal drain — D-077) and `civ_surplus_accumulator_drain` (R5 — D-079) —
+    /// are the erosion λ of every leaky accumulator in the emergence ladder. This is the construction-
+    /// time twin of the feasibility `Band::floor(DRAIN_FLOOR)` constraint (L99): the feasibility floor
+    /// grades the committed drain MIRROR on a `from_header` state; this fails FAST on a malformed table
+    /// before any world is built. Returns the FIRST violation (NF-7 totality — no panic).
+    ///
+    /// `persistence_damping` (D-082) and `senescence_persistence` (D-083 Fix A) are NOT drains (a
+    /// damping of 0.0 is the valid OD-7 neutral) and are deliberately NOT floored here.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err(message)` naming the offending field if any guarded drain is not strictly positive
+    /// (`<= 0.0`, including a non-finite NaN/∞ which fails the `> 0.0` test). `Ok(())` otherwise.
+    pub fn validate(&self) -> Result<(), String> {
+        let e = &self.emergence;
+        for (name, drain) in [
+            ("abiogenesis_drain", e.abiogenesis_drain),
+            ("complexity_drain", e.complexity_drain),
+            (
+                "civ_surplus_accumulator_drain",
+                e.civ_surplus_accumulator_drain,
+            ),
+        ] {
+            // Strictly positive AND finite (a NaN/∞ drain is equally non-physical — `<= 0.0` alone
+            // would let a NaN slip through, so test finiteness explicitly rather than `!(drain > 0.0)`
+            // which clippy::neg_cmp_op_on_partial_ord flags).
+            if !drain.is_finite() || drain <= 0.0 {
+                return Err(format!(
+                    "emergence.{name} must be a strictly-positive finite value (a zero/negative/\
+                     non-finite erosion drain unbounds the leaky-accumulator ceiling — D-077/D-079); \
+                     got {drain}"
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -774,6 +1252,83 @@ mod tests {
     fn fnv1a_empty_is_offset_basis() {
         // FNV-1a of the empty input is the offset basis by definition.
         assert_eq!(fnv1a_64(&[]), FNV_OFFSET_BASIS);
+    }
+
+    // --- D-077/D-079 zero-drain validate() guard (M7-CONSTANTS-FREEZE) -------------------------
+
+    #[test]
+    fn provisional_validates_ok() {
+        // The calibrated provisional table has strictly-positive erosion drains ⇒ Ok.
+        assert!(ConstantsTable::provisional().validate().is_ok());
+    }
+
+    #[test]
+    fn zeroed_drain_is_rejected() {
+        // Each of the three guarded drains, zeroed in isolation, must be rejected (D-077/D-079) — a
+        // zero drain unbounds the leaky-accumulator ceiling.
+        for mutate in [
+            (|c: &mut ConstantsTable| c.emergence.abiogenesis_drain = 0.0)
+                as fn(&mut ConstantsTable),
+            |c: &mut ConstantsTable| c.emergence.complexity_drain = 0.0,
+            |c: &mut ConstantsTable| c.emergence.civ_surplus_accumulator_drain = 0.0,
+        ] {
+            let mut t = ConstantsTable::provisional();
+            mutate(&mut t);
+            assert!(
+                t.validate().is_err(),
+                "a zeroed erosion drain must be rejected by validate()"
+            );
+        }
+    }
+
+    #[test]
+    fn negative_drain_is_rejected() {
+        // A negative drain is also non-physical (and equally unbounding) — rejected.
+        let mut t = ConstantsTable::provisional();
+        t.emergence.complexity_drain = -1.0e-3;
+        assert!(t.validate().is_err());
+    }
+
+    #[test]
+    fn non_finite_drain_is_rejected() {
+        // A NaN / ∞ drain is non-physical and equally unbounding — rejected (the finiteness branch).
+        for bad in [f64::NAN, f64::INFINITY] {
+            let mut t = ConstantsTable::provisional();
+            t.emergence.abiogenesis_drain = bad;
+            assert!(
+                t.validate().is_err(),
+                "non-finite drain {bad} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_does_not_floor_persistence_damping() {
+        // persistence_damping is NOT a drain (a 0.0 damping is the valid OD-7 neutral, D-082) — a table
+        // with damping 0.0 (and positive drains) still validates Ok.
+        let mut t = ConstantsTable::provisional();
+        t.emergence.persistence_damping = 0.0;
+        assert!(t.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_does_not_floor_senescence_persistence() {
+        // senescence_persistence is NOT a drain (a 0.0 damping is the valid OD-7 neutral, D-083 Fix A) —
+        // the SECOND-mortality-term twin of persistence_damping; a table with it 0.0 (and positive
+        // drains) still validates Ok.
+        let mut t = ConstantsTable::provisional();
+        t.emergence.senescence_persistence = 0.0;
+        assert!(t.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_does_not_floor_seed_recycle_fraction() {
+        // seed_recycle_fraction is NOT a drain (a 0.0 recycle is the valid OD-7 neutral, D-085) — it is a
+        // RECRUITMENT-side lever (replenishes the SEED reservoir), the inverse of the mortality damping
+        // levers; a table with it 0.0 (and positive drains) still validates Ok.
+        let mut t = ConstantsTable::provisional();
+        t.emergence.seed_recycle_fraction = 0.0;
+        assert!(t.validate().is_ok());
     }
 
     #[test]
@@ -923,6 +1478,19 @@ mod tests {
             |c: &mut ConstantsTable| c.emergence.civ_emergence_rate *= 2.0,
             |c: &mut ConstantsTable| c.emergence.civ_surplus_accumulator_drain *= 2.0,
             |c: &mut ConstantsTable| c.emergence.civ_density_secondary_threshold += 0.01,
+            // M7E-PERSISTENCE (D-082): the new persistence-damping lever perturbs the fingerprint
+            // independently (its own appended field in the canonical bytes — the reproduce axis moves,
+            // EXPECTED for a new lever, NF-6).
+            |c: &mut ConstantsTable| c.emergence.persistence_damping += 0.01,
+            // M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence-persistence lever (the SECOND
+            // mortality-term twin) perturbs the fingerprint independently (its own appended field).
+            |c: &mut ConstantsTable| c.emergence.senescence_persistence += 0.01,
+            // M7E-SEED-RECYCLE (D-085): the seed-recycle-fraction lever (the recruitment-side
+            // DEATH->SEED recycle) perturbs the fingerprint independently (its own appended field).
+            |c: &mut ConstantsTable| c.emergence.seed_recycle_fraction += 0.01,
+            // M7E-DETRITAL-LEAK (D-087): the detritus-decomposition-fraction lever (the standing-DEATH-
+            // stock detrital leak) perturbs the fingerprint independently (its own appended field).
+            |c: &mut ConstantsTable| c.emergence.detritus_decomposition_fraction += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -961,19 +1529,36 @@ mod tests {
     }
 
     #[test]
-    fn draw_schema_version_is_v2_at_m7() {
+    fn draw_schema_version_is_v3_at_m7_world_luminosity_spread() {
         // M7 (M7E-SCHEMA, D-074/D-075, LEARNINGS L04): the draw-schema bumped 1 → 2 for the new
-        // seed-addressed emergence hazard draws + the repurposed `LIFE_ABIOGENESIS` draw.
-        assert_eq!(ConstantsTable::provisional().draw_schema_version, 2);
+        // seed-addressed emergence hazard draws + the repurposed `LIFE_ABIOGENESIS` draw. Bumped 2 → 3 at
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096): the Star engine adds a NEW per-world draw purpose
+        // STAR_WORLD_LUMINOSITY (the tick-invariant baseline-luminosity factor). A new draw purpose is a
+        // VERSIONED schema change (L04 — it must NOT silently reorder existing draws).
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
     }
 
     #[test]
-    fn schema_version_is_v6_at_m7() {
-        // The constants-content schema is at v6 after the M7 (M7E-SCHEMA, D-074/D-075 OD-5) SINGLE
-        // append of the emergence-ladder levers + the census constants to `canonical_bytes` (one
-        // schema bump for all of M7; T6 is a value-only freeze). The prior milestones: v5 after the
-        // M6/P4 REMOVAL of `feed_schema_version` (D-054).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 6);
+    fn schema_version_is_v13_at_m7_civ_surplus_gpp() {
+        // The constants-content schema is at v12 after M7-CLIMATE-BISTABILITY (D-097) APPENDED the
+        // `climate_feedback_gain` emergence lever to `canonical_bytes` (a new field = a new layout), atop
+        // v11 = M7-WORLD-LUMINOSITY-SPREAD (D-096) `luminosity_spread`. Prior milestones: v10 =
+        // M7E-DETRITAL-LEAK `detritus_decomposition_fraction` (D-087); v9 =
+        // M7E-SEED-RECYCLE `seed_recycle_fraction` (D-085); v8 = M7E-SENESCENCE-LEVER
+        // `senescence_persistence` (D-083 Fix A); v7 = M7E-PERSISTENCE `persistence_damping` (D-082);
+        // v6 = M7 emergence+census append (D-074/D-075 OD-5); v5 = M6/P4 REMOVAL of `feed_schema_version`
+        // (D-054). UNLIKE the D-096 append, the D-097 gain append does NOT bump draw_schema_version (the
+        // feedback is a pure deterministic fn of the committed temperature — NO new draw, NF-1); the
+        // draw schema stays at v3 (the STAR_WORLD_LUMINOSITY purpose D-096 added). feed_schema_version
+        // UNCHANGED.
+        // v13 = M7-CIV-SURPLUS-GPP (D-094 GAP A): the civ-emergence GPP-scale maintenance floor +
+        // surplus scale appended to `canonical_bytes` (two new f64 fields = a new layout), atop v12 =
+        // M7-CLIMATE-BISTABILITY (D-097) `climate_feedback_gain`.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 13);
+        // The CONTENT layout moved (the two new levers); the draw axis is UNCHANGED (the surplus-proxy
+        // re-wire is a committed-state read swap nutrient()->gpp[cell], no new draw — NF-1), and the feed
+        // axis is untouched (NF-6 split gate — the new levers change no projection-layer payload).
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
     }
 
     #[test]
@@ -1080,9 +1665,47 @@ mod tests {
         //     2 × f64 (freezing_mean, boiling_mean)                    =  16
         //     N_RARITY_FLOORS × u32 (rarity_floor_n)                   =  48
         //   subtotal append                                            = 284
-        // makes it 560 bytes at schema v6. This length-assert and the round-trip decoder move
-        // TOGETHER with the serialization and the schema-version bump in ONE coherent edit (the
-        // atomic byte-layout change, LEARNINGS §G).
+        // made it 560 bytes at schema v6. M7E-PERSISTENCE (D-082) then APPENDED one emergence lever
+        // (`persistence_damping`, 1 × f64 = 8 — EmergenceLevers 17 → 18 × f64) at the END of the
+        // emergence block (FROZEN field-order: existing fields NOT reordered), making it 568 bytes at
+        // schema v7 (the constants_content_fp MOVES — EXPECTED for a new lever; no new draw, so
+        // draw_schema_version stays 2; no new conserved arm). M7E-SENESCENCE-LEVER (D-083 Fix A) then
+        // APPENDED a SECOND emergence lever (`senescence_persistence`, 1 × f64 = 8 — EmergenceLevers
+        // 18 → 19 × f64) at the END of the emergence block (FROZEN field-order: existing fields NOT
+        // reordered), making it 576 bytes at schema v8 (the constants_content_fp MOVES — EXPECTED for a
+        // new lever; no new draw, so draw_schema_version stays 2; no new conserved arm). M7E-SEED-RECYCLE
+        // (D-085) then APPENDED a THIRD emergence lever (`seed_recycle_fraction`, 1 × f64 = 8 —
+        // EmergenceLevers 19 → 20 × f64) at the END of the emergence block (FROZEN field-order: existing
+        // fields NOT reordered), making it 584 bytes at schema v9 (the constants_content_fp MOVES —
+        // EXPECTED for a new lever; no new draw — the fraction multiplies a committed deterministic
+        // quantity, so draw_schema_version stays 2; the recycle is a paired DEATH->SEED transfer, no new
+        // conserved arm). M7E-DETRITAL-LEAK (D-087) then APPENDED a FOURTH emergence lever
+        // (`detritus_decomposition_fraction`, 1 × f64 = 8 — EmergenceLevers 20 → 21 × f64) at the END of
+        // the emergence block (FROZEN field-order: existing fields NOT reordered), making it 592 bytes at
+        // schema v10 (the constants_content_fp MOVES — EXPECTED for a new lever; no new draw — the
+        // fraction multiplies a committed deterministic quantity, so draw_schema_version stays 2; the
+        // detrital leak is a paired DEATH->SEED transfer, no new conserved arm). M7-WORLD-LUMINOSITY-SPREAD
+        // (D-096) then APPENDED the `luminosity_spread` emergence lever (1 × f64 = 8 — EmergenceLevers
+        // 21 → 22 × f64) LAST in the byte stream (after the census block; FROZEN field-order: existing
+        // fields NOT reordered), making it 600 bytes at schema v11 (the constants_content_fp MOVES —
+        // EXPECTED for a new lever). UNLIKE the prior emergence-lever appends, this one DOES bump
+        // draw_schema_version (2 → 3): the Star engine adds a NEW seed-addressed per-world draw
+        // STAR_WORLD_LUMINOSITY (gated behind spread > 0; LEARNINGS L04 — a new draw purpose bumps the
+        // draw axis). M7-CLIMATE-BISTABILITY (D-097) then APPENDED the `climate_feedback_gain` emergence
+        // lever (1 × f64 = 8 — EmergenceLevers 22 → 23 × f64) LAST in the byte stream (after the
+        // luminosity-spread lever; FROZEN field-order: existing fields NOT reordered), making it 608 bytes
+        // at schema v12 (the constants_content_fp MOVES — EXPECTED for a new lever). UNLIKE the D-096
+        // append, this one does NOT bump draw_schema_version (the feedback is a pure deterministic fn of
+        // the committed temperature — NO new draw, NF-1; draw schema stays v3). M7-CIV-SURPLUS-GPP
+        // (D-094 GAP A) then APPENDED TWO emergence levers (`civ_emergence_maintenance_floor` +
+        // `civ_emergence_surplus_scale`, 2 × f64 = 16 — EmergenceLevers 23 → 25 × f64) LAST in the byte
+        // stream (after the climate-feedback gain; FROZEN field-order: existing fields NOT reordered),
+        // making it 624 bytes at schema v13 (the constants_content_fp MOVES — EXPECTED for the surplus-
+        // proxy re-scale promotion). Like the D-097 append it does NOT bump draw_schema_version (the
+        // surplus-proxy re-wire is a committed-state read swap nutrient()->gpp[cell] — NO new draw, NF-1;
+        // draw schema stays v3). This length-assert and the round-trip decoder move TOGETHER with the
+        // serialization and the schema-version bump in ONE coherent edit (the atomic byte-layout change,
+        // LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -1092,15 +1715,20 @@ mod tests {
             + N_GATE_BANDS * 8
             + 8
             + 21 * 4
-            + 17 * 8
+            + 21 * 8
             + 3 * 4
             + 8
             + N_CENSUS_CLASSES * 2 * 8
             + 16
-            + N_RARITY_FLOORS * 4;
+            + N_RARITY_FLOORS * 4
+            + 8
+            + 8
+            + 8
+            + 8;
         assert_eq!(
-            expected, 560,
-            "constants schema v6 canonical length (M7, D-075 OD-5 — emergence levers + census append)"
+            expected, 624,
+            "constants schema v13 canonical length (M7-CIV-SURPLUS-GPP, D-094 GAP A — \
+             civ_emergence_maintenance_floor + civ_emergence_surplus_scale lever append; 608 → 624)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1229,7 +1857,9 @@ mod tests {
         };
 
         // M7 emergence-ladder levers (D-074/D-075) — mirror the canonical_bytes append order.
-        let emergence = EmergenceLevers {
+        // `mut` because M7-WORLD-LUMINOSITY-SPREAD (D-096) appends `luminosity_spread` to the byte
+        // stream AFTER the census block (it is serialized LAST, §G), so it is read + set below.
+        let mut emergence = EmergenceLevers {
             genesis_primordial_charge: take_f64(bytes, &mut at),
             abiogenesis_rate: take_f64(bytes, &mut at),
             abiogenesis_drain: take_f64(bytes, &mut at),
@@ -1247,6 +1877,27 @@ mod tests {
             civ_emergence_rate: take_f64(bytes, &mut at),
             civ_surplus_accumulator_drain: take_f64(bytes, &mut at),
             civ_density_secondary_threshold: take_f64(bytes, &mut at),
+            // M7E-PERSISTENCE (D-082) — mirror the canonical_bytes append order (appended LAST).
+            persistence_damping: take_f64(bytes, &mut at),
+            // M7E-SENESCENCE-LEVER (D-083 Fix A) — mirror the canonical_bytes append order (after
+            // persistence_damping; the new LAST field in the emergence block).
+            senescence_persistence: take_f64(bytes, &mut at),
+            // M7E-SEED-RECYCLE (D-085) — mirror the canonical_bytes append order (after
+            // senescence_persistence; the new LAST field in the emergence block).
+            seed_recycle_fraction: take_f64(bytes, &mut at),
+            // M7E-DETRITAL-LEAK (D-087) — mirror the canonical_bytes append order (after
+            // seed_recycle_fraction; the new LAST field in the emergence block).
+            detritus_decomposition_fraction: take_f64(bytes, &mut at),
+            // M7-WORLD-LUMINOSITY-SPREAD (D-096): placeholder — the byte is serialized LAST (after the
+            // census block, §G), so it is read + set AFTER the census decode below, not here.
+            luminosity_spread: 0.0,
+            // M7-CLIMATE-BISTABILITY (D-097): placeholder — the byte is serialized LAST (after the
+            // luminosity-spread lever, §G), so it is read + set AFTER the census decode below, not here.
+            climate_feedback_gain: 0.0,
+            // M7-CIV-SURPLUS-GPP (D-094 GAP A): placeholders — the bytes are serialized LAST (after the
+            // climate-feedback gain, §G), so they are read + set AFTER the census decode below, not here.
+            civ_emergence_maintenance_floor: 0.0,
+            civ_emergence_surplus_scale: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -1278,6 +1929,20 @@ mod tests {
             boiling_mean,
             rarity_floor_n,
         };
+
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world luminosity-spread lever is serialized LAST
+        // (after the census block, §G), so it is decoded HERE and set onto the emergence struct.
+        emergence.luminosity_spread = take_f64(bytes, &mut at);
+
+        // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain is serialized LAST (after
+        // the luminosity-spread lever, §G), so it is decoded HERE and set onto the emergence struct.
+        emergence.climate_feedback_gain = take_f64(bytes, &mut at);
+
+        // M7-CIV-SURPLUS-GPP (D-094 GAP A): the civ-emergence GPP-scale maintenance floor + saturation
+        // scale are serialized LAST (after the climate-feedback gain, §G), in this fixed order, so they
+        // are decoded HERE and set onto the emergence struct.
+        emergence.civ_emergence_maintenance_floor = take_f64(bytes, &mut at);
+        emergence.civ_emergence_surplus_scale = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,

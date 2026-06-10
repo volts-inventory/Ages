@@ -85,14 +85,15 @@
 
 use ages_conserve::{ArmId, Flux};
 use ages_engine::{Engine, EngineSet, EngineSetError, Grid, RateClass, Reservoirs, StepCtx};
-use ages_numerics::{draw_unit, DrawAddr};
+use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
     BeatKind, CivBand, CivPhase, CivState, CollapseScalar, CollapseSeverity, ConfirmationState,
     ContentKey, Event, FigureProminence, FigureRole, FigureSlot, FigureState, FinalPopulation,
     Invariant, LifeExpectancyBand, MindType, Node, PressureKind, QualBand, QualSign, StepError,
-    SurplusReserveBand, SurvivorFraction, WorldState, FIGURE_CAP, FOUNDING_TICK_UNFOUNDED,
-    INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX, STANDING_RELATIONS_NEUTRAL,
+    SurplusReserveBand, SurvivorFraction, WorldState, CIV_CEILING, FIGURE_CAP,
+    FOUNDING_TICK_UNFOUNDED, INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX,
+    STANDING_RELATIONS_NEUTRAL,
 };
 
 /// The engine number (`1..=12`). Civilizations' REGISTER `const ID = 10` (the conceptual engine 9 takes
@@ -155,12 +156,18 @@ mod purpose_tags {
     /// threshold (no draw), so the tag is pinned but NOT consumed by production code.
     #[allow(dead_code)]
     pub(super) const CIV_SOCIAL_MORTALITY: u16 = 5;
+    /// `purpose_tag` for the R5 CIVILIZATION-EMERGENCE soft-hazard draw (M7E-CIV-EMERGENCE — the FINAL
+    /// emergence-ladder rung). The per-cell `civ_emergence_hazard` accumulator is fired against this
+    /// per-cell draw to allocate a new Dormant civilization slot (`emerge_civilization`). The whole
+    /// emergence draw set was reserved at `draw_schema_version == 2` (M7E-SCHEMA); this is the LOCAL
+    /// definition of THIS rung's tag (no draw-schema bump). Next free index after `CIV_SOCIAL_MORTALITY`.
+    pub(super) const CIV_EMERGENCE: u16 = 6;
 }
-use purpose_tags::CIV_PROMOTION;
 #[cfg(test)]
 use purpose_tags::{
     CIV_COLLAPSE, CIV_INFLUENCE, CIV_SOCIAL_MORTALITY, CIV_SUCCESSION, CIV_TRADE_WAR,
 };
+use purpose_tags::{CIV_EMERGENCE, CIV_PROMOTION};
 
 // --- Provisional social-mortality constants (D-006 / D-028 — DIRECTIONALLY sensible, NOT P5-calibrated).
 //     RATIONAL only (no transcendental — NF-1). The social-death RATE (population/time) is the standing
@@ -197,6 +204,17 @@ const DEFICIT_THRESHOLD: f64 = 10.0;
 /// The resource-EXHAUSTION floor: a home cell at/below this drives a deterministic collapse (resource
 /// exhaustion — AC-P3-02 collapse incl. resource-exhaustion). PROVISIONAL (`< DEFICIT_THRESHOLD`).
 const EXHAUSTION_FLOOR: f64 = 1.0;
+
+// --- R5 (M7E-CIV-EMERGENCE) provisional hazard constants (D-006 — DIRECTIONALLY sensible, NOT
+//     P5-calibrated; the binding scarcity is the `civ_emergence_rate` lever, NOT these shapers).
+//     ★ The civ-emergence MAINTENANCE FLOOR + surplus SCALE (formerly the engine consts
+//     `CIV_EMERGENCE_MAINTENANCE_FLOOR`/`CIV_EMERGENCE_SURPLUS_SCALE`, both pinned to the 50.0
+//     `SURPLUS_THRESHOLD`) were PROMOTED to sanctioned GPP-scale levers at M7-CIV-SURPLUS-GPP (D-094
+//     GAP A) when the EMERGENCE surplus proxy was re-wired off the always-empty `nutrient()` onto the
+//     populated `gpp` (D-093). They now live in the constants table + the `WorldState` mirrors
+//     `civ_emergence_maintenance_floor` (0.19) / `civ_emergence_surplus_scale` (0.05), read by
+//     `civ_emergence_surplus_gain`. The collapse/trade `SURPLUS_THRESHOLD` (50.0, Phosphorus scale) is
+//     a SEPARATE band edge that STAYS — see `home_resource`. ---
 
 /// The FRACTION of an exporter's home-cell surplus moved per step as a cross-civ TRADE flux (a paired
 /// `transfer_arm` on the Phosphorus per-cell arm, exporter home cell → importer home cell). Small +
@@ -471,6 +489,18 @@ impl Engine for CivilizationsEngine {
         // disjoint `next.influence` (read-old/write-new, D-041 R2). Keeps the coarse `next.civ_state[civ]
         // .influence_level` summary CONSISTENT with the field (no harness enforces it — Civ OWNS it, L57).
         advance_influence_field(ctx, prev, next);
+
+        // PHASE 4 — the R5 CIVILIZATION-EMERGENCE soft hazard (M7E-CIV-EMERGENCE — the FINAL emergence-
+        // ladder rung). A per-cell leaky-accumulator (closed-form `accumulate`, sub-step invariant
+        // AC-MR-00) whose SOURCE is a SUSTAINED energy/biomass surplus-ABOVE-maintenance over the
+        // (proto-)influence territory, gated on a MIND-BEARING cohort (`prev.mind_type[cell] != None` —
+        // the R4 order parameter). On a fire it allocates a Dormant civ slot via the SOLE `n_civ` grower
+        // `emerge_civilization`; the EXISTING Dormant->Rising machine rises it next step. Additive behind
+        // the lever (D-075 OD-7): at `civ_emergence_rate == 0` (every `with_dims` world) the phase
+        // early-returns touching NO accumulator + consuming NO new-tag draw ⇒ byte-identical. NON-conserved
+        // (`n_civ` growth + the SoA resize are non-conserved, D-040/D-044; the accumulator is a D-044
+        // internal order parameter — `conserved_arm_magnitudes()` stays byte-identical, NO new arm).
+        advance_civ_emergence(ctx, prev, next);
         Ok(())
     }
 
@@ -506,6 +536,250 @@ fn standing_at(prev: &WorldState, cell: usize) -> f64 {
         .and_then(|arena| arena.get(LIVE_SLOT))
         .map_or(0.0, ages_world::Stock::value)
         .max(0.0)
+}
+
+/// Map any input to a finite, non-negative value (`NaN` / `∞` → `0.0`). Keeps the R5 hazard maps TOTAL
+/// (NF-7) — an infinite input must not produce a `NaN` ratio or escape a bounded threshold test.
+fn finite_nonneg(x: f64) -> f64 {
+    if x.is_finite() {
+        x.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// The R5 civ-emergence hazard SOURCE-GAIN ∈ [0, 1) from the SUSTAINED energy/biomass surplus ABOVE
+/// MAINTENANCE over the (proto-)influence territory (REQUIREMENTS L2223-2228 — civilizations arise from
+/// PLENTY). The "surplus" proxy is the home-cell GPP (gross primary productivity, `prev.gpp[cell]` — the
+/// POPULATED per-cell productivity signal Life writes, ~0.2 on a sustained biosphere). This is the D-094
+/// GAP A / D-093 re-wire: the EMERGENCE proxy formerly read the per-cell Phosphorus `nutrient()`, which
+/// is IDENTICALLY ~0 across the real 64-cell census (genesis-zero, never rises) — so against the (then
+/// hardcoded 50.0) maintenance floor `s ≡ 0 ⇒ gain ≡ 0 ⇒ r̄ ≡ 0` and NO civ EVER emerged at ANY
+/// `civ_emergence_rate` (the FLAT-census Intelligence tripwire, D-093). Reading the populated `gpp`
+/// against the GPP-scale promoted `floor`/`scale` levers OPENS the source on the productive sustained
+/// tail. The drive is the RATIONAL saturation `s/(s + scale)` of the surplus `s = max(0, gpp − floor)`
+/// (bounded, no transcendental — NF-1). A cell merely at subsistence (gpp ≤ floor) yields `0` — the
+/// source is shut, the hazard only drains.
+///
+/// `floor`/`scale` are the committed [`WorldState::civ_emergence_maintenance_floor`] /
+/// [`WorldState::civ_emergence_surplus_scale`] mirrors (`from_header`-written from the sanctioned levers;
+/// promoted from the former engine consts `CIV_EMERGENCE_MAINTENANCE_FLOOR`/`CIV_EMERGENCE_SURPLUS_SCALE`,
+/// D-094 GAP A — the floor 0.19 sits just under the productive gpp band so only the MOST productive cells
+/// clear it, a natural rarity amplifier keeping Intelligence the exception, L1713).
+///
+/// DISTINCTNESS FROM COLLAPSE (the no-funnel guarantee, L2231-2234): this drive is strictly positive ONLY
+/// for `gpp > floor` (the productive end), whereas the collapse trigger keys on the civ-ADDRESSED home
+/// `nutrient()` `Exhausted`/`Deficit` cell state (at/below `EXHAUSTION_FLOOR`/`DEFICIT_THRESHOLD`) — a
+/// DIFFERENT, still-Phosphorus-keyed signal ([`home_resource`], UNCHANGED by D-094). The emergence proxy
+/// (gpp) and the collapse proxy (nutrient) are now distinct populated/committed reads, so a freshly-
+/// emerged civ does NOT rise-and-immediately-fall.
+fn civ_emergence_surplus_gain(home_resource: f64, floor: f64, scale: f64) -> f64 {
+    let resource = finite_nonneg(home_resource);
+    let floor = finite_nonneg(floor);
+    // SCALE must be strictly positive so the denominator is positive even at surplus 0 (gain 0); a
+    // degenerate (non-finite / ≤ 0) scale falls back to the provisional GPP-scale default (NF-7).
+    let scale = {
+        let s = finite_nonneg(scale);
+        if s > 0.0 {
+            s
+        } else {
+            0.05
+        }
+    };
+    let surplus = (resource - floor).max(0.0);
+    // RATIONAL saturation s/(s + scale) ∈ [0, 1): bounded, finite, no transcendental (NF-1).
+    surplus / (surplus + scale)
+}
+
+/// The R5 focal-species DENSITY SECONDARY co-factor ∈ {0, 1} (REQUIREMENTS L2231-2234): density is a
+/// MULTIPLICATIVE NECESSARY co-factor, NOT the trigger. Returns `1.0` iff the home-cell standing live
+/// cohort clears the `civ_density_secondary_threshold` (a sufficient breeding population to convert the
+/// surplus into a society), else `0.0` (the source is gated shut — surplus alone cannot accrue without
+/// the people to realize it). CRITICALLY this reads density-as-PRESENCE (above a floor), NOT
+/// density-AT-CAPACITY (the famine state the collapse path keys on) — so emergence and collapse read
+/// OPPOSITE cell states (no funnel). Total (NF-7).
+fn civ_emergence_density_cofactor(standing: f64, threshold: f64) -> f64 {
+    let density = finite_nonneg(standing);
+    let floor = finite_nonneg(threshold);
+    // A non-positive threshold makes the co-factor TRIVIALLY open for ANY positive cohort (mirrors the
+    // L96 oxidant-gate neutrality trick — but the emergence route is already shut at the neutral RATE, so
+    // this only matters when the rate is raised; a calibrated threshold > 0 is the binding co-factor).
+    if density > floor || (floor <= 0.0 && density > 0.0) {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// One leaky-accumulator step of the per-cell R5 civ-emergence hazard (M7E-CIV-EMERGENCE): integrate the
+/// committed `prev_hazard` by the CLOSED-FORM [`accumulate`] (NOT Euler — AC-MR-00) with SOURCE
+/// `r̄ = civ_emergence_rate · surplus_gain · density_cofactor · mind_gate` and DRAIN
+/// `λ = civ_surplus_accumulator_drain` (the R5 lever owns its OWN drain — NOT the shared `complexity_drain`
+/// the R3/R4 hazards reused, because M7E-SCHEMA already provisioned `civ_surplus_accumulator_drain`).
+/// SYMMETRIC with [`focal_hazard_step`] / [`mind_hazard_step`]: because it is `accumulate`'s exact
+/// `dA/dt = r̄ − λA` solution, a fixed-source span integrated at 1×/4×/16× sub-steps agrees to `ε_tol`
+/// (sub-step-refinement invariant, AC-MR-00) — a per-sub-step MEMORYLESS Bernoulli (`rate > draw`) would
+/// instead get `n_sub` firing opportunities and its realized incidence would SCALE with the sub-step
+/// count. The steady-state ceiling is the SUB-LINEAR, FINITE `r̄/λ` (a marginal world does NOT drift to
+/// certainty by waiting). Finite + non-negative (NF-7). At the neutral lever (`civ_emergence_rate == 0`)
+/// the source is 0 ⇒ the accumulator stays 0 (D-075 OD-7).
+fn civ_emergence_hazard_step(
+    prev_hazard: f64,
+    rate: f64,
+    surplus_gain: f64,
+    density_cofactor: f64,
+    mind_gate: f64,
+    drain: f64,
+    dt: f64,
+) -> f64 {
+    let a0 = finite_nonneg(prev_hazard);
+    let r_bar = finite_nonneg(rate)
+        * finite_nonneg(surplus_gain).min(1.0)
+        * finite_nonneg(density_cofactor).min(1.0)
+        * finite_nonneg(mind_gate).min(1.0);
+    let lambda = finite_nonneg(drain);
+    accumulate(a0, lambda, r_bar, dt).max(0.0)
+}
+
+/// PHASE 4 (M7E-CIV-EMERGENCE / R5): the per-cell civilization-emergence SOFT HAZARD. Advance each cell's
+/// `civ_emergence_hazard` accumulator by the closed-form [`civ_emergence_hazard_step`] and, on a
+/// MIND-BEARING SURPLUS cell whose accumulated hazard crosses its OWN per-cell draw, allocate a Dormant
+/// civilization slot homed at that cell via [`WorldState::emerge_civilization`] (the SOLE `n_civ` grower).
+/// The EXISTING Dormant->Rising machine (`resolve_civ_layer`) rises the new civ on a SUBSEQUENT step once
+/// its home cohort persists — this phase writes NO activation code.
+///
+/// **The MIND-BEARING GATE** (the orchestrator-pinned R5 condition): the accumulator only FILLS while
+/// `prev.mind_type[cell] != MindType::None` — a cohort that has crossed the R4 mind-emergence order
+/// parameter. Off the gate the source is 0 (the hazard only drains). The rate lever is the BINDING
+/// scarcity, NOT the gate: even on a mind-bearing surplus cell the rate (≈1e-6) keeps a civilization the
+/// EXCEPTION on a THIN fraction of worlds (the anti-tautology constraint, L1713/L1722-1726).
+///
+/// **SURPLUS (plenty) is what ACCUMULATES; DENSITY is a SECONDARY NECESSARY co-factor** (L2223-2228 /
+/// L2231-2234): the source is `civ_emergence_surplus_gain(gpp, floor, scale)` (the sustained GPP-surplus-
+/// above-maintenance — PLENTY, D-094 GAP A) MULTIPLIED by `civ_emergence_density_cofactor` (a necessary
+/// breeding-population
+/// floor — NOT the trigger) MULTIPLIED by the mind gate. Because the surplus drive is strictly positive
+/// ONLY on the `Surplus` cell state and the COLLAPSE trigger keys on the OPPOSITE `Exhausted`/`Deficit`
+/// state, a newly-emerged civ does NOT rise-and-immediately-fall (no funnel).
+///
+/// **OD-7 neutrality (D-075):** at the neutral lever (`civ_emergence_rate == 0` — every `with_dims` world)
+/// the function EARLY-RETURNS before touching ANY accumulator slot or consuming a new-tag draw, so a
+/// `with_dims` world is byte-identical to pre-M7E-CIV-EMERGENCE (no draw consumed, no accumulator written,
+/// no civ emerged, `n_civ` unchanged). Total (NF-7): a missing slot is a no-op; every map is rational +
+/// bounded; the cell loop never panics. Determinism (NF-1): cells resolved in stable ASCENDING index
+/// order; the per-cell draw + ceiling-guarded `emerge_civilization` are pure functions of `(seed, tick,
+/// cell, committed prev)` — no RNG outside the addressed draw, no allocation-order dependence.
+///
+/// **Same-tick precedence (L97/D-078):** there is NO live incumbent civ-founding route — pre-M7 civs were
+/// created only via genesis (`n_civ == 0` at `from_header`) and test fixtures; `emerge_civilization` is
+/// the SOLE grower. So this is the SOLE founding route (fill-only is vacuously satisfied — nothing else
+/// founds a civ this tick to override).
+fn advance_civ_emergence(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState) {
+    // ADDITIVE-BEHIND-THE-LEVER (D-075 OD-7): at the neutral operating point (`civ_emergence_rate == 0` —
+    // every `with_dims` world) do NOTHING — leave every accumulator at its genesis value, consume no
+    // new-tag draw, emerge no civ, so the engine output is byte-identical to pre-M7E-CIV-EMERGENCE. This
+    // early return is the structural neutrality guarantee (the L95 pattern). A non-finite (degenerate)
+    // rate also short-circuits here (`finite_nonneg` maps it to 0.0), keeping the phase inert (NF-7).
+    let active_rate = finite_nonneg(prev.civ_emergence_rate);
+    if active_rate <= 0.0 {
+        return;
+    }
+    let dt = if ctx.dt.is_finite() {
+        ctx.dt.max(0.0)
+    } else {
+        0.0
+    };
+    let n_cells = prev.n_cells;
+    for cell in 0..n_cells {
+        let Ok(coord) = u32::try_from(cell) else {
+            continue;
+        };
+        // The MIND-BEARING gate (the R5 firing precondition): a cohort that has crossed the R4 mind-
+        // emergence order parameter. The accumulator fills ONLY while it holds (else the source is 0 — the
+        // hazard only drains). Read the committed `prev.mind_type` (the R4 route committed it earlier).
+        let mind_bearing = !matches!(
+            prev.mind_type.get(cell).copied().unwrap_or(MindType::None),
+            MindType::None
+        );
+        let mind_gate = if mind_bearing { 1.0 } else { 0.0 };
+
+        // SOURCE shapers (computed even off the gate so the accumulator DRAINS consistently — the gate,
+        // not the gain, shuts the source). SURPLUS (plenty) is what accumulates; DENSITY is a secondary
+        // necessary co-factor (NOT the trigger). The surplus proxy is the committed home-cell GPP (the
+        // POPULATED productivity signal — D-094 GAP A re-wired it off the always-empty `nutrient()`,
+        // D-093) against the GPP-scale floor/scale lever mirrors; the density proxy is the committed
+        // standing live cohort (the focal-species density).
+        let resource = home_resource_at(prev, cell);
+        let surplus_gain = civ_emergence_surplus_gain(
+            resource,
+            prev.civ_emergence_maintenance_floor,
+            prev.civ_emergence_surplus_scale,
+        );
+        let density_cofactor = civ_emergence_density_cofactor(
+            standing_at(prev, cell),
+            prev.civ_density_secondary_threshold,
+        );
+
+        // Advance the accumulator by the closed-form `accumulate` (sub-step invariant, AC-MR-00). DRAIN is
+        // the R5-OWNED `civ_surplus_accumulator_drain` lever (NOT the shared `complexity_drain`).
+        let prev_haz = prev.civ_emergence_hazard.get(cell).copied().unwrap_or(0.0);
+        let haz = civ_emergence_hazard_step(
+            prev_haz,
+            active_rate,
+            surplus_gain,
+            density_cofactor,
+            mind_gate,
+            prev.civ_surplus_accumulator_drain,
+            dt,
+        );
+        if let Some(slot) = next.civ_emergence_hazard.get_mut(cell) {
+            *slot = haz;
+        }
+
+        // FIRE iff (gate) ∧ (accumulated hazard > the per-cell draw) ∧ (room under the ceiling). The draw
+        // genuinely GATES (a different seed ⇒ a different yes/no at the same accumulated hazard; the
+        // ensemble over seeds is a graded onset fraction — NF-1). The `n_civ < CIV_CEILING` pre-guard
+        // avoids a futile `emerge_civilization` attempt at the cap (which would return `None` anyway —
+        // belt-and-braces, the grower is the real ceiling authority, NF-7).
+        if mind_bearing && next.n_civ < CIV_CEILING {
+            let draw = draw_unit(cell_addr(ctx, coord, CIV_EMERGENCE));
+            if haz > clamp_unit_draw(draw) {
+                // Allocate a Dormant civ slot homed at THIS cell (the SOLE `n_civ` grower; ceiling-guarded;
+                // moves no conserved quantity — `conserved_arm_magnitudes()` byte-identical, D-040/D-044).
+                // The Dormant->Rising machine rises it next step. A `None` (somehow at the cap) is a total
+                // no-op (NF-7).
+                let _ = next.emerge_civilization(cell);
+            }
+        }
+    }
+}
+
+/// The committed home-cell EMERGENCE surplus proxy at `cell`: the per-cell GPP (gross primary
+/// productivity, `prev.gpp[cell]` — the POPULATED productivity signal Life writes, ~0.2 on a sustained
+/// biosphere), read read-only from `prev` (finite + non-negative; missing cells read `0.0`, NF-7). The
+/// CELL-addressed twin of [`home_resource`] (which is civ-addressed) — the R5 emergence hazard keys on a
+/// CELL before any civ exists there.
+///
+/// ★ D-094 GAP A / D-093 RE-WIRE: this EMERGENCE read formerly returned the per-cell Phosphorus
+/// `nutrient()`, which is IDENTICALLY ~0 across the real 64-cell census (genesis-zero, never rises) — so
+/// the surplus gain was ≡ 0 and NO civ ever emerged at ANY `civ_emergence_rate` (the FLAT-census
+/// Intelligence tripwire, D-093). It now reads the POPULATED `gpp` so the source OPENS on the productive
+/// sustained tail. NO-FUNNEL DISTINCTNESS: only this EMERGENCE-keyed read moves to gpp; the civ-addressed
+/// [`home_resource`] (the collapse/trade physics) STAYS on `nutrient()` (a DIFFERENT committed signal),
+/// so emergence and collapse remain distinct cell reads.
+fn home_resource_at(prev: &WorldState, cell: usize) -> f64 {
+    let v = prev.gpp.get(cell).copied().unwrap_or(0.0);
+    finite_nonneg(v)
+}
+
+/// Clamp a draw into the finite band `[0, 1]` (a non-finite draw maps to `0.0` — defensive, NF-7). The R5
+/// hazard fire-compare is `hazard > clamp_unit_draw(draw)`, so a degenerate draw never spuriously fires.
+fn clamp_unit_draw(x: f64) -> f64 {
+    if x.is_finite() {
+        x.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 /// The per-cell social-mortality RATE (population/time — the value FED to the flux AND integrated into
@@ -683,13 +957,22 @@ pub fn integrate_social_mortality_term(next: &mut WorldState, cell: usize, term:
 // influence field, so the carve is exactly as wide as before — only the topology under it changed.
 // =====================================================================================================
 
-/// A civ's stable HOME cell — its civ index folded into the cell grid (`civ % n_cells`), a fixed
-/// deterministic assignment (no draw, no `HashMap`). `None` on a 0-cell world.
-fn home_cell(civ: usize, n_cells: usize) -> Option<usize> {
+/// A civ's stable HOME cell — read from the COMMITTED per-civ `civ_home_cell` array (the OD-4 single
+/// source of truth, M7E-CIV-EMERGENCE), with the historical `civ % n_cells` fold as the total fallback.
+///
+/// **OD-4 SEAM (M7E-CIV-EMERGENCE):** this replaced the implicit `civ % n_cells` fold with a read of the
+/// committed [`WorldState::civ_home_cell`] field so an EMERGED civ (allocated by `emerge_civilization`,
+/// which pushes the cell it emerged AT) is homed at its real founding cell, NOT a fold of its index. The
+/// fold is preserved byte-for-byte for every PRE-EXISTING civ because `with_dims` now genesis-initializes
+/// `civ_home_cell[civ] = civ % n_cells` for the initial civs — so the seam closure is a NO-OP for any
+/// world built the old way (pinned by `home_cell_reads_committed_field_byte_identically`). The
+/// `unwrap_or(civ % n_cells)` keeps the read TOTAL + bounds-safe (NF-7): a missing entry (or a civ index
+/// past the slice) falls back to the old fold; `None` only on a 0-cell world.
+fn home_cell(home_cells: &[usize], civ: usize, n_cells: usize) -> Option<usize> {
     if n_cells == 0 {
         None
     } else {
-        Some(civ % n_cells)
+        Some(home_cells.get(civ).copied().unwrap_or(civ % n_cells))
     }
 }
 
@@ -698,7 +981,7 @@ fn home_cell(civ: usize, n_cells: usize) -> Option<usize> {
 /// PURE in committed state — the qualitative influence/collapse decisions key on THIS (so they are a pure
 /// function of `prev`, AC-P3-02), while the conserved trade move reads the LIVE `arms` for the amount.
 fn home_resource(prev: &WorldState, civ: usize) -> f64 {
-    let Some(cell) = home_cell(civ, prev.n_cells) else {
+    let Some(cell) = home_cell(&prev.civ_home_cell, civ, prev.n_cells) else {
         return 0.0;
     };
     let v = prev
@@ -715,8 +998,13 @@ fn home_resource(prev: &WorldState, civ: usize) -> f64 {
 /// The LIVE home-cell nutrient balance of `civ` read through the `arms` handle (the mid-advance committed
 /// read, §G) — used to size the conserved trade move so it never over-debits the (possibly already
 /// traded-down) exporter cell. Finite + non-negative.
-fn home_resource_via_arms(arms: &Reservoirs, civ: usize, n_cells: usize) -> f64 {
-    let Some(cell) = home_cell(civ, n_cells) else {
+fn home_resource_via_arms(
+    arms: &Reservoirs,
+    home_cells: &[usize],
+    civ: usize,
+    n_cells: usize,
+) -> f64 {
+    let Some(cell) = home_cell(home_cells, civ, n_cells) else {
         return 0.0;
     };
     let v = arms
@@ -757,6 +1045,23 @@ fn band_rank(b: CivBand) -> u8 {
         CivBand::Nascent => 1,
         CivBand::Developed => 2,
         CivBand::Advanced => 3,
+    }
+}
+
+/// The per-CELL [`DrawAddr`] for purpose `tag` (civ-index `0` — the address is keyed by the CELL, not a
+/// civ, because the R5 civ-emergence hazard fires on a cell BEFORE any civ exists there). SYMMETRIC with
+/// the `cell_addr` helpers the other engines use (life.rs / senses_minds.rs). Distinct coordinate per
+/// cell/purpose (AC-P0-04) so changing one cell's emergence draw perturbs no other.
+fn cell_addr(ctx: &StepCtx, cell: u32, tag: u16) -> DrawAddr {
+    DrawAddr {
+        seed: ctx.seed,
+        draw_schema_version: ctx.draw_schema_version,
+        macro_tick: ctx.macro_tick,
+        sub_step_coord: ctx.sub_step_coord,
+        engine_id: CivilizationsEngine::ID,
+        cell_index: cell,
+        civ_index: 0,
+        purpose_tag: tag,
     }
 }
 
@@ -1107,12 +1412,12 @@ fn resolve_civ_layer(
         //     the collapsing civ's home cohort to a refuge cell (the lowest-index DISTINCT cell). Paired ⇒
         //     Population closes; intra-Population redistribution, never a death.
         if matches!(state.phase, CivPhase::Collapsing) {
-            displace_population(next, civ, n_cells);
+            displace_population(next, &prev.civ_home_cell, civ, n_cells);
         }
 
         // --- (5) Figures-cast promotion (Live into the hard-capped cast; `PromotionDeferred` when full).
         if matches!(state.phase, CivPhase::Rising | CivPhase::Mature) {
-            maybe_promote_figure(ctx, next, civ, n_cells, evs);
+            maybe_promote_figure(ctx, next, &prev.civ_home_cell, civ, n_cells, evs);
         }
     }
 
@@ -1127,7 +1432,7 @@ fn resolve_civ_layer(
 /// True iff `civ`'s home cell holds a strictly-positive standing live cohort (the activation gate — a
 /// society forms only where there are people). Total (`.get(..)`).
 fn home_has_cohort(prev: &WorldState, civ: usize) -> bool {
-    match home_cell(civ, prev.n_cells) {
+    match home_cell(&prev.civ_home_cell, civ, prev.n_cells) {
         Some(cell) => standing_at(prev, cell) > 0.0,
         None => false,
     }
@@ -1178,13 +1483,13 @@ fn evolve_institutions(state: &mut CivState, status: ResourceStatus) {
 /// same-cell move is a self-transfer (skipped). `None` ⇒ no trade partner. This is the read the
 /// standing-relations TILT may NEVER override (F-M5-7).
 fn trade_partner(prev: &WorldState, exporter: usize, n_cells: usize) -> Option<usize> {
-    let export_cell = home_cell(exporter, n_cells)?;
+    let export_cell = home_cell(&prev.civ_home_cell, exporter, n_cells)?;
     let n_civ = prev.n_civ;
     for other in 0..n_civ.min(prev.civ_state.len()) {
         if other == exporter {
             continue;
         }
-        let Some(import_cell) = home_cell(other, n_cells) else {
+        let Some(import_cell) = home_cell(&prev.civ_home_cell, other, n_cells) else {
             continue;
         };
         if import_cell == export_cell {
@@ -1275,14 +1580,14 @@ fn resolve_trade_or_war(
     n_cells: usize,
     evs: &mut Vec<Event>,
 ) {
-    let Some(export_cell) = home_cell(exporter, n_cells) else {
+    let Some(export_cell) = home_cell(&prev.civ_home_cell, exporter, n_cells) else {
         return;
     };
     let n_civ = prev.n_civ;
     let Some(importer) = trade_partner(prev, exporter, n_cells) else {
         return; // no trade partner ⇒ no flux (a SURPLUS civ with no deficit neighbour simply holds).
     };
-    let Some(import_cell) = home_cell(importer, n_cells) else {
+    let Some(import_cell) = home_cell(&prev.civ_home_cell, importer, n_cells) else {
         return;
     };
 
@@ -1299,7 +1604,7 @@ fn resolve_trade_or_war(
     // balance so the fractional move never over-debits (sub-stock by construction). Paired `transfer_arm` ⇒
     // closes. The cross-civ trade PROCESS mover (single-writer per PROCESS — D-040). Any error (out-of-range
     // cell, self-transfer) is a total no-op for this move (NF-7).
-    let available = home_resource_via_arms(arms, exporter, n_cells);
+    let available = home_resource_via_arms(arms, &prev.civ_home_cell, exporter, n_cells);
     let amount = (TRADE_FRACTION * available).max(0.0);
     if amount.is_finite() && amount > 0.0 {
         let _ = arms.transfer_arm(Invariant::Phosphorus, export_cell, import_cell, amount);
@@ -1498,11 +1803,11 @@ fn small_count_to_f64(n: usize) -> f64 {
 /// channel, AC-P3-01). The refuge is the LOWEST-INDEX DISTINCT cell (canonical, permutation-invariant).
 /// The move is sub-stock by the displacement fraction. Total / no-panic (a 1-cell world has no distinct
 /// refuge ⇒ no-op; any transfer error is a total no-op for the move, NF-7).
-fn displace_population(next: &mut WorldState, civ: usize, n_cells: usize) {
+fn displace_population(next: &mut WorldState, home_cells: &[usize], civ: usize, n_cells: usize) {
     if n_cells < 2 {
         return;
     }
-    let Some(home) = home_cell(civ, n_cells) else {
+    let Some(home) = home_cell(home_cells, civ, n_cells) else {
         return;
     };
     // The refuge: the lowest-index cell DISTINCT from the home cell (deterministic).
@@ -1531,11 +1836,12 @@ fn displace_population(next: &mut WorldState, civ: usize, n_cells: usize) {
 fn maybe_promote_figure(
     ctx: &StepCtx,
     next: &mut WorldState,
+    home_cells: &[usize],
     civ: usize,
     n_cells: usize,
     evs: &mut Vec<Event>,
 ) {
-    let cell = home_cell(civ, n_cells).unwrap_or(0);
+    let cell = home_cell(home_cells, civ, n_cells).unwrap_or(0);
     let u = draw_unit(civ_addr(ctx, cell, civ, CIV_PROMOTION));
     if u < PROMOTION_THRESHOLD {
         return; // a sparse, bounded promotion rate (the cast fills slowly).
@@ -1642,7 +1948,7 @@ fn advance_influence_field(ctx: &StepCtx<'_>, prev: &WorldState, next: &mut Worl
         // (1) SEED driver (the SOLE total-changing term): a SURPLUS home cell injects influence; a SCARCITY
         //     (Exhausted) home cell drains it. The mind-type at the home cell conditions the seed MAGNITUDE
         //     (a more expansive / mobile mind seeds harder) — sign/shape mind-type-conditioned (F-M5-3).
-        if let Some(home) = home_cell(civ, n_cells) {
+        if let Some(home) = home_cell(&prev.civ_home_cell, civ, n_cells) {
             let status = resource_status(home_resource(prev, civ));
             let push = mind_mobility_push(prev, home);
             let seed = i32::from(INFLUENCE_SEED_STEP) * push;
@@ -1666,7 +1972,8 @@ fn advance_influence_field(ctx: &StepCtx<'_>, prev: &WorldState, next: &mut Worl
         //     per-civ field total is INVARIANT under the transport (the total-preservation proof). The moves
         //     are applied SEQUENTIALLY to the working buffer in canonical order (deterministic; the field is
         //     re-read each move so an over-large move shrinks against the live buffer — never goes negative).
-        let push = home_cell(civ, n_cells).map_or(1, |home| mind_mobility_push(prev, home));
+        let push = home_cell(&prev.civ_home_cell, civ, n_cells)
+            .map_or(1, |home| mind_mobility_push(prev, home));
         gradient_flux(&mut field, ctx.grid, prev, civ, n_cells, push);
 
         // WRITE the evolved field back into `next.influence` (write-new, stable cell order) + re-derive the
@@ -1742,9 +2049,9 @@ fn gradient_flux(
     }
     // The home trade-route link (the contact link): a directed edge from the civ's home cell to its canonical
     // trade partner's home cell (if distinct) — influence may travel the trade-route link (D-044 / L2262).
-    if let Some(home) = home_cell(civ, n_cells) {
+    if let Some(home) = home_cell(&prev.civ_home_cell, civ, n_cells) {
         if let Some(partner) = trade_partner(prev, civ, n_cells) {
-            if let Some(pcell) = home_cell(partner, n_cells) {
+            if let Some(pcell) = home_cell(&prev.civ_home_cell, partner, n_cells) {
                 if pcell != home {
                     edges.push((home, pcell));
                 }
@@ -1966,7 +2273,7 @@ fn assess_collapse(
     committed: CivState,
     status: ResourceStatus,
 ) -> CollapseAssessment {
-    let home = home_cell(civ, prev.n_cells);
+    let home = home_cell(&prev.civ_home_cell, civ, prev.n_cells);
     let mut stress = [0u32; PRESSURE_AXES];
 
     // ENVIRONMENTAL / famine pressure (axis 0): a DEFICIT/Exhausted home resource + a habitability proxy
@@ -2106,7 +2413,7 @@ fn collapse_scalar_of(
     // (REQUIREMENTS L2340-2342): the SAME `next` (post-mortality) cohort over the `prev` (pre-collapse)
     // cohort in those cells — a true demographic remnant, NOT a severity proxy.
     let live_at = |ws: &WorldState| {
-        home_cell(civ, n_cells)
+        home_cell(&prev.civ_home_cell, civ, n_cells)
             .and_then(|c| ws.lineage_population().get(c))
             .and_then(|arena| arena.get(LIVE_SLOT))
             .map_or(0.0, ages_world::Stock::value)
@@ -2653,6 +2960,10 @@ mod tests {
         assert_eq!(CIV_SUCCESSION, 3);
         assert_eq!(CIV_PROMOTION, 4);
         assert_eq!(CIV_SOCIAL_MORTALITY, 5);
+        // M7E-CIV-EMERGENCE (R5): the civ-emergence draw tag is the next free index after the social-
+        // mortality tag (no draw-schema bump — the whole emergence set was reserved at draw_schema_version
+        // == 2). It IS consumed by production code (the per-cell emergence draw), unlike the reserved tags.
+        assert_eq!(CIV_EMERGENCE, 6);
         let all = [
             CIV_INFLUENCE,
             CIV_TRADE_WAR,
@@ -2660,6 +2971,7 @@ mod tests {
             CIV_SUCCESSION,
             CIV_PROMOTION,
             CIV_SOCIAL_MORTALITY,
+            CIV_EMERGENCE,
         ];
         for (i, a) in all.iter().enumerate() {
             for b in all.iter().skip(i + 1) {
@@ -5623,5 +5935,396 @@ mod tests {
                 "the conserved-arm invariant set + order is byte-identical"
             );
         }
+    }
+
+    // =====================================================================================================
+    // R5 (M7E-CIV-EMERGENCE) — the FINAL emergence-ladder rung: civilization emergence from a sustained
+    // surplus over a mind-bearing cohort. The hazard mirrors R4 (closed-form leaky accumulator, additive
+    // behind the lever, sub-step invariant, neutral byte-identical). The OD-4 seam closes `home_cell`.
+    // =====================================================================================================
+
+    /// Build a SINGLE-cell world that is mind-bearing, surplus, and has a positive density co-factor, with
+    /// the R5 levers raised to the given `rate`. Cell 0 is the home of a Dormant civ-emergence draw. The
+    /// EMERGENCE surplus proxy is the per-cell `gpp` (the POPULATED productivity signal — D-094 GAP A
+    /// re-wired the emergence read off the always-empty `nutrient()`, D-093), so `surplus` is set as cell
+    /// 0's `gpp` (well above the GPP-scale maintenance floor). The floor/scale lever mirrors carry the
+    /// provisional GPP-scale values (0.19/0.05).
+    fn emergence_world(rate: f64, mind: MindType, surplus: f64) -> WorldState {
+        // 2 cells (the historical donor shape); cell 0 is the emergence target.
+        let mut ws = WorldState::with_dims(2, 0);
+        ws.seed_lineage_population(0, LIVE_SLOT, 1000.0); // a dense focal cohort (density co-factor open).
+        ws.gpp[0] = surplus; // cell 0 GPP = the surplus proxy (>> the 0.19 GPP-scale maintenance floor).
+        ws.mind_type[0] = mind;
+        ws.civ_emergence_rate = rate;
+        ws.civ_surplus_accumulator_drain = 1.0e-2; // the provisional R5 drain (finite ceiling r̄/λ).
+        ws.civ_density_secondary_threshold = 0.4; // the provisional density floor (1000 >> 0.4 ⇒ open).
+        ws.civ_emergence_maintenance_floor = 0.19; // the provisional GPP-scale floor (re-wired proxy).
+        ws.civ_emergence_surplus_scale = 0.05; // the provisional GPP-scale saturation scale.
+        ws
+    }
+
+    #[test]
+    fn civ_emergence_purpose_tag_is_six_and_distinct() {
+        // The R5 draw tag is the next free index after CIV_SOCIAL_MORTALITY (no draw-schema bump — the
+        // emergence set was reserved at draw_schema_version == 2). Distinct from all reserved tags.
+        assert_eq!(CIV_EMERGENCE, 6);
+        for t in [
+            CIV_INFLUENCE,
+            CIV_TRADE_WAR,
+            CIV_COLLAPSE,
+            CIV_SUCCESSION,
+            CIV_PROMOTION,
+            CIV_SOCIAL_MORTALITY,
+        ] {
+            assert_ne!(
+                t, CIV_EMERGENCE,
+                "CIV_EMERGENCE distinct from every reserved tag"
+            );
+        }
+    }
+
+    #[test]
+    fn civ_emergence_hazard_is_sub_step_refinement_invariant() {
+        // AC-MR-00: because the accumulator is `accumulate`'s exact `dA/dt = r̄ − λA` solution for a FIXED
+        // committed source, integrating a span as 1× vs 4× vs 16× sub-steps agrees to ε_tol — a memoryless
+        // per-step Bernoulli would NOT (it would get n_sub firing opportunities). Hold the source fixed
+        // (rate/gain/cofactor/gate/drain constant) and advance the SAME committed accumulator over equal
+        // total time at three refinements; the closed-form value must match to ε_tol. Mirrors the R4 test.
+        let a0 = 0.123_f64;
+        let rate = 1.0e-3;
+        let surplus_gain = 0.5;
+        let cofactor = 1.0;
+        let gate = 1.0;
+        let drain = 1.0e-2;
+        let total_dt = 1.0;
+        // Reference: ONE step over the full span.
+        let one =
+            civ_emergence_hazard_step(a0, rate, surplus_gain, cofactor, gate, drain, total_dt);
+        // Compose n sub-steps of dt = total/n, carrying the accumulator forward (FIXED source per L48).
+        let compose = |n: u32| {
+            let dt = total_dt / f64::from(n);
+            let mut a = a0;
+            for _ in 0..n {
+                a = civ_emergence_hazard_step(a, rate, surplus_gain, cofactor, gate, drain, dt);
+            }
+            a
+        };
+        let four = compose(4);
+        let sixteen = compose(16);
+        // ε_tol over the accumulator MAGNITUDE with the established `.max(1e-12)` floor (SYMMETRIC with the
+        // R3/R4 sub-step tests — a bare `epsilon_tolerance` of a single tiny value can round to 0).
+        let mag = one.abs().max(four.abs()).max(sixteen.abs());
+        let tol = epsilon_tolerance(&[mag], 2).max(1e-12);
+        assert!(
+            (one - four).abs() <= tol && (one - sixteen).abs() <= tol,
+            "civ-emergence accumulator sub-step invariant (1×={one}, 4×={four}, 16×={sixteen}, tol={tol})"
+        );
+    }
+
+    #[test]
+    fn civ_emergence_neutral_lever_is_byte_identical_and_emerges_no_civ() {
+        // OD-7 (D-075): at `civ_emergence_rate == 0` (every `with_dims` world) the PHASE-4 overlay
+        // early-returns — no accumulator touched, no new-tag draw consumed, no civ emerges, n_civ
+        // unchanged, the conserved arms byte-identical. Drive a world that WOULD emerge at a positive rate
+        // (mind-bearing + surplus + dense) but with the rate at the neutral 0 (a Dormant civ already
+        // present, to stress the byte-identity). The rate stays the with_dims default 0.0.
+        let ws = {
+            let mut w = WorldState::with_dims(2, 1);
+            w.seed_lineage_population(0, LIVE_SLOT, 1000.0);
+            seed_nutrient(&mut w, 0, 1, 200.0);
+            w.mind_type[0] = MindType::Solitary;
+            w
+        };
+        let before_arms = ws.conserved_arm_magnitudes();
+        let before_n_civ = ws.n_civ;
+        let before_haz: Vec<u64> = ws
+            .civ_emergence_hazard
+            .iter()
+            .map(|h| h.to_bits())
+            .collect();
+
+        let (next, _e) =
+            step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x5E1F, 1)).expect("neutral step");
+
+        assert_eq!(
+            next.n_civ, before_n_civ,
+            "no civ emerges at the neutral rate"
+        );
+        let after_haz: Vec<u64> = next
+            .civ_emergence_hazard
+            .iter()
+            .map(|h| h.to_bits())
+            .collect();
+        assert_eq!(
+            after_haz, before_haz,
+            "the emergence accumulator stays genesis-zero (byte-identical) at the neutral lever"
+        );
+        // The conserved arms are byte-identical (NF-2): same set, same order, same bits.
+        let after_arms = next.conserved_arm_magnitudes();
+        assert_eq!(before_arms.len(), after_arms.len(), "no new conserved arm");
+        for ((inv_before, mags_before), (inv_after, mags_after)) in
+            before_arms.iter().zip(after_arms.iter())
+        {
+            assert_eq!(
+                inv_before, inv_after,
+                "conserved-arm invariant set + order byte-identical"
+            );
+            let bits_before: Vec<u64> = mags_before.iter().map(|x| x.to_bits()).collect();
+            let bits_after: Vec<u64> = mags_after.iter().map(|x| x.to_bits()).collect();
+            assert_eq!(
+                bits_before, bits_after,
+                "conserved-arm magnitudes byte-identical (NF-2)"
+            );
+        }
+
+        // (c) LOAD-BEARING witness (mirrors R4's `r4_neutral_lever_is_byte_identical_no_new_route_fires`
+        // live-rate control): the neutral early-return is only meaningful if the SAME mind-bearing /
+        // surplus / dense cohort, with the rate lever LIVE, would actually emerge a civ. Flip the rate to
+        // the unit-demonstration 0.5 and assert the accumulator advances above 0 AND a civ emerges — so the
+        // rate-0 inertness above is the early-return SUPPRESSING an otherwise-firing route, not a vacuous
+        // no-op. If the neutral guard were deleted, the accumulator at rate 0 would still be untouched only
+        // because the source is 0; this witness pins that the route is genuinely live at a positive rate.
+        let live = emergence_world(0.5, MindType::Solitary, 200.0);
+        let mut cur = live;
+        let mut emerged = false;
+        for tick in 1..=8 {
+            let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0x5E1F, tick))
+                .expect("live step");
+            assert!(
+                next.civ_emergence_hazard.iter().any(|h| *h > 0.0),
+                "the emergence accumulator advances above 0 at the LIVE rate (tick {tick})"
+            );
+            if next.n_civ > cur.n_civ {
+                emerged = true;
+                break;
+            }
+            cur = next;
+        }
+        assert!(
+            emerged,
+            "with the rate lever LIVE the SAME qualifying cohort DOES emerge a civ — so the rate-0 \
+             inertness above is the early-return at work, not a vacuous test"
+        );
+    }
+
+    #[test]
+    fn civ_emerges_only_on_a_mind_bearing_surplus_cohort() {
+        // The R5 route fires ONLY on a MIND-BEARING SURPLUS cell. Three controls vs the positive case:
+        //   (a) mind-bearing + surplus + dense, rate > 0 ⇒ a civ EVENTUALLY emerges (n_civ grows, Dormant).
+        //   (b) NON-mind cell (mind_type None) ⇒ NO emergence (the gate is shut — source 0).
+        //   (c) LOW-surplus cell (at subsistence, ≤ maintenance floor) ⇒ NO emergence (surplus gain 0).
+        // Run enough steps for the accumulator to cross a draw at a generous rate.
+        let rate = 0.5; // generous so the accumulator crosses within a few steps (a UNIT demonstration).
+
+        // (a) positive: mind-bearing, surplus well above the maintenance floor, dense.
+        let pos = emergence_world(rate, MindType::Solitary, 200.0);
+        let mut cur = pos;
+        let mut emerged = false;
+        for tick in 1..=8 {
+            let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0xE13E, tick))
+                .expect("emergence step");
+            if next.n_civ > cur.n_civ {
+                emerged = true;
+                // The newly emerged civ is Dormant + homed at the emergence cell (cell 0).
+                let new_idx = next.n_civ - 1;
+                assert_eq!(
+                    next.civ_state[new_idx].phase,
+                    CivPhase::Dormant,
+                    "the emerged civ slot is Dormant (the activation machine rises it next step)"
+                );
+                assert_eq!(
+                    next.civ_home_cell(new_idx),
+                    Some(0),
+                    "the emerged civ is homed at the cell it emerged on (cell 0)"
+                );
+                break;
+            }
+            cur = next;
+        }
+        assert!(
+            emerged,
+            "a mind-bearing surplus cohort eventually emerges a civilization"
+        );
+
+        // (b) NON-mind cell ⇒ no emergence ever (the mind gate is shut).
+        let no_mind = emergence_world(rate, MindType::None, 200.0);
+        let mut cur = no_mind;
+        for tick in 1..=8 {
+            let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0xE13E, tick))
+                .expect("no-mind step");
+            assert_eq!(
+                next.n_civ, 0,
+                "a NON-mind cell never emerges a civ (gate shut)"
+            );
+            cur = next;
+        }
+
+        // (c) LOW-surplus cell (gpp 0 ⇒ at/below the GPP-scale maintenance floor) ⇒ no emergence. The
+        // floor/scale mirrors carry the with_dims GPP-scale defaults (0.19/0.05), so gpp 0 < 0.19 ⇒
+        // surplus gain 0 (D-094 GAP A — the emergence proxy now reads gpp, not the empty nutrient).
+        let mut low = WorldState::with_dims(2, 0);
+        low.seed_lineage_population(0, LIVE_SLOT, 1000.0);
+        low.mind_type[0] = MindType::Solitary;
+        low.civ_emergence_rate = rate;
+        low.civ_surplus_accumulator_drain = 1.0e-2;
+        low.civ_density_secondary_threshold = 0.4;
+        // gpp stays genesis 0 ⇒ surplus gain 0.
+        let mut cur = low;
+        for tick in 1..=8 {
+            let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0xE13E, tick))
+                .expect("low-surplus step");
+            assert_eq!(
+                next.n_civ, 0,
+                "a low-surplus (subsistence) cell never emerges a civ (surplus gain 0)"
+            );
+            cur = next;
+        }
+    }
+
+    #[test]
+    fn emerged_dormant_civ_activates_via_the_existing_machine_next_step() {
+        // The R5 phase only ALLOCATES a Dormant slot; the EXISTING Dormant->Rising machine (resolve_civ_
+        // layer) rises it the NEXT step once its home cohort persists (`home_has_cohort`). No new
+        // activation code. Emerge a civ, then run one more step and assert the Dormant->Rising edge.
+        let rate = 0.5;
+        let start = emergence_world(rate, MindType::Solitary, 200.0);
+        // Step until a civ emerges (Dormant).
+        let mut cur = start;
+        let mut tick = 1u64;
+        loop {
+            let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0xAC71, tick))
+                .expect("emerge step");
+            tick += 1;
+            if next.n_civ > 0 {
+                assert_eq!(
+                    next.civ_state[next.n_civ - 1].phase,
+                    CivPhase::Dormant,
+                    "freshly emerged ⇒ Dormant"
+                );
+                cur = next;
+                break;
+            }
+            cur = next;
+            assert!(tick < 16, "a civ should emerge within the budget");
+        }
+        // The emerged civ's home cell (cell 0) carries a standing cohort (seeded 1000), so the activation
+        // machine rises it the next step (Dormant -> Rising).
+        let new_idx = cur.n_civ - 1;
+        let (after, _e2) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0xAC71, tick))
+            .expect("activation step");
+        assert_eq!(
+            after.civ_state[new_idx].phase,
+            CivPhase::Rising,
+            "the EXISTING Dormant->Rising machine rose the emerged civ next step (no new activation code)"
+        );
+    }
+
+    #[test]
+    fn emergence_and_collapse_key_off_opposite_cell_states_no_funnel() {
+        // L2231-2234 distinctness: emergence reads SURPLUS (plenty); collapse reads density-at-capacity /
+        // resource EXHAUSTION (famine). This is a WHITE-BOX test on the pure source shapers + the
+        // `resource_status` bands ONLY: it asserts the surplus-drive and the collapse-trigger key on
+        // DISJOINT resource-status bands (Surplus vs Exhausted). It does NOT step an actually-emerged civ
+        // through a collapse assessment — a freshly-emerged civ is Dormant and is not collapse-assessed
+        // until risen (that rise/no-immediate-fall edge is covered by the activation/emergence step tests),
+        // so the claim here is band-disjointness, not an end-to-end no-funnel run.
+        //
+        // (1) The emergence surplus gain (now keyed on GPP against the promoted floor/scale levers, D-094
+        //     GAP A) is strictly POSITIVE only above the maintenance floor and ZERO at subsistence — the
+        //     OPPOSITE end from the collapse trigger. Use the provisional GPP-scale floor/scale (0.19/0.05).
+        let floor = 0.19_f64; // the provisional civ_emergence_maintenance_floor (GPP scale).
+        let scale = 0.05_f64; // the provisional civ_emergence_surplus_scale (GPP scale).
+        assert_eq!(
+            civ_emergence_surplus_gain(0.0, floor, scale).to_bits(),
+            0.0_f64.to_bits(),
+            "subsistence (gpp 0) ⇒ surplus gain 0 (no emergence)"
+        );
+        assert_eq!(
+            civ_emergence_surplus_gain(floor, floor, scale).to_bits(),
+            0.0_f64.to_bits(),
+            "exactly at the maintenance floor ⇒ surplus gain 0 (no surplus yet)"
+        );
+        assert!(
+            civ_emergence_surplus_gain(floor + 0.05, floor, scale) > 0.0,
+            "above the maintenance floor ⇒ positive surplus gain (emergence drive)"
+        );
+        // (2) The collapse trigger keys on the SEPARATE civ-addressed `nutrient()` `resource_status`
+        //     (UNCHANGED, Phosphorus scale): a cell >= SURPLUS_THRESHOLD is `ResourceStatus::Surplus`,
+        //     which the collapse trigger NEVER fires on (it fires only on Exhausted / Deficit-with-low-
+        //     cohesion). The emergence proxy (gpp) and the collapse proxy (nutrient) are now DISTINCT
+        //     populated/committed reads (the no-funnel distinctness D-094 GAP A preserves).
+        let surplus_resource = SURPLUS_THRESHOLD + 100.0;
+        assert!(
+            matches!(resource_status(surplus_resource), ResourceStatus::Surplus),
+            "the emergence band is the Surplus status"
+        );
+        // Below the exhaustion floor is the collapse status — disjoint from Surplus.
+        assert!(
+            matches!(resource_status(EXHAUSTION_FLOOR), ResourceStatus::Exhausted),
+            "the collapse band is the Exhausted status (the OPPOSITE cell state)"
+        );
+        // (3) DENSITY is a NECESSARY co-factor, NOT the trigger: with surplus + mind but density BELOW the
+        //     threshold the source is gated shut (cofactor 0) so no emergence accrues; raising density
+        //     opens it. This proves density gates whether the surplus CONVERTS, but plenty is what fires.
+        assert_eq!(
+            civ_emergence_density_cofactor(0.0, 0.4).to_bits(),
+            0.0_f64.to_bits(),
+            "below the density floor ⇒ co-factor 0 (surplus cannot convert)"
+        );
+        assert!(
+            civ_emergence_density_cofactor(1.0, 0.4) > 0.0,
+            "above the density floor ⇒ co-factor open (the necessary breeding population)"
+        );
+    }
+
+    #[test]
+    fn civ_emergence_is_deterministic_in_seed() {
+        // NF-1: the SAME seed ⇒ identical n_civ + civ_home_cell after an emergence run; a DIFFERENT seed
+        // may differ (the draw genuinely gates). Run the SAME world twice at one seed → bit-identical.
+        let rate = 0.5;
+        let run = |seed: u64| {
+            let mut cur = emergence_world(rate, MindType::Solitary, 200.0);
+            for tick in 1..=6 {
+                let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(seed, tick))
+                    .expect("det step");
+                cur = next;
+            }
+            (cur.n_civ, cur.civ_home_cell.clone())
+        };
+        let (n_first, home_first) = run(0x5EED);
+        let (n_second, home_second) = run(0x5EED);
+        assert_eq!(n_first, n_second, "same seed ⇒ identical n_civ");
+        assert_eq!(
+            home_first, home_second,
+            "same seed ⇒ identical civ_home_cell"
+        );
+    }
+
+    #[test]
+    fn home_cell_reads_committed_field_byte_identically() {
+        // OD-4 seam: for a world built the OLD way (`with_dims`, n_civ > 0), `home_cell` must equal the old
+        // `civ % n_cells` fold for EVERY pre-existing civ — the seam closure is a NO-OP. And an emerged
+        // civ's home_cell equals the cell it emerged at (the committed field is the single source of truth).
+        let n_cells = 5usize;
+        let n_civ = 7usize;
+        let ws = WorldState::with_dims(n_cells, n_civ);
+        for civ in 0..n_civ {
+            assert_eq!(
+                home_cell(&ws.civ_home_cell, civ, n_cells),
+                Some(civ % n_cells),
+                "the OD-4 seam is a no-op for pre-existing civ {civ} (home == civ % n_cells)"
+            );
+        }
+        // A 0-cell world ⇒ None (total / bounds-safe).
+        let zero = WorldState::with_dims(0, 3);
+        assert_eq!(home_cell(&zero.civ_home_cell, 0, 0), None, "0-cell ⇒ None");
+        // An emerged civ is homed at its emergence cell.
+        let mut grow = WorldState::with_dims(n_cells, 0);
+        let idx = grow.emerge_civilization(3).expect("emerge at cell 3");
+        assert_eq!(
+            home_cell(&grow.civ_home_cell, idx, grow.n_cells),
+            Some(3),
+            "an emerged civ's home_cell equals the cell it emerged at"
+        );
     }
 }
