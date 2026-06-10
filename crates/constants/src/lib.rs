@@ -1625,7 +1625,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v13_at_m7_civ_surplus_gpp() {
+    fn schema_version_is_v14_at_m75_civ_persistence() {
         // The constants-content schema is at v12 after M7-CLIMATE-BISTABILITY (D-097) APPENDED the
         // `climate_feedback_gain` emergence lever to `canonical_bytes` (a new field = a new layout), atop
         // v11 = M7-WORLD-LUMINOSITY-SPREAD (D-096) `luminosity_spread`. Prior milestones: v10 =
@@ -1848,6 +1848,9 @@ mod tests {
         table.prior_spread = 3.333_25;
         table.partition_count = 13;
         table.caps.n_bins = 64;
+        // M75-CIV-PERSISTENCE: round-trip a NON-zero value of the new lever so its serialization
+        // position is pinned directly (not just the provisional 0.0 default).
+        table.emergence.civ_collapse_resource_gpp_scale = 100.0;
         let decoded = decode_canonical(&table.canonical_bytes());
         assert_eq!(table, decoded);
     }

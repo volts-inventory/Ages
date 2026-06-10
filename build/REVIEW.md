@@ -1660,3 +1660,21 @@ index is u16; standing_relations is heap Vec<u8> at n_civ^2. canonical_bytes len
 present), CURRENT_SCHEMA_VERSION=13 NOT bumped (value-only). Determinism claim SOUND (cap unreached at default
 rate -> byte-identical apart from header caps value + expected content_fp move). VERDICT: CLEAN, 0 findings.
 CLEAN ROUND -> wave accepted.
+
+---
+## WAVE M7.5/3a — M75-CIV-PERSISTENCE (2026-06-10)
+Objective gates (orchestrator-rerun): fmt --check ✓, clippy -D warnings (engines/constants/world) ✓,
+tests ✓ (engines 444 / constants 30 / world 86 + persistence probe), conservation + determinism + census
+harnesses ✓ 0-fail (135s/115s/111s/98s/128s — the byte-identity proof at the neutral default).
+Persistence probe evidence: NEUTRAL collapse lever 0.0 -> lifespan 1 tick (old bug preserved = byte-ident);
+CIV-RICH 100.0 -> founding tick 34, no collapse through cap 80, lifespan ~46 ticks.
+Fresh critic (independent) verified all 7 risk areas:
+- Neutral byte-identity PROVABLY true (finite_nonneg guards the 0.0*gpp term against NaN/-0.0; x+0.0==x
+  bit-exact; default 0.0 in provisional/with_dims/from_header).
+- Schema append lock-step (new f64 LAST in canonical_bytes + decode_canonical, len 624->632, ver 13->14,
+  at==bytes.len() guard); draw_schema_version stays 3 (no new draw, NF-1).
+- OD-7 mirror (L95): from_header mirrors, with_dims defaults 0.0, collapse reads the COMMITTED mirror.
+- Conservation (NF-2) unaffected (resource change only reclassifies the status BAND, no population arith).
+- civ_rich() not wired as any default (provisional() still default -> AC-P5 untouched); 100*0.2=20 ∈ Stable.
+Findings: [NIT] stale test name v13->v14 + [NIT] add non-zero round-trip of the new lever. BOTH RESOLVED
+inline + re-gated (constants 30 pass). No BLOCKER/MAJOR/MINOR. CLEAN ROUND -> wave accepted.
