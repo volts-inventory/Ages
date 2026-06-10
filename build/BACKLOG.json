@@ -3023,7 +3023,8 @@
     "constants_schema_version 10->11 (len 592->600; draw+feed UNCHANGED; byte/fingerprint tests); bounded feasibility DoF; full workspace green"
    ],
    "retries_remaining": 3,
-   "status": "blocked"
+   "status": "superseded",
+   "resolution": "Superseded by M7-WORLD-LUMINOSITY-SPREAD + M7-CLIMATE-BISTABILITY (D-095): the GAP B capacity-temp coupling failed decisively (survival is recruitment-loop-driven, capacity-independent; life self-selects favorable cells), so the user chose the world-ensemble-diversity approach instead, which converged."
   },
   {
    "id": "M7-CIV-SURPLUS-GPP",
