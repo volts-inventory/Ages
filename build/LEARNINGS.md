@@ -562,3 +562,16 @@ SPEC §1 non-negotiable rewritten, NF-8 scoped to `--realistic`, AC-P5-01..07 ke
 only), and the new **AC-CIV-01..04 (SPEC §6 P7.6)** are the default gate (habitable / life / developing civ for
 EVERY seed in a frozen corpus; variation across it). Determinism (NF-1) + conservation (NF-2) UNCHANGED — the
 guarantee is reached by deterministic lever/world-gen forcing, never by weakening either. Don't re-derive this.
+
+**Habitability guarantee (M76-HABITABILITY-GUARANTEE, D-105, AC-CIV-01).** The HARD "no world ever dies"
+guarantee is purely LEVER VALUES in `civ_rich()` (constants/src/lib.rs ~1183): `climate_feedback_gain = 0.0`
+disables the bistable latch (`bistable_feedback` returns EXACTLY 0 at gain ≤ 0, climate.rs:586), so the natural
+climate attractor compresses EVERY world into surface-temp ~[0.94, 1.76] — strictly inside the viable band (the
+classifier sterilizes only at/beyond census freezing_mean 0.35 / boiling_mean 2.10) ⇒ ZERO Frozen/Boiled/Dead.
+`luminosity_spread` is KEPT at 0.40 so worlds still VARY in baseline temp (CHARACTER / AC-CIV-04) WITHOUT the
+(now-off) latch tipping any world out — the attractor re-compresses each spread world back inside, so the spread
+stays variety-only. `provisional()`/Default keeps gain 0.95 + spread 0.40 UNTOUCHED ⇒ realistic P0–P4 goldens
+byte-identical, NO schema bump (no new field added; tuned existing levers per D-105). Final levers: `civ_rich()`
+sets climate_feedback_gain=0.0, luminosity_spread=0.40. Proof: `every_world_is_habitable_under_civ_rich`
+(harness/census/tests/m76_habitability_guarantee.rs, N=64, asserts 0 non-habitable + ≥2 distinct LifeOnset-timing
+and capability-footprint values for AC-CIV-04).

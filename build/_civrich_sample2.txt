@@ -1,0 +1,416 @@
+Analysis of sampling recalibrate_probe (pid 27906) every 1 millisecond
+Process:         recalibrate_probe [27906]
+Path:            /Users/USER/Desktop/*/recalibrate_probe
+Load Address:    0x104af8000
+Identifier:      recalibrate_probe
+Version:         0
+Code Type:       ARM64
+Platform:        macOS
+Parent Process:  time [27905]
+Target Type:     live task
+
+Date/Time:       2026-06-10 16:51:10.081 -0400
+Launch Time:     2026-06-10 16:43:58.300 -0400
+OS Version:      macOS 15.6.1 (24G90)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         113.2M
+Physical footprint (peak):  798.0M
+Idle exit:                  untracked
+----
+
+Call graph:
+    5119 Thread_726254   DispatchQueue_1: com.apple.main-thread  (serial)
+      5119 start  (in dyld) + 6076  [0x18bcf6b98]
+        5119 main  (in recalibrate_probe) + 52  [0x104b3075c]
+          5119 std::rt::lang_start_internal::h11fc0900699d88c7  (in recalibrate_probe) + 932  [0x104b3d9e4]
+            5119 std::rt::lang_start::_$u7b$$u7b$closure$u7d$$u7d$::h0c7fb1600815b757  (in recalibrate_probe) + 16  [0x104b305b8]
+              5119 std::sys::backtrace::__rust_begin_short_backtrace::h6b3a71e3af2e84df  (in recalibrate_probe) + 12  [0x104b305d0]
+                5119 recalibrate_probe::main::hde4093cce4fd7bd8  (in recalibrate_probe) + 840  [0x104b2f734]
+                  5119 ages_harness_census::run_corpus_with_constants::h570d4c41024259bc  (in recalibrate_probe) + 248  [0x104b198fc]
+                    5107 ages_harness_census::run_one_with_constants::h061025f0a93c8a2e  (in recalibrate_probe) + 1068  [0x104b5d984]
+                    + 5080 ages_engine::step_with_grid::h44b26d2549b4cb4a  (in recalibrate_probe) + 508  [0x104af8ef8]
+                    + ! 5080 ages_engine::EngineSet::fire_tier::hbffdd8fe662db8e7  (in recalibrate_probe) + 552  [0x104af95f4]
+                    + !   2177 _$LT$ages_engines..technology..TechnologyEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hfe3dd4b49c5ee888  (in recalibrate_probe) + 520  [0x104b130bc]
+                    + !   : 2177 ages_science::graph::depth_walk::h9b09dacb09d91efa  (in recalibrate_probe) + 84,68,...  [0x104afe6ac,0x104afe69c,...]
+                    + !   2175 _$LT$ages_engines..technology..TechnologyEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hfe3dd4b49c5ee888  (in recalibrate_probe) + 1620  [0x104b13508]
+                    + !   : 2152 ages_engines::technology::realized_arms_of::h2594ea47741ccda4  (in recalibrate_probe) + 204  [0x104afd230]
+                    + !   : | 2152 ages_science::graph::depth_walk::h9b09dacb09d91efa  (in recalibrate_probe) + 92,84,...  [0x104afe6b4,0x104afe6ac,...]
+                    + !   : 13 ages_engines::technology::realized_arms_of::h2594ea47741ccda4  (in recalibrate_probe) + 132,148,...  [0x104afd1e8,0x104afd1f8,...]
+                    + !   : 10 ages_engines::technology::realized_arms_of::h2594ea47741ccda4  (in recalibrate_probe) + 312  [0x104afd29c]
+                    + !   :   10 _$LT$ages_engines..technology..TechnologyEngine$u20$as$u20$ages_engine..Engine$GT$::advance::_$u7b$$u7b$closure$u7d$$u7d$::h77933a4978f94554  (in recalibrate_probe) + 28,68,...  [0x104b13a8c,0x104b13ab4,...]
+                    + !   389 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 2704  [0x104b1033c]
+                    + !   : 389 ages_science::graph::depth_walk::h9b09dacb09d91efa  (in recalibrate_probe) + 68,84,...  [0x104afe69c,0x104afe6ac,...]
+                    + !   104 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 3500  [0x104b10658]
+                    + !   : 49 alloc::sync::Arc$LT$T$C$A$GT$::make_mut::h5b2d2caf02ee56c7  (in recalibrate_probe) + 352  [0x104b0c24c]
+                    + !   : | 49 _platform_memmove  (in libsystem_platform.dylib) + 88,112  [0x18c0d1318,0x18c0d1330]
+                    + !   : 29 alloc::sync::Arc$LT$T$C$A$GT$::make_mut::h5b2d2caf02ee56c7  (in recalibrate_probe) + 308  [0x104b0c220]
+                    + !   : | 27 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 120  [0x18be97c0c]
+                    + !   : | + 27 small_malloc_should_clear  (in libsystem_malloc.dylib) + 176  [0x18be97dc8]
+                    + !   : | +   27 small_malloc_from_free_list  (in libsystem_malloc.dylib) + 544  [0x18be98610]
+                    + !   : | +     27 small_free_list_add_ptr  (in libsystem_malloc.dylib) + 252  [0x18be9c884]
+                    + !   : | 2 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 16,280  [0x18be97ba4,0x18be97cac]
+                    + !   : 11 alloc::sync::Arc$LT$T$C$A$GT$::make_mut::h5b2d2caf02ee56c7  (in recalibrate_probe) + 284  [0x104b0c208]
+                    + !   : | 11 _platform_memmove  (in libsystem_platform.dylib) + 180,196  [0x18c0d1374,0x18c0d1384]
+                    + !   : 8 alloc::sync::Arc$LT$T$C$A$GT$::make_mut::h5b2d2caf02ee56c7  (in recalibrate_probe) + 152  [0x104b0c184]
+                    + !   : | 8 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 120  [0x18be97c0c]
+                    + !   : |   8 small_malloc_should_clear  (in libsystem_malloc.dylib) + 176  [0x18be97dc8]
+                    + !   : |     7 small_malloc_from_free_list  (in libsystem_malloc.dylib) + 544  [0x18be98610]
+                    + !   : |     + 7 small_free_list_add_ptr  (in libsystem_malloc.dylib) + 252  [0x18be9c884]
+                    + !   : |     1 small_free_list_remove_ptr_no_clear  (in libsystem_malloc.dylib) + 888  [0x18be9d1ac]
+                    + !   : 3 alloc::sync::Arc$LT$T$C$A$GT$::make_mut::h5b2d2caf02ee56c7  (in recalibrate_probe) + 88  [0x104b0c144]
+                    + !   : | 2 nanov2_malloc_type  (in libsystem_malloc.dylib) + 200  [0x18bebba9c]
+                    + !   : | 1 nanov2_malloc_type  (in libsystem_malloc.dylib) + 472  [0x18bebbbac]
+                    + !   : |   1 nanov2_allocate_outlined  (in libsystem_malloc.dylib) + 256  [0x18bebd394]
+                    + !   : |     1 nanov2_find_block_and_allocate  (in libsystem_malloc.dylib) + 436  [0x18be970d8]
+                    + !   : 3 alloc::sync::Arc$LT$T$C$A$GT$::make_mut::h5b2d2caf02ee56c7  (in recalibrate_probe) + 372  [0x104b0c260]
+                    + !   : | 2 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 84  [0x18be97be8]
+                    + !   : | + 2 tiny_malloc_should_clear  (in libsystem_malloc.dylib) + 292  [0x18be98dd8]
+                    + !   : | 1 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 280  [0x18be97cac]
+                    + !   : 1 alloc::sync::Arc$LT$T$C$A$GT$::make_mut::h5b2d2caf02ee56c7  (in recalibrate_probe) + 48  [0x104b0c11c]
+                    + !   68 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 8624  [0x104b11a5c]
+                    + !   : 66 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 5396,5372,...  [0x104b10dc0,0x104b10da8,...]
+                    + !   : 2 ages_science::channel::JointSummary::structured_variation::hcc29221a65a15115  (in recalibrate_probe) + 188,240  [0x104b1bb80,0x104b1bbb4]
+                    + !   26 _$LT$ages_engines..belief..BeliefEngine$u20$as$u20$ages_engine..Engine$GT$::advance::ha9747a41fca00c1a  (in recalibrate_probe) + 1248  [0x104b0e67c]
+                    + !   : 26 _$LT$ages_engines..belief..BeliefEngine$u20$as$u20$ages_engine..Engine$GT$::advance::ha9747a41fca00c1a  (in recalibrate_probe) + 1144,1168,...  [0x104b0e614,0x104b0e62c,...]
+                    + !   21 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 4076  [0x104b10898]
+                    + !   : 6 ages_science::search::admit_channels::h7a270b08f0687dd6  (in recalibrate_probe) + 476  [0x104b1b388]
+                    + !   : | 6 core::slice::sort::shared::smallsort::insertion_sort_shift_left::h1ddbd3b6cc19816c  (in recalibrate_probe) + 52,68,...  [0x104b1c164,0x104b1c174,...]
+                    + !   : 6 ages_science::search::admit_channels::h7a270b08f0687dd6  (in recalibrate_probe) + 508  [0x104b1b3a8]
+                    + !   : | 4 core::slice::sort::shared::smallsort::insertion_sort_shift_left::hcd5370c92f7e7033  (in recalibrate_probe) + 348,472,...  [0x104b1c4d0,0x104b1c54c,...]
+                    + !   : | 1 core::slice::sort::shared::smallsort::insertion_sort_shift_left::hcd5370c92f7e7033  (in recalibrate_probe) + 176  [0x104b1c424]
+                    + !   : | + 1 ages_science::channel::JointSummary::structured_variation::hcc29221a65a15115  (in recalibrate_probe) + 128  [0x104b1bb44]
+                    + !   : | 1 core::slice::sort::shared::smallsort::insertion_sort_shift_left::hcd5370c92f7e7033  (in recalibrate_probe) + 392  [0x104b1c4fc]
+                    + !   : |   1 ages_science::channel::JointSummary::structured_variation::hcc29221a65a15115  (in recalibrate_probe) + 32  [0x104b1bae4]
+                    + !   : 3 ages_science::search::admit_channels::h7a270b08f0687dd6  (in recalibrate_probe) + 116  [0x104b1b220]
+                    + !   : | 3 _platform_memmove  (in libsystem_platform.dylib) + 12,428  [0x18c0d12cc,0x18c0d146c]
+                    + !   : 2 ages_science::search::admit_channels::h7a270b08f0687dd6  (in recalibrate_probe) + 64  [0x104b1b1ec]
+                    + !   : | 1 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12  [0x18bec8f4c]
+                    + !   : | 1 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 120  [0x18be97c0c]
+                    + !   : |   1 small_malloc_should_clear  (in libsystem_malloc.dylib) + 176  [0x18be97dc8]
+                    + !   : |     1 small_free_list_remove_ptr  (in libsystem_malloc.dylib) + 180  [0x18be9ce1c]
+                    + !   : 2 ages_science::search::admit_channels::h7a270b08f0687dd6  (in recalibrate_probe) + 256  [0x104b1b2ac]
+                    + !   : | 2 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 52,56  [0x18bec8f74,0x18bec8f78]
+                    + !   : 2 ages_science::search::admit_channels::h7a270b08f0687dd6  (in recalibrate_probe) + 152,236  [0x104b1b244,0x104b1b298]
+                    + !   17 _$LT$ages_engines..technology..TechnologyEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hfe3dd4b49c5ee888  (in recalibrate_probe) + 684,692,...  [0x104b13160,0x104b13168,...]
+                    + !   7 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 3012  [0x104b10470]
+                    + !   : 3 _nanov2_free  (in libsystem_malloc.dylib) + 260,324,...  [0x18bebbd1c,0x18bebbd5c,...]
+                    + !   : 2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 2836,3148  [0x104b103c0,0x104b104f8]
+                    + !   : 2 _free  (in libsystem_malloc.dylib) + 44,76  [0x18bec9b94,0x18bec9bb4]
+                    + !   7 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 3208  [0x104b10534]
+                    + !   : 7 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 2648,2636,...  [0x104b10304,0x104b102f8,...]
+                    + !   7 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 5112  [0x104b10ca4]
+                    + !   : 4 _nanov2_free  (in libsystem_malloc.dylib) + 524  [0x18bebbe24]
+                    + !   : | 4 _platform_memset  (in libsystem_platform.dylib) + 180,208  [0x18c0d10a4,0x18c0d10c0]
+                    + !   : 2 _nanov2_free  (in libsystem_malloc.dylib) + 700  [0x18bebbed4]
+                    + !   : 1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 5116  [0x104b10ca8]
+                    + !   6 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 4788  [0x104b10b60]
+                    + !   : 5 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::h0e251cb9b2dcec30  (in recalibrate_probe) + 60  [0x104b5efb8]
+                    + !   : | 5 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::hd2dc49be567fc582  (in recalibrate_probe) + 248  [0x104b5f0dc]
+                    + !   : |   4 _realloc  (in libsystem_malloc.dylib) + 452  [0x18bec9dac]
+                    + !   : |   + 4 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x18bec957c]
+                    + !   : |   +   2 nanov2_realloc  (in libsystem_malloc.dylib) + 92  [0x18be99dc8]
+                    + !   : |   +   ! 2 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 84  [0x18be97be8]
+                    + !   : |   +   !   2 tiny_malloc_should_clear  (in libsystem_malloc.dylib) + 272  [0x18be98dc4]
+                    + !   : |   +   !     1 tiny_free_list_add_ptr  (in libsystem_malloc.dylib) + 568  [0x18be9c574]
+                    + !   : |   +   !     1 tiny_malloc_from_free_list  (in libsystem_malloc.dylib) + 76  [0x18be99570]
+                    + !   : |   +   1 default_zone_realloc  (in libsystem_malloc.dylib) + 4  [0x18be99d4c]
+                    + !   : |   +   1 nanov2_realloc  (in libsystem_malloc.dylib) + 56  [0x18be99da4]
+                    + !   : |   +     1 nanov2_pointer_size  (in libsystem_malloc.dylib) + 244  [0x18be978e0]
+                    + !   : |   1 _realloc  (in libsystem_malloc.dylib) + 48  [0x18bec9c18]
+                    + !   : 1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 8564  [0x104b11a20]
+                    + !   5 _$LT$ages_engines..belief..BeliefEngine$u20$as$u20$ages_engine..Engine$GT$::advance::ha9747a41fca00c1a  (in recalibrate_probe) + 944  [0x104b0e54c]
+                    + !   : 5 _$LT$ages_engines..belief..BeliefEngine$u20$as$u20$ages_engine..Engine$GT$::advance::ha9747a41fca00c1a  (in recalibrate_probe) + 1144,1168,...  [0x104b0e614,0x104b0e62c,...]
+                    + !   5 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 3584  [0x104b106ac]
+                    + !   : 4 _platform_memmove  (in libsystem_platform.dylib) + 460,12,...  [0x18c0d148c,0x18c0d12cc,...]
+                    + !   : 1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 3684  [0x104b10710]
+                    + !   5 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 5152  [0x104b10ccc]
+                    + !   : 4 ages_science::search::select_best::h8c84d0069f0d78cd  (in recalibrate_probe) + 136  [0x104b1ad78]
+                    + !   : 1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 5152  [0x104b10ccc]
+                    + !   5 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 9296  [0x104b11cfc]
+                    + !   : 4 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::h0e251cb9b2dcec30  (in recalibrate_probe) + 60  [0x104b5efb8]
+                    + !   : | 3 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::hd2dc49be567fc582  (in recalibrate_probe) + 248  [0x104b5f0dc]
+                    + !   : | + 2 _realloc  (in libsystem_malloc.dylib) + 452  [0x18bec9dac]
+                    + !   : | + ! 2 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x18bec957c]
+                    + !   : | + !   1 szone_realloc  (in libsystem_malloc.dylib) + 68  [0x18be9ab94]
+                    + !   : | + !   : 1 tiny_size  (in libsystem_malloc.dylib) + 168  [0x18be9a06c]
+                    + !   : | + !   1 szone_realloc  (in libsystem_malloc.dylib) + 564  [0x18be9ad84]
+                    + !   : | + 1 _realloc  (in libsystem_malloc.dylib) + 252  [0x18bec9ce4]
+                    + !   : | +   1 szone_size  (in libsystem_malloc.dylib) + 68  [0x18be99f44]
+                    + !   : | +     1 tiny_size  (in libsystem_malloc.dylib) + 72  [0x18be9a00c]
+                    + !   : | 1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::hd2dc49be567fc582  (in recalibrate_probe) + 8  [0x104b5efec]
+                    + !   : 1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 8588  [0x104b11a38]
+                    + !   4 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 2852  [0x104b103d0]
+                    + !   : 3 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12,56,...  [0x18bec8f4c,0x18bec8f78,...]
+                    + !   : 1 nanov2_malloc_type  (in libsystem_malloc.dylib) + 292  [0x18bebbaf8]
+                    + !   4 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 2932  [0x104b10420]
+                    + !   : 3 _nanov2_free  (in libsystem_malloc.dylib) + 264,324,...  [0x18bebbd20,0x18bebbd5c,...]
+                    + !   : 1 _free  (in libsystem_malloc.dylib) + 0  [0x18bec9b68]
+                    + !   4 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 7228  [0x104b114e8]
+                    + !   : 3 ages_science::search::anomaly_fixed_point::hb251862e4e964178  (in recalibrate_probe) + 296,404,...  [0x104b1b520,0x104b1b58c,...]
+                    + !   : 1 ages_science::search::anomaly_fixed_point::hb251862e4e964178  (in recalibrate_probe) + 904  [0x104b1b780]
+                    + !   :   1 _nanov2_free  (in libsystem_malloc.dylib) + 576  [0x18bebbe58]
+                    + !   4 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 7392  [0x104b1158c]
+                    + !   : 2 _nanov2_free  (in libsystem_malloc.dylib) + 260,700  [0x18bebbd1c,0x18bebbed4]
+                    + !   : 1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 7364  [0x104b11570]
+                    + !   : 1 _free  (in libsystem_malloc.dylib) + 108  [0x18bec9bd4]
+                    + !   4 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 10216  [0x104b12094]
+                    + !   : 4 alloc::raw_vec::RawVecInner$LT$A$GT$::reserve::do_reserve_and_handle::ha6f98b782d3c1846  (in recalibrate_probe) + 88  [0x104b5caec]
+                    + !   :   3 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::hfaf09f12631d9648  (in recalibrate_probe) + 248  [0x104b5ca44]
+                    + !   :   | 2 _realloc  (in libsystem_malloc.dylib) + 452  [0x18bec9dac]
+                    + !   :   | + 2 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x18bec957c]
+                    + !   :   | +   1 szone_realloc  (in libsystem_malloc.dylib) + 996  [0x18be9af34]
+                    + !   :   | +   ! 1 _platform_memmove  (in libsystem_platform.dylib) + 204  [0x18c0d138c]
+                    + !   :   | +   1 szone_realloc  (in libsystem_malloc.dylib) + 316  [0x18be9ac8c]
+                    + !   :   | 1 _realloc  (in libsystem_malloc.dylib) + 252  [0x18bec9ce4]
+                    + !   :   |   1 szone_size  (in libsystem_malloc.dylib) + 96  [0x18be99f60]
+                    + !   :   |     1 small_size  (in libsystem_malloc.dylib) + 96  [0x18be9a1dc]
+                    + !   :   1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::hfaf09f12631d9648  (in recalibrate_probe) + 16  [0x104b5c95c]
+                    + !   3 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 9124  [0x104b11c50]
+                    + !   : 3 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::h0e251cb9b2dcec30  (in recalibrate_probe) + 60  [0x104b5efb8]
+                    + !   :   3 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::hd2dc49be567fc582  (in recalibrate_probe) + 248  [0x104b5f0dc]
+                    + !   :     2 _realloc  (in libsystem_malloc.dylib) + 452  [0x18bec9dac]
+                    + !   :     | 2 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x18bec957c]
+                    + !   :     |   1 szone_realloc  (in libsystem_malloc.dylib) + 88  [0x18be9aba8]
+                    + !   :     |   + 1 szone_good_size  (in libsystem_malloc.dylib) + 32  [0x18be9af68]
+                    + !   :     |   1 szone_realloc  (in libsystem_malloc.dylib) + 924  [0x18be9aeec]
+                    + !   :     |     1 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 268  [0x18be97ca0]
+                    + !   :     1 _realloc  (in libsystem_malloc.dylib) + 252  [0x18bec9ce4]
+                    + !   :       1 szone_size  (in libsystem_malloc.dylib) + 96  [0x18be99f60]
+                    + !   :         1 small_size  (in libsystem_malloc.dylib) + 136  [0x18be9a204]
+                    + !   2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 2920  [0x104b10414]
+                    + !   : 2 ages_science::gate::observe::h6968ba6cc0973f60  (in recalibrate_probe) + 4,384  [0x104b1a984,0x104b1ab00]
+                    + !   2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 2940  [0x104b10428]
+                    + !   : 2 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 12  [0x18bec8f4c]
+                    + !   2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 3528  [0x104b10674]
+                    + !   : 1 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 84  [0x18be97be8]
+                    + !   : | 1 tiny_malloc_should_clear  (in libsystem_malloc.dylib) + 272  [0x18be98dc4]
+                    + !   : |   1 tiny_malloc_from_free_list  (in libsystem_malloc.dylib) + 1588  [0x18be99b58]
+                    + !   : 1 szone_malloc_should_clear  (in libsystem_malloc.dylib) + 120  [0x18be97c0c]
+                    + !   :   1 small_malloc_should_clear  (in libsystem_malloc.dylib) + 176  [0x18be97dc8]
+                    + !   :     1 small_malloc_from_free_list  (in libsystem_malloc.dylib) + 544  [0x18be98610]
+                    + !   :       1 small_free_list_add_ptr  (in libsystem_malloc.dylib) + 36  [0x18be9c7ac]
+                    + !   2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 3736  [0x104b10744]
+                    + !   : 1 _malloc_zone_malloc  (in libsystem_malloc.dylib) + 92  [0x18bec8f9c]
+                    + !   : 1 nanov2_malloc_type  (in libsystem_malloc.dylib) + 512  [0x18bebbbd4]
+                    + !   2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 3960  [0x104b10824]
+                    + !   : 2 ages_science::gate::observe::h6968ba6cc0973f60  (in recalibrate_probe) + 188,344  [0x104b1aa3c,0x104b1aad8]
+                    + !   2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 5132  [0x104b10cb8]
+                    + !   : 1 _szone_free  (in libsystem_malloc.dylib) + 140  [0x18beaf104]
+                    + !   : 1 free_small  (in libsystem_malloc.dylib) + 248  [0x18be9a51c]
+                    + !   2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 7320  [0x104b11544]
+                    + !   : 1 DYLD-STUB$$free  (in recalibrate_probe) + 4  [0x104b63c60]
+                    + !   : 1 free_small  (in libsystem_malloc.dylib) + 156  [0x18be9a4c0]
+                    + !   2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 8612  [0x104b11a50]
+                    + !   : 2 ages_science::channel::JointSummary::structured_variation::hcc29221a65a15115  (in recalibrate_probe) + 84,240  [0x104b1bb18,0x104b1bbb4]
+                    + !   2 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 10332  [0x104b12108]
+                    + !   : 1 ages_science::ordering::CandidateKey::from_content_keys::hdf0db81a117f2d38  (in recalibrate_probe) + 268  [0x104b1bcc8]
+                    + !   : 1 alloc::slice::_$LT$impl$u20$$u5b$T$u5d$$GT$::sort_by::_$u7b$$u7b$closure$u7d$$u7d$::h09161b2290efb95c  (in recalibrate_probe) + 92  [0x104b1faac]
+                    + !   :   1 ages_science::ordering::CandidateKey::from_content_keys::hdf0db81a117f2d38  (in recalibrate_probe) + 40  [0x104b1bbe4]
+                    + !   2 ages_science::graph::depth_walk::h9b09dacb09d91efa  (in recalibrate_probe) + 232  [0x104afe740]
+                    + !   1 ???  (in <unknown binary>)  [0x16b303730]
+                    + !   : 1 _$LT$ages_engines..civilizations..CivilizationsEngine$u20$as$u20$ages_engine..Engine$GT$::advance::he675de057caaeeda  (in recalibrate_probe) + 400  [0x104b14e64]
+                    + !   1 _$LT$ages_engines..belief..BeliefEngine$u20$as$u20$ages_engine..Engine$GT$::advance::ha9747a41fca00c1a  (in recalibrate_probe) + 2060  [0x104b0e9a8]
+                    + !   : 1 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::hec8cbdc27513c27d  (in recalibrate_probe) + 60  [0x104b5c920]
+                    + !   :   1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::hfaf09f12631d9648  (in recalibrate_probe) + 248  [0x104b5ca44]
+                    + !   :     1 _realloc  (in libsystem_malloc.dylib) + 452  [0x18bec9dac]
+                    + !   :       1 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x18bec957c]
+                    + !   :         1 szone_realloc  (in libsystem_malloc.dylib) + 976  [0x18be9af20]
+                    + !   :           1 vm_copy  (in libsystem_kernel.dylib) + 116  [0x18c058ce8]
+                    + !   :             1 mach_msg2_internal  (in libsystem_kernel.dylib) + 76  [0x18c0683a0]
+                    + !   :               1 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x18c055c34]
+                    + !   1 _$LT$ages_engines..civilizations..CivilizationsEngine$u20$as$u20$ages_engine..Engine$GT$::advance::he675de057caaeeda  (in recalibrate_probe) + 9720  [0x104b172cc]
+                    + !   : 1 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::h17962e6e1b88edf6  (in recalibrate_probe) + 60  [0x104b5c718]
+                    + !   :   1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::hfaf09f12631d9648  (in recalibrate_probe) + 248  [0x104b5ca44]
+                    + !   :     1 _realloc  (in libsystem_malloc.dylib) + 452  [0x18bec9dac]
+                    + !   :       1 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x18bec957c]
+                    + !   :         1 szone_realloc  (in libsystem_malloc.dylib) + 1012  [0x18be9af44]
+                    + !   :           1 tiny_free_no_lock  (in libsystem_malloc.dylib) + 1640  [0x18be9c184]
+                    + !   1 _$LT$ages_engines..civilizations..CivilizationsEngine$u20$as$u20$ages_engine..Engine$GT$::advance::he675de057caaeeda  (in recalibrate_probe) + 10056  [0x104b1741c]
+                    + !   : 1 _$LT$ages_engines..civilizations..CivilizationsEngine$u20$as$u20$ages_engine..Engine$GT$::advance::he675de057caaeeda  (in recalibrate_probe) + 10168  [0x104b1748c]
+                    + !   1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 2372  [0x104b101f0]
+                    + !   : 1 free_small  (in libsystem_malloc.dylib) + 816  [0x18be9a754]
+                    + !   :   1 small_free_list_add_ptr  (in libsystem_malloc.dylib) + 28  [0x18be9c7a4]
+                    + !   1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 2992  [0x104b1045c]
+                    + !   : 1 ages_science::gate::observe::h6968ba6cc0973f60  (in recalibrate_probe) + 344  [0x104b1aad8]
+                    + !   1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 3848  [0x104b107b4]
+                    + !   : 1 _platform_memmove  (in libsystem_platform.dylib) + 180  [0x18c0d1374]
+                    + !   1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 4364  [0x104b109b8]
+                    + !   : 1 ages_science::channel::JointSummary::structured_variation::hcc29221a65a15115  (in recalibrate_probe) + 36  [0x104b1bae8]
+                    + !   1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 7332  [0x104b11550]
+                    + !   : 1 _free  (in libsystem_malloc.dylib) + 108  [0x18bec9bd4]
+                    + !   1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 9428  [0x104b11d80]
+                    + !   : 1 alloc::raw_vec::RawVec$LT$T$C$A$GT$::grow_one::h0e251cb9b2dcec30  (in recalibrate_probe) + 60  [0x104b5efb8]
+                    + !   :   1 alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow::hd2dc49be567fc582  (in recalibrate_probe) + 248  [0x104b5f0dc]
+                    + !   :     1 _realloc  (in libsystem_malloc.dylib) + 452  [0x18bec9dac]
+                    + !   :       1 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x18bec957c]
+                    + !   :         1 szone_realloc  (in libsystem_malloc.dylib) + 996  [0x18be9af34]
+                    + !   :           1 _platform_memmove  (in libsystem_platform.dylib) + 180  [0x18c0d1374]
+                    + !   1 _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 10476  [0x104b12198]
+                    + !   : 1 ages_science::search::sort_candidates_by_key::_$u7b$$u7b$closure$u7d$$u7d$::h61e6d0f2e4e99b3f  (in recalibrate_probe) + 92  [0x104b1b898]
+                    + !   :   1 ages_science::ordering::CandidateKey::from_content_keys::hdf0db81a117f2d38  (in recalibrate_probe) + 8  [0x104b1bbc4]
+                    + !   1 _nanov2_free  (in libsystem_malloc.dylib) + 856  [0x18bebbf70]
+                    + !   1 ages_science::search::anomaly_fixed_point::hb251862e4e964178  (in recalibrate_probe) + 940  [0x104b1b7a4]
+                    + 19 ages_engine::step_with_grid::h44b26d2549b4cb4a  (in recalibrate_probe) + 544  [0x104af8f1c]
+                    + ! 19 core::ptr::drop_in_place$LT$ages_world..state..WorldState$GT$::h4ecf3e95f9484e55  (in recalibrate_probe) + 1012  [0x104af9cf0]
+                    + !   19 core::ptr::drop_in_place$LT$alloc..vec..Vec$LT$alloc..sync..Arc$LT$ages_world..arena..KnowledgeArena$LT$256_usize$C$4096_usize$C$128_usize$GT$$GT$$GT$$GT$::h34ea7251aaddd715  (in recalibrate_probe) + 96  [0x104af97d8]
+                    + !     15 alloc::sync::Arc$LT$T$C$A$GT$::drop_slow::h397aa6105051d9c2  (in recalibrate_probe) + 32  [0x104b25ba4]
+                    + !     : 10 free_small  (in libsystem_malloc.dylib) + 1668  [0x18be9aaa8]
+                    + !     : | 10 small_free_scan_madvise_free  (in libsystem_malloc.dylib) + 492  [0x18bea39f8]
+                    + !     : |   10 mvm_madvise_free_plat  (in libsystem_malloc.dylib) + 108  [0x18beb2f48]
+                    + !     : |     10 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 16  [0x18beb2ec0]
+                    + !     : |       10 madvise  (in libsystem_kernel.dylib) + 8  [0x18c058870]
+                    + !     : 3 free_small  (in libsystem_malloc.dylib) + 156,852  [0x18be9a4c0,0x18be9a778]
+                    + !     : 1 free_small  (in libsystem_malloc.dylib) + 1428  [0x18be9a9b8]
+                    + !     : | 1 small_free_reattach_region  (in libsystem_malloc.dylib) + 80  [0x18bea37b8]
+                    + !     : 1 mvm_deallocate_plat  (in libsystem_malloc.dylib) + 60  [0x18beb2e2c]
+                    + !     :   1 mach_vm_deallocate  (in libsystem_kernel.dylib) + 88  [0x18c0576c4]
+                    + !     :     1 _kernelrpc_mach_vm_deallocate_trap  (in libsystem_kernel.dylib) + 8  [0x18c055aa8]
+                    + !     2 _nanov2_free  (in libsystem_malloc.dylib) + 424  [0x18bebbdc0]
+                    + !     1 _nanov2_free  (in libsystem_malloc.dylib) + 524  [0x18bebbe24]
+                    + !     : 1 _platform_memset  (in libsystem_platform.dylib) + 180  [0x18c0d10a4]
+                    + !     1 alloc::sync::Arc$LT$T$C$A$GT$::drop_slow::h397aa6105051d9c2  (in recalibrate_probe) + 64  [0x104b25bc4]
+                    + !       1 free_tiny  (in libsystem_malloc.dylib) + 136  [0x18be9b858]
+                    + !         1 _platform_memset  (in libsystem_platform.dylib) + 140  [0x18c0d107c]
+                    + 2 ages_engine::step_with_grid::h44b26d2549b4cb4a  (in recalibrate_probe) + 272  [0x104af8e0c]
+                    + ! 2 core::ptr::drop_in_place$LT$ages_world..state..WorldState$GT$::h4ecf3e95f9484e55  (in recalibrate_probe) + 564  [0x104af9b30]
+                    + !   2 free_medium  (in libsystem_malloc.dylib) + 2292  [0x18be9edac]
+                    + !     2 mvm_madvise_free_plat  (in libsystem_malloc.dylib) + 108  [0x18beb2f48]
+                    + !       2 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 16  [0x18beb2ec0]
+                    + !         2 madvise  (in libsystem_kernel.dylib) + 8  [0x18c058870]
+                    + 2 ages_engine::step_with_grid::h44b26d2549b4cb4a  (in recalibrate_probe) + 440  [0x104af8eb4]
+                    + ! 1 core::ptr::drop_in_place$LT$ages_world..state..WorldState$GT$::h4ecf3e95f9484e55  (in recalibrate_probe) + 916  [0x104af9c90]
+                    + ! : 1 free_tiny  (in libsystem_malloc.dylib) + 460  [0x18be9b99c]
+                    + ! :   1 tiny_free_no_lock  (in libsystem_malloc.dylib) + 532  [0x18be9bd30]
+                    + ! 1 core::ptr::drop_in_place$LT$ages_world..state..WorldState$GT$::h4ecf3e95f9484e55  (in recalibrate_probe) + 984  [0x104af9cd4]
+                    + !   1 free_small  (in libsystem_malloc.dylib) + 1044  [0x18be9a838]
+                    + !     1 small_madvise_free_range_no_lock  (in libsystem_malloc.dylib) + 464  [0x18beb2050]
+                    + !       1 mvm_madvise_free_plat  (in libsystem_malloc.dylib) + 108  [0x18beb2f48]
+                    + !         1 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 16  [0x18beb2ec0]
+                    + !           1 madvise  (in libsystem_kernel.dylib) + 8  [0x18c058870]
+                    + 1 ages_engine::step_with_grid::h44b26d2549b4cb4a  (in recalibrate_probe) + 364  [0x104af8e68]
+                    + ! 1 _$LT$ages_world..state..WorldState$u20$as$u20$core..clone..Clone$GT$::clone::he383b208335fe1c8  (in recalibrate_probe) + 912  [0x104afa27c]
+                    + !   1 _$LT$ages_world..state..WorldState$u20$as$u20$core..clone..Clone$GT$::clone::he383b208335fe1c8  (in recalibrate_probe) + 912  [0x104afa27c]
+                    + 1 ages_engine::step_with_grid::h44b26d2549b4cb4a  (in recalibrate_probe) + 468  [0x104af8ed0]
+                    + ! 1 _$LT$ages_world..state..WorldState$u20$as$u20$core..clone..Clone$GT$::clone::he383b208335fe1c8  (in recalibrate_probe) + 3940  [0x104afae50]
+                    + !   1 _platform_memmove  (in libsystem_platform.dylib) + 88  [0x18c0d1318]
+                    + 1 ages_engine::step_with_grid::h44b26d2549b4cb4a  (in recalibrate_probe) + 868  [0x104af9060]
+                    + ! 1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 76  [0x104b1a6b8]
+                    + !   1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 100  [0x104b1a6d0]
+                    + !     1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 76  [0x104b1a6b8]
+                    + !       1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 76  [0x104b1a6b8]
+                    + !         1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 100  [0x104b1a6d0]
+                    + !           1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 76  [0x104b1a6b8]
+                    + !             1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 100  [0x104b1a6d0]
+                    + !               1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 100  [0x104b1a6d0]
+                    + !                 1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 76  [0x104b1a6b8]
+                    + !                   1 ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 120  [0x104b1a6e4]
+                    + 1 ages_engine::step_with_grid::h44b26d2549b4cb4a  (in recalibrate_probe) + 1260  [0x104af91e8]
+                    +   1 free_tiny  (in libsystem_malloc.dylib) + 136  [0x18be9b858]
+                    +     1 _platform_memset  (in libsystem_platform.dylib) + 140  [0x18c0d107c]
+                    8 ages_harness_census::run_one_with_constants::h061025f0a93c8a2e  (in recalibrate_probe) + 3912  [0x104b5e4a0]
+                    + 8 core::ptr::drop_in_place$LT$ages_world..state..WorldState$GT$::hcb5d66724c03d0b1  (in recalibrate_probe) + 1084  [0x104b1a198]
+                    +   5 alloc::sync::Arc$LT$T$C$A$GT$::drop_slow::h397aa6105051d9c2  (in recalibrate_probe) + 48  [0x104b25bb4]
+                    +   ! 2 free_small  (in libsystem_malloc.dylib) + 1044  [0x18be9a838]
+                    +   ! : 2 small_madvise_free_range_no_lock  (in libsystem_malloc.dylib) + 464  [0x18beb2050]
+                    +   ! :   2 mvm_madvise_free_plat  (in libsystem_malloc.dylib) + 108  [0x18beb2f48]
+                    +   ! :     2 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 16  [0x18beb2ec0]
+                    +   ! :       2 madvise  (in libsystem_kernel.dylib) + 8  [0x18c058870]
+                    +   ! 2 mvm_deallocate_plat  (in libsystem_malloc.dylib) + 60  [0x18beb2e2c]
+                    +   ! : 2 mach_vm_deallocate  (in libsystem_kernel.dylib) + 88  [0x18c0576c4]
+                    +   ! :   2 _kernelrpc_mach_vm_deallocate_trap  (in libsystem_kernel.dylib) + 8  [0x18c055aa8]
+                    +   ! 1 small_madvise_free_range_no_lock  (in libsystem_malloc.dylib) + 552  [0x18beb20a8]
+                    +   3 alloc::sync::Arc$LT$T$C$A$GT$::drop_slow::h397aa6105051d9c2  (in recalibrate_probe) + 32  [0x104b25ba4]
+                    +     2 free_small  (in libsystem_malloc.dylib) + 1668  [0x18be9aaa8]
+                    +     : 2 small_free_scan_madvise_free  (in libsystem_malloc.dylib) + 492  [0x18bea39f8]
+                    +     :   2 mvm_madvise_free_plat  (in libsystem_malloc.dylib) + 108  [0x18beb2f48]
+                    +     :     2 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 16  [0x18beb2ec0]
+                    +     :       2 madvise  (in libsystem_kernel.dylib) + 8  [0x18c058870]
+                    +     1 free_small  (in libsystem_malloc.dylib) + 1044  [0x18be9a838]
+                    +       1 small_madvise_free_range_no_lock  (in libsystem_malloc.dylib) + 464  [0x18beb2050]
+                    +         1 mvm_madvise_free_plat  (in libsystem_malloc.dylib) + 108  [0x18beb2f48]
+                    +           1 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 16  [0x18beb2ec0]
+                    +             1 madvise  (in libsystem_kernel.dylib) + 8  [0x18c058870]
+                    4 ages_harness_census::run_one_with_constants::h061025f0a93c8a2e  (in recalibrate_probe) + 1144  [0x104b5d9d0]
+                      4 ages_world::event::RenderState::from_committed::h6bc7e25fe39ba529  (in recalibrate_probe) + 4500  [0x104b21194]
+                        4 ages_world::event::RenderState::from_committed::h6bc7e25fe39ba529  (in recalibrate_probe) + 4692,4704  [0x104b21254,0x104b21260]
+
+Total number in stack (recursive counted multiple, when >=5):
+        9       _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe) + 0  [0x104b0f8ac]
+        8       _platform_memmove  (in libsystem_platform.dylib) + 0  [0x18c0d12c0]
+        7       _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x18bec957c]
+        7       _nanov2_free  (in libsystem_malloc.dylib) + 0  [0x18bebbc18]
+        7       _realloc  (in libsystem_malloc.dylib) + 452  [0x18bec9dac]
+        6       <deduplicated_symbol>  (in libsystem_malloc.dylib) + 16  [0x18beb2ec0]
+        6       madvise  (in libsystem_kernel.dylib) + 0  [0x18c058868]
+        6       mvm_madvise_free_plat  (in libsystem_malloc.dylib) + 108  [0x18beb2f48]
+        5       _malloc_zone_malloc  (in libsystem_malloc.dylib) + 0  [0x18bec8f40]
+        5       ages_numerics::reduce::canonical_subtree_sum::h4f9ef6d156e98eb0  (in recalibrate_probe) + 76  [0x104b1a6b8]
+        5       ages_science::channel::JointSummary::structured_variation::hcc29221a65a15115  (in recalibrate_probe) + 0  [0x104b1bac4]
+
+Sort by top of stack, same collapsed (when >= 5):
+        ages_science::graph::depth_walk::h9b09dacb09d91efa  (in recalibrate_probe)        4720
+        _$LT$ages_engines..science..ScienceEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hc80f6e3c88cf8755  (in recalibrate_probe)        81
+        _platform_memmove  (in libsystem_platform.dylib)        71
+        small_free_list_add_ptr  (in libsystem_malloc.dylib)        36
+        _$LT$ages_engines..belief..BeliefEngine$u20$as$u20$ages_engine..Engine$GT$::advance::ha9747a41fca00c1a  (in recalibrate_probe)        31
+        madvise  (in libsystem_kernel.dylib)        18
+        _$LT$ages_engines..technology..TechnologyEngine$u20$as$u20$ages_engine..Engine$GT$::advance::hfe3dd4b49c5ee888  (in recalibrate_probe)        17
+        _nanov2_free  (in libsystem_malloc.dylib)        14
+        ages_engines::technology::realized_arms_of::h2594ea47741ccda4  (in recalibrate_probe)        13
+        _$LT$ages_engines..technology..TechnologyEngine$u20$as$u20$ages_engine..Engine$GT$::advance::_$u7b$$u7b$closure$u7d$$u7d$::h77933a4978f94554  (in recalibrate_probe)        10
+        _malloc_zone_malloc  (in libsystem_malloc.dylib)        9
+        _platform_memset  (in libsystem_platform.dylib)        7
+        ages_science::channel::JointSummary::structured_variation::hcc29221a65a15115  (in recalibrate_probe)        7
+        core::slice::sort::shared::smallsort::insertion_sort_shift_left::h1ddbd3b6cc19816c  (in recalibrate_probe)        6
+        _free  (in libsystem_malloc.dylib)        5
+        ages_science::gate::observe::h6968ba6cc0973f60  (in recalibrate_probe)        5
+        free_small  (in libsystem_malloc.dylib)        5
+
+Binary Images:
+       0x104af8000 -        0x104b7868b +recalibrate_probe (0) <EE532EE4-1F73-3DFF-A901-794F8349BD7A> /Users/*/Desktop/*/recalibrate_probe
+       0x18bc9c000 -        0x18bcef893  libobjc.A.dylib (940.4) <8CA52E4D-F699-3D14-8061-EEA9D4366538> /usr/lib/libobjc.A.dylib
+       0x18bcf0000 -        0x18bd8b577  dyld (1.0.0 - 1286.10) <3247E185-CED2-36FF-9E29-47A77C23E004> /usr/lib/dyld
+       0x18bd8c000 -        0x18bd8f168  libsystem_blocks.dylib (96) <BA8F0C40-B12D-3D8B-8396-FC3F8A733C27> /usr/lib/system/libsystem_blocks.dylib
+       0x18bd90000 -        0x18bdda8ff  libxpc.dylib (2894.140.12) <1B8951EB-68DB-37BA-9581-240B796AA872> /usr/lib/system/libxpc.dylib
+       0x18bddb000 -        0x18bdf67ff  libsystem_trace.dylib (1643.120.5) <AC8466B8-AF1D-3895-876B-228151F0DF1D> /usr/lib/system/libsystem_trace.dylib
+       0x18bdf7000 -        0x18be953b7  libcorecrypto.dylib (1736.140.2) <7254F3F1-A46F-30B6-934A-511B730A8FC7> /usr/lib/system/libcorecrypto.dylib
+       0x18be96000 -        0x18bedd06f  libsystem_malloc.dylib (715.140.5) <85947F4E-385D-3B6D-9BF5-844EFE876D53> /usr/lib/system/libsystem_malloc.dylib
+       0x18bede000 -        0x18bf2475f  libdispatch.dylib (1521.140.2) <24CE0D89-4114-30C2-A81A-3DB1F5931CFF> /usr/lib/system/libdispatch.dylib
+       0x18bf25000 -        0x18bf27d1b  libsystem_featureflags.dylib (97) <856DB4EF-8C67-3842-970C-6FA814B07749> /usr/lib/system/libsystem_featureflags.dylib
+       0x18bf28000 -        0x18bfa9243  libsystem_c.dylib (1698.140.3) <DFEA8794-80CE-37C3-8F6A-108AA1D0B1B0> /usr/lib/system/libsystem_c.dylib
+       0x18bfaa000 -        0x18c036ff7  libc++.1.dylib (1900.181) <643ED232-CE19-3F63-8015-0AEE768C002F> /usr/lib/libc++.1.dylib
+       0x18c037000 -        0x18c054fff  libc++abi.dylib (1900.181) <776A4AFB-71EE-32AB-B2EE-E6FF80818654> /usr/lib/libc++abi.dylib
+       0x18c055000 -        0x18c090653  libsystem_kernel.dylib (11417.140.69) <6E4A96AD-04B8-3E8A-B91D-087E62306246> /usr/lib/system/libsystem_kernel.dylib
+       0x18c091000 -        0x18c09da47  libsystem_pthread.dylib (536) <D6494BA9-171E-39FC-B1AA-28ECF87975D1> /usr/lib/system/libsystem_pthread.dylib
+       0x18c09e000 -        0x18c0cdba3  libdyld.dylib (1286.10) <01BCB3F7-AB89-30BD-87EE-91B291EADAE8> /usr/lib/system/libdyld.dylib
+       0x18c0ce000 -        0x18c0d5e0b  libsystem_platform.dylib (349.140.6) <FD19A599-8750-31F9-924F-C2810C938371> /usr/lib/system/libsystem_platform.dylib
+       0x18c0d6000 -        0x18c1056f7  libsystem_info.dylib (597) <9720B57E-A0DF-3BDD-8149-0801054B5D00> /usr/lib/system/libsystem_info.dylib
+       0x18fb9c000 -        0x18fba6387  libsystem_darwin.dylib (1698.140.3) <8E58BBDB-E560-3AB4-8A1D-849AB83CBFC5> /usr/lib/system/libsystem_darwin.dylib
+       0x18fffe000 -        0x19000ffeb  libsystem_notify.dylib (342) <6A411086-A1A2-349F-B9CA-348F9DCBB415> /usr/lib/system/libsystem_notify.dylib
+       0x192001000 -        0x19201be8f  libsystem_networkextension.dylib (2063.140.6) <8183B684-71EB-3FB1-8378-EB830CADAE7D> /usr/lib/system/libsystem_networkextension.dylib
+       0x192098000 -        0x1920affdb  libsystem_asl.dylib (402) <FE29D1E8-D286-33F9-81CB-822E632D1571> /usr/lib/system/libsystem_asl.dylib
+       0x193bf5000 -        0x193bfd3a7  libsystem_symptoms.dylib (2022.140.4) <AABA26A2-74BC-3219-BAA3-ACC8D81D8589> /usr/lib/system/libsystem_symptoms.dylib
+       0x197442000 -        0x19747238f  libsystem_containermanager.dylib (689.100.6) <24EE4AC1-5C9F-3EE0-8B4E-9D060EBCBD41> /usr/lib/system/libsystem_containermanager.dylib
+       0x1986a7000 -        0x1986ab5df  libsystem_configuration.dylib (1351.140.5) <B1ADB810-702B-3646-8B66-EB2C288FE51A> /usr/lib/system/libsystem_configuration.dylib
+       0x1986ac000 -        0x1986b247f  libsystem_sandbox.dylib (2401.140.15) <B86C6D35-683E-3156-BAB2-A422F5AFF2BD> /usr/lib/system/libsystem_sandbox.dylib
+       0x1996b7000 -        0x1996b9fe3  libquarantine.dylib (181.120.2) <8CE8DAD0-52D6-3F46-98EF-161E1397FB48> /usr/lib/system/libquarantine.dylib
+       0x199dcd000 -        0x199dd4033  libsystem_coreservices.dylib (178.6.1) <A4E84D5A-8D0E-3692-B888-89B9EEF8753D> /usr/lib/system/libsystem_coreservices.dylib
+       0x19a24c000 -        0x19a2892b7  libsystem_m.dylib (3291.100.4) <0D060230-BD2F-3C8E-ACB9-8A79F5CD8EDE> /usr/lib/system/libsystem_m.dylib
+       0x19a28b000 -        0x19a28e4e7  libmacho.dylib (1024.3) <87AB4EEF-3A18-3399-A767-C6BF4ECEDCEB> /usr/lib/system/libmacho.dylib
+       0x19a2a8000 -        0x19a2b55ef  libcommonCrypto.dylib (600035) <E6BC26C2-DED7-3C04-A670-AEDB150BDB1F> /usr/lib/system/libcommonCrypto.dylib
+       0x19a2b6000 -        0x19a2bfad7  libunwind.dylib (1900.125) <F753CC2B-775B-3567-B0C6-D2989CA9EBF4> /usr/lib/system/libunwind.dylib
+       0x19a2c8000 -        0x19a2d269f  libcopyfile.dylib (224) <213FA18D-6145-3615-8DB5-906B6863EAB9> /usr/lib/system/libcopyfile.dylib
+       0x19a2d3000 -        0x19a2d698f  libcompiler_rt.dylib (103.3) <F0F65700-8E9D-35F3-AC32-952D363190BC> /usr/lib/system/libcompiler_rt.dylib
+       0x19a2d7000 -        0x19a2dba1b  libsystem_collections.dylib (1698.140.3) <B77BE835-646C-3F05-BDBD-7703DE140F6A> /usr/lib/system/libsystem_collections.dylib
+       0x19a2dc000 -        0x19a2df2c7  libsystem_secinit.dylib (153.140.2) <D15B45AD-1345-34BF-B8E3-05336C4046A0> /usr/lib/system/libsystem_secinit.dylib
+       0x19a2e0000 -        0x19a2e2b6f  libremovefile.dylib (81) <9BCF9A24-BECB-3DED-A78E-3A3ECD1B1757> /usr/lib/system/libremovefile.dylib
+       0x19a2e3000 -        0x19a2e3f27  libkeymgr.dylib (31) <B20C6921-D5BE-3BB5-B68C-32D90D629E39> /usr/lib/system/libkeymgr.dylib
+       0x19a2e4000 -        0x19a2ecd57  libsystem_dnssd.dylib (2600.140.3) <61F023F3-E2C5-3F19-BA1B-B02D7564ACC4> /usr/lib/system/libsystem_dnssd.dylib
+       0x19a2ed000 -        0x19a2f20b3  libcache.dylib (95) <2B900F8F-9EDE-3208-AB17-BD1385B5546A> /usr/lib/system/libcache.dylib
+       0x19a2f3000 -        0x19a2f4ca3  libSystem.B.dylib (1351) <072C7C60-2B6C-3E07-AA56-FD1750EADC2F> /usr/lib/libSystem.B.dylib
+       0x2737d4000 -        0x2737db109  libRosetta.dylib (349) <4EE80AAC-8204-3BD0-AB75-EDD23DE67E2F> /usr/lib/libRosetta.dylib
+       0x274bff000 -        0x274c02deb  libsystem_darwindirectory.dylib (122) <277D32FB-F49A-3949-97A4-B190A3DF89E8> /usr/lib/system/libsystem_darwindirectory.dylib
+       0x274c03000 -        0x274c0a523  libsystem_eligibility.dylib (181.140.5) <27E48AAA-644F-394A-9F62-49CEFB813716> /usr/lib/system/libsystem_eligibility.dylib
+       0x274c0b000 -        0x274c106c5  libsystem_sanitizers.dylib (19) <FB86D2F7-4501-38E4-9D9A-83F960D7D7BA> /usr/lib/system/libsystem_sanitizers.dylib
