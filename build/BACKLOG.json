@@ -3760,7 +3760,7 @@
       "dependencies": [
         "M76-SPEC-REWRITE"
       ],
-      "status": "pending",
+      "status": "in_progress",
       "role": "fixer",
       "retries_remaining": 3
     },
