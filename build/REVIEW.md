@@ -1731,3 +1731,16 @@ scoped cast_precision_loss/float_cmp allows); no gold-plating (prose untouched).
 (the user label named only nominal-dt, not the dominant framing approximation). RESOLVED inline: label
 "approx, nominal-dt" -> "approx framing, nominal-dt" at all 3 display sites + test; re-gated tellings 104 pass.
 CLEAN ROUND -> wave accepted.
+
+---
+## WAVE M7.5/7 — M75-STOCHASTIC-SEAMS (2026-06-10)
+Objective gates: fmt ✓, clippy -D warnings ✓, engines 447 (incl. 2 seam probes) / constants 30 / world 86 ✓,
+determinism + conservation harnesses ✓ (neutral byte-identity).
+Fresh critic (independent) verified all 7: neutral byte-identity (seam_active early-return BEFORE any draw_unit
+-> DrawAddr stream unchanged; rng is stateless counter-hash so determinism can only break via re-keying, which
+the not-issued guard + distinct tags close); seed-addressed non-colliding coords (enumerated ALL 5 live draw
+sites :754/1640/1682/1843/1988 — TRADE_WAR=1/COLLAPSE=2 distinct from PROMOTION=4/EMERGENCE=6; draw_schema
+stays 3, pre-reserved tag no-op); conservation (war branch no transfer / trade branch paired transfer_arm;
+collapse reprieve just defers the paired displace_population — both conserve); schema 15->16 lock-step
+(648 bytes, non-zero round-trip); borderline-only modulation w/ correct POST-evolve band timing; OD-7 mirror;
+bounded scope (INFLUENCE/SUCCESSION reserved). VERDICT: CLEAN, 0 findings. CLEAN ROUND -> wave accepted.
