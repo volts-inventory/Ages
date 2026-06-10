@@ -127,7 +127,11 @@ pub struct GrowthCaps {
     pub belief_descriptor_width: u32,
     /// `CIV_CEILING` — the GLOBAL hard cap on the number of civilizations (the per-civ civ-state
     /// arena's array bound AND the stable-civ-index ceiling). A `[_; CIV_CEILING]`-style bound, never
-    /// a counter (NF-3). PROVISIONAL (D-006): a small pre-calibration ceiling, frozen at P5.
+    /// a counter (NF-3). PROVISIONAL (D-006).
+    ///
+    /// M75-CIV-CEILING (D-100): raised 64 → 128. This is a VALUE-ONLY change — the `u32` field
+    /// already exists, so `canonical_bytes` LENGTH and `constants_schema_version` layout are
+    /// UNCHANGED; the new value MOVES `constants_content_fp` / `reproduce_key` (EXPECTED, NF-6 style).
     pub civ_ceiling: u32,
     /// `TECH_CAPABILITY_BASIS` — the fixed width of the per-(cell, civ) realized tech-capability set
     /// over the versioned capability basis (a `[_; TECH_CAPABILITY_BASIS]` / bitset bound, never a
@@ -745,7 +749,7 @@ impl ConstantsTable {
                 // P3 social-layer caps (M5/P3, D-039). PROVISIONAL (D-006) small bounds; the two
                 // census constants are P5-calibrated placeholders read symbolically (OQ-3).
                 belief_descriptor_width: 16,
-                civ_ceiling: 64,
+                civ_ceiling: 128, // M75-CIV-CEILING (D-100): raised 64 → 128 (value-only, fp moves).
                 tech_capability_basis: 32,
                 myth_inheritance_width: 16,
                 k_floor: 2,

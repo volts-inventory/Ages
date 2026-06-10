@@ -74,7 +74,12 @@ pub const N_BINS: usize = 32;
 pub const BELIEF_DESCRIPTOR_WIDTH: usize = 16;
 /// `CIV_CEILING` — global hard cap on the number of civilizations (per-civ arena array bound + the
 /// stable-civ-index ceiling).
-pub const CIV_CEILING: usize = 64;
+///
+/// M75-CIV-CEILING (D-100): raised 64 → 128 to support the "100+ civs" target with headroom. All
+/// per-civ state is heap `Vec` sized by REALIZED `n_civ` (NOT by `CIV_CEILING`), so this is purely
+/// an upper-bound guard — no allocation/stack cost at the default low emergence rate. Must stay in
+/// lock-step with `ConstantsTable::caps.civ_ceiling` (the `caps_match` check at NF-3).
+pub const CIV_CEILING: usize = 128;
 /// `TECH_CAPABILITY_BASIS` — fixed width of the per-(cell, civ) realized tech-capability set over the
 /// versioned capability basis (a bitset / fixed-width vector bound).
 pub const TECH_CAPABILITY_BASIS: usize = 32;
