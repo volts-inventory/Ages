@@ -427,3 +427,5 @@ TWO GAPS for the full AC-CIV guarantee:
   (max_confirmed=18) but realize NO tech capability. The "0-tools mystery" (M75-TECH-PREREQ): Technology
   realizes capability only where (confirmed-subgraph DEPTH x manipulator x resource-floor) coincide; one
   gate never passes despite confirmed knowledge. Needs investigation (manipulator? depth? resource arm?).
+
+## M7.6 — D-109: 0-tools root cause = resource-floor + claimed-cell mismatch (two layers). M76-CIV is real design work, not a lever bump. M76-ABIOGENESIS (2 dead worlds) is simpler (raise abiogenesis_rate).
