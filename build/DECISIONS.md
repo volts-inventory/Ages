@@ -1001,3 +1001,14 @@ The user chose to make the sim OPEN-ENDED (not a fixed 192-tick budget) — "let
 
 ### D-098 ADDENDUM (user): fold ORBITAL/ROTATION TIME into M7.5 (M75-ORBITAL-TIME).
 The per-world orbital_period (year) + day_length (rotation) are ALREADY committed but unused for expressing time; orbital_phase advances at ORBITAL_RATE/dt so orbits-elapsed is derivable. M75-ORBITAL-TIME surfaces this (another built-but-unused prerequisite) so deep-time + civ lifespans read in the planet's NATURAL cycles (orbits/years + rotations/days, per-world). Additive derivation/display (no physics recalibration; physical-unit calibration is a separate Level-2). It is the natural time unit for the continuous sim (CONT-*) + the M8 TUI clock.
+
+## D-100 (M7.5, orchestrator) — CIV_CEILING raised 64 -> 128 (not 256)
+M75-CIV-CEILING requires raising the global civ hard cap to support 100+ civs (was 64 < 100). Chose **128**
+over 256: 128 cleanly exceeds the "100+" target with headroom (28 free), keeps the O(n_civ^2) standing-
+relations fallback matrix bounded at 16384 (vs 65536 at 256) until M75-ON-CIV-HOTLOOPS makes it O(n), and
+matches the M7.5-PLAN primary recommendation. All per-civ state is heap Vec sized by REALIZED n_civ (not
+CIV_CEILING), so the cap is purely an upper-bound guard — no allocation/stack cost at the default low
+emergence rate. `caps.civ_ceiling` is in canonical_bytes -> raising it MOVES constants_content_fp /
+reproduce_key (EXPECTED value-only content-fp move, NF-6 style; field is u32 already-present so NO
+canonical_bytes length change and NO constants_schema_version layout bump). Reversible one-line bump if
+RECALIBRATE / CONT-PHYSICS later want more epochal turnover headroom.
