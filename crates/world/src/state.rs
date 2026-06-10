@@ -1211,6 +1211,21 @@ pub struct WorldState {
     /// the populated gpp (~0.2) into the survivable band. NON-conserved scalar; no new draw.
     pub civ_collapse_resource_gpp_scale: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::tech_resource_floor`] — the Technology
+    /// RESOURCE-realization floor (M75-TECH-PREREQ, D-101 — the 3rd GAP-A leg). The Technology engine
+    /// realizes a capability bit iff the manipulator clears the form's demand AND the bound arm's
+    /// `source_balance(arm) >= tech_resource_floor`. The four `source_balance` arms (Carbon-biomass /
+    /// Redox / Volatile / Phosphorus) sit at ~0-0.1 on the sparse biosphere, so the historical floor `1.0`
+    /// `source_balance(arm) >= 1.0` FALSE for every node every tick ⇒ a persisting civ realized **0
+    /// tools** despite 1000+ confirmed knowledge nodes (the resource leg of the three-way coincidence was
+    /// UNFED). `from_header`-written from the constants table; **genesis-default `1.0` in `with_dims`**
+    /// (D-075 OD-7) — THIS is the OD-7 byte-identity ANCHOR: at 1.0 the floor reproduces the historical
+    /// hardcoded `RESOURCE_FLOOR` EXACTLY ⇒ every `with_dims` world's tool-realization trajectory is
+    /// BYTE-IDENTICAL to pre-M75-TECH-PREREQ (and `from_header(neutral) == with_dims`). The `civ_rich`
+    /// profile lowers it to the EARNED ~0.05 band so the populated arm band crosses. NON-conserved scalar;
+    /// no new draw (a pure threshold change on a committed `source_balance` read).
+    pub tech_resource_floor: f64,
+
     /// Committed mirror of [`ages_constants::EmergenceLevers::persistence_damping`] — the
     /// M7E-PERSISTENCE (D-082) Life-persistence DAMPING fraction `[0,1)` the Life engine multiplies into
     /// the `integrate_cohort` host-pathogen MORTALITY AMPLITUDE (`disease_term *= (1 - persistence_damping)`,
@@ -1734,6 +1749,12 @@ impl WorldState {
         // term vanishes ⇒ `home_resource` returns the `nutrient()` value verbatim ⇒ a neutral
         // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
         world.civ_collapse_resource_gpp_scale = emergence.civ_collapse_resource_gpp_scale;
+        // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): mirror the Technology RESOURCE-realization floor
+        // lever from the constants table into the committed WorldState (the Technology engine carries no
+        // `&ConstantsTable`, §G). At the neutral lever (`tech_resource_floor == 1.0`) the floor reproduces
+        // the historical hardcoded `RESOURCE_FLOOR` ⇒ a neutral `from_header` world is byte-identical to a
+        // neutral `with_dims` world (D-075 OD-7).
+        world.tech_resource_floor = emergence.tech_resource_floor;
         // M7E-PERSISTENCE (D-082): mirror the persistence-damping lever from the constants table into
         // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral
         // lever (`persistence_damping == 0`) the Life engine's `disease_term *= (1 - 0)` is `* 1.0` ⇒ a
@@ -1923,6 +1944,14 @@ impl WorldState {
             // overwrites it from the constants table for production; at the neutral lever
             // `from_header == with_dims`. NON-conserved scalar, no new draw.
             civ_collapse_resource_gpp_scale: 0.0,
+            // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): the Technology RESOURCE-realization floor
+            // mirror defaults to the NEUTRAL `1.0` — THIS is the OD-7 byte-identity ANCHOR (the floor is a
+            // THRESHOLD whose neutral IS the historical hardcoded `RESOURCE_FLOOR` value, NOT 0). At 1.0
+            // the sparse `source_balance` arms (~0-0.1) never clear the floor, so every `with_dims`
+            // world's tool-realization trajectory is BYTE-IDENTICAL to pre-M75-TECH-PREREQ (0 tools).
+            // `from_header` overwrites it from the constants table for production; at the neutral lever
+            // `from_header == with_dims`. NON-conserved scalar, no new draw.
+            tech_resource_floor: 1.0,
             // M7E-PERSISTENCE (D-082): the persistence-damping mirror defaults to the NEUTRAL `0.0` —
             // THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Life engine's `disease_term *= (1 - 0)`
             // is `* 1.0`, so every `with_dims` world's Life mortality is BYTE-IDENTICAL to

@@ -456,6 +456,20 @@ pub struct EmergenceLevers {
     /// rate; its OD-7 inert anchor is the `0.0` neutral (the gpp term is multiplicatively suppressed).
     /// PROVISIONAL (D-006).
     pub civ_collapse_resource_gpp_scale: f64,
+    /// Technology RESOURCE-realization floor (M75-TECH-PREREQ, D-101 — the 3rd GAP-A leg). The Technology
+    /// engine realizes a capability bit iff `manipulator >= form_manipulator_floor(form) &&
+    /// source_balance(arm) >= tech_resource_floor`. The four `source_balance` arms (Carbon-biomass / Redox
+    /// / Volatile / Phosphorus) sit at ~0-0.1 on the sparse biosphere, so the historical hardcoded floor of
+    /// `1.0` made `source_balance(arm) >= 1.0` FALSE for every node every tick ⇒ a persisting civ realized
+    /// **0 tools** despite 1000+ confirmed knowledge nodes (the resource leg of the three-way coincidence
+    /// was UNFED — the SAME sparse-biosphere mismatch the civ A1/A2 levers found). At the **NEUTRAL/default
+    /// `1.0`** this reproduces the historical hardcoded `RESOURCE_FLOOR` EXACTLY ⇒ tool realization is
+    /// BYTE-IDENTICAL to pre-M75-TECH-PREREQ (no tools at the default; AC-P5 untouched). The civ-rich
+    /// profile lowers it to a small EARNED value (~0.05) so the populated census arm band (~0.05-0.1)
+    /// crosses — a civ still needs real, nonzero resource + confirmed knowledge + a satisfied manipulator
+    /// (NOT 0.0, which would let every cell pass trivially). NOT a hazard rate; its OD-7 inert anchor is
+    /// the `1.0` neutral (the historical hardcoded floor). PROVISIONAL (D-006).
+    pub tech_resource_floor: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -694,7 +708,20 @@ impl ConstantsTable {
     /// `home_resource` returns the `nutrient()` value verbatim ⇒ every world's collapse trajectory stays
     /// byte-identical to pre-M75-CIV-PERSISTENCE (the OD-7 inert anchor is the 0.0 neutral itself — the
     /// gpp term is multiplicatively suppressed; the `civ_rich` profile activates the gpp read).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 14;
+    ///
+    /// Bumped 14 → 15 at M75-TECH-PREREQ (DECISIONS D-101 — the 3rd GAP-A leg): the Technology engine's
+    /// hardcoded `RESOURCE_FLOOR` (1.0) was promoted to a NEUTRAL-DEFAULT lever (`tech_resource_floor`,
+    /// 1 × f64 = 8 bytes), APPENDED at the END of `EmergenceLevers` (FROZEN field-order — existing fields
+    /// NOT reordered), extending `canonical_bytes` by 8 (632 → 640) and MOVING the `constants_content_fp`
+    /// (EXPECTED for a new lever, NF-6). Split-gate (NF-6): NO new kernel draw (`draw_schema_version`
+    /// stays 3 — the lever is a pure THRESHOLD change on a committed `source_balance` read, no new draw,
+    /// NF-1); `feed_schema_version` UNCHANGED; NO new `Invariant` / conserved arm
+    /// (`conserved_arm_magnitudes()` byte-identical — tool realization is a capability-bitset write, NOT a
+    /// population/arm move, NF-2). At the NEUTRAL/default `1.0` the floor reproduces the historical
+    /// hardcoded `RESOURCE_FLOOR` EXACTLY ⇒ every world's tool-realization trajectory stays byte-identical
+    /// to pre-M75-TECH-PREREQ (the OD-7 inert anchor is the 1.0 neutral itself; the `civ_rich` profile
+    /// lowers it so the populated census arm band crosses).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 15;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -944,6 +971,13 @@ impl ConstantsTable {
                 // collapse fast). The civ-rich profile (`ConstantsTable::civ_rich`) overrides it to the
                 // gpp-reading value; the default-vs-opt-in flip is the M75-RECALIBRATE decision (D-101).
                 civ_collapse_resource_gpp_scale: 0.0,
+                // Technology RESOURCE-realization floor (M75-TECH-PREREQ, D-101 — the 3rd GAP-A leg).
+                // NEUTRAL `1.0`: reproduces the historical hardcoded `RESOURCE_FLOOR` EXACTLY, so the
+                // AC-P5 census + tool-realization trajectory is BYTE-IDENTICAL to pre-M75-TECH-PREREQ
+                // (a persisting civ still realizes 0 tools — the sparse arms never reach 1.0). The
+                // civ-rich profile (`ConstantsTable::civ_rich`) lowers it to the EARNED ~0.05 band; the
+                // default-vs-opt-in flip is the M75-RECALIBRATE decision (D-101).
+                tech_resource_floor: 1.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1012,6 +1046,13 @@ impl ConstantsTable {
     ///   `home_resource` reads the populated gpp (~0.2) as `gpp·100 ≈ 20`, landing in the survivable
     ///   `Stable` band (∈ [`DEFICIT_THRESHOLD` 10, `SURPLUS_THRESHOLD` 50)) instead of `Exhausted` ⇒ a
     ///   just-risen civ no longer collapses at founding+2 (the D-094 GAP-A collapse-read completion).
+    /// - `tech_resource_floor` (M75-TECH-PREREQ, the 3rd GAP-A leg): lowered 1.0 → `0.05`, the realized
+    ///   `source_balance` arm band (~0.05-0.1 on the sparse biosphere). At the historical hardcoded `1.0`
+    ///   `source_balance(arm) >= 1.0` was FALSE for every node every tick ⇒ a persisting civ realized **0
+    ///   tools** despite 1000+ confirmed knowledge nodes (the resource leg of the three-way coincidence
+    ///   UNFED). At `0.05` the populated arm band crosses, so a persisting civ that ALSO clears the
+    ///   confirmed-knowledge + manipulator legs realizes tools — EARNED (NOT 0.0, which would pass every
+    ///   cell trivially regardless of resource).
     ///
     /// The emergence floor/scale (`civ_emergence_maintenance_floor` 0.19 / `civ_emergence_surplus_scale`
     /// 0.05) are KEPT from `provisional` (they already read the populated gpp post-D-094 GAP A, so the
@@ -1022,6 +1063,7 @@ impl ConstantsTable {
         table.emergence.civ_emergence_rate = 5.0e-3;
         table.emergence.civ_density_secondary_threshold = 0.05;
         table.emergence.civ_collapse_resource_gpp_scale = 100.0;
+        table.emergence.tech_resource_floor = 0.05;
         table
     }
 
@@ -1250,6 +1292,15 @@ impl ConstantsTable {
                 .to_bits()
                 .to_be_bytes(),
         );
+
+        // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): the Technology RESOURCE-realization floor lever,
+        // APPENDED LAST in the canonical bytes (after the civ-collapse resource gpp scale; NEVER reorder —
+        // the byte layout is the fingerprint contract, §G). 632 → 640 (one f64). The constants-content
+        // schema bumps 14 → 15. NO draw-schema bump (the lever is a pure THRESHOLD change on a committed
+        // `source_balance` read; no new draw, NF-1). At the neutral 1.0 the appended bytes are the f64 1.0
+        // bits, but the LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned content-fp
+        // move).
+        out.extend_from_slice(&self.emergence.tech_resource_floor.to_bits().to_be_bytes());
 
         out
     }
@@ -1625,7 +1676,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_is_v14_at_m75_civ_persistence() {
+    fn schema_version_is_v15_at_m75_tech_prereq() {
         // The constants-content schema is at v12 after M7-CLIMATE-BISTABILITY (D-097) APPENDED the
         // `climate_feedback_gain` emergence lever to `canonical_bytes` (a new field = a new layout), atop
         // v11 = M7-WORLD-LUMINOSITY-SPREAD (D-096) `luminosity_spread`. Prior milestones: v10 =
@@ -1643,10 +1694,13 @@ mod tests {
         // v14 = M75-CIV-PERSISTENCE (D-101 — A2): the civ-COLLAPSE resource GPP-scale lever
         // (`civ_collapse_resource_gpp_scale`) appended to `canonical_bytes` (one new f64 field = a new
         // layout), atop v13.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 14);
-        // The CONTENT layout moved (the two new levers); the draw axis is UNCHANGED (the surplus-proxy
-        // re-wire is a committed-state read swap nutrient()->gpp[cell], no new draw — NF-1), and the feed
-        // axis is untouched (NF-6 split gate — the new levers change no projection-layer payload).
+        // v15 = M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): the Technology RESOURCE-realization floor
+        // lever (`tech_resource_floor`) appended to `canonical_bytes` (one new f64 field = a new layout),
+        // atop v14.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 15);
+        // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
+        // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
+        // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
         assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
     }
 
@@ -1798,9 +1852,15 @@ mod tests {
         // reordered), making it 632 bytes at schema v14 (the constants_content_fp MOVES — EXPECTED for the
         // collapse-resource re-wire lever). Like the D-094 GAP-A append it does NOT bump
         // draw_schema_version (the collapse-resource re-wire is a committed-state read swap
-        // nutrient()->nutrient()+gpp[home] — NO new draw, NF-1; draw schema stays v3). This length-assert
-        // and the round-trip decoder move TOGETHER with the serialization and the schema-version bump in
-        // ONE coherent edit (the atomic byte-layout change, LEARNINGS §G).
+        // nutrient()->nutrient()+gpp[home] — NO new draw, NF-1; draw schema stays v3). M75-TECH-PREREQ
+        // (D-101 — the 3rd GAP-A leg) then APPENDED ONE emergence lever (`tech_resource_floor`, 1 × f64 =
+        // 8 — EmergenceLevers 26 → 27 × f64) LAST in the byte stream (after the civ-collapse resource gpp
+        // scale; FROZEN field-order: existing fields NOT reordered), making it 640 bytes at schema v15 (the
+        // constants_content_fp MOVES — EXPECTED for the resource-floor promotion). Like the D-097 append it
+        // does NOT bump draw_schema_version (the floor is a pure THRESHOLD change on a committed
+        // `source_balance` read — NO new draw, NF-1; draw schema stays v3). This length-assert and the
+        // round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
+        // coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -1820,11 +1880,12 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 632,
-            "constants schema v14 canonical length (M75-CIV-PERSISTENCE, D-101 — A2 — \
-             civ_collapse_resource_gpp_scale lever append; 624 → 632)"
+            expected, 640,
+            "constants schema v15 canonical length (M75-TECH-PREREQ, D-101 — the 3rd GAP-A leg — \
+             tech_resource_floor lever append; 632 → 640)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1851,6 +1912,9 @@ mod tests {
         // M75-CIV-PERSISTENCE: round-trip a NON-zero value of the new lever so its serialization
         // position is pinned directly (not just the provisional 0.0 default).
         table.emergence.civ_collapse_resource_gpp_scale = 100.0;
+        // M75-TECH-PREREQ: round-trip a NON-neutral value of the resource-floor lever (≠ the provisional
+        // 1.0) so its serialization position is pinned directly (the LAST appended emergence f64).
+        table.emergence.tech_resource_floor = 0.05;
         let decoded = decode_canonical(&table.canonical_bytes());
         assert_eq!(table, decoded);
     }
@@ -2000,6 +2064,9 @@ mod tests {
             // M75-CIV-PERSISTENCE (D-101 — A2): placeholder — the byte is serialized LAST (after the
             // civ-emergence surplus scale, §G), so it is read + set AFTER the census decode below.
             civ_collapse_resource_gpp_scale: 0.0,
+            // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): placeholder — the byte is serialized LAST
+            // (after the civ-collapse resource gpp scale, §G), so it is read + set AFTER the census decode.
+            tech_resource_floor: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -2050,6 +2117,12 @@ mod tests {
         // (after the civ-emergence surplus scale, §G), so it is decoded HERE and set onto the emergence
         // struct. PAIRS with the matching `canonical_bytes` append (schema 13 → 14, NO draw bump).
         emergence.civ_collapse_resource_gpp_scale = take_f64(bytes, &mut at);
+
+        // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): the Technology RESOURCE-realization floor lever is
+        // serialized LAST (after the civ-collapse resource gpp scale, §G), so it is decoded HERE and set
+        // onto the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 14 → 15, NO
+        // draw bump).
+        emergence.tech_resource_floor = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,
