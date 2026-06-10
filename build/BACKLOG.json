@@ -3677,7 +3677,7 @@
    "dependencies": [
     "M75-CIV-CEILING"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "role": "fixer",
    "retries_remaining": 3
   },
