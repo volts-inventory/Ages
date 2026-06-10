@@ -1706,3 +1706,16 @@ next); make_mut COMPLETE (exactly 2 production sites, no get_mut/ptr_eq/unsafe);
 serialization byte-identical (Deref); PartialEq value-compare; independent-Arc genesis collect; no probe left.
 Ran the cross-arena isolation witness one_cells_observations_do_not_change_anothers_arena. VERDICT: CLEAN, 0
 findings. CLEAN ROUND -> wave accepted. ★ Unblocks the RECALIBRATE civ_rich census + CONT-* continuous sim.
+
+---
+## WAVE M7.5/5 — M75-TICK-BUDGET (2026-06-10)
+Objective gates (orchestrator-run; implementer agent went quiet mid-verify, orchestrator completed): fmt ✓,
+clippy -D warnings ✓, cli/edge/constants/world tests ✓ (after fixing a STALE ages-cli assertion supported 3->4
+that M75-SPARSE-BIOSPHERE left red-latent — its gate skipped ages-cli; L125), determinism + render harnesses ✓
+(reproduce byte-identity). New tests green: non-default-length reproduce byte-identical (50!=192), old-record-
+fallback-192, monotonic length, zero-steps, invalid/missing --steps -> returned error.
+Fresh critic (independent) verified all 7 risk areas: AC-P0-01 reproduce reads RECORDED n_steps (byte-equal at
+50); n_steps NOT in canonical_bytes/constants_content_fp/reproduce_key/render_key (default run byte-identical,
+key-scan parser so mid-line insert breaks no consumer); back-compat None->192; HEADER_SCHEMA_VERSION 1->2 +
+feed stays 4 (right axis); --steps optional default 192, 0->header+terminal sane, invalid->returned error; the
+3->4 fix is correct not masking regression; no new draw (NF-1). VERDICT: CLEAN, 0 findings. CLEAN ROUND.
