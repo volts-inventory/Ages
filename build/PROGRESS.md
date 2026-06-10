@@ -387,3 +387,9 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - KEY LESSON (L106-class, repeated): validate fixes ON THE REAL 12-engine CENSUS, not isolated-cohort unit probes — each isolated fix mis-diagnosed; the real-chain slot/epoch trace found the true binding constraint each time. The conservation invariant (TOTAL Population ≡ genesis) bounded the population-sink hunt.
 - Decisions D-082..D-092; Learnings L102..L111. Tasks done +4 (seed-recycle/detrital-leak/focal-once/catastrophe-episodic) = 22/29.
 - REMAINING: Microbial 0.98 >> 0.18 band + Frozen/Boiled 0 (value calibration); Intelligence 0 (civ-emergence ceiling). NEXT: M7-CONSTANTS-FREEZE re-run (now tractable).
+
+## 2026-06-09 #3 — ★★ M7-CONSTANTS-FREEZE CONVERGED: the census lands the AC-P5 distribution
+- Real 64-cell census at shipped provisional: Dead 0.50 / Frozen 0.19 / Boiled 0.12 / Microbial 0.19 / Intelligence ~0.03 — all 4 AC-P5-01 bands + the AC-P5-02 Intelligence floor hit SIMULTANEOUSLY (no band-widening/fudging). census_lands_in_ac_p5_bands_and_floors PASSES.
+- The complete arc (all critic-clean): extinction saga (D-082..D-092) -> world diversity (D-096 luminosity_spread + D-097 climate bistability) -> GAP A civ-proxy (D-094) -> the freeze (6 value-only knobs). Full workspace green (constants 30/0 + risk 324/0 + rest 898/0 + census-standing 15/0). 3 value-ripple test fixes (render outcome / activity non-vacuity / neutral_header OD-7 L96-trap).
+- Decisions thru D-097; the calibration superseded the D-093 non-convergence (the mechanisms hadn't existed yet). Tasks 26/32 done; 6 pending = acceptance-tightening + cleanup, then milestone close (CODEMAP/mutation/smoke/AUDIT) -> PR+merge -> PAUSE.
+- INFRA: 6 container restarts this session -> push after every commit. cargo gotchas: never timeout-wrap cargo test (orphans binaries); never run 2 cargo tests concurrently (build-lock deadlock).

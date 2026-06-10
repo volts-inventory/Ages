@@ -1,33 +1,30 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION (2026-06-09 #3): M7 / P5 — ★ EXTINCTION SAGA RESOLVED; the census now shows persistent LIFE; CALIBRATION next
-**★ The simulation now produces a persistent, correctly-classified biosphere.** Real 64-cell census: Microbial-final **63/64** (was 0), max-alive
-**189/192** (was ~66), LifeOnset 64/64, MindDiffuse 55/64. The long extinction saga (D-082..D-092) is closed: the real-chain-diagnosis method
-systematically closed every population + classification constraint — mortality (disease+senescence), the SEED reservoir (detrital leak), the FOCAL sink
-(focal-once → population loop closed, life sustains to 191), and the catastrophe stuck-flag (episodic → sustained biospheres classify Microbial). All
-critic-clean; full workspace 1368/0. TWO gaps remain, both for CALIBRATION/investigation: (1) Microbial 0.98 is WAY above the AC-P5-01 0.18 band +
-Frozen/Boiled=0 (needs value calibration); (2) **Intelligence = 0** (minds emerge but civilizations don't — a separate civ-emergence ceiling, likely a
-civ_emergence_rate calibration now that life+minds sustain, or the next structural finding).
+## ★ ACTIVE SESSION (2026-06-09 #3): M7 / P5 — ★★ M7-CONSTANTS-FREEZE CONVERGED; census lands the AC-P5 distribution. Acceptance + close remain
+**★★ The simulation produces a believable universe census.** Real 64-cell census (shipped provisional): Dead 0.50 / Frozen 0.19 / Boiled 0.12 /
+Microbial 0.19 / Intelligence ~0.03 (rare) — ALL FOUR AC-P5-01 bands hit + the AC-P5-02 Intelligence floor cleared SIMULTANEOUSLY (no band-widening).
+The whole arc is done + critic-clean: the EXTINCTION SAGA (D-082..D-092: mortality/SEED/FOCAL sinks + the catastrophe stuck-flag) -> WORLD-ENSEMBLE
+DIVERSITY (D-096 per-world luminosity_spread DRIVER + D-097 bistable ice-albedo/runaway climate LATCH -> Frozen/Boiled/Microbial reachable, OD-7-robust
+after the world_lum re-target) -> GAP A (D-094 civ surplus proxy reads gpp not the empty nutrient -> Intelligence reachable) -> the FREEZE (6 value-only
+knobs: luminosity_spread 0.40, climate_feedback_gain 0.95, freezing_mean 0.35, boiling_mean 2.10, abiogenesis_rate 1.2e-6, civ_emergence_rate 1e-6).
+FULL WORKSPACE GREEN (constants 30/0 + risk-crates 324/0 + rest 898/0 + census-standing 15/0). 3 calibration value-ripples fixed (cli render outcome ->
+any-valid-class; feasibility activity non-vacuity -> scan seeds; ★ neutral_header OD-7 -> zero luminosity_spread+climate_feedback_gain [L96 trap; production
+OD-7 intact]). civ-engine is O(n_civ^2) -> civ_emergence_rate kept LOW (Intelligence rare + census fast ~35s).
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): re-run **M7-CONSTANTS-FREEZE** (now TRACTABLE — the mechanism produces the full Dead→Microbial→mind range).
-Dispatch a fresh implementer (EX-CAL). Owns `crates/constants/src/lib.rs` (VALUE-ONLY). EMPIRICALLY CALIBRATE the provisional values on the REAL 64-cell
-census (`run_corpus_with_constants`) so it lands in the AC-P5-01 bands (Dead~.55/Frozen~.12/Boiled~.12/Microbial~.18) + clears the AC-P5-02 floors
-(Intelligence ≥1/512). LEVERS: DIAL DOWN the life-axis (abiogenesis_rate / focal_split_rate / detritus / seed_recycle / persistence / senescence) so only
-~18% reach Microbial-FINAL (currently 98% — too easy); tune census.freezing_mean/boiling_mean for Frozen/Boiled tails; RAISE civ_emergence_rate for the
-Intelligence floor. ★ INTELLIGENCE TRIPWIRE: FIRST sweep civ_emergence_rate (with life+minds sustaining) — if Intelligence reaches >0 it's a calibration;
-if it stays 0 even at a high rate -> a civ-emergence STRUCTURAL gap (real-chain diagnose like the saga; do NOT force). Update the golden-fp tests
-(values, not layout). Then fresh critic loop. Then P5-BAND-TIGHTEN -> P5-BOOMBUST-DEPTH -> CONFIDENCE/STRADDLE -> STANDING-ACCEPTANCE -> TELLINGS-FMT
-cleanup -> milestone close (CODEMAP, full suite, MUTATION on M7 code, RUNTIME SMOKE, AUDIT loop) -> PR+merge to main -> ★ PAUSE (user: no M8 this session).
+### ★ NEXT-ACTION (RESUME POINT): the 6 remaining M7 tasks (acceptance-tightening + cleanup), then milestone CLOSE.
+PENDING (6): **P5-BAND-TIGHTEN-F-M3-1** + **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants) -> **M7-CONFIDENCE-FAMILYWISE** ‖
+**M7-STRADDLE-NUMBERED-CHECKS** -> **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07) -> **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup). ★ RE-ASSESS each
+against the now-CONVERGED freeze (some may be simpler/already-satisfied; the census_lands_in_ac_p5_bands_and_floors evidence test PASSES). THEN milestone
+CLOSE: regenerate CODEMAP (STALE since M6), full suite, MUTATION on M7-changed code, RUNTIME SMOKE (the now-non-sterile core path), AUDIT loop -> PR + merge
+to main -> ★ PAUSE (user directive: do NOT start M8 this session).
 
-### M7 TASK STATE (29 active; 22 done, 0 in_progress, 7 pending — the population+classification MECHANISM complete; calibration + acceptance remain)
-- **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (W0); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY, M7E-MIND, M7E-CIV-EMERGENCE, M7E-LEVERS, M7E-INTEGRATION** (ladder W-E0..W-E5 — R1..R5 wired, DoFs registered, ladder PROVEN + OD-6 bottleneck measured).
-- **M7E-PERSISTENCE** (D-082) — DONE + critic-clean (the Life-persistence damping lever; AC-P5-02 floor now mechanically reachable).
-- **M7-CENSUS-HARNESS** — DONE + critic-clean (2 deferred MAJORs fixed: keyframe_due sparse cadence + shared thermal_extreme; fresh re-review CLEAN).
-- **PENDING — P5 calibration (build NEXT):** **M7-LEDGER-CENSUS-AXES** -> **M7-CONSTANTS-FREEZE** (VALUE-ONLY freeze per D-075 OD-5 — calibrate the emergence levers + census constants so the realized census lands in the AC-P5-01 bands + AC-P5-02 floors; M7E-SCHEMA already did the 5->6 schema append) -> **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants); then **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS**; then **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07). Cleanup: **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup).
-- **MILESTONE CLOSE (after all tasks done):** regenerate CODEMAP (STALE — not updated since M6); full suite; MUTATION on M7-changed code; RUNTIME SMOKE (the now-non-sterile core path); AUDIT loop; then PR+merge+pause -> **M8 (full interactive TUI, fresh Planner over REQUIREMENTS-TUI.md)**.
+### ★ INFRA NOTES (this session): the CONTAINER RESTARTED 6 TIMES -> origin is the SOLE source of truth; PUSH after every commit (done). Two cargo
+gotchas (hard-won): (1) NEVER wrap `cargo test` in `timeout` -> it orphans the multi-threaded test binary which runs at 99% CPU and STARVES later runs;
+(2) do NOT run two `cargo test` invocations concurrently -> they deadlock on the target build lock. Run cargo PLAINLY (background mechanism), let it finish.
 
-### CRITIC COVERAGE (confirmed at pause)
-- EVERY done M7 task is fresh-eyes critic-clean (implementer != critic), recorded in build/REVIEW.md: SCIENCE-PHASE-DISCRIMINATION, CLASSIFY-EXTREMES, PLANET-CARD-SCALARS+FEED-CONSUMERS, M7E-GENESIS, M7E-BIOMASS-GATE = CLEAN; M7E-SCHEMA = MAJOR+LOW fixed inline; M7E-ABIOGENESIS = round-1 MAJOR+NIT fixed -> RE-REVIEW CLEAN. The 2 orchestrator-applied fixes (M7E-SCHEMA inline + the feasibility test-invariant) got a dedicated fresh critic = CLEAN. M7-CENSUS-HARNESS = the 2 deferred MAJORs fixed -> FRESH RE-REVIEW CLEAN (done). M7E-MIND/CIV-EMERGENCE/LEVERS/INTEGRATION/PERSISTENCE all fresh-eyes critic-clean (LEVERS + PERSISTENCE via fresh re-review after MAJOR/honesty fixes).
+### M7 TASK STATE: 26 done, 0 in_progress, 6 pending (acceptance-tightening + cleanup; the MECHANISM + calibration are COMPLETE)
+- DONE includes the full emergence ladder, the extinction-saga fixes (persistence/senescence/seed-recycle/detrital-leak/focal-once/episodic-catastrophe), the world-diversity build (luminosity-spread + climate-bistability), GAP A (civ-surplus-gpp), and M7-CONSTANTS-FREEZE (CONVERGED). All fresh-eyes critic-clean (build/REVIEW.md).
+- PENDING (6): P5-BAND-TIGHTEN, P5-BOOMBUST-DEPTH, CONFIDENCE-FAMILYWISE, STRADDLE-NUMBERED-CHECKS, STANDING-ACCEPTANCE, TELLINGS-FMT-CONSOLIDATE -> then milestone close.
 
 ### KEY CONTEXT FOR RESUME
 - **★ D-074 / user-approved FULL FIX:** production `ages run` was STERILE (the abiogenesis->...->civ emergence ladder was never wired; P1/P3 validated life/civ only via `#[cfg(testonly)]` fixtures). We are wiring it in M7. **The census full-chain Microbial/Intelligence bands stay DEFERRED-with-EmptyRegion until the ladder + lever calibration land** — a default-rate `ages run` is still sterile (provisional `abiogenesis_rate=1e-4` too low; calibration is M7E-LEVERS + T6). Do NOT mistake a sterile default run for a broken hazard (L95).
