@@ -690,10 +690,14 @@ impl ConstantsTable {
             // (the tellings render-feed payload — REQUIREMENTS L2655-2719). Bumped 2 → 3 at M7
             // (PLANET-CARD-SCALARS, D-056/D-062): the `RenderState` planet-card payload grew — the 4
             // once-per-run framing scalars (moon count / axial obliquity / day length / orbital period)
-            // replaced the NOT-MODELED placeholder. A feed-layout change bumps this axis and gates
-            // RE-RENDER only (NF-6); it does NOT move `constants_content_fp` / `reproduce_key` (D-054
-            // removed feed_schema_version from `canonical_bytes` below).
-            feed_schema_version: 3,
+            // replaced the NOT-MODELED placeholder. Bumped 3 → 4 at M7.5 (M75-SPARSE-BIOSPHERE): the
+            // per-cell lineage census is now SPARSE — the edge projection emits ONLY non-empty lineage
+            // slots (skipping `LineageRender::EMPTY`), each carrying its original fixed-`K` index in a
+            // new `slot` field, instead of densely serializing all `K` slots (~97% empty). This shrinks
+            // civ-bearing keyframes ~33×. A feed-layout change bumps this axis and gates RE-RENDER only
+            // (NF-6); it does NOT move `constants_content_fp` / `reproduce_key` (D-054 removed
+            // feed_schema_version from `canonical_bytes` below).
+            feed_schema_version: 4,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [

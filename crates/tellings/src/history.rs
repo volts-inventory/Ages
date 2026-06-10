@@ -519,9 +519,12 @@ mod tests {
         }
     }
 
-    /// A lineage slot with the given trophic level + population + biomass (traits irrelevant here).
-    fn slot(trophic: u8, population: f64, biomass: f64) -> LineageRenderView {
+    /// A lineage slot at the given original committed `idx` with the given trophic level +
+    /// population + biomass (traits irrelevant here). The `idx` is the SPARSE original-slot index
+    /// (M75-SPARSE-BIOSPHERE); it is not load-bearing for the aggregate-biomass assertions below.
+    fn slot(idx: u32, trophic: u8, population: f64, biomass: f64) -> LineageRenderView {
         LineageRenderView {
+            slot: idx,
             trophic,
             population,
             biomass,
@@ -775,13 +778,13 @@ mod tests {
                     5.0,
                     2.0,
                     vec![
-                        slot(0, 100.0, 1.0), // producer, both > 0
-                        slot(1, 20.0, 1.0),  // CONSUMER (trophic 1), pop 20 → non-zero consumer_pop
-                        slot(0, 50.0, 0.0),  // producer, population-ONLY (biomass 0)
-                        slot(1, 7.0, 0.0), // consumer, population-ONLY → consumer_pop also via pop guard
-                        slot(0, 0.0, 9.0), // producer, biomass-ONLY #1 (pop 0)
-                        slot(0, 0.0, 3.0), // producer, biomass-ONLY #2 (pop 0)
-                        slot(0, 0.0, 0.0), // all-zero → unfilled with `>`, the `>=`/`==` discriminator
+                        slot(0, 0, 100.0, 1.0), // producer, both > 0
+                        slot(1, 1, 20.0, 1.0), // CONSUMER (trophic 1), pop 20 → non-zero consumer_pop
+                        slot(2, 0, 50.0, 0.0), // producer, population-ONLY (biomass 0)
+                        slot(3, 1, 7.0, 0.0), // consumer, population-ONLY → consumer_pop also via pop guard
+                        slot(4, 0, 0.0, 9.0), // producer, biomass-ONLY #1 (pop 0)
+                        slot(5, 0, 0.0, 3.0), // producer, biomass-ONLY #2 (pop 0)
+                        slot(6, 0, 0.0, 0.0), // all-zero → unfilled with `>`, the `>=`/`==` discriminator
                     ],
                 );
                 c.focal_lineage = 9;
