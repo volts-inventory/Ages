@@ -4142,6 +4142,16 @@ mod tests {
         // `from_header`, the detrital leak move fires (amount > 0), and the `from_header(neutral) ==
         // with_dims` byte-identity oracle BREAKS.
         c.emergence.detritus_decomposition_fraction = 0.0;
+        // M7-WORLD-LUMINOSITY-SPREAD (D-096) + M7-CLIMATE-BISTABILITY (D-097): `luminosity_spread` AND
+        // `climate_feedback_gain` ALSO default NON-zero in `provisional()` AFTER M7-CONSTANTS-FREEZE
+        // (0.40 + 0.95 — the calibrated thermal-diversity drivers); zero them here too so the neutral
+        // header stays the TRUE neutral operating point (with_dims genesis-defaults BOTH to 0.0). THE L96
+        // TRAP — a missed zeroing leaves the calibrated value in the `from_header` mirror, the Star
+        // per-world spread + the bistable climate feedback fire, and the `from_header(neutral) ==
+        // with_dims` byte-identity oracle BREAKS. (Pre-freeze these WERE provisional 0.0 so this was a
+        // no-op; the calibration made them non-zero, so the explicit zeroing is now required.)
+        c.emergence.luminosity_spread = 0.0;
+        c.emergence.climate_feedback_gain = 0.0;
         // M7-CIV-SURPLUS-GPP (D-094 GAP A): `civ_emergence_maintenance_floor` (0.19) +
         // `civ_emergence_surplus_scale` (0.05) are DELIBERATELY NOT zeroed here (UNLIKE every lever
         // above). They are a THRESHOLD + a SCALE whose neutral IS the calibrated value — and `with_dims`
@@ -4149,8 +4159,7 @@ mod tests {
         // `with_dims` byte-for-byte on these mirrors (zeroing them here would instead BREAK the oracle,
         // since with_dims carries the non-zero calibrated value). OD-7 byte-identity is anchored by
         // `civ_emergence_rate == 0` (the `advance_civ_emergence` early-return), which is zeroed above and
-        // suppresses the whole hazard before the floor/scale are ever read (D-094 / D-075). Same pattern
-        // as `luminosity_spread`/`climate_feedback_gain` (provisional 0.0 == with_dims 0.0, not zeroed).
+        // suppresses the whole hazard before the floor/scale are ever read (D-094 / D-075).
         Header::new(1, c, 1.0)
     }
 
