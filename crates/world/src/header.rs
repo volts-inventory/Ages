@@ -67,25 +67,45 @@ impl GridParams {
     }
 }
 
+/// The default macro-step count a `run` executes when `--steps` is omitted (M75-TICK-BUDGET).
+///
+/// The run length is now a CONFIGURABLE, HEADER-ENCODED scalar (carried by [`ScheduleParams::n_steps`])
+/// so a record reproduces bit-for-bit at ANY length. This default keeps a bare `ages run` byte-identical
+/// to the historical fixed-192 behavior: the CLI's `DEFAULT_STEPS` mirrors this value, and a header
+/// built without an explicit step override pins `n_steps` here. The run length perturbs only the LOOP
+/// COUNT — it is NOT a reproduce/render identity axis (excluded from `canonical_bytes` / `reproduce_key`
+/// exactly like `n_cells`), so adding it does NOT move any fingerprint.
+pub const DEFAULT_N_STEPS: u64 = 192;
+
 /// Scheduler parameters carried by the [`Header`] (ARCHITECTURE §3.1 `schedule`).
 ///
 /// The run-determining scheduler values (epoch thresholds + hysteresis, `λ`, step-floor, per-epoch
 /// `N_sub`, coupling-CFL caps) all live inside the embedded [`ConstantsTable`]; this struct records
-/// only the macro step-floor selection the header pins for this run. FROZEN: that the schedule is
-/// header-recorded. PROVISIONAL: the field set grows as the scheduler lands (P0/P1).
+/// the macro step-floor selection the header pins for this run AND the macro-step count `n_steps`
+/// (M75-TICK-BUDGET — the header-encoded run length, recoverable for a bit-identical reproduce at any
+/// length). FROZEN: that the schedule is header-recorded. PROVISIONAL: the field set grows as the
+/// scheduler lands (P0/P1).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct ScheduleParams {
     /// The macro-step floor `Δt` pinned for this run (mirrors `ConstantsTable::step_floor` so a
     /// reproduce records the exact floor used). PROVISIONAL value.
     pub step_floor: f64,
+    /// The macro-step COUNT pinned for this run (M75-TICK-BUDGET — the header-encoded run length).
+    /// Defaults to [`DEFAULT_N_STEPS`]; the CLI's `--steps` overrides it. A run-length input like
+    /// `grid.n_cells`: it perturbs the LOOP COUNT, NOT any identity axis (NOT in `reproduce_key` /
+    /// `constants_content_fp`), so a default run reproduces byte-identical to the historical fixed-192
+    /// behavior and a non-default length reproduces bit-for-bit from this recorded value.
+    pub n_steps: u64,
 }
 
 impl ScheduleParams {
-    /// Build schedule params from the constants table's step-floor (the P0 path).
+    /// Build schedule params from the constants table's step-floor (the P0 path), with the run length
+    /// at the [`DEFAULT_N_STEPS`] default (the CLI overrides it via `--steps`).
     #[must_use]
     pub fn from_constants(c: &ConstantsTable) -> Self {
         Self {
             step_floor: c.step_floor,
+            n_steps: DEFAULT_N_STEPS,
         }
     }
 }
@@ -129,8 +149,17 @@ pub struct Header {
     pub feed_schema_version: u16,
 }
 
-/// The current [`Header`] schema version (this struct's layout). Bump on any field change.
-pub const HEADER_SCHEMA_VERSION: u16 = 1;
+/// The current [`Header`] schema version (this struct's layout / the projected header LINE layout).
+/// Bump on any field change.
+///
+/// Bumped 1 → 2 at M7.5 (M75-TICK-BUDGET): the run length became a HEADER-ENCODED scalar — the
+/// `ScheduleParams::n_steps` field is now projected onto the header line (`n_steps`), a header-LINE
+/// layout change. This is the correct versioning axis: `n_steps` is a header-line field like
+/// `seed`/`n_cells`, NOT a feed/keyframe-layout concern (so `feed_schema_version` is UNCHANGED) and NOT
+/// a reproduce identity axis (excluded from `canonical_bytes`/`reproduce_key`, so `reproduce_key` is
+/// UNCHANGED). Nothing GATES on this value, so old (v1, no-`n_steps`) records still parse — the
+/// reader/reproduce path falls back to 192 when the field is absent (back-compat byte-identity).
+pub const HEADER_SCHEMA_VERSION: u16 = 2;
 
 /// A deterministic-per-build identifier baked in at compile time, perturbing the
 /// build/platform fingerprint whenever the build configuration changes. Bump (or let the build
@@ -216,6 +245,17 @@ impl Header {
             schedule,
             constants,
         }
+    }
+
+    /// Pin the macro-step COUNT (run length) for this run, returning the updated header
+    /// (M75-TICK-BUDGET). The run length is a HEADER-ENCODED scalar carried by
+    /// [`ScheduleParams::n_steps`]; it perturbs only the loop count, NOT any identity axis (it is
+    /// excluded from `reproduce_key` / `render_key` exactly like `grid.n_cells`), so overriding it
+    /// leaves both gate keys UNCHANGED — a record of any length reproduces bit-for-bit from this value.
+    #[must_use]
+    pub fn with_n_steps(mut self, n_steps: u64) -> Self {
+        self.schedule.n_steps = n_steps;
+        self
     }
 
     /// The **reproduce** gate key (NF-6 / LEARNINGS L06): the full reproduce identity =

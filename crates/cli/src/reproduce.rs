@@ -7,8 +7,9 @@
 //!
 //! Per D-003 the header line is read with a tiny std-only scalar-field reader (no `serde` in the
 //! CLI's runtime dep surface) — the header projection is a flat object of scalar fields, so a small
-//! key→value scan suffices. The fields we read are exactly the run inputs (`seed`, `n_cells`) plus
-//! the three reproduce-key axes the gate compares.
+//! key→value scan suffices. The fields we read are exactly the run inputs (`seed`, `n_cells`, and the
+//! header-encoded run length `n_steps` — M75-TICK-BUDGET, optional for back-compat) plus the three
+//! reproduce-key axes the gate compares.
 
 use std::fmt;
 use std::fs;
@@ -100,6 +101,12 @@ impl std::error::Error for ReproduceError {
 struct RecordedHeader {
     seed: u64,
     n_cells: u32,
+    /// The recorded run length (M75-TICK-BUDGET). `Some(n)` when the header line carries the
+    /// header-encoded `n_steps` field (any new record); `None` for an OLD record predating the field,
+    /// in which case the caller's fallback (192 — [`DEFAULT_STEPS`]) is used so the legacy record still
+    /// reproduces byte-identical. `n_steps` is NOT a `reproduce_key` axis (the gate does not cover it),
+    /// so it is read as a plain header scalar exactly like `n_cells`.
+    n_steps: Option<u64>,
     /// The recorded `(draw_schema_version, constants_content_fp, build_platform_fp)` triple.
     reproduce_key: (u16, u64, u64),
 }
@@ -116,7 +123,7 @@ struct RecordedHeader {
 /// `reproduce_key` mismatch (refusal).
 pub fn reproduce_to_writer<W: Write>(
     path: &str,
-    n_steps: u64,
+    n_steps_fallback: u64,
     writer: &mut FeedWriter<W>,
 ) -> Result<(), ReproduceError> {
     let text = fs::read_to_string(path).map_err(|source| ReproduceError::Read {
@@ -125,6 +132,11 @@ pub fn reproduce_to_writer<W: Write>(
     })?;
     let header_line = text.lines().next().ok_or(ReproduceError::NoHeader)?;
     let recorded = parse_header_line(header_line)?;
+    // M75-TICK-BUDGET: the RECORDED run length is authoritative — a record reproduces at its OWN
+    // header-encoded `n_steps`, so a 1000-step record reproduces bit-for-bit (not at the caller's
+    // default). An OLD record predating the field carries no `n_steps`; fall back to the caller's value
+    // (192 — `DEFAULT_STEPS`) so the legacy record stays byte-identical.
+    let n_steps = recorded.n_steps.unwrap_or(n_steps_fallback);
 
     // Cap `n_cells` BEFORE constructing any `WorldState` (NF-7). The reproduce_key does not cover
     // `n_cells`, so a self-consistent record can carry an arbitrarily large count; reject an oversized
@@ -137,8 +149,10 @@ pub fn reproduce_to_writer<W: Write>(
         });
     }
 
-    // Reconstruct the header from the recorded run inputs ALONE (seed + cell-count override).
-    let reconstructed: Header = header_for(recorded.seed, Some(recorded.n_cells));
+    // Reconstruct the header from the recorded run inputs ALONE (seed + cell-count override + the
+    // header-encoded run length). `n_steps` is NOT a `reproduce_key` axis, so it does not affect the
+    // gate below; it is threaded so the reconstructed header line matches the original at any length.
+    let reconstructed: Header = header_for(recorded.seed, Some(recorded.n_cells), n_steps);
 
     // GATE on the reproduce_key: the reconstruction must carry the SAME reproduce identity the record
     // recorded, else a draw-schema / constants-content / build-platform drift would silently produce
@@ -185,6 +199,10 @@ fn parse_header_line(line: &str) -> Result<RecordedHeader, ReproduceError> {
     let n_cells = scan_u64(line, "n_cells")
         .and_then(|v| u32::try_from(v).ok())
         .ok_or(ReproduceError::MalformedHeader { field: "n_cells" })?;
+    // M75-TICK-BUDGET: the header-encoded run length. OPTIONAL on read — `None` for an OLD record
+    // predating the field (the caller's 192 fallback applies, keeping the legacy record byte-identical);
+    // `Some(n)` for any new record (authoritative, so a non-default-length record reproduces exactly).
+    let n_steps = scan_u64(line, "n_steps");
     let draw_schema_version = scan_u64(line, "draw_schema_version")
         .and_then(|v| u16::try_from(v).ok())
         .ok_or(ReproduceError::MalformedHeader {
@@ -201,6 +219,7 @@ fn parse_header_line(line: &str) -> Result<RecordedHeader, ReproduceError> {
     Ok(RecordedHeader {
         seed,
         n_cells,
+        n_steps,
         reproduce_key: (draw_schema_version, constants_content_fp, build_platform_fp),
     })
 }
@@ -264,6 +283,57 @@ mod tests {
     }
 
     #[test]
+    fn reproduce_at_non_default_length_is_byte_identical_from_recorded_n_steps() {
+        // M75-TICK-BUDGET (AC-P0-01 at the NEW lengths): a record written at a NON-default run length
+        // reproduces bit-for-bit FROM THE HEADER ALONE — the recorded `n_steps` is authoritative, so
+        // even though the caller below passes the 192 default as the FALLBACK, reproduce re-runs at the
+        // recorded 50 (not 192). 50 steps is cheap (keeps the suite in seconds) yet clearly != 192.
+        const NON_DEFAULT_STEPS: u64 = 50;
+        let original = run_to_bytes(0x5151_5151, Some(16), NON_DEFAULT_STEPS).unwrap();
+        let path = write_record(0x5151_5151, Some(16), NON_DEFAULT_STEPS, "nondefault");
+        // Pass the DEFAULT (192) as the fallback to PROVE the recorded length wins: reproduce must use
+        // the header's `n_steps=50`, not 192, so the bytes match the 50-step original exactly.
+        let reproduced = reproduce_record(&path, DEFAULT_STEPS).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            original, reproduced,
+            "a non-default-length record reproduces byte-identical from its recorded n_steps"
+        );
+        // Sanity: it is genuinely the short run, not the 192-step default (different byte length).
+        let default_len = run_to_bytes(0x5151_5151, Some(16), DEFAULT_STEPS).unwrap();
+        assert_ne!(
+            reproduced.len(),
+            default_len.len(),
+            "the 50-step reproduction is NOT the 192-step default run"
+        );
+    }
+
+    #[test]
+    fn old_record_without_n_steps_falls_back_to_192() {
+        // BACK-COMPAT: an OLD record predating the header-encoded `n_steps` field (M75-TICK-BUDGET)
+        // carries no `n_steps`; the reproduce path falls back to the caller's value (DEFAULT_STEPS =
+        // 192) so the legacy record stays byte-identical. Simulate by STRIPPING the `n_steps` field
+        // from a fresh 192-step record's header line, then reproducing — the result must equal the
+        // un-stripped 192-step original (the fallback recovers the original length).
+        let original = run_to_bytes(0xABCD, Some(16), DEFAULT_STEPS).unwrap();
+        let text = std::str::from_utf8(&original).unwrap();
+        // Strip the `,"n_steps":192` field the projection now emits, yielding a v1-shaped header line.
+        let stripped = text.replacen(&format!(",\"n_steps\":{DEFAULT_STEPS}"), "", 1);
+        assert!(
+            !stripped.contains("\"n_steps\""),
+            "the simulated old record carries no n_steps field"
+        );
+        let path = std::env::temp_dir().join(format!("ages_oldrec_{}.ndjson", std::process::id()));
+        std::fs::write(&path, stripped.as_bytes()).unwrap();
+        let reproduced = reproduce_record(&path.to_string_lossy(), DEFAULT_STEPS).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            original, reproduced,
+            "an old record without n_steps reproduces at the 192 fallback, byte-identical to the original"
+        );
+    }
+
+    #[test]
     fn scan_u64_reads_exact_keys() {
         let line = r#"{"record":"header","seed":7,"n_cells":10242,"draw_schema_version":1}"#;
         assert_eq!(scan_u64(line, "seed"), Some(7));
@@ -289,8 +359,10 @@ mod tests {
         let recorded = parse_header_line(header_line).unwrap();
         assert_eq!(recorded.seed, 123);
         assert_eq!(recorded.n_cells, 50);
+        // M75-TICK-BUDGET: the header-encoded run length round-trips (the run wrote 2 steps).
+        assert_eq!(recorded.n_steps, Some(2));
         // The recorded reproduce_key equals the live header's reproduce_key for the same inputs.
-        let live = header_for(123, Some(50));
+        let live = header_for(123, Some(50), 2);
         assert_eq!(recorded.reproduce_key, live.reproduce_key());
     }
 

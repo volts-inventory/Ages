@@ -65,18 +65,20 @@ impl std::error::Error for RunError {
     }
 }
 
-/// Build the canonical P0 [`Header`] for a run from its `(seed, cells)` inputs.
+/// Build the canonical P0 [`Header`] for a run from its `(seed, cells, n_steps)` inputs.
 ///
 /// Starts from the provisional constants table and overrides `n_cells_default` when `--cells` is
-/// given, then expands via [`Header::new`]. Pure / total. This is the SINGLE place a run's header is
-/// constructed, so the `run` and `reproduce` paths agree by construction (AC-P0-01).
+/// given, expands via [`Header::new`], then pins the header-encoded run length `n_steps`
+/// (M75-TICK-BUDGET — so the projected header line carries the exact length the loop runs, recoverable
+/// for a bit-identical reproduce at any length). Pure / total. This is the SINGLE place a run's header
+/// is constructed, so the `run` and `reproduce` paths agree by construction (AC-P0-01).
 #[must_use]
-pub fn header_for(seed: u64, cells: Option<u32>) -> Header {
+pub fn header_for(seed: u64, cells: Option<u32>, n_steps: u64) -> Header {
     let mut constants = ConstantsTable::provisional();
     if let Some(n) = cells {
         constants.n_cells_default = n;
     }
-    validated_header(seed, constants, PLANET_RADIUS)
+    validated_header(seed, constants, PLANET_RADIUS).with_n_steps(n_steps)
 }
 
 /// Build a [`Header`] from a constants table, FAIL-FASTING on a malformed (zero/non-finite-drain)
@@ -123,7 +125,7 @@ pub fn run_to_writer_for<W: Write>(
     n_steps: u64,
     writer: &mut FeedWriter<W>,
 ) -> io::Result<()> {
-    let header = header_for(seed, cells);
+    let header = header_for(seed, cells, n_steps);
     // The closure must be `Send + 'static`, so it owns its own clones of everything it reads. The
     // header is also borrowed by `run_to_writer` for the leading line — clone it into the kernel.
     let kernel_header = header.clone();
@@ -235,20 +237,21 @@ pub fn run_to_bytes(seed: u64, cells: Option<u32>, n_steps: u64) -> io::Result<V
 ///
 /// Returns a [`RunError`] if the output file cannot be opened or the feed write fails.
 pub fn execute<O: Write>(args: &RunArgs, stdout: &mut O) -> Result<(), RunError> {
-    // The step count is the FIXED `DEFAULT_STEPS` constant (not an arg), so the run length is
-    // recoverable from the header alone and the reproduce path is byte-identical (AC-P0-01).
+    // M75-TICK-BUDGET: the run length is the OPTIONAL `--steps` override (default `DEFAULT_STEPS` =
+    // 192). It is HEADER-ENCODED (`n_steps`), so the length is recoverable from the header alone and
+    // the reproduce path is byte-identical at ANY length (AC-P0-01); a bare `ages run` (steps omitted)
+    // is byte-identical to the historical fixed-192 behavior.
+    let n_steps = args.steps.unwrap_or(DEFAULT_STEPS);
     if let Some(path) = &args.out {
         let file = File::create(path).map_err(|source| RunError::OpenOutput {
             path: path.clone(),
             source,
         })?;
         let mut writer = FeedWriter::new(BufWriter::new(file));
-        run_to_writer_for(args.seed, args.cells, DEFAULT_STEPS, &mut writer)
-            .map_err(RunError::Write)
+        run_to_writer_for(args.seed, args.cells, n_steps, &mut writer).map_err(RunError::Write)
     } else {
         let mut writer = FeedWriter::new(stdout);
-        run_to_writer_for(args.seed, args.cells, DEFAULT_STEPS, &mut writer)
-            .map_err(RunError::Write)
+        run_to_writer_for(args.seed, args.cells, n_steps, &mut writer).map_err(RunError::Write)
     }
 }
 
@@ -275,8 +278,11 @@ mod tests {
     fn header_for_builds_a_valid_production_table() {
         // The production header-build path passes the zero-drain validate() guard at the provisional
         // table (positive drains). A normal `header_for` does not panic.
-        let h = header_for(7, Some(TEST_CELLS));
+        let h = header_for(7, Some(TEST_CELLS), DEFAULT_STEPS);
         assert!(h.constants.validate().is_ok());
+        // M75-TICK-BUDGET: header_for pins the header-encoded run length onto the schedule.
+        assert_eq!(h.schedule.n_steps, DEFAULT_STEPS);
+        assert_eq!(header_for(7, Some(TEST_CELLS), 1000).schedule.n_steps, 1000);
     }
 
     #[test]
@@ -369,6 +375,7 @@ mod tests {
         let args = RunArgs {
             seed: 77,
             cells: Some(TEST_CELLS),
+            steps: None,
             out: None,
         };
         let mut out = Vec::<u8>::new();
@@ -386,6 +393,7 @@ mod tests {
         let args = RunArgs {
             seed: 88,
             cells: Some(TEST_CELLS),
+            steps: None,
             out: Some(path_str.clone()),
         };
         let mut sink = Vec::<u8>::new();
@@ -402,6 +410,7 @@ mod tests {
         let args = RunArgs {
             seed: 1,
             cells: None,
+            steps: None,
             out: Some("/this/path/should/not/exist/r.ndjson".to_string()),
         };
         let mut out = Vec::<u8>::new();
