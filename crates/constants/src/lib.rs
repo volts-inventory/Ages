@@ -441,6 +441,21 @@ pub struct EmergenceLevers {
     /// positive so the denominator is positive even at `s = 0` (gain 0). NOT a hazard rate (NO zero-drain
     /// floor; NOT the OD-7 anchor — read only inside the rate>0 hazard). PROVISIONAL (D-006).
     pub civ_emergence_surplus_scale: f64,
+    /// Civ-COLLAPSE resource GPP-scale (M75-CIV-PERSISTENCE, D-101 — the A2 completion of the D-094 GAP-A
+    /// re-wire). The civ-ADDRESSED `home_resource(prev, civ)` (the collapse/trade physics input to
+    /// `resource_status`) is `nutrient()[home] + civ_collapse_resource_gpp_scale · gpp[home]`. The
+    /// always-empty `nutrient()` reservoir (genesis-zero, never rises — the SAME empty reservoir D-094
+    /// found) left `home_resource ≡ 0 ≤ EXHAUSTION_FLOOR` ⇒ `resource_status ≡ Exhausted` ⇒ every
+    /// just-risen civ collapses at founding+2 (~2-3 tick lifespan). D-094 GAP A re-wired ONLY the
+    /// EMERGENCE read to gpp; THIS lever completes the symmetric re-wire on the COLLAPSE side.
+    /// At the **NEUTRAL/default `0.0`** the gpp term vanishes ⇒ `home_resource` returns EXACTLY the
+    /// `nutrient()` value ⇒ collapse behavior is BYTE-IDENTICAL to pre-M75-CIV-PERSISTENCE (the AC-P5
+    /// census + standing band tests are unchanged — civs still collapse fast at the default). The
+    /// civ-rich profile sets it to a value (~100) that lifts the populated gpp (~0.2) into the survivable
+    /// `Stable` band (`gpp·scale ≈ 20` ∈ [`DEFICIT_THRESHOLD` 10, `SURPLUS_THRESHOLD` 50)). NOT a hazard
+    /// rate; its OD-7 inert anchor is the `0.0` neutral (the gpp term is multiplicatively suppressed).
+    /// PROVISIONAL (D-006).
+    pub civ_collapse_resource_gpp_scale: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -666,7 +681,20 @@ impl ConstantsTable {
     /// new `Invariant` / conserved arm (`conserved_arm_magnitudes()` byte-identical). The neutral 0.0
     /// lives in the `WorldState` `with_dims` mirror (OD-7), so every `with_dims` world stays byte-identical
     /// to pre-M7E-DETRITAL-LEAK.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 13;
+    ///
+    /// Bumped 13 → 14 at M75-CIV-PERSISTENCE (DECISIONS D-101 — A2): the collapse-side `home_resource`
+    /// read was symmetrically re-wired off the always-empty `nutrient()` (the A2 completion of the D-094
+    /// GAP-A emergence re-wire) behind a NEUTRAL-DEFAULT lever (`civ_collapse_resource_gpp_scale`, 1 × f64
+    /// = 8 bytes), APPENDED at the END of `EmergenceLevers` (FROZEN field-order — existing fields NOT
+    /// reordered), extending `canonical_bytes` by 8 (624 → 632) and MOVING the `constants_content_fp`
+    /// (EXPECTED for a new lever, NF-6). Split-gate (NF-6): NO new kernel draw (`draw_schema_version`
+    /// stays 2 — the lever scales a committed `gpp[home]` read added to the committed `nutrient()[home]`
+    /// read, no new draw, NF-1); `feed_schema_version` UNCHANGED; NO new `Invariant` / conserved arm
+    /// (`conserved_arm_magnitudes()` byte-identical). At the NEUTRAL/default `0.0` the gpp term vanishes ⇒
+    /// `home_resource` returns the `nutrient()` value verbatim ⇒ every world's collapse trajectory stays
+    /// byte-identical to pre-M75-CIV-PERSISTENCE (the OD-7 inert anchor is the 0.0 neutral itself — the
+    /// gpp term is multiplicatively suppressed; the `civ_rich` profile activates the gpp read).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 14;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -910,6 +938,12 @@ impl ConstantsTable {
                 // re-run's job (solver DoFs). PROVISIONAL (D-006).
                 civ_emergence_maintenance_floor: 0.19,
                 civ_emergence_surplus_scale: 0.05,
+                // Civ-COLLAPSE resource GPP-scale (M75-CIV-PERSISTENCE, D-101 — A2). NEUTRAL `0.0`:
+                // the collapse-side `home_resource` keeps returning the `nutrient()` value verbatim, so
+                // the AC-P5 census trajectory is BYTE-IDENTICAL to pre-M75-CIV-PERSISTENCE (civs still
+                // collapse fast). The civ-rich profile (`ConstantsTable::civ_rich`) overrides it to the
+                // gpp-reading value; the default-vs-opt-in flip is the M75-RECALIBRATE decision (D-101).
+                civ_collapse_resource_gpp_scale: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -959,6 +993,36 @@ impl ConstantsTable {
                 rarity_floor_n: [512, 64, 64, 64, 64, 256, 512, 512, 512, 256, 256, 256],
             },
         }
+    }
+
+    /// The M7.5 CIV-RICH constants profile (M75-CIV-PERSISTENCE, D-101): the [`provisional`](Self::provisional)
+    /// table with the civilization levers OVERRIDDEN so emerged civilizations EMERGE EARLY and PERSIST a
+    /// normal tick span (instead of the default's never-emerge / collapse-at-founding+2). This is a
+    /// SEPARATE, OPT-IN profile — it is NOT the default and does NOT move the default's `canonical_bytes`
+    /// / `constants_content_fp` / AC-P5 census (the default-vs-opt-in flip is the TERMINAL
+    /// M75-RECALIBRATE decision, D-101). Overrides ONLY the persistence (A1/A2) levers this task owns:
+    ///
+    /// - `civ_emergence_rate`: raised off the binding-rarity neutral (1e-6) to a SMALL `5e-3` (the ≤0.005
+    ///   ceiling, L115 — the civ engine is `O(n_civ²)`, so a higher rate saturates `n_civ` and blows a run
+    ///   to minutes). Above the neutral the `advance_civ_emergence` early-return opens.
+    /// - `civ_density_secondary_threshold` (A1): lowered 0.4 → `0.05`, the realized sustained `LIVE_SLOT`
+    ///   standing band (~0.05-0.1/cell). At 0.4 (scaled to the OLD dense biosphere) the density cofactor
+    ///   was ≡ 0 ⇒ hazard ≡ 0 ⇒ NO civ emerged at any rate (the multiplicative-zero, D-101 A1).
+    /// - `civ_collapse_resource_gpp_scale` (A2): raised 0.0 → `100.0`, so the collapse-side
+    ///   `home_resource` reads the populated gpp (~0.2) as `gpp·100 ≈ 20`, landing in the survivable
+    ///   `Stable` band (∈ [`DEFICIT_THRESHOLD` 10, `SURPLUS_THRESHOLD` 50)) instead of `Exhausted` ⇒ a
+    ///   just-risen civ no longer collapses at founding+2 (the D-094 GAP-A collapse-read completion).
+    ///
+    /// The emergence floor/scale (`civ_emergence_maintenance_floor` 0.19 / `civ_emergence_surplus_scale`
+    /// 0.05) are KEPT from `provisional` (they already read the populated gpp post-D-094 GAP A, so the
+    /// emergence source OPENS on the productive sustained tail once the rate is raised).
+    #[must_use]
+    pub fn civ_rich() -> Self {
+        let mut table = Self::provisional();
+        table.emergence.civ_emergence_rate = 5.0e-3;
+        table.emergence.civ_density_secondary_threshold = 0.05;
+        table.emergence.civ_collapse_resource_gpp_scale = 100.0;
+        table
     }
 
     /// Canonical, deterministic serialization of the run-determining values: every field in
@@ -1169,6 +1233,20 @@ impl ConstantsTable {
             &self
                 .emergence
                 .civ_emergence_surplus_scale
+                .to_bits()
+                .to_be_bytes(),
+        );
+
+        // M75-CIV-PERSISTENCE (D-101 — A2): the civ-COLLAPSE resource GPP-scale lever, APPENDED LAST in
+        // the canonical bytes (after the civ-emergence surplus scale; NEVER reorder — the byte layout is
+        // the fingerprint contract, §G). 624 → 632 (one f64). The constants-content schema bumps 13 →
+        // 14. NO draw-schema bump (the re-wire is a committed-state read swap nutrient()+gpp[cell]; no
+        // new draw, NF-1). At the neutral 0.0 the appended byte is the same f64 0.0 bits regardless, but
+        // the LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned content-fp move).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .civ_collapse_resource_gpp_scale
                 .to_bits()
                 .to_be_bytes(),
         );
@@ -1562,7 +1640,10 @@ mod tests {
         // v13 = M7-CIV-SURPLUS-GPP (D-094 GAP A): the civ-emergence GPP-scale maintenance floor +
         // surplus scale appended to `canonical_bytes` (two new f64 fields = a new layout), atop v12 =
         // M7-CLIMATE-BISTABILITY (D-097) `climate_feedback_gain`.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 13);
+        // v14 = M75-CIV-PERSISTENCE (D-101 — A2): the civ-COLLAPSE resource GPP-scale lever
+        // (`civ_collapse_resource_gpp_scale`) appended to `canonical_bytes` (one new f64 field = a new
+        // layout), atop v13.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 14);
         // The CONTENT layout moved (the two new levers); the draw axis is UNCHANGED (the surplus-proxy
         // re-wire is a committed-state read swap nutrient()->gpp[cell], no new draw — NF-1), and the feed
         // axis is untouched (NF-6 split gate — the new levers change no projection-layer payload).
@@ -1711,9 +1792,15 @@ mod tests {
         // making it 624 bytes at schema v13 (the constants_content_fp MOVES — EXPECTED for the surplus-
         // proxy re-scale promotion). Like the D-097 append it does NOT bump draw_schema_version (the
         // surplus-proxy re-wire is a committed-state read swap nutrient()->gpp[cell] — NO new draw, NF-1;
-        // draw schema stays v3). This length-assert and the round-trip decoder move TOGETHER with the
-        // serialization and the schema-version bump in ONE coherent edit (the atomic byte-layout change,
-        // LEARNINGS §G).
+        // draw schema stays v3). M75-CIV-PERSISTENCE (D-101 — A2) then APPENDED ONE emergence lever
+        // (`civ_collapse_resource_gpp_scale`, 1 × f64 = 8 — EmergenceLevers 25 → 26 × f64) LAST in the
+        // byte stream (after the civ-emergence surplus scale; FROZEN field-order: existing fields NOT
+        // reordered), making it 632 bytes at schema v14 (the constants_content_fp MOVES — EXPECTED for the
+        // collapse-resource re-wire lever). Like the D-094 GAP-A append it does NOT bump
+        // draw_schema_version (the collapse-resource re-wire is a committed-state read swap
+        // nutrient()->nutrient()+gpp[home] — NO new draw, NF-1; draw schema stays v3). This length-assert
+        // and the round-trip decoder move TOGETHER with the serialization and the schema-version bump in
+        // ONE coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -1732,11 +1819,12 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 624,
-            "constants schema v13 canonical length (M7-CIV-SURPLUS-GPP, D-094 GAP A — \
-             civ_emergence_maintenance_floor + civ_emergence_surplus_scale lever append; 608 → 624)"
+            expected, 632,
+            "constants schema v14 canonical length (M75-CIV-PERSISTENCE, D-101 — A2 — \
+             civ_collapse_resource_gpp_scale lever append; 624 → 632)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1906,6 +1994,9 @@ mod tests {
             // climate-feedback gain, §G), so they are read + set AFTER the census decode below, not here.
             civ_emergence_maintenance_floor: 0.0,
             civ_emergence_surplus_scale: 0.0,
+            // M75-CIV-PERSISTENCE (D-101 — A2): placeholder — the byte is serialized LAST (after the
+            // civ-emergence surplus scale, §G), so it is read + set AFTER the census decode below.
+            civ_collapse_resource_gpp_scale: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -1951,6 +2042,11 @@ mod tests {
         // are decoded HERE and set onto the emergence struct.
         emergence.civ_emergence_maintenance_floor = take_f64(bytes, &mut at);
         emergence.civ_emergence_surplus_scale = take_f64(bytes, &mut at);
+
+        // M75-CIV-PERSISTENCE (D-101 — A2): the civ-COLLAPSE resource GPP-scale lever is serialized LAST
+        // (after the civ-emergence surplus scale, §G), so it is decoded HERE and set onto the emergence
+        // struct. PAIRS with the matching `canonical_bytes` append (schema 13 → 14, NO draw bump).
+        emergence.civ_collapse_resource_gpp_scale = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,
