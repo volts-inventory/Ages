@@ -1647,3 +1647,16 @@ Fresh code-review critic (independent, did-not-implement) — verified all 5 ris
 Findings: [MINOR] four stale `feed_schema_version: 3` reader test fixtures (maps.rs:265/prose.rs:340/
 history.rs:440/highlight.rs:248) — RESOLVED: bumped to 4 + re-gated (tellings 96 pass). [NIT] stale plan
 note "2->3" — RESOLVED: corrected to "3->4". No BLOCKER/MAJOR. CLEAN ROUND -> wave accepted.
+
+---
+## WAVE M7.5/2 — M75-CIV-CEILING (2026-06-10)
+Objective gates (orchestrator-rerun): fmt --check ✓, clippy -D warnings (world/constants/engines) ✓,
+tests ✓ (world 443 / constants 30 / engines 10 + harness suites), conservation + determinism harnesses ✓
+(incl. full_record_is_byte_stable_across_runs @ 18.4s). cargo deny unaffected (no manifest change).
+Fresh critic (independent) — COMPLETE enumeration of all 4 functional CIV_CEILING uses (def, genesis
+validation state.rs:2044, grower guard 2545, civ pre-guard civilizations.rs:744): ALL pure comparison
+bounds; none feeds a draw address / loop / modulo / serialized field. No stack [_;CIV_CEILING] array; civ
+index is u16; standing_relations is heap Vec<u8> at n_civ^2. canonical_bytes length unchanged (u32 already
+present), CURRENT_SCHEMA_VERSION=13 NOT bumped (value-only). Determinism claim SOUND (cap unreached at default
+rate -> byte-identical apart from header caps value + expected content_fp move). VERDICT: CLEAN, 0 findings.
+CLEAN ROUND -> wave accepted.
