@@ -236,7 +236,7 @@
       "dependencies": [
         "PERF-TECH-DEPTHWALK"
       ],
-      "status": "pending",
+      "status": "in_progress",
       "role": "fixer",
       "required_experts": [
         "EX-PERF"

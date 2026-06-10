@@ -729,6 +729,10 @@ fn for_each_realized_foundation<const H: usize, const E: usize, const D: usize>(
     resource: &dyn Fn(ResourceArm) -> f64,
     mut visit: impl FnMut(usize, ResourceArm),
 ) {
+    // Build the cap-independent longest-chain memo ONCE per arena (D-107 PERF-REPROFILE), then do an
+    // O(1) cached lookup per node — instead of `node_depth` (which rebuilt the whole memo per node →
+    // O(nodes × (nodes + edges))). Same id derivation + cap + value as `node_depth`, so byte-identical.
+    let depth_memo = ages_science::graph::dependency_depth_memo(arena);
     for i in 0..arena.nodes.capacity() {
         let Some(&Node::Live {
             content_key,
@@ -739,7 +743,11 @@ fn for_each_realized_foundation<const H: usize, const E: usize, const D: usize>(
             continue;
         };
         let form = content_key.relation;
-        let depth = node_depth(arena, i);
+        let depth = ages_science::graph::dependency_depth_cached(
+            &depth_memo,
+            NodeId(u16::try_from(i).unwrap_or(u16::MAX)),
+            DEPTH_CAP,
+        );
         // The capability bit is keyed on the bound CHANNELS (content_key) × FORM × depth band (D-047) —
         // a relation binding DIFFERENT channels realizes a DIFFERENT bit even at the same form+depth.
         let Some(bit) = capability_bit(content_key, depth) else {
@@ -798,6 +806,13 @@ fn realized_arms_of<const H: usize, const E: usize, const D: usize>(
 /// The dependency DEPTH of the confirmed node at `slot` — its longest outgoing `DependsOn` chain, via
 /// [`ages_science::graph::dependency_depth`] (bounded by [`DEPTH_CAP`], NF-3). The SHAPE coordinate the
 /// capability bit is keyed on (a base/seed form is depth 0, a derived form one edge deep is depth 1).
+///
+/// Production loops ([`for_each_realized_foundation`] / [`minimal_foundational_forms`]) no longer call
+/// this single-shot helper; they build the memo ONCE per arena ([`ages_science::graph::dependency_depth_memo`])
+/// and look up cached (D-107 PERF-REPROFILE). It is retained as a `#[cfg(test)]` depth ORACLE — the same
+/// `min(memo[id], DEPTH_CAP)` value the cached path produces — so it would be unused (`dead_code`) outside
+/// tests.
+#[cfg(test)]
 fn node_depth<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
     slot: usize,
@@ -856,6 +871,9 @@ fn minimal_foundational_forms<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
 ) -> [bool; TECH_CAPABILITY_BASIS] {
     let mut present = [false; TECH_CAPABILITY_BASIS];
+    // Hoist the memo build out of the per-node loop (D-107 PERF-REPROFILE): build once, look up cached.
+    // Same id derivation + cap + value as `node_depth`, so byte-identical.
+    let depth_memo = ages_science::graph::dependency_depth_memo(arena);
     for i in 0..arena.nodes.capacity() {
         let Some(&Node::Live {
             content_key,
@@ -865,7 +883,11 @@ fn minimal_foundational_forms<const H: usize, const E: usize, const D: usize>(
         else {
             continue;
         };
-        let depth = node_depth(arena, i);
+        let depth = ages_science::graph::dependency_depth_cached(
+            &depth_memo,
+            NodeId(u16::try_from(i).unwrap_or(u16::MAX)),
+            DEPTH_CAP,
+        );
         // EXCLUDE the universal seed-adjacency step: a depth-0 base node (all-raw operands, no DependsOn
         // prerequisite) is universal by construction — not a road-distinguishing foundational prerequisite.
         if depth == 0 {
