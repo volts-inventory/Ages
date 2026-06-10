@@ -3179,7 +3179,7 @@
     "existing ledger tests stay green; the tightened bands are exercised by the real-chain census"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "P5-BOOMBUST-DEPTH-F-M3-2",
@@ -3204,7 +3204,7 @@
     "existing ledger + life-harness boom-bust tests stay green"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "PLANET-CARD-SCALARS",
