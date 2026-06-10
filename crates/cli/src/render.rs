@@ -296,19 +296,21 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let text = String::from_utf8(out).unwrap();
         assert!(text.starts_with("outcome: "), "summary line, got {text:?}");
-        // D-092 RE-ASSESS (deliberate, parallel to the ladder_integration guard): a NON-SEEDED genesis
-        // world reaches life via the MODELED abiogenesis hazard (emergence, full_p3_set) over the 192
-        // macro-steps — `seed_lineage_population` is testonly-gated (D-010), but the production CLI runs
-        // the real Life/emergence engines, so a biosphere arises endogenously. FORMERLY this run
-        // classified `Dead` ONLY because `catastrophe_open` was a one-way STUCK FLAG (D-091) that
-        // latched the world catastrophe-active forever, SHADOWING the sustained biomass (the
-        // committed-life signal `epoch_has_life` was masked by the dominating `catastrophe_active`
-        // epoch). With the flag now DERIVED-and-episodic (D-092) the catastrophe CLEARS on recovery,
-        // so the sustained biosphere surfaces and the run final-classifies `microbial` — the same
-        // saga-resolving reachability the 64-world census reports (Microbial-final > 0).
+        // The render must produce a VALID outcome summary over a real production run — that is this
+        // test's invariant (render doesn't panic + emits a sensible class). The SPECIFIC class of a
+        // single non-seeded genesis world is NOT an invariant: it is calibration-dependent. Pre-M7 it
+        // was Dead (sterile defaults); D-091/D-092 (episodic catastrophe) surfaced the sustained
+        // biosphere so it read `microbial`; and M7-CONSTANTS-FREEZE re-calibrated the onset/thermal
+        // levers (abiogenesis_rate 5e-3 -> 1.2e-6 + the luminosity-spread/bistable-climate diversity)
+        // so the realized census is now the AC-P5 distribution (~50% Dead / ~19% Frozen / ~12% Boiled /
+        // ~19% Microbial) and ONE world can fall in ANY of those classes. So assert the outcome is one
+        // of the four valid final classes (the render-correctness invariant), not a specific one.
+        let outcome = text.lines().next().unwrap_or_default();
         assert!(
-            text.contains("microbial"),
-            "non-seeded genesis run reaches life via abiogenesis ⇒ microbial (D-092), got {text:?}"
+            ["dead", "frozen", "boiled", "microbial"]
+                .iter()
+                .any(|c| outcome.contains(c)),
+            "non-seeded genesis run final-classifies one of dead/frozen/boiled/microbial, got {text:?}"
         );
     }
 
