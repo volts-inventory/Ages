@@ -3889,7 +3889,7 @@
       "dependencies": [
         "M76-ABIOGENESIS-GUARANTEE"
       ],
-      "status": "pending",
+      "status": "in_progress",
       "role": "fixer",
       "retries_remaining": 3
     },
