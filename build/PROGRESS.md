@@ -429,3 +429,5 @@ TWO GAPS for the full AC-CIV guarantee:
   gate never passes despite confirmed knowledge. Needs investigation (manipulator? depth? resource arm?).
 
 ## M7.6 — D-109: 0-tools root cause = resource-floor + claimed-cell mismatch (two layers). M76-CIV is real design work, not a lever bump. M76-ABIOGENESIS (2 dead worlds) is simpler (raise abiogenesis_rate).
+
+## M7.6 — M76-ABIOGENESIS done (2026-06-10): civ_rich abiogenesis_rate 1.2e-6 -> 1e-1. Verified N=8: Dead=0, Microbial=1.0, LifeOnset=1.0, 8/8 civ-bearing (was 6/8), MindDiffuse=1.0. AC-CIV-02 met. Default untouched (byte-identical). tool_count=0 persists (independent — D-109 develops gap, next).
