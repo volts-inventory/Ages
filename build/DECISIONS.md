@@ -1082,3 +1082,29 @@ USER CONFIRMED refined Option A:
    opt-in for it) and document. Fallback floor = flourish stays behind --civ-rich (always available).
 3. --civ-rich stays the OPT-IN abundant mode (high rate + density threshold 0.05 + seams 0.5) for
    exploration/demos + the continuous sim. The stochastic seams stay opt-in (variety matters at many civs).
+
+## D-104 (PIVOT, user 2026-06-10) — ★ VISION INVERSION: every seed = a guaranteed-habitable, civilization-spawning world. SUPERSEDES D-103 + the AC-P5 rarity thesis.
+The user: "I made a big mistake. I want every seed to generate a habitable world that spawns civs." Confirmed via
+two scoping questions: (1) REPLACE the believable census — rewrite the SPEC vision (every-world-civ becomes THE
+default + thesis; AC-P5 retired/demoted to an optional 'realistic' mode); (2) HARD GUARANTEE for ALL seeds —
+literally every seed is habitable + civ-spawning by construction (no dead/frozen/boiled dead-ends), explicitly
+accepting that this flattens world thermal diversity and partly FORCES the climate/thermal outcome.
+
+This INVERTS the SPEC §1 non-negotiable ("most worlds die or stay simple, extremes at an honest calibrated rate")
+and RETIRES the AC-P5 census acceptance as the default. Ages becomes a CIVILIZATION SANDBOX (the user's original
+"civ simulator over tech ages" model — the SPEC-citing pushback in D-103 is OVERRIDDEN by the product owner).
+D-103 (preserve rarity, flourish-graduates-gated) is SUPERSEDED.
+
+NEW THESIS (replaces SPEC §1 non-negotiable): "Every seed expands into a HABITABLE world that ORIGINATES LIFE and
+DEVELOPS CIVILIZATION. The full outcome RANGE is reachable in the world's CHARACTER and the civilizations'
+trajectories (geography, timing, rise/fall, tech paths) — NOT in whether life/intelligence appears (they always
+do). Reproducibility (seed,constants,build), determinism (NF-1), and conservation (NF-2) are unchanged."
+
+WHAT IS PRESERVED (M7.5 mechanism — the foundation this pivot needs): civ persistence/tech/ceiling-128/clone-40x/
+seams/tick-budget/orbital-time ALL stand. The flourish-once-emerged levers GRADUATED to default (RECALIBRATE WIP)
+stay correct. WHAT CHANGES: the RARITY calibration — habitability + the emergence ladder are now FORCED to fire on
+every seed (not gated rare). The --civ-rich profile-selector infra (RECALIBRATE WIP) is REUSED as the OPT-IN
+'--realistic'/'--census' mode for the demoted old believable-census behavior.
+
+M75-RECALIBRATE is SUPERSEDED-BY-PIVOT (its flourish-graduation + profile-selector code folds into M7.6). New
+milestone M7.6 — EVERY-WORLD CIVILIZATION (the pivot). Plan: build/M7.6-PIVOT-PLAN.md. EXECUTE on the M4.

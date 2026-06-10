@@ -3738,7 +3738,77 @@
     "M75-CIV-PERSISTENCE",
     "M75-LOCALITY"
    ],
-   "status": "in_progress",
+   "status": "superseded",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-SPEC-REWRITE",
+   "milestone": "M7.6",
+   "title": "M76-SPEC-REWRITE",
+   "job_to_be_done": "Rewrite SPEC.md s1 vision + acceptance to D-104 thesis: every seed -> habitable -> life -> >=1 developing civ. Replace the rare-extremes non-negotiable; define AC-CIV-01..04 (every seed habitable/life/developing-civ; range in character+trajectory not whether). Keep old AC-P5 as the --realistic mode spec.",
+   "dependencies": [],
+   "status": "pending",
+   "role": "planner",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-HABITABILITY-GUARANTEE",
+   "milestone": "M7.6",
+   "title": "M76-HABITABILITY-GUARANTEE",
+   "job_to_be_done": "Force every seed climate/chemistry into the habitable band (no permanent snowball/runaway/sterile). Clamp luminosity into the habitable window, relax the D-096/D-097 dead-end thermal latches; worlds vary WITHIN habitable. Deterministic; old behavior -> --realistic mode.",
+   "dependencies": [
+    "M76-SPEC-REWRITE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-ABIOGENESIS-GUARANTEE",
+   "milestone": "M7.6",
+   "title": "M76-ABIOGENESIS-GUARANTEE",
+   "job_to_be_done": "Force abiogenesis to fire on every habitable world -> life always originates + biosphere persists (couples to the M7 extinction-saga persistence fixes). Deterministic per seed.",
+   "dependencies": [
+    "M76-HABITABILITY-GUARANTEE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-CIV-GUARANTEE",
+   "milestone": "M7.6",
+   "title": "M76-CIV-GUARANTEE",
+   "job_to_be_done": "Force >=1 civ to emerge EARLY enough to develop on every world (inverse of M7.5 rarity tuning: lower civ_density_secondary_threshold + raise civ_emergence_rate to GUARANTEE emergence; couple to TICK-BUDGET runway). Flourish levers (already default) make it develop. Verify EVERY corpus seed gets a developing civ.",
+   "dependencies": [
+    "M76-ABIOGENESIS-GUARANTEE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-ACCEPTANCE",
+   "milestone": "M7.6",
+   "title": "M76-ACCEPTANCE",
+   "job_to_be_done": "NEW acceptance suite replacing AC-P5: deterministic seed corpus; assert AC-CIV-01..04 for EVERY seed (habitable + life + >=1 developing civ; character/trajectory varies). Retire/relabel AC-P5 tests behind --realistic. This is the milestone gate.",
+   "dependencies": [
+    "M76-CIV-GUARANTEE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-MODES",
+   "milestone": "M7.6",
+   "title": "M76-MODES",
+   "job_to_be_done": "Repurpose the RECALIBRATE WIP (8a62a80) header-encoded profile selector: default = every-world-civ; --realistic selects the demoted old provisional-rarity table; reproduce reconstructs from header. Fold the redundant --civ-rich flag into --realistic inverse.",
+   "dependencies": [
+    "M76-CIV-GUARANTEE"
+   ],
+   "status": "pending",
    "role": "fixer",
    "retries_remaining": 3
   },
