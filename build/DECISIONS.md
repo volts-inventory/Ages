@@ -1055,3 +1055,10 @@ Open NEW task M75-CLONE-COW: make WorldState::clone cheap by Arc-sharing UNCHANG
 arenas (Arc<KnowledgeArena> + make_mut clone-on-write at the science mutation sites) — BYTE-IDENTICAL output
 (same data, only allocation sharing changes), gated by the determinism harness. This is the real enabler for the
 RECALIBRATE civ_rich census + the CONT-* continuous sim. Sequence it before the CONT-* perf-dependent tasks.
+
+## D-102 ADDENDUM (user-confirmed 2026-06-10) — KEEP the profile-driven decision; do NOT build the literal O(n) civ-loop rewrite
+The user was asked whether M75-ON-CIV-HOTLOOPS should honor its "O(n) REQUIRED, not optional" wording literally
+or keep D-102 (civ loops stay O(n^2) at 0.8% of tick; CLONE-COW solved the real 99.5% clone cost). USER CHOSE:
+KEEP D-102. No neighbor-gated O(n) standing-relations / O(claimed) influence-arena rewrite now. Revisit ONLY if
+a future config pushes n_civ far past 128 (where the O(n^2) standing term would re-dominate). The deferred O(n)
+rewrite remains tracked here + L122 as deferred-with-evidence, not discarded.
