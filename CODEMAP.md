@@ -1,9 +1,11 @@
 # CODEMAP — Ages
 
-A map of the workspace as of **Milestone 6 (P4 — Tellings: the no-LLM render/feed layer) COMPLETE**
-(DECISIONS D-054 split version gate; D-055/D-067 the `render --telling` dispatch; D-056 honest planet-card;
-D-061 live RENDERER-only scope; D-064 the deserialize-into-typed-struct record reader; D-065 the
-`0x7E00→0x7F00` archetype-namespace resolution). Ages is a deterministic, qualitative, terminal-only,
+A map of the workspace as of **Milestone 7 (P5 — Census calibration: the believable universe distribution) COMPLETE**
+(DECISIONS D-082..D-097: the emergence ladder wired into production + the long census-realism arc — the
+extinction saga, the world-ensemble thermal diversity, the civ-emergence proxy fix, and the converged
+M7-CONSTANTS-FREEZE calibration). Prior: **M6 (P4 — Tellings: the no-LLM render/feed layer)** (D-054 split
+version gate; D-055/D-067 the `render --telling` dispatch; D-056 honest planet-card; D-061 live RENDERER-only
+scope; D-064 the deserialize-into-typed-struct record reader; D-065 the `0x7E00→0x7F00` archetype resolution). Ages is a deterministic, qualitative, terminal-only,
 no-LLM planetary-scale simulation across deep time. P0 built the foundation (per-build bit-determinism,
 type-enforced conservation, multi-rate scheduling); P1 added the real lower-half physics
 (Star/Interior/Climate/Geology(deep+surface)/Life) under the scheduler with end-to-end conservation
@@ -18,9 +20,30 @@ the full render-feed (`feed_schema_version=2`); the SPLIT version gate (re-rende
 `feed_schema_version` ONLY, reproduce on the reproduce key — NF-6, D-054); and the production `ages run` now
 driving the FULL twelve-engine chain (`full_p3_set`, D-036 resolved) emitting a REAL `RenderState` snapshot
 per keyframe. The renderer firewall is STRUCTURAL (no LLM / no network / no subgraph-classifier reachable in
-the tellings normal graph — AC-P4-03/04, an ABSENCE not a runtime guard). The remaining tracks —
-calibration/census (P5, incl. the SYMBOLIC `k_floor`/`n_foundations` reads) and the full interactive TUI app
-(M8) — are not yet built (see `build/DECISIONS.md`).
+the tellings normal graph — AC-P4-03/04, an ABSENCE not a runtime guard).
+
+**P5 (M7)** makes the universe BELIEVABLE. It WIRED the abiogenesis→complexity→mind→civilization emergence
+ladder into the production engine chain (it was previously sterile — `#[cfg(testonly)]` fixtures only, D-074),
+then closed a long real-chain census-realism arc so the realized outcome census lands the AC-P5 distribution:
+~50% Dead / ~19% Frozen / ~12% Boiled / ~19% Microbial / ~3% (rare) Intelligence. The work, all critic-clean:
+(1) the EXTINCTION SAGA (D-082..D-092) — life onset but 100% extinction was traced on the REAL 64-cell census
+(not isolated unit probes) to a chain of Population sinks + a misclassification: persistence/senescence
+mortality damping, the SEED reservoir (`detritus_decomposition_fraction` standing-DEATH leak), the FOCAL sink
+(focal-split fires ONCE per cohort), and the `catastrophe_open` STUCK-FLAG made episodic (derived from current
+climate/tectonic mode, D-091/D-092); (2) WORLD-ENSEMBLE THERMAL DIVERSITY (D-096/D-097) — a per-world genesis
+`luminosity_spread` (a TICK-INVARIANT Star draw) DRIVER + a bistable ice-albedo/runaway climate-feedback LATCH
+(triggered on the per-world `world_luminosity_factor`, OD-7-robust) so a fraction of worlds end permanently
+Frozen/Boiled; (3) the civ-emergence surplus proxy RE-WIRED off the always-empty `nutrient()` onto the
+populated `gpp` (D-094) so Intelligence is reachable (rare — `civ_emergence_rate` kept low; the civ engine is
+O(n_civ²)); (4) **M7-CONSTANTS-FREEZE** — a VALUE-ONLY calibration of `provisional()` (constants schema 5→13:
+the emergence levers + the diversity drivers + the census thermal edges) that CONVERGED all four AC-P5-01 bands
++ the AC-P5-02 Intelligence floor simultaneously. The acceptance suite (`harness/census`): family-wise
+confidence bounds on the rarity floors (`stats.rs`, Clopper-Pearson), the AC-P5-04 straddle + AC-P5-05 numbered
+checks, the tightened feasibility T3 bands (lip-catastrophe-rate two-sided + boom-bust-depth floor), and the
+terminal `ac_p5_standing_acceptance` roll-up. Every M7 hazard stays ADDITIVE BEHIND ITS LEVER (neutral ⇒
+byte-identical pre-M7, OD-7); a default `ages run` now produces a diverse, non-sterile universe.
+
+The remaining track — the full interactive TUI app (M8, REQUIREMENTS-TUI.md) — is not yet built.
 
 ## Dependency DAG (acyclic — ARCHITECTURE §7)
 
