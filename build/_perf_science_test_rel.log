@@ -42,3 +42,7 @@ test graph::tests::retraction_drops_only_dependson_edges_pointing_at_the_overtur
 test graph::tests::same_op_sequence_yields_byte_identical_arena ... ok
 test search::tests::search_refuses_to_grow_a_dependson_chain_past_the_graph_depth_cap ... ok
 test graph::tests::dependency_depth_is_byte_identical_to_the_naive_oracle_under_fuzz has been running for over 60 seconds
+error: test failed, to rerun pass `-p ages-science --lib`
+
+Caused by:
+  process didn't exit successfully: `/Users/kingjosh/Desktop/Ages_V2/target/release/deps/ages_science-c0e1885a2059cad2 graph` (signal: 15, SIGTERM: termination signal)

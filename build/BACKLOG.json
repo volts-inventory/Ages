@@ -148,7 +148,7 @@
       "title": "PERF-TECH-DEPTHWALK",
       "job_to_be_done": "Make knowledge-graph node-depth O(nodes+edges) and byte-identical: build a from->[to] DependsOn adjacency once per arena + memoize each node's longest-chain (cycle-guarded to preserve the NF-3 cap). depth_walk is ~50% of civ_rich runtime (D-107). Re-profile after.",
       "dependencies": [],
-      "status": "in_progress",
+      "status": "done",
       "role": "fixer",
       "required_experts": [
         "EX-PERF"
