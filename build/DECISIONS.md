@@ -1012,3 +1012,27 @@ emergence rate. `caps.civ_ceiling` is in canonical_bytes -> raising it MOVES con
 reproduce_key (EXPECTED value-only content-fp move, NF-6 style; field is u32 already-present so NO
 canonical_bytes length change and NO constants_schema_version layout bump). Reversible one-line bump if
 RECALIBRATE / CONT-PHYSICS later want more epochal turnover headroom.
+
+## D-101 (M7.5, orchestrator) — PERSISTENCE/TECH-PREREQ fixes land behind NEUTRAL-DEFAULT levers (AC-P5 preserved; default flip deferred to M75-RECALIBRATE)
+The diagnosis (agent a77e7e74, real 12-engine census) pinned THREE GAP-A mis-scaled prerequisites:
+- A1 civ_density_secondary_threshold=0.4 (constants/src/lib.rs:840) vs realized LIVE_SLOT standing ~0.1
+  -> density_cofactor ≡ 0 -> hazard ≡ 0 -> NO civ emerges.
+- A2 collapse proxy home_resource/resource_status reads the empty nutrient() (civilizations.rs:983,1262,
+  the EXHAUSTION_FLOOR/DEFICIT_THRESHOLD consts at :203,206) — D-094 GAP-A only rewired the EMERGENCE read
+  to gpp (civilizations.rs:770-773), NOT the collapse read -> resource_status ≡ Exhausted -> civs collapse
+  at founding+2 (~2-3 tick lifespan).
+- B RESOURCE_FLOOR=1.0 (technology.rs:196,734) vs census source arms ≈0 -> resource leg fails ALL nodes
+  despite 1344 confirmed-knowledge nodes (the confirmed-knowledge-subgraph hypothesis is REFUTED). Manipulator
+  floor (technology.rs:310-321, gpp boom-bust lag) is a secondary timing issue.
+
+DECISION: implement M75-CIV-PERSISTENCE + M75-TECH-PREREQ as the codebase's established "additive behind a
+lever, neutral => byte-identical" pattern (NF-1/NF-2, the M7 hazard discipline). Each fix is a re-scalable
+value or a gated source-rewire whose NEUTRAL/default setting reproduces TODAY's behavior BYTE-IDENTICAL —
+so the M7 AC-P5 census + all determinism/conservation goldens stay green through these waves. A civ-rich
+constants profile (elevated lever set) activates flourishing civs, validated by a NEW dedicated civ-richness
+acceptance probe (small civ_rate <=0.005 + early stop — the O(n_civ^2) saturation caveat, L115; NOT in the
+standing suite). The default-vs-opt-in flip (does civ-rich become the shipped default, re-deriving AC-P5?)
+is the TERMINAL M75-RECALIBRATE decision per M7.5-PLAN — NOT decided here. Rationale: keeps the build green
+throughout, follows precedent (not a novel architectural choice), and localizes the calibration re-open to
+the one task that owns it. Sequence: PERSISTENCE (A1 then A2) -> verify civs live a real span -> TECH-PREREQ
+(resource + manipulator floors) -> verify tools>0 -> later RECALIBRATE flips/calibrates the default.
