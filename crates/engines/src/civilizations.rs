@@ -1720,7 +1720,13 @@ fn flow_knowledge_nodes(
     let remaining = small_count_to_f64(max_flow.saturating_sub(1));
     let take = (1 + f64_to_count(u * remaining)).min(max_flow);
     let mut flowed = 0usize;
-    let Some(dst) = next.knowledge.get_mut(dst_idx) else {
+    // M75-CLONE-COW (D-102): `make_mut` lazily deep-clones this one arena only while it is still
+    // shared with the prior clone, then hands out a unique `&mut` (so the write never aliases `prev`).
+    let Some(dst) = next
+        .knowledge
+        .get_mut(dst_idx)
+        .map(std::sync::Arc::make_mut)
+    else {
         return 0;
     };
     for (ck, band, sign) in candidates.into_iter().take(take) {
@@ -4005,7 +4011,7 @@ mod tests {
     fn plant_confirmed_node(ws: &mut WorldState, idx: usize, sense: u16, phenom: u16) {
         use ages_science::graph;
         use ages_world::{PhenomenonId, RelationType, SenseId};
-        let arena = ws.knowledge.get_mut(idx).expect("arena");
+        let arena = std::sync::Arc::make_mut(ws.knowledge.get_mut(idx).expect("arena"));
         let key = ContentKey {
             sense: SenseId(sense),
             phenomenon: PhenomenonId(phenom),

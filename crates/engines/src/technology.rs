@@ -1256,7 +1256,7 @@ mod tests {
     ) -> NodeId {
         let n_civ = ws.n_civ;
         let idx = cell * n_civ + civ;
-        let arena = &mut ws.knowledge[idx];
+        let arena = std::sync::Arc::make_mut(&mut ws.knowledge[idx]);
         let key = ContentKey {
             sense,
             // `+8·tag` keeps the content key distinct but preserves the channel class: 8 ≡ 0 mod 4 (arm)
@@ -1290,7 +1290,7 @@ mod tests {
         let deep = seed_form_node(ws, cell, civ, deep_form, tag + 1);
         let n_civ = ws.n_civ;
         let idx = cell * n_civ + civ;
-        let arena = &mut ws.knowledge[idx];
+        let arena = std::sync::Arc::make_mut(&mut ws.knowledge[idx]);
         // `deep` DEPENDS ON `base` ⇒ `deep`'s longest DependsOn chain is 1 (a depth-1 SHAPE).
         let outcome =
             ages_science::graph::add_edge(arena, deep, base, ages_world::EdgeKind::DependsOn);
@@ -1480,7 +1480,8 @@ mod tests {
         // so the ONLY thing that changed vs the all-realize control is the subgraph foundation.
         let mut prev = full_foundation_world(2, 1, 0.9);
         for arena in &mut prev.knowledge {
-            *arena = KnowledgeArena::empty(); // clear ONLY the knowledge arena (the §J genesis-empty form)
+            // clear ONLY the knowledge arena (the §J genesis-empty form)
+            *arena = std::sync::Arc::new(KnowledgeArena::empty());
         }
         assert_eq!(
             ages_science::graph::live_node_count(&prev.knowledge[0]),
@@ -2154,7 +2155,7 @@ mod tests {
             relation: RelationType::MonotoneIncreasing,
         };
         let ages_science::graph::InsertOutcome::Inserted(id) = ages_science::graph::insert_node(
-            &mut ws.knowledge[0],
+            std::sync::Arc::make_mut(&mut ws.knowledge[0]),
             key,
             QualBand::Strong,
             QualSign::Positive,
@@ -2168,7 +2169,10 @@ mod tests {
             "a Proposed (un-confirmed) node is NOT a foundation — no capability realizes"
         );
         // Confirm it ⇒ the SHAPE foundation now exists and the Carbon-bound bit realizes.
-        assert!(ages_science::graph::confirm_node(&mut ws.knowledge[0], id));
+        assert!(ages_science::graph::confirm_node(
+            std::sync::Arc::make_mut(&mut ws.knowledge[0]),
+            id
+        ));
         let (confirmed_next, _e) = advance_once(&ws, 0x7ECD);
         let mut expected = TechCapabilitySet::EMPTY;
         set_bit(&mut expected, bit_of(RelationType::MonotoneIncreasing));
