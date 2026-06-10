@@ -398,3 +398,17 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - The believable universe census ships: Dead 0.50 / Frozen 0.19 / Boiled 0.12 / Microbial 0.19 / Intelligence rare — all AC-P5 bands + floor land simultaneously. `ages run` produces diverse non-sterile worlds. 34/34 M7 tasks resolved, all critic-clean; orchestrator-applied work audited CLEAN.
 - Gates: per-crate suite green (chunk-verified), runtime smoke pass, fmt/clippy clean. Deferred (infra): mutation + a single-run full-suite (7 container restarts this session prevented the ~25-min unbroken run; chunked runs cover it).
 - NEXT: cold-start M8 (full interactive TUI) from REQUIREMENTS-TUI.md. PAUSED per the user directive.
+
+## M7.5 session (2026-06-10) — civilization richness, waves 1-3b
+- M75-SPARSE-BIOSPHERE done (7c57d00): sparse per-cell lineage census, feed schema 3->4, ~33x smaller civ
+  records. Critic-clean (2 minor fixtures fixed).
+- M75-CIV-CEILING done (b6f8d86): CIV_CEILING 64->128 (D-100), value-only content-fp move. Critic CLEAN.
+- M75-CIV-PERSISTENCE done (cfc2c93): neutral lever civ_collapse_resource_gpp_scale (D-101) completes the
+  D-094 GAP-A (collapse read was still on empty nutrient()). civ_rich profile: civs emerge early + persist
+  ~46 ticks (was 1-3). Schema 13->14. Critic CLEAN (2 NIT fixed).
+- M75-TECH-PREREQ done (b933c03): neutral lever tech_resource_floor (3rd GAP-A leg) — RESOURCE_FLOOR 1.0 vs
+  census arms ~0.1. civ_rich 0.05 -> 3 tools (was 0). Manipulator self-satisfies (measured, no 2nd lever).
+  Schema 14->15. Critic CLEAN. The confirmed-knowledge-subgraph hypothesis was REFUTED by diagnosis.
+- Diagnosis (D-101): 3 GAP-A mis-scaled prerequisites pinned on the real census; all fixed behind neutral
+  levers so the M7 AC-P5 baseline stays byte-identical; default flip deferred to M75-RECALIBRATE.
+- NEXT: M75-ON-CIV-HOTLOOPS (O(n) civ loops) -> ORBITAL-TIME/TICK-BUDGET/STOCHASTIC-SEAMS -> RECALIBRATE -> CONT-*.
