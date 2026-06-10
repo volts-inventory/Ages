@@ -144,7 +144,7 @@
     },
     {
       "id": "PERF-TECH-DEPTHWALK",
-      "milestone": "PERF",
+      "milestone": "M7.6",
       "title": "PERF-TECH-DEPTHWALK",
       "job_to_be_done": "Make knowledge-graph node-depth O(nodes+edges) and byte-identical: build a from->[to] DependsOn adjacency once per arena + memoize each node's longest-chain (cycle-guarded to preserve the NF-3 cap). depth_walk is ~50% of civ_rich runtime (D-107). Re-profile after.",
       "dependencies": [],
@@ -159,6 +159,93 @@
       ],
       "acceptance_criteria": "dependency_depth/max_graph_depth/realized_arms_of byte-identical to current for all inputs (differential test vs retained naive oracle + existing tests + same_seed_is_byte_identical green); civ_rich 8-world census wall-time materially reduced (re-profile shows depth_walk no longer dominant).",
       "retries_remaining": 3
+    },
+    {
+      "id": "CLEANUP-DEAD-PUB",
+      "milestone": "M7.6",
+      "title": "CLEANUP-DEAD-PUB",
+      "job_to_be_done": "Delete the 10 truly-dead pub items (audit A: P0_NUTRIENT_INVARIANT, step_ctx, run_origin, max_channels_is_usable, all_arities_within, graph::collapse_tags GETTER only, sort_candidates, census_labels, social_mortality_arm_balances, from_state_with_census) + TRADE_DECISION_BASE const (audit B). Delete same-file cfg(test) tests that exist ONLY to exercise them; fold any real property assertion onto the live path. KEEP set_collapse_tags (used by harness). Zero schema/golden impact.",
+      "dependencies": [],
+      "status": "pending",
+      "role": "fixer",
+      "required_experts": [],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/engine/src/lib.rs",
+        "crates/numerics/src/rng.rs",
+        "crates/science/src/channel.rs",
+        "crates/science/src/grammar.rs",
+        "crates/science/src/graph.rs",
+        "crates/science/src/ordering.rs",
+        "crates/classifier/src/lib.rs",
+        "crates/engines/src/civilizations.rs",
+        "crates/feasibility/src/ledger.rs"
+      ],
+      "acceptance_criteria": "each item + its dead-only test removed; per-crate cargo test + clippy green; full workspace green at close; no behavior/schema/golden change.",
+      "retries_remaining": 3,
+      "source": "DEAD-CODE-AND-PROPAGATION-AUDIT.md A+B"
+    },
+    {
+      "id": "PROJ-KNOWLEDGE-GRAPH",
+      "milestone": "M7.6",
+      "title": "PROJ-KNOWLEDGE-GRAPH",
+      "job_to_be_done": "Audit E (highest-value): the knowledge-graph TOPOLOGY is computed every step but thrown away at the surface. project_knowledge (world/event.rs:839) never reads KnowledgeArena.edges (DependsOn/Refines/Contradicts), .derived channels, or per-node content_key/band/sign (collapsed to bare confirmation counts). Extend project_knowledge + the edge/projection.rs DTO to surface graph edges/derived/node-identity, and add a tellings renderer. feed_schema_version bump (NF-6 split-gate). Pre-M8 (M8 is read-only over existing projection, cannot add this).",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-NARR"
+      ],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/world/src/event.rs",
+        "crates/edge/src/projection.rs"
+      ],
+      "acceptance_criteria": "knowledge edges/derived/node-identity present in the record + rendered by a telling; feed_schema bumped; reproduce/determinism green; conservation untouched.",
+      "retries_remaining": 3,
+      "source": "DEAD-CODE-AND-PROPAGATION-AUDIT.md E"
+    },
+    {
+      "id": "BEATS-EMIT",
+      "milestone": "M7.6",
+      "title": "BEATS-EMIT",
+      "job_to_be_done": "Audit G: emit the documented-but-missing narrative BEATS (only CIV_WAR_BEAT fires today): contact / peace / standing-relations-change, oxygenation transition, catastrophe-as-beat, knowledge confirmed/overturned/transmitted. Engine-layer emitters into the record (not M8 \u2014 M8 cannot synthesize beats that were never emitted). Deterministic; reads committed values; conservation untouched.",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-REC"
+      ],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/engines/src/civilizations.rs",
+        "crates/engines/src/climate.rs",
+        "crates/engines/src/science.rs"
+      ],
+      "acceptance_criteria": "each named beat fires on an appropriate committed transition in a real run; beats reach the record + a telling; determinism/conservation green.",
+      "retries_remaining": 3,
+      "source": "DEAD-CODE-AND-PROPAGATION-AUDIT.md G"
+    },
+    {
+      "id": "PERF-REPROFILE",
+      "milestone": "M7.6",
+      "title": "PERF-REPROFILE",
+      "job_to_be_done": "D-107 runtime campaign, iterative: after PERF-TECH-DEPTHWALK lands, re-profile a civ_rich census (release sample) and open the next hot-spot fix until civ_rich per-world time is acceptable (target order-of-magnitude improvement vs the ~30s/world baseline). Byte-identical fixes only.",
+      "dependencies": [
+        "PERF-TECH-DEPTHWALK"
+      ],
+      "status": "pending",
+      "role": "fixer",
+      "required_experts": [
+        "EX-PERF"
+      ],
+      "parallel_safe": false,
+      "files_owned": [],
+      "acceptance_criteria": "re-profile shows depth_walk no longer dominant; next dominant cost identified + fixed byte-identically; civ_rich 64-world census runtime materially reduced; loop until acceptable.",
+      "retries_remaining": 3,
+      "source": "D-107"
     }
   ],
   "tasks": [
@@ -3832,7 +3919,7 @@
     },
     {
       "id": "CONT-LOOP",
-      "milestone": "M7.5",
+      "milestone": "M7.6",
       "title": "CONT-LOOP",
       "job_to_be_done": "open-ended kernel: replace the fixed 0..DEFAULT_STEPS loop with a run-until-stop driver (DEFAULT_STEPS -> optional cap, None=continuous). Per-tick determinism unchanged; only termination changes.",
       "dependencies": [
@@ -3844,7 +3931,7 @@
     },
     {
       "id": "CONT-STREAMING",
-      "milestone": "M7.5",
+      "milestone": "M7.6",
       "title": "CONT-STREAMING",
       "job_to_be_done": "bounded memory (HARD): the record must STREAM (disk/ring-buffer), not accumulate in RAM; reader/TUI consumes a WINDOW. Depends on small keyframes.",
       "dependencies": [
@@ -3857,7 +3944,7 @@
     },
     {
       "id": "CONT-REPRODUCE",
-      "milestone": "M7.5",
+      "milestone": "M7.6",
       "title": "CONT-REPRODUCE",
       "job_to_be_done": "determinism-contract redesign: reproduce-from-header (whole record) -> CHECKPOINT model (header + periodic committed-state checkpoints -> reproduce-to-tick-N bit-for-bit per segment, NF-1).",
       "dependencies": [
@@ -3869,7 +3956,7 @@
     },
     {
       "id": "CONT-ACCEPTANCE",
-      "milestone": "M7.5",
+      "milestone": "M7.6",
       "title": "CONT-ACCEPTANCE",
       "job_to_be_done": "acceptance model for open-ended: AC-P5 snapshot-at-192 -> snapshot-at-N OR distribution-over-time/steady-state. Keep the 192-snapshot reproducible as the regression baseline.",
       "dependencies": [
@@ -3881,7 +3968,7 @@
     },
     {
       "id": "CONT-PHYSICS",
-      "milestone": "M7.5",
+      "milestone": "M7.6",
       "title": "CONT-PHYSICS",
       "job_to_be_done": "long-run end-states: sensible physics past 192 (stellar evolution past main sequence, climate steady-states, biosphere/civ turnover across epochs) so a continuous run is a living history, not a frozen attractor.",
       "dependencies": [
