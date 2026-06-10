@@ -3702,7 +3702,7 @@
     "M75-CIV-PERSISTENCE",
     "M75-TECH-PREREQ"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "role": "fixer",
    "retries_remaining": 3
   },
