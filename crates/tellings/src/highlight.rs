@@ -245,7 +245,7 @@ mod tests {
             draw_schema_version: 1,
             constants_content_fp: 123,
             build_platform_fp: 456,
-            feed_schema_version: 3,
+            feed_schema_version: 4,
         }
     }
 

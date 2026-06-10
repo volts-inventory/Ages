@@ -1631,3 +1631,19 @@ The implementer agent crashed/ended without a clean report; orchestrator verifie
 
 ### M7-CIV-SURPLUS-GPP (GAP A) — CRITIC CLEAN ✓
 Fresh critic VERDICT CLEAN: (a) no-funnel intact (emergence home_resource_at -> gpp:771; collapse/trade home_resource -> nutrient:988 — distinct signals; the no-funnel test passes); (b) OD-7 rate=0 byte-identical (the rate>0 early-return suppresses the floor/scale reads); (c) 91 civ unit tests pass. Surplus math probe-verified (s=max(0,gpp-floor), gain=s/(s+scale), bounded); determinism NF-1 (read swap, no new draw, draw_schema stays v3); schema 12->13 (canonical 608->624, fingerprint/length/version tests pass); EMERGENCE_DOF_COUNT 22->24 (both Life-owned, bounded); mirrors complete. 1 NIT (stale test name -> FIXED to schema_version_is_v13_at_m7_civ_surplus_gpp) + 2 INFOs (doc overclaim: floor 0.19 is BELOW the gpp p10=0.198, so it does NOT bound rarity — civ_emergence_rate + mind gate carry rarity [a M7-CONSTANTS-FREEZE calibration nuance]; a stale DECISIONS spec note). GAP A -> DONE. ★ INTELLIGENCE NOW REACHABLE — all AC-P5 mechanisms exist + are critic-clean.
+
+---
+## WAVE M7.5/1 — M75-SPARSE-BIOSPHERE (2026-06-10)
+Objective gates (orchestrator-rerun): fmt --check ✓, clippy -D warnings (edge/tellings/world/constants) ✓,
+tests ✓ (edge 27 / tellings 96 / world 86 / constants 30 / harness-render 13), cargo deny ✓.
+Fresh code-review critic (independent, did-not-implement) — verified all 5 risk areas:
+- Reproduce invariance (NF-1/D-054): CONFIRMED CLEAN — feed_schema_version excluded from canonical_bytes
+  (constants/src/lib.rs:967,985); 3->4 moves render axis only; reproduce byte-identity holds.
+- Sparse emission (`*s != LineageRender::EMPTY`): CONFIRMED CLEAN/total — EMPTY iff zero displayable render
+  info; orphaned focal_lineage index harmless (no reader indexes sparse list by it; it's a printed scalar).
+- Reader completeness (maps/live/prose/history): CONFIRMED CLEAN — no dense/fixed-K assumptions.
+- Round-trip/ordering: CLEAN — enumerate().filter() preserves ascending index; slot disambiguates.
+- Gold-plating: CLEAN.
+Findings: [MINOR] four stale `feed_schema_version: 3` reader test fixtures (maps.rs:265/prose.rs:340/
+history.rs:440/highlight.rs:248) — RESOLVED: bumped to 4 + re-gated (tellings 96 pass). [NIT] stale plan
+note "2->3" — RESOLVED: corrected to "3->4". No BLOCKER/MAJOR. CLEAN ROUND -> wave accepted.

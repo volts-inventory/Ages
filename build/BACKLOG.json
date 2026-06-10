@@ -3629,7 +3629,7 @@
    "dependencies": [
     "M7-STANDING-ACCEPTANCE"
    ],
-   "status": "in_progress",
+   "status": "done",
    "role": "fixer",
    "retries_remaining": 3
   },
