@@ -1036,3 +1036,22 @@ is the TERMINAL M75-RECALIBRATE decision per M7.5-PLAN — NOT decided here. Rat
 throughout, follows precedent (not a novel architectural choice), and localizes the calibration re-open to
 the one task that owns it. Sequence: PERSISTENCE (A1 then A2) -> verify civs live a real span -> TECH-PREREQ
 (resource + manipulator floors) -> verify tools>0 -> later RECALIBRATE flips/calibrates the default.
+
+## D-102 (M7.5, orchestrator) — M75-ON-CIV-HOTLOOPS: PROFILE rejects the named civ-loop optimizations; real blocker is WorldState::clone
+The PROFILE-FIRST gate (agent a4d960e0, release, worst-case saturated n_cells=64 × n_civ=128) measured the per-
+tick cost. The PLAN's named civ hot loops are NEGLIGIBLE: advance_standing_relations ~470µs (0.3%), influence
+arena scan ~550µs (0.3%), life_expectancy arena scans ~310µs (0.2%) — the whole CivilizationsEngine::advance is
+~0.5% of a 175ms tick. Converting any to O(n)/O(claimed) — even byte-identically — is a <1% win = the gold-
+plating M75-ON-CIV-HOTLOOPS forbids. So NO civ-loop code change (working tree byte-identical to HEAD; standing-
+relations active-set rewrite DEFERRED — it can't pay back 0.47ms against a 175ms tick). L122.
+★ REAL COST: WorldState::clone ~42ms = ~99.5% of the tick (×4 clones/(sub)step ≈ 168ms). It scales n_cells×
+n_civ: [64c,1civ]=0.26ms vs [64c,128civ]=42ms (~160×). Root cause: WorldState::knowledge is a Vec<KnowledgeArena
+<H=256,MAX_EDGES=4096,MAX_DERIVED=128>> of length n_cells*n_civ (state.rs:1838); each arena's FixedCap fields are
+Box<[T]> (heap) -> 8192 arenas × 3 box allocs = ~24.6K heap allocs + multi-MB memcpy per clone. Raising
+CIV_CEILING 64->128 (D-100) DOUBLED this per-tick clone cost -> it is the actual "scale to 128 + continuous"
+blocker (a continuous 128-civ run is ~6 ticks/s; the census ensemble is minutes/run).
+RESOLUTION: M75-ON-CIV-HOTLOOPS is CLOSED as measurement-satisfied (its scaling INTENT redirected by evidence).
+Open NEW task M75-CLONE-COW: make WorldState::clone cheap by Arc-sharing UNCHANGED per-(cell,civ) knowledge
+arenas (Arc<KnowledgeArena> + make_mut clone-on-write at the science mutation sites) — BYTE-IDENTICAL output
+(same data, only allocation sharing changes), gated by the determinism harness. This is the real enabler for the
+RECALIBRATE civ_rich census + the CONT-* continuous sim. Sequence it before the CONT-* perf-dependent tasks.
