@@ -2114,6 +2114,25 @@ fn advance_standing_relations(prev: &WorldState, next: &mut WorldState, dt: f64)
     let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
     let n_cells = prev.n_cells;
     for a in 0..n_civ {
+        // PERF (O(n^3) -> O(n^2), BYTE-IDENTICAL): `classify_encounter(a, b)` was called for ALL n_civ^2
+        // pairs, and it contains `trade_partner(prev, a)` which is itself O(n_civ) — so the loop was
+        // O(n_civ^3) (it dominated the civ engine + made extended-tick / saturated-n_civ runs crawl).
+        // But the encounter is NON-`Lapse` for AT MOST ONE `b` per `a` (the committed `trade_partner`),
+        // and that classification depends ONLY on `a` — so HOIST it out of the inner loop (computed once).
+        // For every other `b` the encounter is provably `Lapse`; and `step_standing(NEUTRAL, Lapse)` is a
+        // no-op (the leak rests at neutral), so a `Lapse` on an already-neutral stance can be SKIPPED
+        // (`next` is the committed clone of `prev`, so the slot already holds `prev_stance == NEUTRAL`).
+        // The realized `next_stance` is therefore IDENTICAL to the old all-pairs form for every pair.
+        let status = resource_status(home_resource(prev, a));
+        let developing = prev
+            .civ_state
+            .get(a)
+            .is_some_and(|s| matches!(s.phase, CivPhase::Rising | CivPhase::Mature));
+        let partner = if matches!(status, ResourceStatus::Surplus) && developing {
+            trade_partner(prev, a, n_cells) // the SOLE non-Lapse contact this step — O(n_civ), now once per `a`
+        } else {
+            None
+        };
         for b in 0..n_civ {
             if a == b {
                 continue;
@@ -2126,7 +2145,19 @@ fn advance_standing_relations(prev: &WorldState, next: &mut WorldState, dt: f64)
                 .get(idx)
                 .copied()
                 .unwrap_or(STANDING_RELATIONS_NEUTRAL);
-            let encounter = classify_encounter(prev, a, b, n_cells);
+            let encounter = if partner == Some(b) {
+                if is_war(prev, a, b, n_civ) {
+                    Encounter::War
+                } else {
+                    Encounter::Trade
+                }
+            } else {
+                Encounter::Lapse
+            };
+            // BYTE-IDENTICAL fast path: a `Lapse` on an already-neutral stance is a no-op (skip the write).
+            if encounter == Encounter::Lapse && prev_stance == STANDING_RELATIONS_NEUTRAL {
+                continue;
+            }
             let next_stance = step_standing(prev_stance, encounter, dt);
             if let Some(slot) = next.standing_relations.get_mut(idx) {
                 *slot = next_stance;
@@ -2138,6 +2169,12 @@ fn advance_standing_relations(prev: &WorldState, next: &mut WorldState, dt: f64)
 /// The committed encounter kind from `a` toward `b` this step (a pure function of `prev`, F-M5-7): TRADE if
 /// `a` is a SURPLUS exporter whose canonical partner is `b` and the (untilted) decision is not war; WAR if
 /// that same pairing goes to war; otherwise LAPSE (no encounter). Deterministic in committed content.
+///
+/// ★ This is the readable CANONICAL per-pair semantics + the unit-test spec. `advance_standing_relations`
+/// does NOT call it per pair (that was O(n_civ^3) via the inner `trade_partner`): it HOISTS the per-`a`
+/// part (status / developing / `trade_partner`) out of the inner loop and inlines this exact decision for
+/// the single partner `b` (everyone else is `Lapse`). The inline there MUST match this function.
+#[allow(dead_code)] // production hoists/inlines this (see advance_standing_relations); retained as the spec the test guards.
 fn classify_encounter(prev: &WorldState, a: usize, b: usize, n_cells: usize) -> Encounter {
     let status = resource_status(home_resource(prev, a));
     let developing = prev

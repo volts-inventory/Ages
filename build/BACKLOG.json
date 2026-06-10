@@ -3620,6 +3620,176 @@
    ],
    "retries_remaining": 3,
    "status": "done"
+  },
+  {
+   "id": "M75-SPARSE-BIOSPHERE",
+   "milestone": "M7.5",
+   "title": "M75-SPARSE-BIOSPHERE",
+   "job_to_be_done": "perf/enabling: per-cell lineage census is dense [LineageRender;K=64] x n_cells (97% empty, traits[32] each) -> 65MB/36s civ keyframes. Make it SPARSE (only non-empty slots, like figures). Feed-schema 2->3 + edge DTO + 4 tellings readers + render-golden re-validation. ~33x smaller. Also fixes the [_;K].is_empty()-always-false latent bug. NON-byte-identical (versioned).",
+   "dependencies": [
+    "M7-STANDING-ACCEPTANCE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-CIV-CEILING",
+   "milestone": "M7.5",
+   "title": "M75-CIV-CEILING",
+   "job_to_be_done": "capacity: raise CIV_CEILING 64->128(+) (state.rs:77) to allow 100+ civs. Ripples: n_civ^2 standing_relations, n_cells x n_civ arena, figures, schema/state sizing, render feed; determinism + AC-P3-02 + conservation re-validate.",
+   "dependencies": [
+    "M75-SPARSE-BIOSPHERE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-TECH-PREREQ",
+   "milestone": "M7.5",
+   "title": "M75-TECH-PREREQ",
+   "job_to_be_done": "the 0-tools fix (GAP-A-style unfed prerequisite): Technology realizes capability only where a confirmed-knowledge SUBGRAPH x manipulators x resources coincide; emerged civs show 0 tools -> the knowledge subgraph is likely never populated for the short-lived civ. Audit + wire it (mirror D-094 discipline).",
+   "dependencies": [
+    "M75-CIV-PERSISTENCE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-CIV-PERSISTENCE",
+   "milestone": "M7.5",
+   "title": "M75-CIV-PERSISTENCE",
+   "job_to_be_done": "the stillborn fix: emerged civs are dormant/collapsing with no runway (emerge ~tick 189/192). Fix activation (Dormant->Rising) + collapse-pressure so civs PERSIST + can develop. May need an earlier/wider civ window or longer post-emergence horizon. \u2605 USER REQUIREMENT: civs must EXIST FOR A NORMAL/MEANINGFUL number of ticks (emerge EARLY enough + PERSIST a substantial fraction of the budget), NOT a late brief flicker constrained by the earlier rarity tuning. Success bar: a typical civ-bearing run shows civs living across much of the 192-tick run + developing tools, not 0-tool dormant slots at tick ~190.",
+   "dependencies": [
+    "M75-CIV-CEILING"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-LOCALITY",
+   "milestone": "M7.5",
+   "title": "M75-ON-CIV-HOTLOOPS",
+   "job_to_be_done": "Convert the civ-engine HOT LOOPS to O(n)/O(active) \u2014 REQUIRED (not optional) given M7.5 raises CIV_CEILING to 128+ AND goes CONTINUOUS (O(n^2)/tick x unbounded ticks x high n_civ is real recurring cost; the O(n^3)->O(n^2) standing-relations hoist done this session is the floor, not the finish). (1) standing_relations: all-pairs O(n^2) -> neighbor-gated O(n) via the UNUSED Grid::neighbors/home_cell/resource+distance prerequisites (+ optionally a committed sparse active-set of non-neutral pairs). (2) the influence arena (arena_idx, O(n_cells x n_civ)) -> O(claimed-cells) by iterating only cells a civ has presence in. NON-byte-identical (far pairs stop idle-drift / sparse layout) -> feed/AC-P3-02/determinism-golden re-validation. Profile first to confirm the dominant per-tick civ cost at n_civ=128 continuous before/after.",
+   "dependencies": [
+    "M75-CIV-CEILING"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-STOCHASTIC-SEAMS",
+   "milestone": "M7.5",
+   "title": "M75-STOCHASTIC-SEAMS",
+   "job_to_be_done": "richness (optional, after core flourish): wire the RESERVED draw purpose_tags (influence/trade-war/collapse/succession, currently #[allow(dead_code)], deterministic decisions) into draw-modulated stochastic decisions so 100 civs feel DISTINCT. Coordinates already pinned (NF-1 stable) -> additive.",
+   "dependencies": [
+    "M75-CIV-PERSISTENCE",
+    "M75-TECH-PREREQ"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-TICK-BUDGET",
+   "milestone": "M7.5",
+   "title": "M75-TICK-BUDGET",
+   "job_to_be_done": "runway: make the tick budget CONFIGURABLE + header-ENCODED (run_to_bytes already takes n_steps; CLI hardcodes 192) so reproduce stays byte-identical AND long runs (1000+) give civs development runway. Re-opens AC-P5 at long windows -> pairs with M75-RECALIBRATE. (Truly-continuous/streaming is an M8 architectural decision \u2014 see M7.5-PLAN.)",
+   "dependencies": [
+    "M75-SPARSE-BIOSPHERE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-ORBITAL-TIME",
+   "milestone": "M7.5",
+   "title": "M75-ORBITAL-TIME",
+   "job_to_be_done": "Express simulation TIME in the planet NATURAL cycles \u2014 ORBITS (years) and ROTATIONS (days) \u2014 derived from the ALREADY-COMMITTED per-world orbital_period / day_length / orbital_phase (currently arbitrary units, but orbital_phase advances at ORBITAL_RATE per dt, so orbits-elapsed is derivable from macro_tick; this is the GAP-A-style use of an already-built-but-unsurfaced prerequisite). Surface civ founding/lifespans + deep-time in N orbits / local years + rotations/days, PER-WORLD (internally consistent: a fast-orbiting world racks up more years in the same deep-time). Additive DERIVATION/DISPLAY layer (no physics recalibration; physical-unit calibration = Level 2, separate). Pairs with the continuous sim (open-ended time becomes tangible as orbits, not unbounded ticks) + feeds the M8 TUI display. Deterministic (pure fn of committed state, NF-1).",
+   "dependencies": [],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-RECALIBRATE",
+   "milestone": "M7.5",
+   "title": "M75-RECALIBRATE",
+   "job_to_be_done": "terminal: abundant civs + raised civ_emergence_rate break M7s rare-Intelligence AC-P5 calibration + goldens. DECISION: abundant-civ as shipped default (re-calibrate AC-P5) OR opt-in civ-rich config (preserve AC-P5). Then re-run the freeze accordingly.",
+   "dependencies": [
+    "M75-TECH-PREREQ",
+    "M75-CIV-PERSISTENCE",
+    "M75-LOCALITY"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "CONT-LOOP",
+   "milestone": "M7.5",
+   "title": "CONT-LOOP",
+   "job_to_be_done": "open-ended kernel: replace the fixed 0..DEFAULT_STEPS loop with a run-until-stop driver (DEFAULT_STEPS -> optional cap, None=continuous). Per-tick determinism unchanged; only termination changes.",
+   "dependencies": [
+    "M75-CIV-CEILING"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "CONT-STREAMING",
+   "milestone": "M7.5",
+   "title": "CONT-STREAMING",
+   "job_to_be_done": "bounded memory (HARD): the record must STREAM (disk/ring-buffer), not accumulate in RAM; reader/TUI consumes a WINDOW. Depends on small keyframes.",
+   "dependencies": [
+    "M75-SPARSE-BIOSPHERE",
+    "CONT-LOOP"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "CONT-REPRODUCE",
+   "milestone": "M7.5",
+   "title": "CONT-REPRODUCE",
+   "job_to_be_done": "determinism-contract redesign: reproduce-from-header (whole record) -> CHECKPOINT model (header + periodic committed-state checkpoints -> reproduce-to-tick-N bit-for-bit per segment, NF-1).",
+   "dependencies": [
+    "CONT-LOOP"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "CONT-ACCEPTANCE",
+   "milestone": "M7.5",
+   "title": "CONT-ACCEPTANCE",
+   "job_to_be_done": "acceptance model for open-ended: AC-P5 snapshot-at-192 -> snapshot-at-N OR distribution-over-time/steady-state. Keep the 192-snapshot reproducible as the regression baseline.",
+   "dependencies": [
+    "CONT-REPRODUCE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "CONT-PHYSICS",
+   "milestone": "M7.5",
+   "title": "CONT-PHYSICS",
+   "job_to_be_done": "long-run end-states: sensible physics past 192 (stellar evolution past main sequence, climate steady-states, biosphere/civ turnover across epochs) so a continuous run is a living history, not a frozen attractor.",
+   "dependencies": [
+    "CONT-LOOP"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
   }
  ]
 }
