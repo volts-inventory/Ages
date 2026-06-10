@@ -478,8 +478,31 @@ pub fn dependency_depth<const H: usize, const E: usize, const D: usize>(
     id: NodeId,
     graph_depth_cap: u32,
 ) -> u32 {
-    let memo = longest_chains(arena);
-    chain_at(&memo, id.0 as usize).min(graph_depth_cap)
+    // ONE source of truth: build the memo, then do the cached lookup (D-107 PERF-REPROFILE).
+    dependency_depth_cached(&dependency_depth_memo(arena), id, graph_depth_cap)
+}
+
+/// Build the cap-independent longest-chain memo ONCE per arena; pass to [`dependency_depth_cached`] for
+/// O(1) per-node lookups. Same values as [`dependency_depth`] (it is `min(memo[id], cap)`).
+///
+/// Callers that look up MANY nodes against the SAME arena (e.g. ages-engines'
+/// `for_each_realized_foundation` / `minimal_foundational_forms`, which scan every node slot) MUST build
+/// the memo once with this and reuse it, instead of calling [`dependency_depth`] per node (which rebuilds
+/// the whole memo each call → O(nodes × (nodes + edges))). One O(nodes + edges) pass, ascending slot
+/// order (NF-1). Total / no panic.
+#[must_use]
+pub fn dependency_depth_memo<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> Vec<u32> {
+    longest_chains(arena)
+}
+
+/// O(1) capped per-node lookup against a memo built by [`dependency_depth_memo`]. Returns the same value
+/// as `dependency_depth(arena, id, graph_depth_cap)` — `min(memo[id], cap)` — so substituting the
+/// build-once / look-up-many pattern is BYTE-IDENTICAL. An out-of-range slot reads as `0` (a sink).
+#[must_use]
+pub fn dependency_depth_cached(memo: &[u32], id: NodeId, graph_depth_cap: u32) -> u32 {
+    chain_at(memo, id.0 as usize).min(graph_depth_cap)
 }
 
 /// The "reaches a cycle" sentinel: a saturating longest chain at least as long as any finite `cap`, so
