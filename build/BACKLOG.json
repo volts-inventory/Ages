@@ -3677,7 +3677,19 @@
    "dependencies": [
     "M75-CIV-CEILING"
    ],
-   "status": "in_progress",
+   "status": "done",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-CLONE-COW",
+   "milestone": "M7.5",
+   "title": "M75-CLONE-COW",
+   "job_to_be_done": "perf (the REAL 128+continuous blocker, D-102): WorldState::clone is ~99.5% of the tick (~42ms, n_cells*n_civ knowledge arenas of heap-boxed FixedCap). Arc-share UNCHANGED per-(cell,civ) KnowledgeArena (Arc<KnowledgeArena>+make_mut COW at science mutation sites). BYTE-IDENTICAL output, gated by the determinism harness. Enables the RECALIBRATE civ_rich census + CONT-* continuous sim.",
+   "dependencies": [
+    "M75-LOCALITY"
+   ],
+   "status": "pending",
    "role": "fixer",
    "retries_remaining": 3
   },
