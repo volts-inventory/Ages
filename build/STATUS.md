@@ -1,43 +1,45 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
 ## ★ ACTIVE MILESTONE: M7.5 — CIVILIZATION RICHNESS (+ folded-in CONTINUOUS SIM). M7/P5 DONE+MERGED.
-M7 (the believable AC-P5 census) is COMPLETE + MERGED (PR #16 -> main). The user opened **M7.5** post-M7:
-make civilizations ABUNDANT + LIVING + TECH-DEVELOPING — support 100+ civs that emerge early, persist a
-normal tick span, and build tools. Plan: build/M7.5-PLAN.md. The M8/TUI pause directive does NOT block M7.5
-(M7.5 was opened by the user after M7; M8/TUI is the NEXT milestone after M7.5).
+M7 merged (PR #16). M7.5 makes civs ABUNDANT + LIVING + TECH-DEVELOPING. The flourish MECHANISM is now
+DELIVERED (civs emerge early, persist ~46 ticks, build a 3-tool kit, ceiling 128, clone 40x faster). All fixes
+behind NEUTRAL-DEFAULT levers (D-101) so the M7 AC-P5 baseline stays byte-identical; the default flip is the
+terminal M75-RECALIBRATE decision. M8/TUI follows M7.5.
 
-## NEXT-ACTION
-Continue the M7.5 BUILD LOOP. Sequence (dependency-ordered):
-1. DONE  M75-SPARSE-BIOSPHERE (commit 7c57d00; sparse lineage census, feed schema 3->4, critic-clean).
-2. IN_PROGRESS  M75-CIV-CEILING (raise CIV_CEILING 64->128, D-100; implementer running).
-3. M75-TECH-PREREQ (0-tools fix: the GAP-A-style unfed confirmed-knowledge subgraph) + M75-CIV-PERSISTENCE
-   (stillborn fix: civs emerge early + persist a normal span) — the flourish fixes.
-4. M75-ON-CIV-HOTLOOPS (true O(n) civ hot loops — neighbor-gated relations + O(claimed) influence arena).
-5. M75-STOCHASTIC-SEAMS (optional richness: wire reserved draw purpose_tags) ; M75-TICK-BUDGET
-   (configurable header-encoded run length) ; M75-ORBITAL-TIME (time in planet orbits/days).
-6. M75-RECALIBRATE (terminal DECISION: abundant-civ default vs opt-in civ-rich config; re-run AC-P5 calib).
-7. CONT-* (continuous/open-ended sim — folded into M7.5): CONT-LOOP, CONT-STREAMING, CONT-REPRODUCE,
-   CONT-ACCEPTANCE, CONT-PHYSICS. Then milestone close (CODEMAP regen, full suite, mutation, smoke, AUDIT).
-8. After M7.5 -> M8 INTERACTIVE TUI (REQUIREMENTS-TUI.md).
+## NEXT-ACTION — continue the M7.5 BUILD LOOP (dependency-ordered)
+DONE: M75-SPARSE-BIOSPHERE (feed 3->4), M75-CIV-CEILING (128, D-100), M75-CIV-PERSISTENCE (collapse-gpp lever,
+schema 13->14), M75-TECH-PREREQ (tech_resource_floor lever, schema 14->15), M75-ON-CIV-HOTLOOPS (profile-
+satisfied, D-102: civ loops are 0.8% of tick — no change), M75-CLONE-COW (Arc-share knowledge arenas, clone
+42ms->1.06ms ~40x, byte-identical).
+IN_PROGRESS: M75-TICK-BUDGET (configurable header-encoded run length; --steps; reproduce reads recorded n_steps;
+neutral default 192 = byte-identical).
+PENDING (sequence): M75-ORBITAL-TIME (time in orbits/days, world/event.rs + tellings) -> M75-STOCHASTIC-SEAMS
+(optional richness: wire reserved civ draw purpose_tags behind a neutral lever) -> M75-RECALIBRATE (TERMINAL
+decision: abundant-civ default vs opt-in civ-rich; re-derive AC-P5 if default flips) -> CONT-LOOP / CONT-
+STREAMING / CONT-REPRODUCE / CONT-ACCEPTANCE / CONT-PHYSICS (continuous/open-ended sim) -> milestone close
+(CODEMAP regen, full suite, mutation on M7.5 code, runtime smoke, AUDIT loop) -> then M8 TUI.
 
-## TASK STATE (M7.5): 1 done, 1 in_progress, 12 pending (M75-* + CONT-*). Overall 124/147 done.
+## TASK STATE: M7.5 6 done, 1 in_progress, 8 pending (incl. new M75-CLONE-COW). Overall ~133/148 done.
 
-## INFRA / PROCESS NOTES (carry forward)
-- Container restarts are frequent -> origin is the SOLE source of truth; PUSH after EVERY commit.
-- cargo gotchas: NEVER wrap `cargo test` in `timeout` (orphans the test binary -> CPU starvation); NEVER run
-  two `cargo test` invocations concurrently (target build-lock deadlock). Run plainly, let it finish.
-- Reinstall cargo-deny + cargo-mutants each fresh container (done this session: deny 0.19.8, mutants 27.1.0).
-- The civ engine is O(n_civ^2); keep civ_emergence_rate LOW until M75-ON-CIV-HOTLOOPS lands.
-- Toolchain Rust 1.94.1. NO GitHub CI / Actions / workflows (D-053) — all gates local.
-- Decisions thru D-100. Learnings thru L118 (+ in-flight). Speed policy (D-060): per-wave tests = changed
-  crate(s), full workspace at milestone; inline-resolve MINOR/NIT + re-gate = CLEAN; fresh re-review round
+## INFRA / PROCESS (carry forward)
+- Container restarts frequent -> origin is the SOLE source of truth; PUSH after EVERY commit.
+- cargo: NEVER wrap `cargo test` in `timeout` (orphans test binary -> CPU starvation); NEVER two concurrent
+  `cargo test` (target lock deadlock). Foreground, let finish. Heavy harnesses (determinism/conservation/
+  census) take ~2-6 min each — background them and read the captured log.
+- cargo-deny 0.19.8 + cargo-mutants 27.1.0 installed this session (reinstall each fresh container).
+- ★ COLLISION HAZARD: crates/constants/src/lib.rs (Header + schema versions + levers) — SERIALIZE any two
+  tasks that touch it. edge/projection.rs (project_header vs project_renderstate) also a shared file.
+- Toolchain Rust 1.94.1. NO GitHub CI/Actions/workflows (D-053) — all gates local.
+
+## KEY CARRY-FORWARD
+- The M7.5 lever discipline (D-101): each civ-flourish fix is a neutral-default lever (default reproduces M7
+  byte-identical); a `ConstantsTable::civ_rich()` profile activates flourishing (density 0.05, collapse_gpp
+  100.0, tech_resource_floor 0.05). civ_rich is NOT the shipped default yet (RECALIBRATE decides).
+- Schema versions: constants_schema 15 (CURRENT_SCHEMA_VERSION), feed_schema 4 (->5 if TICK-BUDGET bumps it).
+  feed_schema is RENDER-axis only (excluded from canonical_bytes, D-054); civ_ceiling/levers ARE in
+  canonical_bytes (content-fp moves, expected). Goldens RELATIVE (run-twice/split), not pinned hex.
+- DEFERRED (fold into milestone close): mutation testing on M7/M7.5 code (cargo-mutants, hours); a single
+  unbroken full-workspace `cargo test` run (chunk-verified green; container restarts prevented one pass).
+- Decisions thru D-102. Learnings thru L123 (+ in-flight). Speed policy (D-060): per-wave tests = changed
+  crate(s); full workspace at milestone; inline-resolve MINOR/NIT + re-gate = CLEAN; fresh re-review round
   only on round-1 BLOCKER/MAJOR.
-
-## KEY CARRY-FORWARD CONTEXT
-- Conservation/determinism (NF-1/NF-2): every hazard additive behind its lever; neutral lever => byte-identical;
-  population moves via paired transfer_population only; all draws seed-addressed; each hazard its own purpose_tag.
-- feed_schema_version is RENDER-axis only (excluded from canonical_bytes, D-054); civ_ceiling IS in
-  canonical_bytes (content-fp moves when raised — expected, D-100). Goldens are RELATIVE (run-twice / split),
-  not pinned hex (L307) -> they stay green across content-fp moves.
-- DEFERRED (fold into M7.5/M8 close): mutation testing on M7 code (cargo-mutants, hours); a single unbroken
-  full-workspace `cargo test` run (chunk-verified green, container restarts prevented one ~25-min pass).
