@@ -183,6 +183,92 @@ const SENESCENCE_RATE: f64 = 0.02;
 /// The pathogen-driven mortality gain: realized disease mortality rate scales with the pathogen load.
 /// Large enough that a built-up pathogen wave forces a BUST (mortality ≫ births). PROVISIONAL.
 const DISEASE_MORTALITY_GAIN: f64 = 1.4;
+/// M7E-PERSISTENCE (D-082): the STRICT upper bound the genesis `persistence_damping` lever is clamped to
+/// on read (the `[0, 1)` half-open contract, NF-7 totality). Just below 1.0 so `(1 - persistence_damping)`
+/// stays STRICTLY POSITIVE — SOME pathogen mortality always remains, the boom-bust ring is DAMPED, never
+/// erased (a damping of exactly 1.0 would zero the disease term and could flatten the oscillation, which
+/// D-082 forbids — the ring shape AC-P1-04 / P5-BOOMBUST-DEPTH must survive a raised lever).
+const PERSISTENCE_DAMPING_CEILING: f64 = 1.0 - f64::EPSILON;
+
+/// M7E-PERSISTENCE (D-082): TOTAL read of the committed genesis `persistence_damping` lever into the
+/// half-open `[0, 1)` contract. A non-finite lever falls back to the NEUTRAL 0.0 (no damping) — never a
+/// NaN mortality rate (NF-7; `clamp` would otherwise propagate a NaN input). Shared by both `CohortState`
+/// build sites (`advance` + `cohort_state_at`) so the proposed flux equals the realized rate.
+#[inline]
+fn clamp_persistence_damping(lever: f64) -> f64 {
+    if lever.is_finite() {
+        lever.clamp(0.0, PERSISTENCE_DAMPING_CEILING)
+    } else {
+        0.0
+    }
+}
+
+/// M7E-SENESCENCE-LEVER (D-083 Fix A): the STRICT upper bound the genesis `senescence_persistence` lever
+/// is clamped to on read (the `[0, 1)` half-open contract, NF-7 totality) — the STRUCTURAL TWIN of
+/// `PERSISTENCE_DAMPING_CEILING`, but on the SECOND mortality term. Just below 1.0 so
+/// `(1 - senescence_persistence)` stays STRICTLY POSITIVE — SOME senescence mortality always remains.
+/// (Senescence does NOT feed the pathogen oscillator, so even a damping of exactly 1.0 would NOT flatten
+/// the ring — D-083/L103 — but the half-open `[0,1)` bound mirrors `persistence_damping` for a uniform
+/// lever contract and keeps the term strictly positive.)
+const SENESCENCE_PERSISTENCE_CEILING: f64 = 1.0 - f64::EPSILON;
+
+/// M7E-SENESCENCE-LEVER (D-083 Fix A): TOTAL read of the committed genesis `senescence_persistence` lever
+/// into the half-open `[0, 1)` contract — the STRUCTURAL TWIN of `clamp_persistence_damping`, on the
+/// SECOND mortality term. A non-finite lever falls back to the NEUTRAL 0.0 (no damping) — never a NaN
+/// mortality rate (NF-7; `clamp` would otherwise propagate a NaN input). Shared by both `CohortState`
+/// build sites (`advance` + `cohort_state_at`) so the proposed flux equals the realized rate.
+#[inline]
+fn clamp_senescence_persistence(lever: f64) -> f64 {
+    if lever.is_finite() {
+        lever.clamp(0.0, SENESCENCE_PERSISTENCE_CEILING)
+    } else {
+        0.0
+    }
+}
+
+/// M7E-SEED-RECYCLE (D-085): the STRICT upper bound the genesis `seed_recycle_fraction` lever is clamped
+/// to on read (the `[0, 1)` half-open contract, NF-7 totality). Just below 1.0 so the recycle never
+/// returns the WHOLE of a firing's deaths to SEED — SOME dead biomass always stays in the permanent DEATH
+/// sink, keeping the recycle a strict FRACTION (the loop never becomes a perfect closed cycle that would
+/// over-replenish + flatten the bust, D-085). The STRUCTURAL TWIN of the mortality-damping ceilings, but
+/// on the RECRUITMENT side of the ledger.
+const SEED_RECYCLE_FRACTION_CEILING: f64 = 1.0 - f64::EPSILON;
+
+/// M7E-SEED-RECYCLE (D-085): TOTAL read of the committed genesis `seed_recycle_fraction` lever into the
+/// half-open `[0, 1)` contract — the recruitment-side analogue of `clamp_senescence_persistence`. A
+/// non-finite lever falls back to the NEUTRAL 0.0 (no recycle) — never a NaN recycle amount (NF-7;
+/// `clamp` would otherwise propagate a NaN input). Read in `advance` where the THIS-FIRING deaths quantity
+/// is in scope (the recycle source per D-085 is per-firing deaths, NOT a [`CohortState`] rate factor).
+#[inline]
+fn clamp_seed_recycle_fraction(lever: f64) -> f64 {
+    if lever.is_finite() {
+        lever.clamp(0.0, SEED_RECYCLE_FRACTION_CEILING)
+    } else {
+        0.0
+    }
+}
+
+/// M7E-DETRITAL-LEAK (D-087): the STRICT upper bound the genesis `detritus_decomposition_fraction` lever is
+/// clamped to on read (the `[0, 1)` half-open contract, NF-7 totality). Just below 1.0 so the leak never
+/// remineralizes the WHOLE standing DEATH STOCK in a single firing — `detritus < DEATH_stock` ALWAYS holds,
+/// so the paired DEATH->SEED move never over-debits the slot (no negative DEATH). The STRUCTURAL TWIN of
+/// `SEED_RECYCLE_FRACTION_CEILING` but on the SEQUESTERED-STOCK source rather than the per-firing flux.
+const DETRITUS_DECOMPOSITION_FRACTION_CEILING: f64 = 1.0 - f64::EPSILON;
+
+/// M7E-DETRITAL-LEAK (D-087): TOTAL read of the committed genesis `detritus_decomposition_fraction` lever
+/// into the half-open `[0, 1)` contract — the standing-DEATH-STOCK analogue of `clamp_seed_recycle_fraction`
+/// (D-085). A non-finite lever falls back to the NEUTRAL 0.0 (no leak) — never a NaN leak amount (NF-7;
+/// `clamp` would otherwise propagate a NaN input). Read in `advance` where the just-updated `next` DEATH
+/// slot stock is in scope (the leak source per D-087 is the STANDING cumulative DEATH stock, NOT the
+/// per-firing death flux the D-085 recycle uses).
+#[inline]
+fn clamp_detritus_decomposition_fraction(lever: f64) -> f64 {
+    if lever.is_finite() {
+        lever.clamp(0.0, DETRITUS_DECOMPOSITION_FRACTION_CEILING)
+    } else {
+        0.0
+    }
+}
 /// The pathogen transmission rate: the pathogen GROWS at this rate scaled by host crowding
 /// (population / capacity) — high population breeds a pathogen wave. PROVISIONAL.
 const PATHOGEN_TRANSMISSION: f64 = 0.9;
@@ -708,6 +794,17 @@ impl Engine for LifeEngine {
                     pathogen: prev_pathogen,
                     backlog: prev_backlog,
                     survival_lift,
+                    // M7E-PERSISTENCE (D-082): the committed genesis lever, clamped to `[0, 1)` on read
+                    // (totality, NF-7). MUST match the `cohort_state_at` read so the proposed mortality
+                    // flux equals the rate `advance` realizes. Neutral 0.0 ⇒ inert (OD-7).
+                    persistence_damping: clamp_persistence_damping(prev.persistence_damping),
+                    // M7E-SENESCENCE-LEVER (D-083 Fix A): the committed genesis lever for the SECOND
+                    // mortality term, clamped to `[0, 1)` on read (totality, NF-7) — the TWIN of
+                    // `persistence_damping`. MUST match the `cohort_state_at` read so the proposed
+                    // mortality flux equals the rate `advance` realizes. Neutral 0.0 ⇒ inert (OD-7).
+                    senescence_persistence: clamp_senescence_persistence(
+                        prev.senescence_persistence,
+                    ),
                 },
             );
 
@@ -752,6 +849,61 @@ impl Engine for LifeEngine {
             let live_now = next_live_standing(next, cell);
             let endogenous_deaths = step.deaths.min(live_now).max(0.0);
             move_population(next, cell, LIVE_SLOT, DEATH_SLOT, endogenous_deaths);
+
+            // --- M7E-SEED-RECYCLE (D-085): RECYCLE a fraction of THIS-FIRING endogenous deaths back into
+            //     the recruitable SEED reservoir, IMMEDIATELY after the LIVE → DEATH death move above. This
+            //     is the recruitment-side fix for the D-085 root cause: the alive-window EQUALS the
+            //     SEED-exhaustion tick — SEED is a FINITE, never-replenished reservoir, so after the ~1-tick
+            //     initial recruitment `births = matured.min(SEED=0) = 0` FOREVER and the permanent DEATH
+            //     drain ratchets the cohort to extinction (which is exactly why the D-082/D-083 mortality
+            //     DAMPING levers moved the cap only 51→66 — they were on the WRONG side of the ledger: drain,
+            //     not recruitment, L106). The recycle is a paired within-Population DEATH → SEED transfer
+            //     (debit == credit) — biological decomposition / nutrient-remineralization closing the loop,
+            //     so SEED is no longer a one-shot charge and a RARE high-productivity world SUSTAINS a
+            //     supra-threshold oscillating biosphere to the final keyframe. SOURCE = `endogenous_deaths`,
+            //     the PER-FIRING deaths JUST moved LIVE → DEATH (NOT the cumulative DEATH stock — that
+            //     over-replenishes + flattens the bust, D-085). With the fraction clamped to `[0, 1)`,
+            //     `recycle < endogenous_deaths`, which is exactly what was just credited to `DEATH_SLOT`, so
+            //     the move NEVER over-debits DEATH (and `transfer_population` would refuse an over-debit as a
+            //     no-op anyway, NF-7). CONSERVATION (NF-2): paired DEATH → SEED, Population sum invariant; no
+            //     off-book population, no Carbon/Redox/Phosphorus touched (D-018/D-020). DETERMINISM (NF-1):
+            //     no new kernel draw — the fraction multiplies a committed deterministic quantity. BOOM-BUST:
+            //     does NOT touch the pathogen/maturation oscillator (`step`) — only refills the reservoir the
+            //     `births` draw from, so the ring is preserved. OD-7: at the neutral lever
+            //     `seed_recycle_fraction == 0.0` the recycle is 0 and `move_population` no-ops on
+            //     `amount <= 0` ⇒ byte-identical to pre-M7E-SEED-RECYCLE.
+            let recycle =
+                clamp_seed_recycle_fraction(prev.seed_recycle_fraction) * endogenous_deaths;
+            move_population(next, cell, DEATH_SLOT, SEED_SLOT, recycle);
+
+            // --- M7E-DETRITAL-LEAK (D-087): leak a fraction of the STANDING (cumulative) DEATH STOCK back
+            //     into the recruitable SEED reservoir, IMMEDIATELY after the D-085 per-firing recycle above
+            //     (both are DEATH → SEED; ordering them back-to-back, each sized against the CURRENT `next`
+            //     DEATH slot, guarantees neither over-debits the available stock). THIS is the real-chain
+            //     D-087 fix: the REAL 64-cell/120-seed census (NOT a unit probe) showed SEED drains 64 → ~0
+            //     within ~3-7 ticks of onset, then `births = matured.min(reservoir=0) = 0` FOREVER while the
+            //     ENTIRE genesis Population charge ratchets PERMANENTLY into the standing DEATH sink
+            //     (~63/cell) — gpp/capacity/climate/mortality ALL non-binding (falsified on the real chain).
+            //     The D-085 per-firing recycle is the RIGHT ledger side but grossly UNDER-DOSED: it returns
+            //     only a fraction of each firing's death FLUX, never touching the bulk sequestered in the
+            //     STANDING STOCK (the D-086 tripwire: 0.2 → 0.7 moved max-alive only 54 → 64). SOURCE here =
+            //     `next_death_standing` — the SEQUESTERED cumulative DEATH stock (NOT the per-firing flux),
+            //     so the sequestered population RE-ENTERS the recruitable pool and the population LOOP closes
+            //     (DEATH → SEED → LIVE → DEATH cycling around a supra-threshold attractor). With the fraction
+            //     clamped to `[0, 1)`, `detritus < death_stock`, so the move NEVER over-debits DEATH (and
+            //     `move_population` refuses an over-debit as a no-op anyway, NF-7). CONSERVATION (NF-2):
+            //     paired DEATH → SEED, Population sum invariant; no off-book population, no
+            //     Carbon/Redox/Phosphorus touched (D-018/D-020). DETERMINISM (NF-1): no new kernel draw — the
+            //     fraction multiplies a committed deterministic quantity. BOOM-BUST PRESERVED: does NOT touch
+            //     the pathogen/maturation oscillator (`step`) — the bust still FIRES; the cohort RE-BLOOMS
+            //     from the refilled SEED instead of going extinct (a sustained oscillation around a
+            //     supra-threshold attractor, not a flat carrying-capacity line). OD-7: at the neutral lever
+            //     `detritus_decomposition_fraction == 0.0` the leak is 0 and `move_population` no-ops on
+            //     `amount <= 0` ⇒ byte-identical to pre-M7E-DETRITAL-LEAK.
+            let detritus =
+                clamp_detritus_decomposition_fraction(prev.detritus_decomposition_fraction)
+                    * next_death_standing(next, cell);
+            move_population(next, cell, DEATH_SLOT, SEED_SLOT, detritus);
 
             // --- AC-P3-01: fold the Civ-written SOCIAL-mortality named term into the SAME death sink, so a
             //     social death is INDISTINGUISHABLE in mechanism from an endogenous one (ONE `mortality`
@@ -874,6 +1026,26 @@ struct CohortState {
     /// named mortality terms; `None` everywhere ⇒ the pre-amend formula, byte-identical). Read one-step-
     /// lagged from `prev.survival_lift` (Technology writes it; D-045).
     survival_lift: CellSurvivalLift,
+    /// M7E-PERSISTENCE (D-082): the GENESIS Life-persistence DAMPING fraction `[0,1)`, mirrored from
+    /// `prev.persistence_damping` (the committed lever, written by `from_header`; §G — no `&ConstantsTable`).
+    /// Multiplies the host-pathogen MORTALITY AMPLITUDE (`disease_term *= (1 - persistence_damping)`) — the
+    /// SAME arithmetic shape as the F-M5-6 civ `disease_reduction`, but sourced GENESIS-WIDE so it fires in
+    /// the pre-civ window (no civ ⇒ no `survival_lift`). At the NEUTRAL 0.0 the factor is `* 1.0` ⇒ this
+    /// cohort step is BYTE-IDENTICAL to pre-M7E-PERSISTENCE (OD-7). CLAMPED to `[0, 1)` on read (totality,
+    /// NF-7 — no panic, the bust floor never inverts). Damps the bust AMPLITUDE only; the pathogen /
+    /// maturation dynamics are untouched, so the boom-bust RING is preserved (AC-P1-04). PROVISIONAL (D-006).
+    persistence_damping: f64,
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): the GENESIS Life-persistence DAMPING fraction `[0,1)` for the
+    /// SECOND mortality term, mirrored from `prev.senescence_persistence` (the committed lever, written
+    /// by `from_header`; §G — no `&ConstantsTable`). Multiplies the SENESCENCE term
+    /// (`senescence *= (1 - senescence_persistence)`) — the STRUCTURAL TWIN of `persistence_damping`, but
+    /// on the floor `persistence_damping` does NOT touch (`mortality_rate = senescence + disease_term`).
+    /// `persistence_damping` damps ONLY `disease_term`; the UNTOUCHED senescence floor still busts the
+    /// cohort by ~tick 60 (D-083 GAP 1, L106). At the NEUTRAL 0.0 the factor is `* 1.0` ⇒ this cohort step
+    /// is BYTE-IDENTICAL to pre-M7E-SENESCENCE-LEVER (OD-7). CLAMPED to `[0, 1)` on read (totality, NF-7 —
+    /// no panic, the floor never inverts). Senescence does NOT feed the pathogen oscillator, so this damps
+    /// the bust AMPLITUDE only ⇒ the ring stays un-flattenable at any value `<1` (L103). PROVISIONAL (D-006).
+    senescence_persistence: f64,
 }
 
 /// The realized per-firing demographic update produced by [`integrate_cohort`].
@@ -940,13 +1112,38 @@ fn integrate_cohort(ctx: &StepCtx, cell: u32, s: CohortState) -> CohortStep {
     // suffer). `None` ⇒ 0 ⇒ the full senescence (byte-identical). The term only SHRINKS — it never
     // creates population, it lowers a mortality RATE Life already owns.
     let hazard_blunt = survival_fraction(s.survival_lift.hazard_blunt).clamp(0.0, 1.0);
-    let senescence =
-        SENESCENCE_RATE * (0.9 + 0.2 * clamp_unit(mortality_draw)) * (1.0 - hazard_blunt);
+    // M7E-SENESCENCE-LEVER (D-083 Fix A): the GENESIS senescence-persistence lever multiplies the
+    // SENESCENCE term by a bounded factor `(1 - senescence_persistence)` — the STRUCTURAL TWIN of the
+    // `persistence_damping` factor on `disease_term` below, but on the SECOND mortality term that
+    // `persistence_damping` does NOT touch. This closes the D-083 GAP 1 ceiling: with ONLY `disease_term`
+    // damped, the UNTOUCHED senescence floor (~0.02) still busts the cohort by ~tick 60, capping the
+    // alive-window at ~50-60/192 even at `persistence_damping → 1.0` (L106). Senescence does NOT feed the
+    // pathogen oscillator (`s.pathogen`/backlog untouched), so this damps the bust AMPLITUDE only ⇒ the
+    // ring stays un-flattenable at any value `<1` (SAFER than D-082, AC-P1-04/depth impose NO upper bound,
+    // L103). At the NEUTRAL 0.0 the factor is `* 1.0` ⇒ this term is BYTE-IDENTICAL to
+    // pre-M7E-SENESCENCE-LEVER (OD-7). No new draw; mortality stays the existing pre-clamped paired
+    // transfer (conserved — unchanged).
+    let senescence = SENESCENCE_RATE
+        * (0.9 + 0.2 * clamp_unit(mortality_draw))
+        * (1.0 - hazard_blunt)
+        * (1.0 - s.senescence_persistence);
     // F-M5-6 (b): medicine LOWERS the disease/pathogen-driven term in Life's ONE mortality field by a
     // BOUNDED fraction. `None` ⇒ 0 ⇒ the full disease term (byte-identical). Same conserved death sink;
     // this only reshapes the RATE, never the sink.
     let disease_reduction = survival_fraction(s.survival_lift.disease_reduction).clamp(0.0, 1.0);
-    let disease_term = DISEASE_MORTALITY_GAIN * s.pathogen * (1.0 - disease_reduction);
+    // M7E-PERSISTENCE (D-082): the GENESIS persistence-damping lever multiplies the host-pathogen
+    // MORTALITY AMPLITUDE by a SECOND bounded factor `(1 - persistence_damping)`, alongside the F-M5-6
+    // civ `disease_reduction` — the SAME arithmetic shape, but it fires in the pre-civ window (no civ ⇒
+    // no `survival_lift`). It damps the BUST amplitude ONLY: `s.pathogen` (the predator state) and the
+    // maturation backlog are UNTOUCHED, so the boom-bust RING shape is preserved (AC-P1-04) while the
+    // survival FLOOR lifts — a RARE fraction of worlds (L1713) then persist past the bust long enough for
+    // the census to reach Microbial-final / Intelligence (the OD-6 ceiling, L101). At the NEUTRAL 0.0 the
+    // factor is `* 1.0` ⇒ this term is BYTE-IDENTICAL to pre-M7E-PERSISTENCE (OD-7). No new draw; the
+    // mortality stays the existing pre-clamped within-Population paired transfer (conserved — unchanged).
+    let disease_term = DISEASE_MORTALITY_GAIN
+        * s.pathogen
+        * (1.0 - disease_reduction)
+        * (1.0 - s.persistence_damping);
     let mortality_rate = (senescence + disease_term).max(0.0);
     // Cohort decay under the mortality rate (closed form): survivors = accumulate(standing, rate, 0, dt).
     let survivors = accumulate(s.standing, mortality_rate, 0.0, dt).max(0.0);
@@ -1021,6 +1218,18 @@ fn cohort_state_at(prev: &WorldState, cell: usize, phosphorus: f64) -> CohortSta
         // F-M5-6: the SAME one-step-lagged survival lift `advance` reads, so the proposed mortality
         // flux (which derives its rate through `integrate_cohort`) matches the rate `advance` realizes.
         survival_lift: cell_survival_lift(prev, cell),
+        // M7E-PERSISTENCE (D-082): the committed GENESIS persistence-damping lever (mirrored by
+        // `from_header`; 0.0 in every `with_dims` world ⇒ OD-7 byte-identity). CLAMPED to `[0, 1)` on
+        // read (totality, NF-7 — a non-finite / out-of-range lever can never panic or invert the bust
+        // floor; the strict upper bound `PERSISTENCE_DAMPING_CEILING` keeps `(1 - d) > 0` so SOME
+        // mortality always remains — the ring is damped, never erased).
+        persistence_damping: clamp_persistence_damping(prev.persistence_damping),
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): the SAME committed GENESIS senescence-persistence lever
+        // (mirrored by `from_header`; 0.0 in every `with_dims` world ⇒ OD-7 byte-identity) the `advance`
+        // build site reads, CLAMPED to `[0, 1)` on read (totality, NF-7) — the TWIN of
+        // `persistence_damping`, on the SECOND mortality term. MUST match `advance` so the proposed flux
+        // equals the realized rate.
+        senescence_persistence: clamp_senescence_persistence(prev.senescence_persistence),
     }
 }
 
@@ -1051,6 +1260,20 @@ fn next_live_standing(next: &WorldState, cell: usize) -> f64 {
     next.lineage_population()
         .get(cell)
         .and_then(|arena| arena.get(LIVE_SLOT))
+        .map_or(0.0, Stock::value)
+        .max(0.0)
+}
+
+/// M7E-DETRITAL-LEAK (D-087): read the CURRENT (in-progress) `next.DEATH_SLOT` standing for one cell — the
+/// STANDING (cumulative) DEATH STOCK AFTER the firing's LIVE → DEATH death move and the D-085 per-firing
+/// DEATH → SEED recycle have already been applied to `next`. This is the SEQUESTERED dead pool (~63/cell on
+/// a real census world) the detrital leak remineralizes back to SEED — the bulk the per-firing recycle never
+/// touches (D-087). The DEATH → SEED leak is then sized as `fraction · this stock`; the `[0, 1)` clamp keeps
+/// `detritus < this stock`, so the paired move never over-debits (NF-7). Non-negative + finite.
+fn next_death_standing(next: &WorldState, cell: usize) -> f64 {
+    next.lineage_population()
+        .get(cell)
+        .and_then(|arena| arena.get(DEATH_SLOT))
         .map_or(0.0, Stock::value)
         .max(0.0)
 }
@@ -1507,12 +1730,31 @@ fn apply_complexity_and_focal(
     //     at the SAME logical point as before (only while the isolation gate is open + the lever is
     //     active), so the seed → outcome addressing is unchanged; only the firing PREDICATE changed from
     //     the memoryless `rate > draw` to the sub-step-invariant `accumulated hazard > draw`. Inert at the
-    //     neutral lever (`focal_split_rate == 0` ⇒ hazard stays 0 ⇒ never fires). ---
+    //     neutral lever (`focal_split_rate == 0` ⇒ hazard stays 0 ⇒ never fires).
+    //
+    //     ★ ONCE-PER-COHORT (D-089): the focal split is a ONE-TIME SPECIATION event, NOT a continuous
+    //     pump. R3 semantics CHANGE here from "branches each firing" → "branches ONCE per cohort": the
+    //     LIVE → FOCAL transfer + the `focal = true` stamp COMMIT only when the cohort has NOT already
+    //     split (`!prev_focal`), reusing the existing `focal_lineage` marker as the once-only latch. The
+    //     pre-D-089 code had NO `!prev_focal` guard, so once `focal == true` the hazard kept re-crossing
+    //     the draw EVERY tick and drained ~20% of LIVE → FOCAL repeatedly until the whole cohort
+    //     sequestered in the parked/inert FOCAL_SLOT → extinction (FOCAL was the LAST open Population
+    //     sink, D-088). With the guard, after the single branch FOCAL holds a small parked daughter and
+    //     ~80% of LIVE remains to cycle DEATH → SEED → LIVE and sustain (the population loop closes).
+    //
+    //     ★★ DETERMINISM (NF-1): the [`LIFE_FOCAL`] draw is issued UNCONDITIONALLY inside the existing
+    //     `isolated && focal_split_rate > 0.0` block — at the SAME logical point as before, REGARDLESS of
+    //     `!prev_focal` — so an already-split cohort STILL CONSUMES its draw and the seed → draw stream is
+    //     byte-identical (the existing determinism/byte-identity tests assert this). ONLY the COMMIT (the
+    //     `move_population` + `focal = true`) is gated on `!prev_focal`. Moving or conditionally-skipping
+    //     the draw would shift the stream and break determinism — so the draw stays where it is. ---
     let prev_focal = prev.focal_lineage.get(cell).copied().unwrap_or(false);
     let mut focal = prev_focal;
     if isolated && prev.focal_split_rate > 0.0 {
+        // Issue the draw UNCONDITIONALLY (NF-1: stream preserved even for an already-split cohort).
         let focal_draw = draw_unit(LifeEngine::cell_addr(ctx, coord, LIFE_FOCAL));
-        if fc_hazard > clamp_unit(focal_draw) {
+        // Gate ONLY the COMMIT on `!prev_focal` so the split fires AT MOST ONCE per cohort (D-089).
+        if !prev_focal && fc_hazard > clamp_unit(focal_draw) {
             let split_amount = (standing * FOCAL_SPLIT_FRACTION).min(standing).max(0.0);
             move_population(next, cell, LIVE_SLOT, FOCAL_SLOT, split_amount);
             focal = true;
@@ -1720,8 +1962,23 @@ mod tests {
     /// Run the quiescent set for `steps` macro steps on a quiescent world with `seed`, returning the
     /// standing live-population trajectory (one sample per committed macro step, plus the genesis sample).
     fn run_trajectory(seed: u64, n_sub: u32, steps: u64) -> (Vec<f64>, Vec<WorldState>) {
+        run_trajectory_damped(seed, n_sub, steps, 0.0)
+    }
+
+    /// M7E-PERSISTENCE (D-082): same as `run_trajectory` but the quiescent world carries a genesis
+    /// `persistence_damping` lever (mirrored onto the committed `WorldState`, exactly as `from_header`
+    /// would). At 0.0 this is byte-identical to `run_trajectory` (the neutral oracle); raised, it damps
+    /// the bust amplitude so the survival floor lifts. Life carries the mirror forward each step (the
+    /// engine commits a `next` from `prev` and the lever is a committed scalar — Life never zeroes it).
+    fn run_trajectory_damped(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        persistence_damping: f64,
+    ) -> (Vec<f64>, Vec<WorldState>) {
         let set = quiescent_set();
         let mut ws = quiescent_biosphere(4);
+        ws.persistence_damping = persistence_damping;
         let mut traj = vec![standing_total(&ws)];
         let mut states = vec![ws.clone()];
         for t in 0..steps {
@@ -1732,6 +1989,199 @@ mod tests {
             ws = next;
         }
         (traj, states)
+    }
+
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): same as `run_trajectory_damped` but the quiescent world
+    /// carries a genesis `senescence_persistence` lever (the SECOND-mortality-term twin) instead of
+    /// `persistence_damping`. At 0.0 this is byte-identical to `run_trajectory` (the neutral oracle);
+    /// raised, it damps the SENESCENCE floor so the cohort survives the bust longer. Life carries the
+    /// committed mirror forward each step (Life never zeroes it).
+    fn run_trajectory_senescence_damped(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        senescence_persistence: f64,
+    ) -> (Vec<f64>, Vec<WorldState>) {
+        let set = quiescent_set();
+        let mut ws = quiescent_biosphere(4);
+        ws.senescence_persistence = senescence_persistence;
+        let mut traj = vec![standing_total(&ws)];
+        let mut states = vec![ws.clone()];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            states.push(next.clone());
+            ws = next;
+        }
+        (traj, states)
+    }
+
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): the senescence twin of `run_extinction_trajectory_damped` —
+    /// the small-reservoir EXTINCTION biosphere where the base cohort dies early, but carrying the
+    /// `senescence_persistence` lever (the SECOND mortality term) instead of `persistence_damping`.
+    fn run_extinction_trajectory_senescence_damped(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        senescence_persistence: f64,
+    ) -> Vec<f64> {
+        let set = quiescent_set();
+        let mut ws = extinction_biosphere(4, 0.05, 5.0);
+        ws.senescence_persistence = senescence_persistence;
+        let mut traj = vec![standing_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            ws = next;
+        }
+        traj
+    }
+
+    /// M7E-SEED-RECYCLE (D-085): total SEED-reservoir Population across all cells (the recruitable pool
+    /// the births DRAW from). The D-085 root cause is that this monotonically empties to 0 (a one-shot
+    /// charge), capping the alive-window at the SEED-exhaustion tick; the recycle refills it.
+    fn seed_total(ws: &WorldState) -> f64 {
+        ws.lineage_population()
+            .iter()
+            .map(|arena| arena.get(SEED_SLOT).map_or(0.0, Stock::value))
+            .sum()
+    }
+
+    /// M7E-SEED-RECYCLE (D-085): same quiescent-biosphere runner as `run_trajectory_damped`, but the
+    /// world carries a genesis `seed_recycle_fraction` lever (the RECRUITMENT-side lever) instead of a
+    /// mortality damping. At 0.0 this is byte-identical to `run_trajectory` (the neutral oracle); raised,
+    /// each firing recycles a fraction of that firing's deaths DEATH → SEED, refilling the reservoir. Life
+    /// carries the committed mirror forward each step (Life never zeroes it).
+    fn run_trajectory_seed_recycled(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        seed_recycle_fraction: f64,
+    ) -> (Vec<f64>, Vec<WorldState>) {
+        let set = quiescent_set();
+        let mut ws = quiescent_biosphere(4);
+        ws.seed_recycle_fraction = seed_recycle_fraction;
+        let mut traj = vec![standing_total(&ws)];
+        let mut states = vec![ws.clone()];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            states.push(next.clone());
+            ws = next;
+        }
+        (traj, states)
+    }
+
+    /// M7E-SEED-RECYCLE (D-085): the EXTINCTION-regime runner — the small-reservoir biosphere where the
+    /// SEED empties early and the base cohort goes extinct — carrying the `seed_recycle_fraction` lever.
+    /// Returns BOTH the standing-live trajectory and the SEED-reservoir trajectory so a test can measure
+    /// `seed_empty_at` AND the alive-window together (the D-085 root-cause coupling: `alive_until` ≈
+    /// `seed_empty_at`). A genesis SEED of 1.0/cell (×4 cells = 4.0) recruits in ~1 tick at 0.0 — exactly
+    /// the D-085 "entire reservoir recruits then births → 0 forever" failure mode.
+    fn run_extinction_seed_and_alive(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        seed_recycle_fraction: f64,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let set = quiescent_set();
+        // Genesis charge 1.0/cell (the D-085 production charge that recruits in ~1 tick), capacity
+        // present (surface_temp/radiation favorable) — the SEED-exhaustion alive-window regime.
+        let mut ws = extinction_biosphere(4, 0.05, 1.0);
+        ws.seed_recycle_fraction = seed_recycle_fraction;
+        let mut alive_traj = vec![standing_total(&ws)];
+        let mut seed_traj = vec![seed_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            alive_traj.push(standing_total(&next));
+            seed_traj.push(seed_total(&next));
+            ws = next;
+        }
+        (alive_traj, seed_traj)
+    }
+
+    /// M7E-SEED-RECYCLE (D-085): the BINDING-regime runner — a SMALL-reservoir extinction biosphere sized
+    /// so the base (f=0.0) cohort EXHAUSTS the SEED reservoir and ratchets to extinction (births clamp to
+    /// `matured.min(SEED=0)=0`), but with enough standing cohort + horizon that, at a RAISED fraction, the
+    /// recycle GENUINELY ACTS (DEATH → SEED refills the reservoir so it stays non-empty) while the
+    /// pathogen/maturation oscillator still rings. `reservoir=10` is the sweet spot from the probe sweep:
+    /// at f=0.0 the SEED empties ~tick 4 (no post-peak trough — monotonic crash), at f=0.5 the SEED never
+    /// empties and the boom-bust ring re-appears — the regime where the recycle is LIVE, not inert.
+    /// Returns BOTH the standing-live trajectory and the SEED-reservoir trajectory.
+    fn run_seed_recycle_binding(
+        seed: u64,
+        steps: u64,
+        seed_recycle_fraction: f64,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let set = quiescent_set();
+        let mut ws = extinction_biosphere(4, 0.2, 10.0);
+        ws.seed_recycle_fraction = seed_recycle_fraction;
+        let mut alive_traj = vec![standing_total(&ws)];
+        let mut seed_traj = vec![seed_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1))
+                .expect("binding-regime step closes");
+            alive_traj.push(standing_total(&next));
+            seed_traj.push(seed_total(&next));
+            ws = next;
+        }
+        (alive_traj, seed_traj)
+    }
+
+    /// M7E-DETRITAL-LEAK (D-087): the quiescent-biosphere runner carrying the genesis
+    /// `detritus_decomposition_fraction` lever (the standing-DEATH-STOCK twin of `run_trajectory_seed_\
+    /// recycled`). At 0.0 this is byte-identical to `run_trajectory` (the neutral oracle); raised, each
+    /// firing leaks a fraction of the SEQUESTERED cumulative DEATH stock DEATH → SEED. Life carries the
+    /// committed mirror forward each step (Life never zeroes it).
+    fn run_trajectory_detritus_leak(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        detritus_decomposition_fraction: f64,
+    ) -> (Vec<f64>, Vec<WorldState>) {
+        let set = quiescent_set();
+        let mut ws = quiescent_biosphere(4);
+        ws.detritus_decomposition_fraction = detritus_decomposition_fraction;
+        let mut traj = vec![standing_total(&ws)];
+        let mut states = vec![ws.clone()];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            states.push(next.clone());
+            ws = next;
+        }
+        (traj, states)
+    }
+
+    /// M7E-DETRITAL-LEAK (D-087): the BINDING-regime runner — the same SMALL-reservoir extinction biosphere
+    /// (`extinction_biosphere(4, 0.2, 10.0)`) as `run_seed_recycle_binding`, but carrying the standing-DEATH
+    /// detrital leak instead of the per-firing recycle. At f=0.0 the SEED exhausts and the cohort ratchets
+    /// to extinction; at a RAISED leak the sequestered standing DEATH stock remineralizes back to SEED so
+    /// the reservoir stays non-empty and the boom-bust ring re-rings. Returns BOTH the standing-live and the
+    /// SEED-reservoir trajectories.
+    fn run_detritus_binding(
+        seed: u64,
+        steps: u64,
+        detritus_decomposition_fraction: f64,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let set = quiescent_set();
+        let mut ws = extinction_biosphere(4, 0.2, 10.0);
+        ws.detritus_decomposition_fraction = detritus_decomposition_fraction;
+        let mut alive_traj = vec![standing_total(&ws)];
+        let mut seed_traj = vec![seed_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1))
+                .expect("binding-regime step closes");
+            alive_traj.push(standing_total(&next));
+            seed_traj.push(seed_total(&next));
+            ws = next;
+        }
+        (alive_traj, seed_traj)
     }
 
     /// Documented quiescent-span length N for the full-set seed scan (D-022 / AC-P1-01 / AC-P1-04): a
@@ -1749,7 +2199,7 @@ mod tests {
         for t in 0..steps {
             let (next, _evs) =
                 step_with(&ws, &schedule(1), set, run_ctx(seed, t + 1)).expect("full step closes");
-            if next.catastrophe_open {
+            if next.catastrophe_open() {
                 return (span, false);
             }
             span += 1;
@@ -1827,7 +2277,7 @@ mod tests {
                     step_with(&ws, &schedule(1), &set, run_ctx(seed, t + 1)).expect("step closes");
                 let hit = match which {
                     0 => next.climate_mode == ClimateMode::Snowball,
-                    1 => next.tectonic_mode == TectonicMode::Episodic && next.catastrophe_open,
+                    1 => next.tectonic_mode == TectonicMode::Episodic && next.catastrophe_open(),
                     _ => evs.iter().any(|e| {
                         matches!(e, Event::Beat(b) if (0x7D00..0x7D10).contains(&b.archetype_label))
                     }),
@@ -2021,7 +2471,7 @@ mod tests {
         // catastrophe_open is FALSE throughout (proving the oscillation is ENDOGENOUS, not a catastrophe).
         for st in &states {
             assert!(
-                !st.catastrophe_open,
+                !st.catastrophe_open(),
                 "the world stays catastrophe-free (endogenous boom-bust, not an impact)"
             );
             assert!(
@@ -2082,6 +2532,743 @@ mod tests {
             found,
             "a boom-bust seed is reachable on the quiescent world"
         );
+    }
+
+    #[test]
+    fn m7e_persistence_neutral_lever_is_byte_identical_boom_bust() {
+        // M7E-PERSISTENCE / OD-7: the genesis persistence-damping lever at the NEUTRAL 0.0 produces a
+        // BYTE-IDENTICAL trajectory to the un-levered run (the `run_trajectory` default IS 0.0, but pin
+        // the equality explicitly via the damped runner so a regression in the inertness is caught).
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 24);
+        let (neutral, _ns) = run_trajectory_damped(BOOM_BUST_SEED, 1, 24, 0.0);
+        assert_eq!(base.len(), neutral.len());
+        for (b, n) in base.iter().zip(neutral.iter()) {
+            assert_eq!(
+                b.to_bits(),
+                n.to_bits(),
+                "persistence_damping == 0.0 is byte-identical to the pre-M7E-PERSISTENCE trajectory (OD-7)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_persistence_raised_lever_preserves_the_boom_bust_ring() {
+        // ★ D-082: a RAISED persistence_damping must DAMP the bust amplitude but NOT flatten the
+        // oscillation — the boom-bust RING (AC-P1-04, P5-BOOMBUST-DEPTH) must survive. We assert the
+        // SAME non-monotonic rise-then-fall structure (an interior boom peak followed by a later bust
+        // trough below it) still holds at an aggressively raised damping. If raising damping FLATTENED
+        // the ring (no interior peak/trough), the damping would be too strong / wrong-placed (D-082's
+        // STOP condition) and this test would FAIL.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let damping = 0.6_f64; // well above the provisional 0.05 — an aggressive probe of the ring
+        let (traj, states) = run_trajectory_damped(BOOM_BUST_SEED, 1, 24, damping);
+
+        // Still endogenous (catastrophe-free) — the ring is not an exogenous artifact.
+        for st in &states {
+            assert!(
+                !st.catastrophe_open(),
+                "stays catastrophe-free under raised damping"
+            );
+        }
+
+        // The non-monotonic rise-then-fall structure SURVIVES (a boom peak, then a bust trough below it).
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect("a boom: an interior local maximum still forms under raised damping (ring preserved)");
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is DAMPED, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+
+        // DEPTH guard (P5-BOOMBUST-DEPTH): ring-existence alone is tautological here — the lever is a
+        // pure mortality-amplitude scalar on an UNTOUCHED oscillator, so SOME trough < peak holds at
+        // EVERY damping < 1. The real failure mode the calibrator cares about is OVER-DAMPING shrinking
+        // the boom-bust DEPTH (trough/peak → 1, the bust vanishing). Assert the trough is still at least
+        // 25% below the peak at this aggressive 0.6 damping — a meaningful DEPTH lower bound (measured
+        // depth ratio at d=0.6 is ~0.55, so the trough sits ~45% below the peak; comfortable margin). As
+        // damping → 1 this ratio collapses toward 1 and this bound would FAIL, catching the over-damp.
+        let depth_ceiling = 0.75 * traj[peak];
+        assert!(
+            traj[trough] <= depth_ceiling,
+            "the boom-bust DEPTH survives raised damping: trough ({}) stays >=25% below peak ({}) — \
+             over-damping has not shrunk the bust toward a flat ring",
+            traj[trough],
+            traj[peak]
+        );
+    }
+
+    #[test]
+    fn m7e_persistence_raised_lever_lifts_the_survival_floor_and_alive_window() {
+        // ★ D-082 PERSISTENCE EFFECT: a RAISED persistence_damping lifts the bust survival FLOOR so the
+        // cohort persists LONGER — the exact mechanism the census needs to reach Microbial-final /
+        // Intelligence (OD-6, L101). We compare the un-damped run to a raised-damping run on the SAME
+        // seed and assert (a) the bust trough is HIGHER under damping (the floor lifts), and (b) the
+        // alive-window (steps with a non-trivial standing cohort) is at least as long under damping.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let damping = 0.6_f64;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 40);
+        let (damped, _ds) = run_trajectory_damped(BOOM_BUST_SEED, 1, 40, damping);
+
+        // (a) The minimum standing population AFTER the boom peak is STRICTLY HIGHER under damping (the
+        //     bust does not crash as deep — the survival floor lifts). Find each run's post-peak trough.
+        let base_peak = (1..base.len())
+            .max_by(|&a, &b| {
+                base[a]
+                    .partial_cmp(&base[b])
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .expect("a peak");
+        let base_floor = base[base_peak..]
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let damped_floor = damped[base_peak..]
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            damped_floor > base_floor,
+            "raised persistence_damping lifts the post-boom survival floor (damped {damped_floor} > base {base_floor})"
+        );
+
+        // (b) The alive-window (count of steps whose standing cohort clears a small viability epsilon) is
+        //     at least as long under damping — a cohort that is near-extinct in the base run survives
+        //     longer with the floor lifted. The peak standing is the natural scale for the epsilon.
+        let scale = base.iter().copied().fold(0.0_f64, f64::max).max(1.0);
+        let alive_eps = scale * 1.0e-3;
+        let alive = |traj: &[f64]| traj.iter().filter(|&&v| v > alive_eps).count();
+        let base_alive = alive(&base);
+        let damped_alive = alive(&damped);
+        assert!(
+            damped_alive >= base_alive,
+            "raised persistence_damping does not SHORTEN the alive-window (damped {damped_alive} >= base {base_alive})"
+        );
+        // And the damped trajectory's LATER-window total standing strictly exceeds the base's (the floor
+        // lift is REAL post-bust survival, not just a transient): sum the tail past the base peak.
+        let tail_total = |traj: &[f64]| traj[base_peak..].iter().sum::<f64>();
+        assert!(
+            tail_total(&damped) > tail_total(&base),
+            "raised persistence_damping leaves MORE standing population alive across the post-bust tail"
+        );
+    }
+
+    /// M7E-PERSISTENCE (D-082): a SMALL-reservoir / small-starter quiescent biosphere where the base
+    /// (un-damped) cohort actually goes EXTINCT early — the regime where the alive-window claim is
+    /// LOAD-BEARING. Mirrors `quiescent_biosphere(n_cells)` exactly except for the reservoir/starter
+    /// magnitudes (a small reproduction reservoir cannot keep replenishing the bust, so the floor
+    /// collapses to zero in the base run; raising the lever lifts it enough to survive longer).
+    fn extinction_biosphere(n_cells: usize, starter: f64, reservoir: f64) -> WorldState {
+        let mut ws = WorldState::with_dims(n_cells, 0);
+        ws.climate_mode = ages_world::ClimateMode::Temperate;
+        for c in 0..n_cells {
+            ws.surface_temp[c] = 1.5;
+            ws.radiation_dose[c] = 0.1;
+            ws.seed_lineage_population(c, LIVE_SLOT, starter);
+            ws.seed_lineage_population(c, SEED_SLOT, reservoir);
+        }
+        ws
+    }
+
+    /// Same runner as `run_trajectory_damped` but on the small-reservoir EXTINCTION biosphere.
+    fn run_extinction_trajectory_damped(
+        seed: u64,
+        n_sub: u32,
+        steps: u64,
+        persistence_damping: f64,
+    ) -> Vec<f64> {
+        let set = quiescent_set();
+        let mut ws = extinction_biosphere(4, 0.05, 5.0);
+        ws.persistence_damping = persistence_damping;
+        let mut traj = vec![standing_total(&ws)];
+        for t in 0..steps {
+            let (next, _evs) = step_with(&ws, &schedule(n_sub), &set, run_ctx(seed, t + 1))
+                .expect("quiescent step closes");
+            traj.push(standing_total(&next));
+            ws = next;
+        }
+        traj
+    }
+
+    #[test]
+    fn m7e_persistence_lengthens_alive_window_in_the_extinction_regime() {
+        // ★ D-082 PERSISTENCE EFFECT (OD-6, NON-VACUOUS): the sibling alive-window test
+        // `..._lifts_the_survival_floor_and_alive_window` runs in a HIGH-RESERVOIR (res≈1000) biosphere
+        // where the cohort NEVER goes extinct (alive == N/N at EVERY damping), so its `damped >= base`
+        // window assertion is VACUOUS (41 >= 41 can never fail). The load-bearing OD-6 claim — that
+        // raising the lever lets a cohort that WOULD die persist LONGER — only has teeth in an
+        // EXTINCTION regime. Here we use a SMALL reservoir (5) + small starter (0.05) so the base run
+        // goes extinct EARLY (alive-window STRICTLY below the full horizon), then assert a RAISED damping
+        // makes the alive-window STRICTLY LARGER. This FAILS if the lever did not lengthen the window.
+        const SEED: u64 = 0x0;
+        let horizon = 80u64;
+        let base = run_extinction_trajectory_damped(SEED, 1, horizon, 0.0);
+        let damped = run_extinction_trajectory_damped(SEED, 1, horizon, 0.60);
+
+        // The alive-window: count of samples whose standing cohort clears a small viability epsilon,
+        // scaled to the base run's own peak (mirrors the sibling test's `alive` measure).
+        let scale = base.iter().copied().fold(0.0_f64, f64::max).max(1.0);
+        let alive_eps = scale * 1.0e-3;
+        let alive = |traj: &[f64]| traj.iter().filter(|&&v| v > alive_eps).count();
+        let base_alive = alive(&base);
+        let damped_alive = alive(&damped);
+        let full = base.len(); // horizon + 1 samples (genesis + each committed step)
+
+        // (a) The base cohort really DOES go extinct early — the window is STRICTLY sub-full. Without
+        //     this the `damped > base` assertion below could not distinguish the lever's effect.
+        assert!(
+            base_alive < full,
+            "base (un-damped) cohort goes extinct before the horizon (alive {base_alive} < full {full})"
+        );
+        // (b) Raising the lever STRICTLY LENGTHENS the alive-window — the OD-6 persistence effect, with a
+        //     comfortable margin (the reference regime measures ~11 → full at d=0.60).
+        assert!(
+            damped_alive > base_alive,
+            "raised persistence_damping LENGTHENS the alive-window (damped {damped_alive} > base {base_alive})"
+        );
+    }
+
+    #[test]
+    fn m7e_senescence_neutral_lever_is_byte_identical_boom_bust() {
+        // M7E-SENESCENCE-LEVER / OD-7: the genesis senescence-persistence lever at the NEUTRAL 0.0
+        // produces a BYTE-IDENTICAL trajectory to the un-levered run (the `* (1 - 0)` factor is `* 1.0`).
+        // Pin the equality explicitly so a regression in the inertness is caught.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 24);
+        let (neutral, _ns) = run_trajectory_senescence_damped(BOOM_BUST_SEED, 1, 24, 0.0);
+        assert_eq!(base.len(), neutral.len());
+        for (b, n) in base.iter().zip(neutral.iter()) {
+            assert_eq!(
+                b.to_bits(),
+                n.to_bits(),
+                "senescence_persistence == 0.0 is byte-identical to the pre-M7E-SENESCENCE trajectory (OD-7)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_senescence_raised_lever_preserves_the_boom_bust_ring() {
+        // ★ D-083 Fix A: a RAISED senescence_persistence must NOT flatten the oscillation — the boom-bust
+        // RING (AC-P1-04, P5-BOOMBUST-DEPTH) must survive. Senescence does NOT feed the pathogen
+        // oscillator (it is a pure mortality-amplitude scalar on an UNTOUCHED ring), so the ring is
+        // un-flattenable at any value < 1 (SAFER than D-082 — L103). Assert the SAME non-monotonic
+        // rise-then-fall structure still holds at an aggressively raised senescence damping.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let damping = 0.9_f64; // the production provisional value — an aggressive probe of the ring
+        let (traj, states) = run_trajectory_senescence_damped(BOOM_BUST_SEED, 1, 24, damping);
+
+        for st in &states {
+            assert!(
+                !st.catastrophe_open(),
+                "stays catastrophe-free under raised senescence damping"
+            );
+        }
+
+        // The non-monotonic rise-then-fall structure SURVIVES (a boom peak, then a bust trough below it).
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect(
+                "a boom: an interior local maximum still forms under raised senescence damping",
+            );
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is DAMPED, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+    }
+
+    #[test]
+    fn m7e_senescence_lengthens_alive_window_in_the_extinction_regime() {
+        // ★ D-083 Fix A SENESCENCE EFFECT (the POINT — GAP 1): persistence_damping (D-082) damps ONLY the
+        // disease term, leaving the UNTOUCHED senescence floor to bust the cohort by ~tick 60 (L106). The
+        // senescence lever closes that 2nd term. In the EXTINCTION regime (small reservoir/starter), the
+        // base run goes extinct EARLY; a RAISED senescence_persistence makes the alive-window STRICTLY
+        // LARGER — proving the lever lengthens persistence on the term persistence_damping cannot reach.
+        // (UNIT/isolated-cohort measure — the REAL 64-cell census-chain ceiling is the orchestrator's
+        // D-083 TRIPWIRE, not this test; L106 — a unit-proven direction-of-effect is not a magnitude
+        // guarantee on the real chain.)
+        const SEED: u64 = 0x0;
+        let horizon = 80u64;
+        let base = run_extinction_trajectory_senescence_damped(SEED, 1, horizon, 0.0);
+        let damped = run_extinction_trajectory_senescence_damped(SEED, 1, horizon, 0.90);
+
+        // The viability floor is an ABSOLUTE small standing-cohort threshold in the POST-BUST DECAY tail
+        // — the regime where the SENESCENCE term is the BINDING mortality (pathogen/crowding have already
+        // collapsed with the bust, so the disease term is negligible and the slow decay is senescence
+        // driven). At this floor the base cohort decays below viability EARLY while the senescence-damped
+        // cohort holds above it far longer (the GAP-1 floor that persistence_damping, on the disease term,
+        // cannot reach). NOT scaled to the boom peak (the boom is disease-shaped, not the senescence tail).
+        let alive_eps = 5.0e-3;
+        let alive = |traj: &[f64]| traj.iter().filter(|&&v| v > alive_eps).count();
+        let base_alive = alive(&base);
+        let damped_alive = alive(&damped);
+        let full = base.len();
+
+        // (a) The base cohort really DOES decay below viability before the horizon — the window is
+        //     STRICTLY sub-full. Without this the `damped > base` assertion could not distinguish the
+        //     lever's effect.
+        assert!(
+            base_alive < full,
+            "base (un-damped) cohort decays below viability before the horizon (alive {base_alive} < full {full})"
+        );
+        // (b) Raising the senescence lever STRICTLY LENGTHENS the alive-window — the GAP-1 effect (the
+        //     senescence-driven decay tail is lifted, so the cohort holds above the viability floor far
+        //     longer; measured ~20 → full-horizon at senescence_persistence 0.90).
+        assert!(
+            damped_alive > base_alive,
+            "raised senescence_persistence LENGTHENS the alive-window (damped {damped_alive} > base {base_alive})"
+        );
+        // (c) The floor lift is REAL post-bust survival, not a transient: the damped trajectory's
+        //     post-peak tail total STRICTLY exceeds the base's (mirrors the sibling persistence-floor
+        //     test). Senescence does NOT feed the oscillator, so this is a pure amplitude-floor lift.
+        let peak = base
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map_or(0, |(i, _)| i);
+        let tail_total = |traj: &[f64]| traj[peak..].iter().sum::<f64>();
+        assert!(
+            tail_total(&damped) > tail_total(&base),
+            "raised senescence_persistence leaves MORE standing population across the post-bust tail \
+             (damped {} > base {})",
+            tail_total(&damped),
+            tail_total(&base)
+        );
+    }
+
+    #[test]
+    fn m7e_senescence_raised_lever_conserves_population_and_is_deterministic() {
+        // D-083 Fix A: the senescence damping reshapes a mortality RATE only — NO new conserved arm, NO
+        // new draw. Under a raised lever (a) Population still CLOSES across every step (the paired
+        // pre-clamped LIVE→DEATH transfer is unchanged), and (b) the SAME seed + lever is BYTE-IDENTICAL
+        // (seed-determinism, no new draw — NF-1).
+        const SEED: u64 = 0x0;
+        let damping = 0.9_f64;
+        let (traj_a, states) = run_trajectory_senescence_damped(SEED, 1, 24, damping);
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        let (traj_b, _sb) = run_trajectory_senescence_damped(SEED, 1, 24, damping);
+        assert_eq!(traj_a.len(), traj_b.len());
+        for (a, b) in traj_a.iter().zip(traj_b.iter()) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "same seed + lever ⇒ byte-identical (no new draw)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_seed_recycle_neutral_lever_is_byte_identical_boom_bust() {
+        // M7E-SEED-RECYCLE / OD-7: the genesis seed-recycle-fraction lever at the NEUTRAL 0.0 produces a
+        // BYTE-IDENTICAL trajectory to the un-levered run — the recycle amount is `0 · deaths = 0` and
+        // `move_population` no-ops on `amount <= 0`, so the DEATH → SEED move is inert. Pin the equality
+        // explicitly so a regression in the inertness is caught.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 24);
+        let (neutral, _ns) = run_trajectory_seed_recycled(BOOM_BUST_SEED, 1, 24, 0.0);
+        assert_eq!(base.len(), neutral.len());
+        for (b, n) in base.iter().zip(neutral.iter()) {
+            assert_eq!(
+                b.to_bits(),
+                n.to_bits(),
+                "seed_recycle_fraction == 0.0 is byte-identical to the pre-M7E-SEED-RECYCLE trajectory (OD-7)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_seed_recycle_extends_seed_reservoir_and_alive_window() {
+        // ★ M7E-SEED-RECYCLE (D-085) THE POINT: the alive-window EQUALS the SEED-exhaustion tick — SEED is
+        // a FINITE, never-replenished reservoir, so once it empties `births = matured.min(SEED=0) = 0`
+        // forever and the cohort ratchets to extinction (the binding RECRUITMENT-side cap the D-082/D-083
+        // mortality DAMPING levers could NOT lift, L106). At seed_recycle_fraction = 0.0 the SEED empties
+        // early and the cohort dies; at a RAISED fraction the recycle refills the reservoir so it stays
+        // non-empty LONGER and the alive-window EXTENDS. Measure BOTH seed_empty_at and the alive-window.
+        // (UNIT/isolated-cohort measure — the REAL 64-cell census-chain tripwire (max-alive ≥ ~150,
+        // Microbial-final > 0) is the orchestrator's D-085 tripwire, NOT this test; L106.)
+        const SEED: u64 = 0x0;
+        let horizon = 200u64;
+        let (base_alive, base_seed) = run_extinction_seed_and_alive(SEED, 1, horizon, 0.0);
+        let (recy_alive, recy_seed) = run_extinction_seed_and_alive(SEED, 1, horizon, 0.5);
+
+        // seed_empty_at: the FIRST tick the SEED reservoir falls below a small viability epsilon (the
+        // D-085 exhaustion tick the alive-window is pinned to). A reservoir that never empties → horizon+1.
+        let seed_eps = 1.0e-3;
+        let seed_empty_at = |seed: &[f64]| {
+            seed.iter()
+                .position(|&v| v <= seed_eps)
+                .unwrap_or(seed.len())
+        };
+        let base_seed_empty = seed_empty_at(&base_seed);
+        let recy_seed_empty = seed_empty_at(&recy_seed);
+
+        // alive-window: count of samples whose standing cohort clears a small viability epsilon.
+        let alive_eps = 5.0e-3;
+        let alive = |traj: &[f64]| traj.iter().filter(|&&v| v > alive_eps).count();
+        let base_alive_n = alive(&base_alive);
+        let recy_alive_n = alive(&recy_alive);
+
+        // (a) The base SEED really DOES empty early (strictly before the horizon) — without this the
+        //     extension assertions could not distinguish the lever's effect (the D-085 failure mode).
+        assert!(
+            base_seed_empty < base_seed.len(),
+            "base SEED reservoir empties before the horizon (seed_empty_at {base_seed_empty} < {})",
+            base_seed.len()
+        );
+        // (b) The recycle keeps the SEED non-empty STRICTLY LONGER (seed_empty_at extends) — the
+        //     recruitment-side refill the D-082/D-083 mortality levers could not provide.
+        assert!(
+            recy_seed_empty > base_seed_empty,
+            "raised seed_recycle_fraction keeps the SEED reservoir non-empty LONGER \
+             (recycle seed_empty_at {recy_seed_empty} > base {base_seed_empty})"
+        );
+        // (c) The alive-window EXTENDS in lock-step (a cohort dead-by-T at 0.0 survives past T) — the
+        //     D-085 root-cause coupling (alive_until ≈ seed_empty_at) resolved on the recruitment side.
+        assert!(
+            recy_alive_n > base_alive_n,
+            "raised seed_recycle_fraction EXTENDS the alive-window \
+             (recycle alive {recy_alive_n} > base {base_alive_n})"
+        );
+        // NOTE (D-085): this test pins only the MONOTONIC floor-lift (the alive-window extends) in the
+        // extreme reservoir=1.0 "recruits-in-~1-tick" regime — a single spike then decay, NOT a rich
+        // interior boom-bust ring. The NON-MONOTONICITY of the recycle where it BINDS (an interior peak
+        // THEN a deeper trough) is proven by `m7e_seed_recycle_preserves_the_boom_bust_ring_in_the_\
+        // binding_regime` (reservoir=10), which also carries the P5-BOOMBUST-DEPTH guard. We do NOT
+        // duplicate a (fragile) post-peak trough assertion on this 1.0-reservoir spike regime here.
+    }
+
+    #[test]
+    fn m7e_seed_recycle_conserves_population_across_the_recycle_firing() {
+        // ★ M7E-SEED-RECYCLE (D-085) CONSERVATION (NF-2): the new DEATH → SEED move is a paired
+        // within-Population transfer (debit == credit), so the global Population sum is INVARIANT across
+        // every firing — even when the recycle is genuinely firing (raised fraction, deaths > 0). Assert
+        // the global sum closes per step AND pin the per-cell SEED/DEATH/LIVE three-slot total invariant
+        // across a recycle firing (the recycle only RESHUFFLES Population between SEED, LIVE, DEATH — it
+        // creates none and destroys none).
+        const SEED: u64 = 0x0;
+        let (_traj, states) = run_trajectory_seed_recycled(SEED, 1, 24, 0.5);
+        // (a) The global Population sum CLOSES across EVERY transition (the paired DEATH → SEED transfer
+        //     is closed, debit == credit) — even when the recycle is genuinely firing (deaths > 0).
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        // (b) End-to-end: the whole-world Population total (ALL slots: SEED+LIVE+FOCAL+DEATH, all cells) is
+        //     INVARIANT from genesis to the final state — the recycle only RESHUFFLES Population between
+        //     SEED, LIVE, DEATH (it creates none and destroys none); a recycle that minted population would
+        //     break this. `population_total` sums every (cell, slot) Stock — the conserved quantity.
+        let last = &states[states.len() - 1];
+        let total0 = population_total(&states[0]);
+        let total_end = population_total(last);
+        let tol = epsilon_tolerance(&population_arms(last), last.n_cells);
+        assert!(
+            (total0 - total_end).abs() <= tol,
+            "the recycle (DEATH → SEED) conserves the whole-world Population total across the run \
+             (genesis {total0} vs final {total_end}, tol {tol})"
+        );
+    }
+
+    #[test]
+    fn m7e_seed_recycle_raised_lever_preserves_the_boom_bust_ring() {
+        // ★ M7E-SEED-RECYCLE (D-085): a RAISED seed_recycle_fraction must NOT flatten the oscillation — the
+        // recycle only REFILLS the reservoir the births draw from; it does NOT touch the pathogen /
+        // maturation oscillator (`step`), and the source is BOUNDED per-firing deaths (NOT the cumulative
+        // DEATH stock, which would over-replenish + flatten the bust, D-085). The boom-bust RING (AC-P1-04,
+        // P5-BOOMBUST-DEPTH) must survive. Assert the SAME non-monotonic rise-then-fall structure still
+        // holds at an aggressively raised recycle fraction.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let recycle = 0.5_f64; // an aggressive probe of the ring
+        let (traj, states) = run_trajectory_seed_recycled(BOOM_BUST_SEED, 1, 24, recycle);
+
+        for st in &states {
+            assert!(
+                !st.catastrophe_open(),
+                "stays catastrophe-free under raised seed recycle"
+            );
+        }
+
+        // The non-monotonic rise-then-fall structure SURVIVES (a boom peak, then a bust trough below it).
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect("a boom: an interior local maximum still forms under raised seed recycle");
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is preserved, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+    }
+
+    #[test]
+    fn m7e_seed_recycle_preserves_the_boom_bust_ring_in_the_binding_regime() {
+        // ★ M7E-SEED-RECYCLE (D-085) BINDING-REGIME RING (AC-P1-04, P5-BOOMBUST-DEPTH): the sibling
+        // `..._raised_lever_preserves_the_boom_bust_ring` runs on the QUIESCENT biosphere (SEED=1000/cell)
+        // where births are NEVER reservoir-clamped, so the recycle is PROVABLY INERT there (f=0.5 is
+        // byte-identical to f=0.0) — it pins the ring where the lever does NOTHING. The recycle only ACTS
+        // in the SMALL-reservoir (extinction) regime where the SEED genuinely empties. THIS test pins the
+        // ring in THAT binding regime: at f=0.0 the SEED exhausts early and the cohort ratchets to
+        // extinction (a MONOTONIC post-peak crash — NO trough), but at a RAISED f=0.5 the recycle refills
+        // the reservoir (SEED never empties — the lever is LIVE) AND the boom-bust ring re-rings WITH
+        // depth. If the recycle at f=0.5 FLATTENED the bust (over-replenishing), the trough would vanish or
+        // climb toward the peak and the `.expect`/depth guard below would FAIL.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let horizon = 24u64;
+        let recycle = 0.5_f64; // an aggressive probe of the ring in the regime where it BINDS
+
+        // (0) The lever is genuinely LIVE here: at f=0.0 the SEED reservoir EMPTIES before the horizon
+        //     (the base cohort is recruitment-starved), and at f=0.5 the recycle keeps it non-empty — so
+        //     the ring below is NOT the inert-regime ring. This is the load-bearing pre-condition.
+        let seed_eps = 1.0e-3;
+        let (_base_alive, base_seed) = run_seed_recycle_binding(BOOM_BUST_SEED, horizon, 0.0);
+        let (traj, recy_seed) = run_seed_recycle_binding(BOOM_BUST_SEED, horizon, recycle);
+        let seed_empty_at = |seed: &[f64]| {
+            seed.iter()
+                .position(|&v| v <= seed_eps)
+                .unwrap_or(seed.len())
+        };
+        let base_seed_empty = seed_empty_at(&base_seed);
+        let recy_seed_empty = seed_empty_at(&recy_seed);
+        assert!(
+            base_seed_empty < base_seed.len(),
+            "BINDING pre-condition: at f=0.0 the SEED reservoir EMPTIES before the horizon \
+             (seed_empty_at {base_seed_empty} < {}) — the recycle has real work to do here",
+            base_seed.len()
+        );
+        assert!(
+            recy_seed_empty > base_seed_empty,
+            "BINDING pre-condition: the raised recycle keeps the SEED non-empty STRICTLY LONGER \
+             (recycle seed_empty_at {recy_seed_empty} > base {base_seed_empty}) — the lever is LIVE, not inert"
+        );
+
+        // The non-monotonic rise-then-fall structure SURVIVES even where the recycle is LIVE (a boom peak,
+        // then a bust trough below it). A FLATTENED curve (no interior peak/trough) would `.expect`-panic.
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect("a boom: an interior local maximum still forms with the recycle LIVE (ring preserved)");
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is preserved, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+
+        // DEPTH guard (P5-BOOMBUST-DEPTH): mirror the persistence ring test's 0.75 depth-ratio ceiling —
+        // the trough must stay at least 25% below the peak even with the recycle GENUINELY firing. Where
+        // the recycle BINDS, the real failure mode is OVER-replenishing the reservoir and flattening the
+        // bust (trough/peak → 1). Measured ratio at f=0.5 here is ~0.49 (trough ~51% below peak — a
+        // comfortable margin; the same ~0.49 holds at f=1.0 in the probe sweep, so the recycle does NOT
+        // flatten the bust at any tested fraction). A recycle that flattened the ring would FAIL this.
+        let depth_ceiling = 0.75 * traj[peak];
+        assert!(
+            traj[trough] <= depth_ceiling,
+            "the boom-bust DEPTH survives the LIVE recycle: trough ({}) stays >=25% below peak ({}) — \
+             the recycle has not over-replenished the reservoir into a flat ring",
+            traj[trough],
+            traj[peak]
+        );
+    }
+
+    #[test]
+    fn m7e_seed_recycle_raised_lever_conserves_population_and_is_deterministic() {
+        // M7E-SEED-RECYCLE (D-085): the recycle multiplies a committed deterministic quantity (this-firing
+        // deaths) — NO new draw. Under a raised lever (a) Population still CLOSES across every step (the
+        // paired DEATH → SEED transfer is closed), and (b) the SAME seed + lever is BYTE-IDENTICAL
+        // (seed-determinism, no new draw — NF-1).
+        const SEED: u64 = 0x0;
+        let recycle = 0.5_f64;
+        let (traj_a, states) = run_trajectory_seed_recycled(SEED, 1, 24, recycle);
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        let (traj_b, _sb) = run_trajectory_seed_recycled(SEED, 1, 24, recycle);
+        assert_eq!(traj_a.len(), traj_b.len());
+        for (a, b) in traj_a.iter().zip(traj_b.iter()) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "same seed + lever ⇒ byte-identical (no new draw)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_detritus_leak_neutral_lever_is_byte_identical_boom_bust() {
+        // M7E-DETRITAL-LEAK / OD-7: the genesis detritus-decomposition-fraction lever at the NEUTRAL 0.0
+        // produces a BYTE-IDENTICAL trajectory to the un-levered run — the leak amount is
+        // `0 · DEATH_stock = 0` and `move_population` no-ops on `amount <= 0`, so the DEATH → SEED move is
+        // inert. Pin the equality explicitly so a regression in the inertness is caught.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let (base, _bs) = run_trajectory(BOOM_BUST_SEED, 1, 24);
+        let (neutral, _ns) = run_trajectory_detritus_leak(BOOM_BUST_SEED, 1, 24, 0.0);
+        assert_eq!(base.len(), neutral.len());
+        for (b, n) in base.iter().zip(neutral.iter()) {
+            assert_eq!(
+                b.to_bits(),
+                n.to_bits(),
+                "detritus_decomposition_fraction == 0.0 is byte-identical to the \
+                 pre-M7E-DETRITAL-LEAK trajectory (OD-7)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_detritus_leak_conserves_population_across_the_leak_firing() {
+        // ★ M7E-DETRITAL-LEAK (D-087) CONSERVATION (NF-2): the new standing-DEATH-STOCK DEATH → SEED move is
+        // a paired within-Population transfer (debit == credit), so the global Population sum is INVARIANT
+        // across every firing — even when the leak is genuinely firing (raised fraction, a non-empty DEATH
+        // stock). Assert the global sum closes per step AND pin the whole-world three-slot total invariant
+        // (the leak only RESHUFFLES Population between DEATH and SEED — it creates none and destroys none).
+        const SEED: u64 = 0x0;
+        let (_traj, states) = run_trajectory_detritus_leak(SEED, 1, 24, 0.3);
+        // (a) The global Population sum CLOSES across EVERY transition (the paired DEATH → SEED transfer is
+        //     closed, debit == credit) — even when the leak is genuinely firing (DEATH_stock > 0).
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        // (b) End-to-end: the whole-world Population total (ALL slots, all cells) is INVARIANT from genesis
+        //     to the final state — the leak only RESHUFFLES Population between DEATH and SEED (it creates
+        //     none and destroys none); a leak that minted population would break this.
+        let last = &states[states.len() - 1];
+        let total0 = population_total(&states[0]);
+        let total_end = population_total(last);
+        let tol = epsilon_tolerance(&population_arms(last), last.n_cells);
+        assert!(
+            (total0 - total_end).abs() <= tol,
+            "the detrital leak (DEATH → SEED) conserves the whole-world Population total across the run \
+             (genesis {total0} vs final {total_end}, tol {tol})"
+        );
+    }
+
+    #[test]
+    fn m7e_detritus_leak_raised_lever_conserves_population_and_is_deterministic() {
+        // M7E-DETRITAL-LEAK (D-087): the leak multiplies a committed deterministic quantity (the standing
+        // DEATH stock) — NO new draw. Under a raised lever (a) Population still CLOSES across every step
+        // (the paired DEATH → SEED transfer is closed), and (b) the SAME seed + lever is BYTE-IDENTICAL
+        // (seed-determinism, no new draw — NF-1).
+        const SEED: u64 = 0x0;
+        let leak = 0.3_f64;
+        let (traj_a, states) = run_trajectory_detritus_leak(SEED, 1, 24, leak);
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        let (traj_b, _sb) = run_trajectory_detritus_leak(SEED, 1, 24, leak);
+        assert_eq!(traj_a.len(), traj_b.len());
+        for (a, b) in traj_a.iter().zip(traj_b.iter()) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "same seed + lever ⇒ byte-identical (no new draw)"
+            );
+        }
+    }
+
+    #[test]
+    fn m7e_detritus_leak_preserves_the_boom_bust_ring_in_the_binding_regime() {
+        // ★ M7E-DETRITAL-LEAK (D-087) BINDING-REGIME RING (AC-P1-04, P5-BOOMBUST-DEPTH): the leak only
+        // ACTS in the SMALL-reservoir (extinction) regime where the SEED genuinely empties. At f=0.0 the
+        // SEED exhausts early and the cohort ratchets to extinction (a MONOTONIC post-peak crash — NO
+        // trough), but at a RAISED f the standing DEATH stock remineralizes back to SEED (the reservoir
+        // stays non-empty — the lever is LIVE) AND the boom-bust ring re-rings WITH depth. Crucially the
+        // leak sources from the STANDING STOCK (the D-087 fix the per-firing recycle could not reach), so a
+        // SMALLER fraction suffices than the per-firing recycle. The bust still FIRES — the leak does NOT
+        // touch the pathogen/maturation oscillator; the cohort RE-BLOOMS from refilled SEED.
+        const BOOM_BUST_SEED: u64 = 0x0;
+        let horizon = 24u64;
+        let leak = 0.2_f64; // a standing-stock leak — a SMALLER fraction than the per-firing 0.5 suffices
+
+        // (0) The lever is genuinely LIVE here: at f=0.0 the SEED reservoir EMPTIES before the horizon, and
+        //     at f=leak the standing-DEATH leak keeps it non-empty — so the ring below is NOT the
+        //     inert-regime ring. This is the load-bearing pre-condition.
+        let seed_eps = 1.0e-3;
+        let (_base_alive, base_seed) = run_detritus_binding(BOOM_BUST_SEED, horizon, 0.0);
+        let (traj, leak_seed) = run_detritus_binding(BOOM_BUST_SEED, horizon, leak);
+        let seed_empty_at = |seed: &[f64]| {
+            seed.iter()
+                .position(|&v| v <= seed_eps)
+                .unwrap_or(seed.len())
+        };
+        let base_seed_empty = seed_empty_at(&base_seed);
+        let leak_seed_empty = seed_empty_at(&leak_seed);
+        assert!(
+            base_seed_empty < base_seed.len(),
+            "BINDING pre-condition: at f=0.0 the SEED reservoir EMPTIES before the horizon \
+             (seed_empty_at {base_seed_empty} < {}) — the leak has real work to do here",
+            base_seed.len()
+        );
+        assert!(
+            leak_seed_empty > base_seed_empty,
+            "BINDING pre-condition: the raised detrital leak keeps the SEED non-empty STRICTLY LONGER \
+             (leak seed_empty_at {leak_seed_empty} > base {base_seed_empty}) — the lever is LIVE, not inert"
+        );
+
+        // The non-monotonic rise-then-fall structure SURVIVES even where the leak is LIVE (a boom peak,
+        // then a bust trough below it). A FLATTENED curve (no interior peak/trough) would `.expect`-panic.
+        let peak = (1..traj.len() - 1)
+            .find(|&i| traj[i] > traj[i - 1] && traj[i] >= traj[i + 1] && traj[i] > traj[0])
+            .expect(
+                "a boom: an interior local maximum still forms with the leak LIVE (ring preserved)",
+            );
+        let trough = (peak + 1..traj.len() - 1)
+            .find(|&i| traj[i] < traj[i - 1] && traj[i] <= traj[i + 1])
+            .expect("a bust: an interior local minimum still forms AFTER the peak (the bust still rings)");
+        assert!(
+            traj[trough] < traj[peak],
+            "the bust trough ({}) is still below the boom peak ({}) — the ring is preserved, not flattened",
+            traj[trough],
+            traj[peak]
+        );
+
+        // DEPTH guard (P5-BOOMBUST-DEPTH): the trough must stay at least 25% below the peak even with the
+        // leak GENUINELY firing — the leak must not over-replenish the reservoir into a flat ring.
+        let depth_ceiling = 0.75 * traj[peak];
+        assert!(
+            traj[trough] <= depth_ceiling,
+            "the boom-bust DEPTH survives the LIVE detrital leak: trough ({}) stays >=25% below peak ({}) \
+             — the leak has not over-replenished the reservoir into a flat ring",
+            traj[trough],
+            traj[peak]
+        );
+    }
+
+    #[test]
+    fn m7e_persistence_raised_lever_conserves_population_and_is_deterministic() {
+        // D-082: the damping reshapes a mortality RATE only — it adds NO new conserved arm and NO new
+        // draw. So under a raised lever (a) Population still CLOSES across every step (the paired
+        // pre-clamped LIVE→DEATH transfer is unchanged), and (b) the SAME seed + SAME lever yields a
+        // BYTE-IDENTICAL trajectory (seed-determinism, no new draw — NF-1).
+        const SEED: u64 = 0x0;
+        let damping = 0.6_f64;
+        let (traj_a, states) = run_trajectory_damped(SEED, 1, 24, damping);
+        // (a) conservation across each committed step.
+        for w in states.windows(2) {
+            assert_population_closes(&w[0], &w[1], w[1].n_cells);
+        }
+        // (b) determinism: re-run identical inputs, assert byte-identical trajectory.
+        let (traj_b, _sb) = run_trajectory_damped(SEED, 1, 24, damping);
+        assert_eq!(traj_a.len(), traj_b.len());
+        for (a, b) in traj_a.iter().zip(traj_b.iter()) {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "same seed + same lever ⇒ byte-identical (no new draw)"
+            );
+        }
     }
 
     #[test]
@@ -3291,16 +4478,67 @@ mod tests {
         hazard_blunt_band: DriverBand,
         disease_reduction_band: DriverBand,
     ) -> f64 {
+        // The default-neutral persistence damping (0.0) — the existing pins use this overload.
+        expected_mortality_rate_damped(
+            ctx,
+            cell,
+            prev_pathogen,
+            hazard_blunt_band,
+            disease_reduction_band,
+            0.0,
+        )
+    }
+
+    /// M7E-PERSISTENCE (D-082): the mortality-rate mirror WITH the genesis persistence-damping factor
+    /// `(1 - persistence_damping)` multiplied into the disease term (the exact production arithmetic).
+    fn expected_mortality_rate_damped(
+        ctx: &StepCtx,
+        cell: u32,
+        prev_pathogen: f64,
+        hazard_blunt_band: DriverBand,
+        disease_reduction_band: DriverBand,
+        persistence_damping: f64,
+    ) -> f64 {
+        expected_mortality_rate_both_damped(
+            ctx,
+            cell,
+            prev_pathogen,
+            hazard_blunt_band,
+            disease_reduction_band,
+            persistence_damping,
+            0.0,
+        )
+    }
+
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): the mortality-rate mirror WITH BOTH genesis damping factors —
+    /// `(1 - persistence_damping)` on the disease term AND `(1 - senescence_persistence)` on the
+    /// senescence term (the exact production arithmetic for the full life-axis basis).
+    fn expected_mortality_rate_both_damped(
+        ctx: &StepCtx,
+        cell: u32,
+        prev_pathogen: f64,
+        hazard_blunt_band: DriverBand,
+        disease_reduction_band: DriverBand,
+        persistence_damping: f64,
+        senescence_persistence: f64,
+    ) -> f64 {
         let mortality_draw = draw_unit(LifeEngine::cell_addr(ctx, cell, LIFE_MORTALITY));
         let hazard_blunt = survival_fraction(hazard_blunt_band).clamp(0.0, 1.0);
-        let senescence =
-            SENESCENCE_RATE * (0.9 + 0.2 * clamp_unit(mortality_draw)) * (1.0 - hazard_blunt);
+        let sen_damping = clamp_senescence_persistence(senescence_persistence);
+        let senescence = SENESCENCE_RATE
+            * (0.9 + 0.2 * clamp_unit(mortality_draw))
+            * (1.0 - hazard_blunt)
+            * (1.0 - sen_damping);
         let disease_reduction = survival_fraction(disease_reduction_band).clamp(0.0, 1.0);
-        let disease_term = DISEASE_MORTALITY_GAIN * prev_pathogen * (1.0 - disease_reduction);
+        let damping = clamp_persistence_damping(persistence_damping);
+        let disease_term =
+            DISEASE_MORTALITY_GAIN * prev_pathogen * (1.0 - disease_reduction) * (1.0 - damping);
         (senescence + disease_term).max(0.0)
     }
 
-    /// A `CohortState` with all knobs explicit (so a test can pin the binding term).
+    /// A `CohortState` with all knobs explicit (so a test can pin the binding term). The genesis
+    /// persistence-damping lever defaults to the NEUTRAL 0.0 (the `with_dims` mirror value) so the
+    /// existing mortality pins stay byte-identical; `cohort_state_damped` overrides it.
     fn cohort_state(
         standing: f64,
         reservoir: f64,
@@ -3309,6 +4547,28 @@ mod tests {
         backlog: f64,
         survival_lift: CellSurvivalLift,
     ) -> CohortState {
+        cohort_state_damped(
+            standing,
+            reservoir,
+            capacity,
+            pathogen,
+            backlog,
+            survival_lift,
+            0.0,
+        )
+    }
+
+    /// M7E-PERSISTENCE (D-082): a `CohortState` with the genesis persistence-damping lever set explicitly
+    /// (so a test can RAISE it and observe the lifted survival floor / preserved ring).
+    fn cohort_state_damped(
+        standing: f64,
+        reservoir: f64,
+        capacity: f64,
+        pathogen: f64,
+        backlog: f64,
+        survival_lift: CellSurvivalLift,
+        persistence_damping: f64,
+    ) -> CohortState {
         CohortState {
             standing,
             reservoir,
@@ -3316,6 +4576,35 @@ mod tests {
             pathogen,
             backlog,
             survival_lift,
+            persistence_damping,
+            // M7E-SENESCENCE-LEVER (D-083 Fix A): the SECOND-mortality-term lever defaults to the NEUTRAL
+            // 0.0 (the `with_dims` mirror value) so the existing disease/persistence mortality pins stay
+            // byte-identical; `cohort_state_senescence_damped` overrides it.
+            senescence_persistence: 0.0,
+        }
+    }
+
+    /// M7E-SENESCENCE-LEVER (D-083 Fix A): a `CohortState` with the genesis senescence-persistence lever
+    /// set explicitly (so a test can RAISE it and observe the damped senescence term / preserved ring).
+    /// Persistence-damping stays NEUTRAL 0.0 so the two levers are isolated.
+    fn cohort_state_senescence_damped(
+        standing: f64,
+        reservoir: f64,
+        capacity: f64,
+        pathogen: f64,
+        backlog: f64,
+        survival_lift: CellSurvivalLift,
+        senescence_persistence: f64,
+    ) -> CohortState {
+        CohortState {
+            standing,
+            reservoir,
+            capacity,
+            pathogen,
+            backlog,
+            survival_lift,
+            persistence_damping: 0.0,
+            senescence_persistence,
         }
     }
 
@@ -3525,6 +4814,91 @@ mod tests {
         assert!(
             step.mortality_rate < no_reduction,
             "disease reduction lowers the disease term"
+        );
+
+        // M7E-PERSISTENCE (D-082): the disease term now also carries the genesis `(1 - persistence_damping)`
+        // factor. At the NEUTRAL 0.0 it is INERT — the rate is byte-identical to the un-damped expectation
+        // (OD-7). Re-run the SAME inputs with damping 0.0 explicitly to pin the factor == 1.0.
+        let s_neutral = cohort_state_damped(4.0, 0.0, 5.0, pathogen, 0.0, lift, 0.0);
+        let step_neutral = integrate_cohort(&ctx, 0, s_neutral);
+        assert_eq!(
+            step_neutral.mortality_rate.to_bits(),
+            want.to_bits(),
+            "persistence_damping == 0.0 is INERT: the disease-term factor is exactly 1.0 (OD-7 byte-identity)"
+        );
+
+        // RAISED damping (0.5) HALVES the disease amplitude ⇒ the exact rate matches the damped mirror,
+        // proving the `*(1 - persistence_damping)` factor is wired (NOT a `+` mutant) and strictly LOWERS
+        // the mortality rate (the survival-floor lift).
+        let damping = 0.5_f64;
+        let s_damped = cohort_state_damped(4.0, 0.0, 5.0, pathogen, 0.0, lift, damping);
+        let step_damped = integrate_cohort(&ctx, 0, s_damped);
+        let want_damped = expected_mortality_rate_damped(
+            &ctx,
+            0,
+            pathogen,
+            DriverBand::None,
+            DriverBand::High,
+            damping,
+        );
+        assert_eq!(
+            step_damped.mortality_rate.to_bits(),
+            want_damped.to_bits(),
+            "raised persistence_damping multiplies the disease term by (1 - damping) exactly"
+        );
+        assert!(
+            step_damped.mortality_rate < step.mortality_rate,
+            "raised persistence_damping strictly LOWERS the mortality rate (survival floor lifts)"
+        );
+    }
+
+    // --- integrate_cohort senescence line (`SENESCENCE_RATE * (0.9+0.2·draw) * (1-hazard_blunt) *
+    //     (1 - senescence_persistence)`), the M7E-SENESCENCE-LEVER (D-083 Fix A) factor. Pin the exact
+    //     rate with pathogen == 0 (⇒ mortality_rate == senescence product alone, isolating the SECOND
+    //     mortality term that persistence_damping does NOT touch). Asserts (a) neutral 0.0 is INERT
+    //     (OD-7 byte-identity) and (b) a raised lever multiplies the senescence term by (1 - damping)
+    //     exactly (NOT a `+` mutant) and strictly LOWERS the rate. ---
+    #[test]
+    fn integrate_cohort_senescence_term_carries_the_senescence_persistence_factor() {
+        let ctx = sub_ctx(0x5E0E, 7);
+        let lift = CellSurvivalLift::default(); // no civ lifts — isolate the genesis lever
+        let pathogen = 0.0_f64; // ⇒ disease_term == 0 ⇒ mortality_rate == the senescence product alone
+                                // Un-damped baseline (the existing senescence product).
+        let want = expected_mortality_rate(&ctx, 0, pathogen, DriverBand::None, DriverBand::None);
+
+        // (a) NEUTRAL 0.0 is INERT — byte-identical to the un-damped expectation (OD-7).
+        let s_neutral = cohort_state_senescence_damped(3.0, 0.0, 5.0, pathogen, 0.0, lift, 0.0);
+        let step_neutral = integrate_cohort(&ctx, 0, s_neutral);
+        assert_eq!(
+            step_neutral.mortality_rate.to_bits(),
+            want.to_bits(),
+            "senescence_persistence == 0.0 is INERT: the senescence factor is exactly 1.0 (OD-7)"
+        );
+
+        // (b) RAISED senescence damping (0.5) HALVES the senescence amplitude ⇒ the exact rate matches
+        //     the both-damped mirror (persistence_damping 0.0, senescence 0.5), proving the
+        //     `*(1 - senescence_persistence)` factor is wired (NOT a `+` mutant) and strictly LOWERS the
+        //     mortality rate (the survival-floor lift on the 2nd term).
+        let damping = 0.5_f64;
+        let s_damped = cohort_state_senescence_damped(3.0, 0.0, 5.0, pathogen, 0.0, lift, damping);
+        let step_damped = integrate_cohort(&ctx, 0, s_damped);
+        let want_damped = expected_mortality_rate_both_damped(
+            &ctx,
+            0,
+            pathogen,
+            DriverBand::None,
+            DriverBand::None,
+            0.0,
+            damping,
+        );
+        assert_eq!(
+            step_damped.mortality_rate.to_bits(),
+            want_damped.to_bits(),
+            "raised senescence_persistence multiplies the senescence term by (1 - damping) exactly"
+        );
+        assert!(
+            step_damped.mortality_rate < step_neutral.mortality_rate,
+            "raised senescence_persistence strictly LOWERS the mortality rate (the 2nd-term floor lifts)"
         );
     }
 
@@ -3828,6 +5202,19 @@ mod tests {
         c.emergence.abiogenesis_drain = drain;
         c.emergence.abiogenesis_band_center = center;
         c.emergence.abiogenesis_band_halfwidth = halfwidth;
+        // ISOLATE the R1 abiogenesis hazard (the test's stated intent): zero the DOWNSTREAM emergence
+        // levers so the calibrated provisional() values (complexity_rate/focal_split_rate now 1e-3,
+        // persistence_damping 0.9 — M7-CONSTANTS-FREEZE) do NOT also fire the R2/R3 complexity+focal
+        // split or reshape mortality here. Those would add an extra paired within-Population transfer
+        // (still conserved) whose femto-scale floating-point residual nudges the closure drift past the
+        // very tight ε_tol on this 2-cell fixture. Zeroing them keeps this test exercising ONLY R1.
+        c.emergence.complexity_rate = 0.0;
+        c.emergence.focal_split_rate = 0.0;
+        c.emergence.persistence_damping = 0.0;
+        // M7E-SENESCENCE-LEVER (D-083 Fix A): zero the senescence lever too (provisional() now carries
+        // 0.9) — it reshapes the senescence mortality term, adding the same femto-residual to the tight
+        // ε_tol closure. Isolate R1.
+        c.emergence.senescence_persistence = 0.0;
         let header = ages_world::Header::new(1, c, 1.0);
         let mut ws = WorldState::from_header(&header);
         // Favorable, habitability-viable climate (warm, low-radiation) so the GPP/habitability margin is
@@ -4218,6 +5605,21 @@ mod tests {
         c.emergence.oxidant_gate_level = oxidant_gate;
         c.emergence.focal_split_rate = focal_rate;
         c.emergence.isolation_criterion = isolation;
+        // M7E-SEED-RECYCLE (D-085 / L106): zero the seed-recycle lever (provisional() carries 0.2) so the
+        // R2/R3 complexity-rung fixture is ISOLATED. Unlike the senescence/persistence DAMPING levers
+        // (which only reshape a mortality RATE), seed_recycle fires an EXTRA paired DEATH → SEED transfer
+        // each firing; at the provisional 0.2 that extra femto-flux nudges the tight per-cell ε_tol
+        // Population-closure drift past tol in the focal-split conservation test (the documented L106
+        // ripple — a non-zero unrelated downstream lever firing an extra transfer in a provisional()-built
+        // fixture). Zeroing it keeps THIS rung's conservation about the LIVE → FOCAL split alone.
+        c.emergence.seed_recycle_fraction = 0.0;
+        // M7E-DETRITAL-LEAK (D-087 / L106): ZERO the detritus-decomposition lever too (provisional()
+        // carries 0.03). Like seed_recycle, the detrital leak fires an EXTRA paired DEATH → SEED transfer
+        // (sourced from the standing DEATH stock) each firing; at 0.03 that extra femto-flux nudges the
+        // tight per-cell ε_tol Population-closure drift past tol in the focal-split conservation test (the
+        // SAME documented L106 ripple). Zeroing it keeps THIS rung's conservation about the LIVE → FOCAL
+        // split alone (the dedicated M7E-DETRITAL-LEAK conservation tests cover the leak's own closure).
+        c.emergence.detritus_decomposition_fraction = 0.0;
         let header = ages_world::Header::new(1, c, 1.0);
         let mut ws = WorldState::from_header(&header);
         ws.climate_mode = ages_world::ClimateMode::Temperate;
@@ -4500,6 +5902,103 @@ mod tests {
         assert!(
             (pop_before - pop_after).abs() <= tol,
             "Population conserved across the focal split: {pop_before} vs {pop_after}"
+        );
+    }
+
+    #[test]
+    fn focal_split_fires_at_most_once_per_cohort_focal_does_not_ratchet() {
+        // ★ D-089 ONCE-PER-COHORT (the capstone): the focal split is a ONE-TIME speciation event, NOT a
+        // continuous population PUMP. BEFORE the fix the LIVE → FOCAL split had NO `!prev_focal` guard, so
+        // once `focal == true` the accumulated focal hazard kept re-crossing the draw EVERY tick and
+        // drained ~20% of LIVE → the parked/inert FOCAL_SLOT REPEATEDLY until the whole cohort sequestered
+        // in FOCAL (the LAST open Population sink, D-088: FOCAL 0 → 48/64@t32 → 64/64@t80 → extinction).
+        // The fix gates the COMMIT on `!prev_focal` (the `focal_lineage` marker as a once-only latch), so a
+        // cohort branches AT MOST ONCE.
+        //
+        // CONSTRUCTION: hold the focal gate OPEN for many ticks (pre-set complexity PAST the isolation
+        // criterion + a strong focal_rate so the hazard saturates ABOVE the draw every tick). Once a cell
+        // splits, its committed FOCAL_SLOT stock must STOP GROWING (the inert daughter only ever receives
+        // the single ~20% branch — it never reproduces/dies/disperses, and the split cannot re-fire). The
+        // pre-fix code would keep accruing FOCAL toward the whole standing cohort.
+        let set = life_only();
+        // Strong complexity + focal levers, low isolation criterion; seed a standing cohort so the ~20%
+        // branch is a clearly-measurable, sustained-gate fixture. Standing kept modest (10/cell) so the
+        // strict per-step ε_tol global Population-closure check (asserted EVERY tick over a 40-tick run)
+        // is not nudged past tol by benign f64 boom-bust round-off accumulation at a large stock.
+        let mut ws = cx_world(2, 0.0, 0.99, 0.01, 0.0, 0.99, 0.05, 10.0);
+        for cell in 0..ws.n_cells {
+            // Pre-set the complexity order parameter PAST the isolation criterion so the focal gate is
+            // OPEN from the very first firing and STAYS open (the order parameter only ever rises).
+            ws.complexity[cell] = 0.9;
+        }
+        // Scan seeds for one whose draw lets the split fire (the focal split is draw-gated). For the
+        // firing seed, run the gate OPEN for many ticks and assert FOCAL stops growing after the split.
+        let mut observed_a_split = false;
+        for seed in 0..64u64 {
+            let mut w = ws.clone();
+            let mut split_tick: Option<usize> = None;
+            let mut focal_at_first_split = 0.0_f64;
+            let mut ratcheted = false;
+            for t in 0..40usize {
+                let next_before = w.clone();
+                let (next, _e) = step_with(
+                    &w,
+                    &schedule(1),
+                    &set,
+                    run_ctx(0xF0CA_0000 + seed, (t as u64) + 1),
+                )
+                .expect("closes");
+                // GLOBAL Population closes across EVERY firing (NF-2), split or not. The LIVE → FOCAL
+                // focal split is an EXTRA within-Population transfer (one more pairwise-rounding level)
+                // on top of the boom-bust moves, so the per-step drift can sit ~1 ULP above the bare
+                // `log2(2)` single-transfer ε_tol; budget that extra rounding level with a `log2(4)`
+                // (n_cells=4) closure tolerance — still a machine-precision GLOBAL-conservation check.
+                let close_tol = epsilon_tolerance(&population_arms(&next), 4);
+                let close_drift = (population_total(&next_before) - population_total(&next)).abs();
+                assert!(
+                    close_drift <= close_tol,
+                    "Population closes across the focal split (drift {close_drift} > tol {close_tol})"
+                );
+                let focal_now = focal_total(&next);
+                if split_tick.is_none() {
+                    if focal_now > 0.0 {
+                        // The single speciation branch just fired: record the FOCAL stock.
+                        split_tick = Some(t);
+                        focal_at_first_split = focal_now;
+                    }
+                } else {
+                    // After the first split the gate is STILL open (complexity ≥ isolation), so the
+                    // PRE-FIX code would keep pumping LIVE → FOCAL. With the once-only latch FOCAL is
+                    // FROZEN (the inert daughter never grows). Allow only ε_tol drift.
+                    let tol =
+                        epsilon_tolerance(&[focal_now.max(focal_at_first_split)], 2).max(1e-9);
+                    if focal_now > focal_at_first_split + tol {
+                        ratcheted = true;
+                    }
+                }
+                w = next;
+            }
+            if split_tick.is_some() {
+                observed_a_split = true;
+                assert!(
+                    !ratcheted,
+                    "FOCAL must NOT ratchet after the once-only split (seed {seed}): \
+                     first split FOCAL={focal_at_first_split}, later FOCAL grew (the pre-D-089 pump)"
+                );
+                // The single branch is ~FOCAL_SPLIT_FRACTION of the standing cohort, NOT the whole
+                // cohort — FOCAL parked a SMALL daughter, leaving the bulk of LIVE to cycle. (Standing
+                // was seeded at 10/cell over 2 cells; one cell's single ~20% branch is ~2, far below the
+                // ~20 total population — the loop-closing property.)
+                assert!(
+                    focal_at_first_split > 0.0 && focal_at_first_split < 10.0,
+                    "the single branch parked a SMALL daughter, not the whole cohort (seed {seed}): \
+                     FOCAL={focal_at_first_split}"
+                );
+            }
+        }
+        assert!(
+            observed_a_split,
+            "at least one seed fired the focal split (the once-only property is non-vacuous)"
         );
     }
 

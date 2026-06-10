@@ -63,7 +63,13 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
-use ages_classifier::classify_keyframe;
+/// The PURE rarity-confidence machinery (the one-sided Clopper-Pearson lower bound + family-wise
+/// α-correction) the AC-P5-02 acceptance test grades the realized corpus with (M7/P5
+/// `M7-CONFIDENCE-FAMILYWISE`; SPEC AC-P5-02). A leaf module — pure scalar stats, no engine
+/// dependency — so it is unit-testable in isolation AND reusable by the census tests.
+pub mod stats;
+
+use ages_classifier::{classify_keyframe, thermal_extreme, ThermalExtreme};
 // Re-export the outcome-class enum the census tallies so downstream tests (T3/T4/T5) read ONE path
 // (`ages_harness_census::OutcomeClass`) without also depending on `ages-classifier` directly.
 pub use ages_classifier::OutcomeClass;
@@ -546,13 +552,32 @@ pub fn run_deep_census() -> Census {
 /// aggregates the per-run records into a [`Census`]. No RNG, no clock, no threads, no I/O (NF-1 / §F).
 #[must_use]
 pub fn run_corpus(corpus_size: u32) -> Census {
+    run_corpus_with_constants(corpus_size, &ConstantsTable::provisional())
+}
+
+/// Drive a census over the first `corpus_size` FROZEN corpus seeds at the census grid, with a
+/// CALLER-SUPPLIED constants table (M7E-INTEGRATION / W-E5).
+///
+/// [`run_corpus`] is exactly `run_corpus_with_constants(corpus_size, &ConstantsTable::provisional())`
+/// — this is the table-injecting variant the integration proof drives. Per D-081, each swept table
+/// flows through [`WorldState::from_header`] PER candidate (the census re-mirrors the committed
+/// emergence levers from `constants` for every run), so a perturbed emergence lever genuinely MOVES
+/// the realized census (unlike `solver::solve`, which runs every candidate from a single pre-built
+/// `initial` and never re-mirrors — D-081/L100). This is the census-level per-candidate re-mirror
+/// that lets the M7 ladder's levers actuate the OUTCOME DISTRIBUTION, completing the actuation-boundary
+/// proof at the census surface.
+///
+/// Pure deterministic function of `(corpus_size, constants)`: no RNG, no clock, no threads, no I/O
+/// (NF-1 / §F). At `ConstantsTable::provisional()` it is byte-identical to [`run_corpus`].
+#[must_use]
+pub fn run_corpus_with_constants(corpus_size: u32, constants: &ConstantsTable) -> Census {
     let mut runs: Vec<RunCensus> = Vec::with_capacity(corpus_size as usize);
     let mut class_counts = ClassCounts::default();
     let mut gate_counts = [0u32; CensusGate::COUNT];
 
     for i in 0..corpus_size {
         let seed = census_constants::nth_seed(i);
-        let run = run_one(seed);
+        let run = run_one_with_constants(seed, constants);
 
         match run.outcome {
             OutcomeClass::Dead => class_counts.dead = class_counts.dead.saturating_add(1),
@@ -591,7 +616,23 @@ pub fn run_corpus(corpus_size: u32) -> Census {
 /// `Aborted` outcome (NF-7) — never a panic.
 #[must_use]
 pub fn run_one(seed: u64) -> RunCensus {
-    let mut constants = ConstantsTable::provisional();
+    run_one_with_constants(seed, &ConstantsTable::provisional())
+}
+
+/// Drive ONE seed through the REAL production chain at the census grid with a CALLER-SUPPLIED
+/// constants table (M7E-INTEGRATION / W-E5) — the table-injecting core [`run_one`] delegates to.
+///
+/// IDENTICAL to [`run_one`] except the constants table is supplied by the caller rather than
+/// hardcoded `ConstantsTable::provisional()`. The census FORCES the census grid
+/// ([`census_constants::CENSUS_GRID_CELLS`]) onto a COPY of `constants` (so a swept table need not
+/// pre-set `n_cells_default`), then builds the genesis world from the per-candidate header via
+/// [`WorldState::from_header`] — which mirrors `constants.emergence` into the committed
+/// `WorldState` lever fields the Life/Senses/Civilizations engines read (L95/M7E-LEVERS). This is the
+/// per-candidate re-mirror (D-081) that makes an elevated emergence lever genuinely move the realized
+/// census. At `ConstantsTable::provisional()` it is byte-identical to the pre-refactor [`run_one`].
+#[must_use]
+pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensus {
+    let mut constants = *constants;
     constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
     // The production header-build path (cli/src/run.rs `header_for`): expand the seed + census grid.
     let header = Header::new(seed, constants, PLANET_RADIUS);
@@ -634,15 +675,38 @@ pub fn run_one(seed: u64) -> RunCensus {
                 // Project the committed transition through the PRODUCTION record wire (the same
                 // projection a user's NDJSON keyframe carries) — read-only, moves no quantity (§C).
                 let render = RenderState::from_committed(&next_world);
-                // The committed epoch class the keyframe carries (cli/src/run.rs: `next_epoch.into()`).
+                // The committed epoch classes the production emitter feeds `keyframe_due`
+                // (cli/src/run.rs:172-177: `epoch.into()` = prev, `next_epoch.into()` = next).
+                let prev_committed_epoch: CommittedEpochClass = epoch.into();
                 let committed_epoch: CommittedEpochClass = next_epoch.into();
                 let keyframe = Keyframe {
                     macro_tick,
                     epoch: committed_epoch,
                     render_state: render.clone(),
                 };
-                // Classify THIS transition via the T1 record reader (the production classifier wire).
-                last_outcome = classify_keyframe(&keyframe);
+                // MAJOR-1 (sparse-cadence fidelity, NF-4): the PRODUCTION telling
+                // (`classify_record`) reads the SPARSE keyframe record — keyframes are emitted ONLY
+                // when `keyframe_due` (crates/record/src/emit.rs:153, the SAME predicate + the SAME
+                // committed `(prev_epoch, next_epoch, macro_tick)` arguments). So the production
+                // verdict is the LAST SPARSE keyframe's class, NOT every committed transition's. The
+                // census MUST sample EXACTLY that cadence — classify ONLY at the transitions that
+                // WOULD emit a keyframe — so `last_outcome` ends as the LAST SPARSE keyframe's class
+                // and the census `outcome` EQUALS `classify_record` over this run's sparse stream BY
+                // CONSTRUCTION (a climate tip that recovers between the last keyframe and tick 191
+                // must NOT count). Classifying every tick (the old behavior) would let the tick-191
+                // transition's class win even when no keyframe is emitted there.
+                if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+                    // Classify THIS sparse keyframe via the T1 record reader (the production wire).
+                    // D-083 Fix B / L104: thread the LIVE `census.freezing_mean`/`boiling_mean`
+                    // `ConstantsTable` edges (the same two values the production telling reads from the
+                    // header table) so the census Frozen/Boiled split is VALUE-tunable and agrees with
+                    // the classifier's thermal class BY CONSTRUCTION (shared verdict, one source).
+                    last_outcome = classify_keyframe(
+                        &keyframe,
+                        constants.census.freezing_mean,
+                        constants.census.boiling_mean,
+                    );
+                }
 
                 // Accumulate the run's capability UNION (the road footprint — F-M5W3).
                 union_capability(&mut capability_union, &render);
@@ -651,7 +715,13 @@ pub fn run_one(seed: u64) -> RunCensus {
                 if committed_epoch_has_life(committed_epoch) {
                     alive_ticks += 1;
                 }
-                for (gate, condition) in gate_conditions(&next_world, &render, committed_epoch) {
+                for (gate, condition) in gate_conditions(
+                    &next_world,
+                    &render,
+                    committed_epoch,
+                    constants.census.freezing_mean,
+                    constants.census.boiling_mean,
+                ) {
                     if condition {
                         let idx = gate.index();
                         if gate_first_crossed[idx].is_none() {
@@ -711,6 +781,8 @@ fn gate_conditions(
     world: &WorldState,
     render: &RenderState,
     committed_epoch: CommittedEpochClass,
+    freezing_mean: f64,
+    boiling_mean: f64,
 ) -> [(CensusGate, bool); CensusGate::COUNT] {
     [
         (
@@ -718,13 +790,30 @@ fn gate_conditions(
             committed_epoch_has_life(committed_epoch),
         ),
         (CensusGate::Intelligence, has_intelligence(render)),
+        // MAJOR-2 (D-070 thermal-extreme fidelity): the named Runaway/Snowball extremes are defined
+        // on the committed `RenderState.map.surface_temp` CELL-MEAN aggregate vs the thermal
+        // thresholds (classifier `thermal_extreme` / `surface_temp_mean` vs `boiling_mean` /
+        // `freezing_mean`), NOT on the discrete `climate_mode` enum. Binding to `climate_mode` made
+        // the census's named-extreme gate axis disagree with the production D-070 thermal class (a
+        // different reduction). Both now route through the SHARED `ages_classifier::thermal_extreme`
+        // verdict over the SAME committed aggregate the classifier reads — so the census gate and the
+        // classifier's Boiled/Frozen class agree BY CONSTRUCTION (one source of truth).
+        //
+        // D-083 Fix B / L104: the two edges are the LIVE `census.freezing_mean`/`boiling_mean`
+        // `ConstantsTable` fields threaded from `run_one_with_constants` — the SAME two values the
+        // run's `classify_keyframe` outcome reads. So the Runaway/Snowball rarity gates and the
+        // classifier's Frozen/Boiled class are VALUE-tunable TOGETHER off one table source and can
+        // never disagree (the shared-verdict invariant, asserted in
+        // `thermal_gates_agree_with_classifier_thermal_verdict`).
         (
             CensusGate::Runaway,
-            world.climate_mode == ages_world::ClimateMode::Runaway,
+            thermal_extreme(&render.map.surface_temp, freezing_mean, boiling_mean)
+                == Some(ThermalExtreme::Runaway),
         ),
         (
             CensusGate::Snowball,
-            world.climate_mode == ages_world::ClimateMode::Snowball,
+            thermal_extreme(&render.map.surface_temp, freezing_mean, boiling_mean)
+                == Some(ThermalExtreme::Snowball),
         ),
         (
             CensusGate::TectonicMobile,
@@ -873,5 +962,189 @@ mod tests {
         let run = run_one(census_constants::nth_seed(5));
         let expected: u32 = run.capability_union.iter().map(|w| w.count_ones()).sum();
         assert_eq!(run.capability_popcount(), expected);
+    }
+
+    // ---- MAJOR-1: the census samples EXACTLY the production sparse cadence -------------------
+
+    use ages_world::Event;
+
+    /// Re-drive ONE seed through the SAME production chain as [`run_one`] and collect the SPARSE
+    /// keyframe `Event` stream the production emitter would emit — keyframes ONLY at `keyframe_due`
+    /// (the SAME predicate + the SAME committed `(prev, next, macro_tick)` arguments the emitter and
+    /// the census loop use). This is the production telling's input: `classify_record` over THIS
+    /// stream is what `ages run` records. Test-only oracle (the census itself does not retain events).
+    fn sparse_keyframe_stream(seed: u64) -> Vec<Event> {
+        let mut constants = ConstantsTable::provisional();
+        constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
+        let header = Header::new(seed, constants, PLANET_RADIUS);
+        let Ok(engines) = full_p3_set() else {
+            // The fixed 1..=12 engine set always registers; a failure is still a value (no panic).
+            return Vec::new();
+        };
+        let mut world = WorldState::from_header(&header);
+        let mut epoch = EpochClass::SterileQuiescent;
+        let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+
+        let mut events: Vec<Event> = Vec::new();
+        for macro_tick in 0..census_constants::CENSUS_STEPS {
+            let next_epoch = classify(&world, epoch, &constants);
+            let schedule = plan_step(&world, next_epoch, &constants);
+            let run = RunCtx::from_header(&header, macro_tick);
+            let Ok((next_world, _events)) = step_with_grid(&world, &schedule, &engines, run, &grid)
+            else {
+                break;
+            };
+            let prev_committed_epoch: CommittedEpochClass = epoch.into();
+            let committed_epoch: CommittedEpochClass = next_epoch.into();
+            if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+                events.push(Event::Keyframe(Keyframe {
+                    macro_tick,
+                    epoch: committed_epoch,
+                    render_state: RenderState::from_committed(&next_world),
+                }));
+            }
+            world = next_world;
+            epoch = next_epoch;
+        }
+        events
+    }
+
+    /// PIN: the census `outcome` EQUALS the production telling (`classify_record`) over the run's
+    /// SPARSE keyframe stream — for several seeds. This is the MAJOR-1 fidelity contract: the census
+    /// grades EXACTLY the sparse record `ages run` would record, not every committed transition.
+    #[test]
+    fn census_outcome_equals_classify_record_over_sparse_keyframes() {
+        for i in 0..4u32 {
+            let seed = census_constants::nth_seed(i);
+            let run = run_one(seed);
+            let sparse = sparse_keyframe_stream(seed);
+            // The census ran at `ConstantsTable::provisional()`, whose `census.freezing_mean`/
+            // `boiling_mean` are the canonical 0.6/2.2; the production telling reads the SAME table
+            // edges (D-083 Fix B / L104) ⇒ the verdicts agree off one source.
+            let table = ConstantsTable::provisional();
+            assert_eq!(
+                run.outcome,
+                ages_classifier::classify_record(
+                    &sparse,
+                    table.census.freezing_mean,
+                    table.census.boiling_mean,
+                ),
+                "census outcome must equal classify_record over the sparse keyframes (seed idx {i})"
+            );
+        }
+    }
+
+    /// The census's classified outcome is the LAST SPARSE keyframe's class — i.e. it would FAIL under
+    /// the old every-tick behavior whenever the tick-(N-1) transition is NOT a keyframe and its class
+    /// differs from the last sparse keyframe's. We assert the cadence gating DIRECTLY (the robust
+    /// witness that does not depend on a divergence being reachable at the provisional rates): the
+    /// final committed macro-tick is NOT a keyframe on a quiescent tail, so the every-tick verdict
+    /// would read that non-keyframe tick — whereas the census (and `classify_record`) read the last
+    /// DUE keyframe. We prove the two sampling points differ in tick, which is exactly what MAJOR-1
+    /// fixes.
+    #[test]
+    fn census_samples_last_sparse_keyframe_not_final_tick() {
+        let seed = census_constants::nth_seed(2);
+        let sparse = sparse_keyframe_stream(seed);
+        // There is at least the genesis keyframe (macro_tick 0 is always due). `max()` over the
+        // keyframe ticks; the empty case is impossible here (asserted) but folds to a sentinel that
+        // would fail the `< final_tick` check loudly rather than panic (NF-7: census stays total).
+        let mut last_kf_tick: u64 = 0;
+        let mut saw_keyframe = false;
+        for e in &sparse {
+            if let Event::Keyframe(kf) = e {
+                saw_keyframe = true;
+                last_kf_tick = last_kf_tick.max(kf.macro_tick);
+            }
+        }
+        assert!(saw_keyframe, "the genesis keyframe must be emitted");
+        let final_tick = census_constants::CENSUS_STEPS - 1;
+        // On a quiescent tail the periodic cadence is 64, and 192 steps (ticks 0..=191) put the last
+        // DUE keyframe at tick 128 (a multiple of 64), NOT at the final tick 191. The old every-tick
+        // census classified tick 191; the fixed census classifies the last sparse keyframe (<= 128).
+        // This asserts the sampling points are distinct — the precondition the MAJOR-1 fix relies on.
+        assert!(
+            last_kf_tick < final_tick,
+            "last sparse keyframe tick {last_kf_tick} must precede the final tick {final_tick} \
+             (else there is no sparse/every-tick distinction to test)"
+        );
+        // And the census outcome agrees with the sparse telling, not a hypothetical final-tick read.
+        let run = run_one(seed);
+        let table = ConstantsTable::provisional();
+        assert_eq!(
+            run.outcome,
+            ages_classifier::classify_record(
+                &sparse,
+                table.census.freezing_mean,
+                table.census.boiling_mean,
+            )
+        );
+    }
+
+    // ---- MAJOR-2: the Runaway/Snowball gates bind to the D-070 thermal aggregate ------------
+
+    /// The census's thermal gate axis agrees with the classifier's thermal verdict BY CONSTRUCTION:
+    /// for any committed surface-temperature aggregate the census's Runaway/Snowball gate predicate
+    /// is EXACTLY `thermal_extreme(..) == Some(Runaway/Snowball)` — the SAME shared rule the classifier
+    /// routes its Boiled/Frozen class through. We exercise tipped + temperate + degenerate aggregates
+    /// and confirm the gate condition and the classifier verdict never disagree.
+    #[test]
+    fn thermal_gates_agree_with_classifier_thermal_verdict() {
+        // D-083 Fix B / L104: BOTH the census gate predicate and the classifier thermal class read
+        // the SAME two `census.freezing_mean`/`boiling_mean` `ConstantsTable` edges (here the
+        // provisional 0.6/2.2) — so they agree BY CONSTRUCTION. We grade the boundary corpus at the
+        // TABLE edges AND at PERTURBED edges (proving the agreement holds under tuning, not just at
+        // the canonical pair — the previously-DEAD fields are now live on both sides at once).
+        let table = ConstantsTable::provisional();
+        let frz = table.census.freezing_mean;
+        let boil = table.census.boiling_mean;
+        let aggregates: Vec<Vec<f64>> = vec![
+            vec![boil + 0.3, boil + 0.5],   // runaway
+            vec![boil],                     // runaway boundary
+            vec![frz - 0.3],                // snowball
+            vec![frz],                      // snowball boundary
+            vec![f64::midpoint(frz, boil)], // temperate
+            vec![],                         // empty ⇒ no extreme
+            vec![f64::INFINITY, 0.0],       // non-finite ⇒ no extreme
+        ];
+        // (edges, label) pairs: the live table edges, then a perturbation that narrows the band so a
+        // formerly-temperate aggregate tips — agreement must hold for whatever edges are threaded.
+        for (efrz, eboil) in [(frz, boil), (1.0_f64, 1.6_f64)] {
+            for temps in &aggregates {
+                // Plant the aggregate on a lifeless committed render and grade it BOTH ways.
+                let mut rs = RenderState::default();
+                rs.map.surface_temp = temps.clone();
+                // The census gate predicates, verbatim from `gate_conditions` — threaded with the SAME
+                // edges the classifier keyframe class below reads.
+                let census_runaway = thermal_extreme(&rs.map.surface_temp, efrz, eboil)
+                    == Some(ThermalExtreme::Runaway);
+                let census_snowball = thermal_extreme(&rs.map.surface_temp, efrz, eboil)
+                    == Some(ThermalExtreme::Snowball);
+                // The PRODUCTION classifier's named thermal class over the SAME committed aggregate (a
+                // lifeless keyframe ⇒ the lifeless thermal split: Boiled⇔Runaway, Frozen⇔Snowball).
+                let kf = Keyframe {
+                    macro_tick: 0,
+                    epoch: CommittedEpochClass::SterileQuiescent,
+                    render_state: rs,
+                };
+                let class = classify_keyframe(&kf, efrz, eboil);
+                // The census Runaway gate fires IFF the classifier grades Boiled; Snowball IFF Frozen.
+                assert_eq!(
+                    census_runaway,
+                    class == OutcomeClass::Boiled,
+                    "Runaway gate must equal the classifier's Boiled class for {temps:?}"
+                );
+                assert_eq!(
+                    census_snowball,
+                    class == OutcomeClass::Frozen,
+                    "Snowball gate must equal the classifier's Frozen class for {temps:?}"
+                );
+                // A tipped aggregate is gated by EXACTLY one extreme; a temperate/degenerate one by none.
+                assert!(
+                    !(census_runaway && census_snowball),
+                    "the two thermal gates are mutually exclusive for {temps:?}"
+                );
+            }
+        }
     }
 }

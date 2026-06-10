@@ -117,7 +117,11 @@ pub fn committed_aggregates(prev: &WorldState) -> CommittedAggregates {
         civ_count: prev.n_civ as u64,
         // D-016: read the committed activity / catastrophe fields off the world (no longer stubbed).
         // Genesis-defaulted to false / 0.0, so behavior on the P0 genesis world is unchanged.
-        catastrophe_open: prev.catastrophe_open,
+        // D-092: `catastrophe_open` is now the DERIVED accessor (not a stored field) — it reflects the
+        // CURRENT committed climate/tectonic mode + impact TTL, so it auto-CLEARS when the world
+        // recovers instead of latching open forever (the D-091 stuck-flag bug). The :155 hysteresis
+        // dominance below is unchanged (the open catastrophe still dominates WHILE it is open — correct).
+        catastrophe_open: prev.catastrophe_open(),
         activity: prev.activity,
     }
 }
@@ -215,7 +219,7 @@ fn banded(x: f64, center: f64, w: f64, was_above: bool) -> bool {
 #[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
-    use ages_world::WorldState;
+    use ages_world::{ClimateMode, WorldState};
 
     fn consts() -> ConstantsTable {
         ConstantsTable::provisional()
@@ -396,9 +400,10 @@ mod tests {
         assert_eq!(agg0.activity, 0.0);
         assert!(!agg0.catastrophe_open);
 
-        // Set the committed catastrophe flag => the classifier short-circuits to CatastropheActive,
-        // proving the read path is live (not stubbed false).
-        ws.catastrophe_open = true;
+        // D-092: drive the DERIVED catastrophe_open() true via the persistent Runaway climate mode =>
+        // committed_aggregates reads it => the classifier short-circuits to CatastropheActive, proving
+        // the read path is live (not stubbed false). (No stored flag to set.)
+        ws.climate_mode = ClimateMode::Runaway;
         let agg1 = committed_aggregates(&ws);
         assert!(agg1.catastrophe_open);
         assert_eq!(
@@ -406,8 +411,10 @@ mod tests {
             EpochClass::CatastropheActive
         );
 
-        // Set a high committed activity (and clear the catastrophe): it surfaces into the aggregate.
-        ws.catastrophe_open = false;
+        // Recover the climate (Temperate) => the derived catastrophe_open() goes false; set a high
+        // committed activity: it surfaces into the aggregate.
+        ws.climate_mode = ClimateMode::Temperate;
+        assert!(!ws.catastrophe_open());
         ws.activity = 0.9;
         assert_eq!(committed_aggregates(&ws).activity, 0.9);
     }

@@ -36,6 +36,7 @@
 use std::fmt::Write as _;
 
 use crate::feed_read::{CivRenderView, EventView, GlobalRenderView, RecordView, RenderStateView};
+use crate::fmt::fmt_f64;
 use crate::labels::archetype_label_text;
 
 // =====================================================================================================
@@ -177,9 +178,9 @@ fn planet_globals(g: &GlobalRenderView, out: &mut String) {
             out,
             "Its sky held {} moon(s); the world tilted {} degrees on its axis, turned once every {} hours, and circled its star every {} days.",
             pc.moon_count,
-            fmt_planet_card_f64(pc.axial_obliquity_deg),
-            fmt_planet_card_f64(pc.day_length),
-            fmt_planet_card_f64(pc.orbital_period)
+            fmt_f64(pc.axial_obliquity_deg),
+            fmt_f64(pc.day_length),
+            fmt_f64(pc.orbital_period)
         );
     } else {
         let _ = writeln!(
@@ -189,28 +190,8 @@ fn planet_globals(g: &GlobalRenderView, out: &mut String) {
     }
 }
 
-/// Render an `f64` planet-card scalar deterministically (NF-1): a fixed 6-decimal format so the same
-/// committed value always prints byte-identically, with `-0.0` normalized to the positive form so a
-/// committed sign bit cannot perturb byte-identity (AC-P4-01). Mirrors the fixed-precision style the
-/// other tellings use for committed scalars.
-fn fmt_planet_card_f64(x: f64) -> String {
-    if x.is_nan() {
-        "NaN".to_string()
-    } else if x.is_infinite() {
-        if x > 0.0 {
-            "+inf".to_string()
-        } else {
-            "-inf".to_string()
-        }
-    } else {
-        let s = format!("{x:.6}");
-        if s == "-0.000000" {
-            "0.000000".to_string()
-        } else {
-            s
-        }
-    }
-}
+// The planet-card scalar formatter is now the shared `crate::fmt::fmt_f64`
+// (M7-TELLINGS-FMT-CONSOLIDATE) — imported at the top; identical NaN/inf + string-`-0.0` normalization.
 
 /// Movement 2 — the species / biosphere.
 fn species_movement(record: &RecordView, out: &mut String) {

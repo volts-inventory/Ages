@@ -50,6 +50,7 @@ use std::fmt::Write as _;
 
 use ages_world::{CommittedEpochClass, Event, RenderState};
 
+use crate::fmt::fmt_f64;
 use crate::labels::archetype_label_text;
 
 /// DISPLAY-ONLY pacing for the live view (M6/P4 — REQUIREMENTS L2699-2713).
@@ -534,15 +535,9 @@ fn epoch_text(epoch: CommittedEpochClass) -> &'static str {
     }
 }
 
-/// Deterministic float formatting (NF-1): a fixed `{:.6}` precision through one helper so every frame's
-/// float text is byte-identical across builds and runs (no locale, no clock, pure). `-0.0` is
-/// normalized to `0.000000` so the sign bit cannot perturb byte-identity.
-fn fmt_f64(x: f64) -> String {
-    // Normalize -0.0 to +0.0 (the `{:.6}` of -0.0 is "-0.000000" — strip the sign so the projection
-    // is byte-stable regardless of how a committed +/-0.0 reached the snapshot).
-    let v = if x == 0.0 { 0.0 } else { x };
-    format!("{v:.6}")
-}
+// `fmt_f64` is the shared `crate::fmt::fmt_f64` (M7-TELLINGS-FMT-CONSOLIDATE) — imported at the top.
+// NOTE: the shared form normalizes on the FORMATTED string (`"-0.000000"`), so unlike this old
+// value-level `if x == 0.0` it ALSO catches a sub-ulp negative that rounds to zero (the hazard fix).
 
 #[cfg(test)]
 #[allow(
@@ -554,7 +549,7 @@ fn fmt_f64(x: f64) -> String {
 mod tests {
     use super::*;
     use ages_world::{
-        AbortCause, BeatKind, CivPhase, Diagnostic, Keyframe, TectonicMode, WorldState,
+        AbortCause, BeatKind, CivPhase, ClimateMode, Diagnostic, Keyframe, TectonicMode, WorldState,
     };
 
     /// Build a small hand-seeded committed world with civs + a couple of distinctive global facts, then
@@ -562,7 +557,9 @@ mod tests {
     fn seeded_render_state() -> RenderState {
         let mut w = WorldState::with_dims(3, 2);
         w.activity = 0.625;
-        w.catastrophe_open = true;
+        // D-092: catastrophe_open is now DERIVED — the Snowball climate mode drives the accessor
+        // (and thus the projected render mirror) true; no stored flag.
+        w.climate_mode = ClimateMode::Snowball;
         w.tectonic_mode = TectonicMode::Mobile;
         w.civ_state[0].phase = CivPhase::Mature;
         w.civ_state[1].phase = CivPhase::Collapsing;

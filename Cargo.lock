@@ -103,6 +103,7 @@ dependencies = [
  "ages-constants",
  "ages-engine",
  "ages-engines",
+ "ages-record",
  "ages-schedule",
  "ages-world",
 ]

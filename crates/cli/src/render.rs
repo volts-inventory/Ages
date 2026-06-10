@@ -32,6 +32,7 @@ use std::fs;
 use std::io::{self, Write};
 
 use ages_classifier::{classify_record, OutcomeClass};
+use ages_constants::ConstantsTable;
 use ages_tellings::feed_read::{parse_record, FeedReadError};
 use ages_tellings::highlight::render_highlights;
 use ages_tellings::history::render_history;
@@ -115,7 +116,17 @@ pub fn classify_at(path: &str) -> Result<OutcomeClass, RenderError> {
         source,
     })?;
     let events = reconstruct_keyframe_events(&text);
-    Ok(classify_record(&events))
+    // D-083 Fix B / L104: the production telling wire grades the Frozen/Boiled split against the LIVE
+    // `census.freezing_mean`/`boiling_mean` `ConstantsTable` edges — the SAME table the census harness
+    // reads — so the two agree BY CONSTRUCTION. The canonical frozen table is `provisional()` (the
+    // single compile-frozen table the run path also uses, cli/src/run.rs); at its 0.6/2.2 this is
+    // byte-identical to the pre-threading classify.
+    let table = ConstantsTable::provisional();
+    Ok(classify_record(
+        &events,
+        table.census.freezing_mean,
+        table.census.boiling_mean,
+    ))
 }
 
 /// Render the record at `path` to `out` as a one-line summary (the testable core).
@@ -285,14 +296,21 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let text = String::from_utf8(out).unwrap();
         assert!(text.starts_with("outcome: "), "summary line, got {text:?}");
-        // The real lower-half set on a NON-SEEDED genesis world stays sterile ⇒ the lifeless default
-        // class. `seed_lineage_population` is testonly-gated (D-010) and NOT enabled in the production
-        // CLI, so the genesis world carries no starter biosphere; the run's committed keyframes only
-        // ever reach `sterile_quiescent` / `catastrophe_active`, neither of which is a committed-life
-        // signal (`epoch_has_life` is false for both), so the classifier returns its `Dead` default.
+        // The render must produce a VALID outcome summary over a real production run — that is this
+        // test's invariant (render doesn't panic + emits a sensible class). The SPECIFIC class of a
+        // single non-seeded genesis world is NOT an invariant: it is calibration-dependent. Pre-M7 it
+        // was Dead (sterile defaults); D-091/D-092 (episodic catastrophe) surfaced the sustained
+        // biosphere so it read `microbial`; and M7-CONSTANTS-FREEZE re-calibrated the onset/thermal
+        // levers (abiogenesis_rate 5e-3 -> 1.2e-6 + the luminosity-spread/bistable-climate diversity)
+        // so the realized census is now the AC-P5 distribution (~50% Dead / ~19% Frozen / ~12% Boiled /
+        // ~19% Microbial) and ONE world can fall in ANY of those classes. So assert the outcome is one
+        // of the four valid final classes (the render-correctness invariant), not a specific one.
+        let outcome = text.lines().next().unwrap_or_default();
         assert!(
-            text.contains("dead"),
-            "non-seeded genesis run stays sterile ⇒ dead, got {text:?}"
+            ["dead", "frozen", "boiled", "microbial"]
+                .iter()
+                .any(|c| outcome.contains(c)),
+            "non-seeded genesis run final-classifies one of dead/frozen/boiled/microbial, got {text:?}"
         );
     }
 
@@ -328,7 +346,11 @@ mod tests {
         );
         let events = reconstruct_keyframe_events(text);
         assert_eq!(events.len(), 1, "only the one keyframe line");
-        assert_eq!(classify_record(&events), OutcomeClass::Dead);
+        let t = ConstantsTable::provisional();
+        assert_eq!(
+            classify_record(&events, t.census.freezing_mean, t.census.boiling_mean),
+            OutcomeClass::Dead
+        );
     }
 
     #[test]
@@ -337,8 +359,13 @@ mod tests {
         // wiring is exercised end to end, not just the P0 sterile default).
         let line = r#"{"type":"Keyframe","macro_tick":4,"epoch":"biospheric_quiescent","render_state":{}}"#;
         let kf = reconstruct_keyframe(line).unwrap();
+        let t = ConstantsTable::provisional();
         assert_eq!(
-            classify_record(&[Event::Keyframe(kf)]),
+            classify_record(
+                &[Event::Keyframe(kf)],
+                t.census.freezing_mean,
+                t.census.boiling_mean
+            ),
             OutcomeClass::Microbial
         );
     }
@@ -352,8 +379,13 @@ mod tests {
     #[test]
     fn empty_record_classifies_dead() {
         assert_eq!(reconstruct_keyframe_events("").len(), 0);
+        let t = ConstantsTable::provisional();
         assert_eq!(
-            classify_record(&reconstruct_keyframe_events("")),
+            classify_record(
+                &reconstruct_keyframe_events(""),
+                t.census.freezing_mean,
+                t.census.boiling_mean
+            ),
             OutcomeClass::Dead
         );
     }

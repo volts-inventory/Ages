@@ -114,15 +114,87 @@ pub enum CensusTier {
 /// band edges (`engines/src/climate.rs` `SNOWBALL_TEMP = 0.6` / `RUNAWAY_TEMP = 2.2`, D-006) so the
 /// classifier's lifeless thermal split lines up with the kernel's own snowball/runaway tips until T6
 /// fits + freezes both ends against the realized census (D-071).
-mod thermal_thresholds {
+pub mod thermal_thresholds {
     /// PROVISIONAL — to be promoted to `ConstantsTable` + frozen by T6 (D-072). Freezing (snowball)
     /// aggregate edge: a lifeless world whose cell-weighted mean surface temperature is AT OR BELOW
     /// this is [`super::OutcomeClass::Frozen`]. Mirrors climate.rs `SNOWBALL_TEMP`.
-    pub(super) const FREEZING_MEAN: f64 = 0.6;
+    ///
+    /// `pub` so the SINGLE thermal rule serves BOTH the classifier's lifeless thermal split AND the
+    /// census's D-070 runaway/snowball gate (one source of truth — see [`super::thermal_extreme`]).
+    pub const FREEZING_MEAN: f64 = 0.6;
     /// PROVISIONAL — to be promoted to `ConstantsTable` + frozen by T6 (D-072). Boiling (runaway)
     /// aggregate edge: a lifeless world whose cell-weighted mean surface temperature is AT OR ABOVE
     /// this is [`super::OutcomeClass::Boiled`]. Mirrors climate.rs `RUNAWAY_TEMP`.
-    pub(super) const BOILING_MEAN: f64 = 2.2;
+    ///
+    /// `pub` so the SINGLE thermal rule serves BOTH the classifier's lifeless thermal split AND the
+    /// census's D-070 runaway/snowball gate (one source of truth — see [`super::thermal_extreme`]).
+    pub const BOILING_MEAN: f64 = 2.2;
+}
+
+/// A named thermal extreme of a committed world's surface-temperature aggregate (D-070 items 2/3).
+///
+/// This is the SINGLE source of truth for "is this committed world thermally tipped, and which
+/// way?" — the [`thermal_extreme`] verdict over the [`surface_temp_mean`] aggregate vs the
+/// [`thermal_thresholds`] edges. BOTH consumers route through it so they agree BY CONSTRUCTION:
+/// - [`classify_lifeless_thermal`] maps `Snowball ⇒ Frozen`, `Runaway ⇒ Boiled`, `None ⇒ Dead`
+///   (the lifeless thermal split — D-073);
+/// - the P5 census's Runaway/Snowball rarity gates bind to this verdict over the SAME committed
+///   `RenderState.map.surface_temp` aggregate (D-070), NOT to the discrete `climate_mode` enum, so
+///   the census's named-extreme axis can never disagree with the classifier's thermal class.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum ThermalExtreme {
+    /// Runaway greenhouse (boiling): the cell-mean surface-temperature aggregate is AT OR ABOVE
+    /// [`thermal_thresholds::BOILING_MEAN`] (D-070 item 2). The classifier's `Boiled` class.
+    Runaway,
+    /// Snowball (freezing): the cell-mean surface-temperature aggregate is AT OR BELOW
+    /// [`thermal_thresholds::FREEZING_MEAN`] (D-070 item 3). The classifier's `Frozen` class.
+    Snowball,
+}
+
+/// The named thermal extreme of a committed world's per-cell surface-temperature slice, if any —
+/// the ONE shared thermal rule (D-070 / D-073).
+///
+/// A PURE function of the committed `RenderState.map.surface_temp` slice (the same aggregate the
+/// production render projects). It reduces the slice to its [`surface_temp_mean`] cell-weighted mean
+/// and grades it against the two CALLER-SUPPLIED edges (`freezing_mean`/`boiling_mean`):
+///
+/// - mean AT OR ABOVE `boiling_mean` ⇒ `Some(ThermalExtreme::Runaway)`;
+/// - mean AT OR BELOW `freezing_mean` ⇒ `Some(ThermalExtreme::Snowball)`;
+/// - mean strictly between the two ⇒ `None` (temperate — no named extreme);
+/// - no usable aggregate (empty / non-finite map) ⇒ `None` (NF-7 totality — never grades ±∞/NaN).
+///
+/// # Why the thresholds are PARAMS, not module consts (D-083 Fix B)
+///
+/// The edges are now passed BY VALUE so the SAME `surface_temp` mean can be graded against the LIVE
+/// `census.freezing_mean`/`boiling_mean` `ConstantsTable` fields (D-072 promoted them; they were DEAD
+/// until this threading — L106). They are NOT taken as a `&ConstantsTable`: `ages-classifier` depends
+/// only on `ages-record`, and importing the table would add a crate edge that violates the layering
+/// DAG (D-026). The caller reads the two `f64`s from whatever table it already holds (the census
+/// `run_one_with_constants` / the production header) and passes them here — the shared-verdict
+/// discipline (L104): one source of truth, threaded, never re-read from a parallel copy. Where NO
+/// table is in scope (a unit test, the byte-identity baseline) the caller passes the documented
+/// defaults [`thermal_thresholds::FREEZING_MEAN`] / [`thermal_thresholds::BOILING_MEAN`].
+///
+/// The `freezing_mean <= boiling_mean` ordering means the two extreme branches never overlap. The
+/// boiling test comes first so a degenerate `freezing_mean == boiling_mean` would resolve to
+/// `Runaway`; the lifeless thermal split (`classify_lifeless_thermal`) maps that tie to `Frozen`
+/// independently, but the two are reachable-distinct at the canonical 0.6 < 2.2.
+///
+/// This is the SINGLE source of truth shared by [`classify_lifeless_thermal`] (production class) and
+/// the P5 census's runaway/snowball gates, so — given the SAME two threshold values — the census and
+/// the classifier agree BY CONSTRUCTION (L104).
+#[must_use]
+pub fn thermal_extreme(
+    surface_temp: &[f64],
+    freezing_mean: f64,
+    boiling_mean: f64,
+) -> Option<ThermalExtreme> {
+    match surface_temp_mean(surface_temp) {
+        Some(mean) if mean >= boiling_mean => Some(ThermalExtreme::Runaway),
+        Some(mean) if mean <= freezing_mean => Some(ThermalExtreme::Snowball),
+        // Temperate, OR no usable committed aggregate ⇒ no named thermal extreme.
+        Some(_) | None => None,
+    }
 }
 
 /// PROVISIONAL — to be promoted to `ConstantsTable` + frozen by T6 (D-072). The INTELLIGENCE
@@ -176,7 +248,7 @@ fn epoch_has_life(epoch: CommittedEpochClass) -> bool {
 /// Total over every `&[f64]` input (empty, single-cell, non-finite, descending, …): it never
 /// panics and never indexes-that-can-panic.
 #[must_use]
-fn surface_temp_mean(surface_temp: &[f64]) -> Option<f64> {
+pub fn surface_temp_mean(surface_temp: &[f64]) -> Option<f64> {
     if surface_temp.is_empty() {
         return None;
     }
@@ -212,13 +284,26 @@ fn surface_temp_mean(surface_temp: &[f64]) -> Option<f64> {
 /// Pure / total / deterministic; reads ONLY the committed record. The `FREEZING_MEAN <= BOILING_MEAN`
 /// ordering means the two extreme branches never overlap (a degenerate `FREEZING_MEAN == BOILING_MEAN`
 /// would make Frozen take the tie; both are reachable in practice).
+///
+/// Routes through the SHARED [`thermal_extreme`] verdict (the single source of truth — D-070/D-073)
+/// so this production thermal class and the P5 census's runaway/snowball gates agree BY
+/// CONSTRUCTION. The mapping is byte-identical to the prior inline grading: `Snowball ⇒ Frozen`,
+/// `Runaway ⇒ Boiled`, `None` (temperate / no usable aggregate) ⇒ `Dead`.
+///
+/// The two thermal edges are FORWARDED (D-083 Fix B) — see [`thermal_extreme`] for why they are
+/// params, not a `&ConstantsTable`. At the canonical 0.6/2.2 this is byte-identical to the
+/// pre-threading inline grading.
 #[must_use]
-fn classify_lifeless_thermal(render_state: &RenderState) -> OutcomeClass {
-    match surface_temp_mean(&render_state.map.surface_temp) {
-        Some(mean) if mean <= thermal_thresholds::FREEZING_MEAN => OutcomeClass::Frozen,
-        Some(mean) if mean >= thermal_thresholds::BOILING_MEAN => OutcomeClass::Boiled,
+fn classify_lifeless_thermal(
+    render_state: &RenderState,
+    freezing_mean: f64,
+    boiling_mean: f64,
+) -> OutcomeClass {
+    match thermal_extreme(&render_state.map.surface_temp, freezing_mean, boiling_mean) {
+        Some(ThermalExtreme::Snowball) => OutcomeClass::Frozen,
+        Some(ThermalExtreme::Runaway) => OutcomeClass::Boiled,
         // Temperate-but-lifeless, OR no usable committed aggregate ⇒ the defensible lifeless default.
-        Some(_) | None => OutcomeClass::Dead,
+        None => OutcomeClass::Dead,
     }
 }
 
@@ -283,12 +368,22 @@ pub struct CensusLabels {
 ///
 /// The keyframe is the unit that carries a committed [`CommittedEpochClass`] + committed
 /// [`RenderState`]. Reads ONLY those committed values.
+///
+/// `freezing_mean`/`boiling_mean` are the LIVE thermal edges the caller threads from its
+/// `ConstantsTable` (`census.freezing_mean`/`boiling_mean`) — D-083 Fix B / L104: the census harness
+/// and the production telling wire MUST pass the SAME two table values so their Frozen/Boiled split
+/// agrees BY CONSTRUCTION. A caller with no table in scope passes the documented defaults
+/// [`thermal_thresholds::FREEZING_MEAN`] / [`thermal_thresholds::BOILING_MEAN`].
 #[must_use]
-pub fn classify_keyframe(keyframe: &Keyframe) -> OutcomeClass {
+pub fn classify_keyframe(
+    keyframe: &Keyframe,
+    freezing_mean: f64,
+    boiling_mean: f64,
+) -> OutcomeClass {
     if epoch_has_life(keyframe.epoch) {
         OutcomeClass::Microbial
     } else {
-        classify_lifeless_thermal(&keyframe.render_state)
+        classify_lifeless_thermal(&keyframe.render_state, freezing_mean, boiling_mean)
     }
 }
 
@@ -343,10 +438,13 @@ pub fn census_labels_of_keyframe(keyframe: &Keyframe) -> CensusLabels {
 /// record, …) carries no committed life-or-thermal signal, so it maps to the single defensible
 /// lifeless default [`OutcomeClass::Dead`]. This is total: there is no input `&[Event]` for which
 /// this function fails or panics.
+///
+/// `freezing_mean`/`boiling_mean` are forwarded to [`classify_keyframe`] — the production telling
+/// wire passes the header table's `census.freezing_mean`/`boiling_mean` (D-083 Fix B / L104).
 #[must_use]
-pub fn classify_record(record: &[Event]) -> OutcomeClass {
+pub fn classify_record(record: &[Event], freezing_mean: f64, boiling_mean: f64) -> OutcomeClass {
     match last_keyframe(record) {
-        Some(keyframe) => classify_keyframe(keyframe),
+        Some(keyframe) => classify_keyframe(keyframe, freezing_mean, boiling_mean),
         // No committed keyframe ⇒ no committed outcome signal ⇒ lifeless default.
         None => OutcomeClass::Dead,
     }
@@ -391,6 +489,12 @@ fn last_keyframe(record: &[Event]) -> Option<&Keyframe> {
 mod tests {
     use super::*;
     use ages_record::{AbortCause, BeatKind, Diagnostic};
+
+    /// The documented DEFAULT thermal edges a no-table unit test passes (D-083 Fix B): the canonical
+    /// 0.6/2.2 module consts that double as the byte-identity baseline (a threaded `classify_*` call at
+    /// these values MUST equal the pre-threading verdict).
+    const DFRZ: f64 = thermal_thresholds::FREEZING_MEAN;
+    const DBOIL: f64 = thermal_thresholds::BOILING_MEAN;
 
     // ---- fixtures ----------------------------------------------------------
 
@@ -447,15 +551,23 @@ mod tests {
     fn biospheric_and_civilizational_keyframes_are_microbial() {
         // OutcomeClass collapses all life to Microbial; the INTELLIGENCE split is on CensusTier.
         assert_eq!(
-            classify_keyframe(&keyframe(CommittedEpochClass::BiosphericQuiescent)),
+            classify_keyframe(
+                &keyframe(CommittedEpochClass::BiosphericQuiescent),
+                DFRZ,
+                DBOIL
+            ),
             OutcomeClass::Microbial
         );
         assert_eq!(
-            classify_keyframe(&keyframe(CommittedEpochClass::BiosphericActive)),
+            classify_keyframe(
+                &keyframe(CommittedEpochClass::BiosphericActive),
+                DFRZ,
+                DBOIL
+            ),
             OutcomeClass::Microbial
         );
         assert_eq!(
-            classify_keyframe(&keyframe(CommittedEpochClass::Civilizational)),
+            classify_keyframe(&keyframe(CommittedEpochClass::Civilizational), DFRZ, DBOIL),
             OutcomeClass::Microbial
         );
     }
@@ -494,29 +606,37 @@ mod tests {
         let boil = thermal_thresholds::BOILING_MEAN;
         // Below freezing ⇒ Frozen.
         assert_eq!(
-            classify_lifeless_thermal(&lifeless_with_temps(vec![frz - 0.1]).render_state),
+            classify_lifeless_thermal(
+                &lifeless_with_temps(vec![frz - 0.1]).render_state,
+                DFRZ,
+                DBOIL
+            ),
             OutcomeClass::Frozen
         );
         // AT the freezing edge ⇒ Frozen (inclusive `<=`).
         assert_eq!(
-            classify_lifeless_thermal(&lifeless_with_temps(vec![frz]).render_state),
+            classify_lifeless_thermal(&lifeless_with_temps(vec![frz]).render_state, DFRZ, DBOIL),
             OutcomeClass::Frozen
         );
         // Above boiling ⇒ Boiled.
         assert_eq!(
-            classify_lifeless_thermal(&lifeless_with_temps(vec![boil + 0.1]).render_state),
+            classify_lifeless_thermal(
+                &lifeless_with_temps(vec![boil + 0.1]).render_state,
+                DFRZ,
+                DBOIL
+            ),
             OutcomeClass::Boiled
         );
         // AT the boiling edge ⇒ Boiled (inclusive `>=`).
         assert_eq!(
-            classify_lifeless_thermal(&lifeless_with_temps(vec![boil]).render_state),
+            classify_lifeless_thermal(&lifeless_with_temps(vec![boil]).render_state, DFRZ, DBOIL),
             OutcomeClass::Boiled
         );
         // Strictly between ⇒ Dead (temperate-but-lifeless). Midpoint is in-band by construction.
         let mid = f64::midpoint(frz, boil);
         assert!(mid > frz && mid < boil);
         assert_eq!(
-            classify_lifeless_thermal(&lifeless_with_temps(vec![mid]).render_state),
+            classify_lifeless_thermal(&lifeless_with_temps(vec![mid]).render_state, DFRZ, DBOIL),
             OutcomeClass::Dead
         );
     }
@@ -525,7 +645,7 @@ mod tests {
     fn thermal_split_empty_map_is_dead_totality() {
         // Totality: a lifeless world with NO committed surface_temp aggregate ⇒ Dead.
         assert_eq!(
-            classify_lifeless_thermal(&lifeless_with_temps(vec![]).render_state),
+            classify_lifeless_thermal(&lifeless_with_temps(vec![]).render_state, DFRZ, DBOIL),
             OutcomeClass::Dead
         );
     }
@@ -534,7 +654,11 @@ mod tests {
     fn thermal_split_non_finite_map_is_dead_totality() {
         // Totality: a non-finite aggregate is never graded ⇒ Dead.
         assert_eq!(
-            classify_lifeless_thermal(&lifeless_with_temps(vec![f64::INFINITY, 0.0]).render_state),
+            classify_lifeless_thermal(
+                &lifeless_with_temps(vec![f64::INFINITY, 0.0]).render_state,
+                DFRZ,
+                DBOIL
+            ),
             OutcomeClass::Dead
         );
     }
@@ -550,9 +674,79 @@ mod tests {
         let mean = f64::midpoint(cold, hot);
         assert!(mean > frz && mean < boil, "fixture must average in-band");
         assert_eq!(
-            classify_lifeless_thermal(&lifeless_with_temps(vec![cold, hot]).render_state),
+            classify_lifeless_thermal(
+                &lifeless_with_temps(vec![cold, hot]).render_state,
+                DFRZ,
+                DBOIL
+            ),
             OutcomeClass::Dead
         );
+    }
+
+    // ---- the SHARED thermal verdict (single source of truth) ---------------
+
+    #[test]
+    fn thermal_extreme_grades_the_named_extremes() {
+        let frz = thermal_thresholds::FREEZING_MEAN;
+        let boil = thermal_thresholds::BOILING_MEAN;
+        // Snowball at/below the freezing edge; Runaway at/above the boiling edge; None between.
+        assert_eq!(
+            thermal_extreme(&[frz - 0.1], DFRZ, DBOIL),
+            Some(ThermalExtreme::Snowball)
+        );
+        assert_eq!(
+            thermal_extreme(&[frz], DFRZ, DBOIL),
+            Some(ThermalExtreme::Snowball)
+        );
+        assert_eq!(
+            thermal_extreme(&[boil + 0.1], DFRZ, DBOIL),
+            Some(ThermalExtreme::Runaway)
+        );
+        assert_eq!(
+            thermal_extreme(&[boil], DFRZ, DBOIL),
+            Some(ThermalExtreme::Runaway)
+        );
+        assert_eq!(
+            thermal_extreme(&[f64::midpoint(frz, boil)], DFRZ, DBOIL),
+            None
+        );
+        // Totality: empty / non-finite ⇒ None (never graded).
+        assert_eq!(thermal_extreme(&[], DFRZ, DBOIL), None);
+        assert_eq!(thermal_extreme(&[f64::INFINITY, 0.0], DFRZ, DBOIL), None);
+    }
+
+    #[test]
+    fn classify_lifeless_thermal_agrees_with_shared_thermal_extreme() {
+        // The production class is the shared verdict BY CONSTRUCTION: Snowball⇒Frozen, Runaway⇒Boiled,
+        // None⇒Dead. Pin the equivalence over every facet (boundary, between, empty, non-finite) so a
+        // future drift between classify_lifeless_thermal and thermal_extreme is a test failure.
+        let cases: Vec<Vec<f64>> = vec![
+            vec![],
+            vec![f64::INFINITY, 0.0],
+            vec![f64::NAN],
+            vec![thermal_thresholds::FREEZING_MEAN],
+            vec![thermal_thresholds::FREEZING_MEAN - 0.5],
+            vec![thermal_thresholds::BOILING_MEAN],
+            vec![thermal_thresholds::BOILING_MEAN + 0.5],
+            vec![f64::midpoint(
+                thermal_thresholds::FREEZING_MEAN,
+                thermal_thresholds::BOILING_MEAN,
+            )],
+            vec![0.6, 2.2, 1.4],
+        ];
+        for temps in cases {
+            let rs = lifeless_with_temps(temps.clone()).render_state;
+            let expected = match thermal_extreme(&temps, DFRZ, DBOIL) {
+                Some(ThermalExtreme::Snowball) => OutcomeClass::Frozen,
+                Some(ThermalExtreme::Runaway) => OutcomeClass::Boiled,
+                None => OutcomeClass::Dead,
+            };
+            assert_eq!(
+                classify_lifeless_thermal(&rs, DFRZ, DBOIL),
+                expected,
+                "thermal class must equal the shared verdict for {temps:?}"
+            );
+        }
     }
 
     // ---- classify_record produces ALL FOUR OutcomeClass values -------------
@@ -573,17 +767,20 @@ mod tests {
         let microbial = vec![Event::Keyframe(keyframe(
             CommittedEpochClass::BiosphericQuiescent,
         ))];
-        assert_eq!(classify_record(&dead), OutcomeClass::Dead);
-        assert_eq!(classify_record(&frozen), OutcomeClass::Frozen);
-        assert_eq!(classify_record(&boiled), OutcomeClass::Boiled);
-        assert_eq!(classify_record(&microbial), OutcomeClass::Microbial);
+        assert_eq!(classify_record(&dead, DFRZ, DBOIL), OutcomeClass::Dead);
+        assert_eq!(classify_record(&frozen, DFRZ, DBOIL), OutcomeClass::Frozen);
+        assert_eq!(classify_record(&boiled, DFRZ, DBOIL), OutcomeClass::Boiled);
+        assert_eq!(
+            classify_record(&microbial, DFRZ, DBOIL),
+            OutcomeClass::Microbial
+        );
 
         // Non-vacuity: all four are distinct values actually produced.
         let produced = [
-            classify_record(&dead),
-            classify_record(&frozen),
-            classify_record(&boiled),
-            classify_record(&microbial),
+            classify_record(&dead, DFRZ, DBOIL),
+            classify_record(&frozen, DFRZ, DBOIL),
+            classify_record(&boiled, DFRZ, DBOIL),
+            classify_record(&microbial, DFRZ, DBOIL),
         ];
         assert!(produced.contains(&OutcomeClass::Dead));
         assert!(produced.contains(&OutcomeClass::Frozen));
@@ -694,7 +891,10 @@ mod tests {
             Event::Beat(BeatKind { archetype_label: 7 }),
             Event::Keyframe(keyframe(CommittedEpochClass::Civilizational)),
         ];
-        assert_eq!(classify_record(&record), OutcomeClass::Microbial);
+        assert_eq!(
+            classify_record(&record, DFRZ, DBOIL),
+            OutcomeClass::Microbial
+        );
         assert_eq!(census_tier(&record), CensusTier::Microbial);
 
         let record2 = vec![
@@ -703,7 +903,7 @@ mod tests {
             Event::RunEnd,
         ];
         // last keyframe is lifeless, mean 0.0 <= freezing ⇒ Frozen.
-        assert_eq!(classify_record(&record2), OutcomeClass::Frozen);
+        assert_eq!(classify_record(&record2, DFRZ, DBOIL), OutcomeClass::Frozen);
         assert_eq!(census_tier(&record2), CensusTier::Lifeless);
     }
 
@@ -716,19 +916,22 @@ mod tests {
             Event::PromotionDeferred { civ: 2 },
             Event::RunEnd,
         ];
-        assert_eq!(classify_record(&record), OutcomeClass::Microbial);
+        assert_eq!(
+            classify_record(&record, DFRZ, DBOIL),
+            OutcomeClass::Microbial
+        );
     }
 
     #[test]
     fn empty_record_is_dead_and_lifeless() {
-        assert_eq!(classify_record(&[]), OutcomeClass::Dead);
+        assert_eq!(classify_record(&[], DFRZ, DBOIL), OutcomeClass::Dead);
         assert_eq!(census_tier(&[]), CensusTier::Lifeless);
     }
 
     #[test]
     fn run_aborted_only_record_is_dead() {
         let record = vec![Event::RunAborted(AbortCause::PanicUnwind)];
-        assert_eq!(classify_record(&record), OutcomeClass::Dead);
+        assert_eq!(classify_record(&record, DFRZ, DBOIL), OutcomeClass::Dead);
         assert_eq!(census_tier(&record), CensusTier::Lifeless);
     }
 
@@ -739,7 +942,7 @@ mod tests {
             Event::Diagnostic(Diagnostic { code: 1 }),
             Event::PromotionDeferred { civ: 0 },
         ];
-        assert_eq!(classify_record(&record), OutcomeClass::Dead);
+        assert_eq!(classify_record(&record, DFRZ, DBOIL), OutcomeClass::Dead);
     }
 
     // ---- determinism (purity) ----------------------------------------------
@@ -758,7 +961,10 @@ mod tests {
             ))],
         ];
         for record in &records {
-            assert_eq!(classify_record(record), classify_record(record));
+            assert_eq!(
+                classify_record(record, DFRZ, DBOIL),
+                classify_record(record, DFRZ, DBOIL)
+            );
             assert_eq!(census_tier(record), census_tier(record));
             assert_eq!(census_labels(record), census_labels(record));
         }
@@ -773,7 +979,99 @@ mod tests {
             CommittedEpochClass::BiosphericQuiescent,
         ))];
         let dead = vec![Event::Keyframe(lifeless_with_temps(vec![1.0]))];
-        assert_eq!(classify_record(&microbial), OutcomeClass::Microbial);
-        assert_eq!(classify_record(&dead), OutcomeClass::Dead);
+        assert_eq!(
+            classify_record(&microbial, DFRZ, DBOIL),
+            OutcomeClass::Microbial
+        );
+        assert_eq!(classify_record(&dead, DFRZ, DBOIL), OutcomeClass::Dead);
+    }
+
+    // ---- D-083 Fix B: the thermal edges are now VALUE-tunable ConstantsTable fields -----
+
+    /// BYTE-IDENTITY (D-083 Fix B): threading the edges as params is behaviour-IDENTICAL to the
+    /// pre-threading inline grading WHEN the caller passes the canonical 0.6/2.2 (== the module
+    /// consts that mirror `census.freezing_mean`/`boiling_mean`). The pre-change verdicts are the
+    /// inline grading recomputed here directly from [`surface_temp_mean`] vs the module consts; the
+    /// threaded `classify_record(.., DFRZ, DBOIL)` must equal them over a fixture corpus spanning all
+    /// four classes + the boundaries + the totality holes. (L104: the default consts ARE the
+    /// byte-identity baseline the census's 0.6/2.2 table fields also realise.)
+    #[test]
+    fn threading_at_default_edges_is_byte_identical_to_inline_grading() {
+        // Reference: the pre-threading inline rule, recomputed against the module consts directly.
+        fn pre_change_lifeless(temps: &[f64]) -> OutcomeClass {
+            match surface_temp_mean(temps) {
+                Some(m) if m >= thermal_thresholds::BOILING_MEAN => OutcomeClass::Boiled,
+                Some(m) if m <= thermal_thresholds::FREEZING_MEAN => OutcomeClass::Frozen,
+                Some(_) | None => OutcomeClass::Dead,
+            }
+        }
+        let corpus: Vec<Vec<f64>> = vec![
+            vec![],                           // totality: empty ⇒ Dead
+            vec![f64::INFINITY, 0.0],         // totality: non-finite ⇒ Dead
+            vec![f64::NAN],                   // totality: NaN ⇒ Dead
+            vec![DFRZ - 0.5],                 // below freezing ⇒ Frozen
+            vec![DFRZ],                       // at freezing edge ⇒ Frozen
+            vec![f64::midpoint(DFRZ, DBOIL)], // temperate ⇒ Dead
+            vec![DBOIL],                      // at boiling edge ⇒ Boiled
+            vec![DBOIL + 0.5],                // above boiling ⇒ Boiled
+            vec![0.6, 2.2, 1.4],              // multi-cell mean ⇒ temperate ⇒ Dead
+        ];
+        for temps in &corpus {
+            let rec = vec![Event::Keyframe(lifeless_with_temps(temps.clone()))];
+            assert_eq!(
+                classify_record(&rec, DFRZ, DBOIL),
+                pre_change_lifeless(temps),
+                "threading at 0.6/2.2 must equal the pre-change inline grading for {temps:?}"
+            );
+        }
+        // A LIFE keyframe is unaffected by the thermal edges (the split is lifeless-only): Microbial
+        // at the defaults exactly as before.
+        let life = vec![Event::Keyframe(keyframe(
+            CommittedEpochClass::BiosphericActive,
+        ))];
+        assert_eq!(classify_record(&life, DFRZ, DBOIL), OutcomeClass::Microbial);
+    }
+
+    /// TUNABILITY (D-083 Fix B): moving the thermal edges MOVES the realized Frozen/Boiled/Dead
+    /// split. A world that is temperate-Dead at the canonical 0.6/2.2 becomes Frozen once
+    /// `freezing_mean` is RAISED above its mean, and Boiled once `boiling_mean` is LOWERED below it —
+    /// the whole point of activating the previously-DEAD `census.freezing_mean`/`boiling_mean` fields
+    /// (D-083 GAP 2 / L106: a dead field is only proven live when perturbing it changes an output).
+    #[test]
+    fn perturbing_the_edges_moves_the_thermal_split() {
+        // A temperate world (single-cell mean 1.4) that is Dead at the canonical edges.
+        let temperate = vec![1.4f64];
+        assert_eq!(surface_temp_mean(&temperate), Some(1.4));
+        // The fixture sits strictly inside the canonical temperate band (a const fact — L57).
+        const { assert!(1.4 > DFRZ && 1.4 < DBOIL) };
+        assert_eq!(
+            thermal_extreme(&temperate, DFRZ, DBOIL),
+            None,
+            "temperate at the canonical edges"
+        );
+        let rec = vec![Event::Keyframe(lifeless_with_temps(temperate.clone()))];
+        assert_eq!(classify_record(&rec, DFRZ, DBOIL), OutcomeClass::Dead);
+
+        // RAISE freezing_mean above the world's mean ⇒ now Snowball/Frozen.
+        let raised_frz = 1.5;
+        assert_eq!(
+            thermal_extreme(&temperate, raised_frz, DBOIL),
+            Some(ThermalExtreme::Snowball)
+        );
+        assert_eq!(
+            classify_record(&rec, raised_frz, DBOIL),
+            OutcomeClass::Frozen
+        );
+
+        // LOWER boiling_mean below the world's mean ⇒ now Runaway/Boiled.
+        let lowered_boil = 1.3;
+        assert_eq!(
+            thermal_extreme(&temperate, DFRZ, lowered_boil),
+            Some(ThermalExtreme::Runaway)
+        );
+        assert_eq!(
+            classify_record(&rec, DFRZ, lowered_boil),
+            OutcomeClass::Boiled
+        );
     }
 }

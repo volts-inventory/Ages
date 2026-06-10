@@ -273,7 +273,8 @@ mod tests {
         let mut w = WorldState::with_dims(4, 2);
         // Global aggregate scalars (mirrored verbatim into RenderState.global).
         w.activity = 0.625;
-        w.catastrophe_open = true;
+        // D-092: catastrophe_open is DERIVED — the Snowball climate mode below drives the accessor
+        // (mirrored verbatim into RenderState.global.catastrophe_open); no stored flag.
         w.tectonic_mode = TectonicMode::Mobile;
         w.climate_mode = ClimateMode::Snowball;
         w.dynamo_state = DynamoState::On;

@@ -1,46 +1,39 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION PAUSE (2026-06-08 #2): M7 / P5 — CHECKPOINT MERGE after M7E-COMPLEXITY (user-directed)
-**The user directed: finish M7E-COMPLEXITY, update all progress docs, PR + merge to main as a resumable checkpoint; resume in a new session.** Tree is GREEN
-(full `cargo test --workspace` **1286 passed / 0 failed**; clippy `--workspace --all-targets -D warnings` clean; `fmt --check`
-clean; cargo-deny clean). M7E-COMPLEXITY (R2 complexity + R3 focal slot-split) is DONE + critic-clean. M7 emergence ladder is now wired
-through R3 (W-E0 + W-E1 complete); W-E2 (mind) is NEXT. Resume from this state.
+## ★ ACTIVE SESSION (2026-06-09 #3): M7 / P5 — ★★ M7-CONSTANTS-FREEZE CONVERGED; census lands the AC-P5 distribution. Acceptance + close remain
+**★★ The simulation produces a believable universe census.** Real 64-cell census (shipped provisional): Dead 0.50 / Frozen 0.19 / Boiled 0.12 /
+Microbial 0.19 / Intelligence ~0.03 (rare) — ALL FOUR AC-P5-01 bands hit + the AC-P5-02 Intelligence floor cleared SIMULTANEOUSLY (no band-widening).
+The whole arc is done + critic-clean: the EXTINCTION SAGA (D-082..D-092: mortality/SEED/FOCAL sinks + the catastrophe stuck-flag) -> WORLD-ENSEMBLE
+DIVERSITY (D-096 per-world luminosity_spread DRIVER + D-097 bistable ice-albedo/runaway climate LATCH -> Frozen/Boiled/Microbial reachable, OD-7-robust
+after the world_lum re-target) -> GAP A (D-094 civ surplus proxy reads gpp not the empty nutrient -> Intelligence reachable) -> the FREEZE (6 value-only
+knobs: luminosity_spread 0.40, climate_feedback_gain 0.95, freezing_mean 0.35, boiling_mean 2.10, abiogenesis_rate 1.2e-6, civ_emergence_rate 1e-6).
+FULL WORKSPACE GREEN (constants 30/0 + risk-crates 324/0 + rest 898/0 + census-standing 15/0). 3 calibration value-ripples fixed (cli render outcome ->
+any-valid-class; feasibility activity non-vacuity -> scan seeds; ★ neutral_header OD-7 -> zero luminosity_spread+climate_feedback_gain [L96 trap; production
+OD-7 intact]). civ-engine is O(n_civ^2) -> civ_emergence_rate kept LOW (Intelligence rare + census fast ~35s).
 
-### ★ NEXT-ACTION (RESUME POINT — deterministic): build **M7E-MIND** (W-E2, R4 mind-emergence).
-Dispatch a fresh implementer (EX-COG + EX-BIO). It owns ONE file — **PIN at dispatch**: confirm whether `mind_type` is written by
-`crates/engines/src/science.rs` or `crates/engines/src/senses_minds.rs` and own that ONE (BACKLOG lists science.rs; verify against the
-actual writer before dispatch). Job: a per-type leaky-accumulator soft hazard on a COMPLEX FOCAL cohort (gate on the committed
-`complexity >= isolation_criterion` / `focal_lineage` markers M7E-COMPLEXITY just added — NOT the FOCAL_SLOT population, which is a parked
-stock) that sets committed `mind_type[cell]` None→{Solitary,Hive,Diffuse} via the per-type draws **LIFE_MIND_SOLITARY/HIVE/DIFFUSE** (tags
-must be the next free in the Life namespace AFTER 7 — confirm M7E-SCHEMA reserved them; if not, that is a draw-schema task, escalate not
-self-bump) vs the `mind_rate_{solitary,hive,diffuse}` levers (already on ConstantsTable + WorldState-mirrored). Each type its OWN draw/route
-(no type structurally easier, L1719-1721); rarity floor holds even with upstream gates at the LOOSE end (anti-tautology L1722-1726). MIRROR
-the M7E-COMPLEXITY pattern: closed-form `accumulate`, sub-step invariant (AC-MR-00), ADDITIVE behind the lever (OD-7 neutral byte-identity),
-NON-conserved (mind_type is an order parameter, no population move), per-cell coordinate draws (NF-1). Then critic loop (fresh critics).
-After W-E2: **W-E3 M7E-CIV-EMERGENCE** (owns civilizations.rs; also switch `home_cell` to the `civ_home_cell` accessor — the open OD-4 seam),
-**W-E4 M7E-LEVERS** (ledger.rs), **W-E5 M7E-INTEGRATION** (harness/census ladder test). THEN census-fix + calibration (see the task list below).
+### ★ NEXT-ACTION (RESUME POINT): the 6 remaining M7 tasks (acceptance-tightening + cleanup), then milestone CLOSE.
+PENDING (6): **P5-BAND-TIGHTEN-F-M3-1** + **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants) -> **M7-CONFIDENCE-FAMILYWISE** ‖
+**M7-STRADDLE-NUMBERED-CHECKS** -> **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07) -> **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup). ★ RE-ASSESS each
+against the now-CONVERGED freeze (some may be simpler/already-satisfied; the census_lands_in_ac_p5_bands_and_floors evidence test PASSES). THEN milestone
+CLOSE: regenerate CODEMAP (STALE since M6), full suite, MUTATION on M7-changed code, RUNTIME SMOKE (the now-non-sterile core path), AUDIT loop -> PR + merge
+to main -> ★ PAUSE (user directive: do NOT start M8 this session).
 
-### M7 TASK STATE (22 active; 9 done, 1 in_progress-with-open-findings, 12 pending)
-- **DONE (critic-clean):** SCIENCE-PHASE-DISCRIMINATION, M7-CLASSIFY-EXTREMES, PLANET-CARD-SCALARS, M7-FEED-CONSUMERS-PLANETCARD (the W0 carry-overs); **M7E-SCHEMA, M7E-GENESIS, M7E-BIOMASS-GATE, M7E-ABIOGENESIS, M7E-COMPLEXITY** (emergence ladder W-E0 + W-E1 — R3 now wired).
-- **IN_PROGRESS w/ 2 OPEN MAJOR (gated on the ladder):** **M7-CENSUS-HARNESS** — built + gates green, but critic round-1 (build/REVIEW.md) found 2 MAJOR still OPEN: **MAJOR-1** census classifies the final TRANSITION (tick 191) not the last sparse KEYFRAME (production `classify_record`) — fix: mirror `keyframe_due` sampling; **MAJOR-2** Runaway/Snowball gates bound to `climate_mode` not the D-070 `surface_temp` cell-mean aggregate — fix: bind to the same aggregate (ideally a shared classifier thermal-verdict fn). Plus MINORs (every-tick vs sparse record; smoke 256->48; non-vacuity softening). Fix + a fresh RE-REVIEW round AFTER the ladder produces a real distribution.
-- **PENDING — emergence ladder (build NEXT, serialized on the named single-owner files):**
-  - **M7E-MIND** (R4 mind-emergence per-type; OD-2 says the mind engine owns it — PIN the file at dispatch: confirm whether `mind_type` is written by `crates/engines/src/science.rs` or `crates/engines/src/senses_minds.rs`, own that ONE; draws `LIFE_MIND_{SOLITARY,HIVE,DIFFUSE}`). Sets `mind_type` None->{Solitary,Hive,Diffuse} on a complex focal cohort; loose-end-of-band rarity guard (L1722-1726).
-  - **M7E-CIV-EMERGENCE** (R5 grow n_civ; owns `crates/engines/src/civilizations.rs`) — sustained territory-surplus accumulator + secondary density, gated on a mind-bearing cohort; on fire calls `WorldState::emerge_civilization(home_cell)` (already exists, M7E-GENESIS). **MUST also switch `civilizations.rs::home_cell` (currently `civ % n_cells`, ~line 688) to read the new `WorldState::civ_home_cell` accessor** (the open OD-4 seam from M7E-GENESIS). draw `CIV_EMERGENCE`.
-  - **M7E-LEVERS** (owns `crates/feasibility/src/ledger.rs`) — register the §4 emergence rates as `Actuation::LiveTableField` DoFs; wire the AC-P5-06 EmptyRegion arm. Depends on all hazard tasks.
-  - **M7E-INTEGRATION** (owns `harness/census/tests/ladder_integration.rs`) — frozen-seed sweep at grid 64 asserting the full Dead->Microbial->complex->mind->n_civ>0 range is reachable (INVERT the D-074 0%-Dead). **★ MEASURES OD-6** (alive-window vs summed gate-crossing time); if the Intelligence floor is unreachable by emergence-rate levers, the D-071/D-029 PERSISTENCE-side lever promotion is PRE-AUTHORIZED (escalate a panel if non-obvious).
-- **PENDING — census fix + P5 calibration (AFTER the ladder):** fix M7-CENSUS-HARNESS MAJOR-1/2 + re-review; then **M7-LEDGER-CENSUS-AXES** -> **M7-CONSTANTS-FREEZE** (VALUE-ONLY freeze per D-075 OD-5 — calibrate the emergence levers + census constants so the realized census lands in the AC-P5-01 bands + AC-P5-02 floors; M7E-SCHEMA already did the 5->6 schema append) -> **P5-BAND-TIGHTEN-F-M3-1** -> **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants); then **M7-CONFIDENCE-FAMILYWISE** ‖ **M7-STRADDLE-NUMBERED-CHECKS**; then **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07). Cleanup: **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup).
-- **MILESTONE CLOSE (after all tasks done):** regenerate CODEMAP (STALE — not updated since M6); full suite; MUTATION on M7-changed code; RUNTIME SMOKE (the now-non-sterile core path); AUDIT loop; then PR+merge+pause -> **M8 (full interactive TUI, fresh Planner over REQUIREMENTS-TUI.md)**.
+### ★ INFRA NOTES (this session): the CONTAINER RESTARTED 6 TIMES -> origin is the SOLE source of truth; PUSH after every commit (done). Two cargo
+gotchas (hard-won): (1) NEVER wrap `cargo test` in `timeout` -> it orphans the multi-threaded test binary which runs at 99% CPU and STARVES later runs;
+(2) do NOT run two `cargo test` invocations concurrently -> they deadlock on the target build lock. Run cargo PLAINLY (background mechanism), let it finish.
 
-### CRITIC COVERAGE (confirmed at pause)
-- EVERY done M7 task is fresh-eyes critic-clean (implementer != critic), recorded in build/REVIEW.md: SCIENCE-PHASE-DISCRIMINATION, CLASSIFY-EXTREMES, PLANET-CARD-SCALARS+FEED-CONSUMERS, M7E-GENESIS, M7E-BIOMASS-GATE = CLEAN; M7E-SCHEMA = MAJOR+LOW fixed inline; M7E-ABIOGENESIS = round-1 MAJOR+NIT fixed -> RE-REVIEW CLEAN. The 2 orchestrator-applied fixes (M7E-SCHEMA inline + the feasibility test-invariant) got a dedicated fresh critic = CLEAN. M7-CENSUS-HARNESS (in_progress, NOT done) carries 2 tracked OPEN MAJORs whose fix+re-review is deliberately gated on the ladder.
+### M7 TASK STATE: 26 done, 0 in_progress, 6 pending (acceptance-tightening + cleanup; the MECHANISM + calibration are COMPLETE)
+- DONE includes the full emergence ladder, the extinction-saga fixes (persistence/senescence/seed-recycle/detrital-leak/focal-once/episodic-catastrophe), the world-diversity build (luminosity-spread + climate-bistability), GAP A (civ-surplus-gpp), and M7-CONSTANTS-FREEZE (CONVERGED). All fresh-eyes critic-clean (build/REVIEW.md).
+- PENDING (6): P5-BAND-TIGHTEN, P5-BOOMBUST-DEPTH, CONFIDENCE-FAMILYWISE, STRADDLE-NUMBERED-CHECKS, STANDING-ACCEPTANCE, TELLINGS-FMT-CONSOLIDATE -> then milestone close.
 
 ### KEY CONTEXT FOR RESUME
 - **★ D-074 / user-approved FULL FIX:** production `ages run` was STERILE (the abiogenesis->...->civ emergence ladder was never wired; P1/P3 validated life/civ only via `#[cfg(testonly)]` fixtures). We are wiring it in M7. **The census full-chain Microbial/Intelligence bands stay DEFERRED-with-EmptyRegion until the ladder + lever calibration land** — a default-rate `ages run` is still sterile (provisional `abiogenesis_rate=1e-4` too low; calibration is M7E-LEVERS + T6). Do NOT mistake a sterile default run for a broken hazard (L95).
 - **Conservation/determinism discipline (NF-1/NF-2):** every hazard ADDITIVE BEHIND ITS LEVER — neutral (0) lever ⇒ byte-identical pre-M7 (OD-7); population moves via paired `transfer_population` only; accumulators are committed WorldState-internal NON-conserved fields (D-044, NOT conserved arms — frozen 9); levers mirrored into committed genesis-written scalar fields written by `from_header`, defaulted 0 in `with_dims` (L95). All draws seed-addressed (NF-1); each new hazard its own `purpose_tag` in the per-engine namespace.
 - **PROCESS LESSON (this session):** a genesis/state change can break crates OUTSIDE the obvious sweep — the genesis SEED charge broke `ages-feasibility` (a stale test invariant) and was caught only by the full-workspace merge gate. RUN THE FULL WORKSPACE GATE after any state.rs/genesis/constants change, not just the changed crate + the usual harnesses.
-- Decisions thru **D-077** (D-076 = prior checkpoint-merge; D-077 = M7E-COMPLEXITY critic-contradiction adjudication + deferred drain-validate). Learnings thru **L96** (over-debit-after-pre-debit trap; R3 sub-step-invariance; neutral-header lever-zeroing trap). Toolchain: Rust 1.94.1; reinstall cargo-deny + cargo-mutants each fresh container (absent on clone) for the milestone gates (done this session).
+- Decisions thru **D-086** (D-082 persistence; D-083 senescence+thermal; D-084/D-085/D-086 the census-extinction saga + the real-chain-diagnosis pivot). Learnings thru **L108** (seed-recycle / recruitment-vs-drain). CONTAINER RESET TWICE this session -> origin is the source of truth; PUSH after every commit. Toolchain: Rust 1.94.1; reinstall cargo-deny + cargo-mutants each fresh container (absent on clone) for the milestone gates (done this session).
 - **DEFERRED-TRACKED (D-077):** add `ages-constants::validate()` forbidding a zero erosion drain (abiogenesis_drain / complexity_drain / reused focal drain) — a `drain==0` makes every leaky accumulator ceiling unbounded; fold into M7-CONSTANTS-FREEZE / M7E-LEVERS. Also T6 calibration: raise COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR (or rescale COMPLEXITY_SURPLUS_SCALE) so the oxidant co-gate binds (re-review LOW).
 - Workflow (D-060): build M7 to completion → PR+merge+pause → M8/TUI. (This session's merge is an EXTRA mid-milestone checkpoint per the user, NOT the M7-completion merge.)
+- **★ ACTIVE USER DIRECTIVE (2026-06-08 #3): PAUSE AFTER M7.** Drive M7 to FULL completion (all 23 tasks done + milestone close: CODEMAP regen, full suite, mutation on M7 code, runtime smoke, AUDIT loop) → PR + merge to main → **STOP. Do NOT start M8/TUI this session.** Next session cold-starts M8 from REQUIREMENTS-TUI.md.
 
 ---
 ## (prior M6 snapshot retained below)
