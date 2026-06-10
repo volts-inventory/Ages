@@ -3672,8 +3672,8 @@
   {
    "id": "M75-LOCALITY",
    "milestone": "M7.5",
-   "title": "M75-LOCALITY",
-   "job_to_be_done": "unused prerequisite -> true O(n) if the ceiling needs it: neighbor-gate advance_standing_relations via Grid::neighbors/home_cell (built but unused; standing_relations is all-pairs). NON-byte-identical (far pairs stop idle-drift) -> AC-P3-02 + determinism re-validate. Only worth it at large n_civ.",
+   "title": "M75-ON-CIV-HOTLOOPS",
+   "job_to_be_done": "Convert the civ-engine HOT LOOPS to O(n)/O(active) \u2014 REQUIRED (not optional) given M7.5 raises CIV_CEILING to 128+ AND goes CONTINUOUS (O(n^2)/tick x unbounded ticks x high n_civ is real recurring cost; the O(n^3)->O(n^2) standing-relations hoist done this session is the floor, not the finish). (1) standing_relations: all-pairs O(n^2) -> neighbor-gated O(n) via the UNUSED Grid::neighbors/home_cell/resource+distance prerequisites (+ optionally a committed sparse active-set of non-neutral pairs). (2) the influence arena (arena_idx, O(n_cells x n_civ)) -> O(claimed-cells) by iterating only cells a civ has presence in. NON-byte-identical (far pairs stop idle-drift / sparse layout) -> feed/AC-P3-02/determinism-golden re-validation. Profile first to confirm the dominant per-tick civ cost at n_civ=128 continuous before/after.",
    "dependencies": [
     "M75-CIV-CEILING"
    ],
