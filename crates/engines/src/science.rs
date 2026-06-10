@@ -400,6 +400,25 @@ impl Engine for ScienceEngine {
                     None => Vec::new(),
                 };
 
+                // INACTIVE-PAIR FAST-SKIP (D-107 PERF re-profile — the M75-SPARSE-BIOSPHERE precedent).
+                // The search's per-(cell, civ) cost (frontier GENERATE over the bootstrap-adjacency complete
+                // graph + the anomaly fixed point) is paid on EVERY pair. But with NO channel to observe the
+                // search is a proven NO-OP: `civ_channels` is empty ⇒ `admit_channels` yields nothing ⇒ the
+                // frontier is empty ⇒ `commit_best` commits nothing (no insert/confirm/publish, no edge) and
+                // `anomaly_fixed_point` over an empty frontier writes nothing — the arena ends BYTE-IDENTICAL
+                // to its pre-step value. The cell's raw channels (`channels`) come from the cell's realized
+                // sense modalities (NOT the arena), and the per-pair derived re-injection from `prev`'s
+                // published channels; when BOTH are empty the pair has nothing to perceive, so we skip the
+                // `make_mut` clone + the whole search. RNG-PARITY: the search's only draw is the STATELESS
+                // coordinate-addressed `rotation_draw` (a pure hash of seed+tick+cell, computed but NEVER
+                // used to perturb order, and addressed independently per pair — no shared RNG stream); a
+                // skipped pair simply does not compute that unused hash, which cannot desync any other
+                // pair's draw. (Skipping `make_mut` leaves the arena Arc shared — identical at the
+                // serialized-record level, where Arc identity is invisible.)
+                if channels.is_empty() && derived_channels.is_empty() {
+                    continue;
+                }
+
                 // M75-CLONE-COW (D-102): `make_mut` clones-on-write only the one arena being written
                 // (and only while still shared with the prior clone), keeping `prev` untouched.
                 let Some(arena) = next.knowledge.get_mut(idx).map(std::sync::Arc::make_mut) else {

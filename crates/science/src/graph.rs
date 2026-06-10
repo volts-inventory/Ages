@@ -757,6 +757,28 @@ pub fn collapse_tags<const H: usize, const E: usize, const D: usize>(
 // Cap-respect counters (AC-P2-06) — occupancy is the slot state, NEVER a length counter
 // ===================================================================================================
 
+/// Whether the arena holds AT LEAST ONE [`ConfirmationState::Confirmed`] node — the cheap O(H)-worst,
+/// O(1)-typical (early-exit on the first confirmed slot) "is this arena's confirmed-knowledge subgraph
+/// non-empty?" predicate (D-107 PERF re-profile). The Technology engine's per-(cell, civ) realization
+/// scans ONLY confirmed nodes (`for_each_realized_foundation` / `realized_arms_of`), so an arena with NO
+/// confirmed node realizes the EMPTY capability set + draws on NO resource arm — the expensive depth-memo
+/// build + subgraph scan are then provably a no-op (they would return EMPTY/empty), so a caller can skip
+/// them and write the EMPTY result directly. Stable slot order; total / no panic (NF-7).
+#[must_use]
+pub fn has_confirmed_node<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> bool {
+    (0..arena.nodes.capacity()).any(|i| {
+        matches!(
+            arena.nodes.get(i),
+            Some(Node::Live {
+                confirmation: ConfirmationState::Confirmed,
+                ..
+            })
+        )
+    })
+}
+
 /// The number of LIVE hypothesis nodes — by scanning slot states (occupancy is the slot's own state,
 /// NEVER a length counter — LEARNINGS §G). For an AC-P2-06 `<= H` check.
 #[must_use]
