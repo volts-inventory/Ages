@@ -138,7 +138,7 @@ fn run_full(prev: &WorldState, seed: u64, steps: u64) -> WorldState {
 fn seed_confirmed_nodes(ws: &mut WorldState, cell: usize, civ: usize, n_confirmed: usize) {
     let n_civ = ws.n_civ;
     let idx = cell * n_civ + civ;
-    let arena: &mut KnowledgeArena<_, _, _> = &mut ws.knowledge[idx];
+    let arena: &mut KnowledgeArena<_, _, _> = std::sync::Arc::make_mut(&mut ws.knowledge[idx]);
     for k in 0..n_confirmed {
         let key = ContentKey {
             sense: SenseId(u16::try_from(k).unwrap_or(0)),
@@ -250,7 +250,7 @@ fn social_bits(ws: &WorldState) -> Vec<u64> {
 
 /// Total live knowledge nodes across all (cell, civ) arenas (a knowledge-evolution witness).
 fn total_live_nodes(ws: &WorldState) -> usize {
-    ws.knowledge.iter().map(live_node_count).sum()
+    ws.knowledge.iter().map(|a| live_node_count(a)).sum()
 }
 
 /// Total live figures across the global hard-capped cast (`FigureSlot::Live` slots).

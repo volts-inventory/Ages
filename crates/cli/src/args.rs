@@ -8,7 +8,7 @@ pub const USAGE: &str = "\
 ages — deterministic world-history kernel (P0)
 
 USAGE:
-    ages run --seed <u64> [--cells <n>] [--out <path>]
+    ages run --seed <u64> [--cells <n>] [--steps <n>] [--civ-rich] [--out <path>]
     ages reproduce <record>
     ages render <record> [--telling {history|live|prose}]
     ages help
@@ -23,6 +23,11 @@ SUBCOMMANDS:
 run FLAGS:
     --seed <u64>     REQUIRED. The single run seed.
     --cells <n>      Override the default grid cell count (u32, capped at MAX_CELLS).
+    --steps <n>      Override the macro-step count / run length (u64). DEFAULT: 192. The length is
+                     header-encoded so the record reproduces bit-for-bit at any value (M75-TICK-BUDGET).
+    --civ-rich       Opt-in ABUNDANT civilization mode: build from the civ-rich constants profile
+                     (elevated emergence rate) instead of the rare shipped default. Header-encoded so
+                     the record reproduces from its header alone (M75-RECALIBRATE).
     --out <path>     Write the record to <path> instead of stdout.
 
 render FLAGS:
@@ -45,30 +50,38 @@ render FLAGS:
 /// with [`ArgError::InvalidValue`] — NO allocation is attempted.
 pub const MAX_CELLS: u32 = 131_072;
 
-/// The FIXED number of macro-steps a `run` executes (P0).
+/// The DEFAULT number of macro-steps a `run` executes when `--steps` is omitted (M75-TICK-BUDGET).
 ///
-/// A fixed, documented constant — NOT a run-time flag: the header projection is frozen and carries no
-/// step-count field, so the count must be recoverable from the header alone for the reproduce path to
-/// be byte-identical (AC-P0-01). Any fixed deterministic count satisfies AC-P0-01 (the placeholder
-/// engine does no float work, so the trajectory is constant); 192 spans several keyframe-cadence
-/// periods so the stream is demonstrably sparse (keyframes at the cadence, not one per step).
+/// The run length is now a CONFIGURABLE, HEADER-ENCODED scalar (`--steps`, carried on the header line
+/// as `n_steps`): a record reproduces bit-for-bit at ANY length because the count is recoverable from
+/// the header alone (AC-P0-01). This default keeps a bare `ages run` (no `--steps`) byte-identical to
+/// the historical fixed-192 behavior; it mirrors [`ages_world::DEFAULT_N_STEPS`]. 192 spans several
+/// keyframe-cadence periods so the default stream is demonstrably sparse (keyframes at the cadence, not
+/// one per step). The count perturbs only the LOOP COUNT — it is NOT a reproduce/render identity axis.
 pub const DEFAULT_STEPS: u64 = 192;
 
 /// The parsed `run` configuration.
 ///
-/// The macro-step count is NOT an argument: it is the fixed [`DEFAULT_STEPS`] constant, a pure
-/// function of nothing (so it is recoverable from the header ALONE for the reproduce path). The
-/// header projection is frozen and carries no step-count field, so making the count a run-time knob
-/// would silently break reproduce-from-header byte-identity for any non-default value — it is fixed
-/// here on purpose (AC-P0-01; any fixed deterministic count satisfies it).
+/// The macro-step count is an OPTIONAL `--steps` override (M75-TICK-BUDGET); `None` ⇒ the
+/// [`DEFAULT_STEPS`] default (192). The length is HEADER-ENCODED (`n_steps`), so making it a knob is
+/// safe for reproduce-from-header byte-identity at any value (AC-P0-01) — `reproduce` reads the
+/// recorded length back. The count is NOT a reproduce/render identity axis (excluded from
+/// `reproduce_key`), so a default run is byte-identical to the historical fixed-192 behavior.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RunArgs {
     /// The run seed (REQUIRED).
     pub seed: u64,
     /// Optional grid cell-count override (`--cells`); `None` ⇒ the constants-table default.
     pub cells: Option<u32>,
+    /// Optional macro-step count / run-length override (`--steps`); `None` ⇒ [`DEFAULT_STEPS`] (192).
+    pub steps: Option<u64>,
     /// Optional output path (`--out`); `None` ⇒ write to stdout.
     pub out: Option<String>,
+    /// The opt-in ABUNDANT civilization mode (`--civ-rich`, M75-RECALIBRATE / D-103): build the world
+    /// from `ConstantsTable::civ_rich()` instead of the shipped `provisional()` default. `false` ⇒ the
+    /// default profile (rare emergence, the AC-P5-calibrated shipped behavior). The chosen profile is
+    /// header-encoded so the record reproduces from its header alone.
+    pub civ_rich: bool,
 }
 
 /// Which telling the `render` verb dispatches into (D-055 / D-067). `--telling <value>` selects one;
@@ -179,13 +192,27 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
 fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs, ArgError> {
     let mut seed: Option<u64> = None;
     let mut cells: Option<u32> = None;
+    let mut steps: Option<u64> = None;
     let mut out: Option<String> = None;
+    let mut civ_rich = false;
 
     while let Some(flag) = iter.next() {
         match flag.as_str() {
+            // M75-RECALIBRATE (D-103): the opt-in abundant-civ mode — a boolean flag (no value). Builds
+            // the world from `civ_rich()` instead of the default `provisional()`; header-encoded for
+            // reproduce.
+            "--civ-rich" => civ_rich = true,
             "--seed" => {
                 let v: u64 = parse_value("--seed", &mut iter)?;
                 seed = Some(v);
+            }
+            // M75-TICK-BUDGET: the run length is now a configurable, header-encoded `--steps` override
+            // (default 192 — `DEFAULT_STEPS`). No cap: the count perturbs only the loop count, holds no
+            // up-front allocation (unlike `--cells`), and the reproduce path reads it back from the
+            // header, so an arbitrary u64 is admissible (a huge value simply runs long).
+            "--steps" => {
+                let v: u64 = parse_value("--steps", &mut iter)?;
+                steps = Some(v);
             }
             "--cells" => {
                 let v: u32 = parse_value("--cells", &mut iter)?;
@@ -206,7 +233,13 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
     }
 
     let seed = seed.ok_or(ArgError::MissingFlag("--seed"))?;
-    Ok(RunArgs { seed, cells, out })
+    Ok(RunArgs {
+        seed,
+        cells,
+        steps,
+        out,
+        civ_rich,
+    })
 }
 
 /// Parse the `render` argument set: one leading positional `<record>` then an OPTIONAL
@@ -301,6 +334,8 @@ mod tests {
             "42",
             "--cells",
             "100",
+            "--steps",
+            "1000",
             "--out",
             "/tmp/r.ndjson",
         ]))
@@ -310,7 +345,9 @@ mod tests {
             Command::Run(RunArgs {
                 seed: 42,
                 cells: Some(100),
+                steps: Some(1000),
                 out: Some("/tmp/r.ndjson".to_string()),
+                civ_rich: false,
             })
         );
     }
@@ -323,18 +360,76 @@ mod tests {
             Command::Run(RunArgs {
                 seed: 9,
                 cells: None,
+                steps: None,
                 out: None,
+                civ_rich: false,
             })
         );
     }
 
     #[test]
-    fn steps_is_not_a_flag() {
-        // `--steps` was deliberately removed: the count is the fixed DEFAULT_STEPS constant so the
-        // run length is recoverable from the header (reproduce-from-header byte-identity, AC-P0-01).
+    fn steps_flag_parses_as_run_length_override() {
+        // M75-TICK-BUDGET: `--steps` was RE-ADDED, now SAFELY — the run length is header-encoded
+        // (`n_steps`), so an explicit count still reproduces bit-for-bit from the header (AC-P0-01).
+        // (The old `steps_is_not_a_flag` test asserted the opposite under the fixed-192 regime.)
+        let cmd = parse(&argv(&["run", "--seed", "1", "--steps", "7"])).unwrap();
         assert_eq!(
-            parse(&argv(&["run", "--seed", "1", "--steps", "7"])),
-            Err(ArgError::UnknownFlag("--steps".to_string()))
+            cmd,
+            Command::Run(RunArgs {
+                seed: 1,
+                cells: None,
+                steps: Some(7),
+                out: None,
+                civ_rich: false,
+            })
+        );
+    }
+
+    #[test]
+    fn civ_rich_flag_parses_as_a_boolean_profile_selector() {
+        // M75-RECALIBRATE (D-103): `--civ-rich` is a value-less boolean flag that selects the abundant
+        // civ profile. Absent ⇒ false (the rare shipped default).
+        let cmd = parse(&argv(&["run", "--seed", "5", "--civ-rich"])).unwrap();
+        assert_eq!(
+            cmd,
+            Command::Run(RunArgs {
+                seed: 5,
+                cells: None,
+                steps: None,
+                out: None,
+                civ_rich: true,
+            })
+        );
+        // Omitting it defaults to the rare shipped profile.
+        let cmd = parse(&argv(&["run", "--seed", "5"])).unwrap();
+        assert_eq!(
+            cmd,
+            Command::Run(RunArgs {
+                seed: 5,
+                cells: None,
+                steps: None,
+                out: None,
+                civ_rich: false,
+            })
+        );
+    }
+
+    #[test]
+    fn steps_invalid_is_error_not_panic() {
+        match parse(&argv(&["run", "--seed", "1", "--steps", "notanumber"])) {
+            Err(ArgError::InvalidValue { flag, value }) => {
+                assert_eq!(flag, "--steps");
+                assert_eq!(value, "notanumber");
+            }
+            other => panic!("expected InvalidValue for --steps, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn steps_value_missing_is_error() {
+        assert_eq!(
+            parse(&argv(&["run", "--seed", "1", "--steps"])),
+            Err(ArgError::MissingValue("--steps"))
         );
     }
 
@@ -538,7 +633,9 @@ mod tests {
             Ok(Command::Run(RunArgs {
                 seed: 1,
                 cells: Some(MAX_CELLS),
+                steps: None,
                 out: None,
+                civ_rich: false,
             }))
         );
         match parse(&argv(&[
@@ -563,7 +660,9 @@ mod tests {
                 Ok(Command::Run(RunArgs {
                     seed: 1,
                     cells: Some(n),
+                    steps: None,
                     out: None,
+                    civ_rich: false,
                 }))
             );
         }

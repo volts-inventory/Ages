@@ -979,7 +979,7 @@ mod tests {
             ws.mind_type[c] = mind;
         }
         for idx in 0..n_cells * n_civ {
-            if let Some(arena) = ws.knowledge.get_mut(idx) {
+            if let Some(arena) = ws.knowledge.get_mut(idx).map(std::sync::Arc::make_mut) {
                 for k in 0..corpus {
                     let _ = arena.nodes.set(k, confirmed_node(k as u16 + 1));
                 }
@@ -1438,7 +1438,7 @@ mod tests {
         let build = |cell0_corpus: usize| {
             let mut ws = seed_world(4, 2, MindType::Hive, 3);
             // Rewrite cell 0, civ 0's corpus only.
-            if let Some(arena) = ws.knowledge.get_mut(0) {
+            if let Some(arena) = ws.knowledge.get_mut(0).map(std::sync::Arc::make_mut) {
                 *arena = ages_world::KnowledgeArena::empty();
                 for k in 0..cell0_corpus {
                     let _ = arena.nodes.set(k, confirmed_node(k as u16 + 1));

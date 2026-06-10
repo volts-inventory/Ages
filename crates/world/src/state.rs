@@ -74,7 +74,12 @@ pub const N_BINS: usize = 32;
 pub const BELIEF_DESCRIPTOR_WIDTH: usize = 16;
 /// `CIV_CEILING` — global hard cap on the number of civilizations (per-civ arena array bound + the
 /// stable-civ-index ceiling).
-pub const CIV_CEILING: usize = 64;
+///
+/// M75-CIV-CEILING (D-100): raised 64 → 128 to support the "100+ civs" target with headroom. All
+/// per-civ state is heap `Vec` sized by REALIZED `n_civ` (NOT by `CIV_CEILING`), so this is purely
+/// an upper-bound guard — no allocation/stack cost at the default low emergence rate. Must stay in
+/// lock-step with `ConstantsTable::caps.civ_ceiling` (the `caps_match` check at NF-3).
+pub const CIV_CEILING: usize = 128;
 /// `TECH_CAPABILITY_BASIS` — fixed width of the per-(cell, civ) realized tech-capability set over the
 /// versioned capability basis (a bitset / fixed-width vector bound).
 pub const TECH_CAPABILITY_BASIS: usize = 32;
@@ -1191,6 +1196,49 @@ pub struct WorldState {
     /// written; genesis-default the calibrated `0.05` in `with_dims` (NOT 0 — a SCALE, not a hazard; must
     /// stay strictly positive so the denominator is positive even at `s = 0`). NON-conserved scalar.
     pub civ_emergence_surplus_scale: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_collapse_resource_gpp_scale`] — the
+    /// civ-COLLAPSE resource GPP-scale (M75-CIV-PERSISTENCE, D-101 — the A2 completion of the D-094 GAP-A
+    /// re-wire). The Civilizations engine's civ-ADDRESSED `home_resource(prev, civ)` (the collapse/trade
+    /// physics input to `resource_status`) is `nutrient()[home] + civ_collapse_resource_gpp_scale ·
+    /// gpp[home]`. The always-empty `nutrient()` reservoir (genesis-zero, never rises) left
+    /// `home_resource ≡ 0 ≤ EXHAUSTION_FLOOR` ⇒ `resource_status ≡ Exhausted` ⇒ every just-risen civ
+    /// collapsed at founding+2. D-094 GAP A re-wired ONLY the EMERGENCE read to gpp; THIS lever completes
+    /// the symmetric re-wire on the COLLAPSE side. `from_header`-written from the constants table;
+    /// **genesis-default `0.0` in `with_dims`** (D-075 OD-7) — THIS is the OD-7 byte-identity ANCHOR: at
+    /// 0.0 the gpp term vanishes ⇒ `home_resource` returns the `nutrient()` value verbatim ⇒ every
+    /// `with_dims` world's collapse trajectory is BYTE-IDENTICAL to pre-M75-CIV-PERSISTENCE (and
+    /// `from_header(neutral) == with_dims`). The `civ_rich` profile sets it to a value (~100) that lifts
+    /// the populated gpp (~0.2) into the survivable band. NON-conserved scalar; no new draw.
+    pub civ_collapse_resource_gpp_scale: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::tech_resource_floor`] — the Technology
+    /// RESOURCE-realization floor (M75-TECH-PREREQ, D-101 — the 3rd GAP-A leg). The Technology engine
+    /// realizes a capability bit iff the manipulator clears the form's demand AND the bound arm's
+    /// `source_balance(arm) >= tech_resource_floor`. The four `source_balance` arms (Carbon-biomass /
+    /// Redox / Volatile / Phosphorus) sit at ~0-0.1 on the sparse biosphere, so the historical floor `1.0`
+    /// `source_balance(arm) >= 1.0` FALSE for every node every tick ⇒ a persisting civ realized **0
+    /// tools** despite 1000+ confirmed knowledge nodes (the resource leg of the three-way coincidence was
+    /// UNFED). `from_header`-written from the constants table; **genesis-default `1.0` in `with_dims`**
+    /// (D-075 OD-7) — THIS is the OD-7 byte-identity ANCHOR: at 1.0 the floor reproduces the historical
+    /// hardcoded `RESOURCE_FLOOR` EXACTLY ⇒ every `with_dims` world's tool-realization trajectory is
+    /// BYTE-IDENTICAL to pre-M75-TECH-PREREQ (and `from_header(neutral) == with_dims`). The `civ_rich`
+    /// profile lowers it to the EARNED ~0.05 band so the populated arm band crosses. NON-conserved scalar;
+    /// no new draw (a pure threshold change on a committed `source_balance` read).
+    pub tech_resource_floor: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_stochastic_seam_strength`] — the civ
+    /// STOCHASTIC-SEAM STRENGTH `[0,1]` (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness lever). The
+    /// Civilizations engine RESERVED per-purpose draw tags (`CIV_TRADE_WAR`/`CIV_COLLAPSE`) but the
+    /// trade-vs-war and collapse decisions are DETERMINISTIC in committed state at the neutral lever; this
+    /// strength MODULATES those decisions with the pre-reserved SEED-ADDRESSED draws so a borderline civ
+    /// sometimes trades/sometimes wars (and its collapse onset gains per-civ timing variety). `from_header`-
+    /// written from the constants table; **genesis-default `0.0` in `with_dims`** (D-075 OD-7) — THIS is the
+    /// OD-7 byte-identity ANCHOR: at 0.0 the engine issues NO seam draw ⇒ the decisions stay the
+    /// deterministic cutoff AND the `DrawAddr` stream is unchanged ⇒ every `with_dims` world is BYTE-IDENTICAL
+    /// to pre-M75-STOCHASTIC-SEAMS (and `from_header(neutral) == with_dims`). The `civ_rich` profile sets it
+    /// to `0.5` to activate variety. NON-conserved scalar; the consumed tags are pre-reserved at draw-schema
+    /// v2 (no new draw coordinate).
+    pub civ_stochastic_seam_strength: f64,
 
     /// Committed mirror of [`ages_constants::EmergenceLevers::persistence_damping`] — the
     /// M7E-PERSISTENCE (D-082) Life-persistence DAMPING fraction `[0,1)` the Life engine multiplies into
@@ -1572,7 +1620,18 @@ pub struct WorldState {
     /// lives in the encapsulated `lineage_population` array (D-011).
     pub biosphere: Vec<CellArena<LineageSlot, K>>,
     /// Per-(cell, civ) fixed-capacity knowledge arena. Indexed `cell * n_civ + civ` (stable).
-    pub knowledge: Vec<KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>>,
+    ///
+    /// # M75-CLONE-COW (D-102): Arc-shared copy-on-write arenas
+    ///
+    /// Each arena is held behind an [`Arc`] so [`WorldState::clone`] (the host's per-tick
+    /// read-old/write-new `next = committed.clone()`) is a CHEAP refcount bump per arena instead of a
+    /// deep multi-MB heap copy of `n_cells * n_civ` `FixedCap` `Box<[T]>` fields (D-102: that clone was
+    /// ~99.5% of the tick at `n_civ=128`). Mutation goes through [`std::sync::Arc::make_mut`], which
+    /// lazily deep-clones ONLY the one arena being written, and ONLY while it is still shared with the
+    /// prior clone — so an UNCHANGED arena is never copied. This is a PURE allocation-strategy change:
+    /// `Arc<T>: PartialEq`/`Debug` delegate to `T`, so every determinism/conservation VALUE compare and
+    /// every read/serialize path (which deref through `Arc`) is BYTE-IDENTICAL to before.
+    pub knowledge: Vec<std::sync::Arc<KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>>>,
     /// The single global hard-capped notable-figures cast (ceiling = array bound `FIGURE_CAP`).
     pub figures: FixedCap<FigureSlot, FIGURE_CAP>,
 
@@ -1709,6 +1768,25 @@ impl WorldState {
         // rate still holds — the floor/scale are read only inside the rate>0 hazard).
         world.civ_emergence_maintenance_floor = emergence.civ_emergence_maintenance_floor;
         world.civ_emergence_surplus_scale = emergence.civ_emergence_surplus_scale;
+        // M75-CIV-PERSISTENCE (D-101 — A2): mirror the civ-COLLAPSE resource GPP-scale lever from the
+        // constants table into the committed WorldState (the Civilizations engine carries no
+        // `&ConstantsTable`, §G). At the neutral lever (`civ_collapse_resource_gpp_scale == 0`) the gpp
+        // term vanishes ⇒ `home_resource` returns the `nutrient()` value verbatim ⇒ a neutral
+        // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.civ_collapse_resource_gpp_scale = emergence.civ_collapse_resource_gpp_scale;
+        // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): mirror the Technology RESOURCE-realization floor
+        // lever from the constants table into the committed WorldState (the Technology engine carries no
+        // `&ConstantsTable`, §G). At the neutral lever (`tech_resource_floor == 1.0`) the floor reproduces
+        // the historical hardcoded `RESOURCE_FLOOR` ⇒ a neutral `from_header` world is byte-identical to a
+        // neutral `with_dims` world (D-075 OD-7).
+        world.tech_resource_floor = emergence.tech_resource_floor;
+        // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): mirror the civ stochastic-seam
+        // strength lever from the constants table into the committed WorldState (the Civilizations engine
+        // carries no `&ConstantsTable`, §G). At the neutral lever (`civ_stochastic_seam_strength == 0`) the
+        // engine issues NO seam draw ⇒ the trade-vs-war + collapse decisions stay the deterministic cutoff
+        // AND the `DrawAddr` stream is unchanged ⇒ a neutral `from_header` world is byte-identical to a
+        // neutral `with_dims` world (D-075 OD-7).
+        world.civ_stochastic_seam_strength = emergence.civ_stochastic_seam_strength;
         // M7E-PERSISTENCE (D-082): mirror the persistence-damping lever from the constants table into
         // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral
         // lever (`persistence_damping == 0`) the Life engine's `disease_term *= (1 - 0)` is `* 1.0` ⇒ a
@@ -1891,6 +1969,28 @@ impl WorldState {
             // SCALE whose neutral IS the value; OD-7 is anchored by `civ_emergence_rate == 0`, D-094).
             civ_emergence_maintenance_floor: 0.19,
             civ_emergence_surplus_scale: 0.05,
+            // M75-CIV-PERSISTENCE (D-101 — A2): the civ-COLLAPSE resource GPP-scale mirror defaults to the
+            // NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the gpp term vanishes ⇒ the
+            // engine's `home_resource` returns the `nutrient()` value verbatim, so every `with_dims`
+            // world's collapse trajectory is BYTE-IDENTICAL to pre-M75-CIV-PERSISTENCE. `from_header`
+            // overwrites it from the constants table for production; at the neutral lever
+            // `from_header == with_dims`. NON-conserved scalar, no new draw.
+            civ_collapse_resource_gpp_scale: 0.0,
+            // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): the Technology RESOURCE-realization floor
+            // mirror defaults to the NEUTRAL `1.0` — THIS is the OD-7 byte-identity ANCHOR (the floor is a
+            // THRESHOLD whose neutral IS the historical hardcoded `RESOURCE_FLOOR` value, NOT 0). At 1.0
+            // the sparse `source_balance` arms (~0-0.1) never clear the floor, so every `with_dims`
+            // world's tool-realization trajectory is BYTE-IDENTICAL to pre-M75-TECH-PREREQ (0 tools).
+            // `from_header` overwrites it from the constants table for production; at the neutral lever
+            // `from_header == with_dims`. NON-conserved scalar, no new draw.
+            tech_resource_floor: 1.0,
+            // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam strength
+            // mirror defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the
+            // Civilizations engine issues NO seam draw, so the trade-vs-war + collapse decisions stay the
+            // deterministic cutoff AND the `DrawAddr` stream is unchanged ⇒ every `with_dims` world is
+            // BYTE-IDENTICAL to pre-M75-STOCHASTIC-SEAMS. `from_header` overwrites it from the constants
+            // table for production; at the neutral lever `from_header == with_dims`. NON-conserved scalar.
+            civ_stochastic_seam_strength: 0.0,
             // M7E-PERSISTENCE (D-082): the persistence-damping mirror defaults to the NEUTRAL `0.0` —
             // THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Life engine's `disease_term *= (1 - 0)`
             // is `* 1.0`, so every `with_dims` world's Life mortality is BYTE-IDENTICAL to
@@ -2012,7 +2112,13 @@ impl WorldState {
             // to the genesis zero balance (all later change goes through `transfer_population`).
             lineage_population: vec![CellArena::filled(zero); n_cells],
             biosphere: vec![CellArena::filled(lineage_proto); n_cells],
-            knowledge: vec![KnowledgeArena::empty(); knowledge_len],
+            // M75-CLONE-COW (D-102): one independent `Arc`-boxed empty arena per (cell, civ). NOT
+            // `vec![Arc::new(..); n]` — that would alias ONE allocation across every slot
+            // (`clippy::rc_clone_in_vec_init`); per-slot `Arc::new` gives each cell its own arena, so a
+            // later `Arc::make_mut` write isolates exactly that cell (the genesis cost is one-time).
+            knowledge: (0..knowledge_len)
+                .map(|_| std::sync::Arc::new(KnowledgeArena::empty()))
+                .collect(),
             figures: FixedCap::filled(FigureSlot::Empty),
             // D-019: the persisted deferred cross-tier commit ledger starts EMPTY at genesis, so the
             // accepted P0/P1 byte-identity tests stay unchanged (no genesis-staged amount).
@@ -2595,7 +2701,7 @@ impl WorldState {
             n_cells,
             old_n_civ,
             new_n_civ,
-            &KnowledgeArena::empty(),
+            &std::sync::Arc::new(KnowledgeArena::empty()),
         );
 
         // Per-pair `standing_relations`: an `old_n_civ * old_n_civ` matrix grown to
@@ -4160,6 +4266,15 @@ mod tests {
         // since with_dims carries the non-zero calibrated value). OD-7 byte-identity is anchored by
         // `civ_emergence_rate == 0` (the `advance_civ_emergence` early-return), which is zeroed above and
         // suppresses the whole hazard before the floor/scale are ever read (D-094 / D-075).
+        // M75-RECALIBRATE (D-103): `civ_collapse_resource_gpp_scale` (now 100.0) + `tech_resource_floor`
+        // (now 0.05) GRADUATED to NON-default values in `provisional()`. `with_dims` still genesis-
+        // defaults them to the pre-M75 NEUTRAL operating point (0.0 and 1.0 — the values at which the
+        // collapse/tech reads reproduce the historical nutrient()/hardcoded-RESOURCE_FLOOR behavior), so
+        // reset them HERE to those neutrals to keep `from_header(neutral) == with_dims` byte-identical.
+        // THE L96 TRAP — a missed reset leaves the graduated 100.0/0.05 in the `from_header` mirror and
+        // the oracle (which compares against the with_dims neutral) BREAKS.
+        c.emergence.civ_collapse_resource_gpp_scale = 0.0;
+        c.emergence.tech_resource_floor = 1.0;
         Header::new(1, c, 1.0)
     }
 

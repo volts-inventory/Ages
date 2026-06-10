@@ -100,7 +100,7 @@ fn run_ctx(seed: u64, macro_tick: u64) -> RunCtx {
 fn seed_confirmed_nodes(ws: &mut WorldState, cell: usize, civ: usize, n_confirmed: usize) {
     let n_civ = ws.n_civ;
     let idx = cell * n_civ + civ;
-    let arena: &mut KnowledgeArena<_, _, _> = &mut ws.knowledge[idx];
+    let arena: &mut KnowledgeArena<_, _, _> = std::sync::Arc::make_mut(&mut ws.knowledge[idx]);
     for k in 0..n_confirmed {
         let key = ContentKey {
             sense: SenseId(u16::try_from(k).unwrap_or(0)),

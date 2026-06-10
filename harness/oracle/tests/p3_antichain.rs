@@ -188,7 +188,7 @@ fn seed_form_bound_arm(ws: &mut WorldState, form: RelationType) {
 fn confirm_form_node(ws: &mut WorldState, cell: usize, form: RelationType, tag: u16) -> NodeId {
     let (sense, phenomenon) = canonical_channel(form);
     let idx = cell * ws.n_civ;
-    let arena = &mut ws.knowledge[idx];
+    let arena = std::sync::Arc::make_mut(&mut ws.knowledge[idx]);
     let key = ContentKey {
         sense,
         phenomenon: PhenomenonId(phenomenon.0.wrapping_add(tag.wrapping_mul(8))),
@@ -210,7 +210,7 @@ fn confirm_form_node(ws: &mut WorldState, cell: usize, form: RelationType, tag: 
 /// tooth-4 formative-prerequisite structure (a road past its universal seed step).
 fn depend_on(ws: &mut WorldState, cell: usize, node: NodeId, producer: NodeId) {
     let idx = cell * ws.n_civ;
-    let arena = &mut ws.knowledge[idx];
+    let arena = std::sync::Arc::make_mut(&mut ws.knowledge[idx]);
     let outcome = ages_science::graph::add_edge(arena, node, producer, EdgeKind::DependsOn);
     assert!(
         matches!(outcome, ages_science::graph::EdgeOutcome::Inserted(_)),

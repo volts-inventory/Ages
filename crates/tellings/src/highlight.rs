@@ -245,7 +245,7 @@ mod tests {
             draw_schema_version: 1,
             constants_content_fp: 123,
             build_platform_fp: 456,
-            feed_schema_version: 3,
+            feed_schema_version: 4,
         }
     }
 
@@ -620,7 +620,13 @@ mod tests {
 
     #[test]
     fn a_real_record_renders_and_is_deterministic() {
-        let bytes = ages_cli::run_to_bytes(7, Some(16), ages_cli::DEFAULT_STEPS).expect("run");
+        let bytes = ages_cli::run_to_bytes(
+            7,
+            Some(16),
+            ages_cli::DEFAULT_STEPS,
+            ages_cli::ConstantsProfile::Default,
+        )
+        .expect("run");
         let text = String::from_utf8(bytes).expect("utf8");
         let rec = crate::feed_read::parse_record(&text).expect("parse");
         let a = render_highlights(&rec);

@@ -150,7 +150,7 @@ fn run_full_set(prev: &WorldState, seed: u64, steps: u64) -> WorldState {
 
 /// Total live-node count across every `(cell, civ)` knowledge arena in a committed state.
 fn total_live_nodes(ws: &WorldState) -> usize {
-    ws.knowledge.iter().map(live_node_count).sum()
+    ws.knowledge.iter().map(|a| live_node_count(a)).sum()
 }
 
 // =====================================================================================

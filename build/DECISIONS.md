@@ -1001,3 +1001,110 @@ The user chose to make the sim OPEN-ENDED (not a fixed 192-tick budget) — "let
 
 ### D-098 ADDENDUM (user): fold ORBITAL/ROTATION TIME into M7.5 (M75-ORBITAL-TIME).
 The per-world orbital_period (year) + day_length (rotation) are ALREADY committed but unused for expressing time; orbital_phase advances at ORBITAL_RATE/dt so orbits-elapsed is derivable. M75-ORBITAL-TIME surfaces this (another built-but-unused prerequisite) so deep-time + civ lifespans read in the planet's NATURAL cycles (orbits/years + rotations/days, per-world). Additive derivation/display (no physics recalibration; physical-unit calibration is a separate Level-2). It is the natural time unit for the continuous sim (CONT-*) + the M8 TUI clock.
+
+## D-100 (M7.5, orchestrator) — CIV_CEILING raised 64 -> 128 (not 256)
+M75-CIV-CEILING requires raising the global civ hard cap to support 100+ civs (was 64 < 100). Chose **128**
+over 256: 128 cleanly exceeds the "100+" target with headroom (28 free), keeps the O(n_civ^2) standing-
+relations fallback matrix bounded at 16384 (vs 65536 at 256) until M75-ON-CIV-HOTLOOPS makes it O(n), and
+matches the M7.5-PLAN primary recommendation. All per-civ state is heap Vec sized by REALIZED n_civ (not
+CIV_CEILING), so the cap is purely an upper-bound guard — no allocation/stack cost at the default low
+emergence rate. `caps.civ_ceiling` is in canonical_bytes -> raising it MOVES constants_content_fp /
+reproduce_key (EXPECTED value-only content-fp move, NF-6 style; field is u32 already-present so NO
+canonical_bytes length change and NO constants_schema_version layout bump). Reversible one-line bump if
+RECALIBRATE / CONT-PHYSICS later want more epochal turnover headroom.
+
+## D-101 (M7.5, orchestrator) — PERSISTENCE/TECH-PREREQ fixes land behind NEUTRAL-DEFAULT levers (AC-P5 preserved; default flip deferred to M75-RECALIBRATE)
+The diagnosis (agent a77e7e74, real 12-engine census) pinned THREE GAP-A mis-scaled prerequisites:
+- A1 civ_density_secondary_threshold=0.4 (constants/src/lib.rs:840) vs realized LIVE_SLOT standing ~0.1
+  -> density_cofactor ≡ 0 -> hazard ≡ 0 -> NO civ emerges.
+- A2 collapse proxy home_resource/resource_status reads the empty nutrient() (civilizations.rs:983,1262,
+  the EXHAUSTION_FLOOR/DEFICIT_THRESHOLD consts at :203,206) — D-094 GAP-A only rewired the EMERGENCE read
+  to gpp (civilizations.rs:770-773), NOT the collapse read -> resource_status ≡ Exhausted -> civs collapse
+  at founding+2 (~2-3 tick lifespan).
+- B RESOURCE_FLOOR=1.0 (technology.rs:196,734) vs census source arms ≈0 -> resource leg fails ALL nodes
+  despite 1344 confirmed-knowledge nodes (the confirmed-knowledge-subgraph hypothesis is REFUTED). Manipulator
+  floor (technology.rs:310-321, gpp boom-bust lag) is a secondary timing issue.
+
+DECISION: implement M75-CIV-PERSISTENCE + M75-TECH-PREREQ as the codebase's established "additive behind a
+lever, neutral => byte-identical" pattern (NF-1/NF-2, the M7 hazard discipline). Each fix is a re-scalable
+value or a gated source-rewire whose NEUTRAL/default setting reproduces TODAY's behavior BYTE-IDENTICAL —
+so the M7 AC-P5 census + all determinism/conservation goldens stay green through these waves. A civ-rich
+constants profile (elevated lever set) activates flourishing civs, validated by a NEW dedicated civ-richness
+acceptance probe (small civ_rate <=0.005 + early stop — the O(n_civ^2) saturation caveat, L115; NOT in the
+standing suite). The default-vs-opt-in flip (does civ-rich become the shipped default, re-deriving AC-P5?)
+is the TERMINAL M75-RECALIBRATE decision per M7.5-PLAN — NOT decided here. Rationale: keeps the build green
+throughout, follows precedent (not a novel architectural choice), and localizes the calibration re-open to
+the one task that owns it. Sequence: PERSISTENCE (A1 then A2) -> verify civs live a real span -> TECH-PREREQ
+(resource + manipulator floors) -> verify tools>0 -> later RECALIBRATE flips/calibrates the default.
+
+## D-102 (M7.5, orchestrator) — M75-ON-CIV-HOTLOOPS: PROFILE rejects the named civ-loop optimizations; real blocker is WorldState::clone
+The PROFILE-FIRST gate (agent a4d960e0, release, worst-case saturated n_cells=64 × n_civ=128) measured the per-
+tick cost. The PLAN's named civ hot loops are NEGLIGIBLE: advance_standing_relations ~470µs (0.3%), influence
+arena scan ~550µs (0.3%), life_expectancy arena scans ~310µs (0.2%) — the whole CivilizationsEngine::advance is
+~0.5% of a 175ms tick. Converting any to O(n)/O(claimed) — even byte-identically — is a <1% win = the gold-
+plating M75-ON-CIV-HOTLOOPS forbids. So NO civ-loop code change (working tree byte-identical to HEAD; standing-
+relations active-set rewrite DEFERRED — it can't pay back 0.47ms against a 175ms tick). L122.
+★ REAL COST: WorldState::clone ~42ms = ~99.5% of the tick (×4 clones/(sub)step ≈ 168ms). It scales n_cells×
+n_civ: [64c,1civ]=0.26ms vs [64c,128civ]=42ms (~160×). Root cause: WorldState::knowledge is a Vec<KnowledgeArena
+<H=256,MAX_EDGES=4096,MAX_DERIVED=128>> of length n_cells*n_civ (state.rs:1838); each arena's FixedCap fields are
+Box<[T]> (heap) -> 8192 arenas × 3 box allocs = ~24.6K heap allocs + multi-MB memcpy per clone. Raising
+CIV_CEILING 64->128 (D-100) DOUBLED this per-tick clone cost -> it is the actual "scale to 128 + continuous"
+blocker (a continuous 128-civ run is ~6 ticks/s; the census ensemble is minutes/run).
+RESOLUTION: M75-ON-CIV-HOTLOOPS is CLOSED as measurement-satisfied (its scaling INTENT redirected by evidence).
+Open NEW task M75-CLONE-COW: make WorldState::clone cheap by Arc-sharing UNCHANGED per-(cell,civ) knowledge
+arenas (Arc<KnowledgeArena> + make_mut clone-on-write at the science mutation sites) — BYTE-IDENTICAL output
+(same data, only allocation sharing changes), gated by the determinism harness. This is the real enabler for the
+RECALIBRATE civ_rich census + the CONT-* continuous sim. Sequence it before the CONT-* perf-dependent tasks.
+
+## D-102 ADDENDUM (user-confirmed 2026-06-10) — KEEP the profile-driven decision; do NOT build the literal O(n) civ-loop rewrite
+The user was asked whether M75-ON-CIV-HOTLOOPS should honor its "O(n) REQUIRED, not optional" wording literally
+or keep D-102 (civ loops stay O(n^2) at 0.8% of tick; CLONE-COW solved the real 99.5% clone cost). USER CHOSE:
+KEEP D-102. No neighbor-gated O(n) standing-relations / O(claimed) influence-arena rewrite now. Revisit ONLY if
+a future config pushes n_civ far past 128 (where the O(n^2) standing term would re-dominate). The deferred O(n)
+rewrite remains tracked here + L122 as deferred-with-evidence, not discarded.
+
+## D-103 (M7.5, user-confirmed 2026-06-10) — RECALIBRATE direction: rarity stays calibrated; flourish-once-emerged graduates to default; --civ-rich is the opt-in abundant mode
+The user asked "isn't Ages a civ simulator over tech ages? what makes sense" — resolved against the SPEC.
+SPEC §1: Ages is "a deterministic, qualitative, SINGLE-WORLD planetary simulation across deep time"; civs +
+technology are 2 of 12 domains; the NON-NEGOTIABLE property is "most worlds die or stay simple, and the
+spectacular extremes each occur at an honest, calibrated rate." So abundant-civs-by-default would VIOLATE the
+spec (Option B rejected — by the design doc, not preference). The reframe: M7.5's real win is not "more civs"
+but RICHNESS-ONCE-EMERGED — when the RARE intelligence emerges it now FLOURISHES through tech ages (persists,
+builds tools, distinct) instead of a stillborn flicker. RARITY (emergence rate across worlds) = the spec's
+calibrated property, PRESERVED. RICHNESS (what happens once emerged) = M7.5's fix.
+USER CONFIRMED refined Option A:
+1. Emergence RATE stays LOW (rarity preserved; civ_density_secondary_threshold / civ_emergence_rate NOT
+   lowered at default — these control abundance).
+2. The flourish-ONCE-EMERGED levers (civ_collapse_resource_gpp_scale persistence; tech_resource_floor tech)
+   GRADUATE toward the default so a rare emerged civ develops — GATED on empirically re-verifying the AC-P5
+   census bands (AC-P5-01 four common-class bands + AC-P5-02 Intelligence rarity floor) STILL HOLD with
+   flourishing on. If a band shifts: re-tune within bounded effort, else KEEP that lever gated (fall back to
+   opt-in for it) and document. Fallback floor = flourish stays behind --civ-rich (always available).
+3. --civ-rich stays the OPT-IN abundant mode (high rate + density threshold 0.05 + seams 0.5) for
+   exploration/demos + the continuous sim. The stochastic seams stay opt-in (variety matters at many civs).
+
+## D-104 (PIVOT, user 2026-06-10) — ★ VISION INVERSION: every seed = a guaranteed-habitable, civilization-spawning world. SUPERSEDES D-103 + the AC-P5 rarity thesis.
+The user: "I made a big mistake. I want every seed to generate a habitable world that spawns civs." Confirmed via
+two scoping questions: (1) REPLACE the believable census — rewrite the SPEC vision (every-world-civ becomes THE
+default + thesis; AC-P5 retired/demoted to an optional 'realistic' mode); (2) HARD GUARANTEE for ALL seeds —
+literally every seed is habitable + civ-spawning by construction (no dead/frozen/boiled dead-ends), explicitly
+accepting that this flattens world thermal diversity and partly FORCES the climate/thermal outcome.
+
+This INVERTS the SPEC §1 non-negotiable ("most worlds die or stay simple, extremes at an honest calibrated rate")
+and RETIRES the AC-P5 census acceptance as the default. Ages becomes a CIVILIZATION SANDBOX (the user's original
+"civ simulator over tech ages" model — the SPEC-citing pushback in D-103 is OVERRIDDEN by the product owner).
+D-103 (preserve rarity, flourish-graduates-gated) is SUPERSEDED.
+
+NEW THESIS (replaces SPEC §1 non-negotiable): "Every seed expands into a HABITABLE world that ORIGINATES LIFE and
+DEVELOPS CIVILIZATION. The full outcome RANGE is reachable in the world's CHARACTER and the civilizations'
+trajectories (geography, timing, rise/fall, tech paths) — NOT in whether life/intelligence appears (they always
+do). Reproducibility (seed,constants,build), determinism (NF-1), and conservation (NF-2) are unchanged."
+
+WHAT IS PRESERVED (M7.5 mechanism — the foundation this pivot needs): civ persistence/tech/ceiling-128/clone-40x/
+seams/tick-budget/orbital-time ALL stand. The flourish-once-emerged levers GRADUATED to default (RECALIBRATE WIP)
+stay correct. WHAT CHANGES: the RARITY calibration — habitability + the emergence ladder are now FORCED to fire on
+every seed (not gated rare). The --civ-rich profile-selector infra (RECALIBRATE WIP) is REUSED as the OPT-IN
+'--realistic'/'--census' mode for the demoted old believable-census behavior.
+
+M75-RECALIBRATE is SUPERSEDED-BY-PIVOT (its flourish-graduation + profile-selector code folds into M7.6). New
+milestone M7.6 — EVERY-WORLD CIVILIZATION (the pivot). Plan: build/M7.6-PIVOT-PLAN.md. EXECUTE on the M4.

@@ -3629,7 +3629,7 @@
    "dependencies": [
     "M7-STANDING-ACCEPTANCE"
    ],
-   "status": "pending",
+   "status": "done",
    "role": "fixer",
    "retries_remaining": 3
   },
@@ -3641,7 +3641,7 @@
    "dependencies": [
     "M75-SPARSE-BIOSPHERE"
    ],
-   "status": "pending",
+   "status": "done",
    "role": "fixer",
    "retries_remaining": 3
   },
@@ -3653,7 +3653,7 @@
    "dependencies": [
     "M75-CIV-PERSISTENCE"
    ],
-   "status": "pending",
+   "status": "done",
    "role": "fixer",
    "retries_remaining": 3
   },
@@ -3665,7 +3665,7 @@
    "dependencies": [
     "M75-CIV-CEILING"
    ],
-   "status": "pending",
+   "status": "done",
    "role": "fixer",
    "retries_remaining": 3
   },
@@ -3677,7 +3677,19 @@
    "dependencies": [
     "M75-CIV-CEILING"
    ],
-   "status": "pending",
+   "status": "done",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M75-CLONE-COW",
+   "milestone": "M7.5",
+   "title": "M75-CLONE-COW",
+   "job_to_be_done": "perf (the REAL 128+continuous blocker, D-102): WorldState::clone is ~99.5% of the tick (~42ms, n_cells*n_civ knowledge arenas of heap-boxed FixedCap). Arc-share UNCHANGED per-(cell,civ) KnowledgeArena (Arc<KnowledgeArena>+make_mut COW at science mutation sites). BYTE-IDENTICAL output, gated by the determinism harness. Enables the RECALIBRATE civ_rich census + CONT-* continuous sim.",
+   "dependencies": [
+    "M75-LOCALITY"
+   ],
+   "status": "done",
    "role": "fixer",
    "retries_remaining": 3
   },
@@ -3690,7 +3702,7 @@
     "M75-CIV-PERSISTENCE",
     "M75-TECH-PREREQ"
    ],
-   "status": "pending",
+   "status": "done",
    "role": "fixer",
    "retries_remaining": 3
   },
@@ -3702,7 +3714,7 @@
    "dependencies": [
     "M75-SPARSE-BIOSPHERE"
    ],
-   "status": "pending",
+   "status": "done",
    "role": "fixer",
    "retries_remaining": 3
   },
@@ -3712,7 +3724,7 @@
    "title": "M75-ORBITAL-TIME",
    "job_to_be_done": "Express simulation TIME in the planet NATURAL cycles \u2014 ORBITS (years) and ROTATIONS (days) \u2014 derived from the ALREADY-COMMITTED per-world orbital_period / day_length / orbital_phase (currently arbitrary units, but orbital_phase advances at ORBITAL_RATE per dt, so orbits-elapsed is derivable from macro_tick; this is the GAP-A-style use of an already-built-but-unsurfaced prerequisite). Surface civ founding/lifespans + deep-time in N orbits / local years + rotations/days, PER-WORLD (internally consistent: a fast-orbiting world racks up more years in the same deep-time). Additive DERIVATION/DISPLAY layer (no physics recalibration; physical-unit calibration = Level 2, separate). Pairs with the continuous sim (open-ended time becomes tangible as orbits, not unbounded ticks) + feeds the M8 TUI display. Deterministic (pure fn of committed state, NF-1).",
    "dependencies": [],
-   "status": "pending",
+   "status": "done",
    "role": "fixer",
    "retries_remaining": 3
   },
@@ -3725,6 +3737,76 @@
     "M75-TECH-PREREQ",
     "M75-CIV-PERSISTENCE",
     "M75-LOCALITY"
+   ],
+   "status": "superseded",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-SPEC-REWRITE",
+   "milestone": "M7.6",
+   "title": "M76-SPEC-REWRITE",
+   "job_to_be_done": "Rewrite SPEC.md s1 vision + acceptance to D-104 thesis: every seed -> habitable -> life -> >=1 developing civ. Replace the rare-extremes non-negotiable; define AC-CIV-01..04 (every seed habitable/life/developing-civ; range in character+trajectory not whether). Keep old AC-P5 as the --realistic mode spec.",
+   "dependencies": [],
+   "status": "pending",
+   "role": "planner",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-HABITABILITY-GUARANTEE",
+   "milestone": "M7.6",
+   "title": "M76-HABITABILITY-GUARANTEE",
+   "job_to_be_done": "Force every seed climate/chemistry into the habitable band (no permanent snowball/runaway/sterile). Clamp luminosity into the habitable window, relax the D-096/D-097 dead-end thermal latches; worlds vary WITHIN habitable. Deterministic; old behavior -> --realistic mode.",
+   "dependencies": [
+    "M76-SPEC-REWRITE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-ABIOGENESIS-GUARANTEE",
+   "milestone": "M7.6",
+   "title": "M76-ABIOGENESIS-GUARANTEE",
+   "job_to_be_done": "Force abiogenesis to fire on every habitable world -> life always originates + biosphere persists (couples to the M7 extinction-saga persistence fixes). Deterministic per seed.",
+   "dependencies": [
+    "M76-HABITABILITY-GUARANTEE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-CIV-GUARANTEE",
+   "milestone": "M7.6",
+   "title": "M76-CIV-GUARANTEE",
+   "job_to_be_done": "Force >=1 civ to emerge EARLY enough to develop on every world (inverse of M7.5 rarity tuning: lower civ_density_secondary_threshold + raise civ_emergence_rate to GUARANTEE emergence; couple to TICK-BUDGET runway). Flourish levers (already default) make it develop. Verify EVERY corpus seed gets a developing civ.",
+   "dependencies": [
+    "M76-ABIOGENESIS-GUARANTEE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-ACCEPTANCE",
+   "milestone": "M7.6",
+   "title": "M76-ACCEPTANCE",
+   "job_to_be_done": "NEW acceptance suite replacing AC-P5: deterministic seed corpus; assert AC-CIV-01..04 for EVERY seed (habitable + life + >=1 developing civ; character/trajectory varies). Retire/relabel AC-P5 tests behind --realistic. This is the milestone gate.",
+   "dependencies": [
+    "M76-CIV-GUARANTEE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "M76-MODES",
+   "milestone": "M7.6",
+   "title": "M76-MODES",
+   "job_to_be_done": "Repurpose the RECALIBRATE WIP (8a62a80) header-encoded profile selector: default = every-world-civ; --realistic selects the demoted old provisional-rarity table; reproduce reconstructs from header. Fold the redundant --civ-rich flag into --realistic inverse.",
+   "dependencies": [
+    "M76-CIV-GUARANTEE"
    ],
    "status": "pending",
    "role": "fixer",

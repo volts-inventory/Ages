@@ -1631,3 +1631,116 @@ The implementer agent crashed/ended without a clean report; orchestrator verifie
 
 ### M7-CIV-SURPLUS-GPP (GAP A) — CRITIC CLEAN ✓
 Fresh critic VERDICT CLEAN: (a) no-funnel intact (emergence home_resource_at -> gpp:771; collapse/trade home_resource -> nutrient:988 — distinct signals; the no-funnel test passes); (b) OD-7 rate=0 byte-identical (the rate>0 early-return suppresses the floor/scale reads); (c) 91 civ unit tests pass. Surplus math probe-verified (s=max(0,gpp-floor), gain=s/(s+scale), bounded); determinism NF-1 (read swap, no new draw, draw_schema stays v3); schema 12->13 (canonical 608->624, fingerprint/length/version tests pass); EMERGENCE_DOF_COUNT 22->24 (both Life-owned, bounded); mirrors complete. 1 NIT (stale test name -> FIXED to schema_version_is_v13_at_m7_civ_surplus_gpp) + 2 INFOs (doc overclaim: floor 0.19 is BELOW the gpp p10=0.198, so it does NOT bound rarity — civ_emergence_rate + mind gate carry rarity [a M7-CONSTANTS-FREEZE calibration nuance]; a stale DECISIONS spec note). GAP A -> DONE. ★ INTELLIGENCE NOW REACHABLE — all AC-P5 mechanisms exist + are critic-clean.
+
+---
+## WAVE M7.5/1 — M75-SPARSE-BIOSPHERE (2026-06-10)
+Objective gates (orchestrator-rerun): fmt --check ✓, clippy -D warnings (edge/tellings/world/constants) ✓,
+tests ✓ (edge 27 / tellings 96 / world 86 / constants 30 / harness-render 13), cargo deny ✓.
+Fresh code-review critic (independent, did-not-implement) — verified all 5 risk areas:
+- Reproduce invariance (NF-1/D-054): CONFIRMED CLEAN — feed_schema_version excluded from canonical_bytes
+  (constants/src/lib.rs:967,985); 3->4 moves render axis only; reproduce byte-identity holds.
+- Sparse emission (`*s != LineageRender::EMPTY`): CONFIRMED CLEAN/total — EMPTY iff zero displayable render
+  info; orphaned focal_lineage index harmless (no reader indexes sparse list by it; it's a printed scalar).
+- Reader completeness (maps/live/prose/history): CONFIRMED CLEAN — no dense/fixed-K assumptions.
+- Round-trip/ordering: CLEAN — enumerate().filter() preserves ascending index; slot disambiguates.
+- Gold-plating: CLEAN.
+Findings: [MINOR] four stale `feed_schema_version: 3` reader test fixtures (maps.rs:265/prose.rs:340/
+history.rs:440/highlight.rs:248) — RESOLVED: bumped to 4 + re-gated (tellings 96 pass). [NIT] stale plan
+note "2->3" — RESOLVED: corrected to "3->4". No BLOCKER/MAJOR. CLEAN ROUND -> wave accepted.
+
+---
+## WAVE M7.5/2 — M75-CIV-CEILING (2026-06-10)
+Objective gates (orchestrator-rerun): fmt --check ✓, clippy -D warnings (world/constants/engines) ✓,
+tests ✓ (world 443 / constants 30 / engines 10 + harness suites), conservation + determinism harnesses ✓
+(incl. full_record_is_byte_stable_across_runs @ 18.4s). cargo deny unaffected (no manifest change).
+Fresh critic (independent) — COMPLETE enumeration of all 4 functional CIV_CEILING uses (def, genesis
+validation state.rs:2044, grower guard 2545, civ pre-guard civilizations.rs:744): ALL pure comparison
+bounds; none feeds a draw address / loop / modulo / serialized field. No stack [_;CIV_CEILING] array; civ
+index is u16; standing_relations is heap Vec<u8> at n_civ^2. canonical_bytes length unchanged (u32 already
+present), CURRENT_SCHEMA_VERSION=13 NOT bumped (value-only). Determinism claim SOUND (cap unreached at default
+rate -> byte-identical apart from header caps value + expected content_fp move). VERDICT: CLEAN, 0 findings.
+CLEAN ROUND -> wave accepted.
+
+---
+## WAVE M7.5/3a — M75-CIV-PERSISTENCE (2026-06-10)
+Objective gates (orchestrator-rerun): fmt --check ✓, clippy -D warnings (engines/constants/world) ✓,
+tests ✓ (engines 444 / constants 30 / world 86 + persistence probe), conservation + determinism + census
+harnesses ✓ 0-fail (135s/115s/111s/98s/128s — the byte-identity proof at the neutral default).
+Persistence probe evidence: NEUTRAL collapse lever 0.0 -> lifespan 1 tick (old bug preserved = byte-ident);
+CIV-RICH 100.0 -> founding tick 34, no collapse through cap 80, lifespan ~46 ticks.
+Fresh critic (independent) verified all 7 risk areas:
+- Neutral byte-identity PROVABLY true (finite_nonneg guards the 0.0*gpp term against NaN/-0.0; x+0.0==x
+  bit-exact; default 0.0 in provisional/with_dims/from_header).
+- Schema append lock-step (new f64 LAST in canonical_bytes + decode_canonical, len 624->632, ver 13->14,
+  at==bytes.len() guard); draw_schema_version stays 3 (no new draw, NF-1).
+- OD-7 mirror (L95): from_header mirrors, with_dims defaults 0.0, collapse reads the COMMITTED mirror.
+- Conservation (NF-2) unaffected (resource change only reclassifies the status BAND, no population arith).
+- civ_rich() not wired as any default (provisional() still default -> AC-P5 untouched); 100*0.2=20 ∈ Stable.
+Findings: [NIT] stale test name v13->v14 + [NIT] add non-zero round-trip of the new lever. BOTH RESOLVED
+inline + re-gated (constants 30 pass). No BLOCKER/MAJOR/MINOR. CLEAN ROUND -> wave accepted.
+
+---
+## WAVE M7.5/3b — M75-TECH-PREREQ (2026-06-10)
+Objective gates (orchestrator-rerun): fmt ✓, clippy -D warnings ✓, tests ✓ (engines 445 / constants 30 /
+world 86 + tech probe), conservation + determinism + census harnesses ✓ 0-fail (neutral byte-identity).
+Probe: NEUTRAL floor 1.0 -> tool_count 0 (bug); CIV-RICH floor 0.05 -> 3 tools. Manipulator MEASURED
+(0.0->0, 0.59->3) -> self-satisfies, no second lever.
+Fresh critic (independent) verified all 7 risk areas: neutral byte-identity (all 3 call sites read the
+committed mirror; RESOURCE_FLOOR const only the NF-7 fallback); schema lock-step 14->15 (640 bytes, decode/
+length/round-trip non-zero); ★ with_dims default = 1.0 NOT 0.0 (highest-risk item — correct neutral anchor);
+earned-not-trivialized (negative control 0.0>=0.05 false still realizes nothing); NF-1 no new draw (draw_schema
+3); NF-2 bitset write only; manipulator decision defensible+documented (L121). VERDICT: CLEAN, 0 findings.
+CLEAN ROUND -> wave accepted. ★ Both flourish fixes COMPOSE: civ_rich civs emerge early + persist ~46 ticks
++ build a 3-tool kit.
+
+---
+## WAVE M7.5/4 — M75-ON-CIV-HOTLOOPS (measurement-satisfied) + M75-CLONE-COW (2026-06-10)
+M75-ON-CIV-HOTLOOPS: PROFILE-gate (D-102) -> named civ loops 0.8% of tick -> NO change (gold-plating);
+closed measurement-satisfied, byte-identical. Real blocker redirected to M75-CLONE-COW.
+M75-CLONE-COW objective gates (orchestrator-rerun): compile ✓, fmt ✓, clippy --workspace -D warnings ✓,
+tests ✓ (world 445 / science 110 / engines 86), determinism (run-twice byte-identity) + conservation
+harnesses ✓ 0-fail. Perf: WorldState::clone 42ms -> 1.06ms (~40x) at saturated 64x128.
+Fresh critic (independent) verified all 7 risk areas: read-old/write-new aliasing SAFE (make_mut deep-clones
+before yielding &mut, count>1 at next=committed.clone; both sites read prev into owned Vec before make_mut on
+next); make_mut COMPLETE (exactly 2 production sites, no get_mut/ptr_eq/unsafe); no make_mut on read path;
+serialization byte-identical (Deref); PartialEq value-compare; independent-Arc genesis collect; no probe left.
+Ran the cross-arena isolation witness one_cells_observations_do_not_change_anothers_arena. VERDICT: CLEAN, 0
+findings. CLEAN ROUND -> wave accepted. ★ Unblocks the RECALIBRATE civ_rich census + CONT-* continuous sim.
+
+---
+## WAVE M7.5/5 — M75-TICK-BUDGET (2026-06-10)
+Objective gates (orchestrator-run; implementer agent went quiet mid-verify, orchestrator completed): fmt ✓,
+clippy -D warnings ✓, cli/edge/constants/world tests ✓ (after fixing a STALE ages-cli assertion supported 3->4
+that M75-SPARSE-BIOSPHERE left red-latent — its gate skipped ages-cli; L125), determinism + render harnesses ✓
+(reproduce byte-identity). New tests green: non-default-length reproduce byte-identical (50!=192), old-record-
+fallback-192, monotonic length, zero-steps, invalid/missing --steps -> returned error.
+Fresh critic (independent) verified all 7 risk areas: AC-P0-01 reproduce reads RECORDED n_steps (byte-equal at
+50); n_steps NOT in canonical_bytes/constants_content_fp/reproduce_key/render_key (default run byte-identical,
+key-scan parser so mid-line insert breaks no consumer); back-compat None->192; HEADER_SCHEMA_VERSION 1->2 +
+feed stays 4 (right axis); --steps optional default 192, 0->header+terminal sane, invalid->returned error; the
+3->4 fix is correct not masking regression; no new draw (NF-1). VERDICT: CLEAN, 0 findings. CLEAN ROUND.
+
+---
+## WAVE M7.5/6 — M75-ORBITAL-TIME (2026-06-10)
+Objective gates: fmt ✓, clippy -D warnings (tellings) ✓, ages-tellings 104 ✓, ages-harness-render 4 ✓
+(goldens GREEN = byte-identical, no schema change). Scope: crates/tellings only (+LEARNINGS).
+Fresh critic (independent) verified: no sim/schema change (feed stays 4, nothing outside tellings); honest
+D-001 derivation (per-world orbital_period/day_length, suppressed when !modeled, mapping internally
+consistent); determinism/numeric stability (inf/NaN/<=0 guards, -0.00 normalized, saturating-sub lifespan,
+scoped cast_precision_loss/float_cmp allows); no gold-plating (prose untouched). VERDICT: CLEAN, 1 INFO note
+(the user label named only nominal-dt, not the dominant framing approximation). RESOLVED inline: label
+"approx, nominal-dt" -> "approx framing, nominal-dt" at all 3 display sites + test; re-gated tellings 104 pass.
+CLEAN ROUND -> wave accepted.
+
+---
+## WAVE M7.5/7 — M75-STOCHASTIC-SEAMS (2026-06-10)
+Objective gates: fmt ✓, clippy -D warnings ✓, engines 447 (incl. 2 seam probes) / constants 30 / world 86 ✓,
+determinism + conservation harnesses ✓ (neutral byte-identity).
+Fresh critic (independent) verified all 7: neutral byte-identity (seam_active early-return BEFORE any draw_unit
+-> DrawAddr stream unchanged; rng is stateless counter-hash so determinism can only break via re-keying, which
+the not-issued guard + distinct tags close); seed-addressed non-colliding coords (enumerated ALL 5 live draw
+sites :754/1640/1682/1843/1988 — TRADE_WAR=1/COLLAPSE=2 distinct from PROMOTION=4/EMERGENCE=6; draw_schema
+stays 3, pre-reserved tag no-op); conservation (war branch no transfer / trade branch paired transfer_arm;
+collapse reprieve just defers the paired displace_population — both conserve); schema 15->16 lock-step
+(648 bytes, non-zero round-trip); borderline-only modulation w/ correct POST-evolve band timing; OD-7 mirror;
+bounded scope (INFLUENCE/SUCCESSION reserved). VERDICT: CLEAN, 0 findings. CLEAN ROUND -> wave accepted.

@@ -308,7 +308,7 @@ fn the_depth_above_zero_is_produced_by_the_live_science_engine() {
     let no_science = run_committed(&chain_without_science(), &prev, HINGE_SEED, DEPTH_STEPS);
     let baseline = no_science.last().expect("non-empty");
 
-    let live_nodes: usize = baseline.knowledge.iter().map(live_node_count).sum();
+    let live_nodes: usize = baseline.knowledge.iter().map(|a| live_node_count(a)).sum();
     assert_eq!(
         live_nodes, 0,
         "WITHOUT the Science engine (id 8) the knowledge arenas grow NO nodes (no other engine touches \
