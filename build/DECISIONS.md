@@ -1062,3 +1062,23 @@ or keep D-102 (civ loops stay O(n^2) at 0.8% of tick; CLONE-COW solved the real 
 KEEP D-102. No neighbor-gated O(n) standing-relations / O(claimed) influence-arena rewrite now. Revisit ONLY if
 a future config pushes n_civ far past 128 (where the O(n^2) standing term would re-dominate). The deferred O(n)
 rewrite remains tracked here + L122 as deferred-with-evidence, not discarded.
+
+## D-103 (M7.5, user-confirmed 2026-06-10) — RECALIBRATE direction: rarity stays calibrated; flourish-once-emerged graduates to default; --civ-rich is the opt-in abundant mode
+The user asked "isn't Ages a civ simulator over tech ages? what makes sense" — resolved against the SPEC.
+SPEC §1: Ages is "a deterministic, qualitative, SINGLE-WORLD planetary simulation across deep time"; civs +
+technology are 2 of 12 domains; the NON-NEGOTIABLE property is "most worlds die or stay simple, and the
+spectacular extremes each occur at an honest, calibrated rate." So abundant-civs-by-default would VIOLATE the
+spec (Option B rejected — by the design doc, not preference). The reframe: M7.5's real win is not "more civs"
+but RICHNESS-ONCE-EMERGED — when the RARE intelligence emerges it now FLOURISHES through tech ages (persists,
+builds tools, distinct) instead of a stillborn flicker. RARITY (emergence rate across worlds) = the spec's
+calibrated property, PRESERVED. RICHNESS (what happens once emerged) = M7.5's fix.
+USER CONFIRMED refined Option A:
+1. Emergence RATE stays LOW (rarity preserved; civ_density_secondary_threshold / civ_emergence_rate NOT
+   lowered at default — these control abundance).
+2. The flourish-ONCE-EMERGED levers (civ_collapse_resource_gpp_scale persistence; tech_resource_floor tech)
+   GRADUATE toward the default so a rare emerged civ develops — GATED on empirically re-verifying the AC-P5
+   census bands (AC-P5-01 four common-class bands + AC-P5-02 Intelligence rarity floor) STILL HOLD with
+   flourishing on. If a band shifts: re-tune within bounded effort, else KEEP that lever gated (fall back to
+   opt-in for it) and document. Fallback floor = flourish stays behind --civ-rich (always available).
+3. --civ-rich stays the OPT-IN abundant mode (high rate + density threshold 0.05 + seams 0.5) for
+   exploration/demos + the continuous sim. The stochastic seams stay opt-in (variety matters at many civs).
