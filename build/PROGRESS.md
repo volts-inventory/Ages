@@ -415,3 +415,15 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 
 ## M7.6 wave 1 — M76-SPEC-REWRITE (2026-06-10)
 SPEC §1 vision inverted to D-104 every-world-civ thesis; AC-CIV-01..04 defined (§6 P7.6); AC-P5 demoted to --realistic (not deleted); NF-8 scoped to --realistic. Deterministic check: no residual contradictory rarity language in default-mode prose. Baseline suite 1417 pass / 0 fail / 7 ign (80 suites) green on ARM64. CLEAN round (doc-only). done.
+
+## M7.6 — M76-HABITABILITY verified + the two remaining guarantee gaps (2026-06-10)
+civ_rich N=8 corpus (release, science-parallel, 42.7s/world): Frozen=0, Boiled=0 (THERMAL habitability via
+D-106 luminosity-basin WORKS — no snowball/runaway). Civs emerge abundantly: 6/8 seeds, n_civ up to 128,
+lifespan up to 137 ticks, max_confirmed=18. M76-HABITABILITY (thermal) DONE.
+TWO GAPS for the full AC-CIV guarantee:
+- AC-CIV-02 (M76-ABIOGENESIS): LifeOnset=0.75 — 2/8 seeds Dead (temperate but no life; abiogenesis didn't
+  fire). Fix: raise abiogenesis_rate in civ_rich so life originates on every habitable world.
+- AC-CIV-03 (M76-CIV "develops"): max_tool_count=0 on EVERY seed — civs emerge+persist+confirm knowledge
+  (max_confirmed=18) but realize NO tech capability. The "0-tools mystery" (M75-TECH-PREREQ): Technology
+  realizes capability only where (confirmed-subgraph DEPTH x manipulator x resource-floor) coincide; one
+  gate never passes despite confirmed knowledge. Needs investigation (manipulator? depth? resource arm?).

@@ -3865,7 +3865,7 @@
       "dependencies": [
         "M76-SPEC-REWRITE"
       ],
-      "status": "in_progress",
+      "status": "done",
       "role": "fixer",
       "retries_remaining": 3
     },
