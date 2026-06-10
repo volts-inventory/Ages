@@ -37,7 +37,8 @@ pub use arena::{
 };
 pub use error::{SchemaError, StepError};
 pub use event::{
-    AbortCause, BeatKind, CommittedEpochClass, Diagnostic, Event, Keyframe, RenderState,
+    AbortCause, BeatKind, CommittedEpochClass, Diagnostic, Event, Keyframe, LineageRender,
+    RenderState,
 };
 pub use header::{
     build_platform_fp, EngineOrder, GridParams, Header, ScheduleParams, HEADER_SCHEMA_VERSION,

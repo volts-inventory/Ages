@@ -7,13 +7,15 @@
 //!
 //! Per D-003 the header line is read with a tiny std-only scalar-field reader (no `serde` in the
 //! CLI's runtime dep surface) — the header projection is a flat object of scalar fields, so a small
-//! key→value scan suffices. The fields we read are exactly the run inputs (`seed`, `n_cells`) plus
-//! the three reproduce-key axes the gate compares.
+//! key→value scan suffices. The fields we read are exactly the run inputs (`seed`, `n_cells`, and the
+//! header-encoded run length `n_steps` — M75-TICK-BUDGET, optional for back-compat) plus the three
+//! reproduce-key axes the gate compares.
 
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 
+use ages_constants::ConstantsProfile;
 use ages_edge::FeedWriter;
 use ages_world::Header;
 
@@ -100,6 +102,19 @@ impl std::error::Error for ReproduceError {
 struct RecordedHeader {
     seed: u64,
     n_cells: u32,
+    /// The recorded run length (M75-TICK-BUDGET). `Some(n)` when the header line carries the
+    /// header-encoded `n_steps` field (any new record); `None` for an OLD record predating the field,
+    /// in which case the caller's fallback (192 — [`DEFAULT_STEPS`]) is used so the legacy record still
+    /// reproduces byte-identical. `n_steps` is NOT a `reproduce_key` axis (the gate does not cover it),
+    /// so it is read as a plain header scalar exactly like `n_cells`.
+    n_steps: Option<u64>,
+    /// The recorded constants PROFILE selector tag (M75-RECALIBRATE, D-103). `Some(tag)` when the header
+    /// line carries the header-encoded `constants_profile` field (any new record); `None` for an OLD
+    /// record predating the field, in which case the `Default` profile (`provisional()`) is used — so a
+    /// legacy default-profile record still reproduces byte-identical. NOT a `reproduce_key` axis (the
+    /// table values it selects are already fingerprinted by `constants_content_fp`); it is the SELECTOR
+    /// the reproduce path uses to pick the constructor, then the fingerprint gate validates the choice.
+    constants_profile: Option<u16>,
     /// The recorded `(draw_schema_version, constants_content_fp, build_platform_fp)` triple.
     reproduce_key: (u16, u64, u64),
 }
@@ -116,7 +131,7 @@ struct RecordedHeader {
 /// `reproduce_key` mismatch (refusal).
 pub fn reproduce_to_writer<W: Write>(
     path: &str,
-    n_steps: u64,
+    n_steps_fallback: u64,
     writer: &mut FeedWriter<W>,
 ) -> Result<(), ReproduceError> {
     let text = fs::read_to_string(path).map_err(|source| ReproduceError::Read {
@@ -125,6 +140,19 @@ pub fn reproduce_to_writer<W: Write>(
     })?;
     let header_line = text.lines().next().ok_or(ReproduceError::NoHeader)?;
     let recorded = parse_header_line(header_line)?;
+    // M75-TICK-BUDGET: the RECORDED run length is authoritative — a record reproduces at its OWN
+    // header-encoded `n_steps`, so a 1000-step record reproduces bit-for-bit (not at the caller's
+    // default). An OLD record predating the field carries no `n_steps`; fall back to the caller's value
+    // (192 — `DEFAULT_STEPS`) so the legacy record stays byte-identical.
+    let n_steps = recorded.n_steps.unwrap_or(n_steps_fallback);
+
+    // M75-RECALIBRATE (D-103): recover the constants PROFILE the record was built from. An OLD record
+    // predating the field carries no tag ⇒ the `Default` profile (`provisional()`), keeping a legacy
+    // default-profile record byte-identical. A `--civ-rich` record carries tag 1 ⇒ `CivRich`. The
+    // `constants_content_fp` gate below validates the choice (a wrong selection would mismatch).
+    let profile = recorded
+        .constants_profile
+        .map_or(ConstantsProfile::Default, ConstantsProfile::from_tag);
 
     // Cap `n_cells` BEFORE constructing any `WorldState` (NF-7). The reproduce_key does not cover
     // `n_cells`, so a self-consistent record can carry an arbitrarily large count; reject an oversized
@@ -137,8 +165,10 @@ pub fn reproduce_to_writer<W: Write>(
         });
     }
 
-    // Reconstruct the header from the recorded run inputs ALONE (seed + cell-count override).
-    let reconstructed: Header = header_for(recorded.seed, Some(recorded.n_cells));
+    // Reconstruct the header from the recorded run inputs ALONE (seed + cell-count override + the
+    // header-encoded run length). `n_steps` is NOT a `reproduce_key` axis, so it does not affect the
+    // gate below; it is threaded so the reconstructed header line matches the original at any length.
+    let reconstructed: Header = header_for(recorded.seed, Some(recorded.n_cells), n_steps, profile);
 
     // GATE on the reproduce_key: the reconstruction must carry the SAME reproduce identity the record
     // recorded, else a draw-schema / constants-content / build-platform drift would silently produce
@@ -151,8 +181,14 @@ pub fn reproduce_to_writer<W: Write>(
     }
 
     // The key matches ⇒ re-run from the reconstructed header. Same inputs ⇒ byte-identical record.
-    run_to_writer_for(recorded.seed, Some(recorded.n_cells), n_steps, writer)
-        .map_err(ReproduceError::Write)
+    run_to_writer_for(
+        recorded.seed,
+        Some(recorded.n_cells),
+        n_steps,
+        profile,
+        writer,
+    )
+    .map_err(ReproduceError::Write)
 }
 
 /// Reproduce a record entirely into an in-memory `Vec<u8>` (the test/determinism handle).
@@ -185,6 +221,15 @@ fn parse_header_line(line: &str) -> Result<RecordedHeader, ReproduceError> {
     let n_cells = scan_u64(line, "n_cells")
         .and_then(|v| u32::try_from(v).ok())
         .ok_or(ReproduceError::MalformedHeader { field: "n_cells" })?;
+    // M75-TICK-BUDGET: the header-encoded run length. OPTIONAL on read — `None` for an OLD record
+    // predating the field (the caller's 192 fallback applies, keeping the legacy record byte-identical);
+    // `Some(n)` for any new record (authoritative, so a non-default-length record reproduces exactly).
+    let n_steps = scan_u64(line, "n_steps");
+    // M75-RECALIBRATE (D-103): the header-encoded constants PROFILE selector. OPTIONAL on read — `None`
+    // for an OLD record predating the field (the `Default` profile applies, keeping a legacy
+    // default-profile record byte-identical); `Some(tag)` for any new record (authoritative — a
+    // `--civ-rich` record carries tag 1 and reproduces from `civ_rich()`).
+    let constants_profile = scan_u64(line, "constants_profile").and_then(|v| u16::try_from(v).ok());
     let draw_schema_version = scan_u64(line, "draw_schema_version")
         .and_then(|v| u16::try_from(v).ok())
         .ok_or(ReproduceError::MalformedHeader {
@@ -201,6 +246,8 @@ fn parse_header_line(line: &str) -> Result<RecordedHeader, ReproduceError> {
     Ok(RecordedHeader {
         seed,
         n_cells,
+        n_steps,
+        constants_profile,
         reproduce_key: (draw_schema_version, constants_content_fp, build_platform_fp),
     })
 }
@@ -237,7 +284,7 @@ mod tests {
 
     /// Write a fresh record to a temp file and return its path.
     fn write_record(seed: u64, cells: Option<u32>, steps: u64, tag: &str) -> String {
-        let bytes = run_to_bytes(seed, cells, steps).unwrap();
+        let bytes = run_to_bytes(seed, cells, steps, ConstantsProfile::Default).unwrap();
         let path =
             std::env::temp_dir().join(format!("ages_repro_{}_{tag}.ndjson", std::process::id()));
         std::fs::write(&path, &bytes).unwrap();
@@ -247,7 +294,13 @@ mod tests {
     #[test]
     fn reproduce_is_byte_identical_to_original() {
         // AC-P0-01: reproduce from the header alone yields the IDENTICAL bytes.
-        let original = run_to_bytes(0x1357_9bdf_2468_ace0, Some(16), DEFAULT_STEPS).unwrap();
+        let original = run_to_bytes(
+            0x1357_9bdf_2468_ace0,
+            Some(16),
+            DEFAULT_STEPS,
+            ConstantsProfile::Default,
+        )
+        .unwrap();
         let path = write_record(0x1357_9bdf_2468_ace0, Some(16), DEFAULT_STEPS, "ident");
         let reproduced = reproduce_record(&path, DEFAULT_STEPS).unwrap();
         let _ = std::fs::remove_file(&path);
@@ -256,11 +309,103 @@ mod tests {
 
     #[test]
     fn reproduce_honours_recorded_cells_override() {
-        let original = run_to_bytes(42, Some(99), DEFAULT_STEPS).unwrap();
+        let original =
+            run_to_bytes(42, Some(99), DEFAULT_STEPS, ConstantsProfile::Default).unwrap();
         let path = write_record(42, Some(99), DEFAULT_STEPS, "cells");
         let reproduced = reproduce_record(&path, DEFAULT_STEPS).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(original, reproduced);
+    }
+
+    #[test]
+    fn reproduce_at_non_default_length_is_byte_identical_from_recorded_n_steps() {
+        // M75-TICK-BUDGET (AC-P0-01 at the NEW lengths): a record written at a NON-default run length
+        // reproduces bit-for-bit FROM THE HEADER ALONE — the recorded `n_steps` is authoritative, so
+        // even though the caller below passes the 192 default as the FALLBACK, reproduce re-runs at the
+        // recorded 50 (not 192). 50 steps is cheap (keeps the suite in seconds) yet clearly != 192.
+        const NON_DEFAULT_STEPS: u64 = 50;
+        let original = run_to_bytes(
+            0x5151_5151,
+            Some(16),
+            NON_DEFAULT_STEPS,
+            ConstantsProfile::Default,
+        )
+        .unwrap();
+        let path = write_record(0x5151_5151, Some(16), NON_DEFAULT_STEPS, "nondefault");
+        // Pass the DEFAULT (192) as the fallback to PROVE the recorded length wins: reproduce must use
+        // the header's `n_steps=50`, not 192, so the bytes match the 50-step original exactly.
+        let reproduced = reproduce_record(&path, DEFAULT_STEPS).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            original, reproduced,
+            "a non-default-length record reproduces byte-identical from its recorded n_steps"
+        );
+    }
+
+    #[test]
+    fn civ_rich_record_reproduces_byte_identical_from_its_header_profile() {
+        // M75-RECALIBRATE (D-103, AC-P0-01 at the opt-in profile): a record written from the `CivRich`
+        // profile (`ages run --civ-rich`) carries the header-encoded `constants_profile` tag, so reproduce
+        // reconstructs `civ_rich()` (NOT the default `provisional()`) and re-runs bit-for-bit. The
+        // `constants_content_fp` gate would REFUSE a wrong-profile reconstruction, so a byte-identical
+        // reproduce proves the selector was recovered correctly.
+        let seed = 0xC1F_B1C4_u64;
+        let original = run_to_bytes(seed, Some(16), 24, ConstantsProfile::CivRich).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("ages_repro_{}_civrich.ndjson", std::process::id()));
+        std::fs::write(&path, &original).unwrap();
+        let reproduced = reproduce_record(&path.to_string_lossy(), DEFAULT_STEPS).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            original, reproduced,
+            "a --civ-rich record reproduces byte-identical from its recorded constants_profile"
+        );
+        // The civ-rich profile is a DIFFERENT table ⇒ a different constants_content_fp than the default
+        // (so the profile selector is load-bearing — reproduce can't just assume provisional()).
+        let default_bytes = run_to_bytes(seed, Some(16), 24, ConstantsProfile::Default).unwrap();
+        assert_ne!(
+            original, default_bytes,
+            "civ_rich and default tables differ ⇒ the header profile selector is necessary"
+        );
+        // Sanity: it is genuinely the short run, not the 192-step default (different byte length).
+        let default_len = run_to_bytes(
+            0x5151_5151,
+            Some(16),
+            DEFAULT_STEPS,
+            ConstantsProfile::Default,
+        )
+        .unwrap();
+        assert_ne!(
+            reproduced.len(),
+            default_len.len(),
+            "the 50-step reproduction is NOT the 192-step default run"
+        );
+    }
+
+    #[test]
+    fn old_record_without_n_steps_falls_back_to_192() {
+        // BACK-COMPAT: an OLD record predating the header-encoded `n_steps` field (M75-TICK-BUDGET)
+        // carries no `n_steps`; the reproduce path falls back to the caller's value (DEFAULT_STEPS =
+        // 192) so the legacy record stays byte-identical. Simulate by STRIPPING the `n_steps` field
+        // from a fresh 192-step record's header line, then reproducing — the result must equal the
+        // un-stripped 192-step original (the fallback recovers the original length).
+        let original =
+            run_to_bytes(0xABCD, Some(16), DEFAULT_STEPS, ConstantsProfile::Default).unwrap();
+        let text = std::str::from_utf8(&original).unwrap();
+        // Strip the `,"n_steps":192` field the projection now emits, yielding a v1-shaped header line.
+        let stripped = text.replacen(&format!(",\"n_steps\":{DEFAULT_STEPS}"), "", 1);
+        assert!(
+            !stripped.contains("\"n_steps\""),
+            "the simulated old record carries no n_steps field"
+        );
+        let path = std::env::temp_dir().join(format!("ages_oldrec_{}.ndjson", std::process::id()));
+        std::fs::write(&path, stripped.as_bytes()).unwrap();
+        let reproduced = reproduce_record(&path.to_string_lossy(), DEFAULT_STEPS).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            original, reproduced,
+            "an old record without n_steps reproduces at the 192 fallback, byte-identical to the original"
+        );
     }
 
     #[test]
@@ -283,14 +428,16 @@ mod tests {
 
     #[test]
     fn parse_header_line_extracts_inputs_and_key() {
-        let bytes = run_to_bytes(123, Some(50), 2).unwrap();
+        let bytes = run_to_bytes(123, Some(50), 2, ConstantsProfile::Default).unwrap();
         let text = std::str::from_utf8(&bytes).unwrap();
         let header_line = text.lines().next().unwrap();
         let recorded = parse_header_line(header_line).unwrap();
         assert_eq!(recorded.seed, 123);
         assert_eq!(recorded.n_cells, 50);
+        // M75-TICK-BUDGET: the header-encoded run length round-trips (the run wrote 2 steps).
+        assert_eq!(recorded.n_steps, Some(2));
         // The recorded reproduce_key equals the live header's reproduce_key for the same inputs.
-        let live = header_for(123, Some(50));
+        let live = header_for(123, Some(50), 2, ConstantsProfile::Default);
         assert_eq!(recorded.reproduce_key, live.reproduce_key());
     }
 
@@ -345,7 +492,7 @@ mod tests {
         // and ABORT the process (OOM). Craft such a record — a real build's header line with n_cells
         // rewritten far above MAX_CELLS — and assert it is REFUSED as a VALUE (CellsOutOfRange) BEFORE
         // any WorldState is built and BEFORE the reproduce_key gate, never an abort.
-        let bytes = run_to_bytes(7, Some(16), 2).unwrap();
+        let bytes = run_to_bytes(7, Some(16), 2, ConstantsProfile::Default).unwrap();
         let text = std::str::from_utf8(&bytes).unwrap();
         let header_line = text.lines().next().unwrap();
         let huge = 4_000_000_000u32; // > MAX_CELLS (131_072), still a valid u32.

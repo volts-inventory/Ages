@@ -134,13 +134,17 @@ mod purpose_tags {
     /// decision is DETERMINISTIC in committed state today (AC-P3-02), so the tag is pinned but unused.
     #[allow(dead_code)]
     pub(super) const CIV_INFLUENCE: u16 = 0;
-    /// `purpose_tag` reserved for a future stochastic trade-vs-war draw (P3-CIV). The decision is
-    /// DETERMINISTIC in committed cohesion today (AC-P3-02), so the tag is pinned but unused.
-    #[allow(dead_code)]
+    /// `purpose_tag` for the stochastic trade-vs-war draw (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL
+    /// richness seam). The trade-vs-war decision is DETERMINISTIC in committed cohesion at the neutral
+    /// lever (`civ_stochastic_seam_strength == 0`); when the lever > 0 this PRE-RESERVED draw MODULATES the
+    /// borderline-cohesion cutoff so a civ sometimes trades, sometimes wars (seed-addressed, NF-1). Pinned
+    /// at draw-schema v2 (consuming the pre-reserved tag adds no new coordinate — no draw-schema bump).
     pub(super) const CIV_TRADE_WAR: u16 = 1;
-    /// `purpose_tag` reserved for a future stochastic collapse draw (P3-CIV). Collapse is DETERMINISTIC in
-    /// committed resource/cohesion today (AC-P3-02), so the tag is pinned but unused.
-    #[allow(dead_code)]
+    /// `purpose_tag` for the stochastic collapse-timing draw (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL
+    /// richness seam). Collapse is DETERMINISTIC in committed resource/cohesion at the neutral lever
+    /// (`civ_stochastic_seam_strength == 0`); when the lever > 0 this PRE-RESERVED draw MODULATES the
+    /// borderline-deficit collapse onset so a stressed civ collapses a little earlier/later (seed-addressed,
+    /// NF-1). Pinned at draw-schema v2 (consuming the pre-reserved tag adds no new coordinate — no bump).
     pub(super) const CIV_COLLAPSE: u16 = 2;
     /// `purpose_tag` RESERVED for a future stochastic succession draw (P3-CIV). The collapse→succession
     /// transition is DETERMINISTIC in committed content today (a pure function of the civ's committed
@@ -163,11 +167,9 @@ mod purpose_tags {
     /// definition of THIS rung's tag (no draw-schema bump). Next free index after `CIV_SOCIAL_MORTALITY`.
     pub(super) const CIV_EMERGENCE: u16 = 6;
 }
+use purpose_tags::{CIV_COLLAPSE, CIV_EMERGENCE, CIV_PROMOTION, CIV_TRADE_WAR};
 #[cfg(test)]
-use purpose_tags::{
-    CIV_COLLAPSE, CIV_INFLUENCE, CIV_SOCIAL_MORTALITY, CIV_SUCCESSION, CIV_TRADE_WAR,
-};
-use purpose_tags::{CIV_EMERGENCE, CIV_PROMOTION};
+use purpose_tags::{CIV_INFLUENCE, CIV_SOCIAL_MORTALITY, CIV_SUCCESSION};
 
 // --- Provisional social-mortality constants (D-006 / D-028 — DIRECTIONALLY sensible, NOT P5-calibrated).
 //     RATIONAL only (no transcendental — NF-1). The social-death RATE (population/time) is the standing
@@ -229,6 +231,13 @@ const TRADE_FRACTION: f64 = 0.1;
 /// PROVISIONAL.
 #[allow(dead_code)]
 const TRADE_DECISION_BASE: f64 = 0.5;
+
+/// The bounded REPRIEVE WINDOW for the M75-STOCHASTIC-SEAMS (D-101) borderline-collapse seam: the maximum
+/// fraction of borderline-collapse steps the seam draw can DEFER at full `civ_stochastic_seam_strength`
+/// (reprieve probability = `strength · CIV_COLLAPSE_SEAM_REPRIEVE`). Bounded `< 1` so even at full strength
+/// a borderline civ still collapses on most steps (the clear-cut Exhausted/None-cohesion drivers always
+/// bind as the deficit deepens), giving collapse-TIMING variety without ever PREVENTING collapse. PROVISIONAL.
+const CIV_COLLAPSE_SEAM_REPRIEVE: f64 = 0.5;
 
 /// The SUCCESSION recovery band edge: a Collapsing civ transitions to `Succeeded` once its COMMITTED
 /// retained-institutions band clears this threshold (`band_rank(institutions) >= SUCCESSION_INSTITUTION_BAND`
@@ -772,6 +781,14 @@ fn home_resource_at(prev: &WorldState, cell: usize) -> f64 {
     finite_nonneg(v)
 }
 
+/// True iff the M75-STOCHASTIC-SEAMS (D-101) seam lever is ACTIVE (finite AND strictly positive). At the
+/// neutral `0.0` (or a non-finite value) this is `false`, so the seam draws are NOT issued and the
+/// trade-vs-war / collapse decisions stay the deterministic cutoff (byte-identical; the `DrawAddr` stream is
+/// unchanged — NF-1). The POSITIVE-gated inert-at-neutral pattern (avoids `clippy::neg_cmp_op_on_partial_ord`).
+fn seam_active(strength: f64) -> bool {
+    strength.is_finite() && strength > 0.0
+}
+
 /// Clamp a draw into the finite band `[0, 1]` (a non-finite draw maps to `0.0` — defensive, NF-7). The R5
 /// hazard fire-compare is `hazard > clamp_unit_draw(draw)`, so a degenerate draw never spuriously fires.
 fn clamp_unit_draw(x: f64) -> f64 {
@@ -976,23 +993,34 @@ fn home_cell(home_cells: &[usize], civ: usize, n_cells: usize) -> Option<usize> 
     }
 }
 
-/// The committed home-cell nutrient (the OBSERVABLE per-cell Phosphorus resource availability) of `civ`,
-/// read read-only from `prev`'s committed nutrient array (finite + non-negative; missing cells read 0.0).
-/// PURE in committed state — the qualitative influence/collapse decisions key on THIS (so they are a pure
+/// The committed home-cell resource (the OBSERVABLE per-cell resource availability) of `civ`, read
+/// read-only from `prev`'s committed arrays (finite + non-negative; missing cells read 0.0). PURE in
+/// committed state — the qualitative influence/collapse decisions key on THIS (so they are a pure
 /// function of `prev`, AC-P3-02), while the conserved trade move reads the LIVE `arms` for the amount.
+///
+/// ★ M75-CIV-PERSISTENCE (D-101 — A2): the COLLAPSE-side resource read is `nutrient()[home] +
+/// civ_collapse_resource_gpp_scale · gpp[home]` — the A2 completion of the D-094 GAP-A re-wire. The
+/// always-empty `nutrient()` reservoir (genesis-zero, never rises — the SAME empty reservoir D-094 found;
+/// D-094 re-wired ONLY the cell-addressed EMERGENCE read [`home_resource_at`] to gpp, NOT this collapse
+/// read) left this `home_resource ≡ 0 ≤ EXHAUSTION_FLOOR` ⇒ `resource_status ≡ Exhausted` ⇒ every
+/// just-risen civ collapsed at founding+2 (~2-3 tick lifespan). At the NEUTRAL/default lever `0.0` the
+/// gpp term vanishes ⇒ this returns EXACTLY the `nutrient()` value ⇒ collapse behavior is BYTE-IDENTICAL
+/// to pre-M75-CIV-PERSISTENCE (the OD-7 inert anchor is the `0.0` neutral — the gpp term is
+/// multiplicatively suppressed). The `civ_rich` profile sets the scale (~100) so the populated gpp (~0.2)
+/// lifts `home_resource` into the survivable band (`gpp·scale ≈ 20` ∈ [`DEFICIT_THRESHOLD` 10,
+/// `SURPLUS_THRESHOLD` 50) ⇒ `Stable`). NO new draw (a committed-state read swap, NF-1).
 fn home_resource(prev: &WorldState, civ: usize) -> f64 {
     let Some(cell) = home_cell(&prev.civ_home_cell, civ, prev.n_cells) else {
         return 0.0;
     };
-    let v = prev
+    let nutrient = prev
         .nutrient()
         .get(cell)
         .map_or(0.0, ages_world::Stock::value);
-    if v.is_finite() {
-        v.max(0.0)
-    } else {
-        0.0
-    }
+    let scale = finite_nonneg(prev.civ_collapse_resource_gpp_scale);
+    // The gpp term is multiplicatively suppressed at the neutral scale `0.0` (the byte-identity anchor).
+    let gpp_term = scale * prev.gpp.get(cell).copied().unwrap_or(0.0);
+    finite_nonneg(nutrient) + finite_nonneg(gpp_term)
 }
 
 /// The LIVE home-cell nutrient balance of `civ` read through the `arms` handle (the mid-advance committed
@@ -1330,11 +1358,20 @@ fn resolve_civ_layer(
         // Keeping the trigger byte-stable preserves the trade/displacement pattern ⇒ the multi-civ
         // conservation/determinism harnesses stay closed/byte-identical (the L60 whole-workspace process rule).
         let assess = assess_collapse(prev, civ, committed, status);
+        // The CLEAR-CUT collapse drivers (resource EXHAUSTION or a fully-failed cohesion) fire
+        // DETERMINISTICALLY — these are unambiguous failures, NOT modulated. The BORDERLINE driver (a
+        // sustained DEFICIT with merely-Nascent cohesion — a STRESSED-but-not-doomed society) is the
+        // genuinely marginal case M75-STOCHASTIC-SEAMS (D-101) modulates: at the neutral lever it fires
+        // deterministically (NO draw → byte-identical); at `civ_stochastic_seam_strength > 0` a PRE-RESERVED
+        // seed-addressed `CIV_COLLAPSE` draw shifts the borderline onset so a stressed civ collapses a
+        // little earlier/later (per-civ variety; seed-addressed ⇒ same seed reproduces — NF-1).
+        let clear_cut_collapse =
+            matches!(status, ResourceStatus::Exhausted) || matches!(state.cohesion, CivBand::None);
+        let borderline_collapse =
+            matches!(status, ResourceStatus::Deficit) && matches!(state.cohesion, CivBand::Nascent);
         let drive_collapse = was_developing
-            && (matches!(status, ResourceStatus::Exhausted)
-                || matches!(state.cohesion, CivBand::None)
-                || (matches!(status, ResourceStatus::Deficit)
-                    && matches!(state.cohesion, CivBand::Nascent)));
+            && (clear_cut_collapse
+                || (borderline_collapse && borderline_collapse_fires(ctx, prev, civ)));
         if drive_collapse {
             state.phase = CivPhase::Collapsing;
         } else if collapsing_now && succeeds_from_collapse(status, committed) {
@@ -1553,6 +1590,102 @@ fn is_war(prev: &WorldState, exporter: usize, importer: usize, n_civ: usize) -> 
     }
 }
 
+/// The SEAM-MODULATED trade-vs-war decision (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness seam).
+///
+/// At the NEUTRAL lever (`prev.civ_stochastic_seam_strength <= 0`) this is EXACTLY [`is_war`] — the
+/// deterministic cohesion cutoff — and consumes NO draw, so the run is BYTE-IDENTICAL to
+/// pre-M75-STOCHASTIC-SEAMS AND the `DrawAddr` stream is unchanged (NF-1). When the lever is `> 0` and the
+/// exporter sits on the BORDERLINE cohesion band (`Nascent`/`Developed` — the one-band flip zone the tilt
+/// already identifies), a PRE-RESERVED seed-addressed `CIV_TRADE_WAR` draw (keyed by the exporter's home
+/// cell + the exporter civ index — a DISTINCT coordinate per civ, AC-P0-04) is consumed and FLIPS the
+/// deterministic outcome with probability `min(strength, 1)`: so two civs at the SAME borderline band can
+/// split trade/war, adding per-civ variety. CLEAR-CUT bands stay deterministic (cohesion `None` always
+/// wars, `Advanced` always trades — the seam only perturbs the genuinely marginal decision). Seed-addressed
+/// (NF-1): the draw is a pure function of seed + coordinate, so the SAME seed reproduces the SAME outcomes
+/// (deterministic, not random-each-run). Total / no-panic.
+///
+/// CONSERVATION (NF-2): the seam changes only the trade-vs-war CHOICE — a flip to WAR skips the paired
+/// `transfer_arm` (no conserved move); a flip to TRADE performs the paired (debit==credit) Phosphorus move.
+/// Either branch is conserved (`conserved_arm_magnitudes()` closes), so the choice never moves a conserved
+/// total.
+fn is_war_seamed(
+    ctx: &StepCtx,
+    prev: &WorldState,
+    exporter: usize,
+    importer: usize,
+    n_civ: usize,
+) -> bool {
+    let deterministic = is_war(prev, exporter, importer, n_civ);
+    // OD-7 byte-identity anchor: at the neutral (or non-finite) lever NO draw is issued ⇒ the `DrawAddr`
+    // stream is unchanged. Gated POSITIVELY (finite AND strictly positive) — the inert-at-neutral pattern.
+    if !seam_active(prev.civ_stochastic_seam_strength) {
+        return deterministic;
+    }
+    let strength = prev.civ_stochastic_seam_strength;
+    // Only the BORDERLINE cohesion bands flip — the clear-cut `None` (always war) / `Advanced` (always
+    // trade) decisions stay deterministic so the seam perturbs only the genuinely marginal outcome.
+    let cohesion = prev
+        .civ_state
+        .get(exporter)
+        .map_or(CivBand::None, |s| s.cohesion);
+    let borderline = matches!(cohesion, CivBand::Nascent | CivBand::Developed);
+    if !borderline {
+        return deterministic;
+    }
+    // The seed-addressed seam draw, keyed by the exporter (home cell + civ index) — a distinct coordinate
+    // per civ (AC-P0-04). FLIP the deterministic decision iff the draw lands under the (clamped) strength.
+    let Some(export_cell) = home_cell(&prev.civ_home_cell, exporter, prev.n_cells) else {
+        return deterministic;
+    };
+    let u = clamp_unit_draw(draw_unit(civ_addr(
+        ctx,
+        export_cell,
+        exporter,
+        CIV_TRADE_WAR,
+    )));
+    let flip_prob = strength.clamp(0.0, 1.0);
+    if u < flip_prob {
+        !deterministic
+    } else {
+        deterministic
+    }
+}
+
+/// The SEAM-MODULATED borderline-collapse onset decision (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL
+/// richness seam). Applies ONLY to the genuinely marginal collapse driver (a sustained DEFICIT with
+/// merely-Nascent cohesion — a stressed-but-not-doomed society); the clear-cut drivers (resource
+/// EXHAUSTION, fully-failed cohesion) are decided deterministically by the caller and never reach here.
+///
+/// At the NEUTRAL lever (`prev.civ_stochastic_seam_strength <= 0`) this returns `true` (the borderline
+/// collapse fires deterministically, EXACTLY as before) and consumes NO draw ⇒ BYTE-IDENTICAL + the
+/// DrawAddr stream is unchanged (NF-1). When the lever is `> 0` a PRE-RESERVED seed-addressed `CIV_COLLAPSE`
+/// draw (keyed by the civ's home cell + civ index — a distinct coordinate per civ, AC-P0-04) can SUPPRESS
+/// the borderline collapse this step with probability `min(strength, 1) · CIV_COLLAPSE_SEAM_REPRIEVE` — so a
+/// borderline civ that another civ collapsed at gets a reprieve this step (a little later collapse onset),
+/// adding per-civ timing variety. Seed-addressed (NF-1) ⇒ same seed reproduces. The reprieve is bounded so
+/// even at full strength a borderline civ collapses eventually (the deterministic clear-cut drivers still
+/// bind as the deficit deepens to Exhausted). Total / no-panic.
+///
+/// CONSERVATION (NF-2): the seam shifts only the `phase` TRANSITION TIMING — collapse's conserved moves (the
+/// paired `displace_population` redistribution) ride the SAME route whenever the civ IS collapsing, so a
+/// later onset simply defers that paired (debit==credit) move; no conserved total moves.
+fn borderline_collapse_fires(ctx: &StepCtx, prev: &WorldState, civ: usize) -> bool {
+    let strength = prev.civ_stochastic_seam_strength;
+    // OD-7 byte-identity anchor: at the neutral (or non-finite) lever NO draw is issued ⇒ the `DrawAddr`
+    // stream is unchanged. A non-active lever fires the borderline collapse deterministically (as before).
+    if !seam_active(strength) {
+        return true;
+    }
+    let Some(home) = home_cell(&prev.civ_home_cell, civ, prev.n_cells) else {
+        return true;
+    };
+    let u = clamp_unit_draw(draw_unit(civ_addr(ctx, home, civ, CIV_COLLAPSE)));
+    // Reprieve probability = strength × the bounded reprieve window. A draw under it DEFERS this step's
+    // borderline collapse (returns false ⇒ the civ holds); otherwise it fires deterministically.
+    let reprieve = strength.clamp(0.0, 1.0) * CIV_COLLAPSE_SEAM_REPRIEVE;
+    u >= reprieve
+}
+
 /// Resolve the trade-vs-war decision for a SURPLUS exporter `civ` and, on a TRADE outcome, perform BOTH the
 /// REALIZED conservative cross-civ Phosphorus flux AND the cross-civ KNOWLEDGE-NODE flow.
 ///
@@ -1593,7 +1726,11 @@ fn resolve_trade_or_war(
 
     // TRADE-vs-WAR decision: the cohesion base TILTED by the committed standing stance (F-M5-7), pure in
     // committed state (AC-P3-02). War is a DISTINCT branch with NO conserved transfer + NO knowledge flow.
-    if is_war(prev, exporter, importer, n_civ) {
+    // M75-STOCHASTIC-SEAMS (D-101): at the neutral lever the decision is EXACTLY `is_war` (the deterministic
+    // cohesion cutoff, NO draw consumed → byte-identical); at `civ_stochastic_seam_strength > 0` the
+    // PRE-RESERVED `CIV_TRADE_WAR` draw MODULATES the BORDERLINE-cohesion outcome so two civs at the same
+    // borderline band can split trade/war (per-civ variety). Seed-addressed (NF-1) ⇒ same seed reproduces.
+    if is_war_seamed(ctx, prev, exporter, importer, n_civ) {
         evs.push(Event::Beat(BeatKind {
             archetype_label: CIV_WAR_BEAT_LABEL,
         }));
@@ -1709,7 +1846,13 @@ fn flow_knowledge_nodes(
     let remaining = small_count_to_f64(max_flow.saturating_sub(1));
     let take = (1 + f64_to_count(u * remaining)).min(max_flow);
     let mut flowed = 0usize;
-    let Some(dst) = next.knowledge.get_mut(dst_idx) else {
+    // M75-CLONE-COW (D-102): `make_mut` lazily deep-clones this one arena only while it is still
+    // shared with the prior clone, then hands out a unique `&mut` (so the write never aliases `prev`).
+    let Some(dst) = next
+        .knowledge
+        .get_mut(dst_idx)
+        .map(std::sync::Arc::make_mut)
+    else {
         return 0;
     };
     for (ck, band, sign) in candidates.into_iter().take(take) {
@@ -3994,7 +4137,7 @@ mod tests {
     fn plant_confirmed_node(ws: &mut WorldState, idx: usize, sense: u16, phenom: u16) {
         use ages_science::graph;
         use ages_world::{PhenomenonId, RelationType, SenseId};
-        let arena = ws.knowledge.get_mut(idx).expect("arena");
+        let arena = std::sync::Arc::make_mut(ws.knowledge.get_mut(idx).expect("arena"));
         let key = ContentKey {
             sense: SenseId(sense),
             phenomenon: PhenomenonId(phenom),
@@ -6253,6 +6396,367 @@ mod tests {
             after.civ_state[new_idx].phase,
             CivPhase::Rising,
             "the EXISTING Dormant->Rising machine rose the emerged civ next step (no new activation code)"
+        );
+    }
+
+    /// A civ-PERSISTENCE probe world (M75-CIV-PERSISTENCE, D-101): a small grid whose home cell carries
+    /// a dense focal cohort + a REALISTIC populated gpp (~0.2, the census-sustained band) but an EMPTY
+    /// `nutrient()` reservoir (genesis-zero, untouched by the civ-only engine set — the bug condition the
+    /// COLLAPSE-side `home_resource` reads). The civ levers are the CIV-RICH band (rate ≤ 0.005, density
+    /// threshold 0.05) so a civ emerges EARLY; `collapse_gpp_scale` is the A2 lever under test (NEUTRAL
+    /// 0.0 ⇒ home_resource ≡ 0 ⇒ Exhausted ⇒ fast collapse; civ-rich 100.0 ⇒ home_resource ≈ gpp·100 ≈
+    /// 20 ∈ [DEFICIT 10, SURPLUS 50) ⇒ Stable ⇒ survives).
+    fn persistence_probe_world(collapse_gpp_scale: f64) -> WorldState {
+        let mut ws = WorldState::with_dims(2, 0);
+        ws.seed_lineage_population(0, LIVE_SLOT, 1000.0); // dense focal cohort (density co-factor open).
+        ws.gpp[0] = 0.2; // REALISTIC census-sustained gpp (NOT the unit-demo 200) — the home resource source.
+        ws.mind_type[0] = MindType::Solitary;
+        // CIV-RICH levers (mirror `ConstantsTable::civ_rich`): a SMALL rate (≤ 0.005, L115) so a civ
+        // emerges EARLY without saturating n_civ; the realized-band density threshold 0.05.
+        ws.civ_emergence_rate = 5.0e-3;
+        ws.civ_surplus_accumulator_drain = 1.0e-2;
+        ws.civ_density_secondary_threshold = 0.05;
+        ws.civ_emergence_maintenance_floor = 0.19; // the GPP-scale floor (gpp 0.2 > 0.19 ⇒ surplus gain > 0).
+        ws.civ_emergence_surplus_scale = 0.05;
+        // The A2 lever under test: the collapse-side gpp scale (0.0 neutral / 100.0 civ-rich).
+        ws.civ_collapse_resource_gpp_scale = collapse_gpp_scale;
+        ws
+    }
+
+    /// Drive the persistence probe at a given `collapse_gpp_scale` for `cap_ticks` and return
+    /// `(founding_tick, collapse_tick)` of the FIRST emerged civ — `collapse_tick` is the macro-tick it
+    /// first enters `Collapsing`, or `None` if it never collapses within the cap. EARLY-STOP bounded.
+    fn run_persistence_probe(
+        collapse_gpp_scale: f64,
+        cap_ticks: u64,
+    ) -> (Option<u64>, Option<u64>) {
+        let mut cur = persistence_probe_world(collapse_gpp_scale);
+        let mut founding_tick: Option<u64> = None;
+        let mut collapse_tick: Option<u64> = None;
+        for tick in 1..=cap_ticks {
+            let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0x9C1F, tick))
+                .expect("persistence probe step closes");
+            // Record the first civ's founding tick once it rises (founding_tick stamped at Dormant->Rising).
+            if founding_tick.is_none() && next.n_civ > 0 {
+                let ft = next.civ_state[0].founding_tick;
+                if ft != FOUNDING_TICK_UNFOUNDED {
+                    founding_tick = Some(u64::from(ft));
+                }
+            }
+            // Record the first tick the founded civ enters Collapsing (its lifespan endpoint).
+            if founding_tick.is_some()
+                && collapse_tick.is_none()
+                && next
+                    .civ_state
+                    .first()
+                    .is_some_and(|c| matches!(c.phase, CivPhase::Collapsing))
+            {
+                collapse_tick = Some(tick);
+            }
+            cur = next;
+        }
+        (founding_tick, collapse_tick)
+    }
+
+    /// ★ M75-CIV-PERSISTENCE (D-101 — A1+A2) ACCEPTANCE PROBE: emerged civs EMERGE EARLY and PERSIST a
+    /// normal tick span at the CIV-RICH lever set, where the NEUTRAL collapse-lever reproduces today's
+    /// collapse-at-founding+2 (~2-3 tick lifespan). Small grid + small civ_rate + EARLY STOP (cap 50
+    /// ticks) so it runs in milliseconds (NOT the O(n_civ²) saturated census, L115). Deterministic.
+    #[test]
+    fn m75_civ_persistence_civ_rich_emerges_early_and_persists() {
+        // Cap big enough that the post-founding span we measure (~CAP - founding) is itself a substantial
+        // tick count; still milliseconds (single civ, no n_civ saturation — NOT the O(n_civ²) census, L115).
+        const CAP: u64 = 80;
+        // A persistence span (post-founding ticks alive) that is unambiguously >> the founding+2 bug.
+        const PERSIST_MIN: u64 = 20;
+
+        // (A) NEUTRAL collapse lever (0.0): the collapse-side `home_resource` reads the EMPTY nutrient()
+        // verbatim ⇒ Exhausted ⇒ the civ collapses ~2-3 ticks after founding (TODAY's behavior — the bug
+        // the A2 lever completes the D-094 GAP-A re-wire for). The A1 density threshold (0.05) is already
+        // civ-rich here, so a civ STILL EMERGES (A1 and A2 are independent) — it just collapses fast.
+        let (founding_neutral, collapse_neutral) = run_persistence_probe(0.0, CAP);
+        let founding_neutral =
+            founding_neutral.expect("a civ emerges (A1 density threshold is civ-rich)");
+        let collapse_neutral = collapse_neutral
+            .expect("at the NEUTRAL collapse lever the civ collapses (home_resource ≡ 0)");
+        let neutral_lifespan = collapse_neutral.saturating_sub(founding_neutral);
+        println!(
+            "M75 PERSISTENCE — NEUTRAL collapse lever (0.0): founding_tick = {founding_neutral}, \
+             collapse_tick = {collapse_neutral}, lifespan = {neutral_lifespan} ticks (the bug: ~2-3)"
+        );
+        assert!(
+            neutral_lifespan <= 4,
+            "NEUTRAL lever must reproduce today's fast collapse (lifespan {neutral_lifespan} ticks, \
+             expected the ~2-3 collapse-at-founding+2 bug)"
+        );
+
+        // (B) CIV-RICH collapse lever (100.0): the collapse-side `home_resource` reads the populated gpp
+        // (0.2·100 = 20 ∈ [DEFICIT 10, SURPLUS 50)) ⇒ Stable ⇒ the civ does NOT collapse at founding+2.
+        // The collapse lever does NOT affect EMERGENCE (a different cell read), so the civ-rich civ founds
+        // at the SAME tick as the neutral one — the ONLY difference is its post-founding fate.
+        let (founding_rich, collapse_rich) = run_persistence_probe(100.0, CAP);
+        let founding_rich = founding_rich.expect("a civ emerges at the civ-rich lever set");
+        println!(
+            "M75 PERSISTENCE — CIV-RICH collapse lever (100.0): founding_tick = {founding_rich}, \
+             collapse_tick = {collapse_rich:?} (cap {CAP})"
+        );
+
+        // (a) EMERGES EARLY (the diagnosis was "civs emerge ~never"): the civ founds WITHIN the bounded
+        // run with comfortable room (≥ PERSIST_MIN ticks) to then persist. The A1 density threshold (0.05)
+        // is what makes the hazard non-zero at all — at the old 0.4 the density cofactor ≡ 0 ⇒ hazard ≡ 0
+        // ⇒ NO civ ever emerged at any rate (the A1 multiplicative-zero the civ-rich profile clears).
+        assert!(
+            founding_rich + PERSIST_MIN <= CAP,
+            "CIV-RICH: the civ must emerge EARLY enough to leave room to persist (founding_tick \
+             {founding_rich} + {PERSIST_MIN} <= {CAP}) — at the old density threshold 0.4 the cofactor ≡ 0 \
+             and NO civ ever emerged"
+        );
+
+        // (b) PERSISTS a substantial span: it does NOT collapse at founding+2 — it survives ≥ PERSIST_MIN
+        // ticks past founding (>> the neutral ~2-3). Either it never enters Collapsing within the cap (the
+        // expected Stable-band outcome — `collapse_rich == None`), or (defensively) it lives far longer.
+        let rich_lifespan =
+            collapse_rich.map_or(CAP - founding_rich, |c| c.saturating_sub(founding_rich));
+        println!(
+            "M75 PERSISTENCE — CIV-RICH realized lifespan ≈ {rich_lifespan} ticks \
+             (neutral was {neutral_lifespan}) — collapse {collapse_rich:?}"
+        );
+        assert!(
+            rich_lifespan >= PERSIST_MIN && rich_lifespan > neutral_lifespan * 4,
+            "CIV-RICH: the civ must PERSIST a substantial span (lifespan {rich_lifespan} >= {PERSIST_MIN} \
+             AND >> neutral {neutral_lifespan}) — the A2 collapse-resource re-wire did not make \
+             resource_status survivable"
+        );
+    }
+
+    /// A STOCHASTIC-SEAM probe world (M75-STOCHASTIC-SEAMS, D-101): `n_pairs` SURPLUS exporter civs, each
+    /// homed on its OWN distinct surplus cell at the BORDERLINE Nascent cohesion band (which DETERMINISTIC-
+    /// ALLY wars — `is_war` base), each paired with a DEFICIT importer civ on its own distinct cell (so
+    /// `trade_partner` finds a partner ⇒ the trade-vs-war branch is reached). With the seam lever NEUTRAL
+    /// every exporter wars (deterministic cutoff); with the lever > 0 the per-civ `CIV_TRADE_WAR` draw
+    /// FLIPS ~half of the borderline exporters to TRADE — the variety the probe demonstrates. Cells:
+    /// exporter `k` at cell `2k` (surplus), importer at cell `2k+1` (deficit). Balancing on the last cell.
+    fn seam_trade_war_world(n_pairs: usize, seam_strength: f64) -> WorldState {
+        let n_cells = 2 * n_pairs + 1; // +1 balancing cell so the Phosphorus sum stays conserved.
+        let n_civ = 2 * n_pairs;
+        let mut ws = WorldState::with_dims(n_cells, n_civ);
+        for c in 0..n_cells {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        // Per pair: a surplus exporter cell (60, > SURPLUS_THRESHOLD 50) and a deficit importer cell
+        // (5, < DEFICIT_THRESHOLD 10). All drawn from the LAST (balancing) cell so the sum stays 0.
+        let balance = n_cells - 1;
+        for k in 0..n_pairs {
+            seed_nutrient(&mut ws, 2 * k, balance, 60.0);
+            seed_nutrient(&mut ws, 2 * k + 1, balance, 5.0);
+        }
+        for v in 0..n_civ {
+            if let Some(s) = ws.civ_state.get_mut(v) {
+                // Exporters (even index): Mature + Advanced institutions (developing + surplus-classified)
+                // at the BORDERLINE Nascent cohesion (deterministic WAR). Importers (odd): plain developing.
+                *s = if v % 2 == 0 {
+                    CivState {
+                        phase: CivPhase::Mature,
+                        institutions: CivBand::Advanced,
+                        cohesion: CivBand::Nascent, // borderline ⇒ deterministic war, seam-flippable
+                        complexity: CivBand::Advanced,
+                        ..CivState::EMPTY
+                    }
+                } else {
+                    CivState {
+                        phase: CivPhase::Rising,
+                        institutions: CivBand::Developed,
+                        cohesion: CivBand::Developed,
+                        complexity: CivBand::Developed,
+                        ..CivState::EMPTY
+                    }
+                };
+            }
+        }
+        ws.civ_stochastic_seam_strength = seam_strength;
+        ws
+    }
+
+    /// Count the cross-civ WAR beats emitted in one civ-only step (one per exporter that went to WAR).
+    fn count_war_beats(evs: &[Event]) -> usize {
+        evs.iter()
+            .filter(|ev| {
+                matches!(
+                    ev,
+                    Event::Beat(BeatKind {
+                        archetype_label: CIV_WAR_BEAT_LABEL
+                    })
+                )
+            })
+            .count()
+    }
+
+    /// ★ M75-STOCHASTIC-SEAMS (D-101) VARIETY + DETERMINISM PROBE (the trade-vs-war seam). Demonstrates:
+    /// (1) at the NEUTRAL seam lever every borderline-cohesion exporter wars (the uniform deterministic
+    /// cutoff — all identical); (2) at the civ-rich seam lever (0.5) the per-civ `CIV_TRADE_WAR` draw
+    /// SPLITS the SAME-cohesion exporters into a MIX of war + trade (variety — NOT all identical); (3) the
+    /// SAME seed under civ-rich reproduces the SAME mix bit-for-bit (seed-addressed, NF-1 — deterministic,
+    /// not random-each-run); (4) a DIFFERENT seed gives a (generally) different split (the variety is
+    /// genuinely seed-addressed, not a fixed pattern). Bounded: a small grid, ONE step, no civ saturation.
+    #[test]
+    fn m75_stochastic_seams_trade_war_variety_and_seed_determinism() {
+        const N_PAIRS: usize = 16; // 16 borderline exporters — enough to see a clear split.
+        let sched = schedule(1);
+        let civ = civ_only();
+
+        // (1) NEUTRAL seam (0.0): every borderline Nascent exporter wars (deterministic cutoff) — NO draw
+        // consumed, the uniform outcome. All N_PAIRS exporters emit a war beat; ZERO trade.
+        let neutral = seam_trade_war_world(N_PAIRS, 0.0);
+        let (_n_next, neutral_evs) = step_with(&neutral, &sched, &civ, run_ctx(0x5EA3, 1))
+            .expect("neutral seam step closes");
+        let neutral_wars = count_war_beats(&neutral_evs);
+        println!("M75 SEAMS — NEUTRAL (0.0): {neutral_wars}/{N_PAIRS} exporters war (deterministic cutoff)");
+        assert_eq!(
+            neutral_wars, N_PAIRS,
+            "at the neutral seam lever every borderline exporter wars (the uniform deterministic cutoff)"
+        );
+
+        // (2) CIV-RICH seam (0.5): the per-civ CIV_TRADE_WAR draw flips ~half of the SAME-cohesion
+        // exporters to TRADE ⇒ a genuine MIX (some war, some trade) — the per-civ variety. Strictly
+        // BETWEEN 0 and N_PAIRS (not all-war, not all-trade) at this strength + civ count.
+        let rich = seam_trade_war_world(N_PAIRS, 0.5);
+        let (_r_next, rich_evs) =
+            step_with(&rich, &sched, &civ, run_ctx(0x5EA3, 1)).expect("civ-rich seam step closes");
+        let rich_wars = count_war_beats(&rich_evs);
+        println!(
+            "M75 SEAMS — CIV-RICH (0.5), seed 0x5EA3: {rich_wars}/{N_PAIRS} war, \
+             {}/{N_PAIRS} trade (per-civ variety)",
+            N_PAIRS - rich_wars
+        );
+        assert!(
+            rich_wars > 0 && rich_wars < N_PAIRS,
+            "the seam SPLITS same-cohesion exporters into a MIX of war ({rich_wars}) + trade \
+             ({}) — NOT the uniform deterministic cutoff",
+            N_PAIRS - rich_wars
+        );
+
+        // (3) SAME seed under civ-rich reproduces the SAME mix bit-for-bit (seed-addressed, NF-1 — the
+        // variety is DETERMINISTIC given the seed, NOT random-each-run).
+        let rich_again = seam_trade_war_world(N_PAIRS, 0.5);
+        let (_r2, rich_evs_again) = step_with(&rich_again, &sched, &civ, run_ctx(0x5EA3, 1))
+            .expect("civ-rich seam re-run closes");
+        assert_eq!(
+            count_war_beats(&rich_evs_again),
+            rich_wars,
+            "the SAME seed under civ-rich reproduces the SAME war/trade split (seed-addressed, NF-1)"
+        );
+
+        // (4) a DIFFERENT seed gives a (generally) different split — the variety is genuinely seed-keyed,
+        // not a fixed pattern. (A small chance two seeds coincide; the assert is on inequality of the
+        // PER-CIV pattern via the count, which differs with overwhelming probability at N_PAIRS=16.)
+        let rich_other_seed = seam_trade_war_world(N_PAIRS, 0.5);
+        let (_r3, other_evs) = step_with(&rich_other_seed, &sched, &civ, run_ctx(0xBEEF, 1))
+            .expect("civ-rich other-seed step closes");
+        let other_wars = count_war_beats(&other_evs);
+        println!(
+            "M75 SEAMS — CIV-RICH (0.5), seed 0xBEEF: {other_wars}/{N_PAIRS} war (a different \
+             seed-addressed split)"
+        );
+        assert!(
+            other_wars > 0 && other_wars < N_PAIRS,
+            "the second seed also yields a MIX (variety is seed-addressed across the ensemble)"
+        );
+    }
+
+    /// A STOCHASTIC-SEAM COLLAPSE probe world (M75-STOCHASTIC-SEAMS, D-101): `n_civ` developing civs each
+    /// homed on its OWN distinct DEFICIT cell (resource ∈ (EXHAUSTION_FLOOR 1, DEFICIT_THRESHOLD 10)) at
+    /// the BORDERLINE Nascent cohesion — the marginal "stressed-but-not-doomed" collapse driver the seam
+    /// modulates. At the NEUTRAL lever every such civ collapses deterministically; with the lever > 0 the
+    /// per-civ `CIV_COLLAPSE` draw REPRIEVES ~half of them this step (collapse-timing variety). Each civ at
+    /// cell `k` (deficit 5); the last cell balances the Phosphorus sum.
+    fn seam_collapse_world(n_civ: usize, seam_strength: f64) -> WorldState {
+        let n_cells = n_civ + 1;
+        let mut ws = WorldState::with_dims(n_cells, n_civ);
+        for c in 0..n_cells {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        let balance = n_cells - 1;
+        for k in 0..n_civ {
+            // Deficit (5 ∈ (1, 10)) ⇒ ResourceStatus::Deficit — the borderline collapse driver (NOT
+            // Exhausted, which would be the clear-cut deterministic driver the seam does NOT modulate).
+            seed_nutrient(&mut ws, k, balance, 5.0);
+            if let Some(s) = ws.civ_state.get_mut(k) {
+                // Committed cohesion DEVELOPED: under a Deficit `evolve_institutions` erodes it ONE band
+                // (Developed -> Nascent), so the post-evolution `state.cohesion` is Nascent at the
+                // `drive_collapse` check ⇒ the BORDERLINE driver (Deficit + Nascent — the seam-modulated
+                // marginal case). A committed Nascent would erode to None (the clear-cut, un-modulated
+                // driver), so we start one band higher to LAND on the borderline.
+                *s = CivState {
+                    phase: CivPhase::Rising, // developing ⇒ collapse-assessed
+                    institutions: CivBand::Developed,
+                    cohesion: CivBand::Developed,
+                    complexity: CivBand::Developed,
+                    ..CivState::EMPTY
+                };
+            }
+        }
+        ws.civ_stochastic_seam_strength = seam_strength;
+        ws
+    }
+
+    /// Count the civs that entered `Collapsing` in one civ-only step.
+    fn count_collapsing(ws: &WorldState) -> usize {
+        ws.civ_state
+            .iter()
+            .take(ws.n_civ)
+            .filter(|c| matches!(c.phase, CivPhase::Collapsing))
+            .count()
+    }
+
+    /// ★ M75-STOCHASTIC-SEAMS (D-101) COLLAPSE-SEAM VARIETY + DETERMINISM PROBE. Demonstrates: (1) at the
+    /// NEUTRAL lever every borderline-deficit Nascent civ collapses (the uniform deterministic onset); (2)
+    /// at the civ-rich lever (0.5) the per-civ `CIV_COLLAPSE` draw REPRIEVES some this step ⇒ a MIX of
+    /// collapsed + still-standing (collapse-TIMING variety); (3) the same seed reproduces the same mix
+    /// (seed-addressed, NF-1). Bounded: small grid, ONE step.
+    #[test]
+    fn m75_stochastic_seams_collapse_variety_and_seed_determinism() {
+        const N_CIV: usize = 16;
+        let sched = schedule(1);
+        let civ = civ_only();
+
+        // (1) NEUTRAL (0.0): every borderline civ collapses this step (deterministic onset, NO draw).
+        let neutral = seam_collapse_world(N_CIV, 0.0);
+        let (n_next, _e) = step_with(&neutral, &sched, &civ, run_ctx(0xC07A, 1))
+            .expect("neutral collapse step closes");
+        let neutral_collapsed = count_collapsing(&n_next);
+        println!(
+            "M75 SEAMS COLLAPSE — NEUTRAL (0.0): {neutral_collapsed}/{N_CIV} collapse (deterministic onset)"
+        );
+        assert_eq!(
+            neutral_collapsed, N_CIV,
+            "at the neutral lever every borderline-deficit civ collapses (the uniform deterministic onset)"
+        );
+
+        // (2) CIV-RICH (0.5): the per-civ CIV_COLLAPSE draw reprieves some this step ⇒ a MIX.
+        let rich = seam_collapse_world(N_CIV, 0.5);
+        let (r_next, _e) = step_with(&rich, &sched, &civ, run_ctx(0xC07A, 1))
+            .expect("civ-rich collapse step closes");
+        let rich_collapsed = count_collapsing(&r_next);
+        println!(
+            "M75 SEAMS COLLAPSE — CIV-RICH (0.5): {rich_collapsed}/{N_CIV} collapse this step, \
+             {} reprieved (timing variety)",
+            N_CIV - rich_collapsed
+        );
+        assert!(
+            rich_collapsed > 0 && rich_collapsed < N_CIV,
+            "the seam SPLITS same-band civs into collapsed ({rich_collapsed}) + reprieved ({}) — \
+             collapse-timing variety, NOT the uniform deterministic onset",
+            N_CIV - rich_collapsed
+        );
+
+        // (3) same seed reproduces the same mix (seed-addressed, NF-1).
+        let rich_again = seam_collapse_world(N_CIV, 0.5);
+        let (r2, _e) = step_with(&rich_again, &sched, &civ, run_ctx(0xC07A, 1))
+            .expect("civ-rich collapse re-run closes");
+        assert_eq!(
+            count_collapsing(&r2),
+            rich_collapsed,
+            "the SAME seed reproduces the SAME collapse split (seed-addressed, NF-1)"
         );
     }
 

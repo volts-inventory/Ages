@@ -30,6 +30,9 @@ pub mod reproduce;
 pub mod run;
 
 pub use args::{ArgError, Command, RunArgs, Telling};
+// Re-export the constants PROFILE selector (M75-RECALIBRATE, D-103) so callers of `run_to_bytes` /
+// `run_to_writer_for` can name the profile without a direct `ages-constants` dependency.
+pub use ages_constants::ConstantsProfile;
 pub use render::{render_record, RenderError};
 pub use reproduce::{reproduce_record, ReproduceError};
 pub use run::{run_to_bytes, run_to_writer_for, RunError, DEFAULT_STEPS, PLANET_RADIUS};

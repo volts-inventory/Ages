@@ -784,7 +784,7 @@ mod tests {
         let mut ws = WorldState::with_dims(1, 1);
         ws.civ_state[0] = civ(prev_phase);
         ws.collapse[0] = collapse;
-        if let Some(arena) = ws.knowledge.get_mut(0) {
+        if let Some(arena) = ws.knowledge.get_mut(0).map(std::sync::Arc::make_mut) {
             for k in 0..corpus {
                 let _ = arena
                     .nodes

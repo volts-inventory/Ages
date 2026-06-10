@@ -189,10 +189,16 @@ const RESOURCE_ARMS: [ResourceArm; 4] = [
     ResourceArm::Phosphorus,
 ];
 
-/// The minimum FORM-bound resource-arm balance a discovered foundation needs to realize its capability
-/// (the resource foundation of the three-way coincidence). A single floor (NOT a per-capability ladder
-/// rung): the menu is gone — what differs between roads is WHICH arm a discovered form binds, read off
-/// the subgraph SHAPE, not an authored increasing threshold. PROVISIONAL (D-006).
+/// The NEUTRAL/default minimum FORM-bound resource-arm balance a discovered foundation needs to realize
+/// its capability (the resource foundation of the three-way coincidence). A single floor (NOT a
+/// per-capability ladder rung): the menu is gone — what differs between roads is WHICH arm a discovered
+/// form binds, read off the subgraph SHAPE, not an authored increasing threshold.
+///
+/// M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): this is now the NEUTRAL ANCHOR of the
+/// `tech_resource_floor` lever (the committed mirror `WorldState::tech_resource_floor`, genesis-default
+/// `1.0`). The engine reads the LEVER per firing (threaded in from `prev`); this const is the byte-
+/// identity reference the neutral default reproduces AND the conservative fallback when the committed
+/// lever is non-finite. PROVISIONAL (D-006).
 const RESOURCE_FLOOR: f64 = 1.0;
 
 /// The dependency-DEPTH cap the foundation reader passes to [`ages_science::graph::dependency_depth`]
@@ -406,8 +412,10 @@ impl TechnologyEngine {
                     // ONE draw per (cell, civ) that REALIZES this arm (the per-arm dedup — mirroring the
                     // single paired move `advance` applies per realized arm), reading the same committed
                     // `prev` source the draw debits.
-                    if realized_arms_of(arena, manipulator, &|f_arm| source_balance(prev, f_arm))
-                        .contains(&arm)
+                    if realized_arms_of(arena, manipulator, resource_floor_of(prev), &|f_arm| {
+                        source_balance(prev, f_arm)
+                    })
+                    .contains(&arm)
                     {
                         rate += BACK_ACTION_FRACTION * source;
                     }
@@ -534,6 +542,11 @@ impl Engine for TechnologyEngine {
             return Ok(());
         }
         let n_cells = next.n_cells;
+        // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): the committed Technology RESOURCE-realization floor
+        // lever, read ONCE from `prev` (pure committed read; NEUTRAL `1.0` == the historical hardcoded
+        // `RESOURCE_FLOOR`, so the realization is byte-identical at the default; the `civ_rich` profile
+        // lowers it so the populated census arm band crosses).
+        let resource_floor = resource_floor_of(prev);
         for cell in 0..n_cells {
             let cell_u32 = u32::try_from(cell).unwrap_or(u32::MAX);
             // Engine 6's realized manipulator capability at this cell (the manipulator foundation). Total.
@@ -565,6 +578,7 @@ impl Engine for TechnologyEngine {
                 for_each_realized_foundation(
                     arena,
                     manipulator,
+                    resource_floor,
                     &|f_arm| source_balance_via_arms(arms, f_arm),
                     |bit, _f_arm| set_bit(&mut realized, bit),
                 );
@@ -622,9 +636,10 @@ impl Engine for TechnologyEngine {
                 // keeping the closed PAIRED move + the no-clamp / over-large-shrinks-the-step discipline.
                 // The move loop re-reads the LIVE source per arm, so the intra-step processing-order
                 // path-dependence (L149 — each later move sees a slightly smaller source) is preserved.
-                let realized_arms = realized_arms_of(arena, manipulator, &|f_arm| {
-                    source_balance_via_arms(arms, f_arm)
-                });
+                let realized_arms =
+                    realized_arms_of(arena, manipulator, resource_floor, &|f_arm| {
+                        source_balance_via_arms(arms, f_arm)
+                    });
                 for f_arm in realized_arms {
                     let source = source_balance_via_arms(arms, f_arm);
                     if !(source.is_finite() && source > 0.0) {
@@ -692,7 +707,9 @@ impl Engine for TechnologyEngine {
 ///
 /// 1. the confirmed-subgraph foundation EXISTS (this confirmed node, of a basis-mappable form/depth);
 /// 2. the realized MANIPULATOR reaches the FORM's demand ([`form_manipulator_floor`]);
-/// 3. the FORM-bound resource arm's balance (read via `resource`) reaches [`RESOURCE_FLOOR`].
+/// 3. the FORM-bound resource arm's balance (read via `resource`) reaches `resource_floor` (the committed
+///    `tech_resource_floor` lever threaded in from `prev`; NEUTRAL `1.0` == the historical hardcoded
+///    [`RESOURCE_FLOOR`] — M75-TECH-PREREQ, D-101).
 ///
 /// Missing ANY ONE ⇒ the foundation is NOT realized (a genuinely DIFFERENT road — F-M5-2). NO node count
 /// gates anything; the identity is the SHAPE. `visit(bit, arm)` is called once per realized foundation
@@ -708,6 +725,7 @@ impl Engine for TechnologyEngine {
 fn for_each_realized_foundation<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
     manipulator: f64,
+    resource_floor: f64,
     resource: &dyn Fn(ResourceArm) -> f64,
     mut visit: impl FnMut(usize, ResourceArm),
 ) {
@@ -731,7 +749,13 @@ fn for_each_realized_foundation<const H: usize, const E: usize, const D: usize>(
         // process the discovered foundation draws on is read off WHICH channels the relation binds.
         let arm = channel_arm(content_key.sense, content_key.phenomenon);
         // The three-way coincidence: manipulator demand of the form + the channel-bound resource arm.
-        if manipulator >= form_manipulator_floor(form) && resource(arm) >= RESOURCE_FLOOR {
+        // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): the resource leg compares against the committed
+        // `resource_floor` lever (the promoted former hardcoded `RESOURCE_FLOOR`), threaded in from
+        // `prev.tech_resource_floor` at the call site. At the NEUTRAL `1.0` this is the historical
+        // hardcoded floor verbatim (byte-identical, 0 tools on the sparse arms); the `civ_rich` profile
+        // lowers it (~0.05) so the populated census arm band crosses. Total / no panic: a non-finite
+        // floor fails the `>=` conservatively (`x >= NaN` is false).
+        if manipulator >= form_manipulator_floor(form) && resource(arm) >= resource_floor {
             visit(bit, arm);
         }
     }
@@ -749,14 +773,21 @@ fn for_each_realized_foundation<const H: usize, const E: usize, const D: usize>(
 fn realized_arms_of<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
     manipulator: f64,
+    resource_floor: f64,
     resource: &dyn Fn(ResourceArm) -> f64,
 ) -> Vec<ResourceArm> {
     let mut seen = [false; RESOURCE_ARMS.len()];
-    for_each_realized_foundation(arena, manipulator, resource, |_bit, f_arm| {
-        if let Some(pos) = RESOURCE_ARMS.iter().position(|&a| a == f_arm) {
-            seen[pos] = true;
-        }
-    });
+    for_each_realized_foundation(
+        arena,
+        manipulator,
+        resource_floor,
+        resource,
+        |_bit, f_arm| {
+            if let Some(pos) = RESOURCE_ARMS.iter().position(|&a| a == f_arm) {
+                seen[pos] = true;
+            }
+        },
+    );
     RESOURCE_ARMS
         .iter()
         .zip(seen.iter())
@@ -911,6 +942,20 @@ fn manipulator_at(prev: &WorldState, cell: usize) -> f64 {
             .copied()
             .unwrap_or(0.0),
     )
+}
+
+/// The committed Technology RESOURCE-realization floor lever (M75-TECH-PREREQ, D-101 — the 3rd GAP-A
+/// leg), read total from `prev`'s committed mirror. A non-finite committed value falls back to the
+/// NEUTRAL [`RESOURCE_FLOOR`] (the historical hardcoded floor) so the gate stays conservative + total
+/// (NF-7). The Technology engine carries no `&ConstantsTable`, so the lever is mirrored into the
+/// committed `WorldState` (`from_header` from the constants table; genesis-default `1.0` in `with_dims`).
+fn resource_floor_of(prev: &WorldState) -> f64 {
+    let floor = prev.tech_resource_floor;
+    if floor.is_finite() {
+        floor
+    } else {
+        RESOURCE_FLOOR
+    }
 }
 
 /// Set capability bit `bit` (`0..TECH_CAPABILITY_BASIS`) in a [`TechCapabilitySet`]. Out-of-range is a
@@ -1211,7 +1256,7 @@ mod tests {
     ) -> NodeId {
         let n_civ = ws.n_civ;
         let idx = cell * n_civ + civ;
-        let arena = &mut ws.knowledge[idx];
+        let arena = std::sync::Arc::make_mut(&mut ws.knowledge[idx]);
         let key = ContentKey {
             sense,
             // `+8·tag` keeps the content key distinct but preserves the channel class: 8 ≡ 0 mod 4 (arm)
@@ -1245,7 +1290,7 @@ mod tests {
         let deep = seed_form_node(ws, cell, civ, deep_form, tag + 1);
         let n_civ = ws.n_civ;
         let idx = cell * n_civ + civ;
-        let arena = &mut ws.knowledge[idx];
+        let arena = std::sync::Arc::make_mut(&mut ws.knowledge[idx]);
         // `deep` DEPENDS ON `base` ⇒ `deep`'s longest DependsOn chain is 1 (a depth-1 SHAPE).
         let outcome =
             ages_science::graph::add_edge(arena, deep, base, ages_world::EdgeKind::DependsOn);
@@ -1435,7 +1480,8 @@ mod tests {
         // so the ONLY thing that changed vs the all-realize control is the subgraph foundation.
         let mut prev = full_foundation_world(2, 1, 0.9);
         for arena in &mut prev.knowledge {
-            *arena = KnowledgeArena::empty(); // clear ONLY the knowledge arena (the §J genesis-empty form)
+            // clear ONLY the knowledge arena (the §J genesis-empty form)
+            *arena = std::sync::Arc::new(KnowledgeArena::empty());
         }
         assert_eq!(
             ages_science::graph::live_node_count(&prev.knowledge[0]),
@@ -1513,6 +1559,122 @@ mod tests {
             cap, expected,
             "ONLY the Carbon-bound FORM's SHAPE bit realized (its resource present); the Redox/Volatile/\
              Phosphorus FORMS did not (their resource absent)"
+        );
+    }
+
+    /// Count the realized capability bits (the "tool count") of one `(cell, civ)` carrier — `count_ones`
+    /// over the bitset words. The number of realized tool-rungs the three-way coincidence yields.
+    fn tool_count(set: TechCapabilitySet) -> u32 {
+        set.bits.iter().map(|w| w.count_ones()).sum()
+    }
+
+    /// A SPARSE-biosphere tool-realization probe world (M75-TECH-PREREQ, D-101 — the 3rd GAP-A leg): the
+    /// full three-way foundation (four confirmed FORM nodes + manipulator) but with the resource arms at
+    /// the REALISTIC sparse census band (~0.05-0.1), NOT the unit-demo 100.0. This is the census condition
+    /// the diagnosis found: confirmed knowledge present, manipulator present, but `source_balance(arm) ~
+    /// 0.05-0.1` sits BELOW the historical hardcoded `RESOURCE_FLOOR` 1.0 ⇒ the resource leg of the
+    /// coincidence is UNFED ⇒ 0 tools. `tech_resource_floor` is the lever under test (NEUTRAL 1.0 ⇒ the
+    /// sparse arms never clear ⇒ 0 tools; civ-rich 0.05 ⇒ the sparse arm band crosses ⇒ tools realize).
+    /// `manipulator` is set explicitly so the manipulator leg can be MEASURED independently of the
+    /// resource leg (the realized census manipulator oscillates 0.0↔~0.59 with the gpp ring).
+    fn sparse_tool_probe_world(
+        arm_balance: f64,
+        manipulator: f64,
+        resource_floor: f64,
+    ) -> WorldState {
+        // Two cells so the per-cell Phosphorus arm is seedable (seed_resource_arm needs n_cells >= 2).
+        let mut ws = WorldState::with_dims(2, 1);
+        ws.manipulator_capability[0] = manipulator;
+        seed_four_form_subgraph(&mut ws, 0, 0); // all four FORMS confirmed (the knowledge leg, present).
+                                                // Seed every named arm to the REALISTIC sparse census band (~0.05-0.1), NOT the unit-demo 100.0.
+        seed_resource_arm(&mut ws, ResourceArm::Carbon, arm_balance);
+        seed_resource_arm(&mut ws, ResourceArm::Redox, arm_balance);
+        seed_resource_arm(&mut ws, ResourceArm::Volatile, arm_balance);
+        seed_resource_arm(&mut ws, ResourceArm::Phosphorus, arm_balance);
+        // The lever under test, mirrored into committed state (the engine reads THIS, not the const).
+        ws.tech_resource_floor = resource_floor;
+        ws
+    }
+
+    /// ★ M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg) ACCEPTANCE PROBE: a persisting civ that has confirmed
+    /// knowledge + a manipulator but only SPARSE census-band resource arms (~0.05-0.1) realizes **0 tools**
+    /// at the NEUTRAL `tech_resource_floor` (1.0 — today's hardcoded floor), but realizes tools once the
+    /// civ-rich profile LOWERS the floor to the sparse arm band (0.05). Pure, deterministic, milliseconds
+    /// (one `tech_only` step, no census). Also MEASURES the manipulator leg: at the realistic peak census
+    /// manipulator (~0.59) the resource-floor fix ALONE realizes tools (the manipulator leg does NOT block
+    /// the lower-floored forms), so NO separate manipulator lever is needed.
+    #[test]
+    fn m75_tech_prereq_sparse_civ_realizes_tools_only_under_civ_rich_floor() {
+        // The realistic sparse census `source_balance` arm band (the diagnosis: ~0-0.1). 0.08 sits ABOVE
+        // the civ-rich floor 0.05 (crosses) but FAR below the neutral 1.0 (never crosses).
+        const SPARSE_ARM: f64 = 0.08;
+        // The realistic PEAK census manipulator (the gpp ring oscillates 0.0↔~0.59). At 0.59 every FORM
+        // floor EXCEPT Conservation (0.6) is cleared, so the manipulator leg is satisfiable for most forms.
+        const PEAK_MANIPULATOR: f64 = 0.59;
+        const NEUTRAL_FLOOR: f64 = 1.0;
+        const CIV_RICH_FLOOR: f64 = 0.05;
+
+        // (A) NEUTRAL floor (1.0): the sparse arms (~0.08) never reach 1.0 ⇒ the resource leg is UNFED ⇒
+        // 0 tools, EVEN with confirmed knowledge + a strong manipulator present. THIS is today's bug.
+        let neutral = sparse_tool_probe_world(SPARSE_ARM, PEAK_MANIPULATOR, NEUTRAL_FLOOR);
+        let (neutral_next, _e) = advance_once(&neutral, 0x7EC9);
+        let neutral_tools = tool_count(neutral_next.tech_capability[0]);
+        println!(
+            "M75 TECH-PREREQ — NEUTRAL floor (1.0), sparse arms ({SPARSE_ARM}), manipulator \
+             {PEAK_MANIPULATOR}: tool_count = {neutral_tools} (the bug: 0)"
+        );
+        assert_eq!(
+            neutral_tools, 0,
+            "NEUTRAL floor must reproduce today's 0-tools bug (sparse arms never reach 1.0)"
+        );
+
+        // (B) CIV-RICH floor (0.05): the sparse arms (~0.08) now CLEAR the floor ⇒ the resource leg is fed
+        // ⇒ a civ that ALSO clears the knowledge + manipulator legs realizes tools. EARNED (the arms are
+        // real + nonzero; a 0.0 arm would still NOT realize — see the resource-leg negative control test).
+        let rich = sparse_tool_probe_world(SPARSE_ARM, PEAK_MANIPULATOR, CIV_RICH_FLOOR);
+        let (rich_next, _e) = advance_once(&rich, 0x7EC9);
+        let rich_tools = tool_count(rich_next.tech_capability[0]);
+        println!(
+            "M75 TECH-PREREQ — CIV-RICH floor (0.05), sparse arms ({SPARSE_ARM}), manipulator \
+             {PEAK_MANIPULATOR}: tool_count = {rich_tools} (tools now build)"
+        );
+        assert!(
+            rich_tools > 0,
+            "CIV-RICH floor must let the sparse-but-real arms FEED the resource leg ⇒ tools realize \
+             (got {rich_tools}); the resource-floor lever is the 0-tools fix"
+        );
+        // It climbs >1 rung over the four confirmed FORMS (the lower-floored forms all realize at the peak
+        // manipulator — the civ builds a TOOLKIT, not a single tool).
+        assert!(
+            rich_tools > 1,
+            "CIV-RICH: a civ with four confirmed FORMS + a peak manipulator climbs >1 rung (got \
+             {rich_tools}) — the toolkit, not a single tool"
+        );
+
+        // (C) MANIPULATOR-LEG MEASUREMENT (decides whether a second lever is needed): with ONLY the
+        // resource floor lowered, sweep the realistic census manipulator band (0.0↔~0.59). At the floor of
+        // the ring (0.0) NO form clears its manipulator demand (every floor > 0) ⇒ 0 tools; at the PEAK
+        // (0.59) the lower-floored forms clear ⇒ tools realize. So a persisting civ that crosses productive
+        // (high-manipulator) ticks DOES realize tools with the resource floor lever ALONE — the manipulator
+        // leg SELF-SATISFIES over the civ lifespan. NO separate manipulator lever is added (no gold-plating).
+        let zero_manip = sparse_tool_probe_world(SPARSE_ARM, 0.0, CIV_RICH_FLOOR);
+        let (zero_next, _e) = advance_once(&zero_manip, 0x7EC9);
+        let zero_manip_tools = tool_count(zero_next.tech_capability[0]);
+        println!(
+            "M75 TECH-PREREQ — manipulator-leg measurement: at manipulator 0.0 tools = \
+             {zero_manip_tools}, at manipulator {PEAK_MANIPULATOR} tools = {rich_tools} — the manipulator \
+             leg SELF-SATISFIES at the productive (high-manipulator) ticks ⇒ NO second lever needed"
+        );
+        assert_eq!(
+            zero_manip_tools, 0,
+            "at the bottom of the manipulator ring (0.0) the manipulator leg blocks (every form floor > 0)"
+        );
+        // The decisive measurement: lowering the resource floor ALONE (manipulator unchanged at the census
+        // peak) takes tools from 0 → >0. The manipulator leg is satisfiable at the productive ticks, so the
+        // resource floor is the SOLE lever this task needs.
+        assert!(
+            rich_tools > zero_manip_tools,
+            "the resource-floor lever ALONE (at a productive manipulator) is sufficient to realize tools"
         );
     }
 
@@ -1993,7 +2155,7 @@ mod tests {
             relation: RelationType::MonotoneIncreasing,
         };
         let ages_science::graph::InsertOutcome::Inserted(id) = ages_science::graph::insert_node(
-            &mut ws.knowledge[0],
+            std::sync::Arc::make_mut(&mut ws.knowledge[0]),
             key,
             QualBand::Strong,
             QualSign::Positive,
@@ -2007,7 +2169,10 @@ mod tests {
             "a Proposed (un-confirmed) node is NOT a foundation — no capability realizes"
         );
         // Confirm it ⇒ the SHAPE foundation now exists and the Carbon-bound bit realizes.
-        assert!(ages_science::graph::confirm_node(&mut ws.knowledge[0], id));
+        assert!(ages_science::graph::confirm_node(
+            std::sync::Arc::make_mut(&mut ws.knowledge[0]),
+            id
+        ));
         let (confirmed_next, _e) = advance_once(&ws, 0x7ECD);
         let mut expected = TechCapabilitySet::EMPTY;
         set_bit(&mut expected, bit_of(RelationType::MonotoneIncreasing));

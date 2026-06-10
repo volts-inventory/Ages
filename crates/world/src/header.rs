@@ -16,7 +16,7 @@
 //! split-gate semantics. PROVISIONAL: the concrete numeric values inside [`ConstantsTable`],
 //! [`GridParams`], [`ScheduleParams`] (D-006, frozen at P5).
 
-use ages_constants::ConstantsTable;
+use ages_constants::{ConstantsProfile, ConstantsTable};
 
 /// The fixed engine + intra-macro-step nesting order marker (ARCHITECTURE §3.1 `engine_order`,
 /// §3.6). The engine order is `1..=12` and the nesting (slow once at macro-start, then `N_sub` fine
@@ -67,25 +67,45 @@ impl GridParams {
     }
 }
 
+/// The default macro-step count a `run` executes when `--steps` is omitted (M75-TICK-BUDGET).
+///
+/// The run length is now a CONFIGURABLE, HEADER-ENCODED scalar (carried by [`ScheduleParams::n_steps`])
+/// so a record reproduces bit-for-bit at ANY length. This default keeps a bare `ages run` byte-identical
+/// to the historical fixed-192 behavior: the CLI's `DEFAULT_STEPS` mirrors this value, and a header
+/// built without an explicit step override pins `n_steps` here. The run length perturbs only the LOOP
+/// COUNT — it is NOT a reproduce/render identity axis (excluded from `canonical_bytes` / `reproduce_key`
+/// exactly like `n_cells`), so adding it does NOT move any fingerprint.
+pub const DEFAULT_N_STEPS: u64 = 192;
+
 /// Scheduler parameters carried by the [`Header`] (ARCHITECTURE §3.1 `schedule`).
 ///
 /// The run-determining scheduler values (epoch thresholds + hysteresis, `λ`, step-floor, per-epoch
 /// `N_sub`, coupling-CFL caps) all live inside the embedded [`ConstantsTable`]; this struct records
-/// only the macro step-floor selection the header pins for this run. FROZEN: that the schedule is
-/// header-recorded. PROVISIONAL: the field set grows as the scheduler lands (P0/P1).
+/// the macro step-floor selection the header pins for this run AND the macro-step count `n_steps`
+/// (M75-TICK-BUDGET — the header-encoded run length, recoverable for a bit-identical reproduce at any
+/// length). FROZEN: that the schedule is header-recorded. PROVISIONAL: the field set grows as the
+/// scheduler lands (P0/P1).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct ScheduleParams {
     /// The macro-step floor `Δt` pinned for this run (mirrors `ConstantsTable::step_floor` so a
     /// reproduce records the exact floor used). PROVISIONAL value.
     pub step_floor: f64,
+    /// The macro-step COUNT pinned for this run (M75-TICK-BUDGET — the header-encoded run length).
+    /// Defaults to [`DEFAULT_N_STEPS`]; the CLI's `--steps` overrides it. A run-length input like
+    /// `grid.n_cells`: it perturbs the LOOP COUNT, NOT any identity axis (NOT in `reproduce_key` /
+    /// `constants_content_fp`), so a default run reproduces byte-identical to the historical fixed-192
+    /// behavior and a non-default length reproduces bit-for-bit from this recorded value.
+    pub n_steps: u64,
 }
 
 impl ScheduleParams {
-    /// Build schedule params from the constants table's step-floor (the P0 path).
+    /// Build schedule params from the constants table's step-floor (the P0 path), with the run length
+    /// at the [`DEFAULT_N_STEPS`] default (the CLI overrides it via `--steps`).
     #[must_use]
     pub fn from_constants(c: &ConstantsTable) -> Self {
         Self {
             step_floor: c.step_floor,
+            n_steps: DEFAULT_N_STEPS,
         }
     }
 }
@@ -110,6 +130,13 @@ pub struct Header {
     pub grid: GridParams,
     /// Scheduler sizing (step-floor; richer fields land with the scheduler).
     pub schedule: ScheduleParams,
+    /// The header-encoded constants PROFILE selector (M75-RECALIBRATE, D-103): which named
+    /// [`ConstantsProfile`] the embedded `constants` table was built from (`Default` = `provisional()`,
+    /// `CivRich` = `civ_rich()`). Recorded so `reproduce` reconstructs the SAME table. NOT a reproduce
+    /// identity axis itself — the `constants_content_fp` already fingerprints the table values; the
+    /// profile tag is the human-/reproduce-readable SELECTOR that tells the reproduce path WHICH
+    /// constructor to call before the fingerprint gate validates the choice.
+    pub constants_profile: ConstantsProfile,
     /// FIXED, header-recorded parallel-reduction partition count — NOT a detected CPU count
     /// (LEARNINGS L02 / AC-P0-05). Mirrors `ConstantsTable::partition_count` for this run.
     pub reduction_partition_count: u32,
@@ -129,8 +156,25 @@ pub struct Header {
     pub feed_schema_version: u16,
 }
 
-/// The current [`Header`] schema version (this struct's layout). Bump on any field change.
-pub const HEADER_SCHEMA_VERSION: u16 = 1;
+/// The current [`Header`] schema version (this struct's layout / the projected header LINE layout).
+/// Bump on any field change.
+///
+/// Bumped 1 → 2 at M7.5 (M75-TICK-BUDGET): the run length became a HEADER-ENCODED scalar — the
+/// `ScheduleParams::n_steps` field is now projected onto the header line (`n_steps`), a header-LINE
+/// layout change. This is the correct versioning axis: `n_steps` is a header-line field like
+/// `seed`/`n_cells`, NOT a feed/keyframe-layout concern (so `feed_schema_version` is UNCHANGED) and NOT
+/// a reproduce identity axis (excluded from `canonical_bytes`/`reproduce_key`, so `reproduce_key` is
+/// UNCHANGED). Nothing GATES on this value, so old (v1, no-`n_steps`) records still parse — the
+/// reader/reproduce path falls back to 192 when the field is absent (back-compat byte-identity).
+///
+/// Bumped 2 → 3 at M75-RECALIBRATE (D-103): the constants PROFILE selector became a HEADER-ENCODED tag
+/// (`constants_profile`) projected onto the header line, so a `--civ-rich` record records WHICH profile
+/// built its table and `reproduce` reconstructs the same one. Like `n_steps`, this is a header-LINE
+/// layout change (NOT a feed/keyframe concern, so `feed_schema_version` is UNCHANGED; the profile tag is
+/// NOT itself a reproduce identity axis, so `reproduce_key` is UNCHANGED — the table values it selects DO
+/// move `constants_content_fp` for `--civ-rich`). Old (v1/v2) records lacking the field → the reader
+/// falls back to the `Default` profile (byte-identical for any default-profile record).
+pub const HEADER_SCHEMA_VERSION: u16 = 3;
 
 /// A deterministic-per-build identifier baked in at compile time, perturbing the
 /// build/platform fingerprint whenever the build configuration changes. Bump (or let the build
@@ -214,8 +258,36 @@ impl Header {
             engine_order: EngineOrder::CANONICAL,
             grid,
             schedule,
+            // DEFAULT profile selector. `Header::new` does not know which profile built the table (it
+            // takes the table by value), so it records `Default`; the run path that intentionally builds
+            // a non-default table calls `with_profile` to override the selector (M75-RECALIBRATE, D-103).
+            constants_profile: ConstantsProfile::Default,
             constants,
         }
+    }
+
+    /// Pin the constants PROFILE selector for this run, returning the updated header
+    /// (M75-RECALIBRATE, D-103). The profile is a header-encoded SELECTOR (`Default`/`CivRich`) recorded
+    /// so `reproduce` reconstructs the SAME constants table; it is NOT a reproduce identity axis (the
+    /// `constants_content_fp` already fingerprints the table values), so setting it does not move any
+    /// gate key by itself — but a `--civ-rich` run's TABLE values do move `constants_content_fp` (the
+    /// expected fingerprint move for a different table). The caller is responsible for having built the
+    /// embedded `constants` from the MATCHING profile.
+    #[must_use]
+    pub fn with_profile(mut self, profile: ConstantsProfile) -> Self {
+        self.constants_profile = profile;
+        self
+    }
+
+    /// Pin the macro-step COUNT (run length) for this run, returning the updated header
+    /// (M75-TICK-BUDGET). The run length is a HEADER-ENCODED scalar carried by
+    /// [`ScheduleParams::n_steps`]; it perturbs only the loop count, NOT any identity axis (it is
+    /// excluded from `reproduce_key` / `render_key` exactly like `grid.n_cells`), so overriding it
+    /// leaves both gate keys UNCHANGED — a record of any length reproduces bit-for-bit from this value.
+    #[must_use]
+    pub fn with_n_steps(mut self, n_steps: u64) -> Self {
+        self.schedule.n_steps = n_steps;
+        self
     }
 
     /// The **reproduce** gate key (NF-6 / LEARNINGS L06): the full reproduce identity =
@@ -347,14 +419,16 @@ mod tests {
     }
 
     #[test]
-    fn provisional_render_key_is_feed_v3_at_m7() {
-        // NF-6 (PLANET-CARD-SCALARS, M7): the feed_schema_version is now 3 — the RenderState
-        // planet-card payload grew (the 4 once-per-run framing scalars replaced the NOT-MODELED
-        // placeholder, D-056/D-062). A feed-LAYOUT change bumps this axis (re-render gate) ONLY; it
-        // does NOT move constants_content_fp / reproduce_key (D-054 excludes feed from canonical_bytes).
+    fn provisional_render_key_is_feed_v4_at_m75() {
+        // NF-6 (M75-SPARSE-BIOSPHERE, M7.5): the feed_schema_version is now 4 — the per-cell lineage
+        // census became SPARSE (the edge projection emits ONLY non-empty lineage slots, each carrying
+        // its original fixed-`K` index, instead of densely serializing all `K`). Previously 3 after the
+        // PLANET-CARD-SCALARS feed bump (D-056/D-062). A feed-LAYOUT change bumps this axis (re-render
+        // gate) ONLY; it does NOT move constants_content_fp / reproduce_key (D-054 excludes feed from
+        // canonical_bytes).
         let h = base_header();
-        assert_eq!(h.render_key(), 3);
-        assert_eq!(h.feed_schema_version, 3);
+        assert_eq!(h.render_key(), 4);
+        assert_eq!(h.feed_schema_version, 4);
     }
 
     #[test]

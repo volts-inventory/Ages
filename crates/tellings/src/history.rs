@@ -48,6 +48,7 @@ use crate::feed_read::{
 };
 use crate::fmt::fmt_f64;
 use crate::labels::archetype_label_text;
+use crate::orbital_time::{days_elapsed, fmt_count, orbits_elapsed};
 
 /// `u32::MAX` is the not-yet-founded sentinel for `CivStateView::founding_tick` (D-062).
 const FOUNDING_UNSET: u32 = u32::MAX;
@@ -76,7 +77,7 @@ pub fn render_history(record: &RecordView) -> String {
         Some((macro_tick, epoch, state)) => {
             render_planet_section(&mut out, macro_tick, epoch, &state.global);
             render_species_section(&mut out, state);
-            render_civ_chapters(&mut out, state);
+            render_civ_chapters(&mut out, macro_tick, state);
         }
         None => {
             let _ = writeln!(
@@ -151,6 +152,15 @@ fn render_planet_section(out: &mut String, macro_tick: u64, epoch: &str, g: &Glo
             fmt_f64(pc.day_length),
             fmt_f64(pc.orbital_period)
         );
+        // M75-ORBITAL-TIME: express the deep-time in THIS world's OWN cycles — orbits (local years)
+        // and rotations (days), DERIVED at render time from the committed `macro_tick` + per-world
+        // planet-card scalars (no new feed field). APPROXIMATE / nominal-dt (D-001) — labelled `~`.
+        let _ = writeln!(
+            out,
+            "local time: ~{} orbits / ~{} days of this world (approx framing, nominal-dt — D-001)",
+            fmt_count(orbits_elapsed(macro_tick, pc.orbital_period)),
+            fmt_count(days_elapsed(macro_tick, pc.day_length))
+        );
     } else {
         let _ = writeln!(
             out,
@@ -218,15 +228,31 @@ fn render_species_section(out: &mut String, state: &RenderStateView) {
 }
 
 /// One CHAPTER per civilization (file order — deterministic).
-fn render_civ_chapters(out: &mut String, state: &RenderStateView) {
+///
+/// `final_tick` is the record's final committed `macro_tick` — used to express civ founding (and the
+/// lifespan-so-far) in THIS world's orbits (M75-ORBITAL-TIME), derived against the per-world
+/// `orbital_period` planet-card scalar (only when the planet card is modeled).
+fn render_civ_chapters(out: &mut String, final_tick: u64, state: &RenderStateView) {
     let _ = writeln!(out, "-- THE CIVILIZATIONS --");
     if state.civs.is_empty() {
         let _ = writeln!(out, "no civilizations arose\n");
         return;
     }
+    // Per-world orbital period for the orbits-derivation — only when the planet card is modeled
+    // (genesis `modeled == false` ⇒ no honest period ⇒ the orbits line is suppressed, D-001/D-056).
+    let pc = &state.global.planet_card;
+    let orbital_period = pc.modeled.then_some(pc.orbital_period);
     let n_civ = state.civs.len();
     for (idx, civ) in state.civs.iter().enumerate() {
-        render_one_civ_chapter(out, idx, n_civ, civ, &state.standing_relations);
+        render_one_civ_chapter(
+            out,
+            idx,
+            n_civ,
+            civ,
+            &state.standing_relations,
+            final_tick,
+            orbital_period,
+        );
     }
 }
 
@@ -237,6 +263,8 @@ fn render_one_civ_chapter(
     n_civ: usize,
     civ: &CivRenderView,
     standing_relations: &[u8],
+    final_tick: u64,
+    orbital_period: Option<f64>,
 ) {
     let _ = writeln!(out, "Chapter {}: Civilization {idx}", idx + 1);
 
@@ -245,6 +273,23 @@ fn render_one_civ_chapter(
         let _ = writeln!(out, "  founding: not yet founded (unfounded slot)");
     } else {
         let _ = writeln!(out, "  founding tick: {}", civ.state.founding_tick);
+        // M75-ORBITAL-TIME: ALSO express the founding (and the lifespan-so-far up to the final
+        // committed tick) in THIS world's orbits — derived at render time from the per-world
+        // `orbital_period`. APPROXIMATE / nominal-dt (D-001) — labelled `~`. Suppressed when the
+        // planet card is un-modeled (no honest period to derive against).
+        if let Some(period) = orbital_period {
+            let founding = u64::from(civ.state.founding_tick);
+            let founding_orbits = orbits_elapsed(founding, period);
+            // Lifespan-so-far = the deep-time since founding, in orbits (final tick at-or-after
+            // founding for any founded civ; saturating-sub guards a degenerate record, NF-7).
+            let lived_orbits = orbits_elapsed(final_tick.saturating_sub(founding), period);
+            let _ = writeln!(
+                out,
+                "  founding ~{} orbits / lived ~{} orbits of this world (approx framing, nominal-dt — D-001)",
+                fmt_count(founding_orbits),
+                fmt_count(lived_orbits)
+            );
+        }
     }
 
     // VERBATIM qualitative state bands (read, never re-derived).
@@ -437,7 +482,7 @@ mod tests {
             draw_schema_version: 1,
             constants_content_fp: 123,
             build_platform_fp: 456,
-            feed_schema_version: 3,
+            feed_schema_version: 4,
         }
     }
 
@@ -519,9 +564,12 @@ mod tests {
         }
     }
 
-    /// A lineage slot with the given trophic level + population + biomass (traits irrelevant here).
-    fn slot(trophic: u8, population: f64, biomass: f64) -> LineageRenderView {
+    /// A lineage slot at the given original committed `idx` with the given trophic level +
+    /// population + biomass (traits irrelevant here). The `idx` is the SPARSE original-slot index
+    /// (M75-SPARSE-BIOSPHERE); it is not load-bearing for the aggregate-biomass assertions below.
+    fn slot(idx: u32, trophic: u8, population: f64, biomass: f64) -> LineageRenderView {
         LineageRenderView {
+            slot: idx,
             trophic,
             population,
             biomass,
@@ -614,6 +662,51 @@ mod tests {
         );
         // The memorial names the dominant pressure.
         assert!(out.contains("fell chiefly to social_fracture"), "{out}");
+    }
+
+    #[test]
+    fn planet_section_shows_per_world_local_time_in_orbits_and_days() {
+        // M75-ORBITAL-TIME: at macro_tick 42 with a baseline world (orbital_period 365 / day 24),
+        // the deep-time renders in the world's OWN cycles: 42/365 ≈ 0.12 orbits, 42/24 = 1.75 days.
+        let rec = record_with(1, vec![8], &[0]);
+        let out = render_history(&rec);
+        assert!(
+            out.contains("local time: ~0.12 orbits / ~1.75 days of this world"),
+            "{out}"
+        );
+        // HONESTY (D-001): the derived quantity is labelled approximate / nominal-dt.
+        assert!(out.contains("approx framing"), "{out}");
+    }
+
+    #[test]
+    fn civ_founding_and_lifespan_are_also_expressed_in_orbits() {
+        // Civ 0 founded at tick 12; the final committed tick is 42 ⇒ founding 12/365 ≈ 0.03 orbits,
+        // lived (42-12)/365 = 30/365 ≈ 0.08 orbits — derived per-world (M75-ORBITAL-TIME).
+        let rec = record_with(1, vec![8], &[12]);
+        let out = render_history(&rec);
+        assert!(out.contains("founding tick: 12"), "{out}");
+        assert!(
+            out.contains("founding ~0.03 orbits / lived ~0.08 orbits of this world"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn unmodeled_planet_card_suppresses_the_orbits_lines() {
+        // A genesis `modeled == false` has no honest period ⇒ neither the planet local-time line nor
+        // the per-civ orbits line is emitted (D-001/D-056 — never fabricate against a baseline).
+        let mut rec = record_with(1, vec![8], &[12]);
+        if let Some(EventView::Keyframe { render_state, .. }) = rec
+            .events
+            .iter_mut()
+            .find(|e| matches!(e, EventView::Keyframe { .. }))
+        {
+            render_state.global.planet_card.modeled = false;
+        }
+        let out = render_history(&rec);
+        assert!(!out.contains("local time:"), "{out}");
+        assert!(!out.contains("orbits of this world"), "{out}");
+        assert!(out.contains("planet card: not modeled"), "{out}");
     }
 
     #[test]
@@ -740,7 +833,13 @@ mod tests {
     /// composes over a producer-generated record (not just hand fixtures) and stays deterministic.
     #[test]
     fn renders_a_real_record_deterministically() {
-        let bytes = ages_cli::run_to_bytes(7, Some(16), ages_cli::DEFAULT_STEPS).unwrap();
+        let bytes = ages_cli::run_to_bytes(
+            7,
+            Some(16),
+            ages_cli::DEFAULT_STEPS,
+            ages_cli::ConstantsProfile::Default,
+        )
+        .unwrap();
         let text = String::from_utf8(bytes).unwrap();
         let rec = crate::feed_read::parse_record(&text).unwrap();
         let a = render_history(&rec);
@@ -775,13 +874,13 @@ mod tests {
                     5.0,
                     2.0,
                     vec![
-                        slot(0, 100.0, 1.0), // producer, both > 0
-                        slot(1, 20.0, 1.0),  // CONSUMER (trophic 1), pop 20 → non-zero consumer_pop
-                        slot(0, 50.0, 0.0),  // producer, population-ONLY (biomass 0)
-                        slot(1, 7.0, 0.0), // consumer, population-ONLY → consumer_pop also via pop guard
-                        slot(0, 0.0, 9.0), // producer, biomass-ONLY #1 (pop 0)
-                        slot(0, 0.0, 3.0), // producer, biomass-ONLY #2 (pop 0)
-                        slot(0, 0.0, 0.0), // all-zero → unfilled with `>`, the `>=`/`==` discriminator
+                        slot(0, 0, 100.0, 1.0), // producer, both > 0
+                        slot(1, 1, 20.0, 1.0), // CONSUMER (trophic 1), pop 20 → non-zero consumer_pop
+                        slot(2, 0, 50.0, 0.0), // producer, population-ONLY (biomass 0)
+                        slot(3, 1, 7.0, 0.0), // consumer, population-ONLY → consumer_pop also via pop guard
+                        slot(4, 0, 0.0, 9.0), // producer, biomass-ONLY #1 (pop 0)
+                        slot(5, 0, 0.0, 3.0), // producer, biomass-ONLY #2 (pop 0)
+                        slot(6, 0, 0.0, 0.0), // all-zero → unfilled with `>`, the `>=`/`==` discriminator
                     ],
                 );
                 c.focal_lineage = 9;

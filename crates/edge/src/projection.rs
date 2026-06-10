@@ -37,8 +37,8 @@
 use ages_world::{
     AbortCause, BeatKind, BeliefIntensity, CivBand, CivPhase, ClimateMode, CollapseSeverity,
     CommittedEpochClass, Diagnostic, DynamoState, Event, FigureProminence, FigureRole, FigureSlot,
-    FinalPopulation, Header, Keyframe, LifeExpectancyBand, PressureKind, RenderState,
-    SurplusReserveBand, SurvivorFraction, TectonicMode,
+    FinalPopulation, Header, Keyframe, LifeExpectancyBand, LineageRender, PressureKind,
+    RenderState, SurplusReserveBand, SurvivorFraction, TectonicMode,
 };
 
 /// The serializable projection of a run [`Header`] — the LEADING NDJSON line (ARCHITECTURE §3.9).
@@ -60,6 +60,19 @@ pub struct HeaderLine {
     pub planet_radius: f64,
     /// The macro step-floor `Δt` pinned for this run.
     pub step_floor: f64,
+    /// The macro-step COUNT (run length) pinned for this run (M75-TICK-BUDGET — header-encoded so a
+    /// record reproduces bit-for-bit at ANY length). A run-length INPUT like `n_cells`: it perturbs
+    /// only the loop count, NOT any identity axis (NOT in `reproduce_key` / `constants_content_fp`), so
+    /// emitting it does NOT move any fingerprint; the `reproduce` path reads it back to re-run at the
+    /// recorded length (a default-192 run is byte-identical modulo this field; old records lacking it
+    /// fall back to 192 on read).
+    pub n_steps: u64,
+    /// The constants PROFILE selector tag (M75-RECALIBRATE, D-103 — `0` = default `provisional()`, `1` =
+    /// `civ_rich()`/`--civ-rich`). A header-encoded SELECTOR so `reproduce` reconstructs the SAME table.
+    /// A run INPUT like `n_steps`: NOT a reproduce identity axis (the table values it selects are already
+    /// fingerprinted by `constants_content_fp`), so emitting it moves no gate key; old records lacking it
+    /// read back as the default profile (byte-identical for any default-profile record).
+    pub constants_profile: u16,
     /// FIXED header-recorded parallel-reduction partition count (NOT detected CPU count — AC-P0-05).
     pub reduction_partition_count: u32,
     /// The fixed engine + nesting order version tag (run-determining).
@@ -87,6 +100,8 @@ pub fn project_header(h: &Header) -> HeaderLine {
         n_cells: h.grid.n_cells,
         planet_radius: h.grid.planet_radius,
         step_floor: h.schedule.step_floor,
+        n_steps: h.schedule.n_steps,
+        constants_profile: h.constants_profile.as_tag(),
         reduction_partition_count: h.reduction_partition_count,
         engine_order_version: h.engine_order.order_version,
         draw_schema_version: h.draw_schema_version,
@@ -264,7 +279,10 @@ pub struct PerCellMapRenderLine {
 /// The per-cell biosphere composition. MIRRORS `ages_world` `CellBiosphereRender`.
 #[derive(serde::Serialize)]
 pub struct CellBiosphereRenderLine {
-    /// One projection per fixed-`K` lineage slot.
+    /// The cell's FILLED lineage slots ONLY (SPARSE — M75-SPARSE-BIOSPHERE). Empty
+    /// (`LineageRender::EMPTY`) slots are NOT emitted, so this `Vec` may be shorter than the committed
+    /// fixed-`K` array; each retained slot carries its original index in [`LineageRenderLine::slot`]
+    /// so a reader can reconstruct the sparse census unambiguously.
     pub slots: Vec<LineageRenderLine>,
     /// The focal lineage slot index for this cell.
     pub focal_lineage: u32,
@@ -277,6 +295,10 @@ pub struct CellBiosphereRenderLine {
 /// One lineage-slot's group-level render projection. MIRRORS `ages_world` `LineageRender`.
 #[derive(serde::Serialize)]
 pub struct LineageRenderLine {
+    /// The slot's ORIGINAL index in the committed fixed-`K` lineage array (M75-SPARSE-BIOSPHERE). The
+    /// sparse `slots` `Vec` retains only filled slots, so this index disambiguates which committed slot
+    /// a projection corresponds to (in particular, lets a reader match the cell's `focal_lineage`).
+    pub slot: u32,
     /// The slot's trophic level.
     pub trophic: u8,
     /// The slot's standing population.
@@ -494,10 +516,19 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
         .biosphere
         .iter()
         .map(|b| {
+            // SPARSE projection (M75-SPARSE-BIOSPHERE): emit ONLY non-empty slots, mirroring the
+            // figures cast. An empty slot equals the `LineageRender::EMPTY` const verbatim (zero
+            // population/biomass, baseline traits — `LineageRender` derives `PartialEq`); ~97% of the
+            // fixed-`K` slots are empty in a civ-bearing world, so densely serializing all `K` blew up
+            // keyframe size. Each retained slot carries its original index `i` so the reader can
+            // reconstruct the census unambiguously.
             let slots = b
                 .slots
                 .iter()
-                .map(|s| LineageRenderLine {
+                .enumerate()
+                .filter(|(_, s)| **s != LineageRender::EMPTY)
+                .map(|(i, s)| LineageRenderLine {
+                    slot: u32::try_from(i).unwrap_or(u32::MAX),
                     trophic: s.trophic,
                     population: s.population,
                     biomass: s.biomass,
@@ -794,6 +825,13 @@ mod tests {
         assert_eq!(j["record"], "header");
         assert_eq!(j["seed"], 0xDEAD_BEEF_u64);
         assert_eq!(j["n_cells"], u64::from(h.grid.n_cells));
+        // M75-TICK-BUDGET: the header-encoded run length is projected verbatim (default 192 here).
+        assert_eq!(j["n_steps"], h.schedule.n_steps);
+        // M75-RECALIBRATE: the constants PROFILE selector tag is projected verbatim (default = 0 here).
+        assert_eq!(
+            j["constants_profile"],
+            u64::from(h.constants_profile.as_tag())
+        );
         // The four identity axes are all projected verbatim (self-describing record).
         assert_eq!(j["draw_schema_version"], u64::from(h.draw_schema_version));
         assert_eq!(j["constants_content_fp"], h.constants_content_fp);
@@ -944,7 +982,25 @@ mod tests {
         w.collapse[1].pressures[0] = ages_world::PressureKind::SocialFracture;
         w.belief[0].dogmatism = ages_world::BeliefIntensity::High;
         w.belief[0].religion = 7;
-        RenderState::from_committed(&w)
+        let mut rs = RenderState::from_committed(&w);
+        // SPARSE biosphere (M75-SPARSE-BIOSPHERE): mark two lineage slots (original committed indices
+        // 2 and 5) of cell 1 as FILLED on the render mirror so the sparse projection has non-empty
+        // slots to emit — every OTHER slot stays `LineageRender::EMPTY` and is omitted, and cell 0 /
+        // cell 2 stay fully empty (empty `slots` Vec). This exercises the non-empty filter branch +
+        // the carried original-`slot` index asserted below. (Mutating the render mirror directly,
+        // rather than the committed `WorldState`, keeps the gated test-only seed API out of the edge
+        // dep surface; `RenderState` mirrors committed state, so this is a faithful fixture.)
+        rs.biosphere[1].slots[2] = LineageRender {
+            population: 100.0,
+            biomass: 100.0,
+            ..LineageRender::EMPTY
+        };
+        rs.biosphere[1].slots[5] = LineageRender {
+            population: 40.0,
+            biomass: 40.0,
+            ..LineageRender::EMPTY
+        };
+        rs
     }
 
     #[test]
@@ -990,15 +1046,23 @@ mod tests {
         // carrying_capacity surfaces the same committed gpp driver.
         assert_eq!(j["map"]["carrying_capacity"], j["map"]["gpp"]);
 
-        // Biosphere: one fixed-K slot array per cell.
+        // Biosphere: SPARSE per-cell slot vec (M75-SPARSE-BIOSPHERE) — ONLY non-empty slots emitted,
+        // each carrying its original committed index. Cell 0 has NO standing lineage → an EMPTY slot
+        // vec; cell 1 seeded slots 2 and 5 → exactly those two, in original-index order.
         assert_eq!(j["biosphere"].as_array().expect("array").len(), 3);
         assert!(
-            !j["biosphere"][0]["slots"]
+            j["biosphere"][0]["slots"]
                 .as_array()
                 .expect("array")
                 .is_empty(),
-            "fixed-K slots present"
+            "empty cell emits no slots (sparse)"
         );
+        let cell1_slots = j["biosphere"][1]["slots"].as_array().expect("array");
+        assert_eq!(cell1_slots.len(), 2, "only the 2 filled slots emitted");
+        assert_eq!(cell1_slots[0]["slot"], 2);
+        assert_eq!(cell1_slots[0]["population"], 100.0);
+        assert_eq!(cell1_slots[1]["slot"], 5);
+        assert_eq!(cell1_slots[1]["population"], 40.0);
 
         // Civs + their enum tags.
         assert_eq!(j["civs"].as_array().expect("array").len(), 2);
