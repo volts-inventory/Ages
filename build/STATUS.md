@@ -9,7 +9,16 @@ WORLD-ENSEMBLE THERMAL DIVERSITY (D-096 luminosity_spread DRIVER + D-097 bistabl
 M7-CONSTANTS-FREEZE CONVERGED (schema 5->13, value-only) -> the AC-P5 acceptance suite (familywise confidence + straddle + numbered + standing roll-up).
 34/34 M7 tasks resolved (32 done + 2 superseded). Orchestrator-applied work audited CLEAN.
 
-### ★ NEXT SESSION (RESUME POINT): cold-start M8 (the full interactive TUI) from REQUIREMENTS-TUI.md. M7 is closed.
+### ★ NEXT SESSION (RESUME POINT): execute **M7.5 — CIVILIZATION RICHNESS** (build/M7.5-PLAN.md, D-098). [M8/TUI after.]
+M7 is CLOSED + MERGED. The user opened M7.5 (post-M7): make civilizations ABUNDANT + LIVING + TECH-DEVELOPING —
+support 100+ civs that EXIST FOR A NORMAL TICK SPAN (emerge early + persist, NOT the late stillborn flicker) and
+actually build tools. PLAN: build/M7.5-PLAN.md + the M75-* BACKLOG tasks. Sequence: M75-SPARSE-BIOSPHERE (perf:
+the dense per-cell lineage keyframe census is the 65MB/36s bottleneck, ~97% empty -> sparse, feed-schema 2->3) ->
+M75-CIV-CEILING (raise CIV_CEILING 64->128+; 100>64) -> M75-CIV-PERSISTENCE (the stillborn fix: civs live a normal
+span) + M75-TECH-PREREQ (the 0-tools = likely GAP-A-style unfed knowledge-subgraph prerequisite) -> M75-LOCALITY
+(unused Grid::neighbors -> true O(n) if needed) -> M75-RECALIBRATE (abundant civs re-open M7's rare-Intelligence
+AC-P5 calibration -> DECIDE abundant-default vs opt-in civ-rich config). DONE this session (prereq): standing-
+relations O(n^3)->O(n^2) byte-identical (committed). [M8 (full interactive TUI, REQUIREMENTS-TUI.md) follows M7.5.]
 - Phase ladder: P0(M1)..P4(M6) done -> ★ P5(M7) DONE+MERGED -> TUI(M8) NEXT.
 - DEFERRED (infra-limited, fold into M8 close or a maintenance pass): (1) MUTATION testing on M7 code — `cargo-mutants` needs reinstall + per-mutant
   suite runs (hours), infeasible under this session's container-restart cycle (7 restarts); (2) a single unbroken full-workspace run — the suite was
