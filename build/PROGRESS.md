@@ -393,3 +393,8 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - The complete arc (all critic-clean): extinction saga (D-082..D-092) -> world diversity (D-096 luminosity_spread + D-097 climate bistability) -> GAP A civ-proxy (D-094) -> the freeze (6 value-only knobs). Full workspace green (constants 30/0 + risk 324/0 + rest 898/0 + census-standing 15/0). 3 value-ripple test fixes (render outcome / activity non-vacuity / neutral_header OD-7 L96-trap).
 - Decisions thru D-097; the calibration superseded the D-093 non-convergence (the mechanisms hadn't existed yet). Tasks 26/32 done; 6 pending = acceptance-tightening + cleanup, then milestone close (CODEMAP/mutation/smoke/AUDIT) -> PR+merge -> PAUSE.
 - INFRA: 6 container restarts this session -> push after every commit. cargo gotchas: never timeout-wrap cargo test (orphans binaries); never run 2 cargo tests concurrently (build-lock deadlock).
+
+## 2026-06-10 — ★★ MILESTONE 7 / P5 COMPLETE + MERGED (PR #16 -> main, sha 1c8cd4f)
+- The believable universe census ships: Dead 0.50 / Frozen 0.19 / Boiled 0.12 / Microbial 0.19 / Intelligence rare — all AC-P5 bands + floor land simultaneously. `ages run` produces diverse non-sterile worlds. 34/34 M7 tasks resolved, all critic-clean; orchestrator-applied work audited CLEAN.
+- Gates: per-crate suite green (chunk-verified), runtime smoke pass, fmt/clippy clean. Deferred (infra): mutation + a single-run full-suite (7 container restarts this session prevented the ~25-min unbroken run; chunked runs cover it).
+- NEXT: cold-start M8 (full interactive TUI) from REQUIREMENTS-TUI.md. PAUSED per the user directive.
