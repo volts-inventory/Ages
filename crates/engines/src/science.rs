@@ -400,7 +400,9 @@ impl Engine for ScienceEngine {
                     None => Vec::new(),
                 };
 
-                let Some(arena) = next.knowledge.get_mut(idx) else {
+                // M75-CLONE-COW (D-102): `make_mut` clones-on-write only the one arena being written
+                // (and only while still shared with the prior clone), keeping `prev` untouched.
+                let Some(arena) = next.knowledge.get_mut(idx).map(std::sync::Arc::make_mut) else {
                     continue; // total (NF-7): an out-of-range index is a no-op.
                 };
 
@@ -1106,7 +1108,7 @@ mod tests {
     fn plant_published_base(ws: &mut WorldState) -> NodeId {
         use ages_science::graph::{confirm_node, insert_node, publish_channel, InsertOutcome};
         use ages_world::{QualBand, QualSign, RelationType};
-        let arena = &mut ws.knowledge[0];
+        let arena = std::sync::Arc::make_mut(&mut ws.knowledge[0]);
         let key = ages_world::ContentKey {
             sense: SenseId(0),
             phenomenon: PhenomenonId(PHENOMENON_FIELD),

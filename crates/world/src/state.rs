@@ -1606,7 +1606,18 @@ pub struct WorldState {
     /// lives in the encapsulated `lineage_population` array (D-011).
     pub biosphere: Vec<CellArena<LineageSlot, K>>,
     /// Per-(cell, civ) fixed-capacity knowledge arena. Indexed `cell * n_civ + civ` (stable).
-    pub knowledge: Vec<KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>>,
+    ///
+    /// # M75-CLONE-COW (D-102): Arc-shared copy-on-write arenas
+    ///
+    /// Each arena is held behind an [`Arc`] so [`WorldState::clone`] (the host's per-tick
+    /// read-old/write-new `next = committed.clone()`) is a CHEAP refcount bump per arena instead of a
+    /// deep multi-MB heap copy of `n_cells * n_civ` `FixedCap` `Box<[T]>` fields (D-102: that clone was
+    /// ~99.5% of the tick at `n_civ=128`). Mutation goes through [`std::sync::Arc::make_mut`], which
+    /// lazily deep-clones ONLY the one arena being written, and ONLY while it is still shared with the
+    /// prior clone — so an UNCHANGED arena is never copied. This is a PURE allocation-strategy change:
+    /// `Arc<T>: PartialEq`/`Debug` delegate to `T`, so every determinism/conservation VALUE compare and
+    /// every read/serialize path (which deref through `Arc`) is BYTE-IDENTICAL to before.
+    pub knowledge: Vec<std::sync::Arc<KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>>>,
     /// The single global hard-capped notable-figures cast (ceiling = array bound `FIGURE_CAP`).
     pub figures: FixedCap<FigureSlot, FIGURE_CAP>,
 
@@ -2073,7 +2084,13 @@ impl WorldState {
             // to the genesis zero balance (all later change goes through `transfer_population`).
             lineage_population: vec![CellArena::filled(zero); n_cells],
             biosphere: vec![CellArena::filled(lineage_proto); n_cells],
-            knowledge: vec![KnowledgeArena::empty(); knowledge_len],
+            // M75-CLONE-COW (D-102): one independent `Arc`-boxed empty arena per (cell, civ). NOT
+            // `vec![Arc::new(..); n]` — that would alias ONE allocation across every slot
+            // (`clippy::rc_clone_in_vec_init`); per-slot `Arc::new` gives each cell its own arena, so a
+            // later `Arc::make_mut` write isolates exactly that cell (the genesis cost is one-time).
+            knowledge: (0..knowledge_len)
+                .map(|_| std::sync::Arc::new(KnowledgeArena::empty()))
+                .collect(),
             figures: FixedCap::filled(FigureSlot::Empty),
             // D-019: the persisted deferred cross-tier commit ledger starts EMPTY at genesis, so the
             // accepted P0/P1 byte-identity tests stay unchanged (no genesis-staged amount).
@@ -2656,7 +2673,7 @@ impl WorldState {
             n_cells,
             old_n_civ,
             new_n_civ,
-            &KnowledgeArena::empty(),
+            &std::sync::Arc::new(KnowledgeArena::empty()),
         );
 
         // Per-pair `standing_relations`: an `old_n_civ * old_n_civ` matrix grown to
