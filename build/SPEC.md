@@ -20,8 +20,14 @@ scheduler, and the resulting canonical record is told as a live dashboard and as
 plausibility and *range*, not numerical fidelity to any real planet. It is **terminal-only,
 offline, and contains no machine learning, no language model, and no network**: every world and
 every history is a reproducible function of `(seed, constants, build)`. The non-negotiable
-property is that the **full outcome range stays reachable** — most worlds die or stay simple, and
-the spectacular extremes each occur at an honest, calibrated rate.
+property (D-104) is that **every seed expands into a habitable world that originates life and
+develops at least one civilization**: the GUARANTEE is habitability + life + a developing civ on
+every seed; the RANGE lives in the world's CHARACTER and the civilizations' TRAJECTORIES — geography,
+timing, rise/fall, tech paths (the *how*), never in *whether* life/civ appears (they always do). This
+guarantee is achieved by **deterministic lever/world-gen forcing**, NOT by weakening determinism
+(NF-1) or conservation (NF-2), which are unchanged. The older rare-census property — most worlds die
+or stay simple, with the spectacular extremes each at an honest, calibrated rate — is preserved as
+the **opt-in `--realistic` mode**, not the default.
 
 ---
 
@@ -150,7 +156,7 @@ Reduced grid + real P1 engines + crude P2/P3 stubs + abstract late-gate stand-in
 | NF-5 | **No LLM, no network, terminal-only**; all prose from templates + grammars; no audio. |
 | NF-6 | **Split version gate**: re-render gates on the **feed/projection schema version ONLY**; reproduce gates on the **FULL header** (draw-schema + constants-content + build/platform). A layout-only feed bump must not block reproduce; a draw-schema/constants bump must not block re-render. |
 | NF-7 | Pure kernel; failures are **returned values** (`StepError`), never panics/logs/`eprintln` inside engines; I/O at the edges; `RunAborted` (cause: conservation-residual / admissibility-exhaustion / panic-unwind) vs clean `RunEnd`. |
-| NF-8 | **Outcome census** stays inside every target band and meets every rarity floor with margin (standing acceptance). |
+| NF-8 | **Outcome census** stays inside every target band and meets every rarity floor with margin (standing acceptance) **(under `--realistic` mode)**. In the default mode the non-functional bar is the every-world-civ guarantee graded by AC-CIV-01..04 (P7.6). |
 
 ---
 
@@ -217,6 +223,7 @@ Each is phrased to pass/fail a test. Grouped by phase.
 - **AC-P4-04** The **development-character/archetype label is read verbatim** from the core-emitted record field — asserted by the **absence of any renderer-side subgraph classifier** and by an **unrecognized label still printing verbatim** (N-9a / D-4(a)).
 
 ### P5 — Outcome-census calibration + acceptance
+> **Scope note (D-104):** this block now defines acceptance for the **optional `--realistic` (census) mode**, not the default. The default mode is graded by **AC-CIV-01..04 (P7.6)** below. AC-P5-01..07 are demoted, not deleted — they still gate `--realistic`.
 - **AC-P5-01** Realized distribution falls **inside every target band**.
 - **AC-P5-02** **Every rarity floor met with margin**: intelligence and each named extreme clear "≥ once per N seeds" so a **one-sided lower confidence bound** over the standing corpus still clears the floor (M ≫ N), under a **family-wise correction** (the ~20–30 expected-count target is per-check *after* α-adjustment).
 - **AC-P5-03** **Per-path parity**: each chemistry, each mind type, each foundation **independently** clears its band and floor (own coordinate, own band lever) — the ensemble cannot pass by funnelling onto one easy route. Includes the road-incomparability antichain (AC-P3-04).
@@ -228,6 +235,13 @@ Each is phrased to pass/fail a test. Grouped by phase.
 ### P1.5 — Feasibility probe
 - **AC-P15-01** The feasible region is **demonstrated non-empty** on the **full constraint vector** (real P1 engines + crude P2/P3 stubs + abstract late-gate stand-ins, each its own band + coordinate).
 - **AC-P15-02** The harness **distinguishes "did not converge" from "feasible region empty"**.
+
+### P7.6 — Every-world civilization (D-104; supersedes AC-P5 as the default)
+Graded against a **frozen deterministic seed corpus** (the same corpus reproduces byte-identically per NF-1). AC-CIV-01..03 must hold for **EVERY** seed in the corpus; AC-CIV-04 grades variation across it.
+- **AC-CIV-01** **Every seed is habitable.** Every seed in the corpus reaches a **habitable committed state** — its climate settles into the liquid-water/temperate band — and **never** ends in a permanent snowball / runaway-greenhouse / sterile dead-end. Test: classify each seed's committed end-state; the count of non-habitable end-states is **0**.
+- **AC-CIV-02** **Every seed originates life.** On every seed, **abiogenesis fires** and a microbial-or-higher biosphere **persists** (life is present at the committed end-state; it never goes permanently sterile). Test: per seed, assert an abiogenesis event occurred **and** biosphere presence holds through the end-state; sterile count is **0**.
+- **AC-CIV-03** **Every seed develops a civilization.** Every seed **spawns ≥ 1 civilization** that **persists a normal span** and **develops** — `tool_count > 0` and it climbs the tech subgraph (≥ 1 capability acquired). Test: per seed, assert civ_count ≥ 1 with a persisting civ whose `tool_count > 0`; the count of seeds with no developing civ is **0**.
+- **AC-CIV-04** **Range, not rarity.** Across the corpus, world **character** and civ **trajectories VARY by seed** — runs are **not** all identical; the diversity is in the *how*, not *whether*. Test: measurable **variance across seeds in ≥ 2 character/trajectory dimensions** (e.g. geography, abiogenesis/emergence timing, peak tech reached, rise-fall shape) — each dimension exhibits ≥ 2 distinct realized values over the corpus — **while AC-CIV-01..03 hold for ALL seeds**.
 
 ---
 

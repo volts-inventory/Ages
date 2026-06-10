@@ -552,3 +552,13 @@ seed reproduces the SAME split bit-for-bit; collapse probe: neutral 16/16 collap
 same seed reproduces. INFLUENCE/SUCCESSION tags stay RESERVED (not part of this bounded scope). `is_war_seamed`/
 `borderline_collapse_fires`/`seam_active` are the three new helpers; the two flipped tags moved from the
 `#[cfg(test)]` import block into the production `use`.
+
+## M7.6
+**Thesis inversion (D-104, M76-SPEC-REWRITE).** The project thesis FLIPPED: every-world-civ is now the
+DEFAULT — every seed is a guaranteed-habitable world that originates life and develops ≥1 civilization; RANGE
+now lives in world CHARACTER + civ TRAJECTORY (the *how*), NOT in *whether* life/civ appears. The old
+believable-census (most worlds die/stay simple, calibrated rarity) is DEMOTED to the opt-in `--realistic` mode:
+SPEC §1 non-negotiable rewritten, NF-8 scoped to `--realistic`, AC-P5-01..07 kept but demoted (gates `--realistic`
+only), and the new **AC-CIV-01..04 (SPEC §6 P7.6)** are the default gate (habitable / life / developing civ for
+EVERY seed in a frozen corpus; variation across it). Determinism (NF-1) + conservation (NF-2) UNCHANGED — the
+guarantee is reached by deterministic lever/world-gen forcing, never by weakening either. Don't re-derive this.

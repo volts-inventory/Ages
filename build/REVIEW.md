@@ -1744,3 +1744,6 @@ stays 3, pre-reserved tag no-op); conservation (war branch no transfer / trade b
 collapse reprieve just defers the paired displace_population — both conserve); schema 15->16 lock-step
 (648 bytes, non-zero round-trip); borderline-only modulation w/ correct POST-evolve band timing; OD-7 mirror;
 bounded scope (INFLUENCE/SUCCESSION reserved). VERDICT: CLEAN, 0 findings. CLEAN ROUND -> wave accepted.
+
+## M76-SPEC-REWRITE (wave 1) — CLEAN
+- Objective check (deterministic grep): AC-CIV-01..04 present + testable; AC-P5 demoted-not-deleted; NF-8 scoped; no residual "rare/most-worlds-die" language in default-mode prose (§1-§5). Surgical diff (20 lines SPEC). No code touched → build/lint/test N/A; full baseline independently green. Resolution: ACCEPTED.

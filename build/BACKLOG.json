@@ -3748,7 +3748,7 @@
       "title": "M76-SPEC-REWRITE",
       "job_to_be_done": "Rewrite SPEC.md s1 vision + acceptance to D-104 thesis: every seed -> habitable -> life -> >=1 developing civ. Replace the rare-extremes non-negotiable; define AC-CIV-01..04 (every seed habitable/life/developing-civ; range in character+trajectory not whether). Keep old AC-P5 as the --realistic mode spec.",
       "dependencies": [],
-      "status": "in_progress",
+      "status": "done",
       "role": "planner",
       "retries_remaining": 3
     },
