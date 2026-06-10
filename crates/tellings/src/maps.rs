@@ -443,7 +443,13 @@ mod tests {
     /// Generate a REAL record via the ages-cli dev-dep and render its maps — deterministic.
     #[test]
     fn renders_a_real_record_deterministically() {
-        let bytes = ages_cli::run_to_bytes(7, Some(16), ages_cli::DEFAULT_STEPS).unwrap();
+        let bytes = ages_cli::run_to_bytes(
+            7,
+            Some(16),
+            ages_cli::DEFAULT_STEPS,
+            ages_cli::ConstantsProfile::Default,
+        )
+        .unwrap();
         let text = String::from_utf8(bytes).unwrap();
         let rec = crate::feed_read::parse_record(&text).unwrap();
         let vp = MapViewport::default();

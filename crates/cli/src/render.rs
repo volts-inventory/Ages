@@ -279,6 +279,7 @@ fn scan_str<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 mod tests {
     use super::*;
     use crate::run::{run_to_bytes, DEFAULT_STEPS};
+    use ages_constants::ConstantsProfile;
 
     fn write_record(bytes: &[u8], tag: &str) -> String {
         let path =
@@ -289,7 +290,7 @@ mod tests {
 
     #[test]
     fn render_runs_over_a_record_without_panicking() {
-        let bytes = run_to_bytes(7, Some(16), DEFAULT_STEPS).unwrap();
+        let bytes = run_to_bytes(7, Some(16), DEFAULT_STEPS, ConstantsProfile::Default).unwrap();
         let path = write_record(&bytes, "ok");
         let mut out = Vec::<u8>::new();
         render_record(&path, &mut out).unwrap();
@@ -405,7 +406,7 @@ mod tests {
     fn each_telling_produces_nonempty_output_over_a_real_record() {
         // Behavioral: render a REAL record (run_to_bytes → temp file) under each telling; each is
         // non-empty. The default (no flag) == history.
-        let bytes = run_to_bytes(7, Some(16), DEFAULT_STEPS).unwrap();
+        let bytes = run_to_bytes(7, Some(16), DEFAULT_STEPS, ConstantsProfile::Default).unwrap();
         let path = write_record(&bytes, "tellings");
         for telling in [Telling::History, Telling::Live, Telling::Prose] {
             let mut out = Vec::<u8>::new();

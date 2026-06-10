@@ -163,7 +163,13 @@ fn no_llm_or_network_in_the_renderer_normal_dependency_graph() {
 /// the full record text. Reuses a real run's header so `feed_schema_version` matches the build and the
 /// record parses; the beat is inserted as the first event so it survives into the rendered beat stream.
 fn record_with_spliced_beat(seed: u64, archetype_label: u32) -> String {
-    let bytes = run_to_bytes(seed, Some(TEST_CELLS), DEFAULT_STEPS).expect("a real record");
+    let bytes = run_to_bytes(
+        seed,
+        Some(TEST_CELLS),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .expect("a real record");
     let text = String::from_utf8(bytes).expect("record is utf-8");
     let mut lines = text.lines();
     let header = lines

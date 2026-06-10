@@ -755,6 +755,66 @@ pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensu
     }
 }
 
+/// Per-run civ-FLOURISH detail (M75-RECALIBRATE deliverable demo): the peak civ activity a run
+/// reaches over its trajectory, used to demonstrate that a RARE emerged civ now PERSISTS + builds
+/// tools at the graduated default. NOT a census-band axis — a diagnostic projection for the probe.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CivFlourishDetail {
+    /// The peak committed `n_civ` the run ever reaches (max over the trajectory).
+    pub n_civ: u32,
+    /// The peak per-civ `tool_count` any civ realizes over the trajectory (> 0 ⇒ flourished into tech).
+    pub max_tool_count: u32,
+    /// The peak confirmed-knowledge-node count any `(cell, civ)` arena reaches over the trajectory.
+    pub max_confirmed: u32,
+    /// The number of committed transitions with `n_civ > 0` — the civ-bearing span (a proxy for civ
+    /// lifespan; a flourishing civ persists for many ticks rather than a 2-3 tick flicker).
+    pub max_lifespan: u64,
+}
+
+/// Drive ONE seed through the production census chain and project the peak civ-flourish metrics
+/// (M75-RECALIBRATE deliverable demo). Pure deterministic function of `(seed, constants)`; reuses the
+/// SAME production header/genesis/step path as [`run_one_with_constants`] (no separate trajectory).
+#[must_use]
+pub fn civ_flourish_detail(seed: u64, constants: &ConstantsTable) -> CivFlourishDetail {
+    let mut constants = *constants;
+    constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
+    let header = Header::new(seed, constants, PLANET_RADIUS);
+
+    let mut detail = CivFlourishDetail::default();
+    let Ok(engines) = full_p3_set() else {
+        return detail;
+    };
+    let mut world = WorldState::from_header(&header);
+    let mut epoch = EpochClass::SterileQuiescent;
+    let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+
+    for macro_tick in 0..census_constants::CENSUS_STEPS {
+        let next_epoch = classify(&world, epoch, &constants);
+        let schedule = plan_step(&world, next_epoch, &constants);
+        let run = RunCtx::from_header(&header, macro_tick);
+        match step_with_grid(&world, &schedule, &engines, run, &grid) {
+            Ok((next_world, _events)) => {
+                let render = RenderState::from_committed(&next_world);
+                let n_civ = render.global.n_civ;
+                detail.n_civ = detail.n_civ.max(n_civ);
+                if n_civ > 0 {
+                    detail.max_lifespan += 1;
+                }
+                for civ in &render.civs {
+                    detail.max_tool_count = detail.max_tool_count.max(civ.tool_count);
+                }
+                for k in &render.knowledge {
+                    detail.max_confirmed = detail.max_confirmed.max(k.confirmed);
+                }
+                world = next_world;
+                epoch = next_epoch;
+            }
+            Err(_step_error) => break,
+        }
+    }
+    detail
+}
+
 /// The fixed planet radius the seed expands into the header — the production value (cli/src/run.rs
 /// `PLANET_RADIUS`, Earth radius in metres). Mirrored locally (NOT imported from `ages-cli`) so the
 /// census is a leaf of the engine chain, not the CLI.

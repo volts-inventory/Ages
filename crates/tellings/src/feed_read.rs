@@ -646,7 +646,13 @@ mod tests {
     /// ages-tellings -e normal` omits dev-deps), so this keeps the firewall intact (D-064).
     fn real_record() -> String {
         // A small multi-step run exercises the header + a keyframe stream + beats/terminal.
-        let bytes = ages_cli::run_to_bytes(7, Some(16), ages_cli::DEFAULT_STEPS).unwrap();
+        let bytes = ages_cli::run_to_bytes(
+            7,
+            Some(16),
+            ages_cli::DEFAULT_STEPS,
+            ages_cli::ConstantsProfile::Default,
+        )
+        .unwrap();
         String::from_utf8(bytes).unwrap()
     }
 

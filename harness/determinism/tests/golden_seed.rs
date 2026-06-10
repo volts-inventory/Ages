@@ -116,10 +116,20 @@ fn same_seed_twice_is_byte_identical_record() {
     for &cells in TEST_CELLS {
         for &seed in TEST_SEEDS {
             let ctx = format!("seed={seed:#x} cells={cells}");
-            let a = run_to_bytes(seed, Some(cells), DEFAULT_STEPS)
-                .unwrap_or_else(|e| panic!("{ctx}: run A failed: {e}"));
-            let b = run_to_bytes(seed, Some(cells), DEFAULT_STEPS)
-                .unwrap_or_else(|e| panic!("{ctx}: run B failed: {e}"));
+            let a = run_to_bytes(
+                seed,
+                Some(cells),
+                DEFAULT_STEPS,
+                ages_cli::ConstantsProfile::Default,
+            )
+            .unwrap_or_else(|e| panic!("{ctx}: run A failed: {e}"));
+            let b = run_to_bytes(
+                seed,
+                Some(cells),
+                DEFAULT_STEPS,
+                ages_cli::ConstantsProfile::Default,
+            )
+            .unwrap_or_else(|e| panic!("{ctx}: run B failed: {e}"));
 
             // NON-VACUOUS GUARD: the record we are comparing is a real, substantial sub-smoke.
             assert_real_record(&a, &ctx);
@@ -140,7 +150,13 @@ fn same_seed_twice_is_byte_identical_record() {
 
 #[test]
 fn record_is_a_real_sub_smoke_not_empty() {
-    let bytes = run_to_bytes(42, Some(16), DEFAULT_STEPS).expect("run");
+    let bytes = run_to_bytes(
+        42,
+        Some(16),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .expect("run");
     assert_real_record(&bytes, "structural check");
 }
 
@@ -159,7 +175,13 @@ fn different_seeds_produce_different_records() {
     // bytes; if any two seeds collided, the set would be smaller than the seed count.
     let mut distinct: BTreeSet<Vec<u8>> = BTreeSet::new();
     for &seed in TEST_SEEDS {
-        let rec = run_to_bytes(seed, cells, DEFAULT_STEPS).expect("run");
+        let rec = run_to_bytes(
+            seed,
+            cells,
+            DEFAULT_STEPS,
+            ages_cli::ConstantsProfile::Default,
+        )
+        .expect("run");
         assert_real_record(&rec, &format!("seed={seed:#x}"));
         distinct.insert(rec);
     }
@@ -170,8 +192,10 @@ fn different_seeds_produce_different_records() {
     );
 
     // Pairwise spot-check with an explicit message (clearer failure than a set-size mismatch).
-    let r0 = run_to_bytes(0, cells, DEFAULT_STEPS).expect("run");
-    let r1 = run_to_bytes(1, cells, DEFAULT_STEPS).expect("run");
+    let r0 =
+        run_to_bytes(0, cells, DEFAULT_STEPS, ages_cli::ConstantsProfile::Default).expect("run");
+    let r1 =
+        run_to_bytes(1, cells, DEFAULT_STEPS, ages_cli::ConstantsProfile::Default).expect("run");
     assert_ne!(
         r0, r1,
         "seed 0 and seed 1 must produce DIFFERENT records (record depends on seed)"
@@ -183,8 +207,20 @@ fn different_cell_counts_produce_different_records() {
     // The cell count is part of the run inputs (it lands in the header's n_cells), so distinct
     // counts must yield distinct records — proving the run consumes the cell count too.
     let seed = 42u64;
-    let a = run_to_bytes(seed, Some(16), DEFAULT_STEPS).expect("run");
-    let b = run_to_bytes(seed, Some(17), DEFAULT_STEPS).expect("run");
+    let a = run_to_bytes(
+        seed,
+        Some(16),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .expect("run");
+    let b = run_to_bytes(
+        seed,
+        Some(17),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .expect("run");
     assert_real_record(&a, "cells=16");
     assert_real_record(&b, "cells=17");
     assert_ne!(
@@ -204,7 +240,13 @@ fn reproduce_from_header_is_byte_identical() {
     let seed = 0x0123_4567_89AB_CDEFu64;
     let cells = Some(16u32);
 
-    let original = run_to_bytes(seed, cells, DEFAULT_STEPS).expect("run");
+    let original = run_to_bytes(
+        seed,
+        cells,
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .expect("run");
     assert_real_record(&original, "reproduce original");
 
     // Write the record to a temp file and reproduce from its header alone.

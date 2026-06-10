@@ -55,8 +55,13 @@ fn two_rerender_passes_are_byte_identical_per_telling() {
     // read path is a deterministic pure pass, never a kernel re-run). Non-vacuity is enforced below:
     // each rendered output is asserted NON-EMPTY and SUBSTANTIAL, so byte-identity is not vacuously
     // true on an empty/trivial string.
-    let bytes = run_to_bytes(0xA11C_E5EE_D000_0001, Some(TEST_CELLS), DEFAULT_STEPS)
-        .expect("run_to_bytes produces a record");
+    let bytes = run_to_bytes(
+        0xA11C_E5EE_D000_0001,
+        Some(TEST_CELLS),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .expect("run_to_bytes produces a record");
     let path = write_temp_record(&bytes, "two_pass");
     let path_str = path.to_string_lossy().to_string();
 
@@ -94,8 +99,20 @@ fn different_seeds_render_different_history_tellings() {
     // DIFFERENT history tellings, so the byte-identity above is a property of the re-render path, not a
     // constant the renderer would emit regardless of input. (Mirrors split_gate.rs's paired
     // would-differ control.)
-    let bytes_a = run_to_bytes(0x0000_0000_0000_0011, Some(TEST_CELLS), DEFAULT_STEPS).unwrap();
-    let bytes_b = run_to_bytes(0xFFFF_FFFF_FFFF_FF22, Some(TEST_CELLS), DEFAULT_STEPS).unwrap();
+    let bytes_a = run_to_bytes(
+        0x0000_0000_0000_0011,
+        Some(TEST_CELLS),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .unwrap();
+    let bytes_b = run_to_bytes(
+        0xFFFF_FFFF_FFFF_FF22,
+        Some(TEST_CELLS),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .unwrap();
     assert_ne!(
         bytes_a, bytes_b,
         "different seeds produce different records"
@@ -124,7 +141,13 @@ fn a_freshly_produced_record_re_renders_under_every_telling() {
     // feed_schema_version (the render key) matches the build, so the split version gate ADMITS it. (The
     // synthetic draw-bumped-still-re-renders case is already proven in split_gate.rs; this is the
     // real-record confirmation that a same-build record passes the gate end-to-end through the CLI.)
-    let bytes = run_to_bytes(0xBEEF_CAFE_0000_0007, Some(TEST_CELLS), DEFAULT_STEPS).unwrap();
+    let bytes = run_to_bytes(
+        0xBEEF_CAFE_0000_0007,
+        Some(TEST_CELLS),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .unwrap();
     let path = write_temp_record(&bytes, "fresh");
     let path_str = path.to_string_lossy().to_string();
     for telling in TELLINGS {
@@ -149,7 +172,13 @@ fn keyframes_are_sparse_relative_to_macro_steps() {
     // NF-4: keyframes are SPARSE — emitted at a cadence, not one per macro-step. Parse a real record's
     // lines and count the keyframe lines; assert that count is FAR below DEFAULT_STEPS (< half). This
     // proves the grown v2 keyframe payload (the full RenderState snapshot) did NOT regress sparsity.
-    let bytes = run_to_bytes(0x5151_5151_0000_00AA, Some(TEST_CELLS), DEFAULT_STEPS).unwrap();
+    let bytes = run_to_bytes(
+        0x5151_5151_0000_00AA,
+        Some(TEST_CELLS),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .unwrap();
     let text = std::str::from_utf8(&bytes).expect("record is utf-8");
 
     let keyframe_lines = text
