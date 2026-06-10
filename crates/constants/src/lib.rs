@@ -470,6 +470,30 @@ pub struct EmergenceLevers {
     /// (NOT 0.0, which would let every cell pass trivially). NOT a hazard rate; its OD-7 inert anchor is
     /// the `1.0` neutral (the historical hardcoded floor). PROVISIONAL (D-006).
     pub tech_resource_floor: f64,
+
+    // --- Civ stochastic-seam strength (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness lever) ---
+    /// Civ STOCHASTIC-SEAM STRENGTH `[0,1]` (M75-STOCHASTIC-SEAMS, D-101 — the RESERVED-draw richness
+    /// lever). The Civilizations engine RESERVED per-purpose draw tags (`CIV_TRADE_WAR`, `CIV_COLLAPSE`,
+    /// …) at `draw_schema_version == 2` but the trade-vs-war and collapse decisions are DETERMINISTIC in
+    /// committed state today (a pure cohesion/resource cutoff), so 100 civs at the same cohesion band all
+    /// trade-or-war IDENTICALLY (a uniform deterministic cutoff). This lever MODULATES those decisions with
+    /// the pre-reserved SEED-ADDRESSED draws so a BORDERLINE civ sometimes trades, sometimes wars (and its
+    /// collapse fires a little earlier/later) — adding per-civ VARIETY so the population feels distinct.
+    /// SEED-ADDRESSED (NF-1): the draw is `draw_unit(cell_addr/civ_addr(ctx, .., TAG))`, a pure function of
+    /// the run seed + coordinate, so the SAME seed reproduces the SAME outcomes (deterministic, not
+    /// random-each-run); only the per-civ COORDINATE differs, giving variety ACROSS civs.
+    ///
+    /// At the **NEUTRAL/default `0.0`** the engine does NOT consume the seam draws (gated behind
+    /// `strength > 0.0`, the `abiogenesis_rate > 0` inert-at-neutral pattern — D-101 / NF-1): the
+    /// trade-vs-war and collapse decisions stay EXACTLY the deterministic cutoff, NO draw is consumed (so
+    /// the `DrawAddr` stream is unchanged) ⇒ the run is BYTE-IDENTICAL to pre-M75-STOCHASTIC-SEAMS (AC-P5
+    /// baseline preserved). The `civ_rich` profile sets it to `0.5` (a moderate modulation — borderline
+    /// civs split trade/war, the clear-cut bands stay deterministic). A strength > 0 needs NO draw-schema
+    /// bump: the consumed tags are PRE-RESERVED at `draw_schema_version == 2` (consuming a pre-reserved tag
+    /// adds no new coordinate — NF-1 / the reserved-seam discipline). NOT a hazard rate; its OD-7 inert
+    /// anchor is the `0.0` neutral (the draw is multiplicatively suppressed AND not issued). Bounded
+    /// `[0,1]`, NOT a drain. PROVISIONAL (D-006).
+    pub civ_stochastic_seam_strength: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -721,7 +745,21 @@ impl ConstantsTable {
     /// hardcoded `RESOURCE_FLOOR` EXACTLY ⇒ every world's tool-realization trajectory stays byte-identical
     /// to pre-M75-TECH-PREREQ (the OD-7 inert anchor is the 1.0 neutral itself; the `civ_rich` profile
     /// lowers it so the populated census arm band crosses).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 15;
+    ///
+    /// Bumped 15 → 16 at M75-STOCHASTIC-SEAMS (DECISIONS D-101 — the OPTIONAL richness lever): the
+    /// Civilizations engine's RESERVED draw seams (`CIV_TRADE_WAR` / `CIV_COLLAPSE`) were wired
+    /// deterministic→draw-MODULATED behind a NEUTRAL-DEFAULT lever (`civ_stochastic_seam_strength`,
+    /// 1 × f64 = 8 bytes), APPENDED at the END of `EmergenceLevers` (FROZEN field-order — existing fields
+    /// NOT reordered), extending `canonical_bytes` by 8 (640 → 648) and MOVING the `constants_content_fp`
+    /// (EXPECTED for a new lever, NF-6). Split-gate (NF-6): NO new kernel draw (`draw_schema_version` stays
+    /// 3 — the consumed `CIV_TRADE_WAR`/`CIV_COLLAPSE` tags are PRE-RESERVED at draw-schema v2; consuming a
+    /// pre-reserved tag adds no new coordinate, NF-1 / the reserved-seam discipline); `feed_schema_version`
+    /// UNCHANGED; NO new `Invariant` / conserved arm (a different trade-vs-war CHOICE changes WHICH paired
+    /// `transfer_*` happens, still conserved — `conserved_arm_magnitudes()` closes either way, NF-2). At the
+    /// NEUTRAL/default `0.0` the engine does NOT issue the seam draws ⇒ the decisions stay the deterministic
+    /// cutoff AND the `DrawAddr` stream is unchanged ⇒ every world is BYTE-IDENTICAL to pre-M75-STOCHASTIC-SEAMS
+    /// (the OD-7 inert anchor is the 0.0 neutral itself; the `civ_rich` profile sets 0.5 to activate variety).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 16;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -978,6 +1016,14 @@ impl ConstantsTable {
                 // civ-rich profile (`ConstantsTable::civ_rich`) lowers it to the EARNED ~0.05 band; the
                 // default-vs-opt-in flip is the M75-RECALIBRATE decision (D-101).
                 tech_resource_floor: 1.0,
+                // Civ stochastic-seam strength (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness
+                // lever). NEUTRAL `0.0`: the Civilizations engine does NOT issue the reserved
+                // `CIV_TRADE_WAR`/`CIV_COLLAPSE` seam draws, so the trade-vs-war + collapse decisions stay
+                // the deterministic cutoff AND the `DrawAddr` stream is unchanged ⇒ the AC-P5 census is
+                // BYTE-IDENTICAL to pre-M75-STOCHASTIC-SEAMS. The civ-rich profile
+                // (`ConstantsTable::civ_rich`) sets it to 0.5 to activate per-civ variety; the
+                // default-vs-opt-in flip is the M75-RECALIBRATE decision (D-101).
+                civ_stochastic_seam_strength: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1064,6 +1110,11 @@ impl ConstantsTable {
         table.emergence.civ_density_secondary_threshold = 0.05;
         table.emergence.civ_collapse_resource_gpp_scale = 100.0;
         table.emergence.tech_resource_floor = 0.05;
+        // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): activate the reserved trade-vs-war /
+        // collapse seam draws at a MODERATE 0.5 so borderline civs split trade/war (and collapse timing
+        // gains per-civ variety) while clear-cut cohesion/resource bands stay deterministic. Raised off the
+        // 0.0 neutral (which issues NO seam draw — byte-identical). SEED-ADDRESSED ⇒ same seed reproduces.
+        table.emergence.civ_stochastic_seam_strength = 0.5;
         table
     }
 
@@ -1301,6 +1352,21 @@ impl ConstantsTable {
         // bits, but the LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned content-fp
         // move).
         out.extend_from_slice(&self.emergence.tech_resource_floor.to_bits().to_be_bytes());
+
+        // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam strength
+        // lever, APPENDED LAST in the canonical bytes (after the tech resource floor; NEVER reorder — the
+        // byte layout is the fingerprint contract, §G). 640 → 648 (one f64). The constants-content schema
+        // bumps 15 → 16. NO draw-schema bump (the consumed `CIV_TRADE_WAR`/`CIV_COLLAPSE` tags are
+        // PRE-RESERVED at draw-schema v2 — consuming a pre-reserved tag adds no new draw coordinate, NF-1).
+        // At the neutral 0.0 the appended bytes are the f64 0.0 bits, but the LENGTH grows ⇒ this is the
+        // established M7 APPEND pattern (a versioned content-fp move).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .civ_stochastic_seam_strength
+                .to_bits()
+                .to_be_bytes(),
+        );
 
         out
     }
@@ -1697,7 +1763,10 @@ mod tests {
         // v15 = M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): the Technology RESOURCE-realization floor
         // lever (`tech_resource_floor`) appended to `canonical_bytes` (one new f64 field = a new layout),
         // atop v14.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 15);
+        // v16 = M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam
+        // strength lever (`civ_stochastic_seam_strength`) appended to `canonical_bytes` (one new f64 field
+        // = a new layout), atop v15.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 16);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
         // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
         // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
@@ -1858,8 +1927,14 @@ mod tests {
         // scale; FROZEN field-order: existing fields NOT reordered), making it 640 bytes at schema v15 (the
         // constants_content_fp MOVES — EXPECTED for the resource-floor promotion). Like the D-097 append it
         // does NOT bump draw_schema_version (the floor is a pure THRESHOLD change on a committed
-        // `source_balance` read — NO new draw, NF-1; draw schema stays v3). This length-assert and the
-        // round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
+        // `source_balance` read — NO new draw, NF-1; draw schema stays v3). M75-STOCHASTIC-SEAMS (D-101 —
+        // the OPTIONAL richness lever) then APPENDED ONE emergence lever (`civ_stochastic_seam_strength`,
+        // 1 × f64 = 8 — EmergenceLevers 27 → 28 × f64) LAST in the byte stream (after the tech resource
+        // floor; FROZEN field-order: existing fields NOT reordered), making it 648 bytes at schema v16 (the
+        // constants_content_fp MOVES — EXPECTED for the richness lever). It does NOT bump draw_schema_version
+        // (the wired `CIV_TRADE_WAR`/`CIV_COLLAPSE` tags are PRE-RESERVED at draw-schema v2 — consuming a
+        // pre-reserved tag adds NO new draw coordinate, NF-1; draw schema stays v3). This length-assert and
+        // the round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
         // coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
@@ -1881,11 +1956,12 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 640,
-            "constants schema v15 canonical length (M75-TECH-PREREQ, D-101 — the 3rd GAP-A leg — \
-             tech_resource_floor lever append; 632 → 640)"
+            expected, 648,
+            "constants schema v16 canonical length (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness \
+             lever — civ_stochastic_seam_strength lever append; 640 → 648)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -1913,8 +1989,11 @@ mod tests {
         // position is pinned directly (not just the provisional 0.0 default).
         table.emergence.civ_collapse_resource_gpp_scale = 100.0;
         // M75-TECH-PREREQ: round-trip a NON-neutral value of the resource-floor lever (≠ the provisional
-        // 1.0) so its serialization position is pinned directly (the LAST appended emergence f64).
+        // 1.0) so its serialization position is pinned directly.
         table.emergence.tech_resource_floor = 0.05;
+        // M75-STOCHASTIC-SEAMS: round-trip a NON-zero value of the seam-strength lever (≠ the provisional
+        // 0.0) so its serialization position is pinned directly (the LAST appended emergence f64).
+        table.emergence.civ_stochastic_seam_strength = 0.5;
         let decoded = decode_canonical(&table.canonical_bytes());
         assert_eq!(table, decoded);
     }
@@ -2067,6 +2146,7 @@ mod tests {
             // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): placeholder — the byte is serialized LAST
             // (after the civ-collapse resource gpp scale, §G), so it is read + set AFTER the census decode.
             tech_resource_floor: 0.0,
+            civ_stochastic_seam_strength: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -2123,6 +2203,12 @@ mod tests {
         // onto the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 14 → 15, NO
         // draw bump).
         emergence.tech_resource_floor = take_f64(bytes, &mut at);
+
+        // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam strength
+        // lever is serialized LAST (after the tech resource floor, §G), so it is decoded HERE and set onto
+        // the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 15 → 16, NO draw
+        // bump — the consumed tags are pre-reserved at draw-schema v2).
+        emergence.civ_stochastic_seam_strength = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,

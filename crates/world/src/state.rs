@@ -1226,6 +1226,20 @@ pub struct WorldState {
     /// no new draw (a pure threshold change on a committed `source_balance` read).
     pub tech_resource_floor: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_stochastic_seam_strength`] — the civ
+    /// STOCHASTIC-SEAM STRENGTH `[0,1]` (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness lever). The
+    /// Civilizations engine RESERVED per-purpose draw tags (`CIV_TRADE_WAR`/`CIV_COLLAPSE`) but the
+    /// trade-vs-war and collapse decisions are DETERMINISTIC in committed state at the neutral lever; this
+    /// strength MODULATES those decisions with the pre-reserved SEED-ADDRESSED draws so a borderline civ
+    /// sometimes trades/sometimes wars (and its collapse onset gains per-civ timing variety). `from_header`-
+    /// written from the constants table; **genesis-default `0.0` in `with_dims`** (D-075 OD-7) — THIS is the
+    /// OD-7 byte-identity ANCHOR: at 0.0 the engine issues NO seam draw ⇒ the decisions stay the
+    /// deterministic cutoff AND the `DrawAddr` stream is unchanged ⇒ every `with_dims` world is BYTE-IDENTICAL
+    /// to pre-M75-STOCHASTIC-SEAMS (and `from_header(neutral) == with_dims`). The `civ_rich` profile sets it
+    /// to `0.5` to activate variety. NON-conserved scalar; the consumed tags are pre-reserved at draw-schema
+    /// v2 (no new draw coordinate).
+    pub civ_stochastic_seam_strength: f64,
+
     /// Committed mirror of [`ages_constants::EmergenceLevers::persistence_damping`] — the
     /// M7E-PERSISTENCE (D-082) Life-persistence DAMPING fraction `[0,1)` the Life engine multiplies into
     /// the `integrate_cohort` host-pathogen MORTALITY AMPLITUDE (`disease_term *= (1 - persistence_damping)`,
@@ -1766,6 +1780,13 @@ impl WorldState {
         // the historical hardcoded `RESOURCE_FLOOR` ⇒ a neutral `from_header` world is byte-identical to a
         // neutral `with_dims` world (D-075 OD-7).
         world.tech_resource_floor = emergence.tech_resource_floor;
+        // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): mirror the civ stochastic-seam
+        // strength lever from the constants table into the committed WorldState (the Civilizations engine
+        // carries no `&ConstantsTable`, §G). At the neutral lever (`civ_stochastic_seam_strength == 0`) the
+        // engine issues NO seam draw ⇒ the trade-vs-war + collapse decisions stay the deterministic cutoff
+        // AND the `DrawAddr` stream is unchanged ⇒ a neutral `from_header` world is byte-identical to a
+        // neutral `with_dims` world (D-075 OD-7).
+        world.civ_stochastic_seam_strength = emergence.civ_stochastic_seam_strength;
         // M7E-PERSISTENCE (D-082): mirror the persistence-damping lever from the constants table into
         // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral
         // lever (`persistence_damping == 0`) the Life engine's `disease_term *= (1 - 0)` is `* 1.0` ⇒ a
@@ -1963,6 +1984,13 @@ impl WorldState {
             // `from_header` overwrites it from the constants table for production; at the neutral lever
             // `from_header == with_dims`. NON-conserved scalar, no new draw.
             tech_resource_floor: 1.0,
+            // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam strength
+            // mirror defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the
+            // Civilizations engine issues NO seam draw, so the trade-vs-war + collapse decisions stay the
+            // deterministic cutoff AND the `DrawAddr` stream is unchanged ⇒ every `with_dims` world is
+            // BYTE-IDENTICAL to pre-M75-STOCHASTIC-SEAMS. `from_header` overwrites it from the constants
+            // table for production; at the neutral lever `from_header == with_dims`. NON-conserved scalar.
+            civ_stochastic_seam_strength: 0.0,
             // M7E-PERSISTENCE (D-082): the persistence-damping mirror defaults to the NEUTRAL `0.0` —
             // THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Life engine's `disease_term *= (1 - 0)`
             // is `* 1.0`, so every `with_dims` world's Life mortality is BYTE-IDENTICAL to

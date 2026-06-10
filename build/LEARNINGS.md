@@ -519,3 +519,36 @@ byte-identical (only rendered text added); the new counts go through a determini
 realistic tick < 2^52) and `float_cmp` on the exact-zero total-fallback asserts (compare `.to_bits()`).
 Stayed strictly within crates/tellings/ — no cli/edge/header touch; ages-tellings + ages-harness-render
 both green.
+
+### L127 (M75-STOCHASTIC-SEAMS, D-101) — wiring a RESERVED draw seam (deterministic→draw-MODULATED) is ADDITIVE behind a neutral-default lever and needs NO draw-schema bump; modulate the BORDERLINE band only, and watch WHICH state (committed vs post-`evolve`) the borderline predicate reads
+The civ engine pinned per-purpose draw tags (`CIV_TRADE_WAR=1`, `CIV_COLLAPSE=2`) at `draw_schema_version==2`
+but left the trade-vs-war / collapse decisions DETERMINISTIC (`#[allow(dead_code)]` on the tags), so 100 civs
+at the same cohesion band behaved IDENTICALLY (a uniform cutoff). Wiring them stochastic for per-civ VARIETY
+followed the established neutral-default-lever discipline: a new `civ_stochastic_seam_strength` f64 on
+`EmergenceLevers` (neutral **0.0**, `civ_rich()` **0.5**), mirrored into `WorldState` via `from_header`/
+`with_dims` (the engine carries no `&ConstantsTable`, §G). KEY FACTS: (1) **No draw-schema bump** — consuming
+a PRE-RESERVED tag adds NO new `DrawAddr` coordinate (the tag was already pinned at v2), so the draw axis stays
+v3 even though a draw is now LIVE; only the constants-content axis bumps (15→16, +1 f64 = 640→648, the
+lock-step canonical_bytes/decode/length-assert(648)/round-trip(non-zero 0.5)/version-test edit — LEARNINGS §G).
+(2) **Neutral byte-identity is gated by NOT ISSUING the draw** — at strength 0.0 a `seam_active(s)=
+s.is_finite()&&s>0.0` guard returns the deterministic result BEFORE any `draw_unit(...)` call, so the DrawAddr
+STREAM is unchanged (NF-1) and `golden_seed`/conservation stay byte-identical (the PRIMARY gate — the provisional
+table carries seam=0). Consuming the draw even at strength 0 would shift every later draw and break the goldens.
+(3) **Modulate the BORDERLINE band only** — trade-vs-war flips only when committed cohesion is `Nascent`/
+`Developed` (the one-band flip zone the F-M5-7 tilt already identifies); clear-cut bands (cohesion `None`→always
+war, `Advanced`→always trade) stay deterministic. Collapse modulates ONLY the marginal `Deficit`+`Nascent`
+driver, never the clear-cut `Exhausted`/`cohesion==None` drivers. (4) ★ **The borderline predicate reads
+DIFFERENT state in the two seams — a probe trap:** trade-vs-war's `is_war` reads COMMITTED `prev.civ_state`
+cohesion, but the collapse `drive_collapse` check reads the POST-`evolve_institutions` `state.cohesion` — and
+`evolve_institutions` under a Deficit does `band_down(cohesion)`. So a collapse probe wanting borderline Nascent
+must start at committed **Developed** (erodes to Nascent), NOT committed Nascent (which erodes to None = the
+clear-cut driver, un-modulated → the probe saw 0 reprieves until corrected). (5) **Conservation is untouched
+(NF-2)**: a different trade-vs-war CHOICE changes WHICH paired `transfer_*` happens (war skips the move, trade
+does the paired Phosphorus move); a later collapse onset DEFERS the paired `displace_population` — either branch
+closes, no conserved total moves. (6) **Variety is seed-addressed, not random**: the probe (16 same-cohesion
+borderline exporters, ONE civ-only step, early-stop — the L115 bounded-civ-probe pattern) shows neutral=16/16
+war (uniform), civ-rich=8/16 war + 8/16 trade (variety), a DIFFERENT seed=7/16 (different split), and the SAME
+seed reproduces the SAME split bit-for-bit; collapse probe: neutral 16/16 collapse, civ-rich 12/16 (+4 reprieved),
+same seed reproduces. INFLUENCE/SUCCESSION tags stay RESERVED (not part of this bounded scope). `is_war_seamed`/
+`borderline_collapse_fires`/`seam_active` are the three new helpers; the two flipped tags moved from the
+`#[cfg(test)]` import block into the production `use`.
