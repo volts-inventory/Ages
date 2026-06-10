@@ -3661,7 +3661,7 @@
    "id": "M75-CIV-PERSISTENCE",
    "milestone": "M7.5",
    "title": "M75-CIV-PERSISTENCE",
-   "job_to_be_done": "the stillborn fix: emerged civs are dormant/collapsing with no runway (emerge ~tick 189/192). Fix activation (Dormant->Rising) + collapse-pressure so civs PERSIST + can develop. May need an earlier/wider civ window or longer post-emergence horizon.",
+   "job_to_be_done": "the stillborn fix: emerged civs are dormant/collapsing with no runway (emerge ~tick 189/192). Fix activation (Dormant->Rising) + collapse-pressure so civs PERSIST + can develop. May need an earlier/wider civ window or longer post-emergence horizon. \u2605 USER REQUIREMENT: civs must EXIST FOR A NORMAL/MEANINGFUL number of ticks (emerge EARLY enough + PERSIST a substantial fraction of the budget), NOT a late brief flicker constrained by the earlier rarity tuning. Success bar: a typical civ-bearing run shows civs living across much of the 192-tick run + developing tools, not 0-tool dormant slots at tick ~190.",
    "dependencies": [
     "M75-CIV-CEILING"
    ],
