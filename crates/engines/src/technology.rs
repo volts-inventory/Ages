@@ -574,14 +574,36 @@ impl Engine for TechnologyEngine {
                 // source). This is DETERMINISTIC (a FIXED canonical order: cells ascending, civs ascending,
                 // foundations in stable slot order) and conservation-safe (every move is a closed paired
                 // transfer) — INTENDED: it models real contention for a shared resource within a tick.
+                //
+                // INACTIVE-PAIR FAST-SKIP (D-107 PERF re-profile — the M75-SPARSE-BIOSPHERE precedent):
+                // both the realization scan (`for_each_realized_foundation`) and the conserved-move arm
+                // collection (`realized_arms_of`) iterate ONLY `Confirmed` nodes, and each builds the
+                // expensive cap-independent depth memo (`dependency_depth_memo`, O(nodes + edges)). Under
+                // civ-rich MOST (cell, civ) arenas hold NO confirmed knowledge yet (a civ confirms in only
+                // a few cells), so this work is pure waste on the empty majority. An arena with NO confirmed
+                // node realizes the EMPTY capability set (the scan visits nothing) and draws on NO resource
+                // arm (`realized_arms` is empty), so we skip BOTH expensive calls and write the EMPTY result
+                // directly — BYTE-IDENTICAL: `realized` is exactly what `for_each_realized_foundation` would
+                // have OR'd in (nothing), and `realized_arms` is exactly what `realized_arms_of` would have
+                // returned (empty). The cheap writes below (tech_capability ← EMPTY, survival_lift ← EMPTY)
+                // STILL run, so a pair whose committed `prev` held a stale non-EMPTY set is still cleared to
+                // EMPTY exactly as the full body would (the skip narrows ONLY the expensive subgraph compute,
+                // never the writes). RNG-PARITY: the per-arm `draw_unit` fires ONLY inside the realized-arms
+                // loop, which is empty here, so an inactive pair issues ZERO draws — and the draws are
+                // STATELESS coordinate-addressed hashes (no shared RNG stream between pairs), so skipping a
+                // pair cannot desync any other pair's draw. Predicate is O(1)-typical (early-exit on the
+                // first confirmed slot), far cheaper than the depth-memo build it guards.
+                let has_confirmed = ages_science::graph::has_confirmed_node(arena);
                 let mut realized = TechCapabilitySet::EMPTY;
-                for_each_realized_foundation(
-                    arena,
-                    manipulator,
-                    resource_floor,
-                    &|f_arm| source_balance_via_arms(arms, f_arm),
-                    |bit, _f_arm| set_bit(&mut realized, bit),
-                );
+                if has_confirmed {
+                    for_each_realized_foundation(
+                        arena,
+                        manipulator,
+                        resource_floor,
+                        &|f_arm| source_balance_via_arms(arms, f_arm),
+                        |bit, _f_arm| set_bit(&mut realized, bit),
+                    );
+                }
 
                 // The PRIOR realized set (committed `prev`) — a NEW capability is a bit set now that was
                 // clear before (the emergence beat trigger; also the "no catch-up-late" witness — a bit
@@ -636,10 +658,17 @@ impl Engine for TechnologyEngine {
                 // keeping the closed PAIRED move + the no-clamp / over-large-shrinks-the-step discipline.
                 // The move loop re-reads the LIVE source per arm, so the intra-step processing-order
                 // path-dependence (L149 — each later move sees a slightly smaller source) is preserved.
-                let realized_arms =
+                // INACTIVE-PAIR FAST-SKIP (cont.): `realized_arms_of` ALSO scans only confirmed nodes and
+                // rebuilds the depth memo — an arena with no confirmed node realizes no arm, so we skip the
+                // call and use the empty set (byte-identical: same `Vec::new()` it would return; the per-arm
+                // experiment/back-action loop then never iterates ⇒ no `draw_unit`, no `transfer_arm`).
+                let realized_arms = if has_confirmed {
                     realized_arms_of(arena, manipulator, resource_floor, &|f_arm| {
                         source_balance_via_arms(arms, f_arm)
-                    });
+                    })
+                } else {
+                    Vec::new()
+                };
                 for f_arm in realized_arms {
                     let source = source_balance_via_arms(arms, f_arm);
                     if !(source.is_finite() && source > 0.0) {
