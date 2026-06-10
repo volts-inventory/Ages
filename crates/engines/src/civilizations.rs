@@ -976,23 +976,34 @@ fn home_cell(home_cells: &[usize], civ: usize, n_cells: usize) -> Option<usize> 
     }
 }
 
-/// The committed home-cell nutrient (the OBSERVABLE per-cell Phosphorus resource availability) of `civ`,
-/// read read-only from `prev`'s committed nutrient array (finite + non-negative; missing cells read 0.0).
-/// PURE in committed state — the qualitative influence/collapse decisions key on THIS (so they are a pure
+/// The committed home-cell resource (the OBSERVABLE per-cell resource availability) of `civ`, read
+/// read-only from `prev`'s committed arrays (finite + non-negative; missing cells read 0.0). PURE in
+/// committed state — the qualitative influence/collapse decisions key on THIS (so they are a pure
 /// function of `prev`, AC-P3-02), while the conserved trade move reads the LIVE `arms` for the amount.
+///
+/// ★ M75-CIV-PERSISTENCE (D-101 — A2): the COLLAPSE-side resource read is `nutrient()[home] +
+/// civ_collapse_resource_gpp_scale · gpp[home]` — the A2 completion of the D-094 GAP-A re-wire. The
+/// always-empty `nutrient()` reservoir (genesis-zero, never rises — the SAME empty reservoir D-094 found;
+/// D-094 re-wired ONLY the cell-addressed EMERGENCE read [`home_resource_at`] to gpp, NOT this collapse
+/// read) left this `home_resource ≡ 0 ≤ EXHAUSTION_FLOOR` ⇒ `resource_status ≡ Exhausted` ⇒ every
+/// just-risen civ collapsed at founding+2 (~2-3 tick lifespan). At the NEUTRAL/default lever `0.0` the
+/// gpp term vanishes ⇒ this returns EXACTLY the `nutrient()` value ⇒ collapse behavior is BYTE-IDENTICAL
+/// to pre-M75-CIV-PERSISTENCE (the OD-7 inert anchor is the `0.0` neutral — the gpp term is
+/// multiplicatively suppressed). The `civ_rich` profile sets the scale (~100) so the populated gpp (~0.2)
+/// lifts `home_resource` into the survivable band (`gpp·scale ≈ 20` ∈ [`DEFICIT_THRESHOLD` 10,
+/// `SURPLUS_THRESHOLD` 50) ⇒ `Stable`). NO new draw (a committed-state read swap, NF-1).
 fn home_resource(prev: &WorldState, civ: usize) -> f64 {
     let Some(cell) = home_cell(&prev.civ_home_cell, civ, prev.n_cells) else {
         return 0.0;
     };
-    let v = prev
+    let nutrient = prev
         .nutrient()
         .get(cell)
         .map_or(0.0, ages_world::Stock::value);
-    if v.is_finite() {
-        v.max(0.0)
-    } else {
-        0.0
-    }
+    let scale = finite_nonneg(prev.civ_collapse_resource_gpp_scale);
+    // The gpp term is multiplicatively suppressed at the neutral scale `0.0` (the byte-identity anchor).
+    let gpp_term = scale * prev.gpp.get(cell).copied().unwrap_or(0.0);
+    finite_nonneg(nutrient) + finite_nonneg(gpp_term)
 }
 
 /// The LIVE home-cell nutrient balance of `civ` read through the `arms` handle (the mid-advance committed
@@ -6253,6 +6264,136 @@ mod tests {
             after.civ_state[new_idx].phase,
             CivPhase::Rising,
             "the EXISTING Dormant->Rising machine rose the emerged civ next step (no new activation code)"
+        );
+    }
+
+    /// A civ-PERSISTENCE probe world (M75-CIV-PERSISTENCE, D-101): a small grid whose home cell carries
+    /// a dense focal cohort + a REALISTIC populated gpp (~0.2, the census-sustained band) but an EMPTY
+    /// `nutrient()` reservoir (genesis-zero, untouched by the civ-only engine set — the bug condition the
+    /// COLLAPSE-side `home_resource` reads). The civ levers are the CIV-RICH band (rate ≤ 0.005, density
+    /// threshold 0.05) so a civ emerges EARLY; `collapse_gpp_scale` is the A2 lever under test (NEUTRAL
+    /// 0.0 ⇒ home_resource ≡ 0 ⇒ Exhausted ⇒ fast collapse; civ-rich 100.0 ⇒ home_resource ≈ gpp·100 ≈
+    /// 20 ∈ [DEFICIT 10, SURPLUS 50) ⇒ Stable ⇒ survives).
+    fn persistence_probe_world(collapse_gpp_scale: f64) -> WorldState {
+        let mut ws = WorldState::with_dims(2, 0);
+        ws.seed_lineage_population(0, LIVE_SLOT, 1000.0); // dense focal cohort (density co-factor open).
+        ws.gpp[0] = 0.2; // REALISTIC census-sustained gpp (NOT the unit-demo 200) — the home resource source.
+        ws.mind_type[0] = MindType::Solitary;
+        // CIV-RICH levers (mirror `ConstantsTable::civ_rich`): a SMALL rate (≤ 0.005, L115) so a civ
+        // emerges EARLY without saturating n_civ; the realized-band density threshold 0.05.
+        ws.civ_emergence_rate = 5.0e-3;
+        ws.civ_surplus_accumulator_drain = 1.0e-2;
+        ws.civ_density_secondary_threshold = 0.05;
+        ws.civ_emergence_maintenance_floor = 0.19; // the GPP-scale floor (gpp 0.2 > 0.19 ⇒ surplus gain > 0).
+        ws.civ_emergence_surplus_scale = 0.05;
+        // The A2 lever under test: the collapse-side gpp scale (0.0 neutral / 100.0 civ-rich).
+        ws.civ_collapse_resource_gpp_scale = collapse_gpp_scale;
+        ws
+    }
+
+    /// Drive the persistence probe at a given `collapse_gpp_scale` for `cap_ticks` and return
+    /// `(founding_tick, collapse_tick)` of the FIRST emerged civ — `collapse_tick` is the macro-tick it
+    /// first enters `Collapsing`, or `None` if it never collapses within the cap. EARLY-STOP bounded.
+    fn run_persistence_probe(
+        collapse_gpp_scale: f64,
+        cap_ticks: u64,
+    ) -> (Option<u64>, Option<u64>) {
+        let mut cur = persistence_probe_world(collapse_gpp_scale);
+        let mut founding_tick: Option<u64> = None;
+        let mut collapse_tick: Option<u64> = None;
+        for tick in 1..=cap_ticks {
+            let (next, _e) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0x9C1F, tick))
+                .expect("persistence probe step closes");
+            // Record the first civ's founding tick once it rises (founding_tick stamped at Dormant->Rising).
+            if founding_tick.is_none() && next.n_civ > 0 {
+                let ft = next.civ_state[0].founding_tick;
+                if ft != FOUNDING_TICK_UNFOUNDED {
+                    founding_tick = Some(u64::from(ft));
+                }
+            }
+            // Record the first tick the founded civ enters Collapsing (its lifespan endpoint).
+            if founding_tick.is_some()
+                && collapse_tick.is_none()
+                && next
+                    .civ_state
+                    .first()
+                    .is_some_and(|c| matches!(c.phase, CivPhase::Collapsing))
+            {
+                collapse_tick = Some(tick);
+            }
+            cur = next;
+        }
+        (founding_tick, collapse_tick)
+    }
+
+    /// ★ M75-CIV-PERSISTENCE (D-101 — A1+A2) ACCEPTANCE PROBE: emerged civs EMERGE EARLY and PERSIST a
+    /// normal tick span at the CIV-RICH lever set, where the NEUTRAL collapse-lever reproduces today's
+    /// collapse-at-founding+2 (~2-3 tick lifespan). Small grid + small civ_rate + EARLY STOP (cap 50
+    /// ticks) so it runs in milliseconds (NOT the O(n_civ²) saturated census, L115). Deterministic.
+    #[test]
+    fn m75_civ_persistence_civ_rich_emerges_early_and_persists() {
+        // Cap big enough that the post-founding span we measure (~CAP - founding) is itself a substantial
+        // tick count; still milliseconds (single civ, no n_civ saturation — NOT the O(n_civ²) census, L115).
+        const CAP: u64 = 80;
+        // A persistence span (post-founding ticks alive) that is unambiguously >> the founding+2 bug.
+        const PERSIST_MIN: u64 = 20;
+
+        // (A) NEUTRAL collapse lever (0.0): the collapse-side `home_resource` reads the EMPTY nutrient()
+        // verbatim ⇒ Exhausted ⇒ the civ collapses ~2-3 ticks after founding (TODAY's behavior — the bug
+        // the A2 lever completes the D-094 GAP-A re-wire for). The A1 density threshold (0.05) is already
+        // civ-rich here, so a civ STILL EMERGES (A1 and A2 are independent) — it just collapses fast.
+        let (founding_neutral, collapse_neutral) = run_persistence_probe(0.0, CAP);
+        let founding_neutral =
+            founding_neutral.expect("a civ emerges (A1 density threshold is civ-rich)");
+        let collapse_neutral = collapse_neutral
+            .expect("at the NEUTRAL collapse lever the civ collapses (home_resource ≡ 0)");
+        let neutral_lifespan = collapse_neutral.saturating_sub(founding_neutral);
+        println!(
+            "M75 PERSISTENCE — NEUTRAL collapse lever (0.0): founding_tick = {founding_neutral}, \
+             collapse_tick = {collapse_neutral}, lifespan = {neutral_lifespan} ticks (the bug: ~2-3)"
+        );
+        assert!(
+            neutral_lifespan <= 4,
+            "NEUTRAL lever must reproduce today's fast collapse (lifespan {neutral_lifespan} ticks, \
+             expected the ~2-3 collapse-at-founding+2 bug)"
+        );
+
+        // (B) CIV-RICH collapse lever (100.0): the collapse-side `home_resource` reads the populated gpp
+        // (0.2·100 = 20 ∈ [DEFICIT 10, SURPLUS 50)) ⇒ Stable ⇒ the civ does NOT collapse at founding+2.
+        // The collapse lever does NOT affect EMERGENCE (a different cell read), so the civ-rich civ founds
+        // at the SAME tick as the neutral one — the ONLY difference is its post-founding fate.
+        let (founding_rich, collapse_rich) = run_persistence_probe(100.0, CAP);
+        let founding_rich = founding_rich.expect("a civ emerges at the civ-rich lever set");
+        println!(
+            "M75 PERSISTENCE — CIV-RICH collapse lever (100.0): founding_tick = {founding_rich}, \
+             collapse_tick = {collapse_rich:?} (cap {CAP})"
+        );
+
+        // (a) EMERGES EARLY (the diagnosis was "civs emerge ~never"): the civ founds WITHIN the bounded
+        // run with comfortable room (≥ PERSIST_MIN ticks) to then persist. The A1 density threshold (0.05)
+        // is what makes the hazard non-zero at all — at the old 0.4 the density cofactor ≡ 0 ⇒ hazard ≡ 0
+        // ⇒ NO civ ever emerged at any rate (the A1 multiplicative-zero the civ-rich profile clears).
+        assert!(
+            founding_rich + PERSIST_MIN <= CAP,
+            "CIV-RICH: the civ must emerge EARLY enough to leave room to persist (founding_tick \
+             {founding_rich} + {PERSIST_MIN} <= {CAP}) — at the old density threshold 0.4 the cofactor ≡ 0 \
+             and NO civ ever emerged"
+        );
+
+        // (b) PERSISTS a substantial span: it does NOT collapse at founding+2 — it survives ≥ PERSIST_MIN
+        // ticks past founding (>> the neutral ~2-3). Either it never enters Collapsing within the cap (the
+        // expected Stable-band outcome — `collapse_rich == None`), or (defensively) it lives far longer.
+        let rich_lifespan =
+            collapse_rich.map_or(CAP - founding_rich, |c| c.saturating_sub(founding_rich));
+        println!(
+            "M75 PERSISTENCE — CIV-RICH realized lifespan ≈ {rich_lifespan} ticks \
+             (neutral was {neutral_lifespan}) — collapse {collapse_rich:?}"
+        );
+        assert!(
+            rich_lifespan >= PERSIST_MIN && rich_lifespan > neutral_lifespan * 4,
+            "CIV-RICH: the civ must PERSIST a substantial span (lifespan {rich_lifespan} >= {PERSIST_MIN} \
+             AND >> neutral {neutral_lifespan}) — the A2 collapse-resource re-wire did not make \
+             resource_status survivable"
         );
     }
 

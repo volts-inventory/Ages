@@ -1196,6 +1196,20 @@ pub struct WorldState {
     /// written; genesis-default the calibrated `0.05` in `with_dims` (NOT 0 — a SCALE, not a hazard; must
     /// stay strictly positive so the denominator is positive even at `s = 0`). NON-conserved scalar.
     pub civ_emergence_surplus_scale: f64,
+    /// Committed mirror of [`ages_constants::EmergenceLevers::civ_collapse_resource_gpp_scale`] — the
+    /// civ-COLLAPSE resource GPP-scale (M75-CIV-PERSISTENCE, D-101 — the A2 completion of the D-094 GAP-A
+    /// re-wire). The Civilizations engine's civ-ADDRESSED `home_resource(prev, civ)` (the collapse/trade
+    /// physics input to `resource_status`) is `nutrient()[home] + civ_collapse_resource_gpp_scale ·
+    /// gpp[home]`. The always-empty `nutrient()` reservoir (genesis-zero, never rises) left
+    /// `home_resource ≡ 0 ≤ EXHAUSTION_FLOOR` ⇒ `resource_status ≡ Exhausted` ⇒ every just-risen civ
+    /// collapsed at founding+2. D-094 GAP A re-wired ONLY the EMERGENCE read to gpp; THIS lever completes
+    /// the symmetric re-wire on the COLLAPSE side. `from_header`-written from the constants table;
+    /// **genesis-default `0.0` in `with_dims`** (D-075 OD-7) — THIS is the OD-7 byte-identity ANCHOR: at
+    /// 0.0 the gpp term vanishes ⇒ `home_resource` returns the `nutrient()` value verbatim ⇒ every
+    /// `with_dims` world's collapse trajectory is BYTE-IDENTICAL to pre-M75-CIV-PERSISTENCE (and
+    /// `from_header(neutral) == with_dims`). The `civ_rich` profile sets it to a value (~100) that lifts
+    /// the populated gpp (~0.2) into the survivable band. NON-conserved scalar; no new draw.
+    pub civ_collapse_resource_gpp_scale: f64,
 
     /// Committed mirror of [`ages_constants::EmergenceLevers::persistence_damping`] — the
     /// M7E-PERSISTENCE (D-082) Life-persistence DAMPING fraction `[0,1)` the Life engine multiplies into
@@ -1714,6 +1728,12 @@ impl WorldState {
         // rate still holds — the floor/scale are read only inside the rate>0 hazard).
         world.civ_emergence_maintenance_floor = emergence.civ_emergence_maintenance_floor;
         world.civ_emergence_surplus_scale = emergence.civ_emergence_surplus_scale;
+        // M75-CIV-PERSISTENCE (D-101 — A2): mirror the civ-COLLAPSE resource GPP-scale lever from the
+        // constants table into the committed WorldState (the Civilizations engine carries no
+        // `&ConstantsTable`, §G). At the neutral lever (`civ_collapse_resource_gpp_scale == 0`) the gpp
+        // term vanishes ⇒ `home_resource` returns the `nutrient()` value verbatim ⇒ a neutral
+        // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.civ_collapse_resource_gpp_scale = emergence.civ_collapse_resource_gpp_scale;
         // M7E-PERSISTENCE (D-082): mirror the persistence-damping lever from the constants table into
         // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral
         // lever (`persistence_damping == 0`) the Life engine's `disease_term *= (1 - 0)` is `* 1.0` ⇒ a
@@ -1896,6 +1916,13 @@ impl WorldState {
             // SCALE whose neutral IS the value; OD-7 is anchored by `civ_emergence_rate == 0`, D-094).
             civ_emergence_maintenance_floor: 0.19,
             civ_emergence_surplus_scale: 0.05,
+            // M75-CIV-PERSISTENCE (D-101 — A2): the civ-COLLAPSE resource GPP-scale mirror defaults to the
+            // NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the gpp term vanishes ⇒ the
+            // engine's `home_resource` returns the `nutrient()` value verbatim, so every `with_dims`
+            // world's collapse trajectory is BYTE-IDENTICAL to pre-M75-CIV-PERSISTENCE. `from_header`
+            // overwrites it from the constants table for production; at the neutral lever
+            // `from_header == with_dims`. NON-conserved scalar, no new draw.
+            civ_collapse_resource_gpp_scale: 0.0,
             // M7E-PERSISTENCE (D-082): the persistence-damping mirror defaults to the NEUTRAL `0.0` —
             // THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Life engine's `disease_term *= (1 - 0)`
             // is `* 1.0`, so every `with_dims` world's Life mortality is BYTE-IDENTICAL to
