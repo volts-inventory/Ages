@@ -63,6 +63,12 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
+/// The PURE rarity-confidence machinery (the one-sided Clopper-Pearson lower bound + family-wise
+/// α-correction) the AC-P5-02 acceptance test grades the realized corpus with (M7/P5
+/// `M7-CONFIDENCE-FAMILYWISE`; SPEC AC-P5-02). A leaf module — pure scalar stats, no engine
+/// dependency — so it is unit-testable in isolation AND reusable by the census tests.
+pub mod stats;
+
 use ages_classifier::{classify_keyframe, thermal_extreme, ThermalExtreme};
 // Re-export the outcome-class enum the census tallies so downstream tests (T3/T4/T5) read ONE path
 // (`ages_harness_census::OutcomeClass`) without also depending on `ages-classifier` directly.
