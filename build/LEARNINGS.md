@@ -470,3 +470,24 @@
 - **★ `make_mut` IS THE READ-OLD/WRITE-NEW SAFETY PROOF, NOT JUST AN OPTIMIZATION — it clones-on-write BEFORE handing out the `&mut`, so `prev`/`committed` is NEVER aliased.** The kernel does `let mut next = committed.clone()`; with `Arc`, `next.knowledge[i]` INITIALLY shares the allocation with `committed.knowledge[i]` (strong_count ≥ 2). `Arc::make_mut` sees count > 1 ⇒ deep-clones THAT ONE arena, drops the shared ref, and returns a `&mut` to the now-UNIQUE copy — so the write to `next` cannot touch `committed`. An UNCHANGED arena is never copied (count stays shared until something writes it). NEVER call `make_mut` on a READ path: it would force the clone and defeat the COW (read sites stay `&ws.knowledge[i]`, deref-coercing `&Arc<T>`→`&T` at the call). The make_mut sites are all on `next`/`ws` mutators with `prev` as a SEPARATE binding — the §C read-old-via-`&` / write-new-via-disjoint-`&mut` contract holds by construction.
 - **★ TWO COMPILER GOTCHAS THE MIGRATION TRIPS.** (1) `vec![Arc::new(x); n]` is `clippy::rc_clone_in_vec_init`-DENIED — it clones ONE `Arc` N times so every slot ALIASES one allocation (benign here since all genesis arenas are empty + make_mut isolates, but lint-blocked) — use `(0..n).map(|_| Arc::new(x)).collect()` for one independent arena per slot. (2) `iter().map(fn_by_name)` where `fn(&KnowledgeArena)` does NOT deref-coerce `&Arc<…>`→`&…` in the by-name fn-pointer position (E0631 type mismatch / `sum` trait-bound fail) — wrap in a closure `iter().map(|a| f(a)).sum()` so coercion applies at the call. Deref coercion DOES work for plain `&ws.knowledge[i]` args, so most read sites compile untouched.
 - **The number: worst case (n_cells=64 × n_civ=128, the D-102 saturated grid) clone went ~42 ms → ~1.06 ms (~40×).** The ~1 ms residual is the rest of `WorldState`'s per-cell SoA `Vec`s (NOT this task's scope). Proven via a throwaway `--release` example probe (`black_box`'d, 200-iter mean) timing `ws.clone()` — DELETED after measuring (no probe left in the tree). Determinism (run-twice byte-identity, NF-1) + conservation harnesses stayed GREEN, which is the byte-identity proof, not the timer.
+
+### L124 (M75-TICK-BUDGET) — configurable run length, header-encoded for reproduce
+The run length was hardcoded DEFAULT_STEPS=192 and reproduce assumed it. Made it a CONFIGURABLE scalar
+(`--steps`, ScheduleParams::n_steps) ENCODED in the record header (world/header.rs) so reproduce reads the
+RECORDED n_steps -> a record of ANY length reproduces bit-for-bit (AC-P0-01 holds at all lengths). Key
+discipline: n_steps is a RUN INPUT like n_cells — it is NOT a reproduce_key/constants_content_fp axis (the
+gate does not cover it), so adding it does NOT move the fingerprint and a default 192 run stays byte-identical.
+It IS a header-LAYOUT change -> bump HEADER_SCHEMA_VERSION 1->2 (NOT feed_schema_version — n_steps is not a
+keyframe-layout concern; feed stays 4). Back-compat: an OLD record lacking the field -> None -> falls back to
+192 -> byte-identical. The loop count perturbs ONLY the number of macro-steps; each tick is still a pure fn of
+state+seed (NF-1), no new draw.
+
+### L125 (PROCESS) — per-wave gates must include EVERY crate that hardcodes the changed value, not just the changed crate
+M75-SPARSE-BIOSPHERE bumped feed_schema_version 3->4 and gated on ages-edge/ages-tellings/ages-harness-render —
+but a STALE assertion `assert_eq!(supported, 3)` lived in crates/cli/src/render.rs (ages-cli), which the wave's
+gate did NOT run. It stayed RED-latent until M75-TICK-BUDGET's verification ran ages-cli for an unrelated reason
+and surfaced it. LESSON: when bumping a SHARED versioned constant (feed/header/draw schema, a supported-version
+function, a content fp), grep the WHOLE workspace for assertions pinning the OLD value and run EVERY crate that
+references it — not just the crate that defines it. A `supported_feed_schema_version()`-style accessor has
+consumers (and pinned-value tests) in cli/, harnesses, and tellings; the gate must span all of them. Cheap
+mitigation: after any schema-version bump, `grep -rn "supported.*<old>\|== <old>" crates/ harness/` before closing.

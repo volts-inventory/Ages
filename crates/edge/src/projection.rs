@@ -60,6 +60,13 @@ pub struct HeaderLine {
     pub planet_radius: f64,
     /// The macro step-floor `Δt` pinned for this run.
     pub step_floor: f64,
+    /// The macro-step COUNT (run length) pinned for this run (M75-TICK-BUDGET — header-encoded so a
+    /// record reproduces bit-for-bit at ANY length). A run-length INPUT like `n_cells`: it perturbs
+    /// only the loop count, NOT any identity axis (NOT in `reproduce_key` / `constants_content_fp`), so
+    /// emitting it does NOT move any fingerprint; the `reproduce` path reads it back to re-run at the
+    /// recorded length (a default-192 run is byte-identical modulo this field; old records lacking it
+    /// fall back to 192 on read).
+    pub n_steps: u64,
     /// FIXED header-recorded parallel-reduction partition count (NOT detected CPU count — AC-P0-05).
     pub reduction_partition_count: u32,
     /// The fixed engine + nesting order version tag (run-determining).
@@ -87,6 +94,7 @@ pub fn project_header(h: &Header) -> HeaderLine {
         n_cells: h.grid.n_cells,
         planet_radius: h.grid.planet_radius,
         step_floor: h.schedule.step_floor,
+        n_steps: h.schedule.n_steps,
         reduction_partition_count: h.reduction_partition_count,
         engine_order_version: h.engine_order.order_version,
         draw_schema_version: h.draw_schema_version,
@@ -810,6 +818,8 @@ mod tests {
         assert_eq!(j["record"], "header");
         assert_eq!(j["seed"], 0xDEAD_BEEF_u64);
         assert_eq!(j["n_cells"], u64::from(h.grid.n_cells));
+        // M75-TICK-BUDGET: the header-encoded run length is projected verbatim (default 192 here).
+        assert_eq!(j["n_steps"], h.schedule.n_steps);
         // The four identity axes are all projected verbatim (self-describing record).
         assert_eq!(j["draw_schema_version"], u64::from(h.draw_schema_version));
         assert_eq!(j["constants_content_fp"], h.constants_content_fp);
