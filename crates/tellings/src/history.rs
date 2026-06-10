@@ -157,7 +157,7 @@ fn render_planet_section(out: &mut String, macro_tick: u64, epoch: &str, g: &Glo
         // planet-card scalars (no new feed field). APPROXIMATE / nominal-dt (D-001) — labelled `~`.
         let _ = writeln!(
             out,
-            "local time: ~{} orbits / ~{} days of this world (approx, nominal-dt — D-001)",
+            "local time: ~{} orbits / ~{} days of this world (approx framing, nominal-dt — D-001)",
             fmt_count(orbits_elapsed(macro_tick, pc.orbital_period)),
             fmt_count(days_elapsed(macro_tick, pc.day_length))
         );
@@ -285,7 +285,7 @@ fn render_one_civ_chapter(
             let lived_orbits = orbits_elapsed(final_tick.saturating_sub(founding), period);
             let _ = writeln!(
                 out,
-                "  founding ~{} orbits / lived ~{} orbits of this world (approx, nominal-dt — D-001)",
+                "  founding ~{} orbits / lived ~{} orbits of this world (approx framing, nominal-dt — D-001)",
                 fmt_count(founding_orbits),
                 fmt_count(lived_orbits)
             );
@@ -675,7 +675,7 @@ mod tests {
             "{out}"
         );
         // HONESTY (D-001): the derived quantity is labelled approximate / nominal-dt.
-        assert!(out.contains("approx, nominal-dt"), "{out}");
+        assert!(out.contains("approx framing"), "{out}");
     }
 
     #[test]

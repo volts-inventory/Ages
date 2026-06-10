@@ -1719,3 +1719,15 @@ Fresh critic (independent) verified all 7 risk areas: AC-P0-01 reproduce reads R
 key-scan parser so mid-line insert breaks no consumer); back-compat None->192; HEADER_SCHEMA_VERSION 1->2 +
 feed stays 4 (right axis); --steps optional default 192, 0->header+terminal sane, invalid->returned error; the
 3->4 fix is correct not masking regression; no new draw (NF-1). VERDICT: CLEAN, 0 findings. CLEAN ROUND.
+
+---
+## WAVE M7.5/6 — M75-ORBITAL-TIME (2026-06-10)
+Objective gates: fmt ✓, clippy -D warnings (tellings) ✓, ages-tellings 104 ✓, ages-harness-render 4 ✓
+(goldens GREEN = byte-identical, no schema change). Scope: crates/tellings only (+LEARNINGS).
+Fresh critic (independent) verified: no sim/schema change (feed stays 4, nothing outside tellings); honest
+D-001 derivation (per-world orbital_period/day_length, suppressed when !modeled, mapping internally
+consistent); determinism/numeric stability (inf/NaN/<=0 guards, -0.00 normalized, saturating-sub lifespan,
+scoped cast_precision_loss/float_cmp allows); no gold-plating (prose untouched). VERDICT: CLEAN, 1 INFO note
+(the user label named only nominal-dt, not the dominant framing approximation). RESOLVED inline: label
+"approx, nominal-dt" -> "approx framing, nominal-dt" at all 3 display sites + test; re-gated tellings 104 pass.
+CLEAN ROUND -> wave accepted.
