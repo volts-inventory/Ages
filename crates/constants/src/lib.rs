@@ -539,6 +539,42 @@ pub struct CensusConstants {
     pub rarity_floor_n: [u32; N_RARITY_FLOORS],
 }
 
+/// A named constants PROFILE — the run-path selector that maps to a [`ConstantsTable`] constructor
+/// (M75-RECALIBRATE, D-103). Header-encoded (as a small integer tag) so `reproduce` reconstructs the
+/// SAME table a `run` used. The DEFAULT is the shipped, AC-P5-calibrated `provisional()`; `CivRich` is
+/// the opt-in ABUNDANT mode (`ages run --civ-rich`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ConstantsProfile {
+    /// The shipped default: `provisional()` (rare emergence + flourish-once-emerged — AC-P5-calibrated).
+    #[default]
+    Default,
+    /// The opt-in abundant mode: `civ_rich()` (elevated emergence rate + density threshold + seams).
+    CivRich,
+}
+
+impl ConstantsProfile {
+    /// The header-encoded integer tag for this profile (stable, append-only). `0` = default.
+    #[must_use]
+    pub fn as_tag(self) -> u16 {
+        match self {
+            ConstantsProfile::Default => 0,
+            ConstantsProfile::CivRich => 1,
+        }
+    }
+
+    /// Recover a profile from its header-encoded tag. An UNKNOWN tag falls back to the
+    /// [`Default`](ConstantsProfile::Default) profile (forward-compat: an old reader of a newer record
+    /// still picks a valid table; the `constants_content_fp` reproduce gate then catches the mismatch
+    /// rather than silently producing wrong bytes).
+    #[must_use]
+    pub fn from_tag(tag: u16) -> Self {
+        match tag {
+            1 => ConstantsProfile::CivRich,
+            _ => ConstantsProfile::Default,
+        }
+    }
+}
+
 /// THE single versioned constants table (DECISIONS D-007). All run-determining numeric
 /// constants live here; the header serializes it and fingerprints its canonical bytes.
 ///
@@ -1003,19 +1039,29 @@ impl ConstantsTable {
                 // re-run's job (solver DoFs). PROVISIONAL (D-006).
                 civ_emergence_maintenance_floor: 0.19,
                 civ_emergence_surplus_scale: 0.05,
-                // Civ-COLLAPSE resource GPP-scale (M75-CIV-PERSISTENCE, D-101 — A2). NEUTRAL `0.0`:
-                // the collapse-side `home_resource` keeps returning the `nutrient()` value verbatim, so
-                // the AC-P5 census trajectory is BYTE-IDENTICAL to pre-M75-CIV-PERSISTENCE (civs still
-                // collapse fast). The civ-rich profile (`ConstantsTable::civ_rich`) overrides it to the
-                // gpp-reading value; the default-vs-opt-in flip is the M75-RECALIBRATE decision (D-101).
-                civ_collapse_resource_gpp_scale: 0.0,
+                // Civ-COLLAPSE resource GPP-scale (M75-CIV-PERSISTENCE, D-101 — A2). GRADUATED to the
+                // flourish value `100.0` at M75-RECALIBRATE (D-103). The collapse-side `home_resource`
+                // now reads the populated gpp (~0.2) as `gpp·100 ≈ 20`, landing in the survivable
+                // `Stable` band (∈ [`DEFICIT_THRESHOLD` 10, `SURPLUS_THRESHOLD` 50)) instead of
+                // `Exhausted` ⇒ when the RARE intelligence emerges it now PERSISTS instead of collapsing
+                // at founding+2. RARITY UNCHANGED: this is a DOWNSTREAM lever (post-emergence fate), not
+                // an emergence-RATE knob — the AC-P5-01 climate/life bands + the AC-P5-02 Intelligence
+                // rarity floor are EMPIRICALLY UNCHANGED by this flip (measured: the 64-world census is
+                // BYTE-IDENTICAL across the four common-class fractions Dead 0.50 / Frozen 0.19 /
+                // Boiled 0.125 / Microbial 0.19 + Intelligence 0.031, M75-RECALIBRATE STEP 2). The
+                // `--civ-rich` abundant profile (`ConstantsTable::civ_rich`) keeps this value and adds
+                // the abundance knobs (density threshold 0.05 + seams 0.5).
+                civ_collapse_resource_gpp_scale: 100.0,
                 // Technology RESOURCE-realization floor (M75-TECH-PREREQ, D-101 — the 3rd GAP-A leg).
-                // NEUTRAL `1.0`: reproduces the historical hardcoded `RESOURCE_FLOOR` EXACTLY, so the
-                // AC-P5 census + tool-realization trajectory is BYTE-IDENTICAL to pre-M75-TECH-PREREQ
-                // (a persisting civ still realizes 0 tools — the sparse arms never reach 1.0). The
-                // civ-rich profile (`ConstantsTable::civ_rich`) lowers it to the EARNED ~0.05 band; the
-                // default-vs-opt-in flip is the M75-RECALIBRATE decision (D-101).
-                tech_resource_floor: 1.0,
+                // GRADUATED to the flourish value `0.05` at M75-RECALIBRATE (D-103). At the historical
+                // hardcoded `1.0` the four sparse `source_balance` arms (~0.05-0.1) never cleared the
+                // floor, so a persisting civ realized 0 tools despite 1000+ confirmed-knowledge nodes;
+                // at `0.05` the populated arm band crosses, so a persisting civ that ALSO clears the
+                // confirmed-knowledge + manipulator legs FLOURISHES through tech ages (tools > 0).
+                // EARNED, not authored (0.05 ≠ 0.0, which would pass every cell trivially). RARITY
+                // UNCHANGED: downstream of emergence — the AC-P5 census bands are byte-identical with
+                // this graduated (measured at M75-RECALIBRATE STEP 2). `civ_rich` keeps this value.
+                tech_resource_floor: 0.05,
                 // Civ stochastic-seam strength (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness
                 // lever). NEUTRAL `0.0`: the Civilizations engine does NOT issue the reserved
                 // `CIV_TRADE_WAR`/`CIV_COLLAPSE` seam draws, so the trade-vs-war + collapse decisions stay
@@ -1075,24 +1121,32 @@ impl ConstantsTable {
         }
     }
 
-    /// The M7.5 CIV-RICH constants profile (M75-CIV-PERSISTENCE, D-101): the [`provisional`](Self::provisional)
-    /// table with the civilization levers OVERRIDDEN so emerged civilizations EMERGE EARLY and PERSIST a
-    /// normal tick span (instead of the default's never-emerge / collapse-at-founding+2). This is a
-    /// SEPARATE, OPT-IN profile — it is NOT the default and does NOT move the default's `canonical_bytes`
-    /// / `constants_content_fp` / AC-P5 census (the default-vs-opt-in flip is the TERMINAL
-    /// M75-RECALIBRATE decision, D-101). Overrides ONLY the persistence (A1/A2) levers this task owns:
+    /// The M7.5 CIV-RICH constants profile (M75-CIV-PERSISTENCE, D-101; rebased at M75-RECALIBRATE, D-103):
+    /// the [`provisional`](Self::provisional) table with the ABUNDANCE knobs RAISED so civilizations emerge
+    /// at an elevated RATE (the opt-in "abundant" mode for exploration/demos/the continuous sim). Post
+    /// M75-RECALIBRATE the FLOURISH-once-emerged levers (`civ_collapse_resource_gpp_scale` 100.0 /
+    /// `tech_resource_floor` 0.05) GRADUATED to the shipped `provisional` default (D-103 — verified the
+    /// AC-P5 census bands hold), so `civ_rich` no longer re-sets them: it is now distinguished from the
+    /// flourishing default ONLY by the emergence-RATE/abundance knobs. This profile MOVES the
+    /// `constants_content_fp` relative to the default (it changes lever values) — that is fine, it is an
+    /// opt-in table the header records via the `constants_profile` selector so `reproduce` reconstructs it.
+    /// Overrides exactly:
     ///
     /// - `civ_emergence_rate`: raised off the binding-rarity neutral (1e-6) to a SMALL `5e-3` (the ≤0.005
     ///   ceiling, L115 — the civ engine is `O(n_civ²)`, so a higher rate saturates `n_civ` and blows a run
-    ///   to minutes). Above the neutral the `advance_civ_emergence` early-return opens.
+    ///   to minutes). Above the neutral the `advance_civ_emergence` early-return opens. THIS is the
+    ///   rarity-vs-abundance knob: the SHIPPED default keeps `1e-6` (RARE, the SPEC property); `civ_rich`
+    ///   raises it so civs are abundant.
     /// - `civ_density_secondary_threshold` (A1): lowered 0.4 → `0.05`, the realized sustained `LIVE_SLOT`
     ///   standing band (~0.05-0.1/cell). At 0.4 (scaled to the OLD dense biosphere) the density cofactor
-    ///   was ≡ 0 ⇒ hazard ≡ 0 ⇒ NO civ emerged at any rate (the multiplicative-zero, D-101 A1).
-    /// - `civ_collapse_resource_gpp_scale` (A2): raised 0.0 → `100.0`, so the collapse-side
-    ///   `home_resource` reads the populated gpp (~0.2) as `gpp·100 ≈ 20`, landing in the survivable
-    ///   `Stable` band (∈ [`DEFICIT_THRESHOLD` 10, `SURPLUS_THRESHOLD` 50)) instead of `Exhausted` ⇒ a
-    ///   just-risen civ no longer collapses at founding+2 (the D-094 GAP-A collapse-read completion).
-    /// - `tech_resource_floor` (M75-TECH-PREREQ, the 3rd GAP-A leg): lowered 1.0 → `0.05`, the realized
+    ///   was ≡ 0 ⇒ hazard ≡ 0 ⇒ NO civ emerged at any rate (the multiplicative-zero, D-101 A1). This is an
+    ///   abundance gate — kept at 0.4 in the default (rarity), lowered here.
+    ///
+    /// The GRADUATED-to-default flourish levers (inherited from `provisional`, NOT re-set here):
+    /// - `civ_collapse_resource_gpp_scale` = `100.0`: the collapse-side `home_resource` reads the populated
+    ///   gpp (~0.2) as `gpp·100 ≈ 20`, landing in the survivable `Stable` band (∈ [`DEFICIT_THRESHOLD` 10,
+    ///   `SURPLUS_THRESHOLD` 50)) instead of `Exhausted` ⇒ an emerged civ no longer collapses at founding+2.
+    /// - `tech_resource_floor` = `0.05`: the realized
     ///   `source_balance` arm band (~0.05-0.1 on the sparse biosphere). At the historical hardcoded `1.0`
     ///   `source_balance(arm) >= 1.0` was FALSE for every node every tick ⇒ a persisting civ realized **0
     ///   tools** despite 1000+ confirmed knowledge nodes (the resource leg of the three-way coincidence
@@ -1106,16 +1160,34 @@ impl ConstantsTable {
     #[must_use]
     pub fn civ_rich() -> Self {
         let mut table = Self::provisional();
+        // ABUNDANCE knobs — the civ_rich distinction post-M75-RECALIBRATE (D-103). The flourish levers
+        // (civ_collapse_resource_gpp_scale 100.0 / tech_resource_floor 0.05) GRADUATED to the shipped
+        // default in provisional(), so they are now INHERITED here, not re-set — civ_rich differs ONLY
+        // by raising the emergence RATE/abundance: a higher civ_emergence_rate + the density threshold.
         table.emergence.civ_emergence_rate = 5.0e-3;
         table.emergence.civ_density_secondary_threshold = 0.05;
-        table.emergence.civ_collapse_resource_gpp_scale = 100.0;
-        table.emergence.tech_resource_floor = 0.05;
         // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): activate the reserved trade-vs-war /
         // collapse seam draws at a MODERATE 0.5 so borderline civs split trade/war (and collapse timing
         // gains per-civ variety) while clear-cut cohesion/resource bands stay deterministic. Raised off the
         // 0.0 neutral (which issues NO seam draw — byte-identical). SEED-ADDRESSED ⇒ same seed reproduces.
         table.emergence.civ_stochastic_seam_strength = 0.5;
         table
+    }
+
+    /// Build the constants table for a named [`ConstantsProfile`] (M75-RECALIBRATE, D-103).
+    ///
+    /// The DEFAULT profile is [`provisional`](Self::provisional) (the shipped, AC-P5-calibrated table —
+    /// rare-emergence + flourish-once-emerged); the CIV-RICH profile is [`civ_rich`](Self::civ_rich)
+    /// (the opt-in ABUNDANT mode, `--civ-rich`). This is the SINGLE place the run path maps a header-
+    /// encoded profile selector back to a table, so `run` and `reproduce` agree by construction: a run
+    /// records its profile in the header, and reproduce reconstructs the SAME table from that tag (the
+    /// `constants_content_fp` gate is the safety net — a wrong selection mismatches the fingerprint).
+    #[must_use]
+    pub fn from_profile(profile: ConstantsProfile) -> Self {
+        match profile {
+            ConstantsProfile::Default => Self::provisional(),
+            ConstantsProfile::CivRich => Self::civ_rich(),
+        }
     }
 
     /// Canonical, deterministic serialization of the run-determining values: every field in
@@ -1985,12 +2057,13 @@ mod tests {
         table.prior_spread = 3.333_25;
         table.partition_count = 13;
         table.caps.n_bins = 64;
-        // M75-CIV-PERSISTENCE: round-trip a NON-zero value of the new lever so its serialization
-        // position is pinned directly (not just the provisional 0.0 default).
-        table.emergence.civ_collapse_resource_gpp_scale = 100.0;
-        // M75-TECH-PREREQ: round-trip a NON-neutral value of the resource-floor lever (≠ the provisional
-        // 1.0) so its serialization position is pinned directly.
-        table.emergence.tech_resource_floor = 0.05;
+        // M75-CIV-PERSISTENCE / M75-RECALIBRATE: pin the collapse-gpp lever serialization position at a
+        // distinct value (the provisional default GRADUATED to 100.0 at D-103, so use a different probe
+        // value here to keep the position pinned independently of the default).
+        table.emergence.civ_collapse_resource_gpp_scale = 42.0;
+        // M75-TECH-PREREQ / M75-RECALIBRATE: pin the resource-floor lever position at a distinct value
+        // (provisional GRADUATED to 0.05 at D-103; use a different probe value here).
+        table.emergence.tech_resource_floor = 0.5;
         // M75-STOCHASTIC-SEAMS: round-trip a NON-zero value of the seam-strength lever (≠ the provisional
         // 0.0) so its serialization position is pinned directly (the LAST appended emergence f64).
         table.emergence.civ_stochastic_seam_strength = 0.5;

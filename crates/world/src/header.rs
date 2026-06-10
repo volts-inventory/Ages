@@ -16,7 +16,7 @@
 //! split-gate semantics. PROVISIONAL: the concrete numeric values inside [`ConstantsTable`],
 //! [`GridParams`], [`ScheduleParams`] (D-006, frozen at P5).
 
-use ages_constants::ConstantsTable;
+use ages_constants::{ConstantsProfile, ConstantsTable};
 
 /// The fixed engine + intra-macro-step nesting order marker (ARCHITECTURE §3.1 `engine_order`,
 /// §3.6). The engine order is `1..=12` and the nesting (slow once at macro-start, then `N_sub` fine
@@ -130,6 +130,13 @@ pub struct Header {
     pub grid: GridParams,
     /// Scheduler sizing (step-floor; richer fields land with the scheduler).
     pub schedule: ScheduleParams,
+    /// The header-encoded constants PROFILE selector (M75-RECALIBRATE, D-103): which named
+    /// [`ConstantsProfile`] the embedded `constants` table was built from (`Default` = `provisional()`,
+    /// `CivRich` = `civ_rich()`). Recorded so `reproduce` reconstructs the SAME table. NOT a reproduce
+    /// identity axis itself — the `constants_content_fp` already fingerprints the table values; the
+    /// profile tag is the human-/reproduce-readable SELECTOR that tells the reproduce path WHICH
+    /// constructor to call before the fingerprint gate validates the choice.
+    pub constants_profile: ConstantsProfile,
     /// FIXED, header-recorded parallel-reduction partition count — NOT a detected CPU count
     /// (LEARNINGS L02 / AC-P0-05). Mirrors `ConstantsTable::partition_count` for this run.
     pub reduction_partition_count: u32,
@@ -159,7 +166,15 @@ pub struct Header {
 /// a reproduce identity axis (excluded from `canonical_bytes`/`reproduce_key`, so `reproduce_key` is
 /// UNCHANGED). Nothing GATES on this value, so old (v1, no-`n_steps`) records still parse — the
 /// reader/reproduce path falls back to 192 when the field is absent (back-compat byte-identity).
-pub const HEADER_SCHEMA_VERSION: u16 = 2;
+///
+/// Bumped 2 → 3 at M75-RECALIBRATE (D-103): the constants PROFILE selector became a HEADER-ENCODED tag
+/// (`constants_profile`) projected onto the header line, so a `--civ-rich` record records WHICH profile
+/// built its table and `reproduce` reconstructs the same one. Like `n_steps`, this is a header-LINE
+/// layout change (NOT a feed/keyframe concern, so `feed_schema_version` is UNCHANGED; the profile tag is
+/// NOT itself a reproduce identity axis, so `reproduce_key` is UNCHANGED — the table values it selects DO
+/// move `constants_content_fp` for `--civ-rich`). Old (v1/v2) records lacking the field → the reader
+/// falls back to the `Default` profile (byte-identical for any default-profile record).
+pub const HEADER_SCHEMA_VERSION: u16 = 3;
 
 /// A deterministic-per-build identifier baked in at compile time, perturbing the
 /// build/platform fingerprint whenever the build configuration changes. Bump (or let the build
@@ -243,8 +258,25 @@ impl Header {
             engine_order: EngineOrder::CANONICAL,
             grid,
             schedule,
+            // DEFAULT profile selector. `Header::new` does not know which profile built the table (it
+            // takes the table by value), so it records `Default`; the run path that intentionally builds
+            // a non-default table calls `with_profile` to override the selector (M75-RECALIBRATE, D-103).
+            constants_profile: ConstantsProfile::Default,
             constants,
         }
+    }
+
+    /// Pin the constants PROFILE selector for this run, returning the updated header
+    /// (M75-RECALIBRATE, D-103). The profile is a header-encoded SELECTOR (`Default`/`CivRich`) recorded
+    /// so `reproduce` reconstructs the SAME constants table; it is NOT a reproduce identity axis (the
+    /// `constants_content_fp` already fingerprints the table values), so setting it does not move any
+    /// gate key by itself — but a `--civ-rich` run's TABLE values do move `constants_content_fp` (the
+    /// expected fingerprint move for a different table). The caller is responsible for having built the
+    /// embedded `constants` from the MATCHING profile.
+    #[must_use]
+    pub fn with_profile(mut self, profile: ConstantsProfile) -> Self {
+        self.constants_profile = profile;
+        self
     }
 
     /// Pin the macro-step COUNT (run length) for this run, returning the updated header

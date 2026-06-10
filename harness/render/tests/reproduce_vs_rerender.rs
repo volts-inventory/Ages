@@ -56,7 +56,13 @@ fn reproduce_from_header_is_byte_identical_to_the_original() {
     // identical to the stored one. The reproduce step uses DEFAULT_STEPS (the original run used it; the
     // header carries no step count, so the harness passes the same constant as reproduce::execute).
     let seed = 0x1357_9BDF_2468_ACE0;
-    let orig = run_to_bytes(seed, Some(TEST_CELLS), DEFAULT_STEPS).expect("original record");
+    let orig = run_to_bytes(
+        seed,
+        Some(TEST_CELLS),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .expect("original record");
 
     // Non-vacuity: the original is a real, SUBSTANTIAL record — a header, at least one keyframe, and a
     // run terminal — so bit-identity is asserted over a meaningful trajectory, not an empty/trivial one.
@@ -103,7 +109,13 @@ fn original_and_reproduced_produce_identical_tellings() {
         .into_iter()
         .enumerate()
     {
-        let orig = run_to_bytes(seed, Some(TEST_CELLS), DEFAULT_STEPS).expect("original record");
+        let orig = run_to_bytes(
+            seed,
+            Some(TEST_CELLS),
+            DEFAULT_STEPS,
+            ages_cli::ConstantsProfile::Default,
+        )
+        .expect("original record");
         let orig_path = write_temp_record(&orig, &format!("orig_{i}"));
 
         let repro = reproduce_record(&orig_path.to_string_lossy(), DEFAULT_STEPS)

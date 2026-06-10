@@ -4266,6 +4266,15 @@ mod tests {
         // since with_dims carries the non-zero calibrated value). OD-7 byte-identity is anchored by
         // `civ_emergence_rate == 0` (the `advance_civ_emergence` early-return), which is zeroed above and
         // suppresses the whole hazard before the floor/scale are ever read (D-094 / D-075).
+        // M75-RECALIBRATE (D-103): `civ_collapse_resource_gpp_scale` (now 100.0) + `tech_resource_floor`
+        // (now 0.05) GRADUATED to NON-default values in `provisional()`. `with_dims` still genesis-
+        // defaults them to the pre-M75 NEUTRAL operating point (0.0 and 1.0 — the values at which the
+        // collapse/tech reads reproduce the historical nutrient()/hardcoded-RESOURCE_FLOOR behavior), so
+        // reset them HERE to those neutrals to keep `from_header(neutral) == with_dims` byte-identical.
+        // THE L96 TRAP — a missed reset leaves the graduated 100.0/0.05 in the `from_header` mirror and
+        // the oracle (which compares against the with_dims neutral) BREAKS.
+        c.emergence.civ_collapse_resource_gpp_scale = 0.0;
+        c.emergence.tech_resource_floor = 1.0;
         Header::new(1, c, 1.0)
     }
 

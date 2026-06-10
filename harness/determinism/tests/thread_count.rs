@@ -315,8 +315,20 @@ fn naive_parallel_sum_provably_differs_on_absorption_witness() {
 #[test]
 fn full_record_is_byte_stable_across_runs() {
     let seed = 0x00C0_FFEE_1234_5678_u64;
-    let a = run_to_bytes(seed, Some(SMALL_CELLS), DEFAULT_STEPS).expect("run a writes");
-    let b = run_to_bytes(seed, Some(SMALL_CELLS), DEFAULT_STEPS).expect("run b writes");
+    let a = run_to_bytes(
+        seed,
+        Some(SMALL_CELLS),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .expect("run a writes");
+    let b = run_to_bytes(
+        seed,
+        Some(SMALL_CELLS),
+        DEFAULT_STEPS,
+        ages_cli::ConstantsProfile::Default,
+    )
+    .expect("run b writes");
     assert_eq!(
         a, b,
         "the same seed must produce a byte-identical record (record-level face of AC-P0-05)"
