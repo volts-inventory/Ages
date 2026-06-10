@@ -1171,6 +1171,25 @@ impl ConstantsTable {
         // gains per-civ variety) while clear-cut cohesion/resource bands stay deterministic. Raised off the
         // 0.0 neutral (which issues NO seam draw — byte-identical). SEED-ADDRESSED ⇒ same seed reproduces.
         table.emergence.civ_stochastic_seam_strength = 0.5;
+        // M76-HABITABILITY-GUARANTEE (D-104 / D-106): "any seed -> a UNIQUE habitable world." The
+        // bistable climate latch (D-097) AMPLIFIES luminosity-spread deviations into PERMANENT
+        // snowball (temp < census.freezing_mean) / runaway (temp > boiling_mean) DEAD-ENDS — but ONLY
+        // once a world's per-world `world_lum` leaves the temperate BASIN [COLD=0.9, HOT=1.1]
+        // (climate.rs: feedback is EXACTLY 0 for 0.9 ≤ w ≤ 1.1). So we DO NOT disable the physics
+        // (no gain=0 flattening — D-106 rejects "accept flatter diversity"): we CONSTRAIN genesis
+        // luminosity into that basin and KEEP the latch ON (`climate_feedback_gain` stays at the
+        // provisional default 0.95 — real, just dormant). luminosity_spread = 0.10 maps
+        // `world_lum ∈ [1−spread, 1+spread) = [0.90, 1.10)`, strictly inside the basin (jitter is
+        // half-open [-1, 1) so 1.10 is never reached) ⇒ EVERY world is temperate (latch never fires)
+        // yet each world's luminosity VARIES across the window ⇒ a genuinely DIFFERENT, UNIQUE climate
+        // per seed. Per D-097's own measurements the attractor floors committed temp ~0.94 at w=0.90
+        // and caps ~1.76 at w→1.10 — both well inside the viable band (freezing 0.35 / boiling 2.10)
+        // ⇒ NO world ever final-classifies Frozen / Boiled / Dead. LEVER VALUE in the civ_rich table
+        // ONLY — provisional()/Default keep luminosity_spread 0.40 + gain 0.95 and stay byte-identical
+        // (realistic goldens untouched). NF-1/NF-2 intact (no new draw, no new field). Uniqueness also
+        // rides geography (per-cell jitter), orbit/tilt, civ_stochastic_seam_strength, emergence
+        // timing + civ trajectory — luminosity is one of several distinctness axes (AC-CIV-04).
+        table.emergence.luminosity_spread = 0.10;
         table
     }
 
