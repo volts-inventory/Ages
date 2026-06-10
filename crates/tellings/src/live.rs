@@ -52,6 +52,7 @@ use ages_world::{CommittedEpochClass, Event, RenderState};
 
 use crate::fmt::fmt_f64;
 use crate::labels::archetype_label_text;
+use crate::orbital_time::{days_elapsed, fmt_count, orbits_elapsed};
 
 /// DISPLAY-ONLY pacing for the live view (M6/P4 — REQUIREMENTS L2699-2713).
 ///
@@ -503,6 +504,14 @@ fn render_view_frame(
             fmt_f64(pc.axial_obliquity_deg),
             fmt_f64(pc.day_length),
             fmt_f64(pc.orbital_period)
+        );
+        // M75-ORBITAL-TIME: this frame's deep-time in the world's OWN cycles (orbits / days),
+        // DERIVED from `frame.macro_tick` + the per-world scalars. APPROXIMATE / nominal-dt (D-001).
+        let _ = writeln!(
+            f,
+            "    local_time: ~{} orbits / ~{} days (approx, nominal-dt)",
+            fmt_count(orbits_elapsed(frame.macro_tick, pc.orbital_period)),
+            fmt_count(days_elapsed(frame.macro_tick, pc.day_length))
         );
     } else {
         let _ = writeln!(f, "    planet_card: not modeled");
