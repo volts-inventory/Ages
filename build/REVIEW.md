@@ -1692,3 +1692,17 @@ earned-not-trivialized (negative control 0.0>=0.05 false still realizes nothing)
 3); NF-2 bitset write only; manipulator decision defensible+documented (L121). VERDICT: CLEAN, 0 findings.
 CLEAN ROUND -> wave accepted. ★ Both flourish fixes COMPOSE: civ_rich civs emerge early + persist ~46 ticks
 + build a 3-tool kit.
+
+---
+## WAVE M7.5/4 — M75-ON-CIV-HOTLOOPS (measurement-satisfied) + M75-CLONE-COW (2026-06-10)
+M75-ON-CIV-HOTLOOPS: PROFILE-gate (D-102) -> named civ loops 0.8% of tick -> NO change (gold-plating);
+closed measurement-satisfied, byte-identical. Real blocker redirected to M75-CLONE-COW.
+M75-CLONE-COW objective gates (orchestrator-rerun): compile ✓, fmt ✓, clippy --workspace -D warnings ✓,
+tests ✓ (world 445 / science 110 / engines 86), determinism (run-twice byte-identity) + conservation
+harnesses ✓ 0-fail. Perf: WorldState::clone 42ms -> 1.06ms (~40x) at saturated 64x128.
+Fresh critic (independent) verified all 7 risk areas: read-old/write-new aliasing SAFE (make_mut deep-clones
+before yielding &mut, count>1 at next=committed.clone; both sites read prev into owned Vec before make_mut on
+next); make_mut COMPLETE (exactly 2 production sites, no get_mut/ptr_eq/unsafe); no make_mut on read path;
+serialization byte-identical (Deref); PartialEq value-compare; independent-Arc genesis collect; no probe left.
+Ran the cross-arena isolation witness one_cells_observations_do_not_change_anothers_arena. VERDICT: CLEAN, 0
+findings. CLEAN ROUND -> wave accepted. ★ Unblocks the RECALIBRATE civ_rich census + CONT-* continuous sim.
