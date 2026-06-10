@@ -723,6 +723,18 @@ pub struct CensusSummary {
     /// indexed by [`CensusPath::index`]. The AC-P5-03 per-path-parity axis — each path on its OWN
     /// coordinate + OWN band so no path is structurally easier (L1719-class). Default all-`0.0`.
     pub path_fraction: [f64; CensusPath::COUNT],
+    /// The WINDOWED averaged LIP / tip catastrophe rate over the corpus (the T2 windowed feed,
+    /// F-M3-1 / D-030): the per-step-and-per-run AVERAGE of the committed `catastrophe_open()`
+    /// indicator across the census (a fraction in `[0, 1]`). This is the windowed averaged rate the
+    /// `lip_catastrophe_rate` axis grades against a SUB-UNIT two-sided band (so a degenerate
+    /// always-fire `→1` OR never-fire `→0` corpus FAILS — the F-M3-1 un-failable `[0,1]` defect). The
+    /// driver/harness fill it when projecting a real `ages_harness_census::Census`; until then it is
+    /// `0.0` (the empty-corpus default — but a single-state, NON-census eval reads the `f64::NAN`
+    /// ungraded sentinel instead, via [`ScalarSource::CensusCatastropheRate`], so an absent corpus is
+    /// vacuously satisfied while a FED degenerate corpus genuinely violates — same `0.0`-vs-`None`
+    /// split as the other census fields). Append-only field (Default `0.0`); every existing reader is
+    /// unaffected.
+    pub catastrophe_rate: f64,
 }
 
 impl CensusSummary {
@@ -745,6 +757,15 @@ impl CensusSummary {
     #[must_use]
     pub fn path_fraction(&self, path: CensusPath) -> f64 {
         self.path_fraction[path.index()]
+    }
+
+    /// The F-M3-1 windowed averaged LIP-catastrophe rate over the corpus (the deciding scalar for
+    /// `lip_catastrophe_rate`): the corpus average of the committed `catastrophe_open()` indicator, a
+    /// fraction in `[0, 1]`. `0.0` for an unfed / never-catastrophic corpus — which a SUB-UNIT
+    /// two-sided band correctly REJECTS as the degenerate never-fire extreme. Pure field read (NF-7).
+    #[must_use]
+    pub fn catastrophe_rate(&self) -> f64 {
+        self.catastrophe_rate
     }
 }
 
@@ -1037,6 +1058,18 @@ pub enum ScalarSource {
     /// driver-supplied `population_trace` (AC-P1-04 non-monotonicity). Returns `0.0` (no oscillation
     /// observed) when the trace is empty / shorter than two samples.
     BoomBustAmplitude,
+    /// F-M3-2 / D-030: the boom-bust amplitude graded against the MINIMUM-DEPTH floor
+    /// ([`BOOM_BUST_MIN_DEPTH`]) by the `boom_bust_amplitude` axis. Identical to
+    /// [`ScalarSource::BoomBustAmplitude`] when a WINDOW is observed (`>= 2` samples) — `max - min`
+    /// over `population_trace`, so a TOO-SHALLOW or FLAT oscillation FAILS the floor — BUT returns the
+    /// `f64::NAN` ungraded sentinel when NO window is supplied (`< 2` samples: a genesis / single-state
+    /// eval has no demographic trajectory to grade). That keeps a non-trace eval VACUOUSLY satisfied
+    /// (the AC-P15-01 single-state path / the genesis-satisfaction sweep are unperturbed — same D-081
+    /// "ungraded ≠ failing" split the census readers use), while a FED trace is genuinely graded
+    /// against the depth floor. The plain [`ScalarSource::BoomBustAmplitude`] (0.0-on-empty) is
+    /// RETAINED for the AC-P1-04 reachability reader; only the `boom_bust_amplitude` DEPTH axis moves
+    /// to this floor-graded reader.
+    BoomBustAmplitudeFloor,
     /// Quiescent-span reachability: `1.0` if the MINIMUM committed `activity` over the
     /// `activity_trace` window sits within the small quiescent band (`<= QUIESCENT_ACTIVITY_MAX`,
     /// provisional `0.1`) — a quiescent (catastrophe-free, near-linear) span was reachable — else
@@ -1110,6 +1143,19 @@ pub enum ScalarSource {
     /// property). Reads [`CensusSummary::path_fraction`]; the `f64::NAN` "ungraded" sentinel when
     /// `census` is `None`. The CALIBRATED per-path floors are M7-CONSTANTS-FREEZE's (PROVISIONAL, D-006).
     CensusPathParity(CensusPath),
+    /// REAL (F-M3-1 / D-030, the `lip_catastrophe_rate` axis): the WINDOWED averaged LIP / tip
+    /// catastrophe rate over the corpus — [`CensusSummary::catastrophe_rate`], a fraction in
+    /// `[0, 1]`. SUPERSEDES the single-state [`ScalarSource::CatastropheRate`] indicator (which on one
+    /// committed state is binary `0.0`/`1.0`, BOTH inside the old un-failable `[0,1]` band — the
+    /// F-M3-1 defect) as the deciding scalar for `lip_catastrophe_rate`: graded against a SUB-UNIT
+    /// two-sided band, so a degenerate always-fire (`→1`) OR never-fire (`→0`) corpus genuinely FAILS.
+    /// Reads the `f64::NAN` "ungraded" sentinel when `census` is `None` (the same D-081 split as the
+    /// other census readers — a non-census `solve`/single-state eval is VACUOUSLY satisfied, so this
+    /// tightening does NOT perturb the AC-P15-01 single-state path; a FED corpus is genuinely graded).
+    /// The single-state [`ScalarSource::CatastropheRate`] is RETAINED (the `quiescent_span` fallback
+    /// still reads it) — only the `lip_catastrophe_rate` axis moves to this windowed feed. The
+    /// CALIBRATED band edges are M7-CONSTANTS-FREEZE's (PROVISIONAL here, D-006).
+    CensusCatastropheRate,
 }
 
 impl ScalarSource {
@@ -1141,6 +1187,16 @@ impl ScalarSource {
             | ScalarSource::PopulationArmSum => closure_residual_magnitude(self, input),
             ScalarSource::MinLineagePopulation => min_lineage_population(st),
             ScalarSource::BoomBustAmplitude => trace_amplitude(input.population_trace),
+            // F-M3-2 depth-floor reader: graded `max - min` over an OBSERVED window (>= 2 samples), or
+            // the NAN ungraded sentinel with NO window (genesis / single-state — vacuously satisfied,
+            // D-081). A flat/too-shallow OBSERVED trace yields a small amplitude that FAILS the floor.
+            ScalarSource::BoomBustAmplitudeFloor => {
+                if input.population_trace.len() < 2 {
+                    f64::NAN
+                } else {
+                    trace_amplitude(input.population_trace)
+                }
+            }
             ScalarSource::QuiescentSpan => quiescent_span(input),
             // Crude P15-STUBS readers — the sigmoid / cluster-count MATH lives in `crate::stubs`.
             ScalarSource::MindReachability => crate::stubs::mind_reachability(input),
@@ -1178,6 +1234,12 @@ impl ScalarSource {
             ScalarSource::CensusPathParity(path) => {
                 input.census.map_or(f64::NAN, |c| c.path_fraction(path))
             }
+            // F-M3-1 windowed LIP-catastrophe rate: the corpus average of catastrophe_open (a
+            // fraction in [0,1]), or the NAN ungraded sentinel with no corpus (D-081 — a single-state
+            // / non-census eval is vacuously satisfied; a FED degenerate corpus genuinely violates).
+            ScalarSource::CensusCatastropheRate => input
+                .census
+                .map_or(f64::NAN, CensusSummary::catastrophe_rate),
         }
     }
 
@@ -2042,26 +2104,31 @@ pub fn p1_seed_constraints() -> Vec<Constraint> {
         // ⇒ AtLeast band on the per-mode fraction (membership reachability, D-006). ---
         reach("climate_runaway_reachable", ScalarSource::RunawayFraction),
         reach("climate_snowball_reachable", ScalarSource::SnowballFraction),
-        // --- LIP-catastrophe rate (Geology-deep). The catastrophe axis must be NEITHER absent NOR
-        // saturating — a provisional centered rate band 0.5 ± 0.5 (the full unit interval is admissible
-        // at P1; P5 tightens it). Two-sided so a degenerate all-or-nothing rate is caught.
-        // LIMITATION (n1): `CatastropheRate` on a SINGLE committed state is an indicator returning
-        // 0.0 or 1.0, BOTH of which land inside [0,1] = this provisional band → the constraint is
-        // currently UN-FAILABLE on single-state eval (the band spans the reader's full reachable
-        // range). Provisional is correct per D-006; tighten to a sub-unit band at P5 / once the driver
-        // feeds a windowed (averaged) rate (D-006) so a degenerate always-/never-fire rate can fail. ---
+        // --- LIP-catastrophe rate (Geology-deep), TIGHTENED at P5 (F-M3-1 / D-030). The catastrophe
+        // axis must be NEITHER absent NOR saturating ⇒ a SUB-UNIT two-sided band ([0.20, 0.80], see
+        // LIP_CATASTROPHE_RATE_CENTER) on the WINDOWED averaged corpus rate (CensusCatastropheRate, the
+        // T2 windowed feed) so a degenerate ALWAYS-fire (rate→1) OR NEVER-fire (rate→0) corpus genuinely
+        // VIOLATES. This SUPERSEDES the former un-failable `center(0.5, 0.5)` = [0,1] band over the
+        // single-state `CatastropheRate` indicator (the F-M3-1 finding: a single-state indicator returns
+        // 0.0 or 1.0, both inside [0,1], so nothing could fail). HONEST D-081 SCOPE: the windowed reader
+        // reads the corpus `CensusSummary` (NAN-ungraded with no corpus) — the SOLVE-PATH / single-state
+        // AC-P15-01 eval supplies no summary ⇒ this axis is vacuously satisfied there (UNPERTURBED), and
+        // the genuine grading happens on a FED corpus (the census harness / the non-vacuity tests). The
+        // per-candidate census feed that fills the summary in `solve` is M7E-INTEGRATION's (D-081). ---
         con(
             "lip_catastrophe_rate",
-            ScalarSource::CatastropheRate,
-            Band::center(0.5, 0.5),
+            ScalarSource::CensusCatastropheRate,
+            Band::center(LIP_CATASTROPHE_RATE_CENTER, LIP_CATASTROPHE_RATE_HALF_WIDTH),
         ),
-        // --- Endogenous boom-bust amplitude (Life, AC-P1-04). The standing Population must oscillate
-        // (non-monotonic on a quiescent world) ⇒ a POSITIVE amplitude floor (provisional 0.0 floor: any
-        // observed oscillation satisfies membership; P5 sets a minimum depth). ---
+        // --- Endogenous boom-bust amplitude (Life, AC-P1-04), TIGHTENED at P5 (F-M3-2 / D-030). The
+        // standing Population must oscillate with a MINIMUM DEPTH (BOOM_BUST_MIN_DEPTH) ⇒ a positive
+        // amplitude floor so a TOO-SHALLOW (or flat) oscillation FAILS, a genuine boom-bust passes with
+        // margin. This SUPERSEDES the former `Band::floor(0.0)` under which ANY oscillation (incl. a flat
+        // 0.0 trace) vacuously passed (the F-M3-2 finding). ---
         con(
             "boom_bust_amplitude",
-            ScalarSource::BoomBustAmplitude,
-            Band::floor(0.0),
+            ScalarSource::BoomBustAmplitudeFloor,
+            Band::floor(BOOM_BUST_MIN_DEPTH),
         ),
         // --- Quiescent-span reachability (Life / scheduler, D-022). A catastrophe-free quiescent window
         // must be reachable ⇒ AtLeast band on the quiescence indicator. ---
@@ -2384,6 +2451,35 @@ const CONSERVATION_CLOSURE_TOL: f64 = 1.0e-3;
 /// search bound at `provisional × (1 − SWEEP_FRAC) > 0`, so the live lattice never proposes a
 /// zero/negative drain — the constraint is the EXPLICIT design-space statement of that invariant.
 const DRAIN_FLOOR: f64 = 1.0e-12;
+
+/// The F-M3-1 / D-030 `lip_catastrophe_rate` SUB-UNIT two-sided band: center [`LIP_CATASTROPHE_RATE_CENTER`]
+/// `±` [`LIP_CATASTROPHE_RATE_HALF_WIDTH`] ⇒ admissible window `[0.20, 0.80]`. This TIGHTENS the former
+/// un-failable `Band::center(0.5, 0.5)` = `[0, 1]` (which spanned the indicator's full reachable range,
+/// so NEITHER a degenerate always-fire NOR a never-fire could ever violate it — the F-M3-1 finding) to a
+/// genuine sub-unit window the WINDOWED averaged corpus rate ([`ScalarSource::CensusCatastropheRate`])
+/// must land inside: a degenerate ALWAYS-fire corpus (`rate → 1.0`) lands ABOVE `0.80` and a NEVER-fire
+/// corpus (`rate → 0.0`) lands BELOW `0.20` — BOTH now VIOLATE. The edges are placed with margin around a
+/// "catastrophe is COMMON but not universal" calibration target (the realized seeded reduced-grid corpus
+/// tips on a non-trivial MINORITY-to-majority of runs — the F-M3 measurement probe showed a per-seed
+/// final-state catastrophe incidence of ~0.6 across the seed sample, so a windowed per-step average lands
+/// comfortably inside `[0.20, 0.80]`). PROVISIONAL (D-006 — grades band MEMBERSHIP, not a calibrated
+/// number); M7-CONSTANTS-FREEZE (T6) freezes the edges against the realized corpus windowed rate (D-071).
+const LIP_CATASTROPHE_RATE_CENTER: f64 = 0.50;
+/// Half-width of the F-M3-1 `lip_catastrophe_rate` sub-unit band (see [`LIP_CATASTROPHE_RATE_CENTER`]).
+/// `0.30` ⇒ window `[0.20, 0.80]`, excluding BOTH degenerate extremes (`0.0` and `1.0`) with margin.
+const LIP_CATASTROPHE_RATE_HALF_WIDTH: f64 = 0.30;
+
+/// The F-M3-2 / D-030 `boom_bust_amplitude` MINIMUM-DEPTH floor: the standing LIVE-cohort population
+/// oscillation amplitude (`max − min` over the per-tick `population_trace`, AC-P1-04) must be AT LEAST
+/// this deep. This TIGHTENS the former `Band::floor(0.0)` (under which ANY oscillation — including a
+/// numerically-flat `0.0` trace — vacuously passed, the F-M3-2 finding) to a calibrated minimum DEPTH so
+/// a TOO-SHALLOW oscillation FAILS while a genuine endogenous boom-bust passes with margin. CALIBRATION:
+/// the seeded reduced-grid biosphere realizes an amplitude of ~1.03 at the binding harness seed (the
+/// F-M3 measurement probe: seed 7 → 1.027, other seeds 6.5–22.8), so `0.5` sits BELOW the realized depth
+/// with comfortable margin (~0.53 at the tightest seed) while REJECTING a shallow/flat oscillation
+/// (a `< 0.5` amplitude — e.g. demographic noise that never genuinely booms-and-busts). PROVISIONAL
+/// (D-006 — grades band MEMBERSHIP); M7-CONSTANTS-FREEZE (T6) freezes it against the realized corpus.
+const BOOM_BUST_MIN_DEPTH: f64 = 0.5;
 
 /// PROVISIONAL census rarity floor `1/512` (the AC-P5-02 Intelligence + the AC-P5-03 mind-type per-
 /// path floors, D-070). Grades MEMBERSHIP, not a calibrated number (D-006) — the realized binomial
@@ -3070,6 +3166,10 @@ mod tests {
             ScalarSource::CensusClassFraction(_)
                 | ScalarSource::CensusExtremeFloor(_)
                 | ScalarSource::CensusPathParity(_)
+                // F-M3-1: the tightened lip_catastrophe_rate axis is ALSO census-fed (windowed
+                // averaged rate, NAN-ungraded with no corpus — D-081), so it belongs to the
+                // census-graded group the single-state genesis sweep skips.
+                | ScalarSource::CensusCatastropheRate
         )
     }
 
@@ -3098,6 +3198,9 @@ mod tests {
     fn passing_summary() -> CensusSummary {
         let mut s = CensusSummary {
             corpus_size: 512,
+            // F-M3-1: a windowed catastrophe rate INSIDE the [0.20, 0.80] sub-unit band (neither
+            // degenerate extreme) — the lip_catastrophe_rate axis is satisfied by this passing corpus.
+            catastrophe_rate: 0.50,
             ..CensusSummary::default()
         };
         s.class_fraction[CensusOutcomeClass::Dead.index()] = 0.55;
@@ -3164,6 +3267,8 @@ mod tests {
             ScalarSource::CensusClassFraction(CensusOutcomeClass::Dead),
             ScalarSource::CensusExtremeFloor(CensusExtreme::Intelligence),
             ScalarSource::CensusPathParity(CensusPath::MindHive),
+            // F-M3-1: the windowed lip-catastrophe reader is ALSO NAN-ungraded with no corpus.
+            ScalarSource::CensusCatastropheRate,
         ] {
             assert!(src.evaluate(&input).is_nan(), "{src:?} ungraded ⇒ NAN");
         }
@@ -3281,10 +3386,145 @@ mod tests {
         }
     }
 
+    /// The `lip_catastrophe_rate` / `boom_bust_amplitude` row, looked up by id from the real
+    /// `p1_seed_constraints()` (so the NON-VACUITY tests grade the SHIPPING band, not a hand-rebuilt
+    /// copy).
+    fn seed_constraint(id: &str) -> Constraint {
+        p1_seed_constraints()
+            .into_iter()
+            .find(|c| c.id == id)
+            .expect("constraint present in p1_seed_constraints")
+    }
+
+    #[test]
+    fn fm3_1_lip_catastrophe_rate_band_fails_both_degenerate_extremes() {
+        // F-M3-1 / D-030 NON-VACUITY: the tightened lip_catastrophe_rate axis (a SUB-UNIT two-sided
+        // band [0.20, 0.80] on the WINDOWED averaged corpus rate) genuinely FAILS a degenerate corpus
+        // at BOTH extremes, where the former un-failable [0,1] band could fail NEITHER.
+        let st = WorldState::with_dims(4, 0);
+        let con = seed_constraint("lip_catastrophe_rate");
+        assert_eq!(con.deciding_scalar, ScalarSource::CensusCatastropheRate);
+
+        // Degenerate NEVER-fire corpus (windowed rate 0.0) ⇒ below the band ⇒ VIOLATED.
+        let never = CensusSummary {
+            catastrophe_rate: 0.0,
+            ..CensusSummary::default()
+        };
+        let never_in = ScalarInput::from_state_with_census(&st, &never);
+        assert!(
+            !con.is_satisfied(&never_in),
+            "a NEVER-fire corpus (rate 0.0) must VIOLATE the sub-unit lip band"
+        );
+        assert!(con.violation_magnitude(&never_in) > 0.0);
+
+        // Degenerate ALWAYS-fire corpus (windowed rate 1.0) ⇒ above the band ⇒ VIOLATED.
+        let always = CensusSummary {
+            catastrophe_rate: 1.0,
+            ..CensusSummary::default()
+        };
+        let always_in = ScalarInput::from_state_with_census(&st, &always);
+        assert!(
+            !con.is_satisfied(&always_in),
+            "an ALWAYS-fire corpus (rate 1.0) must VIOLATE the sub-unit lip band"
+        );
+        assert!(con.violation_magnitude(&always_in) > 0.0);
+
+        // A REALISTIC windowed rate (catastrophe COMMON but not universal) lands INSIDE with margin.
+        let realized = CensusSummary {
+            catastrophe_rate: LIP_CATASTROPHE_RATE_CENTER, // the calibrated center, 0.50
+            ..CensusSummary::default()
+        };
+        let realized_in = ScalarInput::from_state_with_census(&st, &realized);
+        assert!(
+            con.is_satisfied(&realized_in),
+            "a realistic windowed catastrophe rate must PASS the band"
+        );
+        let lo = LIP_CATASTROPHE_RATE_CENTER - LIP_CATASTROPHE_RATE_HALF_WIDTH;
+        let hi = LIP_CATASTROPHE_RATE_CENTER + LIP_CATASTROPHE_RATE_HALF_WIDTH;
+        let margin = (realized.catastrophe_rate - lo).min(hi - realized.catastrophe_rate);
+        assert!(
+            margin > 0.0,
+            "the realized rate must clear the band WITH MARGIN"
+        );
+    }
+
+    #[test]
+    fn fm3_1_lip_catastrophe_rate_is_vacuously_satisfied_with_no_corpus() {
+        // F-M3-1 D-081 SCOPE: with NO census summary (the single-state AC-P15-01 / non-census solve
+        // path) the windowed reader is the NAN ungraded sentinel ⇒ the axis is VACUOUSLY satisfied, so
+        // the tightening does NOT perturb the single-state path (which would otherwise read the binary
+        // catastrophe indicator and break the [0.20, 0.80] band).
+        let st = WorldState::with_dims(4, 0);
+        let con = seed_constraint("lip_catastrophe_rate");
+        let input = ScalarInput::from_state(&st); // census == None
+        assert!(
+            con.scalar(&input).is_nan(),
+            "no corpus ⇒ NAN ungraded scalar"
+        );
+        assert!(
+            con.is_satisfied(&input),
+            "an UNFED lip-catastrophe axis is vacuously satisfied (D-081)"
+        );
+    }
+
+    #[test]
+    fn fm3_2_boom_bust_amplitude_floor_fails_too_shallow_passes_genuine() {
+        // F-M3-2 / D-030 NON-VACUITY: the boom_bust_amplitude floor (a MINIMUM depth, BOOM_BUST_MIN_DEPTH)
+        // FAILS a too-shallow / flat oscillation, where the former Floor(0.0) passed ANY oscillation.
+        let st = WorldState::with_dims(4, 0);
+        let con = seed_constraint("boom_bust_amplitude");
+        assert_eq!(con.band, Band::floor(BOOM_BUST_MIN_DEPTH));
+
+        // A FLAT trace (amplitude 0.0) ⇒ below the depth floor ⇒ VIOLATED (the former Floor(0.0) passed).
+        let flat = [3.0_f64, 3.0, 3.0];
+        let flat_in = ScalarInput {
+            population_trace: &flat,
+            ..ScalarInput::from_state(&st)
+        };
+        assert!(
+            !con.is_satisfied(&flat_in),
+            "a FLAT population trace (amplitude 0) must FAIL the minimum-depth floor"
+        );
+
+        // A TOO-SHALLOW oscillation (amplitude 0.2 < BOOM_BUST_MIN_DEPTH) ⇒ VIOLATED.
+        let shallow = [1.0_f64, 1.2, 1.0, 1.1];
+        let shallow_in = ScalarInput {
+            population_trace: &shallow,
+            ..ScalarInput::from_state(&st)
+        };
+        assert!(
+            (trace_amplitude(&shallow) - 0.2).abs() < 1e-9,
+            "fixture amplitude is 0.2"
+        );
+        assert!(
+            !con.is_satisfied(&shallow_in),
+            "a too-shallow oscillation (amplitude 0.2 < {BOOM_BUST_MIN_DEPTH}) must FAIL the floor"
+        );
+
+        // A GENUINE boom-bust (amplitude ~1.03, the realized seeded-corpus depth at the binding seed)
+        // clears the floor WITH MARGIN.
+        let genuine = [0.2_f64, 1.25, 0.22];
+        let genuine_in = ScalarInput {
+            population_trace: &genuine,
+            ..ScalarInput::from_state(&st)
+        };
+        let amp = trace_amplitude(&genuine);
+        assert!(amp > BOOM_BUST_MIN_DEPTH, "fixture is a genuine boom-bust");
+        assert!(
+            con.is_satisfied(&genuine_in),
+            "a genuine boom-bust (amplitude {amp}) must PASS the depth floor"
+        );
+        assert!(
+            amp - BOOM_BUST_MIN_DEPTH > 0.0,
+            "the genuine amplitude must clear the floor WITH MARGIN"
+        );
+    }
+
     #[test]
     fn census_axis_constraints_satisfied_by_passing_summary() {
-        // All 17 census axes (4 class + 6 extreme + 7 path) pass against a fed PASSING summary —
-        // the positive complement of the violation tests (the rows are genuinely satisfiable).
+        // All 18 census-fed axes (4 class + 6 extreme + 7 path + 1 windowed lip-catastrophe, F-M3-1)
+        // pass against a fed PASSING summary — the positive complement of the violation tests (the
+        // rows are genuinely satisfiable).
         let st = WorldState::with_dims(4, 0);
         let s = passing_summary();
         let input = ScalarInput::from_state_with_census(&st, &s);
@@ -3292,7 +3532,11 @@ mod tests {
             .into_iter()
             .filter(is_census_axis_constraint)
             .collect();
-        assert_eq!(census.len(), 17, "4 class + 6 extreme + 7 path");
+        assert_eq!(
+            census.len(),
+            18,
+            "4 class + 6 extreme + 7 path + 1 windowed lip-catastrophe (F-M3-1)"
+        );
         for con in census {
             assert!(
                 con.is_satisfied(&input),
