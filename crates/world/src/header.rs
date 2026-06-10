@@ -347,14 +347,16 @@ mod tests {
     }
 
     #[test]
-    fn provisional_render_key_is_feed_v3_at_m7() {
-        // NF-6 (PLANET-CARD-SCALARS, M7): the feed_schema_version is now 3 — the RenderState
-        // planet-card payload grew (the 4 once-per-run framing scalars replaced the NOT-MODELED
-        // placeholder, D-056/D-062). A feed-LAYOUT change bumps this axis (re-render gate) ONLY; it
-        // does NOT move constants_content_fp / reproduce_key (D-054 excludes feed from canonical_bytes).
+    fn provisional_render_key_is_feed_v4_at_m75() {
+        // NF-6 (M75-SPARSE-BIOSPHERE, M7.5): the feed_schema_version is now 4 — the per-cell lineage
+        // census became SPARSE (the edge projection emits ONLY non-empty lineage slots, each carrying
+        // its original fixed-`K` index, instead of densely serializing all `K`). Previously 3 after the
+        // PLANET-CARD-SCALARS feed bump (D-056/D-062). A feed-LAYOUT change bumps this axis (re-render
+        // gate) ONLY; it does NOT move constants_content_fp / reproduce_key (D-054 excludes feed from
+        // canonical_bytes).
         let h = base_header();
-        assert_eq!(h.render_key(), 3);
-        assert_eq!(h.feed_schema_version, 3);
+        assert_eq!(h.render_key(), 4);
+        assert_eq!(h.feed_schema_version, 4);
     }
 
     #[test]
