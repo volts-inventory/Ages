@@ -3719,6 +3719,67 @@
    "status": "pending",
    "role": "fixer",
    "retries_remaining": 3
+  },
+  {
+   "id": "CONT-LOOP",
+   "milestone": "M7.6",
+   "title": "CONT-LOOP",
+   "job_to_be_done": "open-ended kernel: replace the fixed 0..DEFAULT_STEPS loop with a run-until-stop driver (DEFAULT_STEPS -> optional cap, None=continuous). Per-tick determinism unchanged; only termination changes.",
+   "dependencies": [
+    "M75-CIV-CEILING"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "CONT-STREAMING",
+   "milestone": "M7.6",
+   "title": "CONT-STREAMING",
+   "job_to_be_done": "bounded memory (HARD): the record must STREAM (disk/ring-buffer), not accumulate in RAM; reader/TUI consumes a WINDOW. Depends on small keyframes.",
+   "dependencies": [
+    "M75-SPARSE-BIOSPHERE",
+    "CONT-LOOP"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "CONT-REPRODUCE",
+   "milestone": "M7.6",
+   "title": "CONT-REPRODUCE",
+   "job_to_be_done": "determinism-contract redesign: reproduce-from-header (whole record) -> CHECKPOINT model (header + periodic committed-state checkpoints -> reproduce-to-tick-N bit-for-bit per segment, NF-1).",
+   "dependencies": [
+    "CONT-LOOP"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "CONT-ACCEPTANCE",
+   "milestone": "M7.6",
+   "title": "CONT-ACCEPTANCE",
+   "job_to_be_done": "acceptance model for open-ended: AC-P5 snapshot-at-192 -> snapshot-at-N OR distribution-over-time/steady-state. Keep the 192-snapshot reproducible as the regression baseline.",
+   "dependencies": [
+    "CONT-REPRODUCE"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
+   "id": "CONT-PHYSICS",
+   "milestone": "M7.6",
+   "title": "CONT-PHYSICS",
+   "job_to_be_done": "long-run end-states: sensible physics past 192 (stellar evolution past main sequence, climate steady-states, biosphere/civ turnover across epochs) so a continuous run is a living history, not a frozen attractor.",
+   "dependencies": [
+    "CONT-LOOP"
+   ],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
   }
  ]
 }
