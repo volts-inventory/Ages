@@ -1171,6 +1171,17 @@ impl ConstantsTable {
         // gains per-civ variety) while clear-cut cohesion/resource bands stay deterministic. Raised off the
         // 0.0 neutral (which issues NO seam draw — byte-identical). SEED-ADDRESSED ⇒ same seed reproduces.
         table.emergence.civ_stochastic_seam_strength = 0.5;
+        // M76-ABIOGENESIS-GUARANTEE (D-104 / D-106, AC-CIV-02): "every seed ORIGINATES LIFE." The
+        // abiogenesis hazard accumulator has steady-state ceiling `rate*margin/drain`; at the provisional
+        // rate 1.2e-6 (drain 1e-2) the ceiling is ~1.2e-4*margin — so tiny that nucleation is RARE (the old
+        // census design), and ~2 in 8 habitable worlds never cross within the run. Raise the rate so the
+        // ceiling reaches order-1 even for a MARGINAL world (margin~0.3): rate*0.3/1e-2 >= 1 needs
+        // rate >= ~0.033; 1e-1 gives a comfortable saturating ceiling so life ALWAYS originates on a
+        // habitable cell, deterministically. Self-limited by the conserved primordial reservoir (NF-2 —
+        // abiogenesis draws from it, never creates), so over-firing cannot violate conservation. The temp/
+        // GPP viability gates (abiogenesis_temp_viability x habitability_margin) still scope WHERE life can
+        // nucleate (a sterile/too-hot cell stays margin 0) — we raise only the RATE on viable cells.
+        table.emergence.abiogenesis_rate = 1.0e-1;
         // M76-HABITABILITY-GUARANTEE (D-104 / D-106): "any seed -> a UNIQUE habitable world." The
         // bistable climate latch (D-097) AMPLIFIES luminosity-spread deviations into PERMANENT
         // snowball (temp < census.freezing_mean) / runaway (temp > boiling_mean) DEAD-ENDS — but ONLY
