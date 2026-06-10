@@ -3653,7 +3653,7 @@
    "dependencies": [
     "M75-CIV-PERSISTENCE"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "role": "fixer",
    "retries_remaining": 3
   },
