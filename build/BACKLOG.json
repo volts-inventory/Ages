@@ -3287,7 +3287,7 @@
     "the corpus re-runs byte-identically (NF-1); the whole suite is deterministic and green"
    ],
    "retries_remaining": 3,
-   "status": "pending"
+   "status": "done"
   },
   {
    "id": "M7-FEED-CONSUMERS-PLANETCARD",

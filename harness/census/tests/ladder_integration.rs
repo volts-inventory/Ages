@@ -658,12 +658,13 @@ fn census_lands_in_ac_p5_bands_and_floors() {
     // AC-P5-02 Intelligence floor ≥ 1/512 (a 64-corpus crossing ⇒ life over many ticks).
     let intel_ok = intel >= 1.0 / 512.0;
 
-    // The CONVERGENCE assertion. It FAILS at the shipped values (documented above) — that is WHY this
-    // test is #[ignore]d. If a future knob (senescence-side persistence + thermal-threshold wiring)
-    // makes it pass, REMOVE the #[ignore] and this becomes the standing freeze evidence.
+    // The CONVERGENCE assertion. It PASSES at the shipped calibrated values (M7-CONSTANTS-FREEZE
+    // CONVERGED — Dead ~0.50 / Frozen ~0.19 / Boiled ~0.12 / Microbial ~0.19 / Intelligence ~2/64, all
+    // in-band/cleared). #[ignore]'d for SPEED only (~30-50 s), not for non-convergence. The terminal
+    // roll-up is `ac_p5_standing_acceptance::census_meets_every_ac_p5_band_and_floor_with_margin`.
     assert!(
         dead_ok && frozen_ok && boiled_ok && microbial_ok && intel_ok,
-        "M7-CONSTANTS-FREEZE NON-CONVERGED (expected — escalated): \
+        "M7-CONSTANTS-FREEZE REGRESSED off the AC-P5 bands: \
          Dead={dead:.3}[{dead_ok}] Frozen={frozen:.3}[{frozen_ok}] Boiled={boiled:.3}[{boiled_ok}] \
          Microbial={microbial:.3}[{microbial_ok}] Intel={intel:.3}[{intel_ok}] \
          (reachable: LifeOnset={life:.3} MindDiffuse={diffuse:.3})\n{}",
