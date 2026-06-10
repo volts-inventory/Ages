@@ -2778,7 +2778,7 @@
     "non-vacuity: a synthetic corpus with one extreme just under floor FAILS; the helper is pure/total"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7-STRADDLE-NUMBERED-CHECKS",
@@ -2807,7 +2807,7 @@
     "each check has a non-vacuity counterexample (a degenerate one-sided / single-path corpus fails)"
    ],
    "retries_remaining": 3,
-   "status": "in_progress"
+   "status": "done"
   },
   {
    "id": "M7-THERMAL-THREADING",
