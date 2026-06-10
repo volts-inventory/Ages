@@ -3714,7 +3714,7 @@
    "dependencies": [
     "M75-SPARSE-BIOSPHERE"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "role": "fixer",
    "retries_remaining": 3
   },
