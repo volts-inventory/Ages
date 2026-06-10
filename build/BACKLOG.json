@@ -3707,6 +3707,16 @@
    "retries_remaining": 3
   },
   {
+   "id": "M75-ORBITAL-TIME",
+   "milestone": "M7.5",
+   "title": "M75-ORBITAL-TIME",
+   "job_to_be_done": "Express simulation TIME in the planet NATURAL cycles \u2014 ORBITS (years) and ROTATIONS (days) \u2014 derived from the ALREADY-COMMITTED per-world orbital_period / day_length / orbital_phase (currently arbitrary units, but orbital_phase advances at ORBITAL_RATE per dt, so orbits-elapsed is derivable from macro_tick; this is the GAP-A-style use of an already-built-but-unsurfaced prerequisite). Surface civ founding/lifespans + deep-time in N orbits / local years + rotations/days, PER-WORLD (internally consistent: a fast-orbiting world racks up more years in the same deep-time). Additive DERIVATION/DISPLAY layer (no physics recalibration; physical-unit calibration = Level 2, separate). Pairs with the continuous sim (open-ended time becomes tangible as orbits, not unbounded ticks) + feeds the M8 TUI display. Deterministic (pure fn of committed state, NF-1).",
+   "dependencies": [],
+   "status": "pending",
+   "role": "fixer",
+   "retries_remaining": 3
+  },
+  {
    "id": "M75-RECALIBRATE",
    "milestone": "M7.5",
    "title": "M75-RECALIBRATE",
