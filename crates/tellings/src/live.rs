@@ -509,7 +509,7 @@ fn render_view_frame(
         // DERIVED from `frame.macro_tick` + the per-world scalars. APPROXIMATE / nominal-dt (D-001).
         let _ = writeln!(
             f,
-            "    local_time: ~{} orbits / ~{} days (approx, nominal-dt)",
+            "    local_time: ~{} orbits / ~{} days (approx framing, nominal-dt)",
             fmt_count(orbits_elapsed(frame.macro_tick, pc.orbital_period)),
             fmt_count(days_elapsed(frame.macro_tick, pc.day_length))
         );
