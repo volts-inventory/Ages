@@ -1,26 +1,27 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
-## ★ ACTIVE SESSION (2026-06-09 #3): M7 / P5 — ★★ M7-CONSTANTS-FREEZE CONVERGED; census lands the AC-P5 distribution. Acceptance + close remain
-**★★ The simulation produces a believable universe census.** Real 64-cell census (shipped provisional): Dead 0.50 / Frozen 0.19 / Boiled 0.12 /
-Microbial 0.19 / Intelligence ~0.03 (rare) — ALL FOUR AC-P5-01 bands hit + the AC-P5-02 Intelligence floor cleared SIMULTANEOUSLY (no band-widening).
-The whole arc is done + critic-clean: the EXTINCTION SAGA (D-082..D-092: mortality/SEED/FOCAL sinks + the catastrophe stuck-flag) -> WORLD-ENSEMBLE
-DIVERSITY (D-096 per-world luminosity_spread DRIVER + D-097 bistable ice-albedo/runaway climate LATCH -> Frozen/Boiled/Microbial reachable, OD-7-robust
-after the world_lum re-target) -> GAP A (D-094 civ surplus proxy reads gpp not the empty nutrient -> Intelligence reachable) -> the FREEZE (6 value-only
-knobs: luminosity_spread 0.40, climate_feedback_gain 0.95, freezing_mean 0.35, boiling_mean 2.10, abiogenesis_rate 1.2e-6, civ_emergence_rate 1e-6).
-FULL WORKSPACE GREEN (constants 30/0 + risk-crates 324/0 + rest 898/0 + census-standing 15/0). 3 calibration value-ripples fixed (cli render outcome ->
-any-valid-class; feasibility activity non-vacuity -> scan seeds; ★ neutral_header OD-7 -> zero luminosity_spread+climate_feedback_gain [L96 trap; production
-OD-7 intact]). civ-engine is O(n_civ^2) -> civ_emergence_rate kept LOW (Intelligence rare + census fast ~35s).
+## ★★ MILESTONE 7 / P5 COMPLETE + MERGED TO MAIN (2026-06-10). ★ PAUSED — do NOT start M8 this session (user directive).
+**M7 is DONE + MERGED** (PR #16 -> main, merge sha 1c8cd4f). The simulation produces a BELIEVABLE universe census: real 64-cell census Dead 0.50 /
+Frozen 0.19 / Boiled 0.12 / Microbial 0.19 / Intelligence ~0.03 (rare) — all 4 AC-P5-01 bands + the AC-P5-02 Intelligence floor land simultaneously
+(no fudging). A default `ages run` now yields diverse non-sterile worlds (snowball/temperate-biospheric/runaway). The arc, all fresh-eyes critic-clean:
+emergence ladder wired into production (was sterile, D-074) -> EXTINCTION SAGA (D-082..D-092: mortality/SEED/FOCAL sinks + catastrophe stuck-flag) ->
+WORLD-ENSEMBLE THERMAL DIVERSITY (D-096 luminosity_spread DRIVER + D-097 bistable climate LATCH) -> civ gpp proxy (D-094, Intelligence reachable+rare) ->
+M7-CONSTANTS-FREEZE CONVERGED (schema 5->13, value-only) -> the AC-P5 acceptance suite (familywise confidence + straddle + numbered + standing roll-up).
+34/34 M7 tasks resolved (32 done + 2 superseded). Orchestrator-applied work audited CLEAN.
 
-### ★ NEXT-ACTION (RESUME POINT): the 6 remaining M7 tasks (acceptance-tightening + cleanup), then milestone CLOSE.
-PENDING (6): **P5-BAND-TIGHTEN-F-M3-1** + **P5-BOOMBUST-DEPTH-F-M3-2** (serialized on ledger.rs/constants) -> **M7-CONFIDENCE-FAMILYWISE** ‖
-**M7-STRADDLE-NUMBERED-CHECKS** -> **M7-STANDING-ACCEPTANCE** (NF-8 + AC-P5-06/07) -> **M7-TELLINGS-FMT-CONSOLIDATE** (MINOR fmt_f64 dedup). ★ RE-ASSESS each
-against the now-CONVERGED freeze (some may be simpler/already-satisfied; the census_lands_in_ac_p5_bands_and_floors evidence test PASSES). THEN milestone
-CLOSE: regenerate CODEMAP (STALE since M6), full suite, MUTATION on M7-changed code, RUNTIME SMOKE (the now-non-sterile core path), AUDIT loop -> PR + merge
-to main -> ★ PAUSE (user directive: do NOT start M8 this session).
+### ★ NEXT SESSION (RESUME POINT): cold-start M8 (the full interactive TUI) from REQUIREMENTS-TUI.md. M7 is closed.
+- Phase ladder: P0(M1)..P4(M6) done -> ★ P5(M7) DONE+MERGED -> TUI(M8) NEXT.
+- DEFERRED (infra-limited, fold into M8 close or a maintenance pass): (1) MUTATION testing on M7 code — `cargo-mutants` needs reinstall + per-mutant
+  suite runs (hours), infeasible under this session's container-restart cycle (7 restarts); (2) a single unbroken full-workspace run — the suite was
+  chunk-verified green (every crate) but a single ~25-min `cargo test --workspace` could not complete between restarts. Neither blocks M7 correctness.
 
-### ★ INFRA NOTES (this session): the CONTAINER RESTARTED 6 TIMES -> origin is the SOLE source of truth; PUSH after every commit (done). Two cargo
-gotchas (hard-won): (1) NEVER wrap `cargo test` in `timeout` -> it orphans the multi-threaded test binary which runs at 99% CPU and STARVES later runs;
-(2) do NOT run two `cargo test` invocations concurrently -> they deadlock on the target build lock. Run cargo PLAINLY (background mechanism), let it finish.
+### ★ INFRA / PROCESS NOTES (carry forward):
+- CONTAINER RESTARTED 7x this session -> origin is the SOLE source of truth; PUSH after EVERY commit (done throughout; nothing lost).
+- cargo gotchas (hard-won): NEVER wrap `cargo test` in `timeout` (it orphans the multi-threaded test binary -> 99% CPU starvation of later runs); NEVER run
+  two `cargo test` invocations concurrently (target build-lock deadlock). Run cargo PLAINLY (background mechanism) + let it finish.
+- The civ engine is O(n_civ^2): keep civ_emergence_rate LOW (Intelligence is meant to be RARE); a high rate saturates n_civ -> ~27min/census-run.
+- Reinstall cargo-deny + cargo-mutants each fresh container (absent on clone) for the milestone gates.
+- Decisions thru D-097; Learnings thru L117. The real-chain-diagnosis discipline (validate on the REAL 12-engine census, NOT isolated unit probes — L106) was the key methodological win of the saga.
 
 ### M7 TASK STATE: 26 done, 0 in_progress, 6 pending (acceptance-tightening + cleanup; the MECHANISM + calibration are COMPLETE)
 - DONE includes the full emergence ladder, the extinction-saga fixes (persistence/senescence/seed-recycle/detrital-leak/focal-once/episodic-catastrophe), the world-diversity build (luminosity-spread + climate-bistability), GAP A (civ-surplus-gpp), and M7-CONSTANTS-FREEZE (CONVERGED). All fresh-eyes critic-clean (build/REVIEW.md).
