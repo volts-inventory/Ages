@@ -1678,3 +1678,17 @@ Fresh critic (independent) verified all 7 risk areas:
 - civ_rich() not wired as any default (provisional() still default -> AC-P5 untouched); 100*0.2=20 ∈ Stable.
 Findings: [NIT] stale test name v13->v14 + [NIT] add non-zero round-trip of the new lever. BOTH RESOLVED
 inline + re-gated (constants 30 pass). No BLOCKER/MAJOR/MINOR. CLEAN ROUND -> wave accepted.
+
+---
+## WAVE M7.5/3b — M75-TECH-PREREQ (2026-06-10)
+Objective gates (orchestrator-rerun): fmt ✓, clippy -D warnings ✓, tests ✓ (engines 445 / constants 30 /
+world 86 + tech probe), conservation + determinism + census harnesses ✓ 0-fail (neutral byte-identity).
+Probe: NEUTRAL floor 1.0 -> tool_count 0 (bug); CIV-RICH floor 0.05 -> 3 tools. Manipulator MEASURED
+(0.0->0, 0.59->3) -> self-satisfies, no second lever.
+Fresh critic (independent) verified all 7 risk areas: neutral byte-identity (all 3 call sites read the
+committed mirror; RESOURCE_FLOOR const only the NF-7 fallback); schema lock-step 14->15 (640 bytes, decode/
+length/round-trip non-zero); ★ with_dims default = 1.0 NOT 0.0 (highest-risk item — correct neutral anchor);
+earned-not-trivialized (negative control 0.0>=0.05 false still realizes nothing); NF-1 no new draw (draw_schema
+3); NF-2 bitset write only; manipulator decision defensible+documented (L121). VERDICT: CLEAN, 0 findings.
+CLEAN ROUND -> wave accepted. ★ Both flourish fixes COMPOSE: civ_rich civs emerge early + persist ~46 ticks
++ build a 3-tool kit.
