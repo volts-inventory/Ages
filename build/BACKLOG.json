@@ -141,6 +141,24 @@
       "acceptance_criteria": [
         "TUI-AC: pending decomposition over REQUIREMENTS-TUI.md when M8 opens"
       ]
+    },
+    {
+      "id": "PERF-TECH-DEPTHWALK",
+      "milestone": "PERF",
+      "title": "PERF-TECH-DEPTHWALK",
+      "job_to_be_done": "Make knowledge-graph node-depth O(nodes+edges) and byte-identical: build a from->[to] DependsOn adjacency once per arena + memoize each node's longest-chain (cycle-guarded to preserve the NF-3 cap). depth_walk is ~50% of civ_rich runtime (D-107). Re-profile after.",
+      "dependencies": [],
+      "status": "in_progress",
+      "role": "fixer",
+      "required_experts": [
+        "EX-PERF"
+      ],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/science/src/graph.rs"
+      ],
+      "acceptance_criteria": "dependency_depth/max_graph_depth/realized_arms_of byte-identical to current for all inputs (differential test vs retained naive oracle + existing tests + same_seed_is_byte_identical green); civ_rich 8-world census wall-time materially reduced (re-profile shows depth_walk no longer dominant).",
+      "retries_remaining": 3
     }
   ],
   "tasks": [
