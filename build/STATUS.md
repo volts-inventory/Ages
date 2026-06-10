@@ -20,7 +20,7 @@ span) + M75-TECH-PREREQ (the 0-tools = likely GAP-A-style unfed knowledge-subgra
 AC-P5 calibration -> DECIDE abundant-default vs opt-in civ-rich config). DONE this session (prereq): standing-
 relations O(n^3)->O(n^2) byte-identical (committed). [M8 (full interactive TUI, REQUIREMENTS-TUI.md) follows M7.5.]
 
-### ★ ROADMAP (post-M7): M7.5 CIVILIZATION RICHNESS (build/M7.5-PLAN.md) -> M7.6 CONTINUOUS/OPEN-ENDED SIM (build/M7.6-PLAN.md, the foundation for a LIVE sim) -> M8 INTERACTIVE TUI (REQUIREMENTS-TUI.md). M7.5 & M7.6 reinforce each other (continuous ticks give civs unlimited runway). Decisions D-098 (M7.5) + D-099 (M7.6). All plan-only; EXECUTE in fresh sessions.
+### ★ ROADMAP (post-M7): M7.5 CIVILIZATION RICHNESS + CONTINUOUS/OPEN-ENDED SIM (build/M7.5-PLAN.md — civ richness AND continuous ticks are ONE milestone: continuous ticks are the runway that makes civs flourish) -> M8 INTERACTIVE TUI (REQUIREMENTS-TUI.md). M7.5 & M7.6 reinforce each other (continuous ticks give civs unlimited runway). Decisions D-098 (M7.5 civ richness) + D-099 (continuous sim, FOLDED into M7.5). All plan-only; EXECUTE in fresh sessions.
 - Phase ladder: P0(M1)..P4(M6) done -> ★ P5(M7) DONE+MERGED -> TUI(M8) NEXT.
 - DEFERRED (infra-limited, fold into M8 close or a maintenance pass): (1) MUTATION testing on M7 code — `cargo-mutants` needs reinstall + per-mutant
   suite runs (hours), infeasible under this session's container-restart cycle (7 restarts); (2) a single unbroken full-workspace run — the suite was
