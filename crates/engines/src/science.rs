@@ -72,15 +72,27 @@
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
 use ages_schedule::Schedule;
 use ages_world::{
-    ChannelState, DerivedChannel, DynamoState, Event, KnowledgeArena, NodeId, PhenomenonId,
-    SenseId, SenseModalitySet, StepError, WorldState, H, MAX_DERIVED_CHANNELS, MAX_EDGES,
+    BeatKind, ChannelState, DerivedChannel, DynamoState, Event, KnowledgeArena, NodeId,
+    PhenomenonId, SenseId, SenseModalitySet, StepError, WorldState, H, MAX_DERIVED_CHANNELS,
+    MAX_EDGES,
 };
 
 use ages_constants::ConstantsTable;
 use ages_science::channel::{Channel, JointSummary};
 use ages_science::gate::{observe, RawObservation, SenseResponse};
-use ages_science::graph::dependency_depth;
+use ages_science::graph::{confirmed_node_count, dependency_depth};
 use ages_science::search::{step as science_step, ObservedChannel, SCIENCE_ENGINE_ID};
+
+/// The frozen `archetype_label` for a knowledge-CONFIRMED beat (BEATS-EMIT): a (cell, civ) arena's count
+/// of [`ages_world::ConfirmationState::Confirmed`] nodes ROSE this firing — a hypothesis was newly
+/// confirmed. A versioned label id in the Science engine's reserved range (DISTINCT from every other
+/// engine's labels, incl. Knowledge's MYTHOLOGIZE 0x0C01). Reuses [`BeatKind`] — NO new event type, NO
+/// feed-schema bump (NF-6).
+const KNOWLEDGE_CONFIRMED_BEAT_LABEL: u16 = 0x0701;
+/// The frozen `archetype_label` for a knowledge-OVERTURNED beat (BEATS-EMIT): a (cell, civ) arena's
+/// confirmed-node count FELL this firing — a confirmation was retracted (overturned / evicted, the
+/// `overturn_node` propagation). PROVISIONAL.
+const KNOWLEDGE_OVERTURNED_BEAT_LABEL: u16 = 0x0702;
 
 /// Engine 7's REGISTER `const ID = 8` (D-033 — conceptual engine 7 → register slot 8, NOT 7; the
 /// dual-tier Geology consumed an extra register slot). Re-exports `ages_science`'s
@@ -301,7 +313,7 @@ impl Engine for ScienceEngine {
         next: &mut WorldState,
         _arms: &mut Reservoirs,
         _sched: &Schedule,
-        _evs: &mut Vec<Event>,
+        evs: &mut Vec<Event>,
     ) -> Result<(), StepError> {
         let n_civ = next.n_civ;
         if n_civ == 0 {
@@ -332,7 +344,9 @@ impl Engine for ScienceEngine {
         //     `next.knowledge` sub-slices (`split_at_mut`, SAFE non-aliasing `&mut`);
         //   * it READS only `prev` (immutable, shareable), `constants`, and `ctx` fields (Copy);
         //   * it touches NO conserved reservoir (`_arms` is unused — knowledge is NON-conserved, never
-        //     summed) and pushes NO events (`_evs` is unused — the search emits none);
+        //     summed) and the SEARCH itself pushes NO events (the BEATS-EMIT knowledge-confirmed/-overturned
+        //     beats are emitted AFTER this loop, in a SINGLE SERIAL canonical-idx pass over `evs` — never
+        //     from inside a parallel chunk, which would make the beat order thread-partition-dependent);
         //   * RNG is STATELESS coordinate-addressed (`rotation_draw` is a pure hash of seed+tick+cell,
         //     no shared stream), so per-pair draws are order-independent.
         // Because there is NO cross-pair float accumulation, the result is BYTE-IDENTICAL for ANY
@@ -364,49 +378,75 @@ impl Engine for ScienceEngine {
                 seed,
                 macro_tick,
             );
-            return Ok(());
+        } else {
+            // Split `0..n_cells` into `partitions` contiguous cell-chunks (ceil-balanced). Each chunk owns a
+            // DISJOINT `&mut [Arc<..>]` sub-slice of `next.knowledge` covering exactly its cells' idx range
+            // (`chunk_start_cell * n_civ .. chunk_end_cell * n_civ`), carved by repeated `split_at_mut`.
+            let chunk_cells = n_cells.div_ceil(partitions);
+            let prev_ref = prev; // shared immutable borrow across threads
+            let constants_ref = &constants;
+            let mut remaining: &mut [std::sync::Arc<
+                KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>,
+            >] = next.knowledge.as_mut_slice();
+
+            std::thread::scope(|scope| {
+                let mut cell_start = 0usize;
+                while cell_start < n_cells {
+                    let cell_end = (cell_start + chunk_cells).min(n_cells);
+                    // The slice length for this chunk = (cells in chunk) * n_civ. Clamp to the remaining
+                    // slice length (NF-7 totality: a short `knowledge` Vec yields a no-op tail).
+                    let slice_len = (cell_end - cell_start)
+                        .saturating_mul(n_civ)
+                        .min(remaining.len());
+                    let (chunk_slice, rest) = remaining.split_at_mut(slice_len);
+                    remaining = rest;
+
+                    scope.spawn(move || {
+                        science_cell_chunk(
+                            chunk_slice,
+                            cell_start,
+                            cell_end,
+                            n_civ,
+                            prev_ref,
+                            constants_ref,
+                            dynamo_on,
+                            depth_cap,
+                            seed,
+                            macro_tick,
+                        );
+                    });
+
+                    cell_start = cell_end;
+                }
+            });
         }
 
-        // Split `0..n_cells` into `partitions` contiguous cell-chunks (ceil-balanced). Each chunk owns a
-        // DISJOINT `&mut [Arc<..>]` sub-slice of `next.knowledge` covering exactly its cells' idx range
-        // (`chunk_start_cell * n_civ .. chunk_end_cell * n_civ`), carved by repeated `split_at_mut`.
-        let chunk_cells = n_cells.div_ceil(partitions);
-        let prev_ref = prev; // shared immutable borrow across threads
-        let constants_ref = &constants;
-        let mut remaining: &mut [std::sync::Arc<
-            KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>,
-        >] = next.knowledge.as_mut_slice();
-
-        std::thread::scope(|scope| {
-            let mut cell_start = 0usize;
-            while cell_start < n_cells {
-                let cell_end = (cell_start + chunk_cells).min(n_cells);
-                // The slice length for this chunk = (cells in chunk) * n_civ. Clamp to the remaining
-                // slice length (NF-7 totality: a short `knowledge` Vec yields a no-op tail).
-                let slice_len = (cell_end - cell_start)
-                    .saturating_mul(n_civ)
-                    .min(remaining.len());
-                let (chunk_slice, rest) = remaining.split_at_mut(slice_len);
-                remaining = rest;
-
-                scope.spawn(move || {
-                    science_cell_chunk(
-                        chunk_slice,
-                        cell_start,
-                        cell_end,
-                        n_civ,
-                        prev_ref,
-                        constants_ref,
-                        dynamo_on,
-                        depth_cap,
-                        seed,
-                        macro_tick,
-                    );
-                });
-
-                cell_start = cell_end;
+        // --- BEATS-EMIT: knowledge-CONFIRMED / -OVERTURNED beats. AFTER the (possibly parallel) search has
+        //     committed every arena, do a SINGLE SERIAL pass over all (cell, civ) idx in CANONICAL ascending
+        //     order, comparing the committed-`prev` arena's confirmed-node count to the just-written `next`
+        //     arena's. A RISE = a hypothesis newly confirmed; a FALL = a confirmation retracted (overturned /
+        //     evicted). Emitting HERE (not inside the parallel chunks, which push no events) keeps the beat
+        //     order DETERMINISTIC (canonical idx order, independent of thread partitioning — NF-1) and adds NO
+        //     draw + moves NO conserved quantity. Reuses `BeatKind` (NO feed-schema bump, NF-6). ---
+        for idx in 0..next.knowledge.len() {
+            let prev_confirmed = prev
+                .knowledge
+                .get(idx)
+                .map_or(0, |a| confirmed_node_count(a));
+            let next_confirmed = next
+                .knowledge
+                .get(idx)
+                .map_or(0, |a| confirmed_node_count(a));
+            if next_confirmed > prev_confirmed {
+                evs.push(Event::Beat(BeatKind {
+                    archetype_label: KNOWLEDGE_CONFIRMED_BEAT_LABEL,
+                }));
+            } else if next_confirmed < prev_confirmed {
+                evs.push(Event::Beat(BeatKind {
+                    archetype_label: KNOWLEDGE_OVERTURNED_BEAT_LABEL,
+                }));
             }
-        });
+        }
 
         Ok(())
     }
@@ -1051,6 +1091,48 @@ mod tests {
         assert!(
             max_graph_depth(arena, cap + 4) <= cap,
             "graph depth within the cap (measured with headroom)"
+        );
+    }
+
+    #[test]
+    fn knowledge_confirmed_beat_fires_on_the_step_a_node_is_first_confirmed() {
+        // BEATS-EMIT: on the step a (cell, civ) arena's confirmed-node count RISES, the engine emits the
+        // KNOWLEDGE_CONFIRMED beat (0x0701). We step a perceiving world one macro tick at a time, tracking
+        // the committed confirmed-count; on the FIRST step it increases, that step's events MUST carry a
+        // confirmed beat (and a step with NO increase must NOT carry one — the beat tracks the transition).
+        let set = only_set();
+        let mut ws = perceiving_world(1, 1);
+        let mut prev_confirmed = confirmed_node_count(&ws.knowledge[0]);
+        let mut saw_first_confirm = false;
+        for t in 0..16u64 {
+            let (next, evs) = step_with(&ws, &schedule(1), &set, run_ctx(0x5C1E_8CE0, t + 1))
+                .expect("step closes");
+            let now_confirmed = confirmed_node_count(&next.knowledge[0]);
+            let beat = evs.iter().any(|e| matches!(
+                e,
+                Event::Beat(BeatKind { archetype_label }) if *archetype_label == KNOWLEDGE_CONFIRMED_BEAT_LABEL
+            ));
+            if now_confirmed > prev_confirmed {
+                assert!(
+                    beat,
+                    "a confirmed-count RISE (step {t}) emits the knowledge-confirmed beat"
+                );
+                saw_first_confirm = true;
+            } else if now_confirmed == prev_confirmed {
+                assert!(
+                    !beat,
+                    "no confirmed-count change (step {t}) ⇒ no knowledge-confirmed beat"
+                );
+            }
+            prev_confirmed = now_confirmed;
+            ws = next;
+            if saw_first_confirm {
+                break;
+            }
+        }
+        assert!(
+            saw_first_confirm,
+            "the perceiving world confirms at least one node over the run"
         );
     }
 

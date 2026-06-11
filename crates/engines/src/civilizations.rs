@@ -305,6 +305,19 @@ const STANDING_LEAK_RATE: f64 = 1.0;
 /// knowledge-graph nodes between the two peoples' arenas). PROVISIONAL (frozen at P4).
 const CIV_KNOWLEDGE_TRADE_BEAT_LABEL: u16 = 0x5105;
 
+/// Beat archetype label for a STANDING-RELATIONS WARM-band crossing (BEATS-EMIT): a directed civ-pair's
+/// leaky stance accumulator FIRST rises across the allied edge (`NEUTRAL + MAX/4`) — the two peoples reach
+/// a standing PEACE / alliance (the warm half of the contact/peace/standing-change beat the §G audit names
+/// as missing). Emitted ONCE per upward crossing (gated on prev-below / next-at-or-above), DISTINCT from the
+/// per-firing trade/knowledge beats. PROVISIONAL (frozen at P4).
+const CIV_RELATIONS_WARM_BEAT_LABEL: u16 = 0x5106;
+/// Beat archetype label for a STANDING-RELATIONS COOL-band crossing (BEATS-EMIT): a directed civ-pair's
+/// stance FIRST falls across the hostile edge (`NEUTRAL - MAX/4`) — relations sour into standing hostility
+/// (the cool half of the standing-change beat). Emitted ONCE per downward crossing (prev-above / next-at-or-
+/// below). DISTINCT from `CIV_WAR_BEAT_LABEL` (a single war encounter): this marks the accumulated band
+/// transition, not the per-firing raid. PROVISIONAL (frozen at P4).
+const CIV_RELATIONS_COOL_BEAT_LABEL: u16 = 0x5107;
+
 /// Engine 9 (conceptual) / register-id 10 — the Civilizations engine (D-039). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
 ///
@@ -1466,8 +1479,9 @@ fn resolve_civ_layer(
     //     drain toward neutral on lapse. A SEPARATE pure pass over ALL directed pairs in canonical
     //     (a-major, b-minor) order, reading the COMMITTED `prev` for the per-pair encounter classification +
     //     the prev stance, writing `next.standing_relations`. STEP-SIZE-INDEPENDENT (the warm/cool/leak are
-    //     per-unit-time RATES integrated over `dt`). Read-old/write-new (D-041 R2).
-    advance_standing_relations(prev, next, ctx.dt);
+    //     per-unit-time RATES integrated over `dt`). Read-old/write-new (D-041 R2). Emits a band-crossing
+    //     beat (warm → allied / cool → hostile) on the committed prev-vs-next stance transition (BEATS-EMIT).
+    advance_standing_relations(prev, next, ctx.dt, evs);
 }
 
 /// True iff `civ`'s home cell holds a strictly-positive standing live cohort (the activation gate — a
@@ -1582,8 +1596,8 @@ fn is_war(prev: &WorldState, exporter: usize, importer: usize, n_civ: usize) -> 
     // Allied (stance strictly above the high-band edge) LOWERS the war threshold (a borderline Nascent civ
     // still trades with a trusted ally); hostile (stance strictly below the low-band edge) RAISES it (a
     // borderline Developed civ raids a long-time rival). The edges are fixed fractions of the band ceiling.
-    let allied = stance > STANDING_RELATIONS_NEUTRAL + STANDING_RELATIONS_MAX / 4;
-    let hostile = stance < STANDING_RELATIONS_NEUTRAL.saturating_sub(STANDING_RELATIONS_MAX / 4);
+    let allied = relations_allied(stance);
+    let hostile = relations_hostile(stance);
     let base = band_rank(cohesion) <= band_rank(CivBand::Nascent);
     if allied && band_rank(cohesion) == band_rank(CivBand::Nascent) {
         false // an ally tips a borderline Nascent exporter to TRADE (tilt, not override).
@@ -2342,7 +2356,12 @@ fn gradient_flux(
 /// RATE integrated over `dt` (warm toward `MAX`, cool toward `0`, leak toward `NEUTRAL`). Reads `prev`,
 /// writes `next.standing_relations` (read-old/write-new). Total / no-panic (NF-7): a `n_civ < 2` world is a
 /// no-op.
-fn advance_standing_relations(prev: &WorldState, next: &mut WorldState, dt: f64) {
+fn advance_standing_relations(
+    prev: &WorldState,
+    next: &mut WorldState,
+    dt: f64,
+    evs: &mut Vec<Event>,
+) {
     let n_civ = prev.n_civ;
     if n_civ < 2 {
         return;
@@ -2398,8 +2417,36 @@ fn advance_standing_relations(prev: &WorldState, next: &mut WorldState, dt: f64)
             if let Some(slot) = next.standing_relations.get_mut(idx) {
                 *slot = next_stance;
             }
+            // STANDING-RELATIONS band-crossing beats (BEATS-EMIT). A directed pair's committed stance just
+            // moved prev_stance → next_stance (a deterministic transition in canonical (a, b) order — NO
+            // draw). Emit ONCE on the FIRST crossing of the allied edge (warm → PEACE/alliance) or the
+            // hostile edge (cool → standing hostility); a stance already in-band fires nothing (gated on the
+            // edge, not the band membership). DISTINCT from the per-firing CIV_WAR / knowledge-trade beats.
+            if !relations_allied(prev_stance) && relations_allied(next_stance) {
+                evs.push(Event::Beat(BeatKind {
+                    archetype_label: CIV_RELATIONS_WARM_BEAT_LABEL,
+                }));
+            } else if !relations_hostile(prev_stance) && relations_hostile(next_stance) {
+                evs.push(Event::Beat(BeatKind {
+                    archetype_label: CIV_RELATIONS_COOL_BEAT_LABEL,
+                }));
+            }
         }
     }
+}
+
+/// True iff a standing stance sits in the ALLIED band — strictly above the high edge
+/// (`STANDING_RELATIONS_NEUTRAL + STANDING_RELATIONS_MAX / 4`), the SAME edge `is_war`'s tilt reads. A
+/// crossing INTO this band marks a standing peace/alliance (the warm band-crossing beat). Total.
+fn relations_allied(stance: u8) -> bool {
+    stance > STANDING_RELATIONS_NEUTRAL + STANDING_RELATIONS_MAX / 4
+}
+
+/// True iff a standing stance sits in the HOSTILE band — strictly below the low edge
+/// (`STANDING_RELATIONS_NEUTRAL - STANDING_RELATIONS_MAX / 4`, saturating). A crossing INTO this band marks
+/// relations souring into standing hostility (the cool band-crossing beat). Total.
+fn relations_hostile(stance: u8) -> bool {
+    stance < STANDING_RELATIONS_NEUTRAL.saturating_sub(STANDING_RELATIONS_MAX / 4)
 }
 
 /// The committed encounter kind from `a` toward `b` this step (a pure function of `prev`, F-M5-7): TRADE if
@@ -5942,7 +5989,7 @@ mod tests {
             ws
         };
         let mut next = prev.clone();
-        advance_standing_relations(&prev, &mut next, 1.0);
+        advance_standing_relations(&prev, &mut next, 1.0, &mut Vec::new());
         assert_eq!(
             next.standing_relations, prev.standing_relations,
             "1-civ world ⇒ standing unchanged"
@@ -5977,10 +6024,63 @@ mod tests {
             };
         }
         let mut next = ws.clone();
-        advance_standing_relations(&ws, &mut next, 1.0);
+        advance_standing_relations(&ws, &mut next, 1.0, &mut Vec::new());
         assert_ne!(
             next.standing_relations, ws.standing_relations,
             "a 3-civ world's standing accumulator MOVES off genesis (kills 1638 <→> : mutant would skip the loop)"
+        );
+    }
+
+    #[test]
+    fn standing_relations_warm_crossing_emits_one_warm_beat() {
+        // BEATS-EMIT: as a trading pair's stance accumulates toward the allied band, the WARM band-crossing
+        // beat (0x5106) fires EXACTLY ONCE on the firing the stance first crosses the allied edge
+        // (`NEUTRAL + MAX/4` = 12 strictly), and NOT on the prior sub-allied firings nor the later sustained-
+        // allied firings. We drive `advance_standing_relations` read-old/write-new over successive firings,
+        // collecting events, and assert exactly one warm beat across the whole warm trajectory.
+        let mut ws = WorldState::with_dims(3, 3);
+        for c in 0..3 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        seed_nutrient(&mut ws, 0, 2, 500.0); // cell0 huge surplus, cell2 exhausted (deficit importer)
+        seed_nutrient(&mut ws, 1, 2, 0.0);
+        for v in 0..3 {
+            *ws.civ_state.get_mut(v).expect("civ") = CivState {
+                phase: CivPhase::Mature,
+                institutions: CivBand::Advanced,
+                cohesion: CivBand::Advanced,
+                complexity: CivBand::Advanced,
+                ..CivState::EMPTY
+            };
+        }
+
+        let mut prev = ws;
+        let mut warm_beats = 0usize;
+        let mut saw_allied = false;
+        for _ in 0..8 {
+            let mut next = prev.clone();
+            let mut evs = Vec::new();
+            advance_standing_relations(&prev, &mut next, 1.0, &mut evs);
+            warm_beats += evs
+                .iter()
+                .filter(|e| {
+                    matches!(e, Event::Beat(BeatKind { archetype_label })
+                    if *archetype_label == CIV_RELATIONS_WARM_BEAT_LABEL)
+                })
+                .count();
+            // Any directed pair reaching the allied band marks the trajectory crossed.
+            if next.standing_relations.iter().any(|&s| relations_allied(s)) {
+                saw_allied = true;
+            }
+            prev = next;
+        }
+        assert!(
+            saw_allied,
+            "a trading pair's stance reaches the allied band"
+        );
+        assert_eq!(
+            warm_beats, 1,
+            "the warm band-crossing beat fires EXACTLY once over the warm trajectory"
         );
     }
 

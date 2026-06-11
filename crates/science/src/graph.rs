@@ -779,6 +779,29 @@ pub fn has_confirmed_node<const H: usize, const E: usize, const D: usize>(
     })
 }
 
+/// The number of [`ConfirmationState::Confirmed`] live nodes — by scanning slot states (occupancy is the
+/// slot's own state, NEVER a length counter — LEARNINGS §G). Used by the BEATS-EMIT knowledge-confirmed /
+/// -overturned beat: an INCREASE prev→next is a newly-confirmed hypothesis; a DECREASE is a confirmation
+/// retracted (overturned / evicted). Stable slot order; total / no panic (NF-7).
+#[must_use]
+pub fn confirmed_node_count<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> usize {
+    let mut n = 0;
+    for i in 0..arena.nodes.capacity() {
+        if matches!(
+            arena.nodes.get(i),
+            Some(Node::Live {
+                confirmation: ConfirmationState::Confirmed,
+                ..
+            })
+        ) {
+            n += 1;
+        }
+    }
+    n
+}
+
 /// The ENTRENCHMENT of a producer node — a small BOUNDED integer (`0..=3`) read PURELY off the committed
 /// arena (DEPTH-SCIENCE / D-113): how deeply CONFIRMED and embedded the base node a co-periodic would
 /// `DependsOn` is. A co-periodic built atop a deeply-entrenched, confirmed base INHERITS some of that

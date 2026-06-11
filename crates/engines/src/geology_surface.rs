@@ -106,7 +106,7 @@ use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, Step
 use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    ArmId, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
+    ArmId, BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
     CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC, CARBON_ARM_CRUST,
     CARBON_ARM_MANTLE_CARBONATE, DEEP_VOLATILE_ARM_MANTLE, DEEP_VOLATILE_ARM_SURFACE,
     DEEP_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2, REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_ESCAPE,
@@ -171,6 +171,19 @@ const O2_PER_CARBON: f64 = 1.0;
 /// Diagnostic code emitted on an AC-P1-02c depletion-terminal landing (reduced-crust → redox-escape).
 /// PROVISIONAL code (a stable, distinct diagnostic channel).
 const DEPLETION_TERMINAL_CODE: u16 = 0x0DEC;
+
+/// The frozen `archetype_label` for the OXYGENATION-transition beat (the Great Oxidation Event): emitted
+/// ONCE, the first firing committed atmospheric free-oxygen ([`REDOX_ARM_ATM_O2`]) crosses
+/// [`OXYGENATION_THRESHOLD`] from below (anoxic → oxic). A versioned label id in this engine's reserved
+/// range (DISTINCT from every other engine's labels). Reuses [`BeatKind`] — NO new event type, NO
+/// feed-schema bump (BEATS-EMIT).
+const OXYGENATION_BEAT_LABEL: u16 = 0x0D01;
+
+/// The biogenic free-oxygen level (in [`REDOX_ARM_ATM_O2`] magnitude units) that marks the anoxic → oxic
+/// transition (the Great Oxidation Event). O2 starts genesis-ZERO (the redox endowment lands in
+/// reduced-gas, state.rs) and accumulates only via the biogenic photosynthesis leg, so a small POSITIVE
+/// threshold robustly separates a genuinely-oxygenated atmosphere from floating-point noise. PROVISIONAL.
+const OXYGENATION_THRESHOLD: f64 = 1.0;
 
 /// Engine 4 (surface tier) — the Geology-surface sub-component (ARCHITECTURE §4.2). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
@@ -254,6 +267,10 @@ impl Engine for GeologySurfaceEngine {
         //     SUPPRESSED in a snowball/runaway climate (no liquid-water biosphere). ---
         let atm_co2 = arm_value(arms, Invariant::Carbon, CARBON_ARM_ATM_CO2);
         let biomass = arm_value(arms, Invariant::Carbon, CARBON_ARM_BIOMASS);
+        // OXYGENATION-transition beat (BEATS-EMIT): the committed free-oxygen level BEFORE this firing's
+        // biogenic O2 leg. Compared against the post-move value at the end of `advance` to detect the
+        // ANOXIC → OXIC crossing (read-old/compare-new — a deterministic committed transition, NO draw).
+        let o2_before = arm_value(arms, REDOX_INVARIANT, REDOX_ARM_ATM_O2);
         let bio_active = matches!(
             prev.climate_mode,
             ClimateMode::Temperate | ClimateMode::TideLocked
@@ -328,6 +345,19 @@ impl Engine for GeologySurfaceEngine {
         if route_depleted_reduced_crust(arms) {
             evs.push(Event::Diagnostic(Diagnostic {
                 code: DEPLETION_TERMINAL_CODE,
+            }));
+        }
+
+        // --- 5. OXYGENATION-transition beat (the Great Oxidation Event, BEATS-EMIT). The biogenic O2 leg
+        //     (2b) just moved reduced-gas → atm-O2; read the committed POST-move free-oxygen and emit a
+        //     beat ONCE, the firing it FIRST crosses `OXYGENATION_THRESHOLD` from below (anoxic → oxic).
+        //     Gated on `before < threshold <= after` (the crossing edge), so a sustained-oxic atmosphere
+        //     fires NO further beats. A deterministic committed transition (prev-vs-next O2 in canonical
+        //     order — NO new draw); reuses `BeatKind` (no feed-schema bump, NF-6); NO reservoir move. ---
+        let o2_after = arm_value(arms, REDOX_INVARIANT, REDOX_ARM_ATM_O2);
+        if o2_before < OXYGENATION_THRESHOLD && o2_after >= OXYGENATION_THRESHOLD {
+            evs.push(Event::Beat(BeatKind {
+                archetype_label: OXYGENATION_BEAT_LABEL,
             }));
         }
 
@@ -910,6 +940,82 @@ mod tests {
             cold_never_produces,
             "snowball suppresses the biological O2 loop"
         );
+    }
+
+    #[test]
+    fn oxygenation_beat_fires_once_on_the_anoxic_to_oxic_crossing() {
+        // BEATS-EMIT: the OXYGENATION beat (0x0D01) fires the firing committed atm-O2 FIRST crosses
+        // OXYGENATION_THRESHOLD from below, and NOT again once the atmosphere is sustainedly oxic.
+        // A temperate world with atm-CO2 + reduced-gas produces biogenic O2 each firing.
+        let mut prev = world(4);
+        prev.climate_mode = ClimateMode::Temperate;
+        seed_arm(
+            &mut prev,
+            Invariant::Carbon,
+            CARBON_ARM_CRUST,
+            CARBON_ARM_ATM_CO2,
+            1_000_000.0,
+        );
+        seed_arm(
+            &mut prev,
+            REDOX_INVARIANT,
+            REDOX_ARM_REDUCED_CRUST,
+            REDOX_ARM_REDUCED_GAS,
+            1_000_000.0,
+        );
+        // Genesis O2 is zero (< threshold) — find a seed whose firing crosses the threshold and emits.
+        let crossing = (0u64..64).find_map(|seed| {
+            let (next, evs) =
+                step_with(&prev, &schedule(1), &surface_only(), run_ctx(seed, 1)).expect("ok");
+            let crossed = next.redox_arms()[REDOX_ARM_ATM_O2].value() >= OXYGENATION_THRESHOLD;
+            let emitted = evs.iter().any(|e| {
+                matches!(e, Event::Beat(BeatKind { archetype_label }) if *archetype_label == OXYGENATION_BEAT_LABEL)
+            });
+            (crossed && emitted).then_some((next, seed))
+        });
+        let (oxic, seed) =
+            crossing.expect("a temperate firing crosses the oxygenation threshold + emits");
+        assert!(oxic.redox_arms()[REDOX_ARM_ATM_O2].value() >= OXYGENATION_THRESHOLD);
+
+        // From the now-oxic world, a FURTHER firing does NOT re-emit (the crossing is once-only).
+        let (again, evs2) =
+            step_with(&oxic, &schedule(1), &surface_only(), run_ctx(seed, 2)).expect("ok");
+        assert!(
+            again.redox_arms()[REDOX_ARM_ATM_O2].value() >= OXYGENATION_THRESHOLD,
+            "still oxic"
+        );
+        assert!(
+            !evs2.iter().any(|e| matches!(
+                e,
+                Event::Beat(BeatKind { archetype_label }) if *archetype_label == OXYGENATION_BEAT_LABEL
+            )),
+            "the oxygenation beat fires ONCE on the crossing, not while sustainedly oxic"
+        );
+    }
+
+    #[test]
+    fn no_oxygenation_beat_in_a_snowball_world() {
+        // An anoxic snowball world suppresses the biogenic O2 loop ⇒ O2 stays below threshold ⇒ no beat.
+        let mut prev = world(4);
+        prev.climate_mode = ClimateMode::Snowball;
+        seed_arm(
+            &mut prev,
+            Invariant::Carbon,
+            CARBON_ARM_CRUST,
+            CARBON_ARM_ATM_CO2,
+            1_000_000.0,
+        );
+        for seed in 0u64..16 {
+            let (_n, evs) =
+                step_with(&prev, &schedule(1), &surface_only(), run_ctx(seed, 1)).expect("ok");
+            assert!(
+                !evs.iter().any(|e| matches!(
+                    e,
+                    Event::Beat(BeatKind { archetype_label }) if *archetype_label == OXYGENATION_BEAT_LABEL
+                )),
+                "no oxygenation beat in an anoxic snowball world"
+            );
+        }
     }
 
     #[test]

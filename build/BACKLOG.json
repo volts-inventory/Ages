@@ -212,7 +212,7 @@
       "title": "BEATS-EMIT",
       "job_to_be_done": "Audit G: emit the documented-but-missing narrative BEATS (only CIV_WAR_BEAT fires today): contact / peace / standing-relations-change, oxygenation transition, catastrophe-as-beat, knowledge confirmed/overturned/transmitted. Engine-layer emitters into the record (not M8 \u2014 M8 cannot synthesize beats that were never emitted). Deterministic; reads committed values; conservation untouched.",
       "dependencies": [],
-      "status": "pending",
+      "status": "done",
       "role": "implementer",
       "required_experts": [
         "EX-NARR",
@@ -375,7 +375,7 @@
       "title": "DEPTH-INTERIOR-DIFFERENTIATION",
       "job_to_be_done": "Felsic differentiation deferred from DEPTH-INTERIOR (no silicate/crustal-mass invariant exists). Add a new conserved silicate Invariant + paired mantle-budget->continental-area felsic flux (lever-gated OD-7-neutral), so continental crust GROWS conservation-cleanly. Needs conserve-crate work.",
       "dependencies": [],
-      "status": "pending",
+      "status": "in_progress",
       "role": "implementer",
       "required_experts": [],
       "parallel_safe": false,

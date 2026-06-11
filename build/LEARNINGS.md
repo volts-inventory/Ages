@@ -630,6 +630,20 @@ the offset is EXACTLY 0 ⇒ byte-identical. **DEFERRED**: the docs' intended CON
 risks NF-2, so only the safe non-conserved accumulator (drives the diagnostic) shipped. Determinism: all pure rational fns of
 committed prev + cell index + lever (no transcendental, no new draw). Files: climate.rs, state.rs, constants/lib.rs ONLY.
 
+**BEATS-EMIT (narrative beats with no emitter).** ALREADY-firing beats (audited, NOT duplicated): civ war/development/
+collapse/succession/promotion/knowledge-trade (0x5100–0x5105), LIP/impact (0x7D00 band), climate-mode tip (0x7C00 band),
+interior tectonic (0x7E00), belief worldview (0x0B01), knowledge MYTHOLOGIZE (0x0C01), capability rung (0x7F00), abiogenesis
+(0x11FE), star pacemaker (0x0000 band). NOTE the §G audit's "knowledge transmitted" is ALREADY covered by CIV_KNOWLEDGE_TRADE
+(0x5105). ADDED at committed prev-vs-next transitions (no new draw, no reservoir move): **oxygenation** 0x0D01 (geology_surface.rs
+— REDOX_ARM_ATM_O2 crossing OXYGENATION_THRESHOLD=1.0 anoxic→oxic, once, gated `before<thr<=after`); **standing-relations
+warm/cool** 0x5106/0x5107 (civilizations.rs `advance_standing_relations` — per directed pair crossing the allied/hostile edge
+`NEUTRAL±MAX/4`, distinct from per-firing CIV_WAR); **knowledge confirmed/overturned** 0x0701/0x0702 (science.rs — a serial
+canonical-idx pass AFTER the parallel search compares `confirmed_node_count` prev vs next; emitting from the parallel chunks
+would desync beat ORDER, so emit serially after). NO feed_schema bump (reuse BeatKind, same as all existing beats — NF-6); tellings
+renders via `archetype_label_text` label-text table (labels.rs — added entries; an unknown id still prints verbatim). Note 0x0D01
+also reused as interior's DYNAMO_ON_CODE but that's an `Event::Diagnostic{code}`, a SEPARATE namespace from `Event::Beat{label}` —
+no real collision. New science graph helper: `confirmed_node_count` (mirrors `live_node_count`).
+
 ## PERF (D-107 runtime-perf campaign)
 - **`depth_walk` was the #1 hot spot (~50% of civ_rich runtime):** a naive recursive longest-`DependsOn`-chain that was O(E×depth×branching) PER call — no memoization (a node reached by k paths re-walked k times) and a full edge-arena rescan at EVERY recursion level — re-run per node (`max_graph_depth`) and per (cell,civ) every step. Fixed (PERF-TECH-DEPTHWALK, crates/science/src/graph.rs) with a per-arena `from->[to]` adjacency index (one O(E) pass, ascending slot order) + a memoized longest-chain DFS (White/Gray/Black) with an on-stack cycle guard: a back-edge to a Gray node ⇒ saturate to a `u32::MAX` sentinel. `dependency_depth(id)=min(memo[id],cap)`; `max_graph_depth` reuses ONE cap-independent memo across all start nodes. Now O(nodes+edges).
 - **Equivalence rule (BYTE-IDENTICAL, NF-1+NF-3):** original `depth_walk(id,cap,0) == min(memo[id],cap)` for every input — acyclic ⇒ `min(L(id),cap)` (uncapped longest chain); reaches-a-cycle-in-subgraph ⇒ `cap`. The `used` budget in the original only ever served to clamp, which the top-level `.min(cap)` already does, so the memo is cap-independent.
