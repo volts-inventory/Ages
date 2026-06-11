@@ -938,6 +938,23 @@ pub struct WorldState {
     /// (atmosphere-shielded) and a cosmic/secondary component (dynamo-shielded). A NON-conserved
     /// diagnostic scalar. Genesis default `0.0`; the Climate engine writes it (Wave 2).
     pub radiation_dose: Vec<f64>,
+    /// Per-cell **glacio-isostatic ice-load accumulator** (Climate engine, M7.6 DEPTH-CLIMATE, D-113).
+    /// A bounded `[0, 1]` LEAKY-INTEGRAL of the cell's frozen ice load over time — it ACCUMULATES while
+    /// the cell is cold (ice builds up, depressing the crust under the load) and DRAINS while the cell is
+    /// warm (the load melts away and the crust rebounds). The committed `sea_level` is offset by this
+    /// load (a depressed, ice-burdened crust sits LOWER ⇒ a lower relative sea level; on deglaciation the
+    /// load drains and the crust slowly REBOUNDS), so `sea_level` RESPONDS to glacial history over deep
+    /// time instead of being an instantaneous diagnostic hump. A WorldState-INTERNAL, NON-conserved
+    /// committed order parameter (like [`abiogenesis_hazard`](Self::abiogenesis_hazard)): it is NOT a
+    /// reservoir arm (`conserved_arm_magnitudes()` stays the frozen 9, NF-2) and touches NO volatile /
+    /// solvent budget — so the (deferred) conserved sea-level↔solvent transfer is NOT implemented here.
+    /// **Genesis default `0.0`** in `with_dims`/`from_header` (an empty integral — no ice load at t=0).
+    /// The accumulator advances each firing by a closed-form leaky-integrator step GATED behind the
+    /// `tide_lock_strength`/`climate_feedback_gain`-independent `sea_level`-coupling being active only when
+    /// the load is non-zero; at the genesis-zero load + a temperate world the leaky step keeps it 0 ⇒ the
+    /// `sea_level` offset is EXACTLY 0 ⇒ `sea_level` is BYTE-IDENTICAL to pre-D-113 (OD-7). Rational-only
+    /// (no transcendental — NF-1). NON-conserved diagnostic accumulator. Genesis default `0.0`.
+    pub ice_load: Vec<f64>,
     /// Per-cell interior heat flux (Interior engine, P1; ARCHITECTURE §4.2 owned `SoA` field). The
     /// committed surface heat flow (radiogenic + primordial + tidal − loss, qualitative / bounded /
     /// rational-only — NO transcendental, for FP-determinism). A NON-conserved diagnostic scalar
@@ -1414,6 +1431,23 @@ pub struct WorldState {
     /// is byte-identical (and `from_header(neutral) == with_dims`). The provisional default is ALREADY 0.0,
     /// so the FULLY-neutral header needs no extra zeroing for this lever. NON-conserved scalar.
     pub milankovitch_amplitude: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::tide_lock_strength`] — the M7.6
+    /// (DEPTH-CLIMATE, D-113) TIDE-LOCK COLD-TRAP strength `[0,1)` the CLIMATE engine reads to scale a
+    /// per-cell cold-trap gradient on a tidally despun world. A rotationally LOCKED world (committed spin
+    /// energy braked toward 0, with a tidal companion) no longer circulates heat: the Climate engine
+    /// subtracts a deterministic gradient from the per-cell equilibrium temperature (substellar cells
+    /// stay warm, antistellar cells cold-trap toward the snowball floor), tipping the representative cell
+    /// to [`ClimateMode::TideLocked`]. The Climate engine carries no `&ConstantsTable` (frozen `advance`
+    /// signature); the lever reaches it through THIS committed genesis-mirror field, exactly like
+    /// `climate_feedback_gain` / `milankovitch_amplitude`.
+    ///
+    /// `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7 byte-identity ANCHOR) —
+    /// at the neutral `0.0` the cold-trap gradient is multiplied by 0 ⇒ contributes EXACTLY 0 to per-cell
+    /// temperature (gated behind `tide_lock_strength > 0.0`), so `surface_temp`/`climate_mode`/the escape
+    /// flux are BIT-IDENTICAL to pre-D-113 AND no new draw is consumed (a pure deterministic fn of the
+    /// committed spin energy + the cell index — NF-1). NON-conserved scalar.
+    pub tide_lock_strength: f64,
 
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
@@ -1924,6 +1958,16 @@ impl WorldState {
         // genesis-init to 0.0 (from `with_dims`) regardless of the amplitude — only their CONTRIBUTION to
         // insolation is gated — so they need no lever-dependent initialization here.
         world.milankovitch_amplitude = emergence.milankovitch_amplitude;
+        // M7.6 (DEPTH-CLIMATE, D-113 — the tide-lock cold-trap): mirror the tide-lock cold-trap strength
+        // lever from the constants table into the committed WorldState (the CLIMATE engine carries no
+        // `&ConstantsTable`, §G — exactly like the `climate_feedback_gain` mirror above). At the neutral
+        // lever (`tide_lock_strength == 0.0`) the Climate engine's cold-trap gradient is multiplied by 0
+        // and contributes EXACTLY 0 to per-cell temperature, consuming NO new draw ⇒ a neutral
+        // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7). The
+        // provisional default is ALREADY 0.0, so the fully-neutral header needs no extra zeroing for this
+        // lever. The ice-load accumulator itself genesis-inits to 0.0 (from `with_dims`) regardless of the
+        // lever — an empty integral at t=0 — so it needs no lever-dependent initialization here.
+        world.tide_lock_strength = emergence.tide_lock_strength;
         world
     }
 
@@ -1987,6 +2031,11 @@ impl WorldState {
             pressure: vec![0.0; n_cells],
             sea_level: vec![0.0; n_cells],
             radiation_dose: vec![0.0; n_cells],
+            // Climate-owned glacio-isostatic ice-load accumulator (M7.6 DEPTH-CLIMATE, D-113),
+            // genesis-defaulted to 0.0 (an empty integral — no ice load at t=0) so the `sea_level`
+            // glacio-isostatic offset is EXACTLY 0 ⇒ `sea_level` stays byte-identical to pre-D-113
+            // (OD-7). NON-conserved diagnostic accumulator; the Climate engine advances it (Wave 2).
+            ice_load: vec![0.0; n_cells],
             heat_flux: vec![0.0; n_cells],
             // Interior-owned per-cell dynamo field (M7.6 DEPTH-INTERIOR), genesis-defaulted to 0.0 (a
             // cold-start interior has no convecting dynamo => zero local field) so the accepted
@@ -2154,6 +2203,14 @@ impl WorldState {
             // identical. `from_header` overwrites it from the constants table for production; at the neutral
             // lever (provisional 0.0) `from_header == with_dims`. NON-conserved scalar.
             milankovitch_amplitude: 0.0,
+            // M7.6 (DEPTH-CLIMATE, D-113 — the tide-lock cold-trap): the cold-trap strength mirror
+            // defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Climate
+            // engine's cold-trap gradient is multiplied by 0 and contributes EXACTLY 0 to per-cell
+            // temperature (gated behind `tide_lock_strength > 0.0`), so `surface_temp`/`climate_mode`/the
+            // escape flux are BIT-IDENTICAL to pre-D-113 and every `with_dims` world is byte-identical.
+            // `from_header` overwrites it from the constants table for production; at the neutral lever
+            // (provisional 0.0) `from_header == with_dims`. NON-conserved scalar.
+            tide_lock_strength: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -4505,6 +4562,23 @@ mod tests {
             ws.detritus_decomposition_fraction.to_bits(),
             0.37f64.to_bits()
         );
+    }
+
+    #[test]
+    fn from_header_mirrors_a_raised_tide_lock_strength_into_the_committed_state() {
+        // M7.6 (DEPTH-CLIMATE, D-113): the tide-lock cold-trap strength reaches the Climate engine ONLY
+        // via the `from_header` mirror (the frozen `advance` carries no `&ConstantsTable`, §G / L95). A
+        // RAISED table value must MOVE the committed `WorldState::tide_lock_strength` (the exact scalar
+        // the Climate engine reads to scale the per-cell cold-trap gradient) — proving the lever is LIVE,
+        // not inert. The neutral 0.0 lives in with_dims; this is the production (non-neutral) path.
+        let n_cells: u32 = 5;
+        let mut c = ConstantsTable::provisional();
+        c.n_cells_default = n_cells;
+        c.emergence.tide_lock_strength = 0.4;
+        let ws = WorldState::from_header(&Header::new(1, c, 1.0));
+        assert_eq!(ws.tide_lock_strength.to_bits(), 0.4f64.to_bits());
+        // The genesis ice-load accumulator is empty (no ice at t=0) — the byte-identity anchor.
+        assert!(ws.ice_load.iter().all(|v| *v == 0.0));
     }
 
     #[test]

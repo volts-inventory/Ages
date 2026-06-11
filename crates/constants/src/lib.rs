@@ -543,6 +543,30 @@ pub struct EmergenceLevers {
     /// `orbital_phase`, NOT reservoir arms — they do NOT participate in any conservation invariant, NF-2).
     /// Owned by `Owner::Star` (the Star engine reads it). PROVISIONAL (D-006).
     pub milankovitch_amplitude: f64,
+
+    // --- Tide-lock cold-trap (M7.6, DEPTH-CLIMATE, D-113 — the missing tide-lock regime) ---
+    /// TIDE-LOCK COLD-TRAP STRENGTH `[0,1)` (M7.6, D-113 — the missing tide-lock climate regime). A
+    /// rotationally LOCKED world (one whose committed spin energy has been despun toward 0 by tidal
+    /// braking, with a tidal companion present) no longer circulates heat around its surface: the
+    /// antistellar hemisphere becomes a permanent COLD-TRAP and the substellar hemisphere bakes. This
+    /// lever scales a deterministic per-cell COLD-TRAP GRADIENT (climate.rs `tide_lock_coldtrap`) the
+    /// Climate engine subtracts from the equilibrium temperature as a function of the cell's position in
+    /// the canonical ordering (a stand-in for the substellar→antistellar angle, since the grid carries no
+    /// committed sub-stellar longitude) — substellar cells stay warm, antistellar cells cold-trap toward
+    /// the snowball floor. The regime is GATED on the committed spin signal being below a despun
+    /// threshold (a genuinely locked world), so it is a DETERMINISTIC CONSEQUENCE of the committed Star
+    /// spin state, scaled by this lever.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor, mirroring `luminosity_spread` /
+    /// `climate_feedback_gain` / `milankovitch_amplitude`): at `0.0` the cold-trap gradient is multiplied
+    /// by 0 and contributes EXACTLY 0 to the per-cell temperature (gated behind `tide_lock_strength >
+    /// 0.0`), so `surface_temp`/`climate_mode`/the escape flux are BIT-IDENTICAL to pre-D-113 AND no new
+    /// draw is consumed (the gradient is a pure deterministic fn of the committed spin energy + the cell
+    /// index — NF-1, no RNG). The `civ_rich` profile sets it to `0.4` (a strong-enough cold-trap that a
+    /// despun world develops a permanent frozen antistellar face without sterilizing the substellar
+    /// terminator). NON-conserved (temperature is a non-conserved field — the cold-trap touches NO
+    /// reservoir arm, so conservation NF-2 is untouched). Owned by `Owner::Climate`. PROVISIONAL (D-006).
+    pub tide_lock_strength: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -871,7 +895,7 @@ impl ConstantsTable {
     /// descriptors like `orbital_phase`, NF-2). At the NEUTRAL/default `0.0` the oscillator contributes
     /// EXACTLY 0 to insolation (gated behind `amplitude > 0.0`) ⇒ every world is BYTE-IDENTICAL to pre-M7.6
     /// (the OD-7 inert anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.3).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 18;
+    pub const CURRENT_SCHEMA_VERSION: u16 = 19;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1165,6 +1189,13 @@ impl ConstantsTable {
                 // goldens are BYTE-IDENTICAL to pre-D-113. The `civ_rich` profile sets it to 0.3 so
                 // insolation walks through deterministic glacial-interglacial pacing over deep time.
                 milankovitch_amplitude: 0.0,
+                // Tide-lock cold-trap strength (M7.6, DEPTH-CLIMATE, D-113). NEUTRAL `0.0` (the OD-7
+                // byte-identity anchor): the Climate engine's cold-trap gradient is multiplied by 0 ⇒
+                // contributes EXACTLY 0 to per-cell temperature (gated behind `tide_lock_strength > 0.0`)
+                // AND consumes NO new draw ⇒ the AC-P5 census + the realistic goldens are BYTE-IDENTICAL
+                // to pre-D-113. The `civ_rich` profile sets it to 0.4 so a tidally despun world develops a
+                // permanent frozen antistellar face (a genuine tide-lock regime, not a flat counter).
+                tide_lock_strength: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1330,6 +1361,17 @@ impl ConstantsTable {
         // transcendental, NF-1 — same seed reproduces); the descriptors are NON-conserved (like
         // `orbital_phase`), so conservation is untouched (NF-2). Insolation stays in the existing clamp.
         table.emergence.milankovitch_amplitude = 0.3;
+        // M7.6 / D-113 — TIDE-LOCK COLD-TRAP: the Climate engine had a `ClimateMode::TideLocked` variant
+        // but NO mechanism ever reached it (classify_mode only forked Snowball/Temperate/Runaway on
+        // temperature). Activate the tide-lock cold-trap at a strong 0.4 so a tidally despun world (spin
+        // energy braked toward 0, with a tidal companion) develops a permanent COLD-TRAP on its
+        // antistellar hemisphere — substellar cells stay warm, antistellar cells latch toward the
+        // snowball floor and the world's representative cell tips to TideLocked. civ_rich-ONLY
+        // (provisional/Default keep 0.0 → the cold-trap contributes EXACTLY 0 → byte-identical, OD-7).
+        // The gradient is a pure deterministic fn of the committed spin energy + the cell index (NO
+        // transcendental, NO new draw — NF-1, same seed reproduces); temperature is NON-conserved, so the
+        // cold-trap touches no reservoir arm (conservation NF-2 untouched).
+        table.emergence.tide_lock_strength = 0.4;
         table
     }
 
@@ -1627,6 +1669,15 @@ impl ConstantsTable {
                 .to_bits()
                 .to_be_bytes(),
         );
+
+        // M7.6 (DEPTH-CLIMATE, D-113 — the tide-lock cold-trap): the tide-lock cold-trap strength,
+        // APPENDED LAST in the canonical bytes (after the Milankovitch amplitude; NEVER reorder — the
+        // byte layout is the fingerprint contract, §G). 664 → 672 (one f64). The constants-content schema
+        // bumps 18 → 19. NO draw-schema bump (the cold-trap gradient is a pure fn of the committed spin
+        // energy + the cell index — NO new draw, NF-1). At the neutral 0.0 the appended bytes are the f64
+        // 0.0 bits, but the LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned
+        // content-fp move).
+        out.extend_from_slice(&self.emergence.tide_lock_strength.to_bits().to_be_bytes());
 
         out
     }
@@ -1964,6 +2015,11 @@ mod tests {
             // the canonical bytes). `+= 0.01` (NOT `*= 2.0`) because the provisional default is 0.0 (the
             // OD-7 neutral) — a multiply would stay 0.0 and not move the fingerprint.
             |c: &mut ConstantsTable| c.emergence.milankovitch_amplitude += 0.01,
+            // M7.6 (DEPTH-CLIMATE, D-113): the tide-lock cold-trap strength lever perturbs the fingerprint
+            // independently (its own appended field, the LAST emergence f64 in the canonical bytes).
+            // `+= 0.01` (NOT `*= 2.0`) because the provisional default is 0.0 (the OD-7 neutral) — a
+            // multiply would stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.tide_lock_strength += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -2043,7 +2099,7 @@ mod tests {
         // forcing amplitude lever (`milankovitch_amplitude`) appended to `canonical_bytes` (one new f64
         // field = a new layout), atop v17. NO draw bump (the oscillator advances deterministically from
         // committed orbital descriptors — a pure fn of committed state, NF-1).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 18);
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 19);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
         // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
         // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
@@ -2222,7 +2278,13 @@ mod tests {
         // field-order: existing fields NOT reordered), making it 664 bytes at schema v18 (the
         // constants_content_fp MOVES — EXPECTED for the Milankovitch lever). It does NOT bump
         // draw_schema_version (the oscillator advances deterministically from committed orbital descriptors
-        // — NO new draw, NF-1; draw schema stays v3). This length-assert and
+        // — NO new draw, NF-1; draw schema stays v3). M7.6 (DEPTH-CLIMATE, D-113 — the tide-lock cold-trap)
+        // then APPENDED ONE emergence lever (`tide_lock_strength`, 1 × f64 = 8 — EmergenceLevers 30 → 31 ×
+        // f64) LAST in the byte stream (after the Milankovitch amplitude; FROZEN field-order: existing
+        // fields NOT reordered), making it 672 bytes at schema v19 (the constants_content_fp MOVES —
+        // EXPECTED for the tide-lock lever). It does NOT bump draw_schema_version (the cold-trap gradient
+        // is a pure fn of the committed spin energy + the cell index — NO new draw, NF-1; draw schema stays
+        // v3). This length-assert and
         // the round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
         // coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
@@ -2248,11 +2310,12 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 664,
-            "constants schema v18 canonical length (M7.6, DEPTH-STAR-MILANKOVITCH, D-113 — the orbital \
-             pacemaker — milankovitch_amplitude lever append; 656 → 664)"
+            expected, 672,
+            "constants schema v19 canonical length (M7.6, DEPTH-CLIMATE, D-113 — the tide-lock cold-trap \
+             — tide_lock_strength lever append; 664 → 672)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2450,6 +2513,9 @@ mod tests {
             // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113): placeholder — the byte is serialized LAST (after the
             // genesis resource charge, §G), so it is read + set AFTER the census decode below, not here.
             milankovitch_amplitude: 0.0,
+            // M7.6 (DEPTH-CLIMATE, D-113): placeholder — the byte is serialized LAST (after the
+            // Milankovitch amplitude, §G), so it is read + set AFTER the census decode below, not here.
+            tide_lock_strength: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -2524,6 +2590,12 @@ mod tests {
         // set onto the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 17 → 18,
         // NO draw bump — the oscillator advances deterministically from committed orbital descriptors, NF-1).
         emergence.milankovitch_amplitude = take_f64(bytes, &mut at);
+
+        // M7.6 (DEPTH-CLIMATE, D-113 — the tide-lock cold-trap): the tide-lock cold-trap strength is
+        // serialized LAST (after the Milankovitch amplitude, §G), so it is decoded HERE and set onto the
+        // emergence struct. PAIRS with the matching `canonical_bytes` append (schema 18 → 19, NO draw bump
+        // — the cold-trap gradient is a pure deterministic fn of committed state, NF-1).
+        emergence.tide_lock_strength = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,

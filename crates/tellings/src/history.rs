@@ -43,8 +43,8 @@
 use std::fmt::Write as _;
 
 use crate::feed_read::{
-    BeliefDescriptorView, CivRenderView, CollapseScalarView, EventView, GlobalRenderView,
-    KnowledgeSummaryRenderView, RecordView, RenderStateView,
+    BeliefDescriptorView, CivRenderView, CollapseScalarView, EventView, FigureView,
+    GlobalRenderView, KnowledgeSummaryRenderView, RecordView, RenderStateView,
 };
 use crate::fmt::fmt_f64;
 use crate::labels::archetype_label_text;
@@ -79,6 +79,7 @@ pub fn render_history(record: &RecordView) -> String {
             render_species_section(&mut out, state);
             render_knowledge_section(&mut out, state);
             render_civ_chapters(&mut out, macro_tick, state);
+            render_figures_section(&mut out, state);
         }
         None => {
             let _ = writeln!(
@@ -528,6 +529,58 @@ fn stance_band(level: u8) -> &'static str {
         10..=12 => "warm (trade partner)",
         _ => "allied",
     }
+}
+
+/// The NOTABLE FIGURES section (DEPTH-FIGURE-ARCS) — each occupied cast slot rendered as an INDIVIDUAL
+/// ARC (its archetype/role + the civ it belongs to + its prominence reach), not a bare census count.
+///
+/// PURE / DETERMINISTIC (AC-P4-01): a single fixed-order pass over the already-SPARSE `state.figures`
+/// `Vec` (only filled slots reach the feed — the projection drops `Empty`), in file order (no clock /
+/// RNG / HashMap). Total / no-panic (NF-7): the role / prominence tag strings are read VERBATIM from
+/// the feed (the kernel's committed descriptors), and an empty cast renders the HONEST "no notable
+/// figures" framing (NF-7 — never an invented arc).
+fn render_figures_section(out: &mut String, state: &RenderStateView) {
+    let _ = writeln!(out, "-- NOTABLE FIGURES --");
+    if state.figures.is_empty() {
+        let _ = writeln!(out, "no notable figures promoted (the cast stands empty)\n");
+        return;
+    }
+    // Render each occupied slot as its own arc; tally the retired (record-referenced) ones.
+    let mut live = 0u64;
+    let mut retired = 0u64;
+    for fig in &state.figures {
+        match fig {
+            FigureView::Live {
+                civ,
+                prominence,
+                role,
+                promoted_at,
+                ..
+            } => {
+                live += 1;
+                let _ = writeln!(
+                    out,
+                    "  {role} of civilization {civ} — {prominence} prominence (promoted tick {promoted_at})"
+                );
+            }
+            FigureView::Retired { record_ref } => {
+                retired += 1;
+                let _ = writeln!(
+                    out,
+                    "  a retired figure, remembered in the record (ref {record_ref})"
+                );
+            }
+            // FORWARD-COMPATIBLE: a figure kind this build does not recognize still counts as present.
+            FigureView::Unknown => {
+                let _ = writeln!(out, "  an unrecognized figure kind (forward-compatible)");
+            }
+        }
+    }
+    let _ = writeln!(
+        out,
+        "the cast holds {live} living figure(s) and {retired} remembered."
+    );
+    out.push('\n');
 }
 
 /// The BEATS section — the development-character / archetype stream surfaced VERBATIM via the label
@@ -1196,5 +1249,63 @@ mod tests {
         assert_eq!(stance_band(10), "warm (trade partner)");
         assert_eq!(stance_band(12), "warm (trade partner)");
         assert_eq!(stance_band(13), "allied");
+    }
+
+    #[test]
+    fn figures_render_individual_arcs_and_an_honest_empty_fallback() {
+        // DEPTH-FIGURE-ARCS: an empty cast renders the honest "no notable figures" framing (NF-7); a
+        // populated cast renders each occupied slot as its OWN arc (archetype + civ + prominence), not a
+        // bare census count, plus the live/remembered tally.
+        // (1) Empty cast → honest fallback.
+        let rec_empty = record_with(1, vec![8], &[0]);
+        let out_empty = render_history(&rec_empty);
+        assert!(out_empty.contains("-- NOTABLE FIGURES --"), "{out_empty}");
+        assert!(
+            out_empty.contains("no notable figures promoted"),
+            "honest empty fallback: {out_empty}"
+        );
+
+        // (2) Populated cast → individual arcs (a Live prophet + a Retired record-ref).
+        let state = RenderStateView {
+            global: empty_global(1, 2),
+            map: empty_map(),
+            biosphere: vec![],
+            civs: vec![seeded_civ(0)],
+            standing_relations: vec![8],
+            knowledge: vec![],
+            figures: vec![
+                FigureView::Live {
+                    civ: 3,
+                    content_key: 99,
+                    promoted_at: 12,
+                    role: "prophet".to_string(),
+                    prominence: "epochal".to_string(),
+                },
+                FigureView::Retired { record_ref: 77 },
+            ],
+        };
+        let rec = RecordView {
+            header: header(),
+            events: vec![
+                EventView::Keyframe {
+                    macro_tick: 12,
+                    epoch: "civilizational".to_string(),
+                    render_state: state,
+                },
+                EventView::RunEnd,
+            ],
+        };
+        let out = render_history(&rec);
+        // The Live arc surfaces the archetype + civ + prominence VERBATIM (an individual arc, not a count).
+        assert!(
+            out.contains("prophet of civilization 3 — epochal prominence (promoted tick 12)"),
+            "{out}"
+        );
+        // The Retired slot is rendered + the live/remembered tally is exact.
+        assert!(out.contains("a retired figure, remembered"), "{out}");
+        assert!(
+            out.contains("the cast holds 1 living figure(s) and 1 remembered."),
+            "{out}"
+        );
     }
 }
