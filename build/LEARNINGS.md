@@ -576,6 +576,21 @@ sets climate_feedback_gain=0.0, luminosity_spread=0.40. Proof: `every_world_is_h
 (harness/census/tests/m76_habitability_guarantee.rs, N=64, asserts 0 non-habitable + ≥2 distinct LifeOnset-timing
 and capability-footprint values for AC-CIV-04).
 
+**Genesis resource endowment (M7.6, D-111 — the tech "develops" fix).** Worlds spawned genesis-resource-EMPTY
+(every reservoir arm `vec![zero]` from `with_dims`), so photosynthesis (geology_surface.rs:284, atm-CO2 → biomass)
+had no carbon to fix ⇒ `CARBON_ARM_BIOMASS` stayed EXACTLY 0.0 ⇒ Technology's resource gate read 0.0 on ALL 8.9M
+confirmed-node records (res < floor) ⇒ no tools. Added `genesis_resource_charge` (constants/src/lib.rs, MIRRORS
+`genesis_primordial_charge` exactly: lever decl + provisional 0.0 + canonical_bytes encode/decode + schema 16→17 +
+civ_rich 100.0) endowing the Carbon-atm-CO2 / Volatile-atmosphere / Redox-reduced-gas / Phosphorus-nutrient(cell 0)
+arms at genesis (state.rs:from_header, `world.*_arms[idx] = Stock::genesis(res_charge)` behind a `res_charge > 0.0`
+guard) so photosynthesis fills biomass and the Technology source arms clear the floor → tools realize. OD-7-neutral
+at 0.0 (the guard skips ⇒ `from_header(neutral) == with_dims`, Default byte-identical, NO neutral_header reset needed
+since provisional default IS 0.0 — same precedent as civ_stochastic_seam_strength). Conservation-correct by
+CONSTRUCTION (NF-2): genesis DEFINES the conserved total per endowed reservoir, NO paired debit (an initial
+condition, not a transfer — exactly like primordial_charge defines the Population total). Schema bump 648→656 bytes;
+NOT in the feasibility ledger (follows the post-D-101 collapse/tech/seam precedent — those newer levers are absent
+from `EmergenceField` too).
+
 ## PERF (D-107 runtime-perf campaign)
 - **`depth_walk` was the #1 hot spot (~50% of civ_rich runtime):** a naive recursive longest-`DependsOn`-chain that was O(E×depth×branching) PER call — no memoization (a node reached by k paths re-walked k times) and a full edge-arena rescan at EVERY recursion level — re-run per node (`max_graph_depth`) and per (cell,civ) every step. Fixed (PERF-TECH-DEPTHWALK, crates/science/src/graph.rs) with a per-arena `from->[to]` adjacency index (one O(E) pass, ascending slot order) + a memoized longest-chain DFS (White/Gray/Black) with an on-stack cycle guard: a back-edge to a Gray node ⇒ saturate to a `u32::MAX` sentinel. `dependency_depth(id)=min(memo[id],cap)`; `max_graph_depth` reuses ONE cap-independent memo across all start nodes. Now O(nodes+edges).
 - **Equivalence rule (BYTE-IDENTICAL, NF-1+NF-3):** original `depth_walk(id,cap,0) == min(memo[id],cap)` for every input — acyclic ⇒ `min(L(id),cap)` (uncapped longest chain); reaches-a-cycle-in-subgraph ⇒ `cap`. The `used` budget in the original only ever served to clamp, which the top-level `.min(cap)` already does, so the memo is cap-independent.

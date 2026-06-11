@@ -1721,6 +1721,41 @@ impl WorldState {
             // always `< K`, so this writes the charge into every cell's reproduction reservoir.
             cell.set(GENESIS_PRIMORDIAL_SLOT, primordial);
         }
+        // M7.6 (D-111): GENESIS GEOCHEMICAL ENDOWMENT. Worlds spawn resource-EMPTY (every reservoir arm
+        // genesis-zero), so photosynthesis (geology_surface.rs:284, atm-CO2 → biomass) has NO carbon to
+        // fix ⇒ `CARBON_ARM_BIOMASS` stays EXACTLY 0.0 ⇒ Technology's resource gate (technology.rs:1059
+        // `source_balance_via_arms`) reads 0.0 on every confirmed node ⇒ tools never realize (D-111).
+        // This lever endows the genesis reservoir arms with an initial inventory so the biosphere has
+        // source material. A t=0 CONSTRUCTOR (D-010), NOT a mid-run mutation: it writes the genesis
+        // reservoir VALUES exactly as the arm arrays' genesis-zero seed does, IDENTICAL per world, no
+        // RNG (NF-1). CONSERVATION (NF-2): this is an INITIAL CONDITION, not a transfer — genesis DEFINES
+        // the conserved total at `res_charge` per endowed reservoir (exactly like the primordial charge
+        // above defines the initial Population total); all subsequent paired `transfer_arm` moves
+        // preserve it ⇒ conservation-correct BY CONSTRUCTION, NO paired debit (there is no source to
+        // debit at genesis). At the **neutral default `0.0`** the whole block is GUARDED OFF
+        // (`res_charge > 0.0`) so NO arm is touched ⇒ the reservoirs stay genesis-zero ⇒ a neutral
+        // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        let res_charge = header.constants.emergence.genesis_resource_charge;
+        if res_charge > 0.0 {
+            let endowment = Stock::genesis(res_charge);
+            // M76-CIV (D-111 revision): endow the ORGANIC / non-greenhouse arms the Technology gate reads
+            // DIRECTLY, and do NOT endow the climate-coupled atmosphere arms (atm-CO2 / volatile-atmosphere)
+            // — endowing those drove a runaway greenhouse that crashed habitability + life (LifeOnset 1.0->
+            // 0.25, lifespan ~140->1 at charge 100). Carbon BIOMASS is organic carbon (NOT a greenhouse
+            // gas); it respires to atm-CO2 only SLOWLY (RESPIRATION_FRACTION/step), so a modest biomass
+            // endowment gives the Technology resource gate (reads CARBON_ARM_BIOMASS, technology.rs:1059) a
+            // source for the civ's EARLY life (tool_count is the PEAK over the trajectory, so even transient
+            // biomass realizes tools) with minimal climate perturbation. Redox reduced-gas + Phosphorus
+            // nutrient are likewise non-greenhouse arms the gate reads. Conservation: genesis defines each
+            // reservoir's total at `res_charge`; no paired debit (initial condition, like the primordial charge).
+            world.carbon_arms[CARBON_ARM_BIOMASS] = endowment;
+            // Redox reduced-gas (REDOX_INVARIANT, REDUCED_GAS): the gate reads this arm directly.
+            world.redox_arms[REDOX_ARM_REDUCED_GAS] = endowment;
+            // Phosphorus nutrient — the gate reads the AVAILABLE nutrient cell (cell 0, technology.rs:1050).
+            if let Some(cell0) = world.nutrient.first_mut() {
+                *cell0 = endowment;
+            }
+        }
         // R1 (M7E-ABIOGENESIS): mirror the abiogenesis levers from the constants table into the
         // committed WorldState so the Life engine (which carries no `&ConstantsTable` — frozen
         // `advance` signature, §G) can read them. The hazard ACCUMULATOR stays genesis-zero (no life at
