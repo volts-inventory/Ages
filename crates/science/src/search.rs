@@ -816,6 +816,9 @@ fn commit_best<const H: usize, const E: usize, const D: usize>(
     // self-clamps the resulting depth at `graph_depth_cap` — so the DependsOn chain extends one edge
     // deeper (depth-1 → depth-2, the `capability_bit` band-2 third of the tech tree). At `deep_publish ==
     // false` this is EXACTLY the pre-D-114 `depth == 0` rule ⇒ no extra channel published ⇒ byte-identical.
+    // (D-118 NOTE: tried widening this to publish ANY form/depth to seed depth-2 — it REGRESSED, union
+    // 8→4 + forms 5/5→3/5 by flooding the 128-slot derived pool, and gdepth STAYED 1 ⇒ depth-2 still
+    // never confirms. Reverted. The depth-2 blocker is the co-periodic NOT CONFIRMING, not the publish.)
     let published = if best.relation() == RelationType::Periodic && (best.depth() == 0 || deep_publish) {
         matches!(
             crate::graph::publish_channel(arena, id),
