@@ -1171,6 +1171,18 @@ impl ConstantsTable {
         // gains per-civ variety) while clear-cut cohesion/resource bands stay deterministic. Raised off the
         // 0.0 neutral (which issues NO seam draw — byte-identical). SEED-ADDRESSED ⇒ same seed reproduces.
         table.emergence.civ_stochastic_seam_strength = 0.5;
+        // M76-CIV-GUARANTEE (D-104 / D-110, AC-CIV-03 "develops") — TERRITORY: emerged civs had ZERO
+        // influence (claimed=0 everywhere -> population & tool_count also project 0). Root cause: influence
+        // grows ONLY via the surplus-driven SEED (civilizations.rs:2091), which needs resource_status ==
+        // Surplus, i.e. home_resource = nutrient + civ_collapse_resource_gpp_scale*gpp >= SURPLUS_THRESHOLD
+        // (50.0). In civ_rich nutrient~0 (genesis-zero) and gpp~0.2, so at scale 100 home_resource~20 < 50
+        // -> Stable -> NO seed -> influence stays 0 forever. PRINCIPLED FIX (not threshold-fudging): make
+        // civs genuinely more resource-PRODUCTIVE so they EARN surplus and claim territory — raise the scale
+        // so home_resource clears 50 even at a modest gpp (500*0.2 = 100 >> 50; robust to the gpp boom-bust
+        // down to ~0.1 -> 50). The SEED accumulates + transports, so once seeded the civ spreads its
+        // footprint. civ_rich-only lever (provisional/Default keep 100.0 -> byte-identical). This same lever
+        // also governs collapse resistance, consistent with the flourishing-civ thesis.
+        table.emergence.civ_collapse_resource_gpp_scale = 500.0;
         // M76-ABIOGENESIS-GUARANTEE (D-104 / D-106, AC-CIV-02): "every seed ORIGINATES LIFE." The
         // abiogenesis hazard accumulator has steady-state ceiling `rate*margin/drain`; at the provisional
         // rate 1.2e-6 (drain 1e-2) the ceiling is ~1.2e-4*margin — so tiny that nucleation is RARE (the old
