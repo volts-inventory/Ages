@@ -326,7 +326,18 @@ impl Engine for ScienceEngine {
         // reaches engines only through the Schedule), so the adapter sources the PROVISIONAL table; its
         // `caps` MATCH the WorldState arena's type-level H / MAX_EDGES / MAX_DERIVED_CHANNELS by
         // construction (LEARNINGS L09 / `caps_match`). A pure constructor — deterministic (NF-1).
-        let constants = ConstantsTable::provisional();
+        //
+        // M7.6 (D-114 — tech-tree DEPTH): the search caps are profile-INVARIANT, so reconstructing
+        // provisional is correct for them. But the two D-114 depth levers (`phase_primary_window_hi`,
+        // `deep_chain_publish`) VARY by profile (civ_rich ≠ provisional) and therefore can NOT be read
+        // from the reconstructed provisional table — they must come through the COMMITTED MIRROR in
+        // `prev` (`from_header` copies them from the run's real constants table, exactly like
+        // `differentiation_rate`). OVERRIDE the reconstructed values from the mirror so everything
+        // downstream (`cross_field` window, `commit_best` deep-publish) sees the real profile. At the
+        // provisional neutral mirror values (8.0 / 0.0) this is a no-op ⇒ byte-identical OD-7.
+        let mut constants = ConstantsTable::provisional();
+        constants.emergence.phase_primary_window_hi = prev.phase_primary_window_hi;
+        constants.emergence.deep_chain_publish = prev.deep_chain_publish;
 
         // The planetary dynamo is a GLOBAL mode (the electro / magneto observable). On ⇒ a field to
         // observe; Off ⇒ the electro channel is absent (gated out, like a dead-dynamo world).
@@ -522,9 +533,17 @@ fn science_cell_chunk(
         // anti-diagonal-synthesis discrimination defect, fixed). NEVER a conserved Stock — both
         // fields are the SAME observable basis the raw channels use. Deterministic — a pure function
         // of committed `prev` observable state.
+        // D-114 (tech-tree DEPTH — band-1 fix): the primary window's HI edge is the civ_rich-gated
+        // `phase_primary_window_hi` lever (provisional NEUTRAL 8.0 = the historical `VISION_WINDOW` hi ⇒
+        // byte-identical OD-7; civ_rich ~1.3 puts a WARM world's insolation at a relative position that
+        // MATCHES its temperature's, so the genuine "warm tracks bright" relation phase-locks and a
+        // depth-1 co-periodic confirms ON MERIT). This CORRECTS the window scale; it does NOT widen
+        // `PHASE_TRACK_MARGIN` (the anti-vacuity discrimination D-035 is preserved). The lo edge is
+        // unchanged. `constants` here is the reconstructed provisional table with the two D-114 levers
+        // OVERRIDDEN from the committed mirror (`prev`), so this reads the REAL run profile's value.
         let cross_field = CrossFieldPhase {
             primary: insolation,
-            primary_window: VISION_WINDOW,
+            primary_window: (VISION_WINDOW.0, constants.emergence.phase_primary_window_hi),
             secondary: temp,
             secondary_window: THERMO_WINDOW,
         };

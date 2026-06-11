@@ -82,7 +82,18 @@ pub const BELIEF_DESCRIPTOR_WIDTH: usize = 16;
 pub const CIV_CEILING: usize = 128;
 /// `TECH_CAPABILITY_BASIS` — fixed width of the per-(cell, civ) realized tech-capability set over the
 /// versioned capability basis (a bitset / fixed-width vector bound).
-pub const TECH_CAPABILITY_BASIS: usize = 32;
+///
+/// M7.6 (D-116 — tech-tree DEPTH): RAISED 32 → 64 so the DEEP-Periodic capability bits realize. The
+/// `capability_bit` map is `(form_id*3 + band)*2 + channel`; with `RelationType::Periodic = form_id 5`,
+/// Periodic@band1 = bits 32/33 and Periodic@band2 = 34/35 — ALL ≥ 32, so at the old basis they were
+/// clipped to `None` and the deep Periodic knowledge realized NO tool. 64 admits them. The serialized
+/// bitset width is `[u64; TECH_CAPABILITY_BASIS.div_ceil(64)]` = `[u64; 1]` at BOTH 32 and 64, so this
+/// is NOT a record/feed layout change (NF-6). OD-7: a profile only ever PRODUCES a bit ≥ 32 if it
+/// confirms a DEEP (depth > 0) Periodic node — which requires the `civ_rich` phase-lock + deep-publish
+/// levers; the neutral provisional profile never deepens, so its realized capability set never contains
+/// a bit ≥ 32 ⇒ raising the ceiling leaves provisional byte-identical (verified by the census OD-7
+/// goldens). The widest reachable bit is Periodic@band2 = 35, so 36..63 are unused headroom.
+pub const TECH_CAPABILITY_BASIS: usize = 64;
 /// `MYTH_INHERITANCE_WIDTH` — fixed width of the per-(cell, civ) inheritance / myth descriptor vector.
 pub const MYTH_INHERITANCE_WIDTH: usize = 16;
 
@@ -1467,6 +1478,33 @@ pub struct WorldState {
     /// scalar (a rate lever; the conserved quantity lives in the `silicate_arms` array).
     pub differentiation_rate: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::phase_primary_window_hi`] — the M7.6
+    /// (D-114) PHASE-DISCRIMINATION PRIMARY-WINDOW HI edge the SCIENCE engine reads to scale the
+    /// insolation relative-position in the cross-field phase-lock (`CrossFieldPhase.primary_window =
+    /// (VISION_WINDOW.0, this)`). The science engine carries no usable `&ConstantsTable` (its frozen
+    /// `advance` RECONSTRUCTS `ConstantsTable::provisional()` for profile-invariant caps, so a
+    /// profile-VARYING lever can NOT be read from there — it MUST come through THIS committed mirror,
+    /// exactly like `differentiation_rate` / `abiogenesis_rate`).
+    ///
+    /// `from_header`-written; **genesis-default `8.0` in `with_dims`** (the OD-7 byte-identity ANCHOR =
+    /// the historical `VISION_WINDOW` hi) — at `8.0` the primary window is exactly the pre-D-114
+    /// `(0.1, 8.0)`, so every relative position + phase-lock verdict is bit-identical. The `civ_rich`
+    /// profile mirrors `2.0`. NON-conserved scalar (a gate-window edge; reads only observable fields).
+    pub phase_primary_window_hi: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::deep_chain_publish`] — the M7.6 (D-114)
+    /// DEEP-CHAIN PUBLISH flag the SCIENCE search reads in `commit_best`: when `> 0.0`, a confirmed
+    /// depth ≥ 1 `Periodic` co-periodic ALSO publishes a derived channel so the dependency chain extends
+    /// to depth-2 (the `capability_bit` band-2 third of the tech tree). Reaches the search through THIS
+    /// committed mirror (same reason as `phase_primary_window_hi` above — the frozen `advance`
+    /// reconstructs provisional, which can not carry a profile-varying lever).
+    ///
+    /// `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7 byte-identity ANCHOR) —
+    /// at `0.0` ONLY a depth-0 Periodic publishes (the pre-D-114 rule), so no extra derived channel is
+    /// ever published ⇒ the search is bit-identical. The `civ_rich` profile mirrors `1.0`. NON-conserved
+    /// scalar (a publish-rule flag; knowledge is never summed).
+    pub deep_chain_publish: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -2022,6 +2060,16 @@ impl WorldState {
         // genesis-seeded above (the mantle budget under the `res_charge` endowment, the crust at 0);
         // only their MOVEMENT is gated, so they need no lever-dependent initialization here.
         world.differentiation_rate = emergence.differentiation_rate;
+        // M7.6 (D-114 — tech-tree DEPTH): mirror the two science depth levers from the constants table
+        // into the committed WorldState. The SCIENCE engine's frozen `advance` reconstructs
+        // `ConstantsTable::provisional()` for its profile-invariant caps, so a profile-VARYING lever can
+        // NOT be read from there — it MUST come through this committed mirror (the engine reads
+        // `prev.phase_primary_window_hi` / `prev.deep_chain_publish`). At the neutral provisional values
+        // (8.0 / 0.0) a `from_header` world is byte-identical to a neutral `with_dims` world (OD-7):
+        // window hi 8.0 = the historical `VISION_WINDOW` hi (every phase-lock verdict bit-identical) and
+        // deep-publish 0.0 = the pre-D-114 depth-0-only publish rule (no extra channel published).
+        world.phase_primary_window_hi = emergence.phase_primary_window_hi;
+        world.deep_chain_publish = emergence.deep_chain_publish;
         world
     }
 
@@ -2273,6 +2321,13 @@ impl WorldState {
             // BYTE-IDENTICAL to pre-DEPTH-INTERIOR. `from_header` overwrites it from the constants table
             // for production; at the neutral lever `from_header == with_dims`. NON-conserved scalar.
             differentiation_rate: 0.0,
+            // M7.6 (D-114) science depth lever mirrors — genesis-default to the PROVISIONAL NEUTRAL
+            // (window hi 8.0 = the historical `VISION_WINDOW` hi; deep-publish 0.0 = depth-0-only) so a
+            // `with_dims` world's science behaviour is BYTE-IDENTICAL to pre-D-114. `from_header`
+            // overwrites both from the constants table for production; at the neutral lever values
+            // `from_header == with_dims`. NON-conserved scalars (gate-window edge / publish-rule flag).
+            phase_primary_window_hi: 8.0,
+            deep_chain_publish: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).

@@ -79,7 +79,7 @@ use ages_engines::full_p3_set;
 use ages_schedule::{classify, plan_step, EpochClass};
 use ages_world::{
     CommittedEpochClass, Header, Keyframe, MetabolicTempo, MindType, RenderState, TectonicMode,
-    WorldState,
+    WorldState, CARBON_ARM_BIOMASS,
 };
 
 /// The FROZEN, versioned census corpus + grid constants (D-069).
@@ -811,6 +811,125 @@ pub fn civ_flourish_detail(seed: u64, constants: &ConstantsTable) -> CivFlourish
             }
             Err(_step_error) => break,
         }
+    }
+    detail
+}
+
+/// M76-CIV-GUARANTEE tuning detail (ORCHESTRATOR PROBE — not a census axis). Walks one seed through
+/// the production chain and reports the data needed to tune `genesis_resource_charge`: the peak
+/// `tool_count` (AC-CIV-03 "develops"), the classified sparse-keyframe end-outcome (AC-CIV-01/02
+/// habitable + life), whether any committed transition carried life, and a trace of the
+/// `CARBON_ARM_BIOMASS` reservoir (genesis / min / max / value at first civ emergence) — the arm the
+/// Technology resource gate reads (`res >= tech_resource_floor`). Pure deterministic fn of
+/// `(seed, constants)`.
+#[derive(Debug, Clone, Copy)]
+pub struct CivTuningDetail {
+    pub n_civ: u32,
+    pub max_tool_count: u32,
+    pub max_confirmed: u32,
+    pub civ_bearing_ticks: u64,
+    /// Did any committed transition carry a microbial-or-higher biosphere (AC-CIV-02 life onset)?
+    pub life_onset: bool,
+    /// The classified end-outcome over the run's SPARSE keyframe stream (the production verdict).
+    pub end_outcome: OutcomeClass,
+    pub biomass_genesis: f64,
+    pub biomass_min: f64,
+    pub biomass_max: f64,
+    /// Biomass at the first committed transition where `n_civ > 0` (the develop window opens here).
+    pub biomass_at_first_civ: f64,
+    /// The UNION (over every civ × every committed transition) of realized capability bits — the
+    /// total tech-tree FOOTPRINT a seed ever discovers (the `count_ones` is the "bunch of tools"
+    /// metric, distinct from the peak per-civ `tool_count`). Basis is 32, so one `u64` word.
+    pub cap_union: u64,
+}
+
+/// See [`CivTuningDetail`]. Mirrors the [`civ_flourish_detail`] trajectory walk + the
+/// [`run_one_with_constants`] sparse-keyframe classification, adding the biomass-arm trace.
+#[must_use]
+pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDetail {
+    let mut constants = *constants;
+    constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
+    let header = Header::new(seed, constants, PLANET_RADIUS);
+
+    let mut detail = CivTuningDetail {
+        n_civ: 0,
+        max_tool_count: 0,
+        max_confirmed: 0,
+        civ_bearing_ticks: 0,
+        life_onset: false,
+        end_outcome: OutcomeClass::Dead,
+        biomass_genesis: 0.0,
+        biomass_min: f64::INFINITY,
+        biomass_max: 0.0,
+        biomass_at_first_civ: 0.0,
+        cap_union: 0,
+    };
+    let Ok(engines) = full_p3_set() else {
+        detail.biomass_min = 0.0;
+        return detail;
+    };
+    let mut world = WorldState::from_header(&header);
+    detail.biomass_genesis = world.carbon_arms()[CARBON_ARM_BIOMASS].value();
+    let mut epoch = EpochClass::SterileQuiescent;
+    let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+    let mut seen_first_civ = false;
+
+    for macro_tick in 0..census_constants::CENSUS_STEPS {
+        let next_epoch = classify(&world, epoch, &constants);
+        let schedule = plan_step(&world, next_epoch, &constants);
+        let run = RunCtx::from_header(&header, macro_tick);
+        match step_with_grid(&world, &schedule, &engines, run, &grid) {
+            Ok((next_world, _events)) => {
+                let biomass = next_world.carbon_arms()[CARBON_ARM_BIOMASS].value();
+                detail.biomass_min = detail.biomass_min.min(biomass);
+                detail.biomass_max = detail.biomass_max.max(biomass);
+
+                let render = RenderState::from_committed(&next_world);
+                let n_civ = render.global.n_civ;
+                detail.n_civ = detail.n_civ.max(n_civ);
+                if n_civ > 0 {
+                    detail.civ_bearing_ticks += 1;
+                    if !seen_first_civ {
+                        seen_first_civ = true;
+                        detail.biomass_at_first_civ = biomass;
+                    }
+                }
+                for civ in &render.civs {
+                    detail.max_tool_count = detail.max_tool_count.max(civ.tool_count);
+                    if let Some(&w) = civ.capability.first() {
+                        detail.cap_union |= w;
+                    }
+                }
+                for k in &render.knowledge {
+                    detail.max_confirmed = detail.max_confirmed.max(k.confirmed);
+                }
+
+                let prev_committed_epoch: CommittedEpochClass = epoch.into();
+                let committed_epoch: CommittedEpochClass = next_epoch.into();
+                if committed_epoch_has_life(committed_epoch) {
+                    detail.life_onset = true;
+                }
+                if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+                    let keyframe = Keyframe {
+                        macro_tick,
+                        epoch: committed_epoch,
+                        render_state: render.clone(),
+                    };
+                    detail.end_outcome = classify_keyframe(
+                        &keyframe,
+                        constants.census.freezing_mean,
+                        constants.census.boiling_mean,
+                    );
+                }
+
+                world = next_world;
+                epoch = next_epoch;
+            }
+            Err(_step_error) => break,
+        }
+    }
+    if !detail.biomass_min.is_finite() {
+        detail.biomass_min = 0.0;
     }
     detail
 }

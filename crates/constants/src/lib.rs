@@ -589,6 +589,47 @@ pub struct EmergenceLevers {
     /// mantle budget). NON-conserved scalar (a rate lever; the conserved mass lives in the Silicate
     /// arms). Owned by `Owner::Interior`. PROVISIONAL (D-006).
     pub differentiation_rate: f64,
+
+    // --- Tech-tree DEPTH (M7.6, D-114 — every-world-civ RICH tech) ---
+    /// PHASE-DISCRIMINATION PRIMARY WINDOW HI (M7.6, D-114 — the band-1 depth fix). The Science engine's
+    /// cross-field phase-lock (`science.rs` `CrossFieldPhase`) confirms a DEPTH-1 co-periodic only when
+    /// the PRIMARY field (INSOLATION, perceived by VISION) and the SECONDARY field (SURFACE TEMPERATURE,
+    /// THERMO) occupy the SAME RELATIVE position in their respective gate windows (within
+    /// `PHASE_TRACK_MARGIN`). The primary window is `(VISION_WINDOW.0, phase_primary_window_hi)`. The hi
+    /// edge sets the relative-position SCALE of insolation: at the historical `8.0` a temperate world's
+    /// insolation (~1.0 = `INSOLATION_BASE`) lands at relpos `(1.0−0.1)/7.9 ≈ 0.11` while its temperature
+    /// (~1.0) lands at `1.0/2.0 = 0.50` (`THERMO_WINDOW=(0,2)`) ⇒ gap ≈ 0.39 ≫ 0.166 ⇒ the lock can NEVER
+    /// fire ⇒ depth-1 never confirms ⇒ the deep tech tree (bands 1+2) is dark. This is a WINDOW-SCALE
+    /// MISMATCH, NOT a missing relationship. Lowering the hi edge to the `civ_rich` OPERATING range
+    /// (~`2.0`) puts insolation at relpos `(1.0−0.1)/1.9 ≈ 0.47`, MATCHING temperature's `0.50` ⇒ the
+    /// lock recognizes the REAL "warm tracks bright" relation and the depth-1 co-periodic confirms ON
+    /// MERIT (this CORRECTS the window calibration — it does NOT widen `PHASE_TRACK_MARGIN`, so the
+    /// anti-vacuity discrimination, D-035, is fully preserved). The Science engine reads
+    /// `&ConstantsTable` directly (`StepInput.constants`), so NO committed mirror is needed.
+    ///
+    /// NEUTRAL default `8.0` (the OD-7 byte-identity anchor): at `8.0` the primary window is EXACTLY the
+    /// historical `VISION_WINDOW=(0.1, 8.0)`, so every relative position + phase-lock verdict is
+    /// bit-identical to pre-D-114 ⇒ provisional/Default census byte-identical. The `civ_rich` profile
+    /// sets it to `2.0`. NON-conserved scalar (a gate-window edge; reads only OBSERVABLE fields, never a
+    /// Stock — NF-2 untouched). Owned by `Owner::Science`. PROVISIONAL (D-006).
+    pub phase_primary_window_hi: f64,
+
+    /// DEEP-CHAIN PUBLISH flag (M7.6, D-114 — the band-2 depth fix, "1A"). A flag in `[0,1]`: when
+    /// `> 0.0`, a confirmed `Periodic` node at depth ≥ 1 ALSO publishes a derived phase channel (today
+    /// only a depth-0 base Periodic publishes — `search.rs` `commit_best`), so a depth-1 co-periodic
+    /// becomes a derived operand for a DEPTH-2 co-periodic next step (the dependency chain extends one
+    /// more edge). `publish_channel` is already depth-agnostic and the reinjection self-clamps at
+    /// `graph_depth_cap` (16), so this only REMOVES the depth==0 restriction. Without it, depth-2 (the
+    /// `capability_bit` depth-band-2 third of the tech tree) is STRUCTURALLY unreachable regardless of
+    /// resource or phase-lock. Threaded into `commit_best` via `StepInput.constants`.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor): at `0.0` ONLY a depth-0 Periodic publishes
+    /// — EXACTLY the pre-D-114 rule ⇒ no extra derived channel is ever published ⇒ the reinjected operand
+    /// set, search frontier, and every committed arena are bit-identical to pre-D-114 ⇒ provisional/
+    /// Default census byte-identical. The `civ_rich` profile sets it to `1.0`. NON-conserved scalar (a
+    /// publish-rule flag; knowledge is never summed — NF-2 untouched). Owned by `Owner::Science`.
+    /// PROVISIONAL (D-006).
+    pub deep_chain_publish: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -933,7 +974,7 @@ impl ConstantsTable {
     /// `0 · budget = 0` ⇒ NO silicate moves, the crust stays genesis-zero, `continental_area` is
     /// bit-identical to `1 - sea_level` ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
     /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.01).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 20;
+    pub const CURRENT_SCHEMA_VERSION: u16 = 21;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1022,7 +1063,13 @@ impl ConstantsTable {
                 // census constants are P5-calibrated placeholders read symbolically (OQ-3).
                 belief_descriptor_width: 16,
                 civ_ceiling: 128, // M75-CIV-CEILING (D-100): raised 64 → 128 (value-only, fp moves).
-                tech_capability_basis: 32,
+                // M7.6 (D-116 — tech-tree DEPTH): RAISED 32 → 64 to MATCH the const generic
+                // `TECH_CAPABILITY_BASIS` (the `caps_match` runtime pin) now that deep-Periodic bits
+                // 32-35 realize. VALUE-only (the field is u32 either way — NO canonical_bytes LENGTH
+                // change); the constants content-fp MOVES (expected, folded into the D-114/D-116 schema
+                // bump). The SIMULATION stays byte-identical for provisional (which never produces a bit
+                // ≥ 32), so OD-7 simulation byte-identity holds; only the fingerprint shifts.
+                tech_capability_basis: 64,
                 myth_inheritance_width: 16,
                 k_floor: 2,
                 n_foundations: 8,
@@ -1242,6 +1289,20 @@ impl ConstantsTable {
                 // are BYTE-IDENTICAL to pre-M7.6. The `civ_rich` profile sets it to 0.01 so the crust
                 // grows gradually over deep time (a conserved Silicate redistribution, mantle→crust).
                 differentiation_rate: 0.0,
+                // Phase-discrimination primary-window hi edge (M7.6, D-114 — band-1 depth fix). NEUTRAL
+                // `8.0` (the OD-7 byte-identity anchor): the primary window is EXACTLY the historical
+                // `VISION_WINDOW=(0.1, 8.0)`, so every cross-field relative position + phase-lock verdict
+                // is bit-identical to pre-D-114 ⇒ the AC-P5 census + the realistic goldens are
+                // BYTE-IDENTICAL. The `civ_rich` profile sets it to 2.0 so a temperate world's insolation
+                // and temperature land at matching relative positions and the depth-1 co-periodic confirms.
+                phase_primary_window_hi: 8.0,
+                // Deep-chain publish flag (M7.6, D-114 — band-2 depth fix, "1A"). NEUTRAL `0.0` (the OD-7
+                // byte-identity anchor): ONLY a depth-0 Periodic publishes a derived channel — EXACTLY the
+                // pre-D-114 rule ⇒ no extra derived operand is ever reinjected ⇒ the search frontier + every
+                // committed arena are bit-identical ⇒ the AC-P5 census + the realistic goldens are
+                // BYTE-IDENTICAL. The `civ_rich` profile sets it to 1.0 so depth≥1 Periodic nodes also
+                // publish and the dependency chain extends to depth-2 (the band-2 third of the tech tree).
+                deep_chain_publish: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1396,7 +1457,14 @@ impl ConstantsTable {
         // tunes against the biomass-arm-vs-floor=0.05 target). civ_rich-ONLY (provisional/Default keep
         // 0.0 → resource-EMPTY → byte-identical). Conservation-correct: genesis DEFINES the conserved
         // total, no paired debit (NF-2 — an initial condition, exactly like genesis_primordial_charge).
-        table.emergence.genesis_resource_charge = 0.5;
+        // M7.6 / D-114: the genesis endowment is BIOMASS-direct (organic, non-greenhouse — see
+        // state.rs:1858), so raising it does NOT drive the runaway greenhouse that an atm-CO2 endowment
+        // did (D-112). RAISED 0.5 → 5.0: measured (civ_tuning_sweep N=4) the biomass-arm at the develop
+        // window sits just above the 0.05 tech_resource_floor at 0.5 (tools 4) but clears it comfortably
+        // at 5.0 (peak tools 9) while EVERY seed stays Microbial (habitable) + life=1.0 (Dead=0). The
+        // resource leg of the tech gate (technology.rs:795 res ≥ floor) is now non-binding on the seeds
+        // tested; the remaining tool ceiling is DEPTH (phase_primary_window_hi + deep_chain_publish).
+        table.emergence.genesis_resource_charge = 5.0;
         // M7.6 / D-113 — MILANKOVITCH ORBITAL PACEMAKER: the constant-rate `orbital_phase` counter gave
         // per-cell insolation per-firing JITTER but NO deterministic glacial-interglacial PACING (the
         // D-113 STAR depth gap). Activate the Milankovitch oscillator at a MODERATE 0.3 so insolation
@@ -1430,6 +1498,30 @@ impl ConstantsTable {
         // budget + this lever (NO transcendental, NO new draw — NF-1, same seed reproduces); the
         // genesis mantle budget is endowed by `genesis_resource_charge` (the silicate source mass).
         table.emergence.differentiation_rate = 0.01;
+        // M7.6 / D-114 — TECH-TREE DEPTH (every-world-civ RICH tech, "a bunch of tools"). At charge=5.0
+        // tools cap ~9 because confirmed knowledge realizes ONLY at depth-band 0 (measured bands="0--"):
+        // band 1 is dark because the cross-field phase-lock NEVER fires (a WINDOW-SCALE mismatch, not a
+        // missing relation — insolation~1 lands at relpos 0.11 in VISION_WINDOW=(0.1,8.0) while temp~1
+        // lands at 0.50 in THERMO_WINDOW=(0,2) ⇒ gap 0.39 ≫ margin 0.166), and band 2 is dark because
+        // only depth-0 nodes publish derived operands. (1) CORRECT the window calibration: set the primary
+        // window hi to the civ_rich operating range so insolation's relpos MATCHES temperature's and the
+        // lock recognizes the REAL "warm tracks bright" relation, so the depth-1 co-periodic confirms ON
+        // MERIT (this does NOT widen PHASE_TRACK_MARGIN — the anti-vacuity discrimination D-035 is
+        // preserved; it fixes a miscalibrated window, not the gate). (2) Let depth≥1 Periodic nodes ALSO
+        // publish so the chain extends to depth-2 (the band-2 third of the tree). Both civ_rich-ONLY
+        // (provisional/Default keep 8.0 / 0.0 → byte-identical, OD-7). NF-1/NF-2 intact (gate windows +
+        // publish rule read only OBSERVABLE state; knowledge is non-conserved). See D-114.
+        //
+        // window-hi VALUE (MEASURED via D-114 phase-debug, not guessed): at charge=5.0 the civ_rich worlds
+        // run WARM (the biomass-respiration greenhouse pushes committed temp to ~1.2–1.85, so temp's
+        // THERMO_WINDOW relpos `ps = temp/2 ≈ 0.6–0.92`). To phase-LOCK the TYPICAL warm world (temp~1.5 ⇒
+        // ps~0.75) the insolation relpos `pa = (insol−0.1)/(hi−0.1)` must match ~0.75 at insol~1.0 ⇒
+        // `hi ≈ 1.3` (a window hi of 2.0 only reaches pa~0.46, locking just the coolest ticks). civ_rich
+        // mirrors 1.3. NOTE these levers reach the SCIENCE engine through the committed WorldState mirror
+        // (`prev.phase_primary_window_hi` / `prev.deep_chain_publish`), NOT the engine's reconstructed
+        // provisional table (which is profile-invariant) — see state.rs from_header + science.rs advance.
+        table.emergence.phase_primary_window_hi = 1.3;
+        table.emergence.deep_chain_publish = 1.0;
         table
     }
 
@@ -1744,6 +1836,15 @@ impl ConstantsTable {
         // lever — NO new draw, NF-1). At the neutral 0.0 the appended bytes are the f64 0.0 bits, but the
         // LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned content-fp move).
         out.extend_from_slice(&self.emergence.differentiation_rate.to_bits().to_be_bytes());
+
+        // M7.6 (D-114 — tech-tree DEPTH): the phase-discrimination primary-window hi edge then the
+        // deep-chain publish flag, APPENDED LAST in canonical-byte order (after differentiation_rate;
+        // NEVER reorder — the byte layout is the fingerprint contract, §G). 680 → 696 (two f64s). The
+        // constants-content schema bumps 20 → 21. NO draw-schema bump (both levers gate gate-window /
+        // publish-rule logic over OBSERVABLE state — NO new draw, NF-1). At the neutral 8.0 / 0.0 the
+        // appended bytes are those f64 bits, but the LENGTH grows ⇒ the established M7 APPEND pattern.
+        out.extend_from_slice(&self.emergence.phase_primary_window_hi.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.deep_chain_publish.to_bits().to_be_bytes());
 
         out
     }
@@ -2091,6 +2192,13 @@ mod tests {
             // the canonical bytes). `+= 0.01` (NOT `*= 2.0`) because the provisional default is 0.0 (the
             // OD-7 neutral) — a multiply would stay 0.0 and not move the fingerprint.
             |c: &mut ConstantsTable| c.emergence.differentiation_rate += 0.01,
+            // M7.6 (D-114 — tech-tree DEPTH): the phase-discrimination primary-window hi edge perturbs the
+            // fingerprint independently (its own appended f64). `+= 0.01` moves it off the provisional 8.0.
+            |c: &mut ConstantsTable| c.emergence.phase_primary_window_hi += 0.01,
+            // M7.6 (D-114 — tech-tree DEPTH): the deep-chain publish flag perturbs the fingerprint
+            // independently (its own appended f64). `+= 0.01` moves it off the provisional 0.0 (the OD-7
+            // neutral) — a multiply would stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.deep_chain_publish += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -2174,7 +2282,7 @@ mod tests {
         // (`differentiation_rate`) appended to `canonical_bytes` (one new f64 field = a new layout), atop
         // v19. NO draw bump (the felsic amount is a pure rational fn of the committed mantle budget + the
         // lever — NO new draw, NF-1).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 20);
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 21);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
         // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
         // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
@@ -2364,9 +2472,14 @@ mod tests {
         // (after the tide-lock strength; FROZEN field-order: existing fields NOT reordered), making it 680
         // bytes at schema v20 (the constants_content_fp MOVES — EXPECTED for the differentiation lever). It
         // does NOT bump draw_schema_version (the felsic amount is a pure rational fn of the committed
-        // mantle budget + the lever — NO new draw, NF-1; draw schema stays v3). This length-assert and
-        // the round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
-        // coherent edit (the atomic byte-layout change, LEARNINGS §G).
+        // mantle budget + the lever — NO new draw, NF-1; draw schema stays v3). M7.6 (D-114 — tech-tree
+        // DEPTH) then APPENDED TWO emergence levers (`phase_primary_window_hi` + `deep_chain_publish`,
+        // 2 × f64 = 16 — EmergenceLevers 32 → 34 × f64) LAST in the byte stream (after the felsic rate;
+        // FROZEN field-order), making it 696 bytes at schema v21 (the constants_content_fp MOVES —
+        // EXPECTED). It does NOT bump draw_schema_version (both levers gate gate-window / publish-rule
+        // logic over committed observable state — NO new draw, NF-1; draw schema stays v3). This
+        // length-assert and the round-trip decoder move TOGETHER with the serialization and the
+        // schema-version bump in ONE coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -2392,11 +2505,13 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 680,
-            "constants schema v20 canonical length (M7.6, DEPTH-INTERIOR — felsic differentiation \
-             — differentiation_rate lever append; 672 → 680)"
+            expected, 696,
+            "constants schema v21 canonical length (M7.6, D-114 — tech-tree DEPTH; \
+             phase_primary_window_hi + deep_chain_publish lever appends; 680 → 696)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2604,6 +2719,10 @@ mod tests {
             // M7.6 (DEPTH-INTERIOR — felsic differentiation): placeholder — the byte is serialized LAST
             // (after the tide-lock strength, §G), so it is read + set AFTER the census decode below.
             differentiation_rate: 0.0,
+            // M7.6 (D-114 — tech-tree DEPTH): placeholders — the bytes are serialized LAST (after the
+            // felsic rate, §G), so they are read + set AFTER the census decode below, not here.
+            phase_primary_window_hi: 8.0,
+            deep_chain_publish: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -2690,6 +2809,13 @@ mod tests {
         // struct. PAIRS with the matching `canonical_bytes` append (schema 19 → 20, NO draw bump — the
         // felsic amount is a pure rational fn of the committed mantle budget + the lever, NF-1).
         emergence.differentiation_rate = take_f64(bytes, &mut at);
+
+        // M7.6 (D-114 — tech-tree DEPTH): the phase-discrimination primary-window hi edge then the
+        // deep-chain publish flag, decoded LAST in the SAME order they were appended (after the felsic
+        // rate, §G). PAIRS with the matching `canonical_bytes` append (schema 20 → 21, NO draw bump —
+        // both gate gate-window / publish-rule logic over committed observable state, NF-1).
+        emergence.phase_primary_window_hi = take_f64(bytes, &mut at);
+        emergence.deep_chain_publish = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,
