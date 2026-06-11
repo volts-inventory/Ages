@@ -88,6 +88,25 @@ pub const SCIENCE_ENGINE_ID: u8 = 8;
 /// by the rotation). The structural guarantees do not depend on the exact value.
 pub const SUPPORT_FLOOR: u32 = 3;
 
+/// The maximum ENTRENCHMENT bonus a depth-1 co-periodic may inherit from its CONFIRMED, entrenched base
+/// producer (DEPTH-SCIENCE / D-113). Capped STRICTLY BELOW [`SUPPORT_FLOOR`] so that entrenchment ALONE
+/// — with ZERO real phase-lock signal — can NEVER lift a co-periodic over the floor (AC-P2-07
+/// non-vacuity: a wave with no genuine cross-field phase relation is still NOT confirmable on the
+/// stability of its base). The bonus only lifts a REAL-but-moderate phase-lock (>= 1) riding a deeply-
+/// confirmed base over the floor — convergent discovery, never fabrication. PROVISIONAL (D-006); the
+/// structural guarantee (bonus < floor ⇒ non-vacuity) does not depend on the exact value.
+pub const ENTRENCHMENT_BONUS_CAP: u32 = SUPPORT_FLOOR - 1;
+
+/// The minimum phase-lock support a depth-1 co-periodic must show before it may inherit ANY entrenchment
+/// bonus (DEPTH-SCIENCE / D-113). A genuine multi-band phase relation occupies AT LEAST TWO diagonal
+/// cells; a single occupied diagonal cell is the degenerate ramp-endpoint coincidence (both fields
+/// saturating at the extreme), NOT a real cross-field relation. Gating the entrenchment lift at `>= 2`
+/// therefore guarantees a non-tracking / no-relation wave (phase-lock 0–1) gets NO confidence
+/// inheritance — AC-P2-07 non-vacuity holds — while a real-but-moderate relation (the climate
+/// insolation→temperature lag, phase-lock 2–3) atop a confirmed base DOES confirm (convergent discovery).
+/// PROVISIONAL (D-006).
+pub const ENTRENCHMENT_PHASELOCK_GATE: u32 = 2;
+
 /// A per-channel POST-GATE readout tuple: the channel's content-key, its gated summary this step, and
 /// its derived-source provenance (the producer node + depth iff it is a published/derived channel). A
 /// `type` alias keeps the readout slices from tripping `type_complexity` (LEARNINGS §D).
@@ -372,7 +391,14 @@ fn generate<const H: usize, const E: usize, const D: usize>(
                     // single-channel `score_unary`. A genuine phase-lock therefore gives the co-periodic
                     // enough support to clear `(base - occam)` and commit on merit; a world with NO real
                     // joint phase-lock yields a low joint score, so a spurious wave is not confirmed.
-                    let support = score_coperiodic(&oc.channel, gated);
+                    //
+                    // DEPTH-SCIENCE (D-113): a real-but-MODERATE phase-lock atop a CONFIRMED, entrenched
+                    // base inherits a bounded share of the base's confidence (convergent discovery), read
+                    // PURELY off the committed producer node (NF-1). Bounded < SUPPORT_FLOOR so a ZERO-
+                    // phase-lock wave still cannot confirm on entrenchment alone (AC-P2-07 non-vacuity).
+                    let entrenchment =
+                        crate::graph::producer_entrenchment(arena, producer, caps.graph_depth_cap);
+                    let support = score_coperiodic(&oc.channel, gated, entrenchment);
                     push_candidate(
                         &mut out,
                         RelationType::Periodic,
@@ -568,10 +594,39 @@ fn score_unary(channel: &Channel, gated: &[GatedReadout]) -> u32 {
 /// on a diagonal) gives the co-periodic a high joint score that can clear `(base - occam)` and commit on
 /// merit. A world with NO real joint phase-lock yields a LOW phase-lock support (mass scatters off the
 /// diagonals) → the co-periodic does NOT spuriously clear the floor (non-vacuity, honest scope D-001).
-fn score_coperiodic(channel: &Channel, gated: &[GatedReadout]) -> u32 {
+///
+/// # The ENTRENCHMENT bonus (DEPTH-SCIENCE / D-113 — convergent depth-1 discovery)
+///
+/// Real climate fields (insolation → surface temperature, which LAGS and DAMPS) rarely phase-lock
+/// CLEANLY: the grid mass scatters partly off the diagonal, so a real-but-MODERATE relation scores
+/// phase-lock 2–3 — below [`SUPPORT_FLOOR`] — and the co-periodic never confirms. Civs were stuck at
+/// depth-0. The fix mirrors real science: once the BASE (the orbit) is CONFIRMED and ENTRENCHED, a wave
+/// riding it inherits some of that base's confidence. We ADD `entrenchment` — a bounded read off the
+/// CONFIRMED producer's state (see [`crate::graph::producer_entrenchment`]) — so a moderate-but-real
+/// phase-lock atop a deeply-confirmed base clears the floor and CONFIRMS.
+///
+/// **Non-vacuity (AC-P2-07) is structurally preserved**: the entrenchment bonus is applied ONLY when the
+/// phase-lock carries a GENUINE multi-band signal (`phase_lock >= ENTRENCHMENT_PHASELOCK_GATE`). A
+/// non-tracking / uncorrelated pair scatters its mass off the diagonals and occupies at most ONE diagonal
+/// cell (the degenerate coincidence of both fields saturating at the ramp's extreme — a single low/edge
+/// band, NOT a real relation), so it gets NO entrenchment lift and scores exactly `phase_lock +
+/// registered` as before — which cannot clear the floor. Only a wave with a REAL multi-band phase
+/// relation (>= 2 occupied diagonal cells) riding a confirmed base inherits confidence. Even when
+/// applied, the bonus is capped at [`ENTRENCHMENT_BONUS_CAP`] (`= SUPPORT_FLOOR - 1`), so entrenchment
+/// ALONE can never substitute for the missing phase-lock signal. INTEGER (NF-1).
+fn score_coperiodic(channel: &Channel, gated: &[GatedReadout], entrenchment: u32) -> u32 {
     let phase_lock = channel.summary().phase_lock_support();
     let registered = registered_bonus(channel.key(), gated);
-    phase_lock.saturating_add(registered)
+    let base = phase_lock.saturating_add(registered);
+    // NON-VACUITY GATE (AC-P2-07): a co-periodic inherits its base's confidence ONLY with a GENUINE
+    // multi-band phase-lock. A single occupied diagonal cell is the degenerate endpoint coincidence (the
+    // grid construction's own contract: "a genuine lock spreads multi-band diagonal mass … not a single
+    // low-band cell"), NOT a real cross-field relation, so it is NOT lifted — it scores exactly as before
+    // (cannot clear the floor without a real relation). A wave with NO phase-lock is a fortiori excluded.
+    if phase_lock < ENTRENCHMENT_PHASELOCK_GATE {
+        return base;
+    }
+    base.saturating_add(entrenchment.min(ENTRENCHMENT_BONUS_CAP))
 }
 
 /// The form-SUPPORT score of a BINARY candidate over two channels — the SUM of their structured
@@ -1422,6 +1477,149 @@ mod tests {
             "no spurious node added: not a re-committed base, not a spurious wave"
         );
         let _ = out2;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // DEPTH-SCIENCE (D-113) — the entrenchment bootstrap for depth-1 confirmation
+    // ---------------------------------------------------------------------------------------------
+
+    /// A DERIVED channel carrying a controlled IN-PHASE lock of EXACTLY `n_diag` occupied diagonal cells
+    /// (phase_lock_support == n_diag), paired with a NON-registering observation (registered_bonus == 0)
+    /// — so the co-periodic's pre-entrenchment support is exactly `n_diag`. Used to exercise the
+    /// moderate-phase-lock bootstrap: a real-but-moderate relation that fails the floor on phase-lock
+    /// alone but clears it atop an entrenched base.
+    fn moderate_phaselock_channel(s: u16, p: u16, n_diag: u8, source: NodeId) -> ObservedChannel {
+        let mut channel = Channel::new(SenseId(s), PhenomenonId(p));
+        let mut summ = JointSummary::empty();
+        // Occupy the main-diagonal cells grid[k][k] for k = 1..=n_diag (interior bands, never the
+        // saturating top edge): a GENUINE multi-band in-phase lock of `n_diag` cells.
+        for k in 1..=n_diag {
+            // v in (0,100): band level 1 at v=10, level 2 at v=40, level 3 at v=70 (linear(0,100)).
+            let v = f64::from(k) * 30.0 - 20.0;
+            let g = observe(&raw(&[v]));
+            summ.observe_joint(&g, &g); // same band on both operands → grid[level][level].
+        }
+        *channel.summary_mut() = summ;
+        ObservedChannel {
+            channel,
+            // raw(&[0.0]) with linear(0.0,100.0): magnitude 0 <= threshold 0 → UNREGISTERED → no +bonus.
+            observation: raw(&[0.0]),
+            derived_source: Some((source, 0)),
+        }
+    }
+
+    #[test]
+    fn score_coperiodic_inherits_entrenchment_only_with_a_real_phaselock() {
+        // DEPTH-SCIENCE (D-113) — the score-level contract, with AC-P2-07 non-vacuity proven structurally:
+        //  (a) phase_lock 0 (no relation): entrenchment, even maxed, adds NOTHING → still below floor;
+        //  (b) phase_lock 1 (a single degenerate diagonal cell): still gated out → below floor;
+        //  (c) phase_lock 2 (a real-but-moderate relation): WITHOUT entrenchment scores 2 < floor, but
+        //      WITH an entrenched base inherits the bonus and clears the floor (the bootstrap).
+        let no_lock = moderate_phaselock_channel(2, 2, 0, NodeId(0));
+        let one_lock = moderate_phaselock_channel(2, 2, 1, NodeId(0));
+        let two_lock = moderate_phaselock_channel(2, 2, 2, NodeId(0));
+        let gated_no: Vec<_> = vec![(
+            no_lock.channel.key(),
+            observe(&no_lock.observation),
+            no_lock.derived_source,
+        )];
+        let gated_one: Vec<_> = vec![(
+            one_lock.channel.key(),
+            observe(&one_lock.observation),
+            one_lock.derived_source,
+        )];
+        let gated_two: Vec<_> = vec![(
+            two_lock.channel.key(),
+            observe(&two_lock.observation),
+            two_lock.derived_source,
+        )];
+
+        let max_entrench = ENTRENCHMENT_BONUS_CAP + 5; // far above the cap — the .min() must still bind.
+
+        // (a) NO phase-lock: even max entrenchment cannot clear the floor (non-vacuity, AC-P2-07).
+        assert!(
+            score_coperiodic(&no_lock.channel, &gated_no, max_entrench) < SUPPORT_FLOOR,
+            "a wave with ZERO phase-lock cannot confirm on entrenchment alone (AC-P2-07 non-vacuity)"
+        );
+        // (b) A single degenerate diagonal cell is below the genuine-relation gate → still no lift.
+        assert!(
+            score_coperiodic(&one_lock.channel, &gated_one, max_entrench) < SUPPORT_FLOOR,
+            "a single-cell (degenerate) phase-lock does not inherit entrenchment (non-vacuity holds)"
+        );
+        // (c) A REAL moderate phase-lock: fails on its own, succeeds atop an entrenched base.
+        assert_eq!(
+            two_lock.channel.summary().phase_lock_support(),
+            2,
+            "fixture phase-lock support is exactly 2 (a real, moderate, multi-band relation)"
+        );
+        assert!(
+            score_coperiodic(&two_lock.channel, &gated_two, 0) < SUPPORT_FLOOR,
+            "a moderate phase-lock alone (no entrenchment) does NOT clear the floor — the old behavior"
+        );
+        assert!(
+            score_coperiodic(&two_lock.channel, &gated_two, 2) >= SUPPORT_FLOOR,
+            "the SAME moderate phase-lock atop an ENTRENCHED base clears the floor (convergent discovery)"
+        );
+        // The inherited bonus is BOUNDED < SUPPORT_FLOOR (the structural non-vacuity guarantee): the lift
+        // from any entrenchment is capped, so it can only push a REAL (>= gate) relation over the bar.
+        assert_eq!(
+            score_coperiodic(&two_lock.channel, &gated_two, max_entrench),
+            2u32.saturating_add(ENTRENCHMENT_BONUS_CAP),
+            "the entrenchment bonus is capped at ENTRENCHMENT_BONUS_CAP (< SUPPORT_FLOOR)"
+        );
+    }
+
+    #[test]
+    fn step_bootstraps_a_depth_one_coperiodic_atop_an_entrenched_base() {
+        // DEPTH-SCIENCE (D-113) — END-TO-END via `step`: a MODERATE phase-lock (support 2) that FAILED
+        // the floor on phase-lock alone now COMMITS the depth-1 co-periodic because its producer is a
+        // CONFIRMED, entrenched base — convergent discovery. (Before this fix the same channel stayed
+        // below the floor → the graph was pinned at depth 0 → civs were stuck at depth-0 knowledge.)
+        let t = table();
+        let mut a = Arena::empty();
+
+        // Stand up a CONFIRMED, Strong, publishing base periodicity node at slot 0 (the entrenched base).
+        let crate::graph::InsertOutcome::Inserted(producer) = crate::graph::insert_node(
+            &mut a,
+            ContentKey {
+                sense: SenseId(1),
+                phenomenon: PhenomenonId(1),
+                relation: RelationType::Periodic,
+            },
+            QualBand::Strong,
+            QualSign::Positive,
+        ) else {
+            panic!("base inserts")
+        };
+        assert!(crate::graph::confirm_node(&mut a, producer));
+        assert!(matches!(
+            crate::graph::publish_channel(&mut a, producer),
+            crate::graph::PublishOutcome::Published(_)
+        ));
+        // The entrenchment read of this confirmed, Strong, depth-0 base is the bonus the co-periodic
+        // inherits — bounded, deterministic, > 0 (so it CAN lift a real moderate relation).
+        let entrench = crate::graph::producer_entrenchment(&a, producer, t.caps.graph_depth_cap);
+        assert!(
+            (1..=ENTRENCHMENT_BONUS_CAP).contains(&entrench),
+            "a confirmed entrenched base yields a bounded, nonzero entrenchment bonus (got {entrench})"
+        );
+
+        // Feed a MODERATE phase-lock derived channel (support 2, no registered bonus). Pre-fix this scored
+        // 2 < floor and never confirmed; now it inherits the entrenchment and COMMITS.
+        let chans = vec![moderate_phaselock_channel(2, 2, 2, producer)];
+        let out = step(&mut a, &input(&chans, &t), None);
+        let coperiodic = out
+            .committed
+            .expect("the depth-1 co-periodic COMMITS atop the entrenched base (D-113 bootstrap)");
+        assert!(
+            crate::graph::has_live_descendant(&a, producer),
+            "the co-periodic DependsOn the entrenched producer (a real depth-1 chain assembled)"
+        );
+        assert_eq!(
+            crate::graph::dependency_depth(&a, coperiodic, t.caps.graph_depth_cap),
+            1,
+            "the bootstrapped co-periodic sits at dependency depth 1"
+        );
     }
 
     // ---------------------------------------------------------------------------------------------

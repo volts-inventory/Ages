@@ -1502,6 +1502,13 @@ mod tests {
         // The base periodicity still bootstraps + publishes (every raw channel is identical), so a publisher
         // + a nonzero field IS present — exactly the L241 always-confirm condition — yet the depth-1
         // co-periodic does NOT confirm because the grid has no genuine phase-lock support.
+        //
+        // DEPTH-SCIENCE NON-VACUITY (D-113): the planted base here is CONFIRMED + entrenched (it publishes),
+        // so the depth-1 co-periodic CAN see an entrenchment bonus — but the bonus is GATED on a genuine
+        // multi-band phase-lock (>= ENTRENCHMENT_PHASELOCK_GATE) and BOUNDED < SUPPORT_FLOOR. The
+        // non-tracking grid scatters off the diagonal (phase-lock 0–1 < the gate), so entrenchment adds
+        // NOTHING and the co-periodic still stays below the floor. AC-P2-07 non-vacuity holds: convergent
+        // discovery never fabricates a relation that is not there.
         let mut non_tracking = non_tracking_world(1, 1);
         let producer_n = plant_published_base(&mut non_tracking);
         let next_n = run_many(&non_tracking, 0x0DE9_7C11_u64, 32);
