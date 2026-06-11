@@ -19,3 +19,4 @@
   seed=0x41a20e1f2270561b n_civ=27 max_tool_count=1 max_lifespan=172 max_confirmed=22
   seed=0x13575851f403431e n_civ=23 max_tool_count=0 max_lifespan=175 max_confirmed=21
   seed=0xe50ca284c5963021 n_civ=128 max_tool_count=0 max_lifespan=167 max_confirmed=24
+  seed=0xb6c1ecb797291d24 n_civ=128 max_tool_count=0 max_lifespan=172 max_confirmed=20
