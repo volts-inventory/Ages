@@ -779,6 +779,55 @@ pub fn has_confirmed_node<const H: usize, const E: usize, const D: usize>(
     })
 }
 
+/// The ENTRENCHMENT of a producer node — a small BOUNDED integer (`0..=3`) read PURELY off the committed
+/// arena (DEPTH-SCIENCE / D-113): how deeply CONFIRMED and embedded the base node a co-periodic would
+/// `DependsOn` is. A co-periodic built atop a deeply-entrenched, confirmed base INHERITS some of that
+/// base's confidence (convergent discovery — confirm the orbit, THEN detect the waves riding it).
+///
+/// The score is the SUM of three qualitative axes, all read off the node's closed enums / the dependency
+/// graph (NEVER a true value — anti-omniscience AC-P2-04):
+/// - **confirmation**: a `Confirmed` base contributes `1` (a not-yet-confirmed / overturned base, `0` —
+///   only a confirmed base can publish a channel a co-periodic consumes, so in practice this is `1`);
+/// - **band strength**: `Strong` → `1`, else `0` (a strongly-gated base is more entrenched);
+/// - **dependency-chain depth**: `1` iff the base itself sits ATOP a confirmed chain (its own
+///   `dependency_depth >= 1` — it is not a bare leaf), else `0` (a base entrenched by its own
+///   sub-structure is more load-bearing).
+///
+/// The result is intentionally CAPPED at `3` (see [`crate::search::ENTRENCHMENT_BONUS_CAP`], which clamps
+/// it strictly below `SUPPORT_FLOOR` so entrenchment ALONE — with zero real phase-lock — can NEVER clear
+/// the floor, preserving AC-P2-07 non-vacuity). A non-live / non-confirmed producer reads `0`.
+///
+/// Determinism (NF-1): a pure function of committed `prev` arena state — closed-enum reads + the
+/// order-independent `dependency_depth` (an integer longest-chain). No float, no slot-order dependence.
+/// Total / no panic (NF-7).
+#[must_use]
+pub fn producer_entrenchment<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+    id: NodeId,
+    graph_depth_cap: u32,
+) -> u32 {
+    let Some(&Node::Live {
+        band, confirmation, ..
+    }) = arena.nodes.get(id.0 as usize)
+    else {
+        return 0;
+    };
+    if confirmation != ConfirmationState::Confirmed {
+        // A co-periodic only consumes a PUBLISHED channel (confirmed producer); a non-confirmed base
+        // carries no inheritable confidence (and cannot publish in the first place).
+        return 0;
+    }
+    let mut score = 1u32; // the confirmed base itself.
+    if band == QualBand::Strong {
+        score = score.saturating_add(1);
+    }
+    if dependency_depth(arena, id, graph_depth_cap) >= 1 {
+        // The base is itself founded on a confirmed sub-chain (not a bare leaf) — more load-bearing.
+        score = score.saturating_add(1);
+    }
+    score
+}
+
 /// The number of LIVE hypothesis nodes — by scanning slot states (occupancy is the slot's own state,
 /// NEVER a length counter — LEARNINGS §G). For an AC-P2-06 `<= H` check.
 #[must_use]

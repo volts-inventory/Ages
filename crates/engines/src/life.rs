@@ -94,7 +94,7 @@ use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
     BeatKind, DriverBand, Event, Invariant, StepError, Stock, WorldState, K, NUTRIENT_INVARIANT,
-    REDOX_ARM_ATM_O2, REDOX_INVARIANT,
+    N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
 };
 
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
@@ -139,6 +139,18 @@ const LIFE_COMPLEXITY: u16 = 6;
 /// Given ITS OWN distinct coordinate (tag `7`, the next free) so the complexity and focal decisions
 /// never share a per-cell coordinate (a correlated-draw smell). FROZEN.
 const LIFE_FOCAL: u16 = 7;
+/// `purpose_tag` for the DEPTH-LIFE trophic-assignment draw (M7.6): the per-cell draw that, on a focal
+/// SPECIATION split, decides whether the daughter lineage rises ONE or TWO trophic notches above its
+/// parent (herbivore vs higher consumer) — the variety knob on the trophic web. Given ITS OWN distinct
+/// coordinate (tag `8`, the next free after [`LIFE_FOCAL`] = 7) so it never shares a per-cell coordinate
+/// with another decision (a correlated-draw smell, NF-1). FROZEN; a `draw_schema_version`-2 addition.
+const LIFE_TROPHIC: u16 = 8;
+/// `purpose_tag` for the DEPTH-LIFE trait-MUTATION draw (M7.6): the per-cell draw that supplies the
+/// small, bounded random component of the per-step trait-frequency drift (selection toward the
+/// environment-favored bin + this mutation jitter). Given ITS OWN distinct coordinate (tag `9`, the
+/// next free) so the mutation jitter is uncorrelated with every other Life decision (NF-1). FROZEN; a
+/// `draw_schema_version`-2 addition.
+const LIFE_TRAIT: u16 = 9;
 
 // --- Per-cell lineage-slot roles (PROVISIONAL P1-STRUCTURE layout, D-001). The Population reservoir is
 //     conserved across ALL K slots; Life moves quantity between these named slots via the paired
@@ -372,6 +384,45 @@ const COMPLEXITY_INCREMENT: f64 = 0.25;
 /// `LIVE_SLOT → FOCAL_SLOT` transfer (conserved — the daughter is recruited from the parent, never
 /// created). PROVISIONAL band edge (D-006).
 const FOCAL_SPLIT_FRACTION: f64 = 0.2;
+
+// --- DEPTH-LIFE (M7.6, D-113): TROPHIC-web + TRAIT-evolution depth. Both are NON-CONSERVED descriptor
+//     writes (a `trophic: u8` LABEL + a `traits` FREQUENCY vector) — neither moves any conserved
+//     Population quantity (no `transfer_*`), so the Population sum invariant (NF-2) is untouched by
+//     construction (a label/frequency write, like Belief's worldview write). Both are pure functions of
+//     committed `prev` + coordinate-addressed draws (NF-1) and write `next` in canonical slot order
+//     (operator-split: downstream reads the one-step-lagged value, D-020). ---
+
+/// DEPTH-LIFE TROPHIC bound (M7.6): the inclusive CEILING on a lineage slot's [`LineageSlot::trophic`]
+/// LEVEL — producer `0`, herbivore `1`, then higher consumers up to this cap. The projection
+/// (`event.rs` trophic split) reads `trophic == 0` ⇒ producer, `>= 1` ⇒ heterotroph; this cap keeps a
+/// speciation chain that climbs the web from running the `u8` past a sensible consumer depth (a small
+/// closed band, NOT an unbounded counter — NF-3). PROVISIONAL depth (D-006).
+const TROPHIC_MAX: u8 = 4;
+
+/// DEPTH-LIFE TROPHIC: the complexity ORDER-PARAMETER threshold above which a speciating daughter
+/// lineage is eligible to rise TWO trophic notches (a higher consumer) instead of one (a herbivore),
+/// when its trophic draw also clears [`TROPHIC_DOUBLE_NOTCH_DRAW`]. A more complex parent biosphere can
+/// found a deeper consumer; a simple one founds at most a herbivore. PROVISIONAL band edge (D-006).
+const TROPHIC_HIGHER_COMPLEXITY: f64 = 0.5;
+
+/// DEPTH-LIFE TROPHIC: the draw threshold (in `[0, 1)`) the per-cell [`LIFE_TROPHIC`] draw must clear
+/// for an eligible (complex enough) speciation to rise TWO notches rather than one — the deterministic
+/// VARIETY knob: across cells/seeds some splits yield herbivores (`+1`), some higher consumers (`+2`).
+/// PROVISIONAL band edge (D-006).
+const TROPHIC_DOUBLE_NOTCH_DRAW: f64 = 0.5;
+
+/// DEPTH-LIFE TRAITS (M7.6): the MAX a single trait-frequency BIN may shift toward its selection target
+/// per step — the BOUNDED, cliff-free blend cap (the `TraitVec` analogue of Belief's
+/// `MAX_WORLDVIEW_STEP`). The distribution slides toward the environment-favored bin a bounded fraction
+/// per step, never jumps, so trait evolution is SMOOTH across deep time (no oscillation/blow-up).
+/// PROVISIONAL rate (D-006).
+const MAX_TRAIT_SHIFT: f64 = 0.05;
+
+/// DEPTH-LIFE TRAITS: the magnitude of the small per-step trait MUTATION jitter (the random component
+/// added to the selection drift, drawn at the [`LIFE_TRAIT`] coordinate). Small relative to
+/// [`MAX_TRAIT_SHIFT`] so selection — not noise — dominates the long-run direction, but non-zero so the
+/// distribution keeps exploring (never freezes at a single bin). PROVISIONAL rate (D-006).
+const TRAIT_MUTATION: f64 = 0.01;
 
 // --- M5-DEEPEN consumer bounds (F-M5-1 + F-M5-6). Both drivers are BOUNDED qualitative `DriverBand`
 //     bands read one-sub-step-lagged from `prev` (Life id 6 fires BEFORE Belief id 9 + Technology id 11,
@@ -952,6 +1003,29 @@ impl Engine for LifeEngine {
                 s.maturation_backlog = step.backlog;
             }
 
+            // DEPTH-LIFE TRAITS (M7.6, D-113): EVOLVE the LIVE lineage's trait-frequency distribution
+            // under SELECTION + mutation, but ONLY for a LIVING cohort (`standing > 0.0`). A lifeless cell
+            // (every `with_dims` world at genesis) keeps its genesis-zero `traits` untouched, so the
+            // OD-7 / AC-P0-01 neutral path is byte-identical. Read PREV traits, write the evolved vector to
+            // `next` (operator-split: read prev / write next, canonical cell→LIVE_SLOT order, D-020). This
+            // is a NON-CONSERVED FREQUENCY-vector write — it moves NO Population (it is NOT a `Stock`), so
+            // the Population invariant (NF-2) is untouched by construction, exactly like the trophic label.
+            if standing > 0.0 {
+                let prev_traits = prev
+                    .biosphere
+                    .get(cell)
+                    .and_then(|arena| arena.get(LIVE_SLOT))
+                    .map_or([0.0; N_BINS], |s| s.traits.bins);
+                let evolved = evolve_traits(prev_traits, gpp, temp, dose, ctx, coord);
+                if let Some(s) = next
+                    .biosphere
+                    .get_mut(cell)
+                    .and_then(|arena| arena.get_mut(LIVE_SLOT))
+                {
+                    s.traits.bins = evolved;
+                }
+            }
+
             // The boom-bust transient contributes to `activity`: a cohort far from equilibrium (high
             // pathogen OR a large birth/death imbalance) is dynamically active. Bounded [0, 1].
             activity_accum += transient_activity(&step, standing);
@@ -1306,6 +1380,117 @@ fn productivity(temp: f64, dose: f64, phosphorus: f64) -> f64 {
     let radiation_penalty = 1.0 / (1.0 + d); // (0, 1], falling with dose
     let nutrient = (p + 0.5) / (p + 1.0); // [0.5, 1), nutrient availability (a baseline floor)
     clamp_unit(warmth * radiation_penalty * nutrient)
+}
+
+/// DEPTH-LIFE TRAITS (M7.6, D-113): the ENVIRONMENT-FAVORED trait BIN for a cell — the index in
+/// `0..N_BINS` the local environment selects FOR, derived purely from committed environmental signals
+/// (the GPP productivity + a warmth/radiation tilt). A WARM, productive, low-radiation cell favors a bin
+/// near one end of the basis; a cold/irradiated/marginal cell favors the other — so the selection target
+/// VARIES across cells/seeds (different climates ⇒ different trait optima). RATIONAL + TOTAL (NF-1/NF-7):
+/// a pure map of committed `f64`s to a bounded index; non-finite inputs are clamped by `clamp_unit`.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn favored_trait_bin(gpp: f64, temp: f64, dose: f64) -> usize {
+    // A bounded [0, 1) selection coordinate: productivity is the dominant axis, nudged by the
+    // warmth/radiation tilt so two cells of equal GPP but different climate select different optima.
+    let warmth = clamp_unit(temp / (1.0 + temp.max(0.0)));
+    let shade = clamp_unit(1.0 / (1.0 + dose.max(0.0)));
+    let signal = clamp_unit(0.6 * clamp_unit(gpp) + 0.25 * warmth + 0.15 * shade);
+    // Scale into the basis; `N_BINS - 1` is the last valid index (signal < 1.0 ⇒ never out of range).
+    let idx = (signal * (N_BINS as f64 - 1.0)).floor();
+    let idx = if idx.is_finite() { idx.max(0.0) } else { 0.0 };
+    (idx as usize).min(N_BINS - 1)
+}
+
+/// DEPTH-LIFE TRAITS (M7.6, D-113): EVOLVE one cell's LIVE-lineage trait-frequency distribution one step
+/// under SELECTION (drift toward the environment-favored bin) plus a small MUTATION jitter, returning the
+/// new normalized frequency vector. NON-CONSERVED: `traits` is a FREQUENCY DISTRIBUTION (a descriptor),
+/// NOT a `Stock` — this shifts FREQUENCIES, it moves NO Population, so the conservation invariant (NF-2)
+/// is untouched by construction (the caller writes the result to a plain `LineageSlot::traits` field).
+///
+/// The rule (Belief-`blend_worldview` analogue): build a TARGET distribution peaked at the
+/// [`favored_trait_bin`], move each bin toward it by at most [`MAX_TRAIT_SHIFT`] per step (the bounded,
+/// cliff-free blend — never a jump, so it cannot oscillate pathologically), add a small mutation toward a
+/// draw-selected bin ([`TRAIT_MUTATION`], [`LIFE_TRAIT`] coordinate), and RENORMALIZE to a unit-sum
+/// frequency vector. From the genesis all-zero vector the first steps grow a peaked, normalized
+/// distribution that then tracks the (possibly drifting) environmental optimum across deep time.
+///
+/// DETERMINISM (NF-1): a pure function of the committed `prev` distribution + committed environment
+/// signals + the single coordinate-addressed mutation draw (no shared RNG stream). Same seed reproduces.
+/// TOTAL (NF-7): all maps are rational + bounded; a degenerate (all-zero / non-finite) working vector
+/// falls back to a uniform distribution so the normalized result is always a valid frequency vector.
+fn evolve_traits(
+    prev: [f64; N_BINS],
+    gpp: f64,
+    temp: f64,
+    dose: f64,
+    ctx: &StepCtx,
+    coord: u32,
+) -> [f64; N_BINS] {
+    // --- The SELECTION target: a triangular peak at the environment-favored bin (a bounded, RATIONAL
+    //     shape — closer bins get more weight). Selection pulls the distribution toward this optimum. ---
+    let favored = favored_trait_bin(gpp, temp, dose);
+    let mut target = [0.0f64; N_BINS];
+    let mut target_sum = 0.0f64;
+    for (b, slot) in target.iter_mut().enumerate() {
+        // Distance from the favored bin (0 at the peak). Triangular falloff, floored at a small positive
+        // value so every bin keeps some target mass (the optimum dominates, but nothing is hard-zeroed).
+        let dist = b.abs_diff(favored);
+        #[allow(clippy::cast_precision_loss)]
+        let w = (1.0 - dist as f64 / N_BINS as f64).max(0.05);
+        *slot = w;
+        target_sum += w;
+    }
+    // Normalize the target to a unit-sum distribution (target_sum > 0 by construction: the peak weight
+    // alone is ≥ 0.05). If it is somehow non-finite, the per-bin blend below simply moves nowhere.
+    if target_sum > 0.0 && target_sum.is_finite() {
+        for slot in &mut target {
+            *slot /= target_sum;
+        }
+    }
+
+    // --- The BOUNDED selection blend: move each bin toward its target by at most MAX_TRAIT_SHIFT (the
+    //     `blend_worldview` analogue — a smooth per-step cap, never a jump). The genesis all-zero vector
+    //     ramps toward the target a bounded slice per step. ---
+    let mut out = prev;
+    for (o, &t) in out.iter_mut().zip(target.iter()) {
+        let cur = if o.is_finite() { *o } else { 0.0 };
+        let delta = (t - cur).clamp(-MAX_TRAIT_SHIFT, MAX_TRAIT_SHIFT);
+        *o = (cur + delta).max(0.0);
+    }
+
+    // --- MUTATION: nudge a small amount of mass toward ONE draw-selected bin (coordinate-addressed, so it
+    //     is deterministic + uncorrelated with every other Life draw). Keeps the distribution exploring
+    //     so it never freezes at a single bin. ---
+    let mut_draw = draw_unit(LifeEngine::cell_addr(ctx, coord, LIFE_TRAIT));
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    let mut_bin = {
+        let idx = (clamp_unit(mut_draw) * (N_BINS as f64 - 1.0)).floor();
+        (if idx.is_finite() { idx.max(0.0) } else { 0.0 } as usize).min(N_BINS - 1)
+    };
+    out[mut_bin] = (out[mut_bin] + TRAIT_MUTATION).max(0.0);
+
+    // --- RENORMALIZE to a unit-sum FREQUENCY vector (the descriptor contract). A degenerate working sum
+    //     (≤ 0 / non-finite — e.g. the all-zero genesis vector before any mass accrued) falls back to a
+    //     UNIFORM distribution so the result is always a valid, finite frequency vector (NF-7). ---
+    let sum: f64 = out.iter().copied().filter(|x| x.is_finite()).sum();
+    if sum > 0.0 && sum.is_finite() {
+        for o in &mut out {
+            *o = if o.is_finite() { *o / sum } else { 0.0 };
+        }
+    } else {
+        #[allow(clippy::cast_precision_loss)]
+        let uniform = 1.0 / N_BINS as f64;
+        out = [uniform; N_BINS];
+    }
+    out
 }
 
 /// The hard habitability VIABILITY floor on the GPP/habitability score (M7E-ABIOGENESIS / R1): below
@@ -1758,6 +1943,41 @@ fn apply_complexity_and_focal(
             let split_amount = (standing * FOCAL_SPLIT_FRACTION).min(standing).max(0.0);
             move_population(next, cell, LIVE_SLOT, FOCAL_SLOT, split_amount);
             focal = true;
+            // DEPTH-LIFE TROPHIC (M7.6, D-113): the focal SPECIATION moves a share of the parent's
+            // biomass into a NEW daughter lineage whose ecological role is to CONSUME the parent rather
+            // than draw fresh primary production — so it sits ONE trophic level UP from its parent
+            // (herbivore over a producer, a higher consumer over a herbivore). Assign the daughter
+            // [`FOCAL_SLOT`]'s trophic LABEL here, at the single speciation event (D-089 once-per-cohort).
+            // This is a pure NON-CONSERVED metadata write (a `u8` LABEL on the slot, like Belief's
+            // worldview byte — it moves NO Population; the conserved split is the `move_population` above).
+            // VARIETY: the rise is `+1` (herbivore) for a simple parent, or `+2` (a higher consumer) when
+            // the parent biosphere is complex enough (`complexity >= TROPHIC_HIGHER_COMPLEXITY`) AND the
+            // per-cell trophic draw clears its band — so across cells/seeds the web fills with producers,
+            // herbivores, AND higher consumers (a developed biosphere is not all-producer). Bounded to
+            // [`TROPHIC_MAX`] so the climbing chain never runs the `u8` past the consumer band (NF-3).
+            // DETERMINISM (NF-1): the parent level is read from the committed `prev` LIVE slot; the notch
+            // is a pure function of the committed `complexity` + the [`LIFE_TROPHIC`] coordinate draw.
+            let parent_trophic = prev
+                .biosphere
+                .get(cell)
+                .and_then(|arena| arena.get(LIVE_SLOT))
+                .map_or(0, |s| s.trophic);
+            let trophic_draw = draw_unit(LifeEngine::cell_addr(ctx, coord, LIFE_TROPHIC));
+            let notch = if complexity >= TROPHIC_HIGHER_COMPLEXITY
+                && clamp_unit(trophic_draw) >= TROPHIC_DOUBLE_NOTCH_DRAW
+            {
+                2
+            } else {
+                1
+            };
+            let daughter_trophic = parent_trophic.saturating_add(notch).min(TROPHIC_MAX);
+            if let Some(s) = next
+                .biosphere
+                .get_mut(cell)
+                .and_then(|arena| arena.get_mut(FOCAL_SLOT))
+            {
+                s.trophic = daughter_trophic;
+            }
         }
     }
     if let Some(slot) = next.focal_lineage.get_mut(cell) {
@@ -2355,6 +2575,10 @@ mod tests {
         // M7E-COMPLEXITY (R2/R3): the new hazard tags are pinned at the next free Life-namespace slots.
         assert_eq!(LIFE_COMPLEXITY, 6);
         assert_eq!(LIFE_FOCAL, 7);
+        // DEPTH-LIFE (M7.6, D-113): the trophic-assignment + trait-mutation draw tags, pinned at the next
+        // free Life-namespace slots after LIFE_FOCAL (7).
+        assert_eq!(LIFE_TROPHIC, 8);
+        assert_eq!(LIFE_TRAIT, 9);
         let ctx = sub_ctx(0x1234, 1);
         let all = [
             LifeEngine::cell_addr(&ctx, 0, LIFE_REPRO),
@@ -2365,6 +2589,8 @@ mod tests {
             LifeEngine::cell_addr(&ctx, 0, LIFE_ABIOGENESIS_GATE),
             LifeEngine::cell_addr(&ctx, 0, LIFE_COMPLEXITY),
             LifeEngine::cell_addr(&ctx, 0, LIFE_FOCAL),
+            LifeEngine::cell_addr(&ctx, 0, LIFE_TROPHIC),
+            LifeEngine::cell_addr(&ctx, 0, LIFE_TRAIT),
         ];
         for (i, a) in all.iter().enumerate() {
             for b in all.iter().skip(i + 1) {
@@ -5903,6 +6129,170 @@ mod tests {
             (pop_before - pop_after).abs() <= tol,
             "Population conserved across the focal split: {pop_before} vs {pop_after}"
         );
+    }
+
+    #[test]
+    fn depth_life_speciation_assigns_a_consumer_trophic_level_and_conserves_population() {
+        // DEPTH-LIFE TROPHIC (M7.6, D-113): a focal SPECIATION split must LABEL the daughter
+        // [`FOCAL_SLOT`] with a CONSUMER trophic level (>= 1) — the daughter consumes the parent, it sits
+        // UP the web. This is a NON-CONSERVED label write: the GLOBAL Population sum stays invariant across
+        // EVERY firing (the only quantity move is the existing paired LIVE → FOCAL split). The PRE-fix
+        // biosphere left every slot at trophic 0 (all-producer); here the daughter is a heterotroph, so the
+        // event-layer trophic split (producer vs `>= 1`) gains a non-zero consumer aggregate.
+        let set = life_only();
+        // Same fixture as the focal-split conservation test: complexity + focal levers ON, low isolation,
+        // a seeded standing cohort so the speciation fires within the budget.
+        let mut ws = cx_world(2, 0.0, 0.95, 0.01, 0.0, 0.95, 0.2, 100.0);
+        let pop_before = population_total(&ws);
+        let mut consumer_seen = false;
+        for t in 0..24 {
+            let next_before = ws.clone();
+            let (next, _e) =
+                step_with(&ws, &schedule(1), &set, run_ctx(0x5901, t + 1)).expect("closes");
+            // Population GLOBAL sum closes EVERY firing — the trophic label moves nothing (NF-2).
+            assert_population_closes(&next_before, &next, 2);
+            ws = next;
+            // A split is detectable by FOCAL population; the daughter slot must then carry a consumer label.
+            for cell in 0..ws.n_cells {
+                let focal_pop = ws
+                    .lineage_population()
+                    .get(cell)
+                    .and_then(|a| a.get(FOCAL_SLOT))
+                    .map_or(0.0, Stock::value);
+                if focal_pop > 0.0 {
+                    let trophic = ws.biosphere[cell].get(FOCAL_SLOT).map_or(0, |s| s.trophic);
+                    assert!(
+                        trophic >= 1,
+                        "a speciated daughter with population {focal_pop} carries a CONSUMER trophic \
+                         level (>= 1), got {trophic}"
+                    );
+                    assert!(
+                        trophic <= TROPHIC_MAX,
+                        "trophic stays within the closed band (<= {TROPHIC_MAX}), got {trophic}"
+                    );
+                    consumer_seen = true;
+                }
+            }
+        }
+        assert!(
+            consumer_seen,
+            "DEPTH-LIFE: a speciation produced at least one CONSUMER lineage (trophic >= 1) — the \
+             biosphere is no longer all-producer (non-vacuous)"
+        );
+        // GLOBAL Population conserved end-to-end (the trophic label is metadata; only LIVE → FOCAL moved).
+        let pop_after = population_total(&ws);
+        let tol = epsilon_tolerance(&population_arms(&ws), 2);
+        assert!(
+            (pop_before - pop_after).abs() <= tol,
+            "Population conserved despite the trophic-label writes: {pop_before} vs {pop_after}"
+        );
+    }
+
+    #[test]
+    fn depth_life_traits_evolve_under_selection_bounded_deterministic_and_conserve_population() {
+        // DEPTH-LIFE TRAITS (M7.6, D-113): the LIVE lineage's trait-FREQUENCY distribution must EVOLVE
+        // across steps (no longer frozen at the genesis all-zero vector), at a BOUNDED per-step rate, while
+        // the GLOBAL Population sum stays invariant (traits are a non-conserved FREQUENCY descriptor, NOT a
+        // Stock — shifting frequencies moves no population). DETERMINISM: same seed reproduces.
+        let set = life_only();
+        let mut ws = quiescent_biosphere(2);
+        let pop_before = population_total(&ws);
+
+        // Genesis traits are all-zero everywhere.
+        for cell in 0..ws.n_cells {
+            let bins = ws.biosphere[cell]
+                .get(LIVE_SLOT)
+                .map_or([0.0; N_BINS], |s| s.traits.bins);
+            assert!(
+                bins.iter().all(|&b| b == 0.0),
+                "genesis traits are all-zero before any evolution"
+            );
+        }
+
+        // Drive several steps; record each step's LIVE trait vector to check it CHANGES + stays bounded.
+        let mut prev_bins = [[0.0f64; N_BINS]; 2];
+        let mut any_change = false;
+        for t in 0..16u64 {
+            let next_before = ws.clone();
+            let (next, _e) =
+                step_with(&ws, &schedule(1), &set, run_ctx(0x7A17, t + 1)).expect("closes");
+            assert_population_closes(&next_before, &next, 2);
+            ws = next;
+            #[allow(clippy::needless_range_loop)]
+            for cell in 0..ws.n_cells {
+                let bins = ws.biosphere[cell]
+                    .get(LIVE_SLOT)
+                    .map_or([0.0; N_BINS], |s| s.traits.bins);
+                // BOUNDED: no single bin shifts more than MAX_TRAIT_SHIFT + TRAIT_MUTATION in one step,
+                // before renormalization can only SHRINK a value — so the raw per-step pre-norm move is the
+                // ceiling; the renormalized bin is <= that, well under this loose bound. (A frequency
+                // vector is in [0, 1] anyway.) Also: every bin is a finite, non-negative frequency.
+                for &b in &bins {
+                    assert!(
+                        b.is_finite() && (0.0..=1.0).contains(&b),
+                        "each evolved trait bin is a finite frequency in [0, 1], got {b}"
+                    );
+                }
+                // The distribution must (approximately) sum to 1 once non-zero mass has accrued — a valid
+                // normalized frequency vector (the renormalize contract).
+                let sum: f64 = bins.iter().sum();
+                assert!(
+                    (sum - 1.0).abs() < 1e-9,
+                    "the evolved trait vector is a unit-sum frequency distribution (sum {sum})"
+                );
+                if bins != prev_bins[cell] {
+                    any_change = true;
+                }
+                // BOUNDED step: compare to the previous step's NORMALIZED vector — no bin makes a wild
+                // jump. The RAW per-bin move is capped at MAX_TRAIT_SHIFT (+ the TRAIT_MUTATION jitter on
+                // one bin) by `evolve_traits`; the final renormalize can only RESCALE that move by the
+                // working-sum factor (near 1 once the distribution has filled), so a generous 2× headroom
+                // on the raw cap bounds the realized step while still proving "smooth, cliff-free" (no jump
+                // to an arbitrary value). The real cliff-free guarantee is the MAX_TRAIT_SHIFT cap in code.
+                let step_cap = 2.0 * (MAX_TRAIT_SHIFT + TRAIT_MUTATION) + 1e-9;
+                for (b, p) in bins.iter().zip(prev_bins[cell].iter()) {
+                    assert!(
+                        (b - p).abs() <= step_cap,
+                        "trait drift is bounded per step (|{b} - {p}| <= {step_cap})"
+                    );
+                }
+                prev_bins[cell] = bins;
+            }
+        }
+        assert!(
+            any_change,
+            "DEPTH-LIFE: the trait distribution EVOLVED across steps (no longer frozen at genesis)"
+        );
+        // GLOBAL Population conserved end-to-end (trait frequencies are non-conserved descriptors).
+        let pop_after = population_total(&ws);
+        let tol = epsilon_tolerance(&population_arms(&ws), 2);
+        assert!(
+            (pop_before - pop_after).abs() <= tol,
+            "Population conserved despite trait evolution: {pop_before} vs {pop_after}"
+        );
+
+        // DETERMINISM (NF-1): a same-seed re-run reproduces the final trait vectors byte-for-byte.
+        let mut ws2 = quiescent_biosphere(2);
+        for t in 0..16u64 {
+            let (next, _e) =
+                step_with(&ws2, &schedule(1), &set, run_ctx(0x7A17, t + 1)).expect("closes");
+            ws2 = next;
+        }
+        for cell in 0..ws.n_cells {
+            let a = ws.biosphere[cell]
+                .get(LIVE_SLOT)
+                .map_or([0.0; N_BINS], |s| s.traits.bins);
+            let b = ws2.biosphere[cell]
+                .get(LIVE_SLOT)
+                .map_or([0.0; N_BINS], |s| s.traits.bins);
+            for (x, y) in a.iter().zip(b.iter()) {
+                assert_eq!(
+                    x.to_bits(),
+                    y.to_bits(),
+                    "same-seed trait evolution is byte-identical"
+                );
+            }
+        }
     }
 
     #[test]
