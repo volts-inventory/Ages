@@ -1,33 +1,26 @@
 # STATUS — snapshot (overwritten each checkpoint)
 
 ## ★ NEXT-ACTION
-Runtime campaign (D-107) COMPLETE — 5 byte-identical fixes committed (see below). Resume the M7.6 build:
-verify M76-HABITABILITY (code-complete, D-106) on a SMALL corpus (civ_rich N=8 via recalibrate_probe, ~few
-min now), then M76-ABIOGENESIS -> M76-CIV -> M76-ACCEPTANCE -> M76-MODES; then CLEANUP-DEAD-PUB,
-PROJ-KNOWLEDGE-GRAPH, BEATS-EMIT, CONT-* ; milestone close (CODEMAP, full suite, mutation, smoke, AC-CIV
-acceptance, AUDIT). Use small corpus per-wave, full N=64 at the gate, always --release.
+M7.6 every-world-civ thesis: habitable+life+culture/religion+territory DONE; tech-realization MECHANISM done
+(genesis_resource_charge). REMAINING for a RICHLY-developing civ (AC-CIV-03 full) = the "RICH TECH" work
+(D-112): (1) DEPTH-GROWTH — make the Science engine confirm depth>=1 derived knowledge reliably so civs
+climb the deep 2/3 of the 32-bit tech tree (THE highest-leverage fix for "way more tools"); (2) a sustained,
+non-climate-disrupting multi-arm resource supply (biomass drains; atmosphere arms greenhouse). Then tune
+genesis_resource_charge for abundant-tools-with-life, run M76-ACCEPTANCE (AC-CIV-01..04 corpus), M76-MODES,
+CONT-*, CLEANUP-DEAD-PUB, PROJ-KNOWLEDGE-GRAPH, BEATS-EMIT, milestone close (CODEMAP/mutation/smoke/AUDIT).
 
-## ★ THESIS (D-104 + D-106): any seed -> a UNIQUE, habitable, civ-bearing world
-civ_rich profile: luminosity_spread=0.10 (genesis luminosity in the habitable basin), climate physics ON
-(no flattening). Old rare-census -> opt-in --realistic. Habitability code-complete; corpus PASS still TODO.
+## ★ THESIS (D-104/D-106): any seed -> a UNIQUE habitable civ-bearing world. civ_rich profile holds the forcing.
+## DONE this session (all verified, byte-identical-where-applicable, conservation green):
+- RUNTIME ~2.45x (D-107): 5 byte-identical fixes; Science engine parallelized; Technology stays serial (intentional arms contention). Census ~40s/world.
+- AC-CIV-01 HABITABLE (D-106): civ_rich luminosity_spread=0.10 -> 0 Frozen/Boiled. DONE.
+- AC-CIV-02 LIFE (M76-ABIOGENESIS): abiogenesis_rate 1.2e-6->1e-1 -> LifeOnset=1.0, Dead=0, 8/8 civ-bearing. DONE.
+- CULTURE/RELIGION verified working (varied worldviews/dogmatism/religions). NO fix needed.
+- TERRITORY (D-110): civ_collapse_resource_gpp_scale 100->500 -> civs seed influence (home_resource clears surplus 50).
+- TECH MECHANISM (D-111/D-112): genesis_resource_charge=0.5 (biomass-direct) endows organic carbon -> civs realize tools (tool_count>0). Schema 16->17. Default byte-identical. PRESERVES life perfectly (lifespan 176).
+## OPEN: tool_count still LOW (0-3) — the 2 D-112 ceilings (depth-0 confinement + resource/climate tension). RICH tech pending.
 
-## ★ RUNTIME CAMPAIGN (D-107) — DONE, all byte-identical (same_seed + reproduce golden + suites green)
-Profile-first (corrected a wrong O(n^2)-civ hypothesis). Fixes:
-1. depth_walk memoized (adjacency+DFS, cycle-guard) — removed exponential walk.
-2. hoist depth memo out of per-node loop (dependency_depth_memo/_cached).
-3. zero-alloc longest_chains (fixed-array CSR + [_;H] buffers) — killed its malloc churn.
-4. inactive-(cell,civ) skip in technology+science (sparsity; has_confirmed_node / no-observables).
-5. PARALLELIZE Science engine per-cell loop (thread::scope + split_at_mut, no unsafe) — ~2.45x wall-clock
-   on heavy seeds (real 173s/user 424s for civ_rich N=2). BYTE-IDENTICAL for any partition count.
-CEILING: Amdahl — Technology is SEQUENTIAL BY DESIGN (intentional intra-step shared-`arms` resource
-contention, L149) so it cannot be parallelized byte-identically. ~2.45x is near the parallel-fraction limit
-for technology-heavy seeds; science-heavy seeds gain more. Further speedup would require changing the
-contention model (NOT byte-identical) or reducing default workload (product change) — deferred decisions.
+## CIV-DEV ROOT CAUSES (all measured, diagnostics reverted): D-109/D-110 (territory influence + tech realized=0),
+## D-111 (source arms read 0.0 = resource-empty worlds), D-112 (depth-0 confinement caps the tech tree at 1/3).
 
-## TASK STATE: M7.6 = 16 tasks. done: SPEC-REWRITE, PERF-TECH-DEPTHWALK, PERF-REPROFILE. in_progress:
-## M76-HABITABILITY (code-complete, verify pending). pending: ABIOGENESIS, CIV, ACCEPTANCE, MODES, 5x CONT-*,
-## PROJ-KNOWLEDGE-GRAPH, BEATS-EMIT, CLEANUP-DEAD-PUB. Decisions thru D-108. NO GitHub CI (D-053).
-
-## INFRA: cargo is ORCHESTRATOR-ONLY (subagents sandbox-denied) — orchestrator runs ALL gates + profiles.
-## Census is gate-class cost; small corpus per-wave, N=64 at gate, --release. COLLISION: constants/lib.rs,
-## edge/projection.rs -> serialize. RNG is stateless-per-coordinate (enables safe parallelism).
+## INFRA: cargo ORCHESTRATOR-ONLY (subagents sandbox-denied) — orchestrator runs ALL gates+profiles. Census
+## gate-class cost: small corpus per-wave, N=64 at gate, --release. Decisions thru D-112. NO GitHub CI (D-053).
