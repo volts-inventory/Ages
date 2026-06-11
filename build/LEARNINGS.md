@@ -614,6 +614,22 @@ Feed-LAYOUT only: `feed_schema_version` bumped 4→5 (NF-6 RE-RENDER axis; D-054
 reproduce_key/constants_content_fp/draw_schema UNCHANGED — old records still reproduce). Read-only over committed WorldState — zero
 engine/conservation impact.
 
+**DEPTH-CLIMATE (D-113).** Three climate-depth fills, all NON-conserved (touch no reservoir arm ⇒ NF-2 untouched):
+(1) **Tide-lock cold-trap** — new `tide_lock_strength` lever (constants schema v18→19, len 664→672, no draw bump). On a
+DESPUN world (committed `|ENERGY_ARM_SPIN|` ≤ threshold, read read-only) the Climate engine subtracts a per-cell cold-trap
+gradient (substellar cell 0 → 0, antistellar cell n-1 → depth, the canonical order standing in for sub-stellar longitude)
+and `classify_mode` returns `ClimateMode::TideLocked` (the previously-unreachable variant). OD-7: gated behind lever>0 ⇒
+depth 0 ⇒ EXACTLY 0 ⇒ byte-identical; civ_rich sets 0.4. (2) **Per-cell ozone+dynamo radiation shield** — `radiation_dose`
+now varies per-cell: the UV component is shielded by an ozone column ∝ committed atm-O2 (`REDOX_ARM_ATM_O2`, read-only) AND
+the charged-particle component by the per-cell `dynamo_field` magnetosphere. Byte-identity anchor: at genesis O2=0 + dynamo=0
+both shield factors are EXACTLY 1.0 (`x·(1/(1+0))==x`), so the dose reduces BIT-FOR-BIT to the old pressure-only formula; no
+lever, no schema bump, no new draw (shields multiply the already-drawn secondary). (3) **Glacio-isostatic ice-load** — new
+`ice_load: Vec<f64>` WorldState accumulator (genesis-zero, like `abiogenesis_hazard`): a leaky integral that accrues while
+frozen / drains while warm, offsetting `sea_level` DOWN (depressed crust) so sea-level RESPONDS to glacial history. At load 0
+the offset is EXACTLY 0 ⇒ byte-identical. **DEFERRED**: the docs' intended CONSERVED paired sea-level↔solvent transfer — it
+risks NF-2, so only the safe non-conserved accumulator (drives the diagnostic) shipped. Determinism: all pure rational fns of
+committed prev + cell index + lever (no transcendental, no new draw). Files: climate.rs, state.rs, constants/lib.rs ONLY.
+
 ## PERF (D-107 runtime-perf campaign)
 - **`depth_walk` was the #1 hot spot (~50% of civ_rich runtime):** a naive recursive longest-`DependsOn`-chain that was O(E×depth×branching) PER call — no memoization (a node reached by k paths re-walked k times) and a full edge-arena rescan at EVERY recursion level — re-run per node (`max_graph_depth`) and per (cell,civ) every step. Fixed (PERF-TECH-DEPTHWALK, crates/science/src/graph.rs) with a per-arena `from->[to]` adjacency index (one O(E) pass, ascending slot order) + a memoized longest-chain DFS (White/Gray/Black) with an on-stack cycle guard: a back-edge to a Gray node ⇒ saturate to a `u32::MAX` sentinel. `dependency_depth(id)=min(memo[id],cap)`; `max_graph_depth` reuses ONE cap-independent memo across all start nodes. Now O(nodes+edges).
 - **Equivalence rule (BYTE-IDENTICAL, NF-1+NF-3):** original `depth_walk(id,cap,0) == min(memo[id],cap)` for every input — acyclic ⇒ `min(L(id),cap)` (uncapped longest chain); reaches-a-cycle-in-subgraph ⇒ `cap`. The `used` budget in the original only ever served to clamp, which the top-level `.min(cap)` already does, so the memo is cap-independent.
@@ -643,3 +659,5 @@ SAME regression we fixed in technology.rs (hoist/skip the memo). RULE: before ca
 a hot path, ask "do I need the full answer, or a cheap local predicate?" Profile-first + re-time after any
 graph/per-step change (the depth-1 work caused a 4.4x civ_rich slowdown — partly this regression, partly
 legitimately-deeper graphs). Reserve full-memo for once-per-arena (max_graph_depth) or once-per-keyframe (proj).
+
+**Figure arcs (DEPTH-FIGURE-ARCS).** Notable figures were a census COUNT (promotion hardcoded `Founder`/`Local` for every slot). Now each promoted figure carries an INDIVIDUAL ARC: role/archetype (Founder/Prophet/Sage/Rebel/Ruler) + prominence band (Local/Regional/Epochal) DERIVED deterministically at PROMOTION time from the civ's evolved committed context (phase / institution+complexity bands / resource status / home-cell belief) — a pure, content-equivariant function (AC-P3-02), NO new FigureSlot field (the `role`/`prominence` slots already existed; the parallel agent owns state.rs). The projection DTO + feed_read view already carried per-figure identity (sparse, fixed-width, only occupied slots — NF-3) at feed v5, so NO field-set change ⇒ NO feed_schema_version bump warranted (NF-6: a bump gates field/layout changes; this is value-only + a prose render). Tellings now renders a NOTABLE FIGURES section: one arc line per occupied slot ("<archetype> of civilization <n> — <prominence> prominence") + a live/remembered tally + an honest empty fallback (NF-7).

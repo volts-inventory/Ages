@@ -88,10 +88,10 @@ use ages_engine::{Engine, EngineSet, EngineSetError, Grid, RateClass, Reservoirs
 use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    BeatKind, CivBand, CivPhase, CivState, CollapseScalar, CollapseSeverity, ConfirmationState,
-    ContentKey, Event, FigureProminence, FigureRole, FigureSlot, FigureState, FinalPopulation,
-    Invariant, LifeExpectancyBand, MindType, Node, PressureKind, QualBand, QualSign, StepError,
-    SurplusReserveBand, SurvivorFraction, WorldState, CIV_CEILING, FIGURE_CAP,
+    BeatKind, BeliefIntensity, CivBand, CivPhase, CivState, CollapseScalar, CollapseSeverity,
+    ConfirmationState, ContentKey, Event, FigureProminence, FigureRole, FigureSlot, FigureState,
+    FinalPopulation, Invariant, LifeExpectancyBand, MindType, Node, PressureKind, QualBand,
+    QualSign, StepError, SurplusReserveBand, SurvivorFraction, WorldState, CIV_CEILING, FIGURE_CAP,
     FOUNDING_TICK_UNFOUNDED, INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX,
     STANDING_RELATIONS_NEUTRAL,
 };
@@ -1453,8 +1453,12 @@ fn resolve_civ_layer(
         }
 
         // --- (5) Figures-cast promotion (Live into the hard-capped cast; `PromotionDeferred` when full).
+        //     The promoted figure's ARCHETYPE (role) + PROMINENCE band are DERIVED deterministically from
+        //     the civ's EVOLVED committed context (phase / institution + complexity bands / resource status
+        //     / home-cell belief), so each cast member carries an individual arc, not a flat `Founder/Local`
+        //     census stamp (DEPTH-FIGURE-ARCS). Pure function of committed state — see `maybe_promote_figure`.
         if matches!(state.phase, CivPhase::Rising | CivPhase::Mature) {
-            maybe_promote_figure(ctx, next, &prev.civ_home_cell, civ, n_cells, evs);
+            maybe_promote_figure(ctx, prev, next, &state, status, civ, n_cells, evs);
         }
     }
 
@@ -1976,15 +1980,18 @@ fn displace_population(next: &mut WorldState, home_cells: &[usize], civ: usize, 
 /// emit [`Event::PromotionDeferred`] (recorded, never silent — §6) and promote NOBODY (no unbounded
 /// growth). The draw + the chosen slot are deterministic; the cast scan is canonical index order. Total /
 /// no-panic (NF-7).
+#[allow(clippy::too_many_arguments)]
 fn maybe_promote_figure(
     ctx: &StepCtx,
+    prev: &WorldState,
     next: &mut WorldState,
-    home_cells: &[usize],
+    state: &CivState,
+    status: ResourceStatus,
     civ: usize,
     n_cells: usize,
     evs: &mut Vec<Event>,
 ) {
-    let cell = home_cell(home_cells, civ, n_cells).unwrap_or(0);
+    let cell = home_cell(&prev.civ_home_cell, civ, n_cells).unwrap_or(0);
     let u = draw_unit(civ_addr(ctx, cell, civ, CIV_PROMOTION));
     if u < PROMOTION_THRESHOLD {
         return; // a sparse, bounded promotion rate (the cast fills slowly).
@@ -2001,12 +2008,17 @@ fn maybe_promote_figure(
     let civ_u16 = u16::try_from(civ).unwrap_or(u16::MAX);
     match free {
         Some(i) => {
+            // DERIVE the figure's ROLE/ARCHETYPE + PROMINENCE band deterministically from the civ's evolved
+            // committed context (no new state field — both descriptors already exist on `FigureState`). The
+            // derivation is a PURE function of committed bands + the home-cell belief read (DEPTH-FIGURE-ARCS).
+            let role = derive_figure_role(prev, state, status, civ, cell);
+            let prominence = derive_figure_prominence(state, status);
             let figure = FigureState {
                 civ: civ_u16,
                 content_key: u32::try_from(civ).unwrap_or(u32::MAX),
                 promoted_at: ctx.macro_tick,
-                role: FigureRole::Founder,
-                prominence: FigureProminence::Local,
+                role,
+                prominence,
             };
             // Promote (Live) into the chosen Empty slot. `set` returns true (the index came from a slot
             // scan); `let _ =` the infallible bool.
@@ -2021,6 +2033,87 @@ fn maybe_promote_figure(
             evs.push(Event::PromotionDeferred { civ: civ_u16 });
         }
     }
+}
+
+/// Derive the promoted figure's qualitative cultural ROLE/ARCHETYPE deterministically from the civ's
+/// EVOLVED committed context (DEPTH-FIGURE-ARCS). A PURE function of committed bands + the home-cell
+/// belief read — NO draw, NO clock, NO new state field. The label reflects what is DRIVING the civ at
+/// promotion time (a content-meaningful archetype, not a flat `Founder` census stamp), evaluated in a
+/// FIXED priority order so the mapping is total and unambiguous:
+///
+/// * a young (Rising, not-yet-Developed-institutions) civ → [`FigureRole::Founder`] (it is still being
+///   built);
+/// * a civ whose home people hold an entrenched (dogmatism ≥ Moderate) crystallized religion →
+///   [`FigureRole::Prophet`] (belief is the dominant force);
+/// * a knowledge-deep civ (complexity ≥ Developed and ≥ its institutions) → [`FigureRole::Sage`];
+/// * a stressed civ (Deficit/Exhausted home OR merely-Nascent cohesion) → [`FigureRole::Rebel`]
+///   (a disruptor rises under strain);
+/// * otherwise a developed, stable polity → [`FigureRole::Ruler`].
+///
+/// Deterministic + content-equivariant (AC-P3-02): it reads only the civ's own committed bands + its
+/// home cell's committed belief, so a civ-index relabel carries the archetype with it.
+fn derive_figure_role(
+    prev: &WorldState,
+    state: &CivState,
+    status: ResourceStatus,
+    civ: usize,
+    cell: usize,
+) -> FigureRole {
+    // A still-rising civ that has not yet developed its institutions is being FOUNDED.
+    if matches!(state.phase, CivPhase::Rising)
+        && matches!(state.institutions, CivBand::None | CivBand::Nascent)
+    {
+        return FigureRole::Founder;
+    }
+    // A home people holding an entrenched, crystallized religion → a Prophet leads (belief drives). The
+    // per-(cell, civ) belief descriptor is indexed `cell * n_civ + civ` (the canonical Belief layout —
+    // see `belief.rs`), so a missing/short Vec reads as `None` (no Prophet) — total (NF-7).
+    let belief = prev.belief.get(cell * prev.n_civ + civ).copied();
+    let religious = belief.is_some_and(|b| {
+        b.religion != 0
+            && matches!(
+                b.dogmatism,
+                BeliefIntensity::Moderate | BeliefIntensity::High
+            )
+    });
+    if religious {
+        return FigureRole::Prophet;
+    }
+    // A knowledge-deep civ (complexity at least Developed and not behind its institutions) → a Sage.
+    if band_rank(state.complexity) >= band_rank(CivBand::Developed)
+        && band_rank(state.complexity) >= band_rank(state.institutions)
+    {
+        return FigureRole::Sage;
+    }
+    // A stressed civ (resource-strained home OR merely-Nascent cohesion) → a Rebel/disruptor rises.
+    if matches!(status, ResourceStatus::Deficit | ResourceStatus::Exhausted)
+        || matches!(state.cohesion, CivBand::Nascent)
+    {
+        return FigureRole::Rebel;
+    }
+    // Otherwise a developed, resource-stable polity is led by a Ruler.
+    FigureRole::Ruler
+}
+
+/// Derive the promoted figure's qualitative PROMINENCE band deterministically from the civ's evolved
+/// committed reach (DEPTH-FIGURE-ARCS). A PURE function of the civ's institutional depth + phase +
+/// resource status (NO draw / NO new state field). A coarse band, NEVER a numeric score (anti-omniscience):
+///
+/// * an `Epochal` figure rises from a MATURE civ with `Advanced` institutions on a `Surplus` home
+///   (a reach remembered across ages — the inheritance/myth descriptors feed off this band);
+/// * a `Regional` figure from a civ that has `Developed`+ institutions (reach across the civilization);
+/// * otherwise `Local` (one cell / institution — the baseline).
+fn derive_figure_prominence(state: &CivState, status: ResourceStatus) -> FigureProminence {
+    if matches!(state.phase, CivPhase::Mature)
+        && matches!(state.institutions, CivBand::Advanced)
+        && matches!(status, ResourceStatus::Surplus)
+    {
+        return FigureProminence::Epochal;
+    }
+    if band_rank(state.institutions) >= band_rank(CivBand::Developed) {
+        return FigureProminence::Regional;
+    }
+    FigureProminence::Local
 }
 
 // =====================================================================================================
@@ -3451,6 +3544,90 @@ mod tests {
         assert!(
             promoted,
             "an empty cast admits a Live figure on a clearing promotion draw"
+        );
+    }
+
+    #[test]
+    fn figure_archetype_is_derived_from_the_civ_context_not_a_flat_founder_stamp() {
+        // DEPTH-FIGURE-ARCS: the promoted figure's role/prominence are DERIVED deterministically from the
+        // civ's evolved committed context (a content-meaningful archetype + reach band), not the old flat
+        // `Founder`/`Local` census stamp. Each clause is a PURE function of committed bands + belief.
+        let mut ws = WorldState::with_dims(1, 1);
+        // Genesis belief default = secular (religion 0, no dogmatism) ⇒ never a Prophet by default.
+        let civ = 0usize;
+        let cell = 0usize;
+
+        // (1) A still-rising, undeveloped-institutions civ → FOUNDER (it is being built).
+        let rising = CivState {
+            phase: CivPhase::Rising,
+            institutions: CivBand::Nascent,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            derive_figure_role(&ws, &rising, ResourceStatus::Stable, civ, cell),
+            FigureRole::Founder
+        );
+        assert_eq!(
+            derive_figure_prominence(&rising, ResourceStatus::Stable),
+            FigureProminence::Local,
+            "a nascent-institutions civ has only LOCAL reach"
+        );
+
+        // (2) A knowledge-deep civ (complexity Developed, ahead of institutions) → SAGE / REGIONAL.
+        let sage_civ = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Developed,
+            complexity: CivBand::Developed,
+            cohesion: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            derive_figure_role(&ws, &sage_civ, ResourceStatus::Stable, civ, cell),
+            FigureRole::Sage
+        );
+        assert_eq!(
+            derive_figure_prominence(&sage_civ, ResourceStatus::Stable),
+            FigureProminence::Regional
+        );
+
+        // (3) A developed, resource-stable polity whose complexity LAGS institutions → RULER.
+        let ruler_civ = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Developed,
+            complexity: CivBand::Nascent,
+            cohesion: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            derive_figure_role(&ws, &ruler_civ, ResourceStatus::Stable, civ, cell),
+            FigureRole::Ruler
+        );
+
+        // (4) A stressed civ (Deficit home) → REBEL/disruptor.
+        assert_eq!(
+            derive_figure_role(&ws, &ruler_civ, ResourceStatus::Deficit, civ, cell),
+            FigureRole::Rebel
+        );
+
+        // (5) An entrenched crystallized religion in the home cell → PROPHET (belief drives).
+        if let Some(b) = ws.belief.get_mut(cell) {
+            b.religion = 7;
+            b.dogmatism = BeliefIntensity::High;
+        }
+        assert_eq!(
+            derive_figure_role(&ws, &ruler_civ, ResourceStatus::Stable, civ, cell),
+            FigureRole::Prophet
+        );
+
+        // (6) An Advanced-institution MATURE civ on a SURPLUS home → an EPOCHAL figure (remembered).
+        let epochal_civ = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Advanced,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            derive_figure_prominence(&epochal_civ, ResourceStatus::Surplus),
+            FigureProminence::Epochal
         );
     }
 

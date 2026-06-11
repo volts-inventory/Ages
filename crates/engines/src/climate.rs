@@ -64,7 +64,8 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::{Schedule, COUPLING_CFL_CAP};
 use ages_world::{
     BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
-    CLIMATE_VOLATILE_INVARIANT, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
+    CLIMATE_VOLATILE_INVARIANT, ENERGY_ARM_SPIN, REDOX_ARM_ATM_O2, VOLATILE_ARM_ATMOSPHERE,
+    VOLATILE_ARM_ESCAPE,
 };
 
 /// The engine number (`1..=12`). The Climate engine is canonical Engine 3 (ARCHITECTURE §4.2).
@@ -216,6 +217,74 @@ const CLIMATE_COLD_FEEDBACK_SCALE: f64 = 40.0;
 /// boiling_mean → Boiled`). PROVISIONAL (D-006).
 const CLIMATE_HOT_FEEDBACK_SCALE: f64 = 70.0;
 
+// --- Tide-lock cold-trap (M7.6, DEPTH-CLIMATE, D-113 — the missing tide-lock regime). A rotationally
+//     LOCKED world (committed spin energy braked toward 0 by tides, with a tidal companion present) no
+//     longer circulates heat: the antistellar hemisphere becomes a permanent COLD-TRAP. The regime is a
+//     DETERMINISTIC CONSEQUENCE of the committed Star spin state — Climate reads the committed
+//     `ENERGY_ARM_SPIN` magnitude (read-only, never moved — single-writer D-018) and, when it is below a
+//     despun threshold AND the `tide_lock_strength` lever is active, subtracts a per-cell cold-trap
+//     gradient from the equilibrium temperature. ★ THE GRADIENT IS A PURE FN of the committed spin energy
+//     + the cell INDEX (a stand-in for the substellar→antistellar angle — the grid carries no committed
+//     sub-stellar longitude), so it consumes NO new draw (NF-1). ★ OD-7: gated behind `tide_lock_strength
+//     > 0.0` AND a spin signal below the despun threshold — at the neutral lever 0.0 the gradient is
+//     multiplied by 0 ⇒ EXACTLY 0 ⇒ byte-identical. ---
+
+/// The despun-spin threshold (committed `|ENERGY_ARM_SPIN|`): at or below this the world is treated as a
+/// tidally LOCKED rotator (its rotational energy has been braked toward 0 — a synchronous rotator). A
+/// genesis-zero spin arm (`|spin| == 0`) is BELOW this ⇒ a genesis world IS despun, but the cold-trap is
+/// STILL gated behind `tide_lock_strength > 0.0` (the neutral lever ⇒ 0 forcing ⇒ OD-7 byte-identity),
+/// so the despun-by-default genesis world only develops a cold-trap when the lever is ON. PROVISIONAL.
+const TIDE_LOCK_SPIN_THRESHOLD: f64 = 0.25;
+/// The maximum cold-trap depression (in net-`T⁴`-forcing units) subtracted from the antistellar cell's
+/// equilibrium forcing at full lever strength on a fully-despun world. Sized so an antistellar cell on a
+/// despun world is pulled toward the snowball floor (a permanent frozen night side) while the substellar
+/// cell (gradient ≈ 0) stays warm. PROVISIONAL (D-006).
+const TIDE_LOCK_COLDTRAP_SCALE: f64 = 60.0;
+
+// --- Per-cell OZONE radiation shield (M7.6, DEPTH-CLIMATE, D-113). The XUV/UV dose component is shielded
+//     not only by atmospheric pressure but by a per-cell OZONE COLUMN derived from the committed
+//     atmospheric O2 stock (Redox `REDOX_ARM_ATM_O2`, Geology-surface-owned, read DEFENSIVELY read-only —
+//     Climate NEVER moves it). The charged-particle (secondary/cosmic) component is shielded by the
+//     per-cell `dynamo_field` magnetosphere (Interior-owned, committed per-cell). ★ OD-7: at the
+//     genesis-zero O2 (ozone factor → its no-shield value 1.0) AND genesis-zero dynamo_field (charged
+//     shield → 1.0) the dose is BIT-IDENTICAL to the pre-D-113 pressure-only formula. ---
+
+/// The ozone-shield SCALE: how strongly the per-cell ozone column (∝ committed atm-O2) attenuates the
+/// XUV/UV dose. The shield factor is `1 / (1 + OZONE_SHIELD_SCALE · ozone)` — at ozone 0 it is EXACTLY
+/// 1.0 (no extra shielding ⇒ byte-identical to the pre-D-113 dose), rising attenuation with more O2.
+/// PROVISIONAL (D-006).
+const OZONE_SHIELD_SCALE: f64 = 4.0;
+/// The dynamo (magnetosphere) charged-particle-shield SCALE: how strongly the per-cell `dynamo_field`
+/// deflects the cosmic/secondary (charged-particle) dose. The shield factor is `1 / (1 +
+/// DYNAMO_SHIELD_SCALE · field)` — at field 0 it is EXACTLY 1.0 (no shielding ⇒ byte-identical), rising
+/// with a stronger local magnetosphere. PROVISIONAL (D-006).
+const DYNAMO_SHIELD_SCALE: f64 = 4.0;
+
+// --- Glacio-isostatic ice-load accumulator (M7.6, DEPTH-CLIMATE, D-113). A per-cell LEAKY INTEGRAL of
+//     the cell's frozen ice load: it ACCRUES while the cell is cold (ice builds, depressing the crust) and
+//     DRAINS while warm (the load melts, the crust rebounds). The committed `sea_level` is then OFFSET by
+//     this load (a depressed, ice-burdened crust ⇒ lower relative sea level; on deglaciation the load
+//     drains + the crust slowly rebounds), so `sea_level` RESPONDS to glacial history over deep time. ★
+//     NON-conserved: the accumulator + the sea-level offset touch NO reservoir arm (no volatile/solvent
+//     budget) — exactly like the abiogenesis hazard accumulator — so conservation NF-2 is untouched. The
+//     CONSERVED paired sea-level↔solvent transfer the docs intend is DEFERRED (it would risk NF-2; the
+//     safe high-value piece is this non-conserved accumulator driving the diagnostic). ★ OD-7: at a
+//     genesis-zero load + a temperate world the leaky step keeps the load 0 ⇒ the offset is EXACTLY 0 ⇒
+//     `sea_level` is byte-identical to pre-D-113. ---
+
+/// The ice-load ACCRUAL fraction per firing (the fraction of the way the load moves toward its cold target
+/// when the cell is frozen). A bounded leaky-integrator rate. PROVISIONAL (D-006).
+const ICE_LOAD_ACCRUAL: f64 = 0.05;
+/// The ice-load DRAIN (rebound) fraction per firing (the fraction the load relaxes toward 0 when the cell
+/// is warm — the crust rebounding as ice melts). PROVISIONAL (D-006).
+const ICE_LOAD_DRAIN: f64 = 0.02;
+/// The temperature (normalized) below which a cell is "frozen" for ice-load accrual (above it the load
+/// drains/rebounds). Aligned with the snowball band edge. PROVISIONAL (D-006).
+const ICE_LOAD_FREEZE_TEMP: f64 = 0.6;
+/// The maximum glacio-isostatic depression of `sea_level` at full ice load (a fully ice-burdened crust
+/// sits this much lower in the `[0, 1]` sea-level scale). PROVISIONAL (D-006).
+const ICE_LOAD_SEALEVEL_DEPRESSION: f64 = 0.5;
+
 /// The coupling rate Climate reports for the climate↔(biology/geology) tight pair (AC-MR-0c). The
 /// per-firing coupling magnitude is `dt · COUPLING_RATE`; a step where it would reach
 /// [`ages_schedule::COUPLING_CFL_CAP`] is coupling-CFL-limited (a [`Event::Diagnostic`] is emitted).
@@ -279,8 +348,9 @@ impl Engine for ClimateEngine {
     ///    genesis baseline if Geology has not yet registered them (single-writer — Climate NEVER moves
     ///    them, D-018).
     /// 2. WRITE the owned per-cell `SoA` fields (`surface_temp` via the super-linear OLR balance +
-    ///    STIFF greenhouse/vapor feedback, `albedo` + cloud, `pressure`, `sea_level`, two-component
-    ///    `radiation_dose`) as bounded, deterministic, RATIONAL functions of the forcing + draws.
+    ///    STIFF greenhouse/vapor feedback, `albedo` + cloud, `pressure`, the glacio-isostatic
+    ///    `sea_level`, the ozone+dynamo-shielded `radiation_dose`) as bounded, deterministic, RATIONAL
+    ///    functions of the forcing + draws + the committed O2/dynamo/spin state (M7.6, D-113).
     /// 3. WRITE `climate_mode` (the AC-P1-03 runaway/snowball/tide-lock fork); on a TIP set the mode
     ///    (the DERIVED `catastrophe_open()` reads Runaway/Snowball directly — D-092, no latch) and
     ///    raise `activity`, and EMIT a mode-tip [`Event::Beat`].
@@ -315,6 +385,22 @@ impl Engine for ClimateEngine {
         let carbon = atmospheric_total(arms, Invariant::Carbon, CARBON_BASELINE);
         let nitrogen = atmospheric_total(arms, Invariant::Nitrogen, NITROGEN_BASELINE);
 
+        // M7.6 (DEPTH-CLIMATE, D-113 — per-cell OZONE shield): the committed atmospheric O2 stock
+        // (Geology-surface-owned Redox `REDOX_ARM_ATM_O2`, read DEFENSIVELY read-only — Climate NEVER
+        // moves it, single-writer D-018). Drives the per-cell ozone column that shields the UV dose. A
+        // genesis-zero / unregistered Redox arm reads 0.0 ⇒ ozone 0 ⇒ the dose is byte-identical (OD-7).
+        let atm_o2 = arm_value(arms, Invariant::Redox, REDOX_ARM_ATM_O2).max(0.0);
+
+        // M7.6 (DEPTH-CLIMATE, D-113 — TIDE-LOCK): the committed spin energy magnitude (Star-owned
+        // `ENERGY_ARM_SPIN`, read DEFENSIVELY read-only — Climate NEVER moves it). A despun (|spin| ≤
+        // threshold) world is a tidally-locked rotator whose antistellar face cold-traps. Read here and
+        // threaded into the per-cell temperature gradient (gated behind the `tide_lock_strength` lever).
+        let spin_energy = arm_value(arms, Invariant::Energy, ENERGY_ARM_SPIN).abs();
+        // The per-world tide-lock cold-trap MAGNITUDE (gated behind the `tide_lock_strength` lever + a
+        // despun spin signal). EXACTLY 0 at the neutral lever / a still-spinning world ⇒ OD-7. Computed
+        // once here (a per-world quantity) and reused for both the per-cell gradient AND the mode fork.
+        let tide_lock_depth = tide_lock_coldtrap_depth(spin_energy, prev.tide_lock_strength);
+
         // The committed atmospheric volatile inventory (Climate-owned; read via `arms`). Drives the
         // greenhouse vapor load + the escape flux. Read BEFORE the escape move (read-old).
         let atm_volatile = arm_value(arms, CLIMATE_VOLATILE_INVARIANT, VOLATILE_ARM_ATMOSPHERE);
@@ -324,11 +410,25 @@ impl Engine for ClimateEngine {
         let forcing = forcing_offset(draw_unit(Self::forcing_addr(ctx)));
 
         // --- 2. Owned `SoA` writes (per-cell): the super-linear OLR balance + STIFF greenhouse feedback.
-        let representative_temp =
-            write_owned_fields(ctx, prev, next, carbon, nitrogen, atm_volatile, forcing);
+        let representative_temp = write_owned_fields(
+            ctx,
+            prev,
+            next,
+            carbon,
+            nitrogen,
+            atm_volatile,
+            atm_o2,
+            forcing,
+            tide_lock_depth,
+        );
 
-        // --- 3. Climate-mode fork (AC-P1-03) from the representative committed surface temperature. ---
-        let new_mode = classify_mode(representative_temp);
+        // --- 3. Climate-mode fork (AC-P1-03 + the M7.6 D-113 tide-lock regime). On a despun world (gated
+        //     behind the `tide_lock_strength` lever ⇒ `tide_lock_depth > 0`) the world is TideLocked
+        //     (a circulation-collapsed, cold-trapping rotator) — a parallel regime flag that takes
+        //     precedence over the temperature band of the (warm, substellar) representative cell. At the
+        //     neutral lever `tide_lock_depth == 0` ⇒ this branch is inert ⇒ the classic temperature fork
+        //     is byte-identical (OD-7). ---
+        let new_mode = classify_mode(representative_temp, tide_lock_depth);
         next.climate_mode = new_mode;
         if new_mode != prev.climate_mode {
             evs.push(Event::Beat(BeatKind {
@@ -416,6 +516,11 @@ impl Engine for ClimateEngine {
 /// STIFF vapor feedback) + a small geothermal `heat_flux` term + the draw-modulated `forcing`, balanced
 /// against the SUPER-LINEAR outgoing-longwave radiation (an integer fourth power — Stefan–Boltzmann
 /// stand-in). All maps are RATIONAL / integer-power (NO transcendental — NF-1) and clamped finite.
+// Each arg is a DISTINCT committed driver (the defensively-read Carbon/Nitrogen/O2/volatile loads, the
+// per-firing forcing draw, and the per-world tide-lock cold-trap depth) threaded from `advance` so the
+// per-cell loop reads them without re-touching `arms` mid-write (Mi2) — bundling them into a struct would
+// obscure the single-write data-flow.
+#[allow(clippy::too_many_arguments)]
 fn write_owned_fields(
     ctx: &StepCtx,
     prev: &WorldState,
@@ -423,7 +528,9 @@ fn write_owned_fields(
     carbon: f64,
     nitrogen: f64,
     atm_volatile: f64,
+    atm_o2: f64,
     forcing: f64,
+    tide_lock_depth: f64,
 ) -> f64 {
     let n = next.n_cells;
     let mut representative = 0.0;
@@ -461,10 +568,20 @@ fn write_owned_fields(
         // (pure fn of the committed `world_luminosity_factor` + the committed gain mirror — NF-1, no draw).
         let feedback = bistable_feedback(prev.world_luminosity_factor, prev.climate_feedback_gain);
 
+        // M7.6 (DEPTH-CLIMATE, D-113 — TIDE-LOCK cold-trap): on a despun world (gated behind the
+        // `tide_lock_strength` lever ⇒ `tide_lock_depth > 0`), a per-cell NEGATIVE forcing that grows from
+        // ~0 at the SUBSTELLAR cell (index 0) to `-tide_lock_depth` at the ANTISTELLAR cell (the canonical
+        // order stands in for the substellar→antistellar angle), so the night side cold-traps toward the
+        // snowball floor while the day side stays warm. EXACTLY 0 forcing at the neutral lever / a still-
+        // spinning world (`tide_lock_depth == 0`) ⇒ OD-7 byte-identity. Pure fn of `tide_lock_depth` + the
+        // cell index (NF-1, no draw).
+        let cold_trap = tide_lock_cell_gradient(tide_lock_depth, cell, n);
+
         // The instantaneous radiative-equilibrium target temperature from the energy balance, then a
         // bounded first-order relaxation from the committed previous temperature toward it. The net
         // forcing is in `T⁴` units (the OLR is the super-linear quartic `equilibrium_temp` inverts).
-        let net_forcing = absorbed + GREENHOUSE_FORCING_GAIN * greenhouse + forcing + feedback;
+        let net_forcing =
+            absorbed + GREENHOUSE_FORCING_GAIN * greenhouse + forcing + feedback - cold_trap;
         let target = equilibrium_temp(net_forcing);
         let relaxed = prev_temp + RELAX_FRACTION * (target - prev_temp);
         let temp = clamp_temp(relaxed);
@@ -474,16 +591,32 @@ fn write_owned_fields(
         // A bounded rational saturation. NON-conserved diagnostic scalar.
         next.pressure[cell] = pressure_of(atm_volatile, nitrogen, greenhouse);
 
-        // Sea level: high when temperate + volatile-rich; falls toward 0 when frozen (locked up) or
-        // boiled (escaped). A bounded rational hump in temperature. NON-conserved diagnostic scalar.
-        next.sea_level[cell] = sea_level_of(temp, atm_volatile);
+        // M7.6 (DEPTH-CLIMATE, D-113 — GLACIO-ISOSTATIC ice-load accumulator): advance the per-cell leaky
+        // integral of the frozen ice load (accrues while cold, drains/rebounds while warm) from the
+        // committed previous load + the new temperature. A genesis-zero load + a temperate cell keeps it
+        // EXACTLY 0 ⇒ the sea-level offset below is EXACTLY 0 ⇒ `sea_level` byte-identical (OD-7).
+        // NON-conserved accumulator (touches NO reservoir arm — NF-2 untouched). Pure fn (NF-1, no draw).
+        let prev_ice_load = prev.ice_load.get(cell).copied().unwrap_or(0.0);
+        let ice_load = advance_ice_load(prev_ice_load, temp);
+        next.ice_load[cell] = ice_load;
 
-        // Two-component radiation dose: a stellar-XUV component (atmosphere-shielded — more pressure
-        // shields more) + a cosmic/secondary component (a per-cell draw stands in for the dynamo-shield
-        // residual). A bounded sum. NON-conserved diagnostic scalar.
+        // Sea level: high when temperate + volatile-rich; falls toward 0 when frozen (locked up) or
+        // boiled (escaped). A bounded rational hump in temperature, OFFSET DOWN by the glacio-isostatic
+        // ice load (a depressed, ice-burdened crust sits lower; on deglaciation the load drains + the
+        // crust rebounds — so sea_level RESPONDS to glacial history over deep time). At ice_load 0 the
+        // offset is EXACTLY 0 ⇒ byte-identical to the pre-D-113 hump (OD-7). NON-conserved diagnostic.
+        next.sea_level[cell] = sea_level_of(temp, atm_volatile, ice_load);
+
+        // Three-factor radiation dose (M7.6, DEPTH-CLIMATE, D-113): a stellar-XUV/UV component shielded by
+        // atmospheric PRESSURE *and* the per-cell OZONE column (∝ committed atm-O2) + a cosmic/secondary
+        // (charged-particle) component shielded by the per-cell `dynamo_field` MAGNETOSPHERE. At
+        // genesis-zero O2 (ozone factor 1.0) AND genesis-zero dynamo_field (charged shield 1.0) the dose
+        // is BIT-IDENTICAL to the pre-D-113 pressure-only formula (OD-7). NON-conserved diagnostic scalar.
         let xuv = prev.spectrum_xuv.get(cell).copied().unwrap_or(0.0).max(0.0);
         let secondary = draw_unit(ClimateEngine::cell_addr(ctx, coord, CLIMATE_DOSE));
-        next.radiation_dose[cell] = radiation_dose_of(xuv, next.pressure[cell], secondary);
+        let dynamo = prev.dynamo_field.get(cell).copied().unwrap_or(0.0).max(0.0);
+        next.radiation_dose[cell] =
+            radiation_dose_of(xuv, next.pressure[cell], secondary, atm_o2, dynamo);
 
         if cell == 0 {
             representative = temp;
@@ -723,15 +856,26 @@ fn pressure_of(atm_volatile: f64, nitrogen: f64, greenhouse: f64) -> f64 {
 
 /// Sea level: high in the temperate band (liquid volatile pooled at the surface), falling toward 0 when
 /// frozen (locked up as ice) or boiled (escaped). A bounded rational HUMP in temperature scaled by the
-/// volatile inventory, in `[0, 1]` (NON-conserved diagnostic scalar). NO transcendental.
-fn sea_level_of(temp: f64, atm_volatile: f64) -> f64 {
+/// volatile inventory, in `[0, 1]`, then OFFSET DOWN by the GLACIO-ISOSTATIC ice load (M7.6, D-113 — a
+/// depressed, ice-burdened crust sits lower; on deglaciation the load drains + the crust rebounds, so
+/// `sea_level` RESPONDS to glacial history over deep time). At `ice_load == 0` the offset is EXACTLY 0 ⇒
+/// byte-identical to the pre-D-113 hump (OD-7). A NON-conserved diagnostic scalar. NO transcendental.
+fn sea_level_of(temp: f64, atm_volatile: f64, ice_load: f64) -> f64 {
     // A rational hump peaking mid-band: 4·w·(1−w) where w = temp/TEMP_MAX (peaks at w = 0.5), scaled by
     // a saturating volatile factor. Pure arithmetic.
     let w = (temp.max(0.0) / TEMP_MAX).clamp(0.0, 1.0);
     let hump = (4.0 * w * (1.0 - w)).clamp(0.0, 1.0);
     let v = atm_volatile.max(0.0);
     let vol_factor = v / (1.0 + v);
-    let s = hump * vol_factor;
+    let base = hump * vol_factor;
+    // Glacio-isostatic depression: a fully ice-burdened crust (`load == 1`) sits
+    // `ICE_LOAD_SEALEVEL_DEPRESSION` lower; `load == 0` ⇒ EXACTLY 0 offset (byte-identity anchor).
+    let load = if ice_load.is_finite() {
+        ice_load.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let s = base - ICE_LOAD_SEALEVEL_DEPRESSION * load;
     if s.is_finite() {
         s.clamp(0.0, 1.0)
     } else {
@@ -739,27 +883,156 @@ fn sea_level_of(temp: f64, atm_volatile: f64) -> f64 {
     }
 }
 
-/// The two-component surface radiation dose: a stellar-XUV component shielded by atmospheric pressure
-/// (more pressure ⇒ more shielding) plus a cosmic/secondary component (a per-cell draw stands in for the
-/// dynamo-shield residual). A bounded sum in `[0, 2]` (NON-conserved diagnostic scalar). NO transcendental.
-fn radiation_dose_of(xuv: f64, pressure: f64, secondary_draw: f64) -> f64 {
+/// Advance the per-cell GLACIO-ISOSTATIC ice-load accumulator (M7.6, DEPTH-CLIMATE, D-113) one firing: a
+/// bounded LEAKY INTEGRATOR in `[0, 1]`. When the cell is FROZEN (`temp < ICE_LOAD_FREEZE_TEMP`) the load
+/// ACCRUES a fraction of the way toward 1 (ice builds, depressing the crust); when WARM it DRAINS a
+/// fraction toward 0 (the load melts, the crust rebounds). A pure RATIONAL fn of the committed previous
+/// load + the new temperature (NF-1, no draw, no transcendental). At a genesis-zero load on a temperate
+/// cell the drain branch keeps it EXACTLY 0 ⇒ the sea-level offset is 0 ⇒ byte-identical (OD-7).
+/// NON-conserved (touches no reservoir arm — NF-2 untouched).
+fn advance_ice_load(prev_load: f64, temp: f64) -> f64 {
+    let load = if prev_load.is_finite() {
+        prev_load.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let t = if temp.is_finite() { temp.max(0.0) } else { 0.0 };
+    let next = if t < ICE_LOAD_FREEZE_TEMP {
+        // Frozen: accrue toward the full-load ceiling 1.0 (ice builds up under the cold).
+        load + ICE_LOAD_ACCRUAL * (1.0 - load)
+    } else {
+        // Warm: drain toward 0 (rebound). At load 0 this is `0 - ICE_LOAD_DRAIN·0 == 0` ⇒ stays 0.
+        load - ICE_LOAD_DRAIN * load
+    };
+    if next.is_finite() {
+        next.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// The per-world TIDE-LOCK cold-trap MAGNITUDE (M7.6, DEPTH-CLIMATE, D-113): on a tidally DESPUN world
+/// (committed `|spin_energy| ≤ TIDE_LOCK_SPIN_THRESHOLD` — a synchronous rotator) the antistellar
+/// hemisphere cold-traps; the depression magnitude is `tide_lock_strength · TIDE_LOCK_COLDTRAP_SCALE` (in
+/// net-`T⁴`-forcing units). EXACTLY 0 when the lever is the neutral 0.0 OR the world is still spinning
+/// (`|spin| > threshold`) ⇒ OD-7 byte-identity. A pure RATIONAL fn of committed state (NF-1, no draw, no
+/// transcendental). Non-finite inputs ⇒ 0 (NF-7 totality).
+fn tide_lock_coldtrap_depth(spin_energy: f64, tide_lock_strength: f64) -> f64 {
+    let g = if tide_lock_strength.is_finite() {
+        tide_lock_strength.max(0.0)
+    } else {
+        0.0
+    };
+    if g <= 0.0 {
+        return 0.0;
+    }
+    let spin = if spin_energy.is_finite() {
+        spin_energy.max(0.0)
+    } else {
+        // A non-finite spin signal is NOT a despun world (defensive — treat as still spinning).
+        f64::INFINITY
+    };
+    if spin > TIDE_LOCK_SPIN_THRESHOLD {
+        // Still spinning (heat circulates) ⇒ no cold-trap.
+        return 0.0;
+    }
+    let depth = g * TIDE_LOCK_COLDTRAP_SCALE;
+    if depth.is_finite() {
+        depth.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// The per-CELL tide-lock cold-trap gradient (M7.6, DEPTH-CLIMATE, D-113): a NEGATIVE forcing that grows
+/// from ~0 at the SUBSTELLAR cell (index 0, the day side) to `depth` at the ANTISTELLAR cell (index
+/// `n-1`, the night side). The canonical cell order stands in for the substellar→antistellar angle (the
+/// grid carries no committed sub-stellar longitude — a documented honest-scope stand-in, like the
+/// existing draw-modulated forcing). At `depth == 0` (neutral lever / a still-spinning world) the
+/// gradient is EXACTLY 0 for every cell ⇒ OD-7 byte-identity. A pure RATIONAL fn of `depth` + the cell
+/// index (NF-1, no draw, no transcendental).
+///
+/// `cell`/`n` are grid cell indices/counts (bounded by the grid's `u32` cell count < 2^53, NF-3), so the
+/// `as f64` casts are LOSSLESS (defended by the `n <= 1` early-out + the `cell < n` invariant).
+#[allow(clippy::cast_precision_loss)]
+fn tide_lock_cell_gradient(depth: f64, cell: usize, n: usize) -> f64 {
+    if depth <= 0.0 || n <= 1 {
+        // No cold-trap, or a degenerate 0/1-cell world (no day/night gradient to draw).
+        return 0.0;
+    }
+    // Linear ramp `cell / (n-1)` ∈ [0, 1]: 0 at the substellar cell, 1 at the antistellar cell. Integer
+    // arithmetic into the rational ramp — fully deterministic, no transcendental.
+    let frac = (cell as f64) / ((n - 1) as f64);
+    let g = depth * frac;
+    if g.is_finite() {
+        g.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// The surface radiation dose (M7.6, DEPTH-CLIMATE, D-113 — now per-cell magnetosphere-and-ozone aware):
+/// a stellar-XUV/UV component shielded by atmospheric pressure AND a per-cell OZONE COLUMN (∝ committed
+/// atm-O2) plus a cosmic/secondary CHARGED-PARTICLE component shielded by the per-cell `dynamo_field`
+/// MAGNETOSPHERE. A bounded sum in `[0, 2]` (NON-conserved diagnostic scalar). NO transcendental.
+///
+/// ★ OD-7 BYTE-IDENTITY ANCHOR: at the genesis-zero atmospheric O2 (`atm_o2 == 0` ⇒ the ozone shield
+/// factor is EXACTLY 1.0) AND the genesis-zero `dynamo_field` (`dynamo == 0` ⇒ the charged shield factor
+/// is EXACTLY 1.0) this reduces BIT-FOR-BIT to the pre-D-113 formula `(xuv/(1+4p) + secondary)` — the
+/// extra factors multiply by exactly 1.0 (`x · (1/(1+0)) == x`). So `radiation_dose` only VARIES per-cell
+/// with the magnetosphere + ozone once those committed fields are non-zero; a genesis/neutral world is
+/// byte-identical. A pure RATIONAL fn of committed state (NF-1, no transcendental).
+fn radiation_dose_of(
+    xuv: f64,
+    pressure: f64,
+    secondary_draw: f64,
+    atm_o2: f64,
+    dynamo: f64,
+) -> f64 {
     let p = pressure.clamp(0.0, 1.0);
-    // XUV component: attenuated by pressure shielding (a rational 1/(1+p) factor), bounded.
-    let xuv_component = (xuv.max(0.0) / (1.0 + 4.0 * p)).clamp(0.0, 1.0);
+    // OZONE shield: a per-cell ozone column ∝ committed atm-O2 attenuates the UV dose. The factor
+    // `1/(1 + OZONE_SHIELD_SCALE·ozone)` is EXACTLY 1.0 at ozone 0 (the byte-identity anchor).
+    let ozone = if atm_o2.is_finite() {
+        atm_o2.max(0.0)
+    } else {
+        0.0
+    };
+    let ozone_shield = 1.0 / (1.0 + OZONE_SHIELD_SCALE * ozone);
+    // XUV/UV component: attenuated by pressure shielding (a rational 1/(1+4p) factor) AND the ozone
+    // shield, bounded. At ozone 0 the `ozone_shield == 1.0` ⇒ `xuv/(1+4p) · 1.0` == the pre-D-113 value.
+    let xuv_component = ((xuv.max(0.0) / (1.0 + 4.0 * p)) * ozone_shield).clamp(0.0, 1.0);
+    // CHARGED-PARTICLE (cosmic/secondary) component: deflected by the per-cell dynamo magnetosphere. The
+    // factor `1/(1 + DYNAMO_SHIELD_SCALE·field)` is EXACTLY 1.0 at field 0 (the byte-identity anchor).
+    let field = if dynamo.is_finite() {
+        dynamo.max(0.0)
+    } else {
+        0.0
+    };
+    let dynamo_shield = 1.0 / (1.0 + DYNAMO_SHIELD_SCALE * field);
     let s = if secondary_draw.is_finite() {
         secondary_draw.clamp(0.0, 1.0)
     } else {
         0.0
     };
-    (xuv_component + s).clamp(0.0, 2.0)
+    let secondary_component = s * dynamo_shield;
+    (xuv_component + secondary_component).clamp(0.0, 2.0)
 }
 
-/// Classify the climate mode from the representative committed surface temperature — the AC-P1-03 fork.
-/// The bands partition `[0, TEMP_MAX]`: `<= SNOWBALL_TEMP` ⇒ Snowball (frozen), `>= RUNAWAY_TEMP` ⇒
-/// Runaway (boiled), otherwise Temperate. (`TideLocked` is a frozen variant reserved for a later
-/// orbital-state input — not reached by this temperature fork this wave; documented honest scope.)
-fn classify_mode(temp: f64) -> ClimateMode {
-    if temp <= SNOWBALL_TEMP {
+/// Classify the climate mode from the representative committed surface temperature + the per-world
+/// tide-lock cold-trap depth — the AC-P1-03 fork extended with the M7.6 (D-113) TIDE-LOCK regime.
+///
+/// On a tidally DESPUN world (gated behind the `tide_lock_strength` lever ⇒ `tide_lock_depth > 0`) the
+/// world is [`ClimateMode::TideLocked`] (circulation collapsed, the antistellar face a permanent
+/// cold-trap) — a parallel regime that takes PRECEDENCE over the temperature band of the (warm,
+/// substellar) representative cell. Otherwise the classic temperature fork partitions `[0, TEMP_MAX]`:
+/// `<= SNOWBALL_TEMP` ⇒ Snowball (frozen), `>= RUNAWAY_TEMP` ⇒ Runaway (boiled), else Temperate. ★ At the
+/// neutral lever `tide_lock_depth == 0` the tide-lock branch is inert ⇒ the temperature fork is
+/// BYTE-IDENTICAL to pre-D-113 (OD-7).
+fn classify_mode(temp: f64, tide_lock_depth: f64) -> ClimateMode {
+    if tide_lock_depth > 0.0 {
+        // A despun (lever-active) world: the tide-lock cold-trap regime takes precedence.
+        ClimateMode::TideLocked
+    } else if temp <= SNOWBALL_TEMP {
         ClimateMode::Snowball
     } else if temp >= RUNAWAY_TEMP {
         ClimateMode::Runaway
@@ -1067,10 +1340,86 @@ mod tests {
             })),
             "seed {snowball_seed} tips Temperate→Snowball and emits a mode-tip Beat"
         );
-        // The band classifier itself reaches both extremes (a direct, calibration-free check).
-        assert_eq!(classify_mode(0.0), ClimateMode::Snowball);
-        assert_eq!(classify_mode(2.0), ClimateMode::Temperate);
-        assert_eq!(classify_mode(TEMP_MAX), ClimateMode::Runaway);
+        // The band classifier itself reaches both extremes (a direct, calibration-free check). At the
+        // neutral tide-lock depth 0.0 the tide-lock branch is inert ⇒ the classic temperature fork.
+        assert_eq!(classify_mode(0.0, 0.0), ClimateMode::Snowball);
+        assert_eq!(classify_mode(2.0, 0.0), ClimateMode::Temperate);
+        assert_eq!(classify_mode(TEMP_MAX, 0.0), ClimateMode::Runaway);
+    }
+
+    #[test]
+    fn tide_lock_regime_classifies_tidelocked_and_is_byte_neutral_at_lever_zero() {
+        // M7.6 (DEPTH-CLIMATE, D-113): a despun world (|spin| ≤ threshold) with the tide_lock_strength
+        // lever ON produces a positive cold-trap depth ⇒ the world classifies TideLocked REGARDLESS of
+        // the (warm, substellar) representative cell's temperature band.
+        let depth = tide_lock_coldtrap_depth(0.0, 0.4);
+        assert!(depth > 0.0, "a despun world + active lever ⇒ a cold-trap");
+        assert_eq!(classify_mode(2.0, depth), ClimateMode::TideLocked);
+        // OD-7: at the NEUTRAL lever 0.0 the cold-trap depth is EXACTLY 0 ⇒ the classic fork is restored.
+        assert_eq!(tide_lock_coldtrap_depth(0.0, 0.0), 0.0);
+        assert_eq!(classify_mode(2.0, 0.0), ClimateMode::Temperate);
+        // A still-SPINNING world (|spin| > threshold) is NOT tide-locked even with the lever active.
+        assert_eq!(
+            tide_lock_coldtrap_depth(TIDE_LOCK_SPIN_THRESHOLD + 1.0, 0.4),
+            0.0
+        );
+        // The per-cell gradient ramps 0 (substellar) → depth (antistellar) and is 0 everywhere at depth 0.
+        assert_eq!(tide_lock_cell_gradient(depth, 0, 8), 0.0);
+        assert!(tide_lock_cell_gradient(depth, 7, 8) > tide_lock_cell_gradient(depth, 1, 8));
+        assert_eq!(tide_lock_cell_gradient(0.0, 7, 8), 0.0);
+    }
+
+    #[test]
+    fn ice_load_accumulator_drives_sea_level_and_is_byte_neutral_at_zero() {
+        // M7.6 (DEPTH-CLIMATE, D-113): the glacio-isostatic ice-load accumulator ACCRUES while frozen and
+        // DRAINS while warm; a genesis-zero load on a temperate world stays EXACTLY 0 (byte-identity).
+        let cold = advance_ice_load(0.0, 0.0); // a frozen cell accrues load
+        assert!(cold > 0.0, "a frozen cell builds ice load");
+        let warm = advance_ice_load(cold, 3.0); // a warm cell drains the load
+        assert!(warm < cold, "a warm cell rebounds (drains the load)");
+        // A temperate cell with zero prior load keeps the load EXACTLY 0 (the byte-identity anchor).
+        assert_eq!(advance_ice_load(0.0, 2.0), 0.0);
+        // sea_level is OFFSET DOWN by the load: at load 0 it equals the pre-D-113 hump (byte-identity);
+        // a positive load depresses it.
+        let base = sea_level_of(2.0, 2.0, 0.0);
+        let depressed = sea_level_of(2.0, 2.0, 0.5);
+        assert!(
+            depressed < base,
+            "ice load depresses sea level (glacio-isostasy)"
+        );
+    }
+
+    #[test]
+    fn radiation_dose_is_byte_identical_at_genesis_o2_and_dynamo() {
+        // M7.6 (DEPTH-CLIMATE, D-113): the per-cell ozone (∝ atm-O2) + dynamo magnetosphere shields. At
+        // the genesis-zero O2 AND genesis-zero dynamo_field the dose reduces BIT-FOR-BIT to the pre-D-113
+        // pressure-only formula `(xuv/(1+4p) + secondary)` (the extra factors multiply by exactly 1.0).
+        for &p in &[0.0_f64, 0.3, 0.7, 1.0] {
+            for &xuv in &[0.0_f64, 0.5, 1.5] {
+                for &sec in &[0.0_f64, 0.4, 0.9] {
+                    let legacy = ((xuv / (1.0 + 4.0 * p)).clamp(0.0, 1.0) + sec).clamp(0.0, 2.0);
+                    let now = radiation_dose_of(xuv, p, sec, 0.0, 0.0);
+                    assert_eq!(
+                        legacy.to_bits(),
+                        now.to_bits(),
+                        "dose byte-identical at genesis O2/dynamo"
+                    );
+                }
+            }
+        }
+        // With O2 (ozone) present the UV component is SHIELDED (lower); with a dynamo the charged
+        // component is SHIELDED (lower) ⇒ the dose genuinely VARIES with the magnetosphere + ozone.
+        let unshielded = radiation_dose_of(1.5, 0.0, 0.9, 0.0, 0.0);
+        let ozone_shielded = radiation_dose_of(1.5, 0.0, 0.9, 1.0, 0.0);
+        let dynamo_shielded = radiation_dose_of(1.5, 0.0, 0.9, 0.0, 1.0);
+        assert!(
+            ozone_shielded < unshielded,
+            "ozone column shields the UV dose"
+        );
+        assert!(
+            dynamo_shielded < unshielded,
+            "the dynamo shields the charged dose"
+        );
     }
 
     #[test]
@@ -1488,7 +1837,14 @@ mod tests {
         for t in [-5.0, 0.0, 0.5, 1e9, f64::NAN, f64::INFINITY] {
             assert!((0.0..=TEMP_MAX).contains(&clamp_temp(t)));
             assert!((0.0..=1.0).contains(&albedo_of(t, 0.5)));
-            assert!((0.0..=1.0).contains(&sea_level_of(t, 2.0)));
+            // M7.6 (D-113): sea_level now takes an ice-load arg; total/bounded incl. edge ice loads.
+            for il in [-5.0, 0.0, 0.5, 1.0, f64::NAN, f64::INFINITY] {
+                assert!((0.0..=1.0).contains(&sea_level_of(t, 2.0, il)));
+            }
+            // M7.6 (D-113): the ice-load accumulator is total/bounded on edge temps + prior loads.
+            for il in [-5.0, 0.0, 0.5, 1.0, f64::NAN] {
+                assert!((0.0..=1.0).contains(&advance_ice_load(il, t)));
+            }
             let g = greenhouse_forcing(1.0, 1.0, 2.0, t);
             assert!(g.is_finite() && (0.0..GREENHOUSE_GAIN).contains(&g));
         }
@@ -1502,8 +1858,22 @@ mod tests {
         for d in [0.0, 0.5, 0.999, f64::NAN] {
             assert!(forcing_offset(d).is_finite());
         }
+        // M7.6 (D-113): the dose now takes ozone (atm-O2) + dynamo shields; total/bounded on edge inputs
+        // incl. negative / non-finite O2 + dynamo fields.
         for p in [0.0, 0.5, 1.0] {
-            assert!((0.0..=2.0).contains(&radiation_dose_of(1.0, p, 0.5)));
+            for o2 in [-5.0, 0.0, 1.0, 1e9, f64::NAN, f64::INFINITY] {
+                for dyn_f in [-5.0, 0.0, 0.5, 1.0, f64::NAN, f64::INFINITY] {
+                    assert!((0.0..=2.0).contains(&radiation_dose_of(1.0, p, 0.5, o2, dyn_f)));
+                }
+            }
+        }
+        // M7.6 (D-113): the tide-lock helpers are total/finite on edge spin + lever + index inputs.
+        for spin in [-5.0, 0.0, 0.25, 1e9, f64::NAN, f64::INFINITY] {
+            for lev in [-1.0, 0.0, 0.4, 1e9, f64::NAN] {
+                let d = tide_lock_coldtrap_depth(spin, lev);
+                assert!(d.is_finite() && d >= 0.0);
+                assert!(tide_lock_cell_gradient(d, 3, 8).is_finite());
+            }
         }
     }
 
