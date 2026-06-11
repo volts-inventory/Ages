@@ -959,7 +959,12 @@ pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDeta
                 world = next_world;
                 epoch = next_epoch;
             }
-            Err(_step_error) => break,
+            Err(step_error) => {
+                if std::env::var("AGES_STEP_DEBUG").is_ok() {
+                    eprintln!("STEPDBG abort at macro_tick={macro_tick}: {step_error:?}");
+                }
+                break;
+            }
         }
     }
     if !detail.biomass_min.is_finite() {
