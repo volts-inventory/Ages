@@ -381,10 +381,51 @@ pub fn is_evictable<const H: usize, const E: usize, const D: usize>(
 pub fn evict_one<const H: usize, const E: usize, const D: usize>(
     arena: &mut KnowledgeArena<H, E, D>,
 ) -> Option<NodeId> {
+    // D-119 PERF: precompute the two protection masks in ONE pass each — instead of calling
+    // `is_evictable` per node, whose `has_live_descendant` rescans ALL edge slots (O(E)) and
+    // `has_in_use_channel` ALL channel slots (O(D)) PER NODE ⇒ the victim loop was O(H×(E+D)) per
+    // eviction, and a FULL arena (the deep-knowledge regime) evicts on EVERY commit. The masks make it
+    // O(H + E + D). BYTE-IDENTICAL: `descendant_protected[to]` is true exactly when a live `DependsOn`
+    // edge from a live source targets `to` (the `has_live_descendant` predicate verbatim), and
+    // `channel_protected[source]` exactly when a Live+Active derived channel names `source`
+    // (`has_in_use_channel` verbatim) — so the per-node evictability verdict is unchanged, and the
+    // victim selection (lower score → smaller key → smaller slot) iterates the same ascending order.
+    let mut descendant_protected = [false; H];
+    for i in 0..arena.edges.capacity() {
+        if let Some(&Edge::Live {
+            from,
+            to,
+            kind: EdgeKind::DependsOn,
+        }) = arena.edges.get(i)
+        {
+            if is_live_node(arena, from) {
+                if let Some(slot) = descendant_protected.get_mut(to.0 as usize) {
+                    *slot = true;
+                }
+            }
+        }
+    }
+    let mut channel_protected = [false; H];
+    for i in 0..arena.derived.capacity() {
+        if let Some(&DerivedChannel::Live {
+            source,
+            state: ChannelState::Active,
+        }) = arena.derived.get(i)
+        {
+            if let Some(slot) = channel_protected.get_mut(source.0 as usize) {
+                *slot = true;
+            }
+        }
+    }
+
     let mut best: Option<(u32, CandidateKey, usize)> = None;
     for i in 0..arena.nodes.capacity() {
         let id = NodeId(slot_to_u16(i));
-        if !is_evictable(arena, id) {
+        // The `is_evictable` predicate via the masks: live AND no live descendant AND no in-use channel.
+        if !is_live_node(arena, id)
+            || descendant_protected.get(i).copied().unwrap_or(false)
+            || channel_protected.get(i).copied().unwrap_or(false)
+        {
             continue;
         }
         let score = node_score(arena, id);

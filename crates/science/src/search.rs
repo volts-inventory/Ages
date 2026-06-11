@@ -422,72 +422,7 @@ fn generate<const H: usize, const E: usize, const D: usize>(
     // --- Binary co-variation forms over the bootstrap-adjacency complete graph (every ordered pair).
     //     Bounded by the admitted-channel-count squared, itself <= max_channels² (NF-3). ---
     if u32::from(2u8) <= arity_cap {
-        for (i, a) in admitted.iter().enumerate() {
-            for (j, b) in admitted.iter().enumerate() {
-                if i == j {
-                    continue; // a binary form needs two DISTINCT channels.
-                }
-                match (a.derived_source, b.derived_source) {
-                    // BOTH RAW — the depth-0 base co-variation forms (the original behaviour).
-                    (None, None) => {
-                        let support = score_binary(&a.channel, &b.channel, gated);
-                        for relation in [
-                            RelationType::MonotoneIncreasing,
-                            RelationType::MonotoneDecreasing,
-                            RelationType::Threshold,
-                            RelationType::Conservation,
-                        ] {
-                            // A symmetric relation over an unordered pair would be duplicated by the
-                            // (j,i) pass; skip the duplicate so the canonical set has no redundant entry.
-                            if is_symmetric(relation) && i > j {
-                                continue;
-                            }
-                            push_candidate(
-                                &mut out,
-                                relation,
-                                &[a.channel.key_content(), b.channel.key_content()],
-                                &[OperandKind::Raw, OperandKind::Raw],
-                                support,
-                            );
-                        }
-                    }
-                    // EXACTLY ONE DERIVED (operand `a`), gated behind the civ_rich `deep_publish` flag
-                    // (D-116): a DEEP binary co-variation that consumes a published DERIVED phase operand
-                    // — so Monotone/Threshold/Conservation forms DEEPEN to depth `1 + producer_depth`
-                    // (not just the unary co-periodic), realizing their band-1/2 capability bits. We
-                    // process each {derived, raw} pair ONCE (only when the DERIVED channel is operand `a`;
-                    // the mirror (raw, derived) ordering is skipped below) — the capability bit keys on
-                    // (form, depth-BAND, channel), NOT operand order, so one ordering per pair suffices to
-                    // light up the deep binary bit. The D-032 gate (producer must be publishing) is
-                    // required exactly as for the unary co-periodic; support is the genuine cross-channel
-                    // co-variation `score_binary` (a vacuous pair scores below the consensus floor and is
-                    // not committed — the anti-vacuity D-035 floor is preserved, NOT widened). Provisional
-                    // keeps `deep_publish == false` ⇒ this whole arm is skipped ⇒ byte-identical OD-7.
-                    (Some((producer, producer_depth)), None) if deep_publish => {
-                        if producer_is_publishing(arena, producer) {
-                            let support = score_binary(&a.channel, &b.channel, gated);
-                            for relation in [
-                                RelationType::MonotoneIncreasing,
-                                RelationType::MonotoneDecreasing,
-                                RelationType::Threshold,
-                                RelationType::Conservation,
-                            ] {
-                                push_candidate(
-                                    &mut out,
-                                    relation,
-                                    &[a.channel.key_content(), b.channel.key_content()],
-                                    &[OperandKind::Derived { producer_depth }, OperandKind::Raw],
-                                    support,
-                                );
-                            }
-                        }
-                    }
-                    // (raw, derived) — the mirror of the case above (handled when the derived channel is
-                    // operand `a`); both-derived — not formed; (Some,None) without deep_publish. Skip.
-                    _ => {}
-                }
-            }
-        }
+        push_binary_candidates(&mut out, &admitted, gated, arena, deep_publish);
     }
 
     // --- PROGRESS (DECISIONS D-035 (a)): EXCLUDE candidates whose committed content-key is already a
@@ -497,7 +432,19 @@ fn generate<const H: usize, const E: usize, const D: usize>(
     //     co-periodic that depends on it (a deeper, distinct content-key). We read the confirmed set from
     //     the arena (the live confirmed nodes' content keys) in stable slot order — a graph query, NOT an
     //     unsorted map (NF-1). Idempotent-on-confirmed: a confirmed content-key is never re-committed. ---
-    out.retain(|c| !is_already_confirmed(arena, best_content_key(c)));
+    // D-119 PERF: build the confirmed-content-key SET ONCE (one O(nodes) pass) and exclude via an
+    // O(log nodes) `binary_search` per candidate — instead of `is_already_confirmed`'s O(nodes) arena
+    // scan PER candidate. The frontier is O(max_channels²) (~thousands), so the old `retain` was
+    // O(candidates × nodes) per (cell,civ) per step — the dominant cost once the deep-knowledge graph
+    // grew (D-114/D-116). BYTE-IDENTICAL: the membership predicate is the SAME (a candidate is excluded
+    // iff its committed content-key matches a CONFIRMED live node), and `retain` preserves `out` order.
+    let confirmed = confirmed_key_set(arena);
+    out.retain(|c| {
+        let k = best_content_key(c);
+        confirmed
+            .binary_search(&(k.sense.0, k.phenomenon.0, k.relation as u8))
+            .is_err()
+    });
 
     // Canonical content-key order, then truncate to the candidates_per_step budget (AC-P2-10). The
     // truncation is by the CONTENT-KEY order (NF-1 — never a float-score order), so the budget keeps a
@@ -538,15 +485,118 @@ fn producer_is_publishing<const H: usize, const E: usize, const D: usize>(
     crate::graph::has_in_use_channel(arena, producer)
 }
 
-/// Whether the arena already holds a live CONFIRMED node with this exact `content_key` (the node the
-/// search would commit the candidate as). The PROGRESS predicate (DECISIONS D-035 (a)): a candidate
-/// whose committed content-key is already confirmed is EXCLUDED from the frontier so the search advances
-/// past it instead of re-committing it every step. Scans the arena's nodes in stable slot order (a graph
-/// query over the confirmed set — NOT an unsorted map; deterministic, NF-1). Total / no panic.
-fn is_already_confirmed<const H: usize, const E: usize, const D: usize>(
+/// Form the BINARY co-variation candidates over every ordered pair of admitted channels (the
+/// bootstrap-adjacency complete graph; factored out of [`generate`]).
+///
+/// D-119 PERF: each admitted channel's `registered_bonus` is precomputed ONCE (one O(gated) lookup per
+/// channel) — instead of `score_binary` re-scanning the whole `gated` slice for BOTH channels of EVERY
+/// ordered pair (O(pairs × gated) ≈ 1M ops per (cell,civ) per step at the deep-knowledge channel
+/// counts). BYTE-IDENTICAL: the bonus is a pure function of the channel KEY + `gated`, and the support
+/// fold is `a.score() ⊕ b.score() ⊕ min(bonus_a, bonus_b)` — the same saturating arithmetic as
+/// [`score_binary`] (kept under `#[cfg(test)]` as the single-pair reference oracle; the equivalence is
+/// pinned by `precomputed_pair_support_equals_the_score_binary_oracle`).
+///
+/// Pair semantics (unchanged): BOTH-RAW pairs form the depth-0 base co-variation forms (symmetric
+/// relations skip the (j,i) duplicate). With `deep_publish` (the civ_rich `deep_chain_publish` lever,
+/// D-116), a (derived, raw) pair whose producer is publishing forms the DEPTH-1 binary co-variation
+/// (operand kinds `[Derived, Raw]`) so Monotone/Threshold/Conservation deepen; the (raw, derived)
+/// mirror and both-derived pairs are skipped. Provisional keeps `deep_publish == false` ⇒ the derived
+/// arm never runs ⇒ byte-identical OD-7.
+fn push_binary_candidates<const H: usize, const E: usize, const D: usize>(
+    out: &mut Vec<Candidate>,
+    admitted: &[ObservedChannel],
+    gated: &[GatedReadout],
     arena: &KnowledgeArena<H, E, D>,
-    content_key: ContentKey,
-) -> bool {
+    deep_publish: bool,
+) {
+    let bonuses: Vec<u32> = admitted
+        .iter()
+        .map(|oc| registered_bonus(oc.channel.key(), gated))
+        .collect();
+    for (i, a) in admitted.iter().enumerate() {
+        for (j, b) in admitted.iter().enumerate() {
+            if i == j {
+                continue; // a binary form needs two DISTINCT channels.
+            }
+            let pair_support = || -> u32 {
+                let joint = bonuses
+                    .get(i)
+                    .copied()
+                    .unwrap_or(0)
+                    .min(bonuses.get(j).copied().unwrap_or(0));
+                a.channel
+                    .score()
+                    .saturating_add(b.channel.score())
+                    .saturating_add(joint)
+            };
+            match (a.derived_source, b.derived_source) {
+                // BOTH RAW — the depth-0 base co-variation forms (the original behaviour).
+                (None, None) => {
+                    let support = pair_support();
+                    for relation in [
+                        RelationType::MonotoneIncreasing,
+                        RelationType::MonotoneDecreasing,
+                        RelationType::Threshold,
+                        RelationType::Conservation,
+                    ] {
+                        // A symmetric relation over an unordered pair would be duplicated by the
+                        // (j,i) pass; skip the duplicate so the canonical set has no redundant entry.
+                        if is_symmetric(relation) && i > j {
+                            continue;
+                        }
+                        push_candidate(
+                            out,
+                            relation,
+                            &[a.channel.key_content(), b.channel.key_content()],
+                            &[OperandKind::Raw, OperandKind::Raw],
+                            support,
+                        );
+                    }
+                }
+                // EXACTLY ONE DERIVED (operand `a`), gated behind the civ_rich `deep_publish` flag
+                // (D-116): a DEEP binary co-variation consuming a published DERIVED phase operand — so
+                // Monotone/Threshold/Conservation forms DEEPEN to depth `1 + producer_depth`, realizing
+                // their band-1/2 capability bits. The D-032 gate (producer must be publishing) is
+                // required exactly as for the unary co-periodic; a vacuous pair scores below the
+                // consensus floor and is not committed (the anti-vacuity D-035 floor is preserved).
+                (Some((producer, producer_depth)), None) if deep_publish => {
+                    if producer_is_publishing(arena, producer) {
+                        let support = pair_support();
+                        for relation in [
+                            RelationType::MonotoneIncreasing,
+                            RelationType::MonotoneDecreasing,
+                            RelationType::Threshold,
+                            RelationType::Conservation,
+                        ] {
+                            push_candidate(
+                                out,
+                                relation,
+                                &[a.channel.key_content(), b.channel.key_content()],
+                                &[OperandKind::Derived { producer_depth }, OperandKind::Raw],
+                                support,
+                            );
+                        }
+                    }
+                }
+                // (raw, derived) — the mirror of the case above (handled when the derived channel is
+                // operand `a`); both-derived — not formed; (Some,None) without deep_publish. Skip.
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The SORTED set of CONFIRMED content keys in an arena, as `(sense, phenomenon, relation)` tuples —
+/// built in ONE O(nodes) pass so the PROGRESS-exclude (DECISIONS D-035 (a)) membership test is an
+/// O(log nodes) `binary_search` per candidate, NOT an O(nodes) arena scan per candidate (D-119 perf;
+/// the frontier is O(max_channels²), so the per-candidate scan dominated once the deep-knowledge graph
+/// grew). A candidate whose committed content-key is in this set is EXCLUDED so the search advances past
+/// it instead of re-committing it. Deterministic (sorted; NF-1) — membership is identical to the prior
+/// per-node scan. Total / no panic.
+fn confirmed_key_set<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> Vec<(u16, u16, u8)> {
+    let mut keys: Vec<(u16, u16, u8)> = Vec::new();
     for i in 0..arena.nodes.capacity() {
         if let Some(&Node::Live {
             content_key: ck,
@@ -554,12 +604,11 @@ fn is_already_confirmed<const H: usize, const E: usize, const D: usize>(
             ..
         }) = arena.nodes.get(i)
         {
-            if ck == content_key {
-                return true;
-            }
+            keys.push((ck.sense.0, ck.phenomenon.0, ck.relation as u8));
         }
     }
-    false
+    keys.sort_unstable();
+    keys
 }
 
 /// Push a candidate built from a relation + operand content-keys + operand kinds + a support score
@@ -672,6 +721,11 @@ fn score_coperiodic(channel: &Channel, gated: &[GatedReadout], entrenchment: u32
 /// The form-SUPPORT score of a BINARY candidate over two channels — the SUM of their structured
 /// variation plus a JOINT bonus when BOTH operands registered this step (the co-variation actually
 /// co-occurred). Read off the gated summaries only; INTEGER.
+///
+/// D-119: test-only REFERENCE oracle — production ([`push_binary_candidates`]) precomputes each
+/// admitted channel's `registered_bonus` once and folds the SAME saturating arithmetic per pair; the
+/// equivalence is pinned by `precomputed_pair_support_equals_the_score_binary_oracle`.
+#[cfg(test)]
 fn score_binary(a: &Channel, b: &Channel, gated: &[GatedReadout]) -> u32 {
     let sa = a.score();
     let sb = b.score();
@@ -2765,6 +2819,46 @@ mod tests {
         assert!(frontier
             .iter()
             .any(|c| c.arity() == 2 && c.depth() == 0));
+    }
+
+    #[test]
+    fn precomputed_pair_support_equals_the_score_binary_oracle() {
+        // D-119 (perf): `push_binary_candidates` precomputes per-channel `registered_bonus` and folds
+        // `a.score() ⊕ b.score() ⊕ min(bonus_a, bonus_b)` per pair — this must equal the retained
+        // `score_binary` reference oracle for EVERY ordered pair (the byte-identity proof for the
+        // precompute). Drive `generate` (the production path) and recompute each binary candidate's
+        // support via the oracle from its operand keys.
+        let t = table();
+        let chans = vec![
+            structured_channel(1, 1, None),
+            structured_channel(2, 2, None),
+            structured_channel(3, 3, None),
+            structured_channel(5, 9, None),
+        ];
+        let gated = gated_of(&chans);
+        let a = Arena::empty();
+        let frontier = generate(&chans, &gated, &a, &t.caps, false);
+        let mut checked = 0u32;
+        for c in frontier.iter().filter(|c| c.arity() == 2) {
+            let keys = c.operand_keys();
+            let ca = chans
+                .iter()
+                .find(|oc| oc.channel.key_content() == keys[0])
+                .expect("operand 0 channel");
+            let cb = chans
+                .iter()
+                .find(|oc| oc.channel.key_content() == keys[1])
+                .expect("operand 1 channel");
+            // `push_candidate` applies the OCCAM arity penalty (`support − (arity−1)` = −1 for binary)
+            // AFTER the pair score, so the stored support is the oracle MINUS the same penalty.
+            assert_eq!(
+                c.support(),
+                score_binary(&ca.channel, &cb.channel, &gated).saturating_sub(1),
+                "precomputed pair support must equal the score_binary oracle (− occam) for {keys:?}"
+            );
+            checked += 1;
+        }
+        assert!(checked > 0, "non-vacuous: at least one binary candidate checked");
     }
 
     #[test]
