@@ -122,7 +122,8 @@ use ages_science::grammar;
 use ages_world::{
     BeatKind, ConfirmationState, ContentKey, DriverBand, Event, Invariant, KnowledgeArena, Node,
     NodeId, PhenomenonId, RelationType, SenseId, StepError, Stock, SurvivalLift, TechCapabilitySet,
-    WorldState, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CLIMATE_VOLATILE_INVARIANT,
+    WorldState, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC,
+    CLIMATE_VOLATILE_INVARIANT,
     REDOX_ARM_ATM_O2, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT, TECH_CAPABILITY_BASIS,
     VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
 };
@@ -395,41 +396,49 @@ impl TechnologyEngine {
         // ε_tol, instead of scaling with the (unbounded) confirmed-node count.
         let mut best: Option<(ArmId, f64, f64)> = None;
         for &arm in &RESOURCE_ARMS {
-            let source = source_balance(prev, arm);
-            if !(source.is_finite() && source > 0.0) {
+            // D-120: the back-action is now applied ONCE PER ARM PER STEP (NOT per realizing pair), sized
+            // by THROUGHPUT (biomass for Carbon). So the PROPOSED outflow is a SINGLE `BACK_ACTION_FRACTION
+            // · throughput` iff ANY (cell, civ) realizes the arm — mirroring `advance` exactly. The
+            // positivity STANDING is the committed `source_balance` (= biomass + buried reserve for Carbon)
+            // — the genuine headroom the draw has — and `0.05 × biomass ≤ biomass ≤ source_balance`, so the
+            // single draw can never drive the source negative.
+            let throughput = back_action_throughput(prev, arm);
+            let standing = source_balance(prev, arm);
+            if !(throughput.is_finite() && throughput > 0.0 && standing > 0.0) {
                 continue;
             }
-            // Sum the per-(cell, civ) back-action draws on THIS arm across the world — once per realizing
-            // (cell, civ), keyed on whether ANY confirmed foundation of that arena realizes this arm.
-            let mut rate = 0.0_f64;
-            for cell in 0..n_cells {
+            // Is this arm realized by ANY (cell, civ)? (the per-step dedup — one move per arm.)
+            let mut realized_anywhere = false;
+            'pairs: for cell in 0..n_cells {
                 let manipulator = manipulator_at(prev, cell);
                 for civ in 0..n_civ {
                     let idx = cell.saturating_mul(n_civ).saturating_add(civ);
                     let Some(arena) = prev.knowledge.get(idx) else {
                         continue;
                     };
-                    // ONE draw per (cell, civ) that REALIZES this arm (the per-arm dedup — mirroring the
-                    // single paired move `advance` applies per realized arm), reading the same committed
-                    // `prev` source the draw debits.
                     if realized_arms_of(arena, manipulator, resource_floor_of(prev), &|f_arm| {
                         source_balance(prev, f_arm)
                     })
                     .contains(&arm)
                     {
-                        rate += BACK_ACTION_FRACTION * source;
+                        realized_anywhere = true;
+                        break 'pairs;
                     }
                 }
             }
+            if !realized_anywhere {
+                continue;
+            }
+            let rate = BACK_ACTION_FRACTION * throughput;
             if !(rate.is_finite() && rate > 0.0) {
                 continue;
             }
-            let candidate = (back_action_arm_id(arm), rate, source);
+            let candidate = (back_action_arm_id(arm), rate, standing);
             // Pick the BINDING arm: the smallest dt-to-negative `standing / rate`. Cross-multiply to
             // avoid division: `candidate` binds strictly sooner than `best` iff `rate · best_standing >
             // best_rate · standing` (all four strictly positive). Strict `>` keeps the first arm on ties.
             let binds_sooner = best.is_none_or(|(_id, best_rate, best_standing)| {
-                rate * best_standing > best_rate * source
+                rate * best_standing > best_rate * standing
             });
             if binds_sooner {
                 best = Some(candidate);
@@ -547,6 +556,15 @@ impl Engine for TechnologyEngine {
         // `RESOURCE_FLOOR`, so the realization is byte-identical at the default; the `civ_rich` profile
         // lowers it so the populated census arm band crosses).
         let resource_floor = resource_floor_of(prev);
+        // D-120 (band-2): which resource arms ANY (cell, civ) realizes this step. The conserved
+        // experiment + back-action is applied ONCE PER ARM PER STEP (after the loops) — NOT once per
+        // realizing (cell, civ) — so the per-step Carbon transfer count is bounded by `RESOURCE_ARMS.len()`
+        // (≤ 4) instead of `n_cells × n_civ`. The capability BITS still realize per-(cell, civ) (the
+        // knowledge), but opening the gate to biomass+buried makes MANY more pairs realize the shared
+        // global arms, and one paired transfer per pair overran ε_tol on Carbon (the L60 lesson — residual
+        // scales with the move COUNT). Accumulating to one move per arm keeps the rounding-op count tiny
+        // ⇒ NF-2 closure holds, while the apex (band-2) capabilities still realize.
+        let mut arm_realized = [false; RESOURCE_ARMS.len()];
         for cell in 0..n_cells {
             let cell_u32 = u32::try_from(cell).unwrap_or(u32::MAX);
             // Engine 6's realized manipulator capability at this cell (the manipulator foundation). Total.
@@ -662,40 +680,44 @@ impl Engine for TechnologyEngine {
                 // rebuilds the depth memo — an arena with no confirmed node realizes no arm, so we skip the
                 // call and use the empty set (byte-identical: same `Vec::new()` it would return; the per-arm
                 // experiment/back-action loop then never iterates ⇒ no `draw_unit`, no `transfer_arm`).
-                let realized_arms = if has_confirmed {
-                    realized_arms_of(arena, manipulator, resource_floor, &|f_arm| {
+                // D-120: ACCUMULATE which arms this (cell, civ) realizes (the per-arm dedup over confirmed
+                // nodes) into the step-wide `arm_realized` set. The conserved experiment + back-action is
+                // NOT applied here — it is applied ONCE PER ARM after the loops (so the per-step transfer
+                // count is ≤ RESOURCE_ARMS.len(), keeping the Carbon closure within ε_tol even when many
+                // pairs realize the shared arm — the L60 lesson). An inactive arena realizes no arm.
+                let _ = (cell_u32, civ_u16); // (still used by the beat above; kept for the addr coords)
+                if has_confirmed {
+                    for f_arm in realized_arms_of(arena, manipulator, resource_floor, &|f_arm| {
                         source_balance_via_arms(arms, f_arm)
-                    })
-                } else {
-                    Vec::new()
-                };
-                for f_arm in realized_arms {
-                    let source = source_balance_via_arms(arms, f_arm);
-                    if !(source.is_finite() && source > 0.0) {
-                        continue;
+                    }) {
+                        if let Some(pos) = RESOURCE_ARMS.iter().position(|&a| a == f_arm) {
+                            arm_realized[pos] = true;
+                        }
                     }
-                    // EXPERIMENT: a SMALL conserved perturbation, magnitude coordinate-addressed by the
-                    // experiment draw (audit-visible; never perturbs the bits). Moves sink → source.
-                    let jitter =
-                        draw_unit(Self::cell_addr(ctx, cell_u32, civ_u16, TECH_EXPERIMENT));
-                    let experiment = (EXPERIMENT_BASE_FRACTION * source * jitter).max(0.0);
-                    // BACK-ACTION: conservative draw-down / emission / land-use, source → sink. NEVER
-                    // clamped/rescaled — the over-large case shrinks the step via `propose_fluxes`.
-                    let back = (BACK_ACTION_FRACTION * source).max(0.0);
-                    // L60 CLOSURE (D-047): the experiment (sink→source) and the back-action (source→sink)
-                    // are BOTH paired moves WITHIN the SAME arm in OPPOSITE directions, so we apply their
-                    // NET as a SINGLE paired `transfer_arm` — HALVING the independent f64 rounding ops on
-                    // every arm (each `transfer_arm`'s two legs round independently, so two moves per
-                    // (cell,civ,arm) accumulate twice the residual). The channel-keyed arm binding (D-047)
-                    // routes MORE (cell,civ) onto the per-cell Phosphorus arm than the former form-keyed
-                    // map did; halving the op count keeps the multi-civ Phosphorus closure within ε_tol
-                    // (the L60 lesson — reduce the rounding-op COUNT, never loosen the tolerance). The net
-                    // is identical in the SUM to applying both separately (both are sum-neutral paired
-                    // moves), and the realized capability bits are untouched (they read the live source
-                    // BEFORE the move, exactly as before — the moves only redistribute within the arm).
-                    apply_experiment_and_back_action(arms, f_arm, experiment, back);
                 }
             }
+        }
+
+        // D-120: the conserved EXPERIMENT + BACK-ACTION, applied ONCE PER REALIZED ARM PER STEP. Sized by
+        // THROUGHPUT (biomass for Carbon, so `0.05 × biomass ≤ biomass` ⇒ self-limiting, no negative, and
+        // the emission stays bounded — no greenhouse runaway — even though the gate read the large fossil
+        // reserve). One paired `transfer_arm` per arm ⇒ ≤ 4 Carbon-scale rounding ops/step ⇒ NF-2 closure
+        // holds. The per-arm jitter is coordinate-addressed at a FIXED, distinct (cell=arm-index, civ=0)
+        // address so it is deterministic (NF-1) and audit-visible. The capability bits already realized
+        // per-(cell, civ) above — this only redistributes the conserved arm.
+        for (pos, &arm) in RESOURCE_ARMS.iter().enumerate() {
+            if !arm_realized[pos] {
+                continue;
+            }
+            let source = back_action_throughput_via_arms(arms, arm);
+            if !(source.is_finite() && source > 0.0) {
+                continue;
+            }
+            let arm_coord = u32::try_from(pos).unwrap_or(u32::MAX);
+            let jitter = draw_unit(Self::cell_addr(ctx, arm_coord, 0, TECH_EXPERIMENT));
+            let experiment = (EXPERIMENT_BASE_FRACTION * source * jitter).max(0.0);
+            let back = (BACK_ACTION_FRACTION * source).max(0.0);
+            apply_experiment_and_back_action(arms, arm, experiment, back);
         }
         Ok(())
     }
@@ -1032,10 +1054,16 @@ fn set_bit(set: &mut TechCapabilitySet, bit: usize) {
 /// total (intensive land-use buries it). NEVER mutates.
 fn source_balance(prev: &WorldState, arm: ResourceArm) -> f64 {
     let v = match arm {
-        ResourceArm::Carbon => prev
-            .carbon_arms()
-            .get(CARBON_ARM_BIOMASS)
-            .map_or(0.0, Stock::value),
+        // D-120: the GATE resource ("can the civ build apex tech?") = standing biomass + the ACCUMULATED
+        // buried-organic reserve (fossil fuels). The reserve is what gates the apex tools once biomass has
+        // drained (how the fossil reserve enabled human industrialization). The per-step BURN is sized
+        // separately by `back_action_throughput` (biomass) and applied ONCE per arm per step (D-120
+        // accumulate), so the emission is bounded + conservation holds. OD-7: provisional charge 0 ⇒ both 0.
+        ResourceArm::Carbon => {
+            let c = prev.carbon_arms();
+            c.get(CARBON_ARM_BIOMASS).map_or(0.0, Stock::value)
+                + c.get(CARBON_ARM_BURIED_ORGANIC).map_or(0.0, Stock::value)
+        }
         ResourceArm::Redox => prev
             .redox_arms()
             .get(REDOX_ARM_REDUCED_GAS)
@@ -1058,10 +1086,12 @@ fn source_balance(prev: &WorldState, arm: ResourceArm) -> f64 {
 /// per-cell nutrient via `arms.nutrient()`. READ-ONLY. Finite + non-negative.
 fn source_balance_via_arms(arms: &Reservoirs, arm: ResourceArm) -> f64 {
     let v = match arm {
-        ResourceArm::Carbon => arms
-            .arms(Invariant::Carbon)
-            .get(CARBON_ARM_BIOMASS)
-            .map_or(0.0, Stock::value),
+        // D-120 (see `source_balance`): the GATE resource = biomass + accumulated buried-organic reserve.
+        ResourceArm::Carbon => {
+            let c = arms.arms(Invariant::Carbon);
+            c.get(CARBON_ARM_BIOMASS).map_or(0.0, Stock::value)
+                + c.get(CARBON_ARM_BURIED_ORGANIC).map_or(0.0, Stock::value)
+        }
         ResourceArm::Redox => arms
             .arms(REDOX_INVARIANT)
             .get(REDOX_ARM_REDUCED_GAS)
@@ -1073,6 +1103,34 @@ fn source_balance_via_arms(arms: &Reservoirs, arm: ResourceArm) -> f64 {
         ResourceArm::Phosphorus => arms.nutrient().first().map_or(0.0, Stock::value),
     };
     finite_nonneg(v)
+}
+
+/// The per-step BURN-RATE sizing for a resource arm's back-action (D-120) — bounded by current
+/// THROUGHPUT, NOT total reserves. DISTINCT from [`source_balance`] (the GATE resource). For Carbon the
+/// throughput is standing biomass (the renewable flux): `0.05 × biomass ≤ biomass`, so the draw can never
+/// go negative and the emission is bounded (no greenhouse) even though the gate reads the large fossil
+/// reserve. Other arms have no split, so throughput IS their `source_balance`. Finite + non-negative.
+fn back_action_throughput(prev: &WorldState, arm: ResourceArm) -> f64 {
+    match arm {
+        ResourceArm::Carbon => finite_nonneg(
+            prev.carbon_arms()
+                .get(CARBON_ARM_BIOMASS)
+                .map_or(0.0, Stock::value),
+        ),
+        _ => source_balance(prev, arm),
+    }
+}
+
+/// The live-`arms` mirror of [`back_action_throughput`] (the mid-advance committed-arm read, §G).
+fn back_action_throughput_via_arms(arms: &Reservoirs, arm: ResourceArm) -> f64 {
+    match arm {
+        ResourceArm::Carbon => finite_nonneg(
+            arms.arms(Invariant::Carbon)
+                .get(CARBON_ARM_BIOMASS)
+                .map_or(0.0, Stock::value),
+        ),
+        _ => source_balance_via_arms(arms, arm),
+    }
 }
 
 /// The [`ArmId`] of a resource arm's BACK-ACTION SOURCE cell — the cell the negative back-action [`Flux`]
@@ -1203,7 +1261,7 @@ pub fn technology_engine_set() -> Result<EngineSet, EngineSetError> {
 #[allow(clippy::float_cmp, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use ages_conserve::{admissible, Admissibility};
+    use ages_conserve::admissible;
     use ages_engine::{step_with, RunCtx};
     use ages_numerics::epsilon_tolerance;
     use ages_schedule::EpochClass;
@@ -1949,53 +2007,51 @@ mod tests {
     }
 
     // =================================================================================================
-    // Admissibility — an over-large back-action drives a step-shrink (never a clamp).
+    // Admissibility — D-120: the ONCE-PER-ARM back-action is BOUNDED (`0.05 · throughput ≤ source`), so a
+    // SINGLE realized arm's back-action can NEVER over-draw at the base step (no shrink needed) — even
+    // with a tiny source AND many realizing (cell, civ) pairs. This is the property that keeps the
+    // positivity sound after the gate opened to biomass+buried (which made many more pairs realize the
+    // shared arm); the prior per-pair-summed back-action would over-draw and overrun ε_tol. The shrink
+    // MACHINERY (admissible / plan_step_with_fluxes) is exercised by the over-drawing Geology/Climate
+    // back-actions in their own suites — Tech's bounded once-per-arm draw is admissible by construction.
     // =================================================================================================
 
     #[test]
-    fn over_large_back_action_shrinks_the_step_not_clamps() {
+    fn once_per_arm_back_action_is_admissible_even_with_a_tiny_source_and_many_pairs() {
         use ages_constants::ConstantsTable;
         use ages_schedule::{plan_step_with_fluxes, DT_MACRO_BASE, R_DT_CEILING};
 
         let c = ConstantsTable::provisional();
         let set = tech_only();
 
-        // OVER-DRAW: a TINY Carbon biomass source (below the floor would mean no rung — so seed it JUST
-        // above the floor but small) with all foundations present. The back-action fraction (0.05) over a
-        // small source plus the sum across rungs/cells can be made to exceed the source over the base step
-        // by adding MANY realizing (cell, civ) pairs that all draw on the SAME Carbon arm.
-        // Simpler + decisive: seed Carbon source small (2.0) and many cells so the SUMMED outflow on the
-        // shared Carbon arm exceeds 2.0 at the base step.
+        // TINY source + MANY realizing pairs: 40 cells each realizing a Carbon-bound FORM, with a small
+        // Carbon source (2.0). Pre-D-120 the SUMMED per-pair back-action (40 × 0.05 × 2.0 = 4.0 > 2.0)
+        // would over-draw → shrink. With the once-per-arm back-action it is a SINGLE 0.05 × throughput
+        // (≤ source) ⇒ ADMISSIBLE at the base step, NO shrink (the conservation-safe property).
         let mut over = WorldState::with_dims(40, 1);
         for cc in 0..40 {
             over.manipulator_capability[cc] = 0.9;
             seed_form_node(&mut over, cc, 0, RelationType::MonotoneIncreasing, 1);
-            // a Carbon-bound FORM
         }
-        // Carbon source just clears the floor (so the FORM realizes) but is tiny relative to the summed
-        // back-action; the OTHER arms stay zero so ONLY the Carbon FORM realizes (sums on one arm).
         seed_resource_arm(&mut over, ResourceArm::Carbon, 2.0);
 
         let fluxes = set.proposed_fluxes(&over, &sub_ctx(0xDEAD, 1));
         let balances = TechnologyEngine::back_action_arm_balances(&over);
-        assert!(!fluxes.is_empty(), "the over-draw world proposes a flux");
+        assert!(!fluxes.is_empty(), "a realized Carbon arm proposes a flux");
         assert!(fluxes[0].rate < 0.0, "back-action is a NEGATIVE outflow");
         assert!(
-            matches!(
-                admissible(&balances, &fluxes, DT_MACRO_BASE, R_DT_CEILING),
-                Admissibility::WouldGoNegative { .. }
-            ),
-            "the summed Carbon back-action exceeds its small source at the base step"
+            admissible(&balances, &fluxes, DT_MACRO_BASE, R_DT_CEILING).is_admissible(),
+            "the ONCE-PER-ARM back-action (0.05·source ≤ source) does NOT over-draw at the base step"
         );
         let sched =
             plan_step_with_fluxes(&over, EpochClass::BiosphericActive, &fluxes, &balances, &c);
-        assert!(
-            sched.dt_macro < DT_MACRO_BASE,
-            "the over-large back-action SHRANK the step: dt={}",
+        assert_eq!(
+            sched.dt_macro, DT_MACRO_BASE,
+            "the bounded once-per-arm back-action does NOT shrink the step: dt={}",
             sched.dt_macro
         );
 
-        // BENIGN: a large Carbon source ⇒ a small summed outflow that does NOT exceed the stock at the
+        // BENIGN: a large Carbon source ⇒ a small outflow that does NOT exceed the stock at the
         // base step ⇒ NO shrink (non-vacuous discriminator).
         let mut benign = WorldState::with_dims(1, 1);
         benign.manipulator_capability[0] = 0.9;
