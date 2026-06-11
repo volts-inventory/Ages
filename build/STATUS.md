@@ -10,11 +10,13 @@ miscalibration → win_hi 1.3 MEASURED). + capability basis 32→64 (unclip deep
 deepening (deep_chain_publish-gated). 2 PRE-EXISTING test failures also fixed (D-115: stale Silicate pin +
 antichain over-strict assertion). Schema 20→21. ALL civ_rich-gated ⇒ provisional byte-identical (OD-7).
 
-DECISION PENDING (bring to user): BAND-2 still dark + uneven across seeds. Root cause = `conf` saturates at
-256 = the arena `H` const-generic (state.rs:36 `H=256`) ⇒ arena fills, evicts the depth-1 producers before
-depth-2 can chain. Unlocking band-2 (toward the ~24-30 target) needs an arena-H bump (a per-(cell,civ)
-MEMORY tradeoff) — ASK the user before doing it (uncertain returns + memory cost). Else checkpoint here.
-THEN:
+BAND-2 RESOLVED (D-117): the arena-H 256→1024 bump was TESTED (user "go big") — conf grew 256→790 but tools
+were BYTE-IDENTICAL (zero gain) at 1.36 GB + 82 min/N4 ⇒ band-2 is blocked by the depth-2 CHAIN, not arena
+size. REVERTED (H back to 256). Band-2's marginal value is only ~2-4 deep-Periodic bits at high cost ⇒
+ABANDONED. M76-CIV-GUARANTEE = DONE (band-1 union 9→14, AC-CIV-03 met on tested seeds). RUNTIME WARNING:
+civ_rich is now ~5.5 min/seed (band-1 depth) — keep acceptance corpora SMALL (N=4-8) per wave; full N=64
+ONLY at the milestone gate (~6 h — schedule deliberately).
+NEXT:
 2. **M76-ACCEPTANCE** — milestone GATE: frozen corpus asserting AC-CIV-01..04 (SPEC §6 P7.6). Probe
    `civ_tuning_sweep <charge> <N>` (release) already measures bands/union/life/habitability; turn it into a
    standing acceptance test like harness/census/tests/m76_*.
