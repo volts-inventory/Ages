@@ -494,6 +494,30 @@ pub struct EmergenceLevers {
     /// anchor is the `0.0` neutral (the draw is multiplicatively suppressed AND not issued). Bounded
     /// `[0,1]`, NOT a drain. PROVISIONAL (D-006).
     pub civ_stochastic_seam_strength: f64,
+
+    // --- Genesis geochemical endowment (M7.6, D-111 — the resource-arm origination charge) ---
+    /// Per-world GENESIS GEOCHEMICAL ENDOWMENT (M7.6, D-111 — the tech-blocker fix). Worlds spawn
+    /// resource-EMPTY: every conserved reservoir arm seeds to the genesis-zero balance (`with_dims`
+    /// `vec![zero; *_ARM_COUNT]`), so photosynthesis (`geology_surface.rs`:284, atm-CO2 → biomass) has NO
+    /// carbon to fix ⇒ the `CARBON_ARM_BIOMASS` arm stays EXACTLY 0.0, and Technology's resource gate
+    /// (technology.rs:1059 `source_balance_via_arms`, which reads `CARBON_ARM_BIOMASS` /
+    /// `REDOX_ARM_REDUCED_GAS` / `VOLATILE_ARM_ATMOSPHERE` + the Phosphorus nutrient cell) reads 0.0 on
+    /// EVERY confirmed node ⇒ tools never realize (D-111: `res = 0.0000 < floor` on all 8.9M gate
+    /// records — the resource is ABSENT, not merely sparse, so lowering `tech_resource_floor` cannot
+    /// help). This lever endows the genesis reservoir arms with an initial inventory so the biosphere
+    /// has source material: Carbon atm-CO2 (photosynthesis fixes it into biomass), Volatile atmosphere,
+    /// Redox reduced-gas, and the Phosphorus nutrient cell. A t=0 CONSTRUCTOR magnitude (D-010), read
+    /// by `from_header` — NOT a mid-run mutation.
+    ///
+    /// At the **NEUTRAL/default `0.0`** the genesis application is GUARDED (`res_charge > 0.0`) so NO
+    /// arm is touched ⇒ the reservoirs stay genesis-zero EXACTLY as today ⇒ a neutral `from_header`
+    /// world is BYTE-IDENTICAL to a neutral `with_dims` world (D-075 OD-7). The `civ_rich` profile sets
+    /// it > 0 (D-111) so worlds are resource-RICH and the Technology source arms clear the floor.
+    /// CONSERVATION (NF-2): this is an INITIAL CONDITION, not a transfer — genesis DEFINES the conserved
+    /// total at `res_charge` per endowed reservoir (exactly like `genesis_primordial_charge` defines the
+    /// initial Population total); all subsequent paired moves preserve it. NO paired debit (there is no
+    /// source to debit at genesis). NO new draw (NF-1 — a pure genesis read). PROVISIONAL (D-006).
+    pub genesis_resource_charge: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -795,7 +819,21 @@ impl ConstantsTable {
     /// NEUTRAL/default `0.0` the engine does NOT issue the seam draws ⇒ the decisions stay the deterministic
     /// cutoff AND the `DrawAddr` stream is unchanged ⇒ every world is BYTE-IDENTICAL to pre-M75-STOCHASTIC-SEAMS
     /// (the OD-7 inert anchor is the 0.0 neutral itself; the `civ_rich` profile sets 0.5 to activate variety).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 16;
+    ///
+    /// Bumped 16 → 17 at M7.6 (DECISIONS D-111 — the genesis geochemical endowment): worlds spawned
+    /// resource-EMPTY (every reservoir arm genesis-zero), so photosynthesis had no carbon to fix and the
+    /// Technology resource gate read 0.0 on every confirmed node ⇒ tools never realized (D-111). The
+    /// per-world genesis resource-charge lever (`genesis_resource_charge`, 1 × f64 = 8 bytes) was
+    /// APPENDED at the END of `EmergenceLevers` (FROZEN field-order — existing fields NOT reordered),
+    /// extending `canonical_bytes` by 8 (648 → 656) and MOVING the `constants_content_fp` (EXPECTED for a
+    /// new lever, NF-6). Split-gate (NF-6): NO new kernel draw (`draw_schema_version` stays 3 — the
+    /// endowment is a pure t=0 genesis CONSTRUCTOR read in `from_header`, NF-1); `feed_schema_version`
+    /// UNCHANGED; NO new `Invariant` / conserved arm (it CREDITS existing arms' genesis balance — genesis
+    /// DEFINES the conserved total, no paired debit, conservation-correct by construction, NF-2). At the
+    /// NEUTRAL/default `0.0` the genesis application is guarded (`res_charge > 0.0`) so NO arm is touched
+    /// ⇒ the reservoirs stay genesis-zero ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
+    /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it > 0 so the resource arms fill).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 17;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1070,6 +1108,13 @@ impl ConstantsTable {
                 // (`ConstantsTable::civ_rich`) sets it to 0.5 to activate per-civ variety; the
                 // default-vs-opt-in flip is the M75-RECALIBRATE decision (D-101).
                 civ_stochastic_seam_strength: 0.0,
+                // Genesis geochemical endowment (M7.6, D-111 — the resource-arm origination charge).
+                // NEUTRAL `0.0` (the OD-7 byte-identity anchor): the genesis application is guarded
+                // behind `res_charge > 0.0`, so at the default NO reservoir arm is touched ⇒ the
+                // worlds stay resource-EMPTY exactly as today ⇒ the AC-P5 census is BYTE-IDENTICAL to
+                // pre-M7.6 (the realistic goldens untouched). The `civ_rich` profile sets it > 0 so
+                // photosynthesis has carbon to fix and Technology's source arms clear the floor (D-111).
+                genesis_resource_charge: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1213,6 +1258,18 @@ impl ConstantsTable {
         // rides geography (per-cell jitter), orbit/tilt, civ_stochastic_seam_strength, emergence
         // timing + civ trajectory — luminosity is one of several distinctness axes (AC-CIV-04).
         table.emergence.luminosity_spread = 0.10;
+        // M7.6 / D-111 — GENESIS RESOURCE ENDOWMENT: worlds spawned resource-EMPTY (every reservoir arm
+        // genesis-zero), so photosynthesis (atm-CO2 → biomass) had NO carbon to fix ⇒ CARBON_ARM_BIOMASS
+        // stayed EXACTLY 0.0 ⇒ Technology's resource gate (source_balance_via_arms reads
+        // CARBON_ARM_BIOMASS / REDOX_ARM_REDUCED_GAS / VOLATILE_ARM_ATMOSPHERE / Phosphorus-nutrient)
+        // failed `res >= floor` on ALL confirmed nodes (D-111: res = 0.0000 < floor 0.05 on 8.9M
+        // records — the resource is ABSENT, not sparse). Endow the genesis Carbon-atm-CO2 / Volatile-
+        // atmosphere / Redox-reduced-gas / Phosphorus-nutrient arms with 100.0 (a generous inventory so
+        // atm-CO2 has ample carbon for photosynthesis to build biomass past the floor; the orchestrator
+        // tunes against the biomass-arm-vs-floor=0.05 target). civ_rich-ONLY (provisional/Default keep
+        // 0.0 → resource-EMPTY → byte-identical). Conservation-correct: genesis DEFINES the conserved
+        // total, no paired debit (NF-2 — an initial condition, exactly like genesis_primordial_charge).
+        table.emergence.genesis_resource_charge = 0.5;
         table
     }
 
@@ -1478,6 +1535,20 @@ impl ConstantsTable {
             &self
                 .emergence
                 .civ_stochastic_seam_strength
+                .to_bits()
+                .to_be_bytes(),
+        );
+
+        // M7.6 (D-111 — the genesis geochemical endowment): the per-world genesis resource charge,
+        // APPENDED LAST in the canonical bytes (after the civ stochastic-seam strength; NEVER reorder —
+        // the byte layout is the fingerprint contract, §G). 648 → 656 (one f64). The constants-content
+        // schema bumps 16 → 17. NO draw-schema bump (the endowment is a pure t=0 genesis CONSTRUCTOR read
+        // in `from_header`; no new draw, NF-1). At the neutral 0.0 the appended bytes are the f64 0.0 bits,
+        // but the LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned content-fp move).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .genesis_resource_charge
                 .to_bits()
                 .to_be_bytes(),
         );
@@ -1808,6 +1879,11 @@ mod tests {
             // M7E-DETRITAL-LEAK (D-087): the detritus-decomposition-fraction lever (the standing-DEATH-
             // stock detrital leak) perturbs the fingerprint independently (its own appended field).
             |c: &mut ConstantsTable| c.emergence.detritus_decomposition_fraction += 0.01,
+            // M7.6 (D-111): the genesis resource-charge lever perturbs the fingerprint independently
+            // (its own appended field, the LAST emergence f64 in the canonical bytes). `+= 0.01` (NOT
+            // `*= 2.0`) because the provisional default is 0.0 (the OD-7 neutral) — a multiply would
+            // stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.genesis_resource_charge += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -1880,7 +1956,10 @@ mod tests {
         // v16 = M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam
         // strength lever (`civ_stochastic_seam_strength`) appended to `canonical_bytes` (one new f64 field
         // = a new layout), atop v15.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 16);
+        // v17 = M7.6 (D-111 — the genesis geochemical endowment): the per-world genesis resource-charge
+        // lever (`genesis_resource_charge`) appended to `canonical_bytes` (one new f64 field = a new
+        // layout), atop v16. NO draw bump (a pure t=0 genesis CONSTRUCTOR read in `from_header`, NF-1).
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 17);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
         // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
         // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
@@ -2047,7 +2126,13 @@ mod tests {
         // floor; FROZEN field-order: existing fields NOT reordered), making it 648 bytes at schema v16 (the
         // constants_content_fp MOVES — EXPECTED for the richness lever). It does NOT bump draw_schema_version
         // (the wired `CIV_TRADE_WAR`/`CIV_COLLAPSE` tags are PRE-RESERVED at draw-schema v2 — consuming a
-        // pre-reserved tag adds NO new draw coordinate, NF-1; draw schema stays v3). This length-assert and
+        // pre-reserved tag adds NO new draw coordinate, NF-1; draw schema stays v3). M7.6 (D-111 — the
+        // genesis geochemical endowment) then APPENDED ONE emergence lever (`genesis_resource_charge`,
+        // 1 × f64 = 8 — EmergenceLevers 28 → 29 × f64) LAST in the byte stream (after the civ stochastic-
+        // seam strength; FROZEN field-order: existing fields NOT reordered), making it 656 bytes at schema
+        // v17 (the constants_content_fp MOVES — EXPECTED for the genesis-endowment lever). It does NOT bump
+        // draw_schema_version (the endowment is a pure t=0 genesis CONSTRUCTOR read in `from_header` — NO
+        // new draw, NF-1; draw schema stays v3). This length-assert and
         // the round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
         // coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
@@ -2071,11 +2156,12 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 648,
-            "constants schema v16 canonical length (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness \
-             lever — civ_stochastic_seam_strength lever append; 640 → 648)"
+            expected, 656,
+            "constants schema v17 canonical length (M7.6, D-111 — the genesis geochemical endowment \
+             — genesis_resource_charge lever append; 648 → 656)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2109,6 +2195,10 @@ mod tests {
         // M75-STOCHASTIC-SEAMS: round-trip a NON-zero value of the seam-strength lever (≠ the provisional
         // 0.0) so its serialization position is pinned directly (the LAST appended emergence f64).
         table.emergence.civ_stochastic_seam_strength = 0.5;
+        // M7.6 (D-111): round-trip a NON-zero value of the genesis resource-charge lever (≠ the
+        // provisional 0.0) so its serialization position is pinned directly (the LAST appended emergence
+        // f64, after the seam-strength lever).
+        table.emergence.genesis_resource_charge = 123.5;
         let decoded = decode_canonical(&table.canonical_bytes());
         assert_eq!(table, decoded);
     }
@@ -2262,6 +2352,10 @@ mod tests {
             // (after the civ-collapse resource gpp scale, §G), so it is read + set AFTER the census decode.
             tech_resource_floor: 0.0,
             civ_stochastic_seam_strength: 0.0,
+            // M7.6 (D-111 — the genesis geochemical endowment): placeholder — the byte is serialized
+            // LAST (after the civ stochastic-seam strength, §G), so it is read + set AFTER the census
+            // decode below, not here.
+            genesis_resource_charge: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -2324,6 +2418,12 @@ mod tests {
         // the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 15 → 16, NO draw
         // bump — the consumed tags are pre-reserved at draw-schema v2).
         emergence.civ_stochastic_seam_strength = take_f64(bytes, &mut at);
+
+        // M7.6 (D-111 — the genesis geochemical endowment): the per-world genesis resource charge is
+        // serialized LAST (after the civ stochastic-seam strength, §G), so it is decoded HERE and set
+        // onto the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 16 → 17,
+        // NO draw bump — the endowment is a pure t=0 genesis CONSTRUCTOR read, NF-1).
+        emergence.genesis_resource_charge = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,
