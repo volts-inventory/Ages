@@ -98,6 +98,12 @@ const MOBILE_FLOOR: f64 = 0.51;
 /// below it the dynamo is OFF. A bounded order-parameter threshold (PROVISIONAL).
 const DYNAMO_ON_THRESHOLD: f64 = 0.5;
 
+/// The equatorial floor of the per-cell dynamo-field latitude-geometry factor (M7.6 DEPTH-INTERIOR):
+/// the local field at the equator is this fraction of the polar field (a dipole is weakest at the
+/// equator). A bounded `[0, 1)` constant (PROVISIONAL); `0.5` => the equatorial field is half the
+/// polar field. Holds no conserved quantity (the field is a NON-conserved descriptor).
+const DYNAMO_EQUATOR_FACTOR: f64 = 0.5;
+
 /// Diagnostic code emitted when the dynamo turns ON (P1 PROVISIONAL code).
 const DYNAMO_ON_CODE: u16 = 0x0D01;
 /// Diagnostic code emitted when the dynamo turns OFF (P1 PROVISIONAL code).
@@ -206,6 +212,15 @@ impl Engine for InteriorEngine {
         };
         next.dynamo_state = new_dynamo;
 
+        // --- 3b. Per-cell dynamo FIELD (M7.6 DEPTH-INTERIOR): refine the global On/Off order
+        //     parameter into a SPATIALLY-VARYING local field strength, the global core `dynamo_vigor`
+        //     modulated by a per-cell latitude-geometry factor (a dipole field is strongest at the
+        //     poles, weakest at the equator). A NON-conserved descriptor (no reservoir arm); a pure,
+        //     bounded, rational function of the committed `dynamo_vigor` + the cell index (no RNG,
+        //     canonical cell order — NF-1). Lets downstream engines read a per-cell radiation shield /
+        //     magnetoreception signal instead of a single global flag. ---
+        write_dynamo_field(next, dynamo_vigor);
+
         // --- 4. Events + stiff-flip contributions. The mode-change is detected against `prev`'s
         //     committed mode (read-old); a flip is a stiff tectonic reorganization. ---
         if new_mode != prev.tectonic_mode {
@@ -292,6 +307,49 @@ fn write_heat_flux(next: &mut WorldState, heat: f64) {
     for cell in 0..next.n_cells {
         next.heat_flux[cell] = flux;
     }
+}
+
+/// Write the owned per-cell `dynamo_field` — the LOCAL planetary magnetic-field strength (M7.6
+/// DEPTH-INTERIOR). The global core `dynamo_vigor` (a bounded `[0, 1)` order-parameter signal) is
+/// modulated by a per-cell latitude-geometry factor: a dipole field is strongest at the poles,
+/// weakest at the equator, so the local field VARIES across cells even though the core is a single
+/// global driver. This refines the global `dynamo_state` On/Off flag into a spatial field downstream
+/// engines can read as a per-cell radiation shield / magnetoreception signal.
+///
+/// NON-conserved (no reservoir arm). Pure, bounded, finite, RATIONAL-only (NO transcendental — NF-1)
+/// function of the committed `dynamo_vigor` + the cell index, in canonical cell order (no RNG). A
+/// non-finite vigor is treated as `0` (totality, NF-7). A `0`-cell world is a total no-op. The
+/// genesis-zero `dynamo_vigor` (cold start) yields an all-zero field => OD-7-neutral / byte-identical
+/// for every downstream consumer that has not yet been wired to read it.
+fn write_dynamo_field(next: &mut WorldState, dynamo_vigor: f64) {
+    let vigor = if dynamo_vigor.is_finite() {
+        dynamo_vigor.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let n = next.n_cells;
+    for cell in 0..n {
+        next.dynamo_field[cell] = (vigor * dynamo_latitude_factor(cell, n)).clamp(0.0, 1.0);
+    }
+}
+
+/// The per-cell latitude-geometry factor for the dynamo field, in `[DYNAMO_EQUATOR_FACTOR, 1]`.
+///
+/// Maps the cell index to a signed latitude proxy `lat = 2·cell/(n−1) − 1 ∈ [−1, 1]` (cell 0 = south
+/// pole, the last cell = north pole, the middle = equator), then to a dipole-geometry factor that is
+/// `1` at the poles (`|lat| = 1`) and falls to [`DYNAMO_EQUATOR_FACTOR`] at the equator (`lat = 0`):
+/// `factor = EQUATOR + (1 − EQUATOR)·lat²`. RATIONAL-only (a square, NO transcendental — NF-1),
+/// finite, bounded. A single-cell world (`n <= 1`) has no latitude spread => the pole value `1`.
+fn dynamo_latitude_factor(cell: usize, n: usize) -> f64 {
+    if n <= 1 {
+        return 1.0;
+    }
+    // Signed latitude proxy in [-1, 1] via a rational map of the cell index (canonical order). The
+    // casts are exact for the small grids in scope (bounded by the grid's u32 cell count).
+    #[allow(clippy::cast_precision_loss)]
+    let lat = 2.0 * (cell as f64) / ((n - 1) as f64) - 1.0;
+    let lat2 = (lat * lat).clamp(0.0, 1.0);
+    (DYNAMO_EQUATOR_FACTOR + (1.0 - DYNAMO_EQUATOR_FACTOR) * lat2).clamp(0.0, 1.0)
 }
 
 /// Fold the (bounded `[0, 1)`) heat budget with a unit draw into a tectonic/dynamo VIGOR signal in
@@ -837,6 +895,60 @@ mod tests {
     }
 
     #[test]
+    fn dynamo_field_written_bounded_and_varies_by_latitude_when_dynamo_active() {
+        // M7.6 DEPTH-INTERIOR: the per-cell dynamo_field is written, finite, in [0, 1], and (when the
+        // global dynamo is vigorous) VARIES across cells by latitude — strongest at the poles (cells 0
+        // and n-1), weakest at the equator (the middle). Find an active-dynamo seed on a multi-cell
+        // world and assert the band + the pole>equator geometry.
+        let mut prev = world(5);
+        seed_energy(&mut prev);
+        let hit = (0u64..256).find_map(|seed| {
+            let (next, _evs) =
+                step_with(&prev, &schedule(1), &interior_only(), run_ctx(seed, 1)).expect("ok");
+            (next.dynamo_state == DynamoState::On).then_some(next)
+        });
+        let next = hit.expect("at least one dynamo-On seed");
+        for &v in &next.dynamo_field {
+            assert!(
+                v.is_finite() && (0.0..=1.0).contains(&v),
+                "dynamo_field band: {v}"
+            );
+        }
+        // Geometry: a dipole is strongest at the poles, weakest at the equator (n=5 => cell 2 is the
+        // equator; cells 0/4 the poles). With an active (positive) field this is a strict inequality.
+        let pole = next.dynamo_field[0];
+        let equator = next.dynamo_field[2];
+        assert!(
+            pole > equator,
+            "polar field {pole} stronger than equatorial {equator}"
+        );
+        assert_eq!(
+            next.dynamo_field[0].to_bits(),
+            next.dynamo_field[4].to_bits(),
+            "the two poles are symmetric (lat^2 geometry)"
+        );
+    }
+
+    #[test]
+    fn dynamo_latitude_factor_is_bounded_total_and_pole_peaked() {
+        // The latitude-geometry factor is finite, in [DYNAMO_EQUATOR_FACTOR, 1] for every cell, peaks
+        // at the poles and bottoms at the equator, and is total on a single-cell world.
+        assert_eq!(dynamo_latitude_factor(0, 1), 1.0);
+        for n in [2usize, 3, 8, 64] {
+            for cell in 0..n {
+                let f = dynamo_latitude_factor(cell, n);
+                assert!(
+                    f.is_finite() && (DYNAMO_EQUATOR_FACTOR..=1.0).contains(&f),
+                    "factor band n={n} cell={cell}: {f}"
+                );
+            }
+            // Poles peak at 1; the equator (or near it) is the minimum.
+            assert!((dynamo_latitude_factor(0, n) - 1.0).abs() < 1e-12);
+            assert!((dynamo_latitude_factor(n - 1, n) - 1.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
     fn ac_p1_05_step_with_is_byte_identical_on_repeat() {
         // AC-P1-05 / AC-P0-01: step_with twice on the same prev+ctx+schedule yields byte-identical
         // (WorldState, Vec<Event>), incl. to_bits() on the moved arms + the written heat_flux.
@@ -851,6 +963,9 @@ mod tests {
         assert_eq!(a.1, b.1, "event vectors structurally equal");
         for (x, y) in a.0.heat_flux.iter().zip(&b.0.heat_flux) {
             assert_eq!(x.to_bits(), y.to_bits(), "heat_flux bit-identical");
+        }
+        for (x, y) in a.0.dynamo_field.iter().zip(&b.0.dynamo_field) {
+            assert_eq!(x.to_bits(), y.to_bits(), "dynamo_field bit-identical");
         }
         for (x, y) in a.0.energy_arms().iter().zip(b.0.energy_arms()) {
             assert_eq!(

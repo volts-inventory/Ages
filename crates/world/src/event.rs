@@ -442,6 +442,63 @@ pub struct KnowledgeSummaryRender {
     /// `institutional_breadth` collapse tag (REQUIREMENTS L2686 "each relation's entrenchment carried
     /// as part of the exposed knowledge-graph state"). `0` when the arena is empty.
     pub entrenchment: u8,
+
+    // --- Knowledge-graph TOPOLOGY (PROJ-KNOWLEDGE-GRAPH, DEAD-CODE §E, D-108) ---
+    // The arena's edge/derived/depth/per-node band-sign structure was computed every step by the
+    // Science engine but never projected — collapsed to bare confirmation counts above. These bounded,
+    // fixed-width aggregates surface that topology to the record (read-only, NF-1 canonical slot order,
+    // NF-3 bounded by the arena caps `H`/`E`/`D`). Feed-layout only (NF-6 re-render axis).
+    /// Count of live **`DependsOn`** dependency edges — the prerequisite / antecedent topology.
+    /// Bounded by the edge cap `E` (NF-3).
+    pub depends_on_edges: u32,
+    /// Count of live **`Refines`** edges (refinement / specialization relations). Bounded by `E`.
+    pub refines_edges: u32,
+    /// Count of live **`Contradicts`** edges (the consensus/anomaly topology). Bounded by `E`.
+    pub contradicts_edges: u32,
+    /// Count of live (active or deprecated) **derived channels** published by confirmed nodes.
+    /// Bounded by the derived-channel cap `D` (NF-3).
+    pub derived_channels: u32,
+    /// The **maximum dependency depth** over all live nodes — the longest `DependsOn` chain (the
+    /// graph's current depth). Bounded by the node cap `H` (a cycle saturates to `H`, NF-3).
+    pub max_depth: u32,
+    /// Count of confirmed live nodes that are **derived** (dependency depth `>= 1`) — confirmed
+    /// knowledge built ON other knowledge. Bounded by `H`.
+    pub derived_node_count: u32,
+    /// A FIXED-WIDTH sample of the per-node `(band, sign, confirmation)` identity for the first
+    /// [`KNOWLEDGE_TOPOLOGY_SAMPLE`] live nodes in canonical (ascending slot) order — the committed
+    /// arena order (NF-1). Empty trailing slots are [`KnowledgeNodeIdentity::EMPTY`]. NO `Stock`.
+    pub top_nodes: [KnowledgeNodeIdentity; KNOWLEDGE_TOPOLOGY_SAMPLE],
+}
+
+/// The fixed width of the per-`(cell, civ)` knowledge-node identity sample projected in
+/// [`KnowledgeSummaryRender::top_nodes`] (NF-3 — a fixed array bound, never a counter). A small,
+/// bounded window into the per-node band/sign/confirmation identity that the old projection collapsed.
+pub const KNOWLEDGE_TOPOLOGY_SAMPLE: usize = 4;
+
+/// A bounded **per-node identity descriptor** (PROJ-KNOWLEDGE-GRAPH) — the gate-fitted qualitative
+/// band + sign + confirmation lifecycle for one hypothesis node, as small integer RANKS (kernel facts,
+/// never a fitted coefficient — anti-omniscience). An `EMPTY` slot (all-zero) is an unoccupied sample
+/// position (fewer than [`KNOWLEDGE_TOPOLOGY_SAMPLE`] live nodes).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct KnowledgeNodeIdentity {
+    /// `1` iff this sample slot names a live node (`0` = unoccupied trailing slot).
+    pub occupied: u8,
+    /// The gate-fitted qualitative-strength band rank (`0` Unknown … `4` Strong).
+    pub band: u8,
+    /// The gate-fitted qualitative-sign rank (`0` Unknown, `1` Positive, `2` Negative).
+    pub sign: u8,
+    /// The confirmation-lifecycle rank (`0` Proposed, `1` Confirmed, `2` Overturned).
+    pub confirmation: u8,
+}
+
+impl KnowledgeNodeIdentity {
+    /// The unoccupied (all-zero) sample slot.
+    pub const EMPTY: Self = Self {
+        occupied: 0,
+        band: 0,
+        sign: 0,
+        confirmation: 0,
+    };
 }
 
 impl RenderState {
@@ -842,9 +899,25 @@ fn project_knowledge(world: &crate::WorldState, idx: usize) -> KnowledgeSummaryR
     let mut overturned = 0u32;
     let mut proposed = 0u32;
     let mut entrench_rank = 0u8;
+    // Topology aggregates (PROJ-KNOWLEDGE-GRAPH §E): edge-kind counts, derived channels, max
+    // dependency depth, count of confirmed DERIVED (depth>=1) nodes, and a fixed-width per-node
+    // band/sign/confirmation sample — all bounded by the arena caps and in canonical slot order (NF-1).
+    let mut depends_on_edges = 0u32;
+    let mut refines_edges = 0u32;
+    let mut contradicts_edges = 0u32;
+    let mut derived_channels = 0u32;
+    let mut max_depth = 0u32;
+    let mut derived_node_count = 0u32;
+    let mut top_nodes = [KnowledgeNodeIdentity::EMPTY; KNOWLEDGE_TOPOLOGY_SAMPLE];
     if let Some(arena) = world.knowledge.get(idx) {
-        for node in &arena.nodes {
+        // Per-node longest-DependsOn-chain memo (depth), bounded by the live-node count `H` (a cycle
+        // saturates to that bound). Built ONCE; canonical (ascending slot) iteration only — NF-1.
+        let depth = knowledge_depth_memo(arena);
+        let mut sample_filled = 0usize;
+        for (slot, node) in arena.nodes.iter().enumerate() {
             if let Node::Live {
+                band,
+                sign,
                 confirmation,
                 institutional_breadth,
                 ..
@@ -855,6 +928,8 @@ fn project_knowledge(world: &crate::WorldState, idx: usize) -> KnowledgeSummaryR
                     ConfirmationState::Overturned => overturned += 1,
                     ConfirmationState::Proposed => proposed += 1,
                 }
+                let node_depth = depth.get(slot).copied().unwrap_or(0);
+                max_depth = max_depth.max(node_depth);
                 if *confirmation == ConfirmationState::Confirmed {
                     let rank = match institutional_breadth {
                         CollapseTag::Unknown => 0,
@@ -863,7 +938,33 @@ fn project_knowledge(world: &crate::WorldState, idx: usize) -> KnowledgeSummaryR
                         CollapseTag::High => 3,
                     };
                     entrench_rank = entrench_rank.max(rank);
+                    if node_depth >= 1 {
+                        derived_node_count += 1;
+                    }
                 }
+                if sample_filled < KNOWLEDGE_TOPOLOGY_SAMPLE {
+                    top_nodes[sample_filled] = KnowledgeNodeIdentity {
+                        occupied: 1,
+                        band: qual_band_rank(*band),
+                        sign: qual_sign_rank(*sign),
+                        confirmation: confirmation_rank(*confirmation),
+                    };
+                    sample_filled += 1;
+                }
+            }
+        }
+        for edge in &arena.edges {
+            if let crate::Edge::Live { kind, .. } = edge {
+                match kind {
+                    crate::EdgeKind::DependsOn => depends_on_edges += 1,
+                    crate::EdgeKind::Refines => refines_edges += 1,
+                    crate::EdgeKind::Contradicts => contradicts_edges += 1,
+                }
+            }
+        }
+        for ch in &arena.derived {
+            if matches!(ch, crate::DerivedChannel::Live { .. }) {
+                derived_channels += 1;
             }
         }
     }
@@ -886,7 +987,126 @@ fn project_knowledge(world: &crate::WorldState, idx: usize) -> KnowledgeSummaryR
         corrupted,
         unease,
         entrenchment: entrench_rank,
+        depends_on_edges,
+        refines_edges,
+        contradicts_edges,
+        derived_channels,
+        max_depth,
+        derived_node_count,
+        top_nodes,
     }
+}
+
+/// The qualitative-strength band rank (`0` Unknown … `4` Strong) of a committed [`crate::QualBand`] —
+/// a small ordinal kernel fact (anti-omniscience: a rank over closed buckets, never a coefficient).
+fn qual_band_rank(band: crate::QualBand) -> u8 {
+    match band {
+        crate::QualBand::Unknown => 0,
+        crate::QualBand::Negligible => 1,
+        crate::QualBand::Weak => 2,
+        crate::QualBand::Moderate => 3,
+        crate::QualBand::Strong => 4,
+    }
+}
+
+/// The qualitative-sign rank (`0` Unknown, `1` Positive, `2` Negative) of a committed
+/// [`crate::QualSign`] — a small ordinal over the closed three-state sign enum.
+fn qual_sign_rank(sign: crate::QualSign) -> u8 {
+    match sign {
+        crate::QualSign::Unknown => 0,
+        crate::QualSign::Positive => 1,
+        crate::QualSign::Negative => 2,
+    }
+}
+
+/// The confirmation-lifecycle rank (`0` Proposed, `1` Confirmed, `2` Overturned) of a committed
+/// [`crate::ConfirmationState`].
+fn confirmation_rank(c: crate::ConfirmationState) -> u8 {
+    match c {
+        crate::ConfirmationState::Proposed => 0,
+        crate::ConfirmationState::Confirmed => 1,
+        crate::ConfirmationState::Overturned => 2,
+    }
+}
+
+/// Build the per-node longest-`DependsOn`-chain depth memo for one knowledge arena (a READ-ONLY
+/// projection mirror of `ages_science::graph::dependency_depth_memo` — that crate depends on
+/// `ages_world`, so this layer cannot depend back on it; the algorithm is reproduced here for the
+/// projection). Returns one depth per node slot (a node with no incoming `DependsOn` chain has depth
+/// `0`; depth `k` means a `DependsOn` chain of length `k` reaches it). Determinism (NF-1): the result
+/// is the order-independent MAX of predecessor chains; iteration is ascending slot order. Bounded
+/// (NF-3): a fixed `Vec` sized to the arena's node capacity; a cycle saturates each member's depth to
+/// the node-count bound (no unbounded recursion — an explicit visited guard). Total / no panic.
+fn knowledge_depth_memo<const H: usize, const E: usize, const D: usize>(
+    arena: &crate::KnowledgeArena<H, E, D>,
+) -> Vec<u32> {
+    let n = arena.nodes.capacity();
+    let edge_cap = arena.edges.capacity();
+    // Adjacency: for each `DependsOn` edge `from -> to`, `from` depends on `to`, so `from`'s chain is
+    // 1 + `to`'s chain. We compute each node's longest chain over its outgoing DependsOn edges.
+    let live = |slot: usize| matches!(arena.nodes.get(slot), Some(crate::Node::Live { .. }));
+    let mut depth = vec![0u32; n];
+    // Iterative longest-chain with memoization + an explicit on-stack guard (cycle -> saturate to the
+    // node-count cap `n`). The cap bounds the value so a cyclic edge set cannot diverge (NF-3).
+    let cap = u32::try_from(n).unwrap_or(u32::MAX);
+    // 0 = unvisited, 1 = on-stack (gray), 2 = done (black).
+    let mut color = vec![0u8; n];
+    // Explicit DFS stack of (node, next-edge-cursor) — no recursion (NF-3 bounded depth). The cursor
+    // is mutated by INDEX (`stack[top]`), never via a held `last_mut` borrow, so `stack.push` below is
+    // free of a borrow conflict.
+    let mut stack: Vec<(usize, usize)> = Vec::with_capacity(n);
+    for start in 0..n {
+        if !live(start) || color[start] == 2 {
+            continue;
+        }
+        stack.clear();
+        stack.push((start, 0));
+        color[start] = 1;
+        while let Some(&(node, _)) = stack.last() {
+            // Advance `node`'s edge cursor to its next outgoing live DependsOn edge.
+            let mut descended = false;
+            loop {
+                let top = stack.len() - 1;
+                let e = stack[top].1;
+                if e >= edge_cap {
+                    break;
+                }
+                stack[top].1 = e + 1;
+                if let Some(crate::Edge::Live {
+                    from,
+                    to,
+                    kind: crate::EdgeKind::DependsOn,
+                }) = arena.edges.get(e)
+                {
+                    let (f, t) = (from.0 as usize, to.0 as usize);
+                    if f == node && t < n && live(t) {
+                        match color[t] {
+                            0 => {
+                                color[t] = 1;
+                                stack.push((t, 0));
+                                descended = true;
+                                break;
+                            }
+                            // Back-edge to an on-stack node -> reachable cycle -> saturate to cap.
+                            1 => depth[node] = depth[node].max(cap),
+                            _ => {
+                                depth[node] = depth[node].max(depth[t].saturating_add(1).min(cap));
+                            }
+                        }
+                    }
+                }
+            }
+            if !descended {
+                // All edges of `node` consumed: finalize, pop, and fold into the parent's chain.
+                color[node] = 2;
+                stack.pop();
+                if let Some(&(parent, _)) = stack.last() {
+                    depth[parent] = depth[parent].max(depth[node].saturating_add(1).min(cap));
+                }
+            }
+        }
+    }
+    depth
 }
 
 /// The rank (`0..=3`) of a committed [`crate::MythTag`] — the bounded aggregate weight a myth tag
@@ -1270,6 +1490,150 @@ mod tests {
         assert_eq!(rs.knowledge[1].mythologized, 0);
         assert_eq!(rs.knowledge[1].corrupted, 0);
         assert_eq!(rs.knowledge[1].unease, 0);
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn from_committed_projects_knowledge_graph_topology() {
+        // PROJ-KNOWLEDGE-GRAPH (DEAD-CODE §E, D-108): the previously-DEAD arena topology — edge-kind
+        // counts, derived channels, max dependency depth, confirmed-derived (depth>=1) node count, and
+        // the fixed-width per-node band/sign/confirmation identity sample — now reaches the projection.
+        use crate::{
+            ChannelState, CollapseTag, ConfirmationState, ContentKey, DerivedChannel, Edge,
+            EdgeKind, KnowledgeArena, Node, NodeId, QualBand, QualSign,
+        };
+        use std::sync::Arc;
+        let mut w = WorldState::with_dims(1, 1);
+        let idx = 0usize;
+        let mut arena = KnowledgeArena::<
+            { crate::H },
+            { crate::MAX_EDGES },
+            { crate::MAX_DERIVED_CHANNELS },
+        >::empty();
+        let mk = |band: QualBand, sign: QualSign, conf: ConfirmationState, breadth: CollapseTag| {
+            Node::Live {
+                content_key: ContentKey::default(),
+                band,
+                sign,
+                confirmation: conf,
+                institutional_breadth: breadth,
+                infrastructure_dependence: CollapseTag::Unknown,
+            }
+        };
+        // 3 live nodes: node0 confirmed/strong/positive (root), node1 confirmed/weak/negative,
+        // node2 proposed. A DependsOn chain 2 -> 1 -> 0 gives node2 depth 2 (longest chain).
+        arena.nodes.set(
+            0,
+            mk(
+                QualBand::Strong,
+                QualSign::Positive,
+                ConfirmationState::Confirmed,
+                CollapseTag::High,
+            ),
+        );
+        arena.nodes.set(
+            1,
+            mk(
+                QualBand::Weak,
+                QualSign::Negative,
+                ConfirmationState::Confirmed,
+                CollapseTag::Low,
+            ),
+        );
+        arena.nodes.set(
+            2,
+            mk(
+                QualBand::Moderate,
+                QualSign::Unknown,
+                ConfirmationState::Proposed,
+                CollapseTag::Unknown,
+            ),
+        );
+        // Edges: node1 DependsOn node0; node2 DependsOn node1 (the depth chain). Plus a Refines and a
+        // Contradicts edge (counted by kind, not on the chain).
+        arena.edges.set(
+            0,
+            Edge::Live {
+                from: NodeId(1),
+                to: NodeId(0),
+                kind: EdgeKind::DependsOn,
+            },
+        );
+        arena.edges.set(
+            1,
+            Edge::Live {
+                from: NodeId(2),
+                to: NodeId(1),
+                kind: EdgeKind::DependsOn,
+            },
+        );
+        arena.edges.set(
+            2,
+            Edge::Live {
+                from: NodeId(2),
+                to: NodeId(0),
+                kind: EdgeKind::Refines,
+            },
+        );
+        arena.edges.set(
+            3,
+            Edge::Live {
+                from: NodeId(0),
+                to: NodeId(1),
+                kind: EdgeKind::Contradicts,
+            },
+        );
+        // Two derived channels published by confirmed nodes.
+        arena.derived.set(
+            0,
+            DerivedChannel::Live {
+                source: NodeId(0),
+                state: ChannelState::Active,
+            },
+        );
+        arena.derived.set(
+            1,
+            DerivedChannel::Live {
+                source: NodeId(1),
+                state: ChannelState::Deprecated,
+            },
+        );
+        w.knowledge[idx] = Arc::new(arena);
+
+        let rs = RenderState::from_committed(&w);
+        let k = &rs.knowledge[idx];
+        // Existing confirmation counts unchanged.
+        assert_eq!(k.confirmed, 2);
+        assert_eq!(k.proposed, 1);
+        assert_eq!(k.overturned, 0);
+        // Edge-kind counts.
+        assert_eq!(k.depends_on_edges, 2);
+        assert_eq!(k.refines_edges, 1);
+        assert_eq!(k.contradicts_edges, 1);
+        // Derived channels.
+        assert_eq!(k.derived_channels, 2);
+        // Depth: node2 sits atop a 2-edge DependsOn chain -> max_depth 2.
+        assert_eq!(k.max_depth, 2);
+        // derived_node_count = confirmed nodes with depth >= 1. node1 (depth 1, confirmed) counts;
+        // node0 (depth 0) does not; node2 (depth 2) is only Proposed, so excluded.
+        assert_eq!(k.derived_node_count, 1);
+        // Fixed-width per-node identity sample in ascending slot order: node0, node1, node2.
+        assert_eq!(k.top_nodes.len(), KNOWLEDGE_TOPOLOGY_SAMPLE);
+        assert_eq!(k.top_nodes[0].occupied, 1);
+        assert_eq!(k.top_nodes[0].band, qual_band_rank(QualBand::Strong)); // 4
+        assert_eq!(k.top_nodes[0].sign, qual_sign_rank(QualSign::Positive)); // 1
+        assert_eq!(
+            k.top_nodes[0].confirmation,
+            confirmation_rank(ConfirmationState::Confirmed)
+        ); // 1
+        assert_eq!(k.top_nodes[1].band, qual_band_rank(QualBand::Weak)); // 2
+        assert_eq!(k.top_nodes[1].sign, qual_sign_rank(QualSign::Negative)); // 2
+        assert_eq!(
+            k.top_nodes[2].confirmation,
+            confirmation_rank(ConfirmationState::Proposed)
+        ); // 0
+           // The 4th sample slot is unoccupied (only 3 live nodes) -> EMPTY.
+        assert_eq!(k.top_nodes[3], KnowledgeNodeIdentity::EMPTY);
     }
 
     #[test]

@@ -518,6 +518,31 @@ pub struct EmergenceLevers {
     /// initial Population total); all subsequent paired moves preserve it. NO paired debit (there is no
     /// source to debit at genesis). NO new draw (NF-1 — a pure genesis read). PROVISIONAL (D-006).
     pub genesis_resource_charge: f64,
+
+    // --- Orbital pacemaker / Milankovitch cycles (M7.6, DEPTH-STAR-MILANKOVITCH, D-113 — the climate
+    //     pacemaker the constant-rate `orbital_phase` counter was missing) ---
+    /// MILANKOVITCH ORBITAL-FORCING AMPLITUDE `[0,1)` (M7.6, D-113 — the deterministic glacial-
+    /// interglacial pacemaker). The Star engine's `orbital_phase` was a CONSTANT-RATE counter: it advanced
+    /// `ORBITAL_RATE·dt` each firing and wrapped, with NO eccentricity / obliquity / precession envelope, so
+    /// per-cell `insolation` got per-firing JITTER but NEVER the slow, deterministic glacial-interglacial
+    /// PACING real climates ride (the orbital pacemaker — D-113 STAR gap). This lever scales a deterministic
+    /// Milankovitch OSCILLATOR (star.rs: three committed orbital descriptors `milankovitch_eccentricity` /
+    /// `_obliquity` / `_precession` advanced at DISTINCT slow periods — eccentricity slowest, obliquity ~an
+    /// order faster, precession faster still — via a RATIONAL triangle wave, NO transcendental, NF-1) that
+    /// MODULATES per-cell insolation: eccentricity scales the GLOBAL forcing amplitude, obliquity scales the
+    /// LATITUDINAL (polar-vs-equatorial) distribution. So insolation WALKS through deterministic warm/cold
+    /// epochs instead of a flat counter.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor, mirroring `luminosity_spread` /
+    /// `climate_feedback_gain`): at `0.0` the oscillator contributes EXACTLY 0 to insolation (the amplitude
+    /// multiplies the whole Milankovitch term, gated behind `amplitude > 0.0`), so the per-cell `insolation`
+    /// is BIT-IDENTICAL to pre-D-113 AND no new draw is consumed (the oscillator advances from committed
+    /// descriptors — a pure deterministic fn, NF-1, no RNG). The `civ_rich` profile sets it to `0.3` (a
+    /// moderate forcing — visible glacial-interglacial pacing over deep time without pushing any cell past
+    /// the clamped insolation band). NON-conserved (the oscillator descriptors are orbital descriptors like
+    /// `orbital_phase`, NOT reservoir arms — they do NOT participate in any conservation invariant, NF-2).
+    /// Owned by `Owner::Star` (the Star engine reads it). PROVISIONAL (D-006).
+    pub milankovitch_amplitude: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -833,7 +858,20 @@ impl ConstantsTable {
     /// NEUTRAL/default `0.0` the genesis application is guarded (`res_charge > 0.0`) so NO arm is touched
     /// ⇒ the reservoirs stay genesis-zero ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
     /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it > 0 so the resource arms fill).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 17;
+    ///
+    /// Bumped 17 → 18 at M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the constant-rate
+    /// `orbital_phase` counter had NO eccentricity/obliquity/precession envelope, so per-cell insolation got
+    /// per-firing jitter but never deterministic glacial-interglacial PACING. The Milankovitch orbital-
+    /// forcing amplitude lever (`milankovitch_amplitude`, 1 × f64 = 8 bytes) was APPENDED at the END of
+    /// `EmergenceLevers` (FROZEN field-order — existing fields NOT reordered), extending `canonical_bytes`
+    /// by 8 (656 → 664) and MOVING the `constants_content_fp` (EXPECTED for a new lever, NF-6). Split-gate
+    /// (NF-6): NO new kernel draw (`draw_schema_version` stays 3 — the oscillator advances deterministically
+    /// from committed orbital descriptors, a pure fn of committed state, NF-1); `feed_schema_version`
+    /// UNCHANGED; NO new `Invariant` / conserved arm (the oscillator descriptors are NON-conserved orbital
+    /// descriptors like `orbital_phase`, NF-2). At the NEUTRAL/default `0.0` the oscillator contributes
+    /// EXACTLY 0 to insolation (gated behind `amplitude > 0.0`) ⇒ every world is BYTE-IDENTICAL to pre-M7.6
+    /// (the OD-7 inert anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.3).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 18;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -867,8 +905,13 @@ impl ConstantsTable {
             // new `slot` field, instead of densely serializing all `K` slots (~97% empty). This shrinks
             // civ-bearing keyframes ~33×. A feed-layout change bumps this axis and gates RE-RENDER only
             // (NF-6); it does NOT move `constants_content_fp` / `reproduce_key` (D-054 removed
-            // feed_schema_version from `canonical_bytes` below).
-            feed_schema_version: 4,
+            // feed_schema_version from `canonical_bytes` below). Bumped 4 → 5 at M7.6
+            // (PROJ-KNOWLEDGE-GRAPH, DEAD-CODE §E / D-108): the knowledge-graph render summary grew the
+            // previously-DEAD topology — edge-kind counts (DependsOn/Refines/Contradicts), derived
+            // channels, max dependency depth, confirmed-derived (depth>=1) node count, and a
+            // fixed-width per-node (band, sign, confirmation) identity sample. Re-render axis ONLY
+            // (NF-6 split gate); reproduce/constants/draw schema UNCHANGED.
+            feed_schema_version: 5,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [
@@ -1115,6 +1158,13 @@ impl ConstantsTable {
                 // pre-M7.6 (the realistic goldens untouched). The `civ_rich` profile sets it > 0 so
                 // photosynthesis has carbon to fix and Technology's source arms clear the floor (D-111).
                 genesis_resource_charge: 0.0,
+                // Milankovitch orbital-forcing amplitude (M7.6, DEPTH-STAR-MILANKOVITCH, D-113). NEUTRAL
+                // `0.0` (the OD-7 byte-identity anchor): the Star engine's oscillator contributes EXACTLY 0
+                // to per-cell insolation (the amplitude multiplies the whole Milankovitch term, gated
+                // behind `amplitude > 0.0`) AND consumes NO new draw ⇒ the AC-P5 census + the realistic
+                // goldens are BYTE-IDENTICAL to pre-D-113. The `civ_rich` profile sets it to 0.3 so
+                // insolation walks through deterministic glacial-interglacial pacing over deep time.
+                milankovitch_amplitude: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1270,6 +1320,16 @@ impl ConstantsTable {
         // 0.0 → resource-EMPTY → byte-identical). Conservation-correct: genesis DEFINES the conserved
         // total, no paired debit (NF-2 — an initial condition, exactly like genesis_primordial_charge).
         table.emergence.genesis_resource_charge = 0.5;
+        // M7.6 / D-113 — MILANKOVITCH ORBITAL PACEMAKER: the constant-rate `orbital_phase` counter gave
+        // per-cell insolation per-firing JITTER but NO deterministic glacial-interglacial PACING (the
+        // D-113 STAR depth gap). Activate the Milankovitch oscillator at a MODERATE 0.3 so insolation
+        // walks through warm/cold epochs over deep time (eccentricity scales the global forcing amplitude;
+        // obliquity scales the polar-vs-equatorial latitudinal distribution). civ_rich-ONLY
+        // (provisional/Default keep 0.0 → the oscillator contributes EXACTLY 0 → byte-identical, OD-7).
+        // The oscillator advances from committed orbital descriptors via a rational triangle wave (no
+        // transcendental, NF-1 — same seed reproduces); the descriptors are NON-conserved (like
+        // `orbital_phase`), so conservation is untouched (NF-2). Insolation stays in the existing clamp.
+        table.emergence.milankovitch_amplitude = 0.3;
         table
     }
 
@@ -1549,6 +1609,21 @@ impl ConstantsTable {
             &self
                 .emergence
                 .genesis_resource_charge
+                .to_bits()
+                .to_be_bytes(),
+        );
+
+        // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the Milankovitch orbital-forcing
+        // amplitude, APPENDED LAST in the canonical bytes (after the genesis resource charge; NEVER reorder
+        // — the byte layout is the fingerprint contract, §G). 656 → 664 (one f64). The constants-content
+        // schema bumps 17 → 18. NO draw-schema bump (the oscillator advances deterministically from
+        // committed orbital descriptors — a pure fn of committed state, NO new draw, NF-1). At the neutral
+        // 0.0 the appended bytes are the f64 0.0 bits, but the LENGTH grows ⇒ this is the established M7
+        // APPEND pattern (a versioned content-fp move).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .milankovitch_amplitude
                 .to_bits()
                 .to_be_bytes(),
         );
@@ -1884,6 +1959,11 @@ mod tests {
             // `*= 2.0`) because the provisional default is 0.0 (the OD-7 neutral) — a multiply would
             // stay 0.0 and not move the fingerprint.
             |c: &mut ConstantsTable| c.emergence.genesis_resource_charge += 0.01,
+            // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113): the Milankovitch orbital-forcing amplitude lever
+            // perturbs the fingerprint independently (its own appended field, the LAST emergence f64 in
+            // the canonical bytes). `+= 0.01` (NOT `*= 2.0`) because the provisional default is 0.0 (the
+            // OD-7 neutral) — a multiply would stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.milankovitch_amplitude += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -1959,7 +2039,11 @@ mod tests {
         // v17 = M7.6 (D-111 — the genesis geochemical endowment): the per-world genesis resource-charge
         // lever (`genesis_resource_charge`) appended to `canonical_bytes` (one new f64 field = a new
         // layout), atop v16. NO draw bump (a pure t=0 genesis CONSTRUCTOR read in `from_header`, NF-1).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 17);
+        // v18 = M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the Milankovitch orbital-
+        // forcing amplitude lever (`milankovitch_amplitude`) appended to `canonical_bytes` (one new f64
+        // field = a new layout), atop v17. NO draw bump (the oscillator advances deterministically from
+        // committed orbital descriptors — a pure fn of committed state, NF-1).
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 18);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
         // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
         // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
@@ -2132,7 +2216,13 @@ mod tests {
         // seam strength; FROZEN field-order: existing fields NOT reordered), making it 656 bytes at schema
         // v17 (the constants_content_fp MOVES — EXPECTED for the genesis-endowment lever). It does NOT bump
         // draw_schema_version (the endowment is a pure t=0 genesis CONSTRUCTOR read in `from_header` — NO
-        // new draw, NF-1; draw schema stays v3). This length-assert and
+        // new draw, NF-1; draw schema stays v3). M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital
+        // pacemaker) then APPENDED ONE emergence lever (`milankovitch_amplitude`, 1 × f64 = 8 —
+        // EmergenceLevers 29 → 30 × f64) LAST in the byte stream (after the genesis resource charge; FROZEN
+        // field-order: existing fields NOT reordered), making it 664 bytes at schema v18 (the
+        // constants_content_fp MOVES — EXPECTED for the Milankovitch lever). It does NOT bump
+        // draw_schema_version (the oscillator advances deterministically from committed orbital descriptors
+        // — NO new draw, NF-1; draw schema stays v3). This length-assert and
         // the round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
         // coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
@@ -2157,11 +2247,12 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 656,
-            "constants schema v17 canonical length (M7.6, D-111 — the genesis geochemical endowment \
-             — genesis_resource_charge lever append; 648 → 656)"
+            expected, 664,
+            "constants schema v18 canonical length (M7.6, DEPTH-STAR-MILANKOVITCH, D-113 — the orbital \
+             pacemaker — milankovitch_amplitude lever append; 656 → 664)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2356,6 +2447,9 @@ mod tests {
             // LAST (after the civ stochastic-seam strength, §G), so it is read + set AFTER the census
             // decode below, not here.
             genesis_resource_charge: 0.0,
+            // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113): placeholder — the byte is serialized LAST (after the
+            // genesis resource charge, §G), so it is read + set AFTER the census decode below, not here.
+            milankovitch_amplitude: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -2424,6 +2518,12 @@ mod tests {
         // onto the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 16 → 17,
         // NO draw bump — the endowment is a pure t=0 genesis CONSTRUCTOR read, NF-1).
         emergence.genesis_resource_charge = take_f64(bytes, &mut at);
+
+        // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the Milankovitch orbital-forcing
+        // amplitude is serialized LAST (after the genesis resource charge, §G), so it is decoded HERE and
+        // set onto the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 17 → 18,
+        // NO draw bump — the oscillator advances deterministically from committed orbital descriptors, NF-1).
+        emergence.milankovitch_amplitude = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,

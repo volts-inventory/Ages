@@ -944,6 +944,16 @@ pub struct WorldState {
     /// (Climate reads it as a forcing). Plain `f64` field; genesis default `0.0`; the Interior engine
     /// writes it (Wave 1).
     pub heat_flux: Vec<f64>,
+    /// Per-cell planetary-dynamo field strength (Interior engine, M7.6 DEPTH-INTERIOR). A bounded
+    /// qualitative scalar in `[0, 1]` — the LOCAL magnetic-field intensity, the global core dynamo
+    /// vigor modulated by a per-cell latitude-geometry factor (a dipole field is strongest at the
+    /// poles, weakest at the equator). This is the per-cell refinement of the global `dynamo_state`
+    /// On/Off order parameter: it lets downstream engines read a SPATIALLY-VARYING radiation shield /
+    /// magnetoreception signal rather than a single global flag. A NON-conserved diagnostic scalar
+    /// (freely engine-writable — it holds no conserved quantity, mirrors `dynamo_state`). INTERNAL —
+    /// consumed by downstream engines, NOT record-projected (DEPTH-INTERIOR file discipline). Genesis
+    /// default `0.0`; the Interior engine writes it (Wave 1). Rational-only (no transcendental — NF-1).
+    pub dynamo_field: Vec<f64>,
     /// Per-cell deep volatile inventory (Geology-deep engine, P1; ARCHITECTURE §4.2 owned `SoA`
     /// field). A bounded qualitative scalar tracking the committed deep (mantle) volatile content
     /// the slow tier maintains as it commits the cross-tier deferred exchange. A NON-conserved
@@ -1364,6 +1374,46 @@ pub struct WorldState {
     /// at ANY gain + selective to genuinely luminosity-displaced worlds. **Genesis-default `1.0`** in
     /// `with_dims`/`from_header` (the neutral baseline, before the Star engine writes it). NON-conserved scalar.
     pub world_luminosity_factor: f64,
+
+    /// Committed MILANKOVITCH ORBITAL-OSCILLATOR state (M7.6, DEPTH-STAR-MILANKOVITCH, D-113 — the orbital
+    /// pacemaker the constant-rate `orbital_phase` counter was missing). Three NON-CONSERVED orbital
+    /// descriptors (like [`orbital_phase`](Self::orbital_phase), NOT reservoir arms — they do NOT participate
+    /// in any conservation invariant, NF-2), each a phase in `[0, 1)` the Star engine advances at a DISTINCT
+    /// slow period each macro-step (eccentricity slowest, obliquity ~an order faster, precession faster
+    /// still — real Milankovitch periods differ by ~an order of magnitude). The Star engine derives a
+    /// deterministic forcing from these via a RATIONAL triangle wave (NO transcendental, NF-1) and MODULATES
+    /// per-cell `insolation` by `1 + milankovitch_amplitude · f(eccentricity, obliquity, latitude)`:
+    /// `milankovitch_eccentricity` scales the GLOBAL forcing amplitude, `milankovitch_obliquity` scales the
+    /// LATITUDINAL (polar-vs-equatorial) distribution. So insolation WALKS through deterministic glacial-
+    /// interglacial epochs instead of a flat counter. **Genesis-default `0.0`** in `with_dims`/`from_header`
+    /// (a neutral phase baseline); the Star engine advances them each firing. GATED at use behind the
+    /// `milankovitch_amplitude > 0.0` lever — at the neutral `0.0` the oscillator contributes EXACTLY 0 to
+    /// insolation, so `insolation` is BYTE-IDENTICAL to pre-D-113 (the advance of these descriptors is a pure
+    /// deterministic side-state that never reaches insolation at amplitude 0). NON-conserved scalars.
+    pub milankovitch_eccentricity: f64,
+    /// See [`milankovitch_eccentricity`](Self::milankovitch_eccentricity) — the OBLIQUITY phase of the
+    /// Milankovitch oscillator (advances ~an order of magnitude faster than eccentricity). Scales the
+    /// LATITUDINAL distribution of the orbital insolation forcing (high obliquity → stronger polar/seasonal
+    /// forcing). Genesis-default `0.0`. NON-conserved orbital descriptor (D-113, NF-2).
+    pub milankovitch_obliquity: f64,
+    /// See [`milankovitch_eccentricity`](Self::milankovitch_eccentricity) — the PRECESSION phase of the
+    /// Milankovitch oscillator (the fastest of the three slow periods). Enters the forcing through its
+    /// interaction with the eccentricity envelope (the precession of the equinoxes is modulated by the
+    /// eccentricity), keeping the pacing rich. Genesis-default `0.0`. NON-conserved orbital descriptor
+    /// (D-113, NF-2).
+    pub milankovitch_precession: f64,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::milankovitch_amplitude`] — the M7.6
+    /// (DEPTH-STAR-MILANKOVITCH, D-113) orbital-forcing amplitude `[0,1)` the STAR engine reads to scale
+    /// the Milankovitch oscillator's contribution to per-cell `insolation`. The Star engine carries no
+    /// `&ConstantsTable` (frozen `advance` signature, §G); the lever reaches it through THIS committed
+    /// genesis-mirror field, exactly like the Star engine's `luminosity_spread` mirror. `from_header`-
+    /// written; **genesis-default `0.0` in `with_dims`** (the OD-7 byte-identity ANCHOR) — at the neutral
+    /// `0.0` the oscillator's forcing is multiplied by 0 and contributes EXACTLY 0 to insolation (gated
+    /// behind `amplitude > 0.0`), so `insolation` is BIT-IDENTICAL to pre-D-113 and every `with_dims` world
+    /// is byte-identical (and `from_header(neutral) == with_dims`). The provisional default is ALREADY 0.0,
+    /// so the FULLY-neutral header needs no extra zeroing for this lever. NON-conserved scalar.
+    pub milankovitch_amplitude: f64,
 
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
@@ -1864,6 +1914,16 @@ impl WorldState {
         // `with_dims` world (D-075 OD-7). The provisional default is ALREADY 0.0, so the fully-neutral
         // header needs no extra zeroing for this lever.
         world.climate_feedback_gain = emergence.climate_feedback_gain;
+        // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): mirror the Milankovitch orbital-
+        // forcing amplitude lever from the constants table into the committed WorldState (the STAR engine
+        // carries no `&ConstantsTable`, §G — exactly like the `luminosity_spread` mirror above). At the
+        // neutral lever (`milankovitch_amplitude == 0.0`) the oscillator's forcing is multiplied by 0 and
+        // contributes EXACTLY 0 to insolation ⇒ a neutral `from_header` world is byte-identical to a neutral
+        // `with_dims` world (D-075 OD-7). The provisional default is ALREADY 0.0, so the fully-neutral
+        // header needs no extra zeroing for this lever. The oscillator phase descriptors themselves
+        // genesis-init to 0.0 (from `with_dims`) regardless of the amplitude — only their CONTRIBUTION to
+        // insolation is gated — so they need no lever-dependent initialization here.
+        world.milankovitch_amplitude = emergence.milankovitch_amplitude;
         world
     }
 
@@ -1928,6 +1988,10 @@ impl WorldState {
             sea_level: vec![0.0; n_cells],
             radiation_dose: vec![0.0; n_cells],
             heat_flux: vec![0.0; n_cells],
+            // Interior-owned per-cell dynamo field (M7.6 DEPTH-INTERIOR), genesis-defaulted to 0.0 (a
+            // cold-start interior has no convecting dynamo => zero local field) so the accepted
+            // byte-identity tests stay unchanged; the Interior engine writes it (Wave 1).
+            dynamo_field: vec![0.0; n_cells],
             // Geology-deep-owned NON-conserved diagnostic SoA fields (Wave 2), genesis-defaulted to
             // 0.0 so the accepted byte-identity tests stay unchanged; the Geology-deep engine writes
             // them from the committed Carbon/Nitrogen/deep-Volatile mantle arms.
@@ -2071,6 +2135,25 @@ impl WorldState {
             // genesis-default 1.0 = the neutral baseline (strictly between the cold/hot thresholds ⇒ the
             // bistable feedback is dormant ⇒ OD-7 byte-identity, even before the Star engine writes it).
             world_luminosity_factor: 1.0,
+            // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the three Milankovitch
+            // oscillator phases (Star-written each firing), genesis-default 0.0 = the neutral phase
+            // baseline. NON-conserved orbital descriptors (like `orbital_phase`), so they do NOT
+            // participate in any conservation invariant (NF-2). At the neutral `milankovitch_amplitude ==
+            // 0.0` the Star engine still advances these (a pure deterministic side-state) but their forcing
+            // is multiplied by the amplitude ⇒ contributes EXACTLY 0 to insolation ⇒ insolation is
+            // BYTE-IDENTICAL to pre-D-113 (OD-7). `from_header` mirrors these same neutral 0.0 genesis
+            // values (no lever-dependent initialization — the oscillator state itself is amplitude-agnostic;
+            // only its CONTRIBUTION to insolation is gated).
+            milankovitch_eccentricity: 0.0,
+            milankovitch_obliquity: 0.0,
+            milankovitch_precession: 0.0,
+            // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113): the orbital-forcing amplitude mirror defaults to the
+            // NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Star engine's Milankovitch
+            // forcing is multiplied by 0 and contributes EXACTLY 0 to insolation (gated behind `amplitude >
+            // 0.0`), so `insolation` is BIT-IDENTICAL to pre-D-113 and every `with_dims` world is byte-
+            // identical. `from_header` overwrites it from the constants table for production; at the neutral
+            // lever (provisional 0.0) `from_header == with_dims`. NON-conserved scalar.
+            milankovitch_amplitude: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).

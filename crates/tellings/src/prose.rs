@@ -337,7 +337,7 @@ mod tests {
             draw_schema_version: 1,
             constants_content_fp: 123,
             build_platform_fp: 456,
-            feed_schema_version: 4,
+            feed_schema_version: 5,
         }
     }
 
@@ -453,6 +453,13 @@ mod tests {
                 corrupted: 0,
                 unease: 0,
                 entrenchment: 0,
+                depends_on_edges: 0,
+                refines_edges: 0,
+                contradicts_edges: 0,
+                derived_channels: 0,
+                max_depth: 0,
+                derived_node_count: 0,
+                top_nodes: vec![],
             }],
             figures: vec![],
         }

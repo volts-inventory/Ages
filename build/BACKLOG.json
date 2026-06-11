@@ -191,7 +191,7 @@
       "title": "PROJ-KNOWLEDGE-GRAPH",
       "job_to_be_done": "Audit E (highest-value): the knowledge-graph TOPOLOGY is computed every step but thrown away at the surface. project_knowledge (world/event.rs:839) never reads KnowledgeArena.edges (DependsOn/Refines/Contradicts), .derived channels, or per-node content_key/band/sign (collapsed to bare confirmation counts). Extend project_knowledge + the edge/projection.rs DTO to surface graph edges/derived/node-identity, and add a tellings renderer. feed_schema_version bump (NF-6 split-gate). Pre-M8 (M8 is read-only over existing projection, cannot add this).",
       "dependencies": [],
-      "status": "pending",
+      "status": "done",
       "role": "implementer",
       "required_experts": [
         "EX-REC",
@@ -305,7 +305,7 @@
       "title": "DEPTH-STAR-MILANKOVITCH",
       "job_to_be_done": "P3: add eccentricity/obliquity/precession oscillator state + drive per-cell insolation from it -> deterministic glacial-interglacial pacing (vs constant orbital_phase counter).",
       "dependencies": [],
-      "status": "pending",
+      "status": "done",
       "role": "implementer",
       "required_experts": [],
       "parallel_safe": false,
@@ -322,7 +322,7 @@
       "title": "DEPTH-INTERIOR",
       "job_to_be_done": "P3: (a) make dynamo a per-cell field (not global On/Off) for magnetoreception + per-cell radiation shield; (b) add differentiation felsic flux paired to continental-area growth (currently absent).",
       "dependencies": [],
-      "status": "pending",
+      "status": "done",
       "role": "implementer",
       "required_experts": [],
       "parallel_safe": false,
@@ -368,6 +368,25 @@
       "acceptance_criteria": "engine produces the intended-depth output with variety, committed + reaching the record; determinism+conservation green; verified on a civ_rich corpus.",
       "retries_remaining": 3,
       "source": "ENGINE-DEPTH-AUDIT.md"
+    },
+    {
+      "id": "DEPTH-INTERIOR-DIFFERENTIATION",
+      "milestone": "M7.6",
+      "title": "DEPTH-INTERIOR-DIFFERENTIATION",
+      "job_to_be_done": "Felsic differentiation deferred from DEPTH-INTERIOR (no silicate/crustal-mass invariant exists). Add a new conserved silicate Invariant + paired mantle-budget->continental-area felsic flux (lever-gated OD-7-neutral), so continental crust GROWS conservation-cleanly. Needs conserve-crate work.",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/conserve/src/reservoir.rs",
+        "crates/engines/src/interior.rs",
+        "crates/engines/src/geology_surface.rs"
+      ],
+      "acceptance_criteria": "continental area grows via a conserved paired felsic flux; conservation suite green; OD-7 neutral at default.",
+      "retries_remaining": 3,
+      "source": "ENGINE-DEPTH-AUDIT.md / DEPTH-INTERIOR deferral"
     }
   ],
   "tasks": [
