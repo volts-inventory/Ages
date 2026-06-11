@@ -435,3 +435,11 @@ TWO GAPS for the full AC-CIV guarantee:
 ## M7.6 develops — FULLY ROOT-CAUSED (2026-06-10). Two legs:
 ## TERRITORY (FIXED, committed): civ_collapse_resource_gpp_scale 100->500 in civ_rich (home_resource clears surplus 50 -> influence seeds). Verify pending.
 ## TECH (root-caused, D-111, NOT fixed): realization gate's source arms read EXACTLY 0.0 (manipulator+depth PASS). Biomass arm empty because worlds are resource-EMPTY (genesis-zero carbon/volatile/nutrient -> no atm-CO2 -> photosynthesis fills 0 biomass). User's "resource-rich worlds" idea = the fix: endow genesis reservoir inventory (paired/conserved) OR ensure productivity fills the arms. Real mechanism work — needs approach decision.
+
+## ★ M7.6 DEPTH-GAPS milestone (2026-06-11) — ALL 10 DEPTH TASKS DONE + runtime campaign + every-world-civ chain
+Engine depth audit (D-113) closed: SCIENCE depth-1, LIFE trophic+traits, STAR Milankovitch, INTERIOR dynamo,
+CLIMATE tide-lock/ozone/ice-load, FIGURE-ARCS, BEATS-EMIT, PROJ-KNOWLEDGE-GRAPH, DIFFERENTIATION (conserved
+Silicate). Runtime ~2.45x (science parallel). Every-world-civ: habitable+life+culture/religion+territory+tech-
+mechanism done. Schema: constants v20, feed v5, 10 conserved invariants. Each task: fresh implementer + full
+orchestrator cargo verification (build/clippy/conservation/determinism green). RESUME at STATUS NEXT-ACTION:
+M76-CIV resource tuning (tools resource-capped) -> M76-ACCEPTANCE -> M76-MODES -> CONT-* -> CLEANUP -> close.
