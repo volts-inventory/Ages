@@ -375,7 +375,7 @@
       "title": "DEPTH-INTERIOR-DIFFERENTIATION",
       "job_to_be_done": "Felsic differentiation deferred from DEPTH-INTERIOR (no silicate/crustal-mass invariant exists). Add a new conserved silicate Invariant + paired mantle-budget->continental-area felsic flux (lever-gated OD-7-neutral), so continental crust GROWS conservation-cleanly. Needs conserve-crate work.",
       "dependencies": [],
-      "status": "in_progress",
+      "status": "done",
       "role": "implementer",
       "required_experts": [],
       "parallel_safe": false,

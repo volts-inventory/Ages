@@ -567,6 +567,28 @@ pub struct EmergenceLevers {
     /// terminator). NON-conserved (temperature is a non-conserved field — the cold-trap touches NO
     /// reservoir arm, so conservation NF-2 is untouched). Owned by `Owner::Climate`. PROVISIONAL (D-006).
     pub tide_lock_strength: f64,
+
+    // --- Felsic differentiation (M7.6, DEPTH-INTERIOR — continental-crust growth) ---
+    /// FELSIC-DIFFERENTIATION RATE `[0,1)` (M7.6, DEPTH-INTERIOR — continental-crust growth). Each
+    /// macro step the INTERIOR engine transfers `differentiation_rate · mantle_silicate_budget` of
+    /// silicate mass from the MANTLE-silicate budget into the CONTINENTAL-CRUST stock — a PAIRED
+    /// `transfer_arm(Silicate, MANTLE_BUDGET → CONTINENTAL_CRUST, amount)` so the conserved Silicate
+    /// total stays constant (the felsic flux REDISTRIBUTES the genesis budget mantle→crust, it never
+    /// creates crust — NF-2). The continental-crust stock GROWS over deep time; `continental_area`
+    /// reads through it (Geology-surface), so the continents EXPAND as differentiation proceeds instead
+    /// of being a bare `1 - sea_level` diagnostic. The Interior engine carries no `&ConstantsTable`
+    /// (frozen `advance` signature); the lever reaches it through the committed genesis-mirror field
+    /// `WorldState::differentiation_rate`, exactly like `milankovitch_amplitude` / `tide_lock_strength`.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor): at `0.0` the felsic amount is
+    /// `0 · budget = 0`, so the paired mantle→crust transfer no-ops on `amount <= 0` ⇒ NO silicate
+    /// moves, the continental-crust stock stays its genesis value (0), `continental_area` is unchanged
+    /// (bit-identical to `1 - sea_level`), and NO new draw is consumed (the amount is a pure rational
+    /// fn of the committed mantle budget + this lever — NF-1, no RNG). The `civ_rich` profile sets it to
+    /// `0.01` (a SMALL per-step rate so the crust grows gradually over deep time without exhausting the
+    /// mantle budget). NON-conserved scalar (a rate lever; the conserved mass lives in the Silicate
+    /// arms). Owned by `Owner::Interior`. PROVISIONAL (D-006).
+    pub differentiation_rate: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -895,7 +917,23 @@ impl ConstantsTable {
     /// descriptors like `orbital_phase`, NF-2). At the NEUTRAL/default `0.0` the oscillator contributes
     /// EXACTLY 0 to insolation (gated behind `amplitude > 0.0`) ⇒ every world is BYTE-IDENTICAL to pre-M7.6
     /// (the OD-7 inert anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.3).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 19;
+    ///
+    /// Bumped 19 → 20 at M7.6 (DEPTH-INTERIOR — felsic differentiation / continental-crust growth):
+    /// continental crust was a bare `1 - sea_level` diagnostic with NO felsic flux, NO crustal budget,
+    /// NO conserved silicate reservoir. A NEW conserved `Invariant::Silicate` (mantle-silicate budget ↔
+    /// continental-crust stock) lets the Interior engine GROW the crust via a paired
+    /// mantle→crust `transfer_arm`, gated by the felsic-differentiation rate lever
+    /// (`differentiation_rate`, 1 × f64 = 8 bytes), APPENDED at the END of `EmergenceLevers` (FROZEN
+    /// field-order — existing fields NOT reordered), extending `canonical_bytes` by 8 (672 → 680) and
+    /// MOVING the `constants_content_fp` (EXPECTED for a new lever, NF-6). NO draw-schema bump (the
+    /// felsic amount is a pure rational fn of the committed mantle budget + the lever — NO new draw,
+    /// NF-1); `feed_schema_version` UNCHANGED. A NEW conserved arm IS added (the Silicate invariant —
+    /// `conserved_arm_magnitudes()` grows 9 → 10), but the felsic flux is a PAIRED transfer so every
+    /// invariant still closes per transition (NF-2). At the NEUTRAL/default `0.0` the felsic flux is
+    /// `0 · budget = 0` ⇒ NO silicate moves, the crust stays genesis-zero, `continental_area` is
+    /// bit-identical to `1 - sea_level` ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
+    /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.01).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 20;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1196,6 +1234,14 @@ impl ConstantsTable {
                 // to pre-D-113. The `civ_rich` profile sets it to 0.4 so a tidally despun world develops a
                 // permanent frozen antistellar face (a genuine tide-lock regime, not a flat counter).
                 tide_lock_strength: 0.0,
+                // Felsic-differentiation rate (M7.6, DEPTH-INTERIOR — continental-crust growth). NEUTRAL
+                // `0.0` (the OD-7 byte-identity anchor): the Interior engine's felsic flux is
+                // `0 · mantle_budget = 0` ⇒ the paired mantle→crust transfer no-ops ⇒ NO silicate moves,
+                // the continental-crust stock stays genesis-zero, `continental_area` is bit-identical to
+                // `1 - sea_level`, and NO new draw is consumed ⇒ the AC-P5 census + the realistic goldens
+                // are BYTE-IDENTICAL to pre-M7.6. The `civ_rich` profile sets it to 0.01 so the crust
+                // grows gradually over deep time (a conserved Silicate redistribution, mantle→crust).
+                differentiation_rate: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1372,6 +1418,18 @@ impl ConstantsTable {
         // transcendental, NO new draw — NF-1, same seed reproduces); temperature is NON-conserved, so the
         // cold-trap touches no reservoir arm (conservation NF-2 untouched).
         table.emergence.tide_lock_strength = 0.4;
+        // M7.6 / DEPTH-INTERIOR — FELSIC DIFFERENTIATION: continental crust was a bare `1 - sea_level`
+        // diagnostic with NO felsic flux, NO crustal budget, NO conserved silicate reservoir, so the
+        // continents could never GROW over deep time. Activate felsic differentiation at a SMALL 0.01
+        // per macro step: the Interior engine moves `0.01 · mantle_silicate_budget` of silicate mass
+        // mantle→continental-crust each step (a paired `transfer_arm`, so the conserved Silicate total
+        // stays constant — the flux REDISTRIBUTES, it never creates), and `continental_area` reads
+        // through the growing crust stock. civ_rich-ONLY (provisional/Default keep 0.0 → the felsic
+        // flux is 0 → the crust stays genesis-zero → continental_area bit-identical to `1 - sea_level`
+        // → byte-identical, OD-7). The felsic amount is a pure rational fn of the committed mantle
+        // budget + this lever (NO transcendental, NO new draw — NF-1, same seed reproduces); the
+        // genesis mantle budget is endowed by `genesis_resource_charge` (the silicate source mass).
+        table.emergence.differentiation_rate = 0.01;
         table
     }
 
@@ -1678,6 +1736,14 @@ impl ConstantsTable {
         // 0.0 bits, but the LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned
         // content-fp move).
         out.extend_from_slice(&self.emergence.tide_lock_strength.to_bits().to_be_bytes());
+
+        // M7.6 (DEPTH-INTERIOR — felsic differentiation): the felsic-differentiation rate, APPENDED LAST
+        // in the canonical bytes (after the tide-lock strength; NEVER reorder — the byte layout is the
+        // fingerprint contract, §G). 672 → 680 (one f64). The constants-content schema bumps 19 → 20. NO
+        // draw-schema bump (the felsic amount is a pure rational fn of the committed mantle budget + the
+        // lever — NO new draw, NF-1). At the neutral 0.0 the appended bytes are the f64 0.0 bits, but the
+        // LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned content-fp move).
+        out.extend_from_slice(&self.emergence.differentiation_rate.to_bits().to_be_bytes());
 
         out
     }
@@ -2020,6 +2086,11 @@ mod tests {
             // `+= 0.01` (NOT `*= 2.0`) because the provisional default is 0.0 (the OD-7 neutral) — a
             // multiply would stay 0.0 and not move the fingerprint.
             |c: &mut ConstantsTable| c.emergence.tide_lock_strength += 0.01,
+            // M7.6 (DEPTH-INTERIOR — felsic differentiation): the felsic-differentiation rate lever
+            // perturbs the fingerprint independently (its own appended field, the LAST emergence f64 in
+            // the canonical bytes). `+= 0.01` (NOT `*= 2.0`) because the provisional default is 0.0 (the
+            // OD-7 neutral) — a multiply would stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.differentiation_rate += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -2099,7 +2170,11 @@ mod tests {
         // forcing amplitude lever (`milankovitch_amplitude`) appended to `canonical_bytes` (one new f64
         // field = a new layout), atop v17. NO draw bump (the oscillator advances deterministically from
         // committed orbital descriptors — a pure fn of committed state, NF-1).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 19);
+        // v20 = M7.6 (DEPTH-INTERIOR — felsic differentiation): the felsic-differentiation rate lever
+        // (`differentiation_rate`) appended to `canonical_bytes` (one new f64 field = a new layout), atop
+        // v19. NO draw bump (the felsic amount is a pure rational fn of the committed mantle budget + the
+        // lever — NO new draw, NF-1).
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 20);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
         // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
         // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
@@ -2284,7 +2359,12 @@ mod tests {
         // fields NOT reordered), making it 672 bytes at schema v19 (the constants_content_fp MOVES —
         // EXPECTED for the tide-lock lever). It does NOT bump draw_schema_version (the cold-trap gradient
         // is a pure fn of the committed spin energy + the cell index — NO new draw, NF-1; draw schema stays
-        // v3). This length-assert and
+        // v3). M7.6 (DEPTH-INTERIOR — felsic differentiation) then APPENDED ONE emergence lever
+        // (`differentiation_rate`, 1 × f64 = 8 — EmergenceLevers 31 → 32 × f64) LAST in the byte stream
+        // (after the tide-lock strength; FROZEN field-order: existing fields NOT reordered), making it 680
+        // bytes at schema v20 (the constants_content_fp MOVES — EXPECTED for the differentiation lever). It
+        // does NOT bump draw_schema_version (the felsic amount is a pure rational fn of the committed
+        // mantle budget + the lever — NO new draw, NF-1; draw schema stays v3). This length-assert and
         // the round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
         // coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
@@ -2311,11 +2391,12 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 672,
-            "constants schema v19 canonical length (M7.6, DEPTH-CLIMATE, D-113 — the tide-lock cold-trap \
-             — tide_lock_strength lever append; 664 → 672)"
+            expected, 680,
+            "constants schema v20 canonical length (M7.6, DEPTH-INTERIOR — felsic differentiation \
+             — differentiation_rate lever append; 672 → 680)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2353,6 +2434,10 @@ mod tests {
         // provisional 0.0) so its serialization position is pinned directly (the LAST appended emergence
         // f64, after the seam-strength lever).
         table.emergence.genesis_resource_charge = 123.5;
+        // M7.6 (DEPTH-INTERIOR — felsic differentiation): round-trip a NON-zero value of the
+        // felsic-differentiation rate lever (≠ the provisional 0.0) so its serialization position is
+        // pinned directly (the LAST appended emergence f64, after the tide-lock strength).
+        table.emergence.differentiation_rate = 0.0125;
         let decoded = decode_canonical(&table.canonical_bytes());
         assert_eq!(table, decoded);
     }
@@ -2516,6 +2601,9 @@ mod tests {
             // M7.6 (DEPTH-CLIMATE, D-113): placeholder — the byte is serialized LAST (after the
             // Milankovitch amplitude, §G), so it is read + set AFTER the census decode below, not here.
             tide_lock_strength: 0.0,
+            // M7.6 (DEPTH-INTERIOR — felsic differentiation): placeholder — the byte is serialized LAST
+            // (after the tide-lock strength, §G), so it is read + set AFTER the census decode below.
+            differentiation_rate: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -2596,6 +2684,12 @@ mod tests {
         // emergence struct. PAIRS with the matching `canonical_bytes` append (schema 18 → 19, NO draw bump
         // — the cold-trap gradient is a pure deterministic fn of committed state, NF-1).
         emergence.tide_lock_strength = take_f64(bytes, &mut at);
+
+        // M7.6 (DEPTH-INTERIOR — felsic differentiation): the felsic-differentiation rate is serialized
+        // LAST (after the tide-lock strength, §G), so it is decoded HERE and set onto the emergence
+        // struct. PAIRS with the matching `canonical_bytes` append (schema 19 → 20, NO draw bump — the
+        // felsic amount is a pure rational fn of the committed mantle budget + the lever, NF-1).
+        emergence.differentiation_rate = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,

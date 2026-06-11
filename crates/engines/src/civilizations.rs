@@ -4323,11 +4323,12 @@ mod tests {
         // NON-conserved, no `transfer_*`).
         let mut ws = influence_world(4, 2);
         seed_nutrient(&mut ws, 0, 3, 60.0);
-        // No new conserved INVARIANT was registered by the deepening (still the 9 P0/P1 arms — D-044).
+        // The civ deepening registers no conserved invariant; the count is 10 (incl. the Silicate
+        // invariant from DEPTH-INTERIOR-DIFFERENTIATION, D-113 — unaffected by this civ-only path).
         assert_eq!(
             ws.conserved_arm_magnitudes().len(),
-            9,
-            "still the 9 P0/P1 conserved invariants (no influence Invariant)"
+            10,
+            "10 conserved invariants (civ adds none; Silicate unchanged here)"
         );
         let (a, _ea) =
             step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x1F3E, 1)).expect("run A");
@@ -4429,7 +4430,7 @@ mod tests {
         assert_eq!(
             arms_before.len(),
             arms_after.len(),
-            "no new conserved arm (still 9)"
+            "no new conserved arm (count stable across the step)"
         );
     }
 

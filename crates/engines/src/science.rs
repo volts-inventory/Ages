@@ -1412,7 +1412,11 @@ mod tests {
             "no conserved quantity moved by a reinjecting step (no new arm, NF-2)"
         );
         // The 9 P0/P1 conserved arms — the reinjection adds NONE.
-        assert_eq!(before_arms.len(), 9, "still the 9 P0/P1 conserved arms");
+        assert_eq!(
+            before_arms.len(),
+            10,
+            "still the 10 conserved arms (incl. Silicate, unchanged)"
+        );
     }
 
     #[test]
@@ -1627,7 +1631,11 @@ mod tests {
                 a.conserved_arm_magnitudes(),
                 "no conserved quantity moved (NF-2)"
             );
-            assert_eq!(before.len(), 9, "still the 9 P0/P1 conserved arms");
+            assert_eq!(
+                before.len(),
+                10,
+                "still the 10 conserved arms (incl. Silicate, unchanged)"
+            );
         }
     }
 }

@@ -111,6 +111,7 @@ use ages_world::{
     CARBON_ARM_MANTLE_CARBONATE, DEEP_VOLATILE_ARM_MANTLE, DEEP_VOLATILE_ARM_SURFACE,
     DEEP_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2, REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_ESCAPE,
     REDOX_ARM_REDUCED_CRUST, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
+    SILICATE_ARM_CONTINENTAL_CRUST,
 };
 
 /// The engine number (`1..=12`). The Geology dual-tier family uses TWO distinct IDs (OQ-P1-B / D-018):
@@ -376,17 +377,26 @@ impl Engine for GeologySurfaceEngine {
 fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState) -> f64 {
     let n = next.n_cells;
     let mut representative = 0.0;
+    // M7.6 (DEPTH-INTERIOR — felsic differentiation read-through): the committed continental-crust
+    // silicate stock (Interior grows it mantle→crust over deep time). Continental area rises with this
+    // stock so the continents GROW as differentiation proceeds — instead of being a bare `1 - sea_level`
+    // diagnostic. The stock is a bounded `[0, 1]` ADDITIVE contribution (a saturating map of the crust
+    // arm). At the genesis crust value (0 — differentiation_rate neutral 0.0 ⇒ no felsic flux) this
+    // contribution is EXACTLY 0, so `continental_area == (1 - sea_level)` BYTE-IDENTICAL to pre-M7.6
+    // (OD-7). A pure rational fn of committed state (NO transcendental, NO draw — NF-1).
+    let crust_area = continental_crust_area(prev);
     for cell in 0..n {
         let coord = u32::try_from(cell).unwrap_or(u32::MAX);
 
-        // Continental area: emergent land rises as sea level falls (1 - sea_level), bounded.
+        // Continental area: emergent land rises as sea level falls (1 - sea_level), GROWN by the
+        // committed continental-crust silicate stock (felsic differentiation), bounded.
         let sea = prev
             .sea_level
             .get(cell)
             .copied()
             .unwrap_or(0.0)
             .clamp(0.0, 1.0);
-        let continental = (1.0 - sea).clamp(0.0, 1.0);
+        let continental = ((1.0 - sea) + crust_area).clamp(0.0, 1.0);
         next.continental_area[cell] = continental;
 
         // Exposed-silicate area: a draw-modulated fraction of the continental area (tectonic uplift /
@@ -410,6 +420,28 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState) -
         }
     }
     representative
+}
+
+/// The continental-area contribution of the committed continental-crust silicate stock (M7.6
+/// DEPTH-INTERIOR — felsic differentiation read-through). The Interior engine grows the
+/// [`SILICATE_ARM_CONTINENTAL_CRUST`] stock mantle→crust over deep time; this maps that conserved
+/// stock to a bounded `[0, 1)` ADDITIVE continental-area contribution via the monotone saturating
+/// map `x/(1+x)` (finite, rational — NO transcendental, NF-1). A genesis-zero crust (the
+/// `differentiation_rate`-neutral 0.0 ⇒ no felsic flux) yields EXACTLY `0.0`, so adding it leaves
+/// `continental_area` BIT-IDENTICAL to the bare `1 - sea_level` diagnostic (OD-7). A non-finite /
+/// negative stock is treated as `0` (totality, NF-7).
+fn continental_crust_area(prev: &WorldState) -> f64 {
+    let crust = prev
+        .silicate_arms()
+        .get(SILICATE_ARM_CONTINENTAL_CRUST)
+        .map_or(0.0, Stock::value);
+    if !crust.is_finite() || crust <= 0.0 {
+        // Genesis-zero (or degenerate) crust ⇒ EXACTLY 0.0 ⇒ continental_area is byte-identical to the
+        // bare `1 - sea_level` diagnostic (the OD-7 neutral anchor).
+        return 0.0;
+    }
+    // Saturating monotone map x/(1+x): finite, in [0, 1), bit-stable, RATIONAL only.
+    crust / (1.0 + crust)
 }
 
 /// MOVE a paired Carbon flux `from → to` via [`Reservoirs::transfer_arm`] — the SOLE mover of the
@@ -659,7 +691,10 @@ mod tests {
     use ages_engine::{step_with, RunCtx};
     use ages_numerics::SLOW_TIER_SENTINEL;
     use ages_schedule::EpochClass;
-    use ages_world::{CARBON_ARM_COUNT, REDOX_ARM_COUNT, REDOX_ARM_OXIDIZED_MINERAL};
+    use ages_world::{
+        CARBON_ARM_COUNT, REDOX_ARM_COUNT, REDOX_ARM_OXIDIZED_MINERAL, SILICATE_ARM_MANTLE_BUDGET,
+        SILICATE_INVARIANT,
+    };
 
     const TEST_SEED: u64 = 0x0123_4567_89ab_cdef;
     const TEST_DSV: u16 = 1;
@@ -1340,8 +1375,43 @@ mod tests {
                 );
             }
         }
-        // Continental area is 1 - sea_level = 0.8 for every cell.
+        // Continental area is 1 - sea_level = 0.8 for every cell (genesis-zero crust ⇒ NO read-through
+        // contribution ⇒ byte-identical to the bare `1 - sea_level` diagnostic, OD-7).
         assert!((next.continental_area[0] - 0.8).abs() < 1e-12);
+    }
+
+    #[test]
+    fn continental_area_grows_with_the_differentiation_crust_stock() {
+        // M7.6 DEPTH-INTERIOR read-through: a NON-zero continental-crust silicate stock GROWS the
+        // continental area above the bare `1 - sea_level` diagnostic (felsic differentiation makes the
+        // continents expand over deep time). At genesis-zero crust the area is exactly `1 - sea_level`;
+        // with a positive crust stock it is strictly larger (until it clamps at 1.0).
+        let mut prev = world(4);
+        for v in &mut prev.sea_level {
+            *v = 0.2; // 1 - sea = 0.8 baseline
+        }
+        // Seed the continental-crust silicate stock via the only mutation route (paired transfer:
+        // credit the crust by debiting the mantle budget — the genesis budget would be endowed in
+        // production; here we move it directly to make the read-through observable).
+        prev.with_reservoirs(|_n, arms| {
+            arms.transfer_arm(
+                SILICATE_INVARIANT,
+                SILICATE_ARM_MANTLE_BUDGET,
+                SILICATE_ARM_CONTINENTAL_CRUST,
+                0.5,
+            )
+            .expect("seed crust");
+        });
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &surface_only(), run_ctx(TEST_SEED, 1)).expect("ok");
+        // crust=0.5 ⇒ crust_area = 0.5/1.5 ≈ 0.333 ⇒ continental ≈ min(0.8 + 0.333, 1.0) = 1.0 (clamped),
+        // strictly greater than the bare 0.8 baseline.
+        assert!(
+            next.continental_area[0] > 0.8,
+            "continental area grew above the bare 1 - sea_level with a crust stock: {}",
+            next.continental_area[0]
+        );
+        assert!(next.continental_area[0] <= 1.0);
     }
 
     #[test]
