@@ -839,8 +839,12 @@ pub struct CivTuningDetail {
     pub biomass_at_first_civ: f64,
     /// The UNION (over every civ × every committed transition) of realized capability bits — the
     /// total tech-tree FOOTPRINT a seed ever discovers (the `count_ones` is the "bunch of tools"
-    /// metric, distinct from the peak per-civ `tool_count`). Basis is 32, so one `u64` word.
+    /// metric, distinct from the peak per-civ `tool_count`). Basis is 64, so one `u64` word.
     pub cap_union: u64,
+    /// The deepest longest-`DependsOn` chain any knowledge arena reaches at the END state (D-118 depth
+    /// diagnostic): ≥ 2 means depth-2 knowledge genuinely CONFIRMS (the chain forms) even if it does not
+    /// realize a capability bit — disambiguates "depth-2 never confirms" from "confirms but doesn't realize".
+    pub end_max_graph_depth: u32,
 }
 
 /// See [`CivTuningDetail`]. Mirrors the [`civ_flourish_detail`] trajectory walk + the
@@ -863,6 +867,7 @@ pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDeta
         biomass_max: 0.0,
         biomass_at_first_civ: 0.0,
         cap_union: 0,
+        end_max_graph_depth: 0,
     };
     let Ok(engines) = full_p3_set() else {
         detail.biomass_min = 0.0;
@@ -930,6 +935,13 @@ pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDeta
     }
     if !detail.biomass_min.is_finite() {
         detail.biomass_min = 0.0;
+    }
+    // D-118 depth diagnostic: the deepest DependsOn chain any END-state arena holds (one O(nodes+edges)
+    // pass per arena; end-state only — per-step would be too costly). ≥ 2 ⇒ depth-2 knowledge confirms.
+    let depth_cap = constants.caps.graph_depth_cap;
+    for arena in &world.knowledge {
+        let d = ages_science::graph::max_graph_depth(arena, depth_cap);
+        detail.end_max_graph_depth = detail.end_max_graph_depth.max(d);
     }
     detail
 }
