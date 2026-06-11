@@ -246,6 +246,128 @@
       "acceptance_criteria": "re-profile shows depth_walk no longer dominant; next dominant cost identified + fixed byte-identically; civ_rich 64-world census runtime materially reduced; loop until acceptable.",
       "retries_remaining": 3,
       "source": "D-107"
+    },
+    {
+      "id": "DEPTH-SCIENCE",
+      "milestone": "M7.6",
+      "title": "DEPTH-SCIENCE",
+      "job_to_be_done": "P1: reweight score_coperiodic (science/search.rs:571) so a depth-1 co-periodic atop a CONFIRMED entrenched base inherits some confidence (convergent), not phase-lock alone -> civs grow depth>=1 knowledge -> deep tech tree unlocks (way more tools). Keep AC-P2-07 non-vacuity (don't just lower the floor).",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/science/src/search.rs",
+        "crates/science/src/channel.rs"
+      ],
+      "acceptance_criteria": "engine produces the intended-depth output with variety, committed + reaching the record; determinism+conservation green; verified on a civ_rich corpus.",
+      "retries_remaining": 3,
+      "source": "ENGINE-DEPTH-AUDIT.md"
+    },
+    {
+      "id": "DEPTH-LIFE-TROPHIC",
+      "milestone": "M7.6",
+      "title": "DEPTH-LIFE-TROPHIC",
+      "job_to_be_done": "P2: Life never writes LineageSlot::trophic (all default producer/0). Assign trophic levels (producer/herbivore/consumer) from lineage GPP/metabolism so a real trophic web exists + projects.",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/engines/src/life.rs"
+      ],
+      "acceptance_criteria": "engine produces the intended-depth output with variety, committed + reaching the record; determinism+conservation green; verified on a civ_rich corpus.",
+      "retries_remaining": 3,
+      "source": "ENGINE-DEPTH-AUDIT.md"
+    },
+    {
+      "id": "DEPTH-LIFE-TRAITS",
+      "milestone": "M7.6",
+      "title": "DEPTH-LIFE-TRAITS",
+      "job_to_be_done": "P2: traits are frozen genesis distribution (no selection). Add heritable trait drift/selection under environmental pressure so traits evolve across deep time.",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/engines/src/life.rs"
+      ],
+      "acceptance_criteria": "engine produces the intended-depth output with variety, committed + reaching the record; determinism+conservation green; verified on a civ_rich corpus.",
+      "retries_remaining": 3,
+      "source": "ENGINE-DEPTH-AUDIT.md"
+    },
+    {
+      "id": "DEPTH-STAR-MILANKOVITCH",
+      "milestone": "M7.6",
+      "title": "DEPTH-STAR-MILANKOVITCH",
+      "job_to_be_done": "P3: add eccentricity/obliquity/precession oscillator state + drive per-cell insolation from it -> deterministic glacial-interglacial pacing (vs constant orbital_phase counter).",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/engines/src/star.rs"
+      ],
+      "acceptance_criteria": "engine produces the intended-depth output with variety, committed + reaching the record; determinism+conservation green; verified on a civ_rich corpus.",
+      "retries_remaining": 3,
+      "source": "ENGINE-DEPTH-AUDIT.md"
+    },
+    {
+      "id": "DEPTH-INTERIOR",
+      "milestone": "M7.6",
+      "title": "DEPTH-INTERIOR",
+      "job_to_be_done": "P3: (a) make dynamo a per-cell field (not global On/Off) for magnetoreception + per-cell radiation shield; (b) add differentiation felsic flux paired to continental-area growth (currently absent).",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/engines/src/interior.rs",
+        "crates/engines/src/geology_surface.rs"
+      ],
+      "acceptance_criteria": "engine produces the intended-depth output with variety, committed + reaching the record; determinism+conservation green; verified on a civ_rich corpus.",
+      "retries_remaining": 3,
+      "source": "ENGINE-DEPTH-AUDIT.md"
+    },
+    {
+      "id": "DEPTH-CLIMATE",
+      "milestone": "M7.6",
+      "title": "DEPTH-CLIMATE",
+      "job_to_be_done": "P3: make sea-level a conserved paired transfer to the solvent budget + glacio-isostatic rebound accumulator; add tide-lock circulation-collapse; per-cell ozone column for radiation dose.",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/engines/src/climate.rs"
+      ],
+      "acceptance_criteria": "engine produces the intended-depth output with variety, committed + reaching the record; determinism+conservation green; verified on a civ_rich corpus.",
+      "retries_remaining": 3,
+      "source": "ENGINE-DEPTH-AUDIT.md"
+    },
+    {
+      "id": "DEPTH-FIGURE-ARCS",
+      "milestone": "M7.6",
+      "title": "DEPTH-FIGURE-ARCS",
+      "job_to_be_done": "P4: notable figures are a census count only \u2014 add role/archetype labels + individual arcs, projected + rendered in tellings.",
+      "dependencies": [],
+      "status": "pending",
+      "role": "implementer",
+      "required_experts": [],
+      "parallel_safe": false,
+      "files_owned": [
+        "crates/engines/src/civilizations.rs",
+        "crates/world/src/event.rs"
+      ],
+      "acceptance_criteria": "engine produces the intended-depth output with variety, committed + reaching the record; determinism+conservation green; verified on a civ_rich corpus.",
+      "retries_remaining": 3,
+      "source": "ENGINE-DEPTH-AUDIT.md"
     }
   ],
   "tasks": [
