@@ -42,7 +42,8 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
     Diagnostic, DynamoState, Event, Invariant, StepError, TectonicMode, WorldState,
-    ENERGY_ARM_INTERIOR_THERMAL, ENERGY_ARM_RADIOGENIC,
+    ENERGY_ARM_INTERIOR_THERMAL, ENERGY_ARM_RADIOGENIC, SILICATE_ARM_CONTINENTAL_CRUST,
+    SILICATE_ARM_MANTLE_BUDGET, SILICATE_INVARIANT,
 };
 
 /// The engine number (`1..=12`). The Interior engine is canonical Engine 2 (ARCHITECTURE §4.2).
@@ -191,6 +192,16 @@ impl Engine for InteriorEngine {
         //     radiogenic decay, both PAIRED so Energy closes by construction. ---
         commit_tidal_and_decay_radiogenic(ctx, arms);
 
+        // --- 1b. Conserved Silicate move (M7.6 DEPTH-INTERIOR — felsic differentiation): transfer a
+        //     small `differentiation_rate`-gated amount of silicate mass from the MANTLE-silicate
+        //     budget into the CONTINENTAL-CRUST stock, PAIRED so the Silicate total closes by
+        //     construction. The crust GROWS over deep time; the mantle budget shrinks; the total is
+        //     constant. The rate lever lives on the committed world (read-old via `prev`). At the
+        //     neutral `differentiation_rate == 0.0` the amount is 0 ⇒ the move no-ops ⇒ NO silicate
+        //     shifts (OD-7 byte-identical). NF-1: the amount is a pure rational fn of the committed
+        //     mantle budget + the lever — NO RNG draw. ---
+        differentiate_felsic(prev, arms);
+
         // --- 2. Heat budget from the POST-move committed interior-thermal arm (Mi2: read `arms`). ---
         let interior_thermal = arm_value(arms, Invariant::Energy, ENERGY_ARM_INTERIOR_THERMAL);
         let radiogenic = arm_value(arms, Invariant::Energy, ENERGY_ARM_RADIOGENIC);
@@ -276,6 +287,41 @@ fn commit_tidal_and_decay_radiogenic(ctx: &StepCtx, arms: &mut Reservoirs) {
         ENERGY_ARM_RADIOGENIC,
         ENERGY_ARM_INTERIOR_THERMAL,
         decayed,
+    );
+}
+
+/// EXECUTE the conserved [`Invariant::Silicate`] felsic-differentiation move Interior owns (M7.6
+/// DEPTH-INTERIOR), PAIRED so Silicate closes by construction (the engine runs no closure check — the
+/// host does, after the transition): transfer `differentiation_rate · mantle_budget` of silicate mass
+/// from the MANTLE-silicate budget into the CONTINENTAL-CRUST stock. The crust GROWS over deep time
+/// while the Silicate total stays constant (the genesis sum) — differentiation REDISTRIBUTES the
+/// budget mantle→crust, it never creates crust.
+///
+/// The rate is read from the committed world (`prev.differentiation_rate`, the genesis mirror of the
+/// `differentiation_rate` lever). The amount is a bounded, non-negative, pure RATIONAL function of the
+/// committed mantle budget + the lever (NO RNG draw, NF-1). At the neutral lever (`rate == 0.0`) the
+/// amount is `0 · budget = 0` and the paired [`Reservoirs::transfer_arm`] no-ops on `amount <= 0` ⇒
+/// NO silicate moves ⇒ the crust stays its genesis value ⇒ OD-7 byte-identical. A genesis-zero mantle
+/// budget likewise yields a zero flux (still conserving). Any [`ages_world::CellTransferError`] is a
+/// TOTAL no-op for the flux (NF-7) — never a `StepError`.
+fn differentiate_felsic(prev: &WorldState, arms: &mut Reservoirs) {
+    let rate = prev.differentiation_rate;
+    // Gate: a non-positive / non-finite rate ⇒ NO move (OD-7 neutral). Bound the rate into [0, 1] so
+    // a mis-set lever cannot debit more than the whole budget in one step.
+    if !(rate.is_finite() && rate > 0.0) {
+        return;
+    }
+    let rate = rate.clamp(0.0, 1.0);
+    let mantle_budget = arm_value(arms, SILICATE_INVARIANT, SILICATE_ARM_MANTLE_BUDGET);
+    // The felsic amount: a small fraction of the remaining mantle budget (so differentiation tapers as
+    // the budget depletes — a directionally-sensible saturating approach to a fully-differentiated
+    // crust). Non-negative + finite; a genesis-zero budget yields 0.
+    let amount = (mantle_budget.max(0.0) * rate).max(0.0);
+    let _ = arms.transfer_arm(
+        SILICATE_INVARIANT,
+        SILICATE_ARM_MANTLE_BUDGET,
+        SILICATE_ARM_CONTINENTAL_CRUST,
+        amount,
     );
 }
 
@@ -1055,6 +1101,106 @@ mod tests {
             0.5_f64.to_bits(),
             "the once-per-macro tidal commit ran exactly once (not per sub-step)"
         );
+    }
+
+    /// Sum of the Silicate arm magnitudes (the host's closure basis for the Silicate invariant).
+    fn silicate_sum(ws: &WorldState) -> f64 {
+        ws.silicate_arms().iter().map(Stock::value).sum()
+    }
+
+    /// Seed the Silicate mantle budget so the felsic-differentiation move is OBSERVABLE. Routed through
+    /// the only mutation path (`with_reservoirs` + paired transfer): credit the mantle budget by
+    /// debiting the continental-crust arm (which legitimately goes negative — positivity is upstream;
+    /// the genesis endowment seeds the budget positive without a paired debit, this is a test fixture).
+    fn seed_silicate_budget(ws: &mut WorldState, amount: f64) {
+        ws.with_reservoirs(|_n, arms| {
+            arms.transfer_arm(
+                SILICATE_INVARIANT,
+                ages_world::SILICATE_ARM_CONTINENTAL_CRUST,
+                SILICATE_ARM_MANTLE_BUDGET,
+                amount,
+            )
+            .expect("seed mantle budget");
+        });
+    }
+
+    #[test]
+    fn felsic_differentiation_neutral_rate_moves_no_silicate_byte_identical() {
+        // OD-7: at the NEUTRAL differentiation_rate (0.0 — the with_dims default) the felsic flux is a
+        // fraction of zero == zero, so NO silicate moves and BOTH Silicate arms stay byte-identical.
+        let mut prev = world(4);
+        // Even WITH a non-zero mantle budget, a zero rate moves nothing.
+        seed_silicate_budget(&mut prev, 100.0);
+        let mantle_before = prev.silicate_arms()[SILICATE_ARM_MANTLE_BUDGET].value();
+        let crust_before = prev.silicate_arms()[SILICATE_ARM_CONTINENTAL_CRUST].value();
+        assert_eq!(prev.differentiation_rate.to_bits(), 0.0f64.to_bits());
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &interior_only(), run_ctx(TEST_SEED, 1)).expect("ok");
+        assert_eq!(
+            next.silicate_arms()[SILICATE_ARM_MANTLE_BUDGET]
+                .value()
+                .to_bits(),
+            mantle_before.to_bits(),
+            "neutral rate ⇒ mantle budget unmoved (OD-7)"
+        );
+        assert_eq!(
+            next.silicate_arms()[SILICATE_ARM_CONTINENTAL_CRUST]
+                .value()
+                .to_bits(),
+            crust_before.to_bits(),
+            "neutral rate ⇒ continental crust unmoved (OD-7)"
+        );
+    }
+
+    #[test]
+    fn felsic_differentiation_grows_crust_paired_and_conserved() {
+        // M7.6 DEPTH-INTERIOR: with a non-zero differentiation_rate the felsic flux moves silicate mass
+        // mantle→continental-crust, PAIRED (the Silicate total is conserved), so the crust GROWS and the
+        // mantle budget shrinks by the SAME amount.
+        let mut prev = world(4);
+        seed_silicate_budget(&mut prev, 100.0);
+        prev.differentiation_rate = 0.01; // the civ_rich rate
+        let mantle_before = prev.silicate_arms()[SILICATE_ARM_MANTLE_BUDGET].value();
+        let crust_before = prev.silicate_arms()[SILICATE_ARM_CONTINENTAL_CRUST].value();
+        let s_before = silicate_sum(&prev);
+
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &interior_only(), run_ctx(TEST_SEED, 1)).expect("ok");
+        let mantle_after = next.silicate_arms()[SILICATE_ARM_MANTLE_BUDGET].value();
+        let crust_after = next.silicate_arms()[SILICATE_ARM_CONTINENTAL_CRUST].value();
+
+        assert!(
+            crust_after > crust_before,
+            "felsic differentiation grows the crust"
+        );
+        assert!(mantle_after < mantle_before, "the mantle budget is debited");
+        // Paired: the crust gained exactly what the mantle lost (bit-identical legs).
+        assert_eq!(
+            (crust_after - crust_before).to_bits(),
+            (mantle_before - mantle_after).to_bits(),
+            "crust gain == mantle loss (paired flux)"
+        );
+        // The Silicate total is conserved (the host's per-invariant closure check PASSED for Silicate;
+        // this is a sum-level cross-check tolerant of FP summation order).
+        let after_arms: Vec<f64> = next.silicate_arms().iter().map(Stock::value).collect();
+        let mag: f64 = after_arms.iter().map(|v| v.abs()).sum();
+        let tol = f64::EPSILON * mag.max(1.0) * 64.0;
+        assert!(
+            (s_before - silicate_sum(&next)).abs() <= tol,
+            "Silicate total conserved: before={s_before} after={}",
+            silicate_sum(&next)
+        );
+    }
+
+    #[test]
+    fn genesis_zero_silicate_world_conserves_with_zero_felsic_flux() {
+        // A genesis-zero Silicate world (no mantle budget) at a NON-zero rate: the felsic amount is a
+        // fraction of zero == zero, so the run conserves trivially (a defensive baseline).
+        let mut prev = world(8);
+        prev.differentiation_rate = 0.5;
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &interior_only(), run_ctx(TEST_SEED, 2)).expect("ok");
+        assert_eq!(silicate_sum(&next), 0.0, "genesis-zero Silicate stays zero");
     }
 
     #[test]

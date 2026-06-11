@@ -946,7 +946,7 @@ pub struct WorldState {
     /// load drains and the crust slowly REBOUNDS), so `sea_level` RESPONDS to glacial history over deep
     /// time instead of being an instantaneous diagnostic hump. A WorldState-INTERNAL, NON-conserved
     /// committed order parameter (like [`abiogenesis_hazard`](Self::abiogenesis_hazard)): it is NOT a
-    /// reservoir arm (`conserved_arm_magnitudes()` stays the frozen 9, NF-2) and touches NO volatile /
+    /// reservoir arm (`conserved_arm_magnitudes()` count is unchanged by this field, NF-2) and touches NO volatile /
     /// solvent budget — so the (deferred) conserved sea-level↔solvent transfer is NOT implemented here.
     /// **Genesis default `0.0`** in `with_dims`/`from_header` (an empty integral — no ice load at t=0).
     /// The accumulator advances each firing by a closed-form leaky-integrator step GATED behind the
@@ -1024,7 +1024,7 @@ pub struct WorldState {
 
     // --- M7E-ABIOGENESIS (R1) — the soft-hazard abiogenesis ACCUMULATOR + its lever mirror.
     //     A WorldState-INTERNAL, NON-conserved committed order parameter (D-044): NOT a conserved arm
-    //     (`conserved_arm_magnitudes()` stays the frozen 9), NOT emitted to the render/keyframe feed
+    //     (`conserved_arm_magnitudes()` count unchanged by this field), NOT emitted to the render/keyframe feed
     //     (NF-6). It is the leaky integral the Life engine advances by the closed-form `accumulate`
     //     (source = abiogenesis_rate × habitability-margin, drain = abiogenesis_drain) — sub-linear with
     //     a finite ceiling so a marginal world never drifts to certainty (REQUIREMENTS L1381-1385). When
@@ -1449,6 +1449,24 @@ pub struct WorldState {
     /// committed spin energy + the cell index — NF-1). NON-conserved scalar.
     pub tide_lock_strength: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::differentiation_rate`] — the M7.6
+    /// (DEPTH-INTERIOR) FELSIC-DIFFERENTIATION RATE `[0,1)` the INTERIOR engine reads to size the
+    /// per-macro-step paired `transfer_arm(Silicate, MANTLE_BUDGET → CONTINENTAL_CRUST, amount)`. Each
+    /// macro step the Interior engine moves `differentiation_rate · mantle_budget` of silicate mass
+    /// from the mantle budget into the continental-crust stock (a closed, paired flux), so the
+    /// continental crust GROWS over deep time while the Silicate total stays constant (NF-2 — the
+    /// felsic flux REDISTRIBUTES, it never creates). The Interior engine carries no `&ConstantsTable`
+    /// (frozen `advance` signature); the lever reaches it through THIS committed genesis-mirror field,
+    /// exactly like `milankovitch_amplitude` / `tide_lock_strength`.
+    ///
+    /// `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7 byte-identity ANCHOR) —
+    /// at the neutral `0.0` the differentiation amount is `0 · mantle_budget = 0`, so the paired
+    /// `transfer_arm` no-ops on `amount <= 0` ⇒ NO silicate moves, the crust stays its genesis value
+    /// (0), `continental_area` is unchanged, and no new draw is consumed (the amount is a pure
+    /// deterministic fn of the committed mantle budget + this lever — NF-1, no RNG). NON-conserved
+    /// scalar (a rate lever; the conserved quantity lives in the `silicate_arms` array).
+    pub differentiation_rate: f64,
+
     // --- Engine-6 (science / mind) per-cell descriptor SoA fields (M4/P2, D-031). The science engine
     //     WRITES these realized-organism descriptors; the science search READS them. Genesis-defaulted
     //     in `with_dims` (empty / `None` / 0.0) so the accepted P0/P1 byte-identity tests stay
@@ -1681,6 +1699,21 @@ pub struct WorldState {
     /// built, via the legitimate `Stock::genesis` ctor (D-010), seeded to the zero (genesis) balance.
     redox_arms: Vec<Stock>,
 
+    /// The conserved **Silicate** invariant arm array (Interior engine, M7.6 DEPTH-INTERIOR). A SMALL
+    /// fixed-shape arm vector (NOT per-cell) — its arm indices are the named reservoirs in
+    /// [`SILICATE_ARM_COUNT`] (`SILICATE_ARM_MANTLE_BUDGET` / `SILICATE_ARM_CONTINENTAL_CRUST`). The
+    /// Interior engine is the SOLE MOVER of this arm (single-writer): each macro step it transfers a
+    /// small `differentiation_rate`-gated amount of silicate mass mantle→crust (felsic
+    /// differentiation), PAIRED so the Silicate total closes per transition (the total = the genesis
+    /// sum, unchanged — differentiation REDISTRIBUTES the budget, it never creates crust).
+    ///
+    /// D-011: this field is **PRIVATE to this module** — same encapsulation as `energy_arms`. There is
+    /// NO public write route; reads go through [`WorldState::silicate_arms`] (`&[Stock]`, unwritable),
+    /// and the ONLY mutation route is the paired-`transfer` [`Reservoirs::transfer_arm`], reachable
+    /// solely inside [`WorldState::with_reservoirs`]. Genesis construction (`with_dims`) seeds it to
+    /// the zero (genesis) balance; `from_header` endows the mantle budget behind the `civ_rich` lever.
+    silicate_arms: Vec<Stock>,
+
     /// Per-(cell, slot) lineage population reservoir — one fixed-`K` [`CellArena`] of [`Stock`]
     /// (NEVER bare `f64`) per cell, index-aligned with `biosphere` (cell `c`, slot `s` ↔
     /// `lineage_population[c][s]`). This is the conserved-reservoir cell array the lineage death
@@ -1839,6 +1872,17 @@ impl WorldState {
             if let Some(cell0) = world.nutrient.first_mut() {
                 *cell0 = endowment;
             }
+            // M7.6 (DEPTH-INTERIOR): endow the MANTLE-silicate budget so felsic differentiation has
+            // mass to redistribute into the continental crust over deep time. Genesis DEFINES the
+            // conserved Silicate total at `res_charge` (the whole budget starts in the mantle; the
+            // continental-crust stock starts at 0). A t=0 CONSTRUCTOR (D-010), NOT a transfer — no
+            // paired debit (there is no source to debit at genesis; conservation-correct BY
+            // CONSTRUCTION, exactly like the carbon/redox/nutrient endowments above). All subsequent
+            // paired differentiation `transfer_arm` moves preserve this total (NF-2). At the neutral
+            // default `0.0` this block is GUARDED OFF, so the Silicate arms stay genesis-zero ⇒
+            // `from_header == with_dims` (OD-7). The crust stock stays 0 here (it grows only via the
+            // rate-gated felsic flux), so `continental_area` is unaffected at genesis.
+            world.silicate_arms[SILICATE_ARM_MANTLE_BUDGET] = endowment;
         }
         // R1 (M7E-ABIOGENESIS): mirror the abiogenesis levers from the constants table into the
         // committed WorldState so the Life engine (which carries no `&ConstantsTable` — frozen
@@ -1968,6 +2012,16 @@ impl WorldState {
         // lever. The ice-load accumulator itself genesis-inits to 0.0 (from `with_dims`) regardless of the
         // lever — an empty integral at t=0 — so it needs no lever-dependent initialization here.
         world.tide_lock_strength = emergence.tide_lock_strength;
+        // M7.6 (DEPTH-INTERIOR — felsic differentiation): mirror the felsic-differentiation rate lever
+        // from the constants table into the committed WorldState (the INTERIOR engine carries no
+        // `&ConstantsTable`, §G — exactly like the `tide_lock_strength` mirror above). At the neutral
+        // lever (`differentiation_rate == 0.0`) the Interior engine's felsic amount is 0 ⇒ the paired
+        // mantle→crust `transfer_arm` no-ops ⇒ NO silicate moves, the crust stays genesis-zero, and
+        // `continental_area` is unchanged, consuming NO new draw ⇒ a neutral `from_header` world is
+        // byte-identical to a neutral `with_dims` world (D-075 OD-7). The Silicate arms themselves are
+        // genesis-seeded above (the mantle budget under the `res_charge` endowment, the crust at 0);
+        // only their MOVEMENT is gated, so they need no lever-dependent initialization here.
+        world.differentiation_rate = emergence.differentiation_rate;
         world
     }
 
@@ -2211,6 +2265,14 @@ impl WorldState {
             // `from_header` overwrites it from the constants table for production; at the neutral lever
             // (provisional 0.0) `from_header == with_dims`. NON-conserved scalar.
             tide_lock_strength: 0.0,
+            // M7.6 (DEPTH-INTERIOR — felsic differentiation): the differentiation-rate mirror defaults
+            // to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Interior engine's
+            // felsic amount is `0 · mantle_budget = 0`, so the paired mantle→crust `transfer_arm`
+            // no-ops on `amount <= 0` ⇒ NO silicate moves, the crust stays its genesis value (0),
+            // `continental_area` is unchanged, and NO new draw is consumed ⇒ every `with_dims` world is
+            // BYTE-IDENTICAL to pre-DEPTH-INTERIOR. `from_header` overwrites it from the constants table
+            // for production; at the neutral lever `from_header == with_dims`. NON-conserved scalar.
+            differentiation_rate: 0.0,
             // Engine-6 (science / mind) per-cell descriptor SoA (M4/P2, D-031), genesis-defaulted to
             // empty / `None` / 0.0 so the accepted P0/P1 byte-identity tests stay byte-identical; the
             // Science engine writes them. WorldState-internal (not emitted to the feed at P2).
@@ -2283,6 +2345,13 @@ impl WorldState {
             // (all later change goes through `transfer_arm`). NOT sized to n_cells — a global named
             // reservoir. Genesis-empty so accepted byte-identity tests stay unchanged.
             redox_arms: vec![zero; REDOX_ARM_COUNT],
+            // Interior-owned conserved Silicate arm array (M7.6 DEPTH-INTERIOR): the mantle-silicate
+            // budget + the continental-crust stock, every arm seeded to the genesis zero balance (all
+            // later change goes through the paired `transfer_arm` felsic-differentiation flux). NOT
+            // sized to n_cells — a global named reservoir. Genesis-empty so accepted byte-identity
+            // tests stay unchanged (the civ_rich `from_header` endowment seeds the mantle budget; at
+            // the neutral lever the arm stays genesis-zero ⇒ `from_header == with_dims`, OD-7).
+            silicate_arms: vec![zero; SILICATE_ARM_COUNT],
             // Per-(cell, slot) population reservoir: one fixed-K arena per cell, every slot seeded
             // to the genesis zero balance (all later change goes through `transfer_population`).
             lineage_population: vec![CellArena::filled(zero); n_cells],
@@ -2355,6 +2424,7 @@ impl WorldState {
         let nitrogen: Vec<f64> = self.nitrogen_arms.iter().map(Stock::value).collect();
         let deep_volatile: Vec<f64> = self.deep_volatile_arms.iter().map(Stock::value).collect();
         let redox: Vec<f64> = self.redox_arms.iter().map(Stock::value).collect();
+        let silicate: Vec<f64> = self.silicate_arms.iter().map(Stock::value).collect();
         let population: Vec<f64> = self
             .lineage_population
             .iter()
@@ -2375,6 +2445,10 @@ impl WorldState {
             // SIGNED electron-equivalent ledger — its arms include negative (reducing) cells, so the
             // host's `assert_closure` Σ|arms| tolerance (L15) bounds the near-cancelling sum correctly.
             (Invariant::Redox, redox),
+            // Interior-owned conserved Silicate invariant (M7.6 DEPTH-INTERIOR): the mantle-silicate
+            // budget + continental-crust stock. The felsic-differentiation flux (mantle→crust) is a
+            // paired `transfer_arm`, so the Silicate total = its genesis sum (conserved per transition).
+            (SILICATE_INVARIANT, silicate),
             (Invariant::Population, population),
         ]
     }
@@ -2394,6 +2468,7 @@ impl WorldState {
             Invariant::Carbon => &self.carbon_arms,
             Invariant::Nitrogen => &self.nitrogen_arms,
             Invariant::Redox => &self.redox_arms,
+            Invariant::Silicate => &self.silicate_arms,
             _ => &[],
         };
         arms.get(arm).map_or(0.0, Stock::value)
@@ -2489,6 +2564,28 @@ impl WorldState {
         &self.redox_arms
     }
 
+    /// Read-only view of the [`Invariant::Silicate`] arm array (M7.6 DEPTH-INTERIOR) — the
+    /// Interior-owned mantle-silicate budget + continental-crust stock. Same encapsulation contract as
+    /// [`WorldState::energy_arms`]: a `&[Stock]` cannot be written through (`Stock` has no `pub`
+    /// mutator — AC-P0-06); the only WRITE route is the paired-`transfer` [`Reservoirs::transfer_arm`],
+    /// reachable solely inside [`WorldState::with_reservoirs`]. Read committed Silicate via
+    /// `prev.silicate_arms()` or `arms.arms(Invariant::Silicate)`, NEVER via `next.silicate_arms()`
+    /// mid-advance (it is detached/empty inside `with_reservoirs`). The `continental_area` diagnostic
+    /// reads through the [`SILICATE_ARM_CONTINENTAL_CRUST`] stock (Geology-surface).
+    #[must_use]
+    pub fn silicate_arms(&self) -> &[Stock] {
+        &self.silicate_arms
+    }
+
+    /// The committed CONTINENTAL-CRUST silicate stock (it GROWS as felsic differentiation credits it from
+    /// the mantle budget, D-113). Genesis-zero; `continental_area` (Geology-surface) reads through it.
+    #[must_use]
+    pub fn continental_crust_stock(&self) -> f64 {
+        self.silicate_arms
+            .get(SILICATE_ARM_CONTINENTAL_CRUST)
+            .map_or(0.0, ages_conserve::Stock::value)
+    }
+
     /// Run `f` with a transfer-mediated [`Reservoirs`] handle over this world's conserved nutrient
     /// cells, detached from `self` for the duration so `f` receives a non-aliasing
     /// `(&mut WorldState, &mut Reservoirs)` pair (D-011, ARCHITECTURE §3.7 `Reservoirs`).
@@ -2580,6 +2677,14 @@ impl WorldState {
                     inv: Invariant::Redox,
                     cells: std::mem::take(&mut self.redox_arms),
                 },
+                // M7.6 (Interior) Silicate arm registered the SAME private + transfer-only way: the
+                // mantle-silicate budget + continental-crust stock. The Interior engine is the SOLE
+                // MOVER (single-writer): the felsic-differentiation flux is a paired `transfer_arm`
+                // (mantle-budget → continental-crust), so the Silicate total closes by construction.
+                ArmEntry {
+                    inv: SILICATE_INVARIANT,
+                    cells: std::mem::take(&mut self.silicate_arms),
+                },
             ],
             // D-019: LEND the world's PERSISTED deferred ledger to the handle for this firing (detach
             // it the SAME allocation-free `mem::take` way as the arm arrays). The handle accrues into /
@@ -2611,6 +2716,7 @@ impl WorldState {
         let mut nitrogen_cells = Vec::new();
         let mut deep_volatile_cells = Vec::new();
         let mut redox_cells = Vec::new();
+        let mut silicate_cells = Vec::new();
         for arm in reservoirs.arms {
             match arm.inv {
                 NUTRIENT_INVARIANT => nutrient_cells = arm.cells,
@@ -2621,6 +2727,7 @@ impl WorldState {
                 Invariant::Nitrogen => nitrogen_cells = arm.cells,
                 DEEP_VOLATILE_INVARIANT => deep_volatile_cells = arm.cells,
                 Invariant::Redox => redox_cells = arm.cells,
+                SILICATE_INVARIANT => silicate_cells = arm.cells,
                 _ => {}
             }
         }
@@ -2652,6 +2759,11 @@ impl WorldState {
             "deep Volatile arm count"
         );
         debug_assert_eq!(redox_cells.len(), REDOX_ARM_COUNT, "Redox arm count");
+        debug_assert_eq!(
+            silicate_cells.len(),
+            SILICATE_ARM_COUNT,
+            "Silicate arm count"
+        );
         self.nutrient = nutrient_cells;
         self.energy_arms = energy_cells;
         self.angular_momentum_arms = angmom_cells;
@@ -2660,6 +2772,7 @@ impl WorldState {
         self.nitrogen_arms = nitrogen_cells;
         self.deep_volatile_arms = deep_volatile_cells;
         self.redox_arms = redox_cells;
+        self.silicate_arms = silicate_cells;
         // D-019: write the (possibly-grown by accrue / possibly-drained by commit) deferred ledger
         // back into the committed world so it PERSISTS to the next tier firing. On the host's
         // read-old/write-new path `next = committed.clone()` then carries it forward to the consuming
@@ -3164,6 +3277,29 @@ pub const REDOX_ARM_BURIED_ORGANIC: usize = 4;
 /// the global SIGNED sum, so routing a reducing reservoir here PRESERVES the signed sum (vs sending it
 /// to the neutral oxidized-mineral arm, which would NOT).
 pub const REDOX_ARM_ESCAPE: usize = 5;
+
+// --- Interior-owned conserved Silicate-arm layout (M7.6 DEPTH-INTERIOR). The Interior engine is the
+//     SOLE MOVER of the felsic-differentiation flux: each macro step it transfers a small
+//     `differentiation_rate`-gated amount of silicate mass from the MANTLE-silicate budget into the
+//     CONTINENTAL-CRUST stock, PAIRED so the Silicate invariant closes per transition (the total =
+//     the genesis sum, unchanged — differentiation REDISTRIBUTES, it never creates). No collision: a
+//     NEW `Invariant::Silicate` variant (added to the frozen enum, conserve/reservoir.rs). ---
+
+/// The conserved [`Invariant`] the Interior felsic-differentiation flux contributes to (M7.6
+/// DEPTH-INTERIOR). A NEW frozen-enum variant — distinct from every existing invariant, so it gets
+/// its OWN registry entry + its OWN per-transition closure check.
+pub const SILICATE_INVARIANT: Invariant = Invariant::Silicate;
+
+/// Number of named arms in the [`Invariant::Silicate`] arm array (Interior-owned).
+pub const SILICATE_ARM_COUNT: usize = 2;
+/// Silicate arm index: the MANTLE-silicate budget reservoir (the differentiation SOURCE). Felsic
+/// differentiation DEBITS this toward the crust. Genesis-seeded with a non-zero budget (under the
+/// `civ_rich` endowment lever) so there is mass to differentiate; provisional/Default genesis-zero.
+pub const SILICATE_ARM_MANTLE_BUDGET: usize = 0;
+/// Silicate arm index: the CONTINENTAL-CRUST stock reservoir (the differentiation DESTINATION). It
+/// GROWS as felsic differentiation credits it from the mantle budget; `continental_area` reads
+/// through it (a NON-conserved diagnostic derived from this conserved stock).
+pub const SILICATE_ARM_CONTINENTAL_CRUST: usize = 1;
 
 /// One registered conserved arm array inside a [`Reservoirs`] handle: the invariant it contributes to
 /// and its detached per-cell [`Stock`] cells. PRIVATE — only reachable via the paired-`transfer`
@@ -3866,6 +4002,7 @@ mod tests {
                     Invariant::Nitrogen,
                     DEEP_VOLATILE_INVARIANT,
                     Invariant::Redox,
+                    SILICATE_INVARIANT,
                 ]
             );
             assert_eq!(arms.arms(NUTRIENT_INVARIANT).len(), 4);
@@ -4120,11 +4257,12 @@ mod tests {
                 Invariant::Nitrogen,
                 DEEP_VOLATILE_INVARIANT,
                 Invariant::Redox,
+                SILICATE_INVARIANT,
                 Invariant::Population
             ]
         );
         // Phosphorus has one magnitude per cell; Energy/AngularMomentum/Volatile/Carbon/Nitrogen/
-        // deep-Volatile/Redox are small fixed-shape arm vectors; Population one per (cell, slot).
+        // deep-Volatile/Redox/Silicate are small fixed-shape arm vectors; Population one per (cell, slot).
         assert_eq!(mags[0].1.len(), 3);
         assert_eq!(mags[1].1.len(), ENERGY_ARM_COUNT);
         assert_eq!(mags[2].1.len(), ANGMOM_ARM_COUNT);
@@ -4133,7 +4271,8 @@ mod tests {
         assert_eq!(mags[5].1.len(), NITROGEN_ARM_COUNT);
         assert_eq!(mags[6].1.len(), DEEP_VOLATILE_ARM_COUNT);
         assert_eq!(mags[7].1.len(), REDOX_ARM_COUNT);
-        assert_eq!(mags[8].1.len(), 3 * K);
+        assert_eq!(mags[8].1.len(), SILICATE_ARM_COUNT);
+        assert_eq!(mags[9].1.len(), 3 * K);
     }
 
     // --- M5-DEEPEN Wave 0 (P3D-SCHEMA, D-044/D-045): the deepened P3 social substrate. ---
@@ -4248,10 +4387,12 @@ mod tests {
     #[test]
     fn p3_deepen_adds_no_conserved_arm_magnitudes_byte_identical() {
         // D-044 (the load-bearing audit): adding the P3-deepen NON-conserved fields must NOT add any
-        // conserved arm. `conserved_arm_magnitudes()` is BYTE-IDENTICAL to before — still the SAME 9
-        // P0/P1 invariants (Phosphorus, Energy, AngularMomentum, Volatile(0), Carbon, Nitrogen,
-        // Volatile(1), Redox, Population), in the SAME order, with the SAME magnitudes — even with a
-        // multi-civ world that carries non-empty P3-deepen state.
+        // conserved arm. `conserved_arm_magnitudes()` is BYTE-IDENTICAL to before — still the SAME
+        // P0/P1+ invariants (Phosphorus, Energy, AngularMomentum, Volatile(0), Carbon, Nitrogen,
+        // Volatile(1), Redox, Silicate, Population), in the SAME order, with the SAME magnitudes — even
+        // with a multi-civ world that carries non-empty P3-deepen state. (The Silicate arm is the M7.6
+        // DEPTH-INTERIOR addition — a P1-TIER engine arm, NOT a P3-deepen field; the P3-deepen invariant
+        // is that the SOCIAL fields add nothing, which still holds.)
         let ws = WorldState::with_dims(3, 4);
         let mags = ws.conserved_arm_magnitudes();
         let invs: Vec<Invariant> = mags.iter().map(|(i, _)| *i).collect();
@@ -4266,11 +4407,16 @@ mod tests {
                 Invariant::Nitrogen,
                 DEEP_VOLATILE_INVARIANT,
                 Invariant::Redox,
+                SILICATE_INVARIANT,
                 Invariant::Population,
             ],
-            "the FROZEN 9-arm map is unchanged (no new conserved arm — D-044)"
+            "the FROZEN arm map is unchanged by P3-deepen (no new conserved arm — D-044)"
         );
-        assert_eq!(mags.len(), 9, "exactly 9 conserved arms — no new arm added");
+        assert_eq!(
+            mags.len(),
+            10,
+            "exactly 10 conserved arms — P3-deepen adds none"
+        );
         // The magnitudes are byte-identical to a world WITHOUT any civ (the P3-deepen fields are
         // NON-conserved, so they contribute nothing to the conserved sum regardless of n_civ).
         let baseline = WorldState::with_dims(3, 0).conserved_arm_magnitudes();
@@ -4483,8 +4629,9 @@ mod tests {
             0.0f64.to_bits()
         );
 
-        // The conserved-arm KEY set is unchanged at BOTH operating points (D-040): still the frozen 9,
-        // and at the neutral point the Population magnitudes are byte-identical to with_dims.
+        // The conserved-arm KEY set is unchanged at BOTH operating points (D-040): still the frozen 10
+        // (Silicate added at M7.6 DEPTH-INTERIOR), and at the neutral point the Population magnitudes
+        // are byte-identical to with_dims.
         let charged = WorldState::from_header(&header_with_charge(n_cells, 1.0e-3));
         let neutral_keys: Vec<Invariant> = neutral
             .conserved_arm_magnitudes()
@@ -4500,12 +4647,13 @@ mod tests {
             neutral_keys, charged_keys,
             "arm KEYS unchanged by the charge"
         );
-        assert_eq!(neutral_keys.len(), 9);
+        assert_eq!(neutral_keys.len(), 10);
 
         // The Population VALUES differ at the charged point (expected) — proving the charge is the
-        // only difference and it lands in the Population vector, not a new arm.
-        let charged_pop = &charged.conserved_arm_magnitudes()[8].1;
-        let neutral_pop = &neutral.conserved_arm_magnitudes()[8].1;
+        // only difference and it lands in the Population vector (index 9, after the Silicate arm), not
+        // a new arm.
+        let charged_pop = &charged.conserved_arm_magnitudes()[9].1;
+        let neutral_pop = &neutral.conserved_arm_magnitudes()[9].1;
         assert!(
             neutral_pop.iter().all(|v| *v == 0.0),
             "neutral Population all zero"

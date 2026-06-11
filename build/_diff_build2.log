@@ -1,0 +1,32 @@
+   Compiling ages-world v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/world)
+   Compiling ages-schedule v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/schedule)
+   Compiling ages-science v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/science)
+   Compiling ages-record v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/record)
+   Compiling ages-tellings v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/tellings)
+   Compiling ages-harness-render v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/render)
+   Compiling ages-classifier v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/classifier)
+   Compiling ages-engine v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/engine)
+   Compiling ages-harness-multirate v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/multirate)
+   Compiling ages-edge v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/edge)
+   Compiling ages-harness-determinism v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/determinism)
+   Compiling ages-engines v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/engines)
+   Compiling ages-harness-oracle v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/oracle)
+error[E0432]: unresolved import `ages_world::SILICATE_ARM_CONTINENTAL_CRUST`
+   --> crates/engines/src/geology_surface.rs:114:5
+    |
+114 |     SILICATE_ARM_CONTINENTAL_CRUST,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `SILICATE_ARM_CONTINENTAL_CRUST` in the root
+
+error[E0432]: unresolved imports `ages_world::SILICATE_ARM_CONTINENTAL_CRUST`, `ages_world::SILICATE_ARM_MANTLE_BUDGET`, `ages_world::SILICATE_INVARIANT`
+  --> crates/engines/src/interior.rs:45:57
+   |
+45 |     ENERGY_ARM_INTERIOR_THERMAL, ENERGY_ARM_RADIOGENIC, SILICATE_ARM_CONTINENTAL_CRUST,
+   |                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `SILICATE_ARM_CONTINENTAL_CRUST` in the root
+46 |     SILICATE_ARM_MANTLE_BUDGET, SILICATE_INVARIANT,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^ no `SILICATE_INVARIANT` in the root
+   |     |
+   |     no `SILICATE_ARM_MANTLE_BUDGET` in the root
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `ages-engines` (lib) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

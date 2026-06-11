@@ -1,0 +1,45 @@
+    Checking ages-constants v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/constants)
+    Checking ages-numerics v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/numerics)
+    Checking ages-grid v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/grid)
+    Checking ages-conserve v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/conserve)
+    Checking ages-world v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/world)
+error: constant `SILICATE_ARM_CONTINENTAL_CRUST` is never used
+    --> crates/world/src/state.rs:3293:11
+     |
+3293 | pub const SILICATE_ARM_CONTINENTAL_CRUST: usize = 1;
+     |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `-D dead-code` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+
+error: item in documentation is missing backticks
+    --> crates/world/src/state.rs:1714:87
+     |
+1714 |     /// the zero (genesis) balance; `from_header` endows the mantle budget behind the civ_rich lever.
+     |                                                                                       ^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.94.0/index.html#doc_markdown
+     = note: `-D clippy::doc-markdown` implied by `-D clippy::pedantic`
+     = help: to override `-D clippy::pedantic` add `#[allow(clippy::doc_markdown)]`
+help: try
+     |
+1714 -     /// the zero (genesis) balance; `from_header` endows the mantle budget behind the civ_rich lever.
+1714 +     /// the zero (genesis) balance; `from_header` endows the mantle budget behind the `civ_rich` lever.
+     |
+
+error: item in documentation is missing backticks
+    --> crates/world/src/state.rs:3288:5
+     |
+3288 | /// civ_rich endowment lever) so there is mass to differentiate; provisional/Default genesis-zero.
+     |     ^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.94.0/index.html#doc_markdown
+help: try
+     |
+3288 - /// civ_rich endowment lever) so there is mass to differentiate; provisional/Default genesis-zero.
+3288 + /// `civ_rich` endowment lever) so there is mass to differentiate; provisional/Default genesis-zero.
+     |
+
+error: could not compile `ages-world` (lib) due to 3 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `ages-world` (lib test) due to 3 previous errors
