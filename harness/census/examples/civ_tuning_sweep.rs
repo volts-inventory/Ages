@@ -65,12 +65,14 @@ fn main() {
         let nforms = forms.iter().filter(|&&b| b).count();
         let bandstr: String = (0..3).map(|b| if bands[b] { (b'0' + b as u8) as char } else { '-' }).collect();
         println!(
-            "  seed={seed:#018x} tools={:<3} union={:<3} forms={}/5 bands={} gdepth={:<2} civ={:<3} conf={:<3} life={:<5} end={:<10} biomass[{:.3}/{:.3}/{:.3}/{:.3}]",
+            "  seed={seed:#018x} tools={:<3} union={:<3} forms={}/5 bands={} gdepth={:<2} g2@{:?} bio>floor@{:?} civ={:<3} conf={:<3} life={:<5} end={:<10} biomass[{:.3}/{:.3}/{:.3}/{:.3}]",
             d.max_tool_count,
             union,
             nforms,
             bandstr,
             d.end_max_graph_depth,
+            d.first_tick_gdepth2,
+            d.last_tick_biomass_above_floor,
             d.n_civ,
             d.max_confirmed,
             d.life_onset,

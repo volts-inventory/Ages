@@ -80,7 +80,7 @@ use ages_world::{
 use ages_constants::ConstantsTable;
 use ages_science::channel::{Channel, JointSummary};
 use ages_science::gate::{observe, RawObservation, SenseResponse};
-use ages_science::graph::{confirmed_node_count, dependency_depth};
+use ages_science::graph::{confirmed_node_count, dependency_depth_cached, dependency_depth_memo};
 use ages_science::search::{step as science_step, ObservedChannel, SCIENCE_ENGINE_ID};
 
 /// The frozen `archetype_label` for a knowledge-CONFIRMED beat (BEATS-EMIT): a (cell, civ) arena's count
@@ -749,6 +749,13 @@ fn reinject_derived_channels<const HH: usize, const EE: usize, const DD: usize>(
     graph_depth_cap: u32,
 ) -> Vec<ObservedChannel> {
     let mut out: Vec<ObservedChannel> = Vec::new();
+    // D-119 PERF: build the cap-independent longest-chain memo ONCE per arena (LAZILY, on the first
+    // live slot — an arena with no published channel pays nothing) and do O(1) cached lookups per slot
+    // — instead of `dependency_depth` PER SLOT, which REBUILDS the whole O(nodes+edges) memo each call
+    // (the exact D-107 memo-rebuild anti-pattern; at ~128 live slots this was ~128× the memo cost per
+    // (cell,civ) per step). BYTE-IDENTICAL: `dependency_depth(a, id, cap) == dependency_depth_cached(
+    // &dependency_depth_memo(a), id, cap)` by construction (graph.rs — one source of truth).
+    let mut depth_memo: Option<Vec<u32>> = None;
     // CANONICAL DerivedChannelId slot order (NF-1) — never a map iteration.
     for slot in 0..prev_arena.derived.capacity() {
         let Some(&DerivedChannel::Live {
@@ -758,9 +765,10 @@ fn reinject_derived_channels<const HH: usize, const EE: usize, const DD: usize>(
         else {
             continue; // Empty / Deprecated / Retired slots carry no live phase signal — skip.
         };
-        // The producer's dependency depth in the COMMITTED arena (the operand-kind depth, D-032).
-        // `dependency_depth` returns a `u32` bounded by `graph_depth_cap`.
-        let source_depth = dependency_depth(prev_arena, source, graph_depth_cap);
+        // The producer's dependency depth in the COMMITTED arena (the operand-kind depth, D-032),
+        // via the hoisted memo (built on first use). Bounded by `graph_depth_cap`.
+        let memo = depth_memo.get_or_insert_with(|| dependency_depth_memo(prev_arena).to_vec());
+        let source_depth = dependency_depth_cached(memo, source, graph_depth_cap);
         // CAP GUARD (NF-3): the co-periodic atop this operand would sit at `source_depth + 1`. If that
         // would exceed the cap, do NOT feed it (never feed an over-cap depth).
         if source_depth.saturating_add(1) > graph_depth_cap {
@@ -1376,7 +1384,7 @@ mod tests {
         // Baseline (committed prev): the producer is at depth 0 with no dependent — the wave has not
         // composed yet, so the graph depth is 0.
         assert_eq!(
-            dependency_depth(&prev.knowledge[0], producer, cap + 4),
+            ages_science::graph::dependency_depth(&prev.knowledge[0], producer, cap + 4),
             0,
             "planted base periodicity node is at depth 0"
         );

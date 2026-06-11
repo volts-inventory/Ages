@@ -845,6 +845,14 @@ pub struct CivTuningDetail {
     /// diagnostic): ≥ 2 means depth-2 knowledge genuinely CONFIRMS (the chain forms) even if it does not
     /// realize a capability bit — disambiguates "depth-2 never confirms" from "confirms but doesn't realize".
     pub end_max_graph_depth: u32,
+    /// The FIRST committed tick at which any arena's max graph depth reaches ≥ 2 (D-119 band-2
+    /// realization diagnostic — depth-2 knowledge EXISTS from here on). `None` = never.
+    pub first_tick_gdepth2: Option<u64>,
+    /// The LAST committed tick at which the biomass arm cleared the civ_rich `tech_resource_floor`
+    /// (0.05) — the realization gate's resource leg passes only up to here. Together with
+    /// `first_tick_gdepth2`, proves/refutes the "depth-2 confirms LATE, after the resource drained"
+    /// hypothesis: NO overlap (first_gdepth2 > last_above_floor) ⇒ band-2 can never realize.
+    pub last_tick_biomass_above_floor: Option<u64>,
 }
 
 /// See [`CivTuningDetail`]. Mirrors the [`civ_flourish_detail`] trajectory walk + the
@@ -868,6 +876,8 @@ pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDeta
         biomass_at_first_civ: 0.0,
         cap_union: 0,
         end_max_graph_depth: 0,
+        first_tick_gdepth2: None,
+        last_tick_biomass_above_floor: None,
     };
     let Ok(engines) = full_p3_set() else {
         detail.biomass_min = 0.0;
@@ -888,6 +898,23 @@ pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDeta
                 let biomass = next_world.carbon_arms()[CARBON_ARM_BIOMASS].value();
                 detail.biomass_min = detail.biomass_min.min(biomass);
                 detail.biomass_max = detail.biomass_max.max(biomass);
+                // D-119 band-2 realization diagnostic: the resource leg of the realization gate passes
+                // while `biomass >= tech_resource_floor`; record the LAST tick it does.
+                if biomass >= constants.emergence.tech_resource_floor {
+                    detail.last_tick_biomass_above_floor = Some(macro_tick);
+                }
+                // ... and the FIRST tick depth-2 knowledge EXISTS (one O(nodes+edges) pass per arena per
+                // tick — affordable for the diagnostic probe; skipped once found).
+                if detail.first_tick_gdepth2.is_none() {
+                    let cap = constants.caps.graph_depth_cap;
+                    let deep = next_world
+                        .knowledge
+                        .iter()
+                        .any(|a| ages_science::graph::max_graph_depth(a, cap) >= 2);
+                    if deep {
+                        detail.first_tick_gdepth2 = Some(macro_tick);
+                    }
+                }
 
                 let render = RenderState::from_committed(&next_world);
                 let n_civ = render.global.n_civ;
