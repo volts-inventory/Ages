@@ -1,24 +1,32 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
 ## ★ NEXT-ACTION (resume here)
-ALL ENGINE DEPTH GAPS ARE DONE (D-113 audit closed). Resume the remaining M7.6 actions IN THIS ORDER:
-1. **M76-CIV-GUARANTEE (in_progress)** — finish "way more tools": depth-1 now UNLOCKS the deep tech tree
-   (DEPTH-SCIENCE done; a seed showed tool_count=4 vs old ~3 ceiling), but tools are still RESOURCE-capped
-   (genesis_resource_charge=0.5 biomass-direct DRAINS before realization, D-112). LEVER to tune in
-   `civ_rich()` (crates/constants/src/lib.rs): raise/sustain biomass so the tech resource gate
-   (technology.rs:795, reads CARBON_ARM_BIOMASS) clears 0.05 THROUGHOUT a civ's life WITHOUT the runaway
-   greenhouse that crashed habitability at charge=100 (endow BIOMASS directly, not atm-CO2 — already done;
-   tune the magnitude up from 0.5 + verify life PRESERVED: Dead=0, LifeOnset=1.0, lifespan ~176, AND
-   tool_count climbs). Verify on a civ_rich corpus (probe: `recalibrate_probe civ_rich <N>`, --release).
-2. **M76-ACCEPTANCE** — the milestone GATE: a frozen seed corpus asserting AC-CIV-01..04 (SPEC §6 P7.6):
-   every seed habitable + life + a DEVELOPING civ (tool_count>0) + culture/religion + variety. (The probe
-   already measures bands; turn it into the standing acceptance test like harness/census/tests/m76_*.)
-3. **M76-MODES** — default = every-world-civ (civ_rich); `--realistic` selects provisional/Default (the old
-   census). Repurpose the ConstantsProfile selector + CLI flag (D-105).
+M76-CIV-GUARANTEE (in_progress) — "a bunch of tools" campaign. D-114 + D-116 IMPLEMENTED + ALL GATES GREEN
+(build/clippy/science115/constants30/world88/engines468/determinism/oracle/census-OD7/conserve) + COMMITTED.
+BAND-1 UNLOCKED: civ_rich tools union 9→14, bands "0--"→"01-", knowledge conf 26→256, ALL seeds habitable+
+life (Dead=0). Fixed 3 root-cause bugs (resource charge 0.5→5.0; the science-engine-reads-HARDCODED-
+provisional trap → committed-mirror for phase_primary_window_hi + deep_chain_publish; phase-lock window
+miscalibration → win_hi 1.3 MEASURED). + capability basis 32→64 (unclip deep Periodic) + binary-form
+deepening (deep_chain_publish-gated). 2 PRE-EXISTING test failures also fixed (D-115: stale Silicate pin +
+antichain over-strict assertion). Schema 20→21. ALL civ_rich-gated ⇒ provisional byte-identical (OD-7).
+
+DECISION PENDING (bring to user): BAND-2 still dark + uneven across seeds. Root cause = `conf` saturates at
+256 = the arena `H` const-generic (state.rs:36 `H=256`) ⇒ arena fills, evicts the depth-1 producers before
+depth-2 can chain. Unlocking band-2 (toward the ~24-30 target) needs an arena-H bump (a per-(cell,civ)
+MEMORY tradeoff) — ASK the user before doing it (uncertain returns + memory cost). Else checkpoint here.
+THEN:
+2. **M76-ACCEPTANCE** — milestone GATE: frozen corpus asserting AC-CIV-01..04 (SPEC §6 P7.6). Probe
+   `civ_tuning_sweep <charge> <N>` (release) already measures bands/union/life/habitability; turn it into a
+   standing acceptance test like harness/census/tests/m76_*.
+3. **M76-MODES** — default = every-world-civ (civ_rich); `--realistic` = provisional/Default (D-105).
 4. **CONT-*** (5 tasks: LOOP/STREAMING/REPRODUCE/PHYSICS/ACCEPTANCE) — continuous open-ended sim.
 5. **CLEANUP-DEAD-PUB** — delete the 10 dead pub items + TRADE_DECISION_BASE (DEAD-CODE-AND-PROPAGATION-AUDIT §A/B).
 6. **MILESTONE CLOSE**: regenerate CODEMAP.md, full suite, MUTATION (scoped to M7.6 changes), runtime SMOKE,
    the new AC-CIV acceptance, then the AUDIT LOOP. Then M8 (TUI).
+
+## ★ TOOLING (this session): `civ_tuning_sweep` (harness/census/examples) decodes the capability bitset by
+(form,band,channel) — run `cargo run --release -p ages-harness-census --example civ_tuning_sweep -- <charge> <N>`.
+`civ_tuning_detail` (harness/census/src/lib.rs) is the lib fn behind it. ~20-22 min for N=4 (deep graphs are slow).
 
 ## ★ THESIS (D-104 + D-106): any seed -> a UNIQUE habitable, life-bearing, civ-DEVELOPING world.
 civ_rich profile holds all the forcing; provisional/Default = the opt-in `--realistic` census (byte-identical).

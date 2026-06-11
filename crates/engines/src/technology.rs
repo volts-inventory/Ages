@@ -2810,14 +2810,13 @@ mod tests {
     }
 
     #[test]
-    fn capability_bit_boundary_is_reachable_so_the_strict_lt_is_load_bearing() {
-        // The `bit < TECH_CAPABILITY_BASIS` guard: with the CHANNEL×SHAPE layout (D-047) the bit is
-        // `(form_id * DEPTH_BANDS + band) * CHANNEL_BUCKETS + channel`. The widest reachable IN-BASIS bit
-        // is Periodic (form_id 5) @ band 0 @ bucket 1 = (5*3)*2 + 1 = 31 (< 32). CRUCIALLY, Periodic @
-        // band 1 @ bucket 0 = (5*3+1)*2 = 32 == TECH_CAPABILITY_BASIS — exactly the boundary — and the
-        // guard maps it to `None` (out of basis). So the `< → <=` mutant is now LOAD-BEARING (no longer
-        // equivalent): `<=` would (wrongly) admit bit 32. We pin both: the reachable max IN-basis bit (31)
-        // and the boundary shape that maps to None.
+    fn capability_bit_reachable_set_after_d116_basis_unclip() {
+        // M7.6 (D-116 — tech-tree DEPTH): the basis was RAISED 32 → 64 so the DEEP-Periodic bits realize.
+        // The bit (D-047 CHANNEL×SHAPE) is `(form_id * DEPTH_BANDS + band) * CHANNEL_BUCKETS + channel`.
+        // The WIDEST reachable bit is now Periodic (form_id 5) @ band 2 @ bucket 1 = (5*3+2)*2 + 1 = 35
+        // (< 64 — in basis), and EVERY producible bit (≤ 35) is in basis. We pin the max reachable bit and
+        // the formerly-CLIPPED deep-Periodic bits that now realize (the unlock that lets deep knowledge
+        // become tools).
         let mut max_bit = 0usize;
         for form in [
             RelationType::None,
@@ -2827,7 +2826,6 @@ mod tests {
             RelationType::Conservation,
             RelationType::Periodic,
         ] {
-            // Sweep both channel buckets (sense 0 → bucket 0, sense 1 → bucket 1, phenomenon 0 fixed).
             for sense in 0..2u16 {
                 for depth in 0..32u32 {
                     let key = ContentKey {
@@ -2836,28 +2834,34 @@ mod tests {
                         relation: form,
                     };
                     if let Some(bit) = capability_bit(key, depth) {
-                        assert!(bit < TECH_CAPABILITY_BASIS, "bit {bit} within basis");
+                        assert!(bit < TECH_CAPABILITY_BASIS, "bit {bit} within basis 64");
                         max_bit = max_bit.max(bit);
                     }
                 }
             }
         }
         assert_eq!(
-            max_bit, 31,
-            "the MAX reachable IN-basis bit is Periodic@band0@bucket1 = (5*3)*2+1 = 31 (< 32)"
+            max_bit, 35,
+            "the MAX reachable bit is Periodic@band2@bucket1 = (5*3+2)*2+1 = 35 (< 64)"
         );
-        // The boundary shape Periodic @ band 1 @ bucket 0 maps to EXACTLY bit 32 internally, which the
-        // `< TECH_CAPABILITY_BASIS` guard rejects to `None` — KILLS the `< → <=` mutant (which would admit
-        // it). `depth 1` is band 1; sense 0 ^ phenomenon 0 = 0 ⇒ bucket 0; (5*3+1)*2 + 0 = 32.
-        let periodic_boundary = ContentKey {
+        // The D-116 UNLOCK: the deep-Periodic bits that were CLIPPED at the old basis 32 now realize.
+        // Periodic@band1@bucket0 = (5*3+1)*2+0 = 32; Periodic@band2@bucket0 = (5*3+2)*2+0 = 34. Both were
+        // `None` (≥ 32) pre-D-116 — the whole reason deep Periodic knowledge realized no tool — and are
+        // now `Some` (< 64). `depth 1` = band 1, `depth 2` = band 2; sense 0 ^ phenomenon 0 = 0 ⇒ bucket 0.
+        let periodic = ContentKey {
             sense: SenseId(0),
             phenomenon: PhenomenonId(0),
             relation: RelationType::Periodic,
         };
         assert_eq!(
-            capability_bit(periodic_boundary, 1),
-            None,
-            "Periodic@band1@bucket0 = 32 == basis ⇒ out of basis (the strict `<` guard is load-bearing)"
+            capability_bit(periodic, 1),
+            Some(32),
+            "Periodic@band1@bucket0 = 32 now realizes (< 64) — the D-116 deep-Periodic unlock"
+        );
+        assert_eq!(
+            capability_bit(periodic, 2),
+            Some(34),
+            "Periodic@band2@bucket0 = 34 now realizes (< 64) — the D-116 deep-Periodic unlock"
         );
     }
 

@@ -295,14 +295,21 @@ pub fn step<const H: usize, const E: usize, const D: usize>(
         })
         .collect();
 
+    // The civ_rich-gated DEEP-CHAIN flag (D-114/D-116 — the `deep_chain_publish` lever; provisional
+    // NEUTRAL 0.0 ⇒ false ⇒ the pre-D-114 rules, byte-identical OD-7). It governs BOTH (a) `generate`
+    // forming depth≥1 BINARY co-variation candidates over a published DERIVED operand (D-116 — so
+    // Monotone/Threshold/Conservation deepen, not just the unary co-periodic), and (b) `commit_best`
+    // letting a confirmed depth≥1 Periodic node ALSO publish (D-114 "1A" — extends the chain to depth-2).
+    let deep_publish = input.constants.emergence.deep_chain_publish > 0.0;
+
     // 2. GENERATE the bounded candidate frontier (arity cap + bootstrap-adjacency + D-032 gate +
     //    candidates_per_step budget).
-    let frontier = generate(input.channels, &gated, arena, caps);
+    let frontier = generate(input.channels, &gated, arena, caps, deep_publish);
 
     // 3+4. SELECT + COMMIT the best-supported candidate (respecting the H cap via dependency-protected
     //    eviction + the graph_depth_cap on the DependsOn chain); publish a derived channel from a
     //    confirmed periodicity node.
-    let commit = commit_best(arena, &frontier, caps.graph_depth_cap);
+    let commit = commit_best(arena, &frontier, caps.graph_depth_cap, deep_publish);
 
     // 5. CONSENSUS / ENTRENCHMENT / ANOMALY: the single gate-saturation fixed point + the
     //    content-key-cursor force-entertainment rotation (anti-stall, AC-P2-05).
@@ -347,6 +354,7 @@ fn generate<const H: usize, const E: usize, const D: usize>(
     gated: &[GatedReadout],
     arena: &KnowledgeArena<H, E, D>,
     caps: &ages_constants::GrowthCaps,
+    deep_publish: bool,
 ) -> Vec<Candidate> {
     let arity_cap = caps.arity_cap;
     let budget = usize::try_from(caps.candidates_per_step).unwrap_or(usize::MAX);
@@ -419,32 +427,64 @@ fn generate<const H: usize, const E: usize, const D: usize>(
                 if i == j {
                     continue; // a binary form needs two DISTINCT channels.
                 }
-                // Binary co-variation forms are over RAW observables only — a DERIVED / published phase
-                // channel is consumed by the unary co-periodic (above), not by a raw binary co-variation
-                // (its operand kind is not Raw). Skip a pair touching a derived channel.
-                if a.derived_source.is_some() || b.derived_source.is_some() {
-                    continue;
-                }
-                let support = score_binary(&a.channel, &b.channel, gated);
-                for relation in [
-                    RelationType::MonotoneIncreasing,
-                    RelationType::MonotoneDecreasing,
-                    RelationType::Threshold,
-                    RelationType::Conservation,
-                ] {
-                    // A symmetric relation over an unordered pair would be duplicated by the (j,i)
-                    // pass; skip the duplicate so the canonical set has no redundant entry (the
-                    // CandidateKey would be equal anyway — this just keeps the frontier compact).
-                    if is_symmetric(relation) && i > j {
-                        continue;
+                match (a.derived_source, b.derived_source) {
+                    // BOTH RAW — the depth-0 base co-variation forms (the original behaviour).
+                    (None, None) => {
+                        let support = score_binary(&a.channel, &b.channel, gated);
+                        for relation in [
+                            RelationType::MonotoneIncreasing,
+                            RelationType::MonotoneDecreasing,
+                            RelationType::Threshold,
+                            RelationType::Conservation,
+                        ] {
+                            // A symmetric relation over an unordered pair would be duplicated by the
+                            // (j,i) pass; skip the duplicate so the canonical set has no redundant entry.
+                            if is_symmetric(relation) && i > j {
+                                continue;
+                            }
+                            push_candidate(
+                                &mut out,
+                                relation,
+                                &[a.channel.key_content(), b.channel.key_content()],
+                                &[OperandKind::Raw, OperandKind::Raw],
+                                support,
+                            );
+                        }
                     }
-                    push_candidate(
-                        &mut out,
-                        relation,
-                        &[a.channel.key_content(), b.channel.key_content()],
-                        &[OperandKind::Raw, OperandKind::Raw],
-                        support,
-                    );
+                    // EXACTLY ONE DERIVED (operand `a`), gated behind the civ_rich `deep_publish` flag
+                    // (D-116): a DEEP binary co-variation that consumes a published DERIVED phase operand
+                    // — so Monotone/Threshold/Conservation forms DEEPEN to depth `1 + producer_depth`
+                    // (not just the unary co-periodic), realizing their band-1/2 capability bits. We
+                    // process each {derived, raw} pair ONCE (only when the DERIVED channel is operand `a`;
+                    // the mirror (raw, derived) ordering is skipped below) — the capability bit keys on
+                    // (form, depth-BAND, channel), NOT operand order, so one ordering per pair suffices to
+                    // light up the deep binary bit. The D-032 gate (producer must be publishing) is
+                    // required exactly as for the unary co-periodic; support is the genuine cross-channel
+                    // co-variation `score_binary` (a vacuous pair scores below the consensus floor and is
+                    // not committed — the anti-vacuity D-035 floor is preserved, NOT widened). Provisional
+                    // keeps `deep_publish == false` ⇒ this whole arm is skipped ⇒ byte-identical OD-7.
+                    (Some((producer, producer_depth)), None) if deep_publish => {
+                        if producer_is_publishing(arena, producer) {
+                            let support = score_binary(&a.channel, &b.channel, gated);
+                            for relation in [
+                                RelationType::MonotoneIncreasing,
+                                RelationType::MonotoneDecreasing,
+                                RelationType::Threshold,
+                                RelationType::Conservation,
+                            ] {
+                                push_candidate(
+                                    &mut out,
+                                    relation,
+                                    &[a.channel.key_content(), b.channel.key_content()],
+                                    &[OperandKind::Derived { producer_depth }, OperandKind::Raw],
+                                    support,
+                                );
+                            }
+                        }
+                    }
+                    // (raw, derived) — the mirror of the case above (handled when the derived channel is
+                    // operand `a`); both-derived — not formed; (Some,None) without deep_publish. Skip.
+                    _ => {}
                 }
             }
         }
@@ -695,6 +735,7 @@ fn commit_best<const H: usize, const E: usize, const D: usize>(
     arena: &mut KnowledgeArena<H, E, D>,
     frontier: &[Candidate],
     graph_depth_cap: u32,
+    deep_publish: bool,
 ) -> CommitResult {
     // Pick the best candidate: highest support, content-key tie-break (the AC-P2-08 selection order).
     let best = select_best(frontier);
@@ -767,9 +808,15 @@ fn commit_best<const H: usize, const E: usize, const D: usize>(
         }
     }
 
-    // A confirmed base `Periodic` node over RAW operands publishes a derived phase channel (D-032 /
-    // AC-P2-01) so a co-periodic / wave form becomes reachable next step (the chain assembles).
-    let published = if best.relation() == RelationType::Periodic && best.depth() == 0 {
+    // A confirmed `Periodic` node publishes a derived phase channel (D-032 / AC-P2-01) so a co-periodic /
+    // wave form becomes reachable next step (the chain assembles). By default ONLY the depth-0 BASE
+    // periodicity publishes. D-114 (tech-tree DEPTH — band-2 fix "1A"): when `deep_publish` is set
+    // (civ_rich-gated `deep_chain_publish` lever), a confirmed depth≥1 Periodic co-periodic ALSO publishes
+    // — `publish_channel` is depth-agnostic (it only requires a Confirmed source) and the reinjection
+    // self-clamps the resulting depth at `graph_depth_cap` — so the DependsOn chain extends one edge
+    // deeper (depth-1 → depth-2, the `capability_bit` band-2 third of the tech tree). At `deep_publish ==
+    // false` this is EXACTLY the pre-D-114 `depth == 0` rule ⇒ no extra channel published ⇒ byte-identical.
+    let published = if best.relation() == RelationType::Periodic && (best.depth() == 0 || deep_publish) {
         matches!(
             crate::graph::publish_channel(arena, id),
             crate::graph::PublishOutcome::Published(_)
@@ -1303,7 +1350,7 @@ mod tests {
                 )
             })
             .collect();
-        let frontier_before = generate(&chans, &gated, &a, &t.caps);
+        let frontier_before = generate(&chans, &gated, &a, &t.caps, false);
         let has_derived_before = frontier_before.iter().any(|c| c.depth() > 0);
         assert!(
             !has_derived_before,
@@ -1332,7 +1379,7 @@ mod tests {
         ));
 
         // NOW the co-periodic candidate IS generated (the prerequisite phase channel exists).
-        let frontier_after = generate(&chans, &gated, &a, &t.caps);
+        let frontier_after = generate(&chans, &gated, &a, &t.caps, false);
         let has_derived_after = frontier_after.iter().any(|c| c.depth() == 1);
         assert!(
             has_derived_after,
@@ -1451,7 +1498,7 @@ mod tests {
                 )
             })
             .collect();
-        let before = generate(&derived, &gated, &empty, &t.caps);
+        let before = generate(&derived, &gated, &empty, &t.caps, false);
         assert!(
             !before.iter().any(|c| c.depth() > 0),
             "no co-periodic before its phase channel is published (D-032 gate)"
@@ -1851,7 +1898,7 @@ mod tests {
                 )
             })
             .collect();
-        let frontier = generate(&chans, &gated, &a, &t.caps);
+        let frontier = generate(&chans, &gated, &a, &t.caps, false);
         for c in &frontier {
             assert!(
                 u32::from(c.arity()) <= t.caps.arity_cap,
@@ -1987,7 +2034,7 @@ mod tests {
         );
 
         let nodes_before = crate::graph::live_node_count(&a);
-        let res = commit_best(&mut a, &[derived], cap);
+        let res = commit_best(&mut a, &[derived], cap, false);
         // REFUSED: nothing committed, the chain did NOT grow past the cap (the load-bearing assertion —
         // this FAILS if the guard is removed, because the over-cap commit would then succeed).
         assert!(
@@ -2020,7 +2067,7 @@ mod tests {
             cap - 1,
             "the producer's chain is one below the cap"
         );
-        let res2 = commit_best(&mut a2, &[derived], cap);
+        let res2 = commit_best(&mut a2, &[derived], cap, false);
         let committed = res2.committed.expect(
             "a chain UP TO the cap STILL assembles (only growth PAST the cap is refused) — AC-P2-09",
         );
@@ -2317,7 +2364,7 @@ mod tests {
             arity: 1,
             support: 99,
         };
-        let res = commit_best(&mut a, &[cand], table().caps.graph_depth_cap);
+        let res = commit_best(&mut a, &[cand], table().caps.graph_depth_cap, false);
         assert!(
             res.committed.is_none(),
             "a foundation-full arena commits nothing (NF-7, no panic)"
@@ -2379,7 +2426,7 @@ mod tests {
             1,
             "the candidate is a depth-1 co-periodic form"
         );
-        let res = commit_best(&mut a, &[derived], table().caps.graph_depth_cap);
+        let res = commit_best(&mut a, &[derived], table().caps.graph_depth_cap, false);
         let committed = res.committed.expect("the derived candidate committed");
         // The committed node DependsOn the producer → the producer now has a live descendant (chain).
         assert!(
@@ -2584,7 +2631,7 @@ mod tests {
         ];
         let gated = gated_of(&chans);
         let a = Arena::empty();
-        let frontier = generate(&chans, &gated, &a, &caps);
+        let frontier = generate(&chans, &gated, &a, &caps, false);
         assert!(
             frontier
                 .iter()
@@ -2608,7 +2655,7 @@ mod tests {
         ];
         let gated = gated_of(&chans);
         let a = Arena::empty();
-        let frontier = generate(&chans, &gated, &a, &t.caps);
+        let frontier = generate(&chans, &gated, &a, &t.caps, false);
         assert!(
             frontier.iter().any(|c| c.arity() == 2),
             "binary forms are generated under arity_cap (the `2 <= cap` guard)"
@@ -2650,7 +2697,7 @@ mod tests {
             structured_channel(8, 8, Some((NodeId(0), 0))),
         ];
         let gated = gated_of(&chans);
-        let frontier = generate(&chans, &gated, &a, &t.caps);
+        let frontier = generate(&chans, &gated, &a, &t.caps, false);
         // NO binary (arity-2) candidate may name the derived channel's content among its operands.
         for c in frontier.iter().filter(|c| c.arity() == 2) {
             for k in c.operand_keys() {
@@ -2662,6 +2709,59 @@ mod tests {
         }
         // Sanity: binary forms over the two RAW channels ARE present (the skip is not a blanket drop).
         assert!(frontier.iter().any(|c| c.arity() == 2));
+    }
+
+    #[test]
+    fn generate_deep_publish_forms_depth1_binary_over_a_published_derived_operand() {
+        // D-116 (tech-tree DEPTH — deepen BINARY forms): with the civ_rich `deep_publish` flag SET, a
+        // (derived, raw) pair forms a DEPTH-1 binary co-variation consuming the published derived operand
+        // (so Monotone/Threshold/Conservation deepen, not just the unary co-periodic). Mirror of the
+        // `generate_skips_...` test above, but with `deep_publish = true`: the binary-over-derived
+        // candidates MUST now appear, at depth ≥ 1, naming the derived channel. (At `false` they are
+        // skipped — that byte-identity is the OTHER test.)
+        let t = table();
+        let mut a = Arena::empty();
+        let crate::graph::InsertOutcome::Inserted(producer) = crate::graph::insert_node(
+            &mut a,
+            ContentKey {
+                sense: SenseId(1),
+                phenomenon: PhenomenonId(1),
+                relation: RelationType::Periodic,
+            },
+            QualBand::Strong,
+            QualSign::Positive,
+        ) else {
+            panic!("inserted")
+        };
+        assert_eq!(producer, NodeId(0));
+        assert!(crate::graph::confirm_node(&mut a, producer));
+        assert!(matches!(
+            crate::graph::publish_channel(&mut a, producer),
+            crate::graph::PublishOutcome::Published(_)
+        ));
+        let chans = vec![
+            structured_channel(2, 2, None),
+            structured_channel(3, 3, None),
+            structured_channel(8, 8, Some((NodeId(0), 0))),
+        ];
+        let gated = gated_of(&chans);
+        let frontier = generate(&chans, &gated, &a, &t.caps, true);
+        // A DEPTH-1 binary (arity-2) candidate that NAMES the derived channel (8,8) now EXISTS.
+        let deep_binary = frontier.iter().any(|c| {
+            c.arity() == 2
+                && c.depth() >= 1
+                && c.operand_keys()
+                    .iter()
+                    .any(|k| k.sense == SenseId(8) && k.phenomenon == PhenomenonId(8))
+        });
+        assert!(
+            deep_binary,
+            "deep_publish: a depth-1 binary co-variation over the published derived operand is generated"
+        );
+        // The depth-0 raw binary forms are STILL present too (the deep path adds, it does not replace).
+        assert!(frontier
+            .iter()
+            .any(|c| c.arity() == 2 && c.depth() == 0));
     }
 
     #[test]
@@ -2678,7 +2778,7 @@ mod tests {
         ];
         let gated = gated_of(&chans);
         let a = Arena::empty();
-        let frontier = generate(&chans, &gated, &a, &t.caps);
+        let frontier = generate(&chans, &gated, &a, &t.caps, false);
         // Count the MonotoneIncreasing (ORDERED) candidates: both (1,2) and (2,1) orderings exist.
         let mono = frontier
             .iter()
@@ -2799,7 +2899,7 @@ mod tests {
             support: 9, // above floor → commits
         };
         assert_eq!(mono.depth(), 0, "a raw-operand base is depth 0");
-        let res = commit_best(&mut a, &[mono], table().caps.graph_depth_cap);
+        let res = commit_best(&mut a, &[mono], table().caps.graph_depth_cap, false);
         assert!(res.committed.is_some(), "the above-floor base commits");
         assert!(
             !res.published_channel,
@@ -2824,7 +2924,7 @@ mod tests {
             support: 9,
         };
         assert_eq!(periodic.depth(), 0);
-        let res_p = commit_best(&mut b, &[periodic], table().caps.graph_depth_cap);
+        let res_p = commit_best(&mut b, &[periodic], table().caps.graph_depth_cap, false);
         assert!(
             res_p.published_channel,
             "a Periodic depth-0 base publishes its phase channel"
