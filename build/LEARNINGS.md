@@ -694,3 +694,30 @@ The band-1 depth work (D-114/116) made civ_rich ~50× slower (~26 min/seed; an N
 - D. `score_binary`→`registered_bonus` LINEAR-scans `gated` (~134) per ordered pair (~4K pairs ⇒ ~1M). FIX: precompute each admitted channel's bonus once; fold the same saturating arithmetic per pair. KEPT `score_binary` as a #[cfg(test)] reference oracle + an equivalence test (mind the OCCAM arity penalty `support−(arity−1)` applied in push_candidate AFTER the pair score — the first equivalence test forgot it and "failed" against correct production).
 MEASURED (same seed, byte-identical output incl. tools/union/bands/conf/biomass): baseline 1581s → A-only 1413s → A+B+C+D **552s (2.9×)**. The identical sweep output across builds IS the system-level byte-identity witness; unit equivalence pinned by the new oracle test. RULES REINFORCED: (1) the memo-rebuild-per-call anti-pattern keeps reappearing — grep for `dependency_depth(` in ANY per-slot/per-candidate loop on every science change; (2) a cost term can be INVISIBLE until a regime change (arena fill switching eviction from never to every-commit) — when a feature changes a REGIME (fill fraction, channel count), re-audit loops whose cost depends on that regime; (3) static cost-modeling from code reading found all four terms faster than the profiler (which kept mis-targeting pids in the threaded harness).
 BONUS DISCOVERY: with the probe's new `gdepth` (end-state max_graph_depth) — the committed band-1 state ALREADY chains knowledge to gdepth=3. The earlier "depth-2 never confirms" (D-118) was measured ON THE REGRESSED publish-any-form build. Band-2's remaining gap is REALIZATION (depth-2 Periodic bits 34/35 are in-basis), most likely the resource gate: biomass drains to 0 over the run, and depth-2 confirms LATE ⇒ by then `res >= floor` fails. NEXT band-2 lever = SUSTAIN the resource (not scoring).
+
+## D-120 — BAND-2 (apex tech tier) UNLOCKED: gate on the reserve, burn at throughput, conserve once-per-arm
+The civ tool ceiling capped at band-0/1 (~9 tools) because the realization gate read the STANDING biomass
+(drains by ~tick 5) while depth-2 knowledge confirms ~tick 23. The fix is three coordinated, mutually-
+dependent changes — each alone fails (proven by 5 reverted attempts), together they work:
+- GATE reads the RESERVE: `source_balance(Carbon) = biomass + CARBON_ARM_BURIED_ORGANIC`. Buried-organic
+  ACCUMULATES over the run (burial integrates biomass) = the fossil-fuel reserve. So apex tools realize
+  when their deep knowledge arrives, the reserve clearing the floor. (This is "how Earth/humans do it" —
+  not more resource, the ACCUMULATED reserve + continuous production.)
+- BURN sized by THROUGHPUT, not the reserve: `0.05 × biomass`. Sizing by `0.05 × (biomass+buried)` blows
+  up: biomass-debit → negative (back > biomass); the inflated emission → runaway greenhouse. `0.05×biomass
+  ≤ biomass` is self-limiting + bounded-emission.
+- CONSERVE ONCE PER ARM PER STEP (the NF-2 trap): opening the gate makes MANY more (cell,civ) pairs realize
+  the SHARED GLOBAL arm; one paired `transfer_arm` per pair → the summed ~1-ULP-per-transfer rounding
+  residual overruns `ε_tol = ε·log2(N_cells)·Σ|after|` (which covers SUMMATION rounding, NOT transfer
+  COUNT) → `ConservationResidual` abort. FIX: realize the BITS per-(cell,civ) (the knowledge) but ACCUMULATE
+  the realized arms into a step-wide set and apply ONE conserved experiment+back-action PER ARM after the
+  loops ⇒ move count O(n_cells×n_civ) → ≤ RESOURCE_ARMS.len() (≤4) ⇒ residual ≪ ε_tol. `worst_back_action`
+  (the scheduler proposal) must mirror it: one rate per realized arm, standing = `source_balance`.
+RESULT: bands "0--"→"012", union 9→25 tools (the apex depth-2 tier realizes). All civ_rich-effective;
+provisional realizes NO Carbon tool ⇒ untouched ⇒ OD-7 byte-identical (census+determinism+oracle green).
+GENERAL RULES: (1) a per-(cell,civ) conserved move on a SHARED GLOBAL arm scales the closure residual with
+the realizing-pair count — accumulate to one move per arm when the realizing set grows. (2) Decouple the
+GATE resource (availability — can include reserves) from the BURN sizing (throughput — bounds emission +
+keeps the draw self-limiting). (3) To find a deterministic step-abort's cause, env-gate an eprintln on the
+`Err(step_error)` arm (AGES_STEP_DEBUG) — the StepError variant (here ConservationResidual{residual,tol})
+pins it immediately; don't guess (greenhouse vs negative vs rounding look alike from the outcome).
