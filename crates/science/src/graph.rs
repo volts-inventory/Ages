@@ -821,7 +821,18 @@ pub fn producer_entrenchment<const H: usize, const E: usize, const D: usize>(
     if band == QualBand::Strong {
         score = score.saturating_add(1);
     }
-    if dependency_depth(arena, id, graph_depth_cap) >= 1 {
+    // PERF (D-113 follow-up): `depth >= 1` ⟺ `id` has at least ONE live `DependsOn` out-edge — it is NOT a
+    // bare leaf. Check that DIRECTLY (one O(E) edge scan, no DFS, no allocation) instead of building the
+    // whole `longest_chains` memo via `dependency_depth` PER CANDIDATE (the O(nodes+edges)-per-call regression
+    // we fixed in technology.rs — never recompute a full memo to answer a local yes/no). Same boolean result.
+    let _ = graph_depth_cap; // depth>=1 is cap-independent (any cap >= 1).
+    let is_founded = (0..arena.edges.capacity()).any(|i| {
+        matches!(
+            arena.edges.get(i),
+            Some(&Edge::Live { from, to, kind: EdgeKind::DependsOn }) if from == id && is_live_node(arena, to)
+        )
+    });
+    if is_founded {
         // The base is itself founded on a confirmed sub-chain (not a bare leaf) — more load-bearing.
         score = score.saturating_add(1);
     }
