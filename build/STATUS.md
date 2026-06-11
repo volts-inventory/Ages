@@ -1,6 +1,16 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here)
+## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (band-2 UNLOCKED)
+RICH-TECH COMPLETE (D-114/116/119/120, all committed, all gates green incl census OD-7):
+- BAND-2 UNLOCKED (D-120, commit bb6b577): apex depth-2 tier realizes. seed0 charge=5: bands "0--"→"012",
+  union 9→25 distinct tools, end=Microbial, life=true, full 192-tick run. Fix = gate reads biomass+buried
+  (fossil reserve), burn at biomass throughput, conserved back-action ONCE PER ARM PER STEP (NF-2). All
+  civ_rich-effective; provisional byte-identical (OD-7).
+- SEARCH PERF (D-119, commit ea48e96): 2.9x (1581→552 s/seed) — the census is gradable.
+- Resource+depth chain (D-114/116): charge 5.0, science-engine committed-mirror, phase-window 1.3, basis 64,
+  binary-deepening. RUNTIME: civ_rich ~9 min/seed (deep knowledge); keep acceptance corpora N=4-8/wave.
+VERIFYING: N=4 band-2 sweep (bands 012 + AC-CIV-01..04 across seeds) — running. Then commit + below.
+NEXT (in order):
 M76-CIV-GUARANTEE (in_progress) — "a bunch of tools" campaign. D-114 + D-116 IMPLEMENTED + ALL GATES GREEN
 (build/clippy/science115/constants30/world88/engines468/determinism/oracle/census-OD7/conserve) + COMMITTED.
 BAND-1 UNLOCKED: civ_rich tools union 9→14, bands "0--"→"01-", knowledge conf 26→256, ALL seeds habitable+
