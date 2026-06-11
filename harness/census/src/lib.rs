@@ -856,8 +856,10 @@ pub struct CivTuningDetail {
 }
 
 /// See [`CivTuningDetail`]. Mirrors the [`civ_flourish_detail`] trajectory walk + the
-/// [`run_one_with_constants`] sparse-keyframe classification, adding the biomass-arm trace.
+/// [`run_one_with_constants`] sparse-keyframe classification, adding the biomass-arm trace + the D-118/
+/// D-119 depth/resource-timing diagnostics (a diagnostic probe walk — length is from the extra metrics).
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDetail {
     let mut constants = *constants;
     constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
