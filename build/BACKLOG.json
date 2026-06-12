@@ -4307,7 +4307,9 @@
         "crates/tui/src/panes/map_overlay.rs"
       ],
       "dependencies": [
-        "M8-RESIZE-DEGRADE"
+        "M8-RESIZE-DEGRADE",
+        "M8-MAP-FEED",
+        "M8-MAP-RENDER"
       ],
       "role": "expert-implementer",
       "required_experts": [
@@ -4319,10 +4321,13 @@
         "The live map at a fixed canvas is byte-identical to the post-run report keyframe for the same record (same M-1 projection, R-2/M-1a claim-2).",
         "Biome band and per-cell population digit are selected by the N-11(g) FIXED absolute thresholds / floor rule computed per keyframe (not per-frame normalized), so a cell's band/digit does not depend on the rest of the visible map.",
         "Every map glyph (terrain alphabet, M-5a boundary \u2502\u2500\u253c\u254c, contested #, nomad gray) is display-width 1; gas worlds render as cloud bands \u2261 not vegetated land (M-8, G-5a).",
-        "An empty/header-only record renders the all-unknown \u00b7 fill + 'empty record' notice, never blank, never a default Earth map (M-9/D-4(e))."
+        "An empty/header-only record renders the all-unknown \u00b7 fill + 'empty record' notice, never blank, never a default Earth map (M-9/D-4(e)).",
+        "the live map renders the \u00a74 M-1a terrain/biome/digit map (not territory/intensity)",
+        "the M-5a/M-6/M-7 overlay is COMPOSITED with correct geographic boundaries (no index-adjacency proxy)"
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "blocked",
+      "note": "Wave-4 impl renders the territory/intensity map (wrong for \u00a74) + the overlay/biome helpers are not yet composited. REWIRE to blit the M-1a terrain map (M8-MAP-RENDER) + composite the overlay with REAL boundaries (from M8-MAP-FEED adjacency/centroid) once the prerequisites land."
     },
     {
       "id": "M8-MAP-MONO-LEGEND",
@@ -4377,7 +4382,7 @@
         "A world with no moons reads 'moons: none'; a sterile/dead world shows 'no inhabitants arose' over the biosphere state, never a blank card (P-1/P-4)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-SIDEBAR",
@@ -4405,7 +4410,7 @@
         "On the selected civ's collapse the detail pane shows the one-beat memorial (founding/collapse years, final population, severity, ranked dominant pressures) then selection re-clamps to the same ordinal or None and page/scroll re-clamp (S-6)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-EVENT-LOG",
@@ -4433,7 +4438,7 @@
         "An unknown/future event type yields one bounded 'unknown event \u2039type\u203a, skipped' notice (never abort); a non-monotonic timestamp clamps the clock with a note while the log keeps its raw feed-timestamp prefix (D-4(a)/(b))."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-INPUT-FOCUS",
@@ -4830,6 +4835,59 @@
       "retries_remaining": 3,
       "status": "pending",
       "source": "M8-NARRATOR-RUST review follow-up (L140)"
+    },
+    {
+      "id": "M8-MAP-FEED",
+      "milestone": "M8.3",
+      "title": "Surface per-cell centroid lat/long + producer-biomass into the map render-feed (M-1a/M-3 enabler)",
+      "job_to_be_done": "The \u00a74 world map (M-1a equirectangular projection from cell CENTROIDS, M-3 biome ramp from per-cell PRODUCER-BIOMASS) is unimplementable today: PerCellMapRenderView carries neither. Like PROJ-KNOWLEDGE-GRAPH (M7.6), surface EXISTING computed world state into the render feed \u2014 per-cell centroid (lat,long) from the equal-area grid + per-cell producer_biomass \u2014 via edge/projection.rs + the PerCellMapRenderView DTO (feed_read.rs) + a feed_schema_version bump (NF-6 re-render axis; goldens are RELATIVE so re-render not re-baseline). Deterministic projection of committed state; conservation/determinism untouched.",
+      "files_owned": [
+        "crates/edge/src/projection.rs",
+        "crates/world/src/event.rs",
+        "crates/tellings/src/feed_read.rs",
+        "crates/constants/src/lib.rs"
+      ],
+      "dependencies": [],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-NARR"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "PerCellMapRenderView carries per-cell centroid (lat,long) + producer_biomass, projected from committed grid/biosphere state",
+        "feed_schema_version bumped; parse_record reads the new fields; determinism + conservation + golden (relative re-render) green",
+        "centroid is the equal-area cell centroid (deterministic, one-way planet->map, G-3); no world quantity depends on the canvas"
+      ],
+      "retries_remaining": 3,
+      "status": "pending",
+      "source": "M8-MAP-PANE review BLOCKER (the \u00a74 map needs centroid + biomass on the feed)"
+    },
+    {
+      "id": "M8-MAP-RENDER",
+      "milestone": "M8.3",
+      "title": "M-1a terrain/biome/population-digit world-map renderer in ages_tellings::maps (used by report R-2 + the pane)",
+      "job_to_be_done": "render_maps today emits TERRITORY/INTENSITY maps (M6/P4), NOT the \u00a74 world map. Add an M-1a equirectangular renderer to ages_tellings::maps: project each cell to (col,row) from its CENTROID (round-half-even, M-1a), paint the M-8 terrain alphabet + M-3 five-band biome ramp (from producer_biomass) + M-6 per-cell population DIGIT 1-9 + M-8 gas-world cloud bands + M-9 empty fill (space for unmapped cells vs '\u00b7' for an empty record). The POST-RUN REPORT (R-2) renders the same map so the live pane stays byte-identical to the report keyframe. Pure deterministic view.",
+      "files_owned": [
+        "crates/tellings/src/maps.rs"
+      ],
+      "dependencies": [
+        "M8-MAP-FEED"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "M-1a equirectangular projection from cell centroids (round-half-even); col/row per L273-290",
+        "M-8 terrain alphabet + M-3 biome ramp + M-6 population digit + gas cloud bands + M-9 space-vs-dot fill, all width-1",
+        "the report keyframe map and the live map are byte-identical (R-2); deterministic re-render"
+      ],
+      "retries_remaining": 3,
+      "status": "pending",
+      "source": "M8-MAP-PANE review BLOCKER (render_maps is the wrong map for \u00a74)"
     }
   ]
 }
