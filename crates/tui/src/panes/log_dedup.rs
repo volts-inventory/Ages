@@ -115,8 +115,10 @@ pub struct FoldedBeat {
 #[derive(Clone, Debug, Default)]
 struct FoldState {
     /// Whether a `civilization: war` flood is currently OPEN — the index into the output of the single
-    /// kept war line whose count is being accumulated. `None` between war floods (a non-war beat closes
-    /// the open flood so a LATER war erupts as a fresh line).
+    /// kept war line whose count is being accumulated. `None` between war floods. A non-war beat closes
+    /// the open flood, AND a keyframe that advances the macro-tick closes it too (so the flood never
+    /// spans a tick boundary — it stays anchored to its own tick, mirroring the same-tick contact rule),
+    /// so a LATER war erupts as a fresh line anchored to the new tick.
     open_war: Option<usize>,
     /// Whether a same-tick contact cluster is currently OPEN, as `(macro_tick, output_index)` — the tick
     /// the cluster belongs to and the kept line whose count is accumulated. A contact in a DIFFERENT
@@ -134,10 +136,12 @@ struct FoldState {
 /// Fold a feed-order slice of mirror EVENTS into the deduplicated [`FoldedBeat`] sequence the log pane
 /// renders (the E-3 coalescing/dedup). Pure and deterministic (G-7 / D-3): same input → same output.
 ///
-/// Only [`EventView::Beat`] events participate; every other event view (keyframes, run-end/abort,
-/// promotion-deferred, diagnostics, unknowns) is IGNORED here — keyframes only UPDATE the running
-/// macro-tick the folded beats are tagged with (the year prefix), and the non-beat surfacing
-/// (D-4 notices, the unknown-event notice) is the [`super::log`] pane's job, not this fold's.
+/// Only [`EventView::Beat`] events participate; every other event view (run-end/abort,
+/// promotion-deferred, diagnostics, unknowns) is IGNORED here, and the non-beat surfacing (D-4 notices,
+/// the unknown-event notice) is the [`super::log`] pane's job, not this fold's. A keyframe UPDATES the
+/// running macro-tick the folded beats are tagged with (the year prefix) AND, when it advances the
+/// tick, CLOSES the open war flood so a war flood never coalesces across a tick boundary (it stays
+/// anchored to its own tick — symmetric with the tick-keyed same-tick contact rule).
 ///
 /// The dedup rules are applied in feed order (E-3): a war flood coalesces to one counted line; a
 /// same-tick contact cluster merges into one counted line; the first confirmation/overturn of each kind
@@ -153,6 +157,15 @@ pub fn fold_beats(events: &[MirrorEvent]) -> Vec<FoldedBeat> {
     for ev in events {
         match &ev.event {
             EventView::Keyframe { macro_tick, .. } => {
+                // A keyframe that ADVANCES the tick closes the open war flood (mirror the same-tick
+                // contact rule, which keys its cluster on the tick and splits on a new one). Without
+                // this, `war@k100, keyframe→200, war@k200` would mis-merge into ONE `@k100 ×2` line
+                // spanning two ticks' defeats (an E-3 anchoring bug). The contact cluster is ALREADY
+                // tick-keyed (`open_contact` carries its tick), so it splits correctly on its own; the
+                // war flood carries no tick, so we close it here on any tick change.
+                if *macro_tick != current_tick {
+                    state.open_war = None;
+                }
                 current_tick = *macro_tick;
             }
             EventView::Beat { archetype_label } => {
@@ -257,6 +270,7 @@ fn push_kept(out: &mut Vec<FoldedBeat>, label: u16, macro_tick: u64) -> usize {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use ages_tellings::feed_read::parse_record;
     use ages_tellings::labels::archetype_label_text;
 
     /// Build a beat mirror-event at a given feed seq.
@@ -269,10 +283,24 @@ mod tests {
         }
     }
 
-    // The keyframe-driven macro-tick tests (a new tick splits a same-tick contact cluster) need a real
-    // `EventView::Keyframe` (which requires a full `RenderStateView`) and so are exercised THROUGH the
-    // mirror in the `log` pane tests; the beat-only dedup rules below need no keyframe (they fold under
-    // the default macro-tick 0 bucket), so they are tested directly here.
+    /// Build a KEYFRAME mirror-event at a given feed seq + macro-tick. A real `EventView::Keyframe`
+    /// needs a full `RenderStateView`, so we parse a minimal (empty-biosphere) keyframe NDJSON line
+    /// through `ages_tellings::feed_read::parse_record` (the same reader the live mirror uses) rather
+    /// than hand-constructing the snapshot — only the `macro_tick` matters to this fold.
+    fn keyframe(seq: u64, macro_tick: u64) -> MirrorEvent {
+        let header = r#"{"record":"header","header_schema_version":1,"seed":7,"n_cells":0,"planet_radius":6371000.0,"step_floor":1.0,"reduction_partition_count":1,"engine_order_version":1,"draw_schema_version":1,"constants_content_fp":123,"build_platform_fp":456,"feed_schema_version":5}"#;
+        let kf = format!(
+            r#"{{"type":"Keyframe","macro_tick":{macro_tick},"epoch":"civilizational","render_state":{{"global":{{"activity":0.0,"catastrophe_open":false,"tectonic_mode":"mobile","climate_mode":"temperate","dynamo_state":"off","n_civ":0,"n_cells":0,"atmosphere":{{"atmospheric_volatile":0.0,"free_oxygen":0.0,"atmospheric_co2":0.0,"mean_pressure":0.0}},"planet_card":{{"modeled":true,"moon_count":1,"axial_obliquity_deg":23.5,"day_length":24.0,"orbital_period":365.0}}}},"map":{{"surface_temp":[],"albedo":[],"pressure":[],"sea_level":[],"continental_area":[],"radiation_dose":[],"mineral_stocks":[],"nutrient":[],"gpp":[],"population":[],"carrying_capacity":[],"influence_peak":[],"mortality":[]}},"biosphere":[],"civs":[],"standing_relations":[],"knowledge":[],"figures":[]}}}}"#
+        );
+        let record = format!("{header}\n{kf}\n");
+        let view = parse_record(&record).expect("keyframe record parses");
+        let event = view
+            .events
+            .into_iter()
+            .next()
+            .expect("the record carries the keyframe event");
+        MirrorEvent { seq, event }
+    }
 
     /// AUDIT: the dedup-rule label consts match the canonical P4 label table (a table change is caught).
     #[test]
@@ -326,6 +354,57 @@ mod tests {
         assert_eq!((folded[0].label, folded[0].count), (CIV_WAR, 2));
         assert_eq!((folded[1].label, folded[1].count), (0x5100, 1));
         assert_eq!((folded[2].label, folded[2].count), (CIV_WAR, 2));
+    }
+
+    #[test]
+    fn a_keyframe_tick_change_closes_a_war_flood_so_each_tick_anchors_its_own_line() {
+        // E-3 regression (war flood across a keyframe boundary): `keyframe→100, war, war,
+        // keyframe→200, war, war` must render TWO war lines anchored to their RESPECTIVE ticks (k100×2
+        // and k200×2), NOT one mis-anchored `@k100 ×4` line spanning both ticks. This mirrors the
+        // same-tick contact rule (which already splits on a new tick); the war flood carries no tick, so
+        // an advancing keyframe closes it.
+        let events = vec![
+            keyframe(1, 100),
+            beat(2, CIV_WAR),
+            beat(3, CIV_WAR),
+            keyframe(4, 200),
+            beat(5, CIV_WAR),
+            beat(6, CIV_WAR),
+        ];
+        let folded = fold_beats(&events);
+        assert_eq!(
+            folded.len(),
+            2,
+            "a war flood across a keyframe boundary is TWO lines: {folded:?}"
+        );
+        assert_eq!(
+            (folded[0].label, folded[0].count, folded[0].macro_tick),
+            (CIV_WAR, 2, 100)
+        );
+        assert_eq!(
+            (folded[1].label, folded[1].count, folded[1].macro_tick),
+            (CIV_WAR, 2, 200)
+        );
+    }
+
+    #[test]
+    fn a_keyframe_with_the_same_tick_does_not_split_a_war_flood() {
+        // A keyframe that does NOT advance the tick (a re-emitted anchor at the SAME macro-tick) must
+        // NOT split the flood — the close fires only on a tick CHANGE, so a single tick's defeats stay
+        // one coalesced line (no spurious split).
+        let events = vec![
+            keyframe(1, 100),
+            beat(2, CIV_WAR),
+            keyframe(3, 100),
+            beat(4, CIV_WAR),
+        ];
+        let folded = fold_beats(&events);
+        assert_eq!(
+            folded.len(),
+            1,
+            "same-tick keyframe keeps one line: {folded:?}"
+        );
+        assert_eq!((folded[0].count, folded[0].macro_tick), (2, 100));
     }
 
     #[test]

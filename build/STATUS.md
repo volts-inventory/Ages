@@ -1,6 +1,25 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 wave 3 DONE; wave 4 = pane fan-out)
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 wave 4: 3/4 panes DONE; MAP re-sequenced)
+NEXT-ACTION = **DISPATCH M8 WAVE 5**: (critical path, DETERMINISM-SENSITIVE — gate golden/determinism)
+**M8-MAP-FEED** (surface per-cell centroid lat/long + producer-biomass into the render feed; feed_schema
+bump, NF-6 re-render axis — like PROJ-KNOWLEDGE-GRAPH; owns edge/projection.rs + world/event.rs +
+feed_read.rs + constants/lib.rs — COLLISION HAZARDS, serialize) — then M8-MAP-RENDER (M-1a terrain/biome/
+digit renderer in tellings/maps.rs, report+pane share it) — then MAP-PANE REWIRE (blit §4 map + composite
+overlay). PARALLEL off critical path (disjoint): **M8-NONINTERACTIVE-DUMP** (§10 F-1; owns noninteractive.rs
++ narrate.py) and **M8-NARRATOR-BOUNDED** (O(1) emitter; owns tellings/live.rs + narrator/stream.rs — NOTE
+both MAP-RENDER and NARRATOR-BOUNDED touch tellings, different files: maps.rs vs live.rs, disjoint).
+
+WHY MAP re-sequenced (D-132): a fresh critic found MAP-PANE blits render_maps = the M6/P4 TERRITORY map,
+NOT the §4 terrain/biome/M-1a map; the feed (PerCellMapRenderView) lacks per-cell centroid + biomass so
+M-1a is unimplementable without a feed enrich. MAP-PANE -> BLOCKED behind M8-MAP-FEED + M8-MAP-RENDER.
+
+WAVE 4 (3/4 ACCEPTED): CARDS (P-1..P-4, fmt_num round-half-even; G-1 sociality_tier fixed) + SIDEBAR
+(S-1..S-6, trend deadband, 0-civ-safe) + EVENT-LOG (E-1/E-3 dedup; war-keyframe fix). 180 tui tests green.
+Lessons L141. Known upstream gap: EventView::Beat carries no civ-pair identity → log dedup over-merges
+distinct wars/contacts (fix at the beat EMITTER, a follow-up). Pane panes/ wired (panes/mod.rs + lib.rs).
+
+--- prior (M8 wave 3 DONE) ---
 NEXT-ACTION = **DISPATCH M8 WAVE 4 (parallel, disjoint pane files, orchestrator owns lib.rs)**:
 M8-MAP-PANE (panes/map.rs+map_overlay.rs — M-1a blit, byte-identical to report keyframe) + M8-CARDS
 (planet/species cards P-1..P-4) + M8-SIDEBAR (per-civ S-1..S-6) + M8-EVENT-LOG (E-1..E-4) + M8-NONINTERACTIVE-DUMP

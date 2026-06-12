@@ -25,7 +25,7 @@
 use ages_tellings::archetype_label_text;
 use ages_tellings::feed_read::{CellBiosphereRenderView, EventView, FeedWindow, LineageRenderView};
 
-use crate::fmt_num::{format_fixed, format_whole};
+use crate::fmt_num::{format_whole, round_half_even};
 
 /// The exact P-4 line shown when the world is sterile and no species arose. The card prints this OVER
 /// the planet / biosphere state rather than a blank card (P-4) — the wording matches the requirement.
@@ -180,15 +180,31 @@ fn sense_mode(lineage: &LineageRenderView) -> &'static str {
     }
 }
 
+/// Standing-population band edge (P-3 render constant): BELOW this group size the lineage reads as
+/// `solitary`. A NUMERIC threshold (not a glyph-count heuristic) so the tier tracks the actual
+/// population magnitude, not the rendered digit count.
+const SOCIALITY_SOLITARY_MAX: f64 = 1.0e2;
+/// Standing-population band edge (P-3 render constant): BELOW this group size (and at/above
+/// [`SOCIALITY_SOLITARY_MAX`]) the lineage reads as `communal`; at/above it, `civilizational`.
+const SOCIALITY_COMMUNAL_MAX: f64 = 1.0e4;
+
 /// Sociality tier (P-2): a templated band over the standing population (group size proxy, read from the
-/// feed). Deterministic integer-magnitude bands — no float formatting in the decision.
+/// feed). Bands on the NUMERIC population magnitude against explicit named render constants
+/// ([`SOCIALITY_SOLITARY_MAX`] / [`SOCIALITY_COMMUNAL_MAX`]) — `< 1e2` → solitary, `< 1e4` → communal,
+/// else civilizational. The decision compares the SAME round-half-even-rounded whole value the card
+/// prints ([`round_half_even`]), so it is deterministic + byte-stable, and it does NOT key on the
+/// formatted-string digit count (which would flip tiers on a leading-digit change unrelated to
+/// sociality — G-1 / N-11).
 fn sociality_tier(lineage: &LineageRenderView) -> &'static str {
-    let pop = format_fixed(lineage.population, 0); // half-even whole-number magnitude, byte-stable.
-                                                   // Band on the rendered digit count as a coarse, locale-free magnitude proxy (P-3 templated view).
-    match pop.trim_start_matches('-').len() {
-        0..=2 => "solitary",
-        3..=4 => "communal",
-        _ => "civilizational",
+    // Compare the magnitude of the same rounded whole value the population field renders (byte-stable),
+    // so the band tracks the displayed count rather than the raw float.
+    let pop = round_half_even(lineage.population).abs();
+    if pop < SOCIALITY_SOLITARY_MAX {
+        "solitary"
+    } else if pop < SOCIALITY_COMMUNAL_MAX {
+        "communal"
+    } else {
+        "civilizational"
     }
 }
 
@@ -276,6 +292,34 @@ mod tests {
             lines.iter().any(|l| l.contains("unrecognized archetype")),
             "an unrecognized archetype label must still print verbatim (D-4(a) / N-9a): {lines:?}"
         );
+    }
+
+    #[test]
+    fn sociality_tier_bands_on_the_numeric_population_not_digit_count() {
+        // The band is a NUMERIC comparison against the named render constants (not a glyph-count
+        // heuristic): `< 1e2` solitary, `< 1e4` communal, else civilizational. A population that rounds
+        // ACROSS an edge flips the tier; one that stays on the same side does not.
+        let mk = |population: f64| LineageRenderView {
+            slot: 0,
+            trophic: 1,
+            population,
+            biomass: 0.5,
+            traits: vec![0.5],
+        };
+        // Edges are EXCLUSIVE on the low side (`< edge`): 99 solitary, 100 communal.
+        assert_eq!(sociality_tier(&mk(0.0)), "solitary");
+        assert_eq!(sociality_tier(&mk(99.0)), "solitary");
+        assert_eq!(sociality_tier(&mk(100.0)), "communal");
+        assert_eq!(sociality_tier(&mk(9_999.0)), "communal");
+        assert_eq!(sociality_tier(&mk(10_000.0)), "civilizational");
+        // The fix's POINT (G-1 regression): two populations with DIFFERENT digit counts but on the SAME
+        // side of an edge get the SAME tier — the old glyph-count heuristic would have split them.
+        assert_eq!(sociality_tier(&mk(100.0)), sociality_tier(&mk(9_999.0)));
+        // ...and a numeric edge crossing flips the tier even within similar magnitudes.
+        assert_ne!(sociality_tier(&mk(99.0)), sociality_tier(&mk(100.0)));
+        // The comparison uses the SAME round-half-even value the card prints: 99.5 rounds to even 100 →
+        // communal (NOT solitary), matching the rendered population digits.
+        assert_eq!(sociality_tier(&mk(99.5)), "communal");
     }
 
     #[test]

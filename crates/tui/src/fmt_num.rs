@@ -156,7 +156,10 @@ pub fn format_fixed(x: f64, decimals: u32) -> String {
     let int_part = scaled_int / divisor;
     let frac_part = scaled_int % divisor;
     let mut out = String::new();
-    if negative {
+    // Suppress the sign when ALL magnitude digits (integer + fractional) round to zero — otherwise a
+    // tiny negative like `-0.001` at 2 decimals would print a spurious negative zero `"-0.00"`. Only
+    // emit `-` when the rounded magnitude is actually non-zero.
+    if negative && scaled_int != 0 {
         out.push('-');
     }
     // Integer part, then a zero-padded fractional group to exactly `decimals` digits.
@@ -258,6 +261,19 @@ mod tests {
         assert_eq!(format_fixed(-1.5, 1), "-1.5");
         // decimals == 0 delegates to whole-number formatting.
         assert_eq!(format_fixed(2.5, 0), "2");
+    }
+
+    #[test]
+    fn format_fixed_suppresses_negative_zero() {
+        // A tiny negative magnitude that rounds to all-zero digits must NOT print a spurious `-` (no
+        // negative zero): -0.001 at 2 decimals rounds to 0.00, printed WITHOUT a sign.
+        assert_eq!(format_fixed(-0.001, 2), "0.00");
+        // Exactly -0.0 is likewise sign-suppressed (it has no magnitude).
+        assert_eq!(format_fixed(-0.0, 2), "0.00");
+        // A REAL negative still keeps its sign (the suppression is only for all-zero magnitudes).
+        assert_eq!(format_fixed(-1.5, 1), "-1.5");
+        // A negative that rounds to a non-zero fractional digit keeps its sign.
+        assert_eq!(format_fixed(-0.01, 2), "-0.01");
     }
 
     #[test]
