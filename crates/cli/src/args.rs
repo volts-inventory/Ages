@@ -8,7 +8,7 @@ pub const USAGE: &str = "\
 ages — deterministic world-history kernel (P0)
 
 USAGE:
-    ages run --seed <u64> [--cells <n>] [--steps <n>] [--civ-rich] [--out <path>]
+    ages run --seed <u64> [--cells <n>] [--steps <n>] [--realistic] [--out <path>]
     ages reproduce <record>
     ages render <record> [--telling {history|live|prose}]
     ages help
@@ -25,9 +25,10 @@ run FLAGS:
     --cells <n>      Override the default grid cell count (u32, capped at MAX_CELLS).
     --steps <n>      Override the macro-step count / run length (u64). DEFAULT: 192. The length is
                      header-encoded so the record reproduces bit-for-bit at any value (M75-TICK-BUDGET).
-    --civ-rich       Opt-in ABUNDANT civilization mode: build from the civ-rich constants profile
-                     (elevated emergence rate) instead of the rare shipped default. Header-encoded so
-                     the record reproduces from its header alone (M75-RECALIBRATE).
+    --realistic      Opt-in REALISTIC (rare-emergence) census mode: build from the provisional/Default
+                     constants profile (the AC-P5 census). The DEFAULT is now the every-world-civ
+                     profile (any seed -> a habitable, civ-developing world). Header-encoded so the
+                     record reproduces from its header alone (M76-MODES).
     --out <path>     Write the record to <path> instead of stdout.
 
 render FLAGS:
@@ -77,11 +78,13 @@ pub struct RunArgs {
     pub steps: Option<u64>,
     /// Optional output path (`--out`); `None` ⇒ write to stdout.
     pub out: Option<String>,
-    /// The opt-in ABUNDANT civilization mode (`--civ-rich`, M75-RECALIBRATE / D-103): build the world
-    /// from `ConstantsTable::civ_rich()` instead of the shipped `provisional()` default. `false` ⇒ the
-    /// default profile (rare emergence, the AC-P5-calibrated shipped behavior). The chosen profile is
+    /// The opt-in REALISTIC (rare-emergence) census mode (`--realistic`, M76-MODES / D-105/D-104). The
+    /// DEFAULT (`false`) is now the every-world-civ `ConstantsTable::civ_rich()` profile (the thesis: any
+    /// seed → a unique habitable, civ-developing world, graded by AC-CIV-01..04). `--realistic` (`true`)
+    /// selects the demoted old `ConstantsTable::provisional()`/`Default` rare-emergence table (the
+    /// AC-P5-calibrated census, the inverse of the former `--civ-rich`). The chosen profile is
     /// header-encoded so the record reproduces from its header alone.
-    pub civ_rich: bool,
+    pub realistic: bool,
 }
 
 /// Which telling the `render` verb dispatches into (D-055 / D-067). `--telling <value>` selects one;
@@ -194,14 +197,16 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
     let mut cells: Option<u32> = None;
     let mut steps: Option<u64> = None;
     let mut out: Option<String> = None;
-    let mut civ_rich = false;
+    let mut realistic = false;
 
     while let Some(flag) = iter.next() {
         match flag.as_str() {
-            // M75-RECALIBRATE (D-103): the opt-in abundant-civ mode — a boolean flag (no value). Builds
-            // the world from `civ_rich()` instead of the default `provisional()`; header-encoded for
-            // reproduce.
-            "--civ-rich" => civ_rich = true,
+            // M76-MODES (D-105/D-104): the DEFAULT is now the every-world-civ `civ_rich()` profile (the
+            // thesis: any seed → a unique habitable, civ-developing world). `--realistic` OPTS IN to the
+            // demoted old rare-emergence `provisional()`/Default census (the inverse of the former
+            // `--civ-rich`). A boolean flag (no value); header-encoded so the record reproduces from its
+            // header alone.
+            "--realistic" => realistic = true,
             "--seed" => {
                 let v: u64 = parse_value("--seed", &mut iter)?;
                 seed = Some(v);
@@ -238,7 +243,7 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
         cells,
         steps,
         out,
-        civ_rich,
+        realistic,
     })
 }
 
@@ -347,7 +352,7 @@ mod tests {
                 cells: Some(100),
                 steps: Some(1000),
                 out: Some("/tmp/r.ndjson".to_string()),
-                civ_rich: false,
+                realistic: false,
             })
         );
     }
@@ -362,7 +367,7 @@ mod tests {
                 cells: None,
                 steps: None,
                 out: None,
-                civ_rich: false,
+                realistic: false,
             })
         );
     }
@@ -380,16 +385,16 @@ mod tests {
                 cells: None,
                 steps: Some(7),
                 out: None,
-                civ_rich: false,
+                realistic: false,
             })
         );
     }
 
     #[test]
-    fn civ_rich_flag_parses_as_a_boolean_profile_selector() {
-        // M75-RECALIBRATE (D-103): `--civ-rich` is a value-less boolean flag that selects the abundant
-        // civ profile. Absent ⇒ false (the rare shipped default).
-        let cmd = parse(&argv(&["run", "--seed", "5", "--civ-rich"])).unwrap();
+    fn realistic_flag_parses_as_a_boolean_profile_selector() {
+        // M76-MODES (D-105/D-104): `--realistic` is a value-less boolean flag that OPTS IN to the rare-
+        // emergence provisional census. Absent ⇒ false ⇒ the every-world-civ DEFAULT.
+        let cmd = parse(&argv(&["run", "--seed", "5", "--realistic"])).unwrap();
         assert_eq!(
             cmd,
             Command::Run(RunArgs {
@@ -397,7 +402,7 @@ mod tests {
                 cells: None,
                 steps: None,
                 out: None,
-                civ_rich: true,
+                realistic: true,
             })
         );
         // Omitting it defaults to the rare shipped profile.
@@ -409,7 +414,7 @@ mod tests {
                 cells: None,
                 steps: None,
                 out: None,
-                civ_rich: false,
+                realistic: false,
             })
         );
     }
@@ -635,7 +640,7 @@ mod tests {
                 cells: Some(MAX_CELLS),
                 steps: None,
                 out: None,
-                civ_rich: false,
+                realistic: false,
             }))
         );
         match parse(&argv(&[
@@ -662,7 +667,7 @@ mod tests {
                     cells: Some(n),
                     steps: None,
                     out: None,
-                    civ_rich: false,
+                    realistic: false,
                 }))
             );
         }

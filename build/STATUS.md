@@ -1,6 +1,17 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (band-2 UNLOCKED)
+## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (M76-MODES DONE)
+NEXT-ACTION = **CONT-LOOP** (continuous open-ended sim — first of the 5 CONT-* tasks). Then CONT-STREAMING/
+REPRODUCE/ACCEPTANCE/PHYSICS, then CLEANUP-DEAD-PUB, then MILESTONE CLOSE (CODEMAP regen + full suite +
+scoped mutation + runtime smoke + AC-CIV acceptance + AUDIT loop), then M8 (TUI).
+
+JUST DONE — **M76-MODES** (this checkpoint, status=done): default `ages run` = every-world-civ `CivRich`;
+`--realistic` opts in to the demoted rare-emergence `Default`/provisional census. Extracted pure
+`profile_for(realistic)` (run.rs), cheap `default_run_selects_civ_rich_profile` unit test (no full sim).
+cli plumbing + integration tests switched to `--realistic` (fast Default) since they grade CLI mechanics
+(profile-agnostic) — suite 765s→~210s. 67 lib + 7 integration tests + clippy green. Header-encoded so
+reproduce reconstructs the profile from the header alone (NF-1), independent of the flag at reproduce time.
+
 RICH-TECH COMPLETE (D-114/116/119/120, all committed, all gates green incl census OD-7):
 - BAND-2 UNLOCKED (D-120, commit bb6b577): apex depth-2 tier realizes. seed0 charge=5: bands "0--"→"012",
   union 9→25 distinct tools, end=Microbial, life=true, full 192-tick run. Fix = gate reads biomass+buried
@@ -30,8 +41,8 @@ NEXT:
 2. **M76-ACCEPTANCE** — milestone GATE: frozen corpus asserting AC-CIV-01..04 (SPEC §6 P7.6). Probe
    `civ_tuning_sweep <charge> <N>` (release) already measures bands/union/life/habitability; turn it into a
    standing acceptance test like harness/census/tests/m76_*.
-3. **M76-MODES** — default = every-world-civ (civ_rich); `--realistic` = provisional/Default (D-105).
-4. **CONT-*** (5 tasks: LOOP/STREAMING/REPRODUCE/PHYSICS/ACCEPTANCE) — continuous open-ended sim.
+3. **M76-MODES** — DONE (see top). default = every-world-civ (civ_rich); `--realistic` = provisional/Default.
+4. **CONT-*** (5 tasks: LOOP/STREAMING/REPRODUCE/PHYSICS/ACCEPTANCE) — continuous open-ended sim. ← NEXT
 5. **CLEANUP-DEAD-PUB** — delete the 10 dead pub items + TRADE_DECISION_BASE (DEAD-CODE-AND-PROPAGATION-AUDIT §A/B).
 6. **MILESTONE CLOSE**: regenerate CODEMAP.md, full suite, MUTATION (scoped to M7.6 changes), runtime SMOKE,
    the new AC-CIV acceptance, then the AUDIT LOOP. Then M8 (TUI).
