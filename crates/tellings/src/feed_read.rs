@@ -1287,11 +1287,18 @@ mod tests {
         let text = real_record();
         let full = parse_record(&text).expect("real record parses");
         let total = full.events.len();
-        assert!(total > CAP, "fixture must have enough events to slide a window");
+        assert!(
+            total > CAP,
+            "fixture must have enough events to slide a window"
+        );
 
         let window = read_window(text.as_bytes(), CAP).expect("streams into a window");
         let retained: Vec<&EventView> = window.events().collect();
-        assert_eq!(retained.len(), CAP, "window holds exactly `capacity` events");
+        assert_eq!(
+            retained.len(),
+            CAP,
+            "window holds exactly `capacity` events"
+        );
         assert_eq!(
             window.dropped(),
             (total - CAP) as u64,
@@ -1304,7 +1311,10 @@ mod tests {
         );
         // The retained window is the SUFFIX of the full event stream, in file order.
         let full_suffix: Vec<&EventView> = full.events.iter().skip(total - CAP).collect();
-        assert_eq!(retained, full_suffix, "window == last `capacity` events, in order");
+        assert_eq!(
+            retained, full_suffix,
+            "window == last `capacity` events, in order"
+        );
         // The header is always retained, identical to the whole-record parse.
         assert_eq!(window.header, full.header);
     }
@@ -1315,17 +1325,41 @@ mod tests {
         let text = real_record();
         let full = parse_record(&text).expect("parses");
         let window = read_window(text.as_bytes(), 100_000).expect("streams");
-        assert_eq!(window.dropped(), 0, "nothing dropped when capacity exceeds the record");
+        assert_eq!(
+            window.dropped(),
+            0,
+            "nothing dropped when capacity exceeds the record"
+        );
         let retained: Vec<&EventView> = window.events().collect();
         let all: Vec<&EventView> = full.events.iter().collect();
-        assert_eq!(retained, all, "the whole event stream is retained, in file order");
+        assert_eq!(
+            retained, all,
+            "the whole event stream is retained, in file order"
+        );
         // The keyframe / beat projections match the whole-record parse (non-empty — a real record has
         // both), and the latest retained keyframe is the LAST keyframe (the live render anchor).
-        assert_eq!(window.keyframes(), full.keyframes(), "keyframes() projects the same set");
-        assert!(!window.keyframes().is_empty(), "the fixture has keyframes (non-vacuous)");
-        assert_eq!(window.beats(), full.beats(), "beats() projects the same set");
-        assert!(!window.beats().is_empty(), "the fixture has beats (non-vacuous)");
-        assert_eq!(window.latest_keyframe(), full.keyframes().into_iter().last());
+        assert_eq!(
+            window.keyframes(),
+            full.keyframes(),
+            "keyframes() projects the same set"
+        );
+        assert!(
+            !window.keyframes().is_empty(),
+            "the fixture has keyframes (non-vacuous)"
+        );
+        assert_eq!(
+            window.beats(),
+            full.beats(),
+            "beats() projects the same set"
+        );
+        assert!(
+            !window.beats().is_empty(),
+            "the fixture has beats (non-vacuous)"
+        );
+        assert_eq!(
+            window.latest_keyframe(),
+            full.keyframes().into_iter().last()
+        );
     }
 
     #[test]

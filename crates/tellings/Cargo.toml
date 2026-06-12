@@ -31,6 +31,14 @@ workspace = true
 # acceptance guarantee.
 ages-world = { path = "../world" }
 ages-constants = { path = "../constants" }
+# ages-grid — a FOUNDATION data leaf (the equal-area tessellation: stable cell index, per-cell area,
+# fixed neighbor order, and the M-1a per-cell CENTROID the §4 world map projects from). It is a pure,
+# deterministic, std-only computation crate (no network / LLM / classifier / engine / edge), so adding
+# it does NOT breach the AC-P4-03 structural firewall (`cargo tree -p ages-tellings -e normal` still
+# shows NO engine/edge/classifier/network — grid is a foundation crate like constants/world, NOT on the
+# FORBIDDEN list in harness/render/tests/no_llm_structural.rs). The §4 world map reconstructs the grid
+# from the record HEADER (`n_cells` + `planet_radius`) and reads `grid.centroid` — no feed-schema change.
+ages-grid = { path = "../grid" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

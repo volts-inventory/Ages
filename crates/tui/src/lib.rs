@@ -78,6 +78,10 @@ pub mod fmt_num;
 pub mod panes;
 pub mod trend;
 
+// M8.8 NON-INTERACTIVE DUMP: the §10 fallback — on a non-terminal stdout, emit a byte-stable text frame
+// dump (one frame per snapshot interval + a final frame) with the lifecycle exit codes (F-1/D-4(d)/H-4).
+pub mod noninteractive;
+
 /// The concrete `ratatui` backend this dashboard renders through: a `crossterm` backend writing to the
 /// process's standard output. Naming it here makes both `ratatui` and `crossterm` genuinely-used
 /// dependencies and gives later M8 tasks (COMPOSITOR) one canonical backend type to build the
