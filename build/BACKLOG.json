@@ -4356,7 +4356,7 @@
         "The legend collapses 3\u21921\u21920 rows in the fixed degrade order under height pressure (L-7)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-CARDS",
@@ -4470,7 +4470,7 @@
         "Every interactive action forces a redraw reflecting the latest committed tick; single-step forces a frame regardless of frame-every-ticks (K-10/K-3)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-PACE-CLOCK",
