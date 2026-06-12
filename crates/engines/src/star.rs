@@ -2,7 +2,10 @@
 //!
 //! The first real engine on the P1-ready substrate. It is the slow-tier stellar pacemaker: it READS
 //! the committed orbital/companion state from `prev` plus the stellar age (`ctx.macro_tick × ctx.dt`),
-//! WRITES its OWNED per-cell `SoA` fields ([`WorldState::insolation`] / `spectrum_xuv` / `orbital_phase`),
+//! WRITES its OWNED per-cell `SoA` fields ([`WorldState::insolation`] / `spectrum_xuv` / `orbital_phase`)
+//! and the OWNED Milankovitch oscillator scalars (M7.6, D-113: `milankovitch_eccentricity` /
+//! `_obliquity` / `_precession` — the deterministic glacial-interglacial pacemaker that modulates
+//! `insolation` when the `milankovitch_amplitude` lever is on),
 //! MOVES conserved quantity ONLY via the paired [`Reservoirs::transfer_arm`] (every flux debit==credit,
 //! so conservation closes by construction), STAGES — but does NOT execute — the Star→Interior tidal
 //! Energy forcing via the deferred accumulator ([`Reservoirs::accrue_deferred`]; Interior commits it
@@ -88,6 +91,20 @@ const XUV_JITTER: f64 = 0.05;
 const ORBITAL_RATE: f64 = 0.25;
 /// Small orbital-phase jitter amplitude (deterministic from the coordinate draw), in phase units.
 const ORBITAL_JITTER: f64 = 0.01;
+
+// --- Milankovitch orbital pacemaker (M7.6, DEPTH-STAR-MILANKOVITCH, D-113). Three SLOW oscillators
+//     whose phases advance at DISTINCT rates per unit time (real Milankovitch periods differ by ~an order
+//     of magnitude: eccentricity ~100 kyr / obliquity ~41 kyr / precession ~21-26 kyr — so eccentricity
+//     is the SLOWEST and precession the FASTEST here). The advance is a RATIONAL phase increment +
+//     `wrap_unit` (NO transcendental — NF-1); the wave is a rational TRIANGLE (no sin). Each rate is
+//     deliberately MUCH slower than `ORBITAL_RATE` (0.25) so the forcing PACES over deep time (a slow
+//     glacial-interglacial walk), not per-firing noise. ---
+/// Eccentricity oscillator phase-advance per unit time (the SLOWEST Milankovitch period).
+const MILANKOVITCH_ECCENTRICITY_RATE: f64 = 0.001;
+/// Obliquity oscillator phase-advance per unit time (~an order of magnitude faster than eccentricity).
+const MILANKOVITCH_OBLIQUITY_RATE: f64 = 0.0025;
+/// Precession oscillator phase-advance per unit time (the FASTEST of the three Milankovitch periods).
+const MILANKOVITCH_PRECESSION_RATE: f64 = 0.005;
 
 /// The fraction of the available orbital mechanical-energy arm tides drain into spin per firing (a
 /// small, bounded coupling). Paired with an equal `AngularMomentum` orbital→spin move.
@@ -278,6 +295,40 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, a
     // feedback fire at baseline — the ROUND-1 MAJOR). Reading `world_lum` makes the feedback dormant at
     // baseline at ANY gain (robust OD-7) and selective to genuinely luminosity-displaced worlds.
     next.world_luminosity_factor = world_lum;
+
+    // --- M7.6 MILANKOVITCH ORBITAL PACEMAKER (DEPTH-STAR-MILANKOVITCH, D-113). ---
+    // The constant-rate `orbital_phase` gave per-cell insolation per-firing JITTER but NO deterministic
+    // glacial-interglacial PACING. ADVANCE three slow oscillators (eccentricity / obliquity / precession)
+    // each macro-step from their committed `prev` phases at DISTINCT slow rates, via a RATIONAL increment +
+    // `wrap_unit` (NO transcendental — NF-1; the SAME committed phase + dt reproduces the SAME next phase).
+    // These are NON-CONSERVED orbital descriptors (like `orbital_phase`), so advancing them touches NO
+    // reservoir arm (NF-2). The advance is UNCONDITIONAL (a pure deterministic side-state) — but its
+    // CONTRIBUTION to insolation is GATED behind the `milankovitch_amplitude > 0` lever below, so at the
+    // neutral amplitude the per-cell insolation is byte-identical to pre-D-113.
+    next.milankovitch_eccentricity =
+        wrap_unit(prev.milankovitch_eccentricity + MILANKOVITCH_ECCENTRICITY_RATE * ctx.dt);
+    next.milankovitch_obliquity =
+        wrap_unit(prev.milankovitch_obliquity + MILANKOVITCH_OBLIQUITY_RATE * ctx.dt);
+    next.milankovitch_precession =
+        wrap_unit(prev.milankovitch_precession + MILANKOVITCH_PRECESSION_RATE * ctx.dt);
+
+    // The orbital-forcing amplitude lever, read from the committed `prev` mirror (`from_header` writes it;
+    // the Star engine carries no `&ConstantsTable`, §G — exactly like the `luminosity_spread` mirror). At
+    // the neutral `0.0` the whole Milankovitch term below is multiplied by 0 ⇒ EXACTLY 0 contribution ⇒
+    // insolation is BIT-IDENTICAL to pre-D-113 (OD-7 / P0-P4 byte-identity anchor).
+    let milankovitch_amplitude = prev.milankovitch_amplitude;
+    // The ECCENTRICITY envelope: a rational triangle wave of the eccentricity phase, scaled into a small
+    // GLOBAL [0,1] eccentricity magnitude `e` (a near-circular vs more-elliptical orbit). PRECESSION
+    // interacts with it (the precession of the equinoxes is modulated by eccentricity), so the global
+    // forcing magnitude is `e · (precession triangle)` — giving the rich, slowly-walking pacing. Computed
+    // ONCE per firing (it is cell-independent); the per-cell obliquity/latitude term is in the loop.
+    let eccentricity = triangle_wave(next.milankovitch_eccentricity); // [0, 1]
+    let precession = triangle_wave(next.milankovitch_precession); // [0, 1]
+    let global_forcing = eccentricity * precession; // [0, 1]
+                                                    // The OBLIQUITY magnitude: high obliquity → stronger polar/seasonal (latitudinal) forcing. A [0,1]
+                                                    // triangle of the obliquity phase, used per-cell against the cell latitude below.
+    let obliquity = triangle_wave(next.milankovitch_obliquity); // [0, 1]
+
     for cell in 0..n {
         // `cell` indexes length-`n` arrays; the `u32` cast is for the draw coordinate (cell indices
         // are bounded by the grid's `u32` cell count). On the rare `cell > u32::MAX` we saturate the
@@ -289,11 +340,30 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, a
             coord,
             STAR_LUMINOSITY,
         )));
+        // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113): the per-cell Milankovitch insolation forcing. The grid is
+        // an equal-area sphere ordered south-cap (cell 0) → north-cap (cell n−1), so a normalized latitude
+        // proxy is `lat_u = 2·cell/(n−1) − 1 ∈ [−1, 1]` (poles at ±1, equator at 0). The forcing combines
+        // the GLOBAL eccentricity·precession envelope (scales the whole world's amplitude) with an OBLIQUITY
+        // term that re-distributes forcing by latitude: at high obliquity the polar cells (|lat_u| → 1) get
+        // a stronger seasonal/polar push, equatorial cells less. `milankovitch_forcing` ∈ roughly [−1, 1];
+        // multiplied by the `milankovitch_amplitude` lever it modulates insolation by `1 + amp·forcing`.
+        // ★ GATED: at the neutral `milankovitch_amplitude == 0.0` this factor is EXACTLY `1.0`, so the
+        // insolation expression is BIT-IDENTICAL to the pre-D-113 `luminosity·world_lum·(1+jitter)` (OD-7).
+        let milankovitch_factor = if milankovitch_amplitude > 0.0 {
+            let lat_u = cell_latitude_u(cell, n);
+            let forcing = milankovitch_forcing(global_forcing, obliquity, lat_u);
+            1.0 + milankovitch_amplitude * forcing
+        } else {
+            1.0
+        };
         // D-096: the per-world baseline factor multiplies the age-luminosity BEFORE the per-cell jitter
         // (so the whole world's insolation shifts together — a cold world's cells are ALL cold). At the
-        // neutral spread `world_lum == 1.0` ⇒ this is byte-identical to the pre-D-096 expression.
-        next.insolation[cell] =
-            clamp_unit_band(luminosity * world_lum * (1.0 + INSOLATION_JITTER * lum_jitter));
+        // neutral spread `world_lum == 1.0` ⇒ this is byte-identical to the pre-D-096 expression. The
+        // Milankovitch factor (EXACTLY 1.0 at the neutral amplitude) multiplies INSIDE the same clamp, so
+        // insolation stays finite + in-band (D-113).
+        next.insolation[cell] = clamp_unit_band(
+            luminosity * world_lum * milankovitch_factor * (1.0 + INSOLATION_JITTER * lum_jitter),
+        );
 
         let xuv_jitter = jitter(draw_unit(StarEngine::cell_addr(ctx, coord, STAR_XUV)));
         next.spectrum_xuv[cell] = (xuv * (1.0 + XUV_JITTER * xuv_jitter)).max(0.0);
@@ -397,6 +467,53 @@ fn xuv_flux(age: f64) -> f64 {
 /// Map a unit draw in `[0, 1)` to a centered jitter in `[-1, 1)` (deterministic, finite).
 fn jitter(draw: f64) -> f64 {
     2.0 * draw - 1.0
+}
+
+/// A RATIONAL unit triangle wave of a phase `p ∈ [0, 1)` → `[0, 1]` (M7.6, DEPTH-STAR-MILANKOVITCH,
+/// D-113). NO transcendental (NF-1): `2·p` on the rising half `[0, 0.5)`, `2·(1−p)` on the falling half
+/// `[0.5, 1)` — a smooth-enough deterministic oscillation that paces between 0 and 1 with NO `sin`. Total
+/// / finite: a non-finite or out-of-band input is wrapped defensively via `wrap_unit` first.
+fn triangle_wave(phase: f64) -> f64 {
+    let p = wrap_unit(phase); // [0, 1)
+    if p < 0.5 {
+        2.0 * p
+    } else {
+        2.0 * (1.0 - p)
+    }
+}
+
+/// Normalized latitude proxy `lat_u ∈ [−1, 1]` for `cell` of an equal-area sphere of `n` cells, ordered
+/// south-cap (cell 0) → north-cap (cell n−1): `2·cell/(n−1) − 1` (poles at ±1, equator at 0). A single-
+/// cell world maps to `0.0` (the equator) — total / finite, never divides by zero.
+fn cell_latitude_u(cell: usize, n: usize) -> f64 {
+    if n <= 1 {
+        return 0.0;
+    }
+    // `n >= 2` here, so `n − 1 >= 1`; the casts are exact for the small grids in scope (bounded by the
+    // grid's u32 cell count) and the ratio is in [0, 1], so `lat_u ∈ [−1, 1]`.
+    #[allow(clippy::cast_precision_loss)]
+    let frac = cell as f64 / (n - 1) as f64;
+    2.0 * frac - 1.0
+}
+
+/// The deterministic per-cell Milankovitch insolation FORCING (M7.6, D-113), in roughly `[−1, 1]`. It
+/// combines the GLOBAL eccentricity·precession envelope `global_forcing ∈ [0, 1]` (the whole-world
+/// amplitude) with an OBLIQUITY-driven LATITUDINAL redistribution: at high obliquity the polar cells
+/// (`|lat_u| → 1`) get a stronger seasonal/polar push and equatorial cells (`lat_u → 0`) a weaker one;
+/// the redistribution is CENTERED (mean ~0 across latitude) so obliquity reshapes WHERE the forcing lands
+/// without inflating the global energy. Pure / rational (NF-1). `centered_forcing` maps the `[0,1]` global
+/// envelope to a `[−1, 1]` centered drive so the world walks both WARMER and COLDER than baseline.
+fn milankovitch_forcing(global_forcing: f64, obliquity: f64, lat_u: f64) -> f64 {
+    // Center the global eccentricity·precession envelope to [−1, 1] (a warm/cold walk about baseline).
+    let centered = 2.0 * global_forcing - 1.0;
+    // The latitudinal redistribution: `|lat_u|` is the cell's polar-ness (0 equator, 1 pole). Center it
+    // about its latitude mean (0.5) so a high-obliquity epoch pushes the poles UP and the equator DOWN
+    // with ~zero latitudinal mean (a redistribution, not a net add). `obliquity ∈ [0, 1]` scales it.
+    let polarness = lat_u.abs(); // [0, 1]
+    let lat_redistribution = obliquity * (polarness - 0.5); // ~[−0.5, 0.5]
+                                                            // Sum the global walk + the obliquity redistribution; bound to [−1, 1] so `1 + amp·forcing` stays
+                                                            // positive for amp < 1 and insolation stays in the existing clamp.
+    (centered + lat_redistribution).clamp(-1.0, 1.0)
 }
 
 /// Wrap a phase into `[0, 1)` (the orbital-pacemaker phase band). Total / finite: a non-finite input
@@ -1113,5 +1230,166 @@ mod tests {
                 "spread run insolation bit-identical"
             );
         }
+    }
+
+    // ---------------- M7.6 MILANKOVITCH ORBITAL PACEMAKER (DEPTH-STAR-MILANKOVITCH, D-113) ----------------
+
+    /// A `with_dims` world with the Milankovitch amplitude mirror SET (the production `from_header` path
+    /// mirrors it; tests set it directly since `with_dims` is genesis-neutral 0.0).
+    fn world_with_milankovitch(n_cells: usize, amplitude: f64) -> WorldState {
+        let mut ws = world(n_cells);
+        ws.milankovitch_amplitude = amplitude;
+        ws
+    }
+
+    #[test]
+    fn od7_neutral_milankovitch_is_byte_identical_insolation() {
+        // OD-7 / P0-P4 (D-113): at the NEUTRAL amplitude (0.0) the Milankovitch factor is EXACTLY 1.0, so
+        // the committed insolation is BIT-IDENTICAL to the pre-D-113 expression `clamp_unit_band(luminosity
+        // * (1 + INSOLATION_JITTER*jitter))` (world_lum==1.0 at neutral spread too). We recompute the
+        // pre-D-113 value and require bit-identity, even though the oscillator phases DID advance.
+        let prev = world(8); // genesis-neutral milankovitch_amplitude == 0.0
+        assert_eq!(prev.milankovitch_amplitude.to_bits(), 0.0_f64.to_bits());
+        let (next, _evs) =
+            step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 7)).expect("ok");
+
+        let ctx = slow_ctx(TEST_SEED, 7);
+        let age = 7.0;
+        let luminosity = main_sequence_luminosity(age);
+        for cell in 0..prev.n_cells {
+            let coord = u32::try_from(cell).expect("cell index fits u32");
+            let lum_jitter = jitter(draw_unit(StarEngine::cell_addr(
+                &ctx,
+                coord,
+                STAR_LUMINOSITY,
+            )));
+            let expected = clamp_unit_band(luminosity * (1.0 + INSOLATION_JITTER * lum_jitter));
+            assert_eq!(
+                next.insolation[cell].to_bits(),
+                expected.to_bits(),
+                "neutral Milankovitch must be byte-identical to pre-D-113 (cell {cell})"
+            );
+        }
+        // The oscillator phases STILL advanced (a pure deterministic side-state) — but contributed 0 to
+        // insolation. (They advance from 0.0 by the per-step rate.)
+        assert_eq!(
+            next.milankovitch_eccentricity.to_bits(),
+            wrap_unit(MILANKOVITCH_ECCENTRICITY_RATE).to_bits()
+        );
+    }
+
+    #[test]
+    fn milankovitch_paces_insolation_over_deep_time() {
+        // The whole POINT (D-113): at amplitude>0 the per-cell insolation WALKS through deterministic
+        // epochs as the oscillator phases advance — NOT a flat counter. Chain steps so each `next` feeds
+        // the next `prev` (the phases accumulate), and require the polar-cell insolation to genuinely VARY
+        // across the run (the glacial-interglacial pacing). We advance MANY steps so the slow oscillators
+        // sweep a meaningful arc.
+        let amp = 0.3;
+        let mut state = world_with_milankovitch(16, amp);
+        let mut polar_insolations = Vec::new();
+        for tick in 0..200u64 {
+            let (next, _) =
+                step_with(&state, &schedule(1), &set(), run_ctx(TEST_SEED, tick)).expect("ok");
+            // cell 0 is the south polar cap — the obliquity term bites hardest there.
+            polar_insolations.push(next.insolation[0]);
+            state = next;
+        }
+        let min = polar_insolations
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let max = polar_insolations
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(
+            max - min > 1e-3,
+            "Milankovitch forcing must PACE insolation over deep time (min {min}, max {max})"
+        );
+        // And every value stays finite + inside the clamp band (D-113 keeps it bounded).
+        for v in &polar_insolations {
+            assert!(v.is_finite() && (0.0..=4.0 * INSOLATION_BASE).contains(v));
+        }
+    }
+
+    #[test]
+    fn milankovitch_obliquity_redistributes_by_latitude() {
+        // OBLIQUITY drives the LATITUDINAL distribution (D-113): the forcing at the poles and at the equator
+        // differ in a given epoch. Advance the oscillators a few steps (so obliquity is off its 0 phase),
+        // then compare the equatorial vs polar cell insolation against the SAME world's neutral baseline.
+        let amp = 0.3;
+        let mut state = world_with_milankovitch(33, amp); // odd ⇒ a true equatorial cell at the middle
+        for tick in 0..40u64 {
+            let (next, _) =
+                step_with(&state, &schedule(1), &set(), run_ctx(TEST_SEED, tick)).expect("ok");
+            state = next;
+        }
+        // The polar cell (0) and the equatorial cell (n/2) experience DIFFERENT Milankovitch factors in a
+        // high-obliquity epoch — divide out the (seed/tick-fixed) age-luminosity + per-cell jitter so only
+        // the latitudinal Milankovitch term remains, and require the two latitudes to differ.
+        let n = state.n_cells;
+        let eq = n / 2;
+        let ctx = slow_ctx(TEST_SEED, 39); // the last advanced tick
+        #[allow(clippy::cast_precision_loss)]
+        let lum = main_sequence_luminosity(39.0);
+        let factor = |cell: usize| -> f64 {
+            let coord = u32::try_from(cell).expect("fits");
+            let j = jitter(draw_unit(StarEngine::cell_addr(
+                &ctx,
+                coord,
+                STAR_LUMINOSITY,
+            )));
+            state.insolation[cell] / (lum * (1.0 + INSOLATION_JITTER * j))
+        };
+        assert!(
+            (factor(0) - factor(eq)).abs() > 1e-6,
+            "obliquity must redistribute insolation forcing by latitude (pole vs equator)"
+        );
+    }
+
+    #[test]
+    fn milankovitch_run_is_deterministic_on_repeat() {
+        // DETERMINISM (NF-1): the oscillator advance is a pure fn of committed state (NO draw), so an
+        // amplitude>0 run is byte-identical on repeat.
+        let prev = world_with_milankovitch(6, 0.3);
+        let a = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 9)).expect("a");
+        let b = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 9)).expect("b");
+        for (x, y) in a.0.insolation.iter().zip(&b.0.insolation) {
+            assert_eq!(
+                x.to_bits(),
+                y.to_bits(),
+                "Milankovitch run insolation bit-identical"
+            );
+        }
+        assert_eq!(
+            a.0.milankovitch_eccentricity.to_bits(),
+            b.0.milankovitch_eccentricity.to_bits()
+        );
+    }
+
+    #[test]
+    fn milankovitch_conserves_energy_and_angular_momentum() {
+        // CONSERVATION (NF-2): the oscillator is a NON-conserved orbital descriptor (like orbital_phase) —
+        // advancing it + modulating insolation touches NO reservoir arm. Energy + AngularMomentum closure
+        // holds exactly as in the neutral run.
+        let mut prev = world_with_milankovitch(5, 0.3);
+        seed_arms(&mut prev);
+        let e_before = arm_sum(&prev, Invariant::Energy);
+        let l_before = arm_sum(&prev, Invariant::AngularMomentum);
+        let (next, _) = step_with(&prev, &schedule(1), &set(), run_ctx(TEST_SEED, 4)).expect("ok");
+        // NF-2 closure is ε-tolerant (not bit-exact): the PAIRED tidal orbital->spin/interior transfer is a
+        // FRACTIONAL move, so its debit/credit closes to within machine ε (~1e-14), not bit-for-bit, on a
+        // seeded-arm world. (Milankovitch itself touches no reservoir arm — eccentricity feeds only the
+        // amplitude-gated insolation — so it does not affect this residual.) Assert the ε-bound, matching the
+        // codebase's conservation-closure convention (geology_surface uses `<= tol(mag)` likewise).
+        assert!(
+            (e_before - arm_sum(&next, Invariant::Energy)).abs() <= 1e-9,
+            "Energy conserved (ε)"
+        );
+        assert!(
+            (l_before - arm_sum(&next, Invariant::AngularMomentum)).abs() <= 1e-9,
+            "AngularMomentum conserved (ε)"
+        );
     }
 }

@@ -412,3 +412,61 @@ P5/PLANET-CARD/SCIENCE-PHASE candidates). Then M8 (full TUI).
 - Diagnosis (D-101): 3 GAP-A mis-scaled prerequisites pinned on the real census; all fixed behind neutral
   levers so the M7 AC-P5 baseline stays byte-identical; default flip deferred to M75-RECALIBRATE.
 - NEXT: M75-ON-CIV-HOTLOOPS (O(n) civ loops) -> ORBITAL-TIME/TICK-BUDGET/STOCHASTIC-SEAMS -> RECALIBRATE -> CONT-*.
+
+## M7.6 wave 1 — M76-SPEC-REWRITE (2026-06-10)
+SPEC §1 vision inverted to D-104 every-world-civ thesis; AC-CIV-01..04 defined (§6 P7.6); AC-P5 demoted to --realistic (not deleted); NF-8 scoped to --realistic. Deterministic check: no residual contradictory rarity language in default-mode prose. Baseline suite 1417 pass / 0 fail / 7 ign (80 suites) green on ARM64. CLEAN round (doc-only). done.
+
+## M7.6 — M76-HABITABILITY verified + the two remaining guarantee gaps (2026-06-10)
+civ_rich N=8 corpus (release, science-parallel, 42.7s/world): Frozen=0, Boiled=0 (THERMAL habitability via
+D-106 luminosity-basin WORKS — no snowball/runaway). Civs emerge abundantly: 6/8 seeds, n_civ up to 128,
+lifespan up to 137 ticks, max_confirmed=18. M76-HABITABILITY (thermal) DONE.
+TWO GAPS for the full AC-CIV guarantee:
+- AC-CIV-02 (M76-ABIOGENESIS): LifeOnset=0.75 — 2/8 seeds Dead (temperate but no life; abiogenesis didn't
+  fire). Fix: raise abiogenesis_rate in civ_rich so life originates on every habitable world.
+- AC-CIV-03 (M76-CIV "develops"): max_tool_count=0 on EVERY seed — civs emerge+persist+confirm knowledge
+  (max_confirmed=18) but realize NO tech capability. The "0-tools mystery" (M75-TECH-PREREQ): Technology
+  realizes capability only where (confirmed-subgraph DEPTH x manipulator x resource-floor) coincide; one
+  gate never passes despite confirmed knowledge. Needs investigation (manipulator? depth? resource arm?).
+
+## M7.6 — D-109: 0-tools root cause = resource-floor + claimed-cell mismatch (two layers). M76-CIV is real design work, not a lever bump. M76-ABIOGENESIS (2 dead worlds) is simpler (raise abiogenesis_rate).
+
+## M7.6 — M76-ABIOGENESIS done (2026-06-10): civ_rich abiogenesis_rate 1.2e-6 -> 1e-1. Verified N=8: Dead=0, Microbial=1.0, LifeOnset=1.0, 8/8 civ-bearing (was 6/8), MindDiffuse=1.0. AC-CIV-02 met. Default untouched (byte-identical). tool_count=0 persists (independent — D-109 develops gap, next).
+
+## M7.6 develops — FULLY ROOT-CAUSED (2026-06-10). Two legs:
+## TERRITORY (FIXED, committed): civ_collapse_resource_gpp_scale 100->500 in civ_rich (home_resource clears surplus 50 -> influence seeds). Verify pending.
+## TECH (root-caused, D-111, NOT fixed): realization gate's source arms read EXACTLY 0.0 (manipulator+depth PASS). Biomass arm empty because worlds are resource-EMPTY (genesis-zero carbon/volatile/nutrient -> no atm-CO2 -> photosynthesis fills 0 biomass). User's "resource-rich worlds" idea = the fix: endow genesis reservoir inventory (paired/conserved) OR ensure productivity fills the arms. Real mechanism work — needs approach decision.
+
+## ★ M7.6 DEPTH-GAPS milestone (2026-06-11) — ALL 10 DEPTH TASKS DONE + runtime campaign + every-world-civ chain
+Engine depth audit (D-113) closed: SCIENCE depth-1, LIFE trophic+traits, STAR Milankovitch, INTERIOR dynamo,
+CLIMATE tide-lock/ozone/ice-load, FIGURE-ARCS, BEATS-EMIT, PROJ-KNOWLEDGE-GRAPH, DIFFERENTIATION (conserved
+Silicate). Runtime ~2.45x (science parallel). Every-world-civ: habitable+life+culture/religion+territory+tech-
+mechanism done. Schema: constants v20, feed v5, 10 conserved invariants. Each task: fresh implementer + full
+orchestrator cargo verification (build/clippy/conservation/determinism green). RESUME at STATUS NEXT-ACTION:
+M76-CIV resource tuning (tools resource-capped) -> M76-ACCEPTANCE -> M76-MODES -> CONT-* -> CLEANUP -> close.
+
+## ★ M7.6 COMPLETE (2026-06-12) — every-world-civ + band-2 + the 6 CONT-* + modes + cleanup + close
+ALL 11 M7.6 backlog tasks done (M7.5 was already fully closed). This session (continued):
+- **BAND-2** (D-120, prior): apex depth-2 tech tier realizes — gate reads biomass+buried (fossil reserve),
+  throughput-burn, once-per-arm conserved back-action (NF-2). union 9→25.
+- **M76-ACCEPTANCE** (D-114/116): AC-CIV-01..04 gate (m76_civ_guarantee) — every seed habitable + life +
+  develops a civ, variety across the corpus.
+- **M76-MODES** (D-121): default `ages run` = every-world-civ `CivRich`; `--realistic` = Default/provisional.
+  `profile_for` + header-encoded profile (reproduce reconstructs it). cli suite 765s→~210s.
+- **CONT-LOOP** (D-122): open-ended run-until-stop kernel driver; finite path byte-identical.
+- **CONT-STREAMING** (D-123): bounded-memory `read_window`/`FeedWindow` ring-buffer reader (write side
+  already streamed via the edge's bounded channel).
+- **CONT-REPRODUCE** (D-124): checkpoint determinism model — `ResumePoint` + `run_segment_to_writer`
+  (per-segment bit-for-bit, NF-1) + `reproduce_to_tick`. DISK checkpoint-store (serde over ~52 ages-world
+  types) DEFERRED to land with M8's continuous TUI.
+- **CONT-ACCEPTANCE** (D-125): `outcome_trajectory` snapshot-at-N acceptance (cont_acceptance); 192-baseline
+  preserved by construction.
+- **CONT-PHYSICS** (D-126): `long_run_report` verifies long runs are a LIVING HISTORY (cont_physics) —
+  totality + conservation + main-sequence brightening + epoch turnover past the production budget.
+- **CLEANUP-DEAD-PUB** (D-127): 7 dead pub items deleted (real properties folded onto live paths), 2 demoted
+  to `#[cfg(test)]` (from_state_with_census, social_mortality_arm_balances — exercise live readers), 1 audit
+  FALSE-POSITIVE kept (step_ctx is live). Production byte-unchanged.
+MILESTONE CLOSE: CODEMAP regenerated (547406e); runtime SMOKE green (run→reproduce-byte-identical→3 tellings
+render; default run records constants_profile:1); full workspace test suite + scoped mutation + AUDIT loop
+(in progress at this checkpoint). Schema: constants v21, feed v5, 10 conserved invariants. NO GitHub CI.
+NEXT: M8 (TUI) — can start in parallel off latest main, consuming read_window/FeedWindow +
+run_until_stop_to_writer + run_segment_to_writer/reproduce_to_tick + the `live` telling.

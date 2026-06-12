@@ -79,7 +79,7 @@ use ages_engines::full_p3_set;
 use ages_schedule::{classify, plan_step, EpochClass};
 use ages_world::{
     CommittedEpochClass, Header, Keyframe, MetabolicTempo, MindType, RenderState, TectonicMode,
-    WorldState,
+    WorldState, CARBON_ARM_BIOMASS,
 };
 
 /// The FROZEN, versioned census corpus + grid constants (D-069).
@@ -755,6 +755,222 @@ pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensu
     }
 }
 
+/// A snapshot of the classified outcome at a chosen macro-tick — one point of an open-ended run's
+/// OUTCOME TRAJECTORY (CONT-ACCEPTANCE). `at_tick` is the number of committed transitions driven; the
+/// `outcome` is the production sparse-keyframe verdict as of that tick (the LAST keyframe at or before
+/// it — exactly the cadence `run_one`'s endpoint verdict uses).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutcomeSnapshot {
+    /// The committed-transition count at which the outcome was sampled.
+    pub at_tick: u64,
+    /// The classified outcome as of `at_tick` (the last sparse-keyframe class at or before it).
+    pub outcome: OutcomeClass,
+}
+
+/// Classify a seed's outcome at EACH requested snapshot tick — the open-ended acceptance primitive
+/// (CONT-ACCEPTANCE). Generalizes the fixed snapshot-at-`CENSUS_STEPS` ([`run_one_with_constants`]'s
+/// single endpoint verdict) to a SCHEDULE of ticks, so an acceptance can grade an open-ended run as a
+/// distribution / steady-state OVER TIME rather than at one lucky endpoint.
+///
+/// Drives ONE production-chain run (the SAME header/genesis/step path + the SAME sparse `keyframe_due`
+/// classification cadence as `run_one_with_constants`) up to the largest requested tick, recording the
+/// running outcome whenever the committed-transition count reaches a requested tick. At
+/// `snapshot_ticks = [CENSUS_STEPS]` the single returned snapshot EQUALS `run_one_with_constants`'s
+/// `outcome` BY CONSTRUCTION (same cadence, same endpoint) — so the 192-snapshot regression baseline is
+/// preserved. Pure deterministic fn of `(seed, constants, snapshot_ticks)` (NF-1).
+///
+/// Snapshot ticks beyond where the run aborts (a kernel `StepError`) carry the run's LAST classified
+/// outcome (the aborted verdict), so the returned vector always has one snapshot per requested tick, in
+/// the requested order.
+#[must_use]
+pub fn outcome_trajectory(
+    seed: u64,
+    constants: &ConstantsTable,
+    snapshot_ticks: &[u64],
+) -> Vec<OutcomeSnapshot> {
+    let mut constants = *constants;
+    constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
+    let header = Header::new(seed, constants, PLANET_RADIUS);
+    let max_tick = snapshot_ticks.iter().copied().max().unwrap_or(0);
+
+    let mut last_outcome = OutcomeClass::Dead;
+
+    // A registration bug cannot trip this fixed 1..=12 set; a failure is still a VALUE (NF-7) — every
+    // requested snapshot carries the genesis-Dead verdict (no transition committed).
+    let Ok(engines) = full_p3_set() else {
+        return snapshot_ticks
+            .iter()
+            .map(|&at_tick| OutcomeSnapshot {
+                at_tick,
+                outcome: OutcomeClass::Dead,
+            })
+            .collect();
+    };
+
+    let mut world = WorldState::from_header(&header);
+    let mut epoch = EpochClass::SterileQuiescent;
+    let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+
+    // Record snapshots keyed by committed-transition count, then re-emit in the requested order.
+    let mut by_tick: std::collections::BTreeMap<u64, OutcomeClass> = std::collections::BTreeMap::new();
+
+    for macro_tick in 0..max_tick {
+        let next_epoch = classify(&world, epoch, &constants);
+        let schedule = plan_step(&world, next_epoch, &constants);
+        let run = RunCtx::from_header(&header, macro_tick);
+        let Ok((next_world, _events)) = step_with_grid(&world, &schedule, &engines, run, &grid)
+        else {
+            break; // a kernel abort: remaining snapshots take the last classified outcome (below).
+        };
+        // Update the running verdict at EXACTLY the production sparse-keyframe cadence (the same
+        // predicate + committed `(prev_epoch, next_epoch, macro_tick)` the emitter uses), so the
+        // sampled outcome equals the production telling's verdict by construction (MAJOR-1 / NF-4).
+        let prev_committed_epoch: CommittedEpochClass = epoch.into();
+        let committed_epoch: CommittedEpochClass = next_epoch.into();
+        if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+            let keyframe = Keyframe {
+                macro_tick,
+                epoch: committed_epoch,
+                render_state: RenderState::from_committed(&next_world),
+            };
+            last_outcome = classify_keyframe(
+                &keyframe,
+                constants.census.freezing_mean,
+                constants.census.boiling_mean,
+            );
+        }
+        let committed_ticks = macro_tick + 1;
+        if snapshot_ticks.contains(&committed_ticks) {
+            by_tick.insert(committed_ticks, last_outcome);
+        }
+        world = next_world;
+        epoch = next_epoch;
+    }
+
+    // Emit one snapshot per requested tick, in the requested order; an unreached tick (run aborted, or
+    // tick 0) carries the last classified outcome.
+    snapshot_ticks
+        .iter()
+        .map(|&at_tick| OutcomeSnapshot {
+            at_tick,
+            outcome: by_tick.get(&at_tick).copied().unwrap_or(last_outcome),
+        })
+        .collect()
+}
+
+/// A long-horizon physics report (CONT-PHYSICS): does a run driven FAR past the production
+/// `CENSUS_STEPS` stay a LIVING HISTORY — sensible, conserving, evolving — rather than panicking or
+/// freezing into a static attractor?
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LongRunReport {
+    /// The macro-tick at which the run aborted (a kernel `StepError`), if any. `None` ⇒ the full
+    /// horizon committed cleanly — i.e. NF-7 totality AND NF-2 conservation held at EVERY tick (the
+    /// per-step conservation check returns `Err` on any residual, so a clean long run proves both).
+    pub aborted_at: Option<u64>,
+    /// Committed transitions actually driven (== the requested horizon on a clean run).
+    pub committed_ticks: u64,
+    /// Mean per-cell insolation at the EARLY probe tick (the young-star brightness).
+    pub mean_insolation_early: f64,
+    /// Mean per-cell insolation at the LATE probe tick (the aged-star brightness). Main-sequence
+    /// brightening ⇒ this EXCEEDS the early value: the world warms over deep time (a living history).
+    pub mean_insolation_late: f64,
+    /// Mean per-cell stellar XUV at the early probe tick.
+    pub mean_xuv_early: f64,
+    /// Mean per-cell stellar XUV at the late probe tick (XUV DECAYS with age ⇒ below the early value).
+    pub mean_xuv_late: f64,
+    /// The number of DISTINCT committed epoch classes the run visited over the horizon (epoch turnover —
+    /// a living history passes through several epochs, not one frozen class).
+    pub distinct_epochs: usize,
+}
+
+/// Drive ONE seed FAR past the production `CENSUS_STEPS` and report whether the long-run physics stays
+/// sensible (CONT-PHYSICS). `cells` sets the grid (the long-run properties — totality, conservation, the
+/// stellar secular trends, epoch turnover, determinism — hold at ANY cell count, so a SMALL grid keeps
+/// the deep-time horizon cheap); `early_tick` / `late_tick` are the committed-transition counts at which
+/// the stellar fields are probed (a tick near genesis and one deep in the horizon). Uses the SAME
+/// production header/genesis/step path as [`run_one_with_constants`]; a kernel abort stops the drive and
+/// is reported as `aborted_at` (NF-7 — a value, never a panic). Pure deterministic fn (NF-1).
+///
+/// The horizon is `late_tick` (the drive stops once the late probe is taken — no need to run further).
+#[must_use]
+pub fn long_run_report(
+    seed: u64,
+    constants: &ConstantsTable,
+    cells: u32,
+    early_tick: u64,
+    late_tick: u64,
+) -> LongRunReport {
+    let mut constants = *constants;
+    constants.n_cells_default = cells;
+    let header = Header::new(seed, constants, PLANET_RADIUS);
+
+    let mean = |v: &[f64]| -> f64 {
+        if v.is_empty() {
+            0.0
+        } else {
+            // Cell counts are tiny (≤ a few thousand) ⇒ the usize→f64 cast is exact.
+            #[allow(clippy::cast_precision_loss)]
+            let denom = v.len() as f64;
+            v.iter().sum::<f64>() / denom
+        }
+    };
+
+    let mut report = LongRunReport {
+        aborted_at: None,
+        committed_ticks: 0,
+        mean_insolation_early: 0.0,
+        mean_insolation_late: 0.0,
+        mean_xuv_early: 0.0,
+        mean_xuv_late: 0.0,
+        distinct_epochs: 0,
+    };
+
+    let Ok(engines) = full_p3_set() else {
+        report.aborted_at = Some(0);
+        return report;
+    };
+
+    let mut world = WorldState::from_header(&header);
+    let mut epoch = EpochClass::SterileQuiescent;
+    let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+    // `CommittedEpochClass` is not `Ord`/`Hash`; track distinct classes in a small Vec via `PartialEq`
+    // (the epoch alphabet is tiny, so linear containment is fine).
+    let mut epochs_seen: Vec<CommittedEpochClass> = Vec::new();
+    let note_epoch = |seen: &mut Vec<CommittedEpochClass>, e: CommittedEpochClass| {
+        if !seen.contains(&e) {
+            seen.push(e);
+        }
+    };
+    note_epoch(&mut epochs_seen, epoch.into());
+
+    for macro_tick in 0..late_tick {
+        let next_epoch = classify(&world, epoch, &constants);
+        let schedule = plan_step(&world, next_epoch, &constants);
+        let run = RunCtx::from_header(&header, macro_tick);
+        let Ok((next_world, _events)) = step_with_grid(&world, &schedule, &engines, run, &grid)
+        else {
+            report.aborted_at = Some(macro_tick);
+            break;
+        };
+        let committed_ticks = macro_tick + 1;
+        report.committed_ticks = committed_ticks;
+        note_epoch(&mut epochs_seen, next_epoch.into());
+        if committed_ticks == early_tick {
+            report.mean_insolation_early = mean(&next_world.insolation);
+            report.mean_xuv_early = mean(&next_world.spectrum_xuv);
+        }
+        if committed_ticks == late_tick {
+            report.mean_insolation_late = mean(&next_world.insolation);
+            report.mean_xuv_late = mean(&next_world.spectrum_xuv);
+        }
+        world = next_world;
+        epoch = next_epoch;
+    }
+
+    report.distinct_epochs = epochs_seen.len();
+    report
+}
+
 /// Per-run civ-FLOURISH detail (M75-RECALIBRATE deliverable demo): the peak civ activity a run
 /// reaches over its trajectory, used to demonstrate that a RARE emerged civ now PERSISTS + builds
 /// tools at the graduated default. NOT a census-band axis — a diagnostic projection for the probe.
@@ -811,6 +1027,182 @@ pub fn civ_flourish_detail(seed: u64, constants: &ConstantsTable) -> CivFlourish
             }
             Err(_step_error) => break,
         }
+    }
+    detail
+}
+
+/// M76-CIV-GUARANTEE tuning detail (ORCHESTRATOR PROBE — not a census axis). Walks one seed through
+/// the production chain and reports the data needed to tune `genesis_resource_charge`: the peak
+/// `tool_count` (AC-CIV-03 "develops"), the classified sparse-keyframe end-outcome (AC-CIV-01/02
+/// habitable + life), whether any committed transition carried life, and a trace of the
+/// `CARBON_ARM_BIOMASS` reservoir (genesis / min / max / value at first civ emergence) — the arm the
+/// Technology resource gate reads (`res >= tech_resource_floor`). Pure deterministic fn of
+/// `(seed, constants)`.
+#[derive(Debug, Clone, Copy)]
+pub struct CivTuningDetail {
+    pub n_civ: u32,
+    pub max_tool_count: u32,
+    pub max_confirmed: u32,
+    pub civ_bearing_ticks: u64,
+    /// Did any committed transition carry a microbial-or-higher biosphere (AC-CIV-02 life onset)?
+    pub life_onset: bool,
+    /// The classified end-outcome over the run's SPARSE keyframe stream (the production verdict).
+    pub end_outcome: OutcomeClass,
+    pub biomass_genesis: f64,
+    pub biomass_min: f64,
+    pub biomass_max: f64,
+    /// Biomass at the first committed transition where `n_civ > 0` (the develop window opens here).
+    pub biomass_at_first_civ: f64,
+    /// The UNION (over every civ × every committed transition) of realized capability bits — the
+    /// total tech-tree FOOTPRINT a seed ever discovers (the `count_ones` is the "bunch of tools"
+    /// metric, distinct from the peak per-civ `tool_count`). Basis is 64, so one `u64` word.
+    pub cap_union: u64,
+    /// The deepest longest-`DependsOn` chain any knowledge arena reaches at the END state (D-118 depth
+    /// diagnostic): ≥ 2 means depth-2 knowledge genuinely CONFIRMS (the chain forms) even if it does not
+    /// realize a capability bit — disambiguates "depth-2 never confirms" from "confirms but doesn't realize".
+    pub end_max_graph_depth: u32,
+    /// The FIRST committed tick at which any arena's max graph depth reaches ≥ 2 (D-119 band-2
+    /// realization diagnostic — depth-2 knowledge EXISTS from here on). `None` = never.
+    pub first_tick_gdepth2: Option<u64>,
+    /// The LAST committed tick at which the biomass arm cleared the civ_rich `tech_resource_floor`
+    /// (0.05) — the realization gate's resource leg passes only up to here. Together with
+    /// `first_tick_gdepth2`, proves/refutes the "depth-2 confirms LATE, after the resource drained"
+    /// hypothesis: NO overlap (first_gdepth2 > last_above_floor) ⇒ band-2 can never realize.
+    pub last_tick_biomass_above_floor: Option<u64>,
+}
+
+/// See [`CivTuningDetail`]. Mirrors the [`civ_flourish_detail`] trajectory walk + the
+/// [`run_one_with_constants`] sparse-keyframe classification, adding the biomass-arm trace + the D-118/
+/// D-119 depth/resource-timing diagnostics (a diagnostic probe walk — length is from the extra metrics).
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDetail {
+    let mut constants = *constants;
+    constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
+    let header = Header::new(seed, constants, PLANET_RADIUS);
+
+    let mut detail = CivTuningDetail {
+        n_civ: 0,
+        max_tool_count: 0,
+        max_confirmed: 0,
+        civ_bearing_ticks: 0,
+        life_onset: false,
+        end_outcome: OutcomeClass::Dead,
+        biomass_genesis: 0.0,
+        biomass_min: f64::INFINITY,
+        biomass_max: 0.0,
+        biomass_at_first_civ: 0.0,
+        cap_union: 0,
+        end_max_graph_depth: 0,
+        first_tick_gdepth2: None,
+        last_tick_biomass_above_floor: None,
+    };
+    let Ok(engines) = full_p3_set() else {
+        detail.biomass_min = 0.0;
+        return detail;
+    };
+    let mut world = WorldState::from_header(&header);
+    detail.biomass_genesis = world.carbon_arms()[CARBON_ARM_BIOMASS].value();
+    let mut epoch = EpochClass::SterileQuiescent;
+    let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+    let mut seen_first_civ = false;
+
+    // D-121 QUICK-VERIFY: `AGES_STEP_CAP` caps the trajectory length for DEV ITERATION only — a ~40-tick
+    // run confirms band-2 UNLOCK (depth-2 confirms ~tick 23) in ~1/5 the time. Default = the full
+    // `CENSUS_STEPS` (192). DIAGNOSTIC-ONLY: this is `civ_tuning_detail` (the probe path) — the standing
+    // census/acceptance tests use `run_one_with_constants` / `run_corpus_with_constants` which are NOT
+    // capped (they need the full end-state). A capped run under-reports the final `union`/end-outcome, so
+    // use it ONLY to check "does band-2 unlock?", never as the acceptance verdict.
+    let steps = std::env::var("AGES_STEP_CAP")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|&n| n >= 1)
+        .unwrap_or(census_constants::CENSUS_STEPS);
+    for macro_tick in 0..steps {
+        let next_epoch = classify(&world, epoch, &constants);
+        let schedule = plan_step(&world, next_epoch, &constants);
+        let run = RunCtx::from_header(&header, macro_tick);
+        match step_with_grid(&world, &schedule, &engines, run, &grid) {
+            Ok((next_world, _events)) => {
+                let biomass = next_world.carbon_arms()[CARBON_ARM_BIOMASS].value();
+                detail.biomass_min = detail.biomass_min.min(biomass);
+                detail.biomass_max = detail.biomass_max.max(biomass);
+                // D-119 band-2 realization diagnostic: the resource leg of the realization gate passes
+                // while `biomass >= tech_resource_floor`; record the LAST tick it does.
+                if biomass >= constants.emergence.tech_resource_floor {
+                    detail.last_tick_biomass_above_floor = Some(macro_tick);
+                }
+                // ... and the FIRST tick depth-2 knowledge EXISTS (one O(nodes+edges) pass per arena per
+                // tick — affordable for the diagnostic probe; skipped once found).
+                if detail.first_tick_gdepth2.is_none() {
+                    let cap = constants.caps.graph_depth_cap;
+                    let deep = next_world
+                        .knowledge
+                        .iter()
+                        .any(|a| ages_science::graph::max_graph_depth(a, cap) >= 2);
+                    if deep {
+                        detail.first_tick_gdepth2 = Some(macro_tick);
+                    }
+                }
+
+                let render = RenderState::from_committed(&next_world);
+                let n_civ = render.global.n_civ;
+                detail.n_civ = detail.n_civ.max(n_civ);
+                if n_civ > 0 {
+                    detail.civ_bearing_ticks += 1;
+                    if !seen_first_civ {
+                        seen_first_civ = true;
+                        detail.biomass_at_first_civ = biomass;
+                    }
+                }
+                for civ in &render.civs {
+                    detail.max_tool_count = detail.max_tool_count.max(civ.tool_count);
+                    if let Some(&w) = civ.capability.first() {
+                        detail.cap_union |= w;
+                    }
+                }
+                for k in &render.knowledge {
+                    detail.max_confirmed = detail.max_confirmed.max(k.confirmed);
+                }
+
+                let prev_committed_epoch: CommittedEpochClass = epoch.into();
+                let committed_epoch: CommittedEpochClass = next_epoch.into();
+                if committed_epoch_has_life(committed_epoch) {
+                    detail.life_onset = true;
+                }
+                if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+                    let keyframe = Keyframe {
+                        macro_tick,
+                        epoch: committed_epoch,
+                        render_state: render.clone(),
+                    };
+                    detail.end_outcome = classify_keyframe(
+                        &keyframe,
+                        constants.census.freezing_mean,
+                        constants.census.boiling_mean,
+                    );
+                }
+
+                world = next_world;
+                epoch = next_epoch;
+            }
+            Err(step_error) => {
+                if std::env::var("AGES_STEP_DEBUG").is_ok() {
+                    eprintln!("STEPDBG abort at macro_tick={macro_tick}: {step_error:?}");
+                }
+                break;
+            }
+        }
+    }
+    if !detail.biomass_min.is_finite() {
+        detail.biomass_min = 0.0;
+    }
+    // D-118 depth diagnostic: the deepest DependsOn chain any END-state arena holds (one O(nodes+edges)
+    // pass per arena; end-state only — per-step would be too costly). ≥ 2 ⇒ depth-2 knowledge confirms.
+    let depth_cap = constants.caps.graph_depth_cap;
+    for arena in &world.knowledge {
+        let d = ages_science::graph::max_graph_depth(arena, depth_cap);
+        detail.end_max_graph_depth = detail.end_max_graph_depth.max(d);
     }
     detail
 }

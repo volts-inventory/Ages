@@ -88,10 +88,10 @@ use ages_engine::{Engine, EngineSet, EngineSetError, Grid, RateClass, Reservoirs
 use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    BeatKind, CivBand, CivPhase, CivState, CollapseScalar, CollapseSeverity, ConfirmationState,
-    ContentKey, Event, FigureProminence, FigureRole, FigureSlot, FigureState, FinalPopulation,
-    Invariant, LifeExpectancyBand, MindType, Node, PressureKind, QualBand, QualSign, StepError,
-    SurplusReserveBand, SurvivorFraction, WorldState, CIV_CEILING, FIGURE_CAP,
+    BeatKind, BeliefIntensity, CivBand, CivPhase, CivState, CollapseScalar, CollapseSeverity,
+    ConfirmationState, ContentKey, Event, FigureProminence, FigureRole, FigureSlot, FigureState,
+    FinalPopulation, Invariant, LifeExpectancyBand, MindType, Node, PressureKind, QualBand,
+    QualSign, StepError, SurplusReserveBand, SurvivorFraction, WorldState, CIV_CEILING, FIGURE_CAP,
     FOUNDING_TICK_UNFOUNDED, INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX,
     STANDING_RELATIONS_NEUTRAL,
 };
@@ -223,15 +223,6 @@ const EXHAUSTION_FLOOR: f64 = 1.0;
 /// bounded so a single step never exhausts the exporter; positivity is still the scheduler's concern via
 /// the trade leg riding the EXISTING arm (no clamp — the move is sub-stock by the fraction). PROVISIONAL.
 const TRADE_FRACTION: f64 = 0.1;
-/// RESERVED draw threshold for a future STOCHASTIC trade-vs-war refinement (pairs with the reserved
-/// `CIV_TRADE_WAR` tag). The trade-vs-war decision is DETERMINISTIC in committed cohesion TODAY (a
-/// low-cohesion exporter goes to war — see `resolve_trade_or_war`), NOT a draw, so this midpoint base is
-/// pinned but UNUSED (`#[allow(dead_code)]`, the same reserved-seam pattern as the draw tags). It no longer
-/// overloads the succession gate (F-M5W2b-C6 — succession has its own `SUCCESSION_INSTITUTION_BAND`).
-/// PROVISIONAL.
-#[allow(dead_code)]
-const TRADE_DECISION_BASE: f64 = 0.5;
-
 /// The bounded REPRIEVE WINDOW for the M75-STOCHASTIC-SEAMS (D-101) borderline-collapse seam: the maximum
 /// fraction of borderline-collapse steps the seam draw can DEFER at full `civ_stochastic_seam_strength`
 /// (reprieve probability = `strength · CIV_COLLAPSE_SEAM_REPRIEVE`). Bounded `< 1` so even at full strength
@@ -243,7 +234,8 @@ const CIV_COLLAPSE_SEAM_REPRIEVE: f64 = 0.5;
 /// retained-institutions band clears this threshold (`band_rank(institutions) >= SUCCESSION_INSTITUTION_BAND`
 /// ⇒ `Developed`) — a deterministic function of committed content (F-M5W2b-C1/C6), NO draw. Provisional
 /// (labelled, NOT P5-calibrated); a successor re-forms from the wreckage only where enough institutional
-/// continuity survived. Distinct from `TRADE_DECISION_BASE` (it no longer overloads the trade gate, C6).
+/// continuity survived. Distinct from the former trade-decision threshold (it no longer overloads the
+/// trade gate, C6).
 const SUCCESSION_INSTITUTION_BAND: u8 = 2; // == band_rank(CivBand::Developed)
 
 /// The FRACTION of a collapsing civ's home-cell live cohort DISPLACED (a conserved cell→cell
@@ -304,6 +296,19 @@ const STANDING_LEAK_RATE: f64 = 1.0;
 /// Beat archetype label for a cross-civ knowledge-transfer beat (F-M5-4 — a trade outcome ALSO moved
 /// knowledge-graph nodes between the two peoples' arenas). PROVISIONAL (frozen at P4).
 const CIV_KNOWLEDGE_TRADE_BEAT_LABEL: u16 = 0x5105;
+
+/// Beat archetype label for a STANDING-RELATIONS WARM-band crossing (BEATS-EMIT): a directed civ-pair's
+/// leaky stance accumulator FIRST rises across the allied edge (`NEUTRAL + MAX/4`) — the two peoples reach
+/// a standing PEACE / alliance (the warm half of the contact/peace/standing-change beat the §G audit names
+/// as missing). Emitted ONCE per upward crossing (gated on prev-below / next-at-or-above), DISTINCT from the
+/// per-firing trade/knowledge beats. PROVISIONAL (frozen at P4).
+const CIV_RELATIONS_WARM_BEAT_LABEL: u16 = 0x5106;
+/// Beat archetype label for a STANDING-RELATIONS COOL-band crossing (BEATS-EMIT): a directed civ-pair's
+/// stance FIRST falls across the hostile edge (`NEUTRAL - MAX/4`) — relations sour into standing hostility
+/// (the cool half of the standing-change beat). Emitted ONCE per downward crossing (prev-above / next-at-or-
+/// below). DISTINCT from `CIV_WAR_BEAT_LABEL` (a single war encounter): this marks the accumulated band
+/// transition, not the per-firing raid. PROVISIONAL (frozen at P4).
+const CIV_RELATIONS_COOL_BEAT_LABEL: u16 = 0x5107;
 
 /// Engine 9 (conceptual) / register-id 10 — the Civilizations engine (D-039). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
@@ -387,13 +392,19 @@ impl CivilizationsEngine {
         best
     }
 
-    /// The committed Population arm BALANCES the host pairs with [`CivilizationsEngine::propose_fluxes`]
-    /// when it calls [`ages_schedule::plan_step_with_fluxes`] (the AC-P1-02b analogue). The social-death
+    /// The committed Population arm BALANCES paired with [`CivilizationsEngine::propose_fluxes`] when
+    /// feeding [`ages_schedule::plan_step_with_fluxes`] (the AC-P1-02b analogue). The social-death
     /// [`Flux`] is on the live-cohort arm ([`LIVE_SLOT`], index 0), so `balances[0]` is the standing stock
     /// the positivity probe projects against (`standing + (-rate)·dt >= 0`). A PURE function of `prev`.
     /// Empty when no over-mortality social rate is proposed.
+    ///
+    /// CLEANUP-DEAD-PUB (D-127): demoted from `pub` to a `#[cfg(test)]` test-only helper — the production
+    /// step drives admissibility through `plan_step`, not this balance vector (no production caller, audit
+    /// §A), but the flagship AC-P3-01 step-shrink test builds it end-to-end, so it is kept as a private
+    /// test constructor (coverage preserved, production surface removed) rather than deleted.
+    #[cfg(test)]
     #[must_use]
-    pub fn social_mortality_arm_balances(prev: &WorldState) -> Vec<f64> {
+    fn social_mortality_arm_balances(prev: &WorldState) -> Vec<f64> {
         match Self::worst_social_mortality(prev) {
             Some((rate, standing)) if rate > 0.0 => {
                 // index 0 == LIVE_SLOT (the proposed arm); a single entry carrying the standing stock.
@@ -520,9 +531,8 @@ impl Engine for CivilizationsEngine {
     /// ([`CivilizationsEngine::social_mortality_flux`]) on the live-cohort Population arm. It reads no
     /// `arms` handle, mutates nothing, moves no Population.
     ///
-    /// The host pairs it with the standing-stock balances
-    /// ([`CivilizationsEngine::social_mortality_arm_balances`]) and feeds both to
-    /// [`ages_schedule::plan_step_with_fluxes`]: when the integrated outflow `rate·dt` would exceed the
+    /// When paired with the standing-stock balances and fed to
+    /// [`ages_schedule::plan_step_with_fluxes`]: if the integrated outflow `rate·dt` would exceed the
     /// standing stock, [`ages_conserve::admissible`] reports
     /// [`ages_conserve::Admissibility::WouldGoNegative`] and the scheduler SHRINKS `dt` so the projected
     /// Population stays non-negative — social deaths shrink the step, never clamp it. A benign (healthy
@@ -1252,7 +1262,7 @@ fn life_expectancy_band(
 /// Both inputs (`status` from `home_resource(prev, civ)`; `committed` = `prev.civ_state[civ]`) are content
 /// carried BY THE STABLE CIV INDEX, so the resulting `phase` write is CONTENT-EQUIVARIANT: a civ-index
 /// relabel carries the successor fate with the civ (the asserted output travels with σ — AC-P3-02). This
-/// REPLACES the prior `draw_unit(civ_addr(.., CIV_SUCCESSION)) >= TRADE_DECISION_BASE` gate (the draw is
+/// REPLACES the prior `draw_unit(civ_addr(.., CIV_SUCCESSION)) >= 0.5` gate (the draw is
 /// addressed by `civ_index`, so it would FLIP under a relabel — exactly the F-M5W2b-C1 defect); the
 /// `CIV_SUCCESSION` tag is now RESERVED `#[allow(dead_code)]` (the coordinate layout is preserved, NF-1).
 fn succeeds_from_collapse(status: ResourceStatus, committed: CivState) -> bool {
@@ -1453,8 +1463,12 @@ fn resolve_civ_layer(
         }
 
         // --- (5) Figures-cast promotion (Live into the hard-capped cast; `PromotionDeferred` when full).
+        //     The promoted figure's ARCHETYPE (role) + PROMINENCE band are DERIVED deterministically from
+        //     the civ's EVOLVED committed context (phase / institution + complexity bands / resource status
+        //     / home-cell belief), so each cast member carries an individual arc, not a flat `Founder/Local`
+        //     census stamp (DEPTH-FIGURE-ARCS). Pure function of committed state — see `maybe_promote_figure`.
         if matches!(state.phase, CivPhase::Rising | CivPhase::Mature) {
-            maybe_promote_figure(ctx, next, &prev.civ_home_cell, civ, n_cells, evs);
+            maybe_promote_figure(ctx, prev, next, &state, status, civ, n_cells, evs);
         }
     }
 
@@ -1462,8 +1476,9 @@ fn resolve_civ_layer(
     //     drain toward neutral on lapse. A SEPARATE pure pass over ALL directed pairs in canonical
     //     (a-major, b-minor) order, reading the COMMITTED `prev` for the per-pair encounter classification +
     //     the prev stance, writing `next.standing_relations`. STEP-SIZE-INDEPENDENT (the warm/cool/leak are
-    //     per-unit-time RATES integrated over `dt`). Read-old/write-new (D-041 R2).
-    advance_standing_relations(prev, next, ctx.dt);
+    //     per-unit-time RATES integrated over `dt`). Read-old/write-new (D-041 R2). Emits a band-crossing
+    //     beat (warm → allied / cool → hostile) on the committed prev-vs-next stance transition (BEATS-EMIT).
+    advance_standing_relations(prev, next, ctx.dt, evs);
 }
 
 /// True iff `civ`'s home cell holds a strictly-positive standing live cohort (the activation gate — a
@@ -1578,8 +1593,8 @@ fn is_war(prev: &WorldState, exporter: usize, importer: usize, n_civ: usize) -> 
     // Allied (stance strictly above the high-band edge) LOWERS the war threshold (a borderline Nascent civ
     // still trades with a trusted ally); hostile (stance strictly below the low-band edge) RAISES it (a
     // borderline Developed civ raids a long-time rival). The edges are fixed fractions of the band ceiling.
-    let allied = stance > STANDING_RELATIONS_NEUTRAL + STANDING_RELATIONS_MAX / 4;
-    let hostile = stance < STANDING_RELATIONS_NEUTRAL.saturating_sub(STANDING_RELATIONS_MAX / 4);
+    let allied = relations_allied(stance);
+    let hostile = relations_hostile(stance);
     let base = band_rank(cohesion) <= band_rank(CivBand::Nascent);
     if allied && band_rank(cohesion) == band_rank(CivBand::Nascent) {
         false // an ally tips a borderline Nascent exporter to TRADE (tilt, not override).
@@ -1976,15 +1991,18 @@ fn displace_population(next: &mut WorldState, home_cells: &[usize], civ: usize, 
 /// emit [`Event::PromotionDeferred`] (recorded, never silent — §6) and promote NOBODY (no unbounded
 /// growth). The draw + the chosen slot are deterministic; the cast scan is canonical index order. Total /
 /// no-panic (NF-7).
+#[allow(clippy::too_many_arguments)]
 fn maybe_promote_figure(
     ctx: &StepCtx,
+    prev: &WorldState,
     next: &mut WorldState,
-    home_cells: &[usize],
+    state: &CivState,
+    status: ResourceStatus,
     civ: usize,
     n_cells: usize,
     evs: &mut Vec<Event>,
 ) {
-    let cell = home_cell(home_cells, civ, n_cells).unwrap_or(0);
+    let cell = home_cell(&prev.civ_home_cell, civ, n_cells).unwrap_or(0);
     let u = draw_unit(civ_addr(ctx, cell, civ, CIV_PROMOTION));
     if u < PROMOTION_THRESHOLD {
         return; // a sparse, bounded promotion rate (the cast fills slowly).
@@ -2001,12 +2019,17 @@ fn maybe_promote_figure(
     let civ_u16 = u16::try_from(civ).unwrap_or(u16::MAX);
     match free {
         Some(i) => {
+            // DERIVE the figure's ROLE/ARCHETYPE + PROMINENCE band deterministically from the civ's evolved
+            // committed context (no new state field — both descriptors already exist on `FigureState`). The
+            // derivation is a PURE function of committed bands + the home-cell belief read (DEPTH-FIGURE-ARCS).
+            let role = derive_figure_role(prev, state, status, civ, cell);
+            let prominence = derive_figure_prominence(state, status);
             let figure = FigureState {
                 civ: civ_u16,
                 content_key: u32::try_from(civ).unwrap_or(u32::MAX),
                 promoted_at: ctx.macro_tick,
-                role: FigureRole::Founder,
-                prominence: FigureProminence::Local,
+                role,
+                prominence,
             };
             // Promote (Live) into the chosen Empty slot. `set` returns true (the index came from a slot
             // scan); `let _ =` the infallible bool.
@@ -2021,6 +2044,87 @@ fn maybe_promote_figure(
             evs.push(Event::PromotionDeferred { civ: civ_u16 });
         }
     }
+}
+
+/// Derive the promoted figure's qualitative cultural ROLE/ARCHETYPE deterministically from the civ's
+/// EVOLVED committed context (DEPTH-FIGURE-ARCS). A PURE function of committed bands + the home-cell
+/// belief read — NO draw, NO clock, NO new state field. The label reflects what is DRIVING the civ at
+/// promotion time (a content-meaningful archetype, not a flat `Founder` census stamp), evaluated in a
+/// FIXED priority order so the mapping is total and unambiguous:
+///
+/// * a young (Rising, not-yet-Developed-institutions) civ → [`FigureRole::Founder`] (it is still being
+///   built);
+/// * a civ whose home people hold an entrenched (dogmatism ≥ Moderate) crystallized religion →
+///   [`FigureRole::Prophet`] (belief is the dominant force);
+/// * a knowledge-deep civ (complexity ≥ Developed and ≥ its institutions) → [`FigureRole::Sage`];
+/// * a stressed civ (Deficit/Exhausted home OR merely-Nascent cohesion) → [`FigureRole::Rebel`]
+///   (a disruptor rises under strain);
+/// * otherwise a developed, stable polity → [`FigureRole::Ruler`].
+///
+/// Deterministic + content-equivariant (AC-P3-02): it reads only the civ's own committed bands + its
+/// home cell's committed belief, so a civ-index relabel carries the archetype with it.
+fn derive_figure_role(
+    prev: &WorldState,
+    state: &CivState,
+    status: ResourceStatus,
+    civ: usize,
+    cell: usize,
+) -> FigureRole {
+    // A still-rising civ that has not yet developed its institutions is being FOUNDED.
+    if matches!(state.phase, CivPhase::Rising)
+        && matches!(state.institutions, CivBand::None | CivBand::Nascent)
+    {
+        return FigureRole::Founder;
+    }
+    // A home people holding an entrenched, crystallized religion → a Prophet leads (belief drives). The
+    // per-(cell, civ) belief descriptor is indexed `cell * n_civ + civ` (the canonical Belief layout —
+    // see `belief.rs`), so a missing/short Vec reads as `None` (no Prophet) — total (NF-7).
+    let belief = prev.belief.get(cell * prev.n_civ + civ).copied();
+    let religious = belief.is_some_and(|b| {
+        b.religion != 0
+            && matches!(
+                b.dogmatism,
+                BeliefIntensity::Moderate | BeliefIntensity::High
+            )
+    });
+    if religious {
+        return FigureRole::Prophet;
+    }
+    // A knowledge-deep civ (complexity at least Developed and not behind its institutions) → a Sage.
+    if band_rank(state.complexity) >= band_rank(CivBand::Developed)
+        && band_rank(state.complexity) >= band_rank(state.institutions)
+    {
+        return FigureRole::Sage;
+    }
+    // A stressed civ (resource-strained home OR merely-Nascent cohesion) → a Rebel/disruptor rises.
+    if matches!(status, ResourceStatus::Deficit | ResourceStatus::Exhausted)
+        || matches!(state.cohesion, CivBand::Nascent)
+    {
+        return FigureRole::Rebel;
+    }
+    // Otherwise a developed, resource-stable polity is led by a Ruler.
+    FigureRole::Ruler
+}
+
+/// Derive the promoted figure's qualitative PROMINENCE band deterministically from the civ's evolved
+/// committed reach (DEPTH-FIGURE-ARCS). A PURE function of the civ's institutional depth + phase +
+/// resource status (NO draw / NO new state field). A coarse band, NEVER a numeric score (anti-omniscience):
+///
+/// * an `Epochal` figure rises from a MATURE civ with `Advanced` institutions on a `Surplus` home
+///   (a reach remembered across ages — the inheritance/myth descriptors feed off this band);
+/// * a `Regional` figure from a civ that has `Developed`+ institutions (reach across the civilization);
+/// * otherwise `Local` (one cell / institution — the baseline).
+fn derive_figure_prominence(state: &CivState, status: ResourceStatus) -> FigureProminence {
+    if matches!(state.phase, CivPhase::Mature)
+        && matches!(state.institutions, CivBand::Advanced)
+        && matches!(status, ResourceStatus::Surplus)
+    {
+        return FigureProminence::Epochal;
+    }
+    if band_rank(state.institutions) >= band_rank(CivBand::Developed) {
+        return FigureProminence::Regional;
+    }
+    FigureProminence::Local
 }
 
 // =====================================================================================================
@@ -2249,7 +2353,12 @@ fn gradient_flux(
 /// RATE integrated over `dt` (warm toward `MAX`, cool toward `0`, leak toward `NEUTRAL`). Reads `prev`,
 /// writes `next.standing_relations` (read-old/write-new). Total / no-panic (NF-7): a `n_civ < 2` world is a
 /// no-op.
-fn advance_standing_relations(prev: &WorldState, next: &mut WorldState, dt: f64) {
+fn advance_standing_relations(
+    prev: &WorldState,
+    next: &mut WorldState,
+    dt: f64,
+    evs: &mut Vec<Event>,
+) {
     let n_civ = prev.n_civ;
     if n_civ < 2 {
         return;
@@ -2305,8 +2414,36 @@ fn advance_standing_relations(prev: &WorldState, next: &mut WorldState, dt: f64)
             if let Some(slot) = next.standing_relations.get_mut(idx) {
                 *slot = next_stance;
             }
+            // STANDING-RELATIONS band-crossing beats (BEATS-EMIT). A directed pair's committed stance just
+            // moved prev_stance → next_stance (a deterministic transition in canonical (a, b) order — NO
+            // draw). Emit ONCE on the FIRST crossing of the allied edge (warm → PEACE/alliance) or the
+            // hostile edge (cool → standing hostility); a stance already in-band fires nothing (gated on the
+            // edge, not the band membership). DISTINCT from the per-firing CIV_WAR / knowledge-trade beats.
+            if !relations_allied(prev_stance) && relations_allied(next_stance) {
+                evs.push(Event::Beat(BeatKind {
+                    archetype_label: CIV_RELATIONS_WARM_BEAT_LABEL,
+                }));
+            } else if !relations_hostile(prev_stance) && relations_hostile(next_stance) {
+                evs.push(Event::Beat(BeatKind {
+                    archetype_label: CIV_RELATIONS_COOL_BEAT_LABEL,
+                }));
+            }
         }
     }
+}
+
+/// True iff a standing stance sits in the ALLIED band — strictly above the high edge
+/// (`STANDING_RELATIONS_NEUTRAL + STANDING_RELATIONS_MAX / 4`), the SAME edge `is_war`'s tilt reads. A
+/// crossing INTO this band marks a standing peace/alliance (the warm band-crossing beat). Total.
+fn relations_allied(stance: u8) -> bool {
+    stance > STANDING_RELATIONS_NEUTRAL + STANDING_RELATIONS_MAX / 4
+}
+
+/// True iff a standing stance sits in the HOSTILE band — strictly below the low edge
+/// (`STANDING_RELATIONS_NEUTRAL - STANDING_RELATIONS_MAX / 4`, saturating). A crossing INTO this band marks
+/// relations souring into standing hostility (the cool band-crossing beat). Total.
+fn relations_hostile(stance: u8) -> bool {
+    stance < STANDING_RELATIONS_NEUTRAL.saturating_sub(STANDING_RELATIONS_MAX / 4)
 }
 
 /// The committed encounter kind from `a` toward `b` this step (a pure function of `prev`, F-M5-7): TRADE if
@@ -3455,6 +3592,90 @@ mod tests {
     }
 
     #[test]
+    fn figure_archetype_is_derived_from_the_civ_context_not_a_flat_founder_stamp() {
+        // DEPTH-FIGURE-ARCS: the promoted figure's role/prominence are DERIVED deterministically from the
+        // civ's evolved committed context (a content-meaningful archetype + reach band), not the old flat
+        // `Founder`/`Local` census stamp. Each clause is a PURE function of committed bands + belief.
+        let mut ws = WorldState::with_dims(1, 1);
+        // Genesis belief default = secular (religion 0, no dogmatism) ⇒ never a Prophet by default.
+        let civ = 0usize;
+        let cell = 0usize;
+
+        // (1) A still-rising, undeveloped-institutions civ → FOUNDER (it is being built).
+        let rising = CivState {
+            phase: CivPhase::Rising,
+            institutions: CivBand::Nascent,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            derive_figure_role(&ws, &rising, ResourceStatus::Stable, civ, cell),
+            FigureRole::Founder
+        );
+        assert_eq!(
+            derive_figure_prominence(&rising, ResourceStatus::Stable),
+            FigureProminence::Local,
+            "a nascent-institutions civ has only LOCAL reach"
+        );
+
+        // (2) A knowledge-deep civ (complexity Developed, ahead of institutions) → SAGE / REGIONAL.
+        let sage_civ = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Developed,
+            complexity: CivBand::Developed,
+            cohesion: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            derive_figure_role(&ws, &sage_civ, ResourceStatus::Stable, civ, cell),
+            FigureRole::Sage
+        );
+        assert_eq!(
+            derive_figure_prominence(&sage_civ, ResourceStatus::Stable),
+            FigureProminence::Regional
+        );
+
+        // (3) A developed, resource-stable polity whose complexity LAGS institutions → RULER.
+        let ruler_civ = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Developed,
+            complexity: CivBand::Nascent,
+            cohesion: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            derive_figure_role(&ws, &ruler_civ, ResourceStatus::Stable, civ, cell),
+            FigureRole::Ruler
+        );
+
+        // (4) A stressed civ (Deficit home) → REBEL/disruptor.
+        assert_eq!(
+            derive_figure_role(&ws, &ruler_civ, ResourceStatus::Deficit, civ, cell),
+            FigureRole::Rebel
+        );
+
+        // (5) An entrenched crystallized religion in the home cell → PROPHET (belief drives).
+        if let Some(b) = ws.belief.get_mut(cell) {
+            b.religion = 7;
+            b.dogmatism = BeliefIntensity::High;
+        }
+        assert_eq!(
+            derive_figure_role(&ws, &ruler_civ, ResourceStatus::Stable, civ, cell),
+            FigureRole::Prophet
+        );
+
+        // (6) An Advanced-institution MATURE civ on a SURPLUS home → an EPOCHAL figure (remembered).
+        let epochal_civ = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Advanced,
+            ..CivState::EMPTY
+        };
+        assert_eq!(
+            derive_figure_prominence(&epochal_civ, ResourceStatus::Surplus),
+            FigureProminence::Epochal
+        );
+    }
+
+    #[test]
     fn ac_p3_02_resolution_is_invariant_to_civ_index_permutation() {
         // AC-P3-02 invariance in the CONTENT-EQUIVARIANT REGIME (`n_civ <= n_cells`, DISTINCT home cells —
         // 3 civs on 3 cells here): every per-civ semantic output is a deterministic function of committed
@@ -4099,11 +4320,12 @@ mod tests {
         // NON-conserved, no `transfer_*`).
         let mut ws = influence_world(4, 2);
         seed_nutrient(&mut ws, 0, 3, 60.0);
-        // No new conserved INVARIANT was registered by the deepening (still the 9 P0/P1 arms — D-044).
+        // The civ deepening registers no conserved invariant; the count is 10 (incl. the Silicate
+        // invariant from DEPTH-INTERIOR-DIFFERENTIATION, D-113 — unaffected by this civ-only path).
         assert_eq!(
             ws.conserved_arm_magnitudes().len(),
-            9,
-            "still the 9 P0/P1 conserved invariants (no influence Invariant)"
+            10,
+            "10 conserved invariants (civ adds none; Silicate unchanged here)"
         );
         let (a, _ea) =
             step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x1F3E, 1)).expect("run A");
@@ -4205,7 +4427,7 @@ mod tests {
         assert_eq!(
             arms_before.len(),
             arms_after.len(),
-            "no new conserved arm (still 9)"
+            "no new conserved arm (count stable across the step)"
         );
     }
 
@@ -5765,7 +5987,7 @@ mod tests {
             ws
         };
         let mut next = prev.clone();
-        advance_standing_relations(&prev, &mut next, 1.0);
+        advance_standing_relations(&prev, &mut next, 1.0, &mut Vec::new());
         assert_eq!(
             next.standing_relations, prev.standing_relations,
             "1-civ world ⇒ standing unchanged"
@@ -5800,10 +6022,63 @@ mod tests {
             };
         }
         let mut next = ws.clone();
-        advance_standing_relations(&ws, &mut next, 1.0);
+        advance_standing_relations(&ws, &mut next, 1.0, &mut Vec::new());
         assert_ne!(
             next.standing_relations, ws.standing_relations,
             "a 3-civ world's standing accumulator MOVES off genesis (kills 1638 <→> : mutant would skip the loop)"
+        );
+    }
+
+    #[test]
+    fn standing_relations_warm_crossing_emits_one_warm_beat() {
+        // BEATS-EMIT: as a trading pair's stance accumulates toward the allied band, the WARM band-crossing
+        // beat (0x5106) fires EXACTLY ONCE on the firing the stance first crosses the allied edge
+        // (`NEUTRAL + MAX/4` = 12 strictly), and NOT on the prior sub-allied firings nor the later sustained-
+        // allied firings. We drive `advance_standing_relations` read-old/write-new over successive firings,
+        // collecting events, and assert exactly one warm beat across the whole warm trajectory.
+        let mut ws = WorldState::with_dims(3, 3);
+        for c in 0..3 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+        }
+        seed_nutrient(&mut ws, 0, 2, 500.0); // cell0 huge surplus, cell2 exhausted (deficit importer)
+        seed_nutrient(&mut ws, 1, 2, 0.0);
+        for v in 0..3 {
+            *ws.civ_state.get_mut(v).expect("civ") = CivState {
+                phase: CivPhase::Mature,
+                institutions: CivBand::Advanced,
+                cohesion: CivBand::Advanced,
+                complexity: CivBand::Advanced,
+                ..CivState::EMPTY
+            };
+        }
+
+        let mut prev = ws;
+        let mut warm_beats = 0usize;
+        let mut saw_allied = false;
+        for _ in 0..8 {
+            let mut next = prev.clone();
+            let mut evs = Vec::new();
+            advance_standing_relations(&prev, &mut next, 1.0, &mut evs);
+            warm_beats += evs
+                .iter()
+                .filter(|e| {
+                    matches!(e, Event::Beat(BeatKind { archetype_label })
+                    if *archetype_label == CIV_RELATIONS_WARM_BEAT_LABEL)
+                })
+                .count();
+            // Any directed pair reaching the allied band marks the trajectory crossed.
+            if next.standing_relations.iter().any(|&s| relations_allied(s)) {
+                saw_allied = true;
+            }
+            prev = next;
+        }
+        assert!(
+            saw_allied,
+            "a trading pair's stance reaches the allied band"
+        );
+        assert_eq!(
+            warm_beats, 1,
+            "the warm band-crossing beat fires EXACTLY once over the warm trajectory"
         );
     }
 

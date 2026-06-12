@@ -1,60 +1,154 @@
-# STATUS — snapshot (overwritten each checkpoint)
+# STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★★ VISION PIVOT (D-104, user 2026-06-10) — Ages becomes EVERY-WORLD CIVILIZATION. RESUME ON THE M4.
-The user inverted the thesis: "I made a big mistake. I want every seed to generate a habitable world that spawns
-civs." Confirmed: (1) REPLACE the believable census — rewrite the SPEC vision (every-world-civ is THE default;
-AC-P5 demoted to an optional --realistic mode); (2) HARD GUARANTEE for ALL seeds (every seed habitable +
-civ-spawning by construction; accepts forcing the climate outcome / flatter thermal diversity). This SUPERSEDES
-D-103 + the AC-P5 rarity thesis. New milestone **M7.6 — EVERY-WORLD CIVILIZATION**. Plan: build/M7.6-PIVOT-PLAN.md.
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M7.6 CLOSED — milestone complete)
+NEXT-ACTION = **M8 (TUI)** — the full interactive terminal app (REQUIREMENTS-TUI.md). Build it in a NEW crate
+(`crates/tui`) off latest main, consuming the CONT-* seam READ-ONLY: `ages_tellings::{read_window, FeedWindow}`
+(bounded live-view window) · `ages_cli::{run_until_stop_to_writer, run_segment_to_writer, ResumePoint,
+CONTINUOUS_RUN, reproduce_to_tick}` (continuous drive + checkpoint scrub) · the `live` telling. FIRST M8 task
+that needs cross-process persistence: implement the DEFERRED disk checkpoint-store (serde over ~52 ages-world
+types + a sidecar format — D-124; full-state checkpoints are multi-MB at production n_cells, so a sidecar, not
+inline feed). Also fold in the audit V-2/V-3 panels (dogmatism_accumulator + capability bitset) + map layers.
 
-## ★ NEXT-ACTION (M4 session — execute the PIVOT)
-Decision contract: build/DECISIONS.md **D-104**. Plan + task breakdown: build/M7.6-PIVOT-PLAN.md. Sequence:
-1. **M76-SPEC-REWRITE** (FIRST — locks the vision): rewrite SPEC.md §1 + acceptance to the new thesis (every seed
-   -> habitable -> life -> >=1 developing civ; range lives in CHARACTER + civ TRAJECTORY, not in WHETHER life/civ
-   appears). Define AC-CIV-01..04 (habitable / life / developing-civ / varied-trajectory for EVERY seed). Keep old
-   AC-P5 text as the --realistic-mode spec.
-2. **M76-HABITABILITY-GUARANTEE**: force every seed's climate into the habitable band (clamp luminosity; relax the
-   D-096/D-097 snowball/runaway dead-end latches). Worlds vary WITHIN habitable.
-3. **M76-ABIOGENESIS-GUARANTEE**: force abiogenesis to fire every world -> life always originates + persists.
-4. **M76-CIV-GUARANTEE**: force >=1 civ to emerge early + develop on every world (inverse of M7.5 rarity: lower
-   civ_density_secondary_threshold + raise civ_emergence_rate; couple to TICK-BUDGET runway). Flourish levers
-   (already default) make it develop.
-5. **M76-ACCEPTANCE**: new corpus suite asserting AC-CIV-01..04 for EVERY seed (replaces AC-P5; old tests ->
-   --realistic). The milestone gate.
-6. **M76-MODES**: repurpose the RECALIBRATE WIP profile-selector -> default=every-world-civ, --realistic=old census.
-7. THEN CONT-* (continuous sim, re-framed for a guaranteed-civ world) -> milestone close (CODEMAP, full suite,
-   MUTATION [feasible on M4], runtime smoke, the new AC-CIV acceptance, AUDIT) -> M8 TUI.
+M7.6 CLOSED (D-128): all 11 backlog tasks done; full suite 1458 passed/0 failed/9 ignored; clippy+fmt clean;
+golden determinism + conservation green (production byte-unchanged); runtime smoke green; scoped mutation on
+read_window/FeedWindow 18 caught/0 missed (100%); CODEMAP regenerated. M7.5 was already fully closed.
 
-## ★ DISPOSITION OF THE RECALIBRATE WIP (commit 8a62a80, now SUPERSEDED-BY-PIVOT)
-The tree at HEAD carries the RECALIBRATE WIP. Under the pivot:
-- KEEP: the flourish levers graduated to provisional() default (collapse_gpp 100, tech_resource_floor 0.05) — a
-  civ developing once it exists is CORRECT for the pivot.
-- REPURPOSE: the header-encoded constants-profile selector + the CLI flag (cli/edge/world/tellings edits) become
-  the M76-MODES --realistic switch (default becomes the every-world-civ table, not provisional-rarity).
-- MOOT: the AC-P5 golden updates in the WIP (AC-P5 is demoted). The M76-ACCEPTANCE suite replaces them.
-- The recalibrate_probe.rs example is still useful (measures bands at a profile) — reuse it for AC-CIV verification.
-M75-RECALIBRATE is marked SUPERSEDED in BACKLOG; its valid parts fold into M7.6.
+JUST DONE — **CLEANUP-DEAD-PUB** (this checkpoint, status=done, D-127): 7 dead pub items DELETED (real
+properties folded onto live paths), 2 DEMOTED to `#[cfg(test)]` (from_state_with_census + social_mortality_
+arm_balances — dead pub but exercise LIVE readers via 12 / flagship AC-P3-01 tests), `TRADE_DECISION_BASE`
+deleted, `set_collapse_tags` kept. CORRECTION: `engine::step_ctx` was an audit FALSE-POSITIVE (live at
+engine/lib.rs:485+543) — KEPT. Per-crate gates + workspace build/clippy + golden_seed + conservation green;
+production byte-UNCHANGED.
 
-## ★ ENV-CHANGE (x86 container -> M4 ARM64)
-- CROSS-ARCH DETERMINISM: reproducibility is (seed, constants, BUILD); header carries build_platform_fp because FP
-  differs by arch. x86 records will NOT byte-match ARM64 records, but each machine is INTERNALLY reproducible
-  (same seed -> same record). Determinism goldens are RELATIVE (run-twice, L307) -> arch-portable. If a golden pins
-  an x86-specific value, re-baseline on the M4 (arch artifact, not a logic regression).
-- Reinstall cargo-deny + cargo-mutants. Rust 1.94.1 (rust-toolchain.toml pins it). The M4 makes the heavy gates
-  (deep census, mutation) feasible at milestone close.
+ALL 6 CONT-* DONE: LOOP (open-ended driver) / STREAMING (read_window+FeedWindow) / REPRODUCE (resume engine
++ reproduce_to_tick; disk checkpoint-store serde DEFERRED to land with M8) / ACCEPTANCE (outcome_trajectory)
+/ PHYSICS (long_run_report). M8/TUI BUILDING BLOCKS (all committed, consume read-only from a parallel session):
+ages_tellings::{read_window, FeedWindow}; ages_cli::{run_until_stop_to_writer, run_segment_to_writer,
+ResumePoint, reproduce_to_tick}; the `live` telling module. Put the TUI in a NEW crate (crates/tui) off
+latest main to avoid conflicts.
 
-## TASK STATE: M7.5 mechanism 8 done (critic-clean) + M75-RECALIBRATE SUPERSEDED-BY-PIVOT. M7.6: 6 pending +
-CONT-* 5 pending. Overall ~137/154 done. NO GitHub CI (D-053). Decisions thru D-104. Learnings thru L127.
-Schema at 8a62a80: constants_schema 16, feed_schema 4, HEADER_SCHEMA_VERSION 2 (+ profile-selector).
+JUST DONE — **CONT-PHYSICS** (this checkpoint, status=done, D-126): verified long runs stay a LIVING HISTORY.
+Physics already correct (Star main-sequence brightening BASE→2·BASE + XUV decay, age=tick·dt). `long_run_report
+(seed, constants, cells, early, late)` (census harness) + `cont_physics.rs` (provisional, corpus 3, 16 cells,
+horizon 768=4×CENSUS_STEPS, parallel): CONT-PHYS-01 totality+conservation (no abort over 768 ticks) / -02
+stellar evolution (insolation rises, XUV falls) / -03 epoch turnover (≥2 classes) / -04 determinism.
 
-## M7.5 MECHANISM (preserved — the pivot's foundation; all critic-clean)
-A civ that emerges persists ~46 ticks, builds a 3-tool kit, feels distinct (trade/war/collapse seams), scales to
-128 with a 40x-faster clone (Arc-COW), runs at configurable length (--steps), reads time in orbits. The pivot
-supplies the OTHER half: force habitability + abiogenesis + civ-emergence so EVERY seed gets a developing civ.
+PRIOR — **CONT-ACCEPTANCE** (done, D-125): open-ended acceptance via the outcome
+TRAJECTORY. `outcome_trajectory(seed, constants, snapshot_ticks)` (census harness) samples the verdict at a
+SCHEDULE of ticks at the SAME sparse keyframe cadence as run_one; at [CENSUS_STEPS] it equals run_one's
+endpoint BY CONSTRUCTION (192-baseline preserved). `cont_acceptance.rs` (provisional, corpus 12, schedule
+[48,96,144,192], parallel, ~140s): CONT-ACC-01 baseline-preserved, -02 determinism, -03 structure, -04
+discriminating + settling. Also fixed latent clippy in census test/example targets (gate lints lib only).
 
-## INFRA / PROCESS (carry forward)
-- Origin is the SOLE source of truth; PUSH after EVERY commit. cargo: never `timeout`-wrap `cargo test`; never two
-  concurrent `cargo test`; foreground, background heavy harnesses + read the log.
-- COLLISION HAZARD: crates/constants/src/lib.rs (Header/schema/levers) + edge/projection.rs -> serialize tasks
-  touching them. Speed policy D-060 (per-wave tests = changed crate; full workspace at milestone; inline-resolve
-  MINOR/NIT + re-gate; fresh re-review only on round-1 BLOCKER/MAJOR).
+PRIOR — **CONT-REPRODUCE** (done, D-124): the checkpoint determinism model.
+(1/2) resume engine: `ResumePoint{tick,world,epoch}` = the COMPLETE loop-carried kernel state (EmissionContext
+stateless; rest rebuilds from header), so `run_segment_to_writer(&Header, Option<ResumePoint>, cap, stop, w)`
+recomputes only `[C,N)` BIT-FOR-BIT (NF-1). (2/2) `reproduce_to_tick(path, target)` reproduces a record's
+prefix to tick N, event lines byte-identical to the original (resumes from a checkpoint when given, else
+genesis). Finite/continuous paths byte-identical (golden green). 2 proof tests. DEFERRED (scoped, non-blocking):
+the DISK checkpoint store (serde over ~52 ages-world types + sidecar format) — lands with M8's continuous TUI;
+reproduce-to-N is correct today via genesis prefix, the store only accelerates it.
+
+PRIOR — **CONT-STREAMING** (done, D-123): bounded-memory READ. The WRITE side
+already streamed (edge bounded sync_channel cap=64 + per-event FeedWriter write; nothing accumulates). Added
+`read_window<R: BufRead>(reader, capacity) -> FeedWindow` (tellings/feed_read.rs): streams the header (same
+split-gate) then folds each event into a `capacity`-bounded ring (VecDeque) ⇒ O(capacity) RAM regardless of
+record length. `FeedWindow`: dropped()/total_events()/keyframes()/beats()/events()/latest_keyframe(). Kept
+`parse_record` for finite records. New `FeedReadError::Io`. 5 new tests + clippy green. No live-tail loop yet
+(M8/TUI wiring). [[ages-every-seed-unique-habitable-world]]
+
+PRIOR — **CONT-LOOP** (done, D-122): the kernel run loop is now OPEN-ENDED.
+Private `drive(header, cap: Option<u64>, should_stop: FnMut(u64)->bool, writer)` replaces the hardcoded
+`for 0..n_steps`; termination = cap reached OR stop predicate fires (checked at loop top, before any draw).
+Finite public API (`run_to_writer_for`/`run_to_bytes`, u64) kept stable — delegates with `Some(n_steps)` +
+`|_|false` ⇒ BYTE-IDENTICAL (golden_seed + reproduce-from-header green). New `run_until_stop_to_writer(...,
+Arc<AtomicBool>, writer)` is the continuous entry (cap=None runs till stop; header n_steps = `CONTINUOUS_RUN`
+= u64::MAX sentinel, reproduce deferred to CONT-REPRODUCE). 3 new tests (capped==finite, continuous-stopped-
+at-K==capped-at-K, prearmed-stop==header+RunEnd). NO CLI continuous flag yet (needs an event loop to drive
+the stop flag → folded into M8/TUI + CONT-STREAMING). 16 run-module tests + clippy green.
+
+PRIOR — **M76-MODES** (done, D-121): default `ages run` = every-world-civ `CivRich`; `--realistic` opts in
+to the demoted rare-emergence `Default`/provisional census. Pure `profile_for(realistic)` + no-sim mapping
+test; cli tests on `--realistic` (suite 765s→~210s). Header-encoded ⇒ reproduce reconstructs profile (NF-1).
+
+RICH-TECH COMPLETE (D-114/116/119/120, all committed, all gates green incl census OD-7):
+- BAND-2 UNLOCKED (D-120, commit bb6b577): apex depth-2 tier realizes. seed0 charge=5: bands "0--"→"012",
+  union 9→25 distinct tools, end=Microbial, life=true, full 192-tick run. Fix = gate reads biomass+buried
+  (fossil reserve), burn at biomass throughput, conserved back-action ONCE PER ARM PER STEP (NF-2). All
+  civ_rich-effective; provisional byte-identical (OD-7).
+- SEARCH PERF (D-119, commit ea48e96): 2.9x (1581→552 s/seed) — the census is gradable.
+- Resource+depth chain (D-114/116): charge 5.0, science-engine committed-mirror, phase-window 1.3, basis 64,
+  binary-deepening. RUNTIME: civ_rich ~9 min/seed (deep knowledge); keep acceptance corpora N=4-8/wave.
+VERIFYING: N=4 band-2 sweep (bands 012 + AC-CIV-01..04 across seeds) — running. Then commit + below.
+NEXT (in order):
+M76-CIV-GUARANTEE (in_progress) — "a bunch of tools" campaign. D-114 + D-116 IMPLEMENTED + ALL GATES GREEN
+(build/clippy/science115/constants30/world88/engines468/determinism/oracle/census-OD7/conserve) + COMMITTED.
+BAND-1 UNLOCKED: civ_rich tools union 9→14, bands "0--"→"01-", knowledge conf 26→256, ALL seeds habitable+
+life (Dead=0). Fixed 3 root-cause bugs (resource charge 0.5→5.0; the science-engine-reads-HARDCODED-
+provisional trap → committed-mirror for phase_primary_window_hi + deep_chain_publish; phase-lock window
+miscalibration → win_hi 1.3 MEASURED). + capability basis 32→64 (unclip deep Periodic) + binary-form
+deepening (deep_chain_publish-gated). 2 PRE-EXISTING test failures also fixed (D-115: stale Silicate pin +
+antichain over-strict assertion). Schema 20→21. ALL civ_rich-gated ⇒ provisional byte-identical (OD-7).
+
+BAND-2 RESOLVED (D-117): the arena-H 256→1024 bump was TESTED (user "go big") — conf grew 256→790 but tools
+were BYTE-IDENTICAL (zero gain) at 1.36 GB + 82 min/N4 ⇒ band-2 is blocked by the depth-2 CHAIN, not arena
+size. REVERTED (H back to 256). Band-2's marginal value is only ~2-4 deep-Periodic bits at high cost ⇒
+ABANDONED. M76-CIV-GUARANTEE = DONE (band-1 union 9→14, AC-CIV-03 met on tested seeds). RUNTIME WARNING:
+civ_rich is now ~5.5 min/seed (band-1 depth) — keep acceptance corpora SMALL (N=4-8) per wave; full N=64
+ONLY at the milestone gate (~6 h — schedule deliberately).
+NEXT:
+2. **M76-ACCEPTANCE** — milestone GATE: frozen corpus asserting AC-CIV-01..04 (SPEC §6 P7.6). Probe
+   `civ_tuning_sweep <charge> <N>` (release) already measures bands/union/life/habitability; turn it into a
+   standing acceptance test like harness/census/tests/m76_*.
+3. **M76-MODES** — DONE (see top). default = every-world-civ (civ_rich); `--realistic` = provisional/Default.
+4. **CONT-*** (5 tasks: LOOP/STREAMING/REPRODUCE/PHYSICS/ACCEPTANCE) — continuous open-ended sim. ← NEXT
+5. **CLEANUP-DEAD-PUB** — delete the 10 dead pub items + TRADE_DECISION_BASE (DEAD-CODE-AND-PROPAGATION-AUDIT §A/B).
+6. **MILESTONE CLOSE**: regenerate CODEMAP.md, full suite, MUTATION (scoped to M7.6 changes), runtime SMOKE,
+   the new AC-CIV acceptance, then the AUDIT LOOP. Then M8 (TUI).
+
+## ★ TOOLING (this session): `civ_tuning_sweep` (harness/census/examples) decodes the capability bitset by
+(form,band,channel) — run `cargo run --release -p ages-harness-census --example civ_tuning_sweep -- <charge> <N>`.
+`civ_tuning_detail` (harness/census/src/lib.rs) is the lib fn behind it. ~20-22 min for N=4 (deep graphs are slow).
+
+## ★ THESIS (D-104 + D-106): any seed -> a UNIQUE habitable, life-bearing, civ-DEVELOPING world.
+civ_rich profile holds all the forcing; provisional/Default = the opt-in `--realistic` census (byte-identical).
+
+## ★ DONE THIS SESSION (all committed; build+clippy+conservation+determinism green throughout)
+RUNTIME (D-107): ~2.45x via Science-engine parallelization (Technology stays serial — intentional intra-step
+  `arms` resource contention, can't parallelize byte-identically). + 4 byte-identical compute/alloc fixes
+  (depth_walk memoize/hoist, zero-alloc longest_chains, inactive-(cell,civ) skip).
+EVERY-WORLD-CIV CHAIN:
+- AC-CIV-01 HABITABLE (D-106): civ_rich luminosity_spread=0.10 -> 0 Frozen/Boiled. DONE.
+- AC-CIV-02 LIFE (M76-ABIOGENESIS done): abiogenesis_rate 1.2e-6->1e-1 -> LifeOnset=1.0, Dead=0, 8/8 civ-bearing.
+- CULTURE/RELIGION: verified working (varied worldviews/dogmatism/religions). No fix needed.
+- TERRITORY (D-110): civ_collapse_resource_gpp_scale 100->500 -> civs SEED influence (home_resource clears surplus).
+- TECH MECHANISM (D-111/D-112): genesis_resource_charge (biomass-direct, civ_rich=0.5) -> tools CAN realize.
+ENGINE DEPTH AUDIT (D-113, ALL DONE): SCIENCE depth-1 confirmation (entrenchment-bonus, non-vacuity preserved),
+  LIFE trophic+traits, STAR Milankovitch, INTERIOR per-cell dynamo, CLIMATE tide-lock/ozone/ice-load,
+  FIGURE-ARCS archetypes, BEATS-EMIT (oxygenation/contact-peace/knowledge-confirmed-overturned),
+  PROJ-KNOWLEDGE-GRAPH (topology projected), DIFFERENTIATION (new conserved Silicate invariant, felsic flux).
+PERF DISCIPLINE: caught+fixed a reintroduced memo-rebuild regression (producer_entrenchment: 183->28 s/world);
+  LEARNINGS has the anti-pattern rule.
+
+## ★ SCHEMA / KEY STATE (current)
+- constants CURRENT_SCHEMA_VERSION = **20** (levers added this session: genesis_resource_charge,
+  milankovitch_amplitude, tide_lock_strength, differentiation_rate — each OD-7-neutral 0.0 in provisional,
+  ON in civ_rich; provisional/Default stay byte-identical).
+- feed_schema_version = **5** (PROJ-KNOWLEDGE-GRAPH topology fields; NF-6 re-render axis only).
+- conserved Invariants now **10** (added Silicate). HEADER_SCHEMA_VERSION unchanged.
+- Decisions thru **D-113**. Learnings updated. NO GitHub CI (D-053).
+
+## ★ KNOWN OPEN / RISKS
+- Tools still LOW on most seeds (resource-capped) — M76-CIV resource tuning is the next lever (NEXT-ACTION 1).
+- DEPTH-CLIMATE deferred the CONSERVED sea-level<->solvent paired transfer (shipped the non-conserved ice-load
+  accumulator; the conserved version risks NF-2 — a follow-up).
+- DIFFERENTIATION: feasibility STATIC ledger left at 9 axes (a SilicateArmSum static axis is an optional
+  follow-up); runtime NF-2 fully enforced by the generic closure loop.
+- civ_rich census is ~28-45 s/world (gate-class). Per-wave: SMALL corpus (N=4-8); full N=64 at the milestone gate.
+
+## ★ INFRA / PROCESS (carry forward)
+- cargo is ORCHESTRATOR-ONLY (subagents are sandbox-denied) — the orchestrator runs ALL gates + profiles.
+- PROFILE-FIRST + re-time after any per-step/graph change (a graph-memo regression cost 4.4x once).
+- COLLISION HAZARDS (serialize edits): crates/world/src/state.rs, crates/world/src/event.rs,
+  crates/edge/src/projection.rs, crates/constants/src/lib.rs. Disjoint-file tasks CAN run parallel agents.
+- Helper: `python3 build/_setstatus.py <TASK> <status>` flips BACKLOG.json. Cargo at ~/.cargo/bin (1.94.1).

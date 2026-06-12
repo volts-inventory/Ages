@@ -21,8 +21,10 @@ fn cli(parts: &[&str]) -> (i32, Vec<u8>, Vec<u8>) {
 fn run_to_stdout_is_ok_and_byte_deterministic() {
     // A SMALL `--cells` keeps this full-path determinism check fast; AC-P0-01 holds at any fixed
     // cell count, so byte-identity is asserted just as strongly at 16 cells as at the default.
-    let (c1, o1, _e1) = cli(&["run", "--seed", "12345", "--cells", "16"]);
-    let (c2, o2, _e2) = cli(&["run", "--seed", "12345", "--cells", "16"]);
+    // `--realistic` selects the fast Default/provisional profile (these tests grade CLI mechanics —
+    // exit codes / byte-identity / plumbing — which are profile-agnostic; M76-MODES).
+    let (c1, o1, _e1) = cli(&["run", "--seed", "12345", "--cells", "16", "--realistic"]);
+    let (c2, o2, _e2) = cli(&["run", "--seed", "12345", "--cells", "16", "--realistic"]);
     assert_eq!(c1, EXIT_OK);
     assert_eq!(c2, EXIT_OK);
     assert_eq!(o1, o2, "AC-P0-01: same args ⇒ byte-identical stdout record");
@@ -71,7 +73,7 @@ fn run_then_reproduce_then_render_pipeline() {
     let rec_s = rec.to_string_lossy().to_string();
     let repro_s = repro.to_string_lossy().to_string();
 
-    let (c, _o, _e) = cli(&["run", "--seed", "999", "--cells", "16", "--out", &rec_s]);
+    let (c, _o, _e) = cli(&["run", "--seed", "999", "--cells", "16", "--realistic", "--out", &rec_s]);
     assert_eq!(c, EXIT_OK);
 
     // Reproduce to stdout AND to a file; both must equal the original record bytes.
@@ -84,7 +86,7 @@ fn run_then_reproduce_then_render_pipeline() {
     );
 
     // Reproduce path written to a file is identical too (file/stdout parity).
-    let (cr2, _o2, _e2) = cli(&["run", "--seed", "999", "--cells", "16", "--out", &repro_s]);
+    let (cr2, _o2, _e2) = cli(&["run", "--seed", "999", "--cells", "16", "--realistic", "--out", &repro_s]);
     assert_eq!(cr2, EXIT_OK);
     assert_eq!(std::fs::read(&repro).unwrap(), original);
 

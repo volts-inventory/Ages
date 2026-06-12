@@ -1,0 +1,9 @@
+   Compiling ages-science v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/science)
+   Compiling ages-tellings v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/tellings)
+   Compiling ages-engines v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/engines)
+   Compiling ages-harness-oracle v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/oracle)
+   Compiling ages-cli v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/cli)
+   Compiling ages-harness-conservation v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/conservation)
+   Compiling ages-feasibility v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/feasibility)
+   Compiling ages-harness-census v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/census)
+    Finished `release` profile [optimized] target(s) in 5.37s

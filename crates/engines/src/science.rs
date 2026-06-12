@@ -72,15 +72,27 @@
 use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, StepCtx};
 use ages_schedule::Schedule;
 use ages_world::{
-    ChannelState, DerivedChannel, DynamoState, Event, KnowledgeArena, NodeId, PhenomenonId,
-    SenseId, SenseModalitySet, StepError, WorldState,
+    BeatKind, ChannelState, DerivedChannel, DynamoState, Event, KnowledgeArena, NodeId,
+    PhenomenonId, SenseId, SenseModalitySet, StepError, WorldState, H, MAX_DERIVED_CHANNELS,
+    MAX_EDGES,
 };
 
 use ages_constants::ConstantsTable;
 use ages_science::channel::{Channel, JointSummary};
 use ages_science::gate::{observe, RawObservation, SenseResponse};
-use ages_science::graph::dependency_depth;
+use ages_science::graph::{confirmed_node_count, dependency_depth_cached, dependency_depth_memo};
 use ages_science::search::{step as science_step, ObservedChannel, SCIENCE_ENGINE_ID};
+
+/// The frozen `archetype_label` for a knowledge-CONFIRMED beat (BEATS-EMIT): a (cell, civ) arena's count
+/// of [`ages_world::ConfirmationState::Confirmed`] nodes ROSE this firing — a hypothesis was newly
+/// confirmed. A versioned label id in the Science engine's reserved range (DISTINCT from every other
+/// engine's labels, incl. Knowledge's MYTHOLOGIZE 0x0C01). Reuses [`BeatKind`] — NO new event type, NO
+/// feed-schema bump (NF-6).
+const KNOWLEDGE_CONFIRMED_BEAT_LABEL: u16 = 0x0701;
+/// The frozen `archetype_label` for a knowledge-OVERTURNED beat (BEATS-EMIT): a (cell, civ) arena's
+/// confirmed-node count FELL this firing — a confirmation was retracted (overturned / evicted, the
+/// `overturn_node` propagation). PROVISIONAL.
+const KNOWLEDGE_OVERTURNED_BEAT_LABEL: u16 = 0x0702;
 
 /// Engine 7's REGISTER `const ID = 8` (D-033 — conceptual engine 7 → register slot 8, NOT 7; the
 /// dual-tier Geology consumed an extra register slot). Re-exports `ages_science`'s
@@ -301,7 +313,7 @@ impl Engine for ScienceEngine {
         next: &mut WorldState,
         _arms: &mut Reservoirs,
         _sched: &Schedule,
-        _evs: &mut Vec<Event>,
+        evs: &mut Vec<Event>,
     ) -> Result<(), StepError> {
         let n_civ = next.n_civ;
         if n_civ == 0 {
@@ -314,117 +326,305 @@ impl Engine for ScienceEngine {
         // reaches engines only through the Schedule), so the adapter sources the PROVISIONAL table; its
         // `caps` MATCH the WorldState arena's type-level H / MAX_EDGES / MAX_DERIVED_CHANNELS by
         // construction (LEARNINGS L09 / `caps_match`). A pure constructor — deterministic (NF-1).
-        let constants = ConstantsTable::provisional();
+        //
+        // M7.6 (D-114 — tech-tree DEPTH): the search caps are profile-INVARIANT, so reconstructing
+        // provisional is correct for them. But the two D-114 depth levers (`phase_primary_window_hi`,
+        // `deep_chain_publish`) VARY by profile (civ_rich ≠ provisional) and therefore can NOT be read
+        // from the reconstructed provisional table — they must come through the COMMITTED MIRROR in
+        // `prev` (`from_header` copies them from the run's real constants table, exactly like
+        // `differentiation_rate`). OVERRIDE the reconstructed values from the mirror so everything
+        // downstream (`cross_field` window, `commit_best` deep-publish) sees the real profile. At the
+        // provisional neutral mirror values (8.0 / 0.0) this is a no-op ⇒ byte-identical OD-7.
+        let mut constants = ConstantsTable::provisional();
+        constants.emergence.phase_primary_window_hi = prev.phase_primary_window_hi;
+        constants.emergence.deep_chain_publish = prev.deep_chain_publish;
 
         // The planetary dynamo is a GLOBAL mode (the electro / magneto observable). On ⇒ a field to
         // observe; Off ⇒ the electro channel is absent (gated out, like a dead-dynamo world).
         let dynamo_on = matches!(prev.dynamo_state, DynamoState::On);
 
         let n_cells = next.n_cells;
-        for cell in 0..n_cells {
-            let cell_index = u32::try_from(cell).unwrap_or(u32::MAX);
+        let depth_cap = constants.caps.graph_depth_cap;
+        let seed = ctx.seed;
+        let macro_tick = ctx.macro_tick;
 
-            // --- Read the OBSERVABLE physical state (proxies documented at module scope). Total reads;
-            //     NEVER a conserved `Stock` (anti-omniscience). ---
-            let insolation = finite_nonneg(prev.insolation.get(cell).copied().unwrap_or(0.0));
-            let temp = finite_nonneg(prev.surface_temp.get(cell).copied().unwrap_or(0.0));
-            let dose = finite_nonneg(prev.radiation_dose.get(cell).copied().unwrap_or(0.0));
-            let medium = finite_nonneg(prev.pressure.get(cell).copied().unwrap_or(0.0));
-            // The OBSERVABLE redox-driving proxy: interior vigour (`heat_flux`) modulated by the medium
-            // — a thermodynamic-state observable, NOT the conserved redox arm balance (anti-omniscience).
-            let vigour = finite_nonneg(prev.heat_flux.get(cell).copied().unwrap_or(0.0));
-            let chemical_gradient = vigour * medium_factor(medium);
+        // PERF #2 (D-107 PERF re-profile) — PARALLELIZE the per-cell loop across CPU cores,
+        // BYTE-IDENTICAL. The per-(cell, civ) work is INDEPENDENT across cells:
+        //   * it WRITES ONLY `next.knowledge[cell * n_civ + civ]` (its own disjoint slot, via
+        //     `Arc::make_mut`) — cells map to CONTIGUOUS idx ranges, so cell-chunks map to disjoint
+        //     `next.knowledge` sub-slices (`split_at_mut`, SAFE non-aliasing `&mut`);
+        //   * it READS only `prev` (immutable, shareable), `constants`, and `ctx` fields (Copy);
+        //   * it touches NO conserved reservoir (`_arms` is unused — knowledge is NON-conserved, never
+        //     summed) and the SEARCH itself pushes NO events (the BEATS-EMIT knowledge-confirmed/-overturned
+        //     beats are emitted AFTER this loop, in a SINGLE SERIAL canonical-idx pass over `evs` — never
+        //     from inside a parallel chunk, which would make the beat order thread-partition-dependent);
+        //   * RNG is STATELESS coordinate-addressed (`rotation_draw` is a pure hash of seed+tick+cell,
+        //     no shared stream), so per-pair draws are order-independent.
+        // Because there is NO cross-pair float accumulation, the result is BYTE-IDENTICAL for ANY
+        // partition count, so the thread count is read from hardware (NOT header-recorded). Each cell's
+        // setup (`build_channels` etc.) is a PURE function of `prev` + cell, so recomputing it inside the
+        // worker is byte-identical. Contrast: Technology CANNOT be parallelized (intentional intra-step
+        // `arms` resource-contention path-dependence, L149).
+        //
+        // Choose the partition count from the hardware, clamped to `[1, n_cells]`. Fall back to a serial
+        // sweep when `P == 1` or the world is tiny (avoids thread-spawn overhead — NF-7 totality holds on
+        // empty/out-of-range chunks: each is a no-op).
+        //
+        // D-121: `AGES_SCIENCE_THREADS` env OVERRIDE — a CORPUS driver that parallelizes ACROSS seeds
+        // (each seed sim on its own thread) sets this to `1` so the INNER per-cell science stays SERIAL,
+        // avoiding N_seeds × hw oversubscription. The result is BYTE-IDENTICAL for ANY partition count
+        // (the per-cell writes are disjoint, no cross-cell float accumulation — the parallelization
+        // invariant), so forcing serial changes NOTHING but the thread count. Unset/invalid ⇒ hardware
+        // default (the standard single-sim path keeps its ~2.45× inner parallelism). Total / no panic.
+        let hw = std::env::var("AGES_SCIENCE_THREADS")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .filter(|&n| n >= 1)
+            .unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .map(std::num::NonZeroUsize::get)
+                    .unwrap_or(1)
+            });
+        let partitions = hw.clamp(1, n_cells.max(1));
 
-            // The cell's realized sense-modality set (engine 6's output) gates which phenomena are
-            // OBSERVABLE — a modality absent ⇒ that channel does not exist for this cell.
-            let modalities = prev
-                .sense_modalities
-                .get(cell)
-                .copied()
-                .unwrap_or(SenseModalitySet::EMPTY);
-
-            // --- Build the observed channels: one per OBSERVABLE phenomenon (a sense bit set). Each
-            //     observable field becomes a RawObservation degraded THROUGH the gate by the search. ---
-            let channels = build_channels(
-                modalities,
-                insolation,
-                medium,
-                chemical_gradient,
-                temp,
-                dose,
+        // Serial below this cell count (avoids thread-spawn overhead on tiny worlds; NF-7 holds).
+        if partitions <= 1 || n_cells < 8 {
+            // SERIAL fallback (P == 1 / tiny world): walk every cell over the full knowledge slice.
+            science_cell_chunk(
+                next.knowledge.as_mut_slice(),
+                0,
+                n_cells,
+                n_civ,
+                prev,
+                &constants,
                 dynamo_on,
+                depth_cap,
+                seed,
+                macro_tick,
             );
+        } else {
+            // Split `0..n_cells` into `partitions` contiguous cell-chunks (ceil-balanced). Each chunk owns a
+            // DISJOINT `&mut [Arc<..>]` sub-slice of `next.knowledge` covering exactly its cells' idx range
+            // (`chunk_start_cell * n_civ .. chunk_end_cell * n_civ`), carved by repeated `split_at_mut`.
+            let chunk_cells = n_cells.div_ceil(partitions);
+            let prev_ref = prev; // shared immutable borrow across threads
+            let constants_ref = &constants;
+            let mut remaining: &mut [std::sync::Arc<
+                KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>,
+            >] = next.knowledge.as_mut_slice();
 
-            // SCIENCE-PHASE-DISCRIMINATION (M7/P5): the cross-field phase relation a re-injected derived
-            // (phase) channel measures. It is a relation between TWO DISTINCT REAL committed observable
-            // fields — the primary field the base periodicity tracks (INSOLATION, perceived by VISION)
-            // and a SECOND distinct field (SURFACE TEMPERATURE, perceived by THERMO). A genuine
-            // cross-field phase relation = the two fields occupy the SAME RELATIVE POSITION in their
-            // observable windows (both extreme together / both moderate together — phase-locked). A
-            // world where the second field tracks the first confirms the depth>0 co-periodic; a world
-            // with NO real cross-field relation (the second field flat / pinned / mis-aligned) yields a
-            // scattered grid → low phase-lock support → the co-periodic is NOT confirmed (the L241
-            // anti-diagonal-synthesis discrimination defect, fixed). NEVER a conserved Stock — both
-            // fields are the SAME observable basis the raw channels use. Deterministic — a pure function
-            // of committed `prev` observable state.
-            let cross_field = CrossFieldPhase {
-                primary: insolation,
-                primary_window: VISION_WINDOW,
-                secondary: temp,
-                secondary_window: THERMO_WINDOW,
-            };
+            std::thread::scope(|scope| {
+                let mut cell_start = 0usize;
+                while cell_start < n_cells {
+                    let cell_end = (cell_start + chunk_cells).min(n_cells);
+                    // The slice length for this chunk = (cells in chunk) * n_civ. Clamp to the remaining
+                    // slice length (NF-7 totality: a short `knowledge` Vec yields a no-op tail).
+                    let slice_len = (cell_end - cell_start)
+                        .saturating_mul(n_civ)
+                        .min(remaining.len());
+                    let (chunk_slice, rest) = remaining.split_at_mut(slice_len);
+                    remaining = rest;
 
-            // The graph depth cap (NF-3): a re-injected derived operand whose composition would exceed
-            // the cap is NOT fed (the search's own cap enforcement also holds; we never feed an
-            // over-cap depth — F-M4-1).
-            let depth_cap = constants.caps.graph_depth_cap;
+                    scope.spawn(move || {
+                        science_cell_chunk(
+                            chunk_slice,
+                            cell_start,
+                            cell_end,
+                            n_civ,
+                            prev_ref,
+                            constants_ref,
+                            dynamo_on,
+                            depth_cap,
+                            seed,
+                            macro_tick,
+                        );
+                    });
 
-            // --- Run ONE bounded search step per (cell, civ), mutating that civ's knowledge arena. The
-            //     search reads ONLY the post-gate readouts (anti-omniscience) and stays within its caps
-            //     (AC-P2-06). The rotation cursor is RE-DERIVED each step (prev_cursor = None — see the
-            //     module docs; deterministic, NF-1). ---
-            for civ in 0..n_civ {
-                let idx = cell.saturating_mul(n_civ).saturating_add(civ);
+                    cell_start = cell_end;
+                }
+            });
+        }
 
-                // F-M4-1 RE-INJECTION: in ADDITION to the raw depth-0 channels, re-emit each PUBLISHED
-                // derived (phase) channel committed in `prev`'s per-(cell,civ) arena as a DERIVED
-                // ObservedChannel (`derived_source = Some((source, depth))`). This feeds the live search
-                // a derived operand it can compose a depth>0 co-periodic ATOP — exactly what the isolated
-                // oracle proved. Read from the COMMITTED `prev` arena (NOT `next`, which the search
-                // mutates in-loop) in CANONICAL DerivedChannelId slot order, so the reinjection is a pure,
-                // deterministic function of committed state (NF-1). Bounded by `max_derived_channels`.
-                let derived_channels = match prev.knowledge.get(idx) {
-                    Some(prev_arena) => {
-                        reinject_derived_channels(prev_arena, cross_field, depth_cap)
-                    }
-                    None => Vec::new(),
-                };
-
-                // M75-CLONE-COW (D-102): `make_mut` clones-on-write only the one arena being written
-                // (and only while still shared with the prior clone), keeping `prev` untouched.
-                let Some(arena) = next.knowledge.get_mut(idx).map(std::sync::Arc::make_mut) else {
-                    continue; // total (NF-7): an out-of-range index is a no-op.
-                };
-
-                // The per-(cell,civ) channel set: the raw depth-0 channels PLUS the re-injected derived
-                // operands. A clone of the raw set keeps the per-cell base channels intact across civs.
-                let mut civ_channels = channels.clone();
-                civ_channels.extend(derived_channels);
-
-                let input = ages_science::search::StepInput {
-                    channels: &civ_channels,
-                    constants: &constants,
-                    seed: ctx.seed,
-                    macro_tick: ctx.macro_tick,
-                    cell_index,
-                };
-                // The search mutates the arena (insert / confirm / publish, within caps). The outcome
-                // is the search's working report; the adapter persists no cursor (NF-1 — None each step).
-                let _ = science_step(arena, &input, None);
+        // --- BEATS-EMIT: knowledge-CONFIRMED / -OVERTURNED beats. AFTER the (possibly parallel) search has
+        //     committed every arena, do a SINGLE SERIAL pass over all (cell, civ) idx in CANONICAL ascending
+        //     order, comparing the committed-`prev` arena's confirmed-node count to the just-written `next`
+        //     arena's. A RISE = a hypothesis newly confirmed; a FALL = a confirmation retracted (overturned /
+        //     evicted). Emitting HERE (not inside the parallel chunks, which push no events) keeps the beat
+        //     order DETERMINISTIC (canonical idx order, independent of thread partitioning — NF-1) and adds NO
+        //     draw + moves NO conserved quantity. Reuses `BeatKind` (NO feed-schema bump, NF-6). ---
+        for idx in 0..next.knowledge.len() {
+            let prev_confirmed = prev
+                .knowledge
+                .get(idx)
+                .map_or(0, |a| confirmed_node_count(a));
+            let next_confirmed = next
+                .knowledge
+                .get(idx)
+                .map_or(0, |a| confirmed_node_count(a));
+            if next_confirmed > prev_confirmed {
+                evs.push(Event::Beat(BeatKind {
+                    archetype_label: KNOWLEDGE_CONFIRMED_BEAT_LABEL,
+                }));
+            } else if next_confirmed < prev_confirmed {
+                evs.push(Event::Beat(BeatKind {
+                    archetype_label: KNOWLEDGE_OVERTURNED_BEAT_LABEL,
+                }));
             }
         }
 
         Ok(())
+    }
+}
+
+/// Process a CONTIGUOUS chunk of cells `[cell_start, cell_end)` — the per-cell work the serial loop did,
+/// now factored so it can run on its own thread over a DISJOINT `&mut` knowledge sub-slice (PERF #2).
+///
+/// `chunk` is the sub-slice `next.knowledge[cell_start * n_civ .. cell_end * n_civ]` — its local index 0
+/// is global idx `cell_start * n_civ`, so a global `idx = cell * n_civ + civ` maps to local
+/// `idx - cell_start * n_civ`. Reads `prev` / `constants` / the scalar coords by shared ref. Writes ONLY
+/// `chunk[..]` slots (`Arc::make_mut`), pushes no events, moves no conserved quantity — so concurrent
+/// chunks over disjoint sub-slices are race-free in SAFE Rust and BYTE-IDENTICAL to the serial sweep
+/// (each cell's setup is a pure function of `prev` + cell; the search's only draw is the stateless
+/// coordinate-addressed `rotation_draw`). NF-7: out-of-range local indices are no-ops.
+#[allow(clippy::too_many_arguments)]
+fn science_cell_chunk(
+    chunk: &mut [std::sync::Arc<KnowledgeArena<H, MAX_EDGES, MAX_DERIVED_CHANNELS>>],
+    cell_start: usize,
+    cell_end: usize,
+    n_civ: usize,
+    prev: &WorldState,
+    constants: &ConstantsTable,
+    dynamo_on: bool,
+    depth_cap: u32,
+    seed: u64,
+    macro_tick: u64,
+) {
+    let base = cell_start.saturating_mul(n_civ); // global idx of `chunk[0]`
+    for cell in cell_start..cell_end {
+        let cell_index = u32::try_from(cell).unwrap_or(u32::MAX);
+
+        // --- Read the OBSERVABLE physical state (proxies documented at module scope). Total reads;
+        //     NEVER a conserved `Stock` (anti-omniscience). ---
+        let insolation = finite_nonneg(prev.insolation.get(cell).copied().unwrap_or(0.0));
+        let temp = finite_nonneg(prev.surface_temp.get(cell).copied().unwrap_or(0.0));
+        let dose = finite_nonneg(prev.radiation_dose.get(cell).copied().unwrap_or(0.0));
+        let medium = finite_nonneg(prev.pressure.get(cell).copied().unwrap_or(0.0));
+        // The OBSERVABLE redox-driving proxy: interior vigour (`heat_flux`) modulated by the medium
+        // — a thermodynamic-state observable, NOT the conserved redox arm balance (anti-omniscience).
+        let vigour = finite_nonneg(prev.heat_flux.get(cell).copied().unwrap_or(0.0));
+        let chemical_gradient = vigour * medium_factor(medium);
+
+        // The cell's realized sense-modality set (engine 6's output) gates which phenomena are
+        // OBSERVABLE — a modality absent ⇒ that channel does not exist for this cell.
+        let modalities = prev
+            .sense_modalities
+            .get(cell)
+            .copied()
+            .unwrap_or(SenseModalitySet::EMPTY);
+
+        // --- Build the observed channels: one per OBSERVABLE phenomenon (a sense bit set). Each
+        //     observable field becomes a RawObservation degraded THROUGH the gate by the search. ---
+        let channels = build_channels(
+            modalities,
+            insolation,
+            medium,
+            chemical_gradient,
+            temp,
+            dose,
+            dynamo_on,
+        );
+
+        // SCIENCE-PHASE-DISCRIMINATION (M7/P5): the cross-field phase relation a re-injected derived
+        // (phase) channel measures. It is a relation between TWO DISTINCT REAL committed observable
+        // fields — the primary field the base periodicity tracks (INSOLATION, perceived by VISION)
+        // and a SECOND distinct field (SURFACE TEMPERATURE, perceived by THERMO). A genuine
+        // cross-field phase relation = the two fields occupy the SAME RELATIVE POSITION in their
+        // observable windows (both extreme together / both moderate together — phase-locked). A
+        // world where the second field tracks the first confirms the depth>0 co-periodic; a world
+        // with NO real cross-field relation (the second field flat / pinned / mis-aligned) yields a
+        // scattered grid → low phase-lock support → the co-periodic is NOT confirmed (the L241
+        // anti-diagonal-synthesis discrimination defect, fixed). NEVER a conserved Stock — both
+        // fields are the SAME observable basis the raw channels use. Deterministic — a pure function
+        // of committed `prev` observable state.
+        // D-114 (tech-tree DEPTH — band-1 fix): the primary window's HI edge is the civ_rich-gated
+        // `phase_primary_window_hi` lever (provisional NEUTRAL 8.0 = the historical `VISION_WINDOW` hi ⇒
+        // byte-identical OD-7; civ_rich ~1.3 puts a WARM world's insolation at a relative position that
+        // MATCHES its temperature's, so the genuine "warm tracks bright" relation phase-locks and a
+        // depth-1 co-periodic confirms ON MERIT). This CORRECTS the window scale; it does NOT widen
+        // `PHASE_TRACK_MARGIN` (the anti-vacuity discrimination D-035 is preserved). The lo edge is
+        // unchanged. `constants` here is the reconstructed provisional table with the two D-114 levers
+        // OVERRIDDEN from the committed mirror (`prev`), so this reads the REAL run profile's value.
+        let cross_field = CrossFieldPhase {
+            primary: insolation,
+            primary_window: (VISION_WINDOW.0, constants.emergence.phase_primary_window_hi),
+            secondary: temp,
+            secondary_window: THERMO_WINDOW,
+        };
+
+        // --- Run ONE bounded search step per (cell, civ), mutating that civ's knowledge arena. The
+        //     search reads ONLY the post-gate readouts (anti-omniscience) and stays within its caps
+        //     (AC-P2-06). The rotation cursor is RE-DERIVED each step (prev_cursor = None — see the
+        //     module docs; deterministic, NF-1). ---
+        for civ in 0..n_civ {
+            let idx = cell.saturating_mul(n_civ).saturating_add(civ);
+
+            // F-M4-1 RE-INJECTION: in ADDITION to the raw depth-0 channels, re-emit each PUBLISHED
+            // derived (phase) channel committed in `prev`'s per-(cell,civ) arena as a DERIVED
+            // ObservedChannel (`derived_source = Some((source, depth))`). This feeds the live search
+            // a derived operand it can compose a depth>0 co-periodic ATOP — exactly what the isolated
+            // oracle proved. Read from the COMMITTED `prev` arena (NOT `next`, which the search
+            // mutates in-loop) in CANONICAL DerivedChannelId slot order, so the reinjection is a pure,
+            // deterministic function of committed state (NF-1). Bounded by `max_derived_channels`.
+            let derived_channels = match prev.knowledge.get(idx) {
+                Some(prev_arena) => reinject_derived_channels(prev_arena, cross_field, depth_cap),
+                None => Vec::new(),
+            };
+
+            // INACTIVE-PAIR FAST-SKIP (D-107 PERF re-profile — the M75-SPARSE-BIOSPHERE precedent).
+            // The search's per-(cell, civ) cost (frontier GENERATE over the bootstrap-adjacency complete
+            // graph + the anomaly fixed point) is paid on EVERY pair. But with NO channel to observe the
+            // search is a proven NO-OP: `civ_channels` is empty ⇒ `admit_channels` yields nothing ⇒ the
+            // frontier is empty ⇒ `commit_best` commits nothing (no insert/confirm/publish, no edge) and
+            // `anomaly_fixed_point` over an empty frontier writes nothing — the arena ends BYTE-IDENTICAL
+            // to its pre-step value. The cell's raw channels (`channels`) come from the cell's realized
+            // sense modalities (NOT the arena), and the per-pair derived re-injection from `prev`'s
+            // published channels; when BOTH are empty the pair has nothing to perceive, so we skip the
+            // `make_mut` clone + the whole search. RNG-PARITY: the search's only draw is the STATELESS
+            // coordinate-addressed `rotation_draw` (a pure hash of seed+tick+cell, computed but NEVER
+            // used to perturb order, and addressed independently per pair — no shared RNG stream); a
+            // skipped pair simply does not compute that unused hash, which cannot desync any other
+            // pair's draw. (Skipping `make_mut` leaves the arena Arc shared — identical at the
+            // serialized-record level, where Arc identity is invisible.)
+            if channels.is_empty() && derived_channels.is_empty() {
+                continue;
+            }
+
+            // The local slot in this chunk's disjoint sub-slice (`idx - base`). NF-7: an out-of-range
+            // local index is a no-op (a short `knowledge` Vec / mis-sized chunk).
+            let Some(arena_arc) = idx.checked_sub(base).and_then(|local| chunk.get_mut(local))
+            else {
+                continue;
+            };
+            // M75-CLONE-COW (D-102): `make_mut` clones-on-write only the one arena being written
+            // (and only while still shared with the prior clone), keeping `prev` untouched.
+            let arena = std::sync::Arc::make_mut(arena_arc);
+
+            // The per-(cell,civ) channel set: the raw depth-0 channels PLUS the re-injected derived
+            // operands. A clone of the raw set keeps the per-cell base channels intact across civs.
+            let mut civ_channels = channels.clone();
+            civ_channels.extend(derived_channels);
+
+            let input = ages_science::search::StepInput {
+                channels: &civ_channels,
+                constants,
+                seed,
+                macro_tick,
+                cell_index,
+            };
+            // The search mutates the arena (insert / confirm / publish, within caps). The outcome
+            // is the search's working report; the adapter persists no cursor (NF-1 — None each step).
+            let _ = science_step(arena, &input, None);
+        }
     }
 }
 
@@ -562,6 +762,13 @@ fn reinject_derived_channels<const HH: usize, const EE: usize, const DD: usize>(
     graph_depth_cap: u32,
 ) -> Vec<ObservedChannel> {
     let mut out: Vec<ObservedChannel> = Vec::new();
+    // D-119 PERF: build the cap-independent longest-chain memo ONCE per arena (LAZILY, on the first
+    // live slot — an arena with no published channel pays nothing) and do O(1) cached lookups per slot
+    // — instead of `dependency_depth` PER SLOT, which REBUILDS the whole O(nodes+edges) memo each call
+    // (the exact D-107 memo-rebuild anti-pattern; at ~128 live slots this was ~128× the memo cost per
+    // (cell,civ) per step). BYTE-IDENTICAL: `dependency_depth(a, id, cap) == dependency_depth_cached(
+    // &dependency_depth_memo(a), id, cap)` by construction (graph.rs — one source of truth).
+    let mut depth_memo: Option<Vec<u32>> = None;
     // CANONICAL DerivedChannelId slot order (NF-1) — never a map iteration.
     for slot in 0..prev_arena.derived.capacity() {
         let Some(&DerivedChannel::Live {
@@ -571,9 +778,10 @@ fn reinject_derived_channels<const HH: usize, const EE: usize, const DD: usize>(
         else {
             continue; // Empty / Deprecated / Retired slots carry no live phase signal — skip.
         };
-        // The producer's dependency depth in the COMMITTED arena (the operand-kind depth, D-032).
-        // `dependency_depth` returns a `u32` bounded by `graph_depth_cap`.
-        let source_depth = dependency_depth(prev_arena, source, graph_depth_cap);
+        // The producer's dependency depth in the COMMITTED arena (the operand-kind depth, D-032),
+        // via the hoisted memo (built on first use). Bounded by `graph_depth_cap`.
+        let memo = depth_memo.get_or_insert_with(|| dependency_depth_memo(prev_arena).to_vec());
+        let source_depth = dependency_depth_cached(memo, source, graph_depth_cap);
         // CAP GUARD (NF-3): the co-periodic atop this operand would sit at `source_depth + 1`. If that
         // would exceed the cap, do NOT feed it (never feed an over-cap depth).
         if source_depth.saturating_add(1) > graph_depth_cap {
@@ -927,6 +1135,48 @@ mod tests {
     }
 
     #[test]
+    fn knowledge_confirmed_beat_fires_on_the_step_a_node_is_first_confirmed() {
+        // BEATS-EMIT: on the step a (cell, civ) arena's confirmed-node count RISES, the engine emits the
+        // KNOWLEDGE_CONFIRMED beat (0x0701). We step a perceiving world one macro tick at a time, tracking
+        // the committed confirmed-count; on the FIRST step it increases, that step's events MUST carry a
+        // confirmed beat (and a step with NO increase must NOT carry one — the beat tracks the transition).
+        let set = only_set();
+        let mut ws = perceiving_world(1, 1);
+        let mut prev_confirmed = confirmed_node_count(&ws.knowledge[0]);
+        let mut saw_first_confirm = false;
+        for t in 0..16u64 {
+            let (next, evs) = step_with(&ws, &schedule(1), &set, run_ctx(0x5C1E_8CE0, t + 1))
+                .expect("step closes");
+            let now_confirmed = confirmed_node_count(&next.knowledge[0]);
+            let beat = evs.iter().any(|e| matches!(
+                e,
+                Event::Beat(BeatKind { archetype_label }) if *archetype_label == KNOWLEDGE_CONFIRMED_BEAT_LABEL
+            ));
+            if now_confirmed > prev_confirmed {
+                assert!(
+                    beat,
+                    "a confirmed-count RISE (step {t}) emits the knowledge-confirmed beat"
+                );
+                saw_first_confirm = true;
+            } else if now_confirmed == prev_confirmed {
+                assert!(
+                    !beat,
+                    "no confirmed-count change (step {t}) ⇒ no knowledge-confirmed beat"
+                );
+            }
+            prev_confirmed = now_confirmed;
+            ws = next;
+            if saw_first_confirm {
+                break;
+            }
+        }
+        assert!(
+            saw_first_confirm,
+            "the perceiving world confirms at least one node over the run"
+        );
+    }
+
+    #[test]
     fn caps_respected_over_a_long_run() {
         // AC-P2-06 over deep time: the arena never exceeds its caps no matter how far we step.
         let prev = perceiving_world(2, 1);
@@ -1147,7 +1397,7 @@ mod tests {
         // Baseline (committed prev): the producer is at depth 0 with no dependent — the wave has not
         // composed yet, so the graph depth is 0.
         assert_eq!(
-            dependency_depth(&prev.knowledge[0], producer, cap + 4),
+            ages_science::graph::dependency_depth(&prev.knowledge[0], producer, cap + 4),
             0,
             "planted base periodicity node is at depth 0"
         );
@@ -1202,7 +1452,11 @@ mod tests {
             "no conserved quantity moved by a reinjecting step (no new arm, NF-2)"
         );
         // The 9 P0/P1 conserved arms — the reinjection adds NONE.
-        assert_eq!(before_arms.len(), 9, "still the 9 P0/P1 conserved arms");
+        assert_eq!(
+            before_arms.len(),
+            10,
+            "still the 10 conserved arms (incl. Silicate, unchanged)"
+        );
     }
 
     #[test]
@@ -1374,6 +1628,13 @@ mod tests {
         // The base periodicity still bootstraps + publishes (every raw channel is identical), so a publisher
         // + a nonzero field IS present — exactly the L241 always-confirm condition — yet the depth-1
         // co-periodic does NOT confirm because the grid has no genuine phase-lock support.
+        //
+        // DEPTH-SCIENCE NON-VACUITY (D-113): the planted base here is CONFIRMED + entrenched (it publishes),
+        // so the depth-1 co-periodic CAN see an entrenchment bonus — but the bonus is GATED on a genuine
+        // multi-band phase-lock (>= ENTRENCHMENT_PHASELOCK_GATE) and BOUNDED < SUPPORT_FLOOR. The
+        // non-tracking grid scatters off the diagonal (phase-lock 0–1 < the gate), so entrenchment adds
+        // NOTHING and the co-periodic still stays below the floor. AC-P2-07 non-vacuity holds: convergent
+        // discovery never fabricates a relation that is not there.
         let mut non_tracking = non_tracking_world(1, 1);
         let producer_n = plant_published_base(&mut non_tracking);
         let next_n = run_many(&non_tracking, 0x0DE9_7C11_u64, 32);
@@ -1410,7 +1671,11 @@ mod tests {
                 a.conserved_arm_magnitudes(),
                 "no conserved quantity moved (NF-2)"
             );
-            assert_eq!(before.len(), 9, "still the 9 P0/P1 conserved arms");
+            assert_eq!(
+                before.len(),
+                10,
+                "still the 10 conserved arms (incl. Silicate, unchanged)"
+            );
         }
     }
 }

@@ -14,13 +14,15 @@
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use ages_constants::ConstantsProfile;
 use ages_edge::FeedWriter;
 use ages_world::Header;
 
 use crate::args::MAX_CELLS;
-use crate::run::{header_for, run_to_writer_for, DEFAULT_STEPS};
+use crate::run::{header_for, run_segment_to_writer, run_to_writer_for, ResumePoint, DEFAULT_STEPS};
 
 /// A `reproduce` failure — every variant is a returned VALUE (NF-7).
 #[derive(Debug)]
@@ -134,6 +136,37 @@ pub fn reproduce_to_writer<W: Write>(
     n_steps_fallback: u64,
     writer: &mut FeedWriter<W>,
 ) -> Result<(), ReproduceError> {
+    let resolved = resolve_record(path, n_steps_fallback)?;
+    // The key matches ⇒ re-run from the reconstructed header. Same inputs ⇒ byte-identical record.
+    run_to_writer_for(
+        resolved.seed,
+        Some(resolved.n_cells),
+        resolved.n_steps,
+        resolved.profile,
+        writer,
+    )
+    .map_err(ReproduceError::Write)
+}
+
+/// The reproduce inputs recovered + gated from a record's header: the run identity and the
+/// reconstructed [`Header`] (already reproduce-key-validated against the record).
+struct ResolvedRecord {
+    seed: u64,
+    n_cells: u32,
+    n_steps: u64,
+    profile: ConstantsProfile,
+    header: Header,
+}
+
+/// Read a record's leading header line, recover the run inputs, and GATE on the `reproduce_key` — the
+/// shared prefix of every reproduce path (whole-record or to-tick-N). Returns the reconstructed,
+/// already-validated [`Header`] so callers re-run/resume from it without re-deriving.
+///
+/// # Errors
+///
+/// Returns a [`ReproduceError`] for an I/O failure, a missing/malformed header line, an oversized
+/// `n_cells`, or a `reproduce_key` mismatch (refusal).
+fn resolve_record(path: &str, n_steps_fallback: u64) -> Result<ResolvedRecord, ReproduceError> {
     let text = fs::read_to_string(path).map_err(|source| ReproduceError::Read {
         path: path.to_string(),
         source,
@@ -168,27 +201,69 @@ pub fn reproduce_to_writer<W: Write>(
     // Reconstruct the header from the recorded run inputs ALONE (seed + cell-count override + the
     // header-encoded run length). `n_steps` is NOT a `reproduce_key` axis, so it does not affect the
     // gate below; it is threaded so the reconstructed header line matches the original at any length.
-    let reconstructed: Header = header_for(recorded.seed, Some(recorded.n_cells), n_steps, profile);
+    let header: Header = header_for(recorded.seed, Some(recorded.n_cells), n_steps, profile);
 
-    // GATE on the reproduce_key: the reconstruction must carry the SAME reproduce identity the record
+    // GATE on the `reproduce_key`: the reconstruction must carry the SAME reproduce identity the record
     // recorded, else a draw-schema / constants-content / build-platform drift would silently produce
     // a different trajectory. A mismatch is refused as a value (NF-6 / NF-7).
-    if reconstructed.reproduce_key() != recorded.reproduce_key {
+    if header.reproduce_key() != recorded.reproduce_key {
         return Err(ReproduceError::ReproduceKeyMismatch {
             recorded: recorded.reproduce_key,
-            reconstructed: reconstructed.reproduce_key(),
+            reconstructed: header.reproduce_key(),
         });
     }
 
-    // The key matches ⇒ re-run from the reconstructed header. Same inputs ⇒ byte-identical record.
-    run_to_writer_for(
-        recorded.seed,
-        Some(recorded.n_cells),
+    Ok(ResolvedRecord {
+        seed: recorded.seed,
+        n_cells: recorded.n_cells,
         n_steps,
         profile,
-        writer,
-    )
-    .map_err(ReproduceError::Write)
+        header,
+    })
+}
+
+/// Reproduce a record's history UP TO `target_tick` into `writer` — the checkpoint-model reproduce
+/// (CONT-REPRODUCE). The emitted event lines for ticks `[0, target_tick)` are BYTE-IDENTICAL to the
+/// original record's same-tick prefix (NF-1); the run then closes with `RunEnd` at `target_tick` (an
+/// earlier terminal than the full record, since this is a prefix).
+///
+/// When `checkpoint` is `Some` (and its tick `≤ target_tick`), the run RESUMES from that committed
+/// `(world, epoch)` and recomputes only the segment `[checkpoint.tick, target_tick)` — the
+/// per-segment acceleration. When `None`, it reproduces from genesis to `target_tick`. Either way the
+/// header line + the recomputed ticks match the original record (the `reproduce_key` gate holds first).
+///
+/// # Errors
+///
+/// Returns a [`ReproduceError`] for an I/O failure, a missing/malformed header line, an oversized
+/// `n_cells`, a `reproduce_key` mismatch (refusal), or a feed-write failure.
+pub fn reproduce_to_tick_to_writer<W: Write>(
+    path: &str,
+    n_steps_fallback: u64,
+    target_tick: u64,
+    checkpoint: Option<ResumePoint>,
+    writer: &mut FeedWriter<W>,
+) -> Result<(), ReproduceError> {
+    let resolved = resolve_record(path, n_steps_fallback)?;
+    // Only resume from a checkpoint that lies AT or BEFORE the target (a later checkpoint cannot
+    // reproduce an earlier tick); otherwise fall back to a genesis prefix run. The header carries the
+    // ORIGINAL `n_steps`, so the reproduced prefix's header line matches the record byte-for-byte; the
+    // cap bounds the loop at `target_tick`.
+    let resume = checkpoint.filter(|cp| cp.tick <= target_tick);
+    let stop = Arc::new(AtomicBool::new(false));
+    run_segment_to_writer(&resolved.header, resume, Some(target_tick), stop, writer)
+        .map_err(ReproduceError::Write)
+}
+
+/// Reproduce a record's history up to `target_tick` entirely into an in-memory `Vec<u8>` from GENESIS
+/// (no checkpoint) — the test/determinism handle for the to-tick-N reproduce.
+///
+/// # Errors
+///
+/// Returns a [`ReproduceError`] (see [`reproduce_to_tick_to_writer`]).
+pub fn reproduce_to_tick(path: &str, target_tick: u64) -> Result<Vec<u8>, ReproduceError> {
+    let mut writer = FeedWriter::new(Vec::<u8>::new());
+    reproduce_to_tick_to_writer(path, DEFAULT_STEPS, target_tick, None, &mut writer)?;
+    Ok(writer.into_inner())
 }
 
 /// Reproduce a record entirely into an in-memory `Vec<u8>` (the test/determinism handle).
@@ -305,6 +380,43 @@ mod tests {
         let reproduced = reproduce_record(&path, DEFAULT_STEPS).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(original, reproduced, "reproduce == original bytes");
+    }
+
+    #[test]
+    fn reproduce_to_tick_matches_the_records_prefix() {
+        // CONT-REPRODUCE / NF-1: reproducing a record up to tick N' (< the record's length) yields event
+        // lines BYTE-IDENTICAL to the original record's same-tick prefix — the to-tick contract. The
+        // to-tick record closes with its own (earlier) RunEnd, so we compare the EVENT lines between the
+        // header and each record's terminal.
+        const STEPS: u64 = 24;
+        const TARGET: u64 = 9;
+        let original =
+            run_to_bytes(0x70_C1, Some(16), STEPS, ConstantsProfile::Default).unwrap();
+        let path = write_record(0x70_C1, Some(16), STEPS, "totick");
+        let prefix = reproduce_to_tick(&path, TARGET).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        let orig_text = String::from_utf8(original).unwrap();
+        let pref_text = String::from_utf8(prefix).unwrap();
+        let orig_lines: Vec<&str> = orig_text.lines().collect();
+        let pref_lines: Vec<&str> = pref_text.lines().collect();
+        // Same header.
+        assert_eq!(pref_lines[0], orig_lines[0], "the header line matches the original");
+        // Each record's last line is its RunEnd terminal; the to-tick terminal is earlier.
+        assert!(pref_lines.last().unwrap().contains("RunEnd"), "to-tick closes with RunEnd");
+        assert!(
+            pref_lines.len() < orig_lines.len(),
+            "a strict prefix has fewer lines than the full record"
+        );
+        // The event lines (between header and terminal) of the to-tick record are a byte-PREFIX of the
+        // full record's event lines.
+        let orig_events = &orig_lines[1..orig_lines.len() - 1];
+        let pref_events = &pref_lines[1..pref_lines.len() - 1];
+        assert_eq!(
+            pref_events,
+            &orig_events[..pref_events.len()],
+            "to-tick event lines == the record's prefix, byte-for-byte (NF-1)"
+        );
     }
 
     #[test]

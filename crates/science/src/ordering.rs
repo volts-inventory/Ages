@@ -212,13 +212,6 @@ pub fn candidate_order(a: &CandidateKey, b: &CandidateKey) -> Ordering {
     a.cmp(b)
 }
 
-/// Sort a slice of candidate keys into the canonical total order IN PLACE. Uses an UNSTABLE sort
-/// safely: the order is a TOTAL order (equal keys are genuinely indistinguishable content-wise), so
-/// no insertion-order tie-break leaks in (NF-1). The SEARCH wave calls this to order its working set.
-pub fn sort_candidates(candidates: &mut [CandidateKey]) {
-    candidates.sort_unstable_by(candidate_order);
-}
-
 /// Whether [`MAX_OPERANDS`] agrees with the versioned `arity_cap` (NF-3 — the operand-tuple bound is
 /// the grammar's arity cap). A total pure check the engine/oracle can assert at lock.
 #[must_use]
@@ -414,8 +407,11 @@ mod tests {
             CandidateKey::new(RelationType::Conservation, &[ck(4, 0), ck(2, 0)]),
         ];
         let mut b = vec![a[2], a[0], a[3], a[1]];
-        sort_candidates(&mut a);
-        sort_candidates(&mut b);
+        // Sort both via the canonical comparator (the live building block) — an UNSTABLE sort is safe
+        // because the order is TOTAL (equal keys are content-indistinguishable), so no insertion-order
+        // tie-break leaks in (NF-1).
+        a.sort_unstable_by(candidate_order);
+        b.sort_unstable_by(candidate_order);
         assert_eq!(a, b);
         // And it is genuinely sorted (non-decreasing under the canonical order).
         for w in a.windows(2) {
