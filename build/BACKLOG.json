@@ -4328,7 +4328,7 @@
         "the pane uses ages_tellings::maps::{BIOME_THRESHOLDS, biome_band, population_digit} (NOT its own duplicate copies \u2014 resolve the drift hazard)"
       ],
       "retries_remaining": 3,
-      "status": "in_progress",
+      "status": "done",
       "note": "Wave-4 impl renders the territory/intensity map (wrong for \u00a74) + the overlay/biome helpers are not yet composited. REWIRE to blit the M-1a terrain map (M8-MAP-RENDER) + composite the overlay with REAL boundaries (from M8-MAP-FEED adjacency/centroid) once the prerequisites land. | REWIRE also covers the REPORT (cli/render.rs) so report==pane byte-identity holds, and deletes the pane-local BIOME_THRESHOLDS/round_contract dup in favor of the tellings constants."
     },
     {
