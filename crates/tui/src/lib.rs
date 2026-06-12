@@ -61,6 +61,16 @@ pub mod compositor;
 pub mod regions;
 pub mod width;
 
+// M8.1 LIFECYCLE-QUIT: clean quit (T-4) + kernel-fault handling (H-4 RunAborted banner + exit codes).
+pub mod lifecycle;
+// M8.2 RESIZE-DEGRADE: live resize ingestion (resize), the screen lifecycle surface (screen), and the
+// L-6 too-small banner (degrade) — pure adapters over regions/compositor (L-5/L-6/L-8).
+pub mod degrade;
+pub mod resize;
+pub mod screen;
+// M8.8 NARRATOR: the Rust prose narrator — live stream (C-14) + replay (C-15) over ages_tellings prose.
+pub mod narrator;
+
 /// The concrete `ratatui` backend this dashboard renders through: a `crossterm` backend writing to the
 /// process's standard output. Naming it here makes both `ratatui` and `crossterm` genuinely-used
 /// dependencies and gives later M8 tasks (COMPOSITOR) one canonical backend type to build the
