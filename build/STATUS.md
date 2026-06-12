@@ -1,13 +1,22 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-LOOP DONE)
-NEXT-ACTION = **CONT-STREAMING** (bounded-memory streaming record: disk/ring-buffer, reader/TUI consumes a
-WINDOW; depends on small keyframes + CONT-LOOP ✓). Then CONT-REPRODUCE (checkpoint determinism model) →
-CONT-ACCEPTANCE → CONT-PHYSICS (CONT-PHYSICS only depends on CONT-LOOP, can be done anytime). Then
-CLEANUP-DEAD-PUB, then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime smoke +
+## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-STREAMING DONE)
+NEXT-ACTION = **CONT-REPRODUCE** (determinism-contract redesign: reproduce-from-header whole-record →
+CHECKPOINT model = header + periodic committed-state checkpoints → reproduce-to-tick-N bit-for-bit per
+segment, NF-1; depends on CONT-LOOP ✓). Then CONT-ACCEPTANCE (snapshot-at-N OR distribution/steady-state;
+keep the 192-snapshot reproducible baseline) → CONT-PHYSICS (long-run end-states; depends only on CONT-LOOP).
+Then CLEANUP-DEAD-PUB, then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime smoke +
 AC-CIV acceptance + AUDIT loop), then M8 (TUI).
 
-JUST DONE — **CONT-LOOP** (this checkpoint, status=done, D-122): the kernel run loop is now OPEN-ENDED.
+JUST DONE — **CONT-STREAMING** (this checkpoint, status=done, D-123): bounded-memory READ. The WRITE side
+already streamed (edge bounded sync_channel cap=64 + per-event FeedWriter write; nothing accumulates). Added
+`read_window<R: BufRead>(reader, capacity) -> FeedWindow` (tellings/feed_read.rs): streams the header (same
+split-gate) then folds each event into a `capacity`-bounded ring (VecDeque) ⇒ O(capacity) RAM regardless of
+record length. `FeedWindow`: dropped()/total_events()/keyframes()/beats()/events()/latest_keyframe(). Kept
+`parse_record` for finite records. New `FeedReadError::Io`. 5 new tests + clippy green. No live-tail loop yet
+(M8/TUI wiring). [[ages-every-seed-unique-habitable-world]]
+
+PRIOR — **CONT-LOOP** (done, D-122): the kernel run loop is now OPEN-ENDED.
 Private `drive(header, cap: Option<u64>, should_stop: FnMut(u64)->bool, writer)` replaces the hardcoded
 `for 0..n_steps`; termination = cap reached OR stop predicate fires (checked at loop top, before any draw).
 Finite public API (`run_to_writer_for`/`run_to_bytes`, u64) kept stable — delegates with `Some(n_steps)` +
