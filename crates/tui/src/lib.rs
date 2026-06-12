@@ -36,7 +36,10 @@
 // than backticking every token (LEARNINGS §D, mirroring crates/cli/src/render.rs).
 #![allow(clippy::doc_markdown)]
 
-use std::io::{self, Stdout, Write};
+use std::io::{self, IsTerminal as _, Stdout, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use crossterm::cursor::{Hide, Show};
 use crossterm::terminal::{
@@ -230,4 +233,235 @@ pub fn launch_replay(params: paint::RunParams, record_path: &std::path::Path) ->
     let mut screen = screen::Screen::new(terminal, width, height, params.flags);
     paint::run_replay_entry(&mut screen, params, &ndjson, (width, height))
     // `_guard` drops here — raw mode + alternate screen are restored even on an early `?` return.
+}
+
+/// The RUN MODE the binary selects from its `--narration` / `--replay-narration` / `--replay` flags
+/// (REQUIREMENTS-TUI.md §2 C-14/C-15, §11 N-2/N-3, K-12). It is ORTHOGONAL to the run-determining
+/// [`paint::RunParams`]: the params carry the seed / cells / cap / profile (and the display-only knobs),
+/// while the mode selects WHICH renderer those params drive. Display-only (G-7) — choosing a mode never
+/// changes the run-determining state.
+///
+/// [`launch_with_mode`] dispatches on this enum (with the §10 F-1 `is_terminal` gate applied to the
+/// [`RunMode::Dashboard`] and [`RunMode::ReplayScrub`] interactive paths).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum RunMode {
+    /// The interactive §9 dashboard (the default). On a TTY this is the alternate-screen paint loop;
+    /// on a NON-terminal stdout it degrades to the §10 F-1 plain frame dump ([`launch`]).
+    Dashboard,
+    /// `--narration` (C-14 / N-2): stream human-readable prose to stdout INSTEAD of the dashboard, with
+    /// no TUI — regardless of whether stdout is a terminal.
+    Narration,
+    /// `--replay-narration <path>` (C-15 / N-3): SKIP the sim and re-render prose from the stored record
+    /// at the path, with no TUI — regardless of whether stdout is a terminal.
+    ReplayNarration(PathBuf),
+    /// `--replay <path>` (K-12 / C-15): open the stored record at the path for interactive keyframe
+    /// scrubbing (the replay dashboard). On a NON-terminal stdout it degrades to the §10 F-1 dump of the
+    /// record (no alternate screen).
+    ReplayScrub(PathBuf),
+}
+
+/// The macro-step count the §10 F-1 dump runs a CONTINUOUS (`cap == None`) dashboard run to.
+///
+/// The live dashboard runs OPEN-ENDED until the user quits (`cap == None` — CONT-LOOP), but a
+/// non-interactive frame dump (a pipe / CI / file) has no interactive quit and MUST terminate; the F-1
+/// dump is a deterministic function of a FINITE feed (§10). So a continuous run is given a finite,
+/// header-encoded step budget for the dump only — the [`ages_cli::DEFAULT_STEPS`] default the `ages run`
+/// path uses. An explicit `--years`/`--ticks` cap is honored verbatim. This is a DISPLAY decision on the
+/// dump path (G-7): it never touches the seed / cells / profile, and the live TTY path is unaffected.
+fn dump_step_budget(cap: Option<u64>) -> u64 {
+    cap.unwrap_or(ages_cli::DEFAULT_STEPS)
+}
+
+/// Launch the dashboard binary in the selected [`RunMode`], applying the §10 F-1 `is_terminal` gate.
+///
+/// This is the ONE entry the `ages-tui` binary calls (it folds the legacy [`launch`] / [`launch_replay`]
+/// entries plus the narration modes behind a single mode-dispatch). The dispatch:
+///
+/// - [`RunMode::Dashboard`] + a TTY stdout → the interactive §9 paint loop ([`launch`] — alternate
+///   screen, [`TerminalGuard`]).
+/// - [`RunMode::Dashboard`] + a NON-terminal stdout → the §10 F-1 plain frame dump
+///   ([`noninteractive::run_dump`] to stdout): NO alternate screen, NO [`TerminalGuard`], NO color. The
+///   continuous (`cap == None`) run is given the finite `dump_step_budget` so the dump terminates.
+/// - [`RunMode::Narration`] (C-14 / N-2) → [`narrator::narrate_stream`] to stdout, NO TUI, regardless of
+///   the tty (the prose stream IS the output). The run is open-ended (`cap` honored); a never-firing stop
+///   flag drives a `cap`-bounded run to its natural end.
+/// - [`RunMode::ReplayNarration`] (C-15 / N-3) → [`narrator::narrate_replay`] over the stored record to
+///   stdout, NO TUI, regardless of the tty (the sim is skipped — a pure re-render).
+/// - [`RunMode::ReplayScrub`] (K-12) + a TTY → the interactive replay dashboard ([`launch_replay`]); on a
+///   NON-terminal stdout it degrades to the §10 F-1 dump OF THE RECORD ([`noninteractive::dump_record`]),
+///   so a piped replay still emits the deterministic frame dump rather than a broken alternate screen.
+///
+/// The [`TerminalGuard`] (alternate screen + raw mode, F-2) is entered ONLY on the interactive TTY
+/// dashboard / replay paths (inside [`launch`] / [`launch_replay`]); every non-terminal and prose path
+/// writes plain text straight to stdout.
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if an interactive path fails to enter raw mode / the alternate screen / build
+/// the terminal / flush a frame (the same conditions as [`launch`] / [`launch_replay`]), if a dump write
+/// to stdout fails, if the narration run / re-render fails, or if a replay record cannot be read. A bad
+/// FEED (empty / malformed) on the dump / narration / replay paths is NOT an `io::Error` — it surfaces as
+/// a non-zero exit code with a stderr diagnostic, never a panic (D-4).
+pub fn launch_with_mode(params: paint::RunParams, mode: RunMode) -> io::Result<i32> {
+    match mode {
+        RunMode::Dashboard => {
+            if io::stdout().is_terminal() {
+                // A real terminal: the interactive alternate-screen dashboard (F-2).
+                launch(params)
+            } else {
+                // §10 F-1: a pipe / CI / file gets the plain frame dump — no alternate screen, no guard.
+                dump_to_stdout(&params)
+            }
+        }
+        RunMode::Narration => narrate_to_stdout(&params),
+        RunMode::ReplayNarration(path) => replay_narration_to_stdout(&path),
+        RunMode::ReplayScrub(path) => {
+            if io::stdout().is_terminal() {
+                // A real terminal: the interactive replay-scrub dashboard (K-12).
+                launch_replay(params, &path)
+            } else {
+                // §10 F-1: a piped replay re-renders the STORED record as a deterministic frame dump
+                // rather than a broken alternate screen (no kernel runs — the record is on disk).
+                dump_replay_to_stdout(&path, &params)
+            }
+        }
+    }
+}
+
+/// Drive the §10 F-1 frame dump of a LIVE run to stdout (the non-terminal Dashboard path).
+///
+/// Runs the kernel to the finite [`dump_step_budget`] (so a continuous run terminates) and dumps the
+/// composed frames through [`noninteractive::run_dump`] with the display-only [`noninteractive::DumpConfig`]
+/// built from the params' pacing + temperature unit (G-7). A bad feed surfaces as a stderr diagnostic +
+/// the dump's non-zero exit code, never a panic (D-4).
+fn dump_to_stdout(params: &paint::RunParams) -> io::Result<i32> {
+    let config = noninteractive::DumpConfig::default()
+        .with_pacing(params.pacing)
+        .with_temp_unit(params.temp_unit);
+    let mut out = io::stdout();
+    match noninteractive::run_dump(
+        params.seed,
+        params.cells,
+        dump_step_budget(params.cap),
+        params.profile,
+        config,
+        &mut out,
+    ) {
+        Ok(outcome) => {
+            out.flush()?;
+            Ok(outcome.exit_code())
+        }
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "ages-tui: {err}");
+            Ok(1)
+        }
+    }
+}
+
+/// Drive the §10 F-1 frame dump of a STORED record to stdout (the non-terminal ReplayScrub path).
+///
+/// Reads the record at `path` and re-renders its frames through [`noninteractive::dump_record`] (no kernel
+/// runs — a pure re-render of the stored feed). A read failure is a returned [`io::Error`]; a malformed
+/// feed surfaces as a stderr diagnostic + the dump's non-zero exit code, never a panic (D-4).
+fn dump_replay_to_stdout(path: &Path, params: &paint::RunParams) -> io::Result<i32> {
+    let ndjson = std::fs::read_to_string(path)?;
+    let config = noninteractive::DumpConfig::default()
+        .with_pacing(params.pacing)
+        .with_temp_unit(params.temp_unit);
+    let mut out = io::stdout();
+    match noninteractive::dump_record(&ndjson, config, &mut out) {
+        Ok(outcome) => {
+            out.flush()?;
+            Ok(outcome.exit_code())
+        }
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "ages-tui: {err}");
+            Ok(1)
+        }
+    }
+}
+
+/// Stream the C-14 / N-2 live prose narration to stdout (no TUI).
+///
+/// Drives the run through [`narrator::narrate_stream`] with a never-firing cooperative stop flag (a
+/// `cap`-bounded run ends naturally; an open-ended `cap == None` run would stream until externally
+/// stopped — the binary has no Ctrl-C handler wired here, so the stop is the caller's concern, T-4). A
+/// narration error surfaces as a stderr diagnostic + a non-zero exit code, never a panic (D-4).
+fn narrate_to_stdout(params: &paint::RunParams) -> io::Result<i32> {
+    let cfg = narrator::NarratorConfig::default();
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut out = io::stdout();
+    match narrator::narrate_stream(
+        params.seed,
+        params.cells,
+        params.cap,
+        params.profile,
+        cfg,
+        stop,
+        &mut out,
+    ) {
+        Ok(()) => {
+            out.flush()?;
+            Ok(0)
+        }
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "ages-tui: {err}");
+            Ok(1)
+        }
+    }
+}
+
+/// Re-render the C-15 / N-3 prose narration of a STORED record at `path` to stdout (no TUI, no sim).
+///
+/// Drives [`narrator::narrate_replay`] over the record (a pure re-render of stored values — N-8
+/// determinism). A read / parse / write failure surfaces as a stderr diagnostic + a non-zero exit code,
+/// never a panic (D-4).
+fn replay_narration_to_stdout(path: &Path) -> io::Result<i32> {
+    let cfg = narrator::NarratorConfig::default();
+    let mut out = io::stdout();
+    match narrator::narrate_replay(path, cfg, &mut out) {
+        Ok(()) => {
+            out.flush()?;
+            Ok(0)
+        }
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "ages-tui: {err}");
+            Ok(1)
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod launch_tests {
+    use super::{dump_step_budget, RunMode};
+    use std::path::PathBuf;
+
+    #[test]
+    fn dump_budget_honors_an_explicit_cap() {
+        // An explicit `--years`/`--ticks` cap drives the F-1 dump verbatim.
+        assert_eq!(dump_step_budget(Some(42)), 42);
+    }
+
+    #[test]
+    fn dump_budget_falls_back_to_default_steps_for_a_continuous_run() {
+        // A continuous (`cap == None`) run is given the finite header-encoded default so the dump
+        // terminates (a non-interactive run has no interactive quit).
+        assert_eq!(dump_step_budget(None), ages_cli::DEFAULT_STEPS);
+    }
+
+    #[test]
+    fn run_modes_carry_their_paths() {
+        // The replay modes carry the record path they re-render / scrub.
+        let p = PathBuf::from("rec.ndjson");
+        assert_eq!(
+            RunMode::ReplayNarration(p.clone()),
+            RunMode::ReplayNarration(PathBuf::from("rec.ndjson"))
+        );
+        assert_eq!(
+            RunMode::ReplayScrub(p),
+            RunMode::ReplayScrub(PathBuf::from("rec.ndjson"))
+        );
+        assert_ne!(RunMode::Dashboard, RunMode::Narration);
+    }
 }
