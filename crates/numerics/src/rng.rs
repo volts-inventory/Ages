@@ -89,28 +89,6 @@ pub struct DrawAddr {
 }
 
 impl DrawAddr {
-    /// Build the run-origin address with `draw_schema_version` taken from the versioned
-    /// constants table (`ages-constants`), the single source of that identity axis (NF-6 /
-    /// LEARNINGS L06: the header is the complete run-determining input, and the draw-schema
-    /// version it carries originates in the constants table). The coordinate fields default
-    /// to the run-origin (macro-tick 0, the slow-tier sentinel sub-step, engine/cell/civ 0,
-    /// `purpose_tag` 0); callers move along each coordinate axis from here. This keeps the
-    /// `ages-constants` dependency load-bearing so a draw-schema bump cannot silently skip
-    /// the RNG (the version is read, not hard-coded).
-    #[must_use]
-    pub fn run_origin(seed: u64, constants: &ages_constants::ConstantsTable) -> Self {
-        Self {
-            seed,
-            draw_schema_version: constants.draw_schema_version,
-            macro_tick: 0,
-            sub_step_coord: SLOW_TIER_SENTINEL,
-            engine_id: 0,
-            cell_index: 0,
-            civ_index: 0,
-            purpose_tag: 0,
-        }
-    }
-
     /// Serialize the address into its FROZEN 31-byte, non-overlapping, big-endian layout.
     ///
     /// The byte order/offsets are pinned in the module docs; the hash is a pure function
@@ -393,26 +371,6 @@ mod tests {
         y.cell_index = 2;
         y.engine_id = base().engine_id;
         assert_ne!(draw_u64(x), draw_u64(y));
-    }
-
-    #[test]
-    fn run_origin_pulls_draw_schema_from_constants() {
-        // The draw-schema identity axis is READ from the versioned constants table, never
-        // hard-coded here (NF-6 / L06). A bump to the table's version moves the coordinate,
-        // so a draw-schema change cannot silently leave RNG draws unchanged.
-        let mut c = ages_constants::ConstantsTable::provisional();
-        let a = DrawAddr::run_origin(0xdead_beef, &c);
-        assert_eq!(a.draw_schema_version, c.draw_schema_version);
-        assert_eq!(a.seed, 0xdead_beef);
-        assert_eq!(a.sub_step_coord, SLOW_TIER_SENTINEL);
-
-        c.draw_schema_version += 1;
-        let b = DrawAddr::run_origin(0xdead_beef, &c);
-        assert_ne!(
-            draw_u64(a),
-            draw_u64(b),
-            "draw-schema bump must perturb the draw"
-        );
     }
 
     #[test]

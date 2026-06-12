@@ -460,16 +460,6 @@ pub fn census_tier(record: &[Event]) -> CensusTier {
     }
 }
 
-/// The committed [`CensusLabels`] of a record (pure, total). Same last-keyframe selection as
-/// [`classify_record`]; a record with no keyframe yields the all-default (lifeless) labels.
-#[must_use]
-pub fn census_labels(record: &[Event]) -> CensusLabels {
-    match last_keyframe(record) {
-        Some(keyframe) => census_labels_of_keyframe(keyframe),
-        None => CensusLabels::default(),
-    }
-}
-
 /// The last committed [`Keyframe`] in the record, if any. Pure, no panics, no indexing.
 ///
 /// "Last" is by **stream position**, which equals "latest committed `macro_tick`" because
@@ -860,17 +850,6 @@ mod tests {
     }
 
     #[test]
-    fn census_labels_default_for_no_keyframe() {
-        let labels = census_labels(&[]);
-        assert_eq!(labels, CensusLabels::default());
-        assert!(!labels.life_present);
-        assert!(!labels.intelligence_present);
-        assert_eq!(labels.n_civ, 0);
-        assert_eq!(labels.max_tool_count, 0);
-        assert_eq!(labels.total_confirmed_knowledge, 0);
-    }
-
-    #[test]
     fn census_labels_confirmed_knowledge_saturates() {
         // Sum over knowledge summaries saturates at u32::MAX (no overflow panic, NF-7).
         let mut kf = keyframe(CommittedEpochClass::Civilizational);
@@ -966,7 +945,6 @@ mod tests {
                 classify_record(record, DFRZ, DBOIL)
             );
             assert_eq!(census_tier(record), census_tier(record));
-            assert_eq!(census_labels(record), census_labels(record));
         }
     }
 

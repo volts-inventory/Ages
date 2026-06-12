@@ -126,10 +126,10 @@ impl RunCtx {
     /// Build the [`StepCtx`] for one tier firing: this run coordinate, the firing's `sub_step_coord`,
     /// the (sub-)step size `dt`, and the host's borrowed real-grid topology `grid` (D-048#4 / OQ-2).
     ///
-    /// Public so the flux-channel host (D-021) can build the per-firing `StepCtx` to pass to
-    /// [`EngineSet::proposed_fluxes`] when sizing `dt` for admissibility (e.g. the macro-start firing
-    /// uses `sub_step_coord = SLOW_TIER_SENTINEL` and the candidate macro `dt`). The host lends the
-    /// SAME `&grid` it built once from `header.grid`; the borrow keeps the returned `StepCtx` `Copy`.
+    /// Used by the flux-channel host (D-021) to build the per-firing `StepCtx` for the macro-start
+    /// admissibility firing (`sub_step_coord = SLOW_TIER_SENTINEL`, the candidate macro `dt`) and each
+    /// sub-step firing. The host lends the SAME `&grid` it built once from `header.grid`; the borrow
+    /// keeps the returned `StepCtx` `Copy`.
     #[must_use]
     pub fn step_ctx(self, grid: &Grid, sub_step_coord: u32, dt: f64) -> StepCtx<'_> {
         StepCtx {
@@ -158,14 +158,6 @@ pub use ages_world::Reservoirs;
 /// re-exported here (rather than redefined) so there is a SINGLE source of truth and the host can
 /// drive the schedule's canonical nesting without a conversion seam (ARCHITECTURE §3.6 / §3.7).
 pub use ages_schedule::RateTier as RateClass;
-
-/// The conserved [`Invariant`] the P0 nutrient reservoir contributes to.
-///
-/// `WorldState::nutrient` is the "Per-cell available + buried-nutrient stocks" reservoir, which maps
-/// onto the [`Invariant::Phosphorus`] arm in the conserved-invariant set (`ages_conserve::reservoir`).
-/// We reuse that existing variant — we do NOT invent a new one — and check closure against it after
-/// the committed macro transition.
-pub const P0_NUTRIENT_INVARIANT: Invariant = Invariant::Phosphorus;
 
 /// An engine plugged into the host (ARCHITECTURE §3.7, frozen signature).
 ///
@@ -790,7 +782,7 @@ mod tests {
         // arm vectors with an injected unpaired delta, exactly as `step` calls it.
         let before = [100.0_f64, 25.0];
         let after = [100.5_f64, 25.0]; // unpaired +0.5, well past tolerance
-        let mapped = assert_closure(P0_NUTRIENT_INVARIANT, &before, &after, 10_242)
+        let mapped = assert_closure(Invariant::Phosphorus, &before, &after, 10_242)
             .map_err(closure_residual_to_step_error)
             .expect_err("must be a residual");
         assert!(matches!(
@@ -959,9 +951,4 @@ mod tests {
         assert!(matches!(err, Err(EngineSetError::IdOutOfRange { id: 13 })));
     }
 
-    #[test]
-    fn p0_invariant_is_phosphorus() {
-        // The P0 nutrient reservoir maps onto the existing Phosphorus invariant (no new variant).
-        assert_eq!(P0_NUTRIENT_INVARIANT, Invariant::Phosphorus);
-    }
 }
