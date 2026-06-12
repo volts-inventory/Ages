@@ -369,9 +369,22 @@ impl Engine for ScienceEngine {
         // Choose the partition count from the hardware, clamped to `[1, n_cells]`. Fall back to a serial
         // sweep when `P == 1` or the world is tiny (avoids thread-spawn overhead — NF-7 totality holds on
         // empty/out-of-range chunks: each is a no-op).
-        let hw = std::thread::available_parallelism()
-            .map(std::num::NonZeroUsize::get)
-            .unwrap_or(1);
+        //
+        // D-121: `AGES_SCIENCE_THREADS` env OVERRIDE — a CORPUS driver that parallelizes ACROSS seeds
+        // (each seed sim on its own thread) sets this to `1` so the INNER per-cell science stays SERIAL,
+        // avoiding N_seeds × hw oversubscription. The result is BYTE-IDENTICAL for ANY partition count
+        // (the per-cell writes are disjoint, no cross-cell float accumulation — the parallelization
+        // invariant), so forcing serial changes NOTHING but the thread count. Unset/invalid ⇒ hardware
+        // default (the standard single-sim path keeps its ~2.45× inner parallelism). Total / no panic.
+        let hw = std::env::var("AGES_SCIENCE_THREADS")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .filter(|&n| n >= 1)
+            .unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .map(std::num::NonZeroUsize::get)
+                    .unwrap_or(1)
+            });
         let partitions = hw.clamp(1, n_cells.max(1));
 
         // Serial below this cell count (avoids thread-spawn overhead on tiny worlds; NF-7 holds).
