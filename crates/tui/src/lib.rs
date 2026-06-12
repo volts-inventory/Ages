@@ -199,3 +199,35 @@ pub fn launch(params: paint::RunParams) -> io::Result<i32> {
     paint::run_app(&mut screen, params, (width, height))
     // `_guard` drops here — raw mode + alternate screen are restored even on an early `?` return.
 }
+
+/// Launch the dashboard in REPLAY mode over a STORED record (K-12 / C-15).
+///
+/// The replay sibling of [`launch`]: it reads the record NDJSON at `record_path`, opens it for scrubbing,
+/// and drives the §9 ~30fps loop in REPLAY mode (the K-12 seek keys `<` / `>` / `g` / `G` bound) — never
+/// spawning a kernel and never re-running the sim from the user's view (C-15 / K-12). The frame re-renders
+/// the stored record AT the cursor keyframe, byte-stable at a fixed canvas (D-3). Returns the process exit
+/// code (`0` on a clean exit; a record-open failure surfaces below as a non-zero code with a stderr line).
+///
+/// `params` supplies the DISPLAY-ONLY knobs (layout flags / temp unit / pacing the status line reads);
+/// its `seed` / `cells` / `cap` / `profile` are IGNORED in replay (no kernel runs — the record is already
+/// on disk).
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if entering raw mode / the alternate screen fails, the terminal cannot be
+/// built, the record file cannot be READ, or the paint loop's diff-paint flush fails (the tty went away).
+/// A MALFORMED record (no parseable header / schema mismatch) is NOT an `io::Error` — it surfaces as a
+/// returned non-zero exit code (the caller prints the diagnostic), never a panic (D-4).
+pub fn launch_replay(params: paint::RunParams, record_path: &std::path::Path) -> io::Result<i32> {
+    // Read the stored record BEFORE entering interactive mode (so a read failure prints cleanly, not over
+    // the alternate screen). A malformed/keyframe-less record still opens — replay renders the
+    // awaiting-keyframe placeholder rather than refusing (D-4(e)).
+    let ndjson = std::fs::read_to_string(record_path)?;
+    let _guard = TerminalGuard::new()?;
+    let backend = ratatui::backend::CrosstermBackend::new(io::stdout());
+    let terminal = ratatui::Terminal::new(backend)?;
+    let (width, height) = crossterm::terminal::size().unwrap_or((74, 40));
+    let mut screen = screen::Screen::new(terminal, width, height, params.flags);
+    paint::run_replay_entry(&mut screen, params, &ndjson, (width, height))
+    // `_guard` drops here — raw mode + alternate screen are restored even on an early `?` return.
+}

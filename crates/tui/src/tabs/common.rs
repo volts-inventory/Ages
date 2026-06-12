@@ -42,7 +42,7 @@
 // Match the kernel robustness posture (D-4): no unwrap/expect/panic/todo in non-test code.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
-use crate::regions::{DegradeMode, Regions};
+use crate::regions::Regions;
 use crate::width::truncate_to_width;
 
 /// How a data tab's `(list, detail)` content is laid out across the middle band at the current width
@@ -82,19 +82,29 @@ impl DataPaneSplit {
 }
 
 /// Decide the data-tab pane split for the current layout (V-6(c)). The DETAIL pane survives ONLY while
-/// the framed SIDEBAR region survives: at [`DegradeMode::Full`] with a present sidebar the split is
-/// LIST | DETAIL; once the sidebar has dropped (the L-8 compact degrade, `sidebar.width == 0`) the
-/// detail pane is dropped FIRST and the tab is LIST-ONLY / single-pane.
+/// the framed SIDEBAR region survives: whenever a non-zero-width sidebar is present the split is
+/// LIST | DETAIL; once the sidebar has dropped (the L-8 WIDTH degrade, `sidebar.width == 0`) the detail
+/// pane is dropped FIRST and the tab is LIST-ONLY / single-pane.
+///
+/// The DETAIL rides the SIDEBAR (V-6(c)): the sole source of truth is the sidebar region's SURVIVAL, NOT
+/// the [`DegradeMode`](crate::regions::DegradeMode). A [`Compact`](crate::regions::DegradeMode::Compact)
+/// frame can be HEIGHT-driven (a short-but-WIDE terminal, where the sidebar keeps its full nominal width)
+/// OR sit in the abbreviated-sidebar WIDTH window (~60..71 cols, where the sidebar SURVIVES at
+/// `>= MIN_SIDEBAR_WIDTH`). In BOTH cases the sidebar region is fully present and painted on the other
+/// tabs, so the detail must ride it — gating on `degrade == Full` would wrongly blank a present sidebar
+/// column. The detail drops ONLY when the sidebar itself drops (a WIDTH degrade to `sidebar.width == 0`).
 ///
 /// The World/map tab shrinks LAST and is NOT a data tab — its degrade lives in `regions.rs`; this
-/// decision is for tabs 4-7 only. In [`DegradeMode::Banner`] there is no middle band to split, so the
-/// caller paints the banner and never reaches this; we still classify it LIST-ONLY for totality.
+/// decision is for tabs 4-7 only. In [`Banner`](crate::regions::DegradeMode::Banner) there is no middle
+/// band to split, so the caller paints the banner and never reaches this; the sidebar is zero-width
+/// there, so we classify it LIST-ONLY for totality.
 #[must_use]
 pub fn data_pane_split(regions: &Regions) -> DataPaneSplit {
-    // The DETAIL pane rides the sidebar region. It is present only when the sidebar survived (a non-zero
-    // width sidebar at Full degrade); the moment the sidebar drops under width pressure (L-8) the detail
-    // pane goes with it, leaving the LIST alone (V-6(c) "drops its DETAIL pane first").
-    if regions.degrade == DegradeMode::Full && regions.sidebar.width > 0 {
+    // The DETAIL pane rides the sidebar region (V-6(c)): it is present exactly while the sidebar survived
+    // (a non-zero width sidebar — at Full width OR an abbreviated/short-but-wide Compact frame), and goes
+    // ONLY when the sidebar drops under WIDTH pressure (L-8). The degrade mode is NOT consulted: a
+    // HEIGHT-driven Compact frame keeps a full sidebar, so the detail must survive with it.
+    if regions.sidebar.width > 0 {
         DataPaneSplit::ListDetail
     } else {
         DataPaneSplit::ListOnly
@@ -116,7 +126,8 @@ pub struct DataTabPlacement {
 }
 
 /// Lay out a data tab's `(list, detail)` content into the middle-band regions per the current
-/// [`Regions`] / [`DegradeMode`] (V-6(c)) — the helper the loop's `build_data_tab` calls.
+/// [`Regions`] / [`DegradeMode`](crate::regions::DegradeMode) (V-6(c)) — the helper the loop's
+/// `build_data_tab` calls.
 ///
 /// * At [`DataPaneSplit::ListDetail`] the LIST is truncated to the MAP region width and the DETAIL to
 ///   the SIDEBAR region width, so each pane fits its column with no bleed (L-8).
@@ -155,7 +166,7 @@ pub fn layout_data_tab(list: &[String], detail: &[String], regions: &Regions) ->
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-    use crate::regions::LayoutFlags;
+    use crate::regions::{DegradeMode, LayoutFlags};
     use crate::width::str_width;
 
     /// A sample data tab's `(list, detail)` content.
@@ -190,6 +201,63 @@ mod tests {
         for l in &placed.detail_lines {
             assert!(str_width(l) <= usize::from(regions.sidebar.width));
         }
+    }
+
+    #[test]
+    fn abbreviated_sidebar_window_keeps_the_detail_pane() {
+        // V-6(c) / FIX: in the abbreviated-sidebar WIDTH window (~60..71 cols) the sidebar SURVIVES at a
+        // narrowed width while the frame reports DegradeMode::Compact. The DETAIL rides the sidebar, so it
+        // MUST survive here — gating on `degrade == Full` (the old bug) wrongly blanked the present sidebar.
+        let regions = Regions::compute(65, 40, LayoutFlags::default());
+        assert_eq!(
+            regions.degrade,
+            DegradeMode::Compact,
+            "the abbreviated-sidebar window is a (width-driven) Compact frame"
+        );
+        assert!(
+            regions.sidebar.width > 0,
+            "the sidebar SURVIVES (abbreviated, >= MIN_SIDEBAR_WIDTH) in this window"
+        );
+        let (list, detail) = sample();
+        let placed = layout_data_tab(&list, &detail, &regions);
+        assert_eq!(
+            placed.split,
+            DataPaneSplit::ListDetail,
+            "the detail rides the surviving sidebar (V-6(c)) even under a Compact degrade"
+        );
+        assert_eq!(
+            placed.detail_lines.len(),
+            detail.len(),
+            "detail present while the sidebar survives"
+        );
+        for l in &placed.detail_lines {
+            assert!(str_width(l) <= usize::from(regions.sidebar.width));
+        }
+    }
+
+    #[test]
+    fn short_but_wide_frame_keeps_the_detail_pane() {
+        // V-6(c) / FIX: a SHORT-but-WIDE terminal degrades by HEIGHT (the legend/log collapse) to
+        // DegradeMode::Compact while the FULL-width sidebar is untouched (the middle band shrinks LAST).
+        // The detail must ride the present sidebar — a height-driven Compact must NOT drop it.
+        let regions = Regions::compute(74, 39, LayoutFlags::default());
+        assert_eq!(
+            regions.degrade,
+            DegradeMode::Compact,
+            "one row short is a height-driven Compact frame"
+        );
+        assert!(
+            regions.sidebar.width > 0,
+            "the wide frame keeps its full sidebar (the middle band shrinks LAST)"
+        );
+        let (list, detail) = sample();
+        let placed = layout_data_tab(&list, &detail, &regions);
+        assert_eq!(
+            placed.split,
+            DataPaneSplit::ListDetail,
+            "a height-driven Compact keeps the detail (the sidebar survives, V-6(c))"
+        );
+        assert_eq!(placed.detail_lines.len(), detail.len(), "detail present");
     }
 
     #[test]

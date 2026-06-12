@@ -259,11 +259,16 @@ struct LoopState {
     /// `true` once a terminal beat was seen and the loop has pinned the banner / stopped the clock (H-4) —
     /// so the post-terminal frame is composed once and the loop can then exit.
     terminal_seen: bool,
+    /// The REPLAY-mode cursor over a stored record (K-12 / C-15), or `None` for a LIVE run. In replay mode
+    /// the K-12 seek keys are bound (`input` is built via [`InputState::new_replay`]) and an
+    /// [`Outcome::Seek`] moves this cursor; in live mode this is `None` and a seek is a no-op (K-12 is
+    /// replay-only). Pure display-only view state (D-3) — it never re-runs the sim from the user's view.
+    replay: Option<crate::replay::mode::ReplayState>,
 }
 
 impl LoopState {
-    /// The initial loop state from the run params: live input, the seeded pacing + speed ladder, running
-    /// (not paused), default density, scroll at the top.
+    /// The initial LIVE loop state from the run params: live input (K-12 seek keys unbound), the seeded
+    /// pacing + speed ladder, running (not paused), default density, scroll at the top, no replay cursor.
     fn new(params: &RunParams) -> Self {
         Self {
             input: InputState::new(),
@@ -274,6 +279,26 @@ impl LoopState {
             density: false,
             scroll_offset: 0,
             terminal_seen: false,
+            replay: None,
+        }
+    }
+
+    /// The initial REPLAY loop state over a stored record (K-12 / C-15): REPLAY input
+    /// ([`InputState::new_replay`], so `<` / `>` / `g` / `G` bind) carrying the supplied
+    /// [`ReplayState`](crate::replay::mode::ReplayState) cursor. The pacing/ladder are still seeded (the
+    /// status line reads them) but the replay path never
+    /// runs a kernel — it re-renders the stored record at the cursor keyframe (display-only, D-3).
+    fn new_replay(params: &RunParams, replay: crate::replay::mode::ReplayState) -> Self {
+        Self {
+            input: InputState::new_replay(),
+            pacing: params.pacing,
+            ladder: SpeedLadder::from_tick_rate_ms(params.pacing.tick_rate_ms()),
+            paused: false,
+            single_step_pending: false,
+            density: false,
+            scroll_offset: 0,
+            terminal_seen: false,
+            replay: Some(replay),
         }
     }
 }
@@ -357,9 +382,21 @@ fn apply_event(
             scroll_active_pane(state, dir, content_len, viewport_height);
             StepResult::Redraw
         }
-        // The civ-list page / focal / seek outcomes are owned by their panes; here we redraw on the view
-        // change. (Civ paging is applied by the sidebar pane reading the input state; seek is replay-only.)
-        Outcome::PageCivList(_) | Outcome::SetFocal | Outcome::Seek(_) => StepResult::Redraw,
+        // The civ-list page / focal outcomes are owned by their panes; here we redraw on the view change.
+        // (Civ paging is applied by the sidebar pane reading the input state.)
+        Outcome::PageCivList(_) | Outcome::SetFocal => StepResult::Redraw,
+        Outcome::Seek(seek) => {
+            // K-12: a keyframe seek is REPLAY-ONLY. In replay mode it moves the cursor and forces a redraw
+            // (the next `build_frame_content` re-renders the stored record AT the cursor keyframe); in live
+            // mode there is no replay cursor, so it is a no-op (the seek keys are unbound in live anyway,
+            // but stay total here — D-4). Pure display-only view state (D-3) — never re-runs the sim.
+            if let Some(replay) = state.replay.as_mut() {
+                replay.apply(seek_outcome_to_action(seek));
+                StepResult::Redraw
+            } else {
+                StepResult::None
+            }
+        }
         Outcome::ViewChanged => {
             // A tab switch or a pane-focus move resets the active pane's scroll to its own top (each pane
             // scrolls from its top — D-3 per-pane scroll is preserved by the tab store, but our single
@@ -371,6 +408,20 @@ fn apply_event(
             }
             StepResult::Redraw
         }
+    }
+}
+
+/// Map a K-12 input [`SeekOutcome`](crate::input::SeekOutcome) (the loop-owned seek consequence) to the
+/// replay engine's [`SeekAction`](crate::replay::mode::SeekAction) the cursor applies (`<` / `>` step,
+/// `g` / `G` jump). A pure total mapping (D-4).
+fn seek_outcome_to_action(seek: crate::input::SeekOutcome) -> crate::replay::mode::SeekAction {
+    use crate::input::{SeekDir, SeekOutcome};
+    use crate::replay::mode::SeekAction;
+    match seek {
+        SeekOutcome::Step(SeekDir::Forward) => SeekAction::SeekNext,
+        SeekOutcome::Step(SeekDir::Back) => SeekAction::SeekPrev,
+        SeekOutcome::First => SeekAction::SeekFirst,
+        SeekOutcome::Last => SeekAction::SeekLast,
     }
 }
 
@@ -717,7 +768,10 @@ fn tab_bar_row(active: Tab, clock: &Clock, width: usize) -> String {
     // "N/7 Name") to fit (V-6(b); K-7 number access is unaffected — the bar is display-only, G-7).
     let clock_row = clock.row();
     let sep = "  ";
-    let reserve = clock_row.chars().count() + sep.len();
+    // FIX (nit): the bar budgets in DISPLAY COLUMNS, so measure the clock in display width (parity with the
+    // truncation the compositor applies), not the raw `char` count — a wide grapheme would otherwise
+    // under-reserve. The `sep` is ASCII so its char count equals its column width.
+    let reserve = crate::width::str_width(&clock_row) + crate::width::str_width(sep);
     let bar_width = width.saturating_sub(reserve).max(1);
     let mut row = crate::tabs::tab_bar::render_tab_bar(active, bar_width);
     row.push_str(sep);
@@ -858,6 +912,199 @@ fn bounded_join(handle: KernelHandle) -> bool {
     // Wait up to the grace window. A timeout (or a disconnected helper) is a non-clean join — we DETACH
     // (never `join`) the helper and return; the OS reclaims the wedged kernel thread on process exit.
     matches!(rx.recv_timeout(JOIN_GRACE), Ok(true))
+}
+
+/// The verbatim NDJSON of a stored record opened for REPLAY (C-15 / K-12): the leading header line plus
+/// the keyframe lines IN FEED ORDER. The replay loop rebuilds a [`MirrorState`] + [`RenderModel`] AT the
+/// cursor keyframe from `header_line + keyframe_lines[cursor]`, so the existing panes re-render the stored
+/// snapshot with no kernel re-run (the re-render is byte-stable at a fixed canvas — D-3 / K-12).
+struct ReplayRecord {
+    /// The leading header line (D-2) — the identity axes the panes read, and the base the keyframe
+    /// mini-record re-parses against.
+    header_line: String,
+    /// The verbatim keyframe NDJSON lines IN FEED ORDER (the K-12 re-render anchors). Indexed by the
+    /// replay cursor `k`.
+    keyframe_lines: Vec<String>,
+}
+
+impl ReplayRecord {
+    /// Split a stored record's NDJSON into the header line + the keyframe lines in feed order. The first
+    /// non-blank line is the header (D-2); the keyframe lines are those the public 2-line mini-record probe
+    /// classifies as a `Keyframe` (the SAME feed-order index the [`crate::replay::mode::ReplayState`]
+    /// cursor walks). Returns `None` when there is no parseable header (the caller degrades — D-4).
+    fn from_ndjson(ndjson: &str) -> Option<Self> {
+        let mut lines = ndjson.lines().filter(|l| !l.trim().is_empty());
+        let header_line = lines.next()?.to_string();
+        // Validate the header parses (a schema mismatch / malformed header ⇒ no replay — D-4(f)).
+        if MirrorState::new(&header_line).is_err() {
+            return None;
+        }
+        let keyframe_lines = lines
+            .filter(|l| is_keyframe_line(l, &header_line))
+            .map(ToString::to_string)
+            .collect();
+        Some(Self {
+            header_line,
+            keyframe_lines,
+        })
+    }
+
+    /// Build a fresh [`MirrorState`] + [`RenderModel`] snapped to the keyframe at `cursor` (K-12). A fresh
+    /// mirror is seeded from the header and the cursor keyframe line is ingested + adopted, so the panes
+    /// (which read the mirror's latest snapshot + the model's record/window) draw the world AS OF that
+    /// keyframe. Rebuilding fresh each seek keeps the re-render byte-stable (D-3): the same cursor yields
+    /// the same `(mirror, model)`. `None` when the header / keyframe line cannot be parsed (D-4(e)).
+    fn render_at(&self, cursor: usize) -> Option<(MirrorState, RenderModel)> {
+        let mut mirror = MirrorState::new(&self.header_line).ok()?;
+        let mut model = RenderModel::new(self.header_line.clone());
+        if let Some(kf_line) = self.keyframe_lines.get(cursor) {
+            mirror.ingest_line(kf_line);
+            // Adopt the cursor keyframe into the render model (the map/card re-parse the verbatim line) and
+            // advance the clock to its committed epoch (C-17) — the scrub-frame state AS OF keyframe k.
+            model.keyframe_line = Some(kf_line.clone());
+            model.adopted_tick = mirror.keyframe_macro_tick();
+            model.clock.sync_from_mirror(&mirror);
+        }
+        Some((mirror, model))
+    }
+}
+
+/// ENTER the REPLAY dashboard from a stored record's NDJSON (K-12 / C-15) — the entry `launch_replay`
+/// points at. Splits the record into its header + keyframe lines ([`ReplayRecord`]) and opens the K-12
+/// scrub cursor ([`crate::replay::mode::ReplayState`]) over it, then runs the replay loop.
+///
+/// Replay re-renders a STORED record; it NEVER spawns a kernel (C-15 / K-12). A record with no parseable
+/// header degrades to a stderr diagnostic + a non-zero exit code (never a panic — D-4); a keyframe-less
+/// record opens and renders the awaiting-keyframe placeholder (D-4(e)).
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] only if the render flush to the terminal fails (the tty went away).
+pub fn run_replay_entry<B: Backend>(
+    screen: &mut Screen<B>,
+    params: RunParams,
+    ndjson: &str,
+    start_size: (u16, u16),
+) -> io::Result<i32> {
+    // Split the verbatim record into header + feed-order keyframe lines, and open the K-12 scrub cursor
+    // over the parsed record. A malformed record (no header / schema mismatch) is a returned non-zero code
+    // + a stderr diagnostic (the guard restores the terminal first) — never a panic (D-4).
+    let (Some(record), Ok(replay)) = (
+        ReplayRecord::from_ndjson(ndjson),
+        crate::replay::mode::ReplayState::from_record(ndjson),
+    ) else {
+        let mut err = io::stderr().lock();
+        let _ = writeln!(
+            err,
+            "ages-tui: cannot open record for replay (no parseable header)"
+        );
+        return Ok(crate::lifecycle::EXIT_PARTIAL_RECORD);
+    };
+    run_replay(screen, params, &record, replay, start_size)
+}
+
+/// LAUNCH the REPLAY loop over a prepared record + cursor (K-12 / C-15) — the replay sibling of
+/// [`run_loop`], driven by [`run_replay_entry`].
+///
+/// Replay re-renders a STORED record; it NEVER spawns a kernel and NEVER re-runs the sim from the user's
+/// view (C-15 / K-12). The loop drives the K-12 keyframe cursor (the seek keys are bound via
+/// [`InputState::new_replay`]) and re-renders the panes AT the cursor keyframe (byte-stable at a fixed
+/// canvas — D-3). Returns `0` on a clean exit (there is no kernel disposition to fold — the record is
+/// already complete on disk).
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] only if the render flush to the terminal fails (the tty went away).
+fn run_replay<B: Backend>(
+    screen: &mut Screen<B>,
+    params: RunParams,
+    record: &ReplayRecord,
+    replay: crate::replay::mode::ReplayState,
+    start_size: (u16, u16),
+) -> io::Result<i32> {
+    let mut loop_state = LoopState::new_replay(&params, replay);
+    let mut debounce = ResizeDebounce::new(start_size.0, start_size.1);
+    let mut redraw = true; // paint the opening frame (the first keyframe) at once.
+
+    loop {
+        // POLL crossterm for up to ~33ms (T-5) — the SOLE paint cadence. No kernel drain in replay (the
+        // record is on disk; there is no channel — C-15). A poll/read error ends the loop cleanly (D-4).
+        let poll = poll_events_replay(&mut loop_state, &mut debounce);
+        if poll.poll_failed {
+            return Ok(0);
+        }
+        redraw |= poll.redraw;
+        let quit = poll.quit;
+
+        // RECOMPOSE on a settled resize (L-5) — coalesced, so a drag burst recomposes once.
+        if debounce.is_dirty() {
+            let (w, h) = debounce.take();
+            screen.resize_to(w, h);
+            redraw = true;
+        }
+
+        if redraw {
+            redraw = false;
+            // Re-render the panes AT the cursor keyframe (K-12): rebuild the mirror+model snapped to the
+            // cursor, then drive the existing pane builder. The clock/tab-bar/log read the cursor keyframe
+            // too (the rebuilt model/mirror). A keyframe-less record renders the awaiting-keyframe state.
+            let cursor = loop_state
+                .replay
+                .as_ref()
+                .map_or(0, crate::replay::mode::ReplayState::cursor);
+            if let Some((mirror, model)) = record.render_at(cursor) {
+                let content =
+                    build_frame_content(&model, &loop_state, &mirror, screen.regions(), &params);
+                screen.render_auto_banner(&content)?;
+            }
+        }
+
+        if quit {
+            return Ok(0);
+        }
+    }
+}
+
+/// POLL crossterm for up to ~33ms (T-5) in REPLAY mode and drain every event available this tick — the
+/// replay sibling of [`poll_events`]. No mirror / kernel is consulted (replay has neither): a key resolves
+/// through [`apply_event`] with zero live/content lengths (the seek keys do not read them), a resize
+/// coalesces (L-5), a poll/read error sets [`PollResult::poll_failed`].
+fn poll_events_replay(state: &mut LoopState, debounce: &mut ResizeDebounce) -> PollResult {
+    let mut out = PollResult::default();
+    match crossterm::event::poll(POLL_TIMEOUT) {
+        Ok(true) => {}
+        Ok(false) => return out, // no event this tick — still paint the live clock/cursor (T-6).
+        Err(_e) => {
+            out.poll_failed = true;
+            return out;
+        }
+    }
+    while let Ok(true) = crossterm::event::poll(Duration::ZERO) {
+        let Ok(event) = crossterm::event::read() else {
+            out.poll_failed = true;
+            return out;
+        };
+        match event {
+            crossterm::event::Event::Resize(cols, rows) => {
+                debounce.record(cols, rows);
+                out.redraw = true;
+            }
+            crossterm::event::Event::Key(key) => {
+                // The seek keys (K-12) and tab/quit do not need live/content lengths (those bound the civ
+                // select, which replay does not drive via this path) — pass `0` (the moves then no-op).
+                match apply_event(state, key, 0, 0, 1) {
+                    StepResult::Quit => {
+                        out.quit = true;
+                        out.redraw = true;
+                    }
+                    StepResult::Redraw => out.redraw = true,
+                    StepResult::None => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The SOLE ~30fps paint/event loop (T-5 / T-6) — split out from [`run_app`] so it borrows the seam
@@ -1623,6 +1870,143 @@ mod tests {
             4,
             "the buffered line folded into the mirror"
         );
+    }
+
+    // ---- FIX 2: the replay loop seam (Seek drives the cursor; the frame reflects keyframe k) ---------
+
+    /// A stored record with three keyframes (ticks 0/6/12, distinct epochs) + a clean RunEnd — the
+    /// synthetic record the replay-loop tests scrub over (no real tty, no kernel).
+    fn three_keyframe_record() -> String {
+        format!(
+            "{}\n{}\n{}\n{}",
+            test_header(),
+            keyframe(0, "Biospheric"),
+            keyframe(6, "Civilizational"),
+            keyframe(12, "Stellar"),
+        )
+    }
+
+    #[test]
+    fn replay_record_splits_header_and_keyframes_in_feed_order() {
+        // FIX 2: the verbatim record splits into the header + the keyframe lines in feed order (the same
+        // index the K-12 cursor walks). A non-keyframe line (RunEnd) is not counted as a keyframe.
+        let ndjson = format!("{}\n{}", three_keyframe_record(), r#"{"type":"RunEnd"}"#);
+        let record = ReplayRecord::from_ndjson(&ndjson).expect("parseable header");
+        assert_eq!(
+            record.keyframe_lines.len(),
+            3,
+            "three keyframes in feed order"
+        );
+        // render_at(k) snaps the mirror+model to the k-th keyframe (the clock reads its committed epoch).
+        let (_m0, model0) = record.render_at(0).expect("k=0");
+        assert_eq!(model0.clock.year(), 0);
+        let (_m2, model2) = record.render_at(2).expect("k=2");
+        assert_eq!(
+            model2.clock.year(),
+            12,
+            "the cursor-2 frame is keyframe 2 (tick 12)"
+        );
+    }
+
+    #[test]
+    fn seek_in_replay_mode_moves_the_cursor_and_frame_reflects_keyframe_k() {
+        // FIX 2 / K-12: a `>` seek in REPLAY mode moves the cursor (the next render snaps to keyframe k);
+        // `g` / `G` jump to the ends. Driven through the extracted pure step-fn over a synthetic record —
+        // no real tty.
+        let p = params();
+        let ndjson = three_keyframe_record();
+        let replay = crate::replay::mode::ReplayState::from_record(&ndjson).expect("parses");
+        let record = ReplayRecord::from_ndjson(&ndjson).expect("header");
+        let mut state = LoopState::new_replay(&p, replay);
+        // The seek keys bind only in replay (K-12).
+        assert!(state.input.is_replay());
+
+        // Opening cursor is keyframe 0; the rendered frame reflects tick 0.
+        let cursor0 = state
+            .replay
+            .as_ref()
+            .map_or(0, crate::replay::mode::ReplayState::cursor);
+        assert_eq!(cursor0, 0);
+        let (_m, model0) = record.render_at(cursor0).expect("k=0");
+        assert_eq!(model0.clock.year(), 0);
+
+        // `>` (SeekNext) advances the cursor to keyframe 1; the frame now reflects tick 6.
+        let r = apply_event(&mut state, key(KeyCode::Char('>')), 0, 0, 1);
+        assert_eq!(r, StepResult::Redraw, "a seek in replay redraws");
+        let cursor1 = state
+            .replay
+            .as_ref()
+            .map_or(0, crate::replay::mode::ReplayState::cursor);
+        assert_eq!(cursor1, 1, "the seek moved the cursor");
+        let (_m, model1) = record.render_at(cursor1).expect("k=1");
+        assert_eq!(
+            model1.clock.year(),
+            6,
+            "the rendered frame reflects keyframe 1 (tick 6)"
+        );
+
+        // `G` (SeekLast) jumps to the last keyframe (tick 12).
+        let r = apply_event(&mut state, key(KeyCode::Char('G')), 0, 0, 1);
+        assert_eq!(r, StepResult::Redraw);
+        let cursor_last = state
+            .replay
+            .as_ref()
+            .map_or(0, crate::replay::mode::ReplayState::cursor);
+        assert_eq!(cursor_last, 2);
+        let (_m, model_last) = record.render_at(cursor_last).expect("k=2");
+        assert_eq!(model_last.clock.year(), 12);
+    }
+
+    #[test]
+    fn seek_in_live_mode_is_a_no_op() {
+        // K-12 is replay-only: in LIVE mode there is no replay cursor, so a seek outcome is a no-op (the
+        // live `LoopState` carries `replay: None`; the seek keys are unbound in live anyway). Drive the
+        // seek OUTCOME directly through the step-fn's apply path to prove the live branch stays None.
+        let p = params();
+        let mut state = LoopState::new(&p);
+        assert!(
+            state.replay.is_none(),
+            "the live loop carries no replay cursor"
+        );
+        assert!(
+            !state.input.is_replay(),
+            "live input does not bind the seek keys"
+        );
+        // In live mode the binding table never emits a seek, but if one were applied it stays a no-op (the
+        // `Outcome::Seek` arm returns None when `replay` is None — proven via the mapping + the arm).
+        let r = apply_event(&mut state, key(KeyCode::Char('>')), 0, 0, 1);
+        assert_eq!(r, StepResult::None, "`>` is unbound in live mode (no-op)");
+    }
+
+    #[test]
+    fn replay_render_is_byte_stable_for_a_fixed_cursor() {
+        // D-3 / K-12: re-rendering the same cursor keyframe is byte-stable — the same `(record, k)` yields
+        // the same frame content (a fresh mirror+model rebuilt identically each seek).
+        let p = params();
+        let record = ReplayRecord::from_ndjson(&three_keyframe_record()).expect("header");
+        let replay = crate::replay::mode::ReplayState::from_record(&three_keyframe_record())
+            .expect("parses");
+        let state = LoopState::new_replay(&p, replay);
+        let regions = crate::regions::default_frame();
+        let (m_a, model_a) = record.render_at(1).expect("k=1");
+        let (m_b, model_b) = record.render_at(1).expect("k=1 again");
+        let a = build_frame_content(&model_a, &state, &m_a, &regions, &p);
+        let b = build_frame_content(&model_b, &state, &m_b, &regions, &p);
+        // FrameContent does not derive PartialEq; compare the rendered pane vectors (the byte-stable
+        // content the compositor paints) field by field.
+        assert_eq!(a.tab_bar, b.tab_bar, "tab-bar byte-stable (D-3)");
+        assert_eq!(a.map, b.map, "map byte-stable (D-3)");
+        assert_eq!(a.sidebar, b.sidebar, "sidebar byte-stable (D-3)");
+        assert_eq!(a.status, b.status, "status byte-stable (D-3)");
+        assert_eq!(a.log, b.log, "log byte-stable (D-3)");
+    }
+
+    #[test]
+    fn run_replay_entry_rejects_a_record_with_no_header() {
+        // D-4: a malformed record (no parseable header) does not panic — `ReplayRecord::from_ndjson`
+        // returns None so the entry degrades to the partial-record exit code.
+        assert!(ReplayRecord::from_ndjson("not a record").is_none());
+        assert!(ReplayRecord::from_ndjson("").is_none());
     }
 
     // ---- test fixtures (mirror the noninteractive / mirror test feeds) -----------------------------
