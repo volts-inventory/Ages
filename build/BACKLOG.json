@@ -4308,7 +4308,6 @@
       ],
       "dependencies": [
         "M8-RESIZE-DEGRADE",
-        "M8-MAP-FEED",
         "M8-MAP-RENDER"
       ],
       "role": "expert-implementer",
@@ -4686,7 +4685,7 @@
         "narrate.py degrades best-effort + 'feed schema \u2039V\u203a newer, best-effort' banner on an unknown feed/projection schema version, never a crash (N-12/D-4(f))."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-CHECKPOINT-SERDE",
@@ -4860,20 +4859,21 @@
         "centroid is the equal-area cell centroid (deterministic, one-way planet->map, G-3); no world quantity depends on the canvas"
       ],
       "retries_remaining": 3,
-      "status": "pending",
-      "source": "M8-MAP-PANE review BLOCKER (the \u00a74 map needs centroid + biomass on the feed)"
+      "status": "superseded",
+      "source": "M8-MAP-PANE review BLOCKER (the \u00a74 map needs centroid + biomass on the feed)",
+      "note": "SUPERSEDED: the M-1a centroid is a PURE FUNCTION of n_cells (equal-area tessellation) so ages_tellings reconstructs the Grid from the header \u2014 NO feed schema bump needed; producer_biomass is ALREADY on the feed (CellBiosphereRenderView); grid.neighbors() gives true adjacency for boundaries. Folded into M8-MAP-RENDER (a small additive grid.centroid() accessor). Contested/capital overlay facts, if still wanted, are a smaller optional follow-up (M8-MAP-OVERLAY-FACTS)."
     },
     {
       "id": "M8-MAP-RENDER",
       "milestone": "M8.3",
       "title": "M-1a terrain/biome/population-digit world-map renderer in ages_tellings::maps (used by report R-2 + the pane)",
-      "job_to_be_done": "render_maps today emits TERRITORY/INTENSITY maps (M6/P4), NOT the \u00a74 world map. Add an M-1a equirectangular renderer to ages_tellings::maps: project each cell to (col,row) from its CENTROID (round-half-even, M-1a), paint the M-8 terrain alphabet + M-3 five-band biome ramp (from producer_biomass) + M-6 per-cell population DIGIT 1-9 + M-8 gas-world cloud bands + M-9 empty fill (space for unmapped cells vs '\u00b7' for an empty record). The POST-RUN REPORT (R-2) renders the same map so the live pane stays byte-identical to the report keyframe. Pure deterministic view.",
+      "job_to_be_done": "Build the \u00a74 M-1a world map renderer WITHOUT a feed change. (1) Add a small ADDITIVE `pub fn centroid(cell) -> (latitude_deg, longitude_deg)` to crates/grid (pure fn of the existing band tessellation; Grid::new unchanged so the kernel build stays byte-identical). (2) Add ages-grid as a tellings dep. (3) In ages_tellings::maps add an M-1a equirectangular renderer that RECONSTRUCTS the Grid from the record header's n_cells+planet_radius, projects each cell to (col,row) from its centroid (round-half-even, M-1a L273-290), paints the M-8 terrain alphabet + M-3 five-band biome ramp (from the per-cell producer_biomass already on CellBiosphereRenderView) + M-6 per-cell population DIGIT 1-9 + gas-world cloud bands + M-9 space-vs-'\u00b7' fill, all width-1. The POST-RUN REPORT (R-2) renders the SAME map so the live pane stays byte-identical. Boundaries use grid.neighbors() (true adjacency) \u2014 the renderer exposes enough for MAP-PANE to composite the M-5a/M-6/M-7 overlay.",
       "files_owned": [
-        "crates/tellings/src/maps.rs"
+        "crates/grid/src/lib.rs",
+        "crates/tellings/src/maps.rs",
+        "crates/tellings/Cargo.toml"
       ],
-      "dependencies": [
-        "M8-MAP-FEED"
-      ],
+      "dependencies": [],
       "role": "expert-implementer",
       "required_experts": [
         "EX-NARR",
@@ -4881,13 +4881,14 @@
       ],
       "parallel_safe": false,
       "acceptance_criteria": [
-        "M-1a equirectangular projection from cell centroids (round-half-even); col/row per L273-290",
-        "M-8 terrain alphabet + M-3 biome ramp + M-6 population digit + gas cloud bands + M-9 space-vs-dot fill, all width-1",
-        "the report keyframe map and the live map are byte-identical (R-2); deterministic re-render"
+        "grid.centroid(cell) returns the equal-area cell centroid (lat,long); Grid::new unchanged; determinism/golden green (additive)",
+        "ages_tellings::maps M-1a renderer reconstructs the Grid from the header and projects from centroids (round-half-even); M-8 alphabet + M-3 biome + M-6 digit + M-9 fill, width-1",
+        "the report keyframe map and the live map are byte-identical (R-2); deterministic re-render; grid.neighbors() drives boundaries (no index-adjacency proxy)"
       ],
       "retries_remaining": 3,
-      "status": "pending",
-      "source": "M8-MAP-PANE review BLOCKER (render_maps is the wrong map for \u00a74)"
+      "status": "in_progress",
+      "source": "M8-MAP-PANE review BLOCKER (render_maps is the wrong map for \u00a74)",
+      "note": "Folds the former M8-MAP-FEED (centroid via grid, biomass via existing biosphere feed \u2014 NO feed schema bump)."
     }
   ]
 }
