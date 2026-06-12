@@ -4116,7 +4116,8 @@
       "dependencies": [
         "CONT-LOOP"
       ],
-      "status": "pending",
+      "status": "done",
+      "notes": "D-126: physics already directionally correct (Star main-sequence brightening + XUV decay, age=tick*dt). Verified via long_run_report + cont_physics.rs (totality+conservation over 768 ticks / stellar evolution / epoch turnover / determinism). Closes the 6 CONT-* tasks.",
       "role": "fixer",
       "retries_remaining": 3
     }
