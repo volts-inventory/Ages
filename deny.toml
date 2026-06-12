@@ -8,6 +8,15 @@
 version = 2
 yanked = "deny"
 unmaintained = "all"
+# Targeted, audited exceptions (keep the strict policy for everything else; each entry is justified
+# in DECISIONS.md):
+# - RUSTSEC-2024-0436 (D-131): `paste` v1.0.15 is flagged UNMAINTAINED (not a vulnerability). It is a
+#   COMPILE-TIME-ONLY proc-macro pulled TRANSITIVELY by ratatui 0.29 (the M8 TUI render stack, D-129) —
+#   not a direct workspace choice — with NO runtime, network, or security surface (token pasting at
+#   build time; nothing enters the binary's behavior). No safe upgrade exists upstream (ratatui pins
+#   it); the named alternatives are ratatui's call, not ours. Determinism build unaffected. Re-evaluate
+#   when ratatui drops it.
+ignore = ["RUSTSEC-2024-0436"]
 
 [licenses]
 # Allow-list per ARCHITECTURE §5. A std-only P0 build pulls no third-party licenses, so

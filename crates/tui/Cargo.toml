@@ -1,0 +1,46 @@
+[package]
+name = "ages-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The interactive terminal dashboard for the Ages simulation (REQUIREMENTS-TUI.md). It is a READ-ONLY
+# pure VIEW over the record/feed (G-1 / D-3): the lib holds the render/lifecycle logic (testable),
+# `main.rs` is a thin shell. M8.1 stands up the skeleton + the F-2 terminal-lifecycle RAII guard ONLY
+# (no panes / threading / event loop yet — those are later M8 tasks).
+[lib]
+name = "ages_tui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ages-tui"
+path = "src/main.rs"
+
+# STRUCTURAL FIREWALL (G-2 — the structural-absence pattern, LEARNINGS §F): this manifest DELIBERATELY
+# adds the terminal stack ratatui / crossterm / unicode-width (the D-129 exception to the serde-only
+# baseline — default-features OFF on ratatui to drop serde + underline-color and trim the audit
+# surface), but declares NO network crate (reqwest / hyper / tokio / ureq / async-std / …) and NO
+# LLM/AI crate (openai / llama / ggml / torch / tensorflow / onnx). crossterm's DEFAULT features do NOT
+# pull tokio (the async EventStream is behind the non-default `event-stream` feature, which we do NOT
+# enable), so tokio is ALSO forbidden and must NOT appear in `cargo tree -p ages-tui -e normal`. This
+# crate DOES legitimately pull ages-engine / ages-edge TRANSITIVELY through the `ages-cli` run seam —
+# that is the kernel-drive path (the simulation the dashboard renders), NOT a firewall breach; the G-2
+# firewall forbids network / LLM ONLY, never the engine. Do NOT add any network / LLM dependency here;
+# that absence IS the acceptance guarantee (tests/firewall.rs).
+[dependencies]
+# D-129: default-features OFF drops serde + the underline-color feature, trimming the audit surface; we
+# keep ONLY `crossterm` so the backend renders to the real terminal.
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+# Terminal IO (L-5): raw mode, alternate screen, key / resize events, color-depth probing.
+crossterm = "0.28"
+# The READ-ONLY run seam: run_until_stop_to_writer / run_segment_to_writer / ResumePoint /
+# reproduce_to_tick / CONTINUOUS_RUN. Pulls ages-engine / ages-edge transitively — the kernel-drive
+# path, not a firewall breach (see the G-2 note above).
+ages-cli = { path = "../cli" }
+# The READ-ONLY view seam: feed_read DTOs (FeedWindow / read_window), live::* and maps::* renderers.
+ages-tellings = { path = "../tellings" }

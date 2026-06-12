@@ -1747,3 +1747,11 @@ bounded scope (INFLUENCE/SUCCESSION reserved). VERDICT: CLEAN, 0 findings. CLEAN
 
 ## M76-SPEC-REWRITE (wave 1) — CLEAN
 - Objective check (deterministic grep): AC-CIV-01..04 present + testable; AC-P5 demoted-not-deleted; NF-8 scoped; no residual "rare/most-worlds-die" language in default-mode prose (§1-§5). Surgical diff (20 lines SPEC). No code touched → build/lint/test N/A; full baseline independently green. Resolution: ACCEPTED.
+
+## M8-TUI-BOOTSTRAP (M8.1) — review round 1 (fresh critic afa9edb) — 2026-06-12
+Objective gates GREEN first (fmt/build/clippy-pedantic/cargo-deny/firewall-test). Model critic (code+security, did not implement) — NO BLOCKER/MAJOR. Findings + resolution:
+- MINOR (lib.rs:88 new()): `execute!` non-atomic — Hide-failure-after-EnterAlternateScreen left the alt screen, contradicting the documented "terminal as found" contract. FIXED: error path now issues full reverse restore (LeaveAlternateScreen+Show, then disable_raw_mode).
+- NIT (firewall.rs): non-vacuity EXPECTED list omitted `ages-tellings`. FIXED: added.
+- NIT (firewall.rs fallback): manifest fallback parser blind to `[dependencies.x]` subtables / `[target.*.dependencies]`. RESOLVED: documented the blind spot (primary `cargo tree` path has no such gap; fallback is only the sandbox-degraded proof).
+- FORWARD-HAZARD MINOR (writer()/Stdout): CrosstermBackend takes ownership of a writer; guard can't lend its Stdout. DISMISSED as not-a-defect-now; carried to M8-THREAD-SEAM acceptance + L133.
+Re-gated after fixes: fmt/clippy/firewall-test all GREEN. CLEAN ROUND → accept.
