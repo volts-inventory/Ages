@@ -6,7 +6,8 @@
 //! * [`render_maps`] — the M6/P4 TERRITORY / INFLUENCE map (which civ holds influence per cell +
 //!   population intensity), an index-binned projection of [`crate::feed_read::PerCellMapRenderView`];
 //! * [`render_world_map`] / [`build_world_map`] — the §4 WORLD map (M-1a equirectangular projection of
-//!   each cell's CENTROID; M-8 terrain alphabet + M-3 five-band biome ramp + M-6 population digit). It
+//!   each cell's CENTROID; M-1 per-phase terrain alphabets (M-2 temperature-keyed surface phase) + M-3
+//!   five-band biome ramp + M-4 world chemistry hue class + M-6 population digit). It
 //!   RECONSTRUCTS the equal-area `ages_grid::Grid` from the record HEADER (`n_cells`, `planet_radius`)
 //!   and reads `grid.centroid` — the centroid is a PURE function of `n_cells`, so the §4 map needs NO
 //!   feed-schema change (D-132). The live pane and the post-run REPORT keyframe map (R-2) BOTH call the
@@ -44,7 +45,8 @@ use std::fmt::Write as _;
 use ages_grid::Grid;
 
 use crate::feed_read::{
-    CellBiosphereRenderView, EventView, PerCellMapRenderView, RecordView, RenderStateView,
+    AtmosphereRenderView, CellBiosphereRenderView, EventView, PerCellMapRenderView, RecordView,
+    RenderStateView,
 };
 
 /// A DISPLAY-ONLY viewport: the canvas size the equal-area cell grid is rasterized into.
@@ -372,21 +374,73 @@ fn digit_from_f64(x: f64) -> u8 {
     (x as u8).min(9)
 }
 
-/// The coarse SURFACE PHASE the M-8 terrain alphabet is selected by (REQUIREMENTS §4 M-1/M-8). Derived
-/// deterministically from the committed keyframe's per-cell map fields (M-2: it tracks the sim's own
-/// surface state). This is a renderer-side coarse view, not a kernel enumeral (G-1).
+/// The water FREEZE point (K) at ~1 atm — below this a solid-surface world reads as a [`SurfacePhase::Frozen`]
+/// ice world (M-2). A FIXED render constant (not a per-frame normalization) so live and replay agree per
+/// cell; bumping it is a versioned change both narrators share.
+pub const FREEZE_POINT_K: f64 = 273.15;
+
+/// The water BOIL point (K) at ~1 atm — at/above this a solid-surface world has boiled dry and reads as a
+/// [`SurfacePhase::Scorched`] baked world (M-2): flooded basins render as dry land, not sea. A FIXED render
+/// constant (see [`FREEZE_POINT_K`]).
+pub const BOIL_POINT_K: f64 = 373.15;
+
+/// The MOLTEN threshold (K) — at/above this the surface is a silicate melt and reads as a
+/// [`SurfacePhase::Lava`] world (M-2 / M-1 Lava alphabet). A coarse FIXED render constant well above the
+/// water boil point (rock/silicate solidus order). Bumping it is a versioned change both narrators share.
+pub const LAVA_POINT_K: f64 = 1_200.0;
+
+/// The coarse SURFACE PHASE the M-1 terrain alphabet is selected by (REQUIREMENTS §4 M-1 / M-2). Derived
+/// deterministically from the committed keyframe's per-cell map fields: a gas world has no solid surface;
+/// otherwise the phase is keyed on the world's MEAN surface temperature vs the FIXED freeze / boil / molten
+/// render constants ([`FREEZE_POINT_K`] / [`BOIL_POINT_K`] / [`LAVA_POINT_K`]) — M-2: a frozen world reads
+/// ice, a boiled-dry world reads baked/scorched, a molten world reads lava (not just land/sea presence).
+/// This is a renderer-side coarse view, not a kernel enumeral (G-1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SurfacePhase {
     /// A gas-only / no-solid-surface world — renders as cloud bands `≡` (M-8), never vegetated land.
     GasWorld,
-    /// An Earth-like solid surface with seas (the `~ ≈ ░ ▒ · △ ▲` alphabet, M-1).
+    /// A FROZEN solid world (mean temp `< FREEZE_POINT_K`): the ice alphabet (M-1, `+` ice sheet + the
+    /// land glyphs). Seas read as ice rather than open water.
+    Frozen,
+    /// An Earth-like solid surface with liquid seas (`FREEZE_POINT_K..BOIL_POINT_K`): the
+    /// `~ ≈ ░ ▒ · △ ▲` alphabet (M-1).
     Earthlike,
+    /// A SCORCHED / boiled-dry solid world (`BOIL_POINT_K..LAVA_POINT_K`): flooded basins render as dry
+    /// baked land (`· / ▒`), not sea (M-1 Scorched, M-2).
+    Scorched,
+    /// A LAVA / molten silicate world (`>= LAVA_POINT_K`): the magma-crust alphabet (`* △ ▲ ·`, M-1 Lava).
+    Lava,
 }
 
-/// Derive the coarse [`SurfacePhase`] from a keyframe's per-cell map fields. PURE / deterministic: a
-/// world whose cells carry NO continental area AND no sea level across the field reads as a gas world
-/// (no solid surface to map, M-8); otherwise Earth-like. Total / no-panic: an empty field reads
-/// Earth-like (the empty-record path handles a truly empty record separately).
+/// The world's MEAN surface temperature (K) across the per-cell field — a deterministic finite-only fold
+/// (NaN / non-finite entries ignored). Returns `None` when the field is empty or carries no finite entry,
+/// so the caller keeps the phase keyed on land/sea presence rather than an undefined temperature. PURE /
+/// total / no-panic.
+fn mean_surface_temp(surface_temp: &[f64]) -> Option<f64> {
+    let mut sum = 0.0_f64;
+    let mut count: u32 = 0;
+    for &t in surface_temp {
+        if t.is_finite() {
+            sum += t;
+            count = count.saturating_add(1);
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    Some(sum / f64::from(count))
+}
+
+/// Derive the coarse [`SurfacePhase`] from a keyframe's per-cell map fields (M-1 / M-2). PURE /
+/// deterministic / total:
+///
+/// * a world whose cells carry NO continental area AND no sea level across the whole field reads as a GAS
+///   world (no solid surface to map, M-8) — regardless of temperature;
+/// * otherwise the SOLID-surface phase is keyed on the world's MEAN surface temperature (M-2) vs the FIXED
+///   render constants: `< FREEZE_POINT_K` → [`SurfacePhase::Frozen`], `>= LAVA_POINT_K` →
+///   [`SurfacePhase::Lava`], `>= BOIL_POINT_K` → [`SurfacePhase::Scorched`], else
+///   [`SurfacePhase::Earthlike`]. An empty / all-non-finite temperature field falls back to Earth-like (the
+///   freeze/boil band) so a degenerate record still maps a solid surface.
 fn surface_phase(map: &PerCellMapRenderView) -> SurfacePhase {
     // A solid surface shows positive continental area OR a defined sea level somewhere. If NEITHER is
     // ever positive across the whole field, there is no solid surface to map → a gas world (M-8).
@@ -400,41 +454,128 @@ fn surface_phase(map: &PerCellMapRenderView) -> SurfacePhase {
         .iter()
         .copied()
         .any(|s| s.is_finite() && s > 0.0);
-    if any_land || any_sea {
-        SurfacePhase::Earthlike
-    } else {
-        SurfacePhase::GasWorld
+    if !any_land && !any_sea {
+        return SurfacePhase::GasWorld;
+    }
+    // Solid surface: key the phase on the world's MEAN temperature vs the fixed freeze/boil/molten points
+    // (M-2). A degenerate (empty / all-non-finite) field reads Earth-like (the temperate band).
+    match mean_surface_temp(&map.surface_temp) {
+        Some(t) if t < FREEZE_POINT_K => SurfacePhase::Frozen,
+        Some(t) if t >= LAVA_POINT_K => SurfacePhase::Lava,
+        Some(t) if t >= BOIL_POINT_K => SurfacePhase::Scorched,
+        _ => SurfacePhase::Earthlike,
     }
 }
 
-/// The TERRAIN base glyph (M-8 alphabet) for one cell, before any biome/digit overlay. PURE / total.
+/// A coarse 0..=3 ELEVATION rank from a cell's continental-area magnitude (a stable, cheap proxy):
+/// `0` coast/low (`< 0.25`), `1` plain (`< 0.5`), `2` hill (`< 0.75`), `3` peak. A non-finite area reads
+/// `0`. PURE / total — shared by every solid-surface phase's land alphabet so the elevation read is
+/// identical across phases (only the glyph SET differs).
+fn elevation_rank(continental_area: f64) -> u8 {
+    let a = if continental_area.is_finite() {
+        continental_area
+    } else {
+        0.0
+    };
+    if a < 0.25 {
+        0
+    } else if a < 0.5 {
+        1
+    } else if a < 0.75 {
+        2
+    } else {
+        3
+    }
+}
+
+/// The WORLD-level vegetation CHEMISTRY class (M-4) the biome HUE is keyed to. The atmosphere on the feed
+/// is GLOBAL (not per-cell), so this is a single world classification applied to every vegetated cell — the
+/// pane's color layer (color.rs) keys the M-4 hue off the [`WorldMapCell::vegetation_chem`] it is surfaced
+/// on (the glyph alphabet is width-1 and carries no color; hue is the pane's separate channel). PURE /
+/// deterministic; not a kernel enumeral (G-1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VegetationChem {
+    /// Earth-oxidizing aqueous chemistry (biogenic free oxygen present) → chlorophyll GREEN (M-4).
+    Aqueous,
+    /// Ammonia-rich reducing chemistry (volatile-dominated, little free O2 / CO2) → AmmoniacAL TEAL (M-4).
+    Ammoniacal,
+    /// Hydrocarbon / methane chemistry (volatile-dominated, oxygen-poor, low CO2) → VIOLET (M-4).
+    Hydrocarbon,
+    /// Silicate / high-CO2 chemistry (CO2-dominated, oxygen-poor) → silicate EMBER (M-4).
+    Silicate,
+}
+
+/// The FIXED M-4 chemistry thresholds (render constants) the world's [`VegetationChem`] is classified by,
+/// over the GLOBAL atmosphere composition. ABSOLUTE (never per-frame normalized) so live and replay agree.
+/// `O2_PRESENT`: any biogenic free oxygen above this reads Earth-oxidizing aqueous. `CO2_DOMINANT`: CO2
+/// above this (with little O2) reads silicate/high-CO2. `VOLATILE_AMMONIA`: the volatile share above which a
+/// reducing (O2/CO2-poor) atmosphere reads ammoniacal vs hydrocarbon. Bumping any is a versioned change.
+pub const M4_O2_PRESENT: f64 = 1.0e-3;
+/// See [`M4_O2_PRESENT`] — the CO2-dominant threshold for the silicate / high-CO2 class.
+pub const M4_CO2_DOMINANT: f64 = 0.25;
+/// See [`M4_O2_PRESENT`] — the volatile-share threshold separating ammoniacal from hydrocarbon chemistry.
+pub const M4_VOLATILE_AMMONIA: f64 = 0.5;
+
+/// Classify the WORLD's vegetation [`VegetationChem`] (M-4) from the GLOBAL atmosphere composition. PURE /
+/// deterministic / total over the FIXED [`M4_O2_PRESENT`] / [`M4_CO2_DOMINANT`] / [`M4_VOLATILE_AMMONIA`]
+/// thresholds (a non-finite reading reads as 0 / absent):
+///
+/// 1. biogenic free oxygen present (`> M4_O2_PRESENT`) → [`VegetationChem::Aqueous`] (Earth chlorophyll);
+/// 2. else CO2-dominant (`> M4_CO2_DOMINANT`) → [`VegetationChem::Silicate`] (high-CO2 ember);
+/// 3. else volatile-rich (`> M4_VOLATILE_AMMONIA`) → [`VegetationChem::Ammoniacal`] (ammonia teal);
+/// 4. else → [`VegetationChem::Hydrocarbon`] (methane violet — the default reducing case).
+fn vegetation_chem(atmosphere: &AtmosphereRenderView) -> VegetationChem {
+    let o2 = finite_or_zero(atmosphere.free_oxygen);
+    let co2 = finite_or_zero(atmosphere.atmospheric_co2);
+    let volatile = finite_or_zero(atmosphere.atmospheric_volatile);
+    if o2 > M4_O2_PRESENT {
+        VegetationChem::Aqueous
+    } else if co2 > M4_CO2_DOMINANT {
+        VegetationChem::Silicate
+    } else if volatile > M4_VOLATILE_AMMONIA {
+        VegetationChem::Ammoniacal
+    } else {
+        VegetationChem::Hydrocarbon
+    }
+}
+
+/// `v` if finite, else `0.0` — a total guard for the M-4 atmosphere reads. PURE / no-panic.
+fn finite_or_zero(v: f64) -> f64 {
+    if v.is_finite() {
+        v
+    } else {
+        0.0
+    }
+}
+
+/// The TERRAIN base glyph (M-1 per-phase alphabet) for one cell, before any biome/digit overlay. PURE /
+/// total. Each phase has its OWN width-1 alphabet (G-5a), selected by [`surface_phase`] (M-2):
 ///
 /// * GAS world → the cloud-band glyph `≡` (M-8), regardless of the cell fields.
-/// * Earth-like → sea vs land from the cell's `sea_level` / `continental_area`, with a coarse
-///   elevation read from `continental_area`: `~` sea, `░` coast, `·` plain, `△` hill (M-1).
+/// * EARTH-LIKE (temperate) → sea vs land: `~` shallow sea, `≈` deep sea; land by elevation
+///   `░` coast, `·` plain, `△` hill, `▲` peak (M-1).
+/// * FROZEN (ice world) → seas freeze: `+` ice sheet for any sea/low cell; land by elevation
+///   `+` ice sheet, `·` plain, `△` hill, `▲` peak (M-1 Ice: `+` ice sheet plus the land glyphs).
+/// * SCORCHED (boiled dry) → flooded basins render as DRY baked land, NOT sea (M-1 Scorched): `▒` baked
+///   basin for a sea/low cell; land by elevation `▒` dune, `·` plain, `△` hill, `▲` peak.
+/// * LAVA (molten silicate) → `*` magma crust for a sea/low (melt-filled) cell; land by elevation
+///   `*` magma crust, `·` plain, `△` outcrop, `▲` peak (M-1 Lava: `* △ ▲ ·`).
 ///
 /// Every returned glyph is vetted display-width-1 (G-5a). This is the BASE layer; the biome ramp tints
 /// it and the population digit may replace it (M-3 / M-6) in the compositing step.
 fn terrain_glyph(phase: SurfacePhase, sea_level: f64, continental_area: f64) -> char {
+    let land = continental_area.is_finite() && continental_area > 0.0;
+    let rank = elevation_rank(continental_area);
     match phase {
         SurfacePhase::GasWorld => '≡',
         SurfacePhase::Earthlike => {
-            let land = continental_area.is_finite() && continental_area > 0.0;
             if land {
-                // Land: coarse elevation by continental-area magnitude (a stable, cheap proxy).
-                let a = if continental_area.is_finite() {
-                    continental_area
-                } else {
-                    0.0
-                };
-                if a < 0.25 {
-                    '░' // coast / low
-                } else if a < 0.5 {
-                    '·' // plain
-                } else if a < 0.75 {
-                    '△' // hill
-                } else {
-                    '▲' // peak
+                // Land: coarse elevation by continental-area magnitude (M-1 Earth-like alphabet).
+                match rank {
+                    0 => '░', // coast / low
+                    1 => '·', // plain
+                    2 => '△', // hill
+                    _ => '▲', // peak
                 }
             } else {
                 // No land here → sea (deep vs shallow by the cell's sea level).
@@ -444,6 +585,48 @@ fn terrain_glyph(phase: SurfacePhase, sea_level: f64, continental_area: f64) -> 
                 } else {
                     '~'
                 }
+            }
+        }
+        SurfacePhase::Frozen => {
+            // Frozen world (M-1 Ice): seas freeze to ice sheet; land keeps the upland glyphs (a low cell
+            // is ice sheet too). `+` is the ice-sheet glyph (width-1).
+            if land {
+                match rank {
+                    0 => '+', // ice sheet over low land
+                    1 => '·', // ice plain
+                    2 => '△', // ice hill
+                    _ => '▲', // ice peak
+                }
+            } else {
+                '+' // frozen sea → ice sheet
+            }
+        }
+        SurfacePhase::Scorched => {
+            // Scorched / boiled-dry world (M-1 Scorched): flooded basins render as DRY baked land (`▒`),
+            // never sea. Land keeps the upland glyphs; a low cell is a baked dune basin.
+            if land {
+                match rank {
+                    0 => '▒', // baked dune / low
+                    1 => '·', // baked plain
+                    2 => '△', // baked hill
+                    _ => '▲', // baked peak
+                }
+            } else {
+                '▒' // a (former) sea basin, baked dry
+            }
+        }
+        SurfacePhase::Lava => {
+            // Lava / molten world (M-1 Lava `* △ ▲ ·`): a low / melt-filled cell is magma crust; land keeps
+            // the upland glyphs (outcrop / peak).
+            if land {
+                match rank {
+                    0 => '*', // magma crust over low land
+                    1 => '·', // cooled plain
+                    2 => '△', // outcrop
+                    _ => '▲', // peak
+                }
+            } else {
+                '*' // melt-filled basin → magma crust
             }
         }
     }
@@ -459,13 +642,18 @@ pub struct WorldMapCell {
     /// bin), or `None` for an UNMAPPED canvas cell (no sim cell projected here — M-9). The pane uses
     /// this to read `grid.neighbors(owner_cell)` for the M-5a territory boundary overlay.
     pub owner_cell: Option<u32>,
-    /// The base glyph painted at this canvas cell: the M-8 terrain (tinted by the M-3 biome band) OR
-    /// the M-6 population digit `1..=9` when the cell is inhabited, OR the M-9 fill when unmapped.
-    /// Always display-width-1 (G-5a).
+    /// The base glyph painted at this canvas cell: the M-1 per-phase terrain glyph (the M-2 surface phase's
+    /// alphabet, tinted by the M-3 biome band and the M-4 chemistry hue) OR the M-6 population digit
+    /// `1..=9` when the cell is inhabited, OR the M-9 fill when unmapped. Always display-width-1 (G-5a).
     pub glyph: char,
     /// The M-3 biome band `0..=4` (dead … lush) for `owner_cell`, or `0` when unmapped. The pane keys
-    /// the biome HUE (M-4) off this; it is part of the N-11(g) number contract so both narrators agree.
+    /// the biome BRIGHTNESS/band off this; it is part of the N-11(g) number contract so both narrators agree.
     pub biome: u8,
+    /// The WORLD's M-4 vegetation CHEMISTRY class (chlorophyll green / ammoniacal teal / hydrocarbon
+    /// violet / silicate ember) the pane's color layer (color.rs) keys the biome HUE off. The atmosphere is
+    /// GLOBAL on the feed, so this is the SAME world-level class on every cell of a given record (it carries
+    /// the chemistry CLASS only — color.rs owns the actual hue, since the width-1 glyph carries no color).
+    pub vegetation_chem: VegetationChem,
     /// The M-6 population digit `1..=9` when the cell is inhabited, else `None` (terrain shows). The
     /// pane recolors this digit in the civ color over claimed cells (M-6).
     pub digit: Option<u8>,
@@ -522,14 +710,16 @@ impl WorldMapGrid {
 /// function of those two header fields — NO feed-schema change), then for each sim cell reads
 /// `grid.centroid(cell)` → projects to `(col, row)` by the M-1a rule
 /// (`col = round_half_even((long + 180)/360 * (W-1))`, `row = round_half_even((90 - lat)/180 * (H-1))`,
-/// round-half-to-even, N-11) and paints the M-8 terrain glyph tinted by the M-3 biome band, with the
-/// M-6 population digit replacing terrain on inhabited cells.
+/// round-half-to-even, N-11) and paints the M-1 per-phase terrain glyph (the M-2 temperature-keyed surface
+/// phase's own alphabet) tinted by the M-3 biome band + M-4 world chemistry class, with the M-6 population
+/// digit replacing terrain on inhabited cells.
 ///
 /// MANY-CELLS-PER-GLYPH: when several sim cells project to the same canvas cell, the representative is
 /// the cell with the HIGHEST producer-biomass, ties broken by the LOWEST cell index — a deterministic
 /// choice (no `HashMap` iteration; cells visited in fixed ascending index order). An UNMAPPED canvas
 /// cell (no sim cell projected there) takes the SPACE fill (M-9); an EMPTY / header-only record takes
-/// the all-`·` fill ([`EMPTY_RECORD_FILL`], M-9 / D-4(e)). Gas worlds paint cloud bands `≡` (M-8).
+/// the all-`·` fill ([`EMPTY_RECORD_FILL`], M-9 / D-4(e)). The M-2 surface phase (Earth-like / Frozen /
+/// Scorched / Lava / gas) selects the M-1 terrain alphabet; gas worlds paint cloud bands `≡` (M-8).
 ///
 /// PURE / DETERMINISTIC (same `(record, viewport)` ⇒ same grid) and total / no-panic (D-4): a zero-cell
 /// record, a zero-size viewport, and short / mismatched per-cell vectors are all handled gracefully.
@@ -553,6 +743,9 @@ pub fn build_world_map(record: &RecordView, viewport: MapViewport) -> WorldMapGr
     }
 
     let phase = surface_phase(&state.map);
+    // The WORLD-level M-4 vegetation chemistry, classified ONCE from the GLOBAL atmosphere (the feed's
+    // atmosphere is global, not per-cell) and surfaced on every cell for the pane's hue layer.
+    let chem = vegetation_chem(&state.global.atmosphere);
 
     // The per-canvas-cell accumulator: the chosen representative sim cell + its biomass (for the
     // highest-biomass / lowest-index tiebreak). `None` ⇒ no sim cell has projected here yet (M-9).
@@ -586,15 +779,19 @@ pub fn build_world_map(record: &RecordView, viewport: MapViewport) -> WorldMapGr
         }
     }
 
-    // Resolve each canvas cell to its base content (terrain + biome + digit), or the unmapped fill.
+    // Resolve each canvas cell to its base content (M-1 terrain + M-3 biome + M-4 chem + M-6 digit), or
+    // the unmapped fill.
     let mut cells = Vec::with_capacity(total);
     for slot in &owner {
         cells.push(match slot {
-            Some((cell_u32, _)) => resolve_cell(*cell_u32, phase, &state.map, &state.biosphere),
+            Some((cell_u32, _)) => {
+                resolve_cell(*cell_u32, phase, chem, &state.map, &state.biosphere)
+            }
             None => WorldMapCell {
                 owner_cell: None,
                 glyph: UNMAPPED_FILL,
                 biome: 0,
+                vegetation_chem: chem,
                 digit: None,
             },
         });
@@ -618,13 +815,16 @@ pub fn render_world_map(record: &RecordView, viewport: MapViewport) -> String {
     build_world_map(record, viewport).to_text()
 }
 
-/// A `w` x `h` grid uniformly filled with `fill` (the M-9 placeholder paths). PURE / total.
+/// A `w` x `h` grid uniformly filled with `fill` (the M-9 placeholder paths). PURE / total. The empty /
+/// header-only record carries NO atmosphere, so the M-4 chemistry on the placeholder cells defaults to
+/// [`VegetationChem::Aqueous`] (the placeholder fill is colorless anyway — no vegetated cell renders here).
 fn filled_grid(w: u32, h: u32, fill: char) -> WorldMapGrid {
     let total = (w as usize).saturating_mul(h as usize);
     let cell = WorldMapCell {
         owner_cell: None,
         glyph: fill,
         biome: 0,
+        vegetation_chem: VegetationChem::Aqueous,
         digit: None,
     };
     WorldMapGrid {
@@ -662,11 +862,13 @@ fn cell_producer_biomass(biosphere: &[CellBiosphereRenderView], cell: usize) -> 
     })
 }
 
-/// Resolve one SIM cell to its base [`WorldMapCell`] content (M-8 terrain + M-3 biome + M-6 digit),
-/// BEFORE the pane's civ overlay. PURE / total: missing per-cell vector entries read benign defaults.
+/// Resolve one SIM cell to its base [`WorldMapCell`] content (M-1 per-phase terrain + M-3 biome + the
+/// world's M-4 `chem` class + M-6 digit), BEFORE the pane's civ overlay. PURE / total: missing per-cell
+/// vector entries read benign defaults.
 fn resolve_cell(
     cell: u32,
     phase: SurfacePhase,
+    chem: VegetationChem,
     map: &PerCellMapRenderView,
     biosphere: &[CellBiosphereRenderView],
 ) -> WorldMapCell {
@@ -681,7 +883,7 @@ fn resolve_cell(
     let digit = population_digit(population, capacity);
 
     // The base glyph: an inhabited cell shows its M-6 population DIGIT (terrain underneath is conveyed
-    // by the biome band the pane tints); an uninhabited cell shows the M-8 terrain glyph.
+    // by the biome band the pane tints); an uninhabited cell shows the M-1 per-phase terrain glyph.
     let glyph = match digit {
         Some(d) => digit_char(d),
         None => terrain_glyph(phase, sea_level, continental_area),
@@ -691,6 +893,7 @@ fn resolve_cell(
         owner_cell: Some(cell),
         glyph,
         biome,
+        vegetation_chem: chem,
         digit,
     }
 }
@@ -1370,5 +1573,302 @@ mod tests {
             Some(4),
             "the highest-biomass cell (4) must be the representative"
         );
+    }
+
+    // ----- §4 M-2 TEMPERATURE SURFACE PHASE + M-1 ALPHABETS + M-4 CHEMISTRY ----------------------
+
+    /// A record with a SOLID surface at a UNIFORM `temp_k` surface temperature and the given GLOBAL
+    /// atmosphere — for the M-2 phase + M-1 alphabet + M-4 chemistry tests. The continental area is GRADED
+    /// (some cells `0.0` = sea / low basin, rising to peaks) so each phase's FULL alphabet (its sea/low
+    /// glyph AND its upland glyphs) is exercised; a defined sea level marks the surface solid (not gas).
+    fn world_record_temp_atmo(
+        n_cells: u32,
+        temp_k: f64,
+        atmosphere: AtmosphereRenderView,
+    ) -> RecordView {
+        let n = n_cells as usize;
+        // Graded continental area: cell i mod 4 → {0.0 sea/low, 0.3 plain, 0.6 hill, 0.9 peak}.
+        let continental_area: Vec<f64> = (0..n).map(|i| f64::from(i as u32 % 4) * 0.3).collect();
+        let map = PerCellMapRenderView {
+            surface_temp: vec![temp_k; n],
+            albedo: vec![],
+            pressure: vec![],
+            sea_level: vec![1.0; n], // a defined sea level → a SOLID surface (not gas)
+            continental_area,
+            radiation_dose: vec![],
+            mineral_stocks: vec![],
+            nutrient: vec![],
+            gpp: vec![],
+            population: vec![0.0; n],
+            carrying_capacity: vec![1.0; n],
+            influence_peak: vec![0; n],
+            mortality: vec![],
+        };
+        let mut g = global(n_cells);
+        g.atmosphere = atmosphere;
+        let state = RenderStateView {
+            global: g,
+            map,
+            biosphere: vec![],
+            civs: vec![],
+            standing_relations: vec![],
+            knowledge: vec![],
+            figures: vec![],
+        };
+        RecordView {
+            header: header(n_cells),
+            events: vec![
+                EventView::Keyframe {
+                    macro_tick: 1,
+                    epoch: "biospheric".to_string(),
+                    render_state: state,
+                },
+                EventView::RunEnd,
+            ],
+        }
+    }
+
+    /// An atmosphere with the given oxygen / CO2 / volatile (M-4 chemistry inputs).
+    fn atmo(
+        free_oxygen: f64,
+        atmospheric_co2: f64,
+        atmospheric_volatile: f64,
+    ) -> AtmosphereRenderView {
+        AtmosphereRenderView {
+            atmospheric_volatile,
+            free_oxygen,
+            atmospheric_co2,
+            mean_pressure: 1.0,
+        }
+    }
+
+    #[test]
+    fn surface_phase_keys_on_temperature_not_just_land_sea() {
+        let earth = atmo(0.21, 0.0, 0.0);
+        // Frozen: a cold solid world → ice phase (the ice-sheet glyph '+').
+        let frozen = world_record_temp_atmo(8, 200.0, earth.clone());
+        let frozen_state = last_keyframe_state(&frozen).expect("keyframe");
+        assert_eq!(surface_phase(&frozen_state.map), SurfacePhase::Frozen);
+
+        // Earth-like: a temperate solid world.
+        let temperate = world_record_temp_atmo(8, 288.0, earth.clone());
+        let temperate_state = last_keyframe_state(&temperate).expect("keyframe");
+        assert_eq!(surface_phase(&temperate_state.map), SurfacePhase::Earthlike);
+
+        // Scorched: a boiled-dry world (above boil, below molten).
+        let scorched = world_record_temp_atmo(8, 500.0, earth.clone());
+        let scorched_state = last_keyframe_state(&scorched).expect("keyframe");
+        assert_eq!(surface_phase(&scorched_state.map), SurfacePhase::Scorched);
+
+        // Lava: a molten silicate world.
+        let lava = world_record_temp_atmo(8, 1_500.0, earth);
+        let lava_state = last_keyframe_state(&lava).expect("keyframe");
+        assert_eq!(surface_phase(&lava_state.map), SurfacePhase::Lava);
+    }
+
+    #[test]
+    fn surface_phase_thresholds_are_inclusive_as_documented() {
+        let earth = atmo(0.21, 0.0, 0.0);
+        // Exactly the freeze point is NOT frozen (the band is `< FREEZE_POINT_K`).
+        let at_freeze = world_record_temp_atmo(4, FREEZE_POINT_K, earth.clone());
+        assert_eq!(
+            surface_phase(&last_keyframe_state(&at_freeze).expect("kf").map),
+            SurfacePhase::Earthlike
+        );
+        // Just below freeze IS frozen.
+        let below_freeze = world_record_temp_atmo(4, FREEZE_POINT_K - 0.01, earth.clone());
+        assert_eq!(
+            surface_phase(&last_keyframe_state(&below_freeze).expect("kf").map),
+            SurfacePhase::Frozen
+        );
+        // Exactly the boil point IS scorched (`>= BOIL_POINT_K`).
+        let at_boil = world_record_temp_atmo(4, BOIL_POINT_K, earth.clone());
+        assert_eq!(
+            surface_phase(&last_keyframe_state(&at_boil).expect("kf").map),
+            SurfacePhase::Scorched
+        );
+        // Exactly the lava point IS lava (`>= LAVA_POINT_K`).
+        let at_lava = world_record_temp_atmo(4, LAVA_POINT_K, earth);
+        assert_eq!(
+            surface_phase(&last_keyframe_state(&at_lava).expect("kf").map),
+            SurfacePhase::Lava
+        );
+    }
+
+    #[test]
+    fn frozen_world_renders_ice_glyph_not_open_water() {
+        // A frozen world: the ice-sheet glyph '+' appears; the open-water glyphs never do.
+        let rec = world_record_temp_atmo(16, 200.0, atmo(0.21, 0.0, 0.0));
+        let text = render_world_map(
+            &rec,
+            MapViewport {
+                width: 8,
+                height: 4,
+            },
+        );
+        assert!(
+            text.contains('+'),
+            "a frozen world must show the ice sheet '+': {text:?}"
+        );
+        assert!(
+            !text.contains('~') && !text.contains('≈'),
+            "no open water on ice: {text:?}"
+        );
+    }
+
+    #[test]
+    fn scorched_world_renders_baked_land_not_sea() {
+        // A boiled-dry world: the baked-basin glyph '▒' appears; open water never does.
+        let rec = world_record_temp_atmo(16, 500.0, atmo(0.0, 0.3, 0.0));
+        let text = render_world_map(
+            &rec,
+            MapViewport {
+                width: 8,
+                height: 4,
+            },
+        );
+        assert!(
+            text.contains('▒'),
+            "a scorched world must show baked land '▒': {text:?}"
+        );
+        assert!(
+            !text.contains('~') && !text.contains('≈'),
+            "no open water on baked land: {text:?}"
+        );
+    }
+
+    #[test]
+    fn lava_world_renders_magma_crust() {
+        // A molten world: the magma-crust glyph '*' appears.
+        let rec = world_record_temp_atmo(16, 1_500.0, atmo(0.0, 0.0, 0.0));
+        let text = render_world_map(
+            &rec,
+            MapViewport {
+                width: 8,
+                height: 4,
+            },
+        );
+        assert!(
+            text.contains('*'),
+            "a lava world must show magma crust '*': {text:?}"
+        );
+    }
+
+    #[test]
+    fn every_phase_terrain_glyph_is_width1() {
+        // The CLOSED set of vetted display-width-1 glyphs the per-phase alphabets draw from (G-5a). Each is
+        // ASCII (`+ * ·`) or a Block-Elements / Geometric-Shapes glyph in the same width-1 family as the
+        // already-shipped Earth-like alphabet. The `tui` crate's `validate_fixed_cell` (unicode-width) is
+        // the runtime G-5a guard on the composited frame; this test pins membership.
+        const VETTED_WIDTH1: &[char] = &['≡', '~', '≈', '░', '▒', '·', '△', '▲', '+', '*'];
+        // Every per-phase alphabet glyph (every elevation rank, sea and land) is display-width-1 (G-5a).
+        let phases = [
+            SurfacePhase::GasWorld,
+            SurfacePhase::Frozen,
+            SurfacePhase::Earthlike,
+            SurfacePhase::Scorched,
+            SurfacePhase::Lava,
+        ];
+        // Sea + a sweep of continental-area magnitudes covering all four elevation ranks.
+        let areas = [0.0, 0.1, 0.3, 0.6, 0.9];
+        let seas = [0.0, 1.0];
+        for phase in phases {
+            for &area in &areas {
+                for &sea in &seas {
+                    let g = terrain_glyph(phase, sea, area);
+                    assert_eq!(
+                        g.to_string().chars().count(),
+                        1,
+                        "phase {phase:?} glyph {g:?} must be a single char (G-5a)"
+                    );
+                    assert!(
+                        VETTED_WIDTH1.contains(&g),
+                        "phase {phase:?} glyph {g:?} must be a vetted display-width-1 glyph (G-5a)"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vegetation_chem_is_derived_from_the_atmosphere() {
+        // Earth-oxidizing: free oxygen present → aqueous (green).
+        assert_eq!(
+            vegetation_chem(&atmo(0.21, 0.0, 0.0)),
+            VegetationChem::Aqueous
+        );
+        // CO2-dominant, no O2 → silicate (ember).
+        assert_eq!(
+            vegetation_chem(&atmo(0.0, 0.9, 0.0)),
+            VegetationChem::Silicate
+        );
+        // Volatile-rich reducing, no O2 / low CO2 → ammoniacal (teal).
+        assert_eq!(
+            vegetation_chem(&atmo(0.0, 0.0, 0.9)),
+            VegetationChem::Ammoniacal
+        );
+        // Reducing, oxygen-poor, low CO2 + low volatile → hydrocarbon (violet, the default).
+        assert_eq!(
+            vegetation_chem(&atmo(0.0, 0.0, 0.0)),
+            VegetationChem::Hydrocarbon
+        );
+        // A non-finite reading is treated as absent (total).
+        assert_eq!(
+            vegetation_chem(&atmo(f64::NAN, f64::NAN, f64::NAN)),
+            VegetationChem::Hydrocarbon
+        );
+    }
+
+    #[test]
+    fn world_map_cell_surfaces_world_chemistry_class() {
+        // The M-4 chemistry CLASS is surfaced on every cell for the pane's hue layer (color.rs owns hue).
+        let rec = world_record_temp_atmo(16, 288.0, atmo(0.0, 0.0, 0.9));
+        let grid = build_world_map(
+            &rec,
+            MapViewport {
+                width: 4,
+                height: 2,
+            },
+        );
+        assert!(
+            grid.cells
+                .iter()
+                .all(|c| c.vegetation_chem == VegetationChem::Ammoniacal),
+            "every cell carries the world-level M-4 chemistry class"
+        );
+    }
+
+    #[test]
+    fn world_map_with_new_phase_is_byte_stable() {
+        // A frozen world renders byte-identically for identical input (deterministic, M-1a).
+        let rec = world_record_temp_atmo(24, 200.0, atmo(0.0, 0.0, 0.9));
+        let vp = MapViewport {
+            width: 16,
+            height: 8,
+        };
+        let a = render_world_map(&rec, vp);
+        let b = render_world_map(&rec, vp);
+        assert_eq!(
+            a, b,
+            "M-1a: a non-Earthlike phase still renders byte-stably"
+        );
+    }
+
+    #[test]
+    fn earthlike_civrich_world_still_renders_earthlike() {
+        // REGRESSION: an Earth-like temperate world (288K, sea + land) still reads Earthlike — the new
+        // temperature keying does not perturb the canonical case (open water glyphs present, no ice/magma).
+        let rec = world_record_temp_atmo(16, 288.0, atmo(0.21, 0.0, 0.0));
+        let state = last_keyframe_state(&rec).expect("keyframe");
+        assert_eq!(surface_phase(&state.map), SurfacePhase::Earthlike);
+        let text = render_world_map(
+            &rec,
+            MapViewport {
+                width: 8,
+                height: 4,
+            },
+        );
+        assert!(!text.contains('+'), "no ice on Earthlike: {text:?}");
+        assert!(!text.contains('*'), "no magma on Earthlike: {text:?}");
     }
 }
