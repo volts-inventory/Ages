@@ -4524,7 +4524,7 @@
         "On no-relations / header-only feed the 'no relations discovered yet' placeholder renders over available state, byte-stable at a fixed canvas (V-6a/D-4(e))."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-TECH-TAB",
@@ -4550,7 +4550,7 @@
         "On no-tools / header-only feed the 'no tools yet' placeholder renders byte-stably; LIST+DETAIL share the two-level focus model (V-6a/K-9b)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-CULTURE-TAB",
@@ -4577,7 +4577,7 @@
         "On no-civ / header-only feed the 'no civilizations yet' placeholder renders byte-stably (V-6a/S-5/D-4(e))."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-LIFE-TAB",
@@ -4603,7 +4603,7 @@
         "On no-life / header-only feed the 'no inhabitants arose' placeholder renders byte-stably; LIST+DETAIL share the two-level focus model (V-6a/P-4/K-9b)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-TAB-COMPACT",
