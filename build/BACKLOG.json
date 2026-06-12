@@ -4322,7 +4322,7 @@
         "An empty/header-only record renders the all-unknown \u00b7 fill + 'empty record' notice, never blank, never a default Earth map (M-9/D-4(e))."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-MAP-MONO-LEGEND",
@@ -4377,7 +4377,7 @@
         "A world with no moons reads 'moons: none'; a sterile/dead world shows 'no inhabitants arose' over the biosphere state, never a blank card (P-1/P-4)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-SIDEBAR",
@@ -4405,7 +4405,7 @@
         "On the selected civ's collapse the detail pane shows the one-beat memorial (founding/collapse years, final population, severity, ranked dominant pressures) then selection re-clamps to the same ordinal or None and page/scroll re-clamp (S-6)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-EVENT-LOG",
@@ -4433,7 +4433,7 @@
         "An unknown/future event type yields one bounded 'unknown event \u2039type\u203a, skipped' notice (never abort); a non-monotonic timestamp clamps the clock with a note while the log keeps its raw feed-timestamp prefix (D-4(a)/(b))."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-INPUT-FOCUS",
