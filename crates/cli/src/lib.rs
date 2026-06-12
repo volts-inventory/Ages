@@ -34,9 +34,11 @@ pub use args::{ArgError, Command, RunArgs, Telling};
 // `run_to_writer_for` can name the profile without a direct `ages-constants` dependency.
 pub use ages_constants::ConstantsProfile;
 pub use render::{render_record, RenderError};
-pub use reproduce::{reproduce_record, ReproduceError};
+pub use reproduce::{
+    reproduce_record, reproduce_to_tick, reproduce_to_tick_to_writer, ReproduceError,
+};
 pub use run::{
-    run_resumed_to_writer, run_to_bytes, run_to_writer_for, run_until_stop_to_writer, ResumePoint,
+    run_segment_to_writer, run_to_bytes, run_to_writer_for, run_until_stop_to_writer, ResumePoint,
     RunError, CONTINUOUS_RUN, DEFAULT_STEPS, PLANET_RADIUS,
 };
 

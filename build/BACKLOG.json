@@ -4091,7 +4091,8 @@
       "dependencies": [
         "CONT-LOOP"
       ],
-      "status": "pending",
+      "status": "done",
+      "notes": "D-124: resume engine (ResumePoint = complete loop-carried state; run_segment_to_writer) + per-segment bit-for-bit proof + reproduce_to_tick(path,N). DISK checkpoint store (serde over ~52 ages-world types + sidecar format) explicitly DEFERRED to land with the M8 continuous-TUI consumer; reproduce-to-N is correct today via genesis prefix, the store only accelerates it.",
       "role": "fixer",
       "retries_remaining": 3
     },

@@ -151,11 +151,10 @@ fn no_checkpoint() -> impl FnMut(u64, &WorldState, EpochClass) + Send + 'static 
     |_tick, _world, _epoch| {}
 }
 
-/// RESUME a run from a [`ResumePoint`] checkpoint and drive it to `cap` (or until `stop`) — the
-/// checkpoint-model reproduce primitive (CONT-REPRODUCE).
-///
-/// The loop starts at `resume.tick` from the checkpointed `(world, epoch)` rather than from genesis, so
-/// only the SEGMENT `[resume.tick, cap)` is recomputed. Because `(tick, world, epoch)` is the complete
+/// Drive a run SEGMENT from `header` to `cap` (or until `stop`) — the checkpoint-model reproduce
+/// primitive (CONT-REPRODUCE). When `resume` is `Some`, the loop starts at `resume.tick` from the
+/// checkpointed `(world, epoch)` and recomputes only the segment `[resume.tick, cap)`; when `None`, it
+/// runs from genesis to `cap` (a prefix run). Because `(tick, world, epoch)` is the complete
 /// loop-carried state and everything else rebuilds from `header`, the emitted segment is BIT-FOR-BIT
 /// identical to the same tick range of the original full run (NF-1). `header` MUST be the original run's
 /// header (build it with [`header_for`] from the record's own inputs) so the leading line and all draw
@@ -165,9 +164,9 @@ fn no_checkpoint() -> impl FnMut(u64, &WorldState, EpochClass) + Send + 'static 
 ///
 /// Returns an [`io::Error`] if writing the feed fails (a kernel `StepError` is recorded as `RunAborted`,
 /// not returned — same contract as [`run_to_writer_for`]).
-pub fn run_resumed_to_writer<W: Write>(
+pub fn run_segment_to_writer<W: Write>(
     header: &Header,
-    resume: ResumePoint,
+    resume: Option<ResumePoint>,
     cap: Option<u64>,
     stop: Arc<AtomicBool>,
     writer: &mut FeedWriter<W>,
@@ -176,7 +175,7 @@ pub fn run_resumed_to_writer<W: Write>(
         header,
         cap,
         move |_tick| stop.load(Ordering::Relaxed),
-        Some(resume),
+        resume,
         no_checkpoint(),
         writer,
     )
