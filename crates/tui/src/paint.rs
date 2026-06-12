@@ -576,10 +576,10 @@ fn build_frame_content(
                 .map(|w| render_planet_card(&w, params.temp_unit))
                 .unwrap_or_default();
         }
-        // Tabs 4-7 (Science / Technology / Culture / Life — V-1) are a LATER task; render a placeholder in
-        // the map region so the frame is self-describing and never blank (M-9 spirit).
+        // Tabs 4-7 (Science / Technology / Culture / Life — §15 V-2..V-5): the data tab repurposes the
+        // middle band as a left LIST pane (map region) + a right DETAIL pane (sidebar region), V-1.
         Tab::Science | Tab::Technology | Tab::Culture | Tab::Life => {
-            content.map = data_tab_placeholder(tab, regions);
+            build_data_tab(&mut content, tab, mirror, regions, state);
         }
     }
 
@@ -658,15 +658,47 @@ fn civ_count(mirror: &MirrorState) -> usize {
     mirror.latest_snapshot().map_or(0, |s| s.civs.len())
 }
 
-/// A placeholder content block for a data tab (4-7) whose live summary is a LATER task (V-1). Names the
-/// tab so the frame is self-describing — never blank (M-9 spirit).
-fn data_tab_placeholder(tab: Tab, _regions: &Regions) -> Vec<String> {
-    // The compositor clips to the region; no pre-truncation needed here.
-    vec![
-        format!("{} — live summary", tab_label(tab)),
-        String::new(),
-        "(this data tab lands in a later task)".to_string(),
-    ]
+/// Build a DATA tab (4-7, §15 V-2..V-5) into the middle band: the left LIST pane → the map region, the
+/// right DETAIL pane → the sidebar region (V-1). Each tab is a pure deterministic summary over the
+/// mirror's latest committed [`RenderStateView`]; `selection` is the loop's display-only scroll/selection
+/// (D-3). With no snapshot yet, the tab's own V-6 placeholder renders (the renderers handle empty state).
+fn build_data_tab(
+    content: &mut FrameContent,
+    tab: Tab,
+    mirror: &MirrorState,
+    regions: &Regions,
+    state: &LoopState,
+) {
+    let list_w = usize::from(regions.map.width).max(1);
+    let detail_w = usize::from(regions.sidebar.width).max(1);
+    let selection = state.scroll_offset;
+    let Some(snap) = mirror.latest_snapshot() else {
+        // No keyframe yet → the tab's empty placeholder in the list pane (never blank, M-9/V-6 spirit).
+        content.map = vec![format!("{} — no data yet", tab_label(tab))];
+        return;
+    };
+    let (list, detail) = match tab {
+        Tab::Science => crate::tabs::science::render_science_tab(snap, selection, list_w),
+        Tab::Technology => crate::tabs::technology::render_technology_tab(snap, selection),
+        Tab::Culture => {
+            let sel = crate::tabs::culture::CultureSelection {
+                culture_row: selection,
+                ..crate::tabs::culture::CultureSelection::default()
+            };
+            crate::tabs::culture::render_culture_tab(snap, sel, list_w)
+        }
+        Tab::Life => crate::tabs::life::render_life_tab(snap, selection),
+        // The non-data tabs never reach here (the caller matches them separately).
+        Tab::World | Tab::Civilizations | Tab::Planet => (Vec::new(), Vec::new()),
+    };
+    content.map = list
+        .into_iter()
+        .map(|l| crate::width::truncate_to_width(&l, list_w))
+        .collect();
+    content.sidebar = detail
+        .into_iter()
+        .map(|l| crate::width::truncate_to_width(&l, detail_w))
+        .collect();
 }
 
 /// The tab-bar + clock ROW (L-4 / C-17): the seven tab labels with the ACTIVE one marked, then the clock.
