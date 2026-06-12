@@ -68,6 +68,14 @@ pub fn is_boundary_glyph(g: char) -> bool {
 /// has no bracketed territory (nomad / unclaimed / interior-only-without-edge), which is correct: a fully
 /// interior single-civ closed world draws no boundary (mirrors
 /// `crate::panes::map_overlay`'s geographic test). PURE / total / no-panic.
+///
+/// MONO-SAFETY in the no-boundary case rests on a SECOND, load-bearing invariant (documented here so it
+/// is not silently broken upstream): a bare population DIGIT (`1..=9`) is drawn ONLY for a CLAIMED
+/// interior cell (`map_overlay::overlay_glyph` calls `population_digit` only inside the `claimed` arm);
+/// an unclaimed-but-populated cell renders the nomad `,`, never a digit. So even a fully-claimed closed
+/// world with no boundary stays mono-distinguishable: a digit means "claimed", a `,` means "nomad". If a
+/// future feed ever rendered an unclaimed-populated cell as a digit, this invariant — and with it the
+/// no-boundary mono-safety — would break; the boundary is the discriminator ONLY when an edge exists.
 #[must_use]
 pub fn has_bracketing_boundary(glyphs: &[Option<char>]) -> bool {
     glyphs

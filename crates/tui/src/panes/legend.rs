@@ -102,7 +102,12 @@ pub fn build_legend(
     if legend_rows == 1 {
         return vec![pack_one_row(&entries)];
     }
-    group_three_rows(&entries)
+    // regions.rs only ever emits a legend height of {3, 1, 0} (L-7), but `build_legend` is `pub`: GUARD
+    // the unreachable 2-row case so a caller passing 2 (or a future 2-row rung) never bleeds a 3rd row
+    // past the region — truncate the grouped rows to the region height.
+    let mut rows = group_three_rows(&entries);
+    rows.truncate(legend_rows as usize);
+    rows
 }
 
 /// The SET of glyphs present in the rendered `map_lines` (S-4 on-canvas scan). A [`BTreeSet`] keeps the

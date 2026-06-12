@@ -1,7 +1,17 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 wave 5 DONE; MAP-PANE rewire next)
-NEXT-ACTION = **DISPATCH M8-MAP-PANE REWIRE** (critical path; MAP-RENDER + the §4 renderer are ready).
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (MAP-PANE DONE; INPUT-FOCUS + MAP-MONO-LEGEND wave)
+NEXT-ACTION = **INPUT-FOCUS + MAP-MONO-LEGEND in_progress** (parallel, disjoint crates/tui). INPUT-FOCUS
+(input/{mod,focus,bindings,tabs}.rs) = two-level NAV/ENGAGED focus + K-1..K-11 binding table + tab switching
+(per-tab state preserved) — a STATE machine (the ~30fps paint/event loop is the NEXT task PACE-CLOCK).
+MAP-MONO-LEGEND (panes/{territory,legend}.rs + color.rs) = M-5a mono boundary + S-4 legend + color ramps
+(C-9/E-5). THEN PACE-CLOCK (paint loop+clock+scrollbar) → 4 data tabs (V-2..V-5, parallel) → TAB-COMPACT →
+REPLAY-SCRUB (deps CHECKPOINT-SERDE[done]) → H2-ACCEPTANCE → MILESTONE-CLOSE. Pending: NARRATOR-BOUNDED
+(perf) + deferred NARRATE-PY.
+MAP-PANE DONE: §4 M-1a map wired to pane+report (R-2 byte-identity real); overlay via grid.neighbors.
+Wave-5 critic caught+fixed a grid.centroid hemisphere-INVERSION the determinism gate could not catch (L142).
+
+[stale-but-historical below] Prior NEXT-ACTION was MAP-PANE REWIRE (now done):
 Rewire BOTH the live pane (crates/tui/src/panes/map.rs) AND the post-run report (crates/cli/src/render.rs)
 to call `ages_tellings::maps::render_world_map` (the §4 M-1a terrain/biome/digit map) instead of the old
 `render_maps` (territory/intensity) — so report==pane byte-identity is REAL; composite the M-5a/M-6/M-7
