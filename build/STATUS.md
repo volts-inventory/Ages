@@ -1,10 +1,17 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (CLEANUP-DEAD-PUB DONE — all M7.6 backlog tasks done)
-NEXT-ACTION = **MILESTONE CLOSE** for M7.6: regenerate CODEMAP.md, run the FULL workspace test suite, scoped
-MUTATION testing (M7.6 changes), runtime SMOKE, the AC-CIV + CONT-* acceptance runs, then the AUDIT loop.
-Then M8 (TUI — can start in parallel NOW off latest main; see below). ALL 11 M7.6 backlog tasks are now done
-(only the close-out steps remain); M7.5 was already fully closed.
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M7.6 CLOSED — milestone complete)
+NEXT-ACTION = **M8 (TUI)** — the full interactive terminal app (REQUIREMENTS-TUI.md). Build it in a NEW crate
+(`crates/tui`) off latest main, consuming the CONT-* seam READ-ONLY: `ages_tellings::{read_window, FeedWindow}`
+(bounded live-view window) · `ages_cli::{run_until_stop_to_writer, run_segment_to_writer, ResumePoint,
+CONTINUOUS_RUN, reproduce_to_tick}` (continuous drive + checkpoint scrub) · the `live` telling. FIRST M8 task
+that needs cross-process persistence: implement the DEFERRED disk checkpoint-store (serde over ~52 ages-world
+types + a sidecar format — D-124; full-state checkpoints are multi-MB at production n_cells, so a sidecar, not
+inline feed). Also fold in the audit V-2/V-3 panels (dogmatism_accumulator + capability bitset) + map layers.
+
+M7.6 CLOSED (D-128): all 11 backlog tasks done; full suite 1458 passed/0 failed/9 ignored; clippy+fmt clean;
+golden determinism + conservation green (production byte-unchanged); runtime smoke green; scoped mutation on
+read_window/FeedWindow 18 caught/0 missed (100%); CODEMAP regenerated. M7.5 was already fully closed.
 
 JUST DONE — **CLEANUP-DEAD-PUB** (this checkpoint, status=done, D-127): 7 dead pub items DELETED (real
 properties folded onto live paths), 2 DEMOTED to `#[cfg(test)]` (from_state_with_census + social_mortality_

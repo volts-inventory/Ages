@@ -1319,7 +1319,12 @@ mod tests {
         let retained: Vec<&EventView> = window.events().collect();
         let all: Vec<&EventView> = full.events.iter().collect();
         assert_eq!(retained, all, "the whole event stream is retained, in file order");
-        // The latest retained keyframe is the LAST keyframe of the full parse (the live render anchor).
+        // The keyframe / beat projections match the whole-record parse (non-empty — a real record has
+        // both), and the latest retained keyframe is the LAST keyframe (the live render anchor).
+        assert_eq!(window.keyframes(), full.keyframes(), "keyframes() projects the same set");
+        assert!(!window.keyframes().is_empty(), "the fixture has keyframes (non-vacuous)");
+        assert_eq!(window.beats(), full.beats(), "beats() projects the same set");
+        assert!(!window.beats().is_empty(), "the fixture has beats (non-vacuous)");
         assert_eq!(window.latest_keyframe(), full.keyframes().into_iter().last());
     }
 
@@ -1352,6 +1357,22 @@ mod tests {
             ),
             "the split gate refuses a render-key mismatch BEFORE any event"
         );
+    }
+
+    #[test]
+    fn window_malformed_event_reports_its_one_based_line_number() {
+        // The streaming reader reports the 1-based PHYSICAL line of a malformed event (the header is
+        // line 1), so a bad 3rd line is `line_no == 3` — pins the `idx + 1` line-number arithmetic.
+        let line = header_line(supported_feed_schema_version(), 1);
+        let good = r#"{"type":"RunEnd"}"#;
+        let bad = r#"{"type":"Keyframe","macro_tick":"not-a-number"}"#;
+        let record = format!("{line}\n{good}\n{bad}");
+        match read_window(record.as_bytes(), 8) {
+            Err(FeedReadError::MalformedLine { line_no, .. }) => {
+                assert_eq!(line_no, 3, "the malformed event is the 3rd physical line");
+            }
+            other => panic!("expected a MalformedLine at line 3, got {other:?}"),
+        }
     }
 
     #[test]
