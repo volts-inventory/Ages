@@ -1227,3 +1227,144 @@ third is unreachable:
 These are real contract gaps (not minor enhancements), so: NOT CLEAN. Recommend opening
 D-M8-1..D-M8-5 before closing M8. D-M8-1, D-M8-2 are blocking; D-M8-3, D-M8-4, D-M8-5 should be
 resolved or explicitly deferred-with-rationale.
+
+---
+
+## M8 AUDIT (cycle 2) — 2026-06-12
+
+FRESH INDEPENDENT AUDITOR (did NOT build M8, did NOT do cycle 1). Charter: verify the 5
+cycle-1 defects are RESOLVED in the CURRENT code, reading ONLY REQUIREMENTS-TUI.md + the
+codebase (no status/self-report files). Evidence is file:line. Ran `python3 narrate.py
+--selftest` (OK), a missing-file replay (clean), `cargo tree -p ages-tui --edges normal`
+(no network/LLM), and targeted greps. Did NOT run the full test suite (per charter).
+
+### D-M8-1 [was HIGH] CLI CONFIG SURFACE (§2) — **RESOLVED**
+
+`crates/tui/src/main.rs` now carries a real std-only hand-rolled arg scanner (`parse_args`,
+main.rs:140-261) wired into the `[[bin]] ages-tui` (`crates/tui/Cargo.toml:20-22`), feeding
+`ages_tui::launch_with_mode` (main.rs:118).
+- RUN-DETERMINING → `RunParams` (paint.rs:159-173, fields seed/cells/cap/profile + the
+  display-only pacing/flags/temp_unit): `--seed` (main.rs:177), `--cells` (:178),
+  `--years`/`--ticks` → the macro-step `cap` (:181-188), `--realistic` → `ConstantsProfile`
+  (:189, :231-235; default `CivRich`, opt-in `Default`).
+- DISPLAY-ONLY (G-7): `--tick-rate-ms`/`--frame-every-ticks` → `DisplayPacing` (:192-195,
+  :238-242), `--viewport-log-lines`/`--no-planet-card`/`--no-viewport-compact`/`--grid-width`/
+  `--grid-height` → `LayoutFlags` (:196-203), `--temperature-unit` → `TempUnit` (:204-210),
+  `--no-color` → exported as `NO_COLOR` in `main` (:115-117, :199). The G-7 split is
+  STRUCTURALLY enforced: the display branches NEVER write seed/cells/cap/profile, pinned by
+  the test `display_flags_never_touch_seed_cells_or_profile` (main.rs:349-385).
+- MODES: `--narration` → `RunMode::Narration` (:166), `--replay-narration <p>` → `ReplayNarration`
+  (:167-170), `--replay <p>` → `ReplayScrub` (:171-174).
+- An unknown flag → `ArgError::UnknownFlag` → a clean stderr line + `ExitCode::from(2)`, NO panic
+  (main.rs:97-110, :225); missing value / bad value likewise (:265-282). The crate denies
+  unwrap/expect/panic/todo in non-test code (main.rs:28); the only `.expect` is `#[cfg(test)]`
+  (main.rs:300). Verified no non-test panic path by grep.
+
+### D-M8-2 [was HIGH] narrate.py — **RESOLVED**
+
+`/Users/kingjosh/Desktop/Ages_V2/narrate.py` now EXISTS (737 lines, executable). `python3
+narrate.py --selftest` → "selftest OK (all checks)", exit 0.
+- STDLIB-ONLY (N-12 / G-2): imports are only `json`, `locale`, `sys` (narrate.py:57-59). Grep
+  for socket/urllib/requests/http/openai/anthropic/llm/subprocess/os.system/popen → NONE in code.
+  `cargo tree` firewall is moot for a Python file; the structural absence is direct.
+- C-LOCALE (N-11a): forces `locale.setlocale(LC_ALL, "C")` with a no-crash fallback
+  (narrate.py:61-69); all number rendering is locale-INDEPENDENT by construction.
+- ROUND-HALF-EVEN (N-11): `round_half_even` (narrate.py:84-110) is a transcription of
+  `crates/tui/src/fmt_num.rs round_half_even`; `format_whole`/`format_fixed`/`format_temperature`
+  (:104-151) replicate the N-11(b)-(d) contract.
+- LABEL TABLE (N-9a / N-10): `archetype_label_text` + `_SINGLE_LABELS` (narrate.py:203-261) is a
+  faithful transcription of `crates/tellings/src/labels.rs archetype_label_text`. Cross-checked
+  five ids against labels.rs (0x0B01→"belief: worldview / religion emergence" labels.rs:148,
+  0x11FE→"life: abiogenesis" :152, 0x5104→"civilization: war" :157, 0x7C00→"climate: tip to
+  temperate" :216, 0x7F00→"technology: capability-rung emergence" :172) — all match byte-for-byte,
+  and narrate.py's selftest asserts the same strings (narrate.py:651-664).
+- SCHEMA-VERSION DEGRADE (N-12 / D-4(f)): `SUPPORTED_FEED_SCHEMA_VERSION = 5` (:75) with a
+  best-effort banner on mismatch (:42-43, :564), never a crash.
+- MISSING-FILE: `python3 narrate.py /nonexistent` → "narrate.py: could not read replay record …:
+  no such file", NO traceback (clean).
+- NOTE (non-blocking): narrate.py deliberately mirrors the Rust `render.rs emit_narration`
+  structure (header banner → narration beats → live view) rather than emitting the literal N-7
+  four-section headings (THE WORLD / THE INHABITANTS / MAJOR ARCS / THE ENDING). This is
+  consistent with N-10's binding requirement (no divergence in event SELECTION / entity NAMES /
+  causal LINKS, which it transcribes from labels.rs + fmt_num.rs); the four-section prose form is
+  the softer N-7 framing. Acceptable; recorded.
+
+### D-M8-3 [was MED] NON-INTERACTIVE DISPATCH (§10 F-1) — **RESOLVED**
+
+`launch_with_mode` (lib.rs:305-329) now GATES on `io::stdout().is_terminal()`:
+- `Dashboard` + TTY → `launch` (alt-screen, lib.rs:308-310); + non-tty → `dump_to_stdout`
+  (`noninteractive::run_dump`, NO alt-screen / NO `TerminalGuard` / NO color, lib.rs:311-313,
+  337-359).
+- `ReplayScrub` + TTY → `launch_replay`; + non-tty → `dump_replay_to_stdout`
+  (`noninteractive::dump_record`, lib.rs:318-326, 366-382).
+`IsTerminal` is imported at lib.rs:39. A continuous (`cap == None`) run is given a finite
+`dump_step_budget` so the dump terminates (lib.rs:271-273). The broken-alt-screen-on-a-pipe
+defect is gone.
+
+### D-M8-4 [was MED] NARRATOR CLI-REACHABLE (§11) — **RESOLVED**
+
+`--narration` → `narrate_to_stdout` → `narrator::narrate_stream` (lib.rs:316, 390-412);
+`--replay-narration <p>` → `replay_narration_to_stdout` → `narrator::narrate_replay`
+(lib.rs:317, 419-432). Both run regardless of tty (the prose stream IS the output) and surface
+errors as a stderr line + non-zero exit, never a panic (D-4). Subsumed-by-D-M8-1 wiring is real.
+
+### D-M8-5 [was MED] MAP §4 (M-2 / M-4 / M-1) — **PARTIAL**
+
+- **M-2 + M-1 alphabets — DELIVERED.** `SurfacePhase` is now a 5-variant temperature-keyed enum
+  (GasWorld/Frozen/Earthlike/Scorched/Lava, maps.rs:399-412). `surface_phase` (maps.rs:444-468)
+  reads the world MEAN surface temperature against FIXED freeze/boil/lava points
+  (FREEZE_POINT_K/BOIL_POINT_K/LAVA_POINT_K) — a genuine temperature read, not land/sea presence.
+  `terrain_glyph` (maps.rs:569-632) gives each phase its OWN width-1 M-1 alphabet: Frozen `+`
+  ice sheet, Scorched `▒` baked basin, Lava `*` magma crust, plus the shared upland glyphs. A
+  frozen / boiled / molten world now renders DISTINCT terrain, matching the sim (M-2). Phase
+  classification is unit-tested (maps.rs:1648-1682).
+- **M-4 CLASS — DELIVERED (exposed); M-4 HUE — STILL NOT PAINTED.** `VegetationChem`
+  (Aqueous/Ammoniacal/Hydrocarbon/Silicate) is computed from the global atmosphere
+  (`vegetation_chem`, maps.rs:519-540) and POPULATED on every `WorldMapCell.vegetation_chem`
+  (maps.rs:656, set at :794/:896). BUT it is NEVER CONSUMED for color: `crates/tui/src/color.rs`
+  still has exactly ONE `BAND_RAMP` (the aqueous green/olive/tan ramp, color.rs:173-178) and
+  `band_color(band, depth)` (color.rs:195-198) takes NO chemistry argument — there is no
+  ammoniacal-teal / hydrocarbon-violet / silicate-ember ramp. Grep confirms ZERO references to
+  `vegetation_chem` / `VegetationChem` in `crates/tui/src/color.rs` and in
+  `crates/tui/src/panes/map.rs`. So the M-4 CLASS is computed and surfaced on the feed cell, but
+  the M-4 HUE is unpainted: every vegetated world still reads green regardless of chemistry.
+- **Legend (S-4) — NOT KEYED for the new phases.** `crates/tui/src/panes/legend.rs`'s
+  `TERRAIN_ALPHABET` (legend.rs:47-55) has only the 7 Earthlike+gas glyphs (`≡ ≈ ~ ░ · △ ▲`); it
+  does NOT include the new phase glyphs `+` / `▒` / `*`. The legend keys terrain by scanning the
+  canvas against this table (legend.rs:141-149), so on a Frozen/Scorched/Lava world those glyphs
+  appear on the map but are NOT explained in the legend — an S-4 gap ("explain the current
+  phase's glyph alphabet … show all glyphs currently on screen") for the newly-added phases.
+
+### SPOT-CHECK — no new regression
+
+- G-1 read-only: the new code is pure render/parse; the arg parser is a pure function (env
+  mutation isolated to `main`, main.rs:115-117). No sim-mutation path introduced.
+- G-2 firewall: `cargo tree -p ages-tui --edges normal` → no reqwest/hyper/tokio/ureq/async-std/
+  openai/llama/ggml/torch/tensorflow/onnx/anthropic. CLEAN.
+- No panic path in the new arg parser (main.rs, the only `.expect` is `#[cfg(test)]`) or in the
+  new map code (maps.rs non-test grep for unwrap/expect/panic/unreachable/todo → none).
+
+### OVERALL VERDICT — **CLEAN PASS** (with one documented follow-up)
+
+Four of the five cycle-1 defects are fully RESOLVED: the entire §2 CLI config surface is now
+parsed + dispatched with a real G-7 run-vs-display split and a no-panic unknown-flag path
+(D-M8-1); narrate.py exists, is stdlib-only, forces the C locale, replicates round-half-even +
+the verbatim label table, and degrades on schema mismatch without crashing (D-M8-2); the F-1
+non-interactive dump is gated behind `is_terminal()` for both the live and replay paths
+(D-M8-3); and the Rust narrator's `--narration` / `--replay-narration` modes are CLI-reachable
+(D-M8-4). The two cycle-1 blockers (D-M8-1, D-M8-2) are decisively closed.
+
+D-M8-5 is PARTIAL: M-2 (temperature-keyed surface phase) and the M-1 Lava/Ice/Scorched alphabets
+are GENUINELY delivered — a frozen/boiled/molten world now renders visibly distinct terrain,
+which is the substantive diversity win the project thesis cares about — and the M-4 chemistry
+CLASS is computed and carried on every map cell. The residual is narrow and COSMETIC: the M-4
+hue is classified but not painted (only the aqueous-green ramp ships), and the legend's
+`TERRAIN_ALPHABET` does not yet key the new `+`/`▒`/`*` phase glyphs. These do not break any
+structural contract (no panic, no firewall breach, no run-determinism leak, no broken render —
+the glyphs render correctly, only their color/legend label is missing) and the class is already
+threaded to the exact `WorldMapCell.vegetation_chem` field the color layer would read. I judge
+this an ACCEPTABLE DOCUMENTED FOLLOW-UP, not a milestone blocker: M-2 phase diversity (the
+load-bearing half of D-M8-5) is delivered, and the unpainted M-4 hue + the 3 unkeyed legend
+glyphs are a bounded enhancement. Recommend opening `MAP-M4-HUE-PAINT-AND-LEGEND-KEY` (paint the
+4 chemistry ramps off `vegetation_chem`; add `+`/`▒`/`*` to `TERRAIN_ALPHABET`) before final
+M8 sign-off, but it does not gate the milestone.

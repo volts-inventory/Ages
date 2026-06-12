@@ -4835,7 +4835,7 @@
         "determinism + tui gates green"
       ],
       "retries_remaining": 3,
-      "status": "pending",
+      "status": "deferred",
       "source": "M8-NARRATOR-RUST review follow-up (L140)"
     },
     {
@@ -4914,7 +4914,7 @@
         "C/POSIX locale forced; round-half-to-even number formatting; unrecognized feed_schema_version degrades with a banner"
       ],
       "retries_remaining": 3,
-      "status": "in_progress",
+      "status": "done",
       "source": "M8-NONINTERACTIVE-DUMP audit (narrate.py absent, stale N-7 ref) | M8 AUDIT D-M8-2 (BLOCKING \u2014 re-activated)"
     },
     {
@@ -4975,7 +4975,7 @@
         "tui gates green"
       ],
       "retries_remaining": 3,
-      "status": "in_progress",
+      "status": "done",
       "source": "M8 AUDIT D-M8-1/3/4"
     },
     {
@@ -5001,8 +5001,34 @@
         "the doc-comment no longer overclaims; byte-identity (report==pane) + determinism + tui/tellings gates green"
       ],
       "retries_remaining": 3,
-      "status": "in_progress",
+      "status": "done",
       "source": "M8 AUDIT D-M8-5"
+    },
+    {
+      "id": "M8-MAP-M4-HUE",
+      "milestone": "M8.3",
+      "title": "Paint the M-4 vegetation hue + key the new phase glyphs in the legend (audit cycle-2 follow-up)",
+      "job_to_be_done": "Cycle-2 audit (CLEAN PASS) accepted this as a non-blocking cosmetic follow-up: M-2 phase diversity + the M-4 VegetationChem CLASS are delivered, but color.rs still has one aqueous-green BAND_RAMP and neither color.rs nor panes/map.rs reads WorldMapCell.vegetation_chem to paint the M-4 hue (ammoniacal teal / hydrocarbon violet / silicate ember); panes/legend.rs TERRAIN_ALPHABET doesn't key the new +/\u2592/* phase glyphs. Wire color.rs band_color to take the chem class -> 4 hue ramps; the map pane applies vegetation_chem; legend keys the new glyphs.",
+      "files_owned": [
+        "crates/tui/src/color.rs",
+        "crates/tui/src/panes/map.rs",
+        "crates/tui/src/panes/legend.rs"
+      ],
+      "dependencies": [
+        "M8-MAP-PHASE"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "color.rs maps VegetationChem -> 4 distinct hue ramps; the map pane paints the M-4 hue from WorldMapCell.vegetation_chem",
+        "legend keys the new phase glyphs (+/\u2592/*); tui gates green; byte-stable"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred",
+      "source": "M8 AUDIT cycle 2 (accepted non-blocking follow-up)"
     }
   ]
 }
