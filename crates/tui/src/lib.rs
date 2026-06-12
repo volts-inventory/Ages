@@ -49,6 +49,18 @@ use crossterm::{execute, ExecutableCommand};
 // dependency, not a dead one. The render path reads the feed through this DTO.
 pub use ages_tellings::feed_read::FeedWindow;
 
+// M8.1 THREAD-SEAM (kernel↔UI thread fan-out): the TeeSink + kernel handle (seam), the bounded
+// mirror the UI renders from (mirror), and the display-pacing/timing model (pace). §9/§14/§12.
+pub mod mirror;
+pub mod pace;
+pub mod seam;
+// M8.2 COMPOSITOR (off-screen frame compositor): the L-1..L-8 region/layout model (regions), the
+// G-5/G-5a display-width discipline (width), and the G-4 flicker-free diff-paint compositor
+// (compositor). Panes (M8.3+) blit their content through these.
+pub mod compositor;
+pub mod regions;
+pub mod width;
+
 /// The concrete `ratatui` backend this dashboard renders through: a `crossterm` backend writing to the
 /// process's standard output. Naming it here makes both `ratatui` and `crossterm` genuinely-used
 /// dependencies and gives later M8 tasks (COMPOSITOR) one canonical backend type to build the
