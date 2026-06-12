@@ -858,6 +858,119 @@ pub fn outcome_trajectory(
         .collect()
 }
 
+/// A long-horizon physics report (CONT-PHYSICS): does a run driven FAR past the production
+/// `CENSUS_STEPS` stay a LIVING HISTORY — sensible, conserving, evolving — rather than panicking or
+/// freezing into a static attractor?
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LongRunReport {
+    /// The macro-tick at which the run aborted (a kernel `StepError`), if any. `None` ⇒ the full
+    /// horizon committed cleanly — i.e. NF-7 totality AND NF-2 conservation held at EVERY tick (the
+    /// per-step conservation check returns `Err` on any residual, so a clean long run proves both).
+    pub aborted_at: Option<u64>,
+    /// Committed transitions actually driven (== the requested horizon on a clean run).
+    pub committed_ticks: u64,
+    /// Mean per-cell insolation at the EARLY probe tick (the young-star brightness).
+    pub mean_insolation_early: f64,
+    /// Mean per-cell insolation at the LATE probe tick (the aged-star brightness). Main-sequence
+    /// brightening ⇒ this EXCEEDS the early value: the world warms over deep time (a living history).
+    pub mean_insolation_late: f64,
+    /// Mean per-cell stellar XUV at the early probe tick.
+    pub mean_xuv_early: f64,
+    /// Mean per-cell stellar XUV at the late probe tick (XUV DECAYS with age ⇒ below the early value).
+    pub mean_xuv_late: f64,
+    /// The number of DISTINCT committed epoch classes the run visited over the horizon (epoch turnover —
+    /// a living history passes through several epochs, not one frozen class).
+    pub distinct_epochs: usize,
+}
+
+/// Drive ONE seed FAR past the production `CENSUS_STEPS` and report whether the long-run physics stays
+/// sensible (CONT-PHYSICS). `cells` sets the grid (the long-run properties — totality, conservation, the
+/// stellar secular trends, epoch turnover, determinism — hold at ANY cell count, so a SMALL grid keeps
+/// the deep-time horizon cheap); `early_tick` / `late_tick` are the committed-transition counts at which
+/// the stellar fields are probed (a tick near genesis and one deep in the horizon). Uses the SAME
+/// production header/genesis/step path as [`run_one_with_constants`]; a kernel abort stops the drive and
+/// is reported as `aborted_at` (NF-7 — a value, never a panic). Pure deterministic fn (NF-1).
+///
+/// The horizon is `late_tick` (the drive stops once the late probe is taken — no need to run further).
+#[must_use]
+pub fn long_run_report(
+    seed: u64,
+    constants: &ConstantsTable,
+    cells: u32,
+    early_tick: u64,
+    late_tick: u64,
+) -> LongRunReport {
+    let mut constants = *constants;
+    constants.n_cells_default = cells;
+    let header = Header::new(seed, constants, PLANET_RADIUS);
+
+    let mean = |v: &[f64]| -> f64 {
+        if v.is_empty() {
+            0.0
+        } else {
+            // Cell counts are tiny (≤ a few thousand) ⇒ the usize→f64 cast is exact.
+            #[allow(clippy::cast_precision_loss)]
+            let denom = v.len() as f64;
+            v.iter().sum::<f64>() / denom
+        }
+    };
+
+    let mut report = LongRunReport {
+        aborted_at: None,
+        committed_ticks: 0,
+        mean_insolation_early: 0.0,
+        mean_insolation_late: 0.0,
+        mean_xuv_early: 0.0,
+        mean_xuv_late: 0.0,
+        distinct_epochs: 0,
+    };
+
+    let Ok(engines) = full_p3_set() else {
+        report.aborted_at = Some(0);
+        return report;
+    };
+
+    let mut world = WorldState::from_header(&header);
+    let mut epoch = EpochClass::SterileQuiescent;
+    let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+    // `CommittedEpochClass` is not `Ord`/`Hash`; track distinct classes in a small Vec via `PartialEq`
+    // (the epoch alphabet is tiny, so linear containment is fine).
+    let mut epochs_seen: Vec<CommittedEpochClass> = Vec::new();
+    let note_epoch = |seen: &mut Vec<CommittedEpochClass>, e: CommittedEpochClass| {
+        if !seen.contains(&e) {
+            seen.push(e);
+        }
+    };
+    note_epoch(&mut epochs_seen, epoch.into());
+
+    for macro_tick in 0..late_tick {
+        let next_epoch = classify(&world, epoch, &constants);
+        let schedule = plan_step(&world, next_epoch, &constants);
+        let run = RunCtx::from_header(&header, macro_tick);
+        let Ok((next_world, _events)) = step_with_grid(&world, &schedule, &engines, run, &grid)
+        else {
+            report.aborted_at = Some(macro_tick);
+            break;
+        };
+        let committed_ticks = macro_tick + 1;
+        report.committed_ticks = committed_ticks;
+        note_epoch(&mut epochs_seen, next_epoch.into());
+        if committed_ticks == early_tick {
+            report.mean_insolation_early = mean(&next_world.insolation);
+            report.mean_xuv_early = mean(&next_world.spectrum_xuv);
+        }
+        if committed_ticks == late_tick {
+            report.mean_insolation_late = mean(&next_world.insolation);
+            report.mean_xuv_late = mean(&next_world.spectrum_xuv);
+        }
+        world = next_world;
+        epoch = next_epoch;
+    }
+
+    report.distinct_epochs = epochs_seen.len();
+    report
+}
+
 /// Per-run civ-FLOURISH detail (M75-RECALIBRATE deliverable demo): the peak civ activity a run
 /// reaches over its trajectory, used to demonstrate that a RARE emerged civ now PERSISTS + builds
 /// tools at the graduated default. NOT a census-band axis — a diagnostic projection for the probe.

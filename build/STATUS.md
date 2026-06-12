@@ -1,13 +1,26 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-ACCEPTANCE DONE)
-NEXT-ACTION = **CONT-PHYSICS** (the LAST CONT-* task: long-run end-states past 192 — stellar evolution past
-main sequence, climate steady-states, biosphere/civ turnover across epochs — so a continuous run is a living
-history, not a frozen attractor; depends only on CONT-LOOP ✓). Then CLEANUP-DEAD-PUB (delete 10 dead pub
-items + TRADE_DECISION_BASE), then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime
-smoke + AC-CIV acceptance + AUDIT loop), then M8 (TUI).
+## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-PHYSICS DONE — all 6 CONT-* complete)
+NEXT-ACTION = **CLEANUP-DEAD-PUB** (delete the 10 truly-dead pub items [DEAD-CODE-AUDIT §A] +
+`TRADE_DECISION_BASE` [§B] + their own-file cfg(test) tests; KEEP `set_collapse_tags` (harness-used) — only
+its getter `collapse_tags` is dead; per-crate gates: ages-engine/numerics/science/classifier/engines/
+feasibility). Then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime smoke + AC-CIV
+acceptance + AUDIT loop), then M8 (TUI — can start in parallel NOW off latest main; see below).
 
-JUST DONE — **CONT-ACCEPTANCE** (this checkpoint, status=done, D-125): open-ended acceptance via the outcome
+ALL 6 CONT-* DONE: LOOP (open-ended driver) / STREAMING (read_window+FeedWindow) / REPRODUCE (resume engine
++ reproduce_to_tick; disk checkpoint-store serde DEFERRED to land with M8) / ACCEPTANCE (outcome_trajectory)
+/ PHYSICS (long_run_report). M8/TUI BUILDING BLOCKS (all committed, consume read-only from a parallel session):
+ages_tellings::{read_window, FeedWindow}; ages_cli::{run_until_stop_to_writer, run_segment_to_writer,
+ResumePoint, reproduce_to_tick}; the `live` telling module. Put the TUI in a NEW crate (crates/tui) off
+latest main to avoid conflicts.
+
+JUST DONE — **CONT-PHYSICS** (this checkpoint, status=done, D-126): verified long runs stay a LIVING HISTORY.
+Physics already correct (Star main-sequence brightening BASE→2·BASE + XUV decay, age=tick·dt). `long_run_report
+(seed, constants, cells, early, late)` (census harness) + `cont_physics.rs` (provisional, corpus 3, 16 cells,
+horizon 768=4×CENSUS_STEPS, parallel): CONT-PHYS-01 totality+conservation (no abort over 768 ticks) / -02
+stellar evolution (insolation rises, XUV falls) / -03 epoch turnover (≥2 classes) / -04 determinism.
+
+PRIOR — **CONT-ACCEPTANCE** (done, D-125): open-ended acceptance via the outcome
 TRAJECTORY. `outcome_trajectory(seed, constants, snapshot_ticks)` (census harness) samples the verdict at a
 SCHEDULE of ticks at the SAME sparse keyframe cadence as run_one; at [CENSUS_STEPS] it equals run_one's
 endpoint BY CONSTRUCTION (192-baseline preserved). `cont_acceptance.rs` (provisional, corpus 12, schedule
