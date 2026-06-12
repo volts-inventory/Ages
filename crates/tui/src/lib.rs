@@ -1,0 +1,143 @@
+//! `ages-tui` — the interactive terminal dashboard for the Ages simulation (REQUIREMENTS-TUI.md).
+//!
+//! A READ-ONLY pure VIEW over the already-stored record / live feed (G-1 / D-3): the dashboard NEVER
+//! mutates the simulation — it drives the kernel through the [`ages_cli`] run seam
+//! (`run_until_stop_to_writer` / `run_segment_to_writer` / `ResumePoint` / `reproduce_to_tick` /
+//! `CONTINUOUS_RUN`) and renders the resulting record through the [`ages_tellings`] view seam
+//! (`feed_read` DTOs such as [`FeedWindow`], plus the `live` / `maps` renderers). The lib holds the
+//! render / lifecycle logic; `main.rs` is a thin shell over it.
+//!
+//! # Stack (D-129)
+//!
+//! Rendering uses `ratatui` 0.29 (default-features OFF — only the `crossterm` feature, dropping serde
+//! and underline-color to trim the audit surface) over `crossterm` for terminal IO (raw mode,
+//! alternate screen, key / resize events, color-depth — L-5). `unicode-width` arrives transitively
+//! through `ratatui` for grapheme-width layout. This terminal stack is the DELIBERATE D-129 exception
+//! to the workspace's serde-only dependency baseline.
+//!
+//! # Structural firewall (G-2): no network, no LLM
+//!
+//! This crate declares NO network crate (reqwest / hyper / tokio / ureq / async-std / …) and NO
+//! LLM/AI crate (openai / llama / ggml / torch / tensorflow / onnx) — proven STRUCTURALLY by a
+//! `Cargo.toml` that simply lacks them (the structural-absence pattern, LEARNINGS §F; verify with
+//! `cargo tree -p ages-tui --edges normal`, enforced by `tests/firewall.rs`). It DOES pull
+//! `ages-engine` / `ages-edge` TRANSITIVELY through the `ages-cli` run seam — that is the kernel-drive
+//! path (the simulation the dashboard renders), NOT a firewall breach; the G-2 firewall forbids
+//! network / LLM ONLY, never the engine.
+//!
+//! # M8.1 scope
+//!
+//! This bootstrap stands up the buildable skeleton plus the ONE real foundation later tasks
+//! (THREAD-SEAM, COMPOSITOR) build on: the [`TerminalGuard`] RAII lifecycle (F-2). There are NO panes,
+//! NO threading, and NO event loop yet — those land in later M8 tasks.
+//
+// `doc_markdown` (pedantic) fires on the domain jargon this crate's prose is dense with — REQUIREMENTS-
+// TUI.md, D-129, G-1 / G-2, F-2, L-5, M8.1, THREAD-SEAM, unicode-width — a crate-scoped allow is cleaner
+// than backticking every token (LEARNINGS §D, mirroring crates/cli/src/render.rs).
+#![allow(clippy::doc_markdown)]
+
+use std::io::{self, Stdout, Write};
+
+use crossterm::cursor::{Hide, Show};
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
+use crossterm::{execute, ExecutableCommand};
+
+// Re-export the view seam's read window so downstream M8 tasks (and consumers) can name it as
+// `ages_tui::FeedWindow` without reaching across crates — and so `ages-tellings` is a genuinely USED
+// dependency, not a dead one. The render path reads the feed through this DTO.
+pub use ages_tellings::feed_read::FeedWindow;
+
+/// The concrete `ratatui` backend this dashboard renders through: a `crossterm` backend writing to the
+/// process's standard output. Naming it here makes both `ratatui` and `crossterm` genuinely-used
+/// dependencies and gives later M8 tasks (COMPOSITOR) one canonical backend type to build the
+/// `ratatui::Terminal` over.
+pub type Backend = ratatui::backend::CrosstermBackend<Stdout>;
+
+/// A `ratatui` terminal rendering through the [`Backend`] (crossterm over stdout) — the draw surface
+/// later M8 tasks compose panes onto.
+pub type Terminal = ratatui::Terminal<Backend>;
+
+/// RAII guard for the interactive terminal lifecycle (F-2 — the ONE real foundation M8.1 lands).
+///
+/// On [`TerminalGuard::new`] it ENTERS interactive mode: enable raw mode, switch to the alternate
+/// screen, and hide the cursor. On [`Drop`] it RESTORES the terminal to the state it found: show the
+/// cursor, leave the alternate screen, disable raw mode. Restoration is best-effort — `Drop` MUST NOT
+/// panic, so each step's error is deliberately ignored (a partially-restored terminal is still better
+/// than an unwind through `Drop`).
+///
+/// The guard targets the process's standard output ([`Stdout`]). Hold it for the lifetime of the
+/// interactive session; dropping it (including on an early `?` return or a panic unwind) hands the
+/// terminal back to the shell.
+#[must_use = "dropping the guard immediately restores the terminal, defeating interactive mode"]
+pub struct TerminalGuard {
+    /// The owned `stdout` handle the guard drives (enter on construction, restore on drop).
+    out: Stdout,
+}
+
+impl TerminalGuard {
+    /// Enter interactive terminal mode: enable raw mode, switch to the alternate screen, and hide the
+    /// cursor. Returns the guard whose [`Drop`] restores the terminal.
+    ///
+    /// # Errors
+    ///
+    /// Returns the underlying [`io::Error`] if enabling raw mode or issuing the alternate-screen /
+    /// cursor-hide commands to stdout fails. On the alternate-screen / cursor failure path raw mode is
+    /// rolled back before returning, so a failed construction leaves the terminal as it was found.
+    pub fn new() -> io::Result<Self> {
+        let mut out = io::stdout();
+        enable_raw_mode()?;
+        // If entering the alternate screen / hiding the cursor fails, fully roll back so a failed `new`
+        // leaves the terminal as it was found. `execute!` runs its commands in sequence, so a failure
+        // can happen AFTER `EnterAlternateScreen` already succeeded (e.g. `Hide` fails); issue the FULL
+        // reverse restore (leave the alternate screen + show the cursor, then disable raw mode) rather
+        // than only rolling raw mode back. All rollback steps are best-effort (ignore their errors).
+        if let Err(err) = execute!(out, EnterAlternateScreen, Hide) {
+            let _ = execute!(out, LeaveAlternateScreen, Show);
+            let _ = disable_raw_mode();
+            return Err(err);
+        }
+        Ok(Self { out })
+    }
+
+    /// Borrow the guarded `stdout` writer (e.g. to build the [`Backend`] / [`Terminal`] over it).
+    #[must_use]
+    pub fn writer(&mut self) -> &mut Stdout {
+        &mut self.out
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        // Best-effort restoration — `Drop` never panics, so every step's error is ignored. Order
+        // mirrors `new` in reverse: show the cursor + leave the alternate screen, then disable raw
+        // mode. Each command is issued independently so one failing does not skip the others.
+        let _ = self.out.execute(Show);
+        let _ = self.out.execute(LeaveAlternateScreen);
+        let _ = disable_raw_mode();
+        let _ = self.out.flush();
+    }
+}
+
+/// Launch the interactive dashboard.
+///
+/// STUB (M8.1): the bootstrap stands up the crate skeleton + the [`TerminalGuard`] foundation ONLY.
+/// The real interactive loop — entering the guard, building the [`Terminal`], driving the
+/// [`ages_cli`] run seam, and compositing [`ages_tellings`] views onto panes — lands in later M8 tasks
+/// (THREAD-SEAM / COMPOSITOR / the M8.6 event loop). For now this performs NO tty interaction and
+/// returns `Ok(())`.
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] only once the real launch lands; the M8.1 stub is infallible.
+// `clippy::unnecessary_wraps`: the `io::Result` return is the DELIBERATE forward-compatible signature
+// (the real launch enters `TerminalGuard::new()?` and drives the fallible run seam) — the M8.1 stub
+// just happens to be infallible. Keeping the signature now means later M8 tasks edit the body only,
+// never the public type. Reason-tagged allow rather than a lossy `()` return.
+#[allow(clippy::unnecessary_wraps)]
+pub fn launch() -> io::Result<()> {
+    // TODO(M8.6): construct `TerminalGuard::new()?`, build `Terminal::new(Backend::new(...))?`, and
+    // run the event loop here. No tty interaction yet — see the crate-level M8.1 scope note.
+    Ok(())
+}

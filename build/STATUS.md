@@ -1,12 +1,21 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 OPENED — planned + decomposed; first wave next)
-NEXT-ACTION = **DISPATCH M8.1 WAVE 1: M8-TUI-BOOTSTRAP** (single-owner of workspace Cargo.toml + crates/tui
-scaffold; ratatui 0.29 default-features=false features=["crossterm"] + crossterm 0.28; gated on `cargo fetch`
-+ `cargo deny`/`cargo tree` G-2 check). It is the sole no-dep root of the M8 DAG; nothing else is READY until it
-lands. THEN M8-THREAD-SEAM → M8-LIFECYCLE-QUIT (M8.1), and M8-COMPOSITOR (M8.2) which also depends only on
-BOOTSTRAP. Early parallel branches off BOOTSTRAP: M8-CHECKPOINT-SERDE (M8.9, owns crates/world/{state,event}.rs
-— collision-hazard, NEVER parallel with other world edits) and M8-NARRATOR-RUST (M8.8).
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8.1 BOOTSTRAP done; THREAD-SEAM next)
+NEXT-ACTION = **DISPATCH M8-THREAD-SEAM** (M8.1, depends on BOOTSTRAP=done). Build the kernel↔UI thread seam:
+the kernel runs `ages_cli::run_until_stop_to_writer`/`run_segment_to_writer` on its FP-owning thread, fanning
+the NDJSON feed out to (i) the `--out` writer (lossless, H-3a backpressure) and (ii) a BOUNDED UI channel
+(H-1) that the UI thread drains, with the H-3 RESYNC PREFIX (header + latest keyframe + events-since) for a
+late subscriber. Carry FORWARD-NOTE from L133: `CrosstermBackend::new` takes ownership of a writer — build the
+Backend over a SEPARATE `io::stdout()` handle, NOT the TerminalGuard's; quiesce the render thread before the
+guard drops (restore can interleave with a render on the global stdout lock). THEN M8-LIFECYCLE-QUIT (T-4/H-4
+RunAborted + clean RunEnd exit codes). M8-COMPOSITOR (M8.2) also depends only on BOOTSTRAP (can run alongside).
+Early parallel branches off BOOTSTRAP: M8-CHECKPOINT-SERDE (M8.9, owns crates/world/{state,event}.rs —
+collision-hazard, NEVER parallel with other world edits) and M8-NARRATOR-RUST (M8.8).
+
+M8.1 BOOTSTRAP DONE (commit pending): crates/tui scaffold (lib+bin), ratatui 0.29 (default-features=false,
+features=["crossterm"]) + crossterm 0.28 wired; TerminalGuard RAII (F-2); G-2 firewall test green (forbids
+network/LLM only — engine/edge legit via run seam, L131); deny.toml gained targeted ignore RUSTSEC-2024-0436
+(paste unmaintained via ratatui, D-131/L132). All gates green. Lessons L131-L133.
 
 M8 PLAN: build/M8-PLAN.md. 23 tasks, M8.1–M8.10. Stack decision D-129 (ratatui+crossterm, content stays in
 ages_tellings; byte-stable canvas = claim-2 upstream, live paint = claim-3 not byte-stable). Planner defaults
