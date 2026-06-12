@@ -9,6 +9,8 @@
 /// A per-species index for the volatile/solvent invariant (e.g. one named volatile species).
 ///
 /// Carries no `f64`, so it can derive the full equality set.
+// M8-CHECKPOINT-SERDE (D-124): feature-gated serde (checkpoint payload via `Invariant::Volatile`).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct SpeciesId(pub u16);
 
@@ -17,6 +19,8 @@ pub struct SpeciesId(pub u16);
 /// Each variant is a global invariant whose value is `Σ` over its arms (the named stocks listed in
 /// SPEC §3.3). [`assert_closure`](crate::assert_closure) checks that this sum is unchanged (to
 /// `ε_tol`) across a committed transition.
+// M8-CHECKPOINT-SERDE (D-124): feature-gated serde (checkpoint payload via `DeferredEntry.inv`).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Invariant {
     /// Interior thermal + orbital/spin + radiogenic energy; tidal heat is a Star→Interior arm.

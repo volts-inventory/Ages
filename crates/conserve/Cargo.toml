@@ -15,9 +15,22 @@ workspace = true
 # NEVER enabled by the default/production build → the shipped public API has no off-book constructor.
 testonly = []
 
+# M8-CHECKPOINT-SERDE (D-124/D-131): the opt-in checkpoint-store feature, forwarded from
+# `ages-world/checkpoint`. The `WorldState` (ResumePoint) checkpoint payload transitively contains
+# `Stock` (the 9 conserved-arm `Vec<Stock>` + `lineage_population` arenas), `Invariant`
+# (`DeferredEntry.inv`), and `SpeciesId` (`Invariant::Volatile`), so those three carry feature-gated
+# serde derives. OFF by default → the FP-determinism / conservation kernel build carries NO serde and
+# is BYTE-IDENTICAL (the `#[cfg_attr(feature = "checkpoint", derive(...))]` lines change ZERO codegen
+# when the feature is off).
+checkpoint = ["dep:serde"]
+
 [dependencies]
 ages-constants = { path = "../constants" }
 ages-numerics = { path = "../numerics" }
+# M8-CHECKPOINT-SERDE (D-124): OPTIONAL serde, pulled in ONLY by the `checkpoint` feature above
+# (`dep:serde`). NOT a default dependency — `cargo tree -p ages-conserve` WITHOUT `--features
+# checkpoint` shows NO serde, so the default kernel build stays serde-free.
+serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
 # AC-P0-06 mutation-route proof: captures the exact compiler error for each forbidden mutation so a

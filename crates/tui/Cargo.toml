@@ -44,3 +44,12 @@ crossterm = "0.28"
 ages-cli = { path = "../cli" }
 # The READ-ONLY view seam: feed_read DTOs (FeedWindow / read_window), live::* and maps::* renderers.
 ages-tellings = { path = "../tellings" }
+# Direct deps so the thread-seam can NAME `FeedWriter` (edge) + `Header` (world) in its signatures
+# (both already pulled TRANSITIVELY via ages-cli; a direct edge is just required to name the path).
+# Not a firewall breach — edge/world are the kernel-drive seam, not network/LLM (G-2 note above, L131).
+ages-edge = { path = "../edge" }
+ages-world = { path = "../world" }
+# The display-width table (G-5/G-5a): width-2 glyph accounting + the fixed-cell width-1 discipline +
+# the sidebar hard-truncate. Same table ratatui blits its Buffer with, so our truncation and ratatui's
+# paint agree to the column. A pure lookup-table crate (MIT/Apache) — not network/LLM.
+unicode-width = "0.2"

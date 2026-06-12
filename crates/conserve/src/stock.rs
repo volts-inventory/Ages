@@ -62,6 +62,9 @@
 /// the only write path is the `pub(crate)` debit/credit pair reached via [`crate::transfer`]
 /// (ARCHITECTURE §3.3, LEARNINGS L03). D-008: durable state is `f64` reduced by the canonical
 /// pairwise tree.
+// M8-CHECKPOINT-SERDE (D-124): feature-gated serde so a `Stock` can round-trip into a checkpoint
+// sidecar. Additive attribute only — OFF by default, so the kernel build is byte-identical.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Stock(f64);
 

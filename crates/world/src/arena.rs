@@ -22,19 +22,23 @@ use core::ops::Index;
 ///
 /// `u16` matches `GrowthCaps::max_nodes` (≤ 65 535 by construction of the cap field's type); the
 /// index addresses a slot in [`KnowledgeArena::nodes`]. Serializable and relocatable by design.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeId(pub u16);
 
 /// A small-integer reference into the knowledge arena's edge array — **never a pointer**.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct EdgeId(pub u16);
 
 /// A small-integer reference into a derived-channel slot — **never a pointer**.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct DerivedChannelId(pub u16);
 
 /// A small-integer reference into the record (a retired figure points to its record entry by index,
 /// **never a pointer**). FROZEN as an integer ref; PROVISIONAL width/meaning (the record lands later).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct RecordRef(pub u32);
 
@@ -137,6 +141,27 @@ impl<T: Clone, const N: usize> FixedCap<T, N> {
     pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
         &mut self.slots
     }
+
+    /// M8-CHECKPOINT-SERDE (D-124): CRATE-PRIVATE, length-VALIDATING constructor from a slot `Vec`,
+    /// the ONLY checkpoint-deserialize path back into a `FixedCap`. Returns `Err` (NEVER panics —
+    /// NF-7) when `slots.len() != N`, so a malformed sidecar can never forge a wrong-length arena
+    /// that would violate the fixed-`N` bounded-growth invariant every other method assumes. Compiled
+    /// only behind the `checkpoint` feature (the default kernel build never references it). The grow
+    /// route stays uncompilable: this consumes a fully-built `Vec` of exactly `N` elements (no
+    /// `push`/`extend` is exposed).
+    #[cfg(feature = "checkpoint")]
+    pub(crate) fn from_slots_checked(slots: Vec<T>) -> Result<Self, String> {
+        if slots.len() == N {
+            Ok(Self {
+                slots: slots.into_boxed_slice(),
+            })
+        } else {
+            Err(format!(
+                "FixedCap length mismatch: expected {N} slots, found {}",
+                slots.len()
+            ))
+        }
+    }
 }
 
 impl<'a, T: Clone, const N: usize> IntoIterator for &'a FixedCap<T, N> {
@@ -193,6 +218,7 @@ impl<const B: usize> TraitVec<B> {
 /// PROVISIONAL: the node/edge/derived-channel payload types are P0 placeholders ([`Node`],
 /// [`Edge`], [`DerivedChannel`]) that grow with the Science engine in P2; the **arena shape** (three
 /// fixed arrays, integer refs) is FROZEN.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, PartialEq, Debug)]
 pub struct KnowledgeArena<const H: usize, const E: usize, const D: usize> {
     /// The live-hypothesis node array (len `H`). Eviction overwrites a slot; never grows.
@@ -232,12 +258,14 @@ impl<const H: usize, const E: usize, const D: usize> KnowledgeArena<H, E, D> {
 /// A small-integer **sense / modality id** — which realized sensory channel a phenomenon was observed
 /// through (vision / vibration / chemical-gradient / …). A content-key component, NOT a measurement;
 /// the concrete basis is the versioned science grammar (P2-GRAMMAR fills it). Integer id only.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct SenseId(pub u16);
 
 /// A small-integer **phenomenon id** — which observed phenomenon (a qualitative kind, e.g. "this
 /// quantity rises when that one does"), NOT the phenomenon's true value. A content-key component;
 /// the basis is the versioned grammar (P2-GRAMMAR). Integer id only.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct PhenomenonId(pub u16);
 
@@ -245,6 +273,7 @@ pub struct PhenomenonId(pub u16);
 /// qualitative relation grammar, P2-GRAMMAR), NEVER a fitted coefficient. The third component of the
 /// canonical content-key tuple. PROVISIONAL variant set (frozen at P2-GRAMMAR); kept as gated
 /// qualitative kinds so no continuous coefficient is ever stored.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum RelationType {
     /// No asserted relation (the default for an unfitted/placeholder content-key).
@@ -266,6 +295,7 @@ pub enum RelationType {
 /// strength, NOT a numeric magnitude. Small enum (a few buckets), never an `f64`. This is the
 /// anti-omniscience descriptor: the model knows the relation sits in (say) the "strong" qualitative
 /// band, never the true continuous coefficient. PROVISIONAL bucketing (frozen at P2-GATE).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum QualBand {
     /// No band assigned yet (un-gated / placeholder).
@@ -283,6 +313,7 @@ pub enum QualBand {
 
 /// The **qualitative sign** the gate fitted for a relation — a closed three-state enum, never a
 /// signed coefficient. Anti-omniscience: a sign is a gated descriptor, not a true value.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum QualSign {
     /// No sign assigned yet.
@@ -297,6 +328,7 @@ pub enum QualSign {
 /// The **confirmation lifecycle state** of a hypothesis node — gated by the observation gate. A node
 /// is confirmed when the gate accumulates enough qualitative corroboration, and overturned when
 /// contradicted. A closed enum, never a numeric confidence reservoir.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum ConfirmationState {
     /// Provisionally proposed, not yet gate-confirmed.
@@ -311,6 +343,7 @@ pub enum ConfirmationState {
 /// A **collapse-relevant qualitative tag** — a coarse small-enum descriptor (low / medium / high) of
 /// a relation's social-robustness dimension, used by the civilizational-collapse logic (P3). NOT a
 /// continuous quantity: it is a gated qualitative bucket, never a reservoir value (anti-omniscience).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum CollapseTag {
     /// No tag assigned yet.
@@ -328,6 +361,7 @@ pub enum CollapseTag {
 /// small integer ids + a closed relation-type enum (D-031). This is the node's identity for the
 /// content-key TOTAL ORDER the science search uses (NF-1 / AC-P2-08 determinism: ordering is by
 /// content key, never by array index). It names KINDS, never true values — anti-omniscience.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ContentKey {
     /// The sense / modality the phenomenon was observed through (integer id).
@@ -347,6 +381,7 @@ pub struct ContentKey {
 /// (small enums, NEVER numbers), its confirmation lifecycle, and the two collapse-relevant qualitative
 /// tags. **Anti-omniscience (AC-P2-04, structural):** every field is an integer id or a closed enum —
 /// there is NO `f64` / `Stock` / true-reservoir slot, so a node CANNOT name an omniscient true value.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Node {
     /// Unoccupied slot.
@@ -374,6 +409,7 @@ pub enum Node {
 
 /// The **kind** of a knowledge-graph dependency edge — a small closed enum (D-031). A dependency edge
 /// records a qualitative relationship between two hypothesis nodes; never a weight.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum EdgeKind {
     /// `from` depends on `to` (the prerequisite / antecedent relation in the dependency graph).
@@ -389,6 +425,7 @@ pub enum EdgeKind {
 ///
 /// `Live` carries two integer [`NodeId`]s (never pointers) + an [`EdgeKind`]. **Anti-omniscience:** no
 /// numeric weight / quantity slot exists — an edge is a pure qualitative dependency relation.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Edge {
     /// Unoccupied slot.
@@ -407,6 +444,7 @@ pub enum Edge {
 
 /// The **lifecycle state** of a derived (published) channel (M4/P2 — DECISIONS D-031). A small closed
 /// enum tracking whether the channel a node published is active, deprecated, or retired.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum ChannelState {
     /// Active — the publishing node is confirmed and the channel is in use.
@@ -423,6 +461,7 @@ pub enum ChannelState {
 /// `Live` records the publishing [`NodeId`] (integer ref, never a pointer) + a [`ChannelState`]
 /// lifecycle. **Anti-omniscience:** no measured value / quantity slot exists — a derived channel
 /// names its source node and lifecycle, never a true reservoir reading.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum DerivedChannel {
     /// Unoccupied slot.
