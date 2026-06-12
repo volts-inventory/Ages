@@ -1,14 +1,23 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-STREAMING DONE)
-NEXT-ACTION = **CONT-REPRODUCE** (determinism-contract redesign: reproduce-from-header whole-record →
-CHECKPOINT model = header + periodic committed-state checkpoints → reproduce-to-tick-N bit-for-bit per
-segment, NF-1; depends on CONT-LOOP ✓). Then CONT-ACCEPTANCE (snapshot-at-N OR distribution/steady-state;
-keep the 192-snapshot reproducible baseline) → CONT-PHYSICS (long-run end-states; depends only on CONT-LOOP).
-Then CLEANUP-DEAD-PUB, then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime smoke +
-AC-CIV acceptance + AUDIT loop), then M8 (TUI).
+## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-REPRODUCE DONE)
+NEXT-ACTION = **CONT-ACCEPTANCE** (open-ended acceptance model: AC-P5 snapshot-at-192 → snapshot-at-N OR
+distribution-over-time/steady-state; KEEP the 192-snapshot reproducible as the regression baseline; depends
+on CONT-REPRODUCE ✓ — use `reproduce_to_tick`). Then CONT-PHYSICS (long-run end-states past 192: stellar
+evolution, climate steady-states, biosphere/civ turnover; depends only on CONT-LOOP). Then CLEANUP-DEAD-PUB,
+then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime smoke + AC-CIV acceptance +
+AUDIT loop), then M8 (TUI).
 
-JUST DONE — **CONT-STREAMING** (this checkpoint, status=done, D-123): bounded-memory READ. The WRITE side
+JUST DONE — **CONT-REPRODUCE** (this checkpoint, status=done, D-124): the checkpoint determinism model.
+(1/2) resume engine: `ResumePoint{tick,world,epoch}` = the COMPLETE loop-carried kernel state (EmissionContext
+stateless; rest rebuilds from header), so `run_segment_to_writer(&Header, Option<ResumePoint>, cap, stop, w)`
+recomputes only `[C,N)` BIT-FOR-BIT (NF-1). (2/2) `reproduce_to_tick(path, target)` reproduces a record's
+prefix to tick N, event lines byte-identical to the original (resumes from a checkpoint when given, else
+genesis). Finite/continuous paths byte-identical (golden green). 2 proof tests. DEFERRED (scoped, non-blocking):
+the DISK checkpoint store (serde over ~52 ages-world types + sidecar format) — lands with M8's continuous TUI;
+reproduce-to-N is correct today via genesis prefix, the store only accelerates it.
+
+PRIOR — **CONT-STREAMING** (done, D-123): bounded-memory READ. The WRITE side
 already streamed (edge bounded sync_channel cap=64 + per-event FeedWriter write; nothing accumulates). Added
 `read_window<R: BufRead>(reader, capacity) -> FeedWindow` (tellings/feed_read.rs): streams the header (same
 split-gate) then folds each event into a `capacity`-bounded ring (VecDeque) ⇒ O(capacity) RAM regardless of
