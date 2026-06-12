@@ -65,10 +65,11 @@ pub mod prose;
 // `ages_tellings::live::render_live_from_record`). The telling fn/type names are all distinct
 // across modules → no collision, so explicit named re-exports (never globs) suffice.
 pub use feed_read::{
-    parse_header, parse_record, supported_feed_schema_version, AtmosphereRenderView,
+    parse_header, parse_record, read_window, supported_feed_schema_version, AtmosphereRenderView,
     BeliefDescriptorView, CellBiosphereRenderView, CivRenderView, CivStateView, CollapseScalarView,
-    EventView, FeedReadError, FigureView, GlobalRenderView, HeaderView, KnowledgeSummaryRenderView,
-    LineageRenderView, PerCellMapRenderView, PlanetCardView, RecordView, RenderStateView,
+    EventView, FeedReadError, FeedWindow, FigureView, GlobalRenderView, HeaderView,
+    KnowledgeSummaryRenderView, LineageRenderView, PerCellMapRenderView, PlanetCardView, RecordView,
+    RenderStateView,
 };
 pub use highlight::render_highlights;
 pub use history::render_history;

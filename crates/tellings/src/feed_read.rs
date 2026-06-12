@@ -39,7 +39,9 @@
 //! reader NEVER re-classifies it).
 #![allow(clippy::doc_markdown)]
 
+use std::collections::VecDeque;
 use std::fmt;
+use std::io::BufRead;
 
 use ages_constants::ConstantsTable;
 
@@ -480,6 +482,12 @@ pub enum FeedReadError {
         /// The version this build supports (the render key).
         supported: u16,
     },
+    /// An underlying I/O read failed while STREAMING a record from a reader ([`read_window`] — the
+    /// `&str` whole-record path cannot reach this). `msg` is the rendered `io::Error` (no borrow).
+    Io {
+        /// The rendered I/O error.
+        msg: String,
+    },
 }
 
 impl fmt::Display for FeedReadError {
@@ -499,6 +507,7 @@ impl fmt::Display for FeedReadError {
                 f,
                 "feed_schema_version mismatch: record is v{recorded}, this build supports v{supported}"
             ),
+            FeedReadError::Io { msg } => write!(f, "I/O error streaming record: {msg}"),
         }
     }
 }
@@ -592,6 +601,138 @@ pub fn parse_record(ndjson: &str) -> Result<RecordView, FeedReadError> {
     }
 
     Ok(RecordView { header, events })
+}
+
+/// A bounded sliding WINDOW over a record's event stream (CONT-STREAMING).
+///
+/// The header is ALWAYS retained; of the event stream only the most recent `capacity` events are kept
+/// in a ring buffer ([`VecDeque`]), so reading a CONTINUOUS / unbounded record (CONT-LOOP — a run with
+/// no fixed length) uses O(`capacity`) memory, NOT O(record). [`FeedWindow::dropped`] counts events that
+/// slid out the FRONT, so a consumer (the TUI live view) can tell the window is a TAIL of the history,
+/// not the whole record. Deterministic: the read path stays clock/RNG/`HashMap`-free and the ring
+/// preserves file order, so streaming the same bytes yields the same window (AC-P4-01).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FeedWindow {
+    /// The leading header line (always retained, regardless of `capacity`).
+    pub header: HeaderView,
+    /// The ring-buffer bound — the maximum number of events retained.
+    pub capacity: usize,
+    /// The most-recent `≤ capacity` events, IN FILE ORDER (oldest first).
+    events: VecDeque<EventView>,
+    /// How many events slid out the FRONT of the window (a TAIL indicator: `> 0` ⇒ history was dropped).
+    dropped: u64,
+}
+
+impl FeedWindow {
+    /// The retained events (the most-recent `≤ capacity`), in file order (oldest → newest).
+    pub fn events(&self) -> impl Iterator<Item = &EventView> {
+        self.events.iter()
+    }
+
+    /// The retained keyframes, in file order (the re-render anchors within the window).
+    #[must_use]
+    pub fn keyframes(&self) -> Vec<&EventView> {
+        self.events
+            .iter()
+            .filter(|e| matches!(e, EventView::Keyframe { .. }))
+            .collect()
+    }
+
+    /// The retained beats, in file order (the development-character / archetype stream).
+    #[must_use]
+    pub fn beats(&self) -> Vec<&EventView> {
+        self.events
+            .iter()
+            .filter(|e| matches!(e, EventView::Beat { .. }))
+            .collect()
+    }
+
+    /// The MOST RECENT retained keyframe — the live render anchor for the TUI, if the window holds one.
+    #[must_use]
+    pub fn latest_keyframe(&self) -> Option<&EventView> {
+        self.events
+            .iter()
+            .rev()
+            .find(|e| matches!(e, EventView::Keyframe { .. }))
+    }
+
+    /// Count of events that slid out the FRONT of the window (`> 0` ⇒ the window is a TAIL, not the
+    /// whole event history — the record was longer than `capacity`).
+    #[must_use]
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    /// Total events that streamed through = [`Self::dropped`] + the retained count. The full event
+    /// count of the record so far, even though only a window is held in memory.
+    #[must_use]
+    pub fn total_events(&self) -> u64 {
+        self.dropped + self.events.len() as u64
+    }
+}
+
+/// Stream a record from a line reader, retaining only a bounded WINDOW of the most recent events
+/// (CONT-STREAMING) — the read-side counterpart to the streaming WRITE path (the edge writes each event
+/// as it is produced over a bounded channel; nothing accumulates).
+///
+/// Reads the header (parsed AND version-gated EXACTLY as [`parse_record`] — the split gate stops the
+/// stream before any event payload on a [`FeedReadError::FeedSchemaMismatch`]), then folds every
+/// subsequent line into a `capacity`-bounded ring buffer. Memory is O(`capacity`) regardless of record
+/// length, so a continuous run's ever-growing record is consumable by the TUI WITHOUT loading it whole.
+/// `capacity == 0` retains no events (a pure pass that still counts the stream via
+/// [`FeedWindow::total_events`]).
+///
+/// This complements [`parse_record`] (kept for FINITE records — tests, the finite reproduce/re-render
+/// path — where the whole event vector is wanted); it does NOT replace it.
+///
+/// # Errors
+///
+/// Returns [`FeedReadError::Empty`] (no non-blank lines), [`FeedReadError::NoHeader`] (leading line is
+/// not a header), [`FeedReadError::FeedSchemaMismatch`] (render-key mismatch — before any event is
+/// read), [`FeedReadError::MalformedLine`] (a line failed to deserialize), or [`FeedReadError::Io`] (an
+/// underlying read failed).
+pub fn read_window<R: BufRead>(reader: R, capacity: usize) -> Result<FeedWindow, FeedReadError> {
+    let mut header: Option<HeaderView> = None;
+    let mut events: VecDeque<EventView> = VecDeque::new();
+    let mut dropped: u64 = 0;
+
+    for (idx, line) in reader.lines().enumerate() {
+        let line_no = idx + 1;
+        let raw = line.map_err(|e| FeedReadError::Io { msg: e.to_string() })?;
+        if raw.trim().is_empty() {
+            continue;
+        }
+        // The FIRST non-blank line is the header — parsed + version-gated BEFORE any event payload is
+        // touched (the split gate, D-064(e)), identical to `parse_record`.
+        if header.is_none() {
+            header = Some(parse_header_at(&raw, line_no)?);
+            continue;
+        }
+        let event: EventView =
+            serde_json::from_str(&raw).map_err(|e| FeedReadError::MalformedLine {
+                line_no,
+                msg: e.to_string(),
+            })?;
+        if capacity == 0 {
+            dropped += 1;
+            continue;
+        }
+        if events.len() == capacity {
+            // The ring is full: the oldest event slides out the front (it is DROPPED, counted).
+            events.pop_front();
+            dropped += 1;
+        }
+        events.push_back(event);
+    }
+
+    header.map_or(Err(FeedReadError::Empty), |header| {
+        Ok(FeedWindow {
+            header,
+            capacity,
+            events,
+            dropped,
+        })
+    })
 }
 
 /// A minimal typed probe of the leading line's `record` DISCRIMINATOR only — just enough to tell a
@@ -1134,5 +1275,91 @@ mod tests {
             panic!("expected a Beat");
         };
         assert_eq!(*archetype_label, 0x0B01);
+    }
+
+    // ----- CONT-STREAMING: the bounded windowed reader -------------------------------------------
+
+    #[test]
+    fn window_retains_only_the_last_capacity_events() {
+        // A REAL record has more events than a small window; `read_window` keeps the most recent
+        // `capacity` and DROPS the rest off the front, so memory is O(capacity), not O(record).
+        const CAP: usize = 4;
+        let text = real_record();
+        let full = parse_record(&text).expect("real record parses");
+        let total = full.events.len();
+        assert!(total > CAP, "fixture must have enough events to slide a window");
+
+        let window = read_window(text.as_bytes(), CAP).expect("streams into a window");
+        let retained: Vec<&EventView> = window.events().collect();
+        assert_eq!(retained.len(), CAP, "window holds exactly `capacity` events");
+        assert_eq!(
+            window.dropped(),
+            (total - CAP) as u64,
+            "the rest slid out the front (a TAIL)"
+        );
+        assert_eq!(
+            window.total_events(),
+            total as u64,
+            "dropped + retained == the full event count, though only a window is held"
+        );
+        // The retained window is the SUFFIX of the full event stream, in file order.
+        let full_suffix: Vec<&EventView> = full.events.iter().skip(total - CAP).collect();
+        assert_eq!(retained, full_suffix, "window == last `capacity` events, in order");
+        // The header is always retained, identical to the whole-record parse.
+        assert_eq!(window.header, full.header);
+    }
+
+    #[test]
+    fn window_larger_than_record_keeps_everything() {
+        // A window wider than the record drops nothing — it equals the whole-record parse's events.
+        let text = real_record();
+        let full = parse_record(&text).expect("parses");
+        let window = read_window(text.as_bytes(), 100_000).expect("streams");
+        assert_eq!(window.dropped(), 0, "nothing dropped when capacity exceeds the record");
+        let retained: Vec<&EventView> = window.events().collect();
+        let all: Vec<&EventView> = full.events.iter().collect();
+        assert_eq!(retained, all, "the whole event stream is retained, in file order");
+        // The latest retained keyframe is the LAST keyframe of the full parse (the live render anchor).
+        assert_eq!(window.latest_keyframe(), full.keyframes().into_iter().last());
+    }
+
+    #[test]
+    fn window_capacity_zero_streams_without_retaining() {
+        // capacity 0 keeps no events but still counts the whole stream (a pure pass) — bounded to the
+        // header alone.
+        let text = real_record();
+        let total = parse_record(&text).expect("parses").events.len();
+        let window = read_window(text.as_bytes(), 0).expect("streams");
+        assert_eq!(window.events().count(), 0);
+        assert_eq!(window.dropped(), total as u64);
+        assert_eq!(window.total_events(), total as u64);
+    }
+
+    #[test]
+    fn window_errors_mirror_parse_record() {
+        // The streaming reader classifies the leading line + version exactly as `parse_record`.
+        assert_eq!(read_window(b"" as &[u8], 8), Err(FeedReadError::Empty));
+        assert_eq!(
+            read_window(br#"{"type":"RunEnd"}"# as &[u8], 8),
+            Err(FeedReadError::NoHeader),
+            "a leading event line is not a header"
+        );
+        let stale = header_line(supported_feed_schema_version() + 1, 1);
+        assert!(
+            matches!(
+                read_window(stale.as_bytes(), 8),
+                Err(FeedReadError::FeedSchemaMismatch { .. })
+            ),
+            "the split gate refuses a render-key mismatch BEFORE any event"
+        );
+    }
+
+    #[test]
+    fn window_is_deterministic_over_the_same_bytes() {
+        // AC-P4-01: streaming the same bytes twice yields the same window (no clock/RNG/Map).
+        let text = real_record();
+        let a = read_window(text.as_bytes(), 5).expect("streams");
+        let b = read_window(text.as_bytes(), 5).expect("streams");
+        assert_eq!(a, b);
     }
 }
