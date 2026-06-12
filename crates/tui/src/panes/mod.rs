@@ -11,6 +11,7 @@
 //! - Event log (§7): [`log`] (E-1 selection) + [`log_dedup`] (E-3 coalescing).
 
 pub mod civ_detail;
+pub mod legend;
 pub mod log;
 pub mod log_dedup;
 pub mod map;
@@ -18,3 +19,4 @@ pub mod map_overlay;
 pub mod planet_card;
 pub mod sidebar;
 pub mod species_card;
+pub mod territory;

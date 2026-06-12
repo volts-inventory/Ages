@@ -82,6 +82,12 @@ pub mod trend;
 // dump (one frame per snapshot interval + a final frame) with the lifecycle exit codes (F-1/D-4(d)/H-4).
 pub mod noninteractive;
 
+// M8.6 INPUT/FOCUS: the two-level NAV/ENGAGED focus model + K-1..K-11 binding table + tab switching — a
+// pure (KeyEvent, InputState) -> Action state machine (the paint/event loop drives it). §8.
+pub mod input;
+// M8.3 COLOR: the C-9/E-5 color-depth model (truecolor/256/16/mono) + band/territory ramps with degrade.
+pub mod color;
+
 /// The concrete `ratatui` backend this dashboard renders through: a `crossterm` backend writing to the
 /// process's standard output. Naming it here makes both `ratatui` and `crossterm` genuinely-used
 /// dependencies and gives later M8 tasks (COMPOSITOR) one canonical backend type to build the
