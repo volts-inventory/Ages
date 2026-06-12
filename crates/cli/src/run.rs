@@ -245,6 +245,19 @@ pub fn run_to_bytes(
     Ok(writer.into_inner())
 }
 
+/// Map the `--realistic` flag to a [`ConstantsProfile`]. M76-MODES (D-105/D-104): the DEFAULT is the
+/// every-world-civ `CivRich` profile; `--realistic` OPTS IN to the demoted rare-emergence `Default`
+/// (provisional) census. The choice is header-encoded so reproduce reconstructs it from the header alone
+/// (NF-1) — independent of the flag at reproduce time.
+#[must_use]
+pub fn profile_for(realistic: bool) -> ConstantsProfile {
+    if realistic {
+        ConstantsProfile::Default
+    } else {
+        ConstantsProfile::CivRich
+    }
+}
+
 /// Execute the `run` subcommand: pick the sink (file when `--out` is set, else `stdout`) and drive
 /// the run. The SAME projection serves both sinks (edge invariant), so stdout and file are byte-equal.
 ///
@@ -257,13 +270,7 @@ pub fn execute<O: Write>(args: &RunArgs, stdout: &mut O) -> Result<(), RunError>
     // the reproduce path is byte-identical at ANY length (AC-P0-01); a bare `ages run` (steps omitted)
     // is byte-identical to the historical fixed-192 behavior.
     let n_steps = args.steps.unwrap_or(DEFAULT_STEPS);
-    // M75-RECALIBRATE (D-103): `--civ-rich` selects the abundant `CivRich` profile; the default is the
-    // shipped `provisional()` (`Default`). The choice is header-encoded so reproduce reconstructs it.
-    let profile = if args.civ_rich {
-        ConstantsProfile::CivRich
-    } else {
-        ConstantsProfile::Default
-    };
+    let profile = profile_for(args.realistic);
     if let Some(path) = &args.out {
         let file = File::create(path).map_err(|source| RunError::OpenOutput {
             path: path.clone(),
@@ -427,16 +434,18 @@ mod tests {
 
     #[test]
     fn execute_to_stdout_sink_matches_core_bytes() {
+        // PLUMBING test (stdout sink == core bytes) — profile-agnostic, so use `--realistic` (the fast
+        // Default/provisional profile) to keep the unit suite quick; the default→CivRich profile MAPPING
+        // is covered cheaply by `default_run_selects_civ_rich_profile` (no full sim). M76-MODES.
         let args = RunArgs {
             seed: 77,
             cells: Some(TEST_CELLS),
             steps: None,
             out: None,
-            civ_rich: false,
+            realistic: true,
         };
         let mut out = Vec::<u8>::new();
         execute(&args, &mut out).unwrap();
-        // `execute` runs at the fixed DEFAULT_STEPS, so the core comparison uses it too.
         let direct = run_to_bytes(
             77,
             Some(TEST_CELLS),
@@ -452,12 +461,15 @@ mod tests {
         let dir = std::env::temp_dir();
         let path = dir.join(format!("ages_run_test_{}.ndjson", std::process::id()));
         let path_str = path.to_string_lossy().to_string();
+        // PLUMBING test (file sink == stdout/core bytes) — profile-agnostic, so use `--realistic` (the fast
+        // Default/provisional profile) to keep the unit suite quick; the default→CivRich profile MAPPING is
+        // covered cheaply by `default_run_selects_civ_rich_profile` (no full sim). M76-MODES.
         let args = RunArgs {
             seed: 88,
             cells: Some(TEST_CELLS),
             steps: None,
             out: Some(path_str.clone()),
-            civ_rich: false,
+            realistic: true,
         };
         let mut sink = Vec::<u8>::new();
         execute(&args, &mut sink).unwrap();
@@ -475,13 +487,22 @@ mod tests {
     }
 
     #[test]
+    fn default_run_selects_civ_rich_profile() {
+        // M76-MODES: the CLI DEFAULT (`--realistic` absent) is the every-world-civ `CivRich` profile;
+        // `--realistic` opts in to the demoted rare-emergence `Default` (provisional) census. Asserted on
+        // the pure mapping (no full sim) so the unit suite stays fast.
+        assert_eq!(profile_for(false), ConstantsProfile::CivRich);
+        assert_eq!(profile_for(true), ConstantsProfile::Default);
+    }
+
+    #[test]
     fn open_output_error_is_value_not_panic() {
         let args = RunArgs {
             seed: 1,
             cells: None,
             steps: None,
             out: Some("/this/path/should/not/exist/r.ndjson".to_string()),
-            civ_rich: false,
+            realistic: false,
         };
         let mut out = Vec::<u8>::new();
         match execute(&args, &mut out) {

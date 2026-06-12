@@ -4054,7 +4054,7 @@
       "dependencies": [
         "M76-CIV-GUARANTEE"
       ],
-      "status": "pending",
+      "status": "done",
       "role": "fixer",
       "retries_remaining": 3
     },
