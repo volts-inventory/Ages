@@ -215,12 +215,15 @@ impl Grid {
         }
         match self.band_of(cell) {
             Some(band) => {
-                // Colatitude from the band's cos midpoint. cos θ runs -1 (south edge) → +1 (north
-                // edge); the stored `cos_south`/`cos_north` ARE those cos θ edges (see `build_bands`),
-                // so their mean is the cos at the band's area-midline. Clamp into [-1, 1] so a tiny
-                // float excursion never makes `acos` yield NaN.
+                // Latitude from the band's area midline. `build_bands` stores `cos_south = -u_cursor`,
+                // `cos_north = -u_top` where `u = cos θ` is the area coordinate (u = +1 at the NORTH
+                // pole, θ = 0). So the stored fields are `-cos θ` at each edge, and their mean is
+                // `-cos θ_mid`. The colatitude-from-north is therefore `θ_mid = acos(-cos_mid)` (NOT
+                // `acos(cos_mid)`, which would invert the hemisphere — the area path uses the difference
+                // `cos_south − cos_north`, so a sign slip there cancels and the kernel never sees it).
+                // Clamp into [-1, 1] so a tiny float excursion never makes `acos` yield NaN.
                 let cos_mid = f64::midpoint(band.cos_south, band.cos_north).clamp(-1.0, 1.0);
-                let colat = cos_mid.acos(); // radians, in [0, π]
+                let colat = (-cos_mid).acos(); // θ from the NORTH pole, radians in [0, π]
                 let lat = 90.0 - colat.to_degrees();
                 // Longitude from the slice CENTER. `slice < n_lon` (band ownership), `n_lon >= 1`.
                 let slice = cell - band.first_cell;
@@ -878,20 +881,44 @@ mod tests {
     }
 
     #[test]
+    // The cap centroids are EXACT hardcoded constants (±90.0), so an exact `==` is correct here.
+    #[allow(clippy::float_cmp)]
     fn centroid_latitude_increases_south_to_north() {
-        // Cell index order is south → north; the band-midline latitude is monotone non-decreasing as
-        // the band advances northward (within a band all cells share a latitude). Sample band-first
-        // cells via the centroids and assert the south cap is the lowest, north cap the highest.
+        // Cell index order is south → north. Assert (a) the poles, (b) the SOUTHERNMOST collar cell
+        // (index 1) is in the SOUTHERN hemisphere and the NORTHERNMOST (index n-2) in the NORTHERN
+        // hemisphere — this is what catches a HEMISPHERE INVERSION (a range-only check passes on the
+        // inverted values), and (c) band-midline latitude is monotone NON-DECREASING with cell index.
         let g = Grid::new(642, 1.0);
-        let (south_lat, _) = g.centroid(0);
-        let (north_lat, _) = g.centroid(nc(&g) - 1);
-        // Every collar latitude is strictly between the two poles.
-        for c in 1..(nc(&g) - 1) {
-            let (lat, _) = g.centroid(c);
+        let n = nc(&g);
+        assert_eq!(g.centroid(0).0, -90.0, "south cap is -90");
+        assert_eq!(g.centroid(n - 1).0, 90.0, "north cap is +90");
+        let (south_collar, _) = g.centroid(1);
+        let (north_collar, _) = g.centroid(n - 2);
+        assert!(
+            south_collar < 0.0,
+            "the southernmost collar cell is in the SOUTHERN hemisphere, got {south_collar}"
+        );
+        assert!(
+            north_collar > 0.0,
+            "the northernmost collar cell is in the NORTHERN hemisphere, got {north_collar}"
+        );
+        // Latitude is monotone non-decreasing as the cell index advances south→north.
+        let mut prev = -90.0;
+        for c in 0..n {
+            let (lat, long) = g.centroid(c);
             assert!(
-                lat > south_lat && lat < north_lat,
-                "cell={c} lat={lat} not between poles"
+                lat >= prev - 1e-9,
+                "cell={c} lat={lat} went backwards from {prev}"
             );
+            assert!(
+                (-90.0..=90.0).contains(&lat),
+                "cell={c} lat={lat} out of range"
+            );
+            assert!(
+                (-180.0..180.0).contains(&long),
+                "cell={c} long={long} out of range"
+            );
+            prev = lat;
         }
     }
 }

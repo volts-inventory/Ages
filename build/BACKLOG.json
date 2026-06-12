@@ -4304,7 +4304,8 @@
       "job_to_be_done": "Render the world-map tab content by blitting the ages_tellings::maps projection (M-1a equirectangular, round-half-even, shared with the report R-2) onto the live display canvas, with the terrain alphabet per surface phase (M-1/M-2), biome ramp + chemistry hue (M-3/M-4 via the N-11(g) fixed-threshold reductions computed upstream per keyframe), civ territory overlay + capitals + contested # (M-5), nomad gray (M-7), gas cloud-bands (M-8), and empty/sterile/dead fills (M-9, D-4(e) all-unknown \u00b7). If M-6 overlay precedence (digit/density/capital/#/nomad) is not already produced upstream, extend ages_tellings::maps rather than re-deriving it TUI-side (D-129).",
       "files_owned": [
         "crates/tui/src/panes/map.rs",
-        "crates/tui/src/panes/map_overlay.rs"
+        "crates/tui/src/panes/map_overlay.rs",
+        "crates/cli/src/render.rs"
       ],
       "dependencies": [
         "M8-RESIZE-DEGRADE",
@@ -4322,11 +4323,13 @@
         "Every map glyph (terrain alphabet, M-5a boundary \u2502\u2500\u253c\u254c, contested #, nomad gray) is display-width 1; gas worlds render as cloud bands \u2261 not vegetated land (M-8, G-5a).",
         "An empty/header-only record renders the all-unknown \u00b7 fill + 'empty record' notice, never blank, never a default Earth map (M-9/D-4(e)).",
         "the live map renders the \u00a74 M-1a terrain/biome/digit map (not territory/intensity)",
-        "the M-5a/M-6/M-7 overlay is COMPOSITED with correct geographic boundaries (no index-adjacency proxy)"
+        "the M-5a/M-6/M-7 overlay is COMPOSITED with correct geographic boundaries (no index-adjacency proxy)",
+        "BOTH the live pane AND the post-run report (cli/render.rs keyframe map) call ages_tellings::maps::render_world_map (the \u00a74 renderer) \u2014 byte-identity is REAL, not vacuous (MAP-RENDER's renderer was dead code until this)",
+        "the pane uses ages_tellings::maps::{BIOME_THRESHOLDS, biome_band, population_digit} (NOT its own duplicate copies \u2014 resolve the drift hazard)"
       ],
       "retries_remaining": 3,
-      "status": "blocked",
-      "note": "Wave-4 impl renders the territory/intensity map (wrong for \u00a74) + the overlay/biome helpers are not yet composited. REWIRE to blit the M-1a terrain map (M8-MAP-RENDER) + composite the overlay with REAL boundaries (from M8-MAP-FEED adjacency/centroid) once the prerequisites land."
+      "status": "pending",
+      "note": "Wave-4 impl renders the territory/intensity map (wrong for \u00a74) + the overlay/biome helpers are not yet composited. REWIRE to blit the M-1a terrain map (M8-MAP-RENDER) + composite the overlay with REAL boundaries (from M8-MAP-FEED adjacency/centroid) once the prerequisites land. | REWIRE also covers the REPORT (cli/render.rs) so report==pane byte-identity holds, and deletes the pane-local BIOME_THRESHOLDS/round_contract dup in favor of the tellings constants."
     },
     {
       "id": "M8-MAP-MONO-LEGEND",
@@ -4685,7 +4688,7 @@
         "narrate.py degrades best-effort + 'feed schema \u2039V\u203a newer, best-effort' banner on an unknown feed/projection schema version, never a crash (N-12/D-4(f))."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-CHECKPOINT-SERDE",
@@ -4886,9 +4889,33 @@
         "the report keyframe map and the live map are byte-identical (R-2); deterministic re-render; grid.neighbors() drives boundaries (no index-adjacency proxy)"
       ],
       "retries_remaining": 3,
-      "status": "in_progress",
+      "status": "done",
       "source": "M8-MAP-PANE review BLOCKER (render_maps is the wrong map for \u00a74)",
       "note": "Folds the former M8-MAP-FEED (centroid via grid, biomass via existing biosphere feed \u2014 NO feed schema bump)."
+    },
+    {
+      "id": "M8-NARRATE-PY",
+      "milestone": "M8.8",
+      "title": "narrate.py out-of-process Python narrator (parity with the Rust narrator) \u2014 DEFERRED/optional",
+      "job_to_be_done": "REQUIREMENTS-TUI.md N-7 + the M8 plan reference an existing narrate.py, but it is ABSENT from the repo (only build/_setstatus.py exists). The in-process Rust narrator (crates/tui/src/narrator/*) + the \u00a710 frame dump cover the dashboard/narration need; narrate.py is the OUT-OF-PROCESS Python re-renderer for parity. If wanted: author narrate.py to match the Rust narrator on event SELECTION (suppress star-pacemaker band [0,256)), entity NAMES (verbatim), causal LINKS, and EVERY number (round-half-to-even at the contract decimals, C-13 units), forcing C/POSIX locale + a feed-schema banner-degrade (D-4(f)). Lower priority than the interactive app.",
+      "files_owned": [
+        "narrate.py"
+      ],
+      "dependencies": [
+        "M8-NARRATOR-RUST"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "narrate.py re-renders a stored record to prose matching the Rust narrator's selection/names/links/numbers",
+        "C/POSIX locale forced; round-half-to-even number formatting; unrecognized feed_schema_version degrades with a banner"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred",
+      "source": "M8-NONINTERACTIVE-DUMP audit (narrate.py absent, stale N-7 ref)"
     }
   ]
 }

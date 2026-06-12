@@ -1,6 +1,23 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 wave 4: 3/4 panes DONE; MAP re-sequenced)
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 wave 5 DONE; MAP-PANE rewire next)
+NEXT-ACTION = **DISPATCH M8-MAP-PANE REWIRE** (critical path; MAP-RENDER + the §4 renderer are ready).
+Rewire BOTH the live pane (crates/tui/src/panes/map.rs) AND the post-run report (crates/cli/src/render.rs)
+to call `ages_tellings::maps::render_world_map` (the §4 M-1a terrain/biome/digit map) instead of the old
+`render_maps` (territory/intensity) — so report==pane byte-identity is REAL; composite the M-5a/M-6/M-7
+overlay using `WorldMapGrid.owner_cell` → `grid.neighbors()` for TRUE boundaries; use the tellings BIOME
+constants (delete the pane-local dup). Owns map.rs + map_overlay.rs + cli/render.rs. THEN MAP-MONO-LEGEND
+(deps MAP-PANE) → INPUT-FOCUS (deps MAP-PANE+SIDEBAR+EVENT-LOG) → PACE-CLOCK → 4 data tabs → TAB-COMPACT →
+REPLAY-SCRUB (needs the deferred disk checkpoint-store — DONE as M8-CHECKPOINT-SERDE) → H2-ACCEPTANCE →
+MILESTONE-CLOSE. Also pending: M8-NARRATOR-BOUNDED (O(1) emitter, off critical path) + deferred M8-NARRATE-PY.
+
+WAVE 5 DONE: MAP-RENDER (grid.centroid additive — kernel byte-identical; the §4 M-1a renderer in
+ages_tellings::maps; a fresh critic caught + we FIXED a hemisphere-INVERSION in grid.centroid that the
+determinism gate could NOT catch because the area path uses the cos DIFFERENCE — L142) + NONINTERACTIVE-DUMP
+(§10 frame dump; narrate.py ABSENT → deferred M8-NARRATE-PY). No feed-schema bump (D-132 collapsed: centroid
+is a pure fn of n_cells). Tasks 150 done / 8 superseded / 13 pending / 1 deferred.
+
+--- prior (M8 wave 4) ---
 NEXT-ACTION = **DISPATCH M8 WAVE 5**: (critical path, DETERMINISM-SENSITIVE — gate golden/determinism)
 **M8-MAP-FEED** (surface per-cell centroid lat/long + producer-biomass into the render feed; feed_schema
 bump, NF-6 re-render axis — like PROJ-KNOWLEDGE-GRAPH; owns edge/projection.rs + world/event.rs +
