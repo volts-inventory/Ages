@@ -891,7 +891,18 @@ pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDeta
     let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
     let mut seen_first_civ = false;
 
-    for macro_tick in 0..census_constants::CENSUS_STEPS {
+    // D-121 QUICK-VERIFY: `AGES_STEP_CAP` caps the trajectory length for DEV ITERATION only — a ~40-tick
+    // run confirms band-2 UNLOCK (depth-2 confirms ~tick 23) in ~1/5 the time. Default = the full
+    // `CENSUS_STEPS` (192). DIAGNOSTIC-ONLY: this is `civ_tuning_detail` (the probe path) — the standing
+    // census/acceptance tests use `run_one_with_constants` / `run_corpus_with_constants` which are NOT
+    // capped (they need the full end-state). A capped run under-reports the final `union`/end-outcome, so
+    // use it ONLY to check "does band-2 unlock?", never as the acceptance verdict.
+    let steps = std::env::var("AGES_STEP_CAP")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|&n| n >= 1)
+        .unwrap_or(census_constants::CENSUS_STEPS);
+    for macro_tick in 0..steps {
         let next_epoch = classify(&world, epoch, &constants);
         let schedule = plan_step(&world, next_epoch, &constants);
         let run = RunCtx::from_header(&header, macro_tick);

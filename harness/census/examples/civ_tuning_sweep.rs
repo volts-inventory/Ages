@@ -7,16 +7,38 @@
 //! Usage: `cargo run --release -p ages-harness-census --example civ_tuning_sweep -- <charge> [corpus]`
 
 use ages_constants::ConstantsTable;
-use ages_harness_census::{census_constants, civ_tuning_detail};
+use ages_harness_census::{census_constants, civ_tuning_detail, CivTuningDetail};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let charge: f64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(0.5);
     let corpus: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(8);
 
+    // D-121: parallelize ACROSS seeds (each seed sim is a pure deterministic fn of (seed, constants)), with
+    // the INNER per-cell science forced SERIAL (AGES_SCIENCE_THREADS=1) so N seeds × hw does not
+    // oversubscribe. Byte-identical (per-seed pure; serial science = a valid partition). ~core-count×
+    // faster for the corpus. SAFETY: set the env BEFORE any sim runs (threads inherit the process env).
+    std::env::set_var("AGES_SCIENCE_THREADS", "1");
+
     let mut table = ConstantsTable::civ_rich();
     table.emergence.genesis_resource_charge = charge;
     let floor = table.emergence.tech_resource_floor;
+
+    // Compute every seed's detail IN PARALLEL (one thread per seed; the OS schedules ~core-count at a
+    // time). Collect into an index-ordered Vec so the printed output is deterministic regardless of
+    // completion order.
+    let seeds: Vec<u64> = (0..corpus).map(census_constants::nth_seed).collect();
+    let mut details: Vec<CivTuningDetail> = Vec::with_capacity(seeds.len());
+    std::thread::scope(|scope| {
+        let table = &table;
+        let handles: Vec<_> = seeds
+            .iter()
+            .map(|&seed| scope.spawn(move || civ_tuning_detail(seed, table)))
+            .collect();
+        for h in handles {
+            details.push(h.join().expect("seed sim thread"));
+        }
+    });
 
     println!("=== civ_rich tuning sweep @ genesis_resource_charge={charge} (corpus={corpus}, tech_resource_floor={floor}) ===");
     println!("  per seed: tools=peak per-civ tool_count | union=distinct tools EVER discovered (ceiling ~30) | forms/bands realized | civ | conf | life | end | biomass[gen/min/max/@civ]");
@@ -44,9 +66,8 @@ fn main() {
     let mut dead_or_nonhab = 0u32;
     let mut life_count = 0u32;
     let mut civ_bearing = 0u32;
-    for i in 0..corpus {
-        let seed = census_constants::nth_seed(i);
-        let d = civ_tuning_detail(seed, &table);
+    for (i, d) in details.iter().enumerate() {
+        let seed = seeds[i];
         if d.max_tool_count == 0 {
             tools_zero += 1;
         }
