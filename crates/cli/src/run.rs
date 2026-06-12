@@ -9,6 +9,8 @@
 use std::fmt;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use ages_constants::{ConstantsProfile, ConstantsTable};
 use ages_edge::{run_to_writer, EventSink, FeedWriter};
@@ -135,23 +137,90 @@ pub fn run_to_writer_for<W: Write>(
     profile: ConstantsProfile,
     writer: &mut FeedWriter<W>,
 ) -> io::Result<()> {
+    // The historical FINITE path: a hard cap of exactly `n_steps` committed transitions and NO
+    // cooperative stop. CONT-LOOP makes this one point on the open-ended driver — `Some(n_steps)` with a
+    // never-firing stop is byte-identical to the old `for _ in 0..n_steps` loop (NF-1), so every golden
+    // / reproduce / determinism test that drives this path is unaffected.
     let header = header_for(seed, cells, n_steps, profile);
+    drive(&header, Some(n_steps), |_tick| false, writer)
+}
+
+/// The macro-step run length recorded in the header for a CONTINUOUS (uncapped) run. CONT-LOOP: an
+/// open-ended run has no fixed length, so its header carries this sentinel rather than a real count.
+/// Reproduce-from-header of a continuous record is NOT supported by the whole-record model (it would
+/// attempt an unbounded re-run) — the CHECKPOINT reproduce model (CONT-REPRODUCE) supersedes it. The
+/// FINITE path is untouched, so existing reproduce stays exact.
+pub const CONTINUOUS_RUN: u64 = u64::MAX;
+
+/// Drive an OPEN-ENDED run into `writer` — the run-until-stop driver (CONT-LOOP).
+///
+/// Advances tick-by-tick until EITHER the optional macro-step `cap` is reached OR the cooperative
+/// `stop` flag fires (whichever comes first); `cap == None` runs CONTINUOUSLY until `stop`. The
+/// per-tick computation is IDENTICAL to the finite path — only the termination test differs — so a
+/// `cap` with a never-firing stop is byte-identical to [`run_to_writer_for`] at the same length (NF-1).
+/// The `stop` flag is read at the TOP of each macro-step (before any draw), so a continuous run ends
+/// cleanly on a tick boundary and the record always closes with a proper `RunEnd` terminal.
+///
+/// `stop` is shared (an [`Arc`]) so a caller on another thread — a CLI signal handler, the TUI event
+/// loop (M8), a streaming reader (CONT-STREAMING) — can request a clean stop while the kernel runs on
+/// the edge's FP-owning thread.
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if writing the feed fails. A kernel `StepError` is written as a
+/// `RunAborted` line by the edge and is NOT returned as an error (the run was recorded).
+pub fn run_until_stop_to_writer<W: Write>(
+    seed: u64,
+    cells: Option<u32>,
+    cap: Option<u64>,
+    profile: ConstantsProfile,
+    stop: Arc<AtomicBool>,
+    writer: &mut FeedWriter<W>,
+) -> io::Result<()> {
+    let header = header_for(seed, cells, cap.unwrap_or(CONTINUOUS_RUN), profile);
+    drive(&header, cap, move |_tick| stop.load(Ordering::Relaxed), writer)
+}
+
+/// Shared open-ended run plumbing: build the kernel closure over `(cap, should_stop)` and hand it to
+/// the edge's FP-owning thread. The `should_stop` predicate is a pure fn of the macro-tick so BOTH a
+/// finite cap and an external [`Arc<AtomicBool>`] stop reduce to the same loop (the finite path passes
+/// `|_| false`; the continuous path passes a flag-load) — one termination test, no duplicated loop.
+fn drive<W: Write, S>(
+    header: &Header,
+    cap: Option<u64>,
+    should_stop: S,
+    writer: &mut FeedWriter<W>,
+) -> io::Result<()>
+where
+    S: FnMut(u64) -> bool + Send + 'static,
+{
     // The closure must be `Send + 'static`, so it owns its own clones of everything it reads. The
     // header is also borrowed by `run_to_writer` for the leading line — clone it into the kernel.
     let kernel_header = header.clone();
-    run_to_writer(&header, writer, move |sink| {
-        kernel(&kernel_header, n_steps, sink)
+    run_to_writer(header, writer, move |sink| {
+        kernel(&kernel_header, cap, should_stop, sink)
     })
 }
 
 /// The pure step loop, run ON the edge's FP-owning thread (`FnOnce(&EventSink) -> Result<(),
 /// StepError>`).
 ///
-/// For each macro-step `0..n_steps`: classify → plan → step → emit. An `EmitClosed` from the sink
-/// means the edge tore down (its own write error is already recorded) ⇒ stop emitting and return
-/// `Ok(())` (do NOT map it to a `StepError`). A `StepError` from `step_with` returns `Err` so the
-/// edge writes `RunAborted` with the mapped cause.
-fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepError> {
+/// Open-ended (CONT-LOOP): each macro-step classifies → plans → steps → emits, then advances, UNTIL the
+/// termination test at the top of the loop fires — the optional `cap` is reached OR `should_stop(tick)`
+/// returns true. The historical fixed loop was exactly `cap = Some(n_steps)` with `should_stop = |_|
+/// false`, so that case is byte-identical (NF-1). An `EmitClosed` from the sink means the edge tore down
+/// (its own write error is already recorded) ⇒ stop emitting and return `Ok(())` (do NOT map it to a
+/// `StepError`). A `StepError` from `step_with` returns `Err` so the edge writes `RunAborted` with the
+/// mapped cause.
+fn kernel<S>(
+    header: &Header,
+    cap: Option<u64>,
+    mut should_stop: S,
+    sink: &EventSink,
+) -> Result<(), StepError>
+where
+    S: FnMut(u64) -> bool,
+{
     let constants = &header.constants;
     // Build the real FULL twelve-engine chain (D-036) — Star(1)+Interior(2)+Climate(3)+GeologyDeep(4)+
     // GeologySurface(5)+Life(6)+SensesMinds(7)+Science(8)+Belief(9)+Civilizations(10)+Technology(11)+
@@ -180,8 +249,18 @@ fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepErr
     let context = EmissionContext::new(header);
 
     // `macro_tick` IS the iteration index here (one committed transition per macro-step), so it reads
-    // directly off the loop variable — the committed coordinate, not a side-counter.
-    for macro_tick in 0..n_steps {
+    // directly off the loop variable — the committed coordinate, not a side-counter. CONT-LOOP: the
+    // loop is open-ended; the termination test (top of the loop) is the ONLY change from the historical
+    // `0..n_steps` bound.
+    let mut macro_tick: u64 = 0;
+    loop {
+        // 0. terminate: stop after exactly `cap` committed transitions, or when the cooperative
+        //    `should_stop` predicate fires — checked BEFORE any draw, so the count is exact (a capped
+        //    run does precisely `cap` transitions, byte-identical to the old loop) and a continuous run
+        //    ends on a clean tick boundary. The edge writes the `RunEnd` terminal after the `Ok(())`.
+        if cap.is_some_and(|cap| macro_tick >= cap) || should_stop(macro_tick) {
+            break;
+        }
         // 1. classify the committed world into its next epoch.
         let next_epoch = classify(&world, epoch, constants);
         // 2. plan the macro-step under that epoch.
@@ -223,6 +302,7 @@ fn kernel(header: &Header, n_steps: u64, sink: &EventSink) -> Result<(), StepErr
         // 7. advance.
         world = next_world;
         epoch = next_epoch;
+        macro_tick += 1;
     }
     // Clean end — the edge writes `RunEnd`.
     Ok(())
@@ -428,6 +508,69 @@ mod tests {
         let bytes = run_to_bytes(3, Some(TEST_CELLS), 0, ConstantsProfile::Default).unwrap();
         let parsed = lines(&bytes);
         assert_eq!(parsed.len(), 2, "header + RunEnd only");
+        assert_eq!(parsed[0]["record"], "header");
+        assert_eq!(parsed[1]["type"], "RunEnd");
+    }
+
+    /// Drive the OPEN-ENDED kernel (`cap`, `should_stop`) into an in-memory record — the test handle
+    /// for the run-until-stop driver, mirroring `run_to_bytes` for the finite path. CONT-LOOP.
+    fn drive_to_bytes<S>(
+        seed: u64,
+        cells: Option<u32>,
+        cap: Option<u64>,
+        n_steps_header: u64,
+        should_stop: S,
+    ) -> Vec<u8>
+    where
+        S: FnMut(u64) -> bool + Send + 'static,
+    {
+        let header = header_for(seed, cells, n_steps_header, ConstantsProfile::Default);
+        let mut writer = FeedWriter::new(Vec::<u8>::new());
+        drive(&header, cap, should_stop, &mut writer).unwrap();
+        writer.into_inner()
+    }
+
+    #[test]
+    fn capped_driver_matches_the_finite_path() {
+        // CONT-LOOP / NF-1: the open-ended driver with `cap = Some(N)` and a never-firing stop is
+        // byte-identical to the historical finite `run_to_bytes(N)`. Termination changed; per-tick
+        // computation did not.
+        const N: u64 = 12;
+        let finite = run_to_bytes(31, Some(TEST_CELLS), N, ConstantsProfile::Default).unwrap();
+        let driven = drive_to_bytes(31, Some(TEST_CELLS), Some(N), N, |_tick| false);
+        assert_eq!(driven, finite, "capped open-ended driver == finite path bytes");
+    }
+
+    #[test]
+    fn continuous_run_stopped_at_k_matches_cap_at_k() {
+        // CONT-LOOP / NF-1: a CONTINUOUS run (`cap = None`) halted by a stop predicate at tick K is
+        // byte-identical to a finite run capped at K — two expressions of "stop after K transitions"
+        // coincide, so termination is the ONLY axis the driver changes. The header carries the SAME
+        // `n_steps` in both (K) so the leading line matches; only the loop bound differs.
+        const K: u64 = 9;
+        let finite = run_to_bytes(64, Some(TEST_CELLS), K, ConstantsProfile::Default).unwrap();
+        let stopped = drive_to_bytes(64, Some(TEST_CELLS), None, K, move |tick| tick >= K);
+        assert_eq!(stopped, finite, "continuous-stopped-at-K == capped-at-K bytes");
+    }
+
+    #[test]
+    fn prearmed_stop_halts_before_any_transition() {
+        // CONT-LOOP: a stop that is already armed when the run starts ends it cleanly at tick 0 — the
+        // record is header + RunEnd with zero transitions, exactly the zero-step finite run. Proves the
+        // cooperative stop is honored at the top of the loop (the liveness wiring for the CLI/TUI stop).
+        let stop = Arc::new(AtomicBool::new(true));
+        let mut writer = FeedWriter::new(Vec::<u8>::new());
+        run_until_stop_to_writer(
+            5,
+            Some(TEST_CELLS),
+            None,
+            ConstantsProfile::Default,
+            stop,
+            &mut writer,
+        )
+        .unwrap();
+        let parsed = lines(&writer.into_inner());
+        assert_eq!(parsed.len(), 2, "pre-armed stop ⇒ header + RunEnd only");
         assert_eq!(parsed[0]["record"], "header");
         assert_eq!(parsed[1]["type"], "RunEnd");
     }

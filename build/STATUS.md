@@ -1,16 +1,25 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (M76-MODES DONE)
-NEXT-ACTION = **CONT-LOOP** (continuous open-ended sim — first of the 5 CONT-* tasks). Then CONT-STREAMING/
-REPRODUCE/ACCEPTANCE/PHYSICS, then CLEANUP-DEAD-PUB, then MILESTONE CLOSE (CODEMAP regen + full suite +
-scoped mutation + runtime smoke + AC-CIV acceptance + AUDIT loop), then M8 (TUI).
+## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-LOOP DONE)
+NEXT-ACTION = **CONT-STREAMING** (bounded-memory streaming record: disk/ring-buffer, reader/TUI consumes a
+WINDOW; depends on small keyframes + CONT-LOOP ✓). Then CONT-REPRODUCE (checkpoint determinism model) →
+CONT-ACCEPTANCE → CONT-PHYSICS (CONT-PHYSICS only depends on CONT-LOOP, can be done anytime). Then
+CLEANUP-DEAD-PUB, then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime smoke +
+AC-CIV acceptance + AUDIT loop), then M8 (TUI).
 
-JUST DONE — **M76-MODES** (this checkpoint, status=done): default `ages run` = every-world-civ `CivRich`;
-`--realistic` opts in to the demoted rare-emergence `Default`/provisional census. Extracted pure
-`profile_for(realistic)` (run.rs), cheap `default_run_selects_civ_rich_profile` unit test (no full sim).
-cli plumbing + integration tests switched to `--realistic` (fast Default) since they grade CLI mechanics
-(profile-agnostic) — suite 765s→~210s. 67 lib + 7 integration tests + clippy green. Header-encoded so
-reproduce reconstructs the profile from the header alone (NF-1), independent of the flag at reproduce time.
+JUST DONE — **CONT-LOOP** (this checkpoint, status=done, D-122): the kernel run loop is now OPEN-ENDED.
+Private `drive(header, cap: Option<u64>, should_stop: FnMut(u64)->bool, writer)` replaces the hardcoded
+`for 0..n_steps`; termination = cap reached OR stop predicate fires (checked at loop top, before any draw).
+Finite public API (`run_to_writer_for`/`run_to_bytes`, u64) kept stable — delegates with `Some(n_steps)` +
+`|_|false` ⇒ BYTE-IDENTICAL (golden_seed + reproduce-from-header green). New `run_until_stop_to_writer(...,
+Arc<AtomicBool>, writer)` is the continuous entry (cap=None runs till stop; header n_steps = `CONTINUOUS_RUN`
+= u64::MAX sentinel, reproduce deferred to CONT-REPRODUCE). 3 new tests (capped==finite, continuous-stopped-
+at-K==capped-at-K, prearmed-stop==header+RunEnd). NO CLI continuous flag yet (needs an event loop to drive
+the stop flag → folded into M8/TUI + CONT-STREAMING). 16 run-module tests + clippy green.
+
+PRIOR — **M76-MODES** (done, D-121): default `ages run` = every-world-civ `CivRich`; `--realistic` opts in
+to the demoted rare-emergence `Default`/provisional census. Pure `profile_for(realistic)` + no-sim mapping
+test; cli tests on `--realistic` (suite 765s→~210s). Header-encoded ⇒ reproduce reconstructs profile (NF-1).
 
 RICH-TECH COMPLETE (D-114/116/119/120, all committed, all gates green incl census OD-7):
 - BAND-2 UNLOCKED (D-120, commit bb6b577): apex depth-2 tier realizes. seed0 charge=5: bands "0--"→"012",
