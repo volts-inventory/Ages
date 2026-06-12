@@ -443,3 +443,30 @@ Silicate). Runtime ~2.45x (science parallel). Every-world-civ: habitable+life+cu
 mechanism done. Schema: constants v20, feed v5, 10 conserved invariants. Each task: fresh implementer + full
 orchestrator cargo verification (build/clippy/conservation/determinism green). RESUME at STATUS NEXT-ACTION:
 M76-CIV resource tuning (tools resource-capped) -> M76-ACCEPTANCE -> M76-MODES -> CONT-* -> CLEANUP -> close.
+
+## ★ M7.6 COMPLETE (2026-06-12) — every-world-civ + band-2 + the 6 CONT-* + modes + cleanup + close
+ALL 11 M7.6 backlog tasks done (M7.5 was already fully closed). This session (continued):
+- **BAND-2** (D-120, prior): apex depth-2 tech tier realizes — gate reads biomass+buried (fossil reserve),
+  throughput-burn, once-per-arm conserved back-action (NF-2). union 9→25.
+- **M76-ACCEPTANCE** (D-114/116): AC-CIV-01..04 gate (m76_civ_guarantee) — every seed habitable + life +
+  develops a civ, variety across the corpus.
+- **M76-MODES** (D-121): default `ages run` = every-world-civ `CivRich`; `--realistic` = Default/provisional.
+  `profile_for` + header-encoded profile (reproduce reconstructs it). cli suite 765s→~210s.
+- **CONT-LOOP** (D-122): open-ended run-until-stop kernel driver; finite path byte-identical.
+- **CONT-STREAMING** (D-123): bounded-memory `read_window`/`FeedWindow` ring-buffer reader (write side
+  already streamed via the edge's bounded channel).
+- **CONT-REPRODUCE** (D-124): checkpoint determinism model — `ResumePoint` + `run_segment_to_writer`
+  (per-segment bit-for-bit, NF-1) + `reproduce_to_tick`. DISK checkpoint-store (serde over ~52 ages-world
+  types) DEFERRED to land with M8's continuous TUI.
+- **CONT-ACCEPTANCE** (D-125): `outcome_trajectory` snapshot-at-N acceptance (cont_acceptance); 192-baseline
+  preserved by construction.
+- **CONT-PHYSICS** (D-126): `long_run_report` verifies long runs are a LIVING HISTORY (cont_physics) —
+  totality + conservation + main-sequence brightening + epoch turnover past the production budget.
+- **CLEANUP-DEAD-PUB** (D-127): 7 dead pub items deleted (real properties folded onto live paths), 2 demoted
+  to `#[cfg(test)]` (from_state_with_census, social_mortality_arm_balances — exercise live readers), 1 audit
+  FALSE-POSITIVE kept (step_ctx is live). Production byte-unchanged.
+MILESTONE CLOSE: CODEMAP regenerated (547406e); runtime SMOKE green (run→reproduce-byte-identical→3 tellings
+render; default run records constants_profile:1); full workspace test suite + scoped mutation + AUDIT loop
+(in progress at this checkpoint). Schema: constants v21, feed v5, 10 conserved invariants. NO GitHub CI.
+NEXT: M8 (TUI) — can start in parallel off latest main, consuming read_window/FeedWindow +
+run_until_stop_to_writer + run_segment_to_writer/reproduce_to_tick + the `live` telling.
