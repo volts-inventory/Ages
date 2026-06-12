@@ -1,14 +1,20 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-REPRODUCE DONE)
-NEXT-ACTION = **CONT-ACCEPTANCE** (open-ended acceptance model: AC-P5 snapshot-at-192 → snapshot-at-N OR
-distribution-over-time/steady-state; KEEP the 192-snapshot reproducible as the regression baseline; depends
-on CONT-REPRODUCE ✓ — use `reproduce_to_tick`). Then CONT-PHYSICS (long-run end-states past 192: stellar
-evolution, climate steady-states, biosphere/civ turnover; depends only on CONT-LOOP). Then CLEANUP-DEAD-PUB,
-then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime smoke + AC-CIV acceptance +
-AUDIT loop), then M8 (TUI).
+## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-ACCEPTANCE DONE)
+NEXT-ACTION = **CONT-PHYSICS** (the LAST CONT-* task: long-run end-states past 192 — stellar evolution past
+main sequence, climate steady-states, biosphere/civ turnover across epochs — so a continuous run is a living
+history, not a frozen attractor; depends only on CONT-LOOP ✓). Then CLEANUP-DEAD-PUB (delete 10 dead pub
+items + TRADE_DECISION_BASE), then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime
+smoke + AC-CIV acceptance + AUDIT loop), then M8 (TUI).
 
-JUST DONE — **CONT-REPRODUCE** (this checkpoint, status=done, D-124): the checkpoint determinism model.
+JUST DONE — **CONT-ACCEPTANCE** (this checkpoint, status=done, D-125): open-ended acceptance via the outcome
+TRAJECTORY. `outcome_trajectory(seed, constants, snapshot_ticks)` (census harness) samples the verdict at a
+SCHEDULE of ticks at the SAME sparse keyframe cadence as run_one; at [CENSUS_STEPS] it equals run_one's
+endpoint BY CONSTRUCTION (192-baseline preserved). `cont_acceptance.rs` (provisional, corpus 12, schedule
+[48,96,144,192], parallel, ~140s): CONT-ACC-01 baseline-preserved, -02 determinism, -03 structure, -04
+discriminating + settling. Also fixed latent clippy in census test/example targets (gate lints lib only).
+
+PRIOR — **CONT-REPRODUCE** (done, D-124): the checkpoint determinism model.
 (1/2) resume engine: `ResumePoint{tick,world,epoch}` = the COMPLETE loop-carried kernel state (EmissionContext
 stateless; rest rebuilds from header), so `run_segment_to_writer(&Header, Option<ResumePoint>, cap, stop, w)`
 recomputes only `[C,N)` BIT-FOR-BIT (NF-1). (2/2) `reproduce_to_tick(path, target)` reproduces a record's

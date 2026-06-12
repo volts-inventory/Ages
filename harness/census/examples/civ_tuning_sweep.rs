@@ -5,6 +5,7 @@
 //! tool_count > 0 on EVERY seed AND Dead=0 (life preserved, habitable).
 //!
 //! Usage: `cargo run --release -p ages-harness-census --example civ_tuning_sweep -- <charge> [corpus]`
+#![allow(clippy::doc_markdown, clippy::cast_possible_truncation)]
 
 use ages_constants::ConstantsTable;
 use ages_harness_census::{census_constants, civ_tuning_detail, CivTuningDetail};
