@@ -4914,8 +4914,8 @@
         "C/POSIX locale forced; round-half-to-even number formatting; unrecognized feed_schema_version degrades with a banner"
       ],
       "retries_remaining": 3,
-      "status": "deferred",
-      "source": "M8-NONINTERACTIVE-DUMP audit (narrate.py absent, stale N-7 ref)"
+      "status": "in_progress",
+      "source": "M8-NONINTERACTIVE-DUMP audit (narrate.py absent, stale N-7 ref) | M8 AUDIT D-M8-2 (BLOCKING \u2014 re-activated)"
     },
     {
       "id": "M8-DATA-TABS-BEATS",
@@ -4947,6 +4947,62 @@
       "retries_remaining": 3,
       "status": "deferred",
       "source": "data-tabs review MINOR (snapshot-only fidelity gap)"
+    },
+    {
+      "id": "M8-CLI-WIRE",
+      "milestone": "M8.10",
+      "title": "Wire the \u00a72 CLI config surface + F-1 dispatch + narrator entry (audit D-M8-1/3/4)",
+      "job_to_be_done": "AUDIT D-M8-1/3/4: ages-tui parses only <seed>+--replay; the documented C-* flag surface + the --narration/--replay-narration modes + the F-1 non-tty dispatch are unreachable. Expand crates/tui/src/main.rs to parse the full C-1..C-17 flag surface into RunParams (display knobs -> DisplayPacing/LayoutFlags/TempUnit; --years/--ticks -> cap; --cells; --no-color/--no-planet-card/--no-viewport-compact/--grid-width/--grid-height/--viewport-log-lines/--tick-rate-ms/--frame-every-ticks/--temperature-unit) + a RunMode (dashboard / --narration / --replay-narration <path> / --replay <path>). launch() (lib.rs) gates on is_terminal(): tty -> dashboard; non-tty -> the noninteractive F-1 dump (noninteractive::run_dump) UNLESS --narration (prose to stdout regardless). --narration -> narrator::stream::narrate_stream; --replay-narration <path> -> narrator::replay::narrate_replay; --replay <path> -> the interactive replay scrub. The ages_cli 'ages run --cli viewport' form cannot dep ages-tui (cycle), so ages-tui IS the dashboard entry \u2014 document this.",
+      "files_owned": [
+        "crates/tui/src/main.rs",
+        "crates/tui/src/lib.rs"
+      ],
+      "dependencies": [
+        "M8-PACE-CLOCK",
+        "M8-NONINTERACTIVE-DUMP",
+        "M8-NARRATOR-RUST",
+        "M8-REPLAY-SCRUB"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "the C-* flags parse into RunParams (display-only, G-7) + the run length/cells; an unknown flag is a clean error not a panic",
+        "launch gates on is_terminal: a non-tty stdout gets the F-1 frame dump (not a broken alt-screen), with the lifecycle exit code",
+        "--narration streams prose (narrate_stream); --replay-narration <path> replays prose; --replay <path> enters the scrub",
+        "tui gates green"
+      ],
+      "retries_remaining": 3,
+      "status": "in_progress",
+      "source": "M8 AUDIT D-M8-1/3/4"
+    },
+    {
+      "id": "M8-MAP-PHASE",
+      "milestone": "M8.3",
+      "title": "Map \u00a74 M-2 temperature surface phase + M-4 chemistry vegetation hue + M-1 non-Earthlike alphabets (audit D-M8-5)",
+      "job_to_be_done": "AUDIT D-M8-5: render_world_map's surface_phase keys only on land/sea, ignoring temperature (M-2: boiled-dry/frozen worlds don't render as baked/ice), the vegetation is a single green ramp (M-4: no ammoniacal teal / hydrocarbon violet / silicate ember chemistry hue), and the M-1 Lava/Ice/Scorched terrain alphabets are absent (SurfacePhase has only Earthlike+GasWorld). Extend ages_tellings::maps: surface_phase keys on the per-cell surface_temp vs freeze/boil points (M-2 -> Frozen/Ice + Boiled/Scorched + Lava phases with their M-1 alphabets); add the M-4 chemistry-keyed vegetation hue band from the atmosphere/solvent chemistry the feed exposes (or flag the missing feed field). Fix the overclaiming doc-comment at maps.rs:376. Keep byte-identity (report==pane both call render_world_map) + width-1 + determinism. This serves the every-seed-unique-world thesis (diverse maps).",
+      "files_owned": [
+        "crates/tellings/src/maps.rs"
+      ],
+      "dependencies": [
+        "M8-MAP-RENDER"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "surface_phase keys on temperature: a boiled/frozen/lava world renders its M-1 alphabet (not Earthlike land/sea), width-1",
+        "M-4 chemistry-keyed vegetation hue from the feed (ammoniacal/hydrocarbon/silicate vs Earth green) OR the missing feed field is flagged",
+        "the doc-comment no longer overclaims; byte-identity (report==pane) + determinism + tui/tellings gates green"
+      ],
+      "retries_remaining": 3,
+      "status": "in_progress",
+      "source": "M8 AUDIT D-M8-5"
     }
   ]
 }
