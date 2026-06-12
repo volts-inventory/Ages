@@ -1,6 +1,21 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8.1 BOOTSTRAP done; THREAD-SEAM next)
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 wave 2 DONE; wave 3 next)
+NEXT-ACTION = **DISPATCH M8 WAVE 3 (parallel, all crates/tui, disjoint files; orchestrator owns lib.rs
+integration)**: M8-LIFECYCLE-QUIT (T-4/H-4 RunAborted + clean RunEnd exit codes; owns lifecycle.rs) +
+M8-RESIZE-DEGRADE (L-5/L-6/L-8 live resize+recompose over the COMPOSITOR; owns resize.rs/degrade.rs/
+screen.rs) + M8-NARRATOR-RUST (N-1..N-12 + F-1 prose narrator, --narration/--replay-narration; owns
+narrator/{mod,stream,replay}.rs). Pattern proven in wave 2: implementers write only their module files;
+orchestrator adds `pub mod` wiring + runs all gates. After wave 3: MAP-PANE/CARDS/SIDEBAR/EVENT-LOG
+(deps RESIZE-DEGRADE) become ready.
+
+WAVE 2 DONE (commit pending) — THREAD-SEAM + COMPOSITOR + CHECKPOINT-SERDE, all gates green + clean
+critic round (1 MAJOR found+fixed: checkpoint sidecar provenance guard). Default build BYTE-IDENTICAL.
+ratatui+crossterm live (D-129); checkpoint feature gated, serde-free default. Lessons L134-L137.
+Seam now in crates/tui: seam/mirror/pace (thread fan-out + mirror + pacing), regions/width/compositor
+(layout + width discipline + diff-paint); checkpoint store in cli (feature-gated, provenance-guarded).
+
+--- prior (M8.1 BOOTSTRAP done) ---
 NEXT-ACTION = **DISPATCH M8-THREAD-SEAM** (M8.1, depends on BOOTSTRAP=done). Build the kernel↔UI thread seam:
 the kernel runs `ages_cli::run_until_stop_to_writer`/`run_segment_to_writer` on its FP-owning thread, fanning
 the NDJSON feed out to (i) the `--out` writer (lossless, H-3a backpressure) and (ii) a BOUNDED UI channel

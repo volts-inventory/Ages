@@ -368,9 +368,11 @@ impl MirrorState {
         } else {
             self.events.iter().find(|e| e.seq == self.keyframe_seq)
         };
-        // The since-keyframe events: everything retained AFTER the keyframe's feed position. When the
-        // keyframe itself has slid out of the ring, the retained tail still begins after it, so the
-        // `seq > keyframe_seq` filter is correct regardless of ring eviction.
+        // The since-keyframe events: everything retained AFTER the keyframe's feed position. The
+        // `seq > keyframe_seq` filter is exact within the BOUNDED ring — the H-3 "never miss a beat
+        // since the keyframe" guarantee holds up to the ring capacity; if more than `capacity` beats
+        // fell since the keyframe, `since` is the retained tail (the oldest were evicted), which is the
+        // correct bounded-memory (D-3) trade, not a complete-since-keyframe replay.
         let since: Vec<&MirrorEvent> = self
             .events
             .iter()

@@ -22,6 +22,7 @@ dependencies = [
  "ages-schedule",
  "ages-tellings",
  "ages-world",
+ "serde",
  "serde_json",
 ]
 
@@ -31,6 +32,7 @@ version = "0.0.0"
 dependencies = [
  "ages-constants",
  "ages-numerics",
+ "serde",
  "trybuild",
 ]
 
@@ -235,9 +237,12 @@ name = "ages-tui"
 version = "0.0.0"
 dependencies = [
  "ages-cli",
+ "ages-edge",
  "ages-tellings",
+ "ages-world",
  "crossterm",
  "ratatui",
+ "unicode-width 0.2.0",
 ]
 
 [[package]]
@@ -247,6 +252,8 @@ dependencies = [
  "ages-conserve",
  "ages-constants",
  "ages-grid",
+ "serde",
+ "serde_json",
  "trybuild",
 ]
 
