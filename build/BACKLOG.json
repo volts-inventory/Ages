@@ -4214,7 +4214,7 @@
         "The pace controller mediates pause/step/speed/quit between threads with no busy-wait (T-2/T-5)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-LIFECYCLE-QUIT",
@@ -4268,7 +4268,7 @@
         "Multi-byte glyphs are never split across writes; UTF-8 safe on slow terminals (G-5)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-RESIZE-DEGRADE",
@@ -4692,7 +4692,9 @@
         "crates/world/src/state.rs",
         "crates/world/src/event.rs",
         "crates/world/src/serde_impls.rs",
-        "crates/cli/src/checkpoint.rs"
+        "crates/cli/src/checkpoint.rs",
+        "crates/world/Cargo.toml",
+        "crates/cli/Cargo.toml"
       ],
       "dependencies": [
         "M8-TUI-BOOTSTRAP"
@@ -4711,7 +4713,7 @@
         "The sidecar is a separate file (not inlined into the sparse feed) keyed by the header keyframe index (D-124, D-2)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-REPLAY-SCRUB",
