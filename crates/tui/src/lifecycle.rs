@@ -73,6 +73,14 @@ pub const EXIT_ABORTED: i32 = 2;
 /// distinct from [`EXIT_ABORTED`] so the truncation case is separable from the named-fault case.
 pub const EXIT_PARTIAL_RECORD: i32 = 3;
 
+/// The process exit code for a WEDGED kernel thread — the feed reached a clean `RunEnd` (or any other
+/// disposition) but the kernel thread did NOT exit cleanly within the bounded join (T-4(4): "logs 'sim
+/// thread did not exit cleanly' and exits non-zero"). This is OWNED by the join/teardown code, NOT the
+/// [`MirrorTerminal`] disposition map (the enum cannot represent "terminal beat seen yet thread wedged"),
+/// so it is applied via [`exit_code_with_join`]. Non-zero AND distinct from the named-fault / truncation
+/// codes so a wedged-thread exit is separable from a clean end and from a kernel fault.
+pub const EXIT_JOIN_TIMEOUT: i32 = 4;
+
 /// Map a mirror terminal disposition (H-4) onto the process exit code (T-4 / H-4 / §10 F-1).
 ///
 /// Exhaustive over the closed [`MirrorTerminal`] enum:
@@ -81,14 +89,32 @@ pub const EXIT_PARTIAL_RECORD: i32 = 3;
 /// - [`MirrorTerminal::Running`] ⇒ [`EXIT_PARTIAL_RECORD`] (no terminal beat seen — the D-4(d)
 ///   truncation floor; e.g. a hard panic-unwind that prevented the `RunAborted` flush, H-4).
 ///
-/// The SAME mapping is used on the live path and the §10 F-1 non-interactive dump, so a piped / headless
-/// run reflects abort-vs-clean in its exit status exactly as the live watcher does.
+/// This maps the DISPOSITION only. The T-4(4) "kernel thread wedged past the bounded join" outcome is a
+/// SEPARATE axis (the feed can be cleanly `Ended` yet the thread still wedge), handled by
+/// [`exit_code_with_join`]; do NOT infer a clean exit from a clean disposition without also checking the
+/// join. The SAME mapping is used on the live path and the §10 F-1 non-interactive dump.
 #[must_use]
 pub fn exit_code(terminal: &MirrorTerminal) -> i32 {
     match terminal {
         MirrorTerminal::Ended => EXIT_CLEAN,
         MirrorTerminal::Aborted { .. } => EXIT_ABORTED,
         MirrorTerminal::Running => EXIT_PARTIAL_RECORD,
+    }
+}
+
+/// The process exit code accounting for BOTH the feed disposition AND the kernel-thread join (T-4).
+///
+/// `join_clean` is whether the kernel thread exited cleanly within the bounded join. A NON-clean join is
+/// the T-4(4) "sim thread did not exit cleanly" case and yields [`EXIT_JOIN_TIMEOUT`] regardless of the
+/// disposition — a clean `RunEnd` feed with a WEDGED thread must STILL exit non-zero. When the join IS
+/// clean this is exactly [`exit_code`]. The event loop / non-interactive dump calls THIS at teardown (it
+/// knows the join outcome); [`exit_code`] alone is the disposition-only view.
+#[must_use]
+pub fn exit_code_with_join(terminal: &MirrorTerminal, join_clean: bool) -> i32 {
+    if join_clean {
+        exit_code(terminal)
+    } else {
+        EXIT_JOIN_TIMEOUT
     }
 }
 
@@ -266,6 +292,30 @@ mod tests {
         let code = exit_code(&MirrorTerminal::Running);
         assert_ne!(code, EXIT_CLEAN, "a truncated stream is never a clean exit");
         assert_eq!(code, EXIT_PARTIAL_RECORD);
+    }
+
+    #[test]
+    fn exit_code_with_join_forces_nonzero_on_a_wedged_thread_even_when_clean() {
+        // T-4(4): a clean `RunEnd` feed but a kernel thread that did NOT exit cleanly must STILL be
+        // non-zero — the wedged-join axis overrides the clean disposition.
+        let clean = exit_code_with_join(&MirrorTerminal::Ended, true);
+        assert_eq!(
+            clean, EXIT_CLEAN,
+            "a clean disposition + clean join is success"
+        );
+        let wedged = exit_code_with_join(&MirrorTerminal::Ended, false);
+        assert_eq!(wedged, EXIT_JOIN_TIMEOUT);
+        assert_ne!(wedged, EXIT_CLEAN, "a wedged thread is never a clean exit");
+        // A non-clean join overrides even a named abort (the thread wedged regardless of cause).
+        assert_eq!(
+            exit_code_with_join(
+                &MirrorTerminal::Aborted {
+                    cause: "x".to_string()
+                },
+                false
+            ),
+            EXIT_JOIN_TIMEOUT
+        );
     }
 
     #[test]

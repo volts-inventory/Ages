@@ -1,27 +1,38 @@
 //! `narrator` — the Rust prose NARRATOR (M8.8 — REQUIREMENTS-TUI.md §11 N-1..N-12, §2 C-14/C-15, §13).
 //!
 //! The narrator turns the event feed into human-readable PROSE (N-1), in two modes that share the ONE
-//! canonical tellings renderer (N-10 — there is exactly one prose ruleset for streaming and replay):
+//! canonical tellings renderer (N-10) AND the ONE shared narrator emitter ([`render::emit_narration`]) —
+//! so there is exactly one prose ruleset for streaming and replay, byte-identical by construction (N-3a):
 //!
 //! - LIVE STREAMING ([`stream`], C-14 / N-2): drive a real run through the kernel↔UI seam
-//!   ([`crate::seam::spawn_kernel`]) and STREAM prose to an `impl Write` (stdout) as the run progresses,
-//!   INSTEAD of the dashboard. The prose is emitted incrementally at the keyframe / beat cadence the feed
-//!   exposes (the N-* cadence), accumulating only a BOUNDED window of feed state (never the whole record).
+//!   ([`crate::seam::spawn_kernel`]) with a LOSSLESS `--out` tap, fold the EXACT byte sequence the record
+//!   stores (never the lossy UI channel, T-3), and narrate it to an `impl Write` (stdout), INSTEAD of the
+//!   dashboard, via [`render::emit_narration`].
 //! - REPLAY ([`replay`], C-15 / N-3): SKIP the sim entirely and re-render prose from a stored
-//!   record / NDJSON feed. The leading header (C-15: seed / run constants / version-build-platform
-//!   fingerprints / keyframe index) is read and surfaced, then the prose is re-rendered from the parsed
-//!   record — never a re-run (so there is no FP-chaos; N-3 / N-8 determinism).
+//!   record / NDJSON feed via the SAME [`render::emit_narration`] — never a re-run (so there is no
+//!   FP-chaos; N-3 / N-8 determinism).
+//!
+//! # The canonical narrator prose form (the §11 / §13 reading)
+//!
+//! The canonical narrator prose is the INCREMENTAL, event-driven feed-order stream
+//! ([`ages_tellings::live::render_live_from_record`] over the record's events in feed order) — NOT the
+//! whole-record tale ([`ages_tellings::prose::render_prose`], the §13 R-1 POST-RUN REPORT, a separate
+//! artifact from the live narrator). N-2 streams prose LIVE during the run event-by-event; N-3a requires
+//! streaming and replay to select the identical token at the identical beat in feed order; §13 R-1
+//! separates the report tale from the narrator. So BOTH modes drive the ONE incremental renderer over the
+//! SAME [`ages_tellings::feed_read::RecordView`] (events in feed order) — see [`render`].
 //!
 //! # The N-1..N-12 mapping (how this module satisfies the narrator spec)
 //!
-//! - N-1 (feed → prose): both modes render via the tellings renderers — [`ages_tellings::prose::render_prose`]
-//!   (the planet / species / civilizations tale) and [`ages_tellings::live::render_live_from_record`] (the
-//!   per-keyframe streaming beats). The narrator authors NO prose grammar of its own.
-//! - N-2 (streaming): [`stream::narrate_stream`] emits prose live during the run (C-14).
-//! - N-3 / N-3a (replay byte-identity): [`replay::narrate_replay`] re-renders from the stored record; the
-//!   after-the-fact names (archetype labels, N-9a) the streaming path emits are the SAME label-table
-//!   tokens [`ages_tellings::labels::archetype_label_text`] resolves on replay, so streaming and replay
-//!   select the identical token at the identical beat.
+//! - N-1 (feed → prose): both modes render via the ONE incremental renderer
+//!   [`ages_tellings::live::render_live_from_record`] (driven by [`render::emit_narration`]). The narrator
+//!   authors NO prose grammar of its own.
+//! - N-2 (streaming): [`stream::narrate_stream`] narrates the run live over a LOSSLESS `--out` tap (C-14).
+//! - N-3 / N-3a (replay byte-identity): [`replay::narrate_replay`] re-renders from the stored record via
+//!   the SAME [`render::emit_narration`] over the SAME RecordView shape (events in feed order) the stream
+//!   drives — so streaming and replay are BYTE-IDENTICAL by construction; the after-the-fact archetype
+//!   labels (N-9a) resolve through the SAME [`ages_tellings::labels::archetype_label_text`] at the same
+//!   beat, and the continuous keyframe / frame counters advance identically.
 //! - N-4 (consistent naming) / N-9 / N-9a (verbatim categories + the development-character label): every
 //!   label / band / mode string is surfaced VERBATIM from the feed via the tellings renderers — the
 //!   narrator NEVER re-classifies (it is a renderer-side view, N-10).
@@ -57,7 +68,9 @@
 // `pub mod narrator;` declaration; THIS module owns its own `stream` / `replay` children).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
-// The narrator owns these two CHILD modules (they are children of `narrator`, which this task owns).
+// The narrator owns these CHILD modules (children of `narrator`, which this task owns). `render` is the
+// ONE SHARED prose emitter both modes drive (the N-3a byte-identity fix — see `render.rs`).
+pub mod render;
 pub mod replay;
 pub mod stream;
 
@@ -140,11 +153,15 @@ impl NarratorConfig {
 /// the ONE canonical tellings renderer (N-10).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NarratorMode {
-    /// LIVE STREAMING (C-14 / N-2): drive a real run and stream prose to stdout AS it progresses.
+    /// LIVE STREAMING (C-14 / N-2): drive a real run and stream prose to stdout INCREMENTALLY AS it
+    /// progresses (prose appears LIVE as keyframes arrive, not render-at-end).
     ///
     /// `cells == None` uses the engine default cell count; `cap == None` runs CONTINUOUSLY (CONT-LOOP)
-    /// until the caller requests a stop on the spawned handle — `cap == Some(n)` caps the run at `n`
-    /// macro-steps (a bounded, terminating narration — the form a non-tty / test caller uses).
+    /// until a STOP is requested — `cap == Some(n)` caps the run at `n` macro-steps (a bounded, terminating
+    /// narration — the form a non-tty / test caller uses). The [`narrate`] dispatcher drives a `cap == None`
+    /// run with a FRESH un-armed stop flag (so it would run until process exit); a caller that needs to
+    /// stop a continuous run (a Ctrl-C handler / watchdog) calls [`narrate_stream`] DIRECTLY with its own
+    /// shared `stop: Arc<AtomicBool>` and arms it to end the run cleanly (T-4).
     Stream {
         /// The single run seed.
         seed: u64,
@@ -185,8 +202,15 @@ pub fn narrate<W: std::io::Write>(
             cells,
             cap,
             profile,
-        } => narrate_stream(*seed, *cells, *cap, *profile, cfg, out),
-        NarratorMode::Replay { path } => narrate_replay(path, out),
+        } => {
+            // Dispatch drives the stream with a FRESH un-armed stop flag (G-7 / T-4): a `cap == Some(n)`
+            // run ends naturally; a `cap == None` run would run until process exit through this entry. A
+            // caller that needs to STOP a continuous run holds its own `stop` and calls `narrate_stream`
+            // directly (see `NarratorMode::Stream`). The flag is local so dispatch stays a pure value call.
+            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            narrate_stream(*seed, *cells, *cap, *profile, cfg, stop, out)
+        }
+        NarratorMode::Replay { path } => narrate_replay(path, cfg, out),
     }
 }
 
@@ -243,5 +267,83 @@ mod tests {
         let mut out: Vec<u8> = Vec::new();
         narrate(&mode, NarratorConfig::default(), &mut out).expect("stream narration");
         assert!(!out.is_empty(), "a streamed run emits prose");
+    }
+
+    // =================================================================================================
+    // THE ACCEPTANCE PROOF (N-3 / N-3a): the CROSS-MODE BYTE-EQUALITY test.
+    //
+    // Drive a small run for seed S (a few cells, capped steps) two ways:
+    //   (a) STREAMING — `narrate_stream` drives the run live and narrates the LOSSLESS record;
+    //   (b) REPLAY — `narrate_replay` over the SAME run's stored record bytes (`ages_cli::run_to_bytes`,
+    //       the same seed / cells / steps / profile, via the edge's ONE shared projection — H-2).
+    // Assert the streamed prose == the replayed prose, BYTE-IDENTICAL.
+    //
+    // This FAILED before the unification (streaming rendered the live-view frame grammar with resetting
+    // counters; replay rendered the whole-record `render_prose` tale — two different grammars). It passes
+    // now because BOTH modes drive the ONE shared `render::emit_narration` over the SAME RecordView shape
+    // (events in feed order). The cap is the same macro-step count `spawn_kernel(cap)` and `run_to_bytes`
+    // drive from genesis, so the streamed lossless record equals the `run_to_bytes` record (H-2).
+    // =================================================================================================
+
+    #[test]
+    fn stream_and_replay_prose_are_byte_identical_for_the_same_run() {
+        const SEED: u64 = 7;
+        const CELLS: u32 = 16;
+        const STEPS: u64 = 16;
+        let cfg = NarratorConfig::default();
+
+        // (a) STREAMING prose — drive the live run and narrate its LOSSLESS record (N-2).
+        let mut stream_out: Vec<u8> = Vec::new();
+        narrate(
+            &NarratorMode::Stream {
+                seed: SEED,
+                cells: Some(CELLS),
+                cap: Some(STEPS),
+                profile: ConstantsProfile::Default,
+            },
+            cfg,
+            &mut stream_out,
+        )
+        .expect("the streaming narration runs cleanly");
+        let stream_prose = String::from_utf8(stream_out).expect("stream prose is utf8");
+
+        // (b) REPLAY prose — store the SAME run's record (the edge's one shared projection — H-2), write
+        // it to a temp file, and re-render via `narrate_replay` (the sim is skipped; C-15 / N-3).
+        let record = ages_cli::run_to_bytes(
+            SEED,
+            Some(CELLS),
+            STEPS,
+            ages_cli::ConstantsProfile::Default,
+        )
+        .expect("a real run produces a record");
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "ages-narrator-crossmode-{}.ndjson",
+            std::process::id()
+        ));
+        std::fs::write(&path, &record).expect("write the temp record");
+        let mut replay_out: Vec<u8> = Vec::new();
+        let result = narrate(
+            &NarratorMode::Replay { path: path.clone() },
+            cfg,
+            &mut replay_out,
+        );
+        let _ = std::fs::remove_file(&path);
+        result.expect("the replay narration re-renders cleanly");
+        let replay_prose = String::from_utf8(replay_out).expect("replay prose is utf8");
+
+        // THE ACCEPTANCE ASSERTION (N-3a): the streamed and replayed prose are BYTE-IDENTICAL.
+        assert_eq!(
+            stream_prose, replay_prose,
+            "streaming (N-2) and replay (N-3) MUST produce byte-identical prose for the same run (N-3a)"
+        );
+        // Sanity: the prose is the unified incremental form (the banner + the feed-order frame stream),
+        // not the whole-record `render_prose` tale (the §13 R-1 report) and not empty.
+        assert!(stream_prose.contains("=== narration"), "{stream_prose}");
+        assert!(stream_prose.contains("keyframe 1"), "{stream_prose}");
+        assert!(
+            !stream_prose.contains("shaped a world"),
+            "the narrator is the incremental stream, not the render_prose R-1 tale: {stream_prose}"
+        );
     }
 }

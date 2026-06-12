@@ -4240,7 +4240,7 @@
         "Single-step takes only the next already-determined scheduler step and forces an immediate re-render; live single-step and a full run produce the identical record (H-5/K-3)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-COMPOSITOR",
@@ -4295,7 +4295,7 @@
         "Alternate screen + cursor hide are used only on a real terminal and restored cleanly on exit (F-2)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-MAP-PANE",
@@ -4653,7 +4653,7 @@
         "Every number/unit/date in the prose follows N-11(a-g) (C/POSIX, grouped integers, round-half-to-even, the year-span scaling tiers with the M\u2192Gyr seam promotion)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-NONINTERACTIVE-DUMP",
@@ -4802,6 +4802,34 @@
       ],
       "retries_remaining": 3,
       "status": "pending"
+    },
+    {
+      "id": "M8-NARRATOR-BOUNDED",
+      "milestone": "M8.8",
+      "title": "O(1)-bounded continuous narration (stateful per-event emitter)",
+      "job_to_be_done": "The M8-NARRATOR-RUST stream is byte-identical+incremental but O(record) memory / O(N^2) CPU (it re-renders the whole prefix per keyframe via render_live_from_record). For an unbounded continuous (cap=None) narration, add a STATEFUL per-event emitter in ages_tellings::live (carrying the running keyframe/frame counters + latest snapshot across calls) so the narrator emits each event's prose in O(1) state, and have BOTH stream and replay drive it \u2014 preserving N-3a byte-identity. Touches crates/tellings (shared) \u2014 serialize against other tellings edits.",
+      "files_owned": [
+        "crates/tellings/src/live.rs",
+        "crates/tui/src/narrator/stream.rs"
+      ],
+      "dependencies": [
+        "M8-NARRATOR-RUST"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-REC"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "a stateful per-event emitter renders byte-identically to render_live_from_record over the whole record (a property test)",
+        "narrate_stream uses O(1) render state (no whole-record accumulation); a long continuous run stays bounded-memory",
+        "stream and replay remain BYTE-IDENTICAL (the existing cross-mode test stays green)",
+        "determinism + tui gates green"
+      ],
+      "retries_remaining": 3,
+      "status": "pending",
+      "source": "M8-NARRATOR-RUST review follow-up (L140)"
     }
   ]
 }
