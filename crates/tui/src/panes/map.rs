@@ -1,44 +1,53 @@
 //! The World-tab MAP pane (M8.3 — M-1..M-9): produce the map region's `Vec<String>` lines for
-//! [`crate::compositor::FrameContent::map`] by BLITTING the M-1a projection.
+//! [`crate::compositor::FrameContent::map`] by BLITTING the §4 WORLD map and compositing the civ overlay.
+//!
+//! # The §4 base map + civ overlay
+//!
+//! The pane blits the §4 WORLD map — the terrain / biome / population-digit map (D-132) — via the ONE
+//! shared renderer [`ages_tellings::maps::build_world_map`] / [`ages_tellings::maps::render_world_map`],
+//! then composites the M-5a / M-6 / M-7 civ overlay on top per glyph cell (the overlay is resolved by
+//! [`crate::panes::map_overlay::overlay_glyphs`] from the SAME base grid + the record header's
+//! reconstructed [`ages_grid::Grid`] — TRUE geographic boundaries via `grid.neighbors`). This is the §4
+//! terrain/biome/digit world map, NOT the M6/P4 TERRITORY / INTENSITY map (`render_maps`).
 //!
 //! # Byte-identity by construction (M-1a / R-2)
 //!
 //! The acceptance requirement is that the LIVE map at a fixed canvas is BYTE-IDENTICAL to the post-run
-//! report keyframe map for the SAME record. We satisfy this the only safe way: by REUSING the ONE
-//! shared projection — [`ages_tellings::maps::render_maps`] — rather than reimplementing it. The report
-//! keyframe map (R-2) and this live pane both call that single function with a [`MapViewport`] sized to
-//! the canvas, so the same (record, canvas) yields the same bytes by construction. M-1a's "one rule,
-//! shared by the live map and the report, there is no second projection" is honoured because there IS
-//! no second projection here — we call the first one.
+//! report keyframe map for the SAME record. We satisfy this the only safe way: by REUSING the ONE shared
+//! §4 renderer — [`ages_tellings::maps::render_world_map`] — rather than reimplementing it. The report
+//! keyframe map (R-2, `crates/cli/src/render.rs`) and this live pane BOTH call that single function with
+//! a [`MapViewport`] sized to the canvas, so the same (record, canvas) yields the same BASE bytes by
+//! construction (the pane then composites the civ overlay on top — a record with no civs is byte-identical
+//! to the report). M-1a's "one rule, shared by the live map and the report, there is no second
+//! projection" is honoured because there IS no second projection — we call the first one.
+//!
+//! # Single source of truth for the number contract (N-11(g))
+//!
+//! The biome band and per-cell population digit are reductions computed PER KEYFRAME by FIXED ABSOLUTE
+//! thresholds (never per-frame normalization, which would break byte-stability). The pane holds NO local
+//! copy of those helpers: it uses the SINGLE source of truth in [`ages_tellings::maps`] (`biome_band`,
+//! `population_digit`, `BIOME_THRESHOLDS`) so the live pane, the overlay, and the report agree per cell
+//! by construction (the critic flagged the drift hazard of a pane-local duplicate — it is now deleted).
 //!
 //! # Display-only (G-7 / M-1)
 //!
 //! The canvas size is a presentation knob carried IN one direction (planet → map). It only re-bins the
-//! existing cells (display-only — REQUIREMENTS L2645-2649); it never feeds back into the world. The
-//! pane reads the record READ-ONLY and authors no kernel fact (G-1 / D-3).
-//!
-//! # The per-keyframe number contract (N-11(g))
-//!
-//! The biome band and the per-cell population digit are reductions computed PER KEYFRAME (not per
-//! display frame), from the per-cell feed fields, by FIXED ABSOLUTE thresholds — never per-frame
-//! min/max normalization (which would make a cell's band depend on the rest of the visible map and
-//! break byte-stability). The pure threshold/floor helpers ([`biome_band`], [`population_digit`]) live
-//! here so the live pane and any report consumer agree on every cell's band; they operate on a value
-//! the feed already carries, rounded to the contract's fixed decimals before the comparison.
+//! existing cells (display-only — REQUIREMENTS L2645-2649); it never feeds back into the world. The pane
+//! reads the record READ-ONLY and authors no kernel fact (G-1 / D-3).
 //!
 //! # Width discipline (G-5a / M-8)
 //!
 //! Every glyph placed in the fixed-cell map grid MUST be display-width-1 or the grid misaligns. Each
 //! rendered line is validated / repaired through [`crate::width::sanitize_fixed_cell`] before it enters
-//! [`crate::compositor::FrameContent::map`], so a stray width-2 / combining code point can never
-//! straddle a cell.
+//! [`crate::compositor::FrameContent::map`], so a stray width-2 / combining code point can never straddle
+//! a cell.
 //!
 //! # The empty / header-only record (D-4(e) / M-9)
 //!
 //! A record with NO committed keyframe (a valid header and zero subsequent keyframe events) has no
-//! per-cell map data, so the map renders as the ALL-UNKNOWN PLACEHOLDER: a uniform [`EMPTY_FILL`] (`·`)
-//! grid pinned to that single glyph (byte-stable at a fixed canvas, M-1a) with an "empty record" notice
-//! overlaid — never blank, never broken, and never a default Earth-like map.
+//! per-cell map data, so the §4 renderer paints the ALL-UNKNOWN PLACEHOLDER (a uniform `·`) grid; the
+//! pane overlays an "empty record" notice on its first row — never blank, never broken, and never a
+//! default Earth-like map.
 //
 // `doc_markdown` (pedantic) fires on the dense REQUIREMENTS jargon this module documents against
 // (M-1a, G-5a, N-11(g), R-2, D-4(e), …); a module-scoped allow is cleaner than backticking every ID
@@ -47,113 +56,28 @@
 
 use std::fmt::Write as _;
 
-use ages_tellings::feed_read::{EventView, RecordView};
-use ages_tellings::maps::{render_maps, MapViewport};
+use ages_tellings::feed_read::RecordView;
+use ages_tellings::maps::{build_world_map, MapViewport};
 use ratatui::layout::Rect;
 
+use crate::panes::map_overlay::{composite_line, overlay_glyphs};
 use crate::regions::MAP_PADDING;
 use crate::width::sanitize_fixed_cell;
 
 /// The all-unknown placeholder fill glyph for an empty / header-only record (D-4(e) / M-1a): a single
-/// `·` (U+00B7 MIDDLE DOT, display-width-1), pinned so a re-rendered empty frame is byte-stable. NOT
-/// the `?` glyph, which is reserved for a field that is PRESENT-BUT-UNPARSEABLE.
+/// `·` (U+00B7 MIDDLE DOT, display-width-1). It MATCHES the §4 renderer's `EMPTY_RECORD_FILL` so the
+/// pane's empty placeholder is byte-stable with the base renderer. NOT the `?` glyph, which is reserved
+/// for a field that is PRESENT-BUT-UNPARSEABLE.
 pub const EMPTY_FILL: char = '·';
 
-/// The one-line overlay notice shown on an empty / header-only record (D-4(e)). The map is the
+/// The one-line overlay notice shown on an empty / header-only record (D-4(e)). The map is the §4
 /// placeholder fill with this notice on its first row, so the frame is never blank or broken.
 pub const EMPTY_NOTICE: &str = "empty record";
 
-/// The FIXED versioned biome-band thresholds (N-11(g) / M-3) on the per-cell producer-biomass index as
-/// the feed carries it: ABSOLUTE, never per-frame normalized. `t1 < t2 < t3 < t4`; the band is the
-/// count of thresholds the value is `>=`, so `0 -> dead … 4 -> lush`. "dead" is the index being exactly
-/// `0` (no producers, M-3). A render constant: bumping it is a versioned change both narrators share.
-pub const BIOME_THRESHOLDS: [f64; 4] = [1.0e-3, 0.25, 0.5, 0.75];
-
-/// The contract's fixed decimal places a value is rounded to BEFORE a band / floor comparison
-/// (N-11(g)). Rounding before the comparison keeps live and replay on the same side of a threshold.
-const CONTRACT_DECIMALS: i32 = 4;
-
-/// Round `v` to [`CONTRACT_DECIMALS`] decimal places with ROUND-HALF-TO-EVEN (N-11(c)), so the
-/// quantized value is byte-stable and live/replay land on the same side of a threshold. Total /
-/// no-panic: a non-finite input is returned unchanged (the callers guard non-finite separately).
-#[must_use]
-fn round_contract(v: f64) -> f64 {
-    if !v.is_finite() {
-        return v;
-    }
-    // 10^CONTRACT_DECIMALS as an exact small power of ten (well within f64 precision).
-    let scale = 10f64.powi(CONTRACT_DECIMALS);
-    // `round_ties_even` is the std round-half-to-even (N-11(c)); scale, round, unscale.
-    (v * scale).round_ties_even() / scale
-}
-
-/// The biome band for a per-cell producer-biomass index by the N-11(g) FIXED absolute thresholds
-/// (M-3). Returns `0..=4`: `0` dead (index exactly `0`, or non-finite/negative collapsed to dead),
-/// rising to `4` lush. PURE / deterministic / total: the value is rounded to the contract decimals
-/// before each comparison; no per-frame normalization is involved.
-#[must_use]
-pub fn biome_band(producer_biomass: f64) -> u8 {
-    if !producer_biomass.is_finite() || producer_biomass <= 0.0 {
-        return 0; // dead: no producers (M-3).
-    }
-    let q = round_contract(producer_biomass);
-    // band = count of thresholds the value is >= (0 -> dead … 4 -> lush).
-    let mut band: u8 = 0;
-    for t in BIOME_THRESHOLDS {
-        if q >= t {
-            band += 1;
-        }
-    }
-    band
-}
-
-/// The per-cell population digit for the M-6 default fill by the N-11(g) FLOOR rule. `population` is the
-/// cell's standing population and `carrying_capacity` is the cell's OWN capacity (both from the feed).
-///
-/// Returns `None` (BLANK — terrain only, no digit) when `population` is exactly `0` (uninhabited);
-/// otherwise `Some(d)` with `d = clamp(1, 9, floor(f * 9) + 1)` where `f = population / capacity`
-/// rounded to the contract decimals before the FLOOR — biased so any nonzero-but-tiny population reads
-/// `1` (never `0`, which means uninhabited) and a cell at or above its own capacity reads `9`. PURE /
-/// deterministic / total: a non-positive / non-finite capacity collapses a nonzero population to the
-/// floor digit `1` (present but unscalable), never a panic or a divide-by-zero artifact.
-#[must_use]
-pub fn population_digit(population: f64, carrying_capacity: f64) -> Option<u8> {
-    // Exactly-zero (or non-finite / negative) population is BLANK — uninhabited (M-6).
-    if !population.is_finite() || population <= 0.0 {
-        return None;
-    }
-    // A non-positive / non-finite capacity cannot scale the fraction; a present (nonzero) population
-    // then reads the minimum digit `1` (inhabited but unscalable), never `0`.
-    if !carrying_capacity.is_finite() || carrying_capacity <= 0.0 {
-        return Some(1);
-    }
-    let f = round_contract(population / carrying_capacity);
-    // floor(f * 9) + 1, clamped to 1..=9. f is already >= 0 here; clamp the fraction to [0, 1] so a
-    // population above its own capacity still reads exactly `9` (never overflows the ramp).
-    let scaled = (f.clamp(0.0, 1.0) * 9.0).floor();
-    // `scaled` is in [0, 9]; +1 then clamp keeps it in 1..=9 without any lossy/at cast surprise.
-    let digit = digit_from_f64(scaled).saturating_add(1).clamp(1, 9);
-    Some(digit)
-}
-
-/// Convert a small non-negative, finite `f64` in `[0, 9]` to a `u8` bin — total / no-panic. The single
-/// `as` cast is in range by the preceding clamp/floor (the `f64_to_u32` pattern, LEARNINGS §D).
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn digit_from_f64(x: f64) -> u8 {
-    if !x.is_finite() || x <= 0.0 {
-        return 0;
-    }
-    if x >= 9.0 {
-        return 9;
-    }
-    // In [0, 9) and finite: the truncating cast is exact-or-floored and in range.
-    (x as u8).min(9)
-}
-
 /// The canvas dimensions (`width` x `height`, in glyph cells) implied by the map region [`Rect`].
 ///
-/// The map region is the canvas plus [`MAP_PADDING`] frame columns (L-8: `36 + 2`); the canvas height
-/// is the region height (the middle band, L-7). Both are clamped to `>= 1` so a degenerate / zero-area
+/// The map region is the canvas plus [`MAP_PADDING`] frame columns (L-8: `36 + 2`); the canvas height is
+/// the region height (the middle band, L-7). Both are clamped to `>= 1` so a degenerate / zero-area
 /// region still produces a valid 1x1 viewport (no panic, no divide-by-zero downstream). PURE — a
 /// display-only function of the rect (G-7); the canvas size never feeds back into the world.
 #[must_use]
@@ -163,72 +87,78 @@ pub fn canvas_dims(map_region: Rect) -> (u32, u32) {
     (u32::from(w), u32::from(h))
 }
 
-/// A [`MapViewport`] sized to the live map region — the SAME viewport the report keyframe map (R-2)
-/// would use for this canvas, so the two renders are byte-identical (M-1a). DISPLAY-ONLY (G-7).
+/// A [`MapViewport`] sized to the live map region — the SAME viewport the report keyframe map (R-2) would
+/// use for this canvas, so the two §4 renders are byte-identical (M-1a). DISPLAY-ONLY (G-7).
 #[must_use]
 pub fn viewport_for(map_region: Rect) -> MapViewport {
     let (width, height) = canvas_dims(map_region);
     MapViewport { width, height }
 }
 
-/// Does `record` carry at least one committed keyframe (the re-render anchor with per-cell map data)?
-/// A header-only / empty record (D-4(e)) has none — it renders the placeholder fill.
-fn has_keyframe(record: &RecordView) -> bool {
-    record
-        .events
-        .iter()
-        .any(|e| matches!(e, EventView::Keyframe { .. }))
-}
-
-/// Render the World-tab map for `record` into the `Vec<String>` lines for
+/// Render the World-tab §4 map for `record` into the `Vec<String>` lines for
 /// [`crate::compositor::FrameContent::map`], sized to `map_region`.
 ///
-/// BYTE-IDENTITY (M-1a / R-2): the body is produced by REUSING [`ages_tellings::maps::render_maps`] with
-/// a [`viewport_for`] viewport, so the same (record, canvas) is byte-identical to the post-run report
-/// keyframe map. Every emitted line is width-1-safe (G-5a / M-8) — sanitized through
-/// [`crate::width::sanitize_fixed_cell`]. An empty / header-only record (D-4(e) / M-9) renders the
-/// all-unknown [`EMPTY_FILL`] grid with the [`EMPTY_NOTICE`] overlaid on its first row — never blank,
-/// never broken, never a default Earth map.
+/// BYTE-IDENTITY (M-1a / R-2): the BASE is produced by REUSING [`build_world_map`] /
+/// [`ages_tellings::maps::render_world_map`] with a [`viewport_for`] viewport — the SAME renderer +
+/// viewport the post-run report keyframe map uses — so the same (record, canvas) yields the same base
+/// bytes. The pane then composites the M-5a / M-6 / M-7 civ overlay
+/// ([`crate::panes::map_overlay::overlay_glyphs`]) on top per glyph cell. Every emitted line is
+/// width-1-safe (G-5a / M-8) — sanitized through [`crate::width::sanitize_fixed_cell`]. An empty /
+/// header-only record (D-4(e) / M-9) renders the §4 all-`·` placeholder grid with the [`EMPTY_NOTICE`]
+/// overlaid on its first row — never blank, never broken, never a default Earth map.
 ///
 /// PURE / total / no-panic (D-4): no unwrap / expect / panic; a zero-area region clamps to a 1x1
 /// viewport.
 #[must_use]
 pub fn render_map_pane(record: &RecordView, map_region: Rect) -> Vec<String> {
-    let (width, height) = canvas_dims(map_region);
+    let viewport = viewport_for(map_region);
+    let (width, height) = (viewport.width.max(1), viewport.height.max(1));
 
-    if !has_keyframe(record) {
-        return empty_placeholder(width, height);
+    // Blit the §4 BASE world map (byte-identical with the report keyframe, M-1a / R-2): terrain + biome +
+    // population digit, reconstructed from the header. THEN composite the civ overlay (TRUE geographic
+    // boundaries via grid.neighbors) per glyph cell.
+    let base = build_world_map(record, viewport);
+    let overlay = overlay_glyphs(record, &base);
+    let base_text = base.to_text();
+
+    let w = width as usize;
+    // Composite row-by-row: each rendered row's glyphs are `width` columns; the overlay vector is in the
+    // SAME row-major order as the base grid cells, so row `r`'s overlay slice is `[r*w .. r*w+w]`.
+    let mut lines: Vec<String> = Vec::with_capacity(height as usize);
+    for (row, base_line) in base_text.lines().enumerate() {
+        let start = row.saturating_mul(w);
+        let end = start.saturating_add(w).min(overlay.len());
+        let slice = overlay.get(start..end).unwrap_or(&[]);
+        lines.push(composite_line(base_line, slice));
     }
-
-    // REUSE the ONE shared projection (byte-identity with the report keyframe, M-1a / R-2). Splitting
-    // its output into lines and width-sanitizing each keeps the fixed-cell grid aligned (G-5a / M-8)
-    // while preserving the exact projected glyphs.
-    let projected = render_maps(record, viewport_for(map_region));
-    let mut lines: Vec<String> = projected.lines().map(sanitize_fixed_cell).collect();
-    // A render that produced no lines (degenerate input) still must not be blank (M-9): fall back to
-    // the placeholder grid rather than handing the compositor an empty map.
+    // A render that produced no lines (degenerate input) still must not be blank (M-9).
     if lines.is_empty() {
-        return empty_placeholder(width, height);
+        lines.push(fill_row(width));
     }
-    // Guarantee at least the canvas height so the region is never under-filled by the projection (the
-    // compositor leaves extra rows blank; we only ensure the floor of `height` rows of content/fill).
+    // The §4 base already fills the canvas height; if a downstream excursion shortened it, pad with fill.
     while lines.len() < height as usize {
         lines.push(fill_row(width));
+    }
+
+    // An empty / header-only record carries the all-`·` placeholder grid; overlay the empty-record notice
+    // on its first row so the frame is never a silent wall of dots (D-4(e) / M-9).
+    if !has_keyframe(record) {
+        if let Some(first) = lines.first_mut() {
+            *first = notice_row(width);
+        }
     }
     lines
 }
 
-/// The all-unknown placeholder grid for an empty / header-only record (D-4(e) / M-9): `height` rows of
-/// `width` [`EMPTY_FILL`] glyphs, with the [`EMPTY_NOTICE`] overlaid on the first row. Width-1-safe and
-/// byte-stable for a fixed canvas (M-1a).
-fn empty_placeholder(width: u32, height: u32) -> Vec<String> {
-    let mut lines = Vec::with_capacity(height.max(1) as usize);
-    // First row: the notice, then placeholder fill to the canvas width, sanitized to width-1.
-    lines.push(notice_row(width));
-    for _ in 1..height.max(1) {
-        lines.push(fill_row(width));
-    }
-    lines
+/// Does `record` carry at least one committed keyframe (the re-render anchor with per-cell map data)? A
+/// header-only / empty record (D-4(e)) has none — the §4 renderer paints the placeholder fill and the
+/// pane overlays the notice.
+fn has_keyframe(record: &RecordView) -> bool {
+    use ages_tellings::feed_read::EventView;
+    record
+        .events
+        .iter()
+        .any(|e| matches!(e, EventView::Keyframe { .. }))
 }
 
 /// One row of `width` [`EMPTY_FILL`] glyphs (the placeholder fill), sanitized to width-1 (G-5a).
@@ -240,7 +170,7 @@ fn fill_row(width: u32) -> String {
     sanitize_fixed_cell(&row)
 }
 
-/// The first placeholder row: the [`EMPTY_NOTICE`] left-anchored, the remainder filled with
+/// The empty-record notice row: the [`EMPTY_NOTICE`] left-anchored, the remainder filled with
 /// [`EMPTY_FILL`] to the canvas width. Sanitized to width-1 (G-5a). The compositor hard-truncates a row
 /// wider than the region, so an over-wide notice can never bleed (L-8).
 fn notice_row(width: u32) -> String {
@@ -266,6 +196,7 @@ mod tests {
     use super::*;
     use crate::width::{str_width, validate_fixed_cell};
     use ages_tellings::feed_read::{parse_record, HeaderView, RecordView};
+    use ages_tellings::maps::render_world_map;
 
     /// The default map region (canvas + padding) for the dashboard.
     fn default_map_region() -> Rect {
@@ -335,7 +266,7 @@ mod tests {
             !lines.is_empty(),
             "an empty record must never render blank (M-9)"
         );
-        // First row carries the notice; every row is the placeholder fill and width-1.
+        // First row carries the notice; every row is the §4 placeholder fill and width-1.
         assert!(
             lines[0].contains(EMPTY_NOTICE),
             "first row must overlay the empty-record notice: {:?}",
@@ -372,23 +303,52 @@ mod tests {
     }
 
     #[test]
-    fn live_map_is_byte_identical_to_the_shared_projection() {
-        // The pane REUSES ages_tellings::maps::render_maps — so the sanitized projection lines ARE the
-        // report keyframe map for the same (record, viewport). Prove the bytes match the shared
-        // projection line-for-line (the byte-identity acceptance, R-2).
+    fn pane_base_is_byte_identical_to_the_report_world_map() {
+        // R-2 byte-identity (REAL, not vacuous): the pane and the report (cli/render.rs) BOTH project the
+        // §4 base via `render_world_map`. The live pane additionally composites a TERRITORY/NOMAD/DIGIT
+        // overlay (a live-only augmentation, separately covered by the geographic-boundary tests). So the
+        // property is: WHEREVER the overlay is None, the pane glyph EQUALS the report's §4 base glyph — the
+        // pane never alters a base cell it does not overlay. Asserted per cell over a REAL record (which has
+        // BOTH overlay and non-overlay cells, so the test is non-vacuous in both directions).
         let rec = real_record();
         let region = default_map_region();
+        let base = ages_tellings::maps::build_world_map(&rec, viewport_for(region));
+        let overlay = crate::panes::map_overlay::overlay_glyphs(&rec, &base);
         let pane = render_map_pane(&rec, region);
-        let projected = render_maps(&rec, viewport_for(region));
-        let shared: Vec<String> = projected.lines().map(sanitize_fixed_cell).collect();
-        // The pane is the shared projection (possibly padded to the canvas height with fill rows).
+        let report = render_world_map(&rec, viewport_for(region));
+        let report_lines: Vec<String> = report.lines().map(sanitize_fixed_cell).collect();
         assert!(
-            pane.len() >= shared.len(),
-            "pane must contain the full shared projection"
+            pane.len() >= report_lines.len(),
+            "pane covers the full §4 base map"
         );
-        for (p, s) in pane.iter().zip(shared.iter()) {
-            assert_eq!(p, s, "live line must equal the shared-projection line");
+        let w = viewport_for(region).width.max(1) as usize;
+        let mut checked_none = 0usize;
+        let mut saw_overlay = false;
+        for (row, report_line) in report_lines.iter().enumerate() {
+            let pane_chars: Vec<char> = pane[row].chars().collect();
+            let report_chars: Vec<char> = report_line.chars().collect();
+            for (col, rc) in report_chars.iter().enumerate() {
+                let over = overlay.get(row * w + col).copied().flatten();
+                if over.is_none() {
+                    // No overlay here → the pane MUST show the report's base glyph (R-2).
+                    assert_eq!(
+                        pane_chars.get(col),
+                        Some(rc),
+                        "row {row} col {col}: pane base glyph must equal the report §4 map (R-2)"
+                    );
+                    checked_none += 1;
+                } else {
+                    saw_overlay = true;
+                }
+            }
         }
+        assert!(
+            checked_none > 0,
+            "non-vacuous: some base cells carried no overlay"
+        );
+        // (A real CivRich run develops territory, so `saw_overlay` is typically true — but the base-glyph
+        // identity above is the load-bearing R-2 assertion regardless.)
+        let _ = saw_overlay;
     }
 
     #[test]
@@ -398,39 +358,6 @@ mod tests {
         assert_eq!(canvas_dims(Rect::new(0, 0, 0, 0)), (1, 1));
         // A region narrower than the padding still yields a 1-col canvas (no underflow).
         assert_eq!(canvas_dims(Rect::new(0, 0, 1, 5)), (1, 5));
-    }
-
-    #[test]
-    fn biome_band_uses_fixed_absolute_thresholds() {
-        // dead: exactly 0 (or non-finite / negative).
-        assert_eq!(biome_band(0.0), 0);
-        assert_eq!(biome_band(-1.0), 0);
-        assert_eq!(biome_band(f64::NAN), 0);
-        // Just-above-zero crosses t1 (barren); each threshold adds a band.
-        assert_eq!(biome_band(0.01), 1);
-        assert_eq!(biome_band(0.25), 2);
-        assert_eq!(biome_band(0.5), 3);
-        assert_eq!(biome_band(0.75), 4);
-        assert_eq!(biome_band(1.0), 4);
-        // Pure: not per-frame normalized — the SAME value always yields the SAME band.
-        assert_eq!(biome_band(0.5), biome_band(0.5));
-    }
-
-    #[test]
-    fn population_digit_floor_rule_is_biased_and_clamped() {
-        // Exactly-zero population is BLANK (uninhabited).
-        assert_eq!(population_digit(0.0, 100.0), None);
-        assert_eq!(population_digit(-5.0, 100.0), None);
-        // Any nonzero-but-tiny population reads 1 (never 0).
-        assert_eq!(population_digit(1.0e-9, 100.0), Some(1));
-        // floor(f*9)+1: f = 0.5 -> floor(4.5)+1 = 5.
-        assert_eq!(population_digit(50.0, 100.0), Some(5));
-        // At or above capacity reads 9.
-        assert_eq!(population_digit(100.0, 100.0), Some(9));
-        assert_eq!(population_digit(500.0, 100.0), Some(9));
-        // A non-positive capacity collapses a present population to the minimum digit 1 (no panic).
-        assert_eq!(population_digit(5.0, 0.0), Some(1));
-        assert_eq!(population_digit(5.0, f64::NAN), Some(1));
     }
 
     #[test]

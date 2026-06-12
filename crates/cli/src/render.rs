@@ -37,7 +37,7 @@ use ages_tellings::feed_read::{parse_record, FeedReadError};
 use ages_tellings::highlight::render_highlights;
 use ages_tellings::history::render_history;
 use ages_tellings::live::{render_live_from_record, LivePacing};
-use ages_tellings::maps::{render_maps, MapViewport};
+use ages_tellings::maps::{render_maps, render_world_map, MapViewport};
 use ages_tellings::prose::render_prose;
 use ages_world::{CommittedEpochClass, Event, Keyframe, RenderState};
 
@@ -155,7 +155,9 @@ pub fn execute<O: Write>(record: &str, out: &mut O) -> Result<(), RenderError> {
 ///
 /// Reads the record file, parses it ONCE via [`parse_record`] (applying the split version gate), and
 /// dispatches into `ages-tellings`:
-/// - [`Telling::History`] → `render_history` + `render_maps` (default viewport),
+/// - [`Telling::History`] → `render_history` + the §4 `render_world_map` (R-2: the SAME renderer the
+///   live TUI pane blits, so the report keyframe map is byte-identical to the pane) + the DISTINCT M6/P4
+///   `render_maps` territory / intensity view (default viewport),
 /// - [`Telling::Prose`] → `render_prose` + `render_highlights`,
 /// - [`Telling::Live`] → `live::render_live_from_record` (default pacing) — rendered DIRECTLY from the
 ///   parsed view, so the stored atmosphere / per-civ population surface faithfully (no lossy kernel
@@ -185,6 +187,12 @@ pub fn execute_telling<O: Write>(
     let rendered = match telling {
         Telling::History => {
             let mut s = render_history(&rv);
+            // The §4 WORLD MAP (R-2): the SAME renderer + viewport the live TUI pane blits
+            // (`ages_tellings::maps::render_world_map`), so the report keyframe map is BYTE-IDENTICAL to
+            // the live pane base map for the same (record, viewport) — the byte-identity is REAL, by
+            // construction (there is one §4 projection, shared). The DISTINCT M6/P4 territory / intensity
+            // view (`render_maps`) is kept as a separate section below.
+            s.push_str(&render_world_map(&rv, MapViewport::default()));
             s.push_str(&render_maps(&rv, MapViewport::default()));
             s
         }
@@ -425,6 +433,29 @@ mod tests {
             "live telling renders the live-view banner"
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn history_report_contains_byte_identical_section4_world_map() {
+        // R-2 (now REAL): the History report embeds the §4 WORLD MAP via the ONE shared renderer
+        // `render_world_map` — the SAME renderer + viewport the live TUI pane blits. Prove the report
+        // CONTAINS the exact bytes `render_world_map(record, MapViewport::default())` produces, so the
+        // report keyframe map == the live pane base map by construction (the pane composites its civ
+        // overlay over this identical base). This is the byte-identity the pane test asserts from the
+        // other side.
+        let bytes = run_to_bytes(7, Some(16), DEFAULT_STEPS, ConstantsProfile::Default).unwrap();
+        let path = write_record(&bytes, "section4");
+        let mut out = Vec::<u8>::new();
+        execute_telling(&path, Telling::History, &mut out).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let report = String::from_utf8(out).unwrap();
+        // The exact §4 world-map bytes the live pane renders for the same record + viewport.
+        let rv = parse_record(&String::from_utf8(bytes).unwrap()).unwrap();
+        let world_map = render_world_map(&rv, MapViewport::default());
+        assert!(
+            report.contains(&world_map),
+            "the History report must embed the byte-identical §4 world map the pane renders"
+        );
     }
 
     #[test]

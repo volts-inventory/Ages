@@ -49,6 +49,13 @@ ages-tellings = { path = "../tellings" }
 # Not a firewall breach — edge/world are the kernel-drive seam, not network/LLM (G-2 note above, L131).
 ages-edge = { path = "../edge" }
 ages-world = { path = "../world" }
+# The equal-area cell tessellation (ages-grid): the §4 map overlay (map_overlay.rs) reconstructs
+# `Grid::new(n_cells, planet_radius)` from the record header — the SAME pure reconstruction
+# `ages_tellings::maps::build_world_map` does — and calls `grid.neighbors(owner_cell)` to detect TRUE
+# GEOGRAPHIC territory boundaries (M-5a), NOT the wrong 1-D index proxy. A FOUNDATION data leaf
+# (deterministic topology, MIT/Apache; already pulled TRANSITIVELY via ages-tellings) — not network/LLM,
+# so NOT a G-2 firewall breach; a direct edge is required only to NAME `ages_grid::Grid` in the overlay.
+ages-grid = { path = "../grid" }
 # The display-width table (G-5/G-5a): width-2 glyph accounting + the fixed-cell width-1 discipline +
 # the sidebar hard-truncate. Same table ratatui blits its Buffer with, so our truncation and ratatui's
 # paint agree to the column. A pure lookup-table crate (MIT/Apache) — not network/LLM.
