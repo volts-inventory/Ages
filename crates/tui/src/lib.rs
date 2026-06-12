@@ -97,6 +97,10 @@ pub mod scrollbar;
 // M8.7 DATA TABS: the live summary views for tabs 4-7 (Science/Technology/Culture/Life) — §15 V-2..V-5.
 pub mod tabs;
 
+// M8.9 REPLAY-SCRUB: the K-12 replay-seek over a stored record (live vs replay mode + keyframe scrub,
+// checkpoint-accelerated reconstruct). Display-only view state (D-3).
+pub mod replay;
+
 /// The concrete `ratatui` backend this dashboard renders through: a `crossterm` backend writing to the
 /// process's standard output. Naming it here makes both `ratatui` and `crossterm` genuinely-used
 /// dependencies and gives later M8 tasks (COMPOSITOR) one canonical backend type to build the

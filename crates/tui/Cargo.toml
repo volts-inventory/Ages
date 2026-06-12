@@ -32,6 +32,13 @@ path = "src/main.rs"
 # that is the kernel-drive path (the simulation the dashboard renders), NOT a firewall breach; the G-2
 # firewall forbids network / LLM ONLY, never the engine. Do NOT add any network / LLM dependency here;
 # that absence IS the acceptance guarantee (tests/firewall.rs).
+# M8.9 REPLAY-SCRUB (D-124/D-131): the opt-in disk checkpoint accelerator. When enabled, the replay
+# scrub reconstructs a record's prefix via `ages_cli::reproduce_to_tick_via_checkpoint` (the `<rec>.ckpt`
+# sidecar). OFF by default — the scrub falls back to the always-available `reproduce_to_tick` genesis
+# reconstruct, which is BYTE-IDENTICAL (D-124); the sidecar only skips re-running the prefix.
+[features]
+checkpoint = ["ages-cli/checkpoint"]
+
 [dependencies]
 # D-129: default-features OFF drops serde + the underline-color feature, trimming the audit surface; we
 # keep ONLY `crossterm` so the backend renders to the real terminal.
