@@ -4808,7 +4808,7 @@
         "M8 PR opened and merged on local-gates-green + milestone-audit GO (D-060, no GitHub CI per D-053)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-NARRATOR-BOUNDED",

@@ -49,7 +49,12 @@ fn long_runs_stay_a_living_history_not_a_frozen_attractor() {
         let handles: Vec<_> = seeds
             .iter()
             .map(|&seed| {
-                scope.spawn(move || (seed, long_run_report(seed, table, PHYS_CELLS, EARLY_TICK, LATE_TICK)))
+                scope.spawn(move || {
+                    (
+                        seed,
+                        long_run_report(seed, table, PHYS_CELLS, EARLY_TICK, LATE_TICK),
+                    )
+                })
             })
             .collect();
         handles
@@ -87,7 +92,8 @@ fn long_runs_stay_a_living_history_not_a_frozen_attractor() {
             dump()
         );
         assert_eq!(
-            r.committed_ticks, LATE_TICK,
+            r.committed_ticks,
+            LATE_TICK,
             "CONT-PHYS-01: the run drove the full horizon ({LATE_TICK} ticks).\n{}",
             dump()
         );
@@ -114,7 +120,11 @@ fn long_runs_stay_a_living_history_not_a_frozen_attractor() {
     }
 
     // --- CONT-PHYS-03: EPOCH TURNOVER — the corpus passes through ≥ 2 distinct epoch classes. ---
-    let max_distinct_epochs = reports.iter().map(|(_, r)| r.distinct_epochs).max().unwrap_or(0);
+    let max_distinct_epochs = reports
+        .iter()
+        .map(|(_, r)| r.distinct_epochs)
+        .max()
+        .unwrap_or(0);
     assert!(
         max_distinct_epochs >= 2,
         "CONT-PHYS-03 VIOLATED: no seed visited ≥ 2 epoch classes over {LATE_TICK} ticks — a deep-time \

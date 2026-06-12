@@ -778,7 +778,6 @@ pub fn set_collapse_tags<const H: usize, const E: usize, const D: usize>(
     }
 }
 
-
 // ===================================================================================================
 // Cap-respect counters (AC-P2-06) — occupancy is the slot state, NEVER a length counter
 // ===================================================================================================
