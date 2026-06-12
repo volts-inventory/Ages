@@ -4104,7 +4104,7 @@
       "dependencies": [
         "CONT-REPRODUCE"
       ],
-      "status": "pending",
+      "status": "done",
       "role": "fixer",
       "retries_remaining": 3
     },

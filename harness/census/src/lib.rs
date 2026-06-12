@@ -755,6 +755,109 @@ pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensu
     }
 }
 
+/// A snapshot of the classified outcome at a chosen macro-tick — one point of an open-ended run's
+/// OUTCOME TRAJECTORY (CONT-ACCEPTANCE). `at_tick` is the number of committed transitions driven; the
+/// `outcome` is the production sparse-keyframe verdict as of that tick (the LAST keyframe at or before
+/// it — exactly the cadence `run_one`'s endpoint verdict uses).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutcomeSnapshot {
+    /// The committed-transition count at which the outcome was sampled.
+    pub at_tick: u64,
+    /// The classified outcome as of `at_tick` (the last sparse-keyframe class at or before it).
+    pub outcome: OutcomeClass,
+}
+
+/// Classify a seed's outcome at EACH requested snapshot tick — the open-ended acceptance primitive
+/// (CONT-ACCEPTANCE). Generalizes the fixed snapshot-at-`CENSUS_STEPS` ([`run_one_with_constants`]'s
+/// single endpoint verdict) to a SCHEDULE of ticks, so an acceptance can grade an open-ended run as a
+/// distribution / steady-state OVER TIME rather than at one lucky endpoint.
+///
+/// Drives ONE production-chain run (the SAME header/genesis/step path + the SAME sparse `keyframe_due`
+/// classification cadence as `run_one_with_constants`) up to the largest requested tick, recording the
+/// running outcome whenever the committed-transition count reaches a requested tick. At
+/// `snapshot_ticks = [CENSUS_STEPS]` the single returned snapshot EQUALS `run_one_with_constants`'s
+/// `outcome` BY CONSTRUCTION (same cadence, same endpoint) — so the 192-snapshot regression baseline is
+/// preserved. Pure deterministic fn of `(seed, constants, snapshot_ticks)` (NF-1).
+///
+/// Snapshot ticks beyond where the run aborts (a kernel `StepError`) carry the run's LAST classified
+/// outcome (the aborted verdict), so the returned vector always has one snapshot per requested tick, in
+/// the requested order.
+#[must_use]
+pub fn outcome_trajectory(
+    seed: u64,
+    constants: &ConstantsTable,
+    snapshot_ticks: &[u64],
+) -> Vec<OutcomeSnapshot> {
+    let mut constants = *constants;
+    constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
+    let header = Header::new(seed, constants, PLANET_RADIUS);
+    let max_tick = snapshot_ticks.iter().copied().max().unwrap_or(0);
+
+    let mut last_outcome = OutcomeClass::Dead;
+
+    // A registration bug cannot trip this fixed 1..=12 set; a failure is still a VALUE (NF-7) — every
+    // requested snapshot carries the genesis-Dead verdict (no transition committed).
+    let Ok(engines) = full_p3_set() else {
+        return snapshot_ticks
+            .iter()
+            .map(|&at_tick| OutcomeSnapshot {
+                at_tick,
+                outcome: OutcomeClass::Dead,
+            })
+            .collect();
+    };
+
+    let mut world = WorldState::from_header(&header);
+    let mut epoch = EpochClass::SterileQuiescent;
+    let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+
+    // Record snapshots keyed by committed-transition count, then re-emit in the requested order.
+    let mut by_tick: std::collections::BTreeMap<u64, OutcomeClass> = std::collections::BTreeMap::new();
+
+    for macro_tick in 0..max_tick {
+        let next_epoch = classify(&world, epoch, &constants);
+        let schedule = plan_step(&world, next_epoch, &constants);
+        let run = RunCtx::from_header(&header, macro_tick);
+        let Ok((next_world, _events)) = step_with_grid(&world, &schedule, &engines, run, &grid)
+        else {
+            break; // a kernel abort: remaining snapshots take the last classified outcome (below).
+        };
+        // Update the running verdict at EXACTLY the production sparse-keyframe cadence (the same
+        // predicate + committed `(prev_epoch, next_epoch, macro_tick)` the emitter uses), so the
+        // sampled outcome equals the production telling's verdict by construction (MAJOR-1 / NF-4).
+        let prev_committed_epoch: CommittedEpochClass = epoch.into();
+        let committed_epoch: CommittedEpochClass = next_epoch.into();
+        if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+            let keyframe = Keyframe {
+                macro_tick,
+                epoch: committed_epoch,
+                render_state: RenderState::from_committed(&next_world),
+            };
+            last_outcome = classify_keyframe(
+                &keyframe,
+                constants.census.freezing_mean,
+                constants.census.boiling_mean,
+            );
+        }
+        let committed_ticks = macro_tick + 1;
+        if snapshot_ticks.contains(&committed_ticks) {
+            by_tick.insert(committed_ticks, last_outcome);
+        }
+        world = next_world;
+        epoch = next_epoch;
+    }
+
+    // Emit one snapshot per requested tick, in the requested order; an unreached tick (run aborted, or
+    // tick 0) carries the last classified outcome.
+    snapshot_ticks
+        .iter()
+        .map(|&at_tick| OutcomeSnapshot {
+            at_tick,
+            outcome: by_tick.get(&at_tick).copied().unwrap_or(last_outcome),
+        })
+        .collect()
+}
+
 /// Per-run civ-FLOURISH detail (M75-RECALIBRATE deliverable demo): the peak civ activity a run
 /// reaches over its trajectory, used to demonstrate that a RARE emerged civ now PERSISTS + builds
 /// tools at the graduated default. NOT a census-band axis — a diagnostic projection for the probe.

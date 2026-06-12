@@ -26,9 +26,10 @@
 //! deliberate ~6-hour invocation (raise the const + run with `--ignored`). The AC-CIV-01..03 guarantees
 //! are PER-SEED properties (not bands), so they hold at any N — a small corpus DEMONSTRATES them and
 //! surfaces a regression without the full-corpus cost per wave.
-#![allow(clippy::doc_markdown)]
+#![allow(clippy::doc_markdown, clippy::doc_lazy_continuation)]
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 use ages_constants::ConstantsTable;
 use ages_harness_census::{census_constants, civ_tuning_detail};
@@ -68,15 +69,16 @@ fn every_world_develops_a_civilization_under_civ_rich() {
     let dump = || -> String {
         let mut s = String::new();
         for (seed, d) in &details {
-            s.push_str(&format!(
-                "  seed={seed:#018x} end={:?} life={} n_civ={} tools={} union_bits={} span={}\n",
+            let _ = writeln!(
+                s,
+                "  seed={seed:#018x} end={:?} life={} n_civ={} tools={} union_bits={} span={}",
                 d.end_outcome,
                 d.life_onset,
                 d.n_civ,
                 d.max_tool_count,
                 d.cap_union.count_ones(),
                 d.civ_bearing_ticks,
-            ));
+            );
         }
         s
     };
