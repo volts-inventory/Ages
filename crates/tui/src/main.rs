@@ -1,22 +1,45 @@
 //! `ages-tui` — thin binary shell over the [`ages_tui`] library.
 //!
-//! M8.1 keeps this minimal: it announces the entry path and calls the [`ages_tui::launch`] stub (which
-//! does NO tty interaction yet — see the lib's M8.1 scope note). The REAL dispatch (the `ages` CLI
-//! routing into the TUI on `--cli viewport` when stdout is a tty) is a LATER M8 task; this bin is a
-//! placeholder entry point until then.
+//! Parses an optional `<seed>` (first positional arg; default `0`) and drives the interactive dashboard
+//! ([`ages_tui::launch`]) over the every-world-civ (`CivRich`) profile, CONTINUOUS open-ended run (cap
+//! `None`, runs until quit — CONT-LOOP). The process exits with the run's exit code (T-4/H-4: 0 clean /
+//! 2 named-abort / 3 truncated). The full `ages run --cli viewport` flag plumbing (display knobs,
+//! `--realistic`, `--years`/`--ticks`) is wired at the CLI dispatch; this bin is the direct entry.
 //
-// `doc_markdown` (pedantic) fires on the domain jargon here (M8.1 / M8.6, `--cli viewport`); a
+// `doc_markdown` (pedantic) fires on the domain jargon here (CivRich / CONT-LOOP / `--cli viewport`); a
 // crate-scoped allow is cleaner than backticking every token (mirroring lib.rs).
 #![allow(clippy::doc_markdown)]
 
 use std::io::{self, Write};
+use std::process::ExitCode;
 
-fn main() -> io::Result<()> {
-    // The interactive loop lands in M8.6; until the `ages --cli viewport` dispatch is wired, this bin
-    // just announces the entry path on stderr and returns the infallible launch stub's result.
-    writeln!(
-        io::stderr(),
-        "ages-tui: launched via `ages --cli viewport` (interactive loop lands in M8.6)"
-    )?;
-    ages_tui::launch()
+use ages_cli::ConstantsProfile;
+use ages_tui::fmt_num::TempUnit;
+use ages_tui::pace::DisplayPacing;
+use ages_tui::paint::RunParams;
+use ages_tui::regions::LayoutFlags;
+
+fn main() -> ExitCode {
+    // First positional arg = the seed (default 0). The richer flag surface is the CLI dispatch's job.
+    let seed = std::env::args()
+        .nth(1)
+        .and_then(|a| a.parse::<u64>().ok())
+        .unwrap_or(0);
+    let params = RunParams {
+        seed,
+        cells: None,
+        cap: None, // CONTINUOUS open-ended run until quit (CONT-LOOP).
+        profile: ConstantsProfile::CivRich,
+        pacing: DisplayPacing::default(),
+        flags: LayoutFlags::default(),
+        temp_unit: TempUnit::default(),
+    };
+    match ages_tui::launch(params) {
+        Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+        Err(e) => {
+            // The terminal guard has already restored the screen by the time we return here.
+            let _ = writeln!(io::stderr(), "ages-tui: {e}");
+            ExitCode::from(1)
+        }
+    }
 }

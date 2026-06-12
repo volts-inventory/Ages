@@ -88,6 +88,12 @@ pub mod input;
 // M8.3 COLOR: the C-9/E-5 color-depth model (truecolor/256/16/mono) + band/territory ramps with degrade.
 pub mod color;
 
+// M8.6 PACE-CLOCK: the ~30fps interactive paint/event loop (paint::run_app) + the feed clock (clock) +
+// the scroll-position indicator (scrollbar). This is the loop `launch` drives. §9 T-5/T-6.
+pub mod clock;
+pub mod paint;
+pub mod scrollbar;
+
 /// The concrete `ratatui` backend this dashboard renders through: a `crossterm` backend writing to the
 /// process's standard output. Naming it here makes both `ratatui` and `crossterm` genuinely-used
 /// dependencies and gives later M8 tasks (COMPOSITOR) one canonical backend type to build the
@@ -161,22 +167,28 @@ impl Drop for TerminalGuard {
 
 /// Launch the interactive dashboard.
 ///
-/// STUB (M8.1): the bootstrap stands up the crate skeleton + the [`TerminalGuard`] foundation ONLY.
-/// The real interactive loop — entering the guard, building the [`Terminal`], driving the
-/// [`ages_cli`] run seam, and compositing [`ages_tellings`] views onto panes — lands in later M8 tasks
-/// (THREAD-SEAM / COMPOSITOR / the M8.6 event loop). For now this performs NO tty interaction and
-/// returns `Ok(())`.
+/// Enter interactive mode and drive the §9 ~30fps paint/event loop to completion, returning the process
+/// EXIT CODE (T-4/H-4: 0 clean / 2 named-abort / 3 truncated — see [`lifecycle::exit_code`]).
+///
+/// Owns the session [`TerminalGuard`] (F-2 — raw mode + alternate screen, restored on return/unwind),
+/// builds a `ratatui` [`Terminal`] over a SEPARATE `stdout` handle (L133: `CrosstermBackend::new` takes
+/// ownership of a writer, so the guard's handle is NOT lent to the terminal — both serialize through the
+/// process-global stdout lock), queries the startup canvas size, and hands the [`Screen`] + the
+/// [`paint::RunParams`] to [`paint::run_app`]. The kernel runs on its own FP-owning thread via the seam
+/// (H-1); this loop reads the mirror READ-ONLY (G-1/D-3) and never blocks the kernel (G-6).
 ///
 /// # Errors
 ///
-/// Returns an [`io::Error`] only once the real launch lands; the M8.1 stub is infallible.
-// `clippy::unnecessary_wraps`: the `io::Result` return is the DELIBERATE forward-compatible signature
-// (the real launch enters `TerminalGuard::new()?` and drives the fallible run seam) — the M8.1 stub
-// just happens to be infallible. Keeping the signature now means later M8 tasks edit the body only,
-// never the public type. Reason-tagged allow rather than a lossy `()` return.
-#[allow(clippy::unnecessary_wraps)]
-pub fn launch() -> io::Result<()> {
-    // TODO(M8.6): construct `TerminalGuard::new()?`, build `Terminal::new(Backend::new(...))?`, and
-    // run the event loop here. No tty interaction yet — see the crate-level M8.1 scope note.
-    Ok(())
+/// Returns an [`io::Error`] if entering raw mode / the alternate screen fails, the terminal cannot be
+/// built, or the paint loop's diff-paint flush fails (e.g. the tty went away). A KERNEL fault is NOT an
+/// error — it surfaces as the `RunAborted` banner + a non-zero exit code (H-4), not an `Err`.
+pub fn launch(params: paint::RunParams) -> io::Result<i32> {
+    let _guard = TerminalGuard::new()?;
+    let backend = ratatui::backend::CrosstermBackend::new(io::stdout());
+    let terminal = ratatui::Terminal::new(backend)?;
+    // The startup canvas size; fall back to the L-2 design size if the query fails (e.g. a non-tty).
+    let (width, height) = crossterm::terminal::size().unwrap_or((74, 40));
+    let mut screen = screen::Screen::new(terminal, width, height, params.flags);
+    paint::run_app(&mut screen, params, (width, height))
+    // `_guard` drops here — raw mode + alternate screen are restored even on an early `?` return.
 }
