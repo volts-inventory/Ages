@@ -390,7 +390,12 @@ fn build_frame_content(
     let record: Option<RecordView> = parse_record(prefix).ok();
     let window = window_of(prefix);
 
-    content.planet_card = render_planet_card(&window, config.temp_unit);
+    // `None` (the impossible window-read failure) → an empty planet card; otherwise the real card. The
+    // pane itself renders the D-4(e) placeholder for a header-only/empty window.
+    content.planet_card = window
+        .as_ref()
+        .map(|w| render_planet_card(w, config.temp_unit))
+        .unwrap_or_default();
     content.map = match record.as_ref() {
         Some(rec) => render_map_pane(rec, regions.map),
         None => Vec::new(),
@@ -435,29 +440,11 @@ fn sidebar_content(snapshot: Option<&RenderStateView>, regions: &Regions) -> Vec
 
 /// Build a bounded [`FeedWindow`] view of the prefix NDJSON for the card panes, through the SAME public
 /// [`read_window`] the live path uses (one source of truth — D-3), at the mirror's default ring capacity.
-/// On the impossible read failure, fall back to a header-only window (the cards then show their D-4(e)
-/// placeholders rather than panicking).
-fn window_of(prefix: &str) -> FeedWindow {
+/// Returns `None` on the (deterministic, in-practice unreachable) read failure — a GUARANTEED-TOTAL base
+/// case (no recursion / no panic — D-4); the caller then renders the card's D-4(e) placeholder.
+fn window_of(prefix: &str) -> Option<FeedWindow> {
     // `&[u8]` implements `BufRead`, so the prefix streams directly through the bounded window reader.
-    match read_window(prefix.as_bytes(), DEFAULT_EVENT_RING_CAPACITY) {
-        Ok(window) => window,
-        Err(_e) => header_only_window(),
-    }
-}
-
-/// A header-only [`FeedWindow`] fallback (no events) for the impossible window-read-failure path (D-4):
-/// the card panes then render their D-4(e) placeholders. Built from the guaranteed-valid neutral header,
-/// so this constructor is total (no unwrap / panic). On the (unreachable) re-read failure it retries the
-/// identical fixed-valid input.
-fn header_only_window() -> FeedWindow {
-    let line = neutral_header_line();
-    match read_window(line.as_bytes(), DEFAULT_EVENT_RING_CAPACITY) {
-        Ok(w) => w,
-        // Unreachable: the neutral header is fixed-valid for this build. Retry once on the identical input
-        // to stay total without an unwrap/panic; this recursion terminates because the input never changes
-        // and the first success path is taken in practice.
-        Err(_e) => header_only_window(),
-    }
+    read_window(prefix.as_bytes(), DEFAULT_EVENT_RING_CAPACITY).ok()
 }
 
 /// The neutral, guaranteed-valid header line for this build (the supported feed schema version injected),
