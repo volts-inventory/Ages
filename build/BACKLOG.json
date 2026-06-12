@@ -4781,7 +4781,7 @@
         "The acceptance arm runs in the per-milestone gate sequence (ARCHITECTURE \u00a75)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-MILESTONE-CLOSE",
