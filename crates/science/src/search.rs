@@ -873,14 +873,15 @@ fn commit_best<const H: usize, const E: usize, const D: usize>(
     // (D-118 NOTE: tried widening this to publish ANY form/depth to seed depth-2 — it REGRESSED, union
     // 8→4 + forms 5/5→3/5 by flooding the 128-slot derived pool, and gdepth STAYED 1 ⇒ depth-2 still
     // never confirms. Reverted. The depth-2 blocker is the co-periodic NOT CONFIRMING, not the publish.)
-    let published = if best.relation() == RelationType::Periodic && (best.depth() == 0 || deep_publish) {
-        matches!(
-            crate::graph::publish_channel(arena, id),
-            crate::graph::PublishOutcome::Published(_)
-        )
-    } else {
-        false
-    };
+    let published =
+        if best.relation() == RelationType::Periodic && (best.depth() == 0 || deep_publish) {
+            matches!(
+                crate::graph::publish_channel(arena, id),
+                crate::graph::PublishOutcome::Published(_)
+            )
+        } else {
+            false
+        };
 
     CommitResult {
         committed: Some(id),
@@ -2816,9 +2817,7 @@ mod tests {
             "deep_publish: a depth-1 binary co-variation over the published derived operand is generated"
         );
         // The depth-0 raw binary forms are STILL present too (the deep path adds, it does not replace).
-        assert!(frontier
-            .iter()
-            .any(|c| c.arity() == 2 && c.depth() == 0));
+        assert!(frontier.iter().any(|c| c.arity() == 2 && c.depth() == 0));
     }
 
     #[test]
@@ -2858,7 +2857,10 @@ mod tests {
             );
             checked += 1;
         }
-        assert!(checked > 0, "non-vacuous: at least one binary candidate checked");
+        assert!(
+            checked > 0,
+            "non-vacuous: at least one binary candidate checked"
+        );
     }
 
     #[test]

@@ -181,7 +181,9 @@ version = "0.0.0"
 dependencies = [
  "ages-cli",
  "ages-constants",
+ "ages-edge",
  "ages-tellings",
+ "ages-tui",
  "ages-world",
 ]
 
@@ -227,6 +229,7 @@ dependencies = [
  "ages-cli",
  "ages-constants",
  "ages-edge",
+ "ages-grid",
  "ages-world",
  "serde",
  "serde_json",
@@ -238,6 +241,7 @@ version = "0.0.0"
 dependencies = [
  "ages-cli",
  "ages-edge",
+ "ages-grid",
  "ages-tellings",
  "ages-world",
  "crossterm",
