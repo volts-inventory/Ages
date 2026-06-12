@@ -437,7 +437,7 @@ mod tests {
     #[test]
     fn feed_version_mismatch_is_feed_error_not_panic() {
         // NF-7 / D-067: a record at the WRONG feed_schema_version returns RenderError::Feed
-        // (FeedSchemaMismatch), never a panic. Build a synthetic header at feed v1 (≠ supported v4).
+        // (FeedSchemaMismatch), never a panic. Build a synthetic header at feed v1 (≠ supported v5).
         let header = r#"{"record":"header","header_schema_version":1,"seed":7,"n_cells":16,"planet_radius":6371000.0,"step_floor":1.0,"reduction_partition_count":1,"engine_order_version":1,"draw_schema_version":1,"constants_content_fp":123,"build_platform_fp":456,"feed_schema_version":1}"#;
         let record = format!("{header}\n{{\"type\":\"RunEnd\"}}\n");
         let path = write_record(record.as_bytes(), "mismatch");
@@ -454,7 +454,7 @@ mod tests {
                 ..
             }) => {
                 assert_eq!(recorded, 1);
-                assert_eq!(supported, 4);
+                assert_eq!(supported, 5);
             }
             other => panic!("expected RenderError::Feed(FeedSchemaMismatch), got {other:?}"),
         }

@@ -295,6 +295,7 @@ fn assert_conserved_arm_surface(ws: &WorldState) {
             Invariant::Nitrogen,
             ages_world::DEEP_VOLATILE_INVARIANT,
             Invariant::Redox,
+            Invariant::Silicate,
             Invariant::Population,
         ],
         "the conserved-arm comparison surface (the invariants `conserved_bits` folds, in canonical \

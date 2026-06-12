@@ -1,0 +1,13 @@
+   Compiling ages-constants v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/constants)
+   Compiling ages-numerics v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/numerics)
+   Compiling ages-grid v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/grid)
+   Compiling ages-conserve v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/conserve)
+   Compiling ages-world v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/world)
+   Compiling ages-schedule v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/schedule)
+   Compiling ages-record v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/record)
+   Compiling ages-science v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/science)
+   Compiling ages-classifier v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/classifier)
+   Compiling ages-engine v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/engine)
+   Compiling ages-engines v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/crates/engines)
+   Compiling ages-harness-census v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/census)
+    Finished `release` profile [optimized] target(s) in 3.09s

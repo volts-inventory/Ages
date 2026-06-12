@@ -22,6 +22,8 @@ census-deep = []
 ages-world = { path = "../../crates/world" }
 ages-engine = { path = "../../crates/engine" }
 ages-engines = { path = "../../crates/engines" }
+# D-118 depth diagnostic: `graph::max_graph_depth` over the end-state knowledge arenas (civ_tuning_detail).
+ages-science = { path = "../../crates/science" }
 ages-schedule = { path = "../../crates/schedule" }
 ages-constants = { path = "../../crates/constants" }
 # The committed-record projection wire (`RenderState::from_committed`) + the outcome classifier (T1).

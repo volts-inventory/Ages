@@ -399,6 +399,35 @@ pub struct KnowledgeSummaryRenderLine {
     pub unease: u32,
     /// A coarse entrenchment rank in `0..=3`.
     pub entrenchment: u8,
+    /// Count of live `DependsOn` dependency edges (PROJ-KNOWLEDGE-GRAPH topology, feed v5).
+    pub depends_on_edges: u32,
+    /// Count of live `Refines` edges.
+    pub refines_edges: u32,
+    /// Count of live `Contradicts` edges.
+    pub contradicts_edges: u32,
+    /// Count of live derived channels published by confirmed nodes.
+    pub derived_channels: u32,
+    /// The maximum dependency depth (longest `DependsOn` chain) over all live nodes.
+    pub max_depth: u32,
+    /// Count of confirmed live nodes that are derived (dependency depth `>= 1`).
+    pub derived_node_count: u32,
+    /// A FIXED-WIDTH sample of the per-node `(band, sign, confirmation)` identity for the first live
+    /// nodes in canonical slot order. MIRRORS `ages_world` `KnowledgeSummaryRender::top_nodes`.
+    pub top_nodes: Vec<KnowledgeNodeIdentityLine>,
+}
+
+/// A bounded per-node identity descriptor (PROJ-KNOWLEDGE-GRAPH, feed v5) — the gate-fitted qualitative
+/// band + sign + confirmation rank for one hypothesis node. MIRRORS `ages_world`
+/// `KnowledgeNodeIdentity`. Only OCCUPIED sample slots are emitted (empty trailing slots are dropped,
+/// like the figures cast), so the line carries the live-node window without padding.
+#[derive(serde::Serialize)]
+pub struct KnowledgeNodeIdentityLine {
+    /// The gate-fitted qualitative-strength band rank (`0` Unknown … `4` Strong).
+    pub band: u8,
+    /// The gate-fitted qualitative-sign rank (`0` Unknown, `1` Positive, `2` Negative).
+    pub sign: u8,
+    /// The confirmation-lifecycle rank (`0` Proposed, `1` Confirmed, `2` Overturned).
+    pub confirmation: u8,
 }
 
 /// A FILLED notable-figures cast slot. MIRRORS the occupied variants of `ages_world` `FigureSlot`
@@ -594,6 +623,24 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
             corrupted: k.corrupted,
             unease: k.unease,
             entrenchment: k.entrenchment,
+            depends_on_edges: k.depends_on_edges,
+            refines_edges: k.refines_edges,
+            contradicts_edges: k.contradicts_edges,
+            derived_channels: k.derived_channels,
+            max_depth: k.max_depth,
+            derived_node_count: k.derived_node_count,
+            // SPARSE: emit only OCCUPIED sample slots (the fixed-width array's live window), mirroring
+            // the figures cast — an unoccupied trailing slot adds no signal.
+            top_nodes: k
+                .top_nodes
+                .iter()
+                .filter(|n| n.occupied != 0)
+                .map(|n| KnowledgeNodeIdentityLine {
+                    band: n.band,
+                    sign: n.sign,
+                    confirmation: n.confirmation,
+                })
+                .collect(),
         })
         .collect();
 

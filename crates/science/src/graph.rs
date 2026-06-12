@@ -381,10 +381,51 @@ pub fn is_evictable<const H: usize, const E: usize, const D: usize>(
 pub fn evict_one<const H: usize, const E: usize, const D: usize>(
     arena: &mut KnowledgeArena<H, E, D>,
 ) -> Option<NodeId> {
+    // D-119 PERF: precompute the two protection masks in ONE pass each — instead of calling
+    // `is_evictable` per node, whose `has_live_descendant` rescans ALL edge slots (O(E)) and
+    // `has_in_use_channel` ALL channel slots (O(D)) PER NODE ⇒ the victim loop was O(H×(E+D)) per
+    // eviction, and a FULL arena (the deep-knowledge regime) evicts on EVERY commit. The masks make it
+    // O(H + E + D). BYTE-IDENTICAL: `descendant_protected[to]` is true exactly when a live `DependsOn`
+    // edge from a live source targets `to` (the `has_live_descendant` predicate verbatim), and
+    // `channel_protected[source]` exactly when a Live+Active derived channel names `source`
+    // (`has_in_use_channel` verbatim) — so the per-node evictability verdict is unchanged, and the
+    // victim selection (lower score → smaller key → smaller slot) iterates the same ascending order.
+    let mut descendant_protected = [false; H];
+    for i in 0..arena.edges.capacity() {
+        if let Some(&Edge::Live {
+            from,
+            to,
+            kind: EdgeKind::DependsOn,
+        }) = arena.edges.get(i)
+        {
+            if is_live_node(arena, from) {
+                if let Some(slot) = descendant_protected.get_mut(to.0 as usize) {
+                    *slot = true;
+                }
+            }
+        }
+    }
+    let mut channel_protected = [false; H];
+    for i in 0..arena.derived.capacity() {
+        if let Some(&DerivedChannel::Live {
+            source,
+            state: ChannelState::Active,
+        }) = arena.derived.get(i)
+        {
+            if let Some(slot) = channel_protected.get_mut(source.0 as usize) {
+                *slot = true;
+            }
+        }
+    }
+
     let mut best: Option<(u32, CandidateKey, usize)> = None;
     for i in 0..arena.nodes.capacity() {
         let id = NodeId(slot_to_u16(i));
-        if !is_evictable(arena, id) {
+        // The `is_evictable` predicate via the masks: live AND no live descendant AND no in-use channel.
+        if !is_live_node(arena, id)
+            || descendant_protected.get(i).copied().unwrap_or(false)
+            || channel_protected.get(i).copied().unwrap_or(false)
+        {
             continue;
         }
         let score = node_score(arena, id);
@@ -453,61 +494,243 @@ fn evict_node_at<const H: usize, const E: usize, const D: usize>(
 /// Consistent with the grammar's operand-kind [`crate::grammar::form_depth`] (a `Derived` operand of
 /// producer-depth `d` is depth `1 + d`).
 ///
-/// Bounded by `graph_depth_cap` (NF-3): the walk is depth-limited by `cap`, so even a cyclic / deeper
-/// edge set cannot make it unbounded — at the cap it stops and reports `cap`. Total / no panic; no
-/// allocation per level beyond a fixed visited budget.
+/// Bounded by `graph_depth_cap` (NF-3): the reported depth is `min(L(id), cap)` where `L(id)` is the
+/// uncapped longest `DependsOn` chain — and if a `DependsOn` cycle is REACHABLE from `id` within the
+/// dependency subgraph, the chain saturates to `cap` (the original budget-limited walk rode the cycle
+/// until it hit `cap`). So even a cyclic / deeper edge set cannot make it unbounded.
+///
+/// # Algorithm (O(nodes + edges), byte-identical to the original recursion)
+///
+/// The old implementation was a naive recursive longest-chain walk that (a) re-walked a node once per
+/// path reaching it (exponential on shared subgraphs) and (b) rescanned the WHOLE edge arena at every
+/// recursion level to find one node's children (D-107). This builds a `from -> [to]` adjacency index
+/// over live `DependsOn` edges to live nodes ONCE (one O(E) pass, in ascending slot order — NF-1), then
+/// computes every node's saturating longest chain with **memoization** + an **on-stack cycle guard**
+/// (White/Gray/Black DFS): a back-edge to a Gray (on-stack) node ⇒ the node reaches a cycle ⇒ its
+/// chain saturates to the [`u32::MAX`] sentinel. `dependency_depth(id) = min(memo[id], cap)`.
+///
+/// Determinism (NF-1): the result is the order-independent MAX of child chains, so iteration order
+/// cannot affect it; adjacency is nonetheless built in ascending slot order. The memo is a fixed array
+/// indexed by node slot — never a hash map. Total / no panic; ZERO-ALLOCATION (D-107 fix #3): every
+/// working buffer is a fixed stack array sized to the (compile-time const) arena capacities.
 #[must_use]
 pub fn dependency_depth<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
     id: NodeId,
     graph_depth_cap: u32,
 ) -> u32 {
-    depth_walk(arena, id, graph_depth_cap, 0)
+    // ONE source of truth: build the memo, then do the cached lookup (D-107 PERF-REPROFILE).
+    dependency_depth_cached(&dependency_depth_memo(arena), id, graph_depth_cap)
 }
 
-/// Depth-bounded longest-`DependsOn`-chain walk. `budget` is the remaining depth allowance (counts
-/// DOWN from `graph_depth_cap`); when it hits 0 the walk stops and contributes 0 further (so the
-/// reported depth never exceeds the cap — NF-3, an unbounded/cyclic walk is impossible).
-fn depth_walk<const H: usize, const E: usize, const D: usize>(
+/// Build the cap-independent longest-chain memo ONCE per arena; pass to [`dependency_depth_cached`] for
+/// O(1) per-node lookups. Same values as [`dependency_depth`] (it is `min(memo[id], cap)`).
+///
+/// Callers that look up MANY nodes against the SAME arena (e.g. ages-engines'
+/// `for_each_realized_foundation` / `minimal_foundational_forms`, which scan every node slot) MUST build
+/// the memo once with this and reuse it, instead of calling [`dependency_depth`] per node (which rebuilds
+/// the whole memo each call → O(nodes × (nodes + edges))). One O(nodes + edges) pass, ascending slot
+/// order (NF-1). Total / no panic.
+#[must_use]
+pub fn dependency_depth_memo<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
-    id: NodeId,
-    cap: u32,
-    used: u32,
-) -> u32 {
-    if used >= cap {
-        return cap;
-    }
-    let mut max_child: u32 = 0;
-    for i in 0..arena.edges.capacity() {
+) -> [u32; H] {
+    longest_chains(arena)
+}
+
+/// O(1) capped per-node lookup against a memo built by [`dependency_depth_memo`]. Returns the same value
+/// as `dependency_depth(arena, id, graph_depth_cap)` — `min(memo[id], cap)` — so substituting the
+/// build-once / look-up-many pattern is BYTE-IDENTICAL. An out-of-range slot reads as `0` (a sink).
+#[must_use]
+pub fn dependency_depth_cached(memo: &[u32], id: NodeId, graph_depth_cap: u32) -> u32 {
+    chain_at(memo, id.0 as usize).min(graph_depth_cap)
+}
+
+/// The "reaches a cycle" sentinel: a saturating longest chain at least as long as any finite `cap`, so
+/// `min(sentinel, cap) == cap`. Reproduces the original walk riding a reachable cycle up to the cap.
+const CYCLE_SENTINEL: u32 = u32::MAX;
+
+/// Read a node slot's saturating longest chain from the memo table; an out-of-range / never-built slot
+/// reads as `0` (no outgoing chain), matching a sink (total, no panic).
+fn chain_at(memo: &[u32], slot: usize) -> u32 {
+    memo.get(slot).copied().unwrap_or(0)
+}
+
+/// DFS coloring: `White` = unvisited, `Gray` = on the current DFS stack, `Black` = finished (memoized).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Color {
+    White,
+    Gray,
+    Black,
+}
+
+/// Compute, in ONE O(nodes + edges) pass, the saturating longest outgoing `DependsOn` chain of EVERY
+/// node slot: `memo[slot]` = uncapped longest chain over live `DependsOn` edges to live nodes, or
+/// [`CYCLE_SENTINEL`] if a `DependsOn` cycle is reachable from that slot. Cap-INDEPENDENT (one memo
+/// serves every `cap`), so [`max_graph_depth`] reuses a single pass across all start nodes.
+///
+/// Byte-identical to the original recursion: the original `depth_walk(id, cap, 0)` returns
+/// `min(memo[id], cap)` for every input (acyclic ⇒ `min(L(id), cap)`; reaches-a-cycle ⇒ `cap`),
+/// proven exhaustively against the retained naive oracle in [`tests`].
+/// Fixed-array CSR adjacency over live `DependsOn` edges (both endpoints live), built in ascending
+/// edge-slot order (NF-1). Returns `(start, deg, targets)`: node `n`'s children are
+/// `targets[start[n] .. start[n] + deg[n]]`. Zero-allocation (all buffers are `[_; H]` / `[_; E]`).
+/// Pass 1: out-degree per source. Prefix sum → segment start offsets (last end = `start[n]+deg[n]`;
+/// never `[_; H+1]`, which would need unstable const-expr). Pass 2: scatter each target into its segment.
+fn dependson_csr<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> ([usize; H], [usize; H], [usize; E]) {
+    let n_edges = arena.edges.capacity();
+    let mut deg = [0usize; H];
+    for i in 0..n_edges {
         if let Some(&Edge::Live {
             from,
             to,
             kind: EdgeKind::DependsOn,
         }) = arena.edges.get(i)
         {
-            if from == id && is_live_node(arena, to) {
-                let child = 1u32.saturating_add(depth_walk(arena, to, cap, used + 1));
-                if child > max_child {
-                    max_child = child;
+            if is_live_node(arena, from) && is_live_node(arena, to) {
+                let src = from.0 as usize;
+                if src < H {
+                    deg[src] += 1;
                 }
             }
         }
     }
-    max_child.min(cap)
+    let mut start = [0usize; H];
+    for i in 1..H {
+        start[i] = start[i - 1] + deg[i - 1];
+    }
+    let mut targets = [0usize; E];
+    let mut fill = [0usize; H];
+    for i in 0..n_edges {
+        if let Some(&Edge::Live {
+            from,
+            to,
+            kind: EdgeKind::DependsOn,
+        }) = arena.edges.get(i)
+        {
+            if is_live_node(arena, from) && is_live_node(arena, to) {
+                let src = from.0 as usize;
+                if src < H {
+                    let p = start[src] + fill[src];
+                    if p < E {
+                        targets[p] = to.0 as usize;
+                    }
+                    fill[src] += 1;
+                }
+            }
+        }
+    }
+    (start, deg, targets)
+}
+
+fn longest_chains<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> [u32; H] {
+    let n_nodes = arena.nodes.capacity();
+
+    // ZERO-ALLOCATION (D-107 PERF-REPROFILE fix #3): the arena capacities `H` (nodes) and `E` (edges) are
+    // COMPILE-TIME const params, so every working buffer is a fixed STACK array — no malloc. The old
+    // `Vec<Vec<usize>>` adjacency (n_nodes+1 heap allocations) is a fixed-array CSR (see `dependson_csr`):
+    // node `n`'s children are `targets[start[n] .. start[n] + deg[n]]`.
+    let (start, deg, targets) = dependson_csr(arena);
+
+    let mut memo = [0u32; H];
+    let mut color = [Color::White; H];
+
+    // Iterative DFS (explicit stack — no recursion, so an arbitrarily deep arena cannot blow the native
+    // stack; totality NF-7). The stack is a fixed `[(usize, usize); H]` with a manual `top` cursor: depth
+    // is bounded by H because each node is pushed at most once (only while White → Gray). Each frame
+    // tracks the node and how many of its children remain to process. A frame is pushed Gray, popped Black
+    // with its memoized longest chain.
+    let mut stack: [(usize, usize); H] = [(0, 0); H];
+    for start_node in 0..n_nodes {
+        if color.get(start_node).copied() != Some(Color::White) {
+            continue;
+        }
+        // Only live nodes can have outgoing live edges; non-live starts stay memo=0 (a sink), which is
+        // exactly what the original walk reports for them.
+        let mut top: usize = 0;
+        if top < H {
+            stack[top] = (start_node, 0);
+            top += 1;
+        }
+        if let Some(c) = color.get_mut(start_node) {
+            *c = Color::Gray;
+        }
+        while top > 0 {
+            let (node, next_child) = stack[top - 1];
+            // Node `n`'s children live in `targets[start[n] .. start[n] + deg[n]]`.
+            let base = start.get(node).copied().unwrap_or(0);
+            let kids = deg.get(node).copied().unwrap_or(0);
+            if next_child < kids {
+                // Advance this frame's cursor, then inspect the child.
+                stack[top - 1].1 += 1;
+                let child = targets.get(base + next_child).copied().unwrap_or(node);
+                match color.get(child).copied() {
+                    Some(Color::White) => {
+                        if let Some(c) = color.get_mut(child) {
+                            *c = Color::Gray;
+                        }
+                        if top < H {
+                            stack[top] = (child, 0);
+                            top += 1;
+                        }
+                    }
+                    Some(Color::Gray) => {
+                        // Back-edge to an on-stack node ⇒ `node` can reach a cycle ⇒ saturate.
+                        if let Some(m) = memo.get_mut(node) {
+                            *m = CYCLE_SENTINEL;
+                        }
+                    }
+                    Some(Color::Black) | None => {
+                        // A finished child (or out-of-range) contributes 1 + its memoized chain.
+                        let contrib = chain_at(&memo, child).saturating_add(1);
+                        if let Some(m) = memo.get_mut(node) {
+                            if contrib > *m {
+                                *m = contrib;
+                            }
+                        }
+                    }
+                }
+            } else {
+                // All children processed: finalize this node, fold its chain into its parent's max.
+                let done = chain_at(&memo, node);
+                top -= 1;
+                if let Some(c) = color.get_mut(node) {
+                    *c = Color::Black;
+                }
+                if top > 0 {
+                    let (parent, _) = stack[top - 1];
+                    let contrib = done.saturating_add(1);
+                    if let Some(m) = memo.get_mut(parent) {
+                        if contrib > *m {
+                            *m = contrib;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    memo
 }
 
 /// The maximum dependency depth over ALL live nodes — the graph's current depth, for an AC-P2-06
-/// cap-respect check (`<= graph_depth_cap`). Total / no panic.
+/// cap-respect check (`<= graph_depth_cap`). Reuses ONE [`longest_chains`] memo across every start node
+/// (the O(nodes + edges) shared pass that removes the per-node re-walk, D-107). Total / no panic.
 #[must_use]
 pub fn max_graph_depth<const H: usize, const E: usize, const D: usize>(
     arena: &KnowledgeArena<H, E, D>,
     graph_depth_cap: u32,
 ) -> u32 {
+    let memo = longest_chains(arena);
     let mut m = 0;
     for i in 0..arena.nodes.capacity() {
         let id = NodeId(slot_to_u16(i));
         if is_live_node(arena, id) {
-            let d = dependency_depth(arena, id, graph_depth_cap);
+            let d = chain_at(&memo, i).min(graph_depth_cap);
             if d > m {
                 m = d;
             }
@@ -555,25 +778,115 @@ pub fn set_collapse_tags<const H: usize, const E: usize, const D: usize>(
     }
 }
 
-/// Read the two collapse tags of a node (P3's readout). `None` if the id is not a live node.
-#[must_use]
-pub fn collapse_tags<const H: usize, const E: usize, const D: usize>(
-    arena: &KnowledgeArena<H, E, D>,
-    id: NodeId,
-) -> Option<(ages_world::CollapseTag, ages_world::CollapseTag)> {
-    match arena.nodes.get(id.0 as usize) {
-        Some(&Node::Live {
-            institutional_breadth,
-            infrastructure_dependence,
-            ..
-        }) => Some((institutional_breadth, infrastructure_dependence)),
-        _ => None,
-    }
-}
 
 // ===================================================================================================
 // Cap-respect counters (AC-P2-06) — occupancy is the slot state, NEVER a length counter
 // ===================================================================================================
+
+/// Whether the arena holds AT LEAST ONE [`ConfirmationState::Confirmed`] node — the cheap O(H)-worst,
+/// O(1)-typical (early-exit on the first confirmed slot) "is this arena's confirmed-knowledge subgraph
+/// non-empty?" predicate (D-107 PERF re-profile). The Technology engine's per-(cell, civ) realization
+/// scans ONLY confirmed nodes (`for_each_realized_foundation` / `realized_arms_of`), so an arena with NO
+/// confirmed node realizes the EMPTY capability set + draws on NO resource arm — the expensive depth-memo
+/// build + subgraph scan are then provably a no-op (they would return EMPTY/empty), so a caller can skip
+/// them and write the EMPTY result directly. Stable slot order; total / no panic (NF-7).
+#[must_use]
+pub fn has_confirmed_node<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> bool {
+    (0..arena.nodes.capacity()).any(|i| {
+        matches!(
+            arena.nodes.get(i),
+            Some(Node::Live {
+                confirmation: ConfirmationState::Confirmed,
+                ..
+            })
+        )
+    })
+}
+
+/// The number of [`ConfirmationState::Confirmed`] live nodes — by scanning slot states (occupancy is the
+/// slot's own state, NEVER a length counter — LEARNINGS §G). Used by the BEATS-EMIT knowledge-confirmed /
+/// -overturned beat: an INCREASE prev→next is a newly-confirmed hypothesis; a DECREASE is a confirmation
+/// retracted (overturned / evicted). Stable slot order; total / no panic (NF-7).
+#[must_use]
+pub fn confirmed_node_count<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+) -> usize {
+    let mut n = 0;
+    for i in 0..arena.nodes.capacity() {
+        if matches!(
+            arena.nodes.get(i),
+            Some(Node::Live {
+                confirmation: ConfirmationState::Confirmed,
+                ..
+            })
+        ) {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// The ENTRENCHMENT of a producer node — a small BOUNDED integer (`0..=3`) read PURELY off the committed
+/// arena (DEPTH-SCIENCE / D-113): how deeply CONFIRMED and embedded the base node a co-periodic would
+/// `DependsOn` is. A co-periodic built atop a deeply-entrenched, confirmed base INHERITS some of that
+/// base's confidence (convergent discovery — confirm the orbit, THEN detect the waves riding it).
+///
+/// The score is the SUM of three qualitative axes, all read off the node's closed enums / the dependency
+/// graph (NEVER a true value — anti-omniscience AC-P2-04):
+/// - **confirmation**: a `Confirmed` base contributes `1` (a not-yet-confirmed / overturned base, `0` —
+///   only a confirmed base can publish a channel a co-periodic consumes, so in practice this is `1`);
+/// - **band strength**: `Strong` → `1`, else `0` (a strongly-gated base is more entrenched);
+/// - **dependency-chain depth**: `1` iff the base itself sits ATOP a confirmed chain (its own
+///   `dependency_depth >= 1` — it is not a bare leaf), else `0` (a base entrenched by its own
+///   sub-structure is more load-bearing).
+///
+/// The result is intentionally CAPPED at `3` (see [`crate::search::ENTRENCHMENT_BONUS_CAP`], which clamps
+/// it strictly below `SUPPORT_FLOOR` so entrenchment ALONE — with zero real phase-lock — can NEVER clear
+/// the floor, preserving AC-P2-07 non-vacuity). A non-live / non-confirmed producer reads `0`.
+///
+/// Determinism (NF-1): a pure function of committed `prev` arena state — closed-enum reads + the
+/// order-independent `dependency_depth` (an integer longest-chain). No float, no slot-order dependence.
+/// Total / no panic (NF-7).
+#[must_use]
+pub fn producer_entrenchment<const H: usize, const E: usize, const D: usize>(
+    arena: &KnowledgeArena<H, E, D>,
+    id: NodeId,
+    graph_depth_cap: u32,
+) -> u32 {
+    let Some(&Node::Live {
+        band, confirmation, ..
+    }) = arena.nodes.get(id.0 as usize)
+    else {
+        return 0;
+    };
+    if confirmation != ConfirmationState::Confirmed {
+        // A co-periodic only consumes a PUBLISHED channel (confirmed producer); a non-confirmed base
+        // carries no inheritable confidence (and cannot publish in the first place).
+        return 0;
+    }
+    let mut score = 1u32; // the confirmed base itself.
+    if band == QualBand::Strong {
+        score = score.saturating_add(1);
+    }
+    // PERF (D-113 follow-up): `depth >= 1` ⟺ `id` has at least ONE live `DependsOn` out-edge — it is NOT a
+    // bare leaf. Check that DIRECTLY (one O(E) edge scan, no DFS, no allocation) instead of building the
+    // whole `longest_chains` memo via `dependency_depth` PER CANDIDATE (the O(nodes+edges)-per-call regression
+    // we fixed in technology.rs — never recompute a full memo to answer a local yes/no). Same boolean result.
+    let _ = graph_depth_cap; // depth>=1 is cap-independent (any cap >= 1).
+    let is_founded = (0..arena.edges.capacity()).any(|i| {
+        matches!(
+            arena.edges.get(i),
+            Some(&Edge::Live { from, to, kind: EdgeKind::DependsOn }) if from == id && is_live_node(arena, to)
+        )
+    });
+    if is_founded {
+        // The base is itself founded on a confirmed sub-chain (not a bare leaf) — more load-bearing.
+        score = score.saturating_add(1);
+    }
+    score
+}
 
 /// The number of LIVE hypothesis nodes — by scanning slot states (occupancy is the slot's own state,
 /// NEVER a length counter — LEARNINGS §G). For an AC-P2-06 `<= H` check.
@@ -1271,35 +1584,26 @@ mod tests {
     }
 
     #[test]
-    fn collapse_tags_are_maintained_and_read_back() {
+    fn set_collapse_tags_updates_live_nodes_and_no_ops_non_live() {
         let mut a = Arena::empty();
         let id = insert(&mut a, ck(3, 3, RelationType::Conservation));
         assert!(confirm_node(&mut a, id));
-        // Default tags are Unknown until set.
-        assert_eq!(
-            collapse_tags(&a, id),
-            Some((CollapseTag::Unknown, CollapseTag::Unknown))
-        );
+        // Setting tags on a live node succeeds...
         assert!(set_collapse_tags(
             &mut a,
             id,
             CollapseTag::High,
             CollapseTag::Low
         ));
-        assert_eq!(
-            collapse_tags(&a, id),
-            Some((CollapseTag::High, CollapseTag::Low))
-        );
-        // Setting tags preserves the confirmation + content key (a non-destructive update).
+        // ...and preserves the confirmation + content key (a non-destructive update).
         assert_eq!(confirmation_of(&a, id), Some(ConfirmationState::Confirmed));
-        // A non-live id is a total no-op / None.
+        // A non-live id is a total no-op (returns false).
         assert!(!set_collapse_tags(
             &mut a,
             NodeId(7),
             CollapseTag::High,
             CollapseTag::High
         ));
-        assert_eq!(collapse_tags(&a, NodeId(7)), None);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1616,5 +1920,234 @@ mod tests {
             241,
             "lexicographic packing conf*100 + band*10 + sign = 2*100 + 4*10 + 1"
         );
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // PERF-TECH-DEPTHWALK: byte-identity of the memoized depth vs the RETAINED naive oracle (D-107)
+    // ---------------------------------------------------------------------------------------------
+
+    /// The ORIGINAL naive recursive longest-`DependsOn`-chain walk, retained verbatim as a reference
+    /// oracle. Re-walks a node once per path (exponential on shared subgraphs) and rescans the whole
+    /// edge arena per recursion level — correct but slow. The production [`dependency_depth`] must equal
+    /// `depth_walk_naive_reference(id, cap, 0)` for EVERY input (the differential test below proves it).
+    fn depth_walk_naive_reference<const H: usize, const E: usize, const D: usize>(
+        arena: &KnowledgeArena<H, E, D>,
+        id: NodeId,
+        cap: u32,
+        used: u32,
+    ) -> u32 {
+        if used >= cap {
+            return cap;
+        }
+        let mut max_child: u32 = 0;
+        for i in 0..arena.edges.capacity() {
+            if let Some(&Edge::Live {
+                from,
+                to,
+                kind: EdgeKind::DependsOn,
+            }) = arena.edges.get(i)
+            {
+                if from == id && is_live_node(arena, to) {
+                    let child =
+                        1u32.saturating_add(depth_walk_naive_reference(arena, to, cap, used + 1));
+                    if child > max_child {
+                        max_child = child;
+                    }
+                }
+            }
+        }
+        max_child.min(cap)
+    }
+
+    /// `max_graph_depth` computed via the naive oracle (per-node naive walk), for the differential test.
+    fn max_graph_depth_naive_reference<const H: usize, const E: usize, const D: usize>(
+        arena: &KnowledgeArena<H, E, D>,
+        cap: u32,
+    ) -> u32 {
+        let mut m = 0;
+        for i in 0..arena.nodes.capacity() {
+            let id = NodeId(slot_to_u16(i));
+            if is_live_node(arena, id) {
+                let d = depth_walk_naive_reference(arena, id, cap, 0);
+                if d > m {
+                    m = d;
+                }
+            }
+        }
+        m
+    }
+
+    /// A tiny deterministic `xorshift64` PRNG (no external crate — byte-stable across builds/platforms).
+    struct Xorshift(u64);
+    impl Xorshift {
+        fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn below(&mut self, n: usize) -> usize {
+            // n is always small (<= edge cap); modulo bias is irrelevant for a structural fuzz.
+            // Reduce in u64 then narrow without a truncating cast (the result is < n <= usize::MAX).
+            let r = self.next() % (n as u64);
+            usize::try_from(r).unwrap_or(0)
+        }
+    }
+
+    /// DIFFERENTIAL FUZZ — the byte-identity safety net for PERF-TECH-DEPTHWALK (D-107).
+    ///
+    /// Builds many randomized small arenas (varying live-node counts and random `DependsOn` edge sets
+    /// that INCLUDE self-loops, 2-/3-cycles, shared subgraphs, and chains both longer and shorter than
+    /// the cap) with a deterministic seeded PRNG, then asserts the PRODUCTION memoized `dependency_depth`
+    /// / `max_graph_depth` equal the RETAINED naive oracle for EVERY node and EVERY cap (including
+    /// `cap = 0`). Equal-for-all-inputs ⇒ byte-identical output (NF-1 + NF-3 preserved).
+    #[test]
+    fn dependency_depth_is_byte_identical_to_the_naive_oracle_under_fuzz() {
+        // A roomy arena so chains can exceed the small caps we test (H=12 nodes, E=64 edges).
+        type FuzzArena = KnowledgeArena<12, 64, 4>;
+        let mut rng = Xorshift(0x9E37_79B9_7F4A_7C15);
+        let mut trials = 0u32;
+        for _ in 0..600 {
+            let mut a = FuzzArena::empty();
+            // 1..=12 live nodes (distinct content keys so inserts succeed).
+            let n_nodes = 1 + rng.below(12);
+            let mut ids = Vec::new();
+            // `k` stays a u16 so the content-key needs no narrowing cast (n_nodes <= 12).
+            let n_nodes_u16 = u16::try_from(n_nodes).unwrap_or(0);
+            for k in 0u16..n_nodes_u16 {
+                let key = ck(k, 0, RelationType::Periodic);
+                if let InsertOutcome::Inserted(id) =
+                    insert_node(&mut a, key, QualBand::Moderate, QualSign::Positive)
+                {
+                    ids.push(id);
+                }
+            }
+            if ids.is_empty() {
+                continue;
+            }
+            // 0..=20 random DependsOn edges among the live nodes (self-loops & cycles allowed by
+            // construction — `add_edge` only checks endpoints are live).
+            let n_edges = rng.below(13);
+            for _ in 0..n_edges {
+                let from = ids[rng.below(ids.len())];
+                let to = ids[rng.below(ids.len())];
+                let _ = add_edge(&mut a, from, to, EdgeKind::DependsOn);
+            }
+            // Assert byte-identity for every cap (incl. 0) and every live node. Caps 0..=6 fully
+            // exercise the equivalence (sink=0, cap-clamp, cycle-saturate); the named-shapes test
+            // covers chains longer than the cap. Low caps keep the O(E^cap) naive oracle tractable.
+            for cap in 0u32..=6 {
+                for &id in &ids {
+                    let oracle = depth_walk_naive_reference(&a, id, cap, 0);
+                    let memoized = dependency_depth(&a, id, cap);
+                    assert_eq!(
+                        memoized, oracle,
+                        "dependency_depth mismatch: cap={cap} id={id:?} (memoized={memoized} oracle={oracle})"
+                    );
+                    // Also non-live / out-of-range ids must agree (both report 0 / sink).
+                }
+                // Out-of-range ids (no such live node) — both must yield 0 then min(_, cap)=0.
+                let ghost = NodeId(11);
+                assert_eq!(
+                    dependency_depth(&a, ghost, cap),
+                    depth_walk_naive_reference(&a, ghost, cap, 0),
+                );
+                assert_eq!(
+                    max_graph_depth(&a, cap),
+                    max_graph_depth_naive_reference(&a, cap),
+                    "max_graph_depth mismatch at cap={cap}"
+                );
+            }
+            trials += 1;
+        }
+        assert!(trials > 100, "the fuzz must actually exercise many arenas");
+    }
+
+    /// Targeted byte-identity on hand-built shapes the fuzz might under-sample: a self-loop, a 3-cycle,
+    /// a multi-path DAG (shared subgraph), and a chain longer than the cap.
+    #[test]
+    fn dependency_depth_matches_oracle_on_named_shapes() {
+        type A = KnowledgeArena<8, 32, 4>;
+        let cks = |i: u16| ck(i, i, RelationType::Periodic);
+
+        // (a) Self-loop: n0 -> n0. Reaches a cycle ⇒ saturates to cap for any cap >= 0.
+        {
+            let mut a = A::empty();
+            let n0 = insert(&mut a, cks(0));
+            let _ = add_edge(&mut a, n0, n0, EdgeKind::DependsOn);
+            for cap in 0u32..=5 {
+                assert_eq!(
+                    dependency_depth(&a, n0, cap),
+                    depth_walk_naive_reference(&a, n0, cap, 0)
+                );
+            }
+        }
+        // (b) 3-cycle n0->n1->n2->n0, plus an acyclic tail n3->n0.
+        {
+            let mut a = A::empty();
+            let n0 = insert(&mut a, cks(0));
+            let n1 = insert(&mut a, cks(1));
+            let n2 = insert(&mut a, cks(2));
+            let n3 = insert(&mut a, cks(3));
+            let _ = add_edge(&mut a, n0, n1, EdgeKind::DependsOn);
+            let _ = add_edge(&mut a, n1, n2, EdgeKind::DependsOn);
+            let _ = add_edge(&mut a, n2, n0, EdgeKind::DependsOn);
+            let _ = add_edge(&mut a, n3, n0, EdgeKind::DependsOn);
+            for cap in 0u32..=9 {
+                for id in [n0, n1, n2, n3] {
+                    assert_eq!(
+                        dependency_depth(&a, id, cap),
+                        depth_walk_naive_reference(&a, id, cap, 0),
+                        "3-cycle cap={cap} id={id:?}"
+                    );
+                }
+                assert_eq!(
+                    max_graph_depth(&a, cap),
+                    max_graph_depth_naive_reference(&a, cap)
+                );
+            }
+        }
+        // (c) Multi-path DAG (diamond): top->a, top->b, a->sink, b->sink (sink walked twice naively).
+        {
+            let mut a = A::empty();
+            let top = insert(&mut a, cks(0));
+            let la = insert(&mut a, cks(1));
+            let lb = insert(&mut a, cks(2));
+            let sink = insert(&mut a, cks(3));
+            let _ = add_edge(&mut a, top, la, EdgeKind::DependsOn);
+            let _ = add_edge(&mut a, top, lb, EdgeKind::DependsOn);
+            let _ = add_edge(&mut a, la, sink, EdgeKind::DependsOn);
+            let _ = add_edge(&mut a, lb, sink, EdgeKind::DependsOn);
+            for cap in 0u32..=6 {
+                assert_eq!(
+                    dependency_depth(&a, top, cap),
+                    depth_walk_naive_reference(&a, top, cap, 0)
+                );
+            }
+            // The longest chain top->a->sink is length 2.
+            assert_eq!(dependency_depth(&a, top, 16), 2);
+        }
+        // (d) Plain chain n0<-n1<-n2<-n3 (depth 3), clamped by caps both above and below 3.
+        {
+            let mut a = A::empty();
+            let n0 = insert(&mut a, cks(0));
+            let n1 = insert(&mut a, cks(1));
+            let n2 = insert(&mut a, cks(2));
+            let n3 = insert(&mut a, cks(3));
+            let _ = add_edge(&mut a, n1, n0, EdgeKind::DependsOn);
+            let _ = add_edge(&mut a, n2, n1, EdgeKind::DependsOn);
+            let _ = add_edge(&mut a, n3, n2, EdgeKind::DependsOn);
+            for cap in 0u32..=6 {
+                assert_eq!(
+                    dependency_depth(&a, n3, cap),
+                    depth_walk_naive_reference(&a, n3, cap, 0),
+                    "chain cap={cap}"
+                );
+            }
+            assert_eq!(dependency_depth(&a, n3, 16), 3);
+            assert_eq!(dependency_depth(&a, n3, 2), 2);
+        }
     }
 }

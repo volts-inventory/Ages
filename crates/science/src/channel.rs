@@ -31,7 +31,6 @@
 //! reservoir value (a `GatedSummary` cannot hold one; see `gate.rs`).
 #![allow(clippy::doc_markdown)]
 
-use ages_constants::ConstantsTable;
 use ages_world::{PhenomenonId, SenseId};
 
 use crate::gate::{GatedSummary, N_GATE_LEVELS};
@@ -330,15 +329,6 @@ fn occupied_grid_cells(grid: &[[u32; N_BANDS]; N_BANDS]) -> u32 {
     n
 }
 
-/// Whether the channel cap [`N_BANDS`]-derived array bounds agree with the versioned `max_channels`
-/// being a meaningful (non-zero) cap — a total pure check the engine / oracle can assert at lock. (The
-/// channel BAND budget is type-level [`N_BANDS`]; the channel COUNT budget is the runtime `max_channels`
-/// applied by [`admit_top_k`]. This pins that `max_channels` is a positive, usable cap, NF-3.)
-#[must_use]
-pub fn max_channels_is_usable(table: &ConstantsTable) -> bool {
-    table.caps.max_channels > 0
-}
-
 #[cfg(test)]
 #[allow(clippy::float_cmp)]
 mod tests {
@@ -631,8 +621,8 @@ mod tests {
 
     #[test]
     fn max_channels_cap_is_usable_in_the_provisional_table() {
-        let table = ConstantsTable::provisional();
-        assert!(max_channels_is_usable(&table));
+        // NF-3: the versioned channel-COUNT cap is a positive, usable bound.
+        let table = ages_constants::ConstantsTable::provisional();
         assert!(table.caps.max_channels > 0);
     }
 

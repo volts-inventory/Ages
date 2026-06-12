@@ -38,6 +38,12 @@ pub enum Invariant {
     /// Per-cell available + buried-nutrient stocks (share a sign; depletion routes to
     /// buried-nutrient, NEVER terminal).
     Phosphorus,
+    /// Bulk silicate-mass budget (M7.6 DEPTH-INTERIOR): a mantle-silicate budget arm + a
+    /// continental-crust stock arm. Felsic DIFFERENTIATION moves silicate mass mantle→crust via a
+    /// paired [`crate::transfer`] (debit==credit), so the Silicate total is constant by construction
+    /// — differentiation just REDISTRIBUTES the genesis silicate budget (it never creates crust).
+    /// Continental area reads through the crust stock so the continents GROW over deep time.
+    Silicate,
     /// Sum over per-cell lineage-slot population reservoirs — the sole sink for ALL death.
     Population,
 }

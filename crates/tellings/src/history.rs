@@ -43,8 +43,8 @@
 use std::fmt::Write as _;
 
 use crate::feed_read::{
-    BeliefDescriptorView, CivRenderView, CollapseScalarView, EventView, GlobalRenderView,
-    RecordView, RenderStateView,
+    BeliefDescriptorView, CivRenderView, CollapseScalarView, EventView, FigureView,
+    GlobalRenderView, KnowledgeSummaryRenderView, RecordView, RenderStateView,
 };
 use crate::fmt::fmt_f64;
 use crate::labels::archetype_label_text;
@@ -77,7 +77,9 @@ pub fn render_history(record: &RecordView) -> String {
         Some((macro_tick, epoch, state)) => {
             render_planet_section(&mut out, macro_tick, epoch, &state.global);
             render_species_section(&mut out, state);
+            render_knowledge_section(&mut out, state);
             render_civ_chapters(&mut out, macro_tick, state);
+            render_figures_section(&mut out, state);
         }
         None => {
             let _ = writeln!(
@@ -225,6 +227,104 @@ fn render_species_section(out: &mut String, state: &RenderStateView) {
         let _ = writeln!(out, "focal lineage slot: {}", cell.focal_lineage);
     }
     out.push('\n');
+}
+
+/// The KNOWLEDGE section (PROJ-KNOWLEDGE-GRAPH, feed v5) — a group-level prose summary of the
+/// knowledge-graph TOPOLOGY the previous renderer threw away: aggregate confirmed/derived node counts,
+/// the deepest dependency chain, the dependency-edge totals (DependsOn / Refines / Contradicts), the
+/// published derived channels, and a band/sign readout of the deepest band-sample slot.
+///
+/// PURE / DETERMINISTIC (AC-P4-01): a single fixed-order pass over `state.knowledge` (file order — no
+/// clock / RNG / HashMap). Total / no-panic (NF-7): all aggregates saturate; an empty knowledge feed
+/// renders the honest "no knowledge graph" framing.
+fn render_knowledge_section(out: &mut String, state: &RenderStateView) {
+    let _ = writeln!(out, "-- THE KNOWLEDGE GRAPH --");
+    // Aggregate across every (cell, civ) knowledge summary in file order (deterministic).
+    let mut confirmed = 0u64;
+    let mut proposed = 0u64;
+    let mut overturned = 0u64;
+    let mut derived_nodes = 0u64;
+    let mut depends_on = 0u64;
+    let mut refines = 0u64;
+    let mut contradicts = 0u64;
+    let mut derived_channels = 0u64;
+    let mut max_depth = 0u32;
+    let mut max_entrenchment = 0u8;
+    // The single deepest band-sample slot we surface as a qualitative exemplar (the strongest band,
+    // tie-broken by file order — a deterministic fixed-order scan, no HashMap).
+    let mut exemplar: Option<&KnowledgeSummaryRenderView> = None;
+    for k in &state.knowledge {
+        confirmed += u64::from(k.confirmed);
+        proposed += u64::from(k.proposed);
+        overturned += u64::from(k.overturned);
+        derived_nodes += u64::from(k.derived_node_count);
+        depends_on += u64::from(k.depends_on_edges);
+        refines += u64::from(k.refines_edges);
+        contradicts += u64::from(k.contradicts_edges);
+        derived_channels += u64::from(k.derived_channels);
+        max_depth = max_depth.max(k.max_depth);
+        max_entrenchment = max_entrenchment.max(k.entrenchment);
+        if k.confirmed > 0 && exemplar.is_none() {
+            exemplar = Some(k);
+        }
+    }
+
+    if confirmed == 0 && proposed == 0 && overturned == 0 {
+        let _ = writeln!(out, "no knowledge graph committed (no hypotheses gated)\n");
+        return;
+    }
+
+    let _ = writeln!(
+        out,
+        "knowledge: {confirmed} confirmed ({derived_nodes} derived, depth up to {max_depth}) | \
+         {proposed} proposed | {overturned} overturned | entrenchment up to {max_entrenchment}"
+    );
+    let _ = writeln!(
+        out,
+        "dependency edges: {depends_on} depends-on | {refines} refines | {contradicts} contradicts \
+         | {derived_channels} derived channels published"
+    );
+    // A qualitative exemplar: the first confirmed (cell, civ)'s leading band-sample node.
+    if let Some(node) = exemplar.and_then(|ex| ex.top_nodes.first()) {
+        let _ = writeln!(
+            out,
+            "leading relation: strength {} | sign {} | {}",
+            band_label(node.band),
+            sign_label(node.sign),
+            confirmation_label(node.confirmation)
+        );
+    }
+    out.push('\n');
+}
+
+/// The qualitative-strength band rank → a stable prose label (PROJ-KNOWLEDGE-GRAPH). PURE fn of the
+/// committed `u8` rank — the rank is the kernel fact, the word is the renderer's framing.
+fn band_label(rank: u8) -> &'static str {
+    match rank {
+        1 => "negligible",
+        2 => "weak",
+        3 => "moderate",
+        4 => "strong",
+        _ => "unknown",
+    }
+}
+
+/// The qualitative-sign rank → a stable prose label.
+fn sign_label(rank: u8) -> &'static str {
+    match rank {
+        1 => "positive (rises-with)",
+        2 => "negative (falls-with)",
+        _ => "unknown",
+    }
+}
+
+/// The confirmation-lifecycle rank → a stable prose label.
+fn confirmation_label(rank: u8) -> &'static str {
+    match rank {
+        1 => "confirmed",
+        2 => "overturned",
+        _ => "proposed",
+    }
 }
 
 /// One CHAPTER per civilization (file order — deterministic).
@@ -431,6 +531,58 @@ fn stance_band(level: u8) -> &'static str {
     }
 }
 
+/// The NOTABLE FIGURES section (DEPTH-FIGURE-ARCS) — each occupied cast slot rendered as an INDIVIDUAL
+/// ARC (its archetype/role + the civ it belongs to + its prominence reach), not a bare census count.
+///
+/// PURE / DETERMINISTIC (AC-P4-01): a single fixed-order pass over the already-SPARSE `state.figures`
+/// `Vec` (only filled slots reach the feed — the projection drops `Empty`), in file order (no clock /
+/// RNG / HashMap). Total / no-panic (NF-7): the role / prominence tag strings are read VERBATIM from
+/// the feed (the kernel's committed descriptors), and an empty cast renders the HONEST "no notable
+/// figures" framing (NF-7 — never an invented arc).
+fn render_figures_section(out: &mut String, state: &RenderStateView) {
+    let _ = writeln!(out, "-- NOTABLE FIGURES --");
+    if state.figures.is_empty() {
+        let _ = writeln!(out, "no notable figures promoted (the cast stands empty)\n");
+        return;
+    }
+    // Render each occupied slot as its own arc; tally the retired (record-referenced) ones.
+    let mut live = 0u64;
+    let mut retired = 0u64;
+    for fig in &state.figures {
+        match fig {
+            FigureView::Live {
+                civ,
+                prominence,
+                role,
+                promoted_at,
+                ..
+            } => {
+                live += 1;
+                let _ = writeln!(
+                    out,
+                    "  {role} of civilization {civ} — {prominence} prominence (promoted tick {promoted_at})"
+                );
+            }
+            FigureView::Retired { record_ref } => {
+                retired += 1;
+                let _ = writeln!(
+                    out,
+                    "  a retired figure, remembered in the record (ref {record_ref})"
+                );
+            }
+            // FORWARD-COMPATIBLE: a figure kind this build does not recognize still counts as present.
+            FigureView::Unknown => {
+                let _ = writeln!(out, "  an unrecognized figure kind (forward-compatible)");
+            }
+        }
+    }
+    let _ = writeln!(
+        out,
+        "the cast holds {live} living figure(s) and {retired} remembered."
+    );
+    out.push('\n');
+}
+
 /// The BEATS section — the development-character / archetype stream surfaced VERBATIM via the label
 /// table (an unrecognized id still prints, its raw value preserved by `archetype_label_text`).
 fn render_beats_section(out: &mut String, record: &RecordView) {
@@ -482,7 +634,7 @@ mod tests {
             draw_schema_version: 1,
             constants_content_fp: 123,
             build_platform_fp: 456,
-            feed_schema_version: 4,
+            feed_schema_version: 5,
         }
     }
 
@@ -662,6 +814,63 @@ mod tests {
         );
         // The memorial names the dominant pressure.
         assert!(out.contains("fell chiefly to social_fracture"), "{out}");
+    }
+
+    #[test]
+    fn knowledge_section_renders_graph_topology_prose() {
+        // PROJ-KNOWLEDGE-GRAPH (feed v5): the knowledge section surfaces the previously-DEAD topology —
+        // confirmed/derived counts, max depth, dependency-edge totals, derived channels, and the
+        // leading band/sign exemplar.
+        use crate::feed_read::{KnowledgeNodeIdentityView, KnowledgeSummaryRenderView};
+        let mut rec = record_with(1, vec![8], &[0]);
+        if let EventView::Keyframe { render_state, .. } = &mut rec.events[2] {
+            render_state.knowledge = vec![KnowledgeSummaryRenderView {
+                confirmed: 5,
+                overturned: 1,
+                proposed: 2,
+                mythologized: 0,
+                corrupted: 0,
+                unease: 0,
+                entrenchment: 2,
+                depends_on_edges: 7,
+                refines_edges: 3,
+                contradicts_edges: 1,
+                derived_channels: 4,
+                max_depth: 3,
+                derived_node_count: 4,
+                top_nodes: vec![KnowledgeNodeIdentityView {
+                    band: 4,
+                    sign: 1,
+                    confirmation: 1,
+                }],
+            }];
+        }
+        let out = render_history(&rec);
+        assert!(out.contains("-- THE KNOWLEDGE GRAPH --"), "{out}");
+        assert!(
+            out.contains("knowledge: 5 confirmed (4 derived, depth up to 3)"),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "dependency edges: 7 depends-on | 3 refines | 1 contradicts | 4 derived channels"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "leading relation: strength strong | sign positive (rises-with) | confirmed"
+            ),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn knowledge_section_handles_empty_graph() {
+        // An empty knowledge feed renders the honest "no knowledge graph" framing (NF-7 total).
+        let rec = record_with(1, vec![8], &[0]);
+        let out = render_history(&rec);
+        assert!(out.contains("no knowledge graph committed"), "{out}");
     }
 
     #[test]
@@ -1040,5 +1249,63 @@ mod tests {
         assert_eq!(stance_band(10), "warm (trade partner)");
         assert_eq!(stance_band(12), "warm (trade partner)");
         assert_eq!(stance_band(13), "allied");
+    }
+
+    #[test]
+    fn figures_render_individual_arcs_and_an_honest_empty_fallback() {
+        // DEPTH-FIGURE-ARCS: an empty cast renders the honest "no notable figures" framing (NF-7); a
+        // populated cast renders each occupied slot as its OWN arc (archetype + civ + prominence), not a
+        // bare census count, plus the live/remembered tally.
+        // (1) Empty cast → honest fallback.
+        let rec_empty = record_with(1, vec![8], &[0]);
+        let out_empty = render_history(&rec_empty);
+        assert!(out_empty.contains("-- NOTABLE FIGURES --"), "{out_empty}");
+        assert!(
+            out_empty.contains("no notable figures promoted"),
+            "honest empty fallback: {out_empty}"
+        );
+
+        // (2) Populated cast → individual arcs (a Live prophet + a Retired record-ref).
+        let state = RenderStateView {
+            global: empty_global(1, 2),
+            map: empty_map(),
+            biosphere: vec![],
+            civs: vec![seeded_civ(0)],
+            standing_relations: vec![8],
+            knowledge: vec![],
+            figures: vec![
+                FigureView::Live {
+                    civ: 3,
+                    content_key: 99,
+                    promoted_at: 12,
+                    role: "prophet".to_string(),
+                    prominence: "epochal".to_string(),
+                },
+                FigureView::Retired { record_ref: 77 },
+            ],
+        };
+        let rec = RecordView {
+            header: header(),
+            events: vec![
+                EventView::Keyframe {
+                    macro_tick: 12,
+                    epoch: "civilizational".to_string(),
+                    render_state: state,
+                },
+                EventView::RunEnd,
+            ],
+        };
+        let out = render_history(&rec);
+        // The Live arc surfaces the archetype + civ + prominence VERBATIM (an individual arc, not a count).
+        assert!(
+            out.contains("prophet of civilization 3 — epochal prominence (promoted tick 12)"),
+            "{out}"
+        );
+        // The Retired slot is rendered + the live/remembered tally is exact.
+        assert!(out.contains("a retired figure, remembered"), "{out}");
+        assert!(
+            out.contains("the cast holds 1 living figure(s) and 1 remembered."),
+            "{out}"
+        );
     }
 }

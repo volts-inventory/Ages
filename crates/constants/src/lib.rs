@@ -494,6 +494,142 @@ pub struct EmergenceLevers {
     /// anchor is the `0.0` neutral (the draw is multiplicatively suppressed AND not issued). Bounded
     /// `[0,1]`, NOT a drain. PROVISIONAL (D-006).
     pub civ_stochastic_seam_strength: f64,
+
+    // --- Genesis geochemical endowment (M7.6, D-111 — the resource-arm origination charge) ---
+    /// Per-world GENESIS GEOCHEMICAL ENDOWMENT (M7.6, D-111 — the tech-blocker fix). Worlds spawn
+    /// resource-EMPTY: every conserved reservoir arm seeds to the genesis-zero balance (`with_dims`
+    /// `vec![zero; *_ARM_COUNT]`), so photosynthesis (`geology_surface.rs`:284, atm-CO2 → biomass) has NO
+    /// carbon to fix ⇒ the `CARBON_ARM_BIOMASS` arm stays EXACTLY 0.0, and Technology's resource gate
+    /// (technology.rs:1059 `source_balance_via_arms`, which reads `CARBON_ARM_BIOMASS` /
+    /// `REDOX_ARM_REDUCED_GAS` / `VOLATILE_ARM_ATMOSPHERE` + the Phosphorus nutrient cell) reads 0.0 on
+    /// EVERY confirmed node ⇒ tools never realize (D-111: `res = 0.0000 < floor` on all 8.9M gate
+    /// records — the resource is ABSENT, not merely sparse, so lowering `tech_resource_floor` cannot
+    /// help). This lever endows the genesis reservoir arms with an initial inventory so the biosphere
+    /// has source material: Carbon atm-CO2 (photosynthesis fixes it into biomass), Volatile atmosphere,
+    /// Redox reduced-gas, and the Phosphorus nutrient cell. A t=0 CONSTRUCTOR magnitude (D-010), read
+    /// by `from_header` — NOT a mid-run mutation.
+    ///
+    /// At the **NEUTRAL/default `0.0`** the genesis application is GUARDED (`res_charge > 0.0`) so NO
+    /// arm is touched ⇒ the reservoirs stay genesis-zero EXACTLY as today ⇒ a neutral `from_header`
+    /// world is BYTE-IDENTICAL to a neutral `with_dims` world (D-075 OD-7). The `civ_rich` profile sets
+    /// it > 0 (D-111) so worlds are resource-RICH and the Technology source arms clear the floor.
+    /// CONSERVATION (NF-2): this is an INITIAL CONDITION, not a transfer — genesis DEFINES the conserved
+    /// total at `res_charge` per endowed reservoir (exactly like `genesis_primordial_charge` defines the
+    /// initial Population total); all subsequent paired moves preserve it. NO paired debit (there is no
+    /// source to debit at genesis). NO new draw (NF-1 — a pure genesis read). PROVISIONAL (D-006).
+    pub genesis_resource_charge: f64,
+
+    // --- Orbital pacemaker / Milankovitch cycles (M7.6, DEPTH-STAR-MILANKOVITCH, D-113 — the climate
+    //     pacemaker the constant-rate `orbital_phase` counter was missing) ---
+    /// MILANKOVITCH ORBITAL-FORCING AMPLITUDE `[0,1)` (M7.6, D-113 — the deterministic glacial-
+    /// interglacial pacemaker). The Star engine's `orbital_phase` was a CONSTANT-RATE counter: it advanced
+    /// `ORBITAL_RATE·dt` each firing and wrapped, with NO eccentricity / obliquity / precession envelope, so
+    /// per-cell `insolation` got per-firing JITTER but NEVER the slow, deterministic glacial-interglacial
+    /// PACING real climates ride (the orbital pacemaker — D-113 STAR gap). This lever scales a deterministic
+    /// Milankovitch OSCILLATOR (star.rs: three committed orbital descriptors `milankovitch_eccentricity` /
+    /// `_obliquity` / `_precession` advanced at DISTINCT slow periods — eccentricity slowest, obliquity ~an
+    /// order faster, precession faster still — via a RATIONAL triangle wave, NO transcendental, NF-1) that
+    /// MODULATES per-cell insolation: eccentricity scales the GLOBAL forcing amplitude, obliquity scales the
+    /// LATITUDINAL (polar-vs-equatorial) distribution. So insolation WALKS through deterministic warm/cold
+    /// epochs instead of a flat counter.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor, mirroring `luminosity_spread` /
+    /// `climate_feedback_gain`): at `0.0` the oscillator contributes EXACTLY 0 to insolation (the amplitude
+    /// multiplies the whole Milankovitch term, gated behind `amplitude > 0.0`), so the per-cell `insolation`
+    /// is BIT-IDENTICAL to pre-D-113 AND no new draw is consumed (the oscillator advances from committed
+    /// descriptors — a pure deterministic fn, NF-1, no RNG). The `civ_rich` profile sets it to `0.3` (a
+    /// moderate forcing — visible glacial-interglacial pacing over deep time without pushing any cell past
+    /// the clamped insolation band). NON-conserved (the oscillator descriptors are orbital descriptors like
+    /// `orbital_phase`, NOT reservoir arms — they do NOT participate in any conservation invariant, NF-2).
+    /// Owned by `Owner::Star` (the Star engine reads it). PROVISIONAL (D-006).
+    pub milankovitch_amplitude: f64,
+
+    // --- Tide-lock cold-trap (M7.6, DEPTH-CLIMATE, D-113 — the missing tide-lock regime) ---
+    /// TIDE-LOCK COLD-TRAP STRENGTH `[0,1)` (M7.6, D-113 — the missing tide-lock climate regime). A
+    /// rotationally LOCKED world (one whose committed spin energy has been despun toward 0 by tidal
+    /// braking, with a tidal companion present) no longer circulates heat around its surface: the
+    /// antistellar hemisphere becomes a permanent COLD-TRAP and the substellar hemisphere bakes. This
+    /// lever scales a deterministic per-cell COLD-TRAP GRADIENT (climate.rs `tide_lock_coldtrap`) the
+    /// Climate engine subtracts from the equilibrium temperature as a function of the cell's position in
+    /// the canonical ordering (a stand-in for the substellar→antistellar angle, since the grid carries no
+    /// committed sub-stellar longitude) — substellar cells stay warm, antistellar cells cold-trap toward
+    /// the snowball floor. The regime is GATED on the committed spin signal being below a despun
+    /// threshold (a genuinely locked world), so it is a DETERMINISTIC CONSEQUENCE of the committed Star
+    /// spin state, scaled by this lever.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor, mirroring `luminosity_spread` /
+    /// `climate_feedback_gain` / `milankovitch_amplitude`): at `0.0` the cold-trap gradient is multiplied
+    /// by 0 and contributes EXACTLY 0 to the per-cell temperature (gated behind `tide_lock_strength >
+    /// 0.0`), so `surface_temp`/`climate_mode`/the escape flux are BIT-IDENTICAL to pre-D-113 AND no new
+    /// draw is consumed (the gradient is a pure deterministic fn of the committed spin energy + the cell
+    /// index — NF-1, no RNG). The `civ_rich` profile sets it to `0.4` (a strong-enough cold-trap that a
+    /// despun world develops a permanent frozen antistellar face without sterilizing the substellar
+    /// terminator). NON-conserved (temperature is a non-conserved field — the cold-trap touches NO
+    /// reservoir arm, so conservation NF-2 is untouched). Owned by `Owner::Climate`. PROVISIONAL (D-006).
+    pub tide_lock_strength: f64,
+
+    // --- Felsic differentiation (M7.6, DEPTH-INTERIOR — continental-crust growth) ---
+    /// FELSIC-DIFFERENTIATION RATE `[0,1)` (M7.6, DEPTH-INTERIOR — continental-crust growth). Each
+    /// macro step the INTERIOR engine transfers `differentiation_rate · mantle_silicate_budget` of
+    /// silicate mass from the MANTLE-silicate budget into the CONTINENTAL-CRUST stock — a PAIRED
+    /// `transfer_arm(Silicate, MANTLE_BUDGET → CONTINENTAL_CRUST, amount)` so the conserved Silicate
+    /// total stays constant (the felsic flux REDISTRIBUTES the genesis budget mantle→crust, it never
+    /// creates crust — NF-2). The continental-crust stock GROWS over deep time; `continental_area`
+    /// reads through it (Geology-surface), so the continents EXPAND as differentiation proceeds instead
+    /// of being a bare `1 - sea_level` diagnostic. The Interior engine carries no `&ConstantsTable`
+    /// (frozen `advance` signature); the lever reaches it through the committed genesis-mirror field
+    /// `WorldState::differentiation_rate`, exactly like `milankovitch_amplitude` / `tide_lock_strength`.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor): at `0.0` the felsic amount is
+    /// `0 · budget = 0`, so the paired mantle→crust transfer no-ops on `amount <= 0` ⇒ NO silicate
+    /// moves, the continental-crust stock stays its genesis value (0), `continental_area` is unchanged
+    /// (bit-identical to `1 - sea_level`), and NO new draw is consumed (the amount is a pure rational
+    /// fn of the committed mantle budget + this lever — NF-1, no RNG). The `civ_rich` profile sets it to
+    /// `0.01` (a SMALL per-step rate so the crust grows gradually over deep time without exhausting the
+    /// mantle budget). NON-conserved scalar (a rate lever; the conserved mass lives in the Silicate
+    /// arms). Owned by `Owner::Interior`. PROVISIONAL (D-006).
+    pub differentiation_rate: f64,
+
+    // --- Tech-tree DEPTH (M7.6, D-114 — every-world-civ RICH tech) ---
+    /// PHASE-DISCRIMINATION PRIMARY WINDOW HI (M7.6, D-114 — the band-1 depth fix). The Science engine's
+    /// cross-field phase-lock (`science.rs` `CrossFieldPhase`) confirms a DEPTH-1 co-periodic only when
+    /// the PRIMARY field (INSOLATION, perceived by VISION) and the SECONDARY field (SURFACE TEMPERATURE,
+    /// THERMO) occupy the SAME RELATIVE position in their respective gate windows (within
+    /// `PHASE_TRACK_MARGIN`). The primary window is `(VISION_WINDOW.0, phase_primary_window_hi)`. The hi
+    /// edge sets the relative-position SCALE of insolation: at the historical `8.0` a temperate world's
+    /// insolation (~1.0 = `INSOLATION_BASE`) lands at relpos `(1.0−0.1)/7.9 ≈ 0.11` while its temperature
+    /// (~1.0) lands at `1.0/2.0 = 0.50` (`THERMO_WINDOW=(0,2)`) ⇒ gap ≈ 0.39 ≫ 0.166 ⇒ the lock can NEVER
+    /// fire ⇒ depth-1 never confirms ⇒ the deep tech tree (bands 1+2) is dark. This is a WINDOW-SCALE
+    /// MISMATCH, NOT a missing relationship. Lowering the hi edge to the `civ_rich` OPERATING range
+    /// (~`2.0`) puts insolation at relpos `(1.0−0.1)/1.9 ≈ 0.47`, MATCHING temperature's `0.50` ⇒ the
+    /// lock recognizes the REAL "warm tracks bright" relation and the depth-1 co-periodic confirms ON
+    /// MERIT (this CORRECTS the window calibration — it does NOT widen `PHASE_TRACK_MARGIN`, so the
+    /// anti-vacuity discrimination, D-035, is fully preserved). The Science engine reads
+    /// `&ConstantsTable` directly (`StepInput.constants`), so NO committed mirror is needed.
+    ///
+    /// NEUTRAL default `8.0` (the OD-7 byte-identity anchor): at `8.0` the primary window is EXACTLY the
+    /// historical `VISION_WINDOW=(0.1, 8.0)`, so every relative position + phase-lock verdict is
+    /// bit-identical to pre-D-114 ⇒ provisional/Default census byte-identical. The `civ_rich` profile
+    /// sets it to `2.0`. NON-conserved scalar (a gate-window edge; reads only OBSERVABLE fields, never a
+    /// Stock — NF-2 untouched). Owned by `Owner::Science`. PROVISIONAL (D-006).
+    pub phase_primary_window_hi: f64,
+
+    /// DEEP-CHAIN PUBLISH flag (M7.6, D-114 — the band-2 depth fix, "1A"). A flag in `[0,1]`: when
+    /// `> 0.0`, a confirmed `Periodic` node at depth ≥ 1 ALSO publishes a derived phase channel (today
+    /// only a depth-0 base Periodic publishes — `search.rs` `commit_best`), so a depth-1 co-periodic
+    /// becomes a derived operand for a DEPTH-2 co-periodic next step (the dependency chain extends one
+    /// more edge). `publish_channel` is already depth-agnostic and the reinjection self-clamps at
+    /// `graph_depth_cap` (16), so this only REMOVES the depth==0 restriction. Without it, depth-2 (the
+    /// `capability_bit` depth-band-2 third of the tech tree) is STRUCTURALLY unreachable regardless of
+    /// resource or phase-lock. Threaded into `commit_best` via `StepInput.constants`.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor): at `0.0` ONLY a depth-0 Periodic publishes
+    /// — EXACTLY the pre-D-114 rule ⇒ no extra derived channel is ever published ⇒ the reinjected operand
+    /// set, search frontier, and every committed arena are bit-identical to pre-D-114 ⇒ provisional/
+    /// Default census byte-identical. The `civ_rich` profile sets it to `1.0`. NON-conserved scalar (a
+    /// publish-rule flag; knowledge is never summed — NF-2 untouched). Owned by `Owner::Science`.
+    /// PROVISIONAL (D-006).
+    pub deep_chain_publish: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -795,7 +931,50 @@ impl ConstantsTable {
     /// NEUTRAL/default `0.0` the engine does NOT issue the seam draws ⇒ the decisions stay the deterministic
     /// cutoff AND the `DrawAddr` stream is unchanged ⇒ every world is BYTE-IDENTICAL to pre-M75-STOCHASTIC-SEAMS
     /// (the OD-7 inert anchor is the 0.0 neutral itself; the `civ_rich` profile sets 0.5 to activate variety).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 16;
+    ///
+    /// Bumped 16 → 17 at M7.6 (DECISIONS D-111 — the genesis geochemical endowment): worlds spawned
+    /// resource-EMPTY (every reservoir arm genesis-zero), so photosynthesis had no carbon to fix and the
+    /// Technology resource gate read 0.0 on every confirmed node ⇒ tools never realized (D-111). The
+    /// per-world genesis resource-charge lever (`genesis_resource_charge`, 1 × f64 = 8 bytes) was
+    /// APPENDED at the END of `EmergenceLevers` (FROZEN field-order — existing fields NOT reordered),
+    /// extending `canonical_bytes` by 8 (648 → 656) and MOVING the `constants_content_fp` (EXPECTED for a
+    /// new lever, NF-6). Split-gate (NF-6): NO new kernel draw (`draw_schema_version` stays 3 — the
+    /// endowment is a pure t=0 genesis CONSTRUCTOR read in `from_header`, NF-1); `feed_schema_version`
+    /// UNCHANGED; NO new `Invariant` / conserved arm (it CREDITS existing arms' genesis balance — genesis
+    /// DEFINES the conserved total, no paired debit, conservation-correct by construction, NF-2). At the
+    /// NEUTRAL/default `0.0` the genesis application is guarded (`res_charge > 0.0`) so NO arm is touched
+    /// ⇒ the reservoirs stay genesis-zero ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
+    /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it > 0 so the resource arms fill).
+    ///
+    /// Bumped 17 → 18 at M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the constant-rate
+    /// `orbital_phase` counter had NO eccentricity/obliquity/precession envelope, so per-cell insolation got
+    /// per-firing jitter but never deterministic glacial-interglacial PACING. The Milankovitch orbital-
+    /// forcing amplitude lever (`milankovitch_amplitude`, 1 × f64 = 8 bytes) was APPENDED at the END of
+    /// `EmergenceLevers` (FROZEN field-order — existing fields NOT reordered), extending `canonical_bytes`
+    /// by 8 (656 → 664) and MOVING the `constants_content_fp` (EXPECTED for a new lever, NF-6). Split-gate
+    /// (NF-6): NO new kernel draw (`draw_schema_version` stays 3 — the oscillator advances deterministically
+    /// from committed orbital descriptors, a pure fn of committed state, NF-1); `feed_schema_version`
+    /// UNCHANGED; NO new `Invariant` / conserved arm (the oscillator descriptors are NON-conserved orbital
+    /// descriptors like `orbital_phase`, NF-2). At the NEUTRAL/default `0.0` the oscillator contributes
+    /// EXACTLY 0 to insolation (gated behind `amplitude > 0.0`) ⇒ every world is BYTE-IDENTICAL to pre-M7.6
+    /// (the OD-7 inert anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.3).
+    ///
+    /// Bumped 19 → 20 at M7.6 (DEPTH-INTERIOR — felsic differentiation / continental-crust growth):
+    /// continental crust was a bare `1 - sea_level` diagnostic with NO felsic flux, NO crustal budget,
+    /// NO conserved silicate reservoir. A NEW conserved `Invariant::Silicate` (mantle-silicate budget ↔
+    /// continental-crust stock) lets the Interior engine GROW the crust via a paired
+    /// mantle→crust `transfer_arm`, gated by the felsic-differentiation rate lever
+    /// (`differentiation_rate`, 1 × f64 = 8 bytes), APPENDED at the END of `EmergenceLevers` (FROZEN
+    /// field-order — existing fields NOT reordered), extending `canonical_bytes` by 8 (672 → 680) and
+    /// MOVING the `constants_content_fp` (EXPECTED for a new lever, NF-6). NO draw-schema bump (the
+    /// felsic amount is a pure rational fn of the committed mantle budget + the lever — NO new draw,
+    /// NF-1); `feed_schema_version` UNCHANGED. A NEW conserved arm IS added (the Silicate invariant —
+    /// `conserved_arm_magnitudes()` grows 9 → 10), but the felsic flux is a PAIRED transfer so every
+    /// invariant still closes per transition (NF-2). At the NEUTRAL/default `0.0` the felsic flux is
+    /// `0 · budget = 0` ⇒ NO silicate moves, the crust stays genesis-zero, `continental_area` is
+    /// bit-identical to `1 - sea_level` ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
+    /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.01).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 21;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -829,8 +1008,13 @@ impl ConstantsTable {
             // new `slot` field, instead of densely serializing all `K` slots (~97% empty). This shrinks
             // civ-bearing keyframes ~33×. A feed-layout change bumps this axis and gates RE-RENDER only
             // (NF-6); it does NOT move `constants_content_fp` / `reproduce_key` (D-054 removed
-            // feed_schema_version from `canonical_bytes` below).
-            feed_schema_version: 4,
+            // feed_schema_version from `canonical_bytes` below). Bumped 4 → 5 at M7.6
+            // (PROJ-KNOWLEDGE-GRAPH, DEAD-CODE §E / D-108): the knowledge-graph render summary grew the
+            // previously-DEAD topology — edge-kind counts (DependsOn/Refines/Contradicts), derived
+            // channels, max dependency depth, confirmed-derived (depth>=1) node count, and a
+            // fixed-width per-node (band, sign, confirmation) identity sample. Re-render axis ONLY
+            // (NF-6 split gate); reproduce/constants/draw schema UNCHANGED.
+            feed_schema_version: 5,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [
@@ -879,7 +1063,13 @@ impl ConstantsTable {
                 // census constants are P5-calibrated placeholders read symbolically (OQ-3).
                 belief_descriptor_width: 16,
                 civ_ceiling: 128, // M75-CIV-CEILING (D-100): raised 64 → 128 (value-only, fp moves).
-                tech_capability_basis: 32,
+                // M7.6 (D-116 — tech-tree DEPTH): RAISED 32 → 64 to MATCH the const generic
+                // `TECH_CAPABILITY_BASIS` (the `caps_match` runtime pin) now that deep-Periodic bits
+                // 32-35 realize. VALUE-only (the field is u32 either way — NO canonical_bytes LENGTH
+                // change); the constants content-fp MOVES (expected, folded into the D-114/D-116 schema
+                // bump). The SIMULATION stays byte-identical for provisional (which never produces a bit
+                // ≥ 32), so OD-7 simulation byte-identity holds; only the fingerprint shifts.
+                tech_capability_basis: 64,
                 myth_inheritance_width: 16,
                 k_floor: 2,
                 n_foundations: 8,
@@ -1070,6 +1260,49 @@ impl ConstantsTable {
                 // (`ConstantsTable::civ_rich`) sets it to 0.5 to activate per-civ variety; the
                 // default-vs-opt-in flip is the M75-RECALIBRATE decision (D-101).
                 civ_stochastic_seam_strength: 0.0,
+                // Genesis geochemical endowment (M7.6, D-111 — the resource-arm origination charge).
+                // NEUTRAL `0.0` (the OD-7 byte-identity anchor): the genesis application is guarded
+                // behind `res_charge > 0.0`, so at the default NO reservoir arm is touched ⇒ the
+                // worlds stay resource-EMPTY exactly as today ⇒ the AC-P5 census is BYTE-IDENTICAL to
+                // pre-M7.6 (the realistic goldens untouched). The `civ_rich` profile sets it > 0 so
+                // photosynthesis has carbon to fix and Technology's source arms clear the floor (D-111).
+                genesis_resource_charge: 0.0,
+                // Milankovitch orbital-forcing amplitude (M7.6, DEPTH-STAR-MILANKOVITCH, D-113). NEUTRAL
+                // `0.0` (the OD-7 byte-identity anchor): the Star engine's oscillator contributes EXACTLY 0
+                // to per-cell insolation (the amplitude multiplies the whole Milankovitch term, gated
+                // behind `amplitude > 0.0`) AND consumes NO new draw ⇒ the AC-P5 census + the realistic
+                // goldens are BYTE-IDENTICAL to pre-D-113. The `civ_rich` profile sets it to 0.3 so
+                // insolation walks through deterministic glacial-interglacial pacing over deep time.
+                milankovitch_amplitude: 0.0,
+                // Tide-lock cold-trap strength (M7.6, DEPTH-CLIMATE, D-113). NEUTRAL `0.0` (the OD-7
+                // byte-identity anchor): the Climate engine's cold-trap gradient is multiplied by 0 ⇒
+                // contributes EXACTLY 0 to per-cell temperature (gated behind `tide_lock_strength > 0.0`)
+                // AND consumes NO new draw ⇒ the AC-P5 census + the realistic goldens are BYTE-IDENTICAL
+                // to pre-D-113. The `civ_rich` profile sets it to 0.4 so a tidally despun world develops a
+                // permanent frozen antistellar face (a genuine tide-lock regime, not a flat counter).
+                tide_lock_strength: 0.0,
+                // Felsic-differentiation rate (M7.6, DEPTH-INTERIOR — continental-crust growth). NEUTRAL
+                // `0.0` (the OD-7 byte-identity anchor): the Interior engine's felsic flux is
+                // `0 · mantle_budget = 0` ⇒ the paired mantle→crust transfer no-ops ⇒ NO silicate moves,
+                // the continental-crust stock stays genesis-zero, `continental_area` is bit-identical to
+                // `1 - sea_level`, and NO new draw is consumed ⇒ the AC-P5 census + the realistic goldens
+                // are BYTE-IDENTICAL to pre-M7.6. The `civ_rich` profile sets it to 0.01 so the crust
+                // grows gradually over deep time (a conserved Silicate redistribution, mantle→crust).
+                differentiation_rate: 0.0,
+                // Phase-discrimination primary-window hi edge (M7.6, D-114 — band-1 depth fix). NEUTRAL
+                // `8.0` (the OD-7 byte-identity anchor): the primary window is EXACTLY the historical
+                // `VISION_WINDOW=(0.1, 8.0)`, so every cross-field relative position + phase-lock verdict
+                // is bit-identical to pre-D-114 ⇒ the AC-P5 census + the realistic goldens are
+                // BYTE-IDENTICAL. The `civ_rich` profile sets it to 2.0 so a temperate world's insolation
+                // and temperature land at matching relative positions and the depth-1 co-periodic confirms.
+                phase_primary_window_hi: 8.0,
+                // Deep-chain publish flag (M7.6, D-114 — band-2 depth fix, "1A"). NEUTRAL `0.0` (the OD-7
+                // byte-identity anchor): ONLY a depth-0 Periodic publishes a derived channel — EXACTLY the
+                // pre-D-114 rule ⇒ no extra derived operand is ever reinjected ⇒ the search frontier + every
+                // committed arena are bit-identical ⇒ the AC-P5 census + the realistic goldens are
+                // BYTE-IDENTICAL. The `civ_rich` profile sets it to 1.0 so depth≥1 Periodic nodes also
+                // publish and the dependency chain extends to depth-2 (the band-2 third of the tech tree).
+                deep_chain_publish: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1171,6 +1404,124 @@ impl ConstantsTable {
         // gains per-civ variety) while clear-cut cohesion/resource bands stay deterministic. Raised off the
         // 0.0 neutral (which issues NO seam draw — byte-identical). SEED-ADDRESSED ⇒ same seed reproduces.
         table.emergence.civ_stochastic_seam_strength = 0.5;
+        // M76-CIV-GUARANTEE (D-104 / D-110, AC-CIV-03 "develops") — TERRITORY: emerged civs had ZERO
+        // influence (claimed=0 everywhere -> population & tool_count also project 0). Root cause: influence
+        // grows ONLY via the surplus-driven SEED (civilizations.rs:2091), which needs resource_status ==
+        // Surplus, i.e. home_resource = nutrient + civ_collapse_resource_gpp_scale*gpp >= SURPLUS_THRESHOLD
+        // (50.0). In civ_rich nutrient~0 (genesis-zero) and gpp~0.2, so at scale 100 home_resource~20 < 50
+        // -> Stable -> NO seed -> influence stays 0 forever. PRINCIPLED FIX (not threshold-fudging): make
+        // civs genuinely more resource-PRODUCTIVE so they EARN surplus and claim territory — raise the scale
+        // so home_resource clears 50 even at a modest gpp (500*0.2 = 100 >> 50; robust to the gpp boom-bust
+        // down to ~0.1 -> 50). The SEED accumulates + transports, so once seeded the civ spreads its
+        // footprint. civ_rich-only lever (provisional/Default keep 100.0 -> byte-identical). This same lever
+        // also governs collapse resistance, consistent with the flourishing-civ thesis.
+        table.emergence.civ_collapse_resource_gpp_scale = 500.0;
+        // M76-ABIOGENESIS-GUARANTEE (D-104 / D-106, AC-CIV-02): "every seed ORIGINATES LIFE." The
+        // abiogenesis hazard accumulator has steady-state ceiling `rate*margin/drain`; at the provisional
+        // rate 1.2e-6 (drain 1e-2) the ceiling is ~1.2e-4*margin — so tiny that nucleation is RARE (the old
+        // census design), and ~2 in 8 habitable worlds never cross within the run. Raise the rate so the
+        // ceiling reaches order-1 even for a MARGINAL world (margin~0.3): rate*0.3/1e-2 >= 1 needs
+        // rate >= ~0.033; 1e-1 gives a comfortable saturating ceiling so life ALWAYS originates on a
+        // habitable cell, deterministically. Self-limited by the conserved primordial reservoir (NF-2 —
+        // abiogenesis draws from it, never creates), so over-firing cannot violate conservation. The temp/
+        // GPP viability gates (abiogenesis_temp_viability x habitability_margin) still scope WHERE life can
+        // nucleate (a sterile/too-hot cell stays margin 0) — we raise only the RATE on viable cells.
+        table.emergence.abiogenesis_rate = 1.0e-1;
+        // M76-HABITABILITY-GUARANTEE (D-104 / D-106): "any seed -> a UNIQUE habitable world." The
+        // bistable climate latch (D-097) AMPLIFIES luminosity-spread deviations into PERMANENT
+        // snowball (temp < census.freezing_mean) / runaway (temp > boiling_mean) DEAD-ENDS — but ONLY
+        // once a world's per-world `world_lum` leaves the temperate BASIN [COLD=0.9, HOT=1.1]
+        // (climate.rs: feedback is EXACTLY 0 for 0.9 ≤ w ≤ 1.1). So we DO NOT disable the physics
+        // (no gain=0 flattening — D-106 rejects "accept flatter diversity"): we CONSTRAIN genesis
+        // luminosity into that basin and KEEP the latch ON (`climate_feedback_gain` stays at the
+        // provisional default 0.95 — real, just dormant). luminosity_spread = 0.10 maps
+        // `world_lum ∈ [1−spread, 1+spread) = [0.90, 1.10)`, strictly inside the basin (jitter is
+        // half-open [-1, 1) so 1.10 is never reached) ⇒ EVERY world is temperate (latch never fires)
+        // yet each world's luminosity VARIES across the window ⇒ a genuinely DIFFERENT, UNIQUE climate
+        // per seed. Per D-097's own measurements the attractor floors committed temp ~0.94 at w=0.90
+        // and caps ~1.76 at w→1.10 — both well inside the viable band (freezing 0.35 / boiling 2.10)
+        // ⇒ NO world ever final-classifies Frozen / Boiled / Dead. LEVER VALUE in the civ_rich table
+        // ONLY — provisional()/Default keep luminosity_spread 0.40 + gain 0.95 and stay byte-identical
+        // (realistic goldens untouched). NF-1/NF-2 intact (no new draw, no new field). Uniqueness also
+        // rides geography (per-cell jitter), orbit/tilt, civ_stochastic_seam_strength, emergence
+        // timing + civ trajectory — luminosity is one of several distinctness axes (AC-CIV-04).
+        table.emergence.luminosity_spread = 0.10;
+        // M7.6 / D-111 — GENESIS RESOURCE ENDOWMENT: worlds spawned resource-EMPTY (every reservoir arm
+        // genesis-zero), so photosynthesis (atm-CO2 → biomass) had NO carbon to fix ⇒ CARBON_ARM_BIOMASS
+        // stayed EXACTLY 0.0 ⇒ Technology's resource gate (source_balance_via_arms reads
+        // CARBON_ARM_BIOMASS / REDOX_ARM_REDUCED_GAS / VOLATILE_ARM_ATMOSPHERE / Phosphorus-nutrient)
+        // failed `res >= floor` on ALL confirmed nodes (D-111: res = 0.0000 < floor 0.05 on 8.9M
+        // records — the resource is ABSENT, not sparse). Endow the genesis Carbon-atm-CO2 / Volatile-
+        // atmosphere / Redox-reduced-gas / Phosphorus-nutrient arms with 100.0 (a generous inventory so
+        // atm-CO2 has ample carbon for photosynthesis to build biomass past the floor; the orchestrator
+        // tunes against the biomass-arm-vs-floor=0.05 target). civ_rich-ONLY (provisional/Default keep
+        // 0.0 → resource-EMPTY → byte-identical). Conservation-correct: genesis DEFINES the conserved
+        // total, no paired debit (NF-2 — an initial condition, exactly like genesis_primordial_charge).
+        // M7.6 / D-114: the genesis endowment is BIOMASS-direct (organic, non-greenhouse — see
+        // state.rs:1858), so raising it does NOT drive the runaway greenhouse that an atm-CO2 endowment
+        // did (D-112). RAISED 0.5 → 5.0: measured (civ_tuning_sweep N=4) the biomass-arm at the develop
+        // window sits just above the 0.05 tech_resource_floor at 0.5 (tools 4) but clears it comfortably
+        // at 5.0 (peak tools 9) while EVERY seed stays Microbial (habitable) + life=1.0 (Dead=0). The
+        // resource leg of the tech gate (technology.rs:795 res ≥ floor) is now non-binding on the seeds
+        // tested; the remaining tool ceiling is DEPTH (phase_primary_window_hi + deep_chain_publish).
+        table.emergence.genesis_resource_charge = 5.0;
+        // M7.6 / D-113 — MILANKOVITCH ORBITAL PACEMAKER: the constant-rate `orbital_phase` counter gave
+        // per-cell insolation per-firing JITTER but NO deterministic glacial-interglacial PACING (the
+        // D-113 STAR depth gap). Activate the Milankovitch oscillator at a MODERATE 0.3 so insolation
+        // walks through warm/cold epochs over deep time (eccentricity scales the global forcing amplitude;
+        // obliquity scales the polar-vs-equatorial latitudinal distribution). civ_rich-ONLY
+        // (provisional/Default keep 0.0 → the oscillator contributes EXACTLY 0 → byte-identical, OD-7).
+        // The oscillator advances from committed orbital descriptors via a rational triangle wave (no
+        // transcendental, NF-1 — same seed reproduces); the descriptors are NON-conserved (like
+        // `orbital_phase`), so conservation is untouched (NF-2). Insolation stays in the existing clamp.
+        table.emergence.milankovitch_amplitude = 0.3;
+        // M7.6 / D-113 — TIDE-LOCK COLD-TRAP: the Climate engine had a `ClimateMode::TideLocked` variant
+        // but NO mechanism ever reached it (classify_mode only forked Snowball/Temperate/Runaway on
+        // temperature). Activate the tide-lock cold-trap at a strong 0.4 so a tidally despun world (spin
+        // energy braked toward 0, with a tidal companion) develops a permanent COLD-TRAP on its
+        // antistellar hemisphere — substellar cells stay warm, antistellar cells latch toward the
+        // snowball floor and the world's representative cell tips to TideLocked. civ_rich-ONLY
+        // (provisional/Default keep 0.0 → the cold-trap contributes EXACTLY 0 → byte-identical, OD-7).
+        // The gradient is a pure deterministic fn of the committed spin energy + the cell index (NO
+        // transcendental, NO new draw — NF-1, same seed reproduces); temperature is NON-conserved, so the
+        // cold-trap touches no reservoir arm (conservation NF-2 untouched).
+        table.emergence.tide_lock_strength = 0.4;
+        // M7.6 / DEPTH-INTERIOR — FELSIC DIFFERENTIATION: continental crust was a bare `1 - sea_level`
+        // diagnostic with NO felsic flux, NO crustal budget, NO conserved silicate reservoir, so the
+        // continents could never GROW over deep time. Activate felsic differentiation at a SMALL 0.01
+        // per macro step: the Interior engine moves `0.01 · mantle_silicate_budget` of silicate mass
+        // mantle→continental-crust each step (a paired `transfer_arm`, so the conserved Silicate total
+        // stays constant — the flux REDISTRIBUTES, it never creates), and `continental_area` reads
+        // through the growing crust stock. civ_rich-ONLY (provisional/Default keep 0.0 → the felsic
+        // flux is 0 → the crust stays genesis-zero → continental_area bit-identical to `1 - sea_level`
+        // → byte-identical, OD-7). The felsic amount is a pure rational fn of the committed mantle
+        // budget + this lever (NO transcendental, NO new draw — NF-1, same seed reproduces); the
+        // genesis mantle budget is endowed by `genesis_resource_charge` (the silicate source mass).
+        table.emergence.differentiation_rate = 0.01;
+        // M7.6 / D-114 — TECH-TREE DEPTH (every-world-civ RICH tech, "a bunch of tools"). At charge=5.0
+        // tools cap ~9 because confirmed knowledge realizes ONLY at depth-band 0 (measured bands="0--"):
+        // band 1 is dark because the cross-field phase-lock NEVER fires (a WINDOW-SCALE mismatch, not a
+        // missing relation — insolation~1 lands at relpos 0.11 in VISION_WINDOW=(0.1,8.0) while temp~1
+        // lands at 0.50 in THERMO_WINDOW=(0,2) ⇒ gap 0.39 ≫ margin 0.166), and band 2 is dark because
+        // only depth-0 nodes publish derived operands. (1) CORRECT the window calibration: set the primary
+        // window hi to the civ_rich operating range so insolation's relpos MATCHES temperature's and the
+        // lock recognizes the REAL "warm tracks bright" relation, so the depth-1 co-periodic confirms ON
+        // MERIT (this does NOT widen PHASE_TRACK_MARGIN — the anti-vacuity discrimination D-035 is
+        // preserved; it fixes a miscalibrated window, not the gate). (2) Let depth≥1 Periodic nodes ALSO
+        // publish so the chain extends to depth-2 (the band-2 third of the tree). Both civ_rich-ONLY
+        // (provisional/Default keep 8.0 / 0.0 → byte-identical, OD-7). NF-1/NF-2 intact (gate windows +
+        // publish rule read only OBSERVABLE state; knowledge is non-conserved). See D-114.
+        //
+        // window-hi VALUE (MEASURED via D-114 phase-debug, not guessed): at charge=5.0 the civ_rich worlds
+        // run WARM (the biomass-respiration greenhouse pushes committed temp to ~1.2–1.85, so temp's
+        // THERMO_WINDOW relpos `ps = temp/2 ≈ 0.6–0.92`). To phase-LOCK the TYPICAL warm world (temp~1.5 ⇒
+        // ps~0.75) the insolation relpos `pa = (insol−0.1)/(hi−0.1)` must match ~0.75 at insol~1.0 ⇒
+        // `hi ≈ 1.3` (a window hi of 2.0 only reaches pa~0.46, locking just the coolest ticks). civ_rich
+        // mirrors 1.3. NOTE these levers reach the SCIENCE engine through the committed WorldState mirror
+        // (`prev.phase_primary_window_hi` / `prev.deep_chain_publish`), NOT the engine's reconstructed
+        // provisional table (which is profile-invariant) — see state.rs from_header + science.rs advance.
+        table.emergence.phase_primary_window_hi = 1.3;
+        table.emergence.deep_chain_publish = 1.0;
         table
     }
 
@@ -1439,6 +1790,61 @@ impl ConstantsTable {
                 .to_bits()
                 .to_be_bytes(),
         );
+
+        // M7.6 (D-111 — the genesis geochemical endowment): the per-world genesis resource charge,
+        // APPENDED LAST in the canonical bytes (after the civ stochastic-seam strength; NEVER reorder —
+        // the byte layout is the fingerprint contract, §G). 648 → 656 (one f64). The constants-content
+        // schema bumps 16 → 17. NO draw-schema bump (the endowment is a pure t=0 genesis CONSTRUCTOR read
+        // in `from_header`; no new draw, NF-1). At the neutral 0.0 the appended bytes are the f64 0.0 bits,
+        // but the LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned content-fp move).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .genesis_resource_charge
+                .to_bits()
+                .to_be_bytes(),
+        );
+
+        // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the Milankovitch orbital-forcing
+        // amplitude, APPENDED LAST in the canonical bytes (after the genesis resource charge; NEVER reorder
+        // — the byte layout is the fingerprint contract, §G). 656 → 664 (one f64). The constants-content
+        // schema bumps 17 → 18. NO draw-schema bump (the oscillator advances deterministically from
+        // committed orbital descriptors — a pure fn of committed state, NO new draw, NF-1). At the neutral
+        // 0.0 the appended bytes are the f64 0.0 bits, but the LENGTH grows ⇒ this is the established M7
+        // APPEND pattern (a versioned content-fp move).
+        out.extend_from_slice(
+            &self
+                .emergence
+                .milankovitch_amplitude
+                .to_bits()
+                .to_be_bytes(),
+        );
+
+        // M7.6 (DEPTH-CLIMATE, D-113 — the tide-lock cold-trap): the tide-lock cold-trap strength,
+        // APPENDED LAST in the canonical bytes (after the Milankovitch amplitude; NEVER reorder — the
+        // byte layout is the fingerprint contract, §G). 664 → 672 (one f64). The constants-content schema
+        // bumps 18 → 19. NO draw-schema bump (the cold-trap gradient is a pure fn of the committed spin
+        // energy + the cell index — NO new draw, NF-1). At the neutral 0.0 the appended bytes are the f64
+        // 0.0 bits, but the LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned
+        // content-fp move).
+        out.extend_from_slice(&self.emergence.tide_lock_strength.to_bits().to_be_bytes());
+
+        // M7.6 (DEPTH-INTERIOR — felsic differentiation): the felsic-differentiation rate, APPENDED LAST
+        // in the canonical bytes (after the tide-lock strength; NEVER reorder — the byte layout is the
+        // fingerprint contract, §G). 672 → 680 (one f64). The constants-content schema bumps 19 → 20. NO
+        // draw-schema bump (the felsic amount is a pure rational fn of the committed mantle budget + the
+        // lever — NO new draw, NF-1). At the neutral 0.0 the appended bytes are the f64 0.0 bits, but the
+        // LENGTH grows ⇒ this is the established M7 APPEND pattern (a versioned content-fp move).
+        out.extend_from_slice(&self.emergence.differentiation_rate.to_bits().to_be_bytes());
+
+        // M7.6 (D-114 — tech-tree DEPTH): the phase-discrimination primary-window hi edge then the
+        // deep-chain publish flag, APPENDED LAST in canonical-byte order (after differentiation_rate;
+        // NEVER reorder — the byte layout is the fingerprint contract, §G). 680 → 696 (two f64s). The
+        // constants-content schema bumps 20 → 21. NO draw-schema bump (both levers gate gate-window /
+        // publish-rule logic over OBSERVABLE state — NO new draw, NF-1). At the neutral 8.0 / 0.0 the
+        // appended bytes are those f64 bits, but the LENGTH grows ⇒ the established M7 APPEND pattern.
+        out.extend_from_slice(&self.emergence.phase_primary_window_hi.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.deep_chain_publish.to_bits().to_be_bytes());
 
         out
     }
@@ -1766,6 +2172,33 @@ mod tests {
             // M7E-DETRITAL-LEAK (D-087): the detritus-decomposition-fraction lever (the standing-DEATH-
             // stock detrital leak) perturbs the fingerprint independently (its own appended field).
             |c: &mut ConstantsTable| c.emergence.detritus_decomposition_fraction += 0.01,
+            // M7.6 (D-111): the genesis resource-charge lever perturbs the fingerprint independently
+            // (its own appended field, the LAST emergence f64 in the canonical bytes). `+= 0.01` (NOT
+            // `*= 2.0`) because the provisional default is 0.0 (the OD-7 neutral) — a multiply would
+            // stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.genesis_resource_charge += 0.01,
+            // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113): the Milankovitch orbital-forcing amplitude lever
+            // perturbs the fingerprint independently (its own appended field, the LAST emergence f64 in
+            // the canonical bytes). `+= 0.01` (NOT `*= 2.0`) because the provisional default is 0.0 (the
+            // OD-7 neutral) — a multiply would stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.milankovitch_amplitude += 0.01,
+            // M7.6 (DEPTH-CLIMATE, D-113): the tide-lock cold-trap strength lever perturbs the fingerprint
+            // independently (its own appended field, the LAST emergence f64 in the canonical bytes).
+            // `+= 0.01` (NOT `*= 2.0`) because the provisional default is 0.0 (the OD-7 neutral) — a
+            // multiply would stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.tide_lock_strength += 0.01,
+            // M7.6 (DEPTH-INTERIOR — felsic differentiation): the felsic-differentiation rate lever
+            // perturbs the fingerprint independently (its own appended field, the LAST emergence f64 in
+            // the canonical bytes). `+= 0.01` (NOT `*= 2.0`) because the provisional default is 0.0 (the
+            // OD-7 neutral) — a multiply would stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.differentiation_rate += 0.01,
+            // M7.6 (D-114 — tech-tree DEPTH): the phase-discrimination primary-window hi edge perturbs the
+            // fingerprint independently (its own appended f64). `+= 0.01` moves it off the provisional 8.0.
+            |c: &mut ConstantsTable| c.emergence.phase_primary_window_hi += 0.01,
+            // M7.6 (D-114 — tech-tree DEPTH): the deep-chain publish flag perturbs the fingerprint
+            // independently (its own appended f64). `+= 0.01` moves it off the provisional 0.0 (the OD-7
+            // neutral) — a multiply would stay 0.0 and not move the fingerprint.
+            |c: &mut ConstantsTable| c.emergence.deep_chain_publish += 0.01,
         ] {
             let mut changed = base;
             mutate(&mut changed);
@@ -1838,7 +2271,18 @@ mod tests {
         // v16 = M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam
         // strength lever (`civ_stochastic_seam_strength`) appended to `canonical_bytes` (one new f64 field
         // = a new layout), atop v15.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 16);
+        // v17 = M7.6 (D-111 — the genesis geochemical endowment): the per-world genesis resource-charge
+        // lever (`genesis_resource_charge`) appended to `canonical_bytes` (one new f64 field = a new
+        // layout), atop v16. NO draw bump (a pure t=0 genesis CONSTRUCTOR read in `from_header`, NF-1).
+        // v18 = M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the Milankovitch orbital-
+        // forcing amplitude lever (`milankovitch_amplitude`) appended to `canonical_bytes` (one new f64
+        // field = a new layout), atop v17. NO draw bump (the oscillator advances deterministically from
+        // committed orbital descriptors — a pure fn of committed state, NF-1).
+        // v20 = M7.6 (DEPTH-INTERIOR — felsic differentiation): the felsic-differentiation rate lever
+        // (`differentiation_rate`) appended to `canonical_bytes` (one new f64 field = a new layout), atop
+        // v19. NO draw bump (the felsic amount is a pure rational fn of the committed mantle budget + the
+        // lever — NO new draw, NF-1).
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 21);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
         // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
         // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
@@ -2005,9 +2449,37 @@ mod tests {
         // floor; FROZEN field-order: existing fields NOT reordered), making it 648 bytes at schema v16 (the
         // constants_content_fp MOVES — EXPECTED for the richness lever). It does NOT bump draw_schema_version
         // (the wired `CIV_TRADE_WAR`/`CIV_COLLAPSE` tags are PRE-RESERVED at draw-schema v2 — consuming a
-        // pre-reserved tag adds NO new draw coordinate, NF-1; draw schema stays v3). This length-assert and
-        // the round-trip decoder move TOGETHER with the serialization and the schema-version bump in ONE
-        // coherent edit (the atomic byte-layout change, LEARNINGS §G).
+        // pre-reserved tag adds NO new draw coordinate, NF-1; draw schema stays v3). M7.6 (D-111 — the
+        // genesis geochemical endowment) then APPENDED ONE emergence lever (`genesis_resource_charge`,
+        // 1 × f64 = 8 — EmergenceLevers 28 → 29 × f64) LAST in the byte stream (after the civ stochastic-
+        // seam strength; FROZEN field-order: existing fields NOT reordered), making it 656 bytes at schema
+        // v17 (the constants_content_fp MOVES — EXPECTED for the genesis-endowment lever). It does NOT bump
+        // draw_schema_version (the endowment is a pure t=0 genesis CONSTRUCTOR read in `from_header` — NO
+        // new draw, NF-1; draw schema stays v3). M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital
+        // pacemaker) then APPENDED ONE emergence lever (`milankovitch_amplitude`, 1 × f64 = 8 —
+        // EmergenceLevers 29 → 30 × f64) LAST in the byte stream (after the genesis resource charge; FROZEN
+        // field-order: existing fields NOT reordered), making it 664 bytes at schema v18 (the
+        // constants_content_fp MOVES — EXPECTED for the Milankovitch lever). It does NOT bump
+        // draw_schema_version (the oscillator advances deterministically from committed orbital descriptors
+        // — NO new draw, NF-1; draw schema stays v3). M7.6 (DEPTH-CLIMATE, D-113 — the tide-lock cold-trap)
+        // then APPENDED ONE emergence lever (`tide_lock_strength`, 1 × f64 = 8 — EmergenceLevers 30 → 31 ×
+        // f64) LAST in the byte stream (after the Milankovitch amplitude; FROZEN field-order: existing
+        // fields NOT reordered), making it 672 bytes at schema v19 (the constants_content_fp MOVES —
+        // EXPECTED for the tide-lock lever). It does NOT bump draw_schema_version (the cold-trap gradient
+        // is a pure fn of the committed spin energy + the cell index — NO new draw, NF-1; draw schema stays
+        // v3). M7.6 (DEPTH-INTERIOR — felsic differentiation) then APPENDED ONE emergence lever
+        // (`differentiation_rate`, 1 × f64 = 8 — EmergenceLevers 31 → 32 × f64) LAST in the byte stream
+        // (after the tide-lock strength; FROZEN field-order: existing fields NOT reordered), making it 680
+        // bytes at schema v20 (the constants_content_fp MOVES — EXPECTED for the differentiation lever). It
+        // does NOT bump draw_schema_version (the felsic amount is a pure rational fn of the committed
+        // mantle budget + the lever — NO new draw, NF-1; draw schema stays v3). M7.6 (D-114 — tech-tree
+        // DEPTH) then APPENDED TWO emergence levers (`phase_primary_window_hi` + `deep_chain_publish`,
+        // 2 × f64 = 16 — EmergenceLevers 32 → 34 × f64) LAST in the byte stream (after the felsic rate;
+        // FROZEN field-order), making it 696 bytes at schema v21 (the constants_content_fp MOVES —
+        // EXPECTED). It does NOT bump draw_schema_version (both levers gate gate-window / publish-rule
+        // logic over committed observable state — NO new draw, NF-1; draw schema stays v3). This
+        // length-assert and the round-trip decoder move TOGETHER with the serialization and the
+        // schema-version bump in ONE coherent edit (the atomic byte-layout change, LEARNINGS §G).
         let expected = 4
             + N_GATE_BANDS * 2 * 8
             + 8
@@ -2029,11 +2501,17 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
+            + 8
+            + 8
+            + 8
+            + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 648,
-            "constants schema v16 canonical length (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness \
-             lever — civ_stochastic_seam_strength lever append; 640 → 648)"
+            expected, 696,
+            "constants schema v21 canonical length (M7.6, D-114 — tech-tree DEPTH; \
+             phase_primary_window_hi + deep_chain_publish lever appends; 680 → 696)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2067,6 +2545,14 @@ mod tests {
         // M75-STOCHASTIC-SEAMS: round-trip a NON-zero value of the seam-strength lever (≠ the provisional
         // 0.0) so its serialization position is pinned directly (the LAST appended emergence f64).
         table.emergence.civ_stochastic_seam_strength = 0.5;
+        // M7.6 (D-111): round-trip a NON-zero value of the genesis resource-charge lever (≠ the
+        // provisional 0.0) so its serialization position is pinned directly (the LAST appended emergence
+        // f64, after the seam-strength lever).
+        table.emergence.genesis_resource_charge = 123.5;
+        // M7.6 (DEPTH-INTERIOR — felsic differentiation): round-trip a NON-zero value of the
+        // felsic-differentiation rate lever (≠ the provisional 0.0) so its serialization position is
+        // pinned directly (the LAST appended emergence f64, after the tide-lock strength).
+        table.emergence.differentiation_rate = 0.0125;
         let decoded = decode_canonical(&table.canonical_bytes());
         assert_eq!(table, decoded);
     }
@@ -2220,6 +2706,23 @@ mod tests {
             // (after the civ-collapse resource gpp scale, §G), so it is read + set AFTER the census decode.
             tech_resource_floor: 0.0,
             civ_stochastic_seam_strength: 0.0,
+            // M7.6 (D-111 — the genesis geochemical endowment): placeholder — the byte is serialized
+            // LAST (after the civ stochastic-seam strength, §G), so it is read + set AFTER the census
+            // decode below, not here.
+            genesis_resource_charge: 0.0,
+            // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113): placeholder — the byte is serialized LAST (after the
+            // genesis resource charge, §G), so it is read + set AFTER the census decode below, not here.
+            milankovitch_amplitude: 0.0,
+            // M7.6 (DEPTH-CLIMATE, D-113): placeholder — the byte is serialized LAST (after the
+            // Milankovitch amplitude, §G), so it is read + set AFTER the census decode below, not here.
+            tide_lock_strength: 0.0,
+            // M7.6 (DEPTH-INTERIOR — felsic differentiation): placeholder — the byte is serialized LAST
+            // (after the tide-lock strength, §G), so it is read + set AFTER the census decode below.
+            differentiation_rate: 0.0,
+            // M7.6 (D-114 — tech-tree DEPTH): placeholders — the bytes are serialized LAST (after the
+            // felsic rate, §G), so they are read + set AFTER the census decode below, not here.
+            phase_primary_window_hi: 8.0,
+            deep_chain_publish: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -2282,6 +2785,37 @@ mod tests {
         // the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 15 → 16, NO draw
         // bump — the consumed tags are pre-reserved at draw-schema v2).
         emergence.civ_stochastic_seam_strength = take_f64(bytes, &mut at);
+
+        // M7.6 (D-111 — the genesis geochemical endowment): the per-world genesis resource charge is
+        // serialized LAST (after the civ stochastic-seam strength, §G), so it is decoded HERE and set
+        // onto the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 16 → 17,
+        // NO draw bump — the endowment is a pure t=0 genesis CONSTRUCTOR read, NF-1).
+        emergence.genesis_resource_charge = take_f64(bytes, &mut at);
+
+        // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the Milankovitch orbital-forcing
+        // amplitude is serialized LAST (after the genesis resource charge, §G), so it is decoded HERE and
+        // set onto the emergence struct. PAIRS with the matching `canonical_bytes` append (schema 17 → 18,
+        // NO draw bump — the oscillator advances deterministically from committed orbital descriptors, NF-1).
+        emergence.milankovitch_amplitude = take_f64(bytes, &mut at);
+
+        // M7.6 (DEPTH-CLIMATE, D-113 — the tide-lock cold-trap): the tide-lock cold-trap strength is
+        // serialized LAST (after the Milankovitch amplitude, §G), so it is decoded HERE and set onto the
+        // emergence struct. PAIRS with the matching `canonical_bytes` append (schema 18 → 19, NO draw bump
+        // — the cold-trap gradient is a pure deterministic fn of committed state, NF-1).
+        emergence.tide_lock_strength = take_f64(bytes, &mut at);
+
+        // M7.6 (DEPTH-INTERIOR — felsic differentiation): the felsic-differentiation rate is serialized
+        // LAST (after the tide-lock strength, §G), so it is decoded HERE and set onto the emergence
+        // struct. PAIRS with the matching `canonical_bytes` append (schema 19 → 20, NO draw bump — the
+        // felsic amount is a pure rational fn of the committed mantle budget + the lever, NF-1).
+        emergence.differentiation_rate = take_f64(bytes, &mut at);
+
+        // M7.6 (D-114 — tech-tree DEPTH): the phase-discrimination primary-window hi edge then the
+        // deep-chain publish flag, decoded LAST in the SAME order they were appended (after the felsic
+        // rate, §G). PAIRS with the matching `canonical_bytes` append (schema 20 → 21, NO draw bump —
+        // both gate gate-window / publish-rule logic over committed observable state, NF-1).
+        emergence.phase_primary_window_hi = take_f64(bytes, &mut at);
+        emergence.deep_chain_publish = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,

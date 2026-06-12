@@ -28,8 +28,13 @@
 //! * `0x11FE` — Life abiogenesis (life.rs `ABIOGENESIS_BEAT_LABEL`). NOTE: a SINGLE id, NOT a band;
 //!   the `0x7D00..0x7D10` reference in life.rs is a TEST observing the LIP (geology) band, not an
 //!   abiogenesis label.
-//! * `0x5100..=0x5105` — Civilizations: development / collapse / succession / promotion / war /
-//!   knowledge-trade (civilizations.rs `CIV_*_BEAT_LABEL`).
+//! * `0x5100..=0x5107` — Civilizations: development / collapse / succession / promotion / war /
+//!   knowledge-trade / standing-relations-warm / standing-relations-cool (civilizations.rs
+//!   `CIV_*_BEAT_LABEL`).
+//! * `0x0701` / `0x0702` — Knowledge confirmed / overturned (science.rs
+//!   `KNOWLEDGE_CONFIRMED_BEAT_LABEL` / `KNOWLEDGE_OVERTURNED_BEAT_LABEL`).
+//! * `0x0D01` — Oxygenation transition / Great Oxidation Event (geology_surface.rs
+//!   `OXYGENATION_BEAT_LABEL`).
 //! * `0x7C00 + disc` (`0x7C00..0x7C04`) — Climate-mode tip; the offset is the new mode's discriminant
 //!   (climate.rs `CLIMATE_BEAT_BASE`).
 //! * `0x7D00 + draw%16` (`0x7D00..0x7D10`) — Geology-deep LIP emplacement band (geology_deep.rs
@@ -77,6 +82,21 @@ const CIV_PROMOTION: u16 = 0x5103;
 const CIV_WAR: u16 = 0x5104;
 /// Civilizations knowledge-trade (civilizations.rs `CIV_KNOWLEDGE_TRADE_BEAT_LABEL`).
 const CIV_KNOWLEDGE_TRADE: u16 = 0x5105;
+/// Civilizations standing-relations WARM-band crossing — peace / alliance (civilizations.rs
+/// `CIV_RELATIONS_WARM_BEAT_LABEL`).
+const CIV_RELATIONS_WARM: u16 = 0x5106;
+/// Civilizations standing-relations COOL-band crossing — souring into hostility (civilizations.rs
+/// `CIV_RELATIONS_COOL_BEAT_LABEL`).
+const CIV_RELATIONS_COOL: u16 = 0x5107;
+
+/// Knowledge-CONFIRMED — a hypothesis newly confirmed in a (cell, civ) arena (science.rs
+/// `KNOWLEDGE_CONFIRMED_BEAT_LABEL`).
+const KNOWLEDGE_CONFIRMED: u16 = 0x0701;
+/// Knowledge-OVERTURNED — a confirmation retracted (science.rs `KNOWLEDGE_OVERTURNED_BEAT_LABEL`).
+const KNOWLEDGE_OVERTURNED: u16 = 0x0702;
+
+/// Oxygenation transition — the Great Oxidation Event (geology_surface.rs `OXYGENATION_BEAT_LABEL`).
+const OXYGENATION: u16 = 0x0D01;
 
 /// Star pacemaker beat band base — labels in `[0, BEAT_LABELS)` (star.rs `BEAT_LABELS = 256`).
 const STAR_PACEMAKER_BASE: u16 = 0x0000;
@@ -136,6 +156,17 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
         CIV_PROMOTION => return Cow::Borrowed("civilization: promotion"),
         CIV_WAR => return Cow::Borrowed("civilization: war"),
         CIV_KNOWLEDGE_TRADE => return Cow::Borrowed("civilization: knowledge-trade"),
+        CIV_RELATIONS_WARM => {
+            return Cow::Borrowed("civilization: standing relations warm to peace / alliance");
+        }
+        CIV_RELATIONS_COOL => {
+            return Cow::Borrowed("civilization: standing relations cool to hostility");
+        }
+        KNOWLEDGE_CONFIRMED => return Cow::Borrowed("knowledge: hypothesis confirmed"),
+        KNOWLEDGE_OVERTURNED => return Cow::Borrowed("knowledge: confirmation overturned"),
+        OXYGENATION => {
+            return Cow::Borrowed("geology: oxygenation transition (great oxidation event)");
+        }
         // Technology capability-rung emergence (0x7F00) — its OWN free id since D-065; no longer
         // collides with the interior tectonic band (which keeps 0x7E00).
         CAPABILITY_RUNG => return Cow::Borrowed("technology: capability-rung emergence"),
@@ -221,11 +252,11 @@ mod tests {
             "the raw id must be surfaced for an unknown label, got: {out}"
         );
 
-        // 0x5106: ONE past the civilizations 0x5100..=0x5105 span — a just-past-a-known-band id must
-        // also print verbatim (not be absorbed into the civ block).
-        let just_past = archetype_label_text(0x5106);
+        // 0x5108: ONE past the civilizations 0x5100..=0x5107 span (now incl. the standing-relations
+        // warm/cool crossings) — a just-past-a-known-band id must still print verbatim.
+        let just_past = archetype_label_text(0x5108);
         assert!(
-            just_past.contains("0x5106"),
+            just_past.contains("0x5108"),
             "an id just past a known band must surface its raw id, got: {just_past}"
         );
 
@@ -262,6 +293,27 @@ mod tests {
         assert_eq!(
             archetype_label_text(0x0C01),
             "knowledge: mythologize / corrupt threshold"
+        );
+        // BEATS-EMIT new labels.
+        assert_eq!(
+            archetype_label_text(0x5106),
+            "civilization: standing relations warm to peace / alliance"
+        );
+        assert_eq!(
+            archetype_label_text(0x5107),
+            "civilization: standing relations cool to hostility"
+        );
+        assert_eq!(
+            archetype_label_text(0x0701),
+            "knowledge: hypothesis confirmed"
+        );
+        assert_eq!(
+            archetype_label_text(0x0702),
+            "knowledge: confirmation overturned"
+        );
+        assert_eq!(
+            archetype_label_text(0x0D01),
+            "geology: oxygenation transition (great oxidation event)"
         );
     }
 
