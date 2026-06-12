@@ -142,7 +142,44 @@ pub fn run_to_writer_for<W: Write>(
     // never-firing stop is byte-identical to the old `for _ in 0..n_steps` loop (NF-1), so every golden
     // / reproduce / determinism test that drives this path is unaffected.
     let header = header_for(seed, cells, n_steps, profile);
-    drive(&header, Some(n_steps), |_tick| false, writer)
+    drive(&header, Some(n_steps), |_tick| false, None, no_checkpoint(), writer)
+}
+
+/// The no-op checkpoint observer (the finite + continuous paths take no checkpoints). A named helper so
+/// the closure's `FnMut(u64, &WorldState, EpochClass)` type is inferred once, not re-spelled per caller.
+fn no_checkpoint() -> impl FnMut(u64, &WorldState, EpochClass) + Send + 'static {
+    |_tick, _world, _epoch| {}
+}
+
+/// RESUME a run from a [`ResumePoint`] checkpoint and drive it to `cap` (or until `stop`) — the
+/// checkpoint-model reproduce primitive (CONT-REPRODUCE).
+///
+/// The loop starts at `resume.tick` from the checkpointed `(world, epoch)` rather than from genesis, so
+/// only the SEGMENT `[resume.tick, cap)` is recomputed. Because `(tick, world, epoch)` is the complete
+/// loop-carried state and everything else rebuilds from `header`, the emitted segment is BIT-FOR-BIT
+/// identical to the same tick range of the original full run (NF-1). `header` MUST be the original run's
+/// header (build it with [`header_for`] from the record's own inputs) so the leading line and all draw
+/// coordinates match.
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if writing the feed fails (a kernel `StepError` is recorded as `RunAborted`,
+/// not returned — same contract as [`run_to_writer_for`]).
+pub fn run_resumed_to_writer<W: Write>(
+    header: &Header,
+    resume: ResumePoint,
+    cap: Option<u64>,
+    stop: Arc<AtomicBool>,
+    writer: &mut FeedWriter<W>,
+) -> io::Result<()> {
+    drive(
+        header,
+        cap,
+        move |_tick| stop.load(Ordering::Relaxed),
+        Some(resume),
+        no_checkpoint(),
+        writer,
+    )
 }
 
 /// The macro-step run length recorded in the header for a CONTINUOUS (uncapped) run. CONT-LOOP: an
@@ -178,27 +215,58 @@ pub fn run_until_stop_to_writer<W: Write>(
     writer: &mut FeedWriter<W>,
 ) -> io::Result<()> {
     let header = header_for(seed, cells, cap.unwrap_or(CONTINUOUS_RUN), profile);
-    drive(&header, cap, move |_tick| stop.load(Ordering::Relaxed), writer)
+    drive(
+        &header,
+        cap,
+        move |_tick| stop.load(Ordering::Relaxed),
+        None,
+        no_checkpoint(),
+        writer,
+    )
 }
 
-/// Shared open-ended run plumbing: build the kernel closure over `(cap, should_stop)` and hand it to
-/// the edge's FP-owning thread. The `should_stop` predicate is a pure fn of the macro-tick so BOTH a
-/// finite cap and an external [`Arc<AtomicBool>`] stop reduce to the same loop (the finite path passes
-/// `|_| false`; the continuous path passes a flag-load) — one termination test, no duplicated loop.
-fn drive<W: Write, S>(
+/// The committed loop-carried state of a run between macro-steps — the CONT-REPRODUCE checkpoint payload.
+///
+/// `(tick, world, epoch)` is EVERYTHING the open-ended kernel carries across iterations that is NOT a
+/// pure function of the [`Header`]: the engine set, the cell grid, the emission context and the
+/// constants all rebuild deterministically FROM the header. So resuming a run from a `ResumePoint`
+/// reproduces the original trajectory from `tick` onward BIT-FOR-BIT (NF-1) — the per-segment
+/// determinism guarantee the checkpoint model rests on. A genesis start is the implicit
+/// `tick = 0`, `world = WorldState::from_header`, `epoch = SterileQuiescent`.
+#[derive(Clone, Debug)]
+pub struct ResumePoint {
+    /// The macro-tick at which this committed state holds (the next step executes AT this tick).
+    pub tick: u64,
+    /// The committed world at `tick` (the pre-step state — the next step transforms it).
+    pub world: WorldState,
+    /// The epoch committed going INTO `tick` (fed to `classify` as the prior epoch). `EpochClass` is
+    /// `Copy`, carried so the resumed first transition's `from`-epoch matches the original exactly.
+    pub epoch: EpochClass,
+}
+
+/// Shared open-ended run plumbing: build the kernel closure over `(cap, should_stop, resume,
+/// checkpoint)` and hand it to the edge's FP-owning thread. `should_stop` is a pure fn of the macro-tick
+/// so a finite cap and an external [`Arc<AtomicBool>`] stop reduce to the same loop; `resume` seeds the
+/// loop from a [`ResumePoint`] (genesis when `None`); `checkpoint` observes `(tick, &world, epoch)` at
+/// the TOP of each step so a caller can snapshot a resume point (CONT-REPRODUCE) — it is a no-op on the
+/// finite/continuous paths.
+fn drive<W: Write, S, C>(
     header: &Header,
     cap: Option<u64>,
     should_stop: S,
+    resume: Option<ResumePoint>,
+    checkpoint: C,
     writer: &mut FeedWriter<W>,
 ) -> io::Result<()>
 where
     S: FnMut(u64) -> bool + Send + 'static,
+    C: FnMut(u64, &WorldState, EpochClass) + Send + 'static,
 {
     // The closure must be `Send + 'static`, so it owns its own clones of everything it reads. The
     // header is also borrowed by `run_to_writer` for the leading line — clone it into the kernel.
     let kernel_header = header.clone();
     run_to_writer(header, writer, move |sink| {
-        kernel(&kernel_header, cap, should_stop, sink)
+        kernel(&kernel_header, cap, should_stop, resume, checkpoint, sink)
     })
 }
 
@@ -212,14 +280,17 @@ where
 /// (its own write error is already recorded) ⇒ stop emitting and return `Ok(())` (do NOT map it to a
 /// `StepError`). A `StepError` from `step_with` returns `Err` so the edge writes `RunAborted` with the
 /// mapped cause.
-fn kernel<S>(
+fn kernel<S, C>(
     header: &Header,
     cap: Option<u64>,
     mut should_stop: S,
+    resume: Option<ResumePoint>,
+    mut checkpoint: C,
     sink: &EventSink,
 ) -> Result<(), StepError>
 where
     S: FnMut(u64) -> bool,
+    C: FnMut(u64, &WorldState, EpochClass),
 {
     let constants = &header.constants;
     // Build the real FULL twelve-engine chain (D-036) — Star(1)+Interior(2)+Climate(3)+GeologyDeep(4)+
@@ -237,8 +308,13 @@ where
         })
     })?;
 
-    let mut world = WorldState::from_header(header);
-    let mut epoch = EpochClass::SterileQuiescent;
+    // CONT-REPRODUCE: seed the loop from a checkpoint when resuming, else from genesis. `(world, epoch,
+    // macro_tick)` is the COMPLETE loop-carried state — everything else below rebuilds from the header —
+    // so a resumed run reproduces the original from `tick` onward bit-for-bit (NF-1).
+    let (mut world, mut epoch, start_tick) = match resume {
+        Some(rp) => (rp.world, rp.epoch, rp.tick),
+        None => (WorldState::from_header(header), EpochClass::SterileQuiescent, 0),
+    };
 
     // Build the real equal-area 2-D cell grid ONCE per run from the header's grid params (D-048#4 /
     // OQ-2) and lend `&grid` into every macro-step's `StepCtx` so the Civilizations influence flux
@@ -252,12 +328,16 @@ where
     // directly off the loop variable — the committed coordinate, not a side-counter. CONT-LOOP: the
     // loop is open-ended; the termination test (top of the loop) is the ONLY change from the historical
     // `0..n_steps` bound.
-    let mut macro_tick: u64 = 0;
+    let mut macro_tick: u64 = start_tick;
     loop {
-        // 0. terminate: stop after exactly `cap` committed transitions, or when the cooperative
-        //    `should_stop` predicate fires — checked BEFORE any draw, so the count is exact (a capped
-        //    run does precisely `cap` transitions, byte-identical to the old loop) and a continuous run
-        //    ends on a clean tick boundary. The edge writes the `RunEnd` terminal after the `Ok(())`.
+        // 0a. observe the pre-step committed state — a caller may snapshot it as a `ResumePoint` for
+        //     the checkpoint model (CONT-REPRODUCE). No-op on the finite/continuous paths. Called BEFORE
+        //     the termination test so the final-tick state is observable too.
+        checkpoint(macro_tick, &world, epoch);
+        // 0b. terminate: stop after reaching the `cap` tick, or when the cooperative `should_stop`
+        //     predicate fires — checked BEFORE any draw, so the count is exact (a capped run does
+        //     precisely `cap - start_tick` transitions, byte-identical to the old loop when start=0) and
+        //     a continuous run ends on a clean tick boundary. The edge writes `RunEnd` after `Ok(())`.
         if cap.is_some_and(|cap| macro_tick >= cap) || should_stop(macro_tick) {
             break;
         }
@@ -526,7 +606,7 @@ mod tests {
     {
         let header = header_for(seed, cells, n_steps_header, ConstantsProfile::Default);
         let mut writer = FeedWriter::new(Vec::<u8>::new());
-        drive(&header, cap, should_stop, &mut writer).unwrap();
+        drive(&header, cap, should_stop, None, no_checkpoint(), &mut writer).unwrap();
         writer.into_inner()
     }
 
@@ -573,6 +653,64 @@ mod tests {
         assert_eq!(parsed.len(), 2, "pre-armed stop ⇒ header + RunEnd only");
         assert_eq!(parsed[0]["record"], "header");
         assert_eq!(parsed[1]["type"], "RunEnd");
+    }
+
+    #[test]
+    fn resume_from_a_checkpoint_reproduces_the_segment_bit_for_bit() {
+        // CONT-REPRODUCE / NF-1: a full genesis→N run, with the committed `(world, epoch)` captured at
+        // tick C, then RESUMED from that checkpoint to N, must emit a record TAIL byte-identical to the
+        // [C, N) slice of the full run. This is the per-segment determinism the checkpoint model rests
+        // on — `(tick, world, epoch)` is the complete loop-carried state, so recomputing only the
+        // segment reproduces it exactly.
+        use std::sync::Mutex;
+        const N: u64 = 14;
+        const C: u64 = 6;
+        let header = header_for(202, Some(TEST_CELLS), N, ConstantsProfile::Default);
+
+        // Full run to N, snapshotting the pre-step state at tick C as a ResumePoint.
+        let captured: Arc<Mutex<Option<ResumePoint>>> = Arc::new(Mutex::new(None));
+        let sink = Arc::clone(&captured);
+        let mut full_w = FeedWriter::new(Vec::<u8>::new());
+        drive(
+            &header,
+            Some(N),
+            |_tick| false,
+            None,
+            move |tick, world, epoch| {
+                if tick == C {
+                    *sink.lock().unwrap() = Some(ResumePoint {
+                        tick,
+                        world: world.clone(),
+                        epoch,
+                    });
+                }
+            },
+            &mut full_w,
+        )
+        .unwrap();
+        let full = full_w.into_inner();
+        let resume = captured.lock().unwrap().take().expect("checkpoint at C captured");
+
+        // Resume from the checkpoint to N — recomputes only the segment [C, N).
+        let mut tail_w = FeedWriter::new(Vec::<u8>::new());
+        drive(&header, Some(N), |_tick| false, Some(resume), no_checkpoint(), &mut tail_w).unwrap();
+        let tail = tail_w.into_inner();
+
+        // Compare the event lines (drop each record's leading header line). The resumed tail's events
+        // (ticks C..N + RunEnd) must be a BYTE-suffix of the full run's events (ticks 0..N + RunEnd).
+        let full_text = std::str::from_utf8(&full).unwrap();
+        let tail_text = std::str::from_utf8(&tail).unwrap();
+        let full_events: Vec<&str> = full_text.lines().skip(1).collect();
+        let tail_events: Vec<&str> = tail_text.lines().skip(1).collect();
+        assert!(
+            tail_events.len() < full_events.len(),
+            "the segment is a strict tail (C > 0)"
+        );
+        let suffix = &full_events[full_events.len() - tail_events.len()..];
+        assert_eq!(
+            tail_events, suffix,
+            "resumed segment [C,N) is byte-identical to the full run's [C,N) slice (NF-1)"
+        );
     }
 
     #[test]
