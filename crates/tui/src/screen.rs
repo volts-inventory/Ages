@@ -95,8 +95,9 @@ where
 
     /// RENDER one flicker-free frame (G-4): compose `content` into the live regions via the compositor.
     /// In [`DegradeMode::Banner`] the supplied `content`'s region fields are skipped by the compositor
-    /// and only its `banner` line is painted; use [`Screen::render_auto_banner`] to have the screen fill
-    /// that banner for you from the current size.
+    /// and only its `banner` line is painted; if `content.banner` is EMPTY this paints a BLANK too-small
+    /// screen (no message). Prefer [`Screen::render_auto_banner`] in Banner mode — it fills the "terminal
+    /// too small" banner from the current size, so the user always sees why the frame is blank.
     ///
     /// # Errors
     ///

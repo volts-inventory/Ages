@@ -1,6 +1,19 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 wave 2 DONE; wave 3 next)
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 wave 3 DONE; wave 4 = pane fan-out)
+NEXT-ACTION = **DISPATCH M8 WAVE 4 (parallel, disjoint pane files, orchestrator owns lib.rs)**:
+M8-MAP-PANE (panes/map.rs+map_overlay.rs — M-1a blit, byte-identical to report keyframe) + M8-CARDS
+(planet/species cards P-1..P-4) + M8-SIDEBAR (per-civ S-1..S-6) + M8-EVENT-LOG (E-1..E-4) + M8-NONINTERACTIVE-DUMP
+(§10 F-1, deps COMPOSITOR+NARRATOR — both done). All consume the FrameContent contract + feed_read DTOs +
+the Regions/Compositor/width seam. NOTE: MAP-PANE may extend crates/tellings/src/maps.rs (M-6 overlay
+precedence, D-130 ambiguity #6) — if so, SERIALIZE it against any data-tab task that also touches maps.rs.
+After wave 4: MAP-MONO-LEGEND (deps MAP-PANE) → INPUT-FOCUS (deps MAP/SIDEBAR/LOG) → PACE-CLOCK → data tabs.
+
+WAVE 3 DONE: LIFECYCLE-QUIT + RESIZE-DEGRADE + NARRATOR-RUST. Narrator took 4 review rounds (byte-identity
+N-3a → cap=None hang BLOCKER → error-path thread-orphan), all resolved+regression-tested; delta-emit is
+O(record) (follow-up M8-NARRATOR-BOUNDED opened). 98 tui tests green. Lessons L138-L140.
+
+--- prior (M8 wave 2 DONE) ---
 NEXT-ACTION = **DISPATCH M8 WAVE 3 (parallel, all crates/tui, disjoint files; orchestrator owns lib.rs
 integration)**: M8-LIFECYCLE-QUIT (T-4/H-4 RunAborted + clean RunEnd exit codes; owns lifecycle.rs) +
 M8-RESIZE-DEGRADE (L-5/L-6/L-8 live resize+recompose over the COMPOSITOR; owns resize.rs/degrade.rs/
