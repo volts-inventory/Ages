@@ -4240,7 +4240,7 @@
         "Single-step takes only the next already-determined scheduler step and forces an immediate re-render; live single-step and a full run produce the identical record (H-5/K-3)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-COMPOSITOR",
@@ -4295,7 +4295,7 @@
         "Alternate screen + cursor hide are used only on a real terminal and restored cleanly on exit (F-2)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-MAP-PANE",
@@ -4653,7 +4653,7 @@
         "Every number/unit/date in the prose follows N-11(a-g) (C/POSIX, grouped integers, round-half-to-even, the year-span scaling tiers with the M\u2192Gyr seam promotion)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-NONINTERACTIVE-DUMP",
