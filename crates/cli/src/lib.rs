@@ -36,8 +36,8 @@ pub use ages_constants::ConstantsProfile;
 pub use render::{render_record, RenderError};
 pub use reproduce::{reproduce_record, ReproduceError};
 pub use run::{
-    run_to_bytes, run_to_writer_for, run_until_stop_to_writer, RunError, CONTINUOUS_RUN,
-    DEFAULT_STEPS, PLANET_RADIUS,
+    run_resumed_to_writer, run_to_bytes, run_to_writer_for, run_until_stop_to_writer, ResumePoint,
+    RunError, CONTINUOUS_RUN, DEFAULT_STEPS, PLANET_RADIUS,
 };
 
 use std::io::Write;
