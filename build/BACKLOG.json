@@ -4214,7 +4214,7 @@
         "The pace controller mediates pause/step/speed/quit between threads with no busy-wait (T-2/T-5)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-LIFECYCLE-QUIT",
@@ -4268,7 +4268,7 @@
         "Multi-byte glyphs are never split across writes; UTF-8 safe on slow terminals (G-5)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-RESIZE-DEGRADE",
@@ -4711,7 +4711,7 @@
         "The sidecar is a separate file (not inlined into the sparse feed) keyed by the header keyframe index (D-124, D-2)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-REPLAY-SCRUB",
