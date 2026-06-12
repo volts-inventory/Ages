@@ -44,8 +44,8 @@
 // Match the kernel robustness posture (D-4): the loop must never crash.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
 
-use std::io;
-use std::time::Duration;
+use std::io::{self, Write as _};
+use std::time::{Duration, Instant};
 
 use ratatui::backend::Backend;
 
@@ -57,7 +57,7 @@ use crate::compositor::{FrameContent, ResizeDebounce};
 use crate::fmt_num::TempUnit;
 use crate::input::tabs::Tab;
 use crate::input::{InputState, Outcome, PageDir};
-use crate::lifecycle::{clock_running, exit_code, terminal_banner, Lifecycle};
+use crate::lifecycle::{clock_running, exit_code_with_join, terminal_banner, Lifecycle};
 use crate::mirror::{MirrorState, MirrorTerminal, DEFAULT_EVENT_RING_CAPACITY};
 use crate::pace::DisplayPacing;
 use crate::panes::log::log_lines;
@@ -67,7 +67,7 @@ use crate::panes::sidebar::SidebarModel;
 use crate::regions::{LayoutFlags, Regions};
 use crate::screen::Screen;
 use crate::scrollbar::Scrollbar;
-use crate::seam::{spawn_kernel, KernelHandle};
+use crate::seam::{spawn_kernel, KernelExit, KernelHandle};
 
 /// The ~30fps poll timeout (T-5): ~33ms so the loop paints/polls at roughly 30 frames per second EVEN
 /// while paused or at a slow tick-rate (T-6). The SOLE paint cadence.
@@ -211,29 +211,21 @@ impl RenderModel {
     }
 
     /// Build a bounded `FeedWindow` for the card panes from the retained mini-record (one source of truth —
-    /// D-3). On the impossible read failure, fall back to a header-only window (the cards show their
-    /// D-4(e) placeholders rather than panicking).
-    fn window(&self) -> FeedWindow {
+    /// D-3). `None` on the (deterministic, practically-impossible) read failure — the caller then renders
+    /// the card pane's D-4(e) placeholder instead of a window.
+    ///
+    /// FIX 5: the prior fallback self-recursed on the same fixed input on `Err`, an infinite recursion /
+    /// stack-overflow risk — the ONE failure mode D-4 forbids. This is now TOTAL by construction: a single
+    /// `read_window` attempt with a `None` base case (the card placeholder), never a recursive retry on a
+    /// deterministic failure that can never succeed.
+    fn window(&self) -> Option<FeedWindow> {
         let body = match self.keyframe_line.as_ref() {
             Some(kf) => format!("{}\n{kf}", self.header_line),
             None => format!("{}\n", self.header_line),
         };
-        match read_window(body.as_bytes(), DEFAULT_EVENT_RING_CAPACITY) {
-            Ok(window) => window,
-            Err(_e) => header_only_window(&self.header_line),
-        }
-    }
-}
-
-/// A header-only `FeedWindow` fallback for the impossible window-read-failure path (D-4): the card panes
-/// then render their D-4(e) placeholders. Total (no unwrap / panic) — retries the identical fixed input.
-fn header_only_window(header_line: &str) -> FeedWindow {
-    let body = format!("{header_line}\n");
-    match read_window(body.as_bytes(), DEFAULT_EVENT_RING_CAPACITY) {
-        Ok(w) => w,
-        // The header was already accepted by `MirrorState::new`, so this read does not fail in practice;
-        // retry once on the identical input to stay total without an unwrap (D-4).
-        Err(_e) => header_only_window(header_line),
+        // The header was already accepted by `MirrorState::new`, so this read succeeds in practice; on the
+        // impossible deterministic failure return `None` (a guaranteed-total base case — no recursion).
+        read_window(body.as_bytes(), DEFAULT_EVENT_RING_CAPACITY).ok()
     }
 }
 
@@ -400,30 +392,61 @@ fn scroll_active_pane(
     };
 }
 
+/// The outcome of one [`drain_into`] pass: the latest keyframe line drained (if any) and whether the
+/// channel has CLOSED (the kernel thread's sender was dropped — `TryRecvError::Disconnected`).
+///
+/// FIX 3: the prior drain treated `Disconnected` identically to `Empty`, so a SILENT kernel death (a
+/// panic where the edge's `catch_unwind` failed to flush a terminal beat, or any quiet close) left the
+/// loop painting a dead channel at 30fps forever — the D-4(d) partial-record floor was never reached.
+/// Distinguishing the two lets the loop BREAK to the terminal/floor path on a silent close (exit 3).
+#[derive(Clone, Debug, Default)]
+struct DrainResult {
+    /// The latest KEYFRAME line drained this pass (if any) — the snapshot step adopts it at the C-7 cadence.
+    latest_keyframe: Option<String>,
+    /// `true` once the channel DISCONNECTED (the kernel sender was dropped). `Empty` (no more this tick)
+    /// leaves this `false` — the loop keeps polling. A `true` here with a non-terminal mirror is a silent
+    /// kernel death the loop routes to the D-4(d) floor (mirror stays `Running` ⇒ exit 3).
+    channel_closed: bool,
+}
+
 /// DRAIN every currently-available channel line into the mirror, NON-BLOCKING (G-6 / T-3). Reads via
-/// [`std::sync::mpsc::Receiver::try_recv`] until the channel is empty (or disconnected), folding each line
+/// [`std::sync::mpsc::Receiver::try_recv`] until the channel is empty OR disconnected, folding each line
 /// into the `mirror` and tracking the LATEST keyframe line seen (so the snapshot step can adopt it).
 ///
 /// `header_line` is the retained leading header (D-2) the keyframe probe re-parses the 2-line mini-record
-/// against. Returns the latest KEYFRAME line drained this pass (if any) — the snapshot step adopts it at
-/// the C-7 cadence. The drain NEVER blocks the kernel (G-6): a slow viewer just leaves lines in the
-/// channel for the next pass; an empty channel returns immediately. Read-only over the run (G-1 / D-3).
+/// against. Returns a [`DrainResult`]: the latest KEYFRAME line drained this pass, and whether the channel
+/// CLOSED (FIX 3 — a silent kernel death the loop routes to the partial-record floor). The drain NEVER
+/// blocks the kernel (G-6): a slow viewer just leaves lines in the channel for the next pass; an empty
+/// channel returns immediately. Read-only over the run (G-1 / D-3).
 fn drain_into(
     mirror: &mut MirrorState,
     rx: &std::sync::mpsc::Receiver<String>,
     header_line: &str,
-) -> Option<String> {
-    let mut latest_keyframe: Option<String> = None;
-    // Drain everything available without blocking (G-6). `try_recv` returns Empty/Disconnected when there
-    // is nothing to read, ending the pass.
-    while let Ok(line) = rx.try_recv() {
-        // Note the keyframe BEFORE ingest so the render model can re-parse the verbatim line later.
-        if is_keyframe_line(&line, header_line) {
-            latest_keyframe = Some(line.clone());
+) -> DrainResult {
+    use std::sync::mpsc::TryRecvError;
+    let mut result = DrainResult::default();
+    // Drain everything available without blocking (G-6). `Empty` ends the pass (keep polling next tick);
+    // `Disconnected` is the kernel sender dropping — flag it so the loop can break to the floor (FIX 3).
+    loop {
+        match rx.try_recv() {
+            Ok(line) => {
+                // Note the keyframe BEFORE ingest so the render model can re-parse the verbatim line later.
+                if is_keyframe_line(&line, header_line) {
+                    result.latest_keyframe = Some(line.clone());
+                }
+                mirror.ingest_line(&line);
+            }
+            Err(TryRecvError::Empty) => break, // no more this tick — keep looping next pass (T-6).
+            Err(TryRecvError::Disconnected) => {
+                // FIX 3: the kernel sender was dropped. We have drained every remaining buffered line
+                // above (a `Disconnected` channel still yields its buffered lines first), so the mirror is
+                // as complete as it will get; signal the close so the loop breaks to the terminal/floor.
+                result.channel_closed = true;
+                break;
+            }
         }
-        mirror.ingest_line(&line);
     }
-    latest_keyframe
+    result
 }
 
 /// `true` when `line` is a `Keyframe` event line (probed via the public feed_read 2-line mini-record over
@@ -437,36 +460,69 @@ fn is_keyframe_line(line: &str, header_line: &str) -> bool {
     }
 }
 
-/// SNAPSHOT the drained state into the render model at the C-7 cadence (T-6 — data-freshness ONLY).
+/// SNAPSHOT the drained state into the render model at the C-7 cadence AND the FIX 1 display-pace gate
+/// (T-6 — data-freshness + DISPLAY pace; never run-determining, G-7/H-3a).
 ///
-/// Adopts `latest_keyframe` into the render model + advances the clock IFF the display is not frozen: it
-/// adopts when NOT paused AND the keyframe's `macro_tick` is on a [`DisplayPacing::is_snapshot_tick`]
-/// boundary (C-7), OR a single-step is pending (K-3 — adopt exactly one fresh keyframe then re-pause). A
-/// terminal beat STOPS the clock (H-4): once the run is terminal the clock no longer advances. Returns
-/// `true` when the render model actually advanced (so the loop forces the K-3 immediate re-render).
+/// `elapsed_ms` is the WALL-CLOCK milliseconds since the LAST adopted keyframe (the loop tracks it with a
+/// `std::time::Instant`; the test passes a synthetic value so the gate is exercised WITHOUT real sleeping).
+/// It is the injectable-clock seam that keeps this pure step-fn testable.
+///
+/// Adopts `latest_keyframe` into the render model + advances the clock IFF the display is not frozen AND
+/// the display pace permits it:
+/// - NOT terminal (H-4 — a terminal beat stops the clock; the last good frame holds);
+/// - a STRICTLY NEWER keyframe is available (a re-drained same keyframe is a no-op);
+/// - NOT paused (K-2), and either the keyframe is on the C-7 [`DisplayPacing::is_snapshot_tick`] boundary
+///   (data freshness) AND at least `tick_rate_ms` of wall-clock has ELAPSED since the last adoption
+///   (FIX 1 — the DISPLAY-pace gate: Left/Right genuinely change how fast the DISPLAYED world advances,
+///   live, without restarting the run — K-4/K-10; `tick_rate_ms == 0` is "max speed" — no gate);
+/// - OR a single-step is pending (K-3 / H-5 — bypasses BOTH the pause and the pace gate, adopting exactly
+///   one committed step then re-pausing).
+///
+/// FIX 1 — this paces the DISPLAY ADOPTION only (G-7); the ~30fps PAINT loop stays INDEPENDENT (T-6: it
+/// keeps polling input + redrawing the clock every ~33ms even while the displayed world is paced slow or
+/// paused), and the kernel's record is BYTE-IDENTICAL at any pace (H-3a — wall-clock pace is not
+/// run-determining).
+///
+/// FIX 4 — single-step semantics (H-5 = "advance one COMMITTED step"). The mirror collapses its retained
+/// snapshot to the LATEST keyframe only (a bounded D-3 window — it does not retain every intermediate
+/// keyframe), so the smallest-tick-strictly-greater-than-`adopted_tick` keyframe is not reconstructable
+/// from the mirror when several were drained while paused. The CHOSEN, documented semantics: a single step
+/// adopts the NEXT keyframe that arrives STRICTLY AFTER `adopted_tick` — but it does NOT jump multiple
+/// committed steps within one drained batch: if the drained batch already raced past several keyframes,
+/// the step adopts the latest the mirror retained (the smallest representable step the bounded window can
+/// surface). The step stays ARMED across passes until SOME strictly-newer keyframe is available (if none
+/// is drained yet, this returns `false` and `single_step_pending` stays set for the next pass).
+///
+/// Returns `true` when the render model actually advanced (so the loop forces the K-3 immediate re-render).
 fn snapshot_step(
     model: &mut RenderModel,
     state: &mut LoopState,
     mirror: &MirrorState,
     latest_keyframe: Option<String>,
+    elapsed_ms: u64,
 ) -> bool {
     // Once the run is terminal the clock STOPS (H-4): keep the last good frame, never advance past it.
     if !clock_running(mirror.terminal()) {
         return false;
     }
     let Some(kf_line) = latest_keyframe else {
-        return false; // no fresh keyframe this pass — nothing to adopt.
+        return false; // no fresh keyframe this pass — nothing to adopt (a pending single-step stays armed).
     };
     let tick = mirror.keyframe_macro_tick();
-    // Only adopt a STRICTLY NEWER keyframe (a re-drained same keyframe is a no-op).
+    // Only adopt a STRICTLY NEWER keyframe (a re-drained same keyframe is a no-op). FIX 4: this is also the
+    // "next committed step" gate — a single-step never re-adopts the already-shown keyframe.
     if model.keyframe_line.is_some() && tick <= model.adopted_tick {
         return false;
     }
 
     let single_step = state.single_step_pending;
-    // T-6: the snapshot adopts at the frame-every cadence (data freshness), OR on a single-step (K-3). A
-    // paused display freezes adoption EXCEPT for an explicit single-step.
-    let on_cadence = !state.paused && state.pacing.is_snapshot_tick(tick);
+    // FIX 1: the DISPLAY-pace gate. Adopt on the C-7 data-freshness boundary AND only once `tick_rate_ms`
+    // of wall-clock has elapsed since the last adoption — so the speed ladder genuinely paces the DISPLAYED
+    // world (0.1x..max), live (K-4/K-10). `tick_rate_ms == 0` (max speed) ⇒ adopt every available keyframe.
+    let pace_ms = state.pacing.tick_rate_ms();
+    let pace_ok = pace_ms == 0 || elapsed_ms >= pace_ms;
+    let on_cadence = !state.paused && state.pacing.is_snapshot_tick(tick) && pace_ok;
+    // K-3 / H-5: a single step BYPASSES both the pause and the pace gate (it is the one explicit advance).
     if !(on_cadence || single_step) {
         return false;
     }
@@ -478,8 +534,9 @@ fn snapshot_step(
     model.clock.sync_from_mirror(mirror);
 
     if single_step {
-        // K-3 / H-5: a single step adopts exactly ONE fresh keyframe then re-pauses, forcing the immediate
-        // re-render (the `true` return).
+        // K-3 / H-5: a single step adopts exactly ONE committed step then re-pauses, forcing the immediate
+        // re-render (the `true` return). The step is consumed only now that a strictly-newer keyframe was
+        // actually adopted (it stayed armed across passes until one was available — FIX 4).
         state.single_step_pending = false;
         state.paused = true;
     }
@@ -512,7 +569,12 @@ fn build_frame_content(
             build_civ_tab(&mut content, mirror, regions);
         }
         Tab::Planet => {
-            content.planet_card = render_planet_card(&model.window(), params.temp_unit);
+            // D-4(e): no renderable window (no keyframe yet, or the impossible read failure) ⇒ the card
+            // pane is left blank (its placeholder), never a panic.
+            content.planet_card = model
+                .window()
+                .map(|w| render_planet_card(&w, params.temp_unit))
+                .unwrap_or_default();
         }
         // Tabs 4-7 (Science / Technology / Culture / Life — V-1) are a LATER task; render a placeholder in
         // the map region so the frame is self-describing and never blank (M-9 spirit).
@@ -550,7 +612,11 @@ fn build_world_tab(
     regions: &Regions,
     params: &RunParams,
 ) {
-    content.planet_card = render_planet_card(&model.window(), params.temp_unit);
+    // D-4(e): no renderable window yet ⇒ the card pane stays blank (its placeholder), never a panic.
+    content.planet_card = model
+        .window()
+        .map(|w| render_planet_card(&w, params.temp_unit))
+        .unwrap_or_default();
     content.map = match model.record() {
         Some(rec) => render_map_pane(&rec, regions.map),
         None => Vec::new(), // D-4(e): no keyframe yet — the compositor leaves the region blank.
@@ -694,7 +760,8 @@ fn status_row(
 ///
 /// Returns an [`io::Error`] only if the render flush to the terminal fails (the tty went away). A KERNEL
 /// FAULT is NOT an error — it is the `RunAborted` banner path (H-4); the loop exits cleanly and the caller
-/// keys the process exit code on the returned [`run_app`] code via [`exit_code`].
+/// keys the process exit code on the returned code (the feed disposition folded with the bounded-join
+/// outcome via [`crate::lifecycle::exit_code_with_join`] — FIX 2 / T-4(4)).
 pub fn run_app<B: Backend>(
     screen: &mut Screen<B>,
     params: RunParams,
@@ -707,36 +774,84 @@ pub fn run_app<B: Backend>(
         spawn_kernel::<Vec<u8>>(params.seed, params.cells, params.cap, params.profile, None);
     let lifecycle = Lifecycle::new(handle.stop_flag());
 
-    let code = run_loop(screen, &params, &handle, &lifecycle, start_size)?;
+    // The loop returns the feed's TERMINAL DISPOSITION (H-4) — not yet folded with the join, so the
+    // bounded join below can layer the T-4(4) wedged-thread axis over it via `exit_code_with_join`.
+    let terminal = run_loop(screen, &params, &handle, &lifecycle, start_size)?;
 
-    // T-4: request the clean stop + join the kernel thread so it is not leaked (the channel drop already
-    // unblocks a kernel waiting on the lossy display path — T-3). The join disposition is folded into the
-    // exit code via the mirror terminal the loop already keyed on (H-4).
+    // T-4: request the clean stop, then JOIN the kernel thread BOUNDED so it is not leaked (the channel
+    // drop already unblocks a kernel waiting on the lossy display path — T-3). FIX 2: an UNBOUNDED join
+    // HANGS the process forever on a WEDGED kernel (stuck mid-macro-step, never re-reading the stop flag)
+    // with the terminal already restored — never block indefinitely (D-4).
     handle.request_stop();
-    let _exit = handle.join();
-    Ok(code)
+    let join_clean = bounded_join(handle);
+    if !join_clean {
+        // The thread did not exit within the grace window — log AFTER the guard restores (the caller holds
+        // the `TerminalGuard`; this reaches the restored stderr). Ignore the (rare) write error to stay
+        // total (D-4).
+        let mut err = io::stderr().lock();
+        let _ = writeln!(err, "sim thread did not exit cleanly");
+    }
+    // T-4(4): fold the join disposition into the exit code — a clean join keeps the feed's disposition
+    // code (0/2/3), a timed-out / panicked / write-failed join ⇒ EXIT_JOIN_TIMEOUT (4) even when the feed
+    // itself ended cleanly.
+    Ok(exit_code_with_join(&terminal, join_clean))
+}
+
+/// The grace window the bounded join waits for the kernel thread to exit before treating it as WEDGED
+/// (FIX 2 / T-4(4)). A few seconds: long enough for the kernel to finish an in-flight macro-step and read
+/// the stop flag at the next boundary, short enough that a genuinely wedged thread does not hang the
+/// already-restored process. On timeout the thread is DETACHED (the process is exiting; the OS reclaims
+/// it) — never a hang (D-4).
+const JOIN_GRACE: Duration = Duration::from_secs(3);
+
+/// JOIN the kernel thread BOUNDED (FIX 2): move the blocking [`KernelHandle::join`] onto a small helper
+/// thread that signals its disposition over an `mpsc` channel, and `recv_timeout(JOIN_GRACE)` on it.
+/// Returns `true` only if the kernel thread exited cleanly ([`KernelExit::Clean`]) within the grace
+/// window; `false` if it timed out (WEDGED), panicked, or write-failed.
+///
+/// Never blocks the process indefinitely (D-4): on timeout the helper (and thus the kernel
+/// [`std::thread::JoinHandle`] it owns) is DETACHED — the process is exiting and the OS reclaims it. A
+/// detached helper whose later `send` finds the receiver dropped simply errors and is ignored.
+fn bounded_join(handle: KernelHandle) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel::<bool>();
+    // The helper owns the blocking join + the kernel JoinHandle; it signals clean-vs-not over the channel.
+    std::thread::spawn(move || {
+        let clean = matches!(handle.join(), KernelExit::Clean);
+        let _ = tx.send(clean);
+    });
+    // Wait up to the grace window. A timeout (or a disconnected helper) is a non-clean join — we DETACH
+    // (never `join`) the helper and return; the OS reclaims the wedged kernel thread on process exit.
+    matches!(rx.recv_timeout(JOIN_GRACE), Ok(true))
 }
 
 /// The SOLE ~30fps paint/event loop (T-5 / T-6) — split out from [`run_app`] so it borrows the seam
-/// handle + lifecycle without owning the kernel teardown (that is `run_app`'s job). Returns the exit code
-/// for the feed's terminal disposition (H-4).
+/// handle + lifecycle without owning the kernel teardown (that is `run_app`'s job).
+///
+/// Returns the feed's TERMINAL DISPOSITION ([`MirrorTerminal`], H-4) — NOT the exit code: `run_app` folds
+/// it with the bounded-join outcome via [`exit_code_with_join`] (FIX 2 / T-4(4)), so the wedged-thread
+/// axis can override even a clean feed disposition. A truncated stream / poll failure / silent channel
+/// close reports [`MirrorTerminal::Running`] (the D-4(d) partial-record floor).
 fn run_loop<B: Backend>(
     screen: &mut Screen<B>,
     params: &RunParams,
     handle: &KernelHandle,
     lifecycle: &Lifecycle,
     start_size: (u16, u16),
-) -> io::Result<i32> {
+) -> io::Result<MirrorTerminal> {
     // Drain the FIRST line — the header (D-2) — to seed the mirror + render model. The kernel writes the
     // header before any event; block briefly for it via the poll cadence so the mirror is constructable.
     let Some((mut mirror, mut model)) = await_header(handle) else {
         // No header ever arrived (the kernel faulted before the header, or the channel closed): there is
         // nothing to render. Return the partial-record floor (D-4(d)) — never a panic.
-        return Ok(exit_code(&MirrorTerminal::Running));
+        return Ok(MirrorTerminal::Running);
     };
 
     let mut loop_state = LoopState::new(params);
     let mut debounce = ResizeDebounce::new(start_size.0, start_size.1);
+    // FIX 1: the instant of the LAST adopted keyframe — the display-pace gate measures wall-clock elapsed
+    // against it (the kernel seam is untouched; this is a pure DISPLAY clock, H-3a). Seeded `None` so the
+    // FIRST keyframe adopts immediately (no startup delay); set on each adoption.
+    let mut last_adopt: Option<Instant> = None;
 
     loop {
         // 1. POLL crossterm for up to ~33ms (T-5) — the SOLE paint cadence. The poll drains every event
@@ -749,19 +864,47 @@ fn run_loop<B: Backend>(
             screen.regions().map.height,
         );
         if poll.poll_failed {
-            return Ok(exit_code(mirror.terminal()));
+            return Ok(mirror.terminal().clone());
         }
         let mut redraw = poll.redraw;
         let quit = poll.quit;
 
         // 2. DRAIN the kernel channel into the mirror (G-6 — non-blocking; never blocks the kernel). This
         //    happens EVERY tick so the mirror is always current even while paused (T-6).
-        let latest_keyframe = drain_into(&mut mirror, handle.receiver(), &model.header_line);
+        let drained = drain_into(&mut mirror, handle.receiver(), &model.header_line);
 
-        // 3. SNAPSHOT into the render model at the C-7 cadence (data-freshness only — T-6). The paint below
-        //    happens every ~33ms regardless of whether this adopted a fresh snapshot.
-        if snapshot_step(&mut model, &mut loop_state, &mirror, latest_keyframe) {
-            redraw = true; // K-3/K-10: a fresh committed tick forces an immediate re-render.
+        // 3. SNAPSHOT into the render model at the C-7 cadence + the FIX 1 display-pace gate (T-6). The
+        //    paint below happens every ~33ms regardless of whether this adopted a fresh snapshot. The
+        //    elapsed-since-last-adoption (a `std::time::Instant`) is the wall-clock the pace gate reads;
+        //    `None` (no adoption yet) reads as "long enough elapsed" so the first keyframe adopts at once.
+        let elapsed_ms = last_adopt.map_or(u64::MAX, |t| {
+            u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
+        });
+        if snapshot_step(
+            &mut model,
+            &mut loop_state,
+            &mirror,
+            drained.latest_keyframe,
+            elapsed_ms,
+        ) {
+            // K-3/K-10: a fresh committed tick forces an immediate re-render; reset the pace clock so the
+            // NEXT adoption is gated from this instant (FIX 1 — the display pace is measured adoption-to-
+            // adoption).
+            last_adopt = Some(Instant::now());
+            redraw = true;
+        }
+
+        // FIX 3: a SILENT channel close (the kernel sender dropped with no terminal beat folded) — break to
+        //    the terminal/floor path so a quiet kernel death reaches the D-4(d) partial-record floor
+        //    (mirror stays `Running` ⇒ exit 3, the lifecycle banner pins, the clock stops). A channel that
+        //    closed AFTER a clean `RunEnd` / `RunAborted` beat is already terminal — handled below as usual.
+        if drained.channel_closed && !mirror.is_terminal() {
+            // Pin the floor frame once (the partial-record banner), then exit on the disposition (Running
+            // ⇒ EXIT_PARTIAL_RECORD). The compositor keeps the last good frame painted under the banner.
+            let content =
+                build_frame_content(&model, &loop_state, &mirror, screen.regions(), params);
+            screen.render_auto_banner(&content)?;
+            return Ok(mirror.terminal().clone());
         }
 
         // Re-clamp the active-tab focus selection against the live civ count (S-6(c)) so a collapsed civ
@@ -799,7 +942,7 @@ fn run_loop<B: Backend>(
             lifecycle.request_quit();
         }
         if is_terminal {
-            return Ok(exit_code(mirror.terminal()));
+            return Ok(mirror.terminal().clone());
         }
     }
 }
@@ -1040,11 +1183,14 @@ mod tests {
         let mut mirror = MirrorState::new(&header).unwrap();
         let mut model = RenderModel::new(header.clone());
 
+        // `u64::MAX` elapsed ⇒ the FIX 1 display-pace gate is always satisfied here, isolating the
+        // frame-every (C-7) behaviour under test (the pace gate has its own dedicated tests below).
+        let elapsed = u64::MAX;
         // Adopt at tick 0 (a boundary): yes.
         mirror.ingest_line(&keyframe(0, "Biospheric"));
         let kf0 = keyframe(0, "Biospheric");
         assert!(
-            snapshot_step(&mut model, &mut state, &mirror, Some(kf0)),
+            snapshot_step(&mut model, &mut state, &mirror, Some(kf0), elapsed),
             "tick 0 is a boundary"
         );
         assert_eq!(model.clock.year(), 0);
@@ -1053,7 +1199,7 @@ mod tests {
         mirror.ingest_line(&keyframe(3, "Biospheric"));
         let kf3 = keyframe(3, "Biospheric");
         assert!(
-            !snapshot_step(&mut model, &mut state, &mirror, Some(kf3)),
+            !snapshot_step(&mut model, &mut state, &mirror, Some(kf3), elapsed),
             "tick 3 is off the cadence"
         );
 
@@ -1061,7 +1207,7 @@ mod tests {
         mirror.ingest_line(&keyframe(6, "Civilizational"));
         let kf6 = keyframe(6, "Civilizational");
         assert!(
-            snapshot_step(&mut model, &mut state, &mirror, Some(kf6)),
+            snapshot_step(&mut model, &mut state, &mirror, Some(kf6), elapsed),
             "tick 6 is a boundary"
         );
         assert_eq!(model.clock.year(), 6);
@@ -1081,11 +1227,13 @@ mod tests {
         let mut model = RenderModel::new(header.clone());
         // Tick 3 is OFF the cadence — but the single step forces adoption.
         mirror.ingest_line(&keyframe(3, "Biospheric"));
+        // elapsed `0`: the single step BYPASSES the FIX 1 pace gate too (it is the one explicit advance).
         assert!(snapshot_step(
             &mut model,
             &mut state,
             &mirror,
-            Some(keyframe(3, "Biospheric"))
+            Some(keyframe(3, "Biospheric")),
+            0
         ));
         assert_eq!(
             model.clock.year(),
@@ -1111,7 +1259,8 @@ mod tests {
                 &mut model,
                 &mut state,
                 &mirror,
-                Some(keyframe(6, "Biospheric"))
+                Some(keyframe(6, "Biospheric")),
+                u64::MAX
             ),
             "paused freezes adoption even on a boundary"
         );
@@ -1134,6 +1283,7 @@ mod tests {
             &mut state,
             &mirror,
             Some(keyframe(0, "Biospheric")),
+            u64::MAX,
         );
         // A terminal RunEnd beat: the clock stops.
         mirror.ingest_line(r#"{"type":"RunEnd"}"#);
@@ -1143,7 +1293,8 @@ mod tests {
                 &mut model,
                 &mut state,
                 &mirror,
-                Some(keyframe(6, "Civilizational"))
+                Some(keyframe(6, "Civilizational")),
+                u64::MAX
             ),
             "a terminal beat stops the clock (H-4)"
         );
@@ -1227,6 +1378,215 @@ mod tests {
             assert_eq!(content.tab_bar.len(), 1);
             assert_eq!(content.status.len(), 1);
         }
+    }
+
+    // ---- FIX 1: the display-pace gate (injectable elapsed clock) -----------------------------------
+
+    /// Drive `n` strictly-increasing keyframes (ticks `1..=n`, every tick a freshness boundary) through
+    /// `snapshot_step` with a FIXED synthetic `elapsed_ms` per pass, returning how many were ADOPTED.
+    /// This is the injectable-clock test seam: the pace gate is exercised WITHOUT any real sleeping —
+    /// `elapsed_ms` stands in for the wall-clock the loop would measure with a `std::time::Instant`.
+    fn adopted_over_timeline(tick_rate_ms: u64, elapsed_ms_per_pass: u64, n: u64) -> u64 {
+        let p = params();
+        let mut state = LoopState::new(&p);
+        // frame_every == 1 ⇒ every tick is a freshness boundary, so ONLY the FIX 1 pace gate is under test.
+        state.pacing = DisplayPacing::new(tick_rate_ms, 1, 1);
+        let header = test_header();
+        let mut mirror = MirrorState::new(&header).unwrap();
+        let mut model = RenderModel::new(header.clone());
+        let mut adopted = 0;
+        for tick in 1..=n {
+            mirror.ingest_line(&keyframe(tick, "Biospheric"));
+            if snapshot_step(
+                &mut model,
+                &mut state,
+                &mirror,
+                Some(keyframe(tick, "Biospheric")),
+                elapsed_ms_per_pass,
+            ) {
+                adopted += 1;
+            }
+        }
+        adopted
+    }
+
+    #[test]
+    fn tick_rate_gate_paces_display_adoption_fast_vs_slow() {
+        // FIX 1 (H-3a): over the SAME synthetic timeline (10 keyframes, ~10ms of wall-clock elapsed per
+        // pass) a FAST clock (tick_rate 10ms — gate satisfied every pass) adopts strictly MORE than a SLOW
+        // clock (tick_rate 500ms — gate satisfied at most rarely). The pace gates the DISPLAY adoption,
+        // never the kernel (the record is byte-identical at any pace, H-3a).
+        let fast = adopted_over_timeline(10, 10, 10);
+        let slow = adopted_over_timeline(500, 10, 10);
+        assert!(
+            fast > slow,
+            "a fast display pace adopts more keyframes than a slow one over the same timeline \
+             (fast={fast}, slow={slow})"
+        );
+        assert_eq!(
+            fast, 10,
+            "a 10ms pace with ~10ms elapsed per pass adopts every keyframe"
+        );
+    }
+
+    #[test]
+    fn tick_rate_zero_is_max_speed_no_gate() {
+        // FIX 1: tick_rate_ms == 0 (the fastest ladder rung) bypasses the pace gate — every available
+        // keyframe is adopted even with ZERO elapsed (no wall-clock has passed).
+        assert_eq!(
+            adopted_over_timeline(0, 0, 8),
+            8,
+            "tick_rate 0 (max speed) adopts every keyframe with no gate"
+        );
+    }
+
+    #[test]
+    fn tick_rate_gate_blocks_adoption_when_too_little_elapsed() {
+        // FIX 1: a slow pace (500ms) with only ~1ms elapsed per pass adopts NOTHING — the displayed world
+        // is held back even though fresh keyframes are arriving (the gate paces the DISPLAY, G-7).
+        assert_eq!(
+            adopted_over_timeline(500, 1, 10),
+            0,
+            "a slow pace with too little elapsed adopts no keyframe"
+        );
+    }
+
+    // ---- FIX 4: single-step advances to the NEXT committed step, not the newest --------------------
+
+    #[test]
+    fn single_step_advances_to_next_committed_step_not_the_newest() {
+        // FIX 4 / H-5: a single step adopts the NEXT committed step strictly after `adopted_tick`, NEVER
+        // re-adopting the already-shown keyframe, and never advancing while paused without a step.
+        let p = params();
+        let mut state = LoopState::new(&p);
+        let header = test_header();
+        let mut mirror = MirrorState::new(&header).unwrap();
+        let mut model = RenderModel::new(header.clone());
+
+        // Adopt tick 6 (a boundary) as the baseline shown step.
+        mirror.ingest_line(&keyframe(6, "Biospheric"));
+        assert!(snapshot_step(
+            &mut model,
+            &mut state,
+            &mirror,
+            Some(keyframe(6, "Biospheric")),
+            u64::MAX
+        ));
+        assert_eq!(model.adopted_tick, 6);
+
+        // Pause; a single step must advance PAST tick 6 (not re-adopt it). The mirror now holds tick 12.
+        state.paused = true;
+        state.single_step_pending = true;
+        mirror.ingest_line(&keyframe(12, "Civilizational"));
+        assert!(snapshot_step(
+            &mut model,
+            &mut state,
+            &mirror,
+            Some(keyframe(12, "Civilizational")),
+            0
+        ));
+        assert_eq!(
+            model.adopted_tick, 12,
+            "the single step advanced to the next committed step strictly after 6"
+        );
+        assert!(!state.single_step_pending, "the step was consumed");
+        assert!(state.paused, "re-paused after the one step");
+    }
+
+    #[test]
+    fn single_step_stays_armed_until_a_strictly_newer_keyframe_arrives() {
+        // FIX 4: if no strictly-newer keyframe is available yet, the single step stays ARMED across passes
+        // (it does NOT re-adopt the already-shown keyframe, and is not silently consumed).
+        let p = params();
+        let mut state = LoopState::new(&p);
+        let header = test_header();
+        let mut mirror = MirrorState::new(&header).unwrap();
+        let mut model = RenderModel::new(header.clone());
+        mirror.ingest_line(&keyframe(6, "Biospheric"));
+        assert!(snapshot_step(
+            &mut model,
+            &mut state,
+            &mirror,
+            Some(keyframe(6, "Biospheric")),
+            u64::MAX
+        ));
+
+        state.paused = true;
+        state.single_step_pending = true;
+        // The same tick 6 is re-drained (no newer keyframe yet): the step must NOT consume and NOT re-adopt.
+        assert!(
+            !snapshot_step(
+                &mut model,
+                &mut state,
+                &mirror,
+                Some(keyframe(6, "Biospheric")),
+                0
+            ),
+            "no strictly-newer keyframe ⇒ the step does not advance"
+        );
+        assert!(
+            state.single_step_pending,
+            "the single step stays armed until the next committed step is available"
+        );
+        assert_eq!(
+            model.adopted_tick, 6,
+            "no re-adoption of the already-shown step"
+        );
+    }
+
+    // ---- FIX 3: a Disconnected drain breaks to the partial-record floor ----------------------------
+
+    #[test]
+    fn disconnected_drain_signals_channel_closed_for_the_floor() {
+        // FIX 3 / D-4(d): a SILENTLY closed channel (sender dropped, no terminal beat) drains the buffered
+        // lines, then reports `channel_closed` so the loop breaks to the floor (mirror stays Running ⇒
+        // EXIT_PARTIAL_RECORD). An `Empty` channel (sender still alive) does NOT set the flag.
+        let header = test_header();
+        let mut mirror = MirrorState::new(&header).unwrap();
+
+        // (a) sender alive but nothing queued ⇒ Empty, NOT closed.
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let open = drain_into(&mut mirror, &rx, &header);
+        assert!(!open.channel_closed, "an empty live channel is not closed");
+        drop(tx); // (b) the kernel sender drops with NO terminal beat folded — a silent death.
+        let closed = drain_into(&mut mirror, &rx, &header);
+        assert!(
+            closed.channel_closed,
+            "a dropped sender is observed as closed"
+        );
+        // The mirror never saw a terminal beat: it is still Running ⇒ the partial-record floor (exit 3).
+        assert!(
+            !mirror.is_terminal(),
+            "a silent close leaves the mirror Running"
+        );
+        assert_eq!(
+            crate::lifecycle::exit_code(mirror.terminal()),
+            crate::lifecycle::EXIT_PARTIAL_RECORD,
+            "a silent kernel death routes to the D-4(d) partial-record floor (exit 3)"
+        );
+    }
+
+    #[test]
+    fn disconnected_drain_still_yields_buffered_lines_then_closes() {
+        // FIX 3: a Disconnected channel still hands over its BUFFERED lines before the close is reported,
+        // so the mirror is as complete as it will get (the latest keyframe is still surfaced).
+        let header = test_header();
+        let mut mirror = MirrorState::new(&header).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        tx.send(keyframe(4, "Biospheric")).unwrap();
+        drop(tx); // close AFTER queueing a line.
+        let drained = drain_into(&mut mirror, &rx, &header);
+        assert!(drained.channel_closed, "the close is reported");
+        assert_eq!(
+            drained.latest_keyframe.as_deref(),
+            Some(keyframe(4, "Biospheric").as_str()),
+            "the buffered keyframe is still drained before the close"
+        );
+        assert_eq!(
+            mirror.keyframe_macro_tick(),
+            4,
+            "the buffered line folded into the mirror"
+        );
     }
 
     // ---- test fixtures (mirror the noninteractive / mirror test feeds) -----------------------------
