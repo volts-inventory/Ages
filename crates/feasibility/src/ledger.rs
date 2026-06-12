@@ -987,10 +987,16 @@ impl<'a> ScalarInput<'a> {
     }
 
     /// Build an input from a committed [`WorldState`] plus a census summary (M7-LEDGER-CENSUS-AXES) —
-    /// the constructor the census harness uses to grade the AC-P5-01/02/03 axes. No window traces (a
-    /// census-axis eval reads the corpus summary, not a per-run trace). Append-only convenience.
-    #[must_use]
-    pub fn from_state_with_census(state: &'a WorldState, census: &'a CensusSummary) -> Self {
+    /// attaches a corpus summary so the census-axis [`ScalarSource`] readers (AC-P5-01/02/03) can be
+    /// graded. No window traces (a census-axis eval reads the corpus summary, not a per-run trace).
+    ///
+    /// CLEANUP-DEAD-PUB (D-127): demoted from `pub` to a `#[cfg(test)]` test-only helper — it has NO
+    /// production caller (the AC-P5 census axes are dormant since AC-CIV superseded them, M76), so it was
+    /// dead PUB API; but a dozen same-file tests legitimately exercise the live census-axis readers
+    /// THROUGH it, so it is kept as a private test constructor (coverage preserved, production surface
+    /// removed) rather than deleted + inlined a dozen times.
+    #[cfg(test)]
+    fn from_state_with_census(state: &'a WorldState, census: &'a CensusSummary) -> Self {
         Self {
             census: Some(census),
             ..Self::from_state(state)

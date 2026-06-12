@@ -261,20 +261,6 @@ pub fn is_symmetric(relation: RelationType) -> bool {
     matches!(order_of(relation), OperandOrder::Symmetric)
 }
 
-/// Whether every authored form's arity is within the versioned `arity_cap` (NF-3 bound). A total
-/// pure check the engine/oracle can assert at grammar-lock.
-#[must_use]
-pub fn all_arities_within(arity_cap: u32) -> bool {
-    let mut i = 0;
-    while i < GRAMMAR.len() {
-        if u32::from(GRAMMAR[i].arity) > arity_cap {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
 /// The content-free FORM dependency of a relation form in a SPECIFIC operand configuration (AC-P2-01,
 /// DECISIONS D-032), keyed on the candidate's OPERAND KINDS — NOT the bare relation-type discriminant
 /// (the discriminant-keyed `Requires(Periodic)` SELF-edge is RETIRED, MAJOR-1).
@@ -557,17 +543,18 @@ mod tests {
     #[test]
     fn all_arities_are_within_the_provisional_arity_cap() {
         // The provisional arity_cap is 4 (ages-constants); every authored form is within it (NF-3).
+        // Asserted DIRECTLY over the authored `GRAMMAR` const (the live invariant), not via a helper.
         let cap = ages_constants::ConstantsTable::provisional().caps.arity_cap;
         assert!(
-            all_arities_within(cap),
+            GRAMMAR.iter().all(|f| u32::from(f.arity) <= cap),
             "an authored arity exceeds arity_cap"
         );
         // And the maximum authored arity (2) is genuinely below the cap, so the bound is real.
         let max_arity = GRAMMAR.iter().map(|f| f.arity).max().unwrap_or(0);
         assert!(u32::from(max_arity) <= cap);
-        // Non-vacuity: a cap below the max authored arity is correctly reported out-of-bound.
+        // Non-vacuity: a cap below the max authored arity is correctly out-of-bound.
         assert!(
-            !all_arities_within(1),
+            !GRAMMAR.iter().all(|f| u32::from(f.arity) <= 1),
             "arity_cap=1 must reject the binary forms"
         );
     }
@@ -765,24 +752,6 @@ mod tests {
 
     // ----- M4 mutation kills (targeted boundary / index-arithmetic pins) --------------------------
 
-    #[test]
-    fn all_arities_within_is_a_strict_greater_than_at_the_cap_boundary() {
-        // KILLS grammar.rs:270:40 `> -> >=` AND `> -> ==` in `all_arities_within`.
-        //
-        // The authored arities are {0, 2, 2, 2, 2, 1} — the MAX is exactly 2. At `arity_cap == 2`
-        // the check is STRICT-greater: every arity is `<= 2`, NONE is `> 2`, so the cap is met (true).
-        //  - `> -> >=`: arity 2 `>= 2` fires → wrongly reports out-of-bound (false).
-        //  - `> -> ==`: arity 2 `== 2` fires → wrongly reports out-of-bound (false).
-        // Both mutants flip this single assertion. (The pre-existing cap=4 / cap=1 cases never touch
-        // the boundary, so they left both alive — a degenerate-fixture miss.)
-        assert!(
-            all_arities_within(2),
-            "arity_cap == max authored arity (2) is met by a STRICT > check"
-        );
-        // Control off the boundary: cap=3 is comfortably met; cap=1 rejects the binary forms.
-        assert!(all_arities_within(3));
-        assert!(!all_arities_within(1));
-    }
 
     #[test]
     fn rotation_depth_structural_uses_modular_index_arithmetic_over_real_operands() {

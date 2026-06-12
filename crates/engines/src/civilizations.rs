@@ -223,15 +223,6 @@ const EXHAUSTION_FLOOR: f64 = 1.0;
 /// bounded so a single step never exhausts the exporter; positivity is still the scheduler's concern via
 /// the trade leg riding the EXISTING arm (no clamp — the move is sub-stock by the fraction). PROVISIONAL.
 const TRADE_FRACTION: f64 = 0.1;
-/// RESERVED draw threshold for a future STOCHASTIC trade-vs-war refinement (pairs with the reserved
-/// `CIV_TRADE_WAR` tag). The trade-vs-war decision is DETERMINISTIC in committed cohesion TODAY (a
-/// low-cohesion exporter goes to war — see `resolve_trade_or_war`), NOT a draw, so this midpoint base is
-/// pinned but UNUSED (`#[allow(dead_code)]`, the same reserved-seam pattern as the draw tags). It no longer
-/// overloads the succession gate (F-M5W2b-C6 — succession has its own `SUCCESSION_INSTITUTION_BAND`).
-/// PROVISIONAL.
-#[allow(dead_code)]
-const TRADE_DECISION_BASE: f64 = 0.5;
-
 /// The bounded REPRIEVE WINDOW for the M75-STOCHASTIC-SEAMS (D-101) borderline-collapse seam: the maximum
 /// fraction of borderline-collapse steps the seam draw can DEFER at full `civ_stochastic_seam_strength`
 /// (reprieve probability = `strength · CIV_COLLAPSE_SEAM_REPRIEVE`). Bounded `< 1` so even at full strength
@@ -243,7 +234,8 @@ const CIV_COLLAPSE_SEAM_REPRIEVE: f64 = 0.5;
 /// retained-institutions band clears this threshold (`band_rank(institutions) >= SUCCESSION_INSTITUTION_BAND`
 /// ⇒ `Developed`) — a deterministic function of committed content (F-M5W2b-C1/C6), NO draw. Provisional
 /// (labelled, NOT P5-calibrated); a successor re-forms from the wreckage only where enough institutional
-/// continuity survived. Distinct from `TRADE_DECISION_BASE` (it no longer overloads the trade gate, C6).
+/// continuity survived. Distinct from the former trade-decision threshold (it no longer overloads the
+/// trade gate, C6).
 const SUCCESSION_INSTITUTION_BAND: u8 = 2; // == band_rank(CivBand::Developed)
 
 /// The FRACTION of a collapsing civ's home-cell live cohort DISPLACED (a conserved cell→cell
@@ -400,13 +392,19 @@ impl CivilizationsEngine {
         best
     }
 
-    /// The committed Population arm BALANCES the host pairs with [`CivilizationsEngine::propose_fluxes`]
-    /// when it calls [`ages_schedule::plan_step_with_fluxes`] (the AC-P1-02b analogue). The social-death
+    /// The committed Population arm BALANCES paired with [`CivilizationsEngine::propose_fluxes`] when
+    /// feeding [`ages_schedule::plan_step_with_fluxes`] (the AC-P1-02b analogue). The social-death
     /// [`Flux`] is on the live-cohort arm ([`LIVE_SLOT`], index 0), so `balances[0]` is the standing stock
     /// the positivity probe projects against (`standing + (-rate)·dt >= 0`). A PURE function of `prev`.
     /// Empty when no over-mortality social rate is proposed.
+    ///
+    /// CLEANUP-DEAD-PUB (D-127): demoted from `pub` to a `#[cfg(test)]` test-only helper — the production
+    /// step drives admissibility through `plan_step`, not this balance vector (no production caller, audit
+    /// §A), but the flagship AC-P3-01 step-shrink test builds it end-to-end, so it is kept as a private
+    /// test constructor (coverage preserved, production surface removed) rather than deleted.
+    #[cfg(test)]
     #[must_use]
-    pub fn social_mortality_arm_balances(prev: &WorldState) -> Vec<f64> {
+    fn social_mortality_arm_balances(prev: &WorldState) -> Vec<f64> {
         match Self::worst_social_mortality(prev) {
             Some((rate, standing)) if rate > 0.0 => {
                 // index 0 == LIVE_SLOT (the proposed arm); a single entry carrying the standing stock.
@@ -533,9 +531,8 @@ impl Engine for CivilizationsEngine {
     /// ([`CivilizationsEngine::social_mortality_flux`]) on the live-cohort Population arm. It reads no
     /// `arms` handle, mutates nothing, moves no Population.
     ///
-    /// The host pairs it with the standing-stock balances
-    /// ([`CivilizationsEngine::social_mortality_arm_balances`]) and feeds both to
-    /// [`ages_schedule::plan_step_with_fluxes`]: when the integrated outflow `rate·dt` would exceed the
+    /// When paired with the standing-stock balances and fed to
+    /// [`ages_schedule::plan_step_with_fluxes`]: if the integrated outflow `rate·dt` would exceed the
     /// standing stock, [`ages_conserve::admissible`] reports
     /// [`ages_conserve::Admissibility::WouldGoNegative`] and the scheduler SHRINKS `dt` so the projected
     /// Population stays non-negative — social deaths shrink the step, never clamp it. A benign (healthy
@@ -1265,7 +1262,7 @@ fn life_expectancy_band(
 /// Both inputs (`status` from `home_resource(prev, civ)`; `committed` = `prev.civ_state[civ]`) are content
 /// carried BY THE STABLE CIV INDEX, so the resulting `phase` write is CONTENT-EQUIVARIANT: a civ-index
 /// relabel carries the successor fate with the civ (the asserted output travels with σ — AC-P3-02). This
-/// REPLACES the prior `draw_unit(civ_addr(.., CIV_SUCCESSION)) >= TRADE_DECISION_BASE` gate (the draw is
+/// REPLACES the prior `draw_unit(civ_addr(.., CIV_SUCCESSION)) >= 0.5` gate (the draw is
 /// addressed by `civ_index`, so it would FLIP under a relabel — exactly the F-M5W2b-C1 defect); the
 /// `CIV_SUCCESSION` tag is now RESERVED `#[allow(dead_code)]` (the coordinate layout is preserved, NF-1).
 fn succeeds_from_collapse(status: ResourceStatus, committed: CivState) -> bool {

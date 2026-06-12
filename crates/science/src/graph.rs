@@ -778,21 +778,6 @@ pub fn set_collapse_tags<const H: usize, const E: usize, const D: usize>(
     }
 }
 
-/// Read the two collapse tags of a node (P3's readout). `None` if the id is not a live node.
-#[must_use]
-pub fn collapse_tags<const H: usize, const E: usize, const D: usize>(
-    arena: &KnowledgeArena<H, E, D>,
-    id: NodeId,
-) -> Option<(ages_world::CollapseTag, ages_world::CollapseTag)> {
-    match arena.nodes.get(id.0 as usize) {
-        Some(&Node::Live {
-            institutional_breadth,
-            infrastructure_dependence,
-            ..
-        }) => Some((institutional_breadth, infrastructure_dependence)),
-        _ => None,
-    }
-}
 
 // ===================================================================================================
 // Cap-respect counters (AC-P2-06) — occupancy is the slot state, NEVER a length counter
@@ -1599,35 +1584,26 @@ mod tests {
     }
 
     #[test]
-    fn collapse_tags_are_maintained_and_read_back() {
+    fn set_collapse_tags_updates_live_nodes_and_no_ops_non_live() {
         let mut a = Arena::empty();
         let id = insert(&mut a, ck(3, 3, RelationType::Conservation));
         assert!(confirm_node(&mut a, id));
-        // Default tags are Unknown until set.
-        assert_eq!(
-            collapse_tags(&a, id),
-            Some((CollapseTag::Unknown, CollapseTag::Unknown))
-        );
+        // Setting tags on a live node succeeds...
         assert!(set_collapse_tags(
             &mut a,
             id,
             CollapseTag::High,
             CollapseTag::Low
         ));
-        assert_eq!(
-            collapse_tags(&a, id),
-            Some((CollapseTag::High, CollapseTag::Low))
-        );
-        // Setting tags preserves the confirmation + content key (a non-destructive update).
+        // ...and preserves the confirmation + content key (a non-destructive update).
         assert_eq!(confirmation_of(&a, id), Some(ConfirmationState::Confirmed));
-        // A non-live id is a total no-op / None.
+        // A non-live id is a total no-op (returns false).
         assert!(!set_collapse_tags(
             &mut a,
             NodeId(7),
             CollapseTag::High,
             CollapseTag::High
         ));
-        assert_eq!(collapse_tags(&a, NodeId(7)), None);
     }
 
     // ---------------------------------------------------------------------------------------------

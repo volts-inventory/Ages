@@ -1,11 +1,17 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-11 (CONT-PHYSICS DONE — all 6 CONT-* complete)
-NEXT-ACTION = **CLEANUP-DEAD-PUB** (delete the 10 truly-dead pub items [DEAD-CODE-AUDIT §A] +
-`TRADE_DECISION_BASE` [§B] + their own-file cfg(test) tests; KEEP `set_collapse_tags` (harness-used) — only
-its getter `collapse_tags` is dead; per-crate gates: ages-engine/numerics/science/classifier/engines/
-feasibility). Then MILESTONE CLOSE (CODEMAP regen + full suite + scoped mutation + runtime smoke + AC-CIV
-acceptance + AUDIT loop), then M8 (TUI — can start in parallel NOW off latest main; see below).
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (CLEANUP-DEAD-PUB DONE — all M7.6 backlog tasks done)
+NEXT-ACTION = **MILESTONE CLOSE** for M7.6: regenerate CODEMAP.md, run the FULL workspace test suite, scoped
+MUTATION testing (M7.6 changes), runtime SMOKE, the AC-CIV + CONT-* acceptance runs, then the AUDIT loop.
+Then M8 (TUI — can start in parallel NOW off latest main; see below). ALL 11 M7.6 backlog tasks are now done
+(only the close-out steps remain); M7.5 was already fully closed.
+
+JUST DONE — **CLEANUP-DEAD-PUB** (this checkpoint, status=done, D-127): 7 dead pub items DELETED (real
+properties folded onto live paths), 2 DEMOTED to `#[cfg(test)]` (from_state_with_census + social_mortality_
+arm_balances — dead pub but exercise LIVE readers via 12 / flagship AC-P3-01 tests), `TRADE_DECISION_BASE`
+deleted, `set_collapse_tags` kept. CORRECTION: `engine::step_ctx` was an audit FALSE-POSITIVE (live at
+engine/lib.rs:485+543) — KEPT. Per-crate gates + workspace build/clippy + golden_seed + conservation green;
+production byte-UNCHANGED.
 
 ALL 6 CONT-* DONE: LOOP (open-ended driver) / STREAMING (read_window+FeedWindow) / REPRODUCE (resume engine
 + reproduce_to_tick; disk checkpoint-store serde DEFERRED to land with M8) / ACCEPTANCE (outcome_trajectory)
