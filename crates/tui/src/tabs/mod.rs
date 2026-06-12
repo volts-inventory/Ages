@@ -5,8 +5,10 @@
 //! facts (after-the-fact labels only, N-9/N-9a). Each returns `(list_lines, detail_lines)` the loop
 //! blits into the data-tab layout; selection/scroll are display-only view state (D-3 / G-7).
 
+pub mod common;
 pub mod culture;
 pub mod diplomacy_matrix;
 pub mod life;
 pub mod science;
+pub mod tab_bar;
 pub mod technology;

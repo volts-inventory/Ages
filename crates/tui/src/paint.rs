@@ -558,7 +558,11 @@ fn build_frame_content(
     let tab = state.input.active_tab();
 
     // Tab bar + clock row (L-4 / C-17): the tab labels + the committed clock (year + epoch, verbatim).
-    content.tab_bar = vec![tab_bar_row(tab, &model.clock)];
+    content.tab_bar = vec![tab_bar_row(
+        tab,
+        &model.clock,
+        usize::from(regions.tab_bar.width),
+    )];
 
     // The active tab's content. The shared rows (log / legend / status) are set after, for every tab.
     match tab {
@@ -670,7 +674,6 @@ fn build_data_tab(
     state: &LoopState,
 ) {
     let list_w = usize::from(regions.map.width).max(1);
-    let detail_w = usize::from(regions.sidebar.width).max(1);
     let selection = state.scroll_offset;
     let Some(snap) = mirror.latest_snapshot() else {
         // No keyframe yet → the tab's empty placeholder in the list pane (never blank, M-9/V-6 spirit).
@@ -700,34 +703,26 @@ fn build_data_tab(
         // The non-data tabs never reach here (the caller matches them separately).
         Tab::World | Tab::Civilizations | Tab::Planet => (Vec::new(), Vec::new()),
     };
-    content.map = list
-        .into_iter()
-        .map(|l| crate::width::truncate_to_width(&l, list_w))
-        .collect();
-    content.sidebar = detail
-        .into_iter()
-        .map(|l| crate::width::truncate_to_width(&l, detail_w))
-        .collect();
+    // Lay the (list, detail) into the middle band per the V-6(c) compaction: list|detail at full width,
+    // detail DROPPED below the compact threshold (list-only). The split feeds the focus reclamp (S-6(c)).
+    let placement = crate::tabs::common::layout_data_tab(&list, &detail, regions);
+    content.map = placement.map_lines;
+    content.sidebar = placement.detail_lines;
 }
 
 /// The tab-bar + clock ROW (L-4 / C-17): the seven tab labels with the ACTIVE one marked, then the clock.
-fn tab_bar_row(active: Tab, clock: &Clock) -> String {
-    use std::fmt::Write as _;
-    let mut bar = String::from("Ages ");
-    for tab in Tab::ALL {
-        // The active tab is bracketed so the bar is legible in plain text (the L-4 highlight; color lands
-        // with the compositor styling task). A `write!` into the String is infallible (a `String` sink
-        // never errors); the `let _` discards the `fmt::Result` without an unwrap (D-4).
-        if tab == active {
-            let _ = write!(bar, " [{}]", tab_label(tab));
-        } else {
-            let _ = write!(bar, "  {} ", tab_label(tab));
-        }
-    }
-    // C-17: the committed clock (year + epoch class, verbatim) trails the tab bar.
-    bar.push_str("  ");
-    bar.push_str(&clock.row());
-    bar
+fn tab_bar_row(active: Tab, clock: &Clock, width: usize) -> String {
+    // C-17: the committed clock (year + epoch class, verbatim) trails the tab bar. Budget the bar to the
+    // width left after the clock, then let `render_tab_bar` DEGRADE (full names -> abbreviations ->
+    // "N/7 Name") to fit (V-6(b); K-7 number access is unaffected — the bar is display-only, G-7).
+    let clock_row = clock.row();
+    let sep = "  ";
+    let reserve = clock_row.chars().count() + sep.len();
+    let bar_width = width.saturating_sub(reserve).max(1);
+    let mut row = crate::tabs::tab_bar::render_tab_bar(active, bar_width);
+    row.push_str(sep);
+    row.push_str(&clock_row);
+    row
 }
 
 /// The short bar label for a tab (L-4 bar order).
