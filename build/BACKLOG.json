@@ -4524,7 +4524,7 @@
         "On no-relations / header-only feed the 'no relations discovered yet' placeholder renders over available state, byte-stable at a fixed canvas (V-6a/D-4(e))."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-TECH-TAB",
@@ -4550,7 +4550,7 @@
         "On no-tools / header-only feed the 'no tools yet' placeholder renders byte-stably; LIST+DETAIL share the two-level focus model (V-6a/K-9b)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-CULTURE-TAB",
@@ -4577,7 +4577,7 @@
         "On no-civ / header-only feed the 'no civilizations yet' placeholder renders byte-stably (V-6a/S-5/D-4(e))."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-LIFE-TAB",
@@ -4603,7 +4603,7 @@
         "On no-life / header-only feed the 'no inhabitants arose' placeholder renders byte-stably; LIST+DETAIL share the two-level focus model (V-6a/P-4/K-9b)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-TAB-COMPACT",
@@ -4916,6 +4916,37 @@
       "retries_remaining": 3,
       "status": "deferred",
       "source": "M8-NONINTERACTIVE-DUMP audit (narrate.py absent, stale N-7 ref)"
+    },
+    {
+      "id": "M8-DATA-TABS-BEATS",
+      "milestone": "M8.7",
+      "title": "Thread the mirror window/beats into the data tabs (recent beats + true trends) \u2014 enhancement",
+      "job_to_be_done": "The 4 data tabs (V-2..V-5) take a single RenderStateView snapshot, so they cannot surface the 'recent speciation/HGT/extinction beats' (V-5), 'recent confirmed/falsified beats' (V-2), 'recent stance-change beats' (V-4), or a true population TREND (LIFE renders a neutral/forming arrow over one sample). The mirror already exposes the history (recent_events() + a FeedWindow in paint.rs). Thread the window/beats slice into the tab signatures (esp. LIFE for a real multi-keyframe trend + a recent-beats tail) \u2014 a deferred fidelity enhancement, NOT a correctness bug (critic-judged MINOR; the snapshot summaries are correct + deterministic).",
+      "files_owned": [
+        "crates/tui/src/tabs/life.rs",
+        "crates/tui/src/tabs/science.rs",
+        "crates/tui/src/tabs/culture.rs",
+        "crates/tui/src/paint.rs"
+      ],
+      "dependencies": [
+        "M8-SCIENCE-TAB",
+        "M8-LIFE-TAB",
+        "M8-PACE-CLOCK"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "LIFE population trend reduces a real multi-keyframe history (Rising/Falling, not always Forming)",
+        "the tabs surface a bounded 'recent beats' tail from the mirror (V-2/V-4/V-5)",
+        "still pure deterministic + byte-stable; tui gates green"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred",
+      "source": "data-tabs review MINOR (snapshot-only fidelity gap)"
     }
   ]
 }

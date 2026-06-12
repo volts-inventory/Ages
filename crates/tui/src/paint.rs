@@ -681,9 +681,18 @@ fn build_data_tab(
         Tab::Science => crate::tabs::science::render_science_tab(snap, selection, list_w),
         Tab::Technology => crate::tabs::technology::render_technology_tab(snap, selection),
         Tab::Culture => {
+            // Drive BOTH V-4 cursors from the single selection: the culture row, and the diplomacy matrix
+            // pair as (civ 0, the selected col) so the selected-pair DETAIL (stance + S-3 war mark) is
+            // REACHABLE through the loop (a default pair of (0,0) is a self-pairing that only ever prompts).
+            let n_civ = snap.civs.len();
+            let col = if n_civ >= 2 {
+                1 + (selection % (n_civ - 1)) // 1..=n_civ-1 — never the self-diagonal (0,0).
+            } else {
+                0
+            };
             let sel = crate::tabs::culture::CultureSelection {
                 culture_row: selection,
-                ..crate::tabs::culture::CultureSelection::default()
+                pair: (0, col),
             };
             crate::tabs::culture::render_culture_tab(snap, sel, list_w)
         }
