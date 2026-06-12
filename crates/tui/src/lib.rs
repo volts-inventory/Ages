@@ -71,6 +71,13 @@ pub mod screen;
 // M8.8 NARRATOR: the Rust prose narrator — live stream (C-14) + replay (C-15) over ages_tellings prose.
 pub mod narrator;
 
+// M8.3–M8.5 PANES: the per-region content renderers (map / cards / sidebar / event log), plus the
+// shared deterministic number formatting (fmt_num, round-half-even — P-1/C-13) and the population
+// trend-arrow deadband (trend, S-1/S-2). Each fills the compositor's `FrameContent` regions.
+pub mod fmt_num;
+pub mod panes;
+pub mod trend;
+
 /// The concrete `ratatui` backend this dashboard renders through: a `crossterm` backend writing to the
 /// process's standard output. Naming it here makes both `ratatui` and `crossterm` genuinely-used
 /// dependencies and gives later M8 tasks (COMPOSITOR) one canonical backend type to build the
