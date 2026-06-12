@@ -20,9 +20,14 @@ use ages_tui::paint::RunParams;
 use ages_tui::regions::LayoutFlags;
 
 fn main() -> ExitCode {
-    // First positional arg = the seed (default 0). The richer flag surface is the CLI dispatch's job.
-    let seed = std::env::args()
-        .nth(1)
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // `--replay <path>` opens a STORED record for K-12 scrubbing (replay mode); otherwise the first
+    // positional arg is the seed (default 0) for the LIVE run. The richer flag surface is the CLI
+    // dispatch's job. `seed` / `cells` / `cap` / `profile` are ignored on the replay path (no kernel runs).
+    let replay_path = parse_replay_path(&args);
+    let seed = args
+        .iter()
+        .find(|a| !a.starts_with("--"))
         .and_then(|a| a.parse::<u64>().ok())
         .unwrap_or(0);
     let params = RunParams {
@@ -34,12 +39,72 @@ fn main() -> ExitCode {
         flags: LayoutFlags::default(),
         temp_unit: TempUnit::default(),
     };
-    match ages_tui::launch(params) {
+    let result = match &replay_path {
+        Some(path) => ages_tui::launch_replay(params, std::path::Path::new(path)),
+        None => ages_tui::launch(params),
+    };
+    match result {
         Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
         Err(e) => {
             // The terminal guard has already restored the screen by the time we return here.
             let _ = writeln!(io::stderr(), "ages-tui: {e}");
             ExitCode::from(1)
         }
+    }
+}
+
+/// Parse a `--replay <path>` flag (the replay-mode record path) out of the arg list, accepting both the
+/// space form (`--replay rec.ndjson`) and the `=` form (`--replay=rec.ndjson`). `None` ⇒ the live path.
+fn parse_replay_path(args: &[String]) -> Option<String> {
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        if let Some(rest) = arg.strip_prefix("--replay=") {
+            return Some(rest.to_string());
+        }
+        if arg == "--replay" {
+            return it.next().cloned();
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::parse_replay_path;
+
+    fn args(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn no_replay_flag_is_the_live_path() {
+        // A bare seed positional (the live run) yields no replay path.
+        assert_eq!(parse_replay_path(&args(&["7"])), None);
+        assert_eq!(parse_replay_path(&args(&[])), None);
+    }
+
+    #[test]
+    fn replay_flag_space_form_takes_the_next_arg() {
+        // `--replay rec.ndjson` (space form) parses the path.
+        assert_eq!(
+            parse_replay_path(&args(&["--replay", "rec.ndjson"])),
+            Some("rec.ndjson".to_string())
+        );
+    }
+
+    #[test]
+    fn replay_flag_eq_form_takes_the_suffix() {
+        // `--replay=rec.ndjson` (= form) parses the path.
+        assert_eq!(
+            parse_replay_path(&args(&["--replay=run/out.ndjson"])),
+            Some("run/out.ndjson".to_string())
+        );
+    }
+
+    #[test]
+    fn replay_flag_without_a_value_is_none() {
+        // A dangling `--replay` (no following path) degrades to the live path rather than panicking (D-4).
+        assert_eq!(parse_replay_path(&args(&["--replay"])), None);
     }
 }

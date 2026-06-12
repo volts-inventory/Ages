@@ -4632,7 +4632,7 @@
         "When a tab's selected subject leaves the active set, selection follows the S-6 memorial-then-re-clamp idiom identically in live and replay (V-1/S-6)."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-NARRATOR-RUST",
@@ -4748,7 +4748,7 @@
         "A build-fingerprint mismatch shows the 're-render not guaranteed' badge and an unknown feed schema shows the best-effort banner, never a silent assertion (D-4(c)/(f))."
       ],
       "retries_remaining": 3,
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "M8-H2-ACCEPTANCE",
