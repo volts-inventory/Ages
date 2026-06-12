@@ -4498,7 +4498,7 @@
         "Every scrollable active pane shows a scroll-position indicator (scrollbar track+thumb or 'row r/N'); the indicator is view-state, never in the feed (K-9/D-3)."
       ],
       "retries_remaining": 3,
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "id": "M8-SCIENCE-TAB",
