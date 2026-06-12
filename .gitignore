@@ -11,3 +11,5 @@ build/_*.time
 build/_*.err
 build/_*.txt
 build/_*.json
+build/_*.ndjson
+build/_*.err
