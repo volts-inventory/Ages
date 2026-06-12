@@ -4,3 +4,10 @@
 
 # cargo-mutants output (build artifact, not source)
 mutants.out*/
+
+# scratch run/build/probe logs (orchestrator gate captures)
+build/_*.log
+build/_*.time
+build/_*.err
+build/_*.txt
+build/_*.json

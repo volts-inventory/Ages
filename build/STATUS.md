@@ -1,13 +1,26 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M7.6 CLOSED — milestone complete)
-NEXT-ACTION = **M8 (TUI)** — the full interactive terminal app (REQUIREMENTS-TUI.md). Build it in a NEW crate
-(`crates/tui`) off latest main, consuming the CONT-* seam READ-ONLY: `ages_tellings::{read_window, FeedWindow}`
-(bounded live-view window) · `ages_cli::{run_until_stop_to_writer, run_segment_to_writer, ResumePoint,
-CONTINUOUS_RUN, reproduce_to_tick}` (continuous drive + checkpoint scrub) · the `live` telling. FIRST M8 task
-that needs cross-process persistence: implement the DEFERRED disk checkpoint-store (serde over ~52 ages-world
-types + a sidecar format — D-124; full-state checkpoints are multi-MB at production n_cells, so a sidecar, not
-inline feed). Also fold in the audit V-2/V-3 panels (dogmatism_accumulator + capability bitset) + map layers.
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M8 OPENED — planned + decomposed; first wave next)
+NEXT-ACTION = **DISPATCH M8.1 WAVE 1: M8-TUI-BOOTSTRAP** (single-owner of workspace Cargo.toml + crates/tui
+scaffold; ratatui 0.29 default-features=false features=["crossterm"] + crossterm 0.28; gated on `cargo fetch`
++ `cargo deny`/`cargo tree` G-2 check). It is the sole no-dep root of the M8 DAG; nothing else is READY until it
+lands. THEN M8-THREAD-SEAM → M8-LIFECYCLE-QUIT (M8.1), and M8-COMPOSITOR (M8.2) which also depends only on
+BOOTSTRAP. Early parallel branches off BOOTSTRAP: M8-CHECKPOINT-SERDE (M8.9, owns crates/world/{state,event}.rs
+— collision-hazard, NEVER parallel with other world edits) and M8-NARRATOR-RUST (M8.8).
+
+M8 PLAN: build/M8-PLAN.md. 23 tasks, M8.1–M8.10. Stack decision D-129 (ratatui+crossterm, content stays in
+ages_tellings; byte-stable canvas = claim-2 upstream, live paint = claim-3 not byte-stable). Planner defaults
+ratified D-130. ratatui fetch CONFIRMED (exit 0, ~70 transitive crates). Critical path:
+BOOTSTRAP→COMPOSITOR→RESIZE-DEGRADE→{MAP,CARDS,SIDEBAR,LOG}→INPUT-FOCUS→PACE-CLOCK→{4 data tabs}→TAB-COMPACT→
+H2-ACCEPTANCE→MILESTONE-CLOSE.
+
+SEAM crates/tui CONSUMES READ-ONLY (all impl+tested in M7.6): `ages_tellings::feed_read` (view DTOs +
+FeedWindow + read_window) · `ages_tellings::{live::{render_live,render_live_from_record,frame_at_keyframe,
+snapshot_at_keyframe}, maps::{render_maps,MapViewport}}` · `ages_cli::{run_until_stop_to_writer,
+run_segment_to_writer,ResumePoint,CONTINUOUS_RUN,reproduce_to_tick,reproduce_to_tick_to_writer}`. DEFERRED disk
+checkpoint-store (D-124) is now task M8-CHECKPOINT-SERDE.
+
+--- prior M7.6 close context retained below ---
 
 M7.6 CLOSED (D-128): all 11 backlog tasks done; full suite 1458 passed/0 failed/9 ignored; clippy+fmt clean;
 golden determinism + conservation green (production byte-unchanged); runtime smoke green; scoped mutation on

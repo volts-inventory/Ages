@@ -470,3 +470,9 @@ render; default run records constants_profile:1); full workspace test suite + sc
 (in progress at this checkpoint). Schema: constants v21, feed v5, 10 conserved invariants. NO GitHub CI.
 NEXT: M8 (TUI) — can start in parallel off latest main, consuming read_window/FeedWindow +
 run_until_stop_to_writer + run_segment_to_writer/reproduce_to_tick + the `live` telling.
+
+## M8 OPENED — TUI milestone planned & decomposed (2026-06-12)
+M7.6 CLOSED (D-128). M8 (full interactive TUI per REQUIREMENTS-TUI.md) opened:
+- STACK DECISION D-129 (fresh proposer+critic panel, orchestrator judged): ratatui 0.29 (default-features=false, features=["crossterm"]) + crossterm 0.28; ALL deterministic frame CONTENT stays in ages_tellings (byte-stable canvas = claim-2 upstream; live interactive paint = claim-3, spec-exempt from byte-stability). Fetch confirmed (cargo fetch exit 0, ~70 transitive crates).
+- DECOMPOSITION D-130 (fresh Planner): 23 dependency-ordered tasks across M8.1–M8.10 (build/M8-PLAN.md), spliced into BACKLOG.json; M8-TUI-PLACEHOLDER superseded. 6 planner defaults ratified. Critical path recorded in STATUS.md.
+- NEXT: BUILD LOOP wave 1 = M8-TUI-BOOTSTRAP (sole DAG root; single-owner of workspace Cargo.toml).
