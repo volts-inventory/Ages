@@ -67,3 +67,10 @@ ages-grid = { path = "../grid" }
 # the sidebar hard-truncate. Same table ratatui blits its Buffer with, so our truncation and ratatui's
 # paint agree to the column. A pure lookup-table crate (MIT/Apache) — not network/LLM.
 unicode-width = "0.2"
+
+# M8-H2-ACCEPTANCE (M8.10): the D-4(a-f) feed-robustness integration test (`tests/feed_robustness.rs`)
+# names the feed_read view types (`parse_record`/`EventView`/`RenderStateView`/`FeedReadError`/
+# `supported_feed_schema_version`) the crate re-exports only `FeedWindow` of. DEV-dep ONLY — it never
+# enters the crate's runtime surface, so the G-2 firewall (network/LLM absence) is unaffected.
+[dev-dependencies]
+ages-tellings = { path = "../tellings" }
