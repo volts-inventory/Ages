@@ -5029,6 +5029,32 @@
       "retries_remaining": 3,
       "status": "deferred",
       "source": "M8 AUDIT cycle 2 (accepted non-blocking follow-up)"
+    },
+    {
+      "id": "POST-M8-BINARY-UNIFY",
+      "milestone": "M8.post",
+      "title": "Unify into one `ages` binary (tui subcommand + --tps); drop --yps",
+      "job_to_be_done": "Post-M8 UX (user-requested): collapse the two binaries into a single `ages`. `ages tui [flags]` launches the dashboard (the former ages-tui binary, renamed in crates/tui/Cargo.toml); `ages run|reproduce|render` delegate verbatim to ages_cli::run_cli; bare `ages` prints usage. The unified binary lives in crates/tui (it already deps ages-cli; the reverse would be a build-graph cycle). Deleted the now-dead crates/cli/src/main.rs (cargo was auto-discovering it as a redundant `ages-cli` binary). Added --ticks-per-sec/--tps (display-only, G-7: tick_rate_ms = round(1000/tps)). A briefly-added --years-per-sec/--yps was REMOVED: the displayed year IS the keyframe macro_tick, so years-per-sec was nearly identical to ticks-per-sec and did not change render speed. README updated for the one-binary model. Gated: fmt, build (default + checkpoint), clippy --workspace --all-targets, test (ages-tui 385 pass), G-2 firewall intact. Merged PR #20.",
+      "files_owned": [
+        "crates/tui/Cargo.toml",
+        "crates/tui/src/main.rs",
+        "crates/tui/src/pace.rs",
+        "crates/tui/src/paint.rs",
+        "crates/cli/Cargo.toml",
+        "crates/cli/src/main.rs",
+        "README.md"
+      ],
+      "dependencies": [
+        "M8-MILESTONE-CLOSE"
+      ],
+      "status": "done",
+      "role": "implementer",
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "AC-G7",
+        "D-134"
+      ],
+      "source": "user-request (post-M8 UX)"
     }
   ]
 }
