@@ -567,11 +567,16 @@ fn snapshot_step(
     }
 
     let single_step = state.single_step_pending;
-    // FIX 1: the DISPLAY-pace gate. Adopt on the C-7 data-freshness boundary AND only once `tick_rate_ms`
-    // of wall-clock has elapsed since the last adoption — so the speed ladder genuinely paces the DISPLAYED
-    // world (0.1x..max), live (K-4/K-10). `tick_rate_ms == 0` (max speed) ⇒ adopt every available keyframe.
-    let pace_ms = state.pacing.tick_rate_ms();
-    let pace_ok = pace_ms == 0 || elapsed_ms >= pace_ms;
+    // FIX 1: the DISPLAY-pace gate. Adopt on the C-7 data-freshness boundary AND only once the required
+    // wall-clock has elapsed since the last adoption — so the pace genuinely throttles the DISPLAYED world,
+    // live, without ever restarting the run (G-7/H-3a — the record is byte-identical at any pace).
+    //
+    // The required wall-ms is the fixed `tick_rate_ms` cadence (the K-4 speed ladder; `--tick-rate-ms`/
+    // `--tps`); `tick_rate_ms == 0` (max speed) ⇒ adopt every available keyframe (no gate).
+    let pace_ok = {
+        let pace_ms = state.pacing.tick_rate_ms();
+        pace_ms == 0 || elapsed_ms >= pace_ms
+    };
     let on_cadence = !state.paused && state.pacing.is_snapshot_tick(tick) && pace_ok;
     // K-3 / H-5: a single step BYPASSES both the pause and the pace gate (it is the one explicit advance).
     if !(on_cadence || single_step) {
