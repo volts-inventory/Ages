@@ -1,8 +1,24 @@
-//! `ages-tui` — thin binary shell over the [`ages_tui`] library.
+//! `ages` — the SINGLE terminal binary (POST-M8 BINARY UNIFY).
 //!
-//! Parses the §2 CLI configuration surface (REQUIREMENTS-TUI.md C-1..C-17) with a small hand-rolled,
-//! std-only scanner (the same style as `ages_cli::args`; NO `clap`/arg crate — D-003) into a
-//! run-determining [`RunParams`] plus a [`RunMode`], then hands them to [`ages_tui::launch_with_mode`].
+//! One `ages` binary fronts BOTH the CLI verbs and the interactive dashboard. `argv[1]` selects:
+//! - `tui` → the §9 interactive DASHBOARD: the remaining args are parsed by [`parse_args`] (the existing
+//!   §2 C-1..C-17 flag surface plus the POST-M8 pacing alias `--ticks-per-sec`/`--tps`) into a
+//!   run-determining [`RunParams`] + a [`RunMode`], then handed to [`ages_tui::launch_with_mode`].
+//! - `run` | `reproduce` | `render` | `help` | (no args) | anything else → DELEGATED verbatim to
+//!   [`ages_cli::run_cli`], which owns the CLI parse / dispatch / usage / exit code. Its `i32` is mapped to
+//!   an [`ExitCode`] exactly as `crates/cli/src/main.rs` did (0 ⇒ `SUCCESS`, else the `u8`-clamped code).
+//!
+//! This binary LIVES in `crates/tui` because `ages_cli` cannot depend on `ages_tui` (a build-graph cycle:
+//! tui → cli → tui), while `ages_tui` already deps `ages_cli` — so the only crate that can dispatch BOTH
+//! is this one. `ages tui` IS the spec's `--cli viewport` dashboard entry (the deferred D-061/C-4 note).
+//!
+//! NICE-TO-HAVE the orchestrator can add (this binary does not own `ages_cli::args::USAGE`): a `ages tui`
+//! line in `crates/cli/src/args.rs`'s `USAGE` const (alongside the `run`/`reproduce`/`render` lines) so
+//! `ages help` advertises the dashboard subcommand. `run_cli`'s help is owned by `ages_cli`; this binary
+//! cannot edit it.
+//!
+//! The `tui` parse is a small hand-rolled, std-only scanner (the same style as `ages_cli::args`; NO
+//! `clap`/arg crate — D-003) into a run-determining [`RunParams`] plus a [`RunMode`].
 //!
 //! The flag surface splits cleanly along the G-7 line:
 //! - RUN-DETERMINING → [`RunParams`]: `--seed` (C-1, default 0), `--cells` (C-1a), `--years`/`--ticks`
@@ -94,17 +110,70 @@ impl fmt::Display for ArgError {
 
 impl std::error::Error for ArgError {}
 
+/// The top-level routing decision over `argv[1]` (everything AFTER the program name) — the product of the
+/// PURE [`route`] fn so the `tui`-vs-delegate dispatch is unit-testable without a process or a terminal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Route {
+    /// The `tui` subcommand → the interactive dashboard, parsing the args AFTER `tui`.
+    Tui,
+    /// `run`/`reproduce`/`render`/`help`/no-args/anything-else → delegate the full arg list to `run_cli`.
+    DelegateCli,
+}
+
+/// Decide the [`Route`] from the full post-program-name arg list. `tui` (and ONLY `tui`) routes to the
+/// dashboard; every other first token — including no token at all — delegates to `ages_cli::run_cli`.
+fn route(args: &[String]) -> Route {
+    match args.first().map(String::as_str) {
+        Some("tui") => Route::Tui,
+        _ => Route::DelegateCli,
+    }
+}
+
+/// Map an `ages_cli::run_cli` numeric exit code to a process [`ExitCode`] — the SAME mapping
+/// `crates/cli/src/main.rs` used (0 ⇒ `SUCCESS`, else the `u8`-clamped code, a non-`u8` code degrading to
+/// `1`). Kept here so the unified binary preserves the CLI's exit-code contract verbatim.
+fn cli_exit_code(code: i32) -> ExitCode {
+    if code == ages_cli::EXIT_OK {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(u8::try_from(code).unwrap_or(1))
+    }
+}
+
+/// DELEGATE the full arg list to [`ages_cli::run_cli`] over the real stdout/stderr (the `run`/`reproduce`/
+/// `render`/`help`/no-args/unknown path), flushing before exit and mapping the returned code via
+/// [`cli_exit_code`]. This is the verbatim behaviour of the former `crates/cli/src/main.rs`.
+fn delegate_to_cli(args: &[String]) -> ExitCode {
+    let stdout = io::stdout();
+    let stderr = io::stderr();
+    let mut out = stdout.lock();
+    let mut err = stderr.lock();
+    let code = ages_cli::run_cli(args, &mut out, &mut err);
+    // Best-effort flush before exit (durability at the edge; a flush failure cannot be reported any more
+    // usefully than the exit code already does).
+    let _ = out.flush();
+    let _ = err.flush();
+    cli_exit_code(code)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // POST-M8 BINARY UNIFY: `tui` → the dashboard; everything else delegates to the CLI verbs.
+    if route(&args) == Route::DelegateCli {
+        return delegate_to_cli(&args);
+    }
+
+    // The `tui` subcommand: parse everything AFTER `tui` as the dashboard flag surface.
     let ParsedArgs {
         params,
         mode,
         no_color,
-    } = match parse_args(&args) {
+    } = match parse_args(&args[1..]) {
         Ok(parsed) => parsed,
         Err(err) => {
             // A malformed invocation is a clean stderr line + a non-zero exit — never a panic (D-4).
-            let _ = writeln!(io::stderr(), "ages-tui: {err}");
+            let _ = writeln!(io::stderr(), "ages tui: {err}");
             return ExitCode::from(2);
         }
     };
@@ -121,7 +190,7 @@ fn main() -> ExitCode {
         Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
         Err(e) => {
             // The terminal guard (if any) has already restored the screen by the time we return here.
-            let _ = writeln!(io::stderr(), "ages-tui: {e}");
+            let _ = writeln!(io::stderr(), "ages tui: {e}");
             ExitCode::from(1)
         }
     }
@@ -137,6 +206,11 @@ fn main() -> ExitCode {
 /// seed/cells/cap/profile; display-only flags (G-7) feed the pacing / layout-flags / temperature-unit and
 /// NEVER touch the run-determining fields; the mode flags (`--narration`/`--replay-narration`/`--replay`)
 /// select the [`RunMode`]. The last mode flag wins if several are given.
+///
+/// `too_many_lines`: this is ONE flat one-arm-per-flag scanner over the §2 C-* surface; splitting the
+/// match would scatter the flag table across helpers and obscure it (the established codebase idiom for
+/// these scanners — a scoped allow, mirroring `ages_constants`/`ages_edge::projection`).
+#[allow(clippy::too_many_lines)]
 fn parse_args(args: &[String]) -> Result<ParsedArgs, ArgError> {
     // Run-determining accumulators (RunParams). `seed` defaults to 0 (the legacy bare-entry default).
     let mut seed: u64 = 0;
@@ -190,6 +264,22 @@ fn parse_args(args: &[String]) -> Result<ParsedArgs, ArgError> {
 
             // ---- display-only (G-7): C-6 / C-7 / C-8 / C-9 / C-10 / C-11 / C-12 / C-13 ----------
             "--tick-rate-ms" => tick_rate_ms = parse_value("--tick-rate-ms", &mut iter)?,
+            // POST-M8 pacing aliases (display-only, G-7).
+            // `--ticks-per-sec`/`--tps`: a friendly alias for the step cadence. `tick_rate_ms =
+            // round(1000 / tps)` (tps clamped > 0 — a non-positive/non-finite tps is an InvalidValue). The
+            // last of {--tick-rate-ms, --tps} wins by iteration order (both write `tick_rate_ms`).
+            "--ticks-per-sec" | "--tps" => {
+                let flag = if arg == "--tps" {
+                    "--tps"
+                } else {
+                    "--ticks-per-sec"
+                };
+                let tps: f64 = parse_value(flag, &mut iter)?;
+                tick_rate_ms = tps_to_tick_rate_ms(tps).ok_or(ArgError::InvalidValue {
+                    flag,
+                    value: format!("{tps}"),
+                })?;
+            }
             "--frame-every-ticks" => {
                 frame_every_ticks = parse_value("--frame-every-ticks", &mut iter)?;
             }
@@ -234,7 +324,7 @@ fn parse_args(args: &[String]) -> Result<ParsedArgs, ArgError> {
         ConstantsProfile::CivRich
     };
 
-    // Compose the display-only pacing from the two scalar knobs (the keyframe cadence keeps its default).
+    // Compose the display-only pacing from the scalar knobs (the keyframe cadence keeps its default, G-7).
     let pacing = DisplayPacing::new(
         tick_rate_ms,
         frame_every_ticks,
@@ -258,6 +348,26 @@ fn parse_args(args: &[String]) -> Result<ParsedArgs, ArgError> {
         mode,
         no_color,
     })
+}
+
+/// Convert a `--ticks-per-sec`/`--tps` value to a `tick_rate_ms` (`round(1000 / tps)`), or `None` for a
+/// non-positive / non-finite `tps` (the caller turns `None` into an [`ArgError::InvalidValue`]).
+///
+/// `tps` must be `> 0` and finite (a `0` / negative / NaN / inf cadence has no meaningful millisecond
+/// interval). The rounded result is clamped into `u64` range before the cast, so the conversion is total
+/// (D-4 — never a panic / overflow). Display-only (G-7): the step cadence never touches the run.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn tps_to_tick_rate_ms(tps: f64) -> Option<u64> {
+    if !(tps.is_finite() && tps > 0.0) {
+        return None;
+    }
+    // `round` to the nearest millisecond; clamp into `[0, u64::MAX]` in f64 first so the cast is in range.
+    let ms = (1000.0 / tps).round().clamp(0.0, u64::MAX as f64);
+    Some(ms as u64)
 }
 
 /// Take the next token as a raw string value for `flag`, erroring if absent (a value-less flag is a
@@ -284,7 +394,7 @@ where
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::{parse_args, ArgError, ParsedArgs};
+    use super::{parse_args, route, tps_to_tick_rate_ms, ArgError, ParsedArgs, Route};
     use ages_cli::ConstantsProfile;
     use ages_tui::fmt_num::TempUnit;
     use ages_tui::pace::DisplayPacing;
@@ -416,6 +526,100 @@ mod tests {
         assert_eq!(
             parse(&["--narration", "--replay", "r"]).mode,
             RunMode::ReplayScrub(PathBuf::from("r"))
+        );
+    }
+
+    // ---- POST-M8 BINARY UNIFY: the tui-vs-delegate routing decision (pure fn) ----------------------
+
+    #[test]
+    fn tui_subcommand_routes_to_the_dashboard() {
+        assert_eq!(route(&args(&["tui"])), Route::Tui);
+        // `tui` + dashboard flags still routes to the dashboard (only the first token decides).
+        assert_eq!(
+            route(&args(&["tui", "--seed", "7", "--tps", "20"])),
+            Route::Tui
+        );
+    }
+
+    #[test]
+    fn run_reproduce_render_help_and_no_args_delegate_to_run_cli() {
+        // Every non-`tui` first token — including NO token — delegates the full arg list to run_cli.
+        for argv in [
+            vec![],
+            args(&["run", "--seed", "1"]),
+            args(&["reproduce", "rec.ndjson"]),
+            args(&["render", "rec.ndjson"]),
+            args(&["help"]),
+            args(&["--bogus"]), // an unknown subcommand is run_cli's usage error, not a tui parse error.
+            args(&["123"]), // a bare number is NOT the tui bare-seed positional at the top level.
+        ] {
+            assert_eq!(
+                route(&argv),
+                Route::DelegateCli,
+                "argv {argv:?} must delegate to run_cli"
+            );
+        }
+    }
+
+    // ---- POST-M8 pacing flag: --tps ----------------------------------------------------------------
+
+    #[test]
+    fn tps_maps_to_tick_rate_ms() {
+        // `--tps 20` ⇒ round(1000/20) = 50ms. The alias `--ticks-per-sec` behaves identically.
+        assert_eq!(parse(&["--tps", "20"]).params.pacing.tick_rate_ms(), 50);
+        assert_eq!(
+            parse(&["--ticks-per-sec", "20"])
+                .params
+                .pacing
+                .tick_rate_ms(),
+            50
+        );
+        // The pure mapping: round(1000/tps).
+        assert_eq!(tps_to_tick_rate_ms(20.0), Some(50));
+        assert_eq!(tps_to_tick_rate_ms(1000.0), Some(1));
+        // Non-positive / non-finite ⇒ None (the caller turns it into a clean InvalidValue).
+        assert_eq!(tps_to_tick_rate_ms(0.0), None);
+        assert_eq!(tps_to_tick_rate_ms(-5.0), None);
+        assert_eq!(tps_to_tick_rate_ms(f64::NAN), None);
+    }
+
+    #[test]
+    fn last_of_tick_rate_ms_and_tps_wins() {
+        // Both write `tick_rate_ms`; the LAST one given wins by iteration order.
+        assert_eq!(
+            parse(&["--tick-rate-ms", "10", "--tps", "20"])
+                .params
+                .pacing
+                .tick_rate_ms(),
+            50,
+            "--tps after --tick-rate-ms wins"
+        );
+        assert_eq!(
+            parse(&["--tps", "20", "--tick-rate-ms", "10"])
+                .params
+                .pacing
+                .tick_rate_ms(),
+            10,
+            "--tick-rate-ms after --tps wins"
+        );
+    }
+
+    #[test]
+    fn tps_bad_values_are_clean_errors() {
+        assert_eq!(
+            parse_args(&args(&["--tps", "0"])).unwrap_err(),
+            ArgError::InvalidValue {
+                flag: "--tps",
+                value: "0".to_string(),
+            }
+        );
+        // A non-numeric value is the generic InvalidValue from `parse_value`.
+        assert_eq!(
+            parse_args(&args(&["--tps", "fast"])).unwrap_err(),
+            ArgError::InvalidValue {
+                flag: "--tps",
+                value: "fast".to_string(),
+            }
         );
     }
 

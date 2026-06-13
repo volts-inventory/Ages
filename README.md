@@ -22,23 +22,25 @@ Requires Rust **1.94.1** (pinned in `Cargo.toml`).
 cargo build --release
 ```
 
-This produces two binaries in `target/release/`:
+This produces a single binary, **`ages`**, in `target/release/`. Its first argument
+selects the mode:
 
-- **`ages`** — the headless CLI: run a seed to an NDJSON record, reproduce a record
-  bit-for-bit, and render its tellings.
-- **`ages-tui`** — the interactive live terminal dashboard + the prose storyteller.
+- `ages tui` — the interactive live terminal dashboard + the prose storyteller.
+- `ages run` / `ages reproduce` / `ages render` — the headless CLI: run a seed to an
+  NDJSON record, reproduce a record bit-for-bit, and render its tellings.
+- `ages` with no arguments prints usage.
 
 ## Run
 
 ### The interactive dashboard
 
 ```sh
-./target/release/ages-tui --seed <N> --cells <N> [--years <N>]
+./target/release/ages tui --seed <N> --cells <N> [--years <N>]
 ```
 
 On a TTY this launches the live 7-tab dashboard. With a non-tty / piped stdout it
 instead emits the §10 non-interactive frame dump (the same projection, dumped as
-frames). A bare positional seed also works: `ages-tui <seed>`.
+frames). A bare positional seed also works: `ages tui <seed>`.
 
 **Run-determining flags** (these change the simulated world):
 
@@ -52,9 +54,10 @@ frames). A bare positional seed also works: `ages-tui <seed>`.
 **Display-only flags** (these are display knobs — they NEVER change the simulated
 world; only the seed, cells, and run length do):
 
-`--tick-rate-ms`, `--frame-every-ticks`, `--viewport-log-lines`, `--no-color`,
-`--no-planet-card`, `--no-viewport-compact`, `--grid-width`, `--grid-height`,
-`--temperature-unit {c|f|k}`.
+`--tick-rate-ms`, `--ticks-per-sec` / `--tps` (a friendly alias for the step cadence:
+`tick-rate-ms = round(1000 / tps)`), `--frame-every-ticks`, `--viewport-log-lines`,
+`--no-color`, `--no-planet-card`, `--no-viewport-compact`, `--grid-width`,
+`--grid-height`, `--temperature-unit {c|f|k}`.
 
 **The 7 tabs** (number keys 1–7, or `Tab` / `Shift-Tab` to cycle):
 
@@ -81,10 +84,10 @@ world; only the seed, cells, and run length do):
 
 ```sh
 # Live prose narration of a fresh run:
-./target/release/ages-tui --seed <N> --narration
+./target/release/ages tui --seed <N> --narration
 
 # Re-render prose from a stored record (skips the sim):
-./target/release/ages-tui --replay-narration <record.ndjson>
+./target/release/ages tui --replay-narration <record.ndjson>
 
 # The standalone out-of-process narrator (stdlib-only Python, no network/LLM):
 python3 narrate.py <record.ndjson>
@@ -113,7 +116,7 @@ reproduces bit-for-bit at any value. `ages render` defaults to the `history` tel
 ### Replay scrub
 
 ```sh
-./target/release/ages-tui --replay <record.ndjson>
+./target/release/ages tui --replay <record.ndjson>
 ```
 
 Re-renders a stored record with keyframe seeking: `<` / `>` step keyframes, `g` / `G`
@@ -175,7 +178,7 @@ The workspace pins deterministic FP codegen (`codegen-units = 1`, no fast-math,
 ### The `checkpoint` feature
 
 An opt-in disk checkpoint store (off by default). It writes a `<record>.ckpt` sidecar
-that accelerates `ages-tui --replay` keyframe seeking; it is an acceleration-only
+that accelerates `ages tui --replay` keyframe seeking; it is an acceleration-only
 accelerator that falls back to byte-identical genesis reconstruction. It is
 feature-gated off so the default kernel build stays serde-free and byte-identical:
 

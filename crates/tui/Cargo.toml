@@ -17,8 +17,14 @@ workspace = true
 name = "ages_tui"
 path = "src/lib.rs"
 
+# POST-M8 BINARY UNIFY: the SINGLE `ages` binary lives HERE (crates/tui), because this crate already deps
+# `ages-cli` and so can dispatch BOTH the CLI verbs (run/reproduce/render via `ages_cli::run_cli`) and the
+# `tui` dashboard. `ages_cli` CANNOT depend on `ages_tui` (it would be a build-graph cycle: tui → cli →
+# tui), so the unified entry must sit on the tui side. `crates/cli` keeps its lib + `run_cli` but no longer
+# ships its own `ages` bin (its `[[bin]] ages` block was removed). The `tui` subcommand IS the spec's
+# `--cli viewport` dashboard entry (the deferred D-061/C-4 note).
 [[bin]]
-name = "ages-tui"
+name = "ages"
 path = "src/main.rs"
 
 # STRUCTURAL FIREWALL (G-2 — the structural-absence pattern, LEARNINGS §F): this manifest DELIBERATELY
