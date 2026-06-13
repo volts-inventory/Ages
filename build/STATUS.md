@@ -1,15 +1,17 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (MAP-PANE DONE; INPUT-FOCUS + MAP-MONO-LEGEND wave)
-NEXT-ACTION = **INPUT-FOCUS + MAP-MONO-LEGEND in_progress** (parallel, disjoint crates/tui). INPUT-FOCUS
-(input/{mod,focus,bindings,tabs}.rs) = two-level NAV/ENGAGED focus + K-1..K-11 binding table + tab switching
-(per-tab state preserved) — a STATE machine (the ~30fps paint/event loop is the NEXT task PACE-CLOCK).
-MAP-MONO-LEGEND (panes/{territory,legend}.rs + color.rs) = M-5a mono boundary + S-4 legend + color ramps
-(C-9/E-5). THEN PACE-CLOCK (paint loop+clock+scrollbar) → 4 data tabs (V-2..V-5, parallel) → TAB-COMPACT →
-REPLAY-SCRUB (deps CHECKPOINT-SERDE[done]) → H2-ACCEPTANCE → MILESTONE-CLOSE. Pending: NARRATOR-BOUNDED
-(perf) + deferred NARRATE-PY.
-MAP-PANE DONE: §4 M-1a map wired to pane+report (R-2 byte-identity real); overlay via grid.neighbors.
-Wave-5 critic caught+fixed a grid.centroid hemisphere-INVERSION the determinism gate could not catch (L142).
+## ★ NEXT-ACTION (resume here) — updated 2026-06-13 (M8 CLOSED + post-M8 binary unify MERGED)
+NEXT-ACTION = **none pending — at a clean, gated checkpoint on `main`.** M8 (the full interactive TUI per
+REQUIREMENTS-TUI.md) CLOSED (D-133, audit cycle-2 CLEAN PASS). The post-M8 UX refactor is MERGED to main
+(PR #20, D-134): ONE `ages` binary — `ages tui [flags]` is the dashboard (former `ages-tui` binary),
+`ages run|reproduce|render` delegate to `ages_cli::run_cli`, bare `ages` prints usage; `--ticks-per-sec`/
+`--tps` added (display-only, `tick_rate_ms = round(1000/tps)`); the briefly-added `--years-per-sec`/`--yps`
+was dropped (displayed year == macro_tick ⇒ no render-speed effect). The dead `crates/cli/src/main.rs` was
+deleted (it would auto-discover as a redundant `ages-cli` bin). All gates green (fmt/build default+checkpoint/
+clippy --workspace --all-targets/ages-tui 385 tests/G-2 firewall); README + tracking docs (DECISIONS D-134,
+BACKLOG POST-M8-BINARY-UNIFY, PROGRESS, CODEMAP) brought current.
+DEFERRED post-M8 (audit-accepted, NON-BLOCKING): M8-MAP-M4-HUE, M8-DATA-TABS-BEATS, M8-NARRATOR-BOUNDED.
+NO GitHub CI (D-053). cargo is orchestrator-only.
 
 [stale-but-historical below] Prior NEXT-ACTION was MAP-PANE REWIRE (now done):
 Rewire BOTH the live pane (crates/tui/src/panes/map.rs) AND the post-run report (crates/cli/src/render.rs)
