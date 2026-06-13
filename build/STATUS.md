@@ -1,13 +1,109 @@
 # STATUS — snapshot (overwritten each checkpoint) — RESUME POINT for a fresh session
 
-## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (M7.6 CLOSED — milestone complete)
-NEXT-ACTION = **M8 (TUI)** — the full interactive terminal app (REQUIREMENTS-TUI.md). Build it in a NEW crate
-(`crates/tui`) off latest main, consuming the CONT-* seam READ-ONLY: `ages_tellings::{read_window, FeedWindow}`
-(bounded live-view window) · `ages_cli::{run_until_stop_to_writer, run_segment_to_writer, ResumePoint,
-CONTINUOUS_RUN, reproduce_to_tick}` (continuous drive + checkpoint scrub) · the `live` telling. FIRST M8 task
-that needs cross-process persistence: implement the DEFERRED disk checkpoint-store (serde over ~52 ages-world
-types + a sidecar format — D-124; full-state checkpoints are multi-MB at production n_cells, so a sidecar, not
-inline feed). Also fold in the audit V-2/V-3 panels (dogmatism_accumulator + capability bitset) + map layers.
+## ★ NEXT-ACTION (resume here) — updated 2026-06-12 (MAP-PANE DONE; INPUT-FOCUS + MAP-MONO-LEGEND wave)
+NEXT-ACTION = **INPUT-FOCUS + MAP-MONO-LEGEND in_progress** (parallel, disjoint crates/tui). INPUT-FOCUS
+(input/{mod,focus,bindings,tabs}.rs) = two-level NAV/ENGAGED focus + K-1..K-11 binding table + tab switching
+(per-tab state preserved) — a STATE machine (the ~30fps paint/event loop is the NEXT task PACE-CLOCK).
+MAP-MONO-LEGEND (panes/{territory,legend}.rs + color.rs) = M-5a mono boundary + S-4 legend + color ramps
+(C-9/E-5). THEN PACE-CLOCK (paint loop+clock+scrollbar) → 4 data tabs (V-2..V-5, parallel) → TAB-COMPACT →
+REPLAY-SCRUB (deps CHECKPOINT-SERDE[done]) → H2-ACCEPTANCE → MILESTONE-CLOSE. Pending: NARRATOR-BOUNDED
+(perf) + deferred NARRATE-PY.
+MAP-PANE DONE: §4 M-1a map wired to pane+report (R-2 byte-identity real); overlay via grid.neighbors.
+Wave-5 critic caught+fixed a grid.centroid hemisphere-INVERSION the determinism gate could not catch (L142).
+
+[stale-but-historical below] Prior NEXT-ACTION was MAP-PANE REWIRE (now done):
+Rewire BOTH the live pane (crates/tui/src/panes/map.rs) AND the post-run report (crates/cli/src/render.rs)
+to call `ages_tellings::maps::render_world_map` (the §4 M-1a terrain/biome/digit map) instead of the old
+`render_maps` (territory/intensity) — so report==pane byte-identity is REAL; composite the M-5a/M-6/M-7
+overlay using `WorldMapGrid.owner_cell` → `grid.neighbors()` for TRUE boundaries; use the tellings BIOME
+constants (delete the pane-local dup). Owns map.rs + map_overlay.rs + cli/render.rs. THEN MAP-MONO-LEGEND
+(deps MAP-PANE) → INPUT-FOCUS (deps MAP-PANE+SIDEBAR+EVENT-LOG) → PACE-CLOCK → 4 data tabs → TAB-COMPACT →
+REPLAY-SCRUB (needs the deferred disk checkpoint-store — DONE as M8-CHECKPOINT-SERDE) → H2-ACCEPTANCE →
+MILESTONE-CLOSE. Also pending: M8-NARRATOR-BOUNDED (O(1) emitter, off critical path) + deferred M8-NARRATE-PY.
+
+WAVE 5 DONE: MAP-RENDER (grid.centroid additive — kernel byte-identical; the §4 M-1a renderer in
+ages_tellings::maps; a fresh critic caught + we FIXED a hemisphere-INVERSION in grid.centroid that the
+determinism gate could NOT catch because the area path uses the cos DIFFERENCE — L142) + NONINTERACTIVE-DUMP
+(§10 frame dump; narrate.py ABSENT → deferred M8-NARRATE-PY). No feed-schema bump (D-132 collapsed: centroid
+is a pure fn of n_cells). Tasks 150 done / 8 superseded / 13 pending / 1 deferred.
+
+--- prior (M8 wave 4) ---
+NEXT-ACTION = **DISPATCH M8 WAVE 5**: (critical path, DETERMINISM-SENSITIVE — gate golden/determinism)
+**M8-MAP-FEED** (surface per-cell centroid lat/long + producer-biomass into the render feed; feed_schema
+bump, NF-6 re-render axis — like PROJ-KNOWLEDGE-GRAPH; owns edge/projection.rs + world/event.rs +
+feed_read.rs + constants/lib.rs — COLLISION HAZARDS, serialize) — then M8-MAP-RENDER (M-1a terrain/biome/
+digit renderer in tellings/maps.rs, report+pane share it) — then MAP-PANE REWIRE (blit §4 map + composite
+overlay). PARALLEL off critical path (disjoint): **M8-NONINTERACTIVE-DUMP** (§10 F-1; owns noninteractive.rs
++ narrate.py) and **M8-NARRATOR-BOUNDED** (O(1) emitter; owns tellings/live.rs + narrator/stream.rs — NOTE
+both MAP-RENDER and NARRATOR-BOUNDED touch tellings, different files: maps.rs vs live.rs, disjoint).
+
+WHY MAP re-sequenced (D-132): a fresh critic found MAP-PANE blits render_maps = the M6/P4 TERRITORY map,
+NOT the §4 terrain/biome/M-1a map; the feed (PerCellMapRenderView) lacks per-cell centroid + biomass so
+M-1a is unimplementable without a feed enrich. MAP-PANE -> BLOCKED behind M8-MAP-FEED + M8-MAP-RENDER.
+
+WAVE 4 (3/4 ACCEPTED): CARDS (P-1..P-4, fmt_num round-half-even; G-1 sociality_tier fixed) + SIDEBAR
+(S-1..S-6, trend deadband, 0-civ-safe) + EVENT-LOG (E-1/E-3 dedup; war-keyframe fix). 180 tui tests green.
+Lessons L141. Known upstream gap: EventView::Beat carries no civ-pair identity → log dedup over-merges
+distinct wars/contacts (fix at the beat EMITTER, a follow-up). Pane panes/ wired (panes/mod.rs + lib.rs).
+
+--- prior (M8 wave 3 DONE) ---
+NEXT-ACTION = **DISPATCH M8 WAVE 4 (parallel, disjoint pane files, orchestrator owns lib.rs)**:
+M8-MAP-PANE (panes/map.rs+map_overlay.rs — M-1a blit, byte-identical to report keyframe) + M8-CARDS
+(planet/species cards P-1..P-4) + M8-SIDEBAR (per-civ S-1..S-6) + M8-EVENT-LOG (E-1..E-4) + M8-NONINTERACTIVE-DUMP
+(§10 F-1, deps COMPOSITOR+NARRATOR — both done). All consume the FrameContent contract + feed_read DTOs +
+the Regions/Compositor/width seam. NOTE: MAP-PANE may extend crates/tellings/src/maps.rs (M-6 overlay
+precedence, D-130 ambiguity #6) — if so, SERIALIZE it against any data-tab task that also touches maps.rs.
+After wave 4: MAP-MONO-LEGEND (deps MAP-PANE) → INPUT-FOCUS (deps MAP/SIDEBAR/LOG) → PACE-CLOCK → data tabs.
+
+WAVE 3 DONE: LIFECYCLE-QUIT + RESIZE-DEGRADE + NARRATOR-RUST. Narrator took 4 review rounds (byte-identity
+N-3a → cap=None hang BLOCKER → error-path thread-orphan), all resolved+regression-tested; delta-emit is
+O(record) (follow-up M8-NARRATOR-BOUNDED opened). 98 tui tests green. Lessons L138-L140.
+
+--- prior (M8 wave 2 DONE) ---
+NEXT-ACTION = **DISPATCH M8 WAVE 3 (parallel, all crates/tui, disjoint files; orchestrator owns lib.rs
+integration)**: M8-LIFECYCLE-QUIT (T-4/H-4 RunAborted + clean RunEnd exit codes; owns lifecycle.rs) +
+M8-RESIZE-DEGRADE (L-5/L-6/L-8 live resize+recompose over the COMPOSITOR; owns resize.rs/degrade.rs/
+screen.rs) + M8-NARRATOR-RUST (N-1..N-12 + F-1 prose narrator, --narration/--replay-narration; owns
+narrator/{mod,stream,replay}.rs). Pattern proven in wave 2: implementers write only their module files;
+orchestrator adds `pub mod` wiring + runs all gates. After wave 3: MAP-PANE/CARDS/SIDEBAR/EVENT-LOG
+(deps RESIZE-DEGRADE) become ready.
+
+WAVE 2 DONE (commit pending) — THREAD-SEAM + COMPOSITOR + CHECKPOINT-SERDE, all gates green + clean
+critic round (1 MAJOR found+fixed: checkpoint sidecar provenance guard). Default build BYTE-IDENTICAL.
+ratatui+crossterm live (D-129); checkpoint feature gated, serde-free default. Lessons L134-L137.
+Seam now in crates/tui: seam/mirror/pace (thread fan-out + mirror + pacing), regions/width/compositor
+(layout + width discipline + diff-paint); checkpoint store in cli (feature-gated, provenance-guarded).
+
+--- prior (M8.1 BOOTSTRAP done) ---
+NEXT-ACTION = **DISPATCH M8-THREAD-SEAM** (M8.1, depends on BOOTSTRAP=done). Build the kernel↔UI thread seam:
+the kernel runs `ages_cli::run_until_stop_to_writer`/`run_segment_to_writer` on its FP-owning thread, fanning
+the NDJSON feed out to (i) the `--out` writer (lossless, H-3a backpressure) and (ii) a BOUNDED UI channel
+(H-1) that the UI thread drains, with the H-3 RESYNC PREFIX (header + latest keyframe + events-since) for a
+late subscriber. Carry FORWARD-NOTE from L133: `CrosstermBackend::new` takes ownership of a writer — build the
+Backend over a SEPARATE `io::stdout()` handle, NOT the TerminalGuard's; quiesce the render thread before the
+guard drops (restore can interleave with a render on the global stdout lock). THEN M8-LIFECYCLE-QUIT (T-4/H-4
+RunAborted + clean RunEnd exit codes). M8-COMPOSITOR (M8.2) also depends only on BOOTSTRAP (can run alongside).
+Early parallel branches off BOOTSTRAP: M8-CHECKPOINT-SERDE (M8.9, owns crates/world/{state,event}.rs —
+collision-hazard, NEVER parallel with other world edits) and M8-NARRATOR-RUST (M8.8).
+
+M8.1 BOOTSTRAP DONE (commit pending): crates/tui scaffold (lib+bin), ratatui 0.29 (default-features=false,
+features=["crossterm"]) + crossterm 0.28 wired; TerminalGuard RAII (F-2); G-2 firewall test green (forbids
+network/LLM only — engine/edge legit via run seam, L131); deny.toml gained targeted ignore RUSTSEC-2024-0436
+(paste unmaintained via ratatui, D-131/L132). All gates green. Lessons L131-L133.
+
+M8 PLAN: build/M8-PLAN.md. 23 tasks, M8.1–M8.10. Stack decision D-129 (ratatui+crossterm, content stays in
+ages_tellings; byte-stable canvas = claim-2 upstream, live paint = claim-3 not byte-stable). Planner defaults
+ratified D-130. ratatui fetch CONFIRMED (exit 0, ~70 transitive crates). Critical path:
+BOOTSTRAP→COMPOSITOR→RESIZE-DEGRADE→{MAP,CARDS,SIDEBAR,LOG}→INPUT-FOCUS→PACE-CLOCK→{4 data tabs}→TAB-COMPACT→
+H2-ACCEPTANCE→MILESTONE-CLOSE.
+
+SEAM crates/tui CONSUMES READ-ONLY (all impl+tested in M7.6): `ages_tellings::feed_read` (view DTOs +
+FeedWindow + read_window) · `ages_tellings::{live::{render_live,render_live_from_record,frame_at_keyframe,
+snapshot_at_keyframe}, maps::{render_maps,MapViewport}}` · `ages_cli::{run_until_stop_to_writer,
+run_segment_to_writer,ResumePoint,CONTINUOUS_RUN,reproduce_to_tick,reproduce_to_tick_to_writer}`. DEFERRED disk
+checkpoint-store (D-124) is now task M8-CHECKPOINT-SERDE.
+
+--- prior M7.6 close context retained below ---
 
 M7.6 CLOSED (D-128): all 11 backlog tasks done; full suite 1458 passed/0 failed/9 ignored; clippy+fmt clean;
 golden determinism + conservation green (production byte-unchanged); runtime smoke green; scoped mutation on

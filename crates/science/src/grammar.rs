@@ -752,7 +752,6 @@ mod tests {
 
     // ----- M4 mutation kills (targeted boundary / index-arithmetic pins) --------------------------
 
-
     #[test]
     fn rotation_depth_structural_uses_modular_index_arithmetic_over_real_operands() {
         // KILLS grammar.rs:388:43 `% -> /` AND grammar.rs:388:38 `+ -> *` AND grammar.rs:387:13

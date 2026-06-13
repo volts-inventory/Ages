@@ -22,7 +22,9 @@ use ages_edge::FeedWriter;
 use ages_world::Header;
 
 use crate::args::MAX_CELLS;
-use crate::run::{header_for, run_segment_to_writer, run_to_writer_for, ResumePoint, DEFAULT_STEPS};
+use crate::run::{
+    header_for, run_segment_to_writer, run_to_writer_for, ResumePoint, DEFAULT_STEPS,
+};
 
 /// A `reproduce` failure — every variant is a returned VALUE (NF-7).
 #[derive(Debug)]
@@ -390,8 +392,7 @@ mod tests {
         // header and each record's terminal.
         const STEPS: u64 = 24;
         const TARGET: u64 = 9;
-        let original =
-            run_to_bytes(0x70_C1, Some(16), STEPS, ConstantsProfile::Default).unwrap();
+        let original = run_to_bytes(0x70_C1, Some(16), STEPS, ConstantsProfile::Default).unwrap();
         let path = write_record(0x70_C1, Some(16), STEPS, "totick");
         let prefix = reproduce_to_tick(&path, TARGET).unwrap();
         let _ = std::fs::remove_file(&path);
@@ -401,9 +402,15 @@ mod tests {
         let orig_lines: Vec<&str> = orig_text.lines().collect();
         let pref_lines: Vec<&str> = pref_text.lines().collect();
         // Same header.
-        assert_eq!(pref_lines[0], orig_lines[0], "the header line matches the original");
+        assert_eq!(
+            pref_lines[0], orig_lines[0],
+            "the header line matches the original"
+        );
         // Each record's last line is its RunEnd terminal; the to-tick terminal is earlier.
-        assert!(pref_lines.last().unwrap().contains("RunEnd"), "to-tick closes with RunEnd");
+        assert!(
+            pref_lines.last().unwrap().contains("RunEnd"),
+            "to-tick closes with RunEnd"
+        );
         assert!(
             pref_lines.len() < orig_lines.len(),
             "a strict prefix has fewer lines than the full record"

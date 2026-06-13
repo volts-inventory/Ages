@@ -29,7 +29,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use ages_constants::ConstantsTable;
-use ages_harness_census::{census_constants, outcome_trajectory, run_one_with_constants, OutcomeClass};
+use ages_harness_census::{
+    census_constants, outcome_trajectory, run_one_with_constants, OutcomeClass,
+};
 
 /// The open-ended acceptance corpus (first 12 FROZEN seeds) — small, fast under provisional.
 const CONT_CORPUS: u32 = 12;
@@ -107,7 +109,8 @@ fn open_ended_outcome_trajectory_is_a_valid_acceptance_model() {
             "the schedule's endpoint is CENSUS_STEPS"
         );
         assert_eq!(
-            endpoint.outcome, *baseline,
+            endpoint.outcome,
+            *baseline,
             "CONT-ACC-01 VIOLATED: seed {seed:#018x} trajectory endpoint {:?} != frozen run_one \
              baseline {baseline:?} (the 192-snapshot regression baseline must be preserved).\n{}",
             endpoint.outcome,

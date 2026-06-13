@@ -812,7 +812,8 @@ pub fn outcome_trajectory(
     let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
 
     // Record snapshots keyed by committed-transition count, then re-emit in the requested order.
-    let mut by_tick: std::collections::BTreeMap<u64, OutcomeClass> = std::collections::BTreeMap::new();
+    let mut by_tick: std::collections::BTreeMap<u64, OutcomeClass> =
+        std::collections::BTreeMap::new();
 
     for macro_tick in 0..max_tick {
         let next_epoch = classify(&world, epoch, &constants);

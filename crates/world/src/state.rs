@@ -143,6 +143,7 @@ pub const DOGMATISM_ACCUMULATOR_MAX: u8 = 16;
 /// [`ages_conserve::transfer`]. With `population` gone from the slot, those routes no longer name a
 /// field; quantity moves ONLY via [`WorldState::transfer_population`] (paired `transfer`). The slot
 /// itself, holding no conserved quantity, may stay `Copy`/`Clone` and freely mutable.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct LineageSlot {
     /// Fixed-bin trait-frequency vector over the versioned basis (length `N_BINS`).
@@ -172,6 +173,7 @@ pub struct LineageSlot {
 /// admit another figure (promotion is blocked → a `PromotionDeferred` event). `Empty` is an
 /// unoccupied slot (occupancy is the slot's own state, never a length field). FROZEN variants;
 /// PROVISIONAL payloads (`FigureState` grows with the Civilizations engine in P3).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum FigureSlot {
     /// An unoccupied cast slot.
@@ -189,6 +191,7 @@ pub enum FigureSlot {
 /// conserved quantity (a figure is a qualitative cast member, never a reservoir — the anti-omniscience
 /// discipline of the science model objects, §F). PROVISIONAL payload (D-006): the per-field meaning is
 /// frozen at P5; the Civilizations engine writes it on promotion (`PromotionDeferred` on a full cast).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct FigureState {
     /// Owning civilization index (stable per-civ index, `< CIV_CEILING`). PROVISIONAL.
@@ -208,6 +211,7 @@ pub struct FigureState {
 /// The qualitative **cultural role** of a notable figure (M5/P3, Civilizations — D-039). A small
 /// closed enum (founder / ruler / sage / prophet / rebel), NOT a continuous attribute. Genesis /
 /// default [`FigureRole::None`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum FigureRole {
     /// No assigned role (default / placeholder).
@@ -228,6 +232,7 @@ pub enum FigureRole {
 /// The qualitative **prominence band** of a notable figure (M5/P3, Civilizations — D-039). A coarse
 /// closed enum, NEVER a numeric score (anti-omniscience). Genesis / default
 /// [`FigureProminence::None`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum FigureProminence {
     /// No prominence assigned yet (default / placeholder).
@@ -244,6 +249,7 @@ pub enum FigureProminence {
 /// The committed planetary tectonic mode (Interior engine, P1; AC-P1-03 fork). A render-determining
 /// committed scalar a keyframe carries (D-016). FROZEN variant set; the Interior engine writes it in
 /// Wave 1 (P0 / genesis default = [`TectonicMode::Stagnant`], the quiescent baseline).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum TectonicMode {
     /// Plate-mobile (active) tectonics.
@@ -260,6 +266,7 @@ pub enum TectonicMode {
 /// habitability transition the Interior emits a [`crate::Diagnostic`] on). FROZEN variant set; the
 /// Interior engine writes it in Wave 1 (P0 / genesis default = [`DynamoState::Off`], the cold-start
 /// baseline — a genesis-zero interior has no convecting dynamo until heat builds).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum DynamoState {
     /// No active core dynamo (the genesis cold-start baseline / a dead, frozen-out core).
@@ -272,6 +279,7 @@ pub enum DynamoState {
 /// The committed climate mode (Climate engine, P1; AC-P1-03 runaway/snowball). A render-determining
 /// committed scalar a keyframe carries (D-016). FROZEN variant set; the Climate engine writes it in
 /// Wave 2 (P0 / genesis default = [`ClimateMode::Temperate`], the baseline).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum ClimateMode {
     /// A temperate, clement climate (the genesis baseline).
@@ -303,6 +311,7 @@ pub enum ClimateMode {
 /// bounded growth by the type width (§6 / NF-3). Genesis default empty (`0`). The Science engine
 /// writes it (Wave-1/2 of P2). PROVISIONAL: the per-bit modality meaning is fixed by the versioned
 /// grammar basis, not here.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct SenseModalitySet(pub u16);
 
@@ -323,6 +332,7 @@ impl SenseModalitySet {
 /// A coarse **body-size class** descriptor — a small closed enum (D-031), NOT a continuous mass.
 /// Qualitative buckets over the body-size axis the realized organism occupies; the science/mind
 /// reachability logic reads it. Genesis default [`BodySizeClass::None`] (no realized organism).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum BodySizeClass {
     /// No realized macro-organism (the genesis baseline / microbial-only).
@@ -341,6 +351,7 @@ pub enum BodySizeClass {
 /// A coarse **body-plan** descriptor — a small closed enum (D-031). The qualitative structural plan of
 /// the realized organism (radial / bilateral / modular / …); a content-key-adjacent kind, never a
 /// measured value. Genesis default [`BodyPlan::None`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum BodyPlan {
     /// No realized body plan (genesis baseline).
@@ -357,6 +368,7 @@ pub enum BodyPlan {
 /// A coarse **metabolic-tempo** descriptor — a small closed enum (D-031). The qualitative pace of the
 /// realized organism's metabolism (slow / moderate / fast); gates the science-search step pacing.
 /// Genesis default [`MetabolicTempo::None`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum MetabolicTempo {
     /// No realized metabolism (genesis baseline).
@@ -373,6 +385,7 @@ pub enum MetabolicTempo {
 /// The group-level **mind type** of a cell's dominant lineage — a small closed enum (D-031). The
 /// SPEC's solitary / hive / diffuse mind-type attribute (plus `None` = no mind), gating which kinds of
 /// science the group can pursue. A per-cell qualitative attribute, genesis default [`MindType::None`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum MindType {
     /// No group mind (the genesis baseline / pre-cognitive).
@@ -415,6 +428,7 @@ pub enum MindType {
 /// enums + an integer id — no `Stock`, no quantity). Genesis default all-zero / `None`. The Belief
 /// engine writes it; Knowledge re-reads the worldview vector at succession (myth re-entry, AC-P3-05).
 /// PROVISIONAL: the per-component meaning is the versioned grammar basis, not here.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct BeliefDescriptor {
     /// Coarse qualitative worldview-component levels over the versioned basis (fixed width). Each byte
@@ -443,6 +457,7 @@ impl BeliefDescriptor {
 
 /// A coarse qualitative **intensity band** for a belief descriptor (M5/P3, Belief — D-039). A small
 /// closed enum (none / low / moderate / high), NEVER a continuous coefficient (anti-omniscience).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum BeliefIntensity {
     /// No intensity (the genesis baseline / secular).
@@ -464,6 +479,7 @@ pub enum BeliefIntensity {
 /// MOVES go through the EXISTING registered arms (the arm-ownership map is FROZEN on `WorldState`),
 /// never through this descriptor. Genesis default [`CivState::EMPTY`] (a dormant, un-seeded civ slot).
 /// The Civilizations engine writes it; collapse/succession set the `phase`.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CivState {
     /// The civilization's qualitative institutional-development band (closed enum).
@@ -538,6 +554,7 @@ pub const FOUNDING_TICK_UNFOUNDED: u32 = u32::MAX;
 /// A coarse qualitative **surplus-reserve band** (M6/P4, Civilizations — D-062). A small closed enum
 /// over the home-cell resource status (exhausted / deficit / stable / surplus), NEVER a continuous
 /// quantity (D-006 anti-omniscience). Ordered low→high. The genesis-neutral default is [`Self::Stable`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum SurplusReserveBand {
     /// The home cell is at/below the exhaustion floor — no reserve (a collapse driver).
@@ -555,6 +572,7 @@ pub enum SurplusReserveBand {
 /// (low / medium / high), NEVER a continuous quantity (D-006 anti-omniscience). Aggregated from the
 /// committed per-cell `mortality` over the civ's claimed cells: low mortality → a HIGH band. Ordered
 /// low→high. The genesis-neutral default is [`Self::Medium`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum LifeExpectancyBand {
     /// High mortality over the claimed cells — a LOW life-expectancy band.
@@ -568,6 +586,7 @@ pub enum LifeExpectancyBand {
 
 /// A coarse qualitative **civilization band** (M5/P3, Civilizations — D-039). A small closed enum
 /// (none / nascent / developed / advanced), NEVER a continuous quantity (anti-omniscience).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum CivBand {
     /// No development along this axis (the genesis / dormant baseline).
@@ -584,6 +603,7 @@ pub enum CivBand {
 /// The **lifecycle phase** of a civilization (M5/P3, Civilizations — D-039). A small closed enum the
 /// collapse/succession state machine drives; the multi-civ resolution (AC-P3-02) reads it in canonical
 /// civ-index order, never registration order.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum CivPhase {
     /// A dormant / un-seeded civ slot (the genesis baseline).
@@ -607,6 +627,7 @@ pub enum CivPhase {
 /// bitset — no `Stock`; the experiment / back-action conserved MOVES go through the EXISTING resource
 /// arms via paired `transfer_arm`, per the FROZEN arm-ownership map). Genesis default
 /// [`TechCapabilitySet::EMPTY`] (no realized capability). The Technology engine writes it.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct TechCapabilitySet {
     /// Realized-capability bits over the versioned basis (a fixed-width bitset — the array bound IS
@@ -639,6 +660,7 @@ impl TechCapabilitySet {
 /// NON-conserved (a `Copy` POD over bytes + small enums — no `Stock`). Genesis default
 /// [`InheritanceDescriptor::EMPTY`]. The Knowledge engine writes it at collapse; Belief re-reads the
 /// myth term at the next succession (the myth→worldview re-entry handshake, AC-P3-05).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct InheritanceDescriptor {
     /// Coarse qualitative inheritance-partition levels over the versioned myth basis (fixed width).
@@ -669,6 +691,7 @@ impl InheritanceDescriptor {
 /// A coarse qualitative **myth / inheritance tag** (M5/P3, Knowledge — D-039). A small closed enum
 /// (none / low / medium / high), NEVER a continuous threshold score (anti-omniscience). Serves the
 /// mythologize / corrupt / unease decoupled thresholds (AC-P3-05).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum MythTag {
     /// No tag assigned yet (the genesis baseline / no inheritance deposited).
@@ -694,6 +717,7 @@ pub enum MythTag {
 /// A coarse qualitative **collapse-severity band** (M5-DEEPEN, Civilizations → Knowledge; F-M5-5,
 /// D-044). A small closed enum, NEVER a continuous score (anti-omniscience). Genesis / default
 /// [`CollapseSeverity::None`] (no collapse has occurred).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum CollapseSeverity {
     /// No collapse recorded (the genesis baseline / a living civ).
@@ -710,6 +734,7 @@ pub enum CollapseSeverity {
 /// A coarse qualitative **survivor-fraction band** of a collapse (M5-DEEPEN, Civilizations → Knowledge;
 /// F-M5-5). What fraction of the population / institutions survived the collapse, as a closed enum band
 /// (NEVER a continuous fraction — anti-omniscience). Genesis / default [`SurvivorFraction::None`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum SurvivorFraction {
     /// No collapse / not applicable (the genesis baseline).
@@ -726,6 +751,7 @@ pub enum SurvivorFraction {
 /// A coarse qualitative **final-population band** at collapse time (M5-DEEPEN, Civilizations →
 /// Knowledge; F-M5-5). The absolute standing-population band the civ ended at, as a closed enum
 /// (NEVER a count — anti-omniscience). Genesis / default [`FinalPopulation::None`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum FinalPopulation {
     /// No collapse recorded (the genesis baseline).
@@ -746,6 +772,7 @@ pub enum FinalPopulation {
 /// [`CollapseScalar::pressures`] ordered vector (`pressures[0]` = the dominant pressure). `None` is the
 /// padding / no-pressure slot. NEVER a continuous magnitude (anti-omniscience). Genesis / default
 /// [`PressureKind::None`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum PressureKind {
     /// No pressure (the padding / unranked slot — the genesis baseline).
@@ -773,6 +800,7 @@ pub enum PressureKind {
 /// default [`CollapseScalar::EMPTY`] (no collapse recorded). **Civilizations WRITES it at collapse;
 /// Knowledge's inheritance partition READS it** (the F-M5-5 writer/reader split — Knowledge re-keys the
 /// collapse severity / survivor / pressures into its inheritance partition + myth tags, AC-P3-05).
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CollapseScalar {
     /// The qualitative collapse-severity band (closed enum, NEVER a number).
@@ -802,6 +830,7 @@ impl CollapseScalar {
 /// F-M5-1 / F-M5-6). A small closed enum (none / low / moderate / high), NEVER a continuous coefficient
 /// (the non-conserved-driver discipline mirrors `social_mortality`'s carrier role — the realized
 /// conserved move stays Life's single `transfer_population`). Genesis / default [`DriverBand::None`].
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum DriverBand {
     /// No driver contribution (the genesis baseline / neutral).
@@ -824,6 +853,7 @@ pub enum DriverBand {
 /// conserved (a `Copy` POD over closed-enum bands — no `Stock`). Genesis default [`SurvivalLift::EMPTY`]
 /// (no lift). **Technology WRITES it (capability-derived); Life READS it** (the F-M5-6 writer/reader
 /// split). It is a DRIVER, not a conserved move — Life reshapes its capacity/mortality terms within band.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SurvivalLift {
     /// The carrying-capacity LIFT band (capability raises the cell's carrying capacity for this civ).
@@ -883,6 +913,7 @@ impl SurvivalLift {
 /// reservoir): Civilizations WRITES it (the social-death magnitude per cell), Life READS it and folds
 /// it into its one `mortality` field + the conserved `transfer_population` death move. There is NO
 /// separate / private civ death ledger anywhere in `WorldState`.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, PartialEq, Debug)]
 pub struct WorldState {
     /// Number of cells `== Header.grid.n_cells`. Every per-cell array has this length.
@@ -3372,6 +3403,7 @@ struct ArmEntry {
 /// Derives `Clone`/`PartialEq`/`Debug` so it can live on the (Clone/PartialEq/Debug) [`WorldState`]
 /// as the PERSISTED ledger (D-019): the host's read-old/write-new `next = committed.clone()` carries
 /// it forward across tier firings, and `WorldState`'s structural equality covers it.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, PartialEq, Debug)]
 struct DeferredEntry {
     inv: Invariant,

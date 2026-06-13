@@ -106,7 +106,10 @@ fn every_world_develops_a_civilization_under_civ_rich() {
 
     // --- AC-CIV-03: every seed DEVELOPS a civ — ≥ 1 civ AND it develops (max_tool_count > 0). ---
     let no_civ = details.iter().filter(|(_, d)| d.n_civ == 0).count();
-    let no_tools = details.iter().filter(|(_, d)| d.max_tool_count == 0).count();
+    let no_tools = details
+        .iter()
+        .filter(|(_, d)| d.max_tool_count == 0)
+        .count();
     assert_eq!(
         no_civ,
         0,
