@@ -483,3 +483,14 @@ The full REQUIREMENTS-TUI.md interactive terminal dashboard, built as a NEW crat
 - Notable critic-caught + fixed bugs: a grid.centroid hemisphere-inversion the determinism gate couldn't catch; the narrator continuous-run hang + thread-orphan; the checkpoint sidecar provenance hole; the loop's unbounded-join + disconnect-spin; the replay no-op stub; the tab-compaction degrade-conflation; the map territory-vs-§4 fidelity gap.
 - MILESTONE GATES: full workspace suite green; clippy/fmt/deny clean; H-2 byte-identity acceptance + D-4 robustness green; runtime smoke (dashboard F-1 dump + narration + narrate.py) green; AUDIT cycle 2 CLEAN PASS (D-133). Scoped mutation: MUTATION-M8.md.
 - DEFERRED post-M8 (audit-accepted, non-blocking): M8-MAP-M4-HUE, M8-DATA-TABS-BEATS, M8-NARRATOR-BOUNDED.
+
+## POST-M8 UX — one `ages` binary + `--tps` (2026-06-13)
+User-requested follow-up after the M8 close (PR #20, merged to main). Unified the two binaries into a SINGLE
+`ages`: `ages tui [flags]` is the dashboard (the former `ages-tui` binary), `ages run|reproduce|render`
+delegate to `ages_cli::run_cli`, bare `ages` prints usage. The binary lives in `crates/tui` (it already deps
+`ages-cli`; the reverse is a build-graph cycle). Deleted the now-dead `crates/cli/src/main.rs` (cargo would
+auto-discover it as a redundant `ages-cli` bin). Added `--ticks-per-sec`/`--tps` (display-only,
+`tick_rate_ms = round(1000/tps)`). A briefly-added `--years-per-sec`/`--yps` was DROPPED before merge — the
+displayed "year" IS the keyframe `macro_tick`, so years-per-sec ≈ ticks-per-sec and changed nothing. See
+D-134. Gated: fmt, build (default + checkpoint), clippy `--workspace --all-targets`, `ages-tui` tests (385
+pass), G-2 firewall intact; README updated. NO GitHub CI (D-053).
