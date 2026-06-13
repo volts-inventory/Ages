@@ -5,15 +5,18 @@ use std::fmt;
 
 /// The usage text printed for `ages help` / `ages` with no args (and on the stderr of a usage error).
 pub const USAGE: &str = "\
-ages — deterministic world-history kernel (P0)
+ages — deterministic single-planet world-history simulator
 
 USAGE:
+    ages tui [--seed <u64>] [--cells <n>] [--years <n>] [display flags]
     ages run --seed <u64> [--cells <n>] [--steps <n>] [--realistic] [--out <path>]
     ages reproduce <record>
     ages render <record> [--telling {history|live|prose}]
     ages help
 
 SUBCOMMANDS:
+    tui         Launch the interactive live terminal dashboard (or the prose narrator /
+                replay scrubber). Bare `ages tui <seed>` works too. See REQUIREMENTS-TUI.md.
     run         Expand a seed into a run and write its NDJSON record (stdout if --out is omitted).
     reproduce   Re-run from an existing record's header alone (gated on reproduce_key) and write a
                 byte-identical record.
