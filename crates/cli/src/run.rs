@@ -142,7 +142,14 @@ pub fn run_to_writer_for<W: Write>(
     // never-firing stop is byte-identical to the old `for _ in 0..n_steps` loop (NF-1), so every golden
     // / reproduce / determinism test that drives this path is unaffected.
     let header = header_for(seed, cells, n_steps, profile);
-    drive(&header, Some(n_steps), |_tick| false, None, no_checkpoint(), writer)
+    drive(
+        &header,
+        Some(n_steps),
+        |_tick| false,
+        None,
+        no_checkpoint(),
+        writer,
+    )
 }
 
 /// The no-op checkpoint observer (the finite + continuous paths take no checkpoints). A named helper so
@@ -312,7 +319,11 @@ where
     // so a resumed run reproduces the original from `tick` onward bit-for-bit (NF-1).
     let (mut world, mut epoch, start_tick) = match resume {
         Some(rp) => (rp.world, rp.epoch, rp.tick),
-        None => (WorldState::from_header(header), EpochClass::SterileQuiescent, 0),
+        None => (
+            WorldState::from_header(header),
+            EpochClass::SterileQuiescent,
+            0,
+        ),
     };
 
     // Build the real equal-area 2-D cell grid ONCE per run from the header's grid params (D-048#4 /
@@ -605,7 +616,15 @@ mod tests {
     {
         let header = header_for(seed, cells, n_steps_header, ConstantsProfile::Default);
         let mut writer = FeedWriter::new(Vec::<u8>::new());
-        drive(&header, cap, should_stop, None, no_checkpoint(), &mut writer).unwrap();
+        drive(
+            &header,
+            cap,
+            should_stop,
+            None,
+            no_checkpoint(),
+            &mut writer,
+        )
+        .unwrap();
         writer.into_inner()
     }
 
@@ -617,7 +636,10 @@ mod tests {
         const N: u64 = 12;
         let finite = run_to_bytes(31, Some(TEST_CELLS), N, ConstantsProfile::Default).unwrap();
         let driven = drive_to_bytes(31, Some(TEST_CELLS), Some(N), N, |_tick| false);
-        assert_eq!(driven, finite, "capped open-ended driver == finite path bytes");
+        assert_eq!(
+            driven, finite,
+            "capped open-ended driver == finite path bytes"
+        );
     }
 
     #[test]
@@ -629,7 +651,10 @@ mod tests {
         const K: u64 = 9;
         let finite = run_to_bytes(64, Some(TEST_CELLS), K, ConstantsProfile::Default).unwrap();
         let stopped = drive_to_bytes(64, Some(TEST_CELLS), None, K, move |tick| tick >= K);
-        assert_eq!(stopped, finite, "continuous-stopped-at-K == capped-at-K bytes");
+        assert_eq!(
+            stopped, finite,
+            "continuous-stopped-at-K == capped-at-K bytes"
+        );
     }
 
     #[test]
@@ -688,11 +713,23 @@ mod tests {
         )
         .unwrap();
         let full = full_w.into_inner();
-        let resume = captured.lock().unwrap().take().expect("checkpoint at C captured");
+        let resume = captured
+            .lock()
+            .unwrap()
+            .take()
+            .expect("checkpoint at C captured");
 
         // Resume from the checkpoint to N — recomputes only the segment [C, N).
         let mut tail_w = FeedWriter::new(Vec::<u8>::new());
-        drive(&header, Some(N), |_tick| false, Some(resume), no_checkpoint(), &mut tail_w).unwrap();
+        drive(
+            &header,
+            Some(N),
+            |_tick| false,
+            Some(resume),
+            no_checkpoint(),
+            &mut tail_w,
+        )
+        .unwrap();
         let tail = tail_w.into_inner();
 
         // Compare the event lines (drop each record's leading header line). The resumed tail's events

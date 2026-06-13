@@ -950,5 +950,4 @@ mod tests {
         let err = EngineSet::new().register(IdThirteen);
         assert!(matches!(err, Err(EngineSetError::IdOutOfRange { id: 13 })));
     }
-
 }

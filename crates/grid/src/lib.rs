@@ -176,6 +176,66 @@ impl Grid {
         }
     }
 
+    /// The cell's centroid as `(latitude_deg, longitude_deg)` — a PURE function of `n_cells` and the
+    /// equal-area tessellation (the cell index order this grid fixes), NOT of `planet_radius`.
+    ///
+    /// This is the M-1a source coordinate the map renderer projects from (REQUIREMENTS-TUI §4 M-1a): it
+    /// is ADDITIVE and computes from the SAME stored band geometry [`Grid::area`] uses, so [`Grid::new`]
+    /// and every existing computation are unchanged (the kernel build stays byte-identical — the
+    /// determinism / golden gate is not perturbed by adding this read-only accessor).
+    ///
+    /// Conventions:
+    /// * latitude is in `[-90, 90]` degrees (`+90` = north pole, `-90` = south pole);
+    /// * longitude is in `[-180, 180)` degrees (slice `0` of a band starts at `-180`).
+    ///
+    /// Per-cell rules:
+    /// * the south cap (cell `0`) and the north cap (cell `n-1`) return the pole exactly
+    ///   (`(-90, 0)` / `(+90, 0)`): a cap has no longitude, so `0` is the canonical choice;
+    /// * a collar cell takes its latitude from the band's colatitude MIDPOINT — `colat =
+    ///   acos((cos_south + cos_north) / 2)` (colatitude measured from the north pole, so `cos θ` runs
+    ///   `-1` at the south edge to `+1` at the north edge), then `lat = 90 - colat_deg`; and its
+    ///   longitude from the slice index `slice = cell - first_cell` as
+    ///   `(slice + 0.5) / n_lon * 360 - 180` (the slice CENTER).
+    ///
+    /// An out-of-range `cell` returns `(0.0, 0.0)` (no panic — ARCHITECTURE §5). The `acos` here is on
+    /// the READ side only (the renderer consumer), NEVER on the area / kernel path, so the
+    /// "no transcendental in the area path" determinism property (LEARNINGS L02) is preserved. Rounding
+    /// of the projected `(row, col)` is the consumer's responsibility (round-half-to-even, M-1a).
+    #[must_use]
+    pub fn centroid(&self, cell: u32) -> (f64, f64) {
+        if cell >= self.n_cells {
+            return (0.0, 0.0);
+        }
+        // Polar caps carry no longitude; return the pole exactly.
+        if cell == 0 {
+            return (-90.0, 0.0);
+        }
+        if cell == self.n_cells - 1 {
+            return (90.0, 0.0);
+        }
+        match self.band_of(cell) {
+            Some(band) => {
+                // Latitude from the band's area midline. `build_bands` stores `cos_south = -u_cursor`,
+                // `cos_north = -u_top` where `u = cos θ` is the area coordinate (u = +1 at the NORTH
+                // pole, θ = 0). So the stored fields are `-cos θ` at each edge, and their mean is
+                // `-cos θ_mid`. The colatitude-from-north is therefore `θ_mid = acos(-cos_mid)` (NOT
+                // `acos(cos_mid)`, which would invert the hemisphere — the area path uses the difference
+                // `cos_south − cos_north`, so a sign slip there cancels and the kernel never sees it).
+                // Clamp into [-1, 1] so a tiny float excursion never makes `acos` yield NaN.
+                let cos_mid = f64::midpoint(band.cos_south, band.cos_north).clamp(-1.0, 1.0);
+                let colat = (-cos_mid).acos(); // θ from the NORTH pole, radians in [0, π]
+                let lat = 90.0 - colat.to_degrees();
+                // Longitude from the slice CENTER. `slice < n_lon` (band ownership), `n_lon >= 1`.
+                let slice = cell - band.first_cell;
+                let n_lon = f64::from(band.n_lon.max(1));
+                let long = (f64::from(slice) + 0.5) / n_lon * 360.0 - 180.0;
+                (lat, long)
+            }
+            // Defensive: a collar cell always has a band; an out-of-band index returns the origin.
+            None => (0.0, 0.0),
+        }
+    }
+
     /// Neighbors of `cell` in FIXED, stable role order (west, east, then southward-band
     /// neighbors west→east, then northward-band neighbors west→east). The order is a pure
     /// function of the topology, identical across reconstructions of the same `N`. Every
@@ -747,5 +807,118 @@ mod tests {
         // Caps connect to a whole ring (>= 1).
         assert!(!g.neighbors(0).is_empty());
         assert!(!g.neighbors(count - 1).is_empty());
+    }
+
+    #[test]
+    fn centroid_poles_are_exact() {
+        // The south cap (cell 0) and north cap (cell n-1) return the poles exactly, longitude 0.
+        for &n in &test_sizes() {
+            let g = Grid::new(n, 6_371_000.0);
+            let (south_lat, south_long) = g.centroid(0);
+            assert!(
+                (south_lat - (-90.0)).abs() < 1e-12,
+                "n={n} south lat={south_lat}"
+            );
+            assert!(south_long.abs() < 1e-12, "n={n} south long={south_long}");
+            let (north_lat, north_long) = g.centroid(nc(&g) - 1);
+            assert!(
+                (north_lat - 90.0).abs() < 1e-12,
+                "n={n} north lat={north_lat}"
+            );
+            assert!(north_long.abs() < 1e-12, "n={n} north long={north_long}");
+        }
+    }
+
+    #[test]
+    fn centroid_collar_cell_is_in_range() {
+        // Every collar cell's centroid is a valid lat in [-90, 90] and a long in [-180, 180).
+        for &n in &test_sizes() {
+            let g = Grid::new(n, 1.0);
+            let count = nc(&g);
+            // Skip the two caps; exercise the collar cells.
+            for c in 1..count.saturating_sub(1) {
+                let (lat, long) = g.centroid(c);
+                assert!(
+                    (-90.0..=90.0).contains(&lat),
+                    "n={n} cell={c} lat={lat} out of [-90, 90]"
+                );
+                assert!(
+                    (-180.0..180.0).contains(&long),
+                    "n={n} cell={c} long={long} out of [-180, 180)"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn centroid_is_radius_independent_and_deterministic() {
+        // The centroid is a pure function of n_cells (the tessellation), never of planet_radius.
+        for &n in &test_sizes() {
+            let g1 = Grid::new(n, 1.0);
+            let g2 = Grid::new(n, 6_371_000.0);
+            for c in 0..nc(&g1) {
+                let (a_lat, a_long) = g1.centroid(c);
+                let (b_lat, b_long) = g2.centroid(c);
+                assert_eq!(
+                    a_lat.to_bits(),
+                    b_lat.to_bits(),
+                    "n={n} c={c} lat radius-dependent"
+                );
+                assert_eq!(
+                    a_long.to_bits(),
+                    b_long.to_bits(),
+                    "n={n} c={c} long radius-dependent"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn centroid_out_of_range_is_origin() {
+        let g = Grid::new(100, 1.0);
+        assert_eq!(g.centroid(nc(&g)), (0.0, 0.0));
+        assert_eq!(g.centroid(u32::MAX), (0.0, 0.0));
+    }
+
+    #[test]
+    // The cap centroids are EXACT hardcoded constants (±90.0), so an exact `==` is correct here.
+    #[allow(clippy::float_cmp)]
+    fn centroid_latitude_increases_south_to_north() {
+        // Cell index order is south → north. Assert (a) the poles, (b) the SOUTHERNMOST collar cell
+        // (index 1) is in the SOUTHERN hemisphere and the NORTHERNMOST (index n-2) in the NORTHERN
+        // hemisphere — this is what catches a HEMISPHERE INVERSION (a range-only check passes on the
+        // inverted values), and (c) band-midline latitude is monotone NON-DECREASING with cell index.
+        let g = Grid::new(642, 1.0);
+        let n = nc(&g);
+        assert_eq!(g.centroid(0).0, -90.0, "south cap is -90");
+        assert_eq!(g.centroid(n - 1).0, 90.0, "north cap is +90");
+        let (south_collar, _) = g.centroid(1);
+        let (north_collar, _) = g.centroid(n - 2);
+        assert!(
+            south_collar < 0.0,
+            "the southernmost collar cell is in the SOUTHERN hemisphere, got {south_collar}"
+        );
+        assert!(
+            north_collar > 0.0,
+            "the northernmost collar cell is in the NORTHERN hemisphere, got {north_collar}"
+        );
+        // Latitude is monotone non-decreasing as the cell index advances south→north.
+        let mut prev = -90.0;
+        for c in 0..n {
+            let (lat, long) = g.centroid(c);
+            assert!(
+                lat >= prev - 1e-9,
+                "cell={c} lat={lat} went backwards from {prev}"
+            );
+            assert!(
+                (-90.0..=90.0).contains(&lat),
+                "cell={c} lat={lat} out of range"
+            );
+            assert!(
+                (-180.0..180.0).contains(&long),
+                "cell={c} long={long} out of range"
+            );
+            prev = lat;
+        }
     }
 }

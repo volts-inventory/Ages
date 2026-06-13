@@ -37,3 +37,10 @@ ages-constants = { path = "../../crates/constants" }
 [dev-dependencies]
 ages-cli = { path = "../../crates/cli" }
 ages-tellings = { path = "../../crates/tellings" }
+# M8-H2-ACCEPTANCE (M8.10): the H-2 re-projection re-frames events through the REAL `ages_edge::FeedWriter`
+# (single-source framing), and the claim-2 re-render drives the `ages-tui` panes/tabs/noninteractive
+# dump. DEV-deps ONLY (the harness LIB never sees them) — they pull ratatui/crossterm/engine/edge into
+# the TEST build only, so the renderer-runtime firewall (`no_llm_structural.rs` over ages-tellings) is
+# unaffected and no `testonly` feature is added.
+ages-edge = { path = "../../crates/edge" }
+ages-tui = { path = "../../crates/tui" }

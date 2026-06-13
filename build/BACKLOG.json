@@ -136,10 +136,22 @@
       "id": "M8",
       "phase": "TUI",
       "title": "Full interactive terminal UI (REQUIREMENTS-TUI.md)",
-      "status": "pending",
+      "status": "in_progress",
       "description": "D-061: the complete interactive terminal application per REQUIREMENTS-TUI.md (live dashboard, panels, keybindings, seek/scrub controls, raw-mode event loop), built as a read-only pure view over the record/streamed projection on top of M6 P4 live-view renderer. NO LLM/network; verbatim archetype labels (N-9a); strictly read-only (no write-back). Decomposed by a fresh Planner when M8 opens (after M7 PR+merge+pause, D-060). Sequenced AFTER M7/P5.",
       "acceptance_criteria": [
         "TUI-AC: pending decomposition over REQUIREMENTS-TUI.md when M8 opens"
+      ],
+      "subphases": [
+        "M8.1",
+        "M8.2",
+        "M8.3",
+        "M8.4",
+        "M8.5",
+        "M8.6",
+        "M8.7",
+        "M8.8",
+        "M8.9",
+        "M8.10"
       ]
     },
     {
@@ -167,7 +179,7 @@
       "job_to_be_done": "Delete the 10 truly-dead pub items (audit A: P0_NUTRIENT_INVARIANT, step_ctx, run_origin, max_channels_is_usable, all_arities_within, graph::collapse_tags GETTER only, sort_candidates, census_labels, social_mortality_arm_balances, from_state_with_census) + TRADE_DECISION_BASE const (audit B). Delete same-file cfg(test) tests that exist ONLY to exercise them; fold any real property assertion onto the live path. KEEP set_collapse_tags (used by harness). Zero schema/golden impact.",
       "dependencies": [],
       "status": "done",
-      "notes": "D-127: 7 deleted outright (real properties folded onto live paths), 2 DEMOTED to #[cfg(test)] (from_state_with_census, social_mortality_arm_balances — dead pub but exercise live readers via 12 / flagship AC-P3-01 tests), step_ctx KEPT (audit false-positive — live at engine/lib.rs:485+543), TRADE_DECISION_BASE deleted, set_collapse_tags kept. Per-crate gates + workspace build/clippy + golden_seed + conservation green; production byte-unchanged.",
+      "notes": "D-127: 7 deleted outright (real properties folded onto live paths), 2 DEMOTED to #[cfg(test)] (from_state_with_census, social_mortality_arm_balances \u2014 dead pub but exercise live readers via 12 / flagship AC-P3-01 tests), step_ctx KEPT (audit false-positive \u2014 live at engine/lib.rs:485+543), TRADE_DECISION_BASE deleted, set_collapse_tags kept. Per-crate gates + workspace build/clippy + golden_seed + conservation green; production byte-unchanged.",
       "role": "fixer",
       "required_experts": [],
       "parallel_safe": false,
@@ -2856,9 +2868,34 @@
         "pending M8 decomposition"
       ],
       "retries_remaining": 3,
-      "status": "deferred",
+      "status": "superseded",
       "decisions": [
         "D-061"
+      ],
+      "superseded_by": [
+        "M8-TUI-BOOTSTRAP",
+        "M8-THREAD-SEAM",
+        "M8-LIFECYCLE-QUIT",
+        "M8-COMPOSITOR",
+        "M8-RESIZE-DEGRADE",
+        "M8-MAP-PANE",
+        "M8-MAP-MONO-LEGEND",
+        "M8-CARDS",
+        "M8-SIDEBAR",
+        "M8-EVENT-LOG",
+        "M8-INPUT-FOCUS",
+        "M8-PACE-CLOCK",
+        "M8-SCIENCE-TAB",
+        "M8-TECH-TAB",
+        "M8-CULTURE-TAB",
+        "M8-LIFE-TAB",
+        "M8-TAB-COMPACT",
+        "M8-NARRATOR-RUST",
+        "M8-NONINTERACTIVE-DUMP",
+        "M8-CHECKPOINT-SERDE",
+        "M8-REPLAY-SCRUB",
+        "M8-H2-ACCEPTANCE",
+        "M8-MILESTONE-CLOSE"
       ]
     },
     {
@@ -4121,6 +4158,877 @@
       "notes": "D-126: physics already directionally correct (Star main-sequence brightening + XUV decay, age=tick*dt). Verified via long_run_report + cont_physics.rs (totality+conservation over 768 ticks / stellar evolution / epoch turnover / determinism). Closes the 6 CONT-* tasks.",
       "role": "fixer",
       "retries_remaining": 3
+    },
+    {
+      "id": "M8-TUI-BOOTSTRAP",
+      "milestone": "M8.1",
+      "title": "Create crates/tui: manifest (ratatui+crossterm per D-129), member add, lints, firewall doc",
+      "job_to_be_done": "Stand up the crates/tui crate as a library + thin bin. Add it as the SINGLE owner of the workspace Cargo.toml member-list edit. Manifest pins ratatui 0.29 (default-features=false, features=[\"crossterm\"]) + crossterm 0.28 + unicode-width per D-129; depends DOWN only on ages_tellings + ages_cli + ages_constants (no engine/edge/kernel except via the existing ages_cli run seam). Run `cargo fetch` + `cargo deny check` on the new tree and confirm crates.io-only + license allow-list BEFORE committing the manifest (D-129 fallback clause); if the fetch fails, record the crossterm-only fallback in DECISIONS. Inherit workspace lints; add the no-network/no-LLM firewall doc to lib.rs.",
+      "files_owned": [
+        "crates/tui/Cargo.toml",
+        "crates/tui/src/lib.rs",
+        "crates/tui/src/main.rs",
+        "Cargo.toml"
+      ],
+      "dependencies": [],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-SEC",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "crates/tui is a workspace member; `cargo build -p ages-tui` + `cargo check --all-targets` clean; clippy -D warnings + pedantic clean (G-2).",
+        "`cargo deny check` passes with ratatui/crossterm/unicode-width added: crates.io-only sources, license allow-list (MIT/Apache-2.0/BSD/Unicode/Zlib), no banned fast-math/value-unsafe crate (ARCHITECTURE \u00a75, D-129).",
+        "`cargo tree -p ages-tui` shows NO network/LLM crate and NO direct ages-engine/ages-edge dep beyond the ages_cli run seam (G-2, AC-P4-03).",
+        "ratatui is default-features=false features=[\"crossterm\"]; the FP-determinism .cargo/config rustflags are unchanged and the kernel determinism harness still passes (D-129 guardrail a, H-1)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-THREAD-SEAM",
+      "milestone": "M8.1",
+      "title": "Kernel\u2194UI thread seam: bounded channel off the edge, pace controller, resync prefix",
+      "job_to_be_done": "Spawn the kernel on its own FP-owning thread via run_until_stop_to_writer / run_segment_to_writer; fan out the record edge to (i) the lossless backpressured --out writer and (ii) the NON-BLOCKING-WITH-DROP bounded UI channel, serviced INDEPENDENTLY (T-3/H-3a). Build the shared pace controller (pause/step/speed/quit, T-2) and the UI-side mirrored render model fed by feed_read view types. Implement the H-3(b) in-process resync prefix (header + latest keyframe + events-since) as a UI-channel affordance only (outside H-2).",
+      "files_owned": [
+        "crates/tui/src/seam.rs",
+        "crates/tui/src/pace.rs",
+        "crates/tui/src/mirror.rs"
+      ],
+      "dependencies": [
+        "M8-TUI-BOOTSTRAP"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-REC",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "A stalled UI consumer never blocks the --out write: the UI channel drops/coalesces display frames while the record writer proceeds (T-3/H-3a, G-6).",
+        "The kernel runs on a separate thread from all ratatui/crossterm code; no render/serialize work runs on the kernel thread (H-1).",
+        "A late/re-attached subscriber receives header + latest keyframe + events-since-keyframe and never a mid-event fragment (H-3b); this prefix is NOT on the --out stream (outside H-2).",
+        "The pace controller mediates pause/step/speed/quit between threads with no busy-wait (T-2/T-5)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-LIFECYCLE-QUIT",
+      "milestone": "M8.1",
+      "title": "Clean shutdown + fault handling: T-4 quit protocol, RunAborted/RunEnd, exit codes",
+      "job_to_be_done": "Implement the T-4 quit protocol: set quit/abort, switch the channel to drain/discard, the blocking record-writer send is a select over (sink-has-space, quit-observed) so a backpressured kernel wakes and emits final RunEnd; join only after the channel is observed closed; bounded join timeout (max(2x tick-rate-ms, 500ms)) then force-abort + log + non-zero exit. Handle the terminal RunAborted beat (cause: conservation-residual / admissibility-exhaustion / panic-unwind), the panic-unwind fallback to the D-4(d) partial-record floor, and single-step (H-5: next scheduler step only, no injected cadence).",
+      "files_owned": [
+        "crates/tui/src/lifecycle.rs"
+      ],
+      "dependencies": [
+        "M8-THREAD-SEAM"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-SCHED"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "On quit the UI joins within the bounded timeout; a wedged sim force-aborts the join, logs 'sim thread did not exit cleanly', exits non-zero (T-4); cannot deadlock against backpressure.",
+        "A RunAborted beat surfaces a persistent 'run aborted: \u2039cause\u203a at year \u2039Y\u203a' banner, keeps the last good frame, stops the clock, exit code non-zero distinct from clean RunEnd (H-4).",
+        "Panic-unwind that prevents the terminal beat falls back to 'end of stream (partial record)' + non-zero exit (H-4 floor, D-4(d)).",
+        "Single-step takes only the next already-determined scheduler step and forces an immediate re-render; live single-step and a full run produce the identical record (H-5/K-3)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-COMPOSITOR",
+      "milestone": "M8.2",
+      "title": "Off-screen compositor: region split, row/column budgets, G-5a width discipline",
+      "job_to_be_done": "Build the flicker-free off-screen frame compositor over ratatui's Buffer diff: the three-region split (L-1), the exact row budget (L-7, sums to 40 incl. the distinct middle-band divider) and column budget (L-8, ~74), and the G-5a unicode-width discipline \u2014 width-1 fixed-cell map alphabet, width-2 glyphs allowed only in flowing regions with column accounting, hard-truncate (with \u2026) at a fixed side-panel edge. Panes BLIT pre-sized buffers onto this base; no ratatui Layout float solver generates the map grid (D-129).",
+      "files_owned": [
+        "crates/tui/src/compositor.rs",
+        "crates/tui/src/regions.rs",
+        "crates/tui/src/width.rs"
+      ],
+      "dependencies": [
+        "M8-TUI-BOOTSTRAP"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "At default settings the frame is exactly 74x40 and each region's rows match L-7 (border/tab+clock/planet-card 6/middle 22/divider/log 4/legend 3/status/border) and cols match L-8 (G-3, L-2).",
+        "Frames are composed off-screen and painted by minimal diff with absolute positioning, never by scrolling (G-4).",
+        "A width-2 glyph in the ~30-col sidebar hard-truncates with \u2026 counting true terminal width and never bleeds into the map column; fixed-cell map glyphs are all display-width 1 (G-5a).",
+        "Multi-byte glyphs are never split across writes; UTF-8 safe on slow terminals (G-5)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-RESIZE-DEGRADE",
+      "milestone": "M8.2",
+      "title": "Responsive recompose: resize/debounce, compact/letterbox/banner degrade order",
+      "job_to_be_done": "Query terminal size at startup and on every resize (crossterm resize event / per-frame re-query), recompose the framed layout against the live dimensions, re-rasterize the map onto the resized canvas by the same deterministic projection (L-5), debounce rapid drag-resize. Implement the fixed L-6/L-7/L-8 degrade order: compact engages below 60 cols, clip-to-canvas + 'terminal too small (need \u226574x40)' banner below 36; regions degrade legend(3\u21921\u21920)\u2192log\u2192planet-card\u2192map+sidebar last. F-2 alternate-screen only on real terminals, restore cleanly on exit.",
+      "files_owned": [
+        "crates/tui/src/resize.rs",
+        "crates/tui/src/degrade.rs",
+        "crates/tui/src/screen.rs"
+      ],
+      "dependencies": [
+        "M8-COMPOSITOR"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "Resize recomposes and re-rasterizes the map by the same deterministic mapping (same cells, new target) without perturbing the run; rapid resize is debounced so the compositor does not thrash (L-5).",
+        "Below 60 cols compact engages (sidebar abbreviates then drops, civ info moves to the log); below 36 the TUI clips to the canvas + shows the banner only; otherwise letterbox + 'need \u226574x40' banner, never wrap or paint outside the viewport (L-6/L-8).",
+        "Regions degrade in the fixed order legend\u2192log\u2192planet-card\u2192middle-band; the minimum frame after a given knob set is the sum of regions still present and the banner threshold tracks it (L-7).",
+        "Alternate screen + cursor hide are used only on a real terminal and restored cleanly on exit (F-2)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-MAP-PANE",
+      "milestone": "M8.3",
+      "title": "World map pane: M-1a projection blit + overlays + phase alphabet",
+      "job_to_be_done": "Render the world-map tab content by blitting the ages_tellings::maps projection (M-1a equirectangular, round-half-even, shared with the report R-2) onto the live display canvas, with the terrain alphabet per surface phase (M-1/M-2), biome ramp + chemistry hue (M-3/M-4 via the N-11(g) fixed-threshold reductions computed upstream per keyframe), civ territory overlay + capitals + contested # (M-5), nomad gray (M-7), gas cloud-bands (M-8), and empty/sterile/dead fills (M-9, D-4(e) all-unknown \u00b7). If M-6 overlay precedence (digit/density/capital/#/nomad) is not already produced upstream, extend ages_tellings::maps rather than re-deriving it TUI-side (D-129).",
+      "files_owned": [
+        "crates/tui/src/panes/map.rs",
+        "crates/tui/src/panes/map_overlay.rs",
+        "crates/cli/src/render.rs"
+      ],
+      "dependencies": [
+        "M8-RESIZE-DEGRADE",
+        "M8-MAP-RENDER"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-NARR"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "The live map at a fixed canvas is byte-identical to the post-run report keyframe for the same record (same M-1 projection, R-2/M-1a claim-2).",
+        "Biome band and per-cell population digit are selected by the N-11(g) FIXED absolute thresholds / floor rule computed per keyframe (not per-frame normalized), so a cell's band/digit does not depend on the rest of the visible map.",
+        "Every map glyph (terrain alphabet, M-5a boundary \u2502\u2500\u253c\u254c, contested #, nomad gray) is display-width 1; gas worlds render as cloud bands \u2261 not vegetated land (M-8, G-5a).",
+        "An empty/header-only record renders the all-unknown \u00b7 fill + 'empty record' notice, never blank, never a default Earth map (M-9/D-4(e)).",
+        "the live map renders the \u00a74 M-1a terrain/biome/digit map (not territory/intensity)",
+        "the M-5a/M-6/M-7 overlay is COMPOSITED with correct geographic boundaries (no index-adjacency proxy)",
+        "BOTH the live pane AND the post-run report (cli/render.rs keyframe map) call ages_tellings::maps::render_world_map (the \u00a74 renderer) \u2014 byte-identity is REAL, not vacuous (MAP-RENDER's renderer was dead code until this)",
+        "the pane uses ages_tellings::maps::{BIOME_THRESHOLDS, biome_band, population_digit} (NOT its own duplicate copies \u2014 resolve the drift hazard)"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "note": "Wave-4 impl renders the territory/intensity map (wrong for \u00a74) + the overlay/biome helpers are not yet composited. REWIRE to blit the M-1a terrain map (M8-MAP-RENDER) + composite the overlay with REAL boundaries (from M8-MAP-FEED adjacency/centroid) once the prerequisites land. | REWIRE also covers the REPORT (cli/render.rs) so report==pane byte-identity holds, and deletes the pane-local BIOME_THRESHOLDS/round_contract dup in favor of the tellings constants."
+    },
+    {
+      "id": "M8-MAP-MONO-LEGEND",
+      "milestone": "M8.3",
+      "title": "Mono territory affordance (M-5a boundary) + phase-tracking legend (S-4)",
+      "job_to_be_done": "Render the M-5a non-color claimed-cell discriminator: a per-civ territory boundary along edges to differently-owned/nomad/unclaimed cells using ONLY the fixed width-1 micro-alphabet \u2502 \u2500 \u253c \u254c, suppressed in full color and shown in mono/<16-color tiers (E-5). Render the legend (S-4): recomputed from the current surface phase each frame, includes overlay keys + the digit-fill-vs-density indicator, keys the M-5a boundary glyphs in mono, FIXED canonical ordering (terrain in M-1/M-4 order, then overlays in declared order), and degrades 3\u21921\u21920 rows under height pressure (L-7).",
+      "files_owned": [
+        "crates/tui/src/panes/territory.rs",
+        "crates/tui/src/panes/legend.rs",
+        "crates/tui/src/color.rs"
+      ],
+      "dependencies": [
+        "M8-MAP-PANE"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "In mono a claimed interior cell is bracketed by the M-5a boundary that nomad and unclaimed populated cells never draw, so a claimed '5', a nomad '5', and a plain '5' are distinct glyphs (E-5/M-5a).",
+        "Boundary glyphs are ONLY \u2502 \u2500 \u253c \u254c (no other box-rule/hatch code points); in full color the boundary may be suppressed and color depth auto-degrades truecolor/256/16/mono (C-9/E-5).",
+        "The legend recomputes from the current phase each frame, shows all on-canvas glyphs in FIXED canonical order, keys the boundary glyphs in mono, and is byte-stable at a fixed canvas (S-4, D-3 claim-2).",
+        "The legend collapses 3\u21921\u21920 rows in the fixed degrade order under height pressure (L-7)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-CARDS",
+      "milestone": "M8.4",
+      "title": "Planet + species cards (tab 3 / top region)",
+      "job_to_be_done": "Render the planet card (P-1: archetype + habitability badge, atmosphere + mean temp in the C-13 unit, magnetosphere, top constituents, day length/orbital period/axial tilt/moon count \u2014 ALL read VERBATIM from the once-per-run world/planet description in the feed, 'moons: none' when absent) and the species card (P-2: cognition topology+tier, sense/manipulation, lifespan/sociality/communication/biochemistry, habitat). Cards are static for the run (P-3); the archetype label prints VERBATIM (N-9a). Sterile/dead world shows 'no inhabitants arose' over the biosphere state (P-4).",
+      "files_owned": [
+        "crates/tui/src/panes/planet_card.rs",
+        "crates/tui/src/panes/species_card.rs",
+        "crates/tui/src/fmt_num.rs"
+      ],
+      "dependencies": [
+        "M8-RESIZE-DEGRADE"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-NARR"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "Every planet/species card scalar is read from the feed's once-per-run world/planet/species description, never computed or invented renderer-side (P-1/P-2/P-3, G-1).",
+        "Temperatures use the C-13 unit formatted whole-number + bare unit letter via round-half-to-even (288K, 15C, 59F); all numbers follow N-11(b..e).",
+        "The development-character/archetype label is printed VERBATIM; an unrecognized label still prints (N-9a/D-4(a)).",
+        "A world with no moons reads 'moons: none'; a sterile/dead world shows 'no inhabitants arose' over the biosphere state, never a blank card (P-1/P-4)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-SIDEBAR",
+      "milestone": "M8.4",
+      "title": "Per-civ sidebar: list, trend arrow, culture/diplomacy labels, collapse memorial",
+      "job_to_be_done": "Render the per-civ sidebar (S-1: name in civ color + non-color identifier, capital+swatch, tech-tier label + tool count, founding year, claimed-cell count, population trend arrow via the N-11(g) deadband+W-keyframe-window rule), culture labels past a deadband (S-2 cosmology slow-drift + religion fast-divergent), cohesion%/life-exp/war/standing-relation bands (S-3, E-1a renderer-side bands), the no-civ placeholder (S-5, select/page no-ops with 0/1-civ-safe page math), and the S-6 collapse memorial (one-beat read-only memorial with ranked dominant pressures, then re-clamp selection to the same ordinal or None, re-clamp page + scroll).",
+      "files_owned": [
+        "crates/tui/src/panes/sidebar.rs",
+        "crates/tui/src/panes/civ_detail.rs",
+        "crates/tui/src/trend.rs"
+      ],
+      "dependencies": [
+        "M8-RESIZE-DEGRADE"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-NARR"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "The population trend arrow uses the N-11(g) symmetric-deadband rule over a fixed W-keyframe window; fewer than W keyframes reads steady (a late-attached viewer converges, claim-3, not a bug).",
+        "Culture/diplomacy labels (cosmology/religion axes, ALLIANCE/RIVALRY/TRADE-PARTNER/NEUTRAL bands) are renderer-side names over mirrored aggregates shown only past a deadband, not typed kernel facts (S-2/S-3/E-1a, N-9).",
+        "0-civ shows 'No civilizations yet' with select/page as no-ops and no div-by-zero in page count; defined for 0 and 1 civ (S-5).",
+        "On the selected civ's collapse the detail pane shows the one-beat memorial (founding/collapse years, final population, severity, ranked dominant pressures) then selection re-clamps to the same ordinal or None and page/scroll re-clamp (S-6)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-EVENT-LOG",
+      "milestone": "M8.5",
+      "title": "Event log: beat selection, suppression, dedup/coalesce, robustness notices",
+      "job_to_be_done": "Render the bounded scrolling log (E-1: founding/collapse, catastrophe, contact, war/peace, conflict outcomes, E-1a stance-change band crossings, tech/tool, knowledge transmitted, relation confirmed/falsified/lapsed, drift, cohesion shifts, species drift, bounded notable figures), each prefixed with the raw feed sim-year. Suppress per-tick chatter (E-2). Dedup/coalesce floods (E-3: one line per (winner,loser) defeat, first-only per relation/template confirmation, same-tick contacts merged 'A, B met C' via N-11(f) Oxford comma). Emit bounded robustness notices: unknown event skipped (D-4(a)), non-monotonic timestamp clamped (D-4(b), raw prefix kept), partial-record floor (D-4(d)).",
+      "files_owned": [
+        "crates/tui/src/panes/log.rs",
+        "crates/tui/src/panes/log_dedup.rs"
+      ],
+      "dependencies": [
+        "M8-RESIZE-DEGRADE"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-NARR",
+        "EX-REC"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "Per-tick chatter (ticks/snapshots/territory churn/recognition firings) never reaches the log (E-2/N-6).",
+        "A war flood coalesces to one (winner,loser) line, relation confirmations are first-only, same-tick contacts merge to 'A, B, and C' with the Oxford comma (E-3/N-11(f)).",
+        "A standing-relation stance change logs once only when it CROSSES a band boundary; intra-band leaky-accumulator noise does not flicker (E-1a deadband).",
+        "An unknown/future event type yields one bounded 'unknown event \u2039type\u203a, skipped' notice (never abort); a non-monotonic timestamp clamps the clock with a note while the log keeps its raw feed-timestamp prefix (D-4(a)/(b))."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-INPUT-FOCUS",
+      "milestone": "M8.6",
+      "title": "Two-level input-focus model: globals, NAV/ENGAGED, tab switching, binding table",
+      "job_to_be_done": "Implement the explicit two-level input-focus model (K-11): the focus-independent GLOBAL set (q/Ctrl-C/Ctrl-D quit, Space pause, s/. step, d density, Left/Right(+/-) speed) firing identically in every state; the NAV vs ENGAGED two-level model (K-9b: Up/Down move pane highlight at NAV, select/scroll when ENGAGED; Enter engages, Esc disengages with precedence overlay\u2192disengage\u2192no-op, never quit; h/l move matrix columns); tab switching (K-7 number keys 1-7, 8-9 reserved no-op; K-9a Tab/Shift-Tab cyclic) preserving each tab's NAV/ENGAGED+highlight+selection state; civ select/page/focal (K-5/K-6/K-6a); the mode-aware status hint + visible focus indicators (K-11). Wire the d toggle into the map pane and log scroll into the log pane.",
+      "files_owned": [
+        "crates/tui/src/input/mod.rs",
+        "crates/tui/src/input/focus.rs",
+        "crates/tui/src/input/bindings.rs",
+        "crates/tui/src/input/tabs.rs"
+      ],
+      "dependencies": [
+        "M8-MAP-PANE",
+        "M8-SIDEBAR",
+        "M8-EVENT-LOG"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "An exhaustive per-focus-state binding table test shows each key maps to exactly one action per (tab + highlighted pane + engaged bit) with no collision; vi-synonyms (j/k, h/l) are aliases not collisions (K-11).",
+        "The global set (quit/pause/step/density/speed) fires the same action in every focus state and is never gated; Esc is never quit and follows precedence overlay\u2192disengage\u2192no-op (K-1/K-9b).",
+        "Tab switch (number / Tab / Shift-Tab) never moves pane focus and preserves each tab's NAV/ENGAGED+highlight+selection state; an unbound digit and a single-pane Esc are no-ops (K-7/K-9a/K-9b).",
+        "Every interactive action forces a redraw reflecting the latest committed tick; single-step forces a frame regardless of frame-every-ticks (K-10/K-3)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-PACE-CLOCK",
+      "milestone": "M8.6",
+      "title": "Paint loop, speed ladder, clock + scroll-position indicator",
+      "job_to_be_done": "Implement the three independent composed cadences (T-6): the ~30fps UI poll as the SOLE paint loop driving input + clock/cursor redraws regardless of sim progress (T-5); the speed ladder 0.1x..max on Left/Right (K-4); --frame-every-ticks gating only data-freshness snapshotting; --tick-rate-ms pacing only the sim thread. Render the clock reading sim-time from feed timestamps + the committed epoch class (C-17, clamp non-monotonic per D-4(b)), and the K-9 scroll-position indicator (right-edge scrollbar track+thumb or 'row r/N' header) on every scrollable active pane, shared with the status row.",
+      "files_owned": [
+        "crates/tui/src/paint.rs",
+        "crates/tui/src/clock.rs",
+        "crates/tui/src/scrollbar.rs"
+      ],
+      "dependencies": [
+        "M8-INPUT-FOCUS"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-SCHED"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "The ~30fps UI poll is the sole paint loop and drives input + clock redraws even while paused/slow; frame-every-ticks never reduces UI responsiveness (T-5/T-6).",
+        "Left/Right step the fixed speed ladder (0.1x..max) live without restarting the run, in every view (K-4/K-10).",
+        "The clock reads sim-time + committed epoch class from the feed; a backward/duplicate timestamp clamps (not advances) with a one-line note (C-17/D-4(b)).",
+        "Every scrollable active pane shows a scroll-position indicator (scrollbar track+thumb or 'row r/N'); the indicator is view-state, never in the feed (K-9/D-3)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-SCIENCE-TAB",
+      "milestone": "M8.7",
+      "title": "Tab 4 Science & knowledge summary (V-2)",
+      "job_to_be_done": "Render the Science tab over the knowledge-graph aggregates (V-2): global + selected-civ tallies of relations by status (active/confirmed/measured/transmitted/falsified/refined/lapsed/mythologized), most-entrenched confirmed relations (after-the-fact named), live hypotheses near confirmation, recent confirmed/falsified beats. Middle band repurposed as LIST pane (status glyph + after-the-fact name + holding civ, scrollable) + DETAIL pane (selected relation's dependency parents, confirming-evidence summary, entrenchment band), sharing the K-9b two-level focus model. Placeholder 'no relations discovered yet' (V-6a). Summary-level only, never the R-1 deep graph.",
+      "files_owned": [
+        "crates/tui/src/tabs/science.rs"
+      ],
+      "dependencies": [
+        "M8-PACE-CLOCK"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-NARR"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "Renders scannable tallies + top-N + status over the knowledge aggregates the feed exposes, never the full per-cell graph (V-2/R-1); adds no new typed kernel facts (V-1, G-1).",
+        "LIST + DETAIL panes share the two-level focus model; the list scrolls with the K-9 scroll indicator (V-1/K-9b).",
+        "Relation names are after-the-fact renderer-side labels (N-9/N-4); shows only what the feed exposes (no model-side true values).",
+        "On no-relations / header-only feed the 'no relations discovered yet' placeholder renders over available state, byte-stable at a fixed canvas (V-6a/D-4(e))."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-TECH-TAB",
+      "milestone": "M8.7",
+      "title": "Tab 5 Technology & tools summary (V-3)",
+      "job_to_be_done": "Render the Technology tab (V-3): per-civ tech-tier label (N-9) + tool count, the capabilities/tools each civ holds (after-the-fact labels over knowledge-subgraph \u00d7 manipulator \u00d7 resources), and back-action trends (resource draw-down / emissions / land-use) DERIVED from the feed's per-cell resource-reservoir stocks, atmosphere, and territory. LIST pane (capabilities or civs) + DETAIL pane showing the selected civ's realized 'ROAD' (which foundations it took) so the no-single-ladder property is visible. Placeholder 'no tools yet' (V-6a). Two-level focus, summary-level only.",
+      "files_owned": [
+        "crates/tui/src/tabs/technology.rs"
+      ],
+      "dependencies": [
+        "M8-PACE-CLOCK"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-NARR"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "Shows per-civ tech-tier label + tool count + held/derived capabilities + back-action trends derived from the feed's resource/atmosphere/territory aggregates, never the full subgraph (V-3/R-1).",
+        "The DETAIL ROAD shows DIFFERENT realized foundation paths for different civs (no-single-ladder visible on screen) (V-3).",
+        "Tech-tier and capability labels are renderer-side after-the-fact labels over group aggregates, not typed kernel facts (N-9/V-1).",
+        "On no-tools / header-only feed the 'no tools yet' placeholder renders byte-stably; LIST+DETAIL share the two-level focus model (V-6a/K-9b)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-CULTURE-TAB",
+      "milestone": "M8.7",
+      "title": "Tab 6 Culture & diplomacy matrix (V-4)",
+      "job_to_be_done": "Render the Culture tab (V-4) as two stacked panes. CULTURE: per-civ dominant cosmology axis (slow-drift) + religion axis (fast-divergent) + dogmatism band, each past a deadband (S-2 idiom). DIPLOMACY: the standing-relations matrix \u2014 an N\u00d7N grid of civ-pair stance BANDS (ALLIANCE/RIVALRY/TRADE-PARTNER/NEUTRAL, E-1a) as a scrollable matrix (row=civ, col=civ, cell=band glyph+color) with h/l column nav and the K-9 scroll indicator, plus the selected pair's detail (current band, recent stance-change beats, active-war \u2694). Placeholder 'no civilizations yet' (V-6a/S-5). Renderer-side bands only.",
+      "files_owned": [
+        "crates/tui/src/tabs/culture.rs",
+        "crates/tui/src/tabs/diplomacy_matrix.rs"
+      ],
+      "dependencies": [
+        "M8-PACE-CLOCK"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-NARR"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "Culture axes + dogmatism band are renderer-side names over the worldview/belief aggregates shown only past a deadband so noise does not flicker (V-4/S-2).",
+        "The diplomacy matrix is a scrollable N\u00d7N grid of renderer-side stance bands over the mirrored standing-relations value (E-1a), not typed kernel relation facts (V-4).",
+        "In an ENGAGED matrix Up/Down move the row and h/l move the column while Left/Right stay global speed; the matrix shows the K-9 scroll-position indicator (K-9b/K-9).",
+        "On no-civ / header-only feed the 'no civilizations yet' placeholder renders byte-stably (V-6a/S-5/D-4(e))."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-LIFE-TAB",
+      "milestone": "M8.7",
+      "title": "Tab 7 Life, lineages & ecology summary (V-5)",
+      "job_to_be_done": "Render the Life tab (V-5) over the per-cell biosphere aggregates: the fixed-K lineage-slot array with each slot's headline trait highlights (body-size/tempo envelope, sociality, manipulator capability, cognition topology), trophic structure (producer vs consumer share), recent speciation/HGT/extinction beats, the focal lineage (f sets focal, K-6a), and the bounded notable-figures cast (promoted individuals only, never a per-birth stream, N-9). LIST pane (lineages or figures) + DETAIL pane (selected lineage trait highlights + population trend via the S-1 arrow idiom, or a selected figure's memorial-style card via the S-6 idiom). Placeholder 'no inhabitants arose' (V-6a/P-4).",
+      "files_owned": [
+        "crates/tui/src/tabs/life.rs"
+      ],
+      "dependencies": [
+        "M8-PACE-CLOCK"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-NARR"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "Renders the fixed-K lineage-slot one-liners + trophic share + recent life beats + focal lineage + bounded notable-figures cast, never full trait histograms (V-5/R-1) and never a per-birth stream (N-9).",
+        "DETAIL shows the selected lineage's trait highlights + population trend (S-1 arrow idiom) or a figure's memorial-style card (S-6 idiom); f sets the focal lineage (K-6a).",
+        "All values are renderer-side templating over group-level/per-cell aggregates the feed exposes, no new kernel facts (V-1/G-1).",
+        "On no-life / header-only feed the 'no inhabitants arose' placeholder renders byte-stably; LIST+DETAIL share the two-level focus model (V-6a/P-4/K-9b)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-TAB-COMPACT",
+      "milestone": "M8.7",
+      "title": "Data-tab compact degrade + selection lifecycle (V-1/V-6)",
+      "job_to_be_done": "Cross-cutting data-tab behavior shared by tabs 4-7: the V-1 middle-band repurposing (left LIST + right DETAIL, legend row repurposed as the tab KEY, planet card collapsed to a one-line context strip), the V-6b tab-bar degrade (full names \u2192 abbreviations \u2192 active-name-plus-index '6/7 Culture', number-key access unchanged), the V-6c compact degrade (drop DETAIL first \u2192 single-pane scroll list \u2192 permanently engaged, re-clamp focus on drop per S-6(c), return to NAV with primary highlighted on re-expansion), and the V-1 selection lifecycle (subject leaves active set \u2192 S-6 memorial-then-re-clamp, identical live/replay).",
+      "files_owned": [
+        "crates/tui/src/tabs/common.rs",
+        "crates/tui/src/tabs/tab_bar.rs"
+      ],
+      "dependencies": [
+        "M8-SCIENCE-TAB",
+        "M8-TECH-TAB",
+        "M8-CULTURE-TAB",
+        "M8-LIFE-TAB"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "A data tab repurposes the middle band as LIST+DETAIL, repurposes the legend row as the tab KEY, and collapses the planet card to a one-line context strip (V-1).",
+        "The tab bar degrades full-names\u2192abbreviations\u2192active-name-plus-index ('6/7 Culture') under width pressure with number-key access unchanged (V-6b/L-8).",
+        "Below the compact width a data tab drops DETAIL first, then becomes a single-pane permanently-engaged scroll list; on drop, focus re-clamps to the surviving pane and on re-expansion returns to NAV with the primary pane highlighted (V-6c/S-6(c)/K-9b).",
+        "When a tab's selected subject leaves the active set, selection follows the S-6 memorial-then-re-clamp idiom identically in live and replay (V-1/S-6)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-NARRATOR-RUST",
+      "milestone": "M8.8",
+      "title": "Streaming + replay narrator via the canonical narration ruleset (N-2/N-3/N-10/N-11)",
+      "job_to_be_done": "Wire the --narration streaming narrator (N-2) and --replay-narration replay (N-3) through the ONE canonical narration ruleset (N-10) using ages_tellings::{render_prose, render_history, render_live, render_live_from_record}: event selection + suppression (N-5/N-6/E-2), label resolution from header/metadata (N-4), dedup/coalesce (E-3), the streaming-vs-replay name discipline (N-3a: emit a beat only once the name beat is seen OR a stable placeholder replay also emits), the archetype label VERBATIM (N-9a), and the N-11(a-g) canonical number/unit/date formatting. Streaming writes the full NDJSON feed while narrating (N-2).",
+      "files_owned": [
+        "crates/tui/src/narrator/mod.rs",
+        "crates/tui/src/narrator/stream.rs",
+        "crates/tui/src/narrator/replay.rs"
+      ],
+      "dependencies": [
+        "M8-THREAD-SEAM"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-REC"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "Streaming --narration prose is BYTE-IDENTICAL to --replay-narration prose for the same record on the same build (N-2/N-3/N-8); a pre-name beat shows the same stable placeholder in both modes, never a name in replay where streaming showed a placeholder (N-3a).",
+        "The archetype/development-character label is printed VERBATIM, never classified renderer-side; an unrecognized label still prints (N-9a/AC-P4-04/D-4(a)).",
+        "Streaming still writes the full NDJSON feed while narrating (N-2); no LLM, no network (G-2/AC-P4-03).",
+        "Every number/unit/date in the prose follows N-11(a-g) (C/POSIX, grouped integers, round-half-to-even, the year-span scaling tiers with the M\u2192Gyr seam promotion)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-NONINTERACTIVE-DUMP",
+      "milestone": "M8.8",
+      "title": "F-1 non-interactive frame dump + narrate.py conformance audit",
+      "job_to_be_done": "Implement the F-1 non-interactive fallback: when stdout is not a terminal, emit a plain frame dump (no alt-screen, no cursor hide, no ANSI) at EXACTLY one frame per snapshot interval (the --frame-every-ticks boundary) PLUS a final frame at RunEnd/RunAborted, with an opt-in final-frame-only mode; on a truncated stream emit the last snapshot + 'end of stream (partial record)' (D-4(d)). The NDJSON record still goes to --out unchanged. Audit narrate.py for N-7/N-10/N-11/N-12 conformance (C/POSIX locale forcing, number/unit/date formatting matching narration.rs, schema-version banner) and patch only divergences in event selection / entity names / causal links / numbers.",
+      "files_owned": [
+        "crates/tui/src/noninteractive.rs",
+        "narrate.py"
+      ],
+      "dependencies": [
+        "M8-COMPOSITOR",
+        "M8-NARRATOR-RUST"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "On a non-terminal stdout the dump emits exactly one frame per snapshot interval + a final frame, with an opt-in final-frame-only mode, and no alt-screen/cursor/ANSI; output volume is a deterministic function of the feed + snapshot cadence (F-1).",
+        "A truncated stream (no RunEnd/RunAborted) emits the last snapshot + 'end of stream (partial record)' (F-1/D-4(d)); the --out NDJSON is unaffected (C-5).",
+        "narrate.py forces C/POSIX locale and matches narration.rs on event SELECTION, entity NAMES, causal LINKS, and every number/unit/date (N-7/N-10/N-11), prose phrasing may differ.",
+        "narrate.py degrades best-effort + 'feed schema \u2039V\u203a newer, best-effort' banner on an unknown feed/projection schema version, never a crash (N-12/D-4(f))."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-CHECKPOINT-SERDE",
+      "milestone": "M8.9",
+      "title": "Disk checkpoint-store: serde derives over ages-world + sidecar format (D-124)",
+      "job_to_be_done": "Land the deferred disk checkpoint-store (D-124). Add feature-gated serde derives across the ~52 ages-world data types (FixedCap boxed-slice + KnowledgeArena tractable; Arc needs serde 'rc'), gated so the kernel's serde-free FP-determinism build is unaffected and cargo-deny sources stay crates.io-only. Implement a SIDECAR checkpoint format (full-state checkpoints are multi-MB at production n_cells, alongside the feed NOT inline) keyed by the header keyframe index, and the read/write path so reproduce_to_tick_to_writer can resume from the nearest committed checkpoint instead of genesis. COLLISION HAZARD: touches crates/world/src/state.rs + event.rs (serialize, never parallel with other world/cli edits).",
+      "files_owned": [
+        "crates/world/src/state.rs",
+        "crates/world/src/event.rs",
+        "crates/world/src/serde_impls.rs",
+        "crates/cli/src/checkpoint.rs",
+        "crates/world/Cargo.toml",
+        "crates/cli/Cargo.toml"
+      ],
+      "dependencies": [
+        "M8-TUI-BOOTSTRAP"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-RUST",
+        "EX-SEC"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "A checkpoint serialized to the sidecar, read back, and resumed reproduces the run's [C,N) event lines BYTE-IDENTICAL to a genesis reproduce (D-124/NF-1).",
+        "reproduce_to_tick with a sidecar checkpoint (tick \u2264 target) is byte-identical to without it \u2014 acceleration only, never a different result (D-124).",
+        "The serde derives are feature-gated so the kernel FP-determinism build + the determinism harness are unaffected; cargo-deny sources stay crates.io-only (D-129 guardrail, ARCHITECTURE \u00a75).",
+        "The sidecar is a separate file (not inlined into the sparse feed) keyed by the header keyframe index (D-124, D-2)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-REPLAY-SCRUB",
+      "milestone": "M8.9",
+      "title": "Replay keyframe-seek UI (K-12) over the checkpoint-accelerated reproduce",
+      "job_to_be_done": "Wire the replay-mode keyframe-seek controls (K-12, active only in replay): < / > step backward/forward one keyframe, g / G seek first/last, the status-line k/N index/total in feed order. Each seek RE-RENDERS the active view (map+sidebar or active data tab) from the keyframe state deterministically via snapshot_at_keyframe/frame_at_keyframe \u2014 NO interpolation, never re-run \u2014 reading the checkpoint-accelerated reproduce path; per-tab focus/engagement/selection/scroll is preserved across a seek. Implement the K-12a resync rule (beat between keyframes \u2192 nearest keyframe at-or-before, marked 'as of keyframe \u2039k\u203a') and the D-4(c) build-mismatch + D-4(f) schema banners. Home/End keep their K-9 meaning in every mode.",
+      "files_owned": [
+        "crates/tui/src/replay/scrub.rs",
+        "crates/tui/src/replay/mode.rs"
+      ],
+      "dependencies": [
+        "M8-PACE-CLOCK",
+        "M8-CHECKPOINT-SERDE"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI",
+        "EX-REC"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "In replay < / > step one keyframe and g / G seek first/last, showing the k/N index/total in feed order; the keys are unbound in a live run and Home/End keep their K-9 page-scroll meaning in every mode (K-12).",
+        "A seek SNAPS to the keyframe's reconstructed state with NO interpolation and never re-runs the sim (re-render only, N-3); per-tab focus/engagement/selection/scroll is preserved across the seek (K-12).",
+        "A beat between keyframes shows the nearest keyframe at-or-before, marked 'as of keyframe \u2039k\u203a', deterministic from feed order, identical live/replay (K-12a).",
+        "A build-fingerprint mismatch shows the 're-render not guaranteed' badge and an unknown feed schema shows the best-effort banner, never a silent assertion (D-4(c)/(f))."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-H2-ACCEPTANCE",
+      "milestone": "M8.10",
+      "title": "H-2 byte-identity property + full D-4 feed-robustness + claim-2 re-render harness",
+      "job_to_be_done": "Wire the M8 acceptance harness. (1) The H-2 acceptance property: the NDJSON emitted LIVE for a run is BYTE-IDENTICAL to the NDJSON re-projected from that run's stored record (same shared projection, emit-order feed \u2014 NOT the in-process resync prefix, which is outside H-2). (2) The full D-4 feed-robustness matrix as no-crash/no-hang tests (unknown/future event, gap/out-of-order timestamps, header mismatch, truncated/corrupt line, empty/header-only, unrecognized feed schema). (3) The claim-2 re-render byte-stability of every tab + the map at a FIXED canvas from a stored record. Add as an arm under harness/render.",
+      "files_owned": [
+        "harness/render/tests/m8_acceptance.rs",
+        "crates/tui/tests/feed_robustness.rs"
+      ],
+      "dependencies": [
+        "M8-MAP-MONO-LEGEND",
+        "M8-CARDS",
+        "M8-PACE-CLOCK",
+        "M8-TAB-COMPACT",
+        "M8-NONINTERACTIVE-DUMP",
+        "M8-REPLAY-SCRUB"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TEST",
+        "EX-REC",
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "Live-emitted NDJSON for a run is byte-identical to the NDJSON re-projected from that run's stored record over the emit-order feed (H-2); the in-process resync prefix is explicitly excluded (H-3 scope).",
+        "Every D-4 robustness case (a-f) renders best-effort + a bounded notice and NEVER crashes or hangs (D-4 a-f).",
+        "Every tab and the map re-rendered from a stored record at a FIXED canvas is byte-stable (claim-2, D-3/M-1a/R-2); the live frame across view states is correctly NOT asserted byte-identical (claim-3).",
+        "The acceptance arm runs in the per-milestone gate sequence (ARCHITECTURE \u00a75)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-MILESTONE-CLOSE",
+      "milestone": "M8.10",
+      "title": "M8 mutation run, gate sweep, CODEMAP/STATUS, PR+merge (D-060)",
+      "job_to_be_done": "Close M8: run the full per-milestone gate sequence (build \u2192 check \u2192 clippy -D warnings + pedantic \u2192 fmt \u2192 cargo deny \u2192 test+coverage \u226590% on new logic \u2192 cargo mutants \u226580% on changed code \u2192 smoke) over crates/tui + the checkpoint-store + the narrator; regenerate CODEMAP for the new crate; update STATUS/PROGRESS/LEARNINGS/DECISIONS for M8; open the M8 PR, merge on local-gates-green + the independent milestone audit GO, per the D-060 milestone PR+merge discipline (no GitHub CI, D-053). Orchestrator-only runs cargo (per memory rule).",
+      "files_owned": [
+        "build/M8-CLOSE.md"
+      ],
+      "dependencies": [
+        "M8-H2-ACCEPTANCE"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TEST",
+        "EX-SEC",
+        "EX-RUST"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "The full gate sequence passes in order over the M8 surface: build/check/clippy(-D warnings+pedantic)/fmt/deny/test all green (ARCHITECTURE \u00a75).",
+        "Coverage \u2265 90% line on new TUI/checkpoint/narrator logic and cargo mutants \u2265 80% caught on changed code for the milestone (ARCHITECTURE \u00a75).",
+        "CODEMAP regenerated for crates/tui; STATUS/PROGRESS/LEARNINGS/DECISIONS updated for M8.",
+        "M8 PR opened and merged on local-gates-green + milestone-audit GO (D-060, no GitHub CI per D-053)."
+      ],
+      "retries_remaining": 3,
+      "status": "done"
+    },
+    {
+      "id": "M8-NARRATOR-BOUNDED",
+      "milestone": "M8.8",
+      "title": "O(1)-bounded continuous narration (stateful per-event emitter)",
+      "job_to_be_done": "The M8-NARRATOR-RUST stream is byte-identical+incremental but O(record) memory / O(N^2) CPU (it re-renders the whole prefix per keyframe via render_live_from_record). For an unbounded continuous (cap=None) narration, add a STATEFUL per-event emitter in ages_tellings::live (carrying the running keyframe/frame counters + latest snapshot across calls) so the narrator emits each event's prose in O(1) state, and have BOTH stream and replay drive it \u2014 preserving N-3a byte-identity. Touches crates/tellings (shared) \u2014 serialize against other tellings edits.",
+      "files_owned": [
+        "crates/tellings/src/live.rs",
+        "crates/tui/src/narrator/stream.rs"
+      ],
+      "dependencies": [
+        "M8-NARRATOR-RUST"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-REC"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "a stateful per-event emitter renders byte-identically to render_live_from_record over the whole record (a property test)",
+        "narrate_stream uses O(1) render state (no whole-record accumulation); a long continuous run stays bounded-memory",
+        "stream and replay remain BYTE-IDENTICAL (the existing cross-mode test stays green)",
+        "determinism + tui gates green"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred",
+      "source": "M8-NARRATOR-RUST review follow-up (L140)"
+    },
+    {
+      "id": "M8-MAP-FEED",
+      "milestone": "M8.3",
+      "title": "Surface per-cell centroid lat/long + producer-biomass into the map render-feed (M-1a/M-3 enabler)",
+      "job_to_be_done": "The \u00a74 world map (M-1a equirectangular projection from cell CENTROIDS, M-3 biome ramp from per-cell PRODUCER-BIOMASS) is unimplementable today: PerCellMapRenderView carries neither. Like PROJ-KNOWLEDGE-GRAPH (M7.6), surface EXISTING computed world state into the render feed \u2014 per-cell centroid (lat,long) from the equal-area grid + per-cell producer_biomass \u2014 via edge/projection.rs + the PerCellMapRenderView DTO (feed_read.rs) + a feed_schema_version bump (NF-6 re-render axis; goldens are RELATIVE so re-render not re-baseline). Deterministic projection of committed state; conservation/determinism untouched.",
+      "files_owned": [
+        "crates/edge/src/projection.rs",
+        "crates/world/src/event.rs",
+        "crates/tellings/src/feed_read.rs",
+        "crates/constants/src/lib.rs"
+      ],
+      "dependencies": [],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-REC",
+        "EX-NARR"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "PerCellMapRenderView carries per-cell centroid (lat,long) + producer_biomass, projected from committed grid/biosphere state",
+        "feed_schema_version bumped; parse_record reads the new fields; determinism + conservation + golden (relative re-render) green",
+        "centroid is the equal-area cell centroid (deterministic, one-way planet->map, G-3); no world quantity depends on the canvas"
+      ],
+      "retries_remaining": 3,
+      "status": "superseded",
+      "source": "M8-MAP-PANE review BLOCKER (the \u00a74 map needs centroid + biomass on the feed)",
+      "note": "SUPERSEDED: the M-1a centroid is a PURE FUNCTION of n_cells (equal-area tessellation) so ages_tellings reconstructs the Grid from the header \u2014 NO feed schema bump needed; producer_biomass is ALREADY on the feed (CellBiosphereRenderView); grid.neighbors() gives true adjacency for boundaries. Folded into M8-MAP-RENDER (a small additive grid.centroid() accessor). Contested/capital overlay facts, if still wanted, are a smaller optional follow-up (M8-MAP-OVERLAY-FACTS)."
+    },
+    {
+      "id": "M8-MAP-RENDER",
+      "milestone": "M8.3",
+      "title": "M-1a terrain/biome/population-digit world-map renderer in ages_tellings::maps (used by report R-2 + the pane)",
+      "job_to_be_done": "Build the \u00a74 M-1a world map renderer WITHOUT a feed change. (1) Add a small ADDITIVE `pub fn centroid(cell) -> (latitude_deg, longitude_deg)` to crates/grid (pure fn of the existing band tessellation; Grid::new unchanged so the kernel build stays byte-identical). (2) Add ages-grid as a tellings dep. (3) In ages_tellings::maps add an M-1a equirectangular renderer that RECONSTRUCTS the Grid from the record header's n_cells+planet_radius, projects each cell to (col,row) from its centroid (round-half-even, M-1a L273-290), paints the M-8 terrain alphabet + M-3 five-band biome ramp (from the per-cell producer_biomass already on CellBiosphereRenderView) + M-6 per-cell population DIGIT 1-9 + gas-world cloud bands + M-9 space-vs-'\u00b7' fill, all width-1. The POST-RUN REPORT (R-2) renders the SAME map so the live pane stays byte-identical. Boundaries use grid.neighbors() (true adjacency) \u2014 the renderer exposes enough for MAP-PANE to composite the M-5a/M-6/M-7 overlay.",
+      "files_owned": [
+        "crates/grid/src/lib.rs",
+        "crates/tellings/src/maps.rs",
+        "crates/tellings/Cargo.toml"
+      ],
+      "dependencies": [],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "grid.centroid(cell) returns the equal-area cell centroid (lat,long); Grid::new unchanged; determinism/golden green (additive)",
+        "ages_tellings::maps M-1a renderer reconstructs the Grid from the header and projects from centroids (round-half-even); M-8 alphabet + M-3 biome + M-6 digit + M-9 fill, width-1",
+        "the report keyframe map and the live map are byte-identical (R-2); deterministic re-render; grid.neighbors() drives boundaries (no index-adjacency proxy)"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "source": "M8-MAP-PANE review BLOCKER (render_maps is the wrong map for \u00a74)",
+      "note": "Folds the former M8-MAP-FEED (centroid via grid, biomass via existing biosphere feed \u2014 NO feed schema bump)."
+    },
+    {
+      "id": "M8-NARRATE-PY",
+      "milestone": "M8.8",
+      "title": "narrate.py out-of-process Python narrator (parity with the Rust narrator) \u2014 DEFERRED/optional",
+      "job_to_be_done": "REQUIREMENTS-TUI.md N-7 + the M8 plan reference an existing narrate.py, but it is ABSENT from the repo (only build/_setstatus.py exists). The in-process Rust narrator (crates/tui/src/narrator/*) + the \u00a710 frame dump cover the dashboard/narration need; narrate.py is the OUT-OF-PROCESS Python re-renderer for parity. If wanted: author narrate.py to match the Rust narrator on event SELECTION (suppress star-pacemaker band [0,256)), entity NAMES (verbatim), causal LINKS, and EVERY number (round-half-to-even at the contract decimals, C-13 units), forcing C/POSIX locale + a feed-schema banner-degrade (D-4(f)). Lower priority than the interactive app.",
+      "files_owned": [
+        "narrate.py"
+      ],
+      "dependencies": [
+        "M8-NARRATOR-RUST"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR"
+      ],
+      "parallel_safe": true,
+      "acceptance_criteria": [
+        "narrate.py re-renders a stored record to prose matching the Rust narrator's selection/names/links/numbers",
+        "C/POSIX locale forced; round-half-to-even number formatting; unrecognized feed_schema_version degrades with a banner"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "source": "M8-NONINTERACTIVE-DUMP audit (narrate.py absent, stale N-7 ref) | M8 AUDIT D-M8-2 (BLOCKING \u2014 re-activated)"
+    },
+    {
+      "id": "M8-DATA-TABS-BEATS",
+      "milestone": "M8.7",
+      "title": "Thread the mirror window/beats into the data tabs (recent beats + true trends) \u2014 enhancement",
+      "job_to_be_done": "The 4 data tabs (V-2..V-5) take a single RenderStateView snapshot, so they cannot surface the 'recent speciation/HGT/extinction beats' (V-5), 'recent confirmed/falsified beats' (V-2), 'recent stance-change beats' (V-4), or a true population TREND (LIFE renders a neutral/forming arrow over one sample). The mirror already exposes the history (recent_events() + a FeedWindow in paint.rs). Thread the window/beats slice into the tab signatures (esp. LIFE for a real multi-keyframe trend + a recent-beats tail) \u2014 a deferred fidelity enhancement, NOT a correctness bug (critic-judged MINOR; the snapshot summaries are correct + deterministic).",
+      "files_owned": [
+        "crates/tui/src/tabs/life.rs",
+        "crates/tui/src/tabs/science.rs",
+        "crates/tui/src/tabs/culture.rs",
+        "crates/tui/src/paint.rs"
+      ],
+      "dependencies": [
+        "M8-SCIENCE-TAB",
+        "M8-LIFE-TAB",
+        "M8-PACE-CLOCK"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "LIFE population trend reduces a real multi-keyframe history (Rising/Falling, not always Forming)",
+        "the tabs surface a bounded 'recent beats' tail from the mirror (V-2/V-4/V-5)",
+        "still pure deterministic + byte-stable; tui gates green"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred",
+      "source": "data-tabs review MINOR (snapshot-only fidelity gap)"
+    },
+    {
+      "id": "M8-CLI-WIRE",
+      "milestone": "M8.10",
+      "title": "Wire the \u00a72 CLI config surface + F-1 dispatch + narrator entry (audit D-M8-1/3/4)",
+      "job_to_be_done": "AUDIT D-M8-1/3/4: ages-tui parses only <seed>+--replay; the documented C-* flag surface + the --narration/--replay-narration modes + the F-1 non-tty dispatch are unreachable. Expand crates/tui/src/main.rs to parse the full C-1..C-17 flag surface into RunParams (display knobs -> DisplayPacing/LayoutFlags/TempUnit; --years/--ticks -> cap; --cells; --no-color/--no-planet-card/--no-viewport-compact/--grid-width/--grid-height/--viewport-log-lines/--tick-rate-ms/--frame-every-ticks/--temperature-unit) + a RunMode (dashboard / --narration / --replay-narration <path> / --replay <path>). launch() (lib.rs) gates on is_terminal(): tty -> dashboard; non-tty -> the noninteractive F-1 dump (noninteractive::run_dump) UNLESS --narration (prose to stdout regardless). --narration -> narrator::stream::narrate_stream; --replay-narration <path> -> narrator::replay::narrate_replay; --replay <path> -> the interactive replay scrub. The ages_cli 'ages run --cli viewport' form cannot dep ages-tui (cycle), so ages-tui IS the dashboard entry \u2014 document this.",
+      "files_owned": [
+        "crates/tui/src/main.rs",
+        "crates/tui/src/lib.rs"
+      ],
+      "dependencies": [
+        "M8-PACE-CLOCK",
+        "M8-NONINTERACTIVE-DUMP",
+        "M8-NARRATOR-RUST",
+        "M8-REPLAY-SCRUB"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "the C-* flags parse into RunParams (display-only, G-7) + the run length/cells; an unknown flag is a clean error not a panic",
+        "launch gates on is_terminal: a non-tty stdout gets the F-1 frame dump (not a broken alt-screen), with the lifecycle exit code",
+        "--narration streams prose (narrate_stream); --replay-narration <path> replays prose; --replay <path> enters the scrub",
+        "tui gates green"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "source": "M8 AUDIT D-M8-1/3/4"
+    },
+    {
+      "id": "M8-MAP-PHASE",
+      "milestone": "M8.3",
+      "title": "Map \u00a74 M-2 temperature surface phase + M-4 chemistry vegetation hue + M-1 non-Earthlike alphabets (audit D-M8-5)",
+      "job_to_be_done": "AUDIT D-M8-5: render_world_map's surface_phase keys only on land/sea, ignoring temperature (M-2: boiled-dry/frozen worlds don't render as baked/ice), the vegetation is a single green ramp (M-4: no ammoniacal teal / hydrocarbon violet / silicate ember chemistry hue), and the M-1 Lava/Ice/Scorched terrain alphabets are absent (SurfacePhase has only Earthlike+GasWorld). Extend ages_tellings::maps: surface_phase keys on the per-cell surface_temp vs freeze/boil points (M-2 -> Frozen/Ice + Boiled/Scorched + Lava phases with their M-1 alphabets); add the M-4 chemistry-keyed vegetation hue band from the atmosphere/solvent chemistry the feed exposes (or flag the missing feed field). Fix the overclaiming doc-comment at maps.rs:376. Keep byte-identity (report==pane both call render_world_map) + width-1 + determinism. This serves the every-seed-unique-world thesis (diverse maps).",
+      "files_owned": [
+        "crates/tellings/src/maps.rs"
+      ],
+      "dependencies": [
+        "M8-MAP-RENDER"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-NARR",
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "surface_phase keys on temperature: a boiled/frozen/lava world renders its M-1 alphabet (not Earthlike land/sea), width-1",
+        "M-4 chemistry-keyed vegetation hue from the feed (ammoniacal/hydrocarbon/silicate vs Earth green) OR the missing feed field is flagged",
+        "the doc-comment no longer overclaims; byte-identity (report==pane) + determinism + tui/tellings gates green"
+      ],
+      "retries_remaining": 3,
+      "status": "done",
+      "source": "M8 AUDIT D-M8-5"
+    },
+    {
+      "id": "M8-MAP-M4-HUE",
+      "milestone": "M8.3",
+      "title": "Paint the M-4 vegetation hue + key the new phase glyphs in the legend (audit cycle-2 follow-up)",
+      "job_to_be_done": "Cycle-2 audit (CLEAN PASS) accepted this as a non-blocking cosmetic follow-up: M-2 phase diversity + the M-4 VegetationChem CLASS are delivered, but color.rs still has one aqueous-green BAND_RAMP and neither color.rs nor panes/map.rs reads WorldMapCell.vegetation_chem to paint the M-4 hue (ammoniacal teal / hydrocarbon violet / silicate ember); panes/legend.rs TERRAIN_ALPHABET doesn't key the new +/\u2592/* phase glyphs. Wire color.rs band_color to take the chem class -> 4 hue ramps; the map pane applies vegetation_chem; legend keys the new glyphs.",
+      "files_owned": [
+        "crates/tui/src/color.rs",
+        "crates/tui/src/panes/map.rs",
+        "crates/tui/src/panes/legend.rs"
+      ],
+      "dependencies": [
+        "M8-MAP-PHASE"
+      ],
+      "role": "expert-implementer",
+      "required_experts": [
+        "EX-TUI"
+      ],
+      "parallel_safe": false,
+      "acceptance_criteria": [
+        "color.rs maps VegetationChem -> 4 distinct hue ramps; the map pane paints the M-4 hue from WorldMapCell.vegetation_chem",
+        "legend keys the new phase glyphs (+/\u2592/*); tui gates green; byte-stable"
+      ],
+      "retries_remaining": 3,
+      "status": "deferred",
+      "source": "M8 AUDIT cycle 2 (accepted non-blocking follow-up)"
     }
   ]
 }

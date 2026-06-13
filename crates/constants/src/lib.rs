@@ -1843,7 +1843,13 @@ impl ConstantsTable {
         // constants-content schema bumps 20 → 21. NO draw-schema bump (both levers gate gate-window /
         // publish-rule logic over OBSERVABLE state — NO new draw, NF-1). At the neutral 8.0 / 0.0 the
         // appended bytes are those f64 bits, but the LENGTH grows ⇒ the established M7 APPEND pattern.
-        out.extend_from_slice(&self.emergence.phase_primary_window_hi.to_bits().to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .phase_primary_window_hi
+                .to_bits()
+                .to_be_bytes(),
+        );
         out.extend_from_slice(&self.emergence.deep_chain_publish.to_bits().to_be_bytes());
 
         out

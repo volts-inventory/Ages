@@ -68,8 +68,8 @@ pub use feed_read::{
     parse_header, parse_record, read_window, supported_feed_schema_version, AtmosphereRenderView,
     BeliefDescriptorView, CellBiosphereRenderView, CivRenderView, CivStateView, CollapseScalarView,
     EventView, FeedReadError, FeedWindow, FigureView, GlobalRenderView, HeaderView,
-    KnowledgeSummaryRenderView, LineageRenderView, PerCellMapRenderView, PlanetCardView, RecordView,
-    RenderStateView,
+    KnowledgeSummaryRenderView, LineageRenderView, PerCellMapRenderView, PlanetCardView,
+    RecordView, RenderStateView,
 };
 pub use highlight::render_highlights;
 pub use history::render_history;
@@ -77,5 +77,8 @@ pub use labels::archetype_label_text;
 pub use live::{
     frame_at_keyframe, render_live, render_live_from_record, snapshot_at_keyframe, LivePacing,
 };
-pub use maps::{render_maps, MapViewport};
+pub use maps::{
+    biome_band, build_world_map, population_digit, render_maps, render_world_map, MapViewport,
+    WorldMapCell, WorldMapGrid,
+};
 pub use prose::render_prose;

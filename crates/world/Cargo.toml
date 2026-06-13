@@ -19,6 +19,18 @@ workspace = true
 # `WorldState::transfer_population`.
 testonly = []
 
+# M8-CHECKPOINT-SERDE (D-124): the OPT-IN disk checkpoint-store feature. Enabling it adds
+# `serde::{Serialize, Deserialize}` derives across the `WorldState` (ResumePoint) payload type set so
+# a checkpoint can round-trip to a sidecar file. It is OFF by default — the FP-determinism /
+# golden / conservation kernel build carries NO serde at all (the derives are behind
+# `#[cfg_attr(feature = "checkpoint", derive(...))]`, which changes ZERO codegen when the feature is
+# off — the default build stays BYTE-IDENTICAL). Forwards to `ages-conserve/checkpoint` because the
+# payload transitively contains `ages_conserve::{Stock, Invariant, SpeciesId}` (the 9 conserved-arm
+# `Vec<Stock>` arrays, `lineage_population: Vec<CellArena<Stock, K>>`, and `DeferredEntry.inv:
+# Invariant`); those types live OUTSIDE this crate and MUST gain matching feature-gated derives there
+# for this feature to compile (see the M8-CHECKPOINT-SERDE report — orchestrator follow-up).
+checkpoint = ["dep:serde", "ages-conserve/checkpoint"]
+
 [dependencies]
 ages-constants = { path = "../constants" }
 ages-grid = { path = "../grid" }
@@ -26,6 +38,13 @@ ages-grid = { path = "../grid" }
 # ctor (D-010). No production crate enables `testonly`, so the shipped binary has no off-book
 # constructor (verified via `cargo tree -p ages-cli -e features | grep testonly` → empty).
 ages-conserve = { path = "../conserve" }
+# M8-CHECKPOINT-SERDE (D-124): OPTIONAL serde, pulled in ONLY by the `checkpoint` feature (`dep:serde`
+# above). The `rc` feature is REQUIRED because the checkpoint payload holds `WorldState::knowledge:
+# Vec<std::sync::Arc<KnowledgeArena<..>>>` (the M75-CLONE-COW Arc-shared arenas, D-102) — serde cannot
+# (de)serialize an `Arc<T>` without it. The `derive` feature provides the `Serialize`/`Deserialize`
+# proc-macros the payload types derive. NOT a default dependency: `cargo tree -p ages-world` WITHOUT
+# `--features checkpoint` shows NO serde, so the default kernel build is serde-free (D-124).
+serde = { version = "1", features = ["derive", "rc"], optional = true }
 
 [dev-dependencies]
 # D-011 off-book-mutation proof: captures the exact compiler error for the forbidden index-assign /
@@ -34,3 +53,8 @@ ages-conserve = { path = "../conserve" }
 # integration test. `WorldState` is constructed via the PUBLIC `with_dims`, so no feature gate is
 # needed (unlike conserve, which needs `testonly` to obtain a `Stock` instance).
 trybuild = "1.0"
+# M8-CHECKPOINT-SERDE (D-124): the round-trip serde tests in `serde_impls.rs` (FixedCap length
+# validation + TraitVec basis) drive the impls through a concrete format. A DEV-dependency ONLY — it
+# never enters the runtime/kernel graph (those `#[cfg(test)]` tests are additionally inside the
+# `#[cfg(feature = "checkpoint")]` module, so they compile only when the feature is on).
+serde_json = "1"

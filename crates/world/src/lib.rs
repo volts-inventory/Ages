@@ -28,6 +28,11 @@ mod arena;
 mod error;
 mod event;
 mod header;
+// M8-CHECKPOINT-SERDE (D-124): the manual, length-validating serde impls for the bounded-array
+// primitives (`FixedCap` / `TraitVec`). Compiled ONLY behind the opt-in `checkpoint` feature; the
+// default kernel build never sees it, staying serde-free + byte-identical (D-124).
+#[cfg(feature = "checkpoint")]
+mod serde_impls;
 mod state;
 
 pub use arena::{

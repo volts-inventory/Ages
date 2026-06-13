@@ -9,15 +9,26 @@ publish = false
 [lints]
 workspace = true
 
-# The run logic lives in the library (testable into in-memory sinks — AC-P0-01); `main.rs` is a thin
-# arg-parse + dispatch shell over it (BACKLOG P0-CLI "Structure for testability").
+# M8-CHECKPOINT-SERDE (D-124): the opt-in disk checkpoint-store. OFF by default → the shipped CLI
+# build is UNCHANGED (no serde_json in the runtime graph; the reproduce path stays the std-only
+# header reader, D-003). Enabling it turns on `ages-world/checkpoint` (the serde derives over the
+# `ResumePoint`/`WorldState` payload) and pulls `serde_json` as a NORMAL dep ONLY under this feature,
+# used by `src/checkpoint.rs` to (de)serialize the `<record>.ckpt` sidecar. The sidecar is a SEPARATE
+# file (never inlined into the sparse feed), keyed by the header keyframe cadence (D-2/D-124/D-130).
+[features]
+checkpoint = ["ages-world/checkpoint", "dep:serde", "dep:serde_json"]
+
+# The run logic lives in the library (testable into in-memory sinks — AC-P0-01).
+#
+# POST-M8 BINARY UNIFY: this crate NO LONGER ships its own `ages` binary. The SINGLE `ages` binary now
+# lives in `crates/tui` (which deps `ages-cli`, so it can dispatch BOTH the CLI verbs via `run_cli` AND the
+# `tui` dashboard). `ages_cli` cannot depend on `ages_tui` (a build-graph cycle), so the unified entry must
+# sit on the tui side. This crate keeps its LIBRARY (`run_cli` + `EXIT_OK` + the run/reproduce/render
+# logic) — the unified binary calls straight into it. `src/main.rs` was DELETED (it would otherwise be
+# cargo-auto-discovered as a redundant `ages-cli` bin, defeating the single-binary unify).
 [lib]
 name = "ages_cli"
 path = "src/lib.rs"
-
-[[bin]]
-name = "ages"
-path = "src/main.rs"
 
 [dependencies]
 ages-edge = { path = "../edge" }
@@ -36,6 +47,16 @@ ages-record = { path = "../record" }
 # ages-tellings has NO LLM / network / classifier in its NORMAL graph (AC-P4-03), so this dep does
 # not breach the CLI's structural firewall.
 ages-tellings = { path = "../tellings" }
+# M8-CHECKPOINT-SERDE (D-124): OPTIONAL, pulled in ONLY by the `checkpoint` feature (`dep:serde_json`)
+# for the `<record>.ckpt` sidecar (de)serialization in `src/checkpoint.rs`. With the feature OFF this
+# adds NOTHING to the runtime graph — the default CLI stays serde-free (D-003). serde_json is ALSO a
+# dev-dependency below (the AC-P0-07 framing tests); declaring it both optional-normal + dev is
+# allowed by cargo and keeps the test posture unchanged.
+serde_json = { version = "1", optional = true }
+# M8-CHECKPOINT-SERDE (D-124): OPTIONAL serde (the `derive` macro for `CheckpointDto` in
+# `src/checkpoint.rs`), pulled in ONLY by the `checkpoint` feature (`dep:serde`). OFF by default — the
+# shipped CLI carries no serde (D-003).
+serde = { version = "1", features = ["derive"], optional = true }
 
 # Test-only: parse each NDJSON line back to JSON to assert the AC-P0-07 framing (header leads, one
 # valid JSON object per line, sparse, terminal). A `dev-dependencies` entry ONLY — serde_json does
