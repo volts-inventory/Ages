@@ -115,6 +115,11 @@ pub struct LayoutFlags {
     pub grid_width: u16,
     /// DISPLAY-ONLY target map canvas height (C-12 / G-3 / G-7). Defaults to [`CANVAS_HEIGHT`].
     pub grid_height: u16,
+    /// Show the bottom scrolling event-log region (L-3 / L-7). Default `true`. The dashboard sets this
+    /// `false` on the World tab when the narration column is present (§11) — the narration carries the
+    /// same significant beats, so the redundant log is dropped and its rows are reclaimed by the
+    /// (height-filling) middle band. Display-only (G-7): it changes only what is shown.
+    pub show_event_log: bool,
 }
 
 impl Default for LayoutFlags {
@@ -125,6 +130,7 @@ impl Default for LayoutFlags {
             viewport_log_lines: 3,
             grid_width: CANVAS_WIDTH,
             grid_height: CANVAS_HEIGHT,
+            show_event_log: true,
         }
     }
 }
@@ -306,12 +312,17 @@ impl Regions {
         };
         // Saturating: `flags.log_region_rows()` is a display knob (D-4 — never overflow-panic). The
         // legend is fully collapsed (0 rows) at the minimum, so it contributes nothing.
+        let log = if flags.show_event_log {
+            flags.log_region_rows()
+        } else {
+            0
+        };
         ROW_TOP_BORDER
             .saturating_add(ROW_TAB_BAR)
             .saturating_add(planet)
             .saturating_add(MIN_MIDDLE_ROWS)
             .saturating_add(ROW_MIDDLE_DIVIDER)
-            .saturating_add(flags.log_region_rows())
+            .saturating_add(log)
             .saturating_add(ROW_STATUS)
             .saturating_add(ROW_BOTTOM_BORDER)
     }
@@ -390,8 +401,13 @@ fn solve_rows(height: u16, flags: LayoutFlags) -> RowSolve {
     };
     // Clamp the display-only log lines to a sane ceiling so the budget sums can never overflow u16
     // (D-4: arithmetic must not panic, even for an absurd --viewport-log-lines). No real terminal
-    // approaches DISPLAY_DIM_CEILING rows.
-    let log_nominal = flags.log_region_rows().min(DISPLAY_DIM_CEILING);
+    // approaches DISPLAY_DIM_CEILING rows. `show_event_log == false` drops the log region whole (§11 —
+    // the World tab reclaims it for the narration-filled middle band).
+    let log_nominal = if flags.show_event_log {
+        flags.log_region_rows().min(DISPLAY_DIM_CEILING)
+    } else {
+        0
+    };
 
     // The middle band wants the flag's grid height (display-only), clamped to MIN_MIDDLE_ROWS below
     // and to DISPLAY_DIM_CEILING above (overflow safety); it shrinks LAST.
@@ -402,9 +418,15 @@ fn solve_rows(height: u16, flags: LayoutFlags) -> RowSolve {
     // Is there room for everything at nominal? (legend full)
     let want_full = fixed + planet_nominal + middle_nominal + log_nominal + ROW_LEGEND_FULL;
     if height >= want_full {
+        // FILL HEIGHT: the middle band absorbs ALL surplus rows above the nominal budget, so a tall
+        // terminal grows the map + sidebar + narration to fill the screen rather than leaving a blank
+        // band below the status row. The surplus is `height - want_full` (>= 0 here); every other region
+        // keeps its nominal size. Display-only (G-7): a taller map is a re-bin of the projection (M-1),
+        // never a change to the world. The default 40-row frame has zero surplus, so it is unchanged.
+        let surplus = height.saturating_sub(want_full);
         return RowSolve {
             planet_card: planet_nominal,
-            middle: middle_nominal,
+            middle: middle_nominal.saturating_add(surplus),
             middle_divider: ROW_MIDDLE_DIVIDER,
             log: log_nominal,
             legend: ROW_LEGEND_FULL,
@@ -692,8 +714,9 @@ mod tests {
     }
 
     #[test]
-    fn no_planet_card_frees_exactly_six_rows() {
-        // L-7: --no-planet-card frees EXACTLY 6 rows (40 -> 34), no off-by-one.
+    fn no_planet_card_frees_exactly_six_rows_into_the_filling_middle_band() {
+        // L-7: --no-planet-card frees EXACTLY 6 rows. With the FILL-HEIGHT band (§11) those freed rows are
+        // reclaimed by the middle band (a taller map), not left blank — so the map grows by exactly 6.
         let flags = LayoutFlags {
             no_planet_card: true,
             ..LayoutFlags::default()
@@ -702,8 +725,42 @@ mod tests {
         let hidden = Regions::compute(DEFAULT_WIDTH, DEFAULT_HEIGHT, flags);
         assert_eq!(full.planet_card.height, 6);
         assert_eq!(hidden.planet_card.height, 0);
-        // The divider below the middle band is DISTINCT and not freed: middle band keeps its rows.
-        assert_eq!(hidden.map.height, CANVAS_HEIGHT);
+        // The 6 freed rows flow into the height-filling middle band (the divider stays a distinct row).
+        assert_eq!(hidden.map.height, CANVAS_HEIGHT + 6);
+    }
+
+    #[test]
+    fn a_tall_terminal_fills_the_middle_band_to_the_full_height() {
+        // §11 FILL HEIGHT: on a terminal taller than the nominal 40-row budget, the surplus rows flow
+        // into the middle band (map + sidebar grow) rather than leaving a blank band at the bottom.
+        let tall = Regions::compute(DEFAULT_WIDTH, 60, LayoutFlags::default());
+        assert_eq!(tall.degrade, DegradeMode::Full);
+        // 60 - 40 = 20 surplus rows added to the nominal 22-row band.
+        assert_eq!(tall.map.height, CANVAS_HEIGHT + 20);
+        assert_eq!(tall.sidebar.height, tall.map.height);
+        // The band reaches down to the legend: nothing is left blank between the band and the status row.
+        assert_eq!(tall.map.bottom() + 1 /*divider*/, tall.log.y);
+        // The default 40-row frame still has zero surplus (unchanged — the design size is exact).
+        assert_eq!(default_frame().map.height, CANVAS_HEIGHT);
+    }
+
+    #[test]
+    fn dropping_the_event_log_reclaims_its_rows_for_the_band() {
+        // §11: show_event_log == false drops the bottom log region whole, and the height-filling band
+        // reclaims those rows (a taller map) — the World tab's reclaim once the narration column is shown.
+        let with_log = default_frame();
+        let no_log = Regions::compute(
+            DEFAULT_WIDTH,
+            DEFAULT_HEIGHT,
+            LayoutFlags {
+                show_event_log: false,
+                ..LayoutFlags::default()
+            },
+        );
+        assert!(with_log.log.height > 0, "log present by default");
+        assert_eq!(no_log.log.height, 0, "log dropped");
+        // The default log region is 4 rows (3 content + header); they flow into the middle band.
+        assert_eq!(no_log.map.height, with_log.map.height + with_log.log.height);
     }
 
     #[test]
