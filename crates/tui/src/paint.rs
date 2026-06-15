@@ -643,18 +643,11 @@ fn build_frame_content(
         }
     }
 
-    // The bottom region + legend ride every tab's L-7 allocation (L-1/L-3). On the WORLD tab the bottom
-    // region is the LIVE NARRATION chronicle (a year-prefixed prose stream of the run's significant beats,
-    // alongside the live map — §11 N-1); every other tab keeps the raw scrolling event log. Both read the
-    // mirror read-only (G-1/D-3) and share the same E-1/E-3 selection + dedup; only the presentation
-    // differs. The legend is the sidebar's glyph key.
+    // The scrolling log + legend ride every tab's L-7 allocation (L-1/L-3). The log reads the mirror; the
+    // legend is the sidebar's glyph key.
     let log_rows = usize::from(regions.log.height);
     let log_width = usize::from(regions.log.width);
-    content.log = if tab == Tab::World {
-        crate::panes::narration::narration_lines(mirror, log_rows, log_width)
-    } else {
-        log_lines(mirror, log_rows, log_width)
-    };
+    content.log = log_lines(mirror, log_rows, log_width);
     content.legend = SidebarModel::legend_lines(usize::from(regions.legend.width));
 
     // The K-9 scroll-position indicator for the active scrollable pane (row r/N form in the status row;
@@ -689,6 +682,15 @@ fn build_world_tab(
         None => Vec::new(), // D-4(e): no keyframe yet — the compositor leaves the region blank.
     };
     content.sidebar = sidebar_content(mirror, regions);
+    // The LIVE NARRATION chronicle (§11 N-1): a full-height year-prefixed prose stream of the run's
+    // significant beats in the right column, alongside the live map. Present only on a WIDE terminal that
+    // fits the three-column layout (`regions.narration` zero-area otherwise — `narration_lines` then
+    // yields no lines). Always on for the World tab.
+    content.narration = crate::panes::narration::narration_lines(
+        mirror,
+        usize::from(regions.narration.height),
+        usize::from(regions.narration.width),
+    );
 }
 
 /// The Civilizations tab: the per-civ sidebar list (S-1..S-5) + the selected civ's detail (S-6). Reuses
@@ -1673,6 +1675,40 @@ mod tests {
             assert_eq!(content.tab_bar.len(), 1);
             assert_eq!(content.status.len(), 1);
         }
+    }
+
+    #[test]
+    fn wide_world_tab_fills_the_narration_column_default_does_not() {
+        // §11: on a WIDE terminal the World tab populates the right-hand narration column with the live
+        // chronicle (a significant beat surfaces as a year-prefixed line); on the default two-column frame
+        // there is no narration column, so the field stays empty.
+        let p = params();
+        let header = test_header();
+        let mut mirror = MirrorState::new(&header).unwrap();
+        mirror.ingest_line(&keyframe(4200, "Civilizational"));
+        mirror.ingest_line(r#"{"type":"Beat","archetype_label":3329}"#); // 0x0D01 oxygenation
+        let mut model = RenderModel::new(header.clone());
+        model.keyframe_line = Some(keyframe(4200, "Civilizational"));
+
+        let mut state = LoopState::new(&p);
+        state.input.apply(crate::input::Action::TabTo(Tab::World), 0, 0);
+
+        // Wide terminal → the three-column layout has a narration column the World tab fills.
+        let wide = crate::regions::Regions::compute(120, 40, p.flags);
+        assert!(wide.narration.area() > 0, "wide layout has a narration column");
+        let content = build_frame_content(&model, &state, &mirror, &wide, &p);
+        assert!(
+            content.narration.iter().any(|l| l.contains("oxygenation")),
+            "the narration column carries the live chronicle: {:?}",
+            content.narration
+        );
+
+        // Default ~74-col frame → no narration column, so the field is empty (the event log carries on
+        // in the bottom region instead).
+        let narrow = crate::regions::default_frame();
+        assert_eq!(narrow.narration.area(), 0);
+        let narrow_content = build_frame_content(&model, &state, &mirror, &narrow, &p);
+        assert!(narrow_content.narration.is_empty());
     }
 
     // ---- FIX 1: the display-pace gate (injectable elapsed clock) -----------------------------------
