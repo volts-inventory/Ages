@@ -643,11 +643,18 @@ fn build_frame_content(
         }
     }
 
-    // The scrolling log + legend ride every tab's L-7 allocation (L-1/L-3). The log reads the mirror; the
-    // legend is the sidebar's glyph key.
+    // The bottom region + legend ride every tab's L-7 allocation (L-1/L-3). On the WORLD tab the bottom
+    // region is the LIVE NARRATION chronicle (a year-prefixed prose stream of the run's significant beats,
+    // alongside the live map — §11 N-1); every other tab keeps the raw scrolling event log. Both read the
+    // mirror read-only (G-1/D-3) and share the same E-1/E-3 selection + dedup; only the presentation
+    // differs. The legend is the sidebar's glyph key.
     let log_rows = usize::from(regions.log.height);
     let log_width = usize::from(regions.log.width);
-    content.log = log_lines(mirror, log_rows, log_width);
+    content.log = if tab == Tab::World {
+        crate::panes::narration::narration_lines(mirror, log_rows, log_width)
+    } else {
+        log_lines(mirror, log_rows, log_width)
+    };
     content.legend = SidebarModel::legend_lines(usize::from(regions.legend.width));
 
     // The K-9 scroll-position indicator for the active scrollable pane (row r/N form in the status row;
