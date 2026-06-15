@@ -60,6 +60,11 @@ pub const MAP_PADDING: u16 = 2;
 pub const MAP_REGION_WIDTH: u16 = CANVAS_WIDTH + MAP_PADDING; // 38
 /// The default sidebar width in columns (L-2 / L-8): ~30 columns.
 pub const SIDEBAR_WIDTH: u16 = 30;
+/// The minimum width of the NARRATION column (the §11 live chronicle panel) before it is dropped (L-8).
+/// The narration column is the third middle-band column on a WIDE terminal (`sidebar | map | narration`);
+/// below the three-column budget it drops FIRST and the middle band falls back to the two-column
+/// `map | sidebar` layout (the narration migrates to nothing — it is the most-droppable column).
+pub const NARRATION_MIN_WIDTH: u16 = 24;
 
 /// The full default framed width in columns (L-2 / L-6 / L-8): ~74.
 /// left border(1) + map region(38) + rule(1) + sidebar(30) + ... → with the two outer borders and
@@ -169,8 +174,15 @@ pub struct Regions {
     pub map: Rect,
     /// The vertical rule between map and sidebar (L-1 / L-8); zero-area when the sidebar drops.
     pub rule: Rect,
-    /// Sidebar region (S-1..S-4 / L-8), the RIGHT of the middle band; zero-area when dropped (L-8).
+    /// Sidebar region (S-1..S-4 / L-8). On a WIDE terminal (three-column layout) this is the LEFT of the
+    /// middle band; on a narrower two-column terminal it is the RIGHT of the map (the legacy position).
+    /// Zero-area when dropped (L-8).
     pub sidebar: Rect,
+    /// Narration region (§11 — the live chronicle panel), the RIGHT column of the middle band on a WIDE
+    /// terminal (`sidebar | map | narration`). Zero-area on a narrower terminal that cannot fit the third
+    /// column (the most-droppable middle-band column — L-8) and on every layout below the three-column
+    /// width budget.
+    pub narration: Rect,
     /// Scrolling-log region (C-8 / L-3 / L-7); rides beside/below the planet card per L-3.
     pub log: Rect,
     /// Legend region (S-4 / L-7); collapses 3→1→0 rows first under height pressure.
@@ -234,6 +246,10 @@ impl Regions {
         let map = Rect::new(h.map_x, middle_y, h.map_w, middle_h);
         let rule = Rect::new(h.rule_x, middle_y, h.rule_w, middle_h);
         let sidebar = Rect::new(h.sidebar_x, middle_y, h.sidebar_w, middle_h);
+        // The narration column (wide-terminal third column) spans the FULL middle band height (full-height
+        // panel, §11); zero-width when the layout could not fit it (h.narration_w == 0 — the compositor
+        // skips a zero-area region).
+        let narration = Rect::new(h.narration_x, middle_y, h.narration_w, middle_h);
 
         // middle divider row (L-7) — structural, consumes a row, not a content region.
         y = y.saturating_add(v.middle_divider.min(height.saturating_sub(y)));
@@ -250,6 +266,7 @@ impl Regions {
             map,
             rule,
             sidebar,
+            narration,
             log,
             legend,
             status,
@@ -268,6 +285,7 @@ impl Regions {
             map: zero,
             rule: zero,
             sidebar: zero,
+            narration: zero,
             log: zero,
             legend: zero,
             status: zero,
@@ -455,6 +473,13 @@ struct ColSolve {
     rule_w: u16,
     sidebar_x: u16,
     sidebar_w: u16,
+    /// The narration column origin (§11 wide-terminal third column). Meaningful only when
+    /// `narration_w > 0`; otherwise the column is absent (the two-column layouts set it to a valid
+    /// in-bounds coordinate with a zero width).
+    narration_x: u16,
+    /// The narration column width (`0` when the layout could not fit the third column — the
+    /// most-droppable middle-band column, L-8).
+    narration_w: u16,
     /// True when the layout is in compact mode (sidebar abbreviated/dropped — L-6 / L-8).
     compact: bool,
 }
@@ -473,6 +498,36 @@ fn solve_cols(width: u16, flags: LayoutFlags) -> ColSolve {
     let left_border = 1u16;
     let right_border = 1u16;
 
+    // WIDE-TERMINAL three-column layout (§11): sidebar | map | narration. The FIRST (widest) rung of the
+    // L-8 column ladder — it activates only when the sidebar, the map canvas, the narration column at its
+    // floor, and the two gap columns all fit. The narration column is the RIGHT column and takes the slack;
+    // the map keeps its canvas width and the sidebar its nominal width. Below this budget we fall through to
+    // the legacy two-column solve (narration dropped — the most-droppable middle-band column).
+    let want_three =
+        left_border + SIDEBAR_WIDTH + 1 + map_target + 1 + NARRATION_MIN_WIDTH + right_border;
+    if width >= want_three {
+        let sidebar_x = left_border;
+        let sidebar_w = SIDEBAR_WIDTH;
+        let rule_x = sidebar_x + sidebar_w; // the gap column between the sidebar and the map
+        let map_x = rule_x + 1;
+        let map_w = map_target;
+        let narration_x = map_x + map_w + 1; // a gap column sits between the map and the narration panel
+        let narration_w = width
+            .saturating_sub(narration_x)
+            .saturating_sub(right_border); // narration takes the slack up to the right border
+        return ColSolve {
+            map_x,
+            map_w,
+            rule_x,
+            rule_w: 1,
+            sidebar_x,
+            sidebar_w,
+            narration_x,
+            narration_w,
+            compact: false,
+        };
+    }
+
     // Nominal full layout: border + map + rule + sidebar + border.
     let want_full = left_border + map_target + 1 + SIDEBAR_WIDTH + right_border;
 
@@ -489,6 +544,9 @@ fn solve_cols(width: u16, flags: LayoutFlags) -> ColSolve {
             rule_w: 1,
             sidebar_x,
             sidebar_w,
+            // Two-column layout: no narration column (a valid in-bounds zero-width rect — L-8).
+            narration_x: sidebar_x + sidebar_w,
+            narration_w: 0,
             compact: false,
         };
     }
@@ -514,6 +572,8 @@ fn solve_cols(width: u16, flags: LayoutFlags) -> ColSolve {
             rule_w: 0, // no rule when the sidebar is gone
             sidebar_x: map_x + map_w,
             sidebar_w: 0, // dropped
+            narration_x: map_x + map_w,
+            narration_w: 0, // dropped (no third column below the three-column budget)
             compact: true,
         };
     }
@@ -534,6 +594,9 @@ fn solve_cols(width: u16, flags: LayoutFlags) -> ColSolve {
         rule_w: 1,
         sidebar_x,
         sidebar_w,
+        // Abbreviated two-column layout: no narration column (a valid in-bounds zero-width rect — L-8).
+        narration_x: sidebar_x + sidebar_w,
+        narration_w: 0,
         compact: true,
     }
 }
@@ -578,6 +641,54 @@ mod tests {
         // The sidebar sits to the right of the rule, never overlapping the map (L-8).
         assert_eq!(r.rule.x, r.map.x + r.map.width);
         assert_eq!(r.sidebar.x, r.rule.x + r.rule.width);
+    }
+
+    #[test]
+    fn default_frame_has_no_narration_column() {
+        // The default ~74-col frame is the legacy TWO-column layout (map | sidebar); the wide-terminal
+        // narration column is absent (zero-area) until the three-column width budget is met.
+        let r = default_frame();
+        assert_eq!(r.narration.area(), 0, "no narration column at the default width");
+        // The map is still the LEFT of the two-column middle band (the legacy position).
+        assert_eq!(r.map.x, 1);
+    }
+
+    #[test]
+    fn wide_terminal_gets_the_three_column_sidebar_map_narration_layout() {
+        // §11: on a wide terminal the middle band is sidebar | map | narration, left to right, each
+        // spanning the FULL middle-band height (a full-height narration panel alongside the map).
+        let r = Regions::compute(120, DEFAULT_HEIGHT, LayoutFlags::default());
+        assert_eq!(r.degrade, DegradeMode::Full);
+        // Sidebar is the LEFT column now (civ panel moved left), the map is the CENTER, narration the RIGHT.
+        assert_eq!(r.sidebar.x, 1, "sidebar is the leftmost column");
+        assert_eq!(r.sidebar.width, SIDEBAR_WIDTH);
+        assert!(r.map.x > r.sidebar.right(), "map sits right of the sidebar");
+        assert_eq!(r.map.width, MAP_REGION_WIDTH, "map keeps its canvas width");
+        assert!(
+            r.narration.x > r.map.right(),
+            "narration sits right of the map (alongside it)"
+        );
+        assert!(
+            r.narration.width >= NARRATION_MIN_WIDTH,
+            "narration column at least its floor width: {}",
+            r.narration.width
+        );
+        // All three columns are full middle-band height (a full-height panel — §11 / L-7).
+        assert_eq!(r.narration.height, CANVAS_HEIGHT);
+        assert_eq!(r.narration.height, r.map.height);
+        assert_eq!(r.narration.height, r.sidebar.height);
+        // No region paints past the right edge.
+        assert!(r.narration.right() <= 120);
+    }
+
+    #[test]
+    fn narration_column_drops_first_under_width_pressure() {
+        // Just below the three-column budget the narration column drops and the middle band falls back to
+        // the legacy two-column map | sidebar (narration is the most-droppable column — L-8).
+        let r = Regions::compute(80, DEFAULT_HEIGHT, LayoutFlags::default());
+        assert_eq!(r.narration.area(), 0, "narration dropped first");
+        assert!(r.sidebar.width > 0, "sidebar still present at 80 cols");
+        assert_eq!(r.map.x, 1, "back to the legacy map-left two-column layout");
     }
 
     #[test]
@@ -723,6 +834,7 @@ mod tests {
                     r.map,
                     r.rule,
                     r.sidebar,
+                    r.narration,
                     r.log,
                     r.legend,
                     r.status,
