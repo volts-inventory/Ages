@@ -1716,7 +1716,7 @@ mod tests {
         state.input.apply(crate::input::Action::TabTo(Tab::World), 0, 0);
 
         // Wide terminal → the three-column layout has a narration column the World tab fills.
-        let wide = crate::regions::Regions::compute(120, 40, p.flags);
+        let wide = crate::regions::Regions::compute(140, 40, p.flags);
         assert!(wide.narration.area() > 0, "wide layout has a narration column");
         let content = build_frame_content(&model, &state, &mirror, &wide, &p);
         assert!(
