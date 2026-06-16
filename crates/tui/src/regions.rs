@@ -65,6 +65,11 @@ pub const SIDEBAR_WIDTH: u16 = 30;
 /// below the three-column budget it drops FIRST and the middle band falls back to the two-column
 /// `map | sidebar` layout (the narration migrates to nothing — it is the most-droppable column).
 pub const NARRATION_MIN_WIDTH: u16 = 24;
+/// The PREFERRED (cap) width of the narration column on a wide terminal. In the three-column layout the
+/// narration takes a gentle SHARE of the inner slack up to this cap, and the MAP takes ALL the rest — so
+/// the map re-bins to fill the horizontal space as the terminal widens (responsive in both axes). A
+/// chronicle line reads comfortably at this width; beyond it the extra space is better spent on the map.
+pub const NARRATION_TARGET_WIDTH: u16 = 48;
 
 /// The full default framed width in columns (L-2 / L-6 / L-8): ~74.
 /// left border(1) + map region(38) + rule(1) + sidebar(30) + ... → with the two outer borders and
@@ -532,11 +537,22 @@ fn solve_cols(width: u16, flags: LayoutFlags) -> ColSolve {
         let sidebar_w = SIDEBAR_WIDTH;
         let rule_x = sidebar_x + sidebar_w; // the gap column between the sidebar and the map
         let map_x = rule_x + 1;
-        let map_w = map_target;
+        // The inner width the map + narration share (everything but the borders, the sidebar, and the two
+        // gap columns). `want_three` guarantees `available >= map_target + NARRATION_MIN_WIDTH`.
+        let available = width
+            .saturating_sub(left_border)
+            .saturating_sub(sidebar_w)
+            .saturating_sub(1) // gap: sidebar | map
+            .saturating_sub(1) // gap: map | narration
+            .saturating_sub(right_border);
+        // RESPONSIVE SPLIT: the narration takes a GENTLE third-share of the inner width, clamped to its
+        // [`NARRATION_MIN_WIDTH`, `NARRATION_TARGET_WIDTH`] band; the MAP takes ALL the rest, so it re-bins
+        // to fill the horizontal space as the terminal widens (`--grid-width` is the map's floor via
+        // `map_target`, not a hard size). The clamp + the `want_three` guard keep `map_w >= map_target`,
+        // so the map never drops below its `--grid-width` canvas (verified in tests).
+        let narration_w = (available / 3).clamp(NARRATION_MIN_WIDTH, NARRATION_TARGET_WIDTH);
+        let map_w = available.saturating_sub(narration_w);
         let narration_x = map_x + map_w + 1; // a gap column sits between the map and the narration panel
-        let narration_w = width
-            .saturating_sub(narration_x)
-            .saturating_sub(right_border); // narration takes the slack up to the right border
         return ColSolve {
             map_x,
             map_w,
@@ -685,7 +701,11 @@ mod tests {
         assert_eq!(r.sidebar.x, 1, "sidebar is the leftmost column");
         assert_eq!(r.sidebar.width, SIDEBAR_WIDTH);
         assert!(r.map.x > r.sidebar.right(), "map sits right of the sidebar");
-        assert_eq!(r.map.width, MAP_REGION_WIDTH, "map keeps its canvas width");
+        assert!(
+            r.map.width >= MAP_REGION_WIDTH,
+            "map is at least its --grid-width canvas floor: {}",
+            r.map.width
+        );
         assert!(
             r.narration.x > r.map.right(),
             "narration sits right of the map (alongside it)"
@@ -701,6 +721,36 @@ mod tests {
         assert_eq!(r.narration.height, r.sidebar.height);
         // No region paints past the right edge.
         assert!(r.narration.right() <= 120);
+    }
+
+    #[test]
+    fn the_map_fills_extra_width_in_the_three_column_layout() {
+        // The map re-bins to fill horizontal slack: a wider terminal yields a strictly wider map canvas,
+        // while the narration column grows only gently to its cap. The whole inner width is consumed (no
+        // blank column) and the map never drops below its --grid-width floor.
+        let narrow = Regions::compute(100, DEFAULT_HEIGHT, LayoutFlags::default());
+        let wide = Regions::compute(180, DEFAULT_HEIGHT, LayoutFlags::default());
+        assert!(
+            wide.map.width > narrow.map.width,
+            "map grows with width: {} -> {}",
+            narrow.map.width,
+            wide.map.width
+        );
+        assert!(narrow.map.width >= MAP_REGION_WIDTH);
+        // The narration column stays within its preferred cap (the map, not narration, soaks the slack).
+        assert!(wide.narration.width <= NARRATION_TARGET_WIDTH);
+        // The whole frame is consumed: narration ends exactly at the right border (no blank column).
+        assert_eq!(wide.narration.right(), 180 - 1);
+        // --grid-width raises the map's FLOOR (preferred minimum), not a hard cap.
+        let wide_map = Regions::compute(
+            180,
+            DEFAULT_HEIGHT,
+            LayoutFlags {
+                grid_width: 70,
+                ..LayoutFlags::default()
+            },
+        );
+        assert!(wide_map.map.width >= 70 + MAP_PADDING, "grid-width is the floor: {}", wide_map.map.width);
     }
 
     #[test]
