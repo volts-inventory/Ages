@@ -98,7 +98,7 @@ byte-identical at any value):
 | Group | Flags |
 | --- | --- |
 | Speed | `--tick-rate-ms`, `--ticks-per-sec` / `--tps`, `--frame-every-ticks` |
-| Layout | `--grid-width`, `--grid-height`, `--viewport-log-lines`, `--no-planet-card`, `--no-viewport-compact` |
+| Layout | `--grid-width`, `--grid-height` (the map canvas's *minimum* — it grows to fill a larger terminal), `--viewport-log-lines`, `--no-planet-card`, `--no-viewport-compact` |
 | Color & units | `--no-color`, `--temperature-unit {c\|f\|k}` |
 
 ### The seven tabs
@@ -107,13 +107,20 @@ Press a number, or `Tab` / `Shift-Tab` to cycle:
 
 | # | Tab | View |
 | --- | --- | --- |
-| 1 | World | The terrain / biome / temperature world map. |
+| 1 | World | The terrain / biome / temperature world map, with a live narration chronicle alongside it on a wide terminal. |
 | 2 | Civ | Per-civilization sidebar + detail. |
 | 3 | Planet | Planet and species cards. |
 | 4 | Science | Knowledge-state summary. |
 | 5 | Technology | Capability / tooling summary. |
 | 6 | Culture | Belief / culture + the diplomacy matrix. |
 | 7 | Life | Lineages, ecology, and notable figures. |
+
+On a wide terminal the **World** tab lays out as three full-height columns — civ
+sidebar · map · narration chronicle — and the map re-bins to fill the available
+space in both directions (so a bigger window shows a higher-resolution map). On a
+narrower terminal the narration column drops, the layout falls back to map · sidebar,
+and the scrolling event log returns to the bottom. It is purely a display choice: the
+underlying record and the simulation are unaffected at any size.
 
 ### Keys
 

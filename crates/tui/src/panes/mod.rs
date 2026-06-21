@@ -15,6 +15,10 @@ pub mod legend;
 pub mod log;
 pub mod log_dedup;
 pub mod map;
+// The live narration panel (§11 N-1/N-4/N-6): the World tab's bottom region renders the run's
+// significant beats as a year-prefixed prose chronicle alongside the live map, reusing the log pane's
+// E-1/E-3 selection + dedup + verbatim labels.
+pub mod narration;
 pub mod map_overlay;
 pub mod planet_card;
 pub mod sidebar;

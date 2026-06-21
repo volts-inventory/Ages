@@ -50,7 +50,13 @@ G-3  The dashboard's default MAP DISPLAY canvas is a 36x22 character grid — th
      or its dimensions, and the map is a pure downsampling projection of whatever
      the planet is. The canvas size never feeds back into the cell count, the
      tessellation, area-per-cell, or any world quantity; changing the canvas only
-     re-bins how many cells share a glyph (M-1).
+     re-bins how many cells share a glyph (M-1). The 36x22 canvas is the DEFAULT
+     FLOOR, not a fixed size: on a terminal larger than the design frame the canvas
+     GROWS to fill the available middle-map region in BOTH axes (a finer
+     downsampling — L-9), and --grid-width / --grid-height set its MINIMUM
+     (preferred) dimensions, not a hard cap. This changes nothing about the one-way
+     planet → map dependency: a larger canvas only re-bins more finely; it never
+     alters the cell count, tessellation, or any world quantity (G-7).
 G-4  Rendering shall be flicker-free: each frame is composed off-screen and
      painted with absolute cursor positioning, never by scrolling the screen.
 G-5  Output must be UTF-8 safe on slow/mobile SSH terminals (multi-byte
@@ -255,6 +261,29 @@ L-8  COLUMN BUDGET. Mirroring the row budget (L-7), at the default frame the ~74
      (L-6). The minimum framed width after compaction is the sum of the regions
      still present; L-6's banner threshold tracks that reduced minimum just as it
      does for height.
+L-9  WIDE-TERMINAL LAYOUT (responsive, beyond the default frame; see D-135). The
+     row/column budgets (L-7/L-8) describe the DEFAULT ~74x40 frame; on a LARGER
+     terminal the layout fills the extra space rather than leaving blank margins:
+       (a) THREE-COLUMN middle band. When the terminal is wide enough, the middle
+           band becomes sidebar (LEFT) | map (CENTER) | NARRATION PANEL (RIGHT, the
+           §11/N-13 live chronicle) — i.e. the civ sidebar moves to the left and a
+           full-height narration column joins on the right, alongside the map. The
+           narration column is the MOST-DROPPABLE middle-band column: below the
+           three-column width budget it drops FIRST and the band falls back to the
+           two-column map|sidebar layout (L-1/L-8), so the default/narrow frame is
+           exactly as L-1..L-8 describe.
+       (b) FILL HEIGHT. When the terminal is taller than the row budget (L-7), the
+           middle band absorbs the surplus rows, so the map, sidebar, and narration
+           grow to fill the screen height instead of leaving a blank band below the
+           status row.
+       (c) RESPONSIVE MAP. In the three-column layout the map takes the BULK of the
+           horizontal slack and re-bins to fill it (G-3); the narration column takes
+           a bounded share up to a comfortable reading width; the sidebar keeps its
+           nominal width. --grid-width / --grid-height become the map's MINIMUM
+           (preferred) canvas size, not a hard cap.
+     All of L-9 is display-only (G-7): the responsive sizing re-bins the projection
+     (M-1), never the world, and a re-render at a FIXED canvas size stays byte-stable
+     (D-3).
 
 ================================================================================
 4. WORLD MAP
@@ -502,6 +531,15 @@ E-5  Map glyphs and civ identity shall remain distinguishable by SHAPE, not
      terrain, claimed/nomad/unclaimed STATUS, or capital/contested identity. Below
      256 colors the TUI degrades the shading ramps to the nearest supported set
      rather than rendering an unreadable 256-color path.
+E-6  WORLD-TAB NARRATION PANEL (log reclaim; see D-135). When the live narration
+     panel (N-13) is present — the World tab on a terminal wide enough for the
+     three-column layout (L-9) — the bottom event log is DROPPED on that tab and its
+     rows are reclaimed by the height-filling middle band, because the panel already
+     carries the same significant beats through the SAME selection (E-1) and
+     dedup/coalesce (E-3). Every OTHER tab, and the World tab on a terminal too
+     narrow for the panel, keeps the scrolling log unchanged. The terminal /
+     robustness notices (H-4 run-aborted / run-ended, D-4 corrupt-line / empty
+     record) surface in whichever of the two — log or narration panel — is shown.
 
 ================================================================================
 8. INTERACTION / CONTROLS
@@ -875,6 +913,17 @@ N-12 OUT-OF-PROCESS FEED CONTRACT (`narrate.py`). `narrate.py` is the canonical
      event SELECTION, entity NAMES, or causal LINKS (N-10). Being out-of-process,
      it relies on NO shared in-memory state with the kernel — only the NDJSON file
      — and therefore depends only on the framing and header guaranteed by D-2.
+N-13 LIVE NARRATION PANEL (dashboard; see D-135). Distinct from the stdout
+     STREAMING (N-2) and REPLAY (N-3) prose modes, the World tab renders a LIVE
+     narration panel: a FULL-HEIGHT chronicle, alongside the live map (L-9), of the
+     run's significant beats as year-prefixed prose lines (N-1) — "‹sim-year›:
+     ‹verbatim label›[ (×N)]". It reuses the ONE canonical selection (E-1 /
+     N-6 suppression), dedup/coalesce (E-3), and verbatim labels (N-4 / N-9a) that
+     the event log and the narrator already use — it authors NO second ruleset
+     (N-10) and NO LLM/network prose (G-2). It is a pure deterministic view over the
+     mirrored feed (G-1 / D-3), so a re-render at a fixed canvas is byte-stable. On
+     the World tab it REPLACES the bottom event log when present (E-6); on a terminal
+     too narrow for the three-column layout the panel is absent and the log remains.
 
 ================================================================================
 12. RECORD, FEED & DISPLAY-STATE ISOLATION

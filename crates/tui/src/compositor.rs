@@ -49,6 +49,10 @@ pub struct FrameContent {
     pub map: Vec<String>,
     /// Lines for the sidebar region (S-1..S-4). HARD-TRUNCATED to the panel width (L-8).
     pub sidebar: Vec<String>,
+    /// Lines for the narration region (§11 — the live chronicle panel), the wide-terminal third column.
+    /// Empty when the layout has no narration column (a narrower two-column terminal) or on a tab that
+    /// does not show narration (only the World tab does — always on).
+    pub narration: Vec<String>,
     /// Lines for the scrolling-log region (C-8 / L-3).
     pub log: Vec<String>,
     /// Lines for the legend region (S-4).
@@ -140,6 +144,7 @@ pub fn compose_into(buffer: &mut Buffer, regions: &Regions, content: &FrameConte
     blit_region(buffer, regions.planet_card, &content.planet_card);
     blit_region(buffer, regions.map, &content.map);
     blit_region(buffer, regions.sidebar, &content.sidebar);
+    blit_region(buffer, regions.narration, &content.narration);
     blit_region(buffer, regions.log, &content.log);
     blit_region(buffer, regions.legend, &content.legend);
     blit_region(buffer, regions.status, &content.status);
