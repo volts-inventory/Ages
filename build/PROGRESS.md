@@ -494,3 +494,16 @@ auto-discover it as a redundant `ages-cli` bin). Added `--ticks-per-sec`/`--tps`
 displayed "year" IS the keyframe `macro_tick`, so years-per-sec ≈ ticks-per-sec and changed nothing. See
 D-134. Gated: fmt, build (default + checkpoint), clippy `--workspace --all-targets`, `ages-tui` tests (385
 pass), G-2 firewall intact; README updated. NO GitHub CI (D-053).
+
+## TUI — live narration panel + responsive World layout (2026-06-16, branch `claude/tui-architecture-7bpsjy`)
+User-requested dashboard UX (NOT yet merged to main). The World tab now renders a LIVE NARRATION PANEL (N-13):
+a full-height year-prefixed prose chronicle of the run's significant beats, alongside the map, reusing the
+event log's E-1 selection + E-3 dedup + N-9a verbatim labels (no second grammar, no LLM — N-10/G-2). On a wide
+terminal the middle band becomes three columns — `sidebar | map | narration` (L-9a, civ sidebar moved left);
+the band fills the terminal height (L-9b); and the map takes the bulk of the horizontal slack and re-bins to
+fill it, with `--grid-width`/`--grid-height` now the map's MINIMUM (L-9c / amended G-3). When the narration
+column is present the redundant bottom event log is dropped on the World tab and its rows reclaimed (E-6,
+`LayoutFlags.show_event_log` + `paint::sync_log_visibility`); other tabs and the narrow World keep the
+documented two-column frame with the log. All display-only (G-7), byte-stable at a fixed canvas (D-3). See
+D-135. Gated: `cargo build` / `clippy --all-targets` / `test -p ages-tui` all green (378 lib + integration),
+G-2 firewall intact; REQUIREMENTS-TUI.md (G-3/L-9/E-6/N-13) + README updated. NO GitHub CI (D-053).

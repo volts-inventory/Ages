@@ -599,6 +599,25 @@ fn snapshot_step(
     true
 }
 
+/// Sync the bottom event-log visibility to the active tab (the §11 reclaim), recomposing the screen only
+/// when it actually flips. On the WORLD tab, when the narration column is present (a wide terminal fits
+/// the three-column layout), the redundant bottom event log is DROPPED — the narration column already
+/// carries the same significant beats — and the height-filling middle band reclaims its rows. Every other
+/// tab, and the World tab on a terminal too narrow for the narration column, keeps the log.
+///
+/// The narration-column presence is purely WIDTH-driven (it does not depend on the log rows), so toggling
+/// the log can never change it — the sync is stable (no oscillation) and idempotent once settled (D-3).
+fn sync_log_visibility<B: Backend>(screen: &mut Screen<B>, state: &LoopState) {
+    let world = state.input.active_tab() == Tab::World;
+    let narration_present = screen.regions().narration.area() > 0;
+    let show_log = !(world && narration_present);
+    if screen.flags().show_event_log != show_log {
+        let mut flags = screen.flags();
+        flags.show_event_log = show_log;
+        screen.set_flags(flags); // recompose at the current size (G-7 display-only)
+    }
+}
+
 /// Build the ACTIVE TAB's [`FrameContent`] from the render model + mirror over the live `regions` (G-1 /
 /// D-3). World → map + sidebar + log + planet-card; Civilizations → sidebar + civ-detail (+ shared log);
 /// Planet → cards; the data tabs 4-7 render a placeholder content region (a LATER task fills them — V-1).
@@ -682,6 +701,15 @@ fn build_world_tab(
         None => Vec::new(), // D-4(e): no keyframe yet — the compositor leaves the region blank.
     };
     content.sidebar = sidebar_content(mirror, regions);
+    // The LIVE NARRATION chronicle (§11 N-1): a full-height year-prefixed prose stream of the run's
+    // significant beats in the right column, alongside the live map. Present only on a WIDE terminal that
+    // fits the three-column layout (`regions.narration` zero-area otherwise — `narration_lines` then
+    // yields no lines). Always on for the World tab.
+    content.narration = crate::panes::narration::narration_lines(
+        mirror,
+        usize::from(regions.narration.height),
+        usize::from(regions.narration.width),
+    );
 }
 
 /// The Civilizations tab: the per-civ sidebar list (S-1..S-5) + the selected civ's detail (S-6). Reuses
@@ -1058,6 +1086,7 @@ fn run_replay<B: Backend>(
                 .as_ref()
                 .map_or(0, crate::replay::mode::ReplayState::cursor);
             if let Some((mirror, model)) = record.render_at(cursor) {
+                sync_log_visibility(screen, &loop_state);
                 let content =
                     build_frame_content(&model, &loop_state, &mirror, screen.regions(), &params);
                 screen.render_auto_banner(&content)?;
@@ -1189,6 +1218,7 @@ fn run_loop<B: Backend>(
         if drained.channel_closed && !mirror.is_terminal() {
             // Pin the floor frame once (the partial-record banner), then exit on the disposition (Running
             // ⇒ EXIT_PARTIAL_RECORD). The compositor keeps the last good frame painted under the banner.
+            sync_log_visibility(screen, &loop_state);
             let content =
                 build_frame_content(&model, &loop_state, &mirror, screen.regions(), params);
             screen.render_auto_banner(&content)?;
@@ -1218,6 +1248,7 @@ fn run_loop<B: Backend>(
         //    compositor diff-paints, so an unchanged frame flushes zero cells (G-4) — painting every tick
         //    is cheap and keeps the clock/cursor live (T-6). A flush error (tty gone) ends the loop.
         if redraw || !loop_state.terminal_seen {
+            sync_log_visibility(screen, &loop_state);
             let content =
                 build_frame_content(&model, &loop_state, &mirror, screen.regions(), params);
             screen.render_auto_banner(&content)?;
@@ -1666,6 +1697,75 @@ mod tests {
             assert_eq!(content.tab_bar.len(), 1);
             assert_eq!(content.status.len(), 1);
         }
+    }
+
+    #[test]
+    fn wide_world_tab_fills_the_narration_column_default_does_not() {
+        // §11: on a WIDE terminal the World tab populates the right-hand narration column with the live
+        // chronicle (a significant beat surfaces as a year-prefixed line); on the default two-column frame
+        // there is no narration column, so the field stays empty.
+        let p = params();
+        let header = test_header();
+        let mut mirror = MirrorState::new(&header).unwrap();
+        mirror.ingest_line(&keyframe(4200, "Civilizational"));
+        mirror.ingest_line(r#"{"type":"Beat","archetype_label":3329}"#); // 0x0D01 oxygenation
+        let mut model = RenderModel::new(header.clone());
+        model.keyframe_line = Some(keyframe(4200, "Civilizational"));
+
+        let mut state = LoopState::new(&p);
+        state.input.apply(crate::input::Action::TabTo(Tab::World), 0, 0);
+
+        // Wide terminal → the three-column layout has a narration column the World tab fills.
+        let wide = crate::regions::Regions::compute(140, 40, p.flags);
+        assert!(wide.narration.area() > 0, "wide layout has a narration column");
+        let content = build_frame_content(&model, &state, &mirror, &wide, &p);
+        assert!(
+            content.narration.iter().any(|l| l.contains("oxygenation")),
+            "the narration column carries the live chronicle: {:?}",
+            content.narration
+        );
+
+        // Default ~74-col frame → no narration column, so the field is empty (the event log carries on
+        // in the bottom region instead).
+        let narrow = crate::regions::default_frame();
+        assert_eq!(narrow.narration.area(), 0);
+        let narrow_content = build_frame_content(&model, &state, &mirror, &narrow, &p);
+        assert!(narrow_content.narration.is_empty());
+    }
+
+    #[test]
+    fn world_tab_drops_the_log_when_the_narration_column_is_present() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+        let p = params();
+
+        // A WIDE screen → the narration column is present, so the World tab drops the redundant log and
+        // the height-filling band reclaims its rows.
+        let mut screen =
+            Screen::new(Terminal::new(TestBackend::new(120, 40)).unwrap(), 120, 40, p.flags);
+        assert!(screen.regions().narration.area() > 0, "wide screen has a narration column");
+        let mut state = LoopState::new(&p);
+        state.input.apply(crate::input::Action::TabTo(Tab::World), 0, 0);
+        sync_log_visibility(&mut screen, &state);
+        assert!(!screen.flags().show_event_log, "World + narration drops the log");
+        assert_eq!(screen.regions().log.area(), 0, "log region reclaimed for the band");
+
+        // Switching off the World tab restores the log (it is not redundant there).
+        state
+            .input
+            .apply(crate::input::Action::TabTo(Tab::Civilizations), 0, 0);
+        sync_log_visibility(&mut screen, &state);
+        assert!(screen.flags().show_event_log, "other tabs keep the log");
+        assert!(screen.regions().log.area() > 0);
+
+        // A NARROW World screen has no narration column → it KEEPS the log (so the beat stream is not lost).
+        let mut narrow =
+            Screen::new(Terminal::new(TestBackend::new(74, 40)).unwrap(), 74, 40, p.flags);
+        assert_eq!(narrow.regions().narration.area(), 0);
+        let mut wstate = LoopState::new(&p);
+        wstate.input.apply(crate::input::Action::TabTo(Tab::World), 0, 0);
+        sync_log_visibility(&mut narrow, &wstate);
+        assert!(narrow.flags().show_event_log, "narrow World keeps the log");
     }
 
     // ---- FIX 1: the display-pace gate (injectable elapsed clock) -----------------------------------
