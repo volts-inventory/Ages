@@ -495,8 +495,8 @@ displayed "year" IS the keyframe `macro_tick`, so years-per-sec ≈ ticks-per-se
 D-134. Gated: fmt, build (default + checkpoint), clippy `--workspace --all-targets`, `ages-tui` tests (385
 pass), G-2 firewall intact; README updated. NO GitHub CI (D-053).
 
-## TUI — live narration panel + responsive World layout (2026-06-16, branch `claude/tui-architecture-7bpsjy`)
-User-requested dashboard UX (NOT yet merged to main). The World tab now renders a LIVE NARRATION PANEL (N-13):
+## TUI — live narration panel + responsive World layout (2026-06-16, PR #23 merged to main)
+User-requested dashboard UX (merged to main via PR #23). The World tab now renders a LIVE NARRATION PANEL (N-13):
 a full-height year-prefixed prose chronicle of the run's significant beats, alongside the map, reusing the
 event log's E-1 selection + E-3 dedup + N-9a verbatim labels (no second grammar, no LLM — N-10/G-2). On a wide
 terminal the middle band becomes three columns — `sidebar | map | narration` (L-9a, civ sidebar moved left);

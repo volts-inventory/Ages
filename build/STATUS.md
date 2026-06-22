@@ -13,14 +13,13 @@ BACKLOG POST-M8-BINARY-UNIFY, PROGRESS, CODEMAP) brought current.
 DEFERRED post-M8 (audit-accepted, NON-BLOCKING): M8-MAP-M4-HUE, M8-DATA-TABS-BEATS, M8-NARRATOR-BOUNDED.
 NO GitHub CI (D-053). cargo is orchestrator-only.
 
-IN-FLIGHT (branch `claude/tui-architecture-7bpsjy`, NOT yet merged — updated 2026-06-16, D-135): a
-user-requested dashboard UX series on top of post-M8 main. The World tab gained a LIVE NARRATION PANEL
-(N-13) and a RESPONSIVE wide layout — three columns `sidebar | map | narration` (L-9a), fill-height band
-(L-9b), the map re-bins to fill width with `--grid-width/-height` as a floor (L-9c / amended G-3), and the
-redundant World-tab event log is dropped when the panel is present (E-6). All display-only (G-7), byte-stable
-at a fixed canvas (D-3). Gated: `cargo build` / `clippy --all-targets` / `test -p ages-tui` green (378 lib +
-integration), G-2 firewall intact; REQUIREMENTS-TUI.md + README + DECISIONS (D-135) + PROGRESS updated.
-Next: review / merge to main (no PR opened yet).
+MERGED to main (PR #23, D-135 — updated 2026-06-21): a user-requested dashboard UX series on top of post-M8
+main. The World tab gained a LIVE NARRATION PANEL (N-13) and a RESPONSIVE wide layout — three columns
+`sidebar | map | narration` (L-9a), fill-height band (L-9b), the map re-bins to fill width with
+`--grid-width/-height` as a floor (L-9c / amended G-3), and the redundant World-tab event log is dropped when
+the panel is present (E-6). All display-only (G-7), byte-stable at a fixed canvas (D-3). Gated: `cargo build` /
+`clippy --all-targets` / `test -p ages-tui` green (378 lib + integration), G-2 firewall intact;
+REQUIREMENTS-TUI.md + README + DECISIONS (D-135) + CODEMAP + PROGRESS updated. NO pending NEXT-ACTION.
 
 [stale-but-historical below] Prior NEXT-ACTION was MAP-PANE REWIRE (now done):
 Rewire BOTH the live pane (crates/tui/src/panes/map.rs) AND the post-run report (crates/cli/src/render.rs)
