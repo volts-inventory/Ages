@@ -23,8 +23,12 @@ path = "src/lib.rs"
 # tui), so the unified entry must sit on the tui side. `crates/cli` keeps its lib + `run_cli` but no longer
 # ships its own `ages` bin (its `[[bin]] ages` block was removed). The `tui` subcommand IS the spec's
 # `--cli viewport` dashboard entry (the deferred D-061/C-4 note).
+# WEB REFRAME: the unified `ages` binary MOVED to `crates/server` (it now dispatches the CLI verbs +
+# the `serve` web subcommand; the dashboard is a browser UI, not a TUI). This block is renamed so the
+# workspace has a single `ages` binary; `src/main.rs` becomes the transitional `ages-tui` bin and is
+# removed with this crate in the final web-reframe step.
 [[bin]]
-name = "ages"
+name = "ages-tui"
 path = "src/main.rs"
 
 # STRUCTURAL FIREWALL (G-2 — the structural-absence pattern, LEARNINGS §F): this manifest DELIBERATELY

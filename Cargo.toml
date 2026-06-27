@@ -22,6 +22,7 @@ members = [
     "crates/science",
     "crates/tellings",
     "crates/tui",
+    "crates/server",
     "harness/determinism",
     "harness/conservation",
     "harness/multirate",
