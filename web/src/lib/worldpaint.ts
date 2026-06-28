@@ -16,6 +16,29 @@ export const FH = 640; // 2:1 equirectangular
 
 const OCEAN_DEEP: RGB = [46, 78, 122];
 const OCEAN_SHELF: RGB = [86, 130, 170];
+
+// --- SOLVENTS: life (and seas) need a LIQUID solvent, but not necessarily WATER. Which solvent is
+//     liquid depends on the world's temperature — warm worlds get water, very cold worlds (Titan-like)
+//     get methane/ethane, in between ammonia. The seas are coloured + labelled by whichever solvent is
+//     liquid at the world's mean temperature; below/above all bands there is no liquid solvent. Bands
+//     are in the model's raw temperature units (temperate Earth-like ≈ 1.6); provisional, not calibrated.
+export interface Solvent {
+  name: string;
+  lo: number;
+  hi: number;
+  deep: RGB;
+  shelf: RGB;
+}
+const SOLVENTS: Solvent[] = [
+  { name: "Methane seas", lo: 0.12, hi: 0.5, deep: [120, 78, 34], shelf: [176, 126, 58] }, // Titan-like, amber
+  { name: "Ammonia seas", lo: 0.5, hi: 0.95, deep: [78, 86, 120], shelf: [128, 134, 170] }, // muted violet-blue
+  { name: "Water oceans", lo: 0.95, hi: 2.9, deep: OCEAN_DEEP, shelf: OCEAN_SHELF }, // Earth-like, blue
+];
+/** The liquid solvent for a world at `meanTemp` (raw units), or null if frozen-solid / boiled-dry. */
+export function classifySolvent(meanTemp: number): Solvent | null {
+  for (const s of SOLVENTS) if (meanTemp >= s.lo && meanTemp < s.hi) return s;
+  return null;
+}
 const COAST_LINE: RGB = [38, 52, 64];
 const LAND_TAN: RGB = [206, 196, 168];
 const LAND_ICE: RGB = [220, 222, 216];
@@ -103,6 +126,8 @@ export interface WorldLabel {
 export interface RenderResult {
   canvas: HTMLCanvasElement;
   labels: WorldLabel[];
+  /** The world's liquid solvent (water/ammonia/methane), or null if it has no liquid / no hydrosphere. */
+  solvent: Solvent | null;
 }
 
 // ---- The renderer ----------------------------------------------------------------------------
@@ -116,9 +141,17 @@ export function renderField(
   seed = 0,
 ): RenderResult {
   const n = geometry.n_cells;
-  // The world's ocean stands at this elevation when it carries a hydrosphere (kernel-owned quantity).
-  // A cell whose generated terrain is below the waterline floods (ocean); above stands as land.
-  const waterline = hydrosphere > 0 ? clamp01(0.18 + hydrosphere / (hydrosphere + 7)) : -1;
+  // Which solvent is LIQUID on this world depends on its mean temperature (water / ammonia / methane).
+  let meanTemp = 0;
+  for (let i = 0; i < n; i++) meanTemp += map.surface_temp[i];
+  meanTemp = n > 0 ? meanTemp / n : 0;
+  const solvent = terrain && hydrosphere > 0 ? classifySolvent(meanTemp) : null;
+  const oceanDeep = solvent ? solvent.deep : OCEAN_DEEP;
+  const oceanShelf = solvent ? solvent.shelf : OCEAN_SHELF;
+  // The world's seas stand at this elevation when it carries a hydrosphere AND a liquid solvent. A cell
+  // whose generated terrain is below the waterline floods (sea); above stands as land. A world with no
+  // liquid solvent (frozen-solid or boiled-dry) has no seas.
+  const waterline = solvent ? clamp01(0.18 + hydrosphere / (hydrosphere + 7)) : -1;
   const N = FW * FH;
   const cellOf = new Int32Array(N).fill(-1);
 
@@ -248,9 +281,9 @@ export function renderField(
         const d = dist[idx];
         const shelf = d <= HALO ? 1 - d / (HALO + 1) : 0;
         const t = noise(x, y, 1) * 0.06 - 0.03;
-        r = OCEAN_DEEP[0] + (OCEAN_SHELF[0] - OCEAN_DEEP[0]) * shelf;
-        g = OCEAN_DEEP[1] + (OCEAN_SHELF[1] - OCEAN_DEEP[1]) * shelf;
-        b = OCEAN_DEEP[2] + (OCEAN_SHELF[2] - OCEAN_DEEP[2]) * shelf;
+        r = oceanDeep[0] + (oceanShelf[0] - oceanDeep[0]) * shelf;
+        g = oceanDeep[1] + (oceanShelf[1] - oceanDeep[1]) * shelf;
+        b = oceanDeep[2] + (oceanShelf[2] - oceanDeep[2]) * shelf;
         r += r * t;
         g += g * t;
         b += b * t;
@@ -297,7 +330,7 @@ export function renderField(
   }
   ctx.putImageData(img, 0, 0);
 
-  return { canvas, labels: terrain ? buildLabels(geometry, owner, isOcean) : [] };
+  return { canvas, labels: terrain ? buildLabels(geometry, owner, isOcean) : [], solvent };
 }
 
 // ---- Nation labels ---------------------------------------------------------------------------
