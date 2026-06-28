@@ -1970,6 +1970,21 @@ impl WorldState {
             // perturbation, no runaway); it does NOT gate life. At the neutral lever it stays 0 ⇒
             // `from_header == with_dims` (OD-7).
             world.hydrosphere = res_charge;
+            // DEEP VOLATILES (mantle reservoir): endow the MANTLE deep-volatile arm so the interior holds a
+            // primordial volatile budget that OUTGASSES to the surface over deep time (Geology-surface
+            // accrues a mantle→surface share each firing; Geology-deep commits it — a paired, conserving
+            // flux). The grown SURFACE arm then augments Climate's effective surface water (the world gets
+            // wetter as it degasses). A t=0 CONSTRUCTOR (D-010) DEFINING the conserved deep-Volatile total
+            // (the whole budget starts in the mantle; the surface arm starts 0) — no paired debit, exactly
+            // like the carbon/silicate endowments above. At the neutral lever this block is GUARDED OFF ⇒
+            // the arms stay genesis-zero ⇒ `from_header == with_dims` (OD-7).
+            world.deep_volatile_arms[DEEP_VOLATILE_ARM_MANTLE] = endowment;
+            // NITROGEN (mantle reservoir): endow the MANTLE nitrogen arm so the world carries a real
+            // nitrogen budget that outgasses to the crust/atmosphere over deep time (a paired mantle→crust
+            // flux), feeding the atmospheric bulk Climate reads and a life nutrient. A t=0 CONSTRUCTOR
+            // (D-010) defining the conserved Nitrogen total in the mantle; the crust arm starts 0. Guarded
+            // off at the neutral lever ⇒ genesis-zero ⇒ `from_header == with_dims` (OD-7).
+            world.nitrogen_arms[NITROGEN_ARM_MANTLE] = endowment;
         }
         // M7.6+ (DEPTH-ROTATION — per-world spin endowment): worlds spawned with ZERO angular momentum,
         // so EVERY world read as despun and (with the tide-lock cold-trap enabled) tide-locked, and the
