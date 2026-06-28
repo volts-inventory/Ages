@@ -1,0 +1,6 @@
+# Frontend build artifacts and dependencies (rebuilt via `npm install && npm run build`).
+node_modules/
+dist/
+*.local
+.vite/
+*.tsbuildinfo
