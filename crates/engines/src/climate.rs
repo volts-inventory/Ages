@@ -303,6 +303,18 @@ const HUMIDITY_HALF_SATURATION: f64 = 4.0;
 /// The MAXIMUM extra warming the water-vapour greenhouse can add (hard cap ⇒ the feedback is bounded
 /// and cannot run away). In raw temperature units, on the `[0, TEMP_MAX=4]` scale.
 const HUMIDITY_WARMING_MAX: f64 = 0.3;
+/// STAGE 2 — carbonate–silicate THERMOSTAT gain (M76-THERMOSTAT): the per-firing FRACTION of the
+/// temperature deviation from the world's liquid-solvent set-point that weathering relaxes away. Small,
+/// so the thermostat is a GENTLE long-term stabilizer (it nudges climate toward the habitable band over
+/// many firings, never overshoots — a fraction-of-deviation pull is an unconditionally stable first-order
+/// relaxation for gain < 1). Scaled further by the solvent's vigor at use. PROVISIONAL (not calibrated).
+const THERMOSTAT_GAIN: f64 = 0.04;
+/// STAGE 2 — hydrological-cycle glaciation gain (M76-PRECIP): how strongly precipitation (condensing
+/// solvent vapour snowing out on a cold cell) ACCELERATES ice-load accrual, as a multiple of the base
+/// accrual at full available vapour and a potent solvent. Bounded so the boosted accrual fraction stays
+/// well below 1 (no runaway glaciation). EXACTLY 0 on a dry/solventless world ⇒ byte-identical accrual
+/// (OD-7). PROVISIONAL (not calibrated).
+const PRECIP_GLACIATION_GAIN: f64 = 1.0;
 
 /// The coupling rate Climate reports for the climate↔(biology/geology) tight pair (AC-MR-0c). The
 /// per-firing coupling magnitude is `dt · COUPLING_RATE`; a step where it would reach
@@ -553,21 +565,30 @@ fn write_owned_fields(
 ) -> f64 {
     let n = next.n_cells;
 
-    // STAGE 2 — per-SOLVENT vapour greenhouse strength, computed ONCE per firing. The world's liquid
-    // solvent is set by its MEAN surface temperature (water if temperate, methane/ammonia if cold, etc.);
-    // each solvent has its own greenhouse coefficient (methane potent, nitrogen weak). A world with NO
-    // liquid solvent — or a DRY world with no hydrosphere — gets EXACTLY 0.0, so it adds no humidity
-    // warming and stays byte-identical to the pre-Stage-2 baseline (OD-7). Pure rational mean (NF-1).
-    let solvent_greenhouse = if prev.hydrosphere > 0.0 && n > 0 {
+    // STAGE 2 — solvent↔climate drivers, computed ONCE per firing from the world's MEAN surface
+    // temperature (which selects the liquid solvent: water if temperate, methane/ammonia if cold, …):
+    //  • `solvent_greenhouse` — the solvent's vapour-greenhouse strength (methane potent, nitrogen weak),
+    //  • `solvent_setpoint`  — the MIDPOINT of the solvent's liquid band (the carbonate–silicate
+    //                          thermostat's self-regulated habitable target),
+    //  • `wet`               — the saturating available-vapour factor from the global hydrosphere
+    //                          (cell-independent, so hoisted out of the per-cell loop).
+    // A DRY world (`hydrosphere == 0`) — or one too cold/hot for any liquid solvent — yields
+    // `(0.0, None, 0.0)`, so EVERY Stage-2 term below vanishes and the firing stays byte-identical to the
+    // pre-Stage-2 baseline (OD-7). Pure rational mean + band lookups (NF-1, no transcendental).
+    let (solvent_greenhouse, solvent_setpoint, wet) = if prev.hydrosphere > 0.0 && n > 0 {
         let mut sum = 0.0;
         for c in 0..n {
             sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
         }
         #[allow(clippy::cast_precision_loss)]
         let mean = sum / n as f64;
-        world_solvent_greenhouse(mean)
+        let gh = world_solvent_greenhouse(mean);
+        let setpoint = world_solvent_band(mean).map(|(lo, hi)| 0.5 * (lo + hi));
+        let h = prev.hydrosphere.max(0.0);
+        let wet = h / (h + HUMIDITY_HALF_SATURATION); // [0, 1): more liquid ⇒ more available vapour
+        (gh, setpoint, wet)
     } else {
-        0.0
+        (0.0, None, 0.0)
     };
 
     let mut representative = 0.0;
@@ -657,11 +678,23 @@ fn write_owned_fields(
         // BYTE-IDENTICAL at the dry byte-anchor (OD-7). A NON-conserved diagnostic adjustment to
         // `surface_temp` (touches no reservoir arm — NF-2 intact).
         if solvent_greenhouse > 0.0 {
-            let h = prev.hydrosphere.max(0.0);
-            let wet = h / (h + HUMIDITY_HALF_SATURATION); // [0, 1): more liquid ⇒ more available vapour
             let warm = relaxed.max(0.0) / (relaxed.max(0.0) + 1.0); // [0, 1): warmer ⇒ more evaporation
             // bounded by HUMIDITY_WARMING_MAX · solvent strength ⇒ no runaway, scaled per solvent.
             relaxed += HUMIDITY_WARMING_MAX * solvent_greenhouse * wet * warm;
+        }
+
+        // STAGE 2 — carbonate–silicate THERMOSTAT (M76-THERMOSTAT): the planetary climate stabilizer. On a
+        // world with a liquid solvent, silicate weathering — which needs the solvent to RAIN — is a
+        // NEGATIVE feedback on temperature: a hot surface weathers faster, drawing greenhouse gases down
+        // (cooling); a cold surface weathers slower, letting them rebuild (warming). We model the NET
+        // effect as a bounded first-order pull of each cell toward the MIDPOINT of the world's liquid-
+        // solvent band — the temperature at which that solvent is most stably liquid, the self-regulated
+        // habitable point. The pull is a FRACTION (`THERMOSTAT_GAIN · solvent vigor`) of the deviation, so
+        // it relaxes without overshoot and is bounded. Acts only where a liquid solvent exists; at the dry
+        // anchor `solvent_setpoint == None` ⇒ EXACTLY 0 ⇒ byte-identical (OD-7). NON-conserved diagnostic
+        // adjustment to `surface_temp` (touches no reservoir arm — NF-2 intact).
+        if let Some(setpoint) = solvent_setpoint {
+            relaxed += THERMOSTAT_GAIN * solvent_greenhouse * (setpoint - relaxed);
         }
 
         let temp = clamp_temp(relaxed);
@@ -676,8 +709,14 @@ fn write_owned_fields(
         // committed previous load + the new temperature. A genesis-zero load + a temperate cell keeps it
         // EXACTLY 0 ⇒ the sea-level offset below is EXACTLY 0 ⇒ `sea_level` byte-identical (OD-7).
         // NON-conserved accumulator (touches NO reservoir arm — NF-2 untouched). Pure fn (NF-1, no draw).
+        // STAGE 2 — HYDROLOGICAL CYCLE feeding glaciation (M76-PRECIP): solvent vapour condenses and
+        // precipitates as snow on a cold cell, ACCELERATING ice-load accrual (closing the loop solvent →
+        // vapour → snow → ice → depressed `sea_level`). The boost is proportional to the available vapour
+        // (`wet`) and the solvent's vigor; EXACTLY 0 on a dry/solventless world ⇒ byte-identical accrual
+        // and hence byte-identical `sea_level` (OD-7). Bounded (see `advance_ice_load`) ⇒ no runaway.
+        let precip_boost = PRECIP_GLACIATION_GAIN * solvent_greenhouse * wet;
         let prev_ice_load = prev.ice_load.get(cell).copied().unwrap_or(0.0);
-        let ice_load = advance_ice_load(prev_ice_load, temp);
+        let ice_load = advance_ice_load(prev_ice_load, temp, precip_boost);
         next.ice_load[cell] = ice_load;
 
         // Sea level: high when temperate + volatile-rich; falls toward 0 when frozen (locked up) or
@@ -1023,16 +1062,27 @@ fn sea_level_of(temp: f64, atm_volatile: f64, ice_load: f64) -> f64 {
 /// load + the new temperature (NF-1, no draw, no transcendental). At a genesis-zero load on a temperate
 /// cell the drain branch keeps it EXACTLY 0 ⇒ the sea-level offset is 0 ⇒ byte-identical (OD-7).
 /// NON-conserved (touches no reservoir arm — NF-2 untouched).
-fn advance_ice_load(prev_load: f64, temp: f64) -> f64 {
+fn advance_ice_load(prev_load: f64, temp: f64, precip_boost: f64) -> f64 {
     let load = if prev_load.is_finite() {
         prev_load.clamp(0.0, 1.0)
     } else {
         0.0
     };
     let t = if temp.is_finite() { temp.max(0.0) } else { 0.0 };
+    // Precipitation (condensing solvent vapour) snowing out on a cold cell speeds accrual. Clamped to a
+    // safe non-negative multiplier so the boosted accrual fraction stays in [0, 1] (no runaway). A dry /
+    // solventless world passes `precip_boost == 0` ⇒ the base accrual ⇒ byte-identical (OD-7).
+    let boost = if precip_boost.is_finite() {
+        precip_boost.clamp(0.0, 4.0)
+    } else {
+        0.0
+    };
     let next = if t < ICE_LOAD_FREEZE_TEMP {
-        // Frozen: accrue toward the full-load ceiling 1.0 (ice builds up under the cold).
-        load + ICE_LOAD_ACCRUAL * (1.0 - load)
+        // Frozen: accrue toward the full-load ceiling 1.0 (ice builds up under the cold), with the
+        // precipitation boost; the effective accrual fraction is clamped to [0, 1] so the leaky step is
+        // always a valid convex blend toward 1.0.
+        let accrual = (ICE_LOAD_ACCRUAL * (1.0 + boost)).clamp(0.0, 1.0);
+        load + accrual * (1.0 - load)
     } else {
         // Warm: drain toward 0 (rebound). At load 0 this is `0 - ICE_LOAD_DRAIN·0 == 0` ⇒ stays 0.
         load - ICE_LOAD_DRAIN * load
@@ -1506,12 +1556,16 @@ mod tests {
     fn ice_load_accumulator_drives_sea_level_and_is_byte_neutral_at_zero() {
         // M7.6 (DEPTH-CLIMATE, D-113): the glacio-isostatic ice-load accumulator ACCRUES while frozen and
         // DRAINS while warm; a genesis-zero load on a temperate world stays EXACTLY 0 (byte-identity).
-        let cold = advance_ice_load(0.0, 0.0); // a frozen cell accrues load
+        let cold = advance_ice_load(0.0, 0.0, 0.0); // a frozen cell accrues load
         assert!(cold > 0.0, "a frozen cell builds ice load");
-        let warm = advance_ice_load(cold, 3.0); // a warm cell drains the load
+        let warm = advance_ice_load(cold, 3.0, 0.0); // a warm cell drains the load
         assert!(warm < cold, "a warm cell rebounds (drains the load)");
         // A temperate cell with zero prior load keeps the load EXACTLY 0 (the byte-identity anchor).
-        assert_eq!(advance_ice_load(0.0, 2.0), 0.0);
+        assert_eq!(advance_ice_load(0.0, 2.0, 0.0), 0.0);
+        // STAGE 2 — precipitation (a non-zero `precip_boost`) on a frozen cell accrues MORE than the dry
+        // baseline (the hydrological cycle feeding glaciation); a zero boost is byte-identical to the base.
+        assert_eq!(advance_ice_load(0.0, 0.0, 0.0), cold, "precip_boost 0 ⇒ baseline accrual");
+        assert!(advance_ice_load(0.0, 0.0, 1.0) > cold, "precipitation speeds glaciation");
         // sea_level is OFFSET DOWN by the load: at load 0 it equals the pre-D-113 hump (byte-identity);
         // a positive load depresses it.
         let base = sea_level_of(2.0, 2.0, 0.0);
@@ -1974,9 +2028,12 @@ mod tests {
             for il in [-5.0, 0.0, 0.5, 1.0, f64::NAN, f64::INFINITY] {
                 assert!((0.0..=1.0).contains(&sea_level_of(t, 2.0, il)));
             }
-            // M7.6 (D-113): the ice-load accumulator is total/bounded on edge temps + prior loads.
+            // M7.6 (D-113): the ice-load accumulator is total/bounded on edge temps + prior loads, and
+            // (Stage 2) on edge precipitation boosts — the result always stays in [0, 1].
             for il in [-5.0, 0.0, 0.5, 1.0, f64::NAN] {
-                assert!((0.0..=1.0).contains(&advance_ice_load(il, t)));
+                for boost in [-1.0, 0.0, 1.0, 10.0, f64::NAN, f64::INFINITY] {
+                    assert!((0.0..=1.0).contains(&advance_ice_load(il, t, boost)));
+                }
             }
             let g = greenhouse_forcing(1.0, 1.0, 2.0, t);
             assert!(g.is_finite() && (0.0..GREENHOUSE_GAIN).contains(&g));
