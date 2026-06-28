@@ -1,18 +1,20 @@
-// SimCity (1989, MS-DOS) tile engine for the world map. The planet's per-cell fields are projected
-// onto a low-resolution square-tile grid; each tile is classified into a terrain kind (water, grass,
-// woods, dirt, hills, snow, coast) or a civilization development level (village → town → city), then
-// painted from a hand-built pixel-art atlas in a chunky EGA/VGA palette. Pure Canvas2D, nearest-
-// neighbour upscaled for crisp fat pixels — no GPU. Water shimmers and city windows blink across a
-// few animation frames, so the map reads as a living, old-school city-sim board.
+// SimCity-style renderer for the world map. The planet's per-cell fields are classified onto a tile
+// grid (terrain kind or civilization development level), then painted PER PIXEL into an ImageData
+// buffer using *global* pixel coordinates — so city streets, blocks and buildings run continuously
+// across tile boundaries and read as real gridded cities (zoned residential / commercial / industrial,
+// with sidewalks, parks and twinkling windows) rather than repeated stamps. Nearest-neighbour
+// upscaled by CSS for crisp fat pixels. Pure Canvas2D — no GPU.
 
 import type { Geometry, PerCellMapRenderLine } from "../feed/types";
 import { extent } from "./format";
 
-// ---- Grid + atlas geometry -------------------------------------------------------------------
+// ---- Resolution ------------------------------------------------------------------------------
 
-export const COLS = 80;
-export const ROWS = 40; // 2:1 equirectangular
-export const TILE = 14; // sprite size in source pixels (upscaled by CSS, image-rendering: pixelated)
+export const COLS = 144;
+export const ROWS = 72; // 2:1 equirectangular; ~matches the kernel's default 10k-cell grid
+const PXT = 7; // source pixels per tile
+export const SRC_W = COLS * PXT;
+export const SRC_H = ROWS * PXT;
 export const NFRAMES = 4;
 
 // Tile kinds.
@@ -26,58 +28,64 @@ export const K = {
   HILLS: 6,
   SNOW: 7,
   TUNDRA: 8,
-  CITY1: 9,
-  CITY2: 10,
-  CITY3: 11,
+  CITY1: 9, // village
+  CITY2: 10, // town
+  CITY3: 11, // city
 } as const;
-const NKINDS = 12;
 
-// ---- The classic palette ---------------------------------------------------------------------
+type RGB = [number, number, number];
 
-const C = {
-  deepBlue: "#0a1a6e",
-  blue: "#16379e",
-  blueLt: "#2f63c8",
-  blueHi: "#7fb0e8",
-  sand: "#c8a850",
-  sandLt: "#e6cc7e",
-  grass: "#2c8c2c",
-  grassLt: "#52c44a",
-  grassDk: "#1c6c22",
-  forest: "#1a5a1c",
-  forestDk: "#0c3a10",
-  trunk: "#7a4a1a",
-  dirt: "#a06a32",
-  dirtDk: "#6e4622",
-  rock: "#8c8c8c",
-  rockDk: "#565656",
-  rockLt: "#c4c4c4",
-  snow: "#e8eef4",
-  snowDk: "#bcc8d6",
-  tundra: "#8e9678",
-  roof: "#b03028",
-  roofDk: "#7c2018",
-  wall: "#bcbcbc",
-  wallDk: "#888888",
-  win: "#ffe85a",
-  winOff: "#3a3a28",
-  road: "#3c3c3c",
-  roadLn: "#9a9a9a",
-  concrete: "#9aa0a4",
+// ---- Palette (EGA/VGA-ish) -------------------------------------------------------------------
+
+const P: Record<string, RGB> = {
+  deepA: [10, 26, 92],
+  deepB: [16, 40, 120],
+  seaA: [22, 64, 152],
+  seaB: [40, 96, 188],
+  wave: [128, 178, 236],
+  sand: [202, 172, 92],
+  sandLt: [226, 202, 132],
+  grassA: [46, 134, 52],
+  grassB: [62, 160, 66],
+  grassDk: [28, 102, 40],
+  woodA: [28, 96, 36],
+  woodB: [18, 70, 26],
+  rock: [142, 142, 142],
+  rockDk: [92, 92, 92],
+  rockLt: [202, 202, 206],
+  snow: [232, 238, 244],
+  snowDk: [192, 204, 216],
+  ice: [150, 196, 224],
+  tundra: [142, 152, 120],
+  dirtA: [152, 106, 54],
+  dirtB: [122, 84, 42],
+  road: [58, 58, 66],
+  roadLine: [168, 168, 96],
+  sidewalk: [120, 122, 130],
+  resWall: [180, 122, 98],
+  resRoof: [150, 60, 52],
+  comWall: [118, 150, 192],
+  comRoof: [66, 88, 150],
+  indWall: [184, 170, 96],
+  indRoof: [140, 120, 58],
+  win: [255, 234, 122],
+  winDk: [74, 70, 44],
+  park: [40, 142, 54],
+  parkDk: [26, 110, 42],
 };
 
-// Legend swatches (RGB) used by the map legend.
-export const SC_LEGEND: Array<{ color: [number, number, number]; label: string }> = [
-  { color: [22, 55, 158], label: "Water" },
-  { color: [44, 140, 44], label: "Land" },
-  { color: [26, 90, 28], label: "Woods" },
-  { color: [200, 168, 80], label: "Coast" },
-  { color: [140, 140, 140], label: "Hills" },
-  { color: [232, 238, 244], label: "Snow" },
-  { color: [176, 48, 40], label: "City" },
+// Legend swatches.
+export const SC_LEGEND: Array<{ color: RGB; label: string }> = [
+  { color: P.seaB, label: "Water" },
+  { color: P.grassB, label: "Land" },
+  { color: P.woodA, label: "Woods" },
+  { color: P.sand, label: "Coast" },
+  { color: P.rock, label: "Hills" },
+  { color: P.snow, label: "Snow" },
+  { color: P.resRoof, label: "City" },
 ];
 
-// ---- Deterministic value noise (stable pixel texture) ----------------------------------------
+// ---- Deterministic value noise ---------------------------------------------------------------
 
 function noise(x: number, y: number, s: number): number {
   let h = (Math.imul(x + 1, 374761393) + Math.imul(y + 1, 668265263) + Math.imul(s + 1, 362437)) | 0;
@@ -86,198 +94,105 @@ function noise(x: number, y: number, s: number): number {
   return (h & 1023) / 1023;
 }
 
-// ---- Pixel-art atlas -------------------------------------------------------------------------
+// ---- Per-pixel painters (write into a shared scratch to avoid per-pixel allocation) -----------
 
-export interface Atlas {
-  canvas: HTMLCanvasElement;
-  tile: number;
+const OUT: RGB = [0, 0, 0];
+function set(c: RGB): RGB {
+  OUT[0] = c[0];
+  OUT[1] = c[1];
+  OUT[2] = c[2];
+  return OUT;
 }
 
-let ATLAS: Atlas | null = null;
-
-export function getAtlas(): Atlas {
-  if (ATLAS) return ATLAS;
-  const canvas = document.createElement("canvas");
-  canvas.width = NKINDS * TILE;
-  canvas.height = NFRAMES * TILE;
-  const ctx = canvas.getContext("2d")!;
-  ctx.imageSmoothingEnabled = false;
-
-  for (let f = 0; f < NFRAMES; f++) {
-    for (let k = 0; k < NKINDS; k++) {
-      paint(ctx, k, f, k * TILE, f * TILE);
-    }
-  }
-  ATLAS = { canvas, tile: TILE };
-  return ATLAS;
-}
-
-function paint(ctx: CanvasRenderingContext2D, kind: number, frame: number, ox: number, oy: number) {
-  const px = (x: number, y: number, color: string) => {
-    if (x < 0 || y < 0 || x >= TILE || y >= TILE) return;
-    ctx.fillStyle = color;
-    ctx.fillRect(ox + x, oy + y, 1, 1);
-  };
-  const fill = (color: string) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(ox, oy, TILE, TILE);
-  };
-  const speckle = (a: string, b: string, lo = 0.14, hi = 0.88, seed = 1) => {
-    for (let y = 0; y < TILE; y++)
-      for (let x = 0; x < TILE; x++) {
-        const r = noise(x, y, seed);
-        if (r < lo) px(x, y, a);
-        else if (r > hi) px(x, y, b);
-      }
-  };
-
+function terrainPixel(kind: number, gx: number, gy: number, frame: number): RGB {
+  const n = noise(gx, gy, 1);
   switch (kind) {
     case K.DEEP:
     case K.SEA: {
-      const base = kind === K.DEEP ? C.deepBlue : C.blue;
-      fill(base);
-      // Animated wave crests: diagonal dashes that march with the frame.
-      for (let y = 0; y < TILE; y++)
-        for (let x = 0; x < TILE; x++) {
-          if ((x + y * 2 + frame * 3) % 7 === 0) px(x, y, C.blueLt);
-          if ((x * 2 - y + frame * 3) % 11 === 0 && noise(x, y, 5) > 0.6) px(x, y, C.blueHi);
-        }
-      break;
+      const a = kind === K.DEEP ? P.deepA : P.seaA;
+      const b = kind === K.DEEP ? P.deepB : P.seaB;
+      if ((gx + gy * 2 + frame * 2) % 11 < 1 && n > 0.4) return set(P.wave);
+      return set(n > 0.5 ? a : b);
     }
     case K.COAST:
-      fill(C.sand);
-      speckle(C.dirt, C.sandLt, 0.12, 0.8, 3);
-      // a damp lower edge
-      for (let x = 0; x < TILE; x++) if (noise(x, 0, 9) > 0.4) px(x, TILE - 1, C.blueLt);
-      break;
+      return set(n < 0.2 ? P.dirtA : n > 0.82 ? P.sandLt : P.sand);
     case K.GRASS:
-      fill(C.grass);
-      speckle(C.grassDk, C.grassLt, 0.16, 0.86, 2);
-      break;
+      return set(n < 0.16 ? P.grassDk : n > 0.86 ? P.grassB : P.grassA);
     case K.FOREST: {
-      fill(C.grassDk);
-      speckle(C.forestDk, C.grass, 0.2, 0.92, 7);
-      // scatter little trees
-      const n = 5;
-      for (let t = 0; t < n; t++) {
-        const cx = 2 + Math.floor(noise(t, 1, 11) * (TILE - 4));
-        const cy = 2 + Math.floor(noise(t, 2, 13) * (TILE - 5));
-        px(cx, cy + 2, C.trunk);
-        px(cx, cy - 1, C.forest);
-        px(cx - 1, cy, C.forestDk);
-        px(cx, cy, C.forest);
-        px(cx + 1, cy, C.forestDk);
-        px(cx, cy + 1, C.forest);
-      }
-      break;
+      // clumpy canopy on a coarse sub-grid → reads as woods, not flat green
+      const c = noise((gx / 3) | 0, (gy / 3) | 0, 2);
+      if (c > 0.62) return set(n > 0.6 ? P.woodA : P.woodB);
+      return set(n < 0.2 ? P.woodB : P.grassDk);
     }
     case K.DIRT:
-      fill(C.dirt);
-      speckle(C.dirtDk, C.sandLt, 0.16, 0.84, 4);
-      break;
+      return set(n < 0.18 ? P.dirtB : n > 0.84 ? P.sandLt : P.dirtA);
     case K.HILLS: {
-      fill(C.dirt);
-      speckle(C.dirtDk, C.sandLt, 0.16, 0.86, 6);
-      // two earthy mountain humps with snowy caps
-      const peaks = [
-        [Math.floor(TILE * 0.32), TILE - 2, 5],
-        [Math.floor(TILE * 0.66), TILE - 2, 4],
-      ];
-      for (const [cx, baseY, h] of peaks) {
-        for (let r = 0; r < h; r++) {
-          const yy = baseY - r;
-          for (let x = cx - r; x <= cx + r; x++) px(x, yy, x < cx ? C.dirtDk : C.rockDk);
-          px(cx, yy, r > h - 2 ? C.snow : C.rockLt);
-        }
-      }
-      break;
+      if (n > 0.9) return set(P.snow);
+      if (n > 0.7) return set(P.rockLt);
+      return set(n < 0.3 ? P.rockDk : P.rock);
     }
     case K.SNOW:
-      fill(C.snow);
-      speckle(C.snowDk, C.snow, 0.18, 0.85, 8);
-      for (let i = 0; i < 4; i++) {
-        const x = Math.floor(noise(i, 3, 17) * TILE);
-        const y = Math.floor(noise(i, 4, 19) * TILE);
-        px(x, y, C.blueHi);
-      }
-      break;
+      if (n > 0.92) return set(P.ice);
+      return set(n < 0.2 ? P.snowDk : P.snow);
     case K.TUNDRA:
-      fill(C.tundra);
-      speckle(C.grassDk, C.snowDk, 0.2, 0.82, 5);
-      break;
-    case K.CITY1: {
-      // village: grass with one cottage + a hut
-      fill(C.grass);
-      speckle(C.grassDk, C.grassLt, 0.16, 0.9, 2);
-      house(px, 4, 5, 5, 4);
-      hut(px, TILE - 5, TILE - 5);
-      break;
-    }
-    case K.CITY2: {
-      // town: green lots, crossroads, several red-roofed houses
-      fill(C.grass);
-      speckle(C.grassDk, C.grass, 0.14, 0.9, 4);
-      const mid = Math.floor(TILE / 2);
-      for (let x = 0; x < TILE; x++) px(x, mid, C.road);
-      for (let y = 0; y < TILE; y++) px(mid, y, C.road);
-      house(px, 1, 2, 4, 3);
-      house(px, TILE - 5, 2, 4, 3);
-      house(px, 1, mid + 2, 4, 3);
-      house(px, TILE - 5, mid + 2, 4, 3);
-      break;
-    }
-    case K.CITY3: {
-      // city: dense colourful downtown — roads, blocks with coloured rooftops, blinking windows
-      fill(C.road);
-      const roofs = ["#c83028", "#2a86a0", "#c88a20", "#8a4ab0"]; // red, teal, amber, violet
-      let bi = 0;
-      for (let by = 1; by < TILE - 1; by += 4)
-        for (let bx = 1; bx < TILE - 1; bx += 4) {
-          const w = Math.min(3, TILE - 1 - bx);
-          const h = Math.min(3, TILE - 1 - by);
-          const roof = roofs[(bx + by + bi) % roofs.length];
-          bi++;
-          for (let y = 0; y < h; y++)
-            for (let x = 0; x < w; x++) {
-              const lit = noise(bx + x, by + y, frame * 7 + 1) > 0.42;
-              px(bx + x, by + y, y === 0 ? roof : lit ? C.win : C.wall);
-            }
-        }
-      break;
-    }
+      return set(n < 0.25 ? P.grassDk : n > 0.8 ? P.snowDk : P.tundra);
     default:
-      fill(C.grass);
+      return set(P.grassA);
   }
 }
 
-type Px = (x: number, y: number, color: string) => void;
+function cityPixel(level: number, gx: number, gy: number, frame: number): RGB {
+  const RS = 6; // street period (block + road)
+  const rx = gx % RS;
+  const ry = gy % RS;
+  const bx = (gx / RS) | 0;
+  const by = (gy / RS) | 0;
 
-function house(px: Px, x: number, y: number, w: number, h: number) {
-  for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) px(x + i, y + j, C.wall);
-  for (let i = 0; i < w; i++) {
-    px(x + i, y, C.roofDk);
-    px(x + i, y - 1, C.roof);
+  // Sparser development for villages/towns: some blocks stay green fields.
+  const built = noise(bx, by, 7) < 0.32 + level * 0.26;
+  if (!built && (rx !== 0 && ry !== 0)) {
+    const g = noise(gx, gy, 9);
+    return set(g < 0.18 ? P.grassDk : g > 0.85 ? P.grassB : P.grassA);
   }
-  // a window
-  px(x + 1, y + Math.max(1, h - 2), C.win);
-}
 
-function hut(px: Px, x: number, y: number) {
-  px(x, y, C.roof);
-  px(x + 1, y, C.roof);
-  px(x, y + 1, C.wallDk);
-  px(x + 1, y + 1, C.win);
+  // Streets, with a dashed centre line.
+  if (rx === 0 || ry === 0) {
+    if ((rx === 0 && ry % 2 === 0) || (ry === 0 && rx % 2 === 0)) return set(P.roadLine);
+    return set(P.road);
+  }
+  // Sidewalk ring just inside the road.
+  if (rx === 1 || ry === 1) return set(P.sidewalk);
+
+  // Some blocks are parks.
+  const z = noise(bx, by, 1);
+  if (z < 0.12) return set(noise(gx, gy, 3) > 0.7 ? P.park : P.parkDk);
+
+  // Zone → building.
+  let wall: RGB, roof: RGB;
+  if (z < 0.46) {
+    wall = P.resWall;
+    roof = P.resRoof;
+  } else if (z < 0.78) {
+    wall = P.comWall;
+    roof = P.comRoof;
+  } else {
+    wall = P.indWall;
+    roof = P.indRoof;
+  }
+  if (ry === 2) return set(roof); // roof eave
+  // Window lattice; lit windows twinkle, denser in bigger cities.
+  if (rx % 2 === 1 && ry % 2 === 1) {
+    const lit = noise(gx, gy, frame * 5 + 1) > 0.64 - level * 0.12;
+    return set(lit ? P.win : P.winDk);
+  }
+  return set(wall);
 }
 
 // ---- Project the planet onto the tile grid ---------------------------------------------------
 
 export interface TileModel {
-  cols: number;
-  rows: number;
-  kind: Uint8Array; // terrain/city kind per tile
-  dev: Uint8Array; // civ development level 0..3 (city tiles)
-  cell: Int32Array; // representative world-cell index per tile (-1 none) — used by data layers
+  kind: Uint8Array; // per tile (COLS*ROWS)
+  cell: Int32Array; // representative world-cell index per tile (-1 none)
 }
 
 export function buildTileModel(geometry: Geometry, map: PerCellMapRenderLine): TileModel {
@@ -285,15 +200,13 @@ export function buildTileModel(geometry: Geometry, map: PerCellMapRenderLine): T
   const cell = new Int32Array(COLS * ROWS).fill(-1);
   const inf = map.influence_peak;
 
-  // Forward-scatter every world cell to its tile; cities win ties so settlements never vanish.
   for (let i = 0; i < n; i++) {
     const tx = Math.min(COLS - 1, Math.max(0, Math.floor(((geometry.lon[i] + 180) / 360) * COLS)));
     const ty = Math.min(ROWS - 1, Math.max(0, Math.floor(((90 - geometry.lat[i]) / 180) * ROWS)));
     const idx = ty * COLS + tx;
     const cur = cell[idx];
-    if (cur < 0) {
-      cell[idx] = i;
-    } else {
+    if (cur < 0) cell[idx] = i;
+    else {
       const curCity = inf[cur] > 0;
       const newCity = inf[i] > 0;
       if (newCity && !curCity) cell[idx] = i;
@@ -303,9 +216,9 @@ export function buildTileModel(geometry: Geometry, map: PerCellMapRenderLine): T
     }
   }
 
-  // Dilate to fill empty tiles from nearest neighbours (longitude wraps).
+  // Dilate to fill empty tiles (longitude wraps).
   let empties = countEmpty(cell);
-  for (let pass = 0; pass < 96 && empties > 0; pass++) {
+  for (let pass = 0; pass < 160 && empties > 0; pass++) {
     const next = cell.slice();
     for (let ty = 0; ty < ROWS; ty++)
       for (let tx = 0; tx < COLS; tx++) {
@@ -327,7 +240,7 @@ export function buildTileModel(geometry: Geometry, map: PerCellMapRenderLine): T
     empties = countEmpty(cell);
   }
 
-  // Classify each tile.
+  // Classify.
   const [tLo, tHi] = extent(map.surface_temp);
   const [gLo, gHi] = extent(map.gpp);
   const [mLo, mHi] = extent(map.mineral_stocks);
@@ -341,7 +254,6 @@ export function buildTileModel(geometry: Geometry, map: PerCellMapRenderLine): T
   const nrm = (v: number, lo: number, span: number) => (span <= 0 ? 0.5 : clamp01((v - lo) / span));
 
   const kind = new Uint8Array(COLS * ROWS);
-  const dev = new Uint8Array(COLS * ROWS);
   for (let idx = 0; idx < cell.length; idx++) {
     const i = cell[idx];
     if (i < 0) {
@@ -350,9 +262,7 @@ export function buildTileModel(geometry: Geometry, map: PerCellMapRenderLine): T
     }
     if (inf[i] > 0) {
       const r = infMax > 0 ? inf[i] / infMax : 0;
-      const lvl = r < 0.34 ? 1 : r < 0.67 ? 2 : 3;
-      dev[idx] = lvl;
-      kind[idx] = lvl === 1 ? K.CITY1 : lvl === 2 ? K.CITY2 : K.CITY3;
+      kind[idx] = r < 0.34 ? K.CITY1 : r < 0.67 ? K.CITY2 : K.CITY3;
       continue;
     }
     const t = nrm(map.surface_temp[i], tLo, tSpan);
@@ -370,9 +280,9 @@ export function buildTileModel(geometry: Geometry, map: PerCellMapRenderLine): T
     else kind[idx] = K.GRASS;
   }
 
-  // Coastline pass: land tiles bordering water become sandy coast (skip cities).
+  // Coastline pass.
   const isWater = (k: number) => k === K.DEEP || k === K.SEA;
-  const isCity = (k: number) => k === K.CITY1 || k === K.CITY2 || k === K.CITY3;
+  const isCity = (k: number) => k >= K.CITY1;
   const coastal = kind.slice();
   for (let ty = 0; ty < ROWS; ty++)
     for (let tx = 0; tx < COLS; tx++) {
@@ -388,7 +298,46 @@ export function buildTileModel(geometry: Geometry, map: PerCellMapRenderLine): T
       if (nb.some(isWater)) coastal[idx] = K.COAST;
     }
 
-  return { cols: COLS, rows: ROWS, kind: coastal, dev, cell };
+  return { kind: coastal, cell };
+}
+
+// ---- Paint the whole world into an ImageData buffer ------------------------------------------
+
+/**
+ * Fill `buf` (RGBA, SRC_W*SRC_H) for the given frame. When `dataRGB` is supplied (per-tile r,g,b
+ * triples for an analytical layer) every pixel takes its tile's colour; otherwise terrain/city
+ * pixels are painted procedurally.
+ */
+export function paintWorld(
+  buf: Uint8ClampedArray,
+  model: TileModel,
+  frame: number,
+  dataRGB: Uint8Array | null,
+): void {
+  for (let gy = 0; gy < SRC_H; gy++) {
+    const ty = (gy / PXT) | 0;
+    const rowT = ty * COLS;
+    const rowP = gy * SRC_W;
+    for (let gx = 0; gx < SRC_W; gx++) {
+      const idx = rowT + ((gx / PXT) | 0);
+      let col: RGB;
+      if (dataRGB) {
+        const c = idx * 3;
+        OUT[0] = dataRGB[c];
+        OUT[1] = dataRGB[c + 1];
+        OUT[2] = dataRGB[c + 2];
+        col = OUT;
+      } else {
+        const k = model.kind[idx];
+        col = k >= K.CITY1 ? cityPixel(k - K.CITY1 + 1, gx, gy, frame) : terrainPixel(k, gx, gy, frame);
+      }
+      const o = (rowP + gx) * 4;
+      buf[o] = col[0];
+      buf[o + 1] = col[1];
+      buf[o + 2] = col[2];
+      buf[o + 3] = 255;
+    }
+  }
 }
 
 function countEmpty(a: Int32Array): number {
