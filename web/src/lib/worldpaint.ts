@@ -29,12 +29,16 @@ export interface Solvent {
   deep: RGB;
   shelf: RGB;
 }
-// Ordered cold → hot; bands MUST match the kernel's `SOLVENT_BANDS` (the life-compatibility gate).
+// Ordered cold → hot; bands MUST match the kernel's `SOLVENTS` table (the life-compatibility gate and
+// the per-solvent vapour greenhouse). Eight solvents tiling 0.05 → 3.7 with no gaps.
 const SOLVENTS: Solvent[] = [
   { name: "Nitrogen seas", lo: 0.05, hi: 0.18, deep: [120, 156, 178], shelf: [176, 200, 216] }, // pale icy cyan
-  { name: "Methane seas", lo: 0.18, hi: 0.5, deep: [120, 78, 34], shelf: [176, 126, 58] }, // Titan-like, amber
-  { name: "Ammonia seas", lo: 0.5, hi: 0.95, deep: [78, 86, 120], shelf: [128, 134, 170] }, // muted violet-blue
-  { name: "Water oceans", lo: 0.95, hi: 2.9, deep: OCEAN_DEEP, shelf: OCEAN_SHELF }, // Earth-like, blue
+  { name: "Methane seas", lo: 0.18, hi: 0.34, deep: [120, 78, 34], shelf: [176, 126, 58] }, // Titan-like, amber
+  { name: "Ethane seas", lo: 0.34, hi: 0.5, deep: [108, 92, 56], shelf: [162, 142, 92] }, // dull khaki-amber
+  { name: "Ammonia seas", lo: 0.5, hi: 0.78, deep: [78, 86, 120], shelf: [128, 134, 170] }, // muted violet-blue
+  { name: "Hydrogen-sulfide seas", lo: 0.78, hi: 0.95, deep: [96, 110, 86], shelf: [148, 162, 130] }, // sallow green
+  { name: "Water oceans", lo: 0.95, hi: 2.6, deep: OCEAN_DEEP, shelf: OCEAN_SHELF }, // Earth-like, blue
+  { name: "Formamide seas", lo: 2.6, hi: 2.9, deep: [128, 96, 116], shelf: [180, 146, 166] }, // hot mauve
   { name: "Sulfuric-acid seas", lo: 2.9, hi: 3.7, deep: [120, 116, 40], shelf: [176, 170, 74] }, // Venus-hot, sickly yellow-green
 ];
 /** The liquid solvent for a world at `meanTemp` (raw units), or null if frozen-solid / boiled-dry. */
