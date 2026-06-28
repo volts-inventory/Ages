@@ -1,28 +1,30 @@
-// The world map: a smooth, soft top-down view of the planet. Per-cell fields are splatted into a
-// low-res field canvas (see lib/worldpaint) and bilinearly upscaled here, with a soft top-light and
-// vignette for depth. The Surface view feathers each civilization's territory on as a distinct
-// coloured splotch; the analytical views colour the same field by their colormap. Pure Canvas2D.
+// The world map: a clean political/cartographic view. Per-cell fields are rendered into a high-res
+// field (crisp Voronoi fill with stroked coastlines + national borders + a coastal-shelf glow — see
+// lib/worldpaint) and supersampled down to the display canvas, then nation labels are drawn over the
+// top in a serif face. The analytical layers reuse the same crisp fill coloured by their colormap.
+// Pure Canvas2D — no GPU.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Geometry, PerCellMapRenderLine } from "../feed/types";
 import type { MapLayer } from "../lib/mapLayer";
-import { biomeColorFn, renderField } from "../lib/worldpaint";
+import { FH, FW, renderField } from "../lib/worldpaint";
 import { MapLegend } from "./MapLegend";
 
 export interface WorldMapProps {
   geometry: Geometry;
   layer: MapLayer;
   map: PerCellMapRenderLine;
-  /** Surface view ⇒ biome colours + civilization territory splotches; otherwise the layer colormap. */
+  /** Surface view ⇒ coastlines, nation colours + borders + labels; otherwise the layer colormap. */
   terrain: boolean;
 }
 
 const ASPECT = 0.5; // 2:1 equirectangular
+const MAX_LABELS = 44;
 
 export function WorldMap({ geometry, layer, map, terrain }: WorldMapProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [width, setWidth] = useState(720);
+  const [width, setWidth] = useState(760);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -38,9 +40,9 @@ export function WorldMap({ geometry, layer, map, terrain }: WorldMapProps) {
   const height = Math.round(width * ASPECT);
   const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
 
-  // The soft field is rebuilt only when a keyframe (map), geometry, or the active layer changes.
-  const field = useMemo(
-    () => renderField(geometry, map, terrain ? biomeColorFn(map) : (i) => layer.colorAt(i), terrain),
+  // Rebuilt only when a keyframe (map), geometry, or the active layer changes.
+  const result = useMemo(
+    () => renderField(geometry, map, terrain, (i) => layer.colorAt(i)),
     [geometry, map, layer, terrain],
   );
 
@@ -54,34 +56,30 @@ export function WorldMap({ geometry, layer, map, terrain }: WorldMapProps) {
     canvas.width = W;
     canvas.height = H;
 
-    // Smooth bilinear upscale of the low-res field.
+    // Supersample the high-res field down to the display (crisp, anti-aliased).
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, W, H);
-    ctx.drawImage(field, 0, 0, W, H);
+    ctx.drawImage(result.canvas, 0, 0, W, H);
 
-    // Soft top light for a little dimensionality.
-    const light = ctx.createLinearGradient(0, 0, 0, H);
-    light.addColorStop(0, "rgba(255,255,255,0.10)");
-    light.addColorStop(0.4, "rgba(255,255,255,0.0)");
-    light.addColorStop(1, "rgba(0,0,0,0.12)");
-    ctx.fillStyle = light;
-    ctx.fillRect(0, 0, W, H);
-
-    // Vignette.
-    const vig = ctx.createRadialGradient(
-      W / 2,
-      H / 2,
-      Math.min(W, H) * 0.28,
-      W / 2,
-      H / 2,
-      Math.max(W, H) * 0.62,
-    );
-    vig.addColorStop(0, "rgba(0,0,0,0)");
-    vig.addColorStop(1, "rgba(2,5,12,0.45)");
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, W, H);
-  }, [field, width, height, dpr]);
+    // Nation labels (largest territories first), serif with a soft outline.
+    const labels = [...result.labels].sort((a, b) => b.size - a.size).slice(0, MAX_LABELS);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    const scale = W / FW;
+    for (const l of labels) {
+      const px = (l.x / FW) * W;
+      const py = (l.y / FH) * H;
+      const fs = Math.max(11 * dpr, Math.min(34 * dpr, (11 + Math.sqrt(l.size) * 2.4) * scale));
+      ctx.font = `italic 600 ${fs}px Georgia, "Times New Roman", serif`;
+      ctx.lineWidth = Math.max(2, fs * 0.16);
+      ctx.strokeStyle = "rgba(20,28,38,0.55)";
+      ctx.strokeText(l.name, px, py);
+      ctx.fillStyle = "rgba(28,34,40,0.92)";
+      ctx.fillText(l.name, px, py);
+    }
+  }, [result, width, height, dpr]);
 
   return (
     <div className="map-wrap" ref={wrapRef}>
