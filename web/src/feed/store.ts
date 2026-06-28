@@ -1,28 +1,21 @@
-// The feed store: a React hook that owns the WebSocket lifecycle, parses the live feed into state,
-// and exposes pacing controls. The UI renders the latest keyframe (a full world snapshot) plus a
-// rolling chronicle of beats/diagnostics between keyframes.
+// The feed store: a React hook that owns run STATE and pacing, derived from the typed feed messages
+// the API layer delivers. All transport (WebSocket lifecycle, URL building, JSON parsing) lives in
+// `../api/client`; this module never touches `WebSocket` or `fetch` — it only reacts to parsed
+// messages and asks the API layer to open/close/command a feed.
 
 import { useCallback, useReducer, useRef } from "react";
-import type {
-  EventLine,
-  Geometry,
-  HeaderLine,
-  KeyframeLine,
-} from "./types";
+import {
+  openFeed,
+  type ControlCommand,
+  type FeedConnection,
+  type RunParams,
+  type ServerConfig,
+} from "../api/client";
+import type { EventLine, FeedMessage, Geometry, HeaderLine, KeyframeLine } from "./types";
 
-export type FeedStatus =
-  | "idle"
-  | "connecting"
-  | "streaming"
-  | "ended"
-  | "error";
+export type { RunParams } from "../api/client";
 
-export interface RunParams {
-  seed: number;
-  cells?: number;
-  years?: number;
-  realistic: boolean;
-}
+export type FeedStatus = "idle" | "connecting" | "streaming" | "ended" | "error";
 
 export interface LogEntry {
   id: number;
@@ -68,15 +61,12 @@ type Action =
   | { type: "closed" }
   | { type: "error"; message: string }
   | { type: "paused"; paused: boolean }
-  | { type: "delay"; delayMs: number }
-  | { type: "reset" };
+  | { type: "delay"; delayMs: number };
 
 let logSeq = 0;
 
 function reducer(state: FeedState, action: Action): FeedState {
   switch (action.type) {
-    case "reset":
-      return { ...initialState };
     case "connecting":
       return { ...initialState, status: "connecting" };
     case "header":
@@ -91,7 +81,6 @@ function reducer(state: FeedState, action: Action): FeedState {
         frames: state.frames + 1,
       };
     case "log": {
-      // Collapse a run of identical consecutive beats into a single counted row.
       const last = state.log[state.log.length - 1];
       if (last && last.text === action.entry.text && last.kind === action.entry.kind) {
         const merged = { ...last, count: last.count + 1, tick: action.entry.tick };
@@ -115,16 +104,6 @@ function reducer(state: FeedState, action: Action): FeedState {
     default:
       return state;
   }
-}
-
-function buildWsUrl(params: RunParams): string {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const q = new URLSearchParams();
-  q.set("seed", String(Math.max(0, Math.floor(params.seed) || 0)));
-  if (params.cells != null) q.set("cells", String(params.cells));
-  if (params.years != null) q.set("years", String(params.years));
-  if (params.realistic) q.set("realistic", "true");
-  return `${proto}://${location.host}/ws?${q.toString()}`;
 }
 
 /** Human-readable label for a terminal abort cause. */
@@ -151,32 +130,22 @@ export interface FeedApi {
   setDelay: (ms: number) => void;
 }
 
-export function useFeed(): FeedApi {
+export function useFeed(config: ServerConfig): FeedApi {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const wsRef = useRef<WebSocket | null>(null);
+  const connRef = useRef<FeedConnection | null>(null);
   // Track the latest macro-tick so between-keyframe beats are labelled with a sensible time.
   const tickRef = useRef(0);
+  // Keep the latest ws path without rebuilding `connect` on every config change.
+  const wsPathRef = useRef(config.ws_path);
+  wsPathRef.current = config.ws_path;
 
-  const send = useCallback((cmd: string, value?: number) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(value != null ? { cmd, value } : { cmd }));
-    }
+  const send = useCallback((cmd: ControlCommand) => {
+    connRef.current?.send(cmd);
   }, []);
 
   const disconnect = useCallback(() => {
-    const ws = wsRef.current;
-    wsRef.current = null;
-    if (ws) {
-      ws.onmessage = null;
-      ws.onclose = null;
-      ws.onerror = null;
-      try {
-        ws.close();
-      } catch {
-        /* ignore */
-      }
-    }
+    connRef.current?.close();
+    connRef.current = null;
   }, []);
 
   const connect = useCallback(
@@ -184,51 +153,32 @@ export function useFeed(): FeedApi {
       disconnect();
       tickRef.current = 0;
       dispatch({ type: "connecting" });
-      let ws: WebSocket;
-      try {
-        ws = new WebSocket(buildWsUrl(params));
-      } catch (e) {
-        dispatch({ type: "error", message: String(e) });
-        return;
-      }
-      wsRef.current = ws;
-
-      ws.onmessage = (ev) => {
-        let msg: unknown;
-        try {
-          msg = JSON.parse(ev.data as string);
-        } catch {
-          return;
-        }
-        handleMessage(msg as Record<string, unknown>, dispatch, tickRef);
-      };
-      ws.onerror = () => {
-        dispatch({ type: "error", message: "WebSocket error — is `ages serve` running?" });
-      };
-      ws.onclose = () => {
-        dispatch({ type: "closed" });
-      };
+      connRef.current = openFeed(wsPathRef.current, params, {
+        onMessage: (msg) => applyMessage(msg, dispatch, tickRef),
+        onError: (message) => dispatch({ type: "error", message }),
+        onClose: () => dispatch({ type: "closed" }),
+      });
     },
     [disconnect],
   );
 
   const pause = useCallback(() => {
-    send("pause");
+    send({ cmd: "pause" });
     dispatch({ type: "paused", paused: true });
   }, [send]);
 
   const resume = useCallback(() => {
-    send("resume");
+    send({ cmd: "resume" });
     dispatch({ type: "paused", paused: false });
   }, [send]);
 
   const step = useCallback(() => {
-    send("step");
+    send({ cmd: "step" });
   }, [send]);
 
   const setDelay = useCallback(
     (ms: number) => {
-      send("speed", ms);
+      send({ cmd: "speed", value: ms });
       dispatch({ type: "delay", delayMs: ms });
     },
     [send],
@@ -237,55 +187,44 @@ export function useFeed(): FeedApi {
   return { state, connect, disconnect, pause, resume, step, setDelay };
 }
 
-function handleMessage(
-  msg: Record<string, unknown>,
+/** Fold one typed feed message into reducer actions. */
+function applyMessage(
+  msg: FeedMessage,
   dispatch: React.Dispatch<Action>,
   tickRef: React.MutableRefObject<number>,
 ): void {
-  // Server envelopes carry `kind`; the feed's own lines carry `record` (header) or `type` (event).
-  if (typeof msg.kind === "string") {
+  if ("kind" in msg) {
     if (msg.kind === "geometry") {
       dispatch({
         type: "geometry",
-        geometry: {
-          n_cells: msg.n_cells as number,
-          lat: msg.lat as number[],
-          lon: msg.lon as number[],
-        },
+        geometry: { n_cells: msg.n_cells, lat: msg.lat, lon: msg.lon },
       });
     } else if (msg.kind === "stream_end") {
       dispatch({ type: "closed" });
     }
     return;
   }
-  if (msg.record === "header") {
-    dispatch({ type: "header", header: msg as unknown as HeaderLine });
+  if ("record" in msg) {
+    dispatch({ type: "header", header: msg });
     return;
   }
-  if (typeof msg.type === "string") {
-    handleEvent(msg as unknown as EventLine, dispatch, tickRef);
-  }
+  applyEvent(msg, dispatch, tickRef);
 }
 
-function handleEvent(
+function applyEvent(
   ev: EventLine,
   dispatch: React.Dispatch<Action>,
   tickRef: React.MutableRefObject<number>,
 ): void {
   switch (ev.type) {
-    case "Keyframe": {
+    case "Keyframe":
       tickRef.current = ev.macro_tick;
       dispatch({ type: "keyframe", keyframe: ev });
       break;
-    }
     case "Beat":
       dispatch({
         type: "log",
-        entry: {
-          tick: tickRef.current,
-          kind: "beat",
-          text: `Beat #${ev.archetype_label}`,
-        },
+        entry: { tick: tickRef.current, kind: "beat", text: `Beat #${ev.archetype_label}` },
       });
       break;
     case "PromotionDeferred":
@@ -301,11 +240,7 @@ function handleEvent(
     case "Diagnostic":
       dispatch({
         type: "log",
-        entry: {
-          tick: tickRef.current,
-          kind: "diagnostic",
-          text: `Diagnostic ${ev.code}`,
-        },
+        entry: { tick: tickRef.current, kind: "diagnostic", text: `Diagnostic ${ev.code}` },
       });
       break;
     case "RunEnd":

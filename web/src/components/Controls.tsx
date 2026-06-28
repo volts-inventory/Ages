@@ -1,26 +1,34 @@
-// The run-setup + pacing control bar. Owns the seed/cells/years/realistic form and the
-// play/pause/step/speed transport, wired to the feed hook.
+// The run-setup + pacing control bar. Run defaults, limits, and profile labels come from the backend
+// config (fetched on load); this component hardcodes no backend-owned value.
 
 import { useState } from "react";
+import type { ServerConfig } from "../api/client";
 import type { FeedApi } from "../feed/store";
 import { Badge } from "./ui";
 
 const SPEED_STEPS = [0, 60, 150, 350, 800]; // ms-per-keyframe; 0 = fastest
 
-export function Controls({ feed }: { feed: FeedApi }) {
+export function Controls({ feed, config }: { feed: FeedApi; config: ServerConfig }) {
   const { state } = feed;
-  const [seed, setSeed] = useState("7");
+  const realisticProfile = config.profiles.find((p) => p.realistic);
+  const [seed, setSeed] = useState(() => String(config.defaults.seed));
   const [cells, setCells] = useState("");
   const [years, setYears] = useState("");
-  const [realistic, setRealistic] = useState(false);
+  const [realistic, setRealistic] = useState(config.defaults.realistic);
   const [speedIdx, setSpeedIdx] = useState(0);
 
   const live = state.status === "connecting" || state.status === "streaming";
 
   const start = () => {
+    // Clamp the requested cell count to the backend's advertised limits (or omit for the default).
+    let cellCount: number | undefined;
+    if (cells) {
+      const n = Number(cells);
+      cellCount = Math.min(config.limits.max_cells, Math.max(config.limits.min_cells, n));
+    }
     feed.connect({
       seed: Number(seed) || 0,
-      cells: cells ? Number(cells) : undefined,
+      cells: cellCount,
       years: years ? Number(years) : undefined,
       realistic,
     });
@@ -33,7 +41,10 @@ export function Controls({ feed }: { feed: FeedApi }) {
 
   return (
     <div className="controls">
-      <div className="brand">
+      <div
+        className="brand"
+        title={`ages-server ${config.server_version} · feed schema v${config.feed_schema_version}`}
+      >
         <span className="brand-name">Ages</span>
         <span className="brand-tag">give it a number, get a world</span>
       </div>
@@ -54,7 +65,8 @@ export function Controls({ feed }: { feed: FeedApi }) {
           <input
             value={cells}
             onChange={(e) => setCells(e.target.value.replace(/[^0-9]/g, ""))}
-            placeholder="10242"
+            placeholder={String(config.defaults.cells)}
+            title={`${config.limits.min_cells}–${config.limits.max_cells}`}
             disabled={live}
             size={6}
           />
@@ -69,7 +81,7 @@ export function Controls({ feed }: { feed: FeedApi }) {
             size={6}
           />
         </label>
-        <label className="field field-check">
+        <label className="field field-check" title={realisticProfile?.label}>
           <input
             type="checkbox"
             checked={realistic}
@@ -107,7 +119,10 @@ export function Controls({ feed }: { feed: FeedApi }) {
         >
           ⏭
         </button>
-        <label className="speed">
+        <label
+          className="speed"
+          title={`A new world snapshot lands every ${config.keyframe_cadence} sim-years; the slider paces the view, not the kernel.`}
+        >
           <span>Speed</span>
           <input
             type="range"

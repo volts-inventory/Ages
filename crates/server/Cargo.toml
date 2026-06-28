@@ -46,6 +46,9 @@ ages-world = { path = "../world" }
 # The equal-area tessellation: Grid::centroid gives each cell's (lat, lon) so the browser can draw a
 # TRUE geographic map (not a faked grid) — the same pure reconstruction the renderer used.
 ages-grid = { path = "../grid" }
+# KEYFRAME_CADENCE: the keyframe-emission cadence, surfaced to the browser via /api/config so the UI
+# can explain pacing as a single source of truth (the cadence is a kernel/record policy, owned there).
+ages-record = { path = "../record" }
 
 # --- The network/async surface (OUTSIDE the kernel firewall) ---
 # axum 0.7: the HTTP router + WebSocket upgrade. `ws` enables the WebSocket extractor.

@@ -228,6 +228,7 @@ dependencies = [
  "ages-cli",
  "ages-edge",
  "ages-grid",
+ "ages-record",
  "ages-world",
  "axum",
  "futures-util",

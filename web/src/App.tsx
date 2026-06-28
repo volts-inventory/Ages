@@ -1,6 +1,7 @@
 // The Ages dashboard shell: controls, the seven-tab bar, the active tab, and the live chronicle.
 
 import { useState } from "react";
+import { useConfig } from "./api/useConfig";
 import { Chronicle } from "./components/Chronicle";
 import { Controls } from "./components/Controls";
 import { TabBar, type TabDef } from "./components/TabBar";
@@ -25,7 +26,8 @@ const TABS: Array<TabDef & { Component: (p: TabProps) => JSX.Element }> = [
 ];
 
 export function App() {
-  const feed = useFeed();
+  const { config, status: configStatus, error: configError } = useConfig();
+  const feed = useFeed(config);
   const [active, setActive] = useState("world");
   const { state } = feed;
 
@@ -34,7 +36,13 @@ export function App() {
 
   return (
     <div className="app">
-      <Controls feed={feed} />
+      {configStatus === "error" && (
+        <div className="banner banner-error">
+          Couldn't reach the server config ({configError}). Using defaults — is{" "}
+          <code>ages serve</code> running?
+        </div>
+      )}
+      <Controls feed={feed} config={config} />
       <TabBar tabs={TABS} active={active} onSelect={setActive} />
       <main className="stage">
         <div className="stage-main">
