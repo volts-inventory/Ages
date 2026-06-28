@@ -293,6 +293,17 @@ const ICE_LOAD_FREEZE_TEMP: f64 = 0.6;
 /// sits this much lower in the `[0, 1]` sea-level scale). PROVISIONAL (D-006).
 const ICE_LOAD_SEALEVEL_DEPRESSION: f64 = 0.5;
 
+// --- STAGE 2 solvent↔climate (M76-HUMIDITY): a BOUNDED, PER-SOLVENT vapour greenhouse. Calibrated small
+//     so a world with a liquid solvent warms modestly (humid worlds run a little warmer) WITHOUT the
+//     unbounded runaway the atmospheric-Volatile greenhouse triggered. The warming scales by the world's
+//     solvent strength (`SOLVENTS[].2`), so a methane world warms more per unit liquid than a nitrogen
+//     world. PROVISIONAL (not calibrated science). ---
+/// The hydrosphere at which the available-vapour factor reaches 1/2 (a saturating `h/(h+HALF)`).
+const HUMIDITY_HALF_SATURATION: f64 = 4.0;
+/// The MAXIMUM extra warming the water-vapour greenhouse can add (hard cap ⇒ the feedback is bounded
+/// and cannot run away). In raw temperature units, on the `[0, TEMP_MAX=4]` scale.
+const HUMIDITY_WARMING_MAX: f64 = 0.3;
+
 /// The coupling rate Climate reports for the climate↔(biology/geology) tight pair (AC-MR-0c). The
 /// per-firing coupling magnitude is `dt · COUPLING_RATE`; a step where it would reach
 /// [`ages_schedule::COUPLING_CFL_CAP`] is coupling-CFL-limited (a [`Event::Diagnostic`] is emitted).
@@ -541,6 +552,24 @@ fn write_owned_fields(
     tide_lock_depth: f64,
 ) -> f64 {
     let n = next.n_cells;
+
+    // STAGE 2 — per-SOLVENT vapour greenhouse strength, computed ONCE per firing. The world's liquid
+    // solvent is set by its MEAN surface temperature (water if temperate, methane/ammonia if cold, etc.);
+    // each solvent has its own greenhouse coefficient (methane potent, nitrogen weak). A world with NO
+    // liquid solvent — or a DRY world with no hydrosphere — gets EXACTLY 0.0, so it adds no humidity
+    // warming and stays byte-identical to the pre-Stage-2 baseline (OD-7). Pure rational mean (NF-1).
+    let solvent_greenhouse = if prev.hydrosphere > 0.0 && n > 0 {
+        let mut sum = 0.0;
+        for c in 0..n {
+            sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let mean = sum / n as f64;
+        world_solvent_greenhouse(mean)
+    } else {
+        0.0
+    };
+
     let mut representative = 0.0;
     for cell in 0..n {
         // `cell` indexes length-`n` arrays; the `u32` cast is for the draw coordinate (cell indices are
@@ -617,6 +646,24 @@ fn write_owned_fields(
             }
         }
 
+        // STAGE 2 — solvent↔climate coupling (M76-HUMIDITY): a BOUNDED, PER-SOLVENT vapour greenhouse. A
+        // world with a liquid solvent (whichever its mean temperature selects — water, methane, ammonia,
+        // …) holds vapour in proportion to how much liquid it has and how warm it is, and that vapour
+        // warms the surface in proportion to the SOLVENT's greenhouse strength (`solvent_greenhouse`:
+        // methane potent, nitrogen weak). Unlike the atmospheric-Volatile greenhouse (an UNBOUNDED linear
+        // forcing that ran away when seeded), this is a SATURATING, HARD-CAPPED contribution — every
+        // factor is in `[0, 1]` so the warming bounds at `HUMIDITY_WARMING_MAX` and the feedback CANNOT
+        // run away. EXACTLY 0 when `solvent_greenhouse == 0` (no hydrosphere, or no liquid solvent) ⇒
+        // BYTE-IDENTICAL at the dry byte-anchor (OD-7). A NON-conserved diagnostic adjustment to
+        // `surface_temp` (touches no reservoir arm — NF-2 intact).
+        if solvent_greenhouse > 0.0 {
+            let h = prev.hydrosphere.max(0.0);
+            let wet = h / (h + HUMIDITY_HALF_SATURATION); // [0, 1): more liquid ⇒ more available vapour
+            let warm = relaxed.max(0.0) / (relaxed.max(0.0) + 1.0); // [0, 1): warmer ⇒ more evaporation
+            // bounded by HUMIDITY_WARMING_MAX · solvent strength ⇒ no runaway, scaled per solvent.
+            relaxed += HUMIDITY_WARMING_MAX * solvent_greenhouse * wet * warm;
+        }
+
         let temp = clamp_temp(relaxed);
         next.surface_temp[cell] = temp;
 
@@ -667,32 +714,57 @@ fn write_owned_fields(
 /// `[0, ESCAPE_FRACTION_MAX]`, so the move is time-addressed yet bounded and non-negative. A genesis-zero
 /// atmospheric arm yields a zero paired flux (still conserving). Any [`ages_world::CellTransferError`]
 /// is a TOTAL no-op for that flux (NF-7) — never a `StepError`.
-/// Candidate biosolvent liquid bands in raw temperature units (these MUST match the renderer's
-/// `SOLVENTS`). Ordered cold → hot: liquid nitrogen, methane/ethane (Titan), ammonia, water (Earth),
-/// sulfuric acid (Venus-hot). A world's liquid SOLVENT is whichever band contains its mean temperature;
-/// outside them all the world is frozen-solid or boiled-dry (no liquid solvent ⇒ no life).
-const SOLVENT_BANDS: [(f64, f64); 5] = [
-    (0.05, 0.18), // nitrogen
-    (0.18, 0.5),  // methane / ethane
-    (0.5, 0.95),  // ammonia
-    (0.95, 2.9),  // water
-    (2.9, 3.7),   // sulfuric acid
+/// Candidate biosolvent liquid bands `(lo, hi, greenhouse)` in raw temperature units (these MUST match
+/// the renderer's `SOLVENTS`). Ordered cold → hot. Each band is the temperature window in which that
+/// solvent is LIQUID; `greenhouse` is its relative vapour-greenhouse strength `[0, 1]` (how strongly its
+/// vapour warms the surface — methane is a potent greenhouse gas, nitrogen a weak one). A world's liquid
+/// SOLVENT is whichever band contains its mean temperature; outside them all the world is frozen-solid or
+/// boiled-dry (no liquid solvent ⇒ no life, and no vapour greenhouse). The bands tile contiguously from
+/// 0.05 to 3.7 with no gaps so every habitable mean temperature classifies to exactly one solvent.
+const SOLVENTS: [(f64, f64, f64); 8] = [
+    (0.05, 0.18, 0.10), // liquid nitrogen — very cold, weak greenhouse
+    (0.18, 0.34, 1.00), // methane (Titan seas) — potent greenhouse
+    (0.34, 0.50, 0.70), // ethane — moderate greenhouse
+    (0.50, 0.78, 0.50), // ammonia — modest greenhouse
+    (0.78, 0.95, 0.60), // hydrogen sulfide — moderate greenhouse
+    (0.95, 2.60, 0.80), // water (Earth) — strong greenhouse
+    (2.60, 2.90, 0.65), // formamide — hot polar aprotic solvent
+    (2.90, 3.70, 0.40), // sulfuric acid (Venus-hot) — weaker greenhouse
 ];
 
-/// The world's liquid-solvent band for a given MEAN temperature, or `None` if the world is too cold or
-/// too hot for any liquid solvent. Pure rational (NF-1). Used by Life to allow only SOLVENT-COMPATIBLE
-/// life to emerge — a cell can nucleate life only where the world's solvent is liquid there.
+/// The world's liquid-solvent band `(lo, hi)` for a given MEAN temperature, or `None` if the world is too
+/// cold or too hot for any liquid solvent. Pure rational (NF-1). Used by Life to allow only
+/// SOLVENT-COMPATIBLE life to emerge — a cell can nucleate life only where the world's solvent is liquid
+/// there.
 #[must_use]
 pub fn world_solvent_band(mean_temp: f64) -> Option<(f64, f64)> {
     if !mean_temp.is_finite() {
         return None;
     }
-    for &(lo, hi) in &SOLVENT_BANDS {
+    for &(lo, hi, _gh) in &SOLVENTS {
         if mean_temp >= lo && mean_temp < hi {
             return Some((lo, hi));
         }
     }
     None
+}
+
+/// The relative vapour-greenhouse strength `[0, 1]` of the world's liquid solvent at a given MEAN
+/// temperature, or `0.0` if the world has NO liquid solvent (too cold/hot — no vapour, so no vapour
+/// greenhouse). Pure rational (NF-1). Drives the per-solvent humidity warming in [`write_owned_fields`]:
+/// a methane world warms strongly per unit liquid, a nitrogen world barely at all. Returns 0.0 outside
+/// every band so a solvent-less world contributes EXACTLY no humidity warming.
+#[must_use]
+pub fn world_solvent_greenhouse(mean_temp: f64) -> f64 {
+    if !mean_temp.is_finite() {
+        return 0.0;
+    }
+    for &(lo, hi, gh) in &SOLVENTS {
+        if mean_temp >= lo && mean_temp < hi {
+            return gh;
+        }
+    }
+    0.0
 }
 
 fn move_escape_flux(ctx: &StepCtx, arms: &mut Reservoirs, atm_volatile: f64, temp: f64) {
