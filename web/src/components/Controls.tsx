@@ -1,38 +1,16 @@
-// The run-setup + pacing control bar. Run defaults, limits, and profile labels come from the backend
-// config (fetched on load); this component hardcodes no backend-owned value.
+// The top control bar: brand, the "New world" button (opens the seed/profile dialog), the run
+// transport (pause/step/speed), and the live status pill.
 
 import { useState } from "react";
-import type { ServerConfig } from "../api/client";
 import type { FeedApi } from "../feed/store";
 import { Badge } from "./ui";
 
 const SPEED_STEPS = [0, 60, 150, 350, 800]; // ms-per-keyframe; 0 = fastest
 
-export function Controls({ feed, config }: { feed: FeedApi; config: ServerConfig }) {
+export function Controls({ feed, onNewWorld }: { feed: FeedApi; onNewWorld: () => void }) {
   const { state } = feed;
-  const realisticProfile = config.profiles.find((p) => p.realistic);
-  const [seed, setSeed] = useState(() => String(config.defaults.seed));
-  const [cells, setCells] = useState("");
-  const [years, setYears] = useState("");
-  const [realistic, setRealistic] = useState(config.defaults.realistic);
   const [speedIdx, setSpeedIdx] = useState(0);
-
   const live = state.status === "connecting" || state.status === "streaming";
-
-  const start = () => {
-    // Clamp the requested cell count to the backend's advertised limits (or omit for the default).
-    let cellCount: number | undefined;
-    if (cells) {
-      const n = Number(cells);
-      cellCount = Math.min(config.limits.max_cells, Math.max(config.limits.min_cells, n));
-    }
-    feed.connect({
-      seed: Number(seed) || 0,
-      cells: cellCount,
-      years: years ? Number(years) : undefined,
-      realistic,
-    });
-  };
 
   const onSpeed = (idx: number) => {
     setSpeedIdx(idx);
@@ -41,63 +19,18 @@ export function Controls({ feed, config }: { feed: FeedApi; config: ServerConfig
 
   return (
     <div className="controls">
-      <div
-        className="brand"
-        title={`ages-server ${config.server_version} · feed schema v${config.feed_schema_version}`}
-      >
+      <div className="brand">
         <span className="brand-name">Ages</span>
         <span className="brand-tag">give it a number, get a world</span>
       </div>
 
-      <div className="run-form">
-        <label className="field">
-          <span>Seed</span>
-          <input
-            value={seed}
-            onChange={(e) => setSeed(e.target.value.replace(/[^0-9]/g, ""))}
-            inputMode="numeric"
-            disabled={live}
-            size={8}
-          />
-        </label>
-        <label className="field">
-          <span>Cells</span>
-          <input
-            value={cells}
-            onChange={(e) => setCells(e.target.value.replace(/[^0-9]/g, ""))}
-            placeholder={String(config.defaults.cells)}
-            title={`${config.limits.min_cells}–${config.limits.max_cells}`}
-            disabled={live}
-            size={6}
-          />
-        </label>
-        <label className="field">
-          <span>Years</span>
-          <input
-            value={years}
-            onChange={(e) => setYears(e.target.value.replace(/[^0-9]/g, ""))}
-            placeholder="∞"
-            disabled={live}
-            size={6}
-          />
-        </label>
-        <label className="field field-check" title={realisticProfile?.label}>
-          <input
-            type="checkbox"
-            checked={realistic}
-            onChange={(e) => setRealistic(e.target.checked)}
-            disabled={live}
-          />
-          <span>Realistic</span>
-        </label>
-
-        {live ? (
+      <div className="run-actions">
+        <button className="btn btn-go" onClick={onNewWorld}>
+          New world
+        </button>
+        {live && (
           <button className="btn btn-stop" onClick={feed.disconnect}>
             Stop
-          </button>
-        ) : (
-          <button className="btn btn-go" onClick={start}>
-            Grow world
           </button>
         )}
       </div>
@@ -119,10 +52,7 @@ export function Controls({ feed, config }: { feed: FeedApi; config: ServerConfig
         >
           ⏭
         </button>
-        <label
-          className="speed"
-          title={`A new world snapshot lands every ${config.keyframe_cadence} sim-years; the slider paces the view, not the kernel.`}
-        >
+        <label className="speed">
           <span>Speed</span>
           <input
             type="range"
