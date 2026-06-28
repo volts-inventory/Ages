@@ -105,6 +105,14 @@ const TEMP_MAX: f64 = 4.0;
 /// to equilibrium each firing — still a valid relaxation; the STIFFNESS (AC-P1-02a) lives in the
 /// greenhouse feedback's growth RATE, not the relaxation rate. PROVISIONAL.
 const RELAX_FRACTION: f64 = 1.0;
+/// DAY-NIGHT HEAT REDISTRIBUTION fraction (DEPTH-CLIMATE — tide-lock heat transport). The fraction of
+/// the cell↔neighbour temperature gradient advected per firing on a tide-locked world, so the
+/// cold-trapped antistellar night side is warmed by heat diffusing in from the substellar day side
+/// instead of relaxing to the unphysical hard-zero floor in isolation. A symmetric neighbour stencil
+/// ⇒ heat MOVES (the global temperature sum is ~unchanged), it is never created. Stable for a fraction
+/// well below `1.0`. GATED on the tide-lock regime (`tide_lock_depth > 0`) so at the neutral
+/// `tide_lock_strength` lever it is never reached ⇒ OD-7 byte-identity. PROVISIONAL.
+const HEAT_TRANSPORT_FRACTION: f64 = 0.35;
 /// The insolation→absorbed-flux scale (how strongly stellar insolation drives the surface). PROVISIONAL.
 const INSOLATION_GAIN: f64 = 6.0;
 /// The greenhouse→net-forcing scale applied to the (bounded, saturating) greenhouse forcing so it
@@ -583,7 +591,32 @@ fn write_owned_fields(
         let net_forcing =
             absorbed + GREENHOUSE_FORCING_GAIN * greenhouse + forcing + feedback - cold_trap;
         let target = equilibrium_temp(net_forcing);
-        let relaxed = prev_temp + RELAX_FRACTION * (target - prev_temp);
+        let mut relaxed = prev_temp + RELAX_FRACTION * (target - prev_temp);
+
+        // DAY-NIGHT HEAT REDISTRIBUTION (DEPTH-CLIMATE — tide-lock heat transport). Without a transport
+        // term each cell relaxes in ISOLATION, so a despun world's cold-trapped antistellar face freezes
+        // to EXACTLY 0 while the substellar face bakes — the unphysical zero-redistribution extreme. A
+        // real tide-locked world with an atmosphere advects heat from the hot day side to the cold night
+        // side. Add an explicit neighbour diffusion: pull this cell toward the mean of its REAL-GRID
+        // neighbours' COMMITTED PREVIOUS temperatures (read-old / write-new, the canonical ascending-`c`
+        // `ctx.grid.neighbors` order the civ flux also uses — deterministic, order-independent, NF-1, no
+        // draw). A symmetric stencil ⇒ heat MOVES between cells, the global sum is ~unchanged (NOT
+        // created — surface_temp is a non-conserved field, so NF-2 is untouched either way). GATED on the
+        // tide-lock regime: at the neutral `tide_lock_strength` lever `tide_lock_depth == 0` ⇒ this branch
+        // is never taken ⇒ `surface_temp` is BIT-IDENTICAL to pre-change (OD-7).
+        if tide_lock_depth > 0.0 {
+            let neighbours = ctx.grid.neighbors(coord);
+            if !neighbours.is_empty() {
+                let mut sum = 0.0;
+                for &nb in neighbours {
+                    sum += prev.surface_temp.get(nb as usize).copied().unwrap_or(0.0);
+                }
+                #[allow(clippy::cast_precision_loss)]
+                let neighbour_mean = sum / neighbours.len() as f64;
+                relaxed += HEAT_TRANSPORT_FRACTION * (neighbour_mean - prev_temp);
+            }
+        }
+
         let temp = clamp_temp(relaxed);
         next.surface_temp[cell] = temp;
 
