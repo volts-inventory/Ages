@@ -210,6 +210,8 @@ pub struct GlobalRenderLine {
     pub n_cells: u32,
     /// The aggregate atmospheric composition.
     pub atmosphere: AtmosphereRenderLine,
+    /// The world's hydrosphere (liquid surface-water budget; oceans render from it).
+    pub hydrosphere: f64,
     /// The planet-card framing placeholders (NOT-MODELED scalars).
     pub planet_card: PlanetCardLine,
 }
@@ -514,6 +516,7 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
             atmospheric_co2: rs.global.atmosphere.atmospheric_co2,
             mean_pressure: rs.global.atmosphere.mean_pressure,
         },
+        hydrosphere: rs.global.hydrosphere,
         planet_card: PlanetCardLine {
             modeled: rs.global.planet_card.modeled,
             moon_count: rs.global.planet_card.moon_count,

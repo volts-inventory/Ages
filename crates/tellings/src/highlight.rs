@@ -264,6 +264,7 @@ mod tests {
                 atmospheric_co2: 0.0,
                 mean_pressure: 0.0,
             },
+            hydrosphere: 0.0,
             planet_card: PlanetCardView {
                 modeled: true,
                 moon_count: 0,

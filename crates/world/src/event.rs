@@ -152,6 +152,10 @@ pub struct GlobalRender {
     /// The aggregate atmospheric composition incl. the biogenic free-oxygen level — DERIVED from the
     /// committed `Volatile` / `Redox` / `Carbon` arm accessors + `pressure` (see [`AtmosphereRender`]).
     pub atmosphere: AtmosphereRender,
+    /// The world's **hydrosphere** (liquid surface-water budget). MIRRORS `WorldState::hydrosphere`
+    /// (`0.0` on a dry world). The map renders oceans/coastlines from it — water is a represented world
+    /// quantity, not a pinned-zero reservoir. Display-only (feed_schema_version axis).
+    pub hydrosphere: f64,
     /// The once-per-run **planet-card framing scalars** (moon count / axial obliquity / day length /
     /// orbital period) — now MODELED (DECISIONS D-056/D-062, `PLANET-CARD-SCALARS`, feed v3). Each is a
     /// deterministic DERIVATION over the committed Star/Interior conserved-arm state (the same
@@ -529,6 +533,7 @@ impl RenderState {
             n_civ: u32::try_from(n_civ).unwrap_or(u32::MAX),
             n_cells: u32::try_from(n_cells).unwrap_or(u32::MAX),
             atmosphere: AtmosphereRender::from_committed(world),
+            hydrosphere: world.hydrosphere,
             // D-056/D-062 (`PLANET-CARD-SCALARS`): the planet-card framing scalars are now MODELED —
             // each is a deterministic projection of the committed Star/Interior conserved-arm state
             // (same derive-from-arms pattern as `atmosphere`; the renderer authors no kernel fact).

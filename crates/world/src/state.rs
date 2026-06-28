@@ -975,6 +975,14 @@ pub struct WorldState {
     /// qualitative scalar (high when liquid volatiles are abundant + temperate; falls toward 0 when
     /// frozen/boiled-off). A NON-conserved diagnostic scalar. Genesis default `0.0`; written Wave 2.
     pub sea_level: Vec<f64>,
+    /// **Hydrosphere water budget** (global, NON-conserved scalar) — the world's liquid surface water,
+    /// sourced in `from_header` from `genesis_resource_charge` so the resource-charged (life-bearing)
+    /// profiles carry a real, non-zero hydrosphere instead of the pinned-zero atmospheric-water arm. It
+    /// is a REPRESENTED world quantity (the map renders oceans/coastlines from it) but feeds NO conserved
+    /// flux and not the greenhouse — so it cannot perturb conservation or runaway-warm. It does NOT gate
+    /// life (biology is diverse; water-dependence belongs to a per-lineage trait, not a universal wall).
+    /// **Genesis default `0.0`** (a dry world) in `with_dims`/at the neutral lever ⇒ BYTE-IDENTICAL (OD-7).
+    pub hydrosphere: f64,
     /// Per-cell two-component radiation dose (Climate engine, P1; ARCHITECTURE §4.2 owned `SoA`
     /// field). The committed surface radiation exposure — a bounded sum of a stellar-XUV component
     /// (atmosphere-shielded) and a cosmic/secondary component (dynamo-shielded). A NON-conserved
@@ -1952,6 +1960,12 @@ impl WorldState {
             // `from_header == with_dims` (OD-7). The crust stock stays 0 here (it grows only via the
             // rate-gated felsic flux), so `continental_area` is unaffected at genesis.
             world.silicate_arms[SILICATE_ARM_MANTLE_BUDGET] = endowment;
+            // HYDROSPHERE: source a real liquid-water budget (no longer the pinned-zero atmospheric-water
+            // arm) so the world HAS water — the map renders oceans/coastlines from it. NON-conserved
+            // scalar, decoupled from every conserved arm and from the greenhouse (so no conservation
+            // perturbation, no runaway); it does NOT gate life. At the neutral lever it stays 0 ⇒
+            // `from_header == with_dims` (OD-7).
+            world.hydrosphere = res_charge;
         }
         // M7.6+ (DEPTH-ROTATION — per-world spin endowment): worlds spawned with ZERO angular momentum,
         // so EVERY world read as despun and (with the tide-lock cold-trap enabled) tide-locked, and the
@@ -2192,6 +2206,9 @@ impl WorldState {
             albedo: vec![0.0; n_cells],
             pressure: vec![0.0; n_cells],
             sea_level: vec![0.0; n_cells],
+            // Hydrosphere: a dry world at genesis (byte-identity neutral); `from_header` gives the
+            // resource-charged profiles a real water budget.
+            hydrosphere: 0.0,
             radiation_dose: vec![0.0; n_cells],
             // Climate-owned glacio-isostatic ice-load accumulator (M7.6 DEPTH-CLIMATE, D-113),
             // genesis-defaulted to 0.0 (an empty integral — no ice load at t=0) so the `sea_level`
