@@ -1,24 +1,19 @@
-// The world map: an equirectangular canvas that places every cell at its true (lat, lon) centroid
-// and colors it by the selected per-cell field. Redraws cheaply on each keyframe.
+// The world map: an equirectangular top-down canvas that places every cell at its true (lat, lon)
+// centroid and colors it via the active layer's `colorAt`. Redraws cheaply on each keyframe.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Geometry } from "../feed/types";
-import { rgbCss, type RGB } from "../lib/colormap";
-import { extent } from "../lib/format";
+import { rgbCss } from "../lib/colormap";
+import type { MapLayer } from "../lib/mapLayer";
 
 export interface WorldMapProps {
   geometry: Geometry;
-  values: number[];
-  colormap: (t: number) => RGB;
-  /** Optional fixed [min,max]; otherwise the per-frame extent of `values` is used. */
-  domain?: [number, number];
-  label: string;
-  unit?: string;
+  layer: MapLayer;
 }
 
 const ASPECT = 0.5; // height / width (2:1 equirectangular)
 
-export function WorldMap({ geometry, values, colormap, domain, label, unit }: WorldMapProps) {
+export function WorldMap({ geometry, layer }: WorldMapProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(640);
@@ -47,7 +42,6 @@ export function WorldMap({ geometry, values, colormap, domain, label, unit }: Wo
     const xs = new Float32Array(n);
     const ys = new Float32Array(n);
     const sz = new Float32Array(n);
-    // Equatorial cell pitch in px: ~sqrt(2N) columns span the full 360° width.
     const base = (1.25 * width) / Math.sqrt(Math.max(1, 2 * n));
     for (let i = 0; i < n; i++) {
       const lon = geometry.lon[i];
@@ -62,8 +56,6 @@ export function WorldMap({ geometry, values, colormap, domain, label, unit }: Wo
 
   const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
 
-  const [lo, hi] = domain ?? extent(values);
-
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -74,41 +66,59 @@ export function WorldMap({ geometry, values, colormap, domain, label, unit }: Wo
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Ocean-dark backdrop.
-    ctx.fillStyle = "#0a0d15";
+    // Deep-space backdrop behind the disc of cells.
+    ctx.fillStyle = "#070a11";
     ctx.fillRect(0, 0, width, height);
 
     const n = geometry.n_cells;
-    if (!n || values.length < n) return;
-
-    const span = hi - lo;
+    if (!n) return;
     const { xs, ys, sz } = projected;
 
     for (let i = 0; i < n; i++) {
-      const v = values[i];
-      const t = span <= 0 ? 0.5 : (v - lo) / span;
-      ctx.fillStyle = rgbCss(colormap(t));
+      ctx.fillStyle = rgbCss(layer.colorAt(i));
       const s = Math.max(2, sz[i]);
       const half = s / 2;
       // Slight overdraw (+0.6px) closes hairline seams between adjacent cells.
       ctx.fillRect(xs[i] - half, ys[i] - half, s + 0.6, s + 0.6);
     }
-  }, [geometry, values, colormap, projected, width, height, dpr, lo, hi]);
+  }, [geometry, layer, projected, width, height, dpr]);
 
   return (
     <div className="map-wrap" ref={wrapRef}>
       <canvas ref={canvasRef} style={{ width, height }} className="map-canvas" />
-      <div className="map-legend">
-        <span className="map-legend-label">{label}</span>
-        <span className="map-legend-bar" aria-hidden>
-          {Array.from({ length: 24 }, (_, i) => (
-            <span key={i} style={{ background: rgbCss(colormap(i / 23)) }} />
+      <MapLegend layer={layer} />
+    </div>
+  );
+}
+
+function MapLegend({ layer }: { layer: MapLayer }) {
+  const { legend } = layer;
+  return (
+    <div className="map-legend">
+      <span className="map-legend-label">{layer.label}</span>
+      {legend.kind === "ramp" ? (
+        <>
+          <span className="map-legend-bar" aria-hidden>
+            {Array.from({ length: 24 }, (_, i) => (
+              <span key={i} style={{ background: rgbCss(legend.colormap(i / 23)) }} />
+            ))}
+          </span>
+          <span className="map-legend-range">
+            {fmt(legend.lo)}
+            {legend.unit ? ` ${legend.unit}` : ""} – {fmt(legend.hi)}
+            {legend.unit ? ` ${legend.unit}` : ""}
+          </span>
+        </>
+      ) : (
+        <span className="map-legend-swatches">
+          {legend.items.map((it) => (
+            <span key={it.label} className="map-swatch">
+              <span className="map-swatch-dot" style={{ background: rgbCss(it.color) }} />
+              {it.label}
+            </span>
           ))}
         </span>
-        <span className="map-legend-range">
-          {fmt(lo)}{unit ? ` ${unit}` : ""} – {fmt(hi)}{unit ? ` ${unit}` : ""}
-        </span>
-      </div>
+      )}
     </div>
   );
 }
