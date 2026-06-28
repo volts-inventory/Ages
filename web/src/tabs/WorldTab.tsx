@@ -40,7 +40,7 @@ export function WorldTab({ rs, geometry }: TabProps) {
   return (
     <div className="world-layout">
       <Card
-        title="World map"
+        title="World"
         right={
           <div className="layer-tabs">
             {layers.map((l) => (
@@ -57,7 +57,7 @@ export function WorldTab({ rs, geometry }: TabProps) {
         span
       >
         {geometry ? (
-          <WorldMap geometry={geometry} layer={active.layer} />
+          <WorldMap geometry={geometry} layer={active.layer} map={rs.map} />
         ) : (
           <Empty>Waiting for cell geometry…</Empty>
         )}

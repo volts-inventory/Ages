@@ -1,24 +1,36 @@
-// The world map: an equirectangular top-down canvas that places every cell at its true (lat, lon)
-// centroid and colors it via the active layer's `colorAt`. Redraws cheaply on each keyframe.
+// The world map: a top-down, Age-of-Empires-style 2D view of the whole surface. The active layer is
+// rasterized into a textured terrain image (per-cell painted variation), then civilization
+// settlements are drawn as glowing, gently pulsing markers, with a vignette for depth. Pure Canvas2D
+// — no GPU/WebGL needed — and animated via requestAnimationFrame.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Geometry } from "../feed/types";
-import { rgbCss } from "../lib/colormap";
+import type { Geometry, PerCellMapRenderLine } from "../feed/types";
 import type { MapLayer } from "../lib/mapLayer";
+import { rasterizeEquirect } from "../lib/raster";
+import { MapLegend } from "./MapLegend";
 
 export interface WorldMapProps {
   geometry: Geometry;
   layer: MapLayer;
+  /** The raw per-cell fields, for civilization-settlement markers. */
+  map: PerCellMapRenderLine;
 }
 
-const ASPECT = 0.5; // height / width (2:1 equirectangular)
+const ASPECT = 0.5; // 2:1 equirectangular
+const MAX_MARKERS = 240;
 
-export function WorldMap({ geometry, layer }: WorldMapProps) {
+interface Marker {
+  x: number; // 0..1 of width
+  y: number; // 0..1 of height
+  strength: number; // 0..1
+  phase: number;
+}
+
+export function WorldMap({ geometry, layer, map }: WorldMapProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(640);
 
-  // Track the container width so the canvas fills it responsively.
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -31,57 +43,105 @@ export function WorldMap({ geometry, layer }: WorldMapProps) {
   }, []);
 
   const height = Math.round(width * ASPECT);
-
-  // Projected pixel positions + a per-cell size factor (recomputed only when geometry/size changes).
-  // The equal-area tessellation packs cells in latitude bands of equal cos(lat) extent, so on an
-  // equirectangular canvas equatorial cells are small and polar cells span more pixels in BOTH axes
-  // (∝ 1/cos lat). Sizing each cell by that factor lets them tile seamlessly instead of gapping at
-  // the poles.
-  const projected = useMemo(() => {
-    const n = geometry.n_cells;
-    const xs = new Float32Array(n);
-    const ys = new Float32Array(n);
-    const sz = new Float32Array(n);
-    const base = (1.25 * width) / Math.sqrt(Math.max(1, 2 * n));
-    for (let i = 0; i < n; i++) {
-      const lon = geometry.lon[i];
-      const lat = geometry.lat[i];
-      xs[i] = ((lon + 180) / 360) * width;
-      ys[i] = ((90 - lat) / 180) * height;
-      const cos = Math.cos((lat * Math.PI) / 180);
-      sz[i] = Math.min(40, base / Math.max(0.12, cos));
-    }
-    return { xs, ys, sz };
-  }, [geometry, width, height]);
-
   const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
 
+  // Textured terrain image, rebuilt only when geometry/layer/size changes.
+  const surface = useMemo(
+    () =>
+      rasterizeEquirect(geometry, layer.colorAt, Math.round(width * dpr), Math.round(height * dpr), {
+        blur: Math.max(0.5, (width * dpr) / 1100),
+        jitter: 0.16,
+      }),
+    [geometry, layer, width, height, dpr],
+  );
+
+  // Settlement markers: the strongest civ-influence cells (capped so dense empires stay legible).
+  const markers = useMemo<Marker[]>(() => {
+    const inf = map.influence_peak;
+    const n = geometry.n_cells;
+    let maxInf = 0;
+    for (let i = 0; i < n; i++) if (inf[i] > maxInf) maxInf = inf[i];
+    if (maxInf <= 0) return [];
+    const out: Marker[] = [];
+    for (let i = 0; i < n; i++) {
+      if (inf[i] <= 0) continue;
+      out.push({
+        x: (geometry.lon[i] + 180) / 360,
+        y: (90 - geometry.lat[i]) / 180,
+        strength: inf[i] / maxInf,
+        phase: (i % 17) / 17,
+      });
+    }
+    out.sort((a, b) => b.strength - a.strength);
+    return out.slice(0, MAX_MARKERS);
+  }, [geometry, map]);
+
+  // Animated draw loop: terrain → settlements (pulsing) → vignette.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    const W = width;
+    const H = height;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
 
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    let raf = 0;
+    const start = performance.now();
 
-    // Deep-space backdrop behind the disc of cells.
-    ctx.fillStyle = "#070a11";
-    ctx.fillRect(0, 0, width, height);
+    const vignette = ctx.createRadialGradient(
+      (W / 2) * dpr,
+      (H / 2) * dpr,
+      Math.min(W, H) * 0.25 * dpr,
+      (W / 2) * dpr,
+      (H / 2) * dpr,
+      Math.max(W, H) * 0.62 * dpr,
+    );
+    vignette.addColorStop(0, "rgba(0,0,0,0)");
+    vignette.addColorStop(1, "rgba(2,4,9,0.55)");
 
-    const n = geometry.n_cells;
-    if (!n) return;
-    const { xs, ys, sz } = projected;
+    const draw = (now: number) => {
+      const t = (now - start) / 1000;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(surface, 0, 0, canvas.width, canvas.height);
 
-    for (let i = 0; i < n; i++) {
-      ctx.fillStyle = rgbCss(layer.colorAt(i));
-      const s = Math.max(2, sz[i]);
-      const half = s / 2;
-      // Slight overdraw (+0.6px) closes hairline seams between adjacent cells.
-      ctx.fillRect(xs[i] - half, ys[i] - half, s + 0.6, s + 0.6);
-    }
-  }, [geometry, layer, projected, width, height, dpr]);
+      // Settlements.
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (const m of markers) {
+        const px = m.x * W;
+        const py = m.y * H;
+        const pulse = 1 + 0.18 * Math.sin(t * 2.2 + m.phase * Math.PI * 2);
+        const r = (2.4 + 3.6 * m.strength) * pulse;
+        // Soft glow.
+        const glow = ctx.createRadialGradient(px, py, 0, px, py, r * 3);
+        glow.addColorStop(0, "rgba(255,214,120,0.55)");
+        glow.addColorStop(1, "rgba(255,214,120,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(px, py, r * 3, 0, Math.PI * 2);
+        ctx.fill();
+        // Core dot with a dark ring.
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffd86a";
+        ctx.fill();
+        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = "rgba(60,40,10,0.8)";
+        ctx.stroke();
+      }
+
+      // Vignette.
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [surface, markers, width, height, dpr]);
 
   return (
     <div className="map-wrap" ref={wrapRef}>
@@ -89,42 +149,4 @@ export function WorldMap({ geometry, layer }: WorldMapProps) {
       <MapLegend layer={layer} />
     </div>
   );
-}
-
-function MapLegend({ layer }: { layer: MapLayer }) {
-  const { legend } = layer;
-  return (
-    <div className="map-legend">
-      <span className="map-legend-label">{layer.label}</span>
-      {legend.kind === "ramp" ? (
-        <>
-          <span className="map-legend-bar" aria-hidden>
-            {Array.from({ length: 24 }, (_, i) => (
-              <span key={i} style={{ background: rgbCss(legend.colormap(i / 23)) }} />
-            ))}
-          </span>
-          <span className="map-legend-range">
-            {fmt(legend.lo)}
-            {legend.unit ? ` ${legend.unit}` : ""} – {fmt(legend.hi)}
-            {legend.unit ? ` ${legend.unit}` : ""}
-          </span>
-        </>
-      ) : (
-        <span className="map-legend-swatches">
-          {legend.items.map((it) => (
-            <span key={it.label} className="map-swatch">
-              <span className="map-swatch-dot" style={{ background: rgbCss(it.color) }} />
-              {it.label}
-            </span>
-          ))}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function fmt(v: number): string {
-  if (!Number.isFinite(v)) return "—";
-  if (Math.abs(v) >= 1000 || (Math.abs(v) < 0.01 && v !== 0)) return v.toExponential(1);
-  return Number(v.toFixed(2)).toString();
 }
