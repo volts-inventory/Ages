@@ -140,13 +140,42 @@ impl ChannelSink {
         }
     }
 
-    /// Forward one assembled line, mapping a closed channel (client gone) to an `io::Error` so the
-    /// run unwinds promptly.
+    /// Forward one assembled line with the right backpressure discipline:
+    ///
+    /// - **Important lines** (the header, keyframes, and the terminal line) are sent LOSSLESS via
+    ///   `blocking_send` — the browser must see every full world snapshot, so the kernel briefly
+    ///   paces to the viewer here. These are sparse (a keyframe every ~64 ticks), so blocking on
+    ///   them does not meaningfully slow the run.
+    /// - **Beats / diagnostics** are a LOSSY display stream: `try_send`, and DROP on a full channel.
+    ///   The kernel emits these in huge volume between keyframes; forwarding every one over the
+    ///   socket would let a slow browser backpressure the kernel to a crawl (and the chronicle only
+    ///   keeps a rolling tail anyway). Dropping them keeps the world advancing at kernel speed.
+    ///
+    /// A closed channel (the client disconnected) maps to an `io::Error` either way, so the run
+    /// unwinds promptly.
     fn forward(&self, line: String) -> io::Result<()> {
-        self.tx
-            .blocking_send(line)
-            .map_err(|_| io::Error::other("websocket receiver dropped"))
+        use tokio::sync::mpsc::error::TrySendError;
+        if is_important(&line) {
+            return self
+                .tx
+                .blocking_send(line)
+                .map_err(|_| io::Error::other("websocket receiver dropped"));
+        }
+        match self.tx.try_send(line) {
+            Ok(()) | Err(TrySendError::Full(_)) => Ok(()), // lossy display path: drop on full
+            Err(TrySendError::Closed(_)) => Err(io::Error::other("websocket receiver dropped")),
+        }
     }
+}
+
+/// Whether a feed line must be delivered losslessly (the header, a keyframe, or the terminal line).
+/// The `EventLine`/`HeaderLine` projections emit their discriminator first, so a cheap prefix test
+/// classifies the line without parsing.
+fn is_important(line: &str) -> bool {
+    line.starts_with("{\"type\":\"Keyframe\"")
+        || line.starts_with("{\"record\":\"header\"")
+        || line.starts_with("{\"type\":\"RunEnd\"")
+        || line.starts_with("{\"type\":\"RunAborted\"")
 }
 
 impl Write for ChannelSink {
