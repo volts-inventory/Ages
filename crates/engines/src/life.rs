@@ -760,6 +760,24 @@ impl Engine for LifeEngine {
             .max(0.0);
 
         let n = next.n_cells;
+        // SOLVENT-COMPATIBLE LIFE (M76-SOLVENT): on a world that carries a hydrosphere, the liquid
+        // SOLVENT is set by the world's MEAN temperature (water / ammonia / methane). Only life
+        // compatible with that solvent may emerge — a cell can nucleate ONLY where the solvent is liquid
+        // there (`temp` inside the band). A world with no liquid solvent (too cold/hot for any) grows no
+        // new life. On a DRY world (`hydrosphere == 0`, the byte-anchor) this is disabled ⇒ the gate is
+        // 1.0 everywhere ⇒ BYTE-IDENTICAL (OD-7). Computed ONCE per firing (a mean over committed temps).
+        let solvent_gated = prev.hydrosphere > 0.0;
+        let world_solvent = if solvent_gated && n > 0 {
+            let mut sum = 0.0;
+            for c in 0..n {
+                sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
+            }
+            #[allow(clippy::cast_precision_loss)]
+            let mean = sum / n as f64;
+            crate::climate::world_solvent_band(mean)
+        } else {
+            None
+        };
         let mut activity_accum = 0.0_f64;
         let mut cells_with_life = 0usize;
         // AC-P1-02b: the shrink that keeps the integrated mortality outflow under the standing stock is
@@ -801,7 +819,10 @@ impl Engine for LifeEngine {
             // accumulator + (when it crosses its band vs the draw on a sterile-but-seeded, habitability-
             // viable cell) instantiate the FIRST cohort via a paired SEED → LIVE transfer. Inert at the
             // neutral lever (`abiogenesis_rate == 0`) — see `apply_abiogenesis_hazard`.
-            apply_abiogenesis_hazard(ctx, prev, next, cell, coord, gpp, temp, standing, reservoir);
+            apply_abiogenesis_hazard(
+                ctx, prev, next, cell, coord, gpp, temp, standing, reservoir, solvent_gated,
+                world_solvent,
+            );
 
             // M7E-COMPLEXITY (R2 + R3): advance the sustained-surplus + complexity-hazard accumulators,
             // raise the committed complexity ORDER PARAMETER on a transition, and branch a paired
@@ -1628,6 +1649,8 @@ fn apply_abiogenesis_hazard(
     temp: f64,
     standing: f64,
     reservoir: f64,
+    solvent_gated: bool,
+    world_solvent: Option<(f64, f64)>,
 ) {
     // The habitability MARGIN: a hard in-window viability gate × a smooth (cliff-free) band of the
     // GPP/habitability score around the committed band center/halfwidth, FURTHER scaled by the
@@ -1640,12 +1663,27 @@ fn apply_abiogenesis_hazard(
     // and the accepted Life-growth tests / determinism / OD-7 neutral identity are unperturbed. Because
     // it is a multiplicative factor on the margin (and the margin only scales the hazard SOURCE), it is
     // provably inert at the neutral lever (`rate == 0` ⇒ source 0 regardless of temperature).
+    // SOLVENT COMPATIBILITY (M76-SOLVENT): only life whose solvent is LIQUID at this cell may emerge. On
+    // a watered world the factor is 1.0 where the world's solvent band contains `temp`, else 0.0 (no
+    // liquid solvent ⇒ no nucleation); a world with no solvent band at all grows no life. On a dry world
+    // (`solvent_gated == false`, the byte-anchor) it is EXACTLY 1.0 ⇒ `margin * 1.0 == margin`, so the
+    // accepted census / determinism / OD-7 identity are unperturbed. Multiplicative on the margin (the
+    // hazard SOURCE), so it stays inert at the neutral abiogenesis lever (`rate == 0`).
+    let solvent_factor = if solvent_gated {
+        match world_solvent {
+            Some((lo, hi)) if temp >= lo && temp < hi => 1.0,
+            _ => 0.0,
+        }
+    } else {
+        1.0
+    };
     let habitat_margin = clamp_unit(
         habitability_margin(
             gpp,
             prev.abiogenesis_band_center,
             prev.abiogenesis_band_halfwidth,
-        ) * abiogenesis_temp_viability(temp),
+        ) * abiogenesis_temp_viability(temp)
+            * solvent_factor,
     );
     let prev_hazard = prev.abiogenesis_hazard.get(cell).copied().unwrap_or(0.0);
     let dt = if ctx.dt.is_finite() { ctx.dt } else { 0.0 };

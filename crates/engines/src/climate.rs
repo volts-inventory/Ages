@@ -667,6 +667,34 @@ fn write_owned_fields(
 /// `[0, ESCAPE_FRACTION_MAX]`, so the move is time-addressed yet bounded and non-negative. A genesis-zero
 /// atmospheric arm yields a zero paired flux (still conserving). Any [`ages_world::CellTransferError`]
 /// is a TOTAL no-op for that flux (NF-7) — never a `StepError`.
+/// Candidate biosolvent liquid bands in raw temperature units (these MUST match the renderer's
+/// `SOLVENTS`). Ordered cold → hot: liquid nitrogen, methane/ethane (Titan), ammonia, water (Earth),
+/// sulfuric acid (Venus-hot). A world's liquid SOLVENT is whichever band contains its mean temperature;
+/// outside them all the world is frozen-solid or boiled-dry (no liquid solvent ⇒ no life).
+const SOLVENT_BANDS: [(f64, f64); 5] = [
+    (0.05, 0.18), // nitrogen
+    (0.18, 0.5),  // methane / ethane
+    (0.5, 0.95),  // ammonia
+    (0.95, 2.9),  // water
+    (2.9, 3.7),   // sulfuric acid
+];
+
+/// The world's liquid-solvent band for a given MEAN temperature, or `None` if the world is too cold or
+/// too hot for any liquid solvent. Pure rational (NF-1). Used by Life to allow only SOLVENT-COMPATIBLE
+/// life to emerge — a cell can nucleate life only where the world's solvent is liquid there.
+#[must_use]
+pub fn world_solvent_band(mean_temp: f64) -> Option<(f64, f64)> {
+    if !mean_temp.is_finite() {
+        return None;
+    }
+    for &(lo, hi) in &SOLVENT_BANDS {
+        if mean_temp >= lo && mean_temp < hi {
+            return Some((lo, hi));
+        }
+    }
+    None
+}
+
 fn move_escape_flux(ctx: &StepCtx, arms: &mut Reservoirs, atm_volatile: f64, temp: f64) {
     // A per-firing escape draw in [0, 1) scales the fraction; the (bounded) temperature factor in
     // [0, 1] raises escape with warming. Both clamped so the fraction stays in [0, ESCAPE_FRACTION_MAX].
