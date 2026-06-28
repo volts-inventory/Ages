@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useConfig } from "./api/useConfig";
 import { Chronicle } from "./components/Chronicle";
 import { Controls } from "./components/Controls";
+import { RunDialog } from "./components/RunDialog";
 import { TabBar, type TabDef } from "./components/TabBar";
 import { useFeed } from "./feed/store";
 import type { TabProps } from "./tabs/types";
@@ -29,10 +30,13 @@ export function App() {
   const { config, status: configStatus, error: configError } = useConfig();
   const feed = useFeed(config);
   const [active, setActive] = useState("world");
+  // The seed/profile dialog opens on load and whenever the user asks for a new world.
+  const [dialogOpen, setDialogOpen] = useState(true);
   const { state } = feed;
 
   const Active = TABS.find((t) => t.id === active)?.Component ?? WorldTab;
   const rs = state.keyframe?.render_state;
+  const live = state.status === "connecting" || state.status === "streaming";
 
   return (
     <div className="app">
@@ -42,7 +46,17 @@ export function App() {
           <code>ages serve</code> running?
         </div>
       )}
-      <Controls feed={feed} config={config} />
+      <RunDialog
+        open={dialogOpen}
+        config={config}
+        live={live}
+        onStart={(p) => {
+          feed.connect(p);
+          setDialogOpen(false);
+        }}
+        onClose={() => setDialogOpen(false)}
+      />
+      <Controls feed={feed} onNewWorld={() => setDialogOpen(true)} />
       <TabBar tabs={TABS} active={active} onSelect={setActive} />
       <main className="stage">
         <div className="stage-main">
