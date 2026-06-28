@@ -64,8 +64,8 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::{Schedule, COUPLING_CFL_CAP};
 use ages_world::{
     BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
-    CLIMATE_VOLATILE_INVARIANT, ENERGY_ARM_SPIN, REDOX_ARM_ATM_O2, VOLATILE_ARM_ATMOSPHERE,
-    VOLATILE_ARM_ESCAPE,
+    CARBON_ARM_ATM_CO2, CLIMATE_VOLATILE_INVARIANT, DEEP_VOLATILE_ARM_SURFACE, DEEP_VOLATILE_INVARIANT,
+    ENERGY_ARM_SPIN, NITROGEN_ARM_CRUST, REDOX_ARM_ATM_O2, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
 };
 
 /// The engine number (`1..=12`). The Climate engine is canonical Engine 3 (ARCHITECTURE §4.2).
@@ -303,6 +303,13 @@ const HUMIDITY_HALF_SATURATION: f64 = 4.0;
 /// The MAXIMUM extra warming the water-vapour greenhouse can add (hard cap ⇒ the feedback is bounded
 /// and cannot run away). In raw temperature units, on the `[0, TEMP_MAX=4]` scale.
 const HUMIDITY_WARMING_MAX: f64 = 0.3;
+/// STAGE 2 — the atmospheric-CO2 level at which the CO2 greenhouse reaches half its cap (a saturating
+/// `c/(c+HALF)`). Sets how quickly the carbonate–silicate thermostat's warming half responds to airborne
+/// CO2. PROVISIONAL (not calibrated science).
+const CO2_HALF_SATURATION: f64 = 4.0;
+/// STAGE 2 — the MAXIMUM extra warming the atmospheric-CO2 greenhouse can add (hard cap ⇒ bounded, no
+/// runaway). In raw temperature units, on the `[0, TEMP_MAX=4]` scale. PROVISIONAL.
+const CO2_WARMING_MAX: f64 = 0.4;
 /// STAGE 2 — carbonate–silicate THERMOSTAT gain (M76-THERMOSTAT): the per-firing FRACTION of the
 /// temperature deviation from the world's liquid-solvent set-point that weathering relaxes away. Small,
 /// so the thermostat is a GENTLE long-term stabilizer (it nudges climate toward the habitable band over
@@ -414,7 +421,13 @@ impl Engine for ClimateEngine {
         //     NEVER moves these (single-writer — D-018). `arms.arms(inv)` returns an EMPTY slice for an
         //     unregistered invariant, so the fallback is total. ---
         let carbon = atmospheric_total(arms, Invariant::Carbon, CARBON_BASELINE);
-        let nitrogen = atmospheric_total(arms, Invariant::Nitrogen, NITROGEN_BASELINE);
+        // Nitrogen drives the ATMOSPHERIC bulk (pressure broadening + bulk pressure), so Climate reads the
+        // CRUST/surface arm — the atmospheric proxy — NOT the whole-invariant sum (which would wrongly
+        // count MANTLE nitrogen as airborne). The MANTLE budget reaches the air only after it OUTGASSES to
+        // the crust (a paired Geology flux). Byte-identical to the prior whole-sum read at the genesis-zero
+        // baseline (every nitrogen arm starts 0 ⇒ crust-arm == sum == 0; unregistered ⇒ baseline either
+        // way). As outgassing fills the crust arm, the atmosphere thickens (OD-7 holds at the dry anchor).
+        let nitrogen = atmospheric_arm_total(arms, Invariant::Nitrogen, NITROGEN_ARM_CRUST, NITROGEN_BASELINE);
 
         // M7.6 (DEPTH-CLIMATE, D-113 — per-cell OZONE shield): the committed atmospheric O2 stock
         // (Geology-surface-owned Redox `REDOX_ARM_ATM_O2`, read DEFENSIVELY read-only — Climate NEVER
@@ -440,6 +453,23 @@ impl Engine for ClimateEngine {
         // This is the draw-modulated forcing that makes BOTH runaway and snowball reachable (AC-P1-03).
         let forcing = forcing_offset(draw_unit(Self::forcing_addr(ctx)));
 
+        // STAGE 2 — EFFECTIVE surface water: the genesis hydrosphere PLUS the deep-volatile SURFACE arm
+        // that the interior has OUTGASSED over deep time (read DEFENSIVELY read-only — Climate never moves
+        // it; Geology owns the deep-Volatile flux, D-018). So a degassing world grows WETTER, feeding the
+        // Stage-2 vapour greenhouse / thermostat / hydrological terms. At genesis the surface arm is 0 ⇒
+        // the effective water EQUALS `prev.hydrosphere` ⇒ byte-identical at the dry anchor (OD-7).
+        let surface_water =
+            prev.hydrosphere.max(0.0) + arm_value(arms, DEEP_VOLATILE_INVARIANT, DEEP_VOLATILE_ARM_SURFACE);
+
+        // STAGE 2 — ATMOSPHERIC CO2 (the carbonate–silicate thermostat's working gas): the committed
+        // atmospheric-CO2 arm (Geology-owned; read DEFENSIVELY). Unlike the whole-Carbon sum (CONSTANT
+        // over a run — every Carbon move is paired, so the sum-based greenhouse is a static per-world
+        // offset with NO feedback), the ATMOSPHERIC-CO2 arm rises (respiration/outgassing) and falls
+        // (temperature-driven carbonate weathering banks it in DEEP carbon), so a term keyed to it gives
+        // the carbon cycle a REAL climate feedback. At genesis-zero `atm_co2` it is 0 ⇒ byte-identical at
+        // the dry anchor (OD-7).
+        let atm_co2 = arm_value(arms, Invariant::Carbon, CARBON_ARM_ATM_CO2).max(0.0);
+
         // --- 2. Owned `SoA` writes (per-cell): the super-linear OLR balance + STIFF greenhouse feedback.
         let representative_temp = write_owned_fields(
             ctx,
@@ -451,6 +481,8 @@ impl Engine for ClimateEngine {
             atm_o2,
             forcing,
             tide_lock_depth,
+            surface_water,
+            atm_co2,
         );
 
         // --- 3. Climate-mode fork (AC-P1-03 + the M7.6 D-113 tide-lock regime). On a despun world (gated
@@ -562,8 +594,18 @@ fn write_owned_fields(
     atm_o2: f64,
     forcing: f64,
     tide_lock_depth: f64,
+    surface_water: f64,
+    atm_co2: f64,
 ) -> f64 {
     let n = next.n_cells;
+
+    // STAGE 2 — the atmospheric-CO2 greenhouse SATURATION factor `[0, 1)`, computed ONCE per firing. A
+    // bounded `c/(c+HALF)` so even a CO2-rich atmosphere warms by at most `CO2_WARMING_MAX` (no runaway).
+    // EXACTLY 0 at genesis-zero `atm_co2` ⇒ byte-identical at the dry anchor (OD-7).
+    let co2_wet = {
+        let c = atm_co2.max(0.0);
+        c / (c + CO2_HALF_SATURATION)
+    };
 
     // STAGE 2 — solvent↔climate drivers, computed ONCE per firing from the world's MEAN surface
     // temperature (which selects the liquid solvent: water if temperate, methane/ammonia if cold, …):
@@ -575,7 +617,7 @@ fn write_owned_fields(
     // A DRY world (`hydrosphere == 0`) — or one too cold/hot for any liquid solvent — yields
     // `(0.0, None, 0.0)`, so EVERY Stage-2 term below vanishes and the firing stays byte-identical to the
     // pre-Stage-2 baseline (OD-7). Pure rational mean + band lookups (NF-1, no transcendental).
-    let (solvent_greenhouse, solvent_setpoint, wet) = if prev.hydrosphere > 0.0 && n > 0 {
+    let (solvent_greenhouse, solvent_setpoint, wet) = if surface_water > 0.0 && n > 0 {
         let mut sum = 0.0;
         for c in 0..n {
             sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
@@ -584,7 +626,7 @@ fn write_owned_fields(
         let mean = sum / n as f64;
         let gh = world_solvent_greenhouse(mean);
         let setpoint = world_solvent_band(mean).map(|(lo, hi)| 0.5 * (lo + hi));
-        let h = prev.hydrosphere.max(0.0);
+        let h = surface_water.max(0.0);
         let wet = h / (h + HUMIDITY_HALF_SATURATION); // [0, 1): more liquid ⇒ more available vapour
         (gh, setpoint, wet)
     } else {
@@ -696,6 +738,15 @@ fn write_owned_fields(
         if let Some(setpoint) = solvent_setpoint {
             relaxed += THERMOSTAT_GAIN * solvent_greenhouse * (setpoint - relaxed);
         }
+
+        // STAGE 2 — ATMOSPHERIC-CO2 greenhouse (the carbonate–silicate thermostat's warming half): a
+        // BOUNDED, SATURATING warming from the atmospheric-CO2 arm. This is what closes the thermostat
+        // loop: respiration/outgassing raise `atm_co2` ⇒ this warming rises ⇒ Geology's temperature-driven
+        // carbonate weathering banks CO2 into DEEP carbon ⇒ `atm_co2` falls ⇒ the warming relaxes — a
+        // stabilizing negative feedback. Hard-capped at `CO2_WARMING_MAX` ⇒ no runaway. EXACTLY 0 at
+        // genesis-zero `atm_co2` ⇒ byte-identical at the dry anchor (OD-7). NON-conserved diagnostic
+        // adjustment to `surface_temp` (touches no reservoir arm — NF-2 intact).
+        relaxed += CO2_WARMING_MAX * co2_wet;
 
         let temp = clamp_temp(relaxed);
         next.surface_temp[cell] = temp;
@@ -838,6 +889,19 @@ fn atmospheric_total(arms: &Reservoirs, inv: Invariant, baseline: f64) -> f64 {
         .map(ages_world::Stock::value)
         .sum::<f64>()
         .max(0.0)
+}
+
+/// Read ONE arm of an atmospheric invariant, but fall back to `baseline` when the invariant is
+/// UNREGISTERED (Geology has not built it — D-018), mirroring [`atmospheric_total`]'s defensive contract
+/// so a Climate-only run stays non-degenerate. For a REGISTERED arm array the SPECIFIC arm's value is
+/// returned (clamped `>= 0`), letting Climate read the truly-atmospheric arm rather than a whole-invariant
+/// sum that would count deep/mantle stocks as airborne. Mi2-correct (reads `arms`, never `next`).
+fn atmospheric_arm_total(arms: &Reservoirs, inv: Invariant, arm: usize, baseline: f64) -> f64 {
+    let slice = arms.arms(inv);
+    if slice.is_empty() {
+        return baseline;
+    }
+    slice.get(arm).map_or(0.0, ages_world::Stock::value).max(0.0)
 }
 
 /// Read the committed value of one arm of `inv` from the lent [`Reservoirs`] handle (Mi2-correct:

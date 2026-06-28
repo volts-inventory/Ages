@@ -109,9 +109,9 @@ use ages_world::{
     ArmId, BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
     CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC, CARBON_ARM_CRUST,
     CARBON_ARM_MANTLE_CARBONATE, DEEP_VOLATILE_ARM_MANTLE, DEEP_VOLATILE_ARM_SURFACE,
-    DEEP_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2, REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_ESCAPE,
-    REDOX_ARM_REDUCED_CRUST, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
-    SILICATE_ARM_CONTINENTAL_CRUST,
+    DEEP_VOLATILE_INVARIANT, NITROGEN_ARM_CRUST, NITROGEN_ARM_MANTLE, REDOX_ARM_ATM_O2,
+    REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_ESCAPE, REDOX_ARM_REDUCED_CRUST, REDOX_ARM_REDUCED_GAS,
+    REDOX_INVARIANT, SILICATE_ARM_CONTINENTAL_CRUST,
 };
 
 /// The engine number (`1..=12`). The Geology dual-tier family uses TWO distinct IDs (OQ-P1-B / D-018):
@@ -132,6 +132,10 @@ const GEO_SEDIMENT: u16 = 1;
 /// `purpose_tag` for the delivery draw (modulates the per-firing exogenous volatile delivery / cross-tier
 /// subduction accrual share — species-by-species delivery, ARCHITECTURE §4.2).
 const GEO_DELIVERY: u16 = 2;
+/// `purpose_tag` for the Phosphorus RECYCLE draw (modulates the buried-nutrient → available weathering
+/// return). A new INDEPENDENT coordinate-addressed tag, so it perturbs NO existing draw (the RNG is
+/// addressed by `(coord, tag)`, not a sequential stream) ⇒ adding it is byte-neutral wherever it no-ops.
+const GEO_RECYCLE: u16 = 3;
 
 // --- Provisional qualitative-physics constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated.
 //     RATIONAL only (NO transcendental / mul_add — NF-1). ---
@@ -151,6 +155,11 @@ const WEATHERING_FRACTION_MAX: f64 = 0.02;
 /// The maximum fraction of atmospheric CO2 fixed into biomass by photosynthesis per firing (the Carbon
 /// drawdown leg of the biological loop). PROVISIONAL.
 const PHOTOSYNTHESIS_FRACTION_MAX: f64 = 0.03;
+/// The maximum fraction of atmospheric CO2 precipitated to crustal CARBONATE per firing by the
+/// carbonate-silicate thermostat (at full exposed-silicate area + a hot surface). Banked carbon subducts
+/// to the DEEP `MANTLE_CARBONATE` reservoir; the leg is TEMPERATURE-DEPENDENT so it stabilizes climate
+/// (warm ⇒ more drawdown). PROVISIONAL.
+const CARBONATE_PRECIP_FRACTION_MAX: f64 = 0.02;
 /// The fraction of standing biomass respired back to atm-CO2 per firing (the return leg). PROVISIONAL.
 const RESPIRATION_FRACTION: f64 = 0.4;
 /// The fraction of standing biomass buried (biomass → buried-organic) per firing (the sequestration
@@ -159,10 +168,23 @@ const BURIAL_FRACTION: f64 = 0.1;
 /// The fraction of available Phosphorus released/buried per firing (the surface nutrient redistribution
 /// — available ↔ buried-nutrient, NEVER terminal). PROVISIONAL.
 const PHOSPHORUS_FRACTION_MAX: f64 = 0.02;
+/// The fraction of BURIED Phosphorus weathered/recycled back to AVAILABLE per firing (the RETURN leg of
+/// the nutrient cycle — uplift + weathering of buried sediments re-exposes the limiting nutrient). HALF
+/// the burial rate, so the available pool reaches a NON-ZERO steady state (≈ total/3) instead of
+/// monotonically depleting to ~0. A paired move WITHIN Phosphorus ⇒ conserving, never terminal. At a
+/// genesis-zero buried pool the amount is 0 ⇒ no-op ⇒ byte-neutral at the dry anchor (OD-7). PROVISIONAL.
+const PHOSPHORUS_RECYCLE_FRACTION_MAX: f64 = 0.01;
 /// The cross-tier subduction accrual fraction: the share of surface-volatile / crustal-carbon the
 /// surface tier ACCRUES per firing for the deep tier to COMMIT (AC-MR-0d). A small bounded share.
 /// PROVISIONAL.
 const SUBDUCTION_FRACTION: f64 = 0.005;
+/// The cross-tier OUTGASSING accrual fraction: the share of the MANTLE deep-volatile / mantle-nitrogen
+/// arm the surface tier ACCRUES per firing as a mantle→surface (volatile) / mantle→crust (nitrogen)
+/// return — the interior DEGASSING that refills the surface water budget and thickens the atmosphere over
+/// deep time. LARGER than `SUBDUCTION_FRACTION` so a primordial-charged mantle degasses NET to the
+/// surface early (then subduction recycles a slow share back). A genesis-zero mantle ⇒ amount 0 ⇒ no-op
+/// ⇒ byte-neutral at the dry anchor (OD-7). PROVISIONAL.
+const OUTGASSING_FRACTION: f64 = 0.02;
 
 /// The Redox electron-equivalent yield per unit of biomass carbon fixed: photosynthesis produces O2 in
 /// stoichiometric proportion to carbon fixed. A bounded rational coefficient (the paired Redox move's
@@ -292,6 +314,26 @@ impl Engine for GeologySurfaceEngine {
             CARBON_ARM_BURIED_ORGANIC,
             weathering,
         );
+
+        // 2a'. CARBONATE-SILICATE thermostat (deep-carbon coupling): a TEMPERATURE-DEPENDENT carbonate-
+        //      precipitation leg moves atmospheric CO2 → crustal carbonate (`CARBON_ARM_CRUST`), which the
+        //      cross-tier subduction below carries on to `MANTLE_CARBONATE` (the DEEP carbon reservoir). A
+        //      WARMER surface weathers silicate FASTER (the stabilizing negative feedback: heat ⇒ more
+        //      drawdown ⇒ less greenhouse CO2 ⇒ cooling — Climate reads the atmospheric-CO2 arm). A paired
+        //      Carbon move (sum-neutral); at genesis-zero `atm_co2` the amount is 0 ⇒ no-op ⇒ byte-neutral
+        //      at the dry anchor (OD-7). Read the representative warmth read-old from `prev`.
+        let mut temp_sum = 0.0;
+        for c in 0..prev.n_cells {
+            temp_sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let mean_temp = if prev.n_cells > 0 {
+            temp_sum / prev.n_cells as f64
+        } else {
+            0.0
+        };
+        let carbonate = carbonate_precip_amount(atm_co2, exposed, mean_temp);
+        move_carbon(arms, CARBON_ARM_ATM_CO2, CARBON_ARM_CRUST, carbonate);
 
         // 2b. The Carbon biological loop (suppressed unless the climate is clement). Photosynthesis fixes
         //     atm-CO2 → biomass AND produces biogenic O2 (the paired Redox leg); respiration returns
@@ -493,6 +535,25 @@ fn move_phosphorus(ctx: &StepCtx, arms: &mut Reservoirs) {
     }
     // available (cell 0) → buried-nutrient (cell 1). Paired, within Phosphorus, NEVER terminal.
     let _ = arms.transfer_arm(Invariant::Phosphorus, 0, 1, amount);
+
+    // RETURN leg (nutrient cycle): a smaller share of the BURIED pool weathers back to AVAILABLE, so the
+    // limiting nutrient is REPLENISHED (uplift + weathering re-exposing buried sediment) instead of the
+    // available stock draining one-way to ~0. Read the buried stock FRESH (after the burial above) so the
+    // recycle acts on the current buried pool. Paired, within Phosphorus, never terminal. A genesis-zero
+    // buried pool ⇒ amount 0 ⇒ no-op ⇒ byte-neutral at the dry anchor (OD-7).
+    let buried = arms
+        .arms(Invariant::Phosphorus)
+        .get(1)
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let recycle_draw = draw_unit(GeologySurfaceEngine::cell_addr(ctx, 0, GEO_RECYCLE));
+    let recycle_frac = (PHOSPHORUS_RECYCLE_FRACTION_MAX * clamp_unit(recycle_draw))
+        .clamp(0.0, PHOSPHORUS_RECYCLE_FRACTION_MAX);
+    let recycled = (buried * recycle_frac).max(0.0);
+    if is_movable(recycled) {
+        // buried-nutrient (cell 1) → available (cell 0). Paired, within Phosphorus, NEVER terminal.
+        let _ = arms.transfer_arm(Invariant::Phosphorus, 1, 0, recycled);
+    }
 }
 
 /// ACCRUE the cross-tier deferred amounts the DEEP slow tier COMMITS at the next macro-start (AC-MR-0d).
@@ -508,7 +569,47 @@ fn move_phosphorus(ctx: &StepCtx, arms: &mut Reservoirs) {
 /// integrated amount; the deep tier applies the paired transfer.
 fn accrue_cross_tier(ctx: &StepCtx, arms: &mut Reservoirs) {
     let delivery = draw_unit(GeologySurfaceEngine::cell_addr(ctx, 0, GEO_DELIVERY));
-    let share = (SUBDUCTION_FRACTION * clamp_unit(delivery)).clamp(0.0, SUBDUCTION_FRACTION);
+    let frac = clamp_unit(delivery);
+
+    // OUTGASSING (mantle → surface): the interior DEGASSES a share of its MANTLE deep-volatile and
+    // mantle-nitrogen budgets to the SURFACE / CRUST each firing — refilling surface water and thickening
+    // the atmosphere over deep time. The accrued amount is a bounded share of the committed mantle arm
+    // (read DEFENSIVELY), so a genesis-zero mantle accrues 0 ⇒ no-op ⇒ byte-neutral at the dry anchor
+    // (OD-7). Accrued into the PERSISTED ledger for the deep tier's bit-identical commit (it never moves
+    // quantity here). A DISTINCT `(inv, from, to)` triple from the subduction below ⇒ a separate ledger
+    // entry (the two directions net at commit; the invariant total is preserved either way).
+    let mantle_volatile = arms
+        .arms(DEEP_VOLATILE_INVARIANT)
+        .get(DEEP_VOLATILE_ARM_MANTLE)
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let outgas_volatile = (OUTGASSING_FRACTION * frac * mantle_volatile).max(0.0);
+    if is_movable(outgas_volatile) {
+        arms.accrue_deferred(
+            DEEP_VOLATILE_INVARIANT,
+            DEEP_VOLATILE_ARM_MANTLE,
+            DEEP_VOLATILE_ARM_SURFACE,
+            outgas_volatile,
+        );
+    }
+    let mantle_nitrogen = arms
+        .arms(Invariant::Nitrogen)
+        .get(NITROGEN_ARM_MANTLE)
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let outgas_nitrogen = (OUTGASSING_FRACTION * frac * mantle_nitrogen).max(0.0);
+    if is_movable(outgas_nitrogen) {
+        arms.accrue_deferred(
+            Invariant::Nitrogen,
+            NITROGEN_ARM_MANTLE,
+            NITROGEN_ARM_CRUST,
+            outgas_nitrogen,
+        );
+    }
+
+    // SUBDUCTION (surface → mantle): the surface tier subducts a small FIXED share of crustal carbon
+    // (Carbon `CRUST → MANTLE_CARBONATE`) and surface volatile (`SURFACE → MANTLE`) — the recycling leg.
+    let share = (SUBDUCTION_FRACTION * frac).clamp(0.0, SUBDUCTION_FRACTION);
     if !is_movable(share) {
         return;
     }
@@ -576,6 +677,21 @@ fn weathering_amount(atm_co2: f64, exposed: f64, draw: f64) -> f64 {
     let e = clamp_unit(exposed);
     let d = clamp_unit(draw);
     let fraction = (WEATHERING_FRACTION_MAX * e * d).clamp(0.0, WEATHERING_FRACTION_MAX);
+    (co2 * fraction).max(0.0)
+}
+
+/// The carbonate-silicate CO2 drawdown amount (the THERMOSTAT leg): a bounded fraction of atmospheric CO2
+/// scaled by the exposed-silicate area AND a TEMPERATURE factor (warmer ⇒ faster silicate weathering — the
+/// stabilizing negative feedback). The warmth factor is a bounded rational saturation `t/(t+1)` of the
+/// representative mean temperature, so a cold world precipitates little and a hot world draws CO2 down hard.
+/// Always finite, non-negative, bounded by `atm_co2 · CARBONATE_PRECIP_FRACTION_MAX`. RATIONAL only (NF-1).
+fn carbonate_precip_amount(atm_co2: f64, exposed: f64, mean_temp: f64) -> f64 {
+    let co2 = finite_nonneg(atm_co2);
+    let e = clamp_unit(exposed);
+    let t = finite_nonneg(mean_temp);
+    let warmth = t / (t + 1.0); // [0, 1): warmer ⇒ faster weathering
+    let fraction =
+        (CARBONATE_PRECIP_FRACTION_MAX * e * warmth).clamp(0.0, CARBONATE_PRECIP_FRACTION_MAX);
     (co2 * fraction).max(0.0)
 }
 
@@ -806,15 +922,17 @@ mod tests {
 
     #[test]
     fn purpose_tags_are_frozen_and_distinct() {
-        // AC-P0-04: the three purpose tags are pinned and reach distinct coordinates.
+        // AC-P0-04: the purpose tags are pinned and reach distinct coordinates.
         assert_eq!(GEO_WEATHER, 0);
         assert_eq!(GEO_SEDIMENT, 1);
         assert_eq!(GEO_DELIVERY, 2);
+        assert_eq!(GEO_RECYCLE, 3);
         let ctx = sub_ctx(TEST_SEED, 1);
         let w = GeologySurfaceEngine::cell_addr(&ctx, 0, GEO_WEATHER);
         let s = GeologySurfaceEngine::cell_addr(&ctx, 0, GEO_SEDIMENT);
         let d = GeologySurfaceEngine::cell_addr(&ctx, 0, GEO_DELIVERY);
-        let all = [w, s, d];
+        let r = GeologySurfaceEngine::cell_addr(&ctx, 0, GEO_RECYCLE);
+        let all = [w, s, d, r];
         for (i, a) in all.iter().enumerate() {
             for b in all.iter().skip(i + 1) {
                 assert_ne!(a, b, "purpose coordinates must be distinct");
