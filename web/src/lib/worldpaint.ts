@@ -1,43 +1,31 @@
-// Smooth world renderer. The planet's per-cell fields are painted as overlapping soft radial
-// "splats" onto a low-resolution field canvas, then bilinearly upscaled — so the surface reads as a
-// soft, painterly globe with no blocky tiles (sparse worlds simply get larger, softer blobs).
-// Civilizations are drawn as distinct translucent colored splotches over the cells they hold
-// (per-cell `influence_owner`), feathered into organic territory blobs. Pure Canvas2D — no GPU.
+// Cartographic world renderer — a clean political-map look (crisp coastlines, flat nation colours
+// with sharp borders, a coastal-shelf glow, a faint graticule, and nation labels). Every field pixel
+// is assigned to its nearest cell by a multi-source breadth-first flood (an O(pixels) Voronoi), then
+// coloured by ocean / unclaimed land / owning civilization, with coastline and national borders
+// stroked by edge detection. Pure Canvas2D — no GPU.
 
 import type { Geometry, PerCellMapRenderLine } from "../feed/types";
 import type { RGB } from "./colormap";
 import { extent } from "./format";
 
-// Field resolution (upscaled smoothly to the display canvas).
-export const FW = 960;
-export const FH = 480; // 2:1 equirectangular
+// Field resolution — rendered high, then downscaled to the display canvas (supersampled ⇒ crisp).
+export const FW = 1280;
+export const FH = 640; // 2:1 equirectangular
 
-// ---- Biome palette (soft, satellite-ish) -----------------------------------------------------
+// ---- Palette ---------------------------------------------------------------------------------
 
-const ICE: RGB = [226, 235, 245];
-const TUNDRA: RGB = [120, 134, 118];
-const STEPPE: RGB = [150, 156, 104];
-const FOREST: RGB = [58, 110, 60];
-const JUNGLE: RGB = [32, 96, 50];
-const DESERT: RGB = [205, 188, 132];
-const OCEAN_DEEP: RGB = [12, 32, 78];
-const OCEAN_SHALLOW: RGB = [36, 104, 152];
-const SEA_ICE: RGB = [196, 216, 232];
+const OCEAN_DEEP: RGB = [46, 78, 122];
+const OCEAN_SHELF: RGB = [86, 130, 170];
+const COAST_LINE: RGB = [38, 52, 64];
+const LAND_TAN: RGB = [206, 196, 168];
+const LAND_ICE: RGB = [220, 222, 216];
+const LAND_ARID: RGB = [210, 198, 156];
+const GRATICULE: RGB = [70, 104, 150];
 
-function mix(a: RGB, b: RGB, t: number): RGB {
-  const k = t < 0 ? 0 : t > 1 ? 1 : t;
-  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-}
-function norm(v: number, lo: number, span: number): number {
-  if (span <= 0) return 0.5;
-  const t = (v - lo) / span;
-  return t < 0 ? 0 : t > 1 ? 1 : t;
-}
-
-/** Distinct vivid colour per civilization (golden-angle hue rotation for maximum separation). */
+/** Distinct, lightly-pastel nation colour (golden-angle hue rotation for separation). */
 export function civColor(i: number): RGB {
-  const h = (i * 137.508) % 360;
-  return hslToRgb(h, 0.72, 0.56);
+  const h = (i * 137.508 + 20) % 360;
+  return hslToRgb(h, 0.5, 0.62);
 }
 
 function hslToRgb(h: number, s: number, l: number): RGB {
@@ -56,157 +44,264 @@ function hslToRgb(h: number, s: number, l: number): RGB {
   return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
 }
 
-// ---- Biome classification (no civ tint — territory is a separate layer) -----------------------
-
-interface BiomeCtx {
-  tLo: number;
-  tSpan: number;
-  gLo: number;
-  gSpan: number;
-  sLo: number;
-  sSpan: number;
+function noise(x: number, y: number, s: number): number {
+  let h = (Math.imul(x + 1, 374761393) + Math.imul(y + 1, 668265263) + Math.imul(s + 1, 362437)) | 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return (h & 1023) / 1023;
 }
 
-function biomeColor(map: PerCellMapRenderLine, i: number, c: BiomeCtx): RGB {
-  const cont = map.continental_area[i];
-  const sea = map.sea_level[i];
-  const t = Math.pow(norm(map.surface_temp[i], c.tLo, c.tSpan), 0.6);
-  const g = norm(map.gpp[i], c.gLo, c.gSpan);
-  if (sea > cont) {
-    if (t < 0.12) return SEA_ICE;
-    return mix(OCEAN_SHALLOW, OCEAN_DEEP, norm(sea, c.sLo, c.sSpan));
-  }
-  if (t < 0.2) return ICE;
-  if (t < 0.4) return mix(ICE, TUNDRA, (t - 0.2) / 0.2);
-  if (t < 0.72) return mix(STEPPE, FOREST, g);
-  return mix(DESERT, JUNGLE, g);
+// ---- Public result -------------------------------------------------------------------------
+
+export interface WorldLabel {
+  x: number; // field coords (0..FW)
+  y: number; // field coords (0..FH)
+  name: string;
+  size: number; // relative font weight by territory extent
+}
+export interface RenderResult {
+  canvas: HTMLCanvasElement;
+  labels: WorldLabel[];
 }
 
-function rgba([r, g, b]: RGB, a: number): string {
-  return `rgba(${r | 0},${g | 0},${b | 0},${a})`;
-}
+// ---- The renderer ----------------------------------------------------------------------------
 
-// ---- Splat helpers ---------------------------------------------------------------------------
-
-// One soft, opaque-cored radial blob. `core` sets where the feather begins: a small core (≈0.25,
-// for the base surface) gives heavy overlap and a seamless wash; a large core (≈0.66, for territory)
-// keeps regions defined with just an anti-aliased rim.
-function splat(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  color: RGB,
-  a: number,
-  core = 0.66,
-) {
-  const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
-  grad.addColorStop(0, rgba(color, a));
-  grad.addColorStop(core, rgba(color, a));
-  grad.addColorStop(1, rgba(color, 0));
-  ctx.fillStyle = grad;
-  ctx.fillRect(x - r, y - r, r * 2, r * 2);
-}
-
-/**
- * Render the world into a fresh field canvas (FW×FH). `colorFn` supplies each cell's base colour
- * (biome for the Surface view, the layer colormap for analytical views). When `withTerritory` is set,
- * civilization splotches are feathered on top from `influence_owner`.
- */
 export function renderField(
   geometry: Geometry,
   map: PerCellMapRenderLine,
-  colorFn: (i: number) => RGB,
-  withTerritory: boolean,
-): HTMLCanvasElement {
+  terrain: boolean,
+  colorAt?: (i: number) => RGB,
+): RenderResult {
+  const n = geometry.n_cells;
+  const N = FW * FH;
+  const cellOf = new Int32Array(N).fill(-1);
+
+  // Seeds: scatter each cell to its pixel.
+  const queue = new Int32Array(N);
+  let qt = 0;
+  for (let i = 0; i < n; i++) {
+    const x = clampi(Math.floor(((geometry.lon[i] + 180) / 360) * FW), 0, FW - 1);
+    const y = clampi(Math.floor(((90 - geometry.lat[i]) / 180) * FH), 0, FH - 1);
+    const idx = y * FW + x;
+    if (cellOf[idx] < 0) {
+      cellOf[idx] = i;
+      queue[qt++] = idx;
+    }
+  }
+  // Multi-source BFS flood (Manhattan Voronoi) — longitude wraps, latitude clamps.
+  for (let qh = 0; qh < qt; qh++) {
+    const idx = queue[qh];
+    const c = cellOf[idx];
+    const x = idx % FW;
+    const y = (idx / FW) | 0;
+    const nb4 = [
+      y * FW + (x + 1 === FW ? 0 : x + 1),
+      y * FW + (x === 0 ? FW - 1 : x - 1),
+      y > 0 ? idx - FW : -1,
+      y < FH - 1 ? idx + FW : -1,
+    ];
+    for (let k = 0; k < 4; k++) {
+      const nidx = nb4[k];
+      if (nidx >= 0 && cellOf[nidx] < 0) {
+        cellOf[nidx] = c;
+        queue[qt++] = nidx;
+      }
+    }
+  }
+
+  // Per-cell classification.
+  const [tLo, tHi] = extent(map.surface_temp);
+  const [gLo, gHi] = extent(map.gpp);
+  const tSpan = tHi - tLo || 1;
+  const gSpan = gHi - gLo || 1;
+  const isOcean = new Uint8Array(n);
+  const owner = new Int32Array(n);
+  const landR = new Uint8Array(n);
+  const landG = new Uint8Array(n);
+  const landB = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    isOcean[i] = map.sea_level[i] > map.continental_area[i] ? 1 : 0;
+    owner[i] = map.influence_owner ? map.influence_owner[i] : -1;
+    let col: RGB;
+    if (!terrain && colorAt) col = colorAt(i);
+    else if (owner[i] >= 0) col = civColor(owner[i]);
+    else {
+      const t = (map.surface_temp[i] - tLo) / tSpan;
+      const g = (map.gpp[i] - gLo) / gSpan;
+      col = t < 0.12 ? LAND_ICE : g < 0.3 ? LAND_ARID : LAND_TAN;
+    }
+    landR[i] = clampi(col[0], 0, 255);
+    landG[i] = clampi(col[1], 0, 255);
+    landB[i] = clampi(col[2], 0, 255);
+  }
+
+  // Coastal-shelf distance (ocean pixels near land) — a second bounded BFS.
+  const HALO = 14;
+  const dist = new Int16Array(N).fill(HALO + 1);
+  qt = 0;
+  for (let idx = 0; idx < N; idx++) {
+    if (terrain && isOcean[cellOf[idx]]) {
+      const x = idx % FW;
+      const y = (idx / FW) | 0;
+      const r = y * FW + (x + 1 === FW ? 0 : x + 1);
+      const l = y * FW + (x === 0 ? FW - 1 : x - 1);
+      const u = y > 0 ? idx - FW : idx;
+      const d = y < FH - 1 ? idx + FW : idx;
+      if (!isOcean[cellOf[r]] || !isOcean[cellOf[l]] || !isOcean[cellOf[u]] || !isOcean[cellOf[d]]) {
+        dist[idx] = 0;
+        queue[qt++] = idx;
+      }
+    }
+  }
+  for (let qh = 0; qh < qt; qh++) {
+    const idx = queue[qh];
+    const dd = dist[idx];
+    if (dd >= HALO) continue;
+    const x = idx % FW;
+    const y = (idx / FW) | 0;
+    const nb = [
+      y * FW + (x + 1 === FW ? 0 : x + 1),
+      y * FW + (x === 0 ? FW - 1 : x - 1),
+      y > 0 ? idx - FW : -1,
+      y < FH - 1 ? idx + FW : -1,
+    ];
+    for (let k = 0; k < 4; k++) {
+      const nidx = nb[k];
+      if (nidx >= 0 && isOcean[cellOf[nidx]] && dist[nidx] > dd + 1) {
+        dist[nidx] = dd + 1;
+        queue[qt++] = nidx;
+      }
+    }
+  }
+
+  // Paint.
   const canvas = document.createElement("canvas");
   canvas.width = FW;
   canvas.height = FH;
   const ctx = canvas.getContext("2d")!;
-  const n = geometry.n_cells;
+  const img = ctx.createImageData(FW, FH);
+  const buf = img.data;
+  const GX = FW / 18;
+  const GY = FH / 9;
 
-  // Base wash so any thin gaps read as deep ocean / void rather than white.
-  ctx.fillStyle = rgba(OCEAN_DEEP, 1);
-  ctx.fillRect(0, 0, FW, FH);
+  for (let y = 0; y < FH; y++) {
+    for (let x = 0; x < FW; x++) {
+      const idx = y * FW + x;
+      const c = cellOf[idx];
+      const oc = isOcean[c];
+      let r: number, g: number, b: number;
 
-  // Splat radius scales with each cell's share of the map area — just enough overlap to read as a
-  // continuous surface. Sparse worlds get larger blobs (smooth, never blocky); dense worlds get fine
-  // detail.
-  const r = Math.max(4, 0.82 * Math.sqrt((FW * FH) / Math.max(1, n)));
-
-  const px = (lon: number) => ((lon + 180) / 360) * FW;
-  const py = (lat: number) => ((90 - lat) / 180) * FH;
-
-  // Base surface — big overlap + a long feather so the surface reads as one seamless wash.
-  const rb = r * 1.5;
-  for (let i = 0; i < n; i++) {
-    const x = px(geometry.lon[i]);
-    const y = py(geometry.lat[i]);
-    const col = colorFn(i);
-    splat(ctx, x, y, rb, col, 1, 0.25);
-    if (x < rb) splat(ctx, x + FW, y, rb, col, 1, 0.25); // longitude wrap
-    else if (x > FW - rb) splat(ctx, x - FW, y, rb, col, 1, 0.25);
-  }
-
-  // Territory splotches.
-  if (withTerritory) {
-    const owner = map.influence_owner;
-    const inf = map.influence_peak;
-    let infMax = 0;
-    for (let i = 0; i < n; i++) if (inf[i] > infMax) infMax = inf[i];
-    if (owner && infMax > 0) {
-      const terr = document.createElement("canvas");
-      terr.width = FW;
-      terr.height = FH;
-      const tctx = terr.getContext("2d")!;
-      const tr = r * 1.2;
-
-      // Pass 1: a darkened halo, slightly larger, so each nation's territory reads as an outlined
-      // region rather than a smear (interiors get covered by pass 2; only the rim keeps the outline).
-      for (let i = 0; i < n; i++) {
-        const civ = owner[i];
-        if (civ < 0) continue;
-        const [r0, g0, b0] = civColor(civ);
-        const dark: RGB = [r0 * 0.35, g0 * 0.35, b0 * 0.35];
-        const x = px(geometry.lon[i]);
-        const y = py(geometry.lat[i]);
-        splat(tctx, x, y, tr * 1.18, dark, 0.9);
-        if (x < tr * 1.18) splat(tctx, x + FW, y, tr * 1.18, dark, 0.9);
-        else if (x > FW - tr * 1.18) splat(tctx, x - FW, y, tr * 1.18, dark, 0.9);
+      if (terrain && oc) {
+        // Ocean: deep → shelf glow near coasts + subtle texture + faint graticule.
+        const d = dist[idx];
+        const shelf = d <= HALO ? 1 - d / (HALO + 1) : 0;
+        const t = noise(x, y, 1) * 0.06 - 0.03;
+        r = OCEAN_DEEP[0] + (OCEAN_SHELF[0] - OCEAN_DEEP[0]) * shelf;
+        g = OCEAN_DEEP[1] + (OCEAN_SHELF[1] - OCEAN_DEEP[1]) * shelf;
+        b = OCEAN_DEEP[2] + (OCEAN_SHELF[2] - OCEAN_DEEP[2]) * shelf;
+        r += r * t;
+        g += g * t;
+        b += b * t;
+        if (x % GX < 1 || y % GY < 1) {
+          r = (r + GRATICULE[0]) / 2;
+          g = (g + GRATICULE[1]) / 2;
+          b = (b + GRATICULE[2]) / 2;
+        }
+      } else {
+        // Land/data fill.
+        r = landR[c];
+        g = landG[c];
+        b = landB[c];
+        if (terrain) {
+          const xr = x + 1 === FW ? 0 : x + 1;
+          const cr = cellOf[y * FW + xr];
+          const cd = y < FH - 1 ? cellOf[idx + FW] : c;
+          const coast = isOcean[cr] || isOcean[cd];
+          const natBorder =
+            (!isOcean[cr] && owner[cr] !== owner[c]) || (!isOcean[cd] && owner[cd] !== owner[c]);
+          if (coast) {
+            r = COAST_LINE[0];
+            g = COAST_LINE[1];
+            b = COAST_LINE[2];
+          } else if (natBorder) {
+            r *= 0.62;
+            g *= 0.62;
+            b *= 0.62;
+          } else {
+            // gentle interior texture
+            const t = noise(x, y, 2) * 0.05 - 0.025;
+            r += r * t;
+            g += g * t;
+            b += b * t;
+          }
+        }
       }
-      // Pass 2: the vivid territory fill.
-      for (let i = 0; i < n; i++) {
-        const civ = owner[i];
-        if (civ < 0) continue;
-        const a = 0.55 + 0.4 * (inf[i] / infMax);
-        const col = civColor(civ);
-        const x = px(geometry.lon[i]);
-        const y = py(geometry.lat[i]);
-        splat(tctx, x, y, tr, col, a);
-        if (x < tr) splat(tctx, x + FW, y, tr, col, a);
-        else if (x > FW - tr) splat(tctx, x - FW, y, tr, col, a);
-      }
-      ctx.drawImage(terr, 0, 0);
+      const o = idx * 4;
+      buf[o] = r;
+      buf[o + 1] = g;
+      buf[o + 2] = b;
+      buf[o + 3] = 255;
     }
   }
+  ctx.putImageData(img, 0, 0);
 
-  return canvas;
+  return { canvas, labels: terrain ? buildLabels(geometry, owner, isOcean) : [] };
 }
 
-/** Build the per-cell biome colour function for the Surface view. */
-export function biomeColorFn(map: PerCellMapRenderLine): (i: number) => RGB {
-  const [tLo, tHi] = extent(map.surface_temp);
-  const [gLo, gHi] = extent(map.gpp);
-  const [sLo, sHi] = extent(map.sea_level);
-  const c: BiomeCtx = { tLo, tSpan: tHi - tLo, gLo, gSpan: gHi - gLo, sLo, sSpan: sHi - sLo };
-  return (i) => biomeColor(map, i, c);
+// ---- Nation labels ---------------------------------------------------------------------------
+
+function buildLabels(geometry: Geometry, owner: Int32Array, isOcean: Uint8Array): WorldLabel[] {
+  const n = geometry.n_cells;
+  const acc = new Map<number, { sx: number; sy: number; cnt: number }>();
+  for (let i = 0; i < n; i++) {
+    const o = owner[i];
+    if (o < 0 || isOcean[i]) continue;
+    const x = ((geometry.lon[i] + 180) / 360) * FW;
+    const y = ((90 - geometry.lat[i]) / 180) * FH;
+    const a = acc.get(o) ?? { sx: 0, sy: 0, cnt: 0 };
+    a.sx += x;
+    a.sy += y;
+    a.cnt += 1;
+    acc.set(o, a);
+  }
+  const labels: WorldLabel[] = [];
+  for (const [civ, a] of acc) {
+    if (a.cnt < 2) continue; // skip tiny one-cell holdings
+    labels.push({
+      x: a.sx / a.cnt,
+      y: a.sy / a.cnt,
+      name: nationName(civ),
+      size: a.cnt,
+    });
+  }
+  return labels;
+}
+
+const NAME_A = [
+  "Hess", "Tolos", "Lune", "Leon", "Ypres", "Hagen", "Dith", "Bathon", "Vorn", "Mor", "Kresh",
+  "Astra", "Brad", "Sarn", "Tula", "Krash", "Madri", "Cael", "Drav", "Oren", "Pylos", "Zofia",
+  "Lerth", "Croto", "Sten", "Norv", "Faver", "Izur", "Spila", "Bogor", "Talvan", "Setaj", "Komai",
+  "Vilsk", "Monten", "Yawan", "Chiura", "Scata", "Itomer", "Resh", "Olyt", "Pyat", "Neva", "Dast",
+];
+const NAME_B = [
+  "onia", "ania", "burg", "ia", "land", "mark", "stan", "esia", "ovia", "heim", "gard", "wick",
+  "grad", "sk", "ton", "aria", "oste", "vik", "mere", "for",
+];
+const NAME_TYPE = ["Empire", "Republic", "Kingdom", "Tribal Alliance", "Federation", "Dominion", "Free State"];
+
+/** A deterministic, map-flavoured display name for a civilization index (cosmetic label only). */
+export function nationName(i: number): string {
+  const base = NAME_A[(i * 7 + 3) % NAME_A.length] + NAME_B[(i * 5 + 1) % NAME_B.length];
+  return i % 3 === 1 ? `${base} ${NAME_TYPE[(i * 3) % NAME_TYPE.length]}` : base;
+}
+
+function clampi(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
 }
 
 // Legend swatches for the Surface view.
 export const SURFACE_LEGEND: Array<{ color: RGB; label: string }> = [
   { color: OCEAN_DEEP, label: "Ocean" },
-  { color: FOREST, label: "Land" },
-  { color: DESERT, label: "Arid" },
-  { color: ICE, label: "Ice" },
-  { color: [210, 120, 210], label: "Civilizations" },
+  { color: LAND_TAN, label: "Land" },
+  { color: LAND_ICE, label: "Ice" },
+  { color: [210, 120, 210], label: "Nations" },
 ];
