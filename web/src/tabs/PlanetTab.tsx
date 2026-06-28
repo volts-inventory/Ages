@@ -1,7 +1,7 @@
 // The Planet tab: the planet card — physical, atmospheric, and climate/interior state at a glance.
 
 import { Badge, Card, Stat, StatGrid } from "../components/ui";
-import { extent, kelvinToC, mean, num, prettyTag } from "../lib/format";
+import { extent, mean, num, prettyTag } from "../lib/format";
 import type { TabProps } from "./types";
 
 export function PlanetTab({ rs, header }: TabProps) {
@@ -50,9 +50,9 @@ export function PlanetTab({ rs, header }: TabProps) {
             hint="Dynamical-activity scalar [0,1]"
           />
           <Stat
-            label="Mean surface"
-            value={kelvinToC(mean(rs.map.surface_temp))}
-            hint="Area-unweighted mean of per-cell surface temperature"
+            label="Mean warmth"
+            value={num(mean(rs.map.surface_temp), 2)}
+            hint="Model-internal surface-warmth index (relative, not Kelvin) — area-unweighted mean"
           />
           <Stat
             label="Mean albedo"
