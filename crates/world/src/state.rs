@@ -979,8 +979,12 @@ pub struct WorldState {
     /// sourced in `from_header` from `genesis_resource_charge` so the resource-charged (life-bearing)
     /// profiles carry a real, non-zero hydrosphere instead of the pinned-zero atmospheric-water arm. It
     /// is a REPRESENTED world quantity (the map renders oceans/coastlines from it) but feeds NO conserved
-    /// flux and not the greenhouse — so it cannot perturb conservation or runaway-warm. It does NOT gate
-    /// life (biology is diverse; water-dependence belongs to a per-lineage trait, not a universal wall).
+    /// flux — so it cannot perturb conservation. Stage 2 couples it to climate ONLY through BOUNDED,
+    /// NON-conserved diagnostic terms (a per-solvent vapour greenhouse, a carbonate–silicate thermostat,
+    /// and a hydrological-cycle glaciation boost), every one gated to EXACTLY 0 at `hydrosphere == 0`, so
+    /// it still cannot runaway-warm or break byte-identity at the dry anchor. It does NOT gate life
+    /// universally (biology is diverse) — but Life DOES restrict ABIOGENESIS to the world's liquid solvent
+    /// (only solvent-compatible life emerges), a per-world trait, not a universal water wall.
     /// **Genesis default `0.0`** (a dry world) in `with_dims`/at the neutral lever ⇒ BYTE-IDENTICAL (OD-7).
     pub hydrosphere: f64,
     /// Per-cell two-component radiation dose (Climate engine, P1; ARCHITECTURE §4.2 owned `SoA`
