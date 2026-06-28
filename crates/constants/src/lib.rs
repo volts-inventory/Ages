@@ -1013,8 +1013,10 @@ impl ConstantsTable {
             // previously-DEAD topology — edge-kind counts (DependsOn/Refines/Contradicts), derived
             // channels, max dependency depth, confirmed-derived (depth>=1) node count, and a
             // fixed-width per-node (band, sign, confirmation) identity sample. Re-render axis ONLY
-            // (NF-6 split gate); reproduce/constants/draw schema UNCHANGED.
-            feed_schema_version: 5,
+            // (NF-6 split gate); reproduce/constants/draw schema UNCHANGED. Bumped 5 → 6: the per-cell
+            // map render grew `influence_owner` (the dominant civ per cell) beside `influence_peak`,
+            // so a renderer can colour each civilization's territory by owner. Re-render axis ONLY.
+            feed_schema_version: 6,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [

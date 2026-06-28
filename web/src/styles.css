@@ -652,27 +652,9 @@ code {
 .map-canvas {
   display: block;
   width: 100%;
-  aspect-ratio: 2 / 1;
-  image-rendering: pixelated;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background: #0a1a4a;
-}
-
-/* Faint CRT scanlines over the pixel map (map only — the rest of the UI is unchanged). */
-.map-wrap::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: var(--radius-sm);
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(0, 0, 0, 0.13) 0,
-    rgba(0, 0, 0, 0.13) 1px,
-    transparent 1px,
-    transparent 3px
-  );
+  background: #0a1228;
 }
 
 .map-legend {

@@ -677,6 +677,7 @@ mod tests {
             population: vec![],
             carrying_capacity: vec![],
             influence_peak: vec![],
+            influence_owner: vec![],
             mortality: vec![],
         }
     }

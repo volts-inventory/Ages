@@ -980,6 +980,7 @@ mod tests {
             population,
             carrying_capacity: vec![],
             influence_peak,
+            influence_owner: vec![-1; n as usize],
             mortality: vec![],
         };
         let state = RenderStateView {
@@ -1288,6 +1289,7 @@ mod tests {
             population,
             carrying_capacity,
             influence_peak: vec![0; n],
+            influence_owner: vec![-1; n],
             mortality: vec![],
         };
         let biosphere: Vec<CellBiosphereRenderView> =
@@ -1602,6 +1604,7 @@ mod tests {
             population: vec![0.0; n],
             carrying_capacity: vec![1.0; n],
             influence_peak: vec![0; n],
+            influence_owner: vec![-1; n],
             mortality: vec![],
         };
         let mut g = global(n_cells);
