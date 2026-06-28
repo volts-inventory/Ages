@@ -4734,6 +4734,18 @@ mod tests {
         // no-op; the calibration made them non-zero, so the explicit zeroing is now required.)
         c.emergence.luminosity_spread = 0.0;
         c.emergence.climate_feedback_gain = 0.0;
+        // PROFILE-PARITY: the four planet-PHYSICS depth levers now ALSO default NON-zero in
+        // `provisional()` (enabled to match `civ_rich` — see the PARITY notes in `constants/lib.rs`):
+        // `genesis_resource_charge` seeds the geochemical arms, `tide_lock_strength` gates the per-world
+        // rotation seeding (DEPTH-ROTATION), and `milankovitch_amplitude` / `differentiation_rate` set
+        // committed mirrors — all of which make `from_header` DIFFER from the genesis-zero `with_dims`.
+        // Zero them here so the neutral header stays the TRUE neutral operating point (with_dims defaults
+        // all four to 0.0). The same L96 trap discipline as the levers above — a missed zeroing breaks the
+        // `from_header(neutral) == with_dims` oracle.
+        c.emergence.genesis_resource_charge = 0.0;
+        c.emergence.tide_lock_strength = 0.0;
+        c.emergence.milankovitch_amplitude = 0.0;
+        c.emergence.differentiation_rate = 0.0;
         // M7-CIV-SURPLUS-GPP (D-094 GAP A): `civ_emergence_maintenance_floor` (0.19) +
         // `civ_emergence_surplus_scale` (0.05) are DELIBERATELY NOT zeroed here (UNLIKE every lever
         // above). They are a THRESHOLD + a SCALE whose neutral IS the calibrated value — and `with_dims`

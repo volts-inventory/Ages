@@ -5441,6 +5441,18 @@ mod tests {
         // 0.9) — it reshapes the senescence mortality term, adding the same femto-residual to the tight
         // ε_tol closure. Isolate R1.
         c.emergence.senescence_persistence = 0.0;
+        // PROFILE-PARITY: provisional() now also enables the planet-PHYSICS depth levers
+        // (genesis_resource_charge / tide_lock_strength / milankovitch_amplitude / differentiation_rate,
+        // matching civ_rich). genesis_resource_charge SEEDS the geochemical reservoir arms and
+        // tide_lock_strength SEEDS the per-world rotation arms — both ENLARGE this fixture's conserved
+        // totals, whose femto-scale canonical-sum residual then exceeds the very tight test-local ε_tol on
+        // this 2-cell world. Zero them so the fixture exercises ONLY the R1 abiogenesis hazard (same
+        // "isolate R1 / fixture-amplitude" rationale as the levers zeroed above; the engine-level
+        // conservation harness, which scales ε to the arm magnitudes, covers the seeded-arm case).
+        c.emergence.genesis_resource_charge = 0.0;
+        c.emergence.tide_lock_strength = 0.0;
+        c.emergence.milankovitch_amplitude = 0.0;
+        c.emergence.differentiation_rate = 0.0;
         let header = ages_world::Header::new(1, c, 1.0);
         let mut ws = WorldState::from_header(&header);
         // Favorable, habitability-viable climate (warm, low-radiation) so the GPP/habitability margin is
