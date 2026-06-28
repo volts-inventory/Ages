@@ -1953,6 +1953,35 @@ impl WorldState {
             // rate-gated felsic flux), so `continental_area` is unaffected at genesis.
             world.silicate_arms[SILICATE_ARM_MANTLE_BUDGET] = endowment;
         }
+        // M7.6+ (DEPTH-ROTATION — per-world spin endowment): worlds spawned with ZERO angular momentum,
+        // so EVERY world read as despun and (with the tide-lock cold-trap enabled) tide-locked, and the
+        // planet-card rotation scalars (obliquity / day-length / orbital period / moons) were stuck at
+        // their Earth-default baselines for every world. Endow the genesis spin-Energy + angular-momentum
+        // arms with a PER-WORLD value (a pure bit-mix of the seed — deterministic, NF-1, NO RNG draw), so
+        // worlds carry a realistic spread of rotation: most spin fast enough to NOT despin (varied
+        // temperate / snowball / runaway climates), and only a despun tail tide-locks. A t=0 genesis
+        // INITIAL CONDITION (D-010): the conserved AngularMomentum / Energy totals are DEFINED here, no
+        // paired debit — exactly like the geochemical endowment above; all subsequent paired tidal
+        // `transfer_arm` moves preserve them (NF-2). GATED behind the tide-lock-cold-trap lever
+        // (`tide_lock_strength > 0.0`, i.e. the rich-physics profile that enables tide-locking at all): at
+        // the neutral lever the arms stay genesis-zero ⇒ a neutral `from_header` world is byte-identical
+        // to a neutral `with_dims` world (OD-7).
+        if header.constants.emergence.tide_lock_strength > 0.0 {
+            let s = header.seed;
+            let u_spin = unit_from_seed(s, ROTATION_SALT_SPIN);
+            let u_orbital = unit_from_seed(s, ROTATION_SALT_ORBITAL);
+            let u_companion = unit_from_seed(s, ROTATION_SALT_COMPANION);
+            // Spin energy straddles climate's despin threshold (`TIDE_LOCK_SPIN_THRESHOLD = 0.25`): a world
+            // whose `u_spin` puts it below the threshold tide-locks; the rest rotate freely. The orbital +
+            // companion arms drive the planet-card obliquity / orbital-period / moon-count projections.
+            world.energy_arms[ENERGY_ARM_SPIN] = Stock::genesis(ROTATION_SPIN_ENERGY_SPAN * u_spin);
+            world.angular_momentum_arms[ANGMOM_ARM_SPIN] =
+                Stock::genesis(ROTATION_SPIN_AM_SPAN * u_spin);
+            world.angular_momentum_arms[ANGMOM_ARM_ORBITAL] =
+                Stock::genesis(ROTATION_ORBITAL_AM_MIN + ROTATION_ORBITAL_AM_SPAN * u_orbital);
+            world.angular_momentum_arms[ANGMOM_ARM_COMPANION] =
+                Stock::genesis(ROTATION_COMPANION_AM_SPAN * u_companion);
+        }
         // R1 (M7E-ABIOGENESIS): mirror the abiogenesis levers from the constants table into the
         // committed WorldState so the Life engine (which carries no `&ConstantsTable` — frozen
         // `advance` signature, §G) can read them. The hazard ACCUMULATOR stays genesis-zero (no life at
@@ -3236,6 +3265,45 @@ pub const ANGMOM_ARM_SPIN: usize = 0;
 pub const ANGMOM_ARM_ORBITAL: usize = 1;
 /// `AngularMomentum` arm index: per-companion source/sink angular momentum (Star-owned).
 pub const ANGMOM_ARM_COMPANION: usize = 2;
+
+// --- DEPTH-ROTATION: per-world genesis rotation endowment (used by `from_header`, gated on
+//     `tide_lock_strength > 0`). Salts decorrelate the three per-world unit draws; the spans size the
+//     genesis spin-energy / angular-momentum / companion budgets the planet-card + tide-lock read. ---
+/// Salt for the per-world spin unit value (decorrelates it from the orbital / companion values).
+const ROTATION_SALT_SPIN: u64 = 0x524F_545F_5350_4E31;
+/// Salt for the per-world orbital-angular-momentum unit value.
+const ROTATION_SALT_ORBITAL: u64 = 0x524F_545F_4F52_4231;
+/// Salt for the per-world companion-angular-momentum (moon-count) unit value.
+const ROTATION_SALT_COMPANION: u64 = 0x524F_545F_434D_5031;
+/// Genesis spin-ENERGY span: `spin_energy ∈ [0, SPAN)`. Sized so the despun tail below climate's
+/// `TIDE_LOCK_SPIN_THRESHOLD = 0.25` is ~`0.25/SPAN` of worlds (the rest rotate freely).
+const ROTATION_SPIN_ENERGY_SPAN: f64 = 1.6;
+/// Genesis spin-ANGULAR-MOMENTUM span (the planet-card obliquity numerator).
+const ROTATION_SPIN_AM_SPAN: f64 = 1.0;
+/// Genesis orbital-angular-momentum floor (keeps the obliquity denominator + orbital period finite).
+const ROTATION_ORBITAL_AM_MIN: f64 = 0.5;
+/// Genesis orbital-angular-momentum span.
+const ROTATION_ORBITAL_AM_SPAN: f64 = 2.0;
+/// Genesis companion-angular-momentum span (drives the planet-card moon count, `floor(0.1·L)`).
+const ROTATION_COMPANION_AM_SPAN: f64 = 30.0;
+
+/// A per-world unit value in `[0, 1)` — a pure, deterministic SplitMix64 bit-mix of the seed + a salt
+/// (NF-1: no RNG draw coordinate consumed, so no draw-schema move). Used to endow the genesis rotation
+/// arms per world in [`WorldState::from_header`].
+#[must_use]
+fn unit_from_seed(seed: u64, salt: u64) -> f64 {
+    let mut z = seed
+        .wrapping_add(salt)
+        .wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    // Top 53 bits → a double in [0, 1); both operands are exactly representable, so the quotient is
+    // a deterministic, platform-stable f64 (NF-1).
+    #[allow(clippy::cast_precision_loss)]
+    let num = (z >> 11) as f64;
+    num / 9_007_199_254_740_992.0_f64 // 2^53
+}
 
 // --- Climate-owned conserved Volatile-arm layout (D-015/D-018). Climate is the SOLE MOVER of the
 //     per-species Volatile escape arm: it transfers atmospheric volatile into the TERMINAL escape
