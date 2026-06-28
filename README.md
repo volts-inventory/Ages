@@ -110,7 +110,12 @@ projection of the equal-area grid) and colors it by the selected layer.
 The frontend is a Vite + React + TypeScript app under [`web/`](./web). Build it once
 (`cd web && npm install && npm run build`) and `ages serve` will serve the built
 `web/dist`. During UI work, run `npm run dev` for a hot-reloading dev server that
-proxies `/ws` to a locally-running `ages serve`.
+proxies `/ws` and `/api` to a locally-running `ages serve`.
+
+All backend communication goes through a single API layer (`web/src/api/`): on load the
+UI fetches `GET /api/config` for the backend's defaults, limits, and capabilities (so it
+hardcodes nothing the kernel owns), then opens the live `GET /ws` WebSocket through the
+same module. The server exposes `/api/config`, `/api/health`, and `/ws`.
 
 ---
 

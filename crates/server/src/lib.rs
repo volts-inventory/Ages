@@ -11,6 +11,7 @@
 //!   browser  ──WS────▶  /ws?seed=…  ──▶  kernel thread ──NDJSON──▶  socket
 //! ```
 
+pub mod config;
 pub mod feed;
 pub mod ws;
 
@@ -19,8 +20,10 @@ use std::path::{Path, PathBuf};
 
 use axum::response::Html;
 use axum::routing::get;
-use axum::Router;
+use axum::{Json, Router};
 use tower_http::services::{ServeDir, ServeFile};
+
+use crate::config::ServerConfig;
 
 /// The server configuration parsed from `ages serve` flags.
 #[derive(Clone, Debug)]
@@ -58,7 +61,8 @@ pub fn router(config: &ServeConfig) -> Router {
     let index = config.web_dir.join("index.html");
     let app = Router::new()
         .route("/ws", get(ws::ws_handler))
-        .route("/api/health", get(health));
+        .route("/api/health", get(health))
+        .route("/api/config", get(config_handler));
 
     if index.is_file() {
         // Serve the built SPA: every unknown path falls back to index.html so client-side routing
@@ -75,6 +79,11 @@ pub fn router(config: &ServeConfig) -> Router {
 /// Liveness probe.
 async fn health() -> &'static str {
     "ok"
+}
+
+/// The bootstrap config the browser fetches on load (backend-owned defaults/limits/capabilities).
+async fn config_handler() -> Json<ServerConfig> {
+    Json(ServerConfig::current())
 }
 
 /// The built-in landing page shown when the frontend `dist/` is absent — tells the user how to build

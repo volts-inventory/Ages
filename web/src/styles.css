@@ -75,6 +75,24 @@ code {
   padding: 18px;
 }
 
+/* ---- Banner ---- */
+
+.banner {
+  padding: 7px 16px;
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.banner-error {
+  background: #371a1c;
+  color: var(--danger);
+  border-bottom: 1px solid #5e2e30;
+}
+
+.banner code {
+  background: rgba(0, 0, 0, 0.3);
+}
+
 /* ---- Controls bar ---- */
 
 .controls {
