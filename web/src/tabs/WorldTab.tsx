@@ -57,7 +57,12 @@ export function WorldTab({ rs, geometry }: TabProps) {
         span
       >
         {geometry ? (
-          <WorldMap geometry={geometry} layer={active.layer} map={rs.map} />
+          <WorldMap
+            geometry={geometry}
+            layer={active.layer}
+            map={rs.map}
+            terrain={active.id === "surface"}
+          />
         ) : (
           <Empty>Waiting for cell geometry…</Empty>
         )}

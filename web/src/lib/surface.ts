@@ -14,6 +14,7 @@ import type { PerCellMapRenderLine } from "../feed/types";
 import type { RGB } from "./colormap";
 import { extent } from "./format";
 import type { MapLayer } from "./mapLayer";
+import { SC_LEGEND } from "./simcity";
 
 function mix(a: RGB, b: RGB, t: number): RGB {
   const k = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -89,13 +90,7 @@ export function makeSurfaceLayer(map: PerCellMapRenderLine): MapLayer {
     colorAt,
     legend: {
       kind: "swatches",
-      items: [
-        { color: OCEAN_DEEP, label: "Ocean" },
-        { color: FOREST, label: "Land" },
-        { color: DESERT, label: "Arid" },
-        { color: ICE, label: "Ice" },
-        { color: CIV, label: "Civilization" },
-      ],
+      items: SC_LEGEND,
     },
   };
 }
