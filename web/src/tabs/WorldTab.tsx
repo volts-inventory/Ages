@@ -1,49 +1,41 @@
-// The World tab: the map (with a selectable per-cell layer) plus at-a-glance planetary state.
+// The World tab: the top-down surface map (with a selectable layer) plus at-a-glance planetary state.
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { WorldMap } from "../components/WorldMap";
 import { Badge, Card, Empty, Stat, StatGrid } from "../components/ui";
-import type { PerCellMapRenderLine } from "../feed/types";
-import {
-  density,
-  growth,
-  influence,
-  mineral,
-  terrain,
-  thermal,
-  type RGB,
-} from "../lib/colormap";
+import { density, growth, influence, mineral, thermal } from "../lib/colormap";
 import { kelvinToC, mean, num, prettyTag } from "../lib/format";
+import { fieldLayer, type MapLayer } from "../lib/mapLayer";
+import { makeSurfaceLayer } from "../lib/surface";
 import type { TabProps } from "./types";
 
-interface Layer {
-  id: string;
-  label: string;
-  unit?: string;
-  cmap: (t: number) => RGB;
-  pick: (m: PerCellMapRenderLine) => number[];
-  domain?: [number, number];
-}
-
-const LAYERS: Layer[] = [
-  { id: "terrain", label: "Land & sea", cmap: terrain, pick: (m) => m.continental_area },
-  { id: "temp", label: "Temperature", unit: "K", cmap: thermal, pick: (m) => m.surface_temp },
-  { id: "gpp", label: "Productivity", cmap: growth, pick: (m) => m.gpp },
-  { id: "pop", label: "Population", cmap: density, pick: (m) => m.population },
-  { id: "mineral", label: "Minerals", cmap: mineral, pick: (m) => m.mineral_stocks },
-  {
-    id: "influence",
-    label: "Civilization",
-    cmap: influence,
-    pick: (m) => m.influence_peak,
-    domain: [0, 255],
-  },
-];
-
 export function WorldTab({ rs, geometry }: TabProps) {
-  const [layerId, setLayerId] = useState("terrain");
-  const layer = LAYERS.find((l) => l.id === layerId) ?? LAYERS[0];
+  const [layerId, setLayerId] = useState("surface");
   const g = rs.global;
+
+  // Build the selectable layers from the current keyframe. Surface is the composite biome + civ
+  // overlay; the rest are single-field analytical views.
+  const layers = useMemo<Array<{ id: string; layer: MapLayer }>>(() => {
+    const m = rs.map;
+    return [
+      { id: "surface", layer: makeSurfaceLayer(m) },
+      { id: "temp", layer: fieldLayer({ label: "Temperature", values: m.surface_temp, colormap: thermal, unit: "K" }) },
+      { id: "gpp", layer: fieldLayer({ label: "Productivity", values: m.gpp, colormap: growth }) },
+      { id: "pop", layer: fieldLayer({ label: "Population", values: m.population, colormap: density }) },
+      { id: "mineral", layer: fieldLayer({ label: "Minerals", values: m.mineral_stocks, colormap: mineral }) },
+      {
+        id: "civ",
+        layer: fieldLayer({
+          label: "Civilization influence",
+          values: m.influence_peak,
+          colormap: influence,
+          domain: [0, 255],
+        }),
+      },
+    ];
+  }, [rs.map]);
+
+  const active = layers.find((l) => l.id === layerId) ?? layers[0];
 
   return (
     <div className="world-layout">
@@ -51,13 +43,13 @@ export function WorldTab({ rs, geometry }: TabProps) {
         title="World map"
         right={
           <div className="layer-tabs">
-            {LAYERS.map((l) => (
+            {layers.map((l) => (
               <button
                 key={l.id}
                 className={`chip${l.id === layerId ? " chip-on" : ""}`}
                 onClick={() => setLayerId(l.id)}
               >
-                {l.label}
+                {l.layer.label}
               </button>
             ))}
           </div>
@@ -65,14 +57,7 @@ export function WorldTab({ rs, geometry }: TabProps) {
         span
       >
         {geometry ? (
-          <WorldMap
-            geometry={geometry}
-            values={layer.pick(rs.map)}
-            colormap={layer.cmap}
-            domain={layer.domain}
-            label={layer.label}
-            unit={layer.unit}
-          />
+          <WorldMap geometry={geometry} layer={active.layer} />
         ) : (
           <Empty>Waiting for cell geometry…</Empty>
         )}
