@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { WorldMap } from "../components/WorldMap";
 import { Badge, Card, Empty, Stat, StatGrid } from "../components/ui";
 import { density, growth, influence, mineral, thermal } from "../lib/colormap";
-import { kelvinToC, mean, num, prettyTag } from "../lib/format";
+import { mean, num, prettyTag } from "../lib/format";
 import { fieldLayer, type MapLayer } from "../lib/mapLayer";
 import { makeSurfaceLayer } from "../lib/surface";
 import type { TabProps } from "./types";
@@ -19,7 +19,7 @@ export function WorldTab({ rs, geometry }: TabProps) {
     const m = rs.map;
     return [
       { id: "surface", layer: makeSurfaceLayer(m) },
-      { id: "temp", layer: fieldLayer({ label: "Temperature", values: m.surface_temp, colormap: thermal, unit: "K" }) },
+      { id: "temp", layer: fieldLayer({ label: "Temperature", values: m.surface_temp, colormap: thermal }) },
       { id: "gpp", layer: fieldLayer({ label: "Productivity", values: m.gpp, colormap: growth }) },
       { id: "pop", layer: fieldLayer({ label: "Population", values: m.population, colormap: density }) },
       { id: "mineral", layer: fieldLayer({ label: "Minerals", values: m.mineral_stocks, colormap: mineral }) },
@@ -69,9 +69,9 @@ export function WorldTab({ rs, geometry }: TabProps) {
           <Stat label="Civilizations" value={g.n_civ} />
           <Stat label="Activity" value={num(g.activity)} hint="Dynamical-activity scalar [0,1]" />
           <Stat
-            label="Mean surface"
-            value={kelvinToC(mean(rs.map.surface_temp))}
-            hint="Area-unweighted mean of per-cell surface temperature"
+            label="Mean warmth"
+            value={num(mean(rs.map.surface_temp), 2)}
+            hint="Model-internal surface-warmth index (relative, not Kelvin) — area-unweighted mean"
           />
         </StatGrid>
 
