@@ -1266,21 +1266,27 @@ impl ConstantsTable {
                 // worlds stay resource-EMPTY exactly as today ⇒ the AC-P5 census is BYTE-IDENTICAL to
                 // pre-M7.6 (the realistic goldens untouched). The `civ_rich` profile sets it > 0 so
                 // photosynthesis has carbon to fix and Technology's source arms clear the floor (D-111).
-                genesis_resource_charge: 0.0,
+                // PARITY (PROFILE-PARITY): the realistic + civ-rich profiles now run the SAME planet
+                // physics; only the life/civ EMERGENCE-RATE levers differ. So this depth lever is enabled
+                // here too (matching `civ_rich`), trading the OD-7 realistic-golden anchor for parity.
+                genesis_resource_charge: 5.0,
                 // Milankovitch orbital-forcing amplitude (M7.6, DEPTH-STAR-MILANKOVITCH, D-113). NEUTRAL
                 // `0.0` (the OD-7 byte-identity anchor): the Star engine's oscillator contributes EXACTLY 0
                 // to per-cell insolation (the amplitude multiplies the whole Milankovitch term, gated
                 // behind `amplitude > 0.0`) AND consumes NO new draw ⇒ the AC-P5 census + the realistic
                 // goldens are BYTE-IDENTICAL to pre-D-113. The `civ_rich` profile sets it to 0.3 so
                 // insolation walks through deterministic glacial-interglacial pacing over deep time.
-                milankovitch_amplitude: 0.0,
+                // PARITY (PROFILE-PARITY): enabled here too (same physics as civ_rich; only emergence rate differs).
+                milankovitch_amplitude: 0.3,
                 // Tide-lock cold-trap strength (M7.6, DEPTH-CLIMATE, D-113). NEUTRAL `0.0` (the OD-7
                 // byte-identity anchor): the Climate engine's cold-trap gradient is multiplied by 0 ⇒
                 // contributes EXACTLY 0 to per-cell temperature (gated behind `tide_lock_strength > 0.0`)
                 // AND consumes NO new draw ⇒ the AC-P5 census + the realistic goldens are BYTE-IDENTICAL
                 // to pre-D-113. The `civ_rich` profile sets it to 0.4 so a tidally despun world develops a
                 // permanent frozen antistellar face (a genuine tide-lock regime, not a flat counter).
-                tide_lock_strength: 0.0,
+                // PARITY (PROFILE-PARITY): enabled here too — so the realistic profile also gets per-world
+                // rotation (gated on this lever in WorldState::from_header) + the despun-tail tide-lock.
+                tide_lock_strength: 0.4,
                 // Felsic-differentiation rate (M7.6, DEPTH-INTERIOR — continental-crust growth). NEUTRAL
                 // `0.0` (the OD-7 byte-identity anchor): the Interior engine's felsic flux is
                 // `0 · mantle_budget = 0` ⇒ the paired mantle→crust transfer no-ops ⇒ NO silicate moves,
@@ -1288,7 +1294,8 @@ impl ConstantsTable {
                 // `1 - sea_level`, and NO new draw is consumed ⇒ the AC-P5 census + the realistic goldens
                 // are BYTE-IDENTICAL to pre-M7.6. The `civ_rich` profile sets it to 0.01 so the crust
                 // grows gradually over deep time (a conserved Silicate redistribution, mantle→crust).
-                differentiation_rate: 0.0,
+                // PARITY (PROFILE-PARITY): enabled here too (same physics as civ_rich; only emergence rate differs).
+                differentiation_rate: 0.01,
                 // Phase-discrimination primary-window hi edge (M7.6, D-114 — band-1 depth fix). NEUTRAL
                 // `8.0` (the OD-7 byte-identity anchor): the primary window is EXACTLY the historical
                 // `VISION_WINDOW=(0.1, 8.0)`, so every cross-field relative position + phase-lock verdict
