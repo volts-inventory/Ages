@@ -44,6 +44,48 @@ function hslToRgb(h: number, s: number, l: number): RGB {
   return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
 }
 
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+// --- Client terrain generation (continents/coastlines) — coherent fractal value-noise over the
+//     sphere's (lat, lon), seeded by the world seed. This is DISPLAY ONLY (the kernel owns the water
+//     BUDGET via `hydrosphere`; the bathymetry shape is visualization), so transcendentals are fine.
+function hash2(ix: number, iy: number, seed: number): number {
+  let h = (Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(seed | 0, 362437)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return (h & 65535) / 65535;
+}
+function smooth(t: number): number {
+  return t * t * (3 - 2 * t);
+}
+function vnoise(x: number, y: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = smooth(x - ix);
+  const fy = smooth(y - iy);
+  const a = hash2(ix, iy, seed);
+  const b = hash2(ix + 1, iy, seed);
+  const c = hash2(ix, iy + 1, seed);
+  const d = hash2(ix + 1, iy + 1, seed);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+/** Coherent terrain elevation in [0,1] at a (lat, lon), as fractal Brownian noise seeded by the world. */
+function terrainElevation(lat: number, lon: number, seed: number): number {
+  // Map to a noise domain; a few octaves give continent-scale landmasses with finer coastline detail.
+  const x = (lon + 180) / 36; // ~10 lattice cells around the equator
+  const y = (90 - lat) / 36;
+  let e = 0;
+  let amp = 0.5;
+  let freq = 1;
+  for (let o = 0; o < 4; o++) {
+    e += amp * vnoise(x * freq, y * freq, seed + o * 1013);
+    amp *= 0.5;
+    freq *= 2.1;
+  }
+  return clamp01(e);
+}
+
 function noise(x: number, y: number, s: number): number {
   let h = (Math.imul(x + 1, 374761393) + Math.imul(y + 1, 668265263) + Math.imul(s + 1, 362437)) | 0;
   h = (h ^ (h >>> 13)) >>> 0;
@@ -70,8 +112,13 @@ export function renderField(
   map: PerCellMapRenderLine,
   terrain: boolean,
   colorAt?: (i: number) => RGB,
+  hydrosphere = 0,
+  seed = 0,
 ): RenderResult {
   const n = geometry.n_cells;
+  // The world's ocean stands at this elevation when it carries a hydrosphere (kernel-owned quantity).
+  // A cell whose generated terrain is below the waterline floods (ocean); above stands as land.
+  const waterline = hydrosphere > 0 ? clamp01(0.18 + hydrosphere / (hydrosphere + 7)) : -1;
   const N = FW * FH;
   const cellOf = new Int32Array(N).fill(-1);
 
@@ -119,15 +166,21 @@ export function renderField(
   const landG = new Uint8Array(n);
   const landB = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    isOcean[i] = map.sea_level[i] > map.continental_area[i] ? 1 : 0;
+    // Ocean = the world has a hydrosphere AND this cell's terrain sits below the waterline. The terrain
+    // is generated on the client from the world seed (coherent fractal continents); the WATER BUDGET
+    // that sets the waterline is the kernel's `hydrosphere` quantity. A civ-held cell never reads as
+    // open ocean (its people are on land).
+    const elev = terrain && waterline >= 0 ? terrainElevation(geometry.lat[i], geometry.lon[i], seed) : 1;
     owner[i] = map.influence_owner ? map.influence_owner[i] : -1;
+    isOcean[i] = elev < waterline && owner[i] < 0 ? 1 : 0;
     let col: RGB;
     if (!terrain && colorAt) col = colorAt(i);
     else if (owner[i] >= 0) col = civColor(owner[i]);
     else {
       const t = (map.surface_temp[i] - tLo) / tSpan;
       const g = (map.gpp[i] - gLo) / gSpan;
-      col = t < 0.12 ? LAND_ICE : g < 0.3 ? LAND_ARID : LAND_TAN;
+      // Snow caps on cold HIGH ground; arid/temperate land otherwise.
+      col = t < 0.14 && elev > waterline + 0.25 ? LAND_ICE : g < 0.3 ? LAND_ARID : LAND_TAN;
     }
     landR[i] = clampi(col[0], 0, 255);
     landG[i] = clampi(col[1], 0, 255);

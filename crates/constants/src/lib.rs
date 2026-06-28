@@ -1016,7 +1016,10 @@ impl ConstantsTable {
             // (NF-6 split gate); reproduce/constants/draw schema UNCHANGED. Bumped 5 → 6: the per-cell
             // map render grew `influence_owner` (the dominant civ per cell) beside `influence_peak`,
             // so a renderer can colour each civilization's territory by owner. Re-render axis ONLY.
-            feed_schema_version: 6,
+            // Bumped 6 → 7: the global render grew `hydrosphere` (the world's liquid surface-water
+            // budget) so the map renders oceans/coastlines — water is a represented world quantity, not a
+            // pinned-zero reservoir. Re-render axis ONLY (NF-6 split gate); reproduce/constants/draw same.
+            feed_schema_version: 7,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [

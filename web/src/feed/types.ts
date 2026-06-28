@@ -69,6 +69,7 @@ export interface GlobalRenderLine {
   n_civ: number;
   n_cells: number;
   atmosphere: AtmosphereRenderLine;
+  hydrosphere: number; // world liquid surface-water budget (oceans render from it)
   planet_card: PlanetCardLine;
 }
 

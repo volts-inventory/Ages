@@ -16,12 +16,16 @@ export interface WorldMapProps {
   map: PerCellMapRenderLine;
   /** Surface view ⇒ coastlines, nation colours + borders + labels; otherwise the layer colormap. */
   terrain: boolean;
+  /** The world's liquid-water budget (kernel quantity) — sets the ocean waterline. */
+  hydrosphere: number;
+  /** The world seed — drives the client-generated terrain (continents/coastlines). */
+  seed: number;
 }
 
 const ASPECT = 0.5; // 2:1 equirectangular
 const MAX_LABELS = 44;
 
-export function WorldMap({ geometry, layer, map, terrain }: WorldMapProps) {
+export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: WorldMapProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(760);
@@ -42,8 +46,8 @@ export function WorldMap({ geometry, layer, map, terrain }: WorldMapProps) {
 
   // Rebuilt only when a keyframe (map), geometry, or the active layer changes.
   const result = useMemo(
-    () => renderField(geometry, map, terrain, (i) => layer.colorAt(i)),
-    [geometry, map, layer, terrain],
+    () => renderField(geometry, map, terrain, (i) => layer.colorAt(i), hydrosphere, seed),
+    [geometry, map, layer, terrain, hydrosphere, seed],
   );
 
   useEffect(() => {

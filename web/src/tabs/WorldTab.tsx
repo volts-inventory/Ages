@@ -9,7 +9,7 @@ import { fieldLayer, type MapLayer } from "../lib/mapLayer";
 import { makeSurfaceLayer } from "../lib/surface";
 import type { TabProps } from "./types";
 
-export function WorldTab({ rs, geometry }: TabProps) {
+export function WorldTab({ rs, geometry, header }: TabProps) {
   const [layerId, setLayerId] = useState("surface");
   const g = rs.global;
 
@@ -62,6 +62,8 @@ export function WorldTab({ rs, geometry }: TabProps) {
             layer={active.layer}
             map={rs.map}
             terrain={active.id === "surface"}
+            hydrosphere={g.hydrosphere}
+            seed={Number(header?.seed ?? 0)}
           />
         ) : (
           <Empty>Waiting for cell geometry…</Empty>
