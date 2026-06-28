@@ -261,6 +261,11 @@ pub struct PerCellMapRender {
     /// `WorldState::influence` field at the cell (the per-cell civ influence/territory level). A `u8`
     /// COPY of the committed bounded intensity.
     pub influence_peak: Vec<u8>,
+    /// Per-cell **dominant civilization** — the index of the civ with the strongest committed
+    /// `WorldState::influence` at the cell (ties broken to the lowest canonical civ index), or `-1`
+    /// where no civ holds any influence. Pairs with `influence_peak` so a renderer can colour each
+    /// civilization's territory by owner. Display-only projection (feed_schema_version axis).
+    pub influence_owner: Vec<i32>,
     /// Per-cell **mortality** field (the single committed death magnitude). MIRRORS
     /// `WorldState::mortality`.
     pub mortality: Vec<f64>,
@@ -537,21 +542,23 @@ impl RenderState {
             .iter()
             .map(|cell| cell.iter().map(ages_conserve::Stock::value).sum())
             .collect();
-        // Per-cell influence peak = MAX over civs of the committed influence field at the cell.
-        let influence_peak: Vec<u8> = (0..n_cells)
-            .map(|cell| {
-                (0..n_civ)
-                    .map(|civ| {
-                        world
-                            .influence
-                            .get(cell * n_civ + civ)
-                            .copied()
-                            .unwrap_or(0)
-                    })
-                    .max()
-                    .unwrap_or(0)
-            })
-            .collect();
+        // Per-cell influence peak = MAX over civs of the committed influence field at the cell, and
+        // the owning civ (argmax, ties to the lowest civ index; -1 where no civ holds the cell).
+        let mut influence_peak: Vec<u8> = Vec::with_capacity(n_cells);
+        let mut influence_owner: Vec<i32> = Vec::with_capacity(n_cells);
+        for cell in 0..n_cells {
+            let mut best_val: u8 = 0;
+            let mut best_civ: i32 = -1;
+            for civ in 0..n_civ {
+                let v = world.influence.get(cell * n_civ + civ).copied().unwrap_or(0);
+                if v > best_val {
+                    best_val = v;
+                    best_civ = civ as i32;
+                }
+            }
+            influence_peak.push(best_val);
+            influence_owner.push(best_civ);
+        }
         let map = PerCellMapRender {
             surface_temp: world.surface_temp.clone(),
             albedo: world.albedo.clone(),
@@ -569,6 +576,7 @@ impl RenderState {
             carrying_capacity: world.gpp.clone(),
             population,
             influence_peak,
+            influence_owner,
             mortality: world.mortality.clone(),
         };
 
@@ -1685,6 +1693,7 @@ mod tests {
         assert_eq!(rs.map.pressure.len(), n_cells);
         assert_eq!(rs.map.population.len(), n_cells);
         assert_eq!(rs.map.influence_peak.len(), n_cells);
+        assert_eq!(rs.map.influence_owner.len(), n_cells);
         assert_eq!(rs.map.mortality.len(), n_cells);
         assert_eq!(rs.biosphere.len(), n_cells);
         // Each cell's biosphere is the fixed-K lineage-slot array (the array bound IS K).

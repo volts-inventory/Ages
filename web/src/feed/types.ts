@@ -100,6 +100,7 @@ export interface PerCellMapRenderLine {
   population: number[];
   carrying_capacity: number[];
   influence_peak: number[]; // u8 per cell
+  influence_owner: number[]; // i32 per cell: dominant civ index, -1 if unclaimed
   mortality: number[];
 }
 

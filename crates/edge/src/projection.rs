@@ -272,6 +272,8 @@ pub struct PerCellMapRenderLine {
     pub carrying_capacity: Vec<f64>,
     /// Per-cell civilization influence peak.
     pub influence_peak: Vec<u8>,
+    /// Per-cell dominant civilization index (argmax influence; `-1` where unclaimed).
+    pub influence_owner: Vec<i32>,
     /// Per-cell mortality field.
     pub mortality: Vec<f64>,
 }
@@ -534,6 +536,7 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
         population: rs.map.population.clone(),
         carrying_capacity: rs.map.carrying_capacity.clone(),
         influence_peak: rs.map.influence_peak.clone(),
+        influence_owner: rs.map.influence_owner.clone(),
         mortality: rs.map.mortality.clone(),
     };
 
