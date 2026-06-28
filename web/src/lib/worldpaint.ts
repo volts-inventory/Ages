@@ -29,10 +29,13 @@ export interface Solvent {
   deep: RGB;
   shelf: RGB;
 }
+// Ordered cold → hot; bands MUST match the kernel's `SOLVENT_BANDS` (the life-compatibility gate).
 const SOLVENTS: Solvent[] = [
-  { name: "Methane seas", lo: 0.12, hi: 0.5, deep: [120, 78, 34], shelf: [176, 126, 58] }, // Titan-like, amber
+  { name: "Nitrogen seas", lo: 0.05, hi: 0.18, deep: [120, 156, 178], shelf: [176, 200, 216] }, // pale icy cyan
+  { name: "Methane seas", lo: 0.18, hi: 0.5, deep: [120, 78, 34], shelf: [176, 126, 58] }, // Titan-like, amber
   { name: "Ammonia seas", lo: 0.5, hi: 0.95, deep: [78, 86, 120], shelf: [128, 134, 170] }, // muted violet-blue
   { name: "Water oceans", lo: 0.95, hi: 2.9, deep: OCEAN_DEEP, shelf: OCEAN_SHELF }, // Earth-like, blue
+  { name: "Sulfuric-acid seas", lo: 2.9, hi: 3.7, deep: [120, 116, 40], shelf: [176, 170, 74] }, // Venus-hot, sickly yellow-green
 ];
 /** The liquid solvent for a world at `meanTemp` (raw units), or null if frozen-solid / boiled-dry. */
 export function classifySolvent(meanTemp: number): Solvent | null {
