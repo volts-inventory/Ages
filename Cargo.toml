@@ -21,7 +21,6 @@ members = [
     "crates/feasibility",
     "crates/science",
     "crates/tellings",
-    "crates/tui",
     "crates/server",
     "harness/determinism",
     "harness/conservation",

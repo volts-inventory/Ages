@@ -54,7 +54,6 @@ pub fn default_web_dir() -> PathBuf {
 /// Build the axum router for a config: the `/ws` live-feed endpoint, a health probe, and static
 /// serving of the built frontend (with an SPA index fallback), or a built-in landing page when the
 /// frontend has not been built yet.
-#[must_use]
 pub fn router(config: &ServeConfig) -> Router {
     let index = config.web_dir.join("index.html");
     let app = Router::new()
