@@ -88,6 +88,11 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
   return (
     <div className="map-wrap" ref={wrapRef}>
       <canvas ref={canvasRef} style={{ width, height }} className="map-canvas" />
+      {terrain && hydrosphere > 0 && (
+        <div className="solvent-tag" title="The liquid solvent at this world's temperature">
+          {result.solvent ? result.solvent.name : "No liquid solvent (frozen/boiled)"}
+        </div>
+      )}
       <MapLegend layer={layer} />
     </div>
   );
