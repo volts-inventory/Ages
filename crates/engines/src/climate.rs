@@ -105,6 +105,16 @@ const TEMP_MAX: f64 = 4.0;
 /// to equilibrium each firing — still a valid relaxation; the STIFFNESS (AC-P1-02a) lives in the
 /// greenhouse feedback's growth RATE, not the relaxation rate. PROVISIONAL.
 const RELAX_FRACTION: f64 = 1.0;
+/// STAGE 2 — OCEAN THERMAL INERTIA (M76-INERTIA): a watered world's oceans carry an enormous heat
+/// capacity, so the surface CANNOT jump to radiative equilibrium each firing — it lags, smoothing the
+/// per-tick forcing jitter and the ice-albedo flash-freeze that made temperate worlds swing between
+/// frozen and warm. The effective relaxation toward equilibrium is scaled by `(1 - ocean_inertia)`, where
+/// `ocean_inertia` saturates with the surface-water budget. EXACTLY 0 on a DRY world (`surface_water == 0`)
+/// ⇒ the full relaxation ⇒ byte-identical at the dry anchor (OD-7). PROVISIONAL (not calibrated).
+const OCEAN_INERTIA_MAX: f64 = 0.8;
+/// The surface-water budget at which ocean thermal inertia reaches HALF its cap (a saturating
+/// `w/(w+HALF)`). PROVISIONAL.
+const OCEAN_INERTIA_HALF: f64 = 2.0;
 /// DAY-NIGHT HEAT REDISTRIBUTION fraction (DEPTH-CLIMATE — tide-lock heat transport). The fraction of
 /// the cell↔neighbour temperature gradient advected per firing on a tide-locked world, so the
 /// cold-trapped antistellar night side is warmed by heat diffusing in from the substellar day side
@@ -311,11 +321,19 @@ const CO2_HALF_SATURATION: f64 = 4.0;
 /// runaway). In raw temperature units, on the `[0, TEMP_MAX=4]` scale. PROVISIONAL.
 const CO2_WARMING_MAX: f64 = 0.4;
 /// STAGE 2 — carbonate–silicate THERMOSTAT gain (M76-THERMOSTAT): the per-firing FRACTION of the
-/// temperature deviation from the world's liquid-solvent set-point that weathering relaxes away. Small,
-/// so the thermostat is a GENTLE long-term stabilizer (it nudges climate toward the habitable band over
-/// many firings, never overshoots — a fraction-of-deviation pull is an unconditionally stable first-order
-/// relaxation for gain < 1). Scaled further by the solvent's vigor at use. PROVISIONAL (not calibrated).
-const THERMOSTAT_GAIN: f64 = 0.04;
+/// temperature deviation from the world's liquid-solvent set-point that weathering relaxes away. A
+/// fraction-of-deviation pull is an unconditionally stable first-order relaxation for gain < 1; sized to
+/// genuinely STABILIZE a temperate climate against the per-tick forcing jitter (not merely nudge it),
+/// which is what keeps a watered world inside its habitable band over deep time. Scaled further by the
+/// solvent's vigor AND by the band-EDGE falloff below. PROVISIONAL (not calibrated).
+const THERMOSTAT_GAIN: f64 = 0.35;
+/// STAGE 2 — the temperature half-range (in raw `[0, TEMP_MAX]` units) over which the thermostat is
+/// EFFECTIVE around the solvent set-point. The restoring pull is FULL at the set-point and fades linearly
+/// to 0 at `±THERMOSTAT_RANGE` — beyond that the solvent is near boiling / freezing, the carbonate-silicate
+/// thermostat physically FAILS, and the runaway-greenhouse / ice-albedo positive feedbacks take over. This
+/// edge-failure is what keeps the runaway & snowball extremes REACHABLE while the temperate core is held
+/// stable (a uniform thermostat would drag the hot extreme back and erase it). PROVISIONAL.
+const THERMOSTAT_RANGE: f64 = 0.6;
 /// STAGE 2 — hydrological-cycle glaciation gain (M76-PRECIP): how strongly precipitation (condensing
 /// solvent vapour snowing out on a cold cell) ACCELERATES ice-load accrual, as a multiple of the base
 /// accrual at full available vapour and a potent solvent. Bounded so the boosted accrual fraction stays
@@ -617,7 +635,15 @@ fn write_owned_fields(
     // A DRY world (`hydrosphere == 0`) — or one too cold/hot for any liquid solvent — yields
     // `(0.0, None, 0.0)`, so EVERY Stage-2 term below vanishes and the firing stays byte-identical to the
     // pre-Stage-2 baseline (OD-7). Pure rational mean + band lookups (NF-1, no transcendental).
-    let (solvent_greenhouse, solvent_setpoint, wet) = if surface_water > 0.0 && n > 0 {
+    // STAGE 2 — ocean thermal inertia (cell-independent; hoisted out of the loop). 0 on a dry world ⇒
+    // full relaxation ⇒ byte-identical at the anchor (OD-7).
+    let ocean_inertia = if surface_water > 0.0 {
+        OCEAN_INERTIA_MAX * surface_water / (surface_water + OCEAN_INERTIA_HALF)
+    } else {
+        0.0
+    };
+
+    let (solvent_greenhouse, solvent_band, wet) = if surface_water > 0.0 && n > 0 {
         let mut sum = 0.0;
         for c in 0..n {
             sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
@@ -625,10 +651,10 @@ fn write_owned_fields(
         #[allow(clippy::cast_precision_loss)]
         let mean = sum / n as f64;
         let gh = world_solvent_greenhouse(mean);
-        let setpoint = world_solvent_band(mean).map(|(lo, hi)| 0.5 * (lo + hi));
+        let band = world_solvent_band(mean); // (lo, hi) of the world's liquid-solvent band
         let h = surface_water.max(0.0);
         let wet = h / (h + HUMIDITY_HALF_SATURATION); // [0, 1): more liquid ⇒ more available vapour
-        (gh, setpoint, wet)
+        (gh, band, wet)
     } else {
         (0.0, None, 0.0)
     };
@@ -683,7 +709,8 @@ fn write_owned_fields(
         let net_forcing =
             absorbed + GREENHOUSE_FORCING_GAIN * greenhouse + forcing + feedback - cold_trap;
         let target = equilibrium_temp(net_forcing);
-        let mut relaxed = prev_temp + RELAX_FRACTION * (target - prev_temp);
+        // Ocean thermal inertia damps the move toward equilibrium on a watered world (full move when dry).
+        let mut relaxed = prev_temp + RELAX_FRACTION * (1.0 - ocean_inertia) * (target - prev_temp);
 
         // DAY-NIGHT HEAT REDISTRIBUTION (DEPTH-CLIMATE — tide-lock heat transport). Without a transport
         // term each cell relaxes in ISOLATION, so a despun world's cold-trapped antistellar face freezes
@@ -735,8 +762,15 @@ fn write_owned_fields(
         // it relaxes without overshoot and is bounded. Acts only where a liquid solvent exists; at the dry
         // anchor `solvent_setpoint == None` ⇒ EXACTLY 0 ⇒ byte-identical (OD-7). NON-conserved diagnostic
         // adjustment to `surface_temp` (touches no reservoir arm — NF-2 intact).
-        if let Some(setpoint) = solvent_setpoint {
-            relaxed += THERMOSTAT_GAIN * solvent_greenhouse * (setpoint - relaxed);
+        if let Some((lo, hi)) = solvent_band {
+            let setpoint = 0.5 * (lo + hi);
+            // Thermostat EFFECTIVENESS: full in the temperate core, fading to 0 as the cell nears the
+            // boiling / freezing edge (|deviation| >= THERMOSTAT_RANGE) where the solvent stops being
+            // stably liquid and the runaway / snowball feedbacks take over. So a temperate cell is pulled
+            // HARD back toward the habitable set-point (stable climate) while a cell that has already run
+            // hot or cold escapes the thermostat (the extremes stay reachable).
+            let strength = (1.0 - (relaxed - setpoint).abs() / THERMOSTAT_RANGE).clamp(0.0, 1.0);
+            relaxed += THERMOSTAT_GAIN * solvent_greenhouse * strength * (setpoint - relaxed);
         }
 
         // STAGE 2 — ATMOSPHERIC-CO2 greenhouse (the carbonate–silicate thermostat's warming half): a
