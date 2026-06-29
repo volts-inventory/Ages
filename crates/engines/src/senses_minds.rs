@@ -166,18 +166,16 @@ const BIT_TOUCH: u8 = 5;
 
 // --- Mind-type emergence. A soft hazard integrated over alive-time (proxied by realized complexity ×
 //     elapsed alive-time) vs a per-event seed-addressed coordinate draw. ALL THREE non-None types MUST
-//     BE REACHABLE. The route is chosen by the connectivity/signalling channels present (see
-//     `mind_type` below). ---
+//     BE REACHABLE, by TWO complementary routes: the INSTANTANEOUS incumbent route (`mind_type` below)
+//     classifies Solitary / Hive from the signalling channel; DIFFUSE is reached SOLELY via the R4
+//     emergence accumulator (`apply_mind_hazard`, gated by `mind_rate_diffuse`) — never instantaneously,
+//     so the diffuse-rate lever genuinely actuates the census (M7E ladder integration). ---
 /// Per-unit-time hazard SCALE for a mind emerging at all (multiplied by realized complexity and elapsed
 /// alive-time, then compared to the draw). PROVISIONAL.
 const MIND_HAZARD_SCALE: f64 = 0.08;
 /// Realized-complexity floor below which NO mind emerges (a pre-cognitive / microbial cell stays
 /// `MindType::None` regardless of the draw). PROVISIONAL band edge.
 const MIND_COMPLEXITY_FLOOR: f64 = 0.2;
-/// Connectivity score above which a DIFFUSE (distributed, no-locus) mind emerges — a dense physical
-/// MEDIUM carrying a connected syncytial substrate. The medium (`pressure`) is bounded `[0, 1]`, so the
-/// threshold sits inside that band: a genuinely DENSE medium reaches it, a thin one does not. PROVISIONAL.
-const DIFFUSE_CONNECTIVITY_THRESHOLD: f64 = 0.78;
 /// High-bandwidth SIGNALLING score above which a HIVE (collective, many-bodied) mind emerges (rather
 /// than a solitary mind). Reachable via CHEMORECEPTION ALONE, so a dead-dynamo world still reaches it.
 /// PROVISIONAL.
@@ -576,21 +574,21 @@ fn sense_modalities(
     SenseModalitySet(bits)
 }
 
-/// **Mind-type emergence** — the group-level `{None, Solitary, Hive, Diffuse}` attribute. A SOFT HAZARD
+/// **Instantaneous mind-type emergence** — the incumbent route's group-level attribute. A SOFT HAZARD
 /// integrated over alive-time (`complexity × elapsed`) vs the per-event seed-addressed `draw` ∈ [0, 1).
-/// Below [`MIND_COMPLEXITY_FLOOR`] no mind emerges. When a mind DOES emerge the ROUTE is chosen by the
-/// connectivity / signalling channels present — ALL THREE non-None types are REACHABLE:
+/// Below [`MIND_COMPLEXITY_FLOOR`] no mind emerges. When a mind DOES emerge this route yields one of
+/// `{Solitary, Hive}` — it does NOT mint **Diffuse**:
 ///
-/// - **Diffuse** (distributed, no locus) via a PARALLEL OR: direct physical connectivity (a very dense
-///   medium — physical syncytial contact) OR dense electrochemical-field overlap (the dynamo present +
-///   a present medium) OR a chemical-syncytial route (rich CHEMORECEPTION-backed metabolic coupling).
-///   Because the chemical-syncytial leg needs only chemoreception, a DEAD-DYNAMO world still reaches
-///   diffuse (the electro leg is just ONE of three OR-ed routes — it does not gate the outcome).
 /// - **Hive** (collective, many-bodied) via high-bandwidth SIGNALLING, reachable via CHEMORECEPTION
-///   ALONE (chemical signalling among many bodies) — so a dead-dynamo world does NOT starve hive
-///   reachability either.
-/// - **Solitary** (individual cognition) — the default emerged mind when neither the diffuse-connectivity
-///   nor the hive-signalling channel is strong enough.
+///   ALONE (chemical signalling among many bodies) — a dead-dynamo world still reaches it; a present
+///   dynamo adds an electro signalling BONUS, never a gate.
+/// - **Solitary** (individual cognition) — the default emerged mind when the hive-signalling channel is
+///   not strong enough.
+/// - **Diffuse** (distributed, no locus) is DELIBERATELY ABSENT here: a distributed syncytial mind is an
+///   inherently emergent, accumulated collective property and is the EXCLUSIVE product of the R4
+///   emergence pathway ([`apply_mind_hazard`], gated by `mind_rate_diffuse`). Keeping Diffuse out of the
+///   instantaneous route is load-bearing for the M7E ladder-integration lever proofs (zeroing the diffuse
+///   rate must collapse diffuse PRESENCE to 0 — impossible if a dense medium could mint Diffuse here).
 ///
 /// RATIONAL only; total (NF-7) — every input is finite + bounded by the caller.
 fn mind_type(
@@ -624,25 +622,27 @@ fn mind_type(
     //    CHEMICAL signalling (chemoreception, scaled by realized complexity) PLUS ELECTRICAL signalling
     //    when a planetary dynamo provides a magnetic/electro channel. Reachable via chemoreception alone
     //    (a dead-dynamo chemo cohort still signals); the dynamo is a BONUS, never a gate.
-    //  • DIFFUSE = physical CONNECTIVITY of a distributed syncytium — a DENSE MEDIUM that carries direct
-    //    contact between a connected substrate (NOT separate signallers). Driven by the medium, not chemo.
+    //
+    // DIFFUSE is DELIBERATELY NOT classified here. A distributed syncytial mind is an inherently
+    // EMERGENT, accumulated collective property — it is the R4 emergence pathway's exclusive product
+    // (`apply_mind_hazard`, gated by the `mind_rate_diffuse` lever), NEVER an instantaneous incumbent
+    // classification. Keeping it out of this route is load-bearing: the M7E ladder-integration lever
+    // proofs key on diffuse PRESENCE collapsing to 0 when `mind_rate_diffuse` is zeroed — which only
+    // holds if the incumbent route cannot mint Diffuse from raw environmental medium (the regression
+    // this guards against: a dense-medium cohort instantly read as Diffuse, masking the lever). The
+    // incumbent route therefore yields only Hive (signalling) or the Solitary default; the medium
+    // feeds Diffuse SOLELY through the R4 accumulator.
     let has_chemo = modalities.has(BIT_CHEMO);
     let chemo_signalling = if has_chemo { complexity } else { 0.0 };
     let electro_signalling = if dynamo_on { MIND_ELECTRO_ADDEND } else { 0.0 };
     let signalling = chemo_signalling + electro_signalling;
-    let connectivity = medium; // dense physical substrate (syncytial contact)
 
-    let hive_ok = signalling >= HIVE_SIGNALLING_THRESHOLD;
-    let diffuse_ok = connectivity >= DIFFUSE_CONNECTIVITY_THRESHOLD;
-    // The DOMINANT channel wins; on a tie the higher-bandwidth signalling route (Hive) takes it.
-    if hive_ok && (!diffuse_ok || signalling >= connectivity) {
+    if signalling >= HIVE_SIGNALLING_THRESHOLD {
         return MindType::Hive;
     }
-    if diffuse_ok {
-        return MindType::Diffuse;
-    }
 
-    // --- Solitary (the default emerged individual mind) ---
+    // --- Solitary (the default emerged individual mind; Diffuse is the R4 pathway's job, not this one) ---
+    let _ = medium; // the medium drives Diffuse via R4 (`mind_source_gains`), not the incumbent route.
     MindType::Solitary
 }
 
@@ -1073,65 +1073,73 @@ mod tests {
     }
 
     #[test]
-    fn mind_diffuse_is_reachable_via_dense_medium() {
-        // DIFFUSE via direct physical connectivity (a very dense medium = physical syncytial contact),
-        // even with NO chemo and a DEAD dynamo — the parallel-OR physical route alone reaches diffuse.
+    fn incumbent_route_does_not_mint_diffuse_from_a_dense_medium_alone() {
+        // INVARIANT (the M7E ladder-integration lever proof depends on it): the instantaneous incumbent
+        // route NEVER classifies Diffuse — a distributed syncytial mind is the R4 EMERGENCE pathway's
+        // exclusive product (gated by `mind_rate_diffuse`). So a dense medium with NO signalling
+        // (no chemo, dead dynamo) yields the Solitary DEFAULT here, NOT Diffuse; the medium feeds Diffuse
+        // only through R4 (`mind_source_gains` → `apply_mind_hazard`).
         let mind = mind_type(
             0.5,
             100.0,
             0.0,
             SenseModalitySet(0), // no chemo
-            5.0,                 // dense medium >= DIFFUSE_CONNECTIVITY_THRESHOLD (1.0)
-            false,               // DEAD dynamo
+            5.0,                 // a dense medium — but the incumbent route ignores it for Diffuse
+            false,               // DEAD dynamo ⇒ no signalling
         );
-        assert_eq!(mind, MindType::Diffuse, "a dense medium alone ⇒ Diffuse");
+        assert_eq!(
+            mind,
+            MindType::Solitary,
+            "a dense medium alone yields the Solitary default — the incumbent route never mints Diffuse"
+        );
     }
 
     #[test]
-    fn mind_diffuse_reachable_with_chemo_on_a_dense_medium() {
-        // DIFFUSE on a DENSE-medium world even WITH chemoreception present (and a dead dynamo): the
-        // physical-connectivity route crosses its threshold while the SIGNALLING (chemo alone, no electro)
-        // stays below the hive bar ⇒ the connected substrate wins ⇒ Diffuse. Proves chemo does not force
-        // a hive when the medium dominates.
+    fn incumbent_route_yields_solitary_for_weak_chemo_on_a_dense_medium() {
+        // Sub-hive chemo signalling (0.6 < 0.95) on a dense medium: the incumbent route does NOT read the
+        // medium for Diffuse (R4 owns Diffuse), so it falls to the Solitary default — NOT Diffuse.
         let mind = mind_type(
             0.6, // chemo-signalling 0.6 < 0.95 (no hive)
             100.0,
             0.0,
             SenseModalitySet(1 << BIT_CHEMO),
-            0.85,  // dense medium >= 0.78 (DIFFUSE_CONNECTIVITY_THRESHOLD)
+            0.85,  // a dense medium — irrelevant to the incumbent route
             false, // DEAD dynamo
         );
         assert_eq!(
             mind,
-            MindType::Diffuse,
-            "a dense medium wins over weak signalling ⇒ Diffuse"
+            MindType::Solitary,
+            "weak signalling on any medium yields Solitary — the incumbent route never mints Diffuse"
         );
     }
 
     #[test]
-    fn mind_diffuse_is_reachable_via_dense_medium_with_dynamo() {
-        // DIFFUSE on a dense medium with a dynamo but NO chemo: the electro signalling alone (0.4) is
-        // below the hive bar, so the dense-medium physical connectivity wins ⇒ Diffuse.
+    fn incumbent_route_yields_solitary_for_subhive_electro_on_a_dense_medium() {
+        // Electro-only signalling (0.4 < 0.95) on a dense medium with a dynamo: still below the hive bar,
+        // and the incumbent route does not read the medium for Diffuse ⇒ Solitary (Diffuse is R4-only).
         let mind = mind_type(
             0.5,
             100.0,
             0.0,
             SenseModalitySet(0), // no chemo ⇒ signalling = electro only (0.4 < 0.95)
-            0.8,                 // dense medium >= 0.78 (DIFFUSE_CONNECTIVITY_THRESHOLD)
+            0.8,                 // a dense medium — irrelevant to the incumbent route
             true,                // dynamo ON
         );
         assert_eq!(
             mind,
-            MindType::Diffuse,
-            "dense medium with sub-hive signalling ⇒ Diffuse"
+            MindType::Solitary,
+            "sub-hive signalling yields Solitary — the incumbent route never mints Diffuse"
         );
     }
 
     #[test]
-    fn all_three_mind_types_plus_none_reachable_end_to_end() {
-        // The headline AC: drive engine 6 through the host on hand-picked physical worlds so that each
-        // of Solitary, Hive, Diffuse AND None appears on some cell of some world.
-        // Cell layout per world: we set per-cell physical fields then advance.
+    fn incumbent_route_reaches_none_solitary_and_hive_end_to_end() {
+        // The instantaneous incumbent route's repertoire is {None, Solitary, Hive} — it NEVER mints
+        // Diffuse (a distributed syncytial mind is the R4 EMERGENCE pathway's exclusive product, gated by
+        // `mind_rate_diffuse`; its reachability is proven by the M7E ladder-integration lever tests, which
+        // drive R4 with a raised rate). Here we drive engine 6 through the host on hand-picked physical
+        // worlds so each of None / Solitary / Hive appears, and confirm a dense medium ALONE does NOT mint
+        // Diffuse through this route (the invariant the lever proof depends on).
         let seed = 0x000A_11CE_u64 ^ 0x1234_5678;
 
         // (None) a microbial / pre-cognitive world: zero gpp ⇒ complexity below floor ⇒ None.
@@ -1146,27 +1154,28 @@ mod tests {
         );
 
         // (Solitary) is covered end-to-end by `solitary_reachable_end_to_end_on_a_long_run` (a
-        // moderate-complexity, thin-medium, dead-dynamo world whose syncytial + signalling routes both
-        // stay below their thresholds once a mind emerges).
+        // moderate-complexity, thin-medium, dead-dynamo world whose signalling route stays below the bar
+        // once a mind emerges).
 
-        // (Diffuse) a dense-medium world: pressure high ⇒ physical connectivity ⇒ Diffuse once a mind
-        // emerges (long run so the hazard fires).
-        let mut diff = WorldState::with_dims(1, 0);
-        diff.gpp[0] = 0.6;
-        diff.pressure[0] = 5.0; // dense medium ⇒ diffuse physical route
-        diff.dynamo_state = DynamoState::Off;
-        let diff_next = run_many(&diff, seed, 60);
+        // (NOT Diffuse) a dense-medium world: with mind rates at the neutral 0 (R4 off) and no signalling,
+        // the dense medium does NOT mint Diffuse through the incumbent route — the world reaches the
+        // Solitary default. (Diffuse requires the R4 pathway with `mind_rate_diffuse > 0`.)
+        let mut dense = WorldState::with_dims(1, 0);
+        dense.gpp[0] = 0.6;
+        dense.pressure[0] = 5.0; // a dense medium — but the incumbent route ignores it for Diffuse
+        dense.dynamo_state = DynamoState::Off; // no electro signalling
+        let dense_next = run_many(&dense, seed, 60);
         assert!(
-            diff_next.mind_type.contains(&MindType::Diffuse),
-            "a dense-medium world reaches Diffuse end-to-end (got {:?})",
-            diff_next.mind_type
+            !dense_next.mind_type.contains(&MindType::Diffuse),
+            "a dense medium alone does NOT mint Diffuse via the incumbent route (R4 owns Diffuse), \
+             got {:?}",
+            dense_next.mind_type
         );
 
-        // (Hive) a dynamo-on, thin-medium, chemo world: chemical + electrical SIGNALLING cross the hive
-        // bar while the thin medium keeps the diffuse (physical-connectivity) route below its threshold.
+        // (Hive) a dynamo-on, chemo world: chemical + electrical SIGNALLING cross the hive bar.
         let mut hive = WorldState::with_dims(1, 0);
         hive.gpp[0] = 0.6; // chemo on; chemo-signalling 0.6 + electro 0.4 = 1.0 >= 0.95 (HIVE)
-        hive.pressure[0] = 0.0; // thin medium ⇒ diffuse connectivity below threshold
+        hive.pressure[0] = 0.0; // thin medium (irrelevant — the incumbent route ignores the medium)
         hive.dynamo_state = DynamoState::On; // electro signalling adds 0.4
         let hive_next = run_many(&hive, seed, 60);
         assert!(

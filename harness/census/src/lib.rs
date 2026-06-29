@@ -1280,23 +1280,20 @@ fn gate_conditions(
             CensusGate::TectonicEpisodic,
             world.tectonic_mode == TectonicMode::Episodic,
         ),
-        // Mind gates read the world's DOMINANT (representative) cognition, NOT "this type present on ANY
-        // cell ever" — the same character-vs-outlier distinction as the metabolic gates. With minds now
-        // robust (hive reachable, solitary near-universal as an "any-cell" signal), the dominant cognition
-        // is what straddles: a world is dominantly Solitary OR Hive OR Diffuse, partitioning the corpus so
-        // each mind gate carries both-sided mass (AC-P5-04) while staying common (AC-P5-02 floor).
+        // Mind gates read "this cognition realized on ANY committed cell" (presence). The metabolic gates
+        // below switched to the DOMINANT tempo to give `metabolic_fast` un-Earth-like-side straddle mass,
+        // but the MIND gates must stay PRESENCE-based: the M7E ladder-integration proofs depend on it —
+        // `MindDiffuse` is the rare, purely-emergence rung whose count is the lever-non-inertness signal
+        // (zeroing `mind_rate_diffuse` must collapse the diffuse PRESENCE to 0; a dominance read is inert
+        // because a sterile/lever-off world can still have a diffuse plurality among its few mind cells).
+        // The mind gates are common (minds robustly emerge) but NOT straddling, so AC-P5-04(a) excludes
+        // them (see `STRADDLE_GATES`), the same as the all-or-nothing tectonic baselines.
         (
             CensusGate::MindSolitary,
-            dominant_mind(world) == Some(MindType::Solitary),
+            any_mind(world, MindType::Solitary),
         ),
-        (
-            CensusGate::MindHive,
-            dominant_mind(world) == Some(MindType::Hive),
-        ),
-        (
-            CensusGate::MindDiffuse,
-            dominant_mind(world) == Some(MindType::Diffuse),
-        ),
+        (CensusGate::MindHive, any_mind(world, MindType::Hive)),
+        (CensusGate::MindDiffuse, any_mind(world, MindType::Diffuse)),
         // Metabolic gates read the world's DOMINANT (representative) tempo, NOT "this tempo present on
         // ANY cell ever". A born-warm world has a few fast cells almost immediately, so "any-fast-ever"
         // crossed for nearly every world (the AC-P5-04 straddle had no un-Earth-like-side mass for
@@ -1350,33 +1347,13 @@ fn has_intelligence(render: &RenderState) -> bool {
     capable || knowledge
 }
 
-/// The world's DOMINANT (most common) committed mind type among cells that HAVE a mind (ignoring
-/// `None`), or `None` if no cell carries a mind. The world's cognitive CHARACTER (Solitary / Hive /
-/// Diffuse). Deterministic tie-break in declared order: Solitary > Hive > Diffuse.
+/// Whether ANY committed cell realized mind type `m` (presence — reads the `WorldState`-only per-cell
+/// `mind_type` SoA directly). PRESENCE, not dominance: the M7E ladder-integration lever proofs key on
+/// the diffuse-PRESENCE count (a sterile / lever-off world has NO diffuse cell ⇒ count 0), which a
+/// dominance read cannot express (a diffuse plurality among few mind cells survives the lever-off case).
 #[must_use]
-fn dominant_mind(world: &WorldState) -> Option<MindType> {
-    let mut solitary = 0usize;
-    let mut hive = 0usize;
-    let mut diffuse = 0usize;
-    for m in &world.mind_type {
-        match m {
-            MindType::Solitary => solitary += 1,
-            MindType::Hive => hive += 1,
-            MindType::Diffuse => diffuse += 1,
-            MindType::None => {}
-        }
-    }
-    let max = solitary.max(hive).max(diffuse);
-    if max == 0 {
-        return None;
-    }
-    if solitary == max {
-        Some(MindType::Solitary)
-    } else if hive == max {
-        Some(MindType::Hive)
-    } else {
-        Some(MindType::Diffuse)
-    }
+fn any_mind(world: &WorldState, m: MindType) -> bool {
+    world.mind_type.contains(&m)
 }
 
 /// The world's DOMINANT (most common) committed metabolic tempo among cells that HAVE one (ignoring
