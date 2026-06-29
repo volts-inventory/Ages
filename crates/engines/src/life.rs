@@ -151,6 +151,19 @@ const LIFE_TROPHIC: u16 = 8;
 /// next free) so the mutation jitter is uncorrelated with every other Life decision (NF-1). FROZEN; a
 /// `draw_schema_version`-2 addition.
 const LIFE_TRAIT: u16 = 9;
+/// Per-cell coordinate for the EXOGENOUS MASS-EXTINCTION pulse draw (tag `10`, the next free in the Life
+/// namespace). Issued ONLY while a planetary catastrophe is open AND the cell carries a live cohort —
+/// never at the dry anchor — so it consumes no coordinate on a byte-identity baseline run. Its own tag
+/// so the extinction roll is uncorrelated with every other Life decision (NF-1).
+const LIFE_EXTINCTION: u16 = 10;
+/// Per-firing PROBABILITY that an open planetary catastrophe triggers a mass-extinction pulse on a given
+/// living cell. Small, so extinction is a rare punctuation (over a multi-tick catastrophe it compounds
+/// into a genuine mass die-off) rather than a constant drain. PROVISIONAL.
+const MASS_EXTINCTION_PROBABILITY: f64 = 0.06;
+/// The fraction of a cell's CURRENT standing cohort a mass-extinction pulse crashes straight into the
+/// DEATH sink (a severe, punctuated kill — distinct from the gradual climate-habitability dieback). The
+/// survivors re-bloom from the seed-recycle reservoir (the recovery signature). PROVISIONAL.
+const MASS_EXTINCTION_SEVERITY: f64 = 0.6;
 
 // --- Per-cell lineage-slot roles (PROVISIONAL P1-STRUCTURE layout, D-001). The Population reservoir is
 //     conserved across ALL K slots; Life moves quantity between these named slots via the paired
@@ -408,6 +421,14 @@ const COMPLEXITY_SURPLUS_SCALE: f64 = 1.0;
 /// surplus via [`COMPLEXITY_SURPLUS_SCALE`]) so the anaerobic route opens only on a genuinely
 /// surplus-rich cohort. Deferred to calibration; the OR-topology itself is correct.
 const COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR: f64 = 2.0;
+/// OXIDATIVE-ACCELERATION bonus (the geology→life→geology O2 loop): the maximum fractional boost the
+/// complexity source-gain receives on a genuinely OXYGENATED cell (free oxidant well above the gate).
+/// Aerobic metabolism yields far more usable energy per unit resource, so once a world's biogenic O2
+/// (now produced by the life→geology coupling) has risen past the gate, complexification ACCELERATES.
+/// A bounded MULTIPLICATIVE bonus on the oxidative margin — it NEVER closes the anaerobic OR-route
+/// (floor-safe: pre-oxygenation worlds still reach complexity), and it is EXACTLY 0 when oxidant is at
+/// or below the gate ⇒ byte-identical at the dry anchor (oxidant 0). PROVISIONAL.
+const OXIDATIVE_COMPLEXITY_BONUS: f64 = 0.5;
 
 /// The complexity ORDER-PARAMETER increment applied on a transition firing (M7E-COMPLEXITY / R2): each
 /// fire raises the committed per-cell complexity toward 1 by this step (clamped to [0, 1]). A standing
@@ -1080,6 +1101,28 @@ impl Engine for LifeEngine {
             let social_term = prev.social_mortality.get(cell).copied().unwrap_or(0.0);
             let social_deaths = crate::integrate_social_mortality_term(next, cell, social_term);
 
+            // EXOGENOUS MASS EXTINCTION (#43): under an OPEN planetary catastrophe (impact / LIP-anoxia,
+            // committed by Geology), a rare per-cell pulse crashes a large fraction of the CURRENT
+            // standing cohort straight into the DEATH sink — a punctuated mass-extinction event DISTINCT
+            // from the gradual climate-habitability dieback. The killed population enters the DEATH stock,
+            // and the survivors RE-BLOOM next steps via the existing seed-recycle / detrital-leak (the
+            // recovery signature). Paired LIVE → DEATH (Population conserved, NF-2). Inert when no
+            // catastrophe is open — and no draw is even issued there — so byte-identity holds at the dry
+            // anchor (OD-7). Re-clamped to the live-now stock so the move never over-debits (NF-7).
+            let extinction_deaths = if prev.catastrophe_open() {
+                let live_now = next_live_standing(next, cell);
+                let roll = clamp_unit(draw_unit(Self::cell_addr(ctx, coord, LIFE_EXTINCTION)));
+                if live_now > 0.0 && roll < MASS_EXTINCTION_PROBABILITY {
+                    let killed = (live_now * MASS_EXTINCTION_SEVERITY).max(0.0).min(live_now);
+                    move_population(next, cell, LIVE_SLOT, DEATH_SLOT, killed);
+                    killed
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+
             // Dispersal (draw-gated): a small share of THIS cell's recruited cohort disperses to the next
             // cell's LIVE slot (a paired cross-cell `transfer_population` ⇒ Population still closes). A
             // realistic Population redistribution; uses the LIFE_DISPERSAL frozen tag. No-op on a 1-cell
@@ -1098,7 +1141,7 @@ impl Engine for LifeEngine {
             //     focal-bearing firing records what was actually moved. At the neutral lever
             //     `endogenous_deaths == step.deaths`, so this stays byte-identical (OD-7). ---
             if let Some(slot) = next.mortality.get_mut(cell) {
-                *slot = (endogenous_deaths + social_deaths).max(0.0);
+                *slot = (endogenous_deaths + social_deaths + extinction_deaths).max(0.0);
             }
             if let Some(s) = next
                 .biosphere
@@ -2040,7 +2083,19 @@ fn complexity_source_gain(sustained_surplus: f64, free_oxidant: f64, oxidant_gat
         return 0.0;
     }
     // The surplus drive (saturating, RATIONAL). SCALE is a positive const ⇒ no divide-by-zero.
-    clamp_unit(s / (s + COMPLEXITY_SURPLUS_SCALE))
+    let base = clamp_unit(s / (s + COMPLEXITY_SURPLUS_SCALE));
+    // OXIDATIVE ACCELERATION (the geology→life→geology O2 loop): a genuinely OXYGENATED cell (free
+    // oxidant well ABOVE the gate — post-GOE, and biogenic since the life→geology O2 coupling)
+    // complexifies FASTER (aerobic metabolism is far more energetic). A bounded multiplicative bonus on
+    // the oxidative MARGIN above the gate; never removes the anaerobic route (floor-safe), and EXACTLY 0
+    // when oxidant ≤ gate ⇒ byte-identical at the dry anchor (oxidant 0). RATIONAL / bounded.
+    let oxidative_margin = if gate > 0.0 {
+        clamp_unit((oxidant - gate) / gate)
+    } else {
+        clamp_unit(oxidant)
+    };
+    let bonus = OXIDATIVE_COMPLEXITY_BONUS * oxidative_margin; // 0 unless genuinely oxygenated
+    clamp_unit(base * (1.0 + bonus))
 }
 
 /// M7E-COMPLEXITY (R2 + R3): advance one cell's sustained-surplus + complexity-hazard accumulators and,
@@ -6495,6 +6550,37 @@ mod tests {
             (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_adapted)
                 && (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_mismatched),
             "fitness stays within the bounded spread"
+        );
+    }
+
+    #[test]
+    fn an_open_impact_catastrophe_mass_extincts_a_living_biosphere() {
+        // EXOGENOUS MASS EXTINCTION (#43): on a CLEMENT (temperate) world — so gpp/habitability is NOT
+        // the killer — an OPEN impact catastrophe (`catastrophe_impact_ttl > 0`) drives EXTRA, punctuated
+        // mass-extinction mortality vs. an otherwise identical catastrophe-FREE control, while Population
+        // stays conserved. Isolates the pulse from the gradual climate-habitability dieback.
+        let set = life_only();
+        let mut hit = quiescent_biosphere(2);
+        hit.climate_mode = ages_world::ClimateMode::Temperate;
+        hit.tectonic_mode = ages_world::TectonicMode::Stagnant; // not Episodic ⇒ open keyed only on the ttl
+        hit.catastrophe_impact_ttl = 9; // an OPEN impact catastrophe
+        let mut calm = hit.clone();
+        calm.catastrophe_impact_ttl = 0; // the control: catastrophe CLOSED (temperate + stable + ttl 0)
+        assert!(hit.catastrophe_open() && !calm.catastrophe_open());
+
+        let mut hit_peak = 0.0_f64;
+        let mut calm_peak = 0.0_f64;
+        for seed in 0u64..48 {
+            let (hnext, _) = step_with(&hit, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
+            assert_population_closes(&hit, &hnext, 2);
+            hit_peak = hit_peak.max(hnext.mortality.iter().copied().fold(0.0, f64::max));
+            let (cnext, _) = step_with(&calm, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
+            assert_population_closes(&calm, &cnext, 2);
+            calm_peak = calm_peak.max(cnext.mortality.iter().copied().fold(0.0, f64::max));
+        }
+        assert!(
+            hit_peak > calm_peak,
+            "an open catastrophe drives extra mass-extinction mortality ({hit_peak} > {calm_peak})"
         );
     }
 
