@@ -12,6 +12,7 @@ import {
   type ServerConfig,
 } from "../api/client";
 import type { EventLine, FeedMessage, Geometry, HeaderLine, KeyframeLine } from "./types";
+import { beatLabel } from "./beatLabels";
 
 export type { RunParams } from "../api/client";
 
@@ -224,7 +225,7 @@ function applyEvent(
     case "Beat":
       dispatch({
         type: "log",
-        entry: { tick: tickRef.current, kind: "beat", text: `Beat #${ev.archetype_label}` },
+        entry: { tick: tickRef.current, kind: "beat", text: beatLabel(ev.archetype_label) },
       });
       break;
     case "PromotionDeferred":

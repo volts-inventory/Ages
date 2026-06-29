@@ -1,0 +1,202 @@
+// Web mirror of the canonical Rust archetype-label table.
+//
+// MIRRORS crates/tellings/src/labels.rs (`archetype_label_text`). The two MUST be kept in
+// sync: if an id/band/string changes there, change it here too. The Rust function is the
+// source of truth (the FROZEN-at-P4 label table, AC-P4-04); this file only reproduces the
+// same id -> human-string mapping so the web Chronicle renders readable beats instead of raw
+// integers.
+//
+// Exact single-id beats (verbatim from labels.rs consts):
+//   0x0B01 BELIEF_WORLDVIEW      "belief: worldview / religion emergence"
+//   0x0C01 KNOWLEDGE_MYTHOLOGIZE "knowledge: mythologize / corrupt threshold"
+//   0x11FE ABIOGENESIS           "life: abiogenesis"  (a SINGLE id, not a band)
+//   0x5100 CIV_DEVELOPMENT       "civilization: development"
+//   0x5101 CIV_COLLAPSE          "civilization: collapse"
+//   0x5102 CIV_SUCCESSION        "civilization: succession"
+//   0x5103 CIV_PROMOTION         "civilization: promotion"
+//   0x5104 CIV_WAR               "civilization: war"
+//   0x5105 CIV_KNOWLEDGE_TRADE   "civilization: knowledge-trade"
+//   0x5106 CIV_RELATIONS_WARM    "civilization: standing relations warm to peace / alliance"
+//   0x5107 CIV_RELATIONS_COOL    "civilization: standing relations cool to hostility"
+//   0x5108 CIV_DYNASTY           "civilization: a dynasty rises where one had fallen"
+//   0x0701 KNOWLEDGE_CONFIRMED   "knowledge: hypothesis confirmed"
+//   0x0702 KNOWLEDGE_OVERTURNED  "knowledge: confirmation overturned"
+//   0x0D01 OXYGENATION           "geology: oxygenation transition (great oxidation event)"
+//   0x7F00 CAPABILITY_RUNG       "technology: capability-rung emergence"  (moved here from 0x7E00 in D-065)
+//
+// Banded dispatchers (base + offset; the offset is a discriminant/draw):
+//   0x1200 WORLD_ERA_BASE      width 6 -> "age: the world enters ..." (offsets 1..=5)
+//   0x6000 MIND_AWAKENING_BASE width 3 -> "mind: <type> cognition awakens" (offsets 0..=2)
+//   0x7C00 CLIMATE_BASE        width 4 -> "climate: tip to ..." (offsets 0..=3)
+//   0x7D00 LIP_BASE            width 16 -> "geology: large-igneous-province emplacement (variant N)"
+//   0x7E00 TECTONIC_BASE       width 3 -> "interior: tectonic-mode change to ..." (offsets 0..=2)
+//   0x0000 STAR_PACEMAKER_BASE width 256 -> "stellar pacemaker (0xNNNN)" (draw-derived, unnamed)
+//
+// Fallback for any UNRECOGNIZED id: "unrecognized archetype (0x{id:04X})" — the raw id is
+// always surfaced (the reader never drops or re-classifies a label the core emitted).
+//
+// NOTE on band probe ORDER: it mirrors labels.rs exactly — exact ids are matched first, then
+// bands are probed in ascending base order (WORLD_ERA, MIND_AWAKENING, CLIMATE, LIP, TECTONIC,
+// STAR_PACEMAKER). The STAR band (0x0000..0x0100) is probed LAST so the exact ids and other
+// bands that fall outside it take precedence (none of the exact ids lie inside 0x0000..0x0100).
+
+// --- Exact single-id semantic beats ---
+const BELIEF_WORLDVIEW = 0x0b01;
+const KNOWLEDGE_MYTHOLOGIZE = 0x0c01;
+const ABIOGENESIS = 0x11fe;
+const CIV_DEVELOPMENT = 0x5100;
+const CIV_COLLAPSE = 0x5101;
+const CIV_SUCCESSION = 0x5102;
+const CIV_PROMOTION = 0x5103;
+const CIV_WAR = 0x5104;
+const CIV_KNOWLEDGE_TRADE = 0x5105;
+const CIV_RELATIONS_WARM = 0x5106;
+const CIV_RELATIONS_COOL = 0x5107;
+const CIV_DYNASTY = 0x5108;
+const KNOWLEDGE_CONFIRMED = 0x0701;
+const KNOWLEDGE_OVERTURNED = 0x0702;
+const OXYGENATION = 0x0d01;
+const CAPABILITY_RUNG = 0x7f00;
+
+// --- Banded dispatchers (base + width) ---
+const STAR_PACEMAKER_BASE = 0x0000;
+const STAR_PACEMAKER_WIDTH = 256;
+const WORLD_ERA_BASE = 0x1200;
+const WORLD_ERA_WIDTH = 6;
+const MIND_AWAKENING_BASE = 0x6000;
+const MIND_AWAKENING_WIDTH = 3;
+const CLIMATE_BASE = 0x7c00;
+const CLIMATE_WIDTH = 4;
+const LIP_BASE = 0x7d00;
+const LIP_WIDTH = 16;
+const TECTONIC_BASE = 0x7e00;
+const TECTONIC_WIDTH = 3;
+
+/** True iff `label` lies in the half-open band `[base, base + width)`. */
+function inBand(label: number, base: number, width: number): boolean {
+  return label >= base && label < base + width;
+}
+
+/** Render `label` as a 4-digit uppercase hex string, e.g. 0xFFFF (mirrors Rust `0x{id:04X}`). */
+function hex(label: number): string {
+  return "0x" + label.toString(16).toUpperCase().padStart(4, "0");
+}
+
+function climateBandText(disc: number): string {
+  switch (disc) {
+    case 0:
+      return "climate: tip to temperate";
+    case 1:
+      return "climate: tip to runaway greenhouse";
+    case 2:
+      return "climate: tip to snowball";
+    case 3:
+      return "climate: tip to tide-locked";
+    default:
+      return `climate: tip (variant ${disc})`;
+  }
+}
+
+function tectonicBandText(disc: number): string {
+  switch (disc) {
+    case 0:
+      return "interior: tectonic-mode change to stagnant";
+    case 1:
+      return "interior: tectonic-mode change to episodic";
+    case 2:
+      return "interior: tectonic-mode change to mobile";
+    default:
+      return `interior: tectonic-mode change (variant ${disc})`;
+  }
+}
+
+/**
+ * Map a core-emitted `Event::Beat` archetype label id to its stable human display string.
+ *
+ * MIRRORS crates/tellings/src/labels.rs `archetype_label_text`. Pure / total: the return is a
+ * function of `label` alone. An unrecognized id still renders, with its raw hex id surfaced.
+ */
+export function beatLabel(label: number): string {
+  // Exact single-id semantic beats.
+  switch (label) {
+    case BELIEF_WORLDVIEW:
+      return "belief: worldview / religion emergence";
+    case KNOWLEDGE_MYTHOLOGIZE:
+      return "knowledge: mythologize / corrupt threshold";
+    case ABIOGENESIS:
+      return "life: abiogenesis";
+    case CIV_DEVELOPMENT:
+      return "civilization: development";
+    case CIV_COLLAPSE:
+      return "civilization: collapse";
+    case CIV_SUCCESSION:
+      return "civilization: succession";
+    case CIV_PROMOTION:
+      return "civilization: promotion";
+    case CIV_WAR:
+      return "civilization: war";
+    case CIV_KNOWLEDGE_TRADE:
+      return "civilization: knowledge-trade";
+    case CIV_RELATIONS_WARM:
+      return "civilization: standing relations warm to peace / alliance";
+    case CIV_RELATIONS_COOL:
+      return "civilization: standing relations cool to hostility";
+    case CIV_DYNASTY:
+      return "civilization: a dynasty rises where one had fallen";
+    case KNOWLEDGE_CONFIRMED:
+      return "knowledge: hypothesis confirmed";
+    case KNOWLEDGE_OVERTURNED:
+      return "knowledge: confirmation overturned";
+    case OXYGENATION:
+      return "geology: oxygenation transition (great oxidation event)";
+    case CAPABILITY_RUNG:
+      return "technology: capability-rung emergence";
+    default:
+      break;
+  }
+
+  // Known base-bands (probed in ascending base order, mirroring labels.rs).
+  if (inBand(label, WORLD_ERA_BASE, WORLD_ERA_WIDTH)) {
+    switch (label - WORLD_ERA_BASE) {
+      case 1:
+        return "age: the world enters the Microbial era";
+      case 2:
+        return "age: the world enters the Age of Complex Life";
+      case 3:
+        return "age: the world enters the Age of Mind";
+      case 4:
+        return "age: the world enters the Age of Civilization";
+      case 5:
+        return "age: the world enters the Industrial Age";
+      default:
+        return `age: world era escalation (variant ${label - WORLD_ERA_BASE})`;
+    }
+  }
+  if (inBand(label, MIND_AWAKENING_BASE, MIND_AWAKENING_WIDTH)) {
+    switch (label - MIND_AWAKENING_BASE) {
+      case 0:
+        return "mind: solitary cognition awakens";
+      case 1:
+        return "mind: hive cognition awakens";
+      case 2:
+        return "mind: diffuse cognition awakens";
+      default:
+        return `mind: cognition awakens (variant ${label - MIND_AWAKENING_BASE})`;
+    }
+  }
+  if (inBand(label, CLIMATE_BASE, CLIMATE_WIDTH)) {
+    return climateBandText(label - CLIMATE_BASE);
+  }
+  if (inBand(label, LIP_BASE, LIP_WIDTH)) {
+    return `geology: large-igneous-province emplacement (variant ${label - LIP_BASE})`;
+  }
+  if (inBand(label, TECTONIC_BASE, TECTONIC_WIDTH)) {
+    return tectonicBandText(label - TECTONIC_BASE);
+  }
+  if (inBand(label, STAR_PACEMAKER_BASE, STAR_PACEMAKER_WIDTH)) {
+    return `stellar pacemaker (${hex(label)})`;
+  }
+
+  // Verbatim fallback: an unrecognized id still prints, with the raw id surfaced.
+  return `unrecognized archetype (${hex(label)})`;
+}
