@@ -467,6 +467,26 @@ const TROPHIC_HIGHER_COMPLEXITY: f64 = 0.5;
 /// PROVISIONAL band edge (D-006).
 const TROPHIC_DOUBLE_NOTCH_DRAW: f64 = 0.5;
 
+/// DEPTH-LIFE TROPHIC ENERGY TRANSFER (#34): the ecological efficiency with which producer biomass
+/// supports the consumer (FOCAL daughter) one trophic level up — the consumer's carrying capacity is
+/// `TROPHIC_TRANSFER_EFFICIENCY · producer_standing`. Set near the canonical ~10% ecological-efficiency
+/// figure, so a consumer is sustained by only a fraction of its producer base and CRASHES when the
+/// producer does (bottom-up control / trophic cascade). PROVISIONAL.
+const TROPHIC_TRANSFER_EFFICIENCY: f64 = 0.1;
+/// DEPTH-LIFE LIVING DAUGHTER (#36): the fraction of the consumer's capacity DEFICIT recruited from the
+/// shared reproduction reservoir (`SEED_SLOT`) into the FOCAL daughter per firing — a bounded logistic
+/// approach to the producer-limited capacity. PROVISIONAL.
+const CONSUMER_GROWTH_FRACTION: f64 = 0.3;
+/// DEPTH-LIFE LIVING DAUGHTER (#36): the MAXIMUM fraction of the shared `SEED_SLOT` reservoir the consumer
+/// may draw in one firing. The consumer shares the reproduction reservoir with the PRODUCER (`LIVE`); this
+/// cap leaves the lion's share for the producer's own re-bloom, so introducing a living consumer never
+/// STARVES the producer's boom-bust ring (which would cascade up into gpp → civ). Small. PROVISIONAL.
+const CONSUMER_SEED_DRAW_CAP: f64 = 0.1;
+/// DEPTH-LIFE LIVING DAUGHTER (#36): the baseline per-firing mortality FRACTION of the consumer (FOCAL)
+/// cohort (death → `DEATH_SLOT`); a crowding term ABOVE the producer-limited capacity is added on top,
+/// so a consumer over its food base starves back down. PROVISIONAL.
+const CONSUMER_BASELINE_MORTALITY: f64 = 0.1;
+
 /// DEPTH-LIFE TRAITS (M7.6): the MAX a single trait-frequency BIN may shift toward its selection target
 /// per step — the BOUNDED, cliff-free blend cap (the `TraitVec` analogue of Belief's
 /// `MAX_WORLDVIEW_STEP`). The distribution slides toward the environment-favored bin a bounded fraction
@@ -1152,6 +1172,38 @@ impl Engine for LifeEngine {
                 s.maturation_backlog = step.backlog;
             }
 
+            // DEPTH-LIFE TROPHIC CONSUMER (#34 energy flow + #36 living daughter): the speciated FOCAL
+            // daughter is no longer a parked biomass bucket — it is a LIVING CONSUMER lineage that
+            // reproduces and dies, but whose carrying capacity is set by the PRODUCER biomass it depends
+            // on (`TROPHIC_TRANSFER_EFFICIENCY · LIVE standing`), so energy flows UP the trophic chain and
+            // the consumer crashes when its producer base does (bottom-up control / trophic cascade). A
+            // bounded logistic step: recruit a share of the capacity DEFICIT from the shared SEED
+            // reservoir (SEED → FOCAL), and kill a baseline fraction plus any crowding ABOVE the
+            // producer-limited capacity (FOCAL → DEATH). Both PAIRED ⇒ Population closes (NF-2). Inert
+            // when no daughter exists (FOCAL standing 0) ⇒ byte-identical where speciation never fired
+            // (OD-7). The killed consumers feed the same DEATH pool the producer's recycle re-blooms from.
+            let focal_standing = next_slot_standing(next, cell, FOCAL_SLOT);
+            if focal_standing > 0.0 {
+                let producer = next_live_standing(next, cell);
+                let consumer_capacity = (TROPHIC_TRANSFER_EFFICIENCY * producer).max(0.0);
+                // Recruitment toward the producer-limited capacity (bounded by the reservoir).
+                let reservoir = next_slot_standing(next, cell, SEED_SLOT);
+                let deficit = (consumer_capacity - focal_standing).max(0.0);
+                // Recruit toward the deficit, but never take more than a SMALL share of the shared SEED
+                // reservoir — the producer must keep the bulk for its own re-bloom (no biosphere starve).
+                let consumer_births = (CONSUMER_GROWTH_FRACTION * deficit)
+                    .min(CONSUMER_SEED_DRAW_CAP * reservoir)
+                    .max(0.0);
+                move_population(next, cell, SEED_SLOT, FOCAL_SLOT, consumer_births);
+                // Mortality: a baseline death + a starvation/crowding death above the producer-limited
+                // capacity, clamped to the standing so the paired move never over-debits.
+                let crowding = (focal_standing - consumer_capacity).max(0.0);
+                let consumer_deaths = (CONSUMER_BASELINE_MORTALITY * focal_standing + crowding)
+                    .min(focal_standing)
+                    .max(0.0);
+                move_population(next, cell, FOCAL_SLOT, DEATH_SLOT, consumer_deaths);
+            }
+
             // DEPTH-LIFE TRAITS (M7.6, D-113): EVOLVE the LIVE lineage's trait-frequency distribution
             // under SELECTION + mutation, but ONLY for a LIVING cohort (`standing > 0.0`). A lifeless cell
             // (every `with_dims` world at genesis) keeps its genesis-zero `traits` untouched, so the
@@ -1514,9 +1566,17 @@ fn move_population(
 /// `transfer_population` never over-debits and the per-cell LIVE slot stays non-negative (M7E-COMPLEXITY
 /// R3 fix; mirrors the `integrate_social_mortality_term` re-clamp). Non-negative + finite (NF-7).
 fn next_live_standing(next: &WorldState, cell: usize) -> f64 {
+    next_slot_standing(next, cell, LIVE_SLOT)
+}
+
+/// Read the CURRENT (in-progress) `next` standing of an ARBITRARY lineage slot for one cell (the live
+/// stock AFTER any moves already applied to `next` this firing). The generic form of
+/// [`next_live_standing`] — used by the trophic consumer update to read the FOCAL daughter + SEED
+/// reservoir. Non-negative + finite (NF-7).
+fn next_slot_standing(next: &WorldState, cell: usize, slot: usize) -> f64 {
     next.lineage_population()
         .get(cell)
-        .and_then(|arena| arena.get(LIVE_SLOT))
+        .and_then(|arena| arena.get(slot))
         .map_or(0.0, Stock::value)
         .max(0.0)
 }
