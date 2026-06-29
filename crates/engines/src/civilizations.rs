@@ -289,6 +289,12 @@ const INFLUENCE_SEED_STEP: u8 = 1;
 /// arm), bounded one level/war. PROVISIONAL.
 const INFLUENCE_CONQUEST_STEP: u8 = 1;
 
+/// The "founded fresh — no dynastic predecessor" sentinel for a [`WorldState::civ_predecessor`] entry —
+/// a local mirror of `ages_world::NO_CIV_PREDECESSOR` (`u16::MAX`, which is not re-exported at the crate
+/// root). A real predecessor index is `< CIV_CEILING` ≪ `u16::MAX`, so it never collides. Used by the
+/// (#41) DYNASTIC-INHERITANCE gate to distinguish a successor from a fresh founding.
+const NO_CIV_PREDECESSOR: u16 = u16::MAX;
+
 /// The per-pair STANDING-RELATIONS leaky-accumulator WARMING step on a trade encounter (F-M5-7): the
 /// per-unit-time rate at which a pair's stance rises toward [`STANDING_RELATIONS_MAX`] on cooperation.
 /// A RATE (per unit time), integrated over `dt` — STEP-SIZE-INDEPENDENT (the accumulator composes the same
@@ -914,7 +920,8 @@ fn social_mortality_rate(prev: &WorldState, cell: usize, n_civ: usize, standing:
         return 0.0;
     }
     // Cohesion stress in [0, 1]: 0 for a maximally-cohesive society, rising to 1 as cohesion collapses.
-    // Read the WORST (least-cohesive) civ of this cell's per-civ band; a no-civ world has no stress.
+    // (#42) LOCAL to this cell: the cohesion of the civ that CLAIMS this cell (or its home civ); a no-civ
+    // or un-claimed cell has no stress.
     let stress = cohesion_stress(prev, cell, n_civ);
     let fraction =
         (SOCIAL_MORTALITY_BASE_FRACTION + SOCIAL_MORTALITY_COLLAPSE_GAIN * stress).max(0.0);
@@ -936,51 +943,82 @@ fn realized_social_deaths(rate: f64, standing: f64, dt: f64) -> f64 {
 }
 
 /// The cohesion-STRESS term in `[0, 1]` for `cell`: `0.0` for a maximally-cohesive society, rising toward
-/// `1.0` as a civ collapses. Reads the LEAST-cohesive civ band present (the worst stressor drives the
-/// social deaths). Civ state is PER-CIV (length `n_civ`, stable civ index); a no-civ world (`n_civ == 0`)
-/// has no society ⇒ `0.0` (bare baseline mortality). Total / no-panic (every read is `.get(..)`).
-fn cohesion_stress(prev: &WorldState, _cell: usize, n_civ: usize) -> f64 {
-    use ages_world::{CivBand, CivPhase};
+/// `1.0` as a civ collapses. (#42) LOCALIZED: reads the cohesion of the civ that actually CLAIMS this cell
+/// — the one with `prev.influence[cell * n_civ + civ] > 0`, or failing any claimant the civ HOMED at the
+/// cell — so the social-mortality stress is LOCAL to each civ's own territory, not a single global worst.
+/// When multiple civs claim the cell the most-stressed claimant drives the deaths (scanned in stable civ
+/// index order — determinism). A cell with NO claimant (and no home civ) has no society ⇒ `0.0` (bare
+/// baseline mortality), as does a no-civ world (`n_civ == 0`). Pure in `prev`; total / no-panic (every
+/// read is `.get(..)`).
+fn cohesion_stress(prev: &WorldState, cell: usize, n_civ: usize) -> f64 {
     if n_civ == 0 {
         return 0.0;
     }
     let mut worst = 0.0_f64;
-    // Per-civ civ_state (the stable civ index is the array position). The cell coupling is left to the
-    // LATER `P3-CIV` task (per-(cell, civ) influence footprint); THIS task reads the global civ cohesion
-    // so the contract is exercised whenever ANY civ is stressed. Scan in stable index order (determinism).
+    let mut any_claimant = false;
+    // The CLAIMANTS of this cell: civs with strictly-positive influence here. Scan in stable civ index
+    // order (the array position is the stable index) ⇒ deterministic. The most-stressed claimant drives
+    // the local social deaths.
     for civ in 0..n_civ.min(prev.civ_state.len()) {
-        let Some(state) = prev.civ_state.get(civ) else {
+        let claims_here = arena_idx(cell, civ, prev.n_cells, n_civ)
+            .and_then(|i| prev.influence.get(i).copied())
+            .unwrap_or(0)
+            > 0;
+        if !claims_here {
             continue;
-        };
-        // A collapsing phase is maximal stress; otherwise stress falls with the cohesion band. Closed
-        // enums → a small `match` (NOT a float coefficient — anti-omniscience qualitative bands, §J).
-        let phase_stress: f64 = match state.phase {
-            CivPhase::Collapsing => 1.0,
-            // A just-succeeded society carries RESIDUAL post-collapse instability (a successor inherits
-            // the predecessor's unrest — half-max, between an active collapse and a settled phase). This
-            // is a provisional band; P3-CIV owns the succession phase machine and may refine it.
-            CivPhase::Succeeded => 0.5,
-            _ => 0.0,
-        };
-        let cohesion_gap: f64 = match state.cohesion {
-            CivBand::None => 1.0,
-            CivBand::Nascent => 0.6,
-            CivBand::Developed => 0.3,
-            CivBand::Advanced => 0.0,
-        };
-        // A dormant slot (no institutions, no cohesion, dormant phase) is NOT a stressed society — it is
-        // simply un-seeded; only an ACTIVE (non-dormant) civ contributes stress.
-        let active = !matches!(state.phase, CivPhase::Dormant);
-        let stress = if active {
-            phase_stress.max(cohesion_gap)
-        } else {
-            0.0
-        };
+        }
+        any_claimant = true;
+        let stress = civ_cohesion_stress(prev, civ);
         if stress > worst {
             worst = stress;
         }
     }
+    // No influence claimant: fall back to the civ HOMED at this cell (a young civ may hold its home cell
+    // before its influence field has seeded). Still LOCAL (this cell's own civ), never the global worst.
+    if !any_claimant {
+        for civ in 0..n_civ.min(prev.civ_state.len()) {
+            if prev.civ_home_cell(civ) == Some(cell) {
+                let stress = civ_cohesion_stress(prev, civ);
+                if stress > worst {
+                    worst = stress;
+                }
+            }
+        }
+    }
     worst.clamp(0.0, 1.0)
+}
+
+/// The cohesion-stress contribution in `[0, 1]` of a SINGLE civ (its phase + cohesion band): `0.0` for a
+/// maximally-cohesive active society, rising toward `1.0` as it collapses. A DORMANT (un-seeded) civ is not
+/// a stressed society ⇒ `0.0`. Pure in `prev`; total / no-panic (`.get(..)`).
+fn civ_cohesion_stress(prev: &WorldState, civ: usize) -> f64 {
+    use ages_world::{CivBand, CivPhase};
+    let Some(state) = prev.civ_state.get(civ) else {
+        return 0.0;
+    };
+    // A collapsing phase is maximal stress; otherwise stress falls with the cohesion band. Closed
+    // enums → a small `match` (NOT a float coefficient — anti-omniscience qualitative bands, §J).
+    let phase_stress: f64 = match state.phase {
+        CivPhase::Collapsing => 1.0,
+        // A just-succeeded society carries RESIDUAL post-collapse instability (a successor inherits the
+        // predecessor's unrest — half-max, between an active collapse and a settled phase). This is a
+        // provisional band; P3-CIV owns the succession phase machine and may refine it.
+        CivPhase::Succeeded => 0.5,
+        _ => 0.0,
+    };
+    let cohesion_gap: f64 = match state.cohesion {
+        CivBand::None => 1.0,
+        CivBand::Nascent => 0.6,
+        CivBand::Developed => 0.3,
+        CivBand::Advanced => 0.0,
+    };
+    // A dormant slot (no institutions, no cohesion, dormant phase) is NOT a stressed society — it is
+    // simply un-seeded; only an ACTIVE (non-dormant) civ contributes stress.
+    if matches!(state.phase, CivPhase::Dormant) {
+        0.0
+    } else {
+        phase_stress.max(cohesion_gap)
+    }
 }
 
 /// The CONSERVED realization of a social-mortality carrier term at `cell`: the paired LIVE → DEATH
@@ -1392,6 +1430,27 @@ fn resolve_civ_layer(
             state.phase = CivPhase::Rising;
             state.institutions = band_up(state.institutions);
             state.cohesion = band_up(state.cohesion);
+            // (#41) DYNASTIC INHERITANCE: a successor rising on the ruins of a DEVELOPED predecessor inherits
+            // a fraction of its legacy — "a dynasty rises faster on the ruins of a developed one". When this
+            // civ slot carries a real `civ_predecessor` (set at emergence; the `NO_CIV_PREDECESSOR` sentinel
+            // means founded fresh) AND the predecessor's COMMITTED retained-institutions band was high
+            // (clears `SUCCESSION_INSTITUTION_BAND` — Developed+), bump the successor's starting institutions
+            // ONE further band above the fresh-founding level (so it starts Developed, not Nascent). A
+            // BOUNDED band bump (NON-conserved — `band_up` saturates at Advanced), pure in committed `prev`
+            // (the predecessor's `prev.civ_state[pred]` carried by the stable index ⇒ AC-P3-02). INERT when
+            // there is no predecessor (sentinel) or the predecessor was under-developed, and INERT at the
+            // genesis anchor (every slot's predecessor is the sentinel) ⇒ byte-identity holds (OD-7).
+            if let Some(pred) = prev.civ_predecessor(civ) {
+                if pred != NO_CIV_PREDECESSOR {
+                    let inherited_high = usize::try_from(pred)
+                        .ok()
+                        .and_then(|p| prev.civ_state.get(p))
+                        .is_some_and(|ps| band_rank(ps.institutions) >= SUCCESSION_INSTITUTION_BAND);
+                    if inherited_high {
+                        state.institutions = band_up(state.institutions);
+                    }
+                }
+            }
             // FOUNDING (D-062): stamp the committed macro-tick this civ SLOT was FOUNDED at, set ONCE at
             // its own Dormant→Rising activation. A Dormant slot carried `FOUNDING_TICK_UNFOUNDED` (the
             // sentinel); we overwrite it ONLY here (activation is the unique Dormant→Rising edge —
@@ -1444,13 +1503,13 @@ fn resolve_civ_layer(
         let collapsing_now = matches!(state.phase, CivPhase::Collapsing);
         // The MULTI-PRESSURE stress-vs-resilience model (F-M5-5): a pure function of collapse-time committed
         // state, yielding the four named scalars (`assess`) written into `next.collapse[civ]` at the collapse
-        // transition. The collapse TRIGGER stays the proven compounding-encoded predicate (resource
-        // EXHAUSTION — a degraded resource base AND mineral depletion; OR a fully failed cohesion; OR a
-        // sustained DEFICIT with low cohesion — each is ≥ 2 coupled stressors, i.e. COMPOUNDING; a single
-        // benign shock does NOT meet it). `assess.compounding` corroborates it; the model's added value is
-        // the SEVERITY / ranked-pressure-vector detail it computes (which a bare predicate cannot express).
-        // Keeping the trigger byte-stable preserves the trade/displacement pattern ⇒ the multi-civ
-        // conservation/determinism harnesses stay closed/byte-identical (the L60 whole-workspace process rule).
+        // transition. (#39) `assess.compounding` (≥ 2 distinct pressure axes whose total stress strictly
+        // exceeds resilience) is now an ACTUAL collapse TRIGGER — the model's 5-axis read decides onset, not
+        // merely the recorded severity. The CLEAR-CUT drivers (resource EXHAUSTION, fully-failed cohesion)
+        // remain sufficient on their own (a strict SUPERSET of the old predicate — nothing that collapsed
+        // before stops), and the borderline (Deficit + Nascent) driver keeps its seam modulation. `assess`
+        // is pure-in-committed-`prev` and consumes NO draw, so the multi-civ conservation/determinism
+        // harnesses stay closed/byte-identical at the genesis anchor (the L60 whole-workspace process rule).
         let assess = assess_collapse(prev, civ, committed, status);
         // The CLEAR-CUT collapse drivers (resource EXHAUSTION or a fully-failed cohesion) fire
         // DETERMINISTICALLY — these are unambiguous failures, NOT modulated. The BORDERLINE driver (a
@@ -1463,8 +1522,17 @@ fn resolve_civ_layer(
             matches!(status, ResourceStatus::Exhausted) || matches!(state.cohesion, CivBand::None);
         let borderline_collapse =
             matches!(status, ResourceStatus::Deficit) && matches!(state.cohesion, CivBand::Nascent);
+        // (#39) THE MULTI-PRESSURE MODEL IS NOW THE TRIGGER. `assess.compounding` (≥ 2 distinct pressure
+        // axes whose total stress strictly exceeds resilience — F-M5-5) is a SUFFICIENT collapse condition:
+        // a civ overwhelmed on multiple coupled fronts collapses even when no single CLEAR-CUT driver has
+        // fired. The clear-cut drivers (resource EXHAUSTED / cohesion None) REMAIN sufficient on their own,
+        // so NOTHING that collapsed before stops collapsing (a strict superset of the old predicate). The
+        // borderline (Deficit + Nascent) driver keeps its M75-STOCHASTIC-SEAMS modulation. `assess` is a
+        // PURE function of committed `prev` (computed above), consumes NO draw, and is genesis-INERT (no
+        // civs ⇒ this arm is never reached); determinism + byte-identity hold (AC-P3-02 / OD-7).
         let drive_collapse = was_developing
             && (clear_cut_collapse
+                || assess.compounding
                 || (borderline_collapse && borderline_collapse_fires(ctx, prev, civ)));
         if drive_collapse {
             state.phase = CivPhase::Collapsing;
@@ -2276,6 +2344,12 @@ struct Conquest {
 /// re-derived to stay consistent with the field (L57 — Civ OWNS the summary). NON-conserved field
 /// (D-044: no `Stock`, no arm — `conserved_arm_magnitudes()` byte-identical). Total / no-panic (NF-7):
 /// every index is a checked `arena_idx` + `.get(..)`; an out-of-range entry is a no-op.
+///
+/// WAR CASUALTY COST (#38): each entry ALSO erodes the loser's cohesion by one band (a war's human cost) —
+/// a NON-conserved band write applied here (after the main loop's `next.civ_state` writes, so it survives
+/// the loser's read-old/write-new iteration) and BEFORE the territory early-continue (so a war costs the
+/// loser cohesion even when no territory was seizable). Lower cohesion raises the victim's social-mortality
+/// stress NEXT step (Life's paired transfer realizes the deaths). Inert at the no-civ genesis anchor.
 fn apply_territorial_conquest(
     next: &mut WorldState,
     conquests: &[Conquest],
@@ -2283,6 +2357,21 @@ fn apply_territorial_conquest(
     n_civ: usize,
 ) {
     for c in conquests {
+        // WAR CASUALTY COST (#38): a lost war erodes the VICTIM's cohesion by ONE band — the conflict's
+        // human cost. Every `Conquest` entry is a WAR outcome (trade never records one), so this fires on
+        // exactly the civs that lost a war. A NON-conserved band write (cohesion is a closed-enum band,
+        // never a `Stock`), applied here — AFTER the main civ loop has fully written `next.civ_state`, so it
+        // is NOT clobbered by the loser's own read-old/write-new iteration (which writes from committed
+        // `prev`). Deterministic: the conquest list was decided in canonical raider-index order against
+        // committed `prev`, so the band_down travels with a civ-index permutation (AC-P3-02). Lowering
+        // cohesion is the intended CAUSAL path — it raises the victim's social-mortality stress NEXT step
+        // (which Life realizes via the paired social-mortality transfer), NOT a Population move made here.
+        // Applied BEFORE the territory-seizure early-continue below so a war ALWAYS costs the loser cohesion
+        // even when no territory was seizable. INERT at the dry genesis anchor: no civs ⇒ no wars ⇒ empty
+        // buffer ⇒ no-op (OD-7 byte-identity holds).
+        if let Some(slot) = next.civ_state.get_mut(c.loser) {
+            slot.cohesion = band_down(slot.cohesion);
+        }
         let (Some(loser_idx), Some(winner_idx)) = (
             arena_idx(c.cell, c.loser, n_cells, n_civ),
             arena_idx(c.cell, c.winner, n_cells, n_civ),
@@ -3387,6 +3476,68 @@ mod tests {
     }
 
     #[test]
+    fn cohesion_stress_is_local_to_the_claiming_civ_not_a_global_worst() {
+        // (#42) LOCALIZED cohesion_stress: a cell's social stress reads the cohesion of the civ that CLAIMS
+        // that cell (influence > 0, else the home civ), NOT a single global worst across all civs. Two civs
+        // on a 2-cell grid: civ 0 (Collapsing — maximal stress) homed at cell 0, civ 1 (Advanced cohesion —
+        // zero stress) homed at cell 1. Cell 0 reports civ 0's high stress; cell 1 reports civ 1's zero
+        // stress — the collapse does NOT leak into the cohesive civ's territory (the pre-#42 global-worst
+        // read would have stamped cell 1 with civ 0's 1.0).
+        let mut ws = WorldState::with_dims(2, 2);
+        *ws.civ_state.get_mut(0).expect("slot") = CivState {
+            phase: CivPhase::Collapsing,
+            cohesion: CivBand::None,
+            ..CivState::EMPTY
+        };
+        *ws.civ_state.get_mut(1).expect("slot") = CivState {
+            phase: CivPhase::Mature,
+            cohesion: CivBand::Advanced,
+            ..CivState::EMPTY
+        };
+        // Each civ CLAIMS its own home cell (influence > 0): civ 0 @ cell 0, civ 1 @ cell 1.
+        if let Some(i) = arena_idx(0, 0, 2, 2) {
+            ws.influence[i] = 4;
+        }
+        if let Some(i) = arena_idx(1, 1, 2, 2) {
+            ws.influence[i] = 4;
+        }
+        assert_eq!(
+            cohesion_stress(&ws, 0, 2),
+            1.0,
+            "cell 0 (claimed by the Collapsing civ) carries maximal cohesion stress"
+        );
+        assert_eq!(
+            cohesion_stress(&ws, 1, 2),
+            0.0,
+            "cell 1 (claimed by the Advanced-cohesion civ) carries ZERO stress — the collapse does NOT \
+             leak across territories (LOCAL, not the global worst)"
+        );
+
+        // No claimant + no home civ ⇒ stress 0 (total). Drop the influence claims and re-home both civs off
+        // a third probe cell: that cell has neither a claimant nor a home civ.
+        let mut bare = WorldState::with_dims(3, 2);
+        *bare.civ_state.get_mut(0).expect("slot") = CivState {
+            phase: CivPhase::Collapsing,
+            cohesion: CivBand::None,
+            ..CivState::EMPTY
+        };
+        bare.civ_home_cell[0] = 0;
+        bare.civ_home_cell[1] = 1;
+        assert_eq!(
+            cohesion_stress(&bare, 2, 2),
+            0.0,
+            "an un-claimed, un-homed cell has NO society ⇒ zero stress (total)"
+        );
+        // The Collapsing civ's OWN home cell (no influence seeded) still reports its stress via the home-civ
+        // fallback (a young civ holds its home cell before its influence field seeds).
+        assert_eq!(
+            cohesion_stress(&bare, 0, 2),
+            1.0,
+            "the home-cell fallback localizes stress to the civ homed there even with no influence yet"
+        );
+    }
+
+    #[test]
     fn integrate_is_a_total_noop_on_non_positive_term() {
         // NF-7: a zero / non-finite / negative term moves nothing (the integrator is total).
         let mut ws = WorldState::with_dims(2, 0);
@@ -4365,6 +4516,65 @@ mod tests {
     }
 
     #[test]
+    fn war_lowers_the_raided_victim_cohesion_by_one_band() {
+        // (#38) WAR CASUALTY COST: a lost war erodes the VICTIM's (importer's) cohesion by one band — the
+        // conflict's human cost. An A/B on the RAIDER's cohesion isolates it: Nascent ⇒ war (victim's
+        // cohesion falls), Developed ⇒ trade (victim's cohesion is NOT cut by a war). The victim civ 1
+        // starts at Developed cohesion in both runs; only the war run cedes a band. The casualty is applied
+        // to the COMMITTED `next.civ_state[victim]` (after the main loop), so it survives the victim's own
+        // read-old/write-new iteration. Deterministic + INERT with no war.
+        let build = |raider_cohesion: CivBand| {
+            let mut ws = WorldState::with_dims(2, 2);
+            for c in 0..2 {
+                ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+            }
+            seed_nutrient(&mut ws, 0, 1, 60.0); // cell0 surplus exporter; cell1 Exhausted importer (victim).
+            *ws.civ_state.get_mut(0).expect("slot") = CivState {
+                phase: CivPhase::Mature,
+                institutions: CivBand::Advanced,
+                cohesion: raider_cohesion,
+                complexity: CivBand::Advanced,
+                ..CivState::EMPTY
+            };
+            // The victim (civ 1): a developing importer starting at DEVELOPED cohesion (something to lose).
+            *ws.civ_state.get_mut(1).expect("slot") = CivState {
+                phase: CivPhase::Rising,
+                institutions: CivBand::Developed,
+                cohesion: CivBand::Developed,
+                complexity: CivBand::Developed,
+                ..CivState::EMPTY
+            };
+            let (next, evs) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x44C0, 1))
+                .expect("step closes");
+            let war = evs.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::Beat(BeatKind {
+                        archetype_label: CIV_WAR_BEAT_LABEL
+                    })
+                )
+            });
+            (next.civ_state[1].cohesion, war)
+        };
+        let (war_victim_cohesion, war_fired) = build(CivBand::Nascent); // war ⇒ casualty
+        let (trade_victim_cohesion, trade_war) = build(CivBand::Developed); // trade ⇒ no casualty
+        assert!(war_fired, "the Nascent-cohesion raider goes to war");
+        assert!(!trade_war, "the cohesive raider trades (no war)");
+        // The TRADE-run victim keeps its committed Developed cohesion (its own evolution holds it under a
+        // Deficit/Exhausted home — it does NOT rise, but the war casualty did not touch it).
+        assert!(
+            band_rank(war_victim_cohesion) < band_rank(trade_victim_cohesion),
+            "a lost war drops the victim's committed cohesion BELOW the no-war baseline: \
+             war={war_victim_cohesion:?}, trade-baseline={trade_victim_cohesion:?}"
+        );
+        assert_eq!(
+            war_victim_cohesion,
+            band_down(trade_victim_cohesion),
+            "the war casualty is exactly ONE band of cohesion (band_down on the victim)"
+        );
+    }
+
+    #[test]
     fn activation_then_evolution_lags_one_step() {
         // F-M5W2b-C7: a just-activated dormant civ's complexity/influence_level lag ONE step by design (the
         // `was_developing` gate reads `committed.phase`). Step 1: a Dormant civ with a home cohort ACTIVATES
@@ -4399,6 +4609,68 @@ mod tests {
             band_rank(s2.civ_state[0].complexity) > band_rank(s1.civ_state[0].complexity)
                 || s2.civ_state[0].influence_level > s1.civ_state[0].influence_level,
             "after activation, the NEXT step evolves complexity/influence (the lag is exactly one step)"
+        );
+    }
+
+    #[test]
+    fn dynastic_successor_with_a_developed_predecessor_starts_more_developed() {
+        // (#41) DYNASTIC INHERITANCE: a successor ACTIVATING (Dormant->Rising) with a recorded predecessor
+        // whose retained institutions were HIGH (Developed+) inherits a head start — its starting
+        // institutions are bumped ONE band above the fresh-founding level. A/B on the predecessor link only:
+        // a fresh founding rises to Nascent institutions; a dynasty on a Developed predecessor rises to
+        // Developed. Two civs: civ 0 is the FALLEN predecessor (homed at cell 0); civ 1 is the Dormant
+        // successor (homed at cell 1, with its own home cohort so it activates). The successor's predecessor
+        // LINK is the only difference between the two runs.
+        let build = |link_predecessor: bool, pred_institutions: CivBand| {
+            let mut ws = WorldState::with_dims(2, 2);
+            ws.seed_lineage_population(1, LIVE_SLOT, 100.0); // the successor's home cohort (cell 1).
+            // civ 0: the FALLEN predecessor (Collapsing) homed at cell 0, carrying `pred_institutions`.
+            *ws.civ_state.get_mut(0).expect("slot") = CivState {
+                phase: CivPhase::Collapsing,
+                institutions: pred_institutions,
+                cohesion: CivBand::None,
+                complexity: CivBand::Developed,
+                ..CivState::EMPTY
+            };
+            // civ 1: a Dormant successor (genesis EMPTY) — it activates this step (home cohort at cell 1).
+            // Genesis civ_home_cell[1] = 1 % 2 = 1 (its own distinct cell).
+            if link_predecessor {
+                ws.civ_predecessor[1] = 0; // the dynastic link to the fallen civ 0.
+            }
+            let (next, _e) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0xD7A5, 1))
+                .expect("activation step closes");
+            assert_eq!(
+                next.civ_state[1].phase,
+                CivPhase::Rising,
+                "the successor activated to Rising"
+            );
+            next.civ_state[1].institutions
+        };
+        // FRESH founding (no link): institutions rise None -> Nascent (the one-band activation bump).
+        let fresh = build(false, CivBand::Developed);
+        assert_eq!(
+            fresh,
+            CivBand::Nascent,
+            "a fresh founding (no predecessor) starts at Nascent institutions"
+        );
+        // DYNASTY on a DEVELOPED predecessor: an extra band ⇒ starts at Developed (a dynasty rises faster).
+        let dynasty = build(true, CivBand::Developed);
+        assert!(
+            band_rank(dynasty) > band_rank(fresh),
+            "a successor of a Developed-institution predecessor starts MORE developed than a fresh \
+             founding: dynasty={dynasty:?}, fresh={fresh:?}"
+        );
+        assert_eq!(
+            dynasty,
+            CivBand::Developed,
+            "the dynastic head start is exactly one band above the fresh-founding level"
+        );
+        // INERT when the predecessor was UNDER-developed (below SUCCESSION_INSTITUTION_BAND): a dynasty on a
+        // mere Nascent predecessor inherits NO head start — it founds like a fresh civ.
+        let weak_dynasty = build(true, CivBand::Nascent);
+        assert_eq!(
+            weak_dynasty, fresh,
+            "a successor of an UNDER-developed (Nascent) predecessor inherits no head start (inert)"
         );
     }
 
@@ -6997,6 +7269,19 @@ mod tests {
         ws.seed_lineage_population(0, LIVE_SLOT, 1000.0); // dense focal cohort (density co-factor open).
         ws.gpp[0] = 0.2; // REALISTIC census-sustained gpp (NOT the unit-demo 200) — the home resource source.
         ws.mind_type[0] = MindType::Solitary;
+        // (#39) Seed a HEALTHY mineral stock so this RESOURCE-persistence probe isolates the resource axis.
+        // The deepened collapse trigger (the multi-pressure `assess.compounding` model) now reads the TRUE
+        // per-cell `mineral_stocks`, whose genesis-zero default (untracked in this civ-only harness — geology
+        // never runs here, though the real census populates it) the model legitimately scores as MAXIMAL
+        // mineral-depletion pressure. Left untracked, that artifact would compound with the civ's transient
+        // early-formative low cohesion and collapse the civ-rich civ regardless of its survivable food base —
+        // confounding THIS probe's claim (the `collapse_gpp_scale` A2 lever makes the RESOURCE status
+        // survivable). Seeding a healthy stock (> the 0.2 mineral-pressure edge) keeps the mineral axis quiet
+        // so the probe tests resource-persistence in isolation; the NEUTRAL arm still collapses via the
+        // clear-cut resource-Exhaustion driver (mineral-independent), so its expectation is unchanged.
+        for c in 0..ws.n_cells {
+            ws.mineral_stocks[c] = 1.0;
+        }
         // CIV-RICH levers (mirror `ConstantsTable::civ_rich`): a SMALL rate (≤ 0.005, L115) so a civ
         // emerges EARLY without saturating n_civ; the realized-band density threshold 0.05.
         ws.civ_emergence_rate = 5.0e-3;
