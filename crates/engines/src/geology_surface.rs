@@ -155,6 +155,13 @@ const WEATHERING_FRACTION_MAX: f64 = 0.02;
 /// The maximum fraction of atmospheric CO2 fixed into biomass by photosynthesis per firing (the Carbon
 /// drawdown leg of the biological loop). PROVISIONAL.
 const PHOTOSYNTHESIS_FRACTION_MAX: f64 = 0.03;
+/// Half-saturation of the BIOSPHERE-ACTIVITY scalar that gates the biogenic photosynthesis leg on ACTUAL
+/// life (the Life engine's committed total productivity Σ`gpp`). The activity factor is `Σgpp/(Σgpp+k)`,
+/// so a LIFELESS world (Σgpp = 0) draws DOWN no CO2 and liberates NO biogenic O2 (factor 0), while a
+/// productive biosphere saturates toward the historical full-strength leg. Small (`0.5`) so even a modest
+/// realized biosphere reaches most of full strength; this is what makes oxygenation / carbon drawdown a
+/// PRODUCT of life rather than of climate mode alone. PROVISIONAL.
+const BIOSPHERE_ACTIVITY_HALF: f64 = 0.5;
 /// The maximum fraction of atmospheric CO2 precipitated to crustal CARBONATE per firing by the
 /// carbonate-silicate thermostat (at full exposed-silicate area + a hot surface). Banked carbon subducts
 /// to the DEEP `MANTLE_CARBONATE` reservoir; the leg is TEMPERATURE-DEPENDENT so it stabilizes climate
@@ -346,7 +353,13 @@ impl Engine for GeologySurfaceEngine {
         //     biomass → atm-CO2; burial moves biomass → buried-organic AND shadows the reducing-
         //     equivalent into the Redox buried-organic arm.
         if bio_active {
-            let photo = photosynthesis_amount(atm_co2, ctx);
+            // BIOGENIC leg GATED ON ACTUAL LIFE (the decoupled-biosignature fix): the photosynthetic CO2
+            // drawdown — and hence the biogenic O2 it liberates, the biomass it builds, and everything the
+            // respiration/burial legs recycle from that biomass — scale by the realized biosphere's total
+            // productivity. A climate clement but LIFELESS world (Σgpp = 0 ⇒ `bio` = 0) fixes no carbon and
+            // makes no oxygen; oxygenation/sequestration are now a product of life, not of `climate_mode`.
+            let bio = biosphere_activity(prev);
+            let photo = photosynthesis_amount(atm_co2, ctx) * bio;
             move_carbon(arms, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, photo);
             // Biogenic O2: produce atm-O2 by debiting reduced-gas (the reducing-equivalent consumed to
             // liberate O2). Paired ⇒ the SIGNED Redox sum is conserved. The amount scales with carbon
@@ -734,6 +747,26 @@ fn photosynthesis_amount(atm_co2: f64, ctx: &StepCtx) -> f64 {
     (co2 * fraction).max(0.0)
 }
 
+/// The BIOSPHERE-ACTIVITY scalar ∈ [0, 1) gating the biogenic photosynthesis leg on ACTUAL life — the
+/// committed total gross primary productivity Σ`prev.gpp` mapped through the saturating
+/// `s/(s+`[`BIOSPHERE_ACTIVITY_HALF`]`)`. This is the fix for the decoupled-biosignature defect: a
+/// climate-temperate but LIFELESS world has Σgpp = 0 ⇒ factor 0 ⇒ NO biogenic CO2 drawdown and NO
+/// biogenic O2, so oxygenation and carbon sequestration become a PRODUCT of the realized biosphere
+/// rather than of `climate_mode` alone. A productive biosphere saturates toward 1 (≈ the historical
+/// full-strength leg). Reads the committed `prev` (Life id 6 fires before Geology-surface id 5? — NO:
+/// the read is one-MACRO-step lagged via `prev` exactly like Civilizations reads `prev.gpp`, so it is a
+/// committed, deterministic, read-old value). Total / no-panic: every read is `.get`-free iteration over
+/// the owned `Vec`, each value sanitized by `finite_nonneg`.
+fn biosphere_activity(prev: &WorldState) -> f64 {
+    let mut total = 0.0;
+    for &g in &prev.gpp {
+        total += finite_nonneg(g);
+    }
+    // Saturating, bounded [0, 1): lifeless (total 0) → 0; productive → toward 1. Denominator is `total +
+    // k` with k > 0 so it is always finite and never divides by zero.
+    total / (total + BIOSPHERE_ACTIVITY_HALF)
+}
+
 /// The exposed-silicate area: a draw-modulated fraction of the continental area (tectonic uplift / fresh
 /// exposure). Bounded `[0, 1]`, RATIONAL.
 fn exposed_silicate(continental: f64, draw: f64) -> f64 {
@@ -1056,6 +1089,11 @@ mod tests {
         // conserved. Sweep seeds to find a non-trivial firing.
         let mut prev = world(4);
         prev.climate_mode = ClimateMode::Temperate;
+        // A LIVING biosphere (committed gpp > 0) is now required for the biogenic photosynthesis leg to
+        // draw CO2 down (the decoupled-biosignature fix). Seed productivity so the loop fires.
+        for c in 0..prev.n_cells {
+            prev.gpp[c] = 0.5;
+        }
         seed_arm(
             &mut prev,
             Invariant::Carbon,
@@ -1087,6 +1125,10 @@ mod tests {
         // O2), whereas a temperate firing produces O2. Directional, calibration-free.
         let mut warm = world(4);
         warm.climate_mode = ClimateMode::Temperate;
+        // A LIVING biosphere is required for the biogenic O2 leg (the decoupled-biosignature fix).
+        for c in 0..warm.n_cells {
+            warm.gpp[c] = 0.5;
+        }
         seed_arm(
             &mut warm,
             Invariant::Carbon,
@@ -1125,12 +1167,71 @@ mod tests {
     }
 
     #[test]
+    fn lifeless_temperate_world_produces_no_biogenic_o2_or_carbon_drawdown() {
+        // THE decoupled-biosignature fix (Tier-1 audit): biogenic O2 + CO2 drawdown are a product of
+        // LIFE, not of `climate_mode`. A clement, CO2-rich, redox-loaded TEMPERATE world with NO biosphere
+        // (Σgpp == 0) must oxygenate / sequester NOTHING — across every seed — whereas the identical world
+        // WITH life does. This is the assertion that proves the two biospheres are now coupled.
+        let mut lifeless = world(4);
+        lifeless.climate_mode = ClimateMode::Temperate; // clement — the OLD gate would fire the loop
+        for c in 0..lifeless.n_cells {
+            lifeless.gpp[c] = 0.0; // but NO life ⇒ no biogenic activity
+        }
+        seed_arm(
+            &mut lifeless,
+            Invariant::Carbon,
+            CARBON_ARM_CRUST,
+            CARBON_ARM_ATM_CO2,
+            1000.0,
+        );
+        seed_arm(
+            &mut lifeless,
+            REDOX_INVARIANT,
+            REDOX_ARM_ATM_O2,
+            REDOX_ARM_REDUCED_GAS,
+            1000.0,
+        );
+        // A LIVING twin (same world, productivity seeded) — the positive control.
+        let mut living = lifeless.clone();
+        for c in 0..living.n_cells {
+            living.gpp[c] = 0.5;
+        }
+
+        let o2_before = lifeless.redox_arms()[REDOX_ARM_ATM_O2].value();
+        let biomass_before = lifeless.carbon_arms()[CARBON_ARM_BIOMASS].value();
+        let lifeless_inert = (0u64..64).all(|seed| {
+            let (next, _e) =
+                step_with(&lifeless, &schedule(1), &surface_only(), run_ctx(seed, 1)).expect("ok");
+            next.redox_arms()[REDOX_ARM_ATM_O2].value() == o2_before
+                && next.carbon_arms()[CARBON_ARM_BIOMASS].value() == biomass_before
+        });
+        let living_acts = (0u64..64).any(|seed| {
+            let (next, _e) =
+                step_with(&living, &schedule(1), &surface_only(), run_ctx(seed, 1)).expect("ok");
+            next.redox_arms()[REDOX_ARM_ATM_O2].value() > o2_before
+        });
+        assert!(
+            lifeless_inert,
+            "a LIFELESS temperate world fixes no carbon and liberates no biogenic O2 (biosignatures \
+             are a product of life, not climate)"
+        );
+        assert!(
+            living_acts,
+            "the identical world WITH a biosphere DOES oxygenate (positive control)"
+        );
+    }
+
+    #[test]
     fn oxygenation_beat_fires_once_on_the_anoxic_to_oxic_crossing() {
         // BEATS-EMIT: the OXYGENATION beat (0x0D01) fires the firing committed atm-O2 FIRST crosses
         // OXYGENATION_THRESHOLD from below, and NOT again once the atmosphere is sustainedly oxic.
         // A temperate world with atm-CO2 + reduced-gas produces biogenic O2 each firing.
         let mut prev = world(4);
         prev.climate_mode = ClimateMode::Temperate;
+        // A LIVING biosphere drives the biogenic O2 leg (the decoupled-biosignature fix).
+        for c in 0..prev.n_cells {
+            prev.gpp[c] = 0.5;
+        }
         seed_arm(
             &mut prev,
             Invariant::Carbon,
