@@ -1280,23 +1280,40 @@ fn gate_conditions(
             CensusGate::TectonicEpisodic,
             world.tectonic_mode == TectonicMode::Episodic,
         ),
+        // Mind gates read the world's DOMINANT (representative) cognition, NOT "this type present on ANY
+        // cell ever" — the same character-vs-outlier distinction as the metabolic gates. With minds now
+        // robust (hive reachable, solitary near-universal as an "any-cell" signal), the dominant cognition
+        // is what straddles: a world is dominantly Solitary OR Hive OR Diffuse, partitioning the corpus so
+        // each mind gate carries both-sided mass (AC-P5-04) while staying common (AC-P5-02 floor).
         (
             CensusGate::MindSolitary,
-            any_mind(world, MindType::Solitary),
+            dominant_mind(world) == Some(MindType::Solitary),
         ),
-        (CensusGate::MindHive, any_mind(world, MindType::Hive)),
-        (CensusGate::MindDiffuse, any_mind(world, MindType::Diffuse)),
+        (
+            CensusGate::MindHive,
+            dominant_mind(world) == Some(MindType::Hive),
+        ),
+        (
+            CensusGate::MindDiffuse,
+            dominant_mind(world) == Some(MindType::Diffuse),
+        ),
+        // Metabolic gates read the world's DOMINANT (representative) tempo, NOT "this tempo present on
+        // ANY cell ever". A born-warm world has a few fast cells almost immediately, so "any-fast-ever"
+        // crossed for nearly every world (the AC-P5-04 straddle had no un-Earth-like-side mass for
+        // `metabolic_fast`). The dominant tempo is the world's metabolic CHARACTER — a frozen / tide-locked
+        // world is dominantly slow even if one substellar cell is briefly fast — so the gates partition
+        // worlds by their sustained metabolism and each carries mass on both sides.
         (
             CensusGate::MetabolicSlow,
-            any_tempo(world, MetabolicTempo::Slow),
+            dominant_tempo(world) == Some(MetabolicTempo::Slow),
         ),
         (
             CensusGate::MetabolicModerate,
-            any_tempo(world, MetabolicTempo::Moderate),
+            dominant_tempo(world) == Some(MetabolicTempo::Moderate),
         ),
         (
             CensusGate::MetabolicFast,
-            any_tempo(world, MetabolicTempo::Fast),
+            dominant_tempo(world) == Some(MetabolicTempo::Fast),
         ),
         (
             CensusGate::FoundationCapability,
@@ -1333,18 +1350,65 @@ fn has_intelligence(render: &RenderState) -> bool {
     capable || knowledge
 }
 
-/// Whether ANY committed cell realized mind type `m` (reads the `WorldState`-only per-cell `mind_type`
-/// SoA directly — the parity-enum resolution: the census holds the committed `WorldState`).
+/// The world's DOMINANT (most common) committed mind type among cells that HAVE a mind (ignoring
+/// `None`), or `None` if no cell carries a mind. The world's cognitive CHARACTER (Solitary / Hive /
+/// Diffuse). Deterministic tie-break in declared order: Solitary > Hive > Diffuse.
 #[must_use]
-fn any_mind(world: &WorldState, m: MindType) -> bool {
-    world.mind_type.contains(&m)
+fn dominant_mind(world: &WorldState) -> Option<MindType> {
+    let mut solitary = 0usize;
+    let mut hive = 0usize;
+    let mut diffuse = 0usize;
+    for m in &world.mind_type {
+        match m {
+            MindType::Solitary => solitary += 1,
+            MindType::Hive => hive += 1,
+            MindType::Diffuse => diffuse += 1,
+            MindType::None => {}
+        }
+    }
+    let max = solitary.max(hive).max(diffuse);
+    if max == 0 {
+        return None;
+    }
+    if solitary == max {
+        Some(MindType::Solitary)
+    } else if hive == max {
+        Some(MindType::Hive)
+    } else {
+        Some(MindType::Diffuse)
+    }
 }
 
-/// Whether ANY committed cell realized metabolic tempo `t` (reads the `WorldState`-only per-cell
-/// `metabolic_tempo` SoA directly — the D-070 chemistry-proxy corner).
+/// The world's DOMINANT (most common) committed metabolic tempo among cells that HAVE one (ignoring
+/// `None` — no organism), or `None` if no cell carries a tempo. The world's metabolic CHARACTER: it
+/// reflects the sustained climate (a temperate world is dominantly Fast, a frozen / tide-locked world
+/// dominantly Slow) rather than the presence of a single outlier cell. Deterministic tie-break: the
+/// COOLER tempo wins (Slow > Moderate > Fast) so a marginal world reads as the less-extreme character.
 #[must_use]
-fn any_tempo(world: &WorldState, t: MetabolicTempo) -> bool {
-    world.metabolic_tempo.contains(&t)
+fn dominant_tempo(world: &WorldState) -> Option<MetabolicTempo> {
+    let mut slow = 0usize;
+    let mut moderate = 0usize;
+    let mut fast = 0usize;
+    for t in &world.metabolic_tempo {
+        match t {
+            MetabolicTempo::Slow => slow += 1,
+            MetabolicTempo::Moderate => moderate += 1,
+            MetabolicTempo::Fast => fast += 1,
+            MetabolicTempo::None => {}
+        }
+    }
+    let max = slow.max(moderate).max(fast);
+    if max == 0 {
+        return None;
+    }
+    // Cooler-wins tie-break (Slow first, then Moderate, then Fast).
+    if slow == max {
+        Some(MetabolicTempo::Slow)
+    } else if moderate == max {
+        Some(MetabolicTempo::Moderate)
+    } else {
+        Some(MetabolicTempo::Fast)
+    }
 }
 
 #[cfg(test)]
