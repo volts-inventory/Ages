@@ -64,7 +64,7 @@ use ages_schedule::Schedule;
 use ages_world::{
     ArmId, BeliefDescriptor, BeliefIntensity, ConfirmationState, DriverBand, Event,
     InheritanceDescriptor, Invariant, MindType, MythTag, Node, StepError, WorldState,
-    BELIEF_DESCRIPTOR_WIDTH, DOGMATISM_ACCUMULATOR_MAX,
+    BELIEF_DESCRIPTOR_WIDTH, DOGMATISM_ACCUMULATOR_MAX, STANDING_RELATIONS_NEUTRAL,
 };
 
 /// The engine number (`1..=12`). Belief's REGISTER `const ID = 9` (conceptual engine 8 → register 9,
@@ -303,7 +303,14 @@ impl Engine for BeliefEngine {
                 // --- 1. Worldview prior + entertainment floor (+ the DURABLE inherited-myth floor),
                 //        blended in CANONICAL cell order. ---
                 let target = worldview_target(mind, corpus, emerged, &inheritance);
-                let worldview = blend_worldview(&prev_desc.worldview, &target);
+                let blended = blend_worldview(&prev_desc.worldview, &target);
+                // CULTURAL DIFFUSION (M5-CULTURE): ideas spread between civilizations in contact. A civ's
+                // worldview drifts one bounded step toward the worldview of the civ it holds the WARMEST
+                // standing relations with (a trading partner / ally) — allied cultures slowly CONVERGE
+                // into a bloc over the ages. Gated on a genuinely warm ally (relation above neutral) and a
+                // multi-civ world; a 0/1-civ world (and the neutral anchor) diffuses nothing ⇒
+                // byte-identical (OD-7). A bounded NON-conserved descriptor blend (touches no arm).
+                let worldview = diffuse_culture(blended, prev, cell, civ, n_civ);
 
                 // --- 2. Religion. ---
                 let religion = religion_id(corpus, emerged);
@@ -566,6 +573,61 @@ fn myth_tag_rank(t: MythTag) -> u8 {
 /// **Blend the worldview** from `prev` toward `target`, component-by-component in CANONICAL component
 /// (cell-basis) order, bounded to ≤ [`MAX_WORLDVIEW_STEP`] per component per step (never a jump) and
 /// saturated at [`WORLDVIEW_LEVEL_MAX`]. Deterministic, total (NF-7): a pure saturating step per byte.
+/// CULTURAL DIFFUSION between civilizations (M5-CULTURE): nudge `worldview` one bounded step toward the
+/// worldview of the civ `civ` holds its WARMEST standing relation with (its closest ally / trading
+/// partner) — so allied cultures slowly CONVERGE over the ages while isolated / hostile civs keep their
+/// own creed. Reads the ally's worldview at the SAME cell (cultural contact is local) from `prev` (the
+/// read-old lag). A `< 2`-civ world, or a civ with no ally warmer than [`STANDING_RELATIONS_NEUTRAL`],
+/// is returned UNCHANGED ⇒ byte-identical at the neutral anchor (OD-7). Pure / total (NF-1, NF-7).
+fn diffuse_culture(
+    worldview: [u8; BELIEF_DESCRIPTOR_WIDTH],
+    prev: &WorldState,
+    cell: usize,
+    civ: usize,
+    n_civ: usize,
+) -> [u8; BELIEF_DESCRIPTOR_WIDTH] {
+    if n_civ < 2 {
+        return worldview;
+    }
+    // The warmest OUTBOUND ally (max directed standing relation above neutral). None ⇒ no contact bloc.
+    let mut best = None;
+    let mut best_warmth = STANDING_RELATIONS_NEUTRAL;
+    for b in 0..n_civ {
+        if b == civ {
+            continue;
+        }
+        let w = prev
+            .standing_relations
+            .get(civ * n_civ + b)
+            .copied()
+            .unwrap_or(STANDING_RELATIONS_NEUTRAL);
+        if w > best_warmth {
+            best_warmth = w;
+            best = Some(b);
+        }
+    }
+    let Some(b) = best else {
+        return worldview;
+    };
+    let ally = prev
+        .belief
+        .get(cell * n_civ + b)
+        .copied()
+        .unwrap_or(BeliefDescriptor::EMPTY)
+        .worldview;
+    // Move each component at most one step toward the ally's (a slow, bounded convergence).
+    let mut out = worldview;
+    for (o, &a) in out.iter_mut().zip(ally.iter()) {
+        let a = a.min(WORLDVIEW_LEVEL_MAX);
+        if a > *o {
+            *o = (*o + MAX_WORLDVIEW_STEP).min(WORLDVIEW_LEVEL_MAX);
+        } else if a < *o {
+            *o -= MAX_WORLDVIEW_STEP.min(*o - a);
+        }
+    }
+    out
+}
+
 fn blend_worldview(
     prev: &[u8; BELIEF_DESCRIPTOR_WIDTH],
     target: &[u8; BELIEF_DESCRIPTOR_WIDTH],
