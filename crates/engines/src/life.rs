@@ -195,6 +195,16 @@ const SENESCENCE_RATE: f64 = 0.02;
 /// The pathogen-driven mortality gain: realized disease mortality rate scales with the pathogen load.
 /// Large enough that a built-up pathogen wave forces a BUST (mortality ≫ births). PROVISIONAL.
 const DISEASE_MORTALITY_GAIN: f64 = 1.4;
+/// STARVATION mortality gain (M76-STARVATION): the death rate the FOOD DEFICIT adds when the standing
+/// cohort exceeds its carrying capacity (crowding > 1). Direct, density-dependent (Malthusian) — a cell
+/// whose food collapses crashes its population instead of lingering on the senescence floor. Moderate, so
+/// it deepens the boom-bust trough WITHOUT flattening the oscillation (the disease wave still drives the
+/// main bust). PROVISIONAL.
+const STARVATION_GAIN: f64 = 0.3;
+/// The cap on the food-deficit factor `(standing/capacity − 1)` feeding starvation (so a cell with NO
+/// food — capacity 0 under a living cohort — starves at `STARVATION_GAIN · STARVATION_DEFICIT_MAX`, a
+/// rapid but finite crash). PROVISIONAL.
+const STARVATION_DEFICIT_MAX: f64 = 3.0;
 /// M7E-PERSISTENCE (D-082): the STRICT upper bound the genesis `persistence_damping` lever is clamped to
 /// on read (the `[0, 1)` half-open contract, NF-7 totality). Just below 1.0 so `(1 - persistence_damping)`
 /// stays STRICTLY POSITIVE — SOME pathogen mortality always remains, the boom-bust ring is DAMPED, never
@@ -305,6 +315,10 @@ const NITROGEN_FERTILITY_GAIN: f64 = 0.5;
 /// The crustal-nitrogen level at which the fertility factor reaches HALF its gain (a saturating
 /// `n/(n+HALF)`). Sets how quickly outgassed nitrogen fertilizes productivity. PROVISIONAL.
 const NITROGEN_FERTILITY_HALF: f64 = 2.0;
+/// The temperature MARGIN (raw `[0, TEMP_MAX]` units) over which HABITABILITY falls from 1 to 0 just
+/// BEYOND the world's liquid-solvent band edges — the tolerance band of life around the freeze / boil
+/// point of its solvent. A small margin ⇒ a fairly sharp habitable zone. PROVISIONAL.
+const HABITABILITY_MARGIN: f64 = 0.3;
 /// The complexity / abiogenesis threshold on the standing cohort: the FIRST firing a cell's live cohort
 /// crosses this from below emits an abiogenesis [`Event::Beat`] (a complexity-threshold crossing).
 /// PROVISIONAL band edge.
@@ -651,10 +665,25 @@ impl LifeEngine {
             .conserved_arm_value(Invariant::Nitrogen, NITROGEN_ARM_CRUST)
             .max(0.0);
         let n = prev.n_cells;
+        // The world's liquid-solvent band, computed the SAME way `advance` does (mean over committed
+        // temps), so the proposed mortality flux's habitability gate matches the realized one (D-021).
+        let solvent_gated = prev.hydrosphere > 0.0;
+        let world_solvent = if solvent_gated && n > 0 {
+            let mut sum = 0.0;
+            for c in 0..n {
+                sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
+            }
+            #[allow(clippy::cast_precision_loss)]
+            crate::climate::world_solvent_band(sum / n as f64)
+        } else {
+            None
+        };
         let mut best: Option<(f64, f64)> = None;
         for cell in 0..n {
             let coord = u32::try_from(cell).unwrap_or(u32::MAX);
-            let state = cohort_state_at(prev, cell, phosphorus, nitrogen);
+            let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
+            let habitability = cell_habitability(temp, solvent_gated, world_solvent);
+            let state = cohort_state_at(prev, cell, phosphorus, nitrogen, habitability);
             // Only a finite, strictly-positive standing stock can be over-depleted (and keeps the
             // dt-to-negative `standing / rate` well-defined). Skip empty / non-finite cells.
             if !(state.standing.is_finite() && state.standing > 0.0) {
@@ -820,7 +849,12 @@ impl Engine for LifeEngine {
             //     low-radiation, nutrient-rich cells are most productive. RATIONAL (no transcendental). ---
             let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
             let dose = prev.radiation_dose.get(cell).copied().unwrap_or(0.0);
-            let gpp = productivity(temp, dose, phosphorus, nitrogen);
+            // HABITABILITY ZONE: productivity is gated to the world's liquid-solvent band, so species
+            // exist ONLY where the cell is habitable and die back as the climate carries it out of the
+            // band (frozen poles / boiled day-side / a world gone runaway or snowball ⇒ gpp 0 ⇒ no life ⇒
+            // no civ). Byte-identical on a dry world (factor 1.0).
+            let gpp = productivity(temp, dose, phosphorus, nitrogen)
+                * cell_habitability(temp, solvent_gated, world_solvent);
             if let Some(slot) = next.gpp.get_mut(cell) {
                 *slot = gpp;
             }
@@ -1264,7 +1298,20 @@ fn integrate_cohort(ctx: &StepCtx, cell: u32, s: CohortState) -> CohortStep {
         * s.pathogen
         * (1.0 - disease_reduction)
         * (1.0 - s.persistence_damping);
-    let mortality_rate = (senescence + disease_term).max(0.0);
+    // STARVATION (M76-STARVATION): a DIRECT food-scarcity death. When the cohort exceeds what the cell's
+    // food (carrying capacity) can support (crowding > 1) the surplus STARVES — a density-dependent rate
+    // rising with the food deficit. A cell whose productivity collapses (climate worsens / it leaves the
+    // habitable zone / capacity → 0) crashes its population instead of lingering on the senescence floor.
+    // Below capacity (crowding ≤ 1) a well-fed booming cohort is UNAFFECTED. At standing 0 (the byte
+    // anchor) it is 0 ⇒ byte-identical (OD-7).
+    let starvation = if capacity > 0.0 {
+        STARVATION_GAIN * (s.standing / capacity - 1.0).clamp(0.0, STARVATION_DEFICIT_MAX)
+    } else if s.standing > 0.0 {
+        STARVATION_GAIN * STARVATION_DEFICIT_MAX // no food at all ⇒ a maximal (finite) crash
+    } else {
+        0.0
+    };
+    let mortality_rate = (senescence + disease_term + starvation).max(0.0);
     // Cohort decay under the mortality rate (closed form): survivors = accumulate(standing, rate, 0, dt).
     let survivors = accumulate(s.standing, mortality_rate, 0.0, dt).max(0.0);
     let deaths_unclamped = (s.standing - survivors).max(0.0);
@@ -1305,10 +1352,16 @@ fn integrate_cohort(ctx: &StepCtx, cell: u32, s: CohortState) -> CohortStep {
 /// [`LifeEngine::advance`] (via inline reads) and [`LifeEngine::propose_fluxes`] (the D-021 channel)
 /// derive the same committed state, so the proposed mortality flux is the SAME rate `advance` realizes.
 /// Total: missing cells / slots read `0.0` (NF-7).
-fn cohort_state_at(prev: &WorldState, cell: usize, phosphorus: f64, nitrogen: f64) -> CohortState {
+fn cohort_state_at(
+    prev: &WorldState,
+    cell: usize,
+    phosphorus: f64,
+    nitrogen: f64,
+    habitability: f64,
+) -> CohortState {
     let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
     let dose = prev.radiation_dose.get(cell).copied().unwrap_or(0.0);
-    let gpp = productivity(temp, dose, phosphorus, nitrogen);
+    let gpp = productivity(temp, dose, phosphorus, nitrogen) * habitability;
     let capacity = (gpp * CAPACITY_SCALE).max(0.0);
     let standing = prev
         .lineage_population()
@@ -1417,6 +1470,32 @@ fn move_population_cross(
 /// The per-cell gross-primary-productivity driver `∈ [0, 1]`: warm, low-radiation, nutrient-rich cells
 /// are most productive. A bounded RATIONAL saturation (NO transcendental — NF-1). Non-finite inputs map
 /// to a finite productivity (totality, NF-7).
+/// The cell HABITABILITY factor `∈ [0, 1]` — the environment's verdict on whether a cell can host life
+/// RIGHT NOW. It is `1.0` where the cell's temperature sits inside the world's liquid-solvent band (the
+/// habitable zone), falling LINEARLY to 0 within [`HABITABILITY_MARGIN`] beyond either edge: too cold and
+/// the solvent freezes, too hot and it boils — no stable liquid ⇒ no life. On a world that has a
+/// hydrosphere but NO liquid solvent anywhere (`world_solvent == None`, e.g. a boiled-dry runaway or a
+/// frozen-solid snowball) EVERY cell reads `0.0`. On a DRY world (`solvent_gated == false`, the byte
+/// anchor) it is `1.0` everywhere ⇒ BYTE-IDENTICAL (OD-7). Multiplied onto productivity so species — and
+/// the civilizations that ride their populations — persist ONLY in the habitable zone and DIE BACK as the
+/// climate (temperature / atmosphere → solvent band) carries a cell out of it. Pure rational (NF-1), total.
+fn cell_habitability(temp: f64, solvent_gated: bool, world_solvent: Option<(f64, f64)>) -> f64 {
+    if !solvent_gated {
+        return 1.0;
+    }
+    let Some((lo, hi)) = world_solvent else {
+        return 0.0;
+    };
+    let t = if temp.is_finite() { temp } else { 0.0 };
+    if t >= lo && t <= hi {
+        1.0
+    } else if t < lo {
+        (1.0 - (lo - t) / HABITABILITY_MARGIN).max(0.0)
+    } else {
+        (1.0 - (t - hi) / HABITABILITY_MARGIN).max(0.0)
+    }
+}
+
 fn productivity(temp: f64, dose: f64, phosphorus: f64, nitrogen: f64) -> f64 {
     let t = finite_nonneg(temp);
     let d = finite_nonneg(dose);
@@ -3792,7 +3871,7 @@ mod tests {
         let phosphorus = world.nutrient().first().map_or(0.0, Stock::value).max(0.0);
         let per_cell: Vec<(f64, f64)> = (0..world.n_cells)
             .map(|cell| {
-                let st = cohort_state_at(&world, cell, phosphorus, 0.0);
+                let st = cohort_state_at(&world, cell, phosphorus, 0.0, 1.0);
                 let coord = u32::try_from(cell).unwrap_or(u32::MAX);
                 let step = integrate_cohort(&ctx, coord, st);
                 (step.mortality_rate, st.standing)
@@ -4134,7 +4213,7 @@ mod tests {
         // observable `mortality` field (endogenous deaths + the clamped social deaths) equals
         // endogenous + clamped — where clamped = the post-endogenous standing.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let endo = integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus, 0.0));
+        let endo = integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0));
         // Standing left for the social term to take after endogenous births recruit + deaths leave.
         let post_endogenous_standing = (0.5 + endo.births - endo.deaths).max(0.0);
         // The social fold can take AT MOST that remaining standing (the re-clamp). Because 5.0 >> it, the
@@ -4204,7 +4283,7 @@ mod tests {
             integrate_cohort(
                 &sub_ctx(0x4E70, 1),
                 coord,
-                cohort_state_at(&ws, cell, phosphorus, 0.0),
+                cohort_state_at(&ws, cell, phosphorus, 0.0, 1.0),
             )
         };
         // Per-cell expected realized social death = min(term, post-endogenous remaining standing).
@@ -5337,7 +5416,7 @@ mod tests {
             step_with(&mixed, &schedule(1), &set, run_ctx(0xF00D, 1)).expect("closes");
         // Re-derive the single living cell's transient (cell 0) and the genesis baseline activity, so we
         // can pin the EXACT committed activity = prev.activity + transient0 / 1 (one living cell).
-        let cs0 = cohort_state_at(&mixed, 0, 0.0, 0.0);
+        let cs0 = cohort_state_at(&mixed, 0, 0.0, 0.0, 1.0);
         let step0 = integrate_cohort(&sub_ctx_from(&run_ctx(0xF00D, 1)), 0, cs0);
         let transient0 = transient_activity(&step0, 3.0);
         let want_activity = (mixed.activity.max(0.0) + transient0).clamp(0.0, 1.0);
@@ -5401,7 +5480,7 @@ mod tests {
         // Re-derive the realized births/deaths the CORRECT way (dt=1.0, no shrink) to decide the
         // expectation. The mirror uses the SAME draws/primitives advance does.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let cs = cohort_state_at(&ws, 0, phosphorus, 0.0);
+        let cs = cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0);
         let step = integrate_cohort(&sub_ctx_from(&rc), 0, cs);
         let disposition = cell_belief_disposition(&ws, 0);
         let realized_births = disposition_modulated_births(step.births, disposition, cs.reservoir);
