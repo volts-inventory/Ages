@@ -35,6 +35,24 @@
 //!    which carries cleanly to the `λ = 0` limit `A + r̄·Δt`. Continuity at the threshold is
 //!    asserted by the tests to within `ε_tol`.
 //!
+//! ## Relationship to NF-1 (the SANCTIONED transcendental, and the determinism scope it sets)
+//!
+//! This integrator is the ONE place the kernel uses a transcendental: it calls `f64::exp` /
+//! `f64::exp_m1` (above). It is the SINGLE sanctioned exception to NF-1's "rational / integer-power
+//! only (no `exp`/`ln`/`powf`/`sin`)" discipline — exact closed-form integration genuinely needs the
+//! exponential, and no rational map is both exact AND sub-step-refinement-invariant (AC-MR-00). Every
+//! engine that integrates a leaky accumulator routes through HERE rather than calling a transcendental
+//! itself (life / civilizations / senses-minds — the cohort, stance, and mind/complexity hazards); a
+//! module that says "RATIONAL only, no transcendental" means *its own* maps are rational and its
+//! accumulators delegate to this one function (the `life.rs` header states it explicitly; the others
+//! should be read the same way).
+//!
+//! CONSEQUENCE for the determinism guarantee: `std::f64::exp` dispatches to the platform libm and is
+//! NOT guaranteed bit-identical across OS / arch / toolchain. So the byte-identity the kernel proves is
+//! **same-build / same-target** reproducibility (the scope `golden_seed.rs` asserts), NOT a
+//! cross-platform guarantee. Cross-platform byte-identity would require vendoring a bit-exact `exp`
+//! (or a rational/Padé replacement here) — a documented future option, not a current claim.
+//!
 //! ## The λΔt threshold
 //!
 //! `ages-constants` does not (yet) carry a versioned `λΔt` threshold field, so we use a documented

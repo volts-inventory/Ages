@@ -262,8 +262,11 @@ const CIV_PROMOTION_BEAT_LABEL: u16 = 0x5103;
 /// previously mislabelled itself a development beat). PROVISIONAL (frozen at P4).
 const CIV_WAR_BEAT_LABEL: u16 = 0x5104;
 
-// --- P3D-CIV-DEEPEN constants (M5-DEEPEN Wave 1; F-M5-3/4/5/7). RATIONAL only (no transcendental, NF-1);
-//     all bands/levels are bounded coarse buckets (anti-omniscience — no continuous coefficient escapes). ---
+// --- P3D-CIV-DEEPEN constants (M5-DEEPEN Wave 1; F-M5-3/4/5/7). These CONSTANTS + the engine's own maps
+//     are RATIONAL (no transcendental, NF-1) — EXCEPT the leaky accumulators (the standing-relations stance
+//     and the civ-emergence hazard), which route through `ages_numerics::accumulate`, the ONE sanctioned
+//     transcendental-equivalent (it calls `exp`/`exp_m1`; see that module's NF-1 note + same-build
+//     determinism scope). All bands/levels are bounded coarse buckets (anti-omniscience). ---
 
 /// The per-step INFLUENCE FLUX rate cap (F-M5-3): the maximum per-(cell,civ) influence LEVEL a single
 /// gradient move may transport between two adjacent cells in one firing (a saturating one-level step — the
