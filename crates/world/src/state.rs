@@ -108,6 +108,10 @@ pub const MYTH_INHERITANCE_WIDTH: usize = 16;
 /// engine advances it by a total-preserving gradient redistribution — it is NOT a [`Stock`] / conserved
 /// reservoir and NOT a registered [`Invariant`] (D-044 — `conserved_arm_magnitudes()` is byte-identical).
 pub const INFLUENCE_LEVEL_MAX: u8 = 8;
+/// `CIV_ELITE_MAX` — the saturation ceiling of the per-civ [`WorldState::civ_elite`] accumulation level
+/// (the cliodynamic structural-demographic driver). A small bounded `u8` band (anti-omniscience — a
+/// coarse level, never a continuous quantity). NON-conserved.
+pub const CIV_ELITE_MAX: u8 = 8;
 /// `N_PRESSURES` — fixed width of the per-civ collapse-scalar **ranked dominant-pressure vector**
 /// (`[PressureKind; N_PRESSURES]`, an ORDERED array — F-M5-5). The array bound IS the rank depth (an
 /// array bound, never a counter — NF-3). Equals `GrowthCaps::n_pressures`.
@@ -1739,6 +1743,19 @@ pub struct WorldState {
     /// Civilizations engine at the emergence site. Read back via [`WorldState::civ_predecessor`].
     pub civ_predecessor: Vec<u16>,
 
+    /// Per-civ **elite-accumulation level** (the cliodynamic structural-demographic driver, P3-CIV
+    /// DEEPEN). PER-CIV, length `n_civ` (indexed by the stable civ index, bound [`CIV_CEILING`]),
+    /// PARALLEL to [`Self::civ_predecessor`]. A small leaky counter (`0..=`[`CIV_ELITE_MAX`]) the
+    /// Civilizations engine RAISES while a civ runs a sustained surplus and DRAINS otherwise: prosperity
+    /// breeds an extractive elite. Past a threshold the over-large elite ERODES social cohesion
+    /// INDEPENDENT of resource status (elite overproduction → internal fracture — Turchin's mechanism),
+    /// so a long-prosperous civ can fracture from inequality rather than only from scarcity. Genesis-0
+    /// (`n_civ == 0` ⇒ empty `Vec`); at every neutral-lever world no civ exists, so it is never written
+    /// ⇒ accepted byte-identity holds (D-016 / OD-7). NON-conserved (`u8` band, no `Stock`, no arm — so
+    /// `pub` is acceptable); grown by [`WorldState::emerge_civilization`] (the sole `n_civ` mutator) which
+    /// appends 0, then advanced by the Civilizations engine. Read back via [`WorldState::civ_elite`].
+    pub civ_elite: Vec<u8>,
+
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
@@ -2536,6 +2553,9 @@ impl WorldState {
             // pre-existing civ; `emerge_civilization` appends the same sentinel, and the engine sets the
             // real link only where a successor genuinely rises from a fallen civ. NON-conserved.
             civ_predecessor: vec![NO_CIV_PREDECESSOR; n_civ],
+            // P3-CIV DEEPEN: the per-civ elite-accumulation level (cliodynamic structural-demographic
+            // driver), parallel to `civ_predecessor`. Genesis-0 for every initial civ.
+            civ_elite: vec![0u8; n_civ],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -3115,6 +3135,13 @@ impl WorldState {
         self.civ_predecessor.get(civ).copied()
     }
 
+    /// Read-only view of the per-civ elite-accumulation level (P3-CIV DEEPEN). Length `n_civ`, indexed by
+    /// the stable civ index. Total (NF-7): an out-of-range `civ` (or a pre-emergence world) yields `None`.
+    #[must_use]
+    pub fn civ_elite(&self, civ: usize) -> Option<u8> {
+        self.civ_elite.get(civ).copied()
+    }
+
     /// Allocate (EMERGE) a new civilization homed at `home_cell`, returning its new stable index, or
     /// `None` if the [`CIV_CEILING`] cap is already reached (M7E-GENESIS, M7-PLAN §3.5, R5).
     ///
@@ -3246,6 +3273,8 @@ impl WorldState {
         // Civilizations engine sets the REAL link at the emergence site if this civ rose from a fallen
         // one (it owns the succession policy; `emerge_civilization` stays policy-free, NF-7).
         self.civ_predecessor.push(NO_CIV_PREDECESSOR);
+        // (iv.c) Append the genesis-0 elite-accumulation level; the Civilizations engine advances it.
+        self.civ_elite.push(0u8);
 
         // (v) Grow the count LAST, after every array is length-coherent with `new_n_civ`. This is the
         // SOLE `n_civ` write in WorldState.

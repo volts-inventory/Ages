@@ -91,8 +91,8 @@ use ages_world::{
     BeatKind, BeliefIntensity, CivBand, CivPhase, CivState, CollapseScalar, CollapseSeverity,
     ConfirmationState, ContentKey, Event, FigureProminence, FigureRole, FigureSlot, FigureState,
     FinalPopulation, Invariant, LifeExpectancyBand, MindType, Node, PressureKind, QualBand,
-    QualSign, StepError, SurplusReserveBand, SurvivorFraction, WorldState, CIV_CEILING, FIGURE_CAP,
-    FOUNDING_TICK_UNFOUNDED, INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX,
+    QualSign, StepError, SurplusReserveBand, SurvivorFraction, WorldState, CIV_CEILING, CIV_ELITE_MAX,
+    FIGURE_CAP, FOUNDING_TICK_UNFOUNDED, INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX,
     STANDING_RELATIONS_NEUTRAL,
 };
 
@@ -187,6 +187,13 @@ const SOCIAL_MORTALITY_BASE_FRACTION: f64 = 0.01;
 /// CATASTROPHIC collapse over a SMALL cohort demands more deaths-per-step than the cohort holds, forcing
 /// the scheduler's step-shrink (the AC-P1-02b analogue) — NOT a clamp. PROVISIONAL.
 const SOCIAL_MORTALITY_COLLAPSE_GAIN: f64 = 1.4;
+
+/// The [`WorldState::civ_elite`] level at/above which an over-large extractive elite ERODES social
+/// cohesion INDEPENDENT of resource status (cliodynamic elite-overproduction → internal fracture). Set
+/// below [`CIV_ELITE_MAX`] (8) so a sustained-surplus civ accumulates elites for several steps before
+/// the structural-demographic strain begins to bite — a slow secular pressure, not an instant penalty.
+/// PROVISIONAL.
+const CIV_ELITE_THRESHOLD: u8 = 6;
 
 // --- P3-CIV social-layer constants (D-006 / D-028 — DIRECTIONALLY sensible, NOT P5-calibrated). RATIONAL
 //     only (no transcendental — NF-1). All thresholds are over OBSERVABLE per-cell resource availability
@@ -1492,6 +1499,37 @@ fn resolve_civ_layer(
             {
                 state.phase = CivPhase::Mature;
             }
+        }
+
+        // --- (1b) ELITE ACCUMULATION (cliodynamic structural-demographic driver): prosperity breeds an
+        //     extractive elite. A developing civ running a sustained SURPLUS RAISES its elite level; any
+        //     other state DRAINS it. Once the elite clears `CIV_ELITE_THRESHOLD`, the over-large elite
+        //     ERODES social cohesion by one band INDEPENDENT of resource status — Turchin's elite
+        //     overproduction → internal fracture — so a long-prosperous civ can fracture from inequality,
+        //     not only from scarcity, feeding the social-fracture collapse axis (and the deepened #39
+        //     trigger). PURE in committed `prev` (AC-P3-02): the elite level is the stable-index-carried
+        //     `prev.civ_elite[civ]`; a bounded `u8` band (NON-conserved). Inert with no civ ⇒ byte-
+        //     identical at the dry anchor (OD-7).
+        let new_elite = {
+            let prev_elite = prev.civ_elite(civ).unwrap_or(0);
+            if was_developing && matches!(status, ResourceStatus::Surplus) {
+                prev_elite.saturating_add(1).min(CIV_ELITE_MAX)
+            } else {
+                prev_elite.saturating_sub(1)
+            }
+        };
+        if new_elite >= CIV_ELITE_THRESHOLD {
+            state.cohesion = band_down(state.cohesion);
+            if new_elite >= CIV_ELITE_MAX {
+                // A MAXIMALLY-overproduced elite erodes a SECOND cohesion band, so even a sustained
+                // SURPLUS (which `evolve_institutions` rewards with +1 cohesion) NETS a decline — prolonged
+                // prosperity accumulates elites until it ends in fracture (the secular-cycle crisis), not
+                // an indefinite plateau.
+                state.cohesion = band_down(state.cohesion);
+            }
+        }
+        if let Some(slot) = next.civ_elite.get_mut(civ) {
+            *slot = new_elite;
         }
 
         // --- (2) Collapse + succession state machine (drive `CivPhase`). Resource EXHAUSTION OR a fully
@@ -3919,6 +3957,45 @@ mod tests {
                 })
             )),
             "a dynasty Beat fires when a successor rises where a civ had fallen"
+        );
+    }
+
+    #[test]
+    fn prolonged_prosperity_breeds_an_elite_that_eventually_fractures_cohesion() {
+        // CLIODYNAMICS (#40): a developing civ on a SUSTAINED SURPLUS home cell accumulates an extractive
+        // elite (civ_elite rises to the cap); once saturated, the elite overproduction NETS a cohesion
+        // decline even though prosperity rewards cohesion — so a long-prosperous civ fractures from
+        // INEQUALITY, not scarcity. Asserts the elite reaches the threshold and cohesion falls below its
+        // (Developed) start across the run.
+        let mut ws = WorldState::with_dims(2, 1);
+        ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        seed_nutrient(&mut ws, 0, 1, 100.0); // home cell 0 is SURPLUS (and stays so: no trade partner)
+        *ws.civ_state.get_mut(0).expect("slot") = CivState {
+            phase: CivPhase::Mature,
+            institutions: CivBand::Developed,
+            cohesion: CivBand::Developed,
+            complexity: CivBand::Developed,
+            ..CivState::EMPTY
+        };
+        let mut cur = ws;
+        let mut peak_elite = 0u8;
+        let start_cohesion = band_rank(CivBand::Developed);
+        let mut min_cohesion = start_cohesion;
+        for t in 0..16u64 {
+            let (next, _) =
+                step_with(&cur, &schedule(1), &civ_only(), run_ctx(0xE117E, t + 1)).expect("closes");
+            peak_elite = peak_elite.max(next.civ_elite(0).unwrap_or(0));
+            min_cohesion = min_cohesion.min(band_rank(next.civ_state[0].cohesion));
+            cur = next;
+        }
+        assert!(
+            peak_elite >= CIV_ELITE_THRESHOLD,
+            "a sustained-surplus civ accumulates an extractive elite (peak {peak_elite})"
+        );
+        assert!(
+            min_cohesion < start_cohesion,
+            "elite overproduction eventually erodes cohesion below its prosperous start \
+             (min {min_cohesion} < {start_cohesion})"
         );
     }
 
