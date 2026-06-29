@@ -28,7 +28,7 @@
 //! * `0x11FE` — Life abiogenesis (life.rs `ABIOGENESIS_BEAT_LABEL`). NOTE: a SINGLE id, NOT a band;
 //!   the `0x7D00..0x7D10` reference in life.rs is a TEST observing the LIP (geology) band, not an
 //!   abiogenesis label.
-//! * `0x5100..=0x5107` — Civilizations: development / collapse / succession / promotion / war /
+//! * `0x5100..=0x5108` — Civilizations: development / collapse / succession / promotion / war /
 //!   knowledge-trade / standing-relations-warm / standing-relations-cool (civilizations.rs
 //!   `CIV_*_BEAT_LABEL`).
 //! * `0x0701` / `0x0702` — Knowledge confirmed / overturned (science.rs
@@ -88,6 +88,9 @@ const CIV_RELATIONS_WARM: u16 = 0x5106;
 /// Civilizations standing-relations COOL-band crossing — souring into hostility (civilizations.rs
 /// `CIV_RELATIONS_COOL_BEAT_LABEL`).
 const CIV_RELATIONS_COOL: u16 = 0x5107;
+/// Civilizations DYNASTIC SUCCESSION (civilizations.rs `CIV_DYNASTY_BEAT_LABEL`) — a new civ rose where
+/// a fallen one had been ("Babylon rose where Sumer had been"), inheriting its place as a dynasty.
+const CIV_DYNASTY: u16 = 0x5108;
 
 /// Knowledge-CONFIRMED — a hypothesis newly confirmed in a (cell, civ) arena (science.rs
 /// `KNOWLEDGE_CONFIRMED_BEAT_LABEL`).
@@ -173,6 +176,9 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
         }
         CIV_RELATIONS_COOL => {
             return Cow::Borrowed("civilization: standing relations cool to hostility");
+        }
+        CIV_DYNASTY => {
+            return Cow::Borrowed("civilization: a dynasty rises where one had fallen");
         }
         KNOWLEDGE_CONFIRMED => return Cow::Borrowed("knowledge: hypothesis confirmed"),
         KNOWLEDGE_OVERTURNED => return Cow::Borrowed("knowledge: confirmation overturned"),
@@ -282,11 +288,12 @@ mod tests {
             "the raw id must be surfaced for an unknown label, got: {out}"
         );
 
-        // 0x5108: ONE past the civilizations 0x5100..=0x5107 span (now incl. the standing-relations
-        // warm/cool crossings) — a just-past-a-known-band id must still print verbatim.
-        let just_past = archetype_label_text(0x5108);
+        // 0x5109: ONE past the civilizations 0x5100..=0x5108 span (now incl. the standing-relations
+        // warm/cool crossings and the dynastic-succession beat) — a just-past-a-known-band id must
+        // still print verbatim.
+        let just_past = archetype_label_text(0x5109);
         assert!(
-            just_past.contains("0x5108"),
+            just_past.contains("0x5109"),
             "an id just past a known band must surface its raw id, got: {just_past}"
         );
 

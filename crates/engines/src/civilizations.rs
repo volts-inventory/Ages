@@ -309,6 +309,13 @@ const CIV_RELATIONS_WARM_BEAT_LABEL: u16 = 0x5106;
 /// below). DISTINCT from `CIV_WAR_BEAT_LABEL` (a single war encounter): this marks the accumulated band
 /// transition, not the per-firing raid. PROVISIONAL (frozen at P4).
 const CIV_RELATIONS_COOL_BEAT_LABEL: u16 = 0x5107;
+/// Beat archetype label for a DYNASTIC SUCCESSION (P3-CIV DEEPEN): a NEW civ emerges on a cell where an
+/// already-FALLEN (Collapsing/Succeeded) civ was homed — "Babylon rose where Sumer had been"
+/// (REQUIREMENTS L2266). DISTINCT from `CIV_SUCCESSION_BEAT_LABEL` (a single civ SLOT recovering its own
+/// collapse in place): this marks a GENUINELY NEW civilization inheriting a fallen predecessor's place,
+/// recorded as the `WorldState::civ_predecessor` dynastic link. Emitted ONCE, at the successor's
+/// emergence. PROVISIONAL (frozen at P4).
+const CIV_DYNASTY_BEAT_LABEL: u16 = 0x5108;
 
 /// Engine 9 (conceptual) / register-id 10 — the Civilizations engine (D-039). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
@@ -520,7 +527,7 @@ impl Engine for CivilizationsEngine {
         // early-returns touching NO accumulator + consuming NO new-tag draw ⇒ byte-identical. NON-conserved
         // (`n_civ` growth + the SoA resize are non-conserved, D-040/D-044; the accumulator is a D-044
         // internal order parameter — `conserved_arm_magnitudes()` stays byte-identical, NO new arm).
-        advance_civ_emergence(ctx, prev, next);
+        advance_civ_emergence(ctx, prev, next, evs);
         Ok(())
     }
 
@@ -693,7 +700,12 @@ fn civ_emergence_hazard_step(
 /// created only via genesis (`n_civ == 0` at `from_header`) and test fixtures; `emerge_civilization` is
 /// the SOLE grower. So this is the SOLE founding route (fill-only is vacuously satisfied — nothing else
 /// founds a civ this tick to override).
-fn advance_civ_emergence(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState) {
+fn advance_civ_emergence(
+    ctx: &StepCtx,
+    prev: &WorldState,
+    next: &mut WorldState,
+    evs: &mut Vec<Event>,
+) {
     // ADDITIVE-BEHIND-THE-LEVER (D-075 OD-7): at the neutral operating point (`civ_emergence_rate == 0` —
     // every `with_dims` world) do NOTHING — leave every accumulator at its genesis value, consume no
     // new-tag draw, emerge no civ, so the engine output is byte-identical to pre-M7E-CIV-EMERGENCE. This
@@ -767,10 +779,59 @@ fn advance_civ_emergence(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState
                 // moves no conserved quantity — `conserved_arm_magnitudes()` byte-identical, D-040/D-044).
                 // The Dormant->Rising machine rises it next step. A `None` (somehow at the cap) is a total
                 // no-op (NF-7).
-                let _ = next.emerge_civilization(cell);
+                if let Some(new_index) = next.emerge_civilization(cell) {
+                    // DYNASTIC SUCCESSION (P3-CIV DEEPEN): if an already-FALLEN civ was homed at THIS cell,
+                    // the newcomer rises as its successor — "Babylon rose where Sumer had been". Record the
+                    // predecessor's stable index as the dynastic link and emit the one-shot dynasty beat.
+                    // The scan reads the COMMITTED `prev` (the fallen civs are committed Collapsing/Succeeded),
+                    // so the choice is content-deterministic and travels with a civ-index permutation (AC-P3-02).
+                    if let Some(pred) = dynastic_predecessor(prev, cell) {
+                        if let Some(slot) = next.civ_predecessor.get_mut(new_index) {
+                            *slot = pred;
+                        }
+                        evs.push(Event::Beat(BeatKind {
+                            archetype_label: CIV_DYNASTY_BEAT_LABEL,
+                        }));
+                    }
+                }
             }
         }
     }
+}
+
+/// The DYNASTIC PREDECESSOR for a civ newly emerging on `home_cell` (P3-CIV DEEPEN): the stable index of
+/// an already-FALLEN civ (committed phase `Collapsing` or `Succeeded`) homed at the SAME cell, or `None`
+/// if the cell hosts no fallen civ (the newcomer is then founded fresh). Among multiple fallen civs at
+/// the cell the MOST RECENT dynasty wins (greatest committed `founding_tick` — the immediate
+/// predecessor), tie-broken to the LOWEST stable index. The choice is a PURE function of committed
+/// content (home cell + phase + founding tick), so it is invariant to a civ-index permutation of the
+/// input (AC-P3-02 — the stored index travels with the permutation). Returned as a `u16`
+/// (`< CIV_CEILING` ≪ `u16::MAX`, so it never collides with the `NO_CIV_PREDECESSOR` sentinel). Total /
+/// no-panic (NF-7): every read is a total `.get(..)`; an out-of-range civ is skipped.
+fn dynastic_predecessor(prev: &WorldState, home_cell: usize) -> Option<u16> {
+    let mut best: Option<(u32, usize)> = None; // (founding_tick, civ_index)
+    for civ in 0..prev.n_civ {
+        if prev.civ_home_cell(civ) != Some(home_cell) {
+            continue;
+        }
+        let Some(state) = prev.civ_state.get(civ) else {
+            continue;
+        };
+        if !matches!(state.phase, CivPhase::Collapsing | CivPhase::Succeeded) {
+            continue;
+        }
+        let tick = state.founding_tick;
+        // Most recent dynasty wins (greatest founding tick); ascending iteration keeps the lowest index
+        // on a tie (a later equal-tick civ never displaces the first-seen one).
+        let take = match best {
+            None => true,
+            Some((bt, _)) => tick > bt,
+        };
+        if take {
+            best = Some((tick, civ));
+        }
+    }
+    best.and_then(|(_, civ)| u16::try_from(civ).ok())
 }
 
 /// The committed home-cell EMERGENCE surplus proxy at `cell`: the per-cell GPP (gross primary
@@ -3524,6 +3585,90 @@ mod tests {
             s3.civ_state[0].phase,
             CivPhase::Collapsing,
             "a Collapsing civ below the recovery band stays Collapsing (no draw flips it — F-M5W2b-C4)"
+        );
+    }
+
+    #[test]
+    fn dynastic_predecessor_links_a_successor_only_to_a_fallen_civ_at_its_cell() {
+        // Two civ slots both homed at cell 0: civ 0 is Collapsing (fallen), civ 1 is Mature (alive). A
+        // newcomer at cell 0 inherits the FALLEN civ (civ 0), never the living one; a cell with no fallen
+        // civ yields no predecessor (the newcomer is founded fresh).
+        let mut ws = WorldState::with_dims(2, 2);
+        ws.civ_home_cell[0] = 0;
+        ws.civ_home_cell[1] = 0;
+        ws.civ_state[0].phase = CivPhase::Collapsing;
+        ws.civ_state[0].founding_tick = 5;
+        ws.civ_state[1].phase = CivPhase::Mature;
+        ws.civ_state[1].founding_tick = 9;
+        assert_eq!(
+            dynastic_predecessor(&ws, 0),
+            Some(0),
+            "a newcomer at cell 0 inherits the only FALLEN civ homed there (civ 0), not the living civ 1"
+        );
+        assert_eq!(
+            dynastic_predecessor(&ws, 1),
+            None,
+            "a cell with no civ homed on it has no dynastic predecessor"
+        );
+    }
+
+    #[test]
+    fn dynastic_predecessor_prefers_the_most_recent_fallen_dynasty() {
+        // Three FALLEN civs at the same cell: the MOST RECENT (greatest founding_tick) is the immediate
+        // predecessor the newcomer inherits.
+        let mut ws = WorldState::with_dims(1, 3); // n_cells == 1 ⇒ every civ is genesis-homed at cell 0.
+        ws.civ_state[0].phase = CivPhase::Succeeded;
+        ws.civ_state[0].founding_tick = 3;
+        ws.civ_state[1].phase = CivPhase::Collapsing;
+        ws.civ_state[1].founding_tick = 12; // the most recent fallen dynasty.
+        ws.civ_state[2].phase = CivPhase::Succeeded;
+        ws.civ_state[2].founding_tick = 7;
+        assert_eq!(
+            dynastic_predecessor(&ws, 0),
+            Some(1),
+            "the immediate predecessor is the most-recently-founded fallen civ at the cell"
+        );
+    }
+
+    #[test]
+    fn emergence_links_and_beats_a_dynasty_when_a_successor_rises_where_one_fell() {
+        // Drive a real emergence on a cell that already hosts a FALLEN civ, and assert the successor is
+        // dynastically LINKED (its `civ_predecessor` carries the fallen index) AND the dynasty Beat fires.
+        // A high `civ_emergence_rate` + a saturated accumulator + a mind-bearing surplus cell make the
+        // emergence draw fire deterministically at the seed.
+        let mut ws = WorldState::with_dims(1, 1);
+        // The pre-existing civ is FALLEN (Collapsing) and homed at cell 0 (genesis fold).
+        ws.civ_state[0].phase = CivPhase::Collapsing;
+        ws.civ_state[0].founding_tick = 2;
+        // Open the emergence source: a mind-bearing cohort, productive surplus, and a saturated hazard.
+        ws.mind_type[0] = MindType::Solitary;
+        ws.gpp[0] = 5.0;
+        ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        ws.civ_emergence_rate = 1.0;
+        ws.civ_emergence_maintenance_floor = 0.0;
+        ws.civ_emergence_surplus_scale = 1.0;
+        ws.civ_density_secondary_threshold = 0.0;
+        ws.civ_emergence_hazard[0] = 1.0; // already saturated ⇒ exceeds nearly any unit draw.
+
+        let mut next = ws.clone();
+        let mut evs: Vec<Event> = Vec::new();
+        advance_civ_emergence(&sub_ctx(0xDADD, 1), &ws, &mut next, &mut evs);
+
+        // A new civ slot emerged at cell 0 (n_civ grew) and is dynastically linked to the fallen civ 0.
+        assert_eq!(next.n_civ, 2, "a successor civ emerged on the fallen civ's cell");
+        assert_eq!(
+            next.civ_predecessor.get(1).copied(),
+            Some(0),
+            "the successor (index 1) is linked to its fallen predecessor (index 0)"
+        );
+        assert!(
+            evs.iter().any(|ev| matches!(
+                ev,
+                Event::Beat(BeatKind {
+                    archetype_label: CIV_DYNASTY_BEAT_LABEL
+                })
+            )),
+            "a dynasty Beat fires when a successor rises where a civ had fallen"
         );
     }
 
