@@ -185,6 +185,12 @@ const SUBDUCTION_FRACTION: f64 = 0.005;
 /// surface early (then subduction recycles a slow share back). A genesis-zero mantle ⇒ amount 0 ⇒ no-op
 /// ⇒ byte-neutral at the dry anchor (OD-7). PROVISIONAL.
 const OUTGASSING_FRACTION: f64 = 0.02;
+/// The per-firing share of the deep `MANTLE_CARBONATE` reservoir that VOLCANISM returns to the atmosphere
+/// as CO2 (the carbonate-silicate thermostat's RETURN leg). Smaller than the weathering drawdown so deep
+/// carbon still NET-accumulates over geologic time, but non-zero so a frozen world (weathering off) slowly
+/// rebuilds its greenhouse and can escape a snowball. EXACTLY 0 at a genesis-zero carbonate arm ⇒
+/// byte-neutral (OD-7). PROVISIONAL.
+const VOLCANIC_CO2_FRACTION: f64 = 0.01;
 
 /// The Redox electron-equivalent yield per unit of biomass carbon fixed: photosynthesis produces O2 in
 /// stoichiometric proportion to carbon fixed. A bounded rational coefficient (the paired Redox move's
@@ -604,6 +610,29 @@ fn accrue_cross_tier(ctx: &StepCtx, arms: &mut Reservoirs) {
             NITROGEN_ARM_MANTLE,
             NITROGEN_ARM_CRUST,
             outgas_nitrogen,
+        );
+    }
+
+    // VOLCANIC CO2 OUTGASSING (mantle carbonate → atmosphere) — the RETURN leg of the carbonate-silicate
+    // thermostat. Temperature-driven weathering banks atmospheric CO2 into the deep `MANTLE_CARBONATE`
+    // reservoir (the drawdown/cooling leg); volcanism returns a share of that banked carbon to the air,
+    // INDEPENDENT of surface temperature — so it KEEPS DEGASSING even on a frozen world where weathering
+    // (the sink) has shut off. That asymmetry is the real Snowball-escape mechanism: CO2 accumulates →
+    // greenhouse warms → the ice melts. Closes the deep-carbon ↔ climate loop (without it, weathering
+    // would bank carbon one-way and a cold world could never recover its CO2). A genesis-zero carbonate
+    // arm accrues 0 ⇒ byte-neutral at the anchor (OD-7); paired at commit ⇒ Carbon conserved.
+    let mantle_carbonate = arms
+        .arms(Invariant::Carbon)
+        .get(CARBON_ARM_MANTLE_CARBONATE)
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let volcanic_co2 = (VOLCANIC_CO2_FRACTION * frac * mantle_carbonate).max(0.0);
+    if is_movable(volcanic_co2) {
+        arms.accrue_deferred(
+            Invariant::Carbon,
+            CARBON_ARM_MANTLE_CARBONATE,
+            CARBON_ARM_ATM_CO2,
+            volcanic_co2,
         );
     }
 
