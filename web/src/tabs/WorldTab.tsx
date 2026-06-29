@@ -83,6 +83,7 @@ export function WorldTab({ rs, geometry, header }: TabProps) {
         </StatGrid>
 
         <div className="mode-row">
+          <Badge tone="good">{eraTitle(g.world_era)}</Badge>
           <Badge tone="accent">{prettyTag(g.tectonic_mode)}</Badge>
           <Badge tone={climateTone(g.climate_mode)}>{prettyTag(g.climate_mode)}</Badge>
           <Badge tone={g.dynamo_state === "on" ? "good" : "muted"}>
@@ -100,6 +101,24 @@ export function WorldTab({ rs, geometry, header }: TabProps) {
       </Card>
     </div>
   );
+}
+
+// The world's peak developmental ERA (the civs-over-ages arc), as a player-facing "Age of ..." label.
+function eraTitle(era: string): string {
+  switch (era) {
+    case "microbial":
+      return "Microbial Era";
+    case "complex":
+      return "Age of Complex Life";
+    case "cognitive":
+      return "Age of Mind";
+    case "civilized":
+      return "Age of Civilization";
+    case "industrial":
+      return "Industrial Age";
+    default:
+      return "Lifeless World";
+  }
 }
 
 function climateTone(mode: string): "good" | "warn" | "danger" | "muted" {

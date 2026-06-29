@@ -38,7 +38,7 @@ use ages_world::{
     AbortCause, BeatKind, BeliefIntensity, CivBand, CivPhase, ClimateMode, CollapseSeverity,
     CommittedEpochClass, Diagnostic, DynamoState, Event, FigureProminence, FigureRole, FigureSlot,
     FinalPopulation, Header, Keyframe, LifeExpectancyBand, LineageRender, PressureKind,
-    RenderState, SurplusReserveBand, SurvivorFraction, TectonicMode,
+    RenderState, SurplusReserveBand, SurvivorFraction, TectonicMode, WorldEra,
 };
 
 /// The serializable projection of a run [`Header`] — the LEADING NDJSON line (ARCHITECTURE §3.9).
@@ -212,6 +212,9 @@ pub struct GlobalRenderLine {
     pub atmosphere: AtmosphereRenderLine,
     /// The world's hydrosphere (liquid surface-water budget; oceans render from it).
     pub hydrosphere: f64,
+    /// The world's developmental ERA — its peak stage on the civs-over-ages arc (stable tag string —
+    /// see [`world_era_tag`]).
+    pub world_era: &'static str,
     /// The planet-card framing placeholders (NOT-MODELED scalars).
     pub planet_card: PlanetCardLine,
 }
@@ -517,6 +520,7 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
             mean_pressure: rs.global.atmosphere.mean_pressure,
         },
         hydrosphere: rs.global.hydrosphere,
+        world_era: world_era_tag(rs.global.world_era),
         planet_card: PlanetCardLine {
             modeled: rs.global.planet_card.modeled,
             moon_count: rs.global.planet_card.moon_count,
@@ -687,6 +691,19 @@ fn tectonic_mode_tag(m: TectonicMode) -> &'static str {
         TectonicMode::Mobile => "mobile",
         TectonicMode::Stagnant => "stagnant",
         TectonicMode::Episodic => "episodic",
+    }
+}
+
+/// The stable feed tag string for a committed WORLD ERA (part of the feed-versioned contract).
+#[must_use]
+fn world_era_tag(e: WorldEra) -> &'static str {
+    match e {
+        WorldEra::Lifeless => "lifeless",
+        WorldEra::Microbial => "microbial",
+        WorldEra::Complex => "complex",
+        WorldEra::Cognitive => "cognitive",
+        WorldEra::Civilized => "civilized",
+        WorldEra::Industrial => "industrial",
     }
 }
 

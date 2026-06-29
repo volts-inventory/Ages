@@ -654,6 +654,7 @@ mod tests {
                 mean_pressure: 1.0,
             },
             hydrosphere: 0.0,
+            world_era: "civilized".to_string(),
             planet_card: PlanetCardView {
                 modeled: true,
                 moon_count: 2,
