@@ -93,8 +93,8 @@ use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, Step
 use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    BeatKind, DriverBand, Event, Invariant, StepError, Stock, WorldState, K, NUTRIENT_INVARIANT,
-    N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
+    BeatKind, DriverBand, Event, Invariant, StepError, Stock, WorldState, K, NITROGEN_ARM_CRUST,
+    NUTRIENT_INVARIANT, N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
 };
 
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
@@ -297,6 +297,14 @@ const MATURATION_FRACTION: f64 = 0.6;
 /// above the genesis starter cohort so there is room to BOOM. The reproduction reservoir (`SEED_SLOT`)
 /// must hold at least this much for the boom to be reachable. PROVISIONAL.
 const CAPACITY_SCALE: f64 = 30.0;
+/// The MAXIMUM productivity multiplier the crustal/atmospheric nitrogen co-nutrient can add (a
+/// nitrogen-rich world fertilizes life up to `1 + NITROGEN_FERTILITY_GAIN`×). Bounded so productivity
+/// stays in `[0, 1]` after the final clamp. EXACTLY 0 contribution at `nitrogen == 0` (genesis-zero crust
+/// arm) ⇒ byte-identical (OD-7). PROVISIONAL.
+const NITROGEN_FERTILITY_GAIN: f64 = 0.5;
+/// The crustal-nitrogen level at which the fertility factor reaches HALF its gain (a saturating
+/// `n/(n+HALF)`). Sets how quickly outgassed nitrogen fertilizes productivity. PROVISIONAL.
+const NITROGEN_FERTILITY_HALF: f64 = 2.0;
 /// The complexity / abiogenesis threshold on the standing cohort: the FIRST firing a cell's live cohort
 /// crosses this from below emits an abiogenesis [`Event::Beat`] (a complexity-threshold crossing).
 /// PROVISIONAL band edge.
@@ -637,11 +645,16 @@ impl LifeEngine {
     #[must_use]
     fn worst_mortality(prev: &WorldState, ctx: &StepCtx) -> Option<(f64, f64)> {
         let phosphorus = prev.nutrient().first().map_or(0.0, Stock::value).max(0.0);
+        // Same crustal-nitrogen fertility driver `advance` reads (via `prev`, so the proposed mortality
+        // flux matches the realized rate — D-021). Genesis-zero ⇒ 1.0 factor ⇒ byte-identical (OD-7).
+        let nitrogen = prev
+            .conserved_arm_value(Invariant::Nitrogen, NITROGEN_ARM_CRUST)
+            .max(0.0);
         let n = prev.n_cells;
         let mut best: Option<(f64, f64)> = None;
         for cell in 0..n {
             let coord = u32::try_from(cell).unwrap_or(u32::MAX);
-            let state = cohort_state_at(prev, cell, phosphorus);
+            let state = cohort_state_at(prev, cell, phosphorus, nitrogen);
             // Only a finite, strictly-positive standing stock can be over-depleted (and keeps the
             // dt-to-negative `standing / rate` well-defined). Skip empty / non-finite cells.
             if !(state.standing.is_finite() && state.standing > 0.0) {
@@ -750,6 +763,18 @@ impl Engine for LifeEngine {
             .map_or(0.0, Stock::value)
             .max(0.0);
 
+        // The committed crustal/atmospheric NITROGEN (Geology-owned `NITROGEN_ARM_CRUST`, read READ-ONLY
+        // via `arms` — Mi2; Life never moves it). Nitrogen is a co-limiting macro-nutrient (fixed N feeds
+        // protein/biomass synthesis), so a nitrogen-rich atmosphere FERTILIZES productivity. The crust arm
+        // is genesis-zero and fills only as the mantle OUTGASSES (Geology), so at the dry anchor it is 0 ⇒
+        // the fertility factor is EXACTLY 1.0 ⇒ `productivity` is byte-identical to the pre-coupling map
+        // (OD-7). A global nutrient driver, like `phosphorus`.
+        let nitrogen = arms
+            .arms(Invariant::Nitrogen)
+            .get(NITROGEN_ARM_CRUST)
+            .map_or(0.0, Stock::value)
+            .max(0.0);
+
         // M7E-COMPLEXITY (R2) — the committed FREE OXIDANT (atm-O2 Redox sub-component) the OXIDATIVE
         // complexity route is co-gated on (L1656). Read READ-ONLY via `arms` (Mi2 — Geology owns Redox,
         // D-018/D-020; Life never writes it). A missing arm reads 0 (pre-oxygenation ⇒ anaerobic OR-path).
@@ -795,7 +820,7 @@ impl Engine for LifeEngine {
             //     low-radiation, nutrient-rich cells are most productive. RATIONAL (no transcendental). ---
             let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
             let dose = prev.radiation_dose.get(cell).copied().unwrap_or(0.0);
-            let gpp = productivity(temp, dose, phosphorus);
+            let gpp = productivity(temp, dose, phosphorus, nitrogen);
             if let Some(slot) = next.gpp.get_mut(cell) {
                 *slot = gpp;
             }
@@ -1280,10 +1305,10 @@ fn integrate_cohort(ctx: &StepCtx, cell: u32, s: CohortState) -> CohortStep {
 /// [`LifeEngine::advance`] (via inline reads) and [`LifeEngine::propose_fluxes`] (the D-021 channel)
 /// derive the same committed state, so the proposed mortality flux is the SAME rate `advance` realizes.
 /// Total: missing cells / slots read `0.0` (NF-7).
-fn cohort_state_at(prev: &WorldState, cell: usize, phosphorus: f64) -> CohortState {
+fn cohort_state_at(prev: &WorldState, cell: usize, phosphorus: f64, nitrogen: f64) -> CohortState {
     let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
     let dose = prev.radiation_dose.get(cell).copied().unwrap_or(0.0);
-    let gpp = productivity(temp, dose, phosphorus);
+    let gpp = productivity(temp, dose, phosphorus, nitrogen);
     let capacity = (gpp * CAPACITY_SCALE).max(0.0);
     let standing = prev
         .lineage_population()
@@ -1392,15 +1417,21 @@ fn move_population_cross(
 /// The per-cell gross-primary-productivity driver `∈ [0, 1]`: warm, low-radiation, nutrient-rich cells
 /// are most productive. A bounded RATIONAL saturation (NO transcendental — NF-1). Non-finite inputs map
 /// to a finite productivity (totality, NF-7).
-fn productivity(temp: f64, dose: f64, phosphorus: f64) -> f64 {
+fn productivity(temp: f64, dose: f64, phosphorus: f64, nitrogen: f64) -> f64 {
     let t = finite_nonneg(temp);
     let d = finite_nonneg(dose);
     let p = finite_nonneg(phosphorus);
+    let nit = finite_nonneg(nitrogen);
     // Warmth helps up to a bounded optimum then the radiation penalty bites; nutrient saturates.
     let warmth = t / (1.0 + t); // [0, 1), rising with temperature
     let radiation_penalty = 1.0 / (1.0 + d); // (0, 1], falling with dose
     let nutrient = (p + 0.5) / (p + 1.0); // [0.5, 1), nutrient availability (a baseline floor)
-    clamp_unit(warmth * radiation_penalty * nutrient)
+    // NITROGEN fertility: fixed nitrogen is a co-limiting macro-nutrient, so a nitrogen-rich atmosphere
+    // lifts productivity by a bounded factor `1 + GAIN·n/(n+HALF)` ∈ [1, 1+GAIN). EXACTLY 1.0 at
+    // `nitrogen == 0` (the genesis-zero crust arm / the dry anchor) ⇒ byte-identical to the pre-coupling
+    // map there (OD-7). The final `clamp_unit` keeps the boosted productivity bounded in [0, 1].
+    let fertility = 1.0 + NITROGEN_FERTILITY_GAIN * (nit / (nit + NITROGEN_FERTILITY_HALF));
+    clamp_unit(warmth * radiation_penalty * nutrient * fertility)
 }
 
 /// DEPTH-LIFE TRAITS (M7.6, D-113): the ENVIRONMENT-FAVORED trait BIN for a cell — the index in
@@ -3761,7 +3792,7 @@ mod tests {
         let phosphorus = world.nutrient().first().map_or(0.0, Stock::value).max(0.0);
         let per_cell: Vec<(f64, f64)> = (0..world.n_cells)
             .map(|cell| {
-                let st = cohort_state_at(&world, cell, phosphorus);
+                let st = cohort_state_at(&world, cell, phosphorus, 0.0);
                 let coord = u32::try_from(cell).unwrap_or(u32::MAX);
                 let step = integrate_cohort(&ctx, coord, st);
                 (step.mortality_rate, st.standing)
@@ -4103,7 +4134,7 @@ mod tests {
         // observable `mortality` field (endogenous deaths + the clamped social deaths) equals
         // endogenous + clamped — where clamped = the post-endogenous standing.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let endo = integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus));
+        let endo = integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus, 0.0));
         // Standing left for the social term to take after endogenous births recruit + deaths leave.
         let post_endogenous_standing = (0.5 + endo.births - endo.deaths).max(0.0);
         // The social fold can take AT MOST that remaining standing (the re-clamp). Because 5.0 >> it, the
@@ -4173,7 +4204,7 @@ mod tests {
             integrate_cohort(
                 &sub_ctx(0x4E70, 1),
                 coord,
-                cohort_state_at(&ws, cell, phosphorus),
+                cohort_state_at(&ws, cell, phosphorus, 0.0),
             )
         };
         // Per-cell expected realized social death = min(term, post-endogenous remaining standing).
@@ -5306,7 +5337,7 @@ mod tests {
             step_with(&mixed, &schedule(1), &set, run_ctx(0xF00D, 1)).expect("closes");
         // Re-derive the single living cell's transient (cell 0) and the genesis baseline activity, so we
         // can pin the EXACT committed activity = prev.activity + transient0 / 1 (one living cell).
-        let cs0 = cohort_state_at(&mixed, 0, 0.0);
+        let cs0 = cohort_state_at(&mixed, 0, 0.0, 0.0);
         let step0 = integrate_cohort(&sub_ctx_from(&run_ctx(0xF00D, 1)), 0, cs0);
         let transient0 = transient_activity(&step0, 3.0);
         let want_activity = (mixed.activity.max(0.0) + transient0).clamp(0.0, 1.0);
@@ -5370,7 +5401,7 @@ mod tests {
         // Re-derive the realized births/deaths the CORRECT way (dt=1.0, no shrink) to decide the
         // expectation. The mirror uses the SAME draws/primitives advance does.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let cs = cohort_state_at(&ws, 0, phosphorus);
+        let cs = cohort_state_at(&ws, 0, phosphorus, 0.0);
         let step = integrate_cohort(&sub_ctx_from(&rc), 0, cs);
         let disposition = cell_belief_disposition(&ws, 0);
         let realized_births = disposition_modulated_births(step.births, disposition, cs.reservoir);
