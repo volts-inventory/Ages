@@ -156,6 +156,10 @@ pub struct GlobalRender {
     /// (`0.0` on a dry world). The map renders oceans/coastlines from it — water is a represented world
     /// quantity, not a pinned-zero reservoir. Display-only (feed_schema_version axis).
     pub hydrosphere: f64,
+    /// The world's **era** — its PEAK developmental stage on the "civilizations over ages" arc (a
+    /// monotonic ratchet). MIRRORS `WorldState::world_era`. Display-only (feed_schema_version axis) so the
+    /// UI can surface the current age ("Age of Civilization").
+    pub world_era: crate::WorldEra,
     /// The once-per-run **planet-card framing scalars** (moon count / axial obliquity / day length /
     /// orbital period) — now MODELED (DECISIONS D-056/D-062, `PLANET-CARD-SCALARS`, feed v3). Each is a
     /// deterministic DERIVATION over the committed Star/Interior conserved-arm state (the same
@@ -534,6 +538,7 @@ impl RenderState {
             n_cells: u32::try_from(n_cells).unwrap_or(u32::MAX),
             atmosphere: AtmosphereRender::from_committed(world),
             hydrosphere: world.hydrosphere,
+            world_era: world.world_era,
             // D-056/D-062 (`PLANET-CARD-SCALARS`): the planet-card framing scalars are now MODELED —
             // each is a deterministic projection of the committed Star/Interior conserved-arm state
             // (same derive-from-arms pattern as `atmosphere`; the renderer authors no kernel fact).

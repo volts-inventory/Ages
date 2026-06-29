@@ -70,6 +70,7 @@ export interface GlobalRenderLine {
   n_cells: number;
   atmosphere: AtmosphereRenderLine;
   hydrosphere: number; // world liquid surface-water budget (oceans render from it)
+  world_era: "lifeless" | "microbial" | "complex" | "cognitive" | "civilized" | "industrial";
   planet_card: PlanetCardLine;
 }
 

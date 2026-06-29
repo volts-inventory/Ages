@@ -1019,7 +1019,10 @@ impl ConstantsTable {
             // Bumped 6 → 7: the global render grew `hydrosphere` (the world's liquid surface-water
             // budget) so the map renders oceans/coastlines — water is a represented world quantity, not a
             // pinned-zero reservoir. Re-render axis ONLY (NF-6 split gate); reproduce/constants/draw same.
-            feed_schema_version: 7,
+            // Bumped 7 → 8: the global render grew `world_era` (the planet's peak developmental stage on the
+            // civs-over-ages arc) so the UI can surface the current age. Re-render axis ONLY (NF-6 split
+            // gate); reproduce/constants/draw unchanged.
+            feed_schema_version: 8,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [
