@@ -307,6 +307,12 @@ const MATURATION_FRACTION: f64 = 0.6;
 /// above the genesis starter cohort so there is room to BOOM. The reproduction reservoir (`SEED_SLOT`)
 /// must hold at least this much for the boom to be reachable. PROVISIONAL.
 const CAPACITY_SCALE: f64 = 30.0;
+/// DEPTH-LIFE SELECTION spread: the maximum fractional swing the trait-fitness multiplier applies to a
+/// cohort's carrying capacity (a perfectly-adapted distribution → `×(1 + SPREAD)`, a maximally
+/// mismatched one → `×(1 − SPREAD)`). Modest so adaptation is a real but bounded fitness advantage that
+/// never destabilizes the boom-bust attractor. Neutral (`×1`) for an unadapted / genesis-zero trait
+/// distribution ⇒ byte-identical where the trait machinery never ran (OD-7). PROVISIONAL.
+const TRAIT_FITNESS_SPREAD: f64 = 0.15;
 /// The MAXIMUM productivity multiplier the crustal/atmospheric nitrogen co-nutrient can add (a
 /// nitrogen-rich world fertilizes life up to `1 + NITROGEN_FERTILITY_GAIN`×). Bounded so productivity
 /// stays in `[0, 1]` after the final clamp. EXACTLY 0 contribution at `nitrogen == 0` (genesis-zero crust
@@ -865,7 +871,20 @@ impl Engine for LifeEngine {
             if let Some(slot) = next.gpp.get_mut(cell) {
                 *slot = gpp;
             }
-            let capacity = (gpp * CAPACITY_SCALE).max(0.0);
+            // DEPTH-LIFE SELECTION (close the genotype→phenotype→fitness loop): scale the carrying
+            // capacity by how well this cohort's COMMITTED trait distribution matches the environment's
+            // favoured bin. `evolve_traits` already adapts the distribution toward `favored_trait_bin`;
+            // this makes that adaptation REWARD the population (a better-matched cohort sustains a larger
+            // standing stock ⇒ differential persistence — genuine selection, not a relabel). Neutral
+            // (×1.0) for a genesis-zero / unadapted distribution ⇒ byte-identical where traits never
+            // evolved (OD-7). Reads the COMMITTED prev LIVE trait vector.
+            let favored = favored_trait_bin(gpp, temp, dose);
+            let prev_traits = prev
+                .biosphere
+                .get(cell)
+                .and_then(|arena| arena.get(LIVE_SLOT))
+                .map_or([0.0; N_BINS], |s| s.traits.bins);
+            let capacity = (gpp * CAPACITY_SCALE * trait_fitness(prev_traits, favored)).max(0.0);
 
             // --- 2. Read the previous committed demographic state for this cell's LIVE slot. ---
             let standing = prev
@@ -1599,6 +1618,38 @@ fn favored_trait_bin(gpp: f64, temp: f64, dose: f64) -> usize {
     let idx = (signal * (N_BINS as f64 - 1.0)).floor();
     let idx = if idx.is_finite() { idx.max(0.0) } else { 0.0 };
     (idx as usize).min(N_BINS - 1)
+}
+
+/// DEPTH-LIFE SELECTION: the carrying-capacity FITNESS multiplier of a cohort whose committed
+/// trait-frequency distribution is `traits`, given the environment's [`favored_trait_bin`]. A
+/// distribution CONCENTRATED at/near the favoured bin scores ABOVE 1 (a better-adapted population
+/// sustains a larger standing stock); a MISMATCHED one scores below 1 — so the adaptation
+/// `evolve_traits` already performs now confers a genuine, bounded fitness advantage (closing the
+/// genotype→phenotype→fitness loop). Bounded to `[1 − TRAIT_FITNESS_SPREAD, 1 + TRAIT_FITNESS_SPREAD]`.
+///
+/// A genesis-zero (lifeless / never-evolved) distribution has total mass 0 and returns EXACTLY `1.0`, so
+/// a world where the trait machinery never ran is byte-identical (OD-7). Centered so a UNIFORM
+/// (unselected) distribution also scores `≈ 1.0` — only genuine concentration or dispersion moves it.
+/// RATIONAL + TOTAL (NF-1/NF-7): a pure map over the fixed-width array; every bin sanitized non-negative.
+fn trait_fitness(traits: [f64; N_BINS], favored: usize) -> f64 {
+    let total: f64 = traits.iter().map(|&b| b.max(0.0)).sum();
+    if total <= 0.0 {
+        return 1.0; // genesis / unadapted ⇒ neutral (byte-identity at the dry anchor)
+    }
+    // Trait mass within ±1 bin of the favoured bin (the "adapted" fraction of the distribution).
+    let lo = favored.saturating_sub(1);
+    let hi = (favored + 1).min(N_BINS - 1);
+    let mut near = 0.0;
+    for b in lo..=hi {
+        near += traits.get(b).copied().unwrap_or(0.0).max(0.0);
+    }
+    let matched = (near / total).clamp(0.0, 1.0);
+    // A uniform distribution puts ~`window/N_BINS` mass near any bin; subtracting that baseline centers
+    // an unselected distribution at fitness 1.0 (the window spans up to 3 bins).
+    #[allow(clippy::cast_precision_loss)]
+    let baseline = (3.0 / N_BINS as f64).min(1.0);
+    (1.0 + TRAIT_FITNESS_SPREAD * (matched - baseline))
+        .clamp(1.0 - TRAIT_FITNESS_SPREAD, 1.0 + TRAIT_FITNESS_SPREAD)
 }
 
 /// DEPTH-LIFE TRAITS (M7.6, D-113): EVOLVE one cell's LIVE-lineage trait-frequency distribution one step
@@ -6410,6 +6461,40 @@ mod tests {
         assert!(
             (pop_before - pop_after).abs() <= tol,
             "Population conserved despite the trophic-label writes: {pop_before} vs {pop_after}"
+        );
+    }
+
+    #[test]
+    fn trait_fitness_rewards_adaptation_and_is_neutral_for_an_unadapted_distribution() {
+        // DEPTH-LIFE SELECTION (#35): the capacity fitness multiplier must (a) be EXACTLY 1.0 for a
+        // genesis-zero distribution (byte-identity where traits never evolved), (b) score ABOVE 1 for a
+        // distribution concentrated AT the favoured bin, and (c) score that adapted cohort strictly
+        // ABOVE a mismatched one — i.e. adaptation confers a real, bounded fitness advantage.
+        assert_eq!(
+            trait_fitness([0.0; N_BINS], 5),
+            1.0,
+            "a genesis-zero / unadapted distribution is fitness-neutral (byte-identity)"
+        );
+        let favored = 0usize;
+        let mut adapted = [0.0; N_BINS];
+        adapted[favored] = 1.0; // all mass AT the favoured bin
+        let mut mismatched = [0.0; N_BINS];
+        mismatched[N_BINS - 1] = 1.0; // all mass at the FAR end (≫ 1 bin from favoured 0)
+        let fit_adapted = trait_fitness(adapted, favored);
+        let fit_mismatched = trait_fitness(mismatched, favored);
+        assert!(
+            fit_adapted > 1.0,
+            "a cohort matched to its environment scores above 1 (got {fit_adapted})"
+        );
+        assert!(
+            fit_mismatched < fit_adapted,
+            "a mismatched cohort is less fit than an adapted one ({fit_mismatched} < {fit_adapted})"
+        );
+        // Bounded to [1 - SPREAD, 1 + SPREAD].
+        assert!(
+            (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_adapted)
+                && (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_mismatched),
+            "fitness stays within the bounded spread"
         );
     }
 
