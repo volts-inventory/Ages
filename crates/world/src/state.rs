@@ -575,6 +575,12 @@ impl CivState {
 /// never a false positive.
 pub const FOUNDING_TICK_UNFOUNDED: u32 = u32::MAX;
 
+/// The sentinel [`WorldState::civ_predecessor`] entry for a civ FOUNDED FRESH — with no dynastic
+/// predecessor (P3-CIV DEEPEN). A civ that rose from a fallen one carries that predecessor's stable
+/// index (`< CIV_CEILING`, hence `< u16::MAX`); this sentinel (`u16::MAX`) is the unambiguous "no
+/// predecessor". `CIV_CEILING` (128) ≪ `u16::MAX`, so the sentinel is never a false positive.
+pub const NO_CIV_PREDECESSOR: u16 = u16::MAX;
+
 /// A coarse qualitative **surplus-reserve band** (M6/P4, Civilizations — D-062). A small closed enum
 /// over the home-cell resource status (exhausted / deficit / stable / surplus), NEVER a continuous
 /// quantity (D-006 anti-omniscience). Ordered low→high. The genesis-neutral default is [`Self::Stable`].
@@ -1717,6 +1723,22 @@ pub struct WorldState {
     /// civilizations.rs) MUST switch to (cross-file coordination — flagged by M7E-GENESIS).
     pub civ_home_cell: Vec<usize>,
 
+    /// Per-civ **dynastic predecessor** (the "civs over ages" succession link, P3-CIV DEEPEN). PER-CIV,
+    /// length `n_civ` (indexed by the stable civ index, bound [`CIV_CEILING`]), PARALLEL to
+    /// [`Self::civ_home_cell`] — the same per-civ-vec discipline. Records WHICH already-FALLEN civ this
+    /// civ rose from: when a new civ emerges on a cell where a Collapsing/Succeeded civ was homed
+    /// ("Babylon rose where Sumer had been" — REQUIREMENTS L2266), its stable index is stored here so
+    /// the dynasty is a recorded lineage, not just two unrelated civs sharing a cell. The sentinel
+    /// [`NO_CIV_PREDECESSOR`] (`u16::MAX`) means "founded fresh — no predecessor" (the common case).
+    ///
+    /// Genesis-empty (`n_civ == 0` ⇒ this `Vec` is empty) and at every neutral-lever world NO civ
+    /// emerges, so the link is never written ⇒ accepted P0/P1/P2/P3 byte-identity stays byte-identical
+    /// (D-016 / D-075 OD-7). NON-conserved (a `u16` index, no `Stock`, no new arm — D-040/D-044), so
+    /// `pub` is acceptable; the only WRITE path that GROWS it is [`WorldState::emerge_civilization`]
+    /// (the sole `n_civ` mutator), which appends the sentinel — the dynastic LINK is then set by the
+    /// Civilizations engine at the emergence site. Read back via [`WorldState::civ_predecessor`].
+    pub civ_predecessor: Vec<u16>,
+
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
@@ -2508,6 +2530,12 @@ impl WorldState {
             civ_home_cell: (0..n_civ)
                 .map(|civ| if n_cells == 0 { 0 } else { civ % n_cells })
                 .collect(),
+            // P3-CIV DEEPEN: the per-civ dynastic-predecessor link, PARALLEL to `civ_home_cell`. Any
+            // initial civ (built via `with_dims(n_cells, n_civ>0)`) is FOUNDED FRESH — it has no
+            // recorded predecessor — so the genesis link is the `NO_CIV_PREDECESSOR` sentinel for every
+            // pre-existing civ; `emerge_civilization` appends the same sentinel, and the engine sets the
+            // real link only where a successor genuinely rises from a fallen civ. NON-conserved.
+            civ_predecessor: vec![NO_CIV_PREDECESSOR; n_civ],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -3076,6 +3104,17 @@ impl WorldState {
         self.civ_home_cell.get(civ).copied()
     }
 
+    /// Read-only view of the per-civ dynastic-predecessor link (P3-CIV DEEPEN).
+    ///
+    /// Length `n_civ`, indexed by the stable civ index: `civ_predecessor()[civ]` is the stable index of
+    /// the FALLEN civ this civ rose from, or [`NO_CIV_PREDECESSOR`] (`u16::MAX`) if it was founded
+    /// fresh. Total (NF-7): an out-of-range `civ` (or a pre-emergence `n_civ == 0` world) yields `None`,
+    /// never a panic. A returned `Some(NO_CIV_PREDECESSOR)` is a real civ with no predecessor.
+    #[must_use]
+    pub fn civ_predecessor(&self, civ: usize) -> Option<u16> {
+        self.civ_predecessor.get(civ).copied()
+    }
+
     /// Allocate (EMERGE) a new civilization homed at `home_cell`, returning its new stable index, or
     /// `None` if the [`CIV_CEILING`] cap is already reached (M7E-GENESIS, M7-PLAN §3.5, R5).
     ///
@@ -3202,6 +3241,11 @@ impl WorldState {
 
         // (iv) Record the explicit home cell (OD-4) at the new index.
         self.civ_home_cell.push(home_cell);
+
+        // (iv.b) Append the dynastic-predecessor link as "founded fresh" (the sentinel) — the
+        // Civilizations engine sets the REAL link at the emergence site if this civ rose from a fallen
+        // one (it owns the succession policy; `emerge_civilization` stays policy-free, NF-7).
+        self.civ_predecessor.push(NO_CIV_PREDECESSOR);
 
         // (v) Grow the count LAST, after every array is length-coherent with `new_n_civ`. This is the
         // SOLE `n_civ` write in WorldState.
