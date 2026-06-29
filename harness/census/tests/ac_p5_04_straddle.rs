@@ -40,17 +40,22 @@ const CORPUS: u32 = 24;
 const MIN_SIDE_DIVISOR: u32 = 10;
 
 /// The gates whose deciding scalar genuinely STRADDLES at the census grid (partially crossed — some
-/// worlds reach the extreme, others do not). The all-or-nothing genesis-baseline gates (the tectonic
-/// modes, crossed by every run at tick 0) are EXCLUDED: they have no failing-side mass at this grid and
-/// are graded by the per-path parity axis instead, not the marginal-straddle axis. (Recorded as the
-/// honest scope: a marginal straddle is only meaningful for a scalar that CAN fail.)
+/// worlds reach the extreme, others do not). Two classes of gate are EXCLUDED because they have no
+/// failing-side mass at this grid and are graded by the per-path parity axis instead, not the
+/// marginal-straddle axis (a marginal straddle is only meaningful for a scalar that CAN fail):
+///   1. The all-or-nothing genesis-baseline gates — the tectonic modes, crossed by every run at tick 0.
+///   2. The BASELINE-state gates of the sustained-state (dominant) gate families — the FIRST state every
+///      world passes through, so its dominant-state gate is crossed by every world that ever reaches the
+///      family at all. `MetabolicSlow` is the cold-start tempo (life begins slow), and `MindSolitary` is
+///      the genesis cognition (the first mind any world evolves is solitary; hive / diffuse only emerge
+///      later, on a subset of worlds). Both sit at ~24/24 here. Their counterpart NON-baseline states
+///      (`MetabolicModerate` / `MetabolicFast`, `MindHive`) straddle and ARE graded.
 const STRADDLE_GATES: &[CensusGate] = &[
     CensusGate::LifeOnset,
     CensusGate::Runaway,
     CensusGate::Snowball,
     CensusGate::MetabolicModerate,
     CensusGate::MetabolicFast,
-    CensusGate::MindSolitary,
     CensusGate::MindHive,
 ];
 
