@@ -175,6 +175,14 @@ const BURIAL_FRACTION: f64 = 0.1;
 /// The fraction of available Phosphorus released/buried per firing (the surface nutrient redistribution
 /// — available ↔ buried-nutrient, NEVER terminal). PROVISIONAL.
 const PHOSPHORUS_FRACTION_MAX: f64 = 0.02;
+/// The maximum fraction of AVAILABLE Phosphorus a fully-active biosphere DRAWS DOWN per firing as
+/// biological UPTAKE (uptake → death → burial), scaled by the biosphere-activity factor. This is what
+/// makes Phosphorus a genuinely LIMITING nutrient: a productive bloom depletes its own available
+/// nutrient (available → buried), its productivity (which reads available P) falls, and it self-limits;
+/// the weathering RETURN leg (`move_phosphorus`) re-exposes buried P, closing the nutrient cycle THROUGH
+/// life. Paired within Phosphorus (NEVER terminal). At Σgpp = 0 (lifeless) the uptake is 0 ⇒ byte-neutral
+/// at the dry anchor (OD-7). PROVISIONAL.
+const PHOSPHORUS_UPTAKE_FRACTION_MAX: f64 = 0.05;
 /// The fraction of BURIED Phosphorus weathered/recycled back to AVAILABLE per firing (the RETURN leg of
 /// the nutrient cycle — uplift + weathering of buried sediments re-exposes the limiting nutrient). HALF
 /// the burial rate, so the available pool reaches a NON-ZERO steady state (≈ total/3) instead of
@@ -388,6 +396,22 @@ impl Engine for GeologySurfaceEngine {
                 REDOX_ARM_BURIED_ORGANIC,
                 redox_buried,
             );
+
+            // BIOLOGICAL PHOSPHORUS UPTAKE (the limiting-nutrient fix): the active biosphere draws the
+            // AVAILABLE limiting nutrient down (available cell 0 → buried cell 1), scaled by the SAME
+            // biosphere-activity factor — so a productive bloom depletes its own phosphorus and its
+            // productivity (which reads available P) self-limits. Paired within Phosphorus (NEVER
+            // terminal); the weathering return leg in `move_phosphorus` re-exposes buried P, closing the
+            // nutrient cycle THROUGH life. Phosphorus stays geology-owned (single-writer), so Life still
+            // moves no conserved arm. A `>= 2`-cell Phosphorus array is required (available + buried).
+            let nutrient = arms.arms(Invariant::Phosphorus);
+            if nutrient.len() >= 2 {
+                let available = nutrient.first().map_or(0.0, Stock::value).max(0.0);
+                let uptake = (available * PHOSPHORUS_UPTAKE_FRACTION_MAX * bio).max(0.0);
+                if is_movable(uptake) {
+                    let _ = arms.transfer_arm(Invariant::Phosphorus, 0, 1, uptake);
+                }
+            }
         }
 
         // 2c. Surface Phosphorus: available ↔ buried-nutrient (NEVER terminal — SPEC §3.3). A paired
