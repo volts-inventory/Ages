@@ -276,6 +276,30 @@ pub enum DynamoState {
     On,
 }
 
+/// The committed WORLD ERA — the planet's PEAK developmental stage on the "civilizations over ages" arc.
+/// A monotonic RATCHET (it only ever climbs; a mass extinction does NOT un-write the age a world reached),
+/// derived each firing from the committed biosphere / mind / civ / tech state and advanced by the Life
+/// engine. The ordering of the variants IS the escalation order (derived `Ord` on the discriminant). The
+/// genesis / lifeless default is [`WorldEra::Lifeless`] (discriminant 0) ⇒ a world with no life stays
+/// there ⇒ BYTE-IDENTICAL at the neutral anchor (OD-7). Each escalation emits a one-shot era beat.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+pub enum WorldEra {
+    /// No life — a sterile world (the genesis baseline).
+    #[default]
+    Lifeless = 0,
+    /// Life has arisen but stays simple (microbial): abiogenesis fired, complexity low.
+    Microbial = 1,
+    /// Complex life — the R2 complexity order parameter has crossed into multicellular-grade life.
+    Complex = 2,
+    /// Cognition — minds have emerged on the world (the first non-`None` `mind_type`).
+    Cognitive = 3,
+    /// Civilization — at least one civilization exists.
+    Civilized = 4,
+    /// Industry — a civilization has realized at least one technological capability.
+    Industrial = 5,
+}
+
 /// The committed climate mode (Climate engine, P1; AC-P1-03 runaway/snowball). A render-determining
 /// committed scalar a keyframe carries (D-016). FROZEN variant set; the Climate engine writes it in
 /// Wave 2 (P0 / genesis default = [`ClimateMode::Temperate`], the baseline).
@@ -641,6 +665,13 @@ impl TechCapabilitySet {
         bits: [0; TECH_CAPABILITY_BASIS.div_ceil(64)],
     };
 
+    /// True iff ANY capability is realized (any bit set) — i.e. the civ has entered the industrial/
+    /// technological era. Total (NF-7).
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.bits.iter().any(|&w| w != 0)
+    }
+
     /// True iff capability `bit` (`0..TECH_CAPABILITY_BASIS`) is realized. Out-of-range returns `false`
     /// (total, NF-7).
     #[must_use]
@@ -945,6 +976,11 @@ pub struct WorldState {
     /// Committed climate mode (Climate engine, AC-P1-03 runaway/snowball). Genesis default
     /// [`ClimateMode::Temperate`]. Render-determining (keyframe-carried).
     pub climate_mode: ClimateMode,
+    /// Committed WORLD ERA — the planet's PEAK developmental stage (a monotonic ratchet up the
+    /// life→mind→civ→industry arc). Genesis default [`WorldEra::Lifeless`]; the Life engine advances it
+    /// and emits an era beat on each escalation. A NON-conserved order parameter (holds no conserved
+    /// quantity). At the neutral anchor it stays `Lifeless` ⇒ byte-identical (OD-7).
+    pub world_era: WorldEra,
     /// Committed planetary dynamo state (Interior engine, P1). Genesis default [`DynamoState::Off`]
     /// (a genesis-zero, cold-start interior has no convecting dynamo). Render-determining. A NON-conserved
     /// scalar order parameter (freely engine-writable — it holds no conserved quantity).
@@ -2213,6 +2249,7 @@ impl WorldState {
             catastrophe_impact_ttl: 0,
             tectonic_mode: TectonicMode::Stagnant,
             climate_mode: ClimateMode::Temperate,
+            world_era: WorldEra::Lifeless,
             // D-016 / Interior (Wave 1): the dynamo is OFF at genesis (a cold-start interior). The
             // Interior engine writes it; this baseline keeps accepted byte-identity tests unchanged.
             dynamo_state: DynamoState::Off,

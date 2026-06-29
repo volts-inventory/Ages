@@ -103,6 +103,12 @@ const STAR_PACEMAKER_BASE: u16 = 0x0000;
 /// Star pacemaker beat band width (star.rs `BEAT_LABELS`).
 const STAR_PACEMAKER_WIDTH: u16 = 256;
 
+/// World-era escalation band base — label is `base + era_disc` (life.rs `WORLD_ERA_BEAT_BASE`). The world
+/// climbs its developmental arc; the offset is the new `WorldEra` discriminant (1..=5).
+const WORLD_ERA_BASE: u16 = 0x1200;
+/// World-era band width: discriminants 1..=5 (Microbial / Complex / Cognitive / Civilized / Industrial).
+const WORLD_ERA_WIDTH: u16 = 6;
+
 /// Mind-awakening band base — label is `base + mind_disc` (senses_minds.rs `MIND_AWAKENING_BEAT_BASE`).
 /// The world gains its FIRST mind; the offset is the emerging type (Solitary 0 / Hive 1 / Diffuse 2).
 const MIND_AWAKENING_BASE: u16 = 0x6000;
@@ -182,6 +188,16 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
     // Known base-bands (a contiguous span owned by one engine; the offset is a discriminant/draw).
     // Probed in ascending base order; since D-065 the TECTONIC band is interior-only and covers its
     // FULL span 0x7E00..0x7E03 — offset 0 (0x7E00, the Stagnant tip) is no longer intercepted above.
+    if in_band(label, WORLD_ERA_BASE, WORLD_ERA_WIDTH) {
+        return match label - WORLD_ERA_BASE {
+            1 => Cow::Borrowed("age: the world enters the Microbial era"),
+            2 => Cow::Borrowed("age: the world enters the Age of Complex Life"),
+            3 => Cow::Borrowed("age: the world enters the Age of Mind"),
+            4 => Cow::Borrowed("age: the world enters the Age of Civilization"),
+            5 => Cow::Borrowed("age: the world enters the Industrial Age"),
+            d => Cow::Owned(format!("age: world era escalation (variant {d})")),
+        };
+    }
     if in_band(label, MIND_AWAKENING_BASE, MIND_AWAKENING_WIDTH) {
         return match label - MIND_AWAKENING_BASE {
             0 => Cow::Borrowed("mind: solitary cognition awakens"),
