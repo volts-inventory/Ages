@@ -287,8 +287,18 @@ impl Engine for SensesMindsEngine {
         next: &mut WorldState,
         _arms: &mut Reservoirs,
         _sched: &Schedule,
-        _evs: &mut Vec<Event>,
+        evs: &mut Vec<Event>,
     ) -> Result<(), StepError> {
+        // MIND-AWAKENING beat (BEATS-EMIT): the firing a world gains its FIRST mind is a narrative
+        // landmark in the "ages" arc (the planet awakens to cognition). Read the committed `prev` minds
+        // BEFORE the per-cell loop writes `next`; emit ONE beat per world-first emergence, labelled by the
+        // emerging mind TYPE (Solitary / Hive / Diffuse), so the event is sparse (not per-cell spam) and
+        // the type is observable. A world that already had a mind emits nothing further.
+        let prev_had_mind = prev
+            .mind_type
+            .iter()
+            .any(|m| !matches!(m, MindType::None));
+        let mut first_emerged: Option<MindType> = None;
         // The planetary dynamo is a GLOBAL mode (the electro / magneto signal source). A dynamo-ON
         // world has a magnetic field organisms can sense; a dead-dynamo world does NOT (so electro is
         // absent there — but mind-type reachability does NOT depend on it, see `mind_type`).
@@ -380,9 +390,38 @@ impl Engine for SensesMindsEngine {
             if let Some(slot) = next.mind_type.get_mut(cell) {
                 *slot = mind;
             }
+            // Record the world's FIRST mind emergence (a cell crossing None → a mind) for the awakening
+            // beat, only on a world that had no mind before this firing.
+            if !prev_had_mind && first_emerged.is_none() && !matches!(mind, MindType::None) {
+                first_emerged = Some(mind);
+            }
+        }
+
+        // Emit the world-first MIND-AWAKENING beat once, labelled by the emerging type.
+        if !prev_had_mind {
+            if let Some(kind) = first_emerged {
+                evs.push(Event::Beat(ages_world::BeatKind {
+                    archetype_label: MIND_AWAKENING_BEAT_BASE + mind_type_discriminant(kind),
+                }));
+            }
         }
 
         Ok(())
+    }
+}
+
+/// `archetype_label` base for the world-first MIND-AWAKENING beat; the emerging mind TYPE is added as a
+/// small offset (Solitary 0 / Hive 1 / Diffuse 2) so the renderer can name which cognition awoke.
+const MIND_AWAKENING_BEAT_BASE: u16 = 0x6000;
+
+/// The 0/1/2 label offset for a mind type (Solitary / Hive / Diffuse) — a closed, frozen mapping (the
+/// beat label is printed verbatim, so the offsets are pinned).
+fn mind_type_discriminant(kind: MindType) -> u16 {
+    match kind {
+        MindType::Solitary => 0,
+        MindType::Hive => 1,
+        MindType::Diffuse => 2,
+        MindType::None => 3,
     }
 }
 
