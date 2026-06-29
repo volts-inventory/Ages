@@ -44,19 +44,20 @@ const MIN_SIDE_DIVISOR: u32 = 10;
 /// failing-side mass at this grid and are graded by the per-path parity axis instead, not the
 /// marginal-straddle axis (a marginal straddle is only meaningful for a scalar that CAN fail):
 ///   1. The all-or-nothing genesis-baseline gates — the tectonic modes, crossed by every run at tick 0.
-///   2. The BASELINE-state gates of the sustained-state (dominant) gate families — the FIRST state every
-///      world passes through, so its dominant-state gate is crossed by every world that ever reaches the
-///      family at all. `MetabolicSlow` is the cold-start tempo (life begins slow), and `MindSolitary` is
-///      the genesis cognition (the first mind any world evolves is solitary; hive / diffuse only emerge
-///      later, on a subset of worlds). Both sit at ~24/24 here. Their counterpart NON-baseline states
-///      (`MetabolicModerate` / `MetabolicFast`, `MindHive`) straddle and ARE graded.
+///   2. The MIND gates — `MindSolitary` / `MindHive` / `MindDiffuse`. These read cognition PRESENCE
+///      ("any cell realized this mind type"), and once minds robustly emerge that presence is
+///      near-universal (each sits ~22–24/24 with insufficient failing-side mass), so the mind family is
+///      a common-but-non-straddling baseline like the tectonic modes. (Presence — not the dominant
+///      cognition — is REQUIRED for the M7E ladder-integration lever proofs, which key on diffuse
+///      presence collapsing to 0 when its rate lever is zeroed.) The METABOLIC gates, by contrast, read
+///      the DOMINANT tempo: `MetabolicFast` (the warm-world character) genuinely straddles — a frozen /
+///      tide-locked world is never dominantly fast — so it and `MetabolicModerate` ARE graded.
 const STRADDLE_GATES: &[CensusGate] = &[
     CensusGate::LifeOnset,
     CensusGate::Runaway,
     CensusGate::Snowball,
     CensusGate::MetabolicModerate,
     CensusGate::MetabolicFast,
-    CensusGate::MindHive,
 ];
 
 /// AC-P5-04 (a) MARGINAL straddle: each graded gate's deciding scalar has non-trivial mass on BOTH

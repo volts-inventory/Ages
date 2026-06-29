@@ -108,11 +108,15 @@ fn elevated() -> ConstantsTable {
     e.mind_rate_solitary = 0.5;
     e.mind_rate_hive = 0.5;
     e.mind_rate_diffuse = 0.5;
-    // R5 civilization emergence: HELD QUIET at the sterile floor (1e-6) for standing-suite SPEED. Post
-    // D-094 GAP A the surplus proxy reads gpp, so a raised rate makes civ FIRE + saturate n_civ; the
-    // O(n_civ²) civ engine then makes each run ~27 min. Civ-reachability is proven in the dedicated
-    // #[ignore]'d proof below — NOT held quiet because it is unreachable (it is reachable, D-094).
-    e.civ_emergence_rate = 1.0e-6;
+    // R5 civilization emergence: HELD FULLY OFF (0.0) for standing-suite SPEED. Post D-094 GAP A the
+    // surplus proxy reads the populated gpp, so ANY positive rate makes civ FIRE + saturate n_civ; the
+    // O(n_civ²) civ engine then makes each run ~27 min. The former sterile-floor pin (1e-6) was no longer
+    // quiet once the LIFE engine got more productive (stabilized-climate temperate worlds clear the
+    // gpp-keyed emergence surplus even at 1e-6), leaking civ into this LIFE/MIND table; 0.0 makes the
+    // civ-quiet construction ROBUST (advance_civ_emergence early-returns at rate ≤ 0 — no civ, period).
+    // Civ-reachability is proven in the dedicated #[ignore]'d proof below — NOT held quiet because it is
+    // unreachable (it is reachable, D-094).
+    e.civ_emergence_rate = 0.0;
     t
 }
 
@@ -304,10 +308,10 @@ fn ladder_ordering_downstream_needs_upstream() {
 /// `intel == 0` as a TRIPWIRE for "the upper-rung ceiling lifted; re-grade". That ceiling HAS lifted:
 /// GAP A re-wired the civ surplus proxy onto the populated `gpp`, so at a RAISED `civ_emergence_rate`
 /// civ genuinely fires and `Intelligence` crosses (proven in `civ_emergence_reachable_at_a_raised_rate_d094`).
-/// At THIS standing table `elevated()` deliberately PINS `civ_emergence_rate` to the sterile floor
-/// (1e-6) — civ is held quiet purely for SPEED (the O(n_civ²) civ engine makes a saturated census
-/// ~27 min/run). So `intel == 0` here is true BY CONSTRUCTION (civ held quiet), NOT a claim that
-/// Intelligence is unreachable. The assertion below is a CONSTRUCTION check, not a reachability ceiling.
+/// At THIS standing table `elevated()` deliberately holds `civ_emergence_rate` FULLY OFF (0.0) — civ is
+/// held quiet purely for SPEED (the O(n_civ²) civ engine makes a saturated census ~27 min/run). So
+/// `intel == 0` here is true BY CONSTRUCTION (no civ machinery fires), NOT a claim that Intelligence is
+/// unreachable. The assertion below is a CONSTRUCTION check, not a reachability ceiling.
 #[test]
 fn od6_alive_window_bounds_the_ladder() {
     let elev = run_corpus_with_constants(STANDING_CORPUS, &elevated());
@@ -362,15 +366,15 @@ fn od6_alive_window_bounds_the_ladder() {
          with the episodic-catastrophe fix — the sustained worlds are being misclassified Dead again.\n{}",
         elev.dump()
     );
-    // `Intelligence` is 0 here BY CONSTRUCTION: `elevated()` pins `civ_emergence_rate` to the sterile
-    // floor (1e-6) so civ stays quiet for standing-suite SPEED (the O(n_civ²) civ engine — see
-    // `elevated()`). This is NOT a reachability ceiling: post D-094 GAP A Intelligence IS reachable at a
-    // RAISED civ rate (proven in `civ_emergence_reachable_at_a_raised_rate_d094`). So this asserts the
-    // civ-quiet construction held — if it fires, civ leaked into the standing table (a SPEED regression).
+    // `Intelligence` is 0 here BY CONSTRUCTION: `elevated()` holds `civ_emergence_rate` fully OFF (0.0)
+    // so civ stays quiet for standing-suite SPEED (the O(n_civ²) civ engine — see `elevated()`). This is
+    // NOT a reachability ceiling: post D-094 GAP A Intelligence IS reachable at a RAISED civ rate (proven
+    // in `civ_emergence_reachable_at_a_raised_rate_d094`). So this asserts the civ-quiet construction held
+    // — if it fires, civ leaked into the standing table (a SPEED regression).
     assert_eq!(
         intel, 0,
         "CIV-QUIET CONSTRUCTION BROKEN: Intelligence {intel}/{n} at the civ-quiet standing table \
-         (civ_emergence_rate pinned to 1e-6) — civ leaked in and will blow up the standing-suite \
+         (civ_emergence_rate held off at 0.0) — civ leaked in and will blow up the standing-suite \
          runtime (O(n_civ²)); reachability itself is proven separately (D-094). alive_max {alive_max}/{}",
         census_constants::CENSUS_STEPS
     );
