@@ -46,7 +46,7 @@ use crate::feed_read::{
     BeliefDescriptorView, CivRenderView, CollapseScalarView, EventView, FigureView,
     GlobalRenderView, KnowledgeSummaryRenderView, RecordView, RenderStateView,
 };
-use crate::fmt::fmt_f64;
+use crate::fmt::{figure_name, fmt_f64};
 use crate::labels::archetype_label_text;
 use crate::orbital_time::{days_elapsed, fmt_count, orbits_elapsed};
 
@@ -552,15 +552,16 @@ fn render_figures_section(out: &mut String, state: &RenderStateView) {
         match fig {
             FigureView::Live {
                 civ,
+                content_key,
                 prominence,
                 role,
                 promoted_at,
-                ..
             } => {
                 live += 1;
                 let _ = writeln!(
                     out,
-                    "  {role} of civilization {civ} — {prominence} prominence (promoted tick {promoted_at})"
+                    "  {} the {role} of civilization {civ} — {prominence} prominence (promoted tick {promoted_at})",
+                    figure_name(*content_key)
                 );
             }
             FigureView::Retired { record_ref } => {
@@ -1299,9 +1300,13 @@ mod tests {
             ],
         };
         let out = render_history(&rec);
-        // The Live arc surfaces the archetype + civ + prominence VERBATIM (an individual arc, not a count).
+        // The Live arc surfaces the figure's NAME + archetype + civ + prominence VERBATIM (an individual
+        // arc, not a count). The name is the deterministic decode of content_key 99.
         assert!(
-            out.contains("prophet of civilization 3 — epochal prominence (promoted tick 12)"),
+            out.contains(&format!(
+                "{} the prophet of civilization 3 — epochal prominence (promoted tick 12)",
+                crate::fmt::figure_name(99)
+            )),
             "{out}"
         );
         // The Retired slot is rendered + the live/remembered tally is exact.
