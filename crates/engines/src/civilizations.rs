@@ -1510,23 +1510,31 @@ fn resolve_civ_layer(
         //     trigger). PURE in committed `prev` (AC-P3-02): the elite level is the stable-index-carried
         //     `prev.civ_elite[civ]`; a bounded `u8` band (NON-conserved). Inert with no civ ⇒ byte-
         //     identical at the dry anchor (OD-7).
-        let new_elite = {
-            let prev_elite = prev.civ_elite(civ).unwrap_or(0);
+        // SUB-STEP INVARIANCE (AC-MR-00): the elite LEVEL is a once-per-MACRO-STEP secular accumulator —
+        // advanced ONLY on the first fine sub-step (`sub_step_coord == 0`) and carried forward unchanged on
+        // the rest — otherwise a per-firing `+1` would scale with `n_sub` (4× under the production
+        // schedule), saturating in two macro-steps.
+        let prev_elite = prev.civ_elite(civ).unwrap_or(0);
+        let new_elite = if ctx.sub_step_coord == 0 {
             if was_developing && matches!(status, ResourceStatus::Surplus) {
                 prev_elite.saturating_add(1).min(CIV_ELITE_MAX)
             } else {
                 prev_elite.saturating_sub(1)
             }
+        } else {
+            prev_elite // carry forward on the non-first sub-steps (no double counting)
         };
-        if new_elite >= CIV_ELITE_THRESHOLD {
-            state.cohesion = band_down(state.cohesion);
-            if new_elite >= CIV_ELITE_MAX {
-                // A MAXIMALLY-overproduced elite erodes a SECOND cohesion band, so even a sustained
-                // SURPLUS (which `evolve_institutions` rewards with +1 cohesion) NETS a decline — prolonged
-                // prosperity accumulates elites until it ends in fracture (the secular-cycle crisis), not
-                // an indefinite plateau.
-                state.cohesion = band_down(state.cohesion);
-            }
+        // The cohesion effect is an IDEMPOTENT CAP, not a per-firing decrement: once the elite clears
+        // `CIV_ELITE_THRESHOLD`, social cohesion is CAPPED at Nascent regardless of how prosperity raised
+        // it — so a long-prosperous civ becomes structurally FRAGILE (elite overproduction). A cap is
+        // idempotent, so applying it every sub-step is sub-step-invariant AND cannot be undone by
+        // `evolve_institutions`' per-sub-step surplus cohesion gain. Fragility is not auto-collapse: the
+        // existing triggers (resource Deficit + Nascent → borderline; compounding under resource stress)
+        // finish a fragile civ once a real stress hits — the secular crisis. A civ in eternal surplus
+        // (no resource trigger) simply persists at the capped cohesion. (Turchin's structural-demographic
+        // mechanism: overproduction breeds instability that a shock then realizes.)
+        if new_elite >= CIV_ELITE_THRESHOLD && band_rank(state.cohesion) > band_rank(CivBand::Nascent) {
+            state.cohesion = CivBand::Nascent;
         }
         if let Some(slot) = next.civ_elite.get_mut(civ) {
             *slot = new_elite;
@@ -1560,17 +1568,22 @@ fn resolve_civ_layer(
             matches!(status, ResourceStatus::Exhausted) || matches!(state.cohesion, CivBand::None);
         let borderline_collapse =
             matches!(status, ResourceStatus::Deficit) && matches!(state.cohesion, CivBand::Nascent);
-        // (#39) THE MULTI-PRESSURE MODEL IS NOW THE TRIGGER. `assess.compounding` (≥ 2 distinct pressure
-        // axes whose total stress strictly exceeds resilience — F-M5-5) is a SUFFICIENT collapse condition:
-        // a civ overwhelmed on multiple coupled fronts collapses even when no single CLEAR-CUT driver has
-        // fired. The clear-cut drivers (resource EXHAUSTED / cohesion None) REMAIN sufficient on their own,
-        // so NOTHING that collapsed before stops collapsing (a strict superset of the old predicate). The
-        // borderline (Deficit + Nascent) driver keeps its M75-STOCHASTIC-SEAMS modulation. `assess` is a
-        // PURE function of committed `prev` (computed above), consumes NO draw, and is genesis-INERT (no
-        // civs ⇒ this arm is never reached); determinism + byte-identity hold (AC-P3-02 / OD-7).
+        // (#39) THE MULTI-PRESSURE MODEL IS NOW A TRIGGER. `assess.compounding` (≥ 2 distinct pressure axes
+        // whose total stress strictly exceeds resilience — F-M5-5) collapses a civ overwhelmed on multiple
+        // coupled fronts even when no single CLEAR-CUT driver has fired — BUT ONLY when the civ is also
+        // under genuine RESOURCE STRESS (home status Deficit/Exhausted). A resource-HEALTHY (Surplus /
+        // Stable) civ is immune to compounding collapse: it would otherwise fracture spuriously when the
+        // upstream environmental/disease proxies are merely UNPOPULATED (genesis-zero in a civ-only world)
+        // rather than genuinely bad. A prosperous civ can still fail — but via the cohesion-None clear-cut
+        // path (e.g. #40 elite overproduction), not from environmental noise. The clear-cut drivers
+        // (resource Exhausted / cohesion None) REMAIN sufficient on their own. The borderline (Deficit +
+        // Nascent) driver keeps its M75-STOCHASTIC-SEAMS modulation. `assess` is a PURE function of
+        // committed `prev`, consumes NO draw, genesis-inert; determinism + byte-identity hold (AC-P3-02 / OD-7).
+        let resource_stressed =
+            matches!(status, ResourceStatus::Deficit | ResourceStatus::Exhausted);
         let drive_collapse = was_developing
             && (clear_cut_collapse
-                || assess.compounding
+                || (assess.compounding && resource_stressed)
                 || (borderline_collapse && borderline_collapse_fires(ctx, prev, civ)));
         if drive_collapse {
             state.phase = CivPhase::Collapsing;
