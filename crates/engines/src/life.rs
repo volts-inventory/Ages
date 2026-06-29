@@ -93,8 +93,8 @@ use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, Step
 use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    BeatKind, DriverBand, Event, Invariant, StepError, Stock, WorldState, K, NITROGEN_ARM_CRUST,
-    NUTRIENT_INVARIANT, N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
+    BeatKind, DriverBand, Event, Invariant, MindType, StepError, Stock, WorldEra, WorldState, K,
+    NITROGEN_ARM_CRUST, NUTRIENT_INVARIANT, N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
 };
 
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
@@ -330,6 +330,13 @@ const DISPERSAL_FRACTION: f64 = 0.05;
 
 /// The abiogenesis beat archetype-label (a stable, distinct beat channel). PROVISIONAL encoding.
 const ABIOGENESIS_BEAT_LABEL: u16 = 0x11FE;
+/// `archetype_label` base for the WORLD-ERA escalation beat; the new [`WorldEra`] discriminant (1..=5) is
+/// added so the renderer can name which age the world entered. (Discriminant 0 = `Lifeless` never beats —
+/// it is the genesis baseline.)
+const WORLD_ERA_BEAT_BASE: u16 = 0x1200;
+/// The committed R2 complexity an order parameter must reach for the world to count as hosting COMPLEX
+/// (multicellular-grade) life for the era ratchet. Matches the trophic higher-complexity edge.
+const COMPLEX_ERA_THRESHOLD: f64 = TROPHIC_HIGHER_COMPLEXITY;
 
 // --- M7E-ABIOGENESIS (R1) — the production abiogenesis soft hazard (the PRIMARY emergence fix, D-074).
 //     A habitability-gated, leaky-accumulator hazard that instantiates the FIRST living cohort on a
@@ -1133,6 +1140,21 @@ impl Engine for LifeEngine {
             next.activity = (prev.activity.max(0.0) + mean).clamp(0.0, 1.0);
         }
 
+        // --- WORLD ERA ratchet ("civs over ages"): advance the planet's PEAK developmental stage and emit
+        //     a one-shot era beat on each escalation. The target is read from committed state (life from
+        //     THIS firing's `cells_with_life` + `next.complexity`; mind / civ / tech from `prev` — those
+        //     engines fire AFTER Life, so a one-tick lag is correct and deterministic). RATCHET: the era
+        //     only ever climbs (`max`), so a later extinction does not un-write the age the world reached.
+        //     On a lifeless world the target is `Lifeless` ⇒ no escalation ⇒ byte-identical (OD-7). ---
+        let era_target = world_era_target(prev, next, cells_with_life);
+        let new_era = prev.world_era.max(era_target);
+        next.world_era = new_era;
+        if new_era > prev.world_era {
+            evs.push(Event::Beat(BeatKind {
+                archetype_label: WORLD_ERA_BEAT_BASE + new_era as u16,
+            }));
+        }
+
         Ok(())
     }
 
@@ -1470,6 +1492,49 @@ fn move_population_cross(
 /// The per-cell gross-primary-productivity driver `∈ [0, 1]`: warm, low-radiation, nutrient-rich cells
 /// are most productive. A bounded RATIONAL saturation (NO transcendental — NF-1). Non-finite inputs map
 /// to a finite productivity (totality, NF-7).
+/// The WORLD-ERA the committed state currently supports (the ratchet takes the max of this and the prior
+/// era, so it only climbs). Ordered highest-first: industry (any realized tech capability) → civilization
+/// (≥1 civ) → cognition (any mind) → complex life (R2 complexity past the threshold) → microbial (any
+/// living cell) → lifeless. Mind / civ / tech are read from `prev` (those engines fire after Life — a
+/// one-tick lag); life presence + complexity from THIS firing. Pure / total (NF-1, NF-7).
+fn world_era_target(prev: &WorldState, next: &WorldState, cells_with_life: usize) -> WorldEra {
+    if prev.tech_capability.iter().any(TechCapabilityAny::any_set) {
+        return WorldEra::Industrial;
+    }
+    if prev.n_civ >= 1 {
+        return WorldEra::Civilized;
+    }
+    if prev
+        .mind_type
+        .iter()
+        .any(|m| !matches!(m, MindType::None))
+    {
+        return WorldEra::Cognitive;
+    }
+    if next
+        .complexity
+        .iter()
+        .any(|&c| c >= COMPLEX_ERA_THRESHOLD)
+    {
+        return WorldEra::Complex;
+    }
+    if cells_with_life > 0 {
+        return WorldEra::Microbial;
+    }
+    WorldEra::Lifeless
+}
+
+/// Tiny local trait so `world_era_target` can call `.any_set()` on a `TechCapabilitySet` through an
+/// iterator predicate without naming the foreign type's inherent method in a closure position.
+trait TechCapabilityAny {
+    fn any_set(&self) -> bool;
+}
+impl TechCapabilityAny for ages_world::TechCapabilitySet {
+    fn any_set(&self) -> bool {
+        self.any()
+    }
+}
+
 /// The cell HABITABILITY factor `∈ [0, 1]` — the environment's verdict on whether a cell can host life
 /// RIGHT NOW. It is `1.0` where the cell's temperature sits inside the world's liquid-solvent band (the
 /// habitable zone), falling LINEARLY to 0 within [`HABITABILITY_MARGIN`] beyond either edge: too cold and

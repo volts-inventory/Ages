@@ -54,7 +54,7 @@ pub use state::{
     FigureProminence, FigureRole, FigureSlot, FigureState, FinalPopulation, InheritanceDescriptor,
     LifeExpectancyBand, LineageSlot, MetabolicTempo, MindType, MythTag, PopTransferError,
     PressureKind, Reservoirs, SenseModalitySet, SurplusReserveBand, SurvivalLift, SurvivorFraction,
-    TechCapabilitySet, TectonicMode, WorldState, ANGMOM_ARM_COMPANION, ANGMOM_ARM_COUNT,
+    TechCapabilitySet, TectonicMode, WorldEra, WorldState, ANGMOM_ARM_COMPANION, ANGMOM_ARM_COUNT,
     ANGMOM_ARM_ORBITAL, ANGMOM_ARM_SPIN, BELIEF_DESCRIPTOR_WIDTH, CARBON_ARM_ATM_CO2,
     CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC, CARBON_ARM_COUNT, CARBON_ARM_CRUST,
     CARBON_ARM_MANTLE_CARBONATE, CIV_CEILING, CLIMATE_VOLATILE_INVARIANT, CLIMATE_VOLATILE_SPECIES,
