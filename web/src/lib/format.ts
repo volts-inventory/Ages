@@ -48,6 +48,31 @@ export function extent(xs: number[]): [number, number] {
   return [lo, hi];
 }
 
+// Deterministic display NAMES for the notable-figures cast. The feed carries a figure only as a
+// `content_key` (its stable identity in the record's content order); the player-facing name is decoded
+// from that key here — a pure render-axis cosmetic that carries no simulation meaning. MIRROR: the Rust
+// `figure_name` in crates/tellings/src/fmt.rs decodes the SAME key with the SAME tables and the SAME
+// successive-division order, so the live web cast and the text history name a figure identically.
+const FIGURE_ONSETS = ["b", "d", "k", "l", "m", "n", "r", "s", "t", "v", "z", "th", "br", "dr", "kr", "tr"];
+const FIGURE_VOWELS = ["a", "e", "i", "o", "u", "ae", "ei", "ou"];
+const FIGURE_CODAS = ["n", "r", "s", "l", "th", "x", "", "m"];
+
+/** A deterministic, pronounceable display name for a notable figure, decoded from its content_key. */
+export function figureName(contentKey: number): string {
+  let k = Math.floor(contentKey) >>> 0; // treat as u32, matching the Rust mirror
+  const a = k % 16;
+  k = Math.floor(k / 16);
+  const b = k % 8;
+  k = Math.floor(k / 8);
+  const c = k % 16;
+  k = Math.floor(k / 16);
+  const d = k % 8;
+  k = Math.floor(k / 8);
+  const e = k % 8;
+  const raw = FIGURE_ONSETS[a] + FIGURE_VOWELS[b] + FIGURE_ONSETS[c] + FIGURE_VOWELS[d] + FIGURE_CODAS[e];
+  return raw[0].toUpperCase() + raw.slice(1);
+}
+
 /** popcount over a Vec<u64> bitset (capability words), counting set bits. */
 export function popcount(words: number[]): number {
   let n = 0;

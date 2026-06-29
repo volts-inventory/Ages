@@ -2,7 +2,7 @@
 
 import { Bar, Card, Empty, Stat, StatGrid } from "../components/ui";
 import type { FigureLine } from "../feed/types";
-import { int, num } from "../lib/format";
+import { figureName, int, num } from "../lib/format";
 import type { TabProps } from "./types";
 
 const PROMINENCE_RANK: Record<string, number> = {
@@ -107,7 +107,7 @@ export function LifeTab({ rs }: TabProps) {
             <tbody>
               {sortedFigures.map((f) => (
                 <tr key={`${f.civ}-${f.content_key}-${f.promoted_at}`}>
-                  <td>Figure #{f.content_key}</td>
+                  <td>{figureName(f.content_key)}</td>
                   <td>{civLabel(f.civ)}</td>
                   <td>{prettyRole(f.role)}</td>
                   <td>

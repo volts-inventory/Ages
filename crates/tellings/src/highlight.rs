@@ -196,7 +196,8 @@ fn figure_line(figure: &FigureView, out: &mut String) {
         } => {
             let _ = writeln!(
                 out,
-                "    [tick {promoted_at}] civ {civ} figure #{content_key}: {role} ({prominence})"
+                "    [tick {promoted_at}] civ {civ}: {} the {role} ({prominence})",
+                crate::fmt::figure_name(*content_key)
             );
         }
         FigureView::Retired { record_ref } => {
@@ -588,7 +589,10 @@ mod tests {
         )]);
         let reel = render_highlights(&rec);
         assert!(
-            reel.contains("[tick 12] civ 0 figure #99: prophet (epochal)"),
+            reel.contains(&format!(
+                "[tick 12] civ 0: {} the prophet (epochal)",
+                crate::fmt::figure_name(99)
+            )),
             "live figure verbatim: {reel}"
         );
         assert!(reel.contains("retired figure (record ref 77)"), "{reel}");
