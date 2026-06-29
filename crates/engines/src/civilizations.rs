@@ -278,6 +278,14 @@ const INFLUENCE_FLUX_STEP: u8 = 1;
 /// gradient TRANSPORT preserves the total; the surplus/scarcity SEED is the sole total-changing term.
 const INFLUENCE_SEED_STEP: u8 = 1;
 
+/// The per-war TERRITORIAL-CONQUEST step (P3-CIV DEEPEN): the influence LEVEL a victorious raider
+/// ANNEXES from its victim at the victim's home cell on a war encounter. The seizure is a true cross-civ
+/// TRANSFER of the influence field — the loser's territory level falls by exactly what the winner's
+/// rises (the winner clamped at [`ages_world::INFLUENCE_LEVEL_MAX`], the loser floored at 0) — so a war
+/// REDRAWS the map rather than minting or erasing influence. NON-conserved field (D-044: no `Stock`, no
+/// arm), bounded one level/war. PROVISIONAL.
+const INFLUENCE_CONQUEST_STEP: u8 = 1;
+
 /// The per-pair STANDING-RELATIONS leaky-accumulator WARMING step on a trade encounter (F-M5-7): the
 /// per-unit-time rate at which a pair's stance rises toward [`STANDING_RELATIONS_MAX`] on cooperation.
 /// A RATE (per unit time), integrated over `dt` — STEP-SIZE-INDEPENDENT (the accumulator composes the same
@@ -506,7 +514,12 @@ impl Engine for CivilizationsEngine {
         // `next.civ_state` / `next.figures`, and performs its conserved moves (cross-civ trade
         // `transfer_arm`, displacement `transfer_population`) through the paired routes. A no-civ world is
         // a total no-op.
-        resolve_civ_layer(ctx, prev, next, arms, evs);
+        // The trade-vs-war layer records TERRITORIAL CONQUESTS (a winning raider annexes a step of its
+        // victim's home territory) into this buffer — decided ONCE here against committed `prev` (so the
+        // stochastic-seam draw is consumed exactly once) and APPLIED to `next.influence` AFTER PHASE 3,
+        // which rebuilds the field from `prev` and would otherwise clobber a write made here.
+        let mut conquests: Vec<Conquest> = Vec::new();
+        resolve_civ_layer(ctx, prev, next, arms, evs, &mut conquests);
 
         // PHASE 3 — the per-(cell, civ) INFLUENCE FIELD (F-M5-3 / D-044). A TOTAL-PRESERVING cell-to-cell
         // gradient FLUX (surplus behind the frontier drives advance, scarcity ahead checks it) plus the
@@ -516,6 +529,12 @@ impl Engine for CivilizationsEngine {
         // disjoint `next.influence` (read-old/write-new, D-041 R2). Keeps the coarse `next.civ_state[civ]
         // .influence_level` summary CONSISTENT with the field (no harness enforces it — Civ OWNS it, L57).
         advance_influence_field(ctx, prev, next);
+
+        // PHASE 3b — TERRITORIAL CONQUEST: apply the wars' territorial seizures to the JUST-REBUILT
+        // `next.influence` (after PHASE 3, so they survive the read-old/write-new field rebuild). Each
+        // seizure transfers one influence level from the loser to the winner at the loser's home cell —
+        // a war REDRAWS the map. NON-conserved field (D-044). A no-war step leaves the buffer empty (no-op).
+        apply_territorial_conquest(next, &conquests, n, n_civ);
 
         // PHASE 4 — the R5 CIVILIZATION-EMERGENCE soft hazard (M7E-CIV-EMERGENCE — the FINAL emergence-
         // ladder rung). A per-cell leaky-accumulator (closed-form `accumulate`, sub-step invariant
@@ -1342,6 +1361,7 @@ fn resolve_civ_layer(
     next: &mut WorldState,
     arms: &mut Reservoirs,
     evs: &mut Vec<Event>,
+    conquests: &mut Vec<Conquest>,
 ) {
     let n_civ = prev.n_civ;
     if n_civ == 0 {
@@ -1513,7 +1533,7 @@ fn resolve_civ_layer(
         if matches!(status, ResourceStatus::Surplus)
             && matches!(state.phase, CivPhase::Rising | CivPhase::Mature)
         {
-            resolve_trade_or_war(ctx, prev, next, arms, civ, n_cells, evs);
+            resolve_trade_or_war(ctx, prev, next, arms, civ, n_cells, evs, conquests);
         }
 
         // --- (4) Displacement on collapse — a conserved cell→cell `transfer_population` of a fraction of
@@ -1788,6 +1808,7 @@ fn resolve_trade_or_war(
     exporter: usize,
     n_cells: usize,
     evs: &mut Vec<Event>,
+    conquests: &mut Vec<Conquest>,
 ) {
     let Some(export_cell) = home_cell(&prev.civ_home_cell, exporter, n_cells) else {
         return;
@@ -1810,6 +1831,15 @@ fn resolve_trade_or_war(
         evs.push(Event::Beat(BeatKind {
             archetype_label: CIV_WAR_BEAT_LABEL,
         }));
+        // TERRITORIAL CONQUEST (P3-CIV DEEPEN): the raider (exporter) annexes a step of its victim's
+        // (importer's) home territory. Recorded here against committed `prev` and applied to
+        // `next.influence` after the PHASE-3 field rebuild (which would clobber a write made now). The
+        // winner/loser/cell are pure functions of committed state ⇒ AC-P3-02 (they travel with σ).
+        conquests.push(Conquest {
+            winner: exporter,
+            loser: importer,
+            cell: import_cell,
+        });
         return;
     }
 
@@ -2219,6 +2249,72 @@ fn derive_figure_prominence(state: &CivState, status: ResourceStatus) -> FigureP
 /// Finally re-derives the coarse `next.civ_state[civ].influence_level` summary from the field (keeping it
 /// CONSISTENT — Civ OWNS it, L57).
 /// Total / no-panic (NF-7): a no-civ / 0-cell world is a no-op; every read is a total `.get(..)`.
+/// A single TERRITORIAL CONQUEST decided by the trade-vs-war layer (P3-CIV DEEPEN): the victorious
+/// raider (`winner`) annexes a step of the victim's (`loser`'s) influence at the victim's home `cell`.
+/// All three are STABLE civ/cell indices read from committed `prev`, so the record travels with a
+/// civ-index permutation (AC-P3-02). `Copy` POD — no `Stock`, no conserved quantity.
+#[derive(Clone, Copy)]
+struct Conquest {
+    /// The victorious raider (the surplus, low-cohesion exporter) — gains territory.
+    winner: usize,
+    /// The defeated victim (the deficit trade-partner) — cedes territory.
+    loser: usize,
+    /// The contested cell (the victim's home cell) where the seizure lands.
+    cell: usize,
+}
+
+/// Apply the recorded TERRITORIAL CONQUESTS to the JUST-REBUILT `next.influence` (P3-CIV DEEPEN). Each
+/// seizure moves up to [`INFLUENCE_CONQUEST_STEP`] influence levels from the loser's column to the
+/// winner's column at the contested cell — a TRUE transfer (the loser falls by exactly what the winner
+/// rises, the winner clamped at [`INFLUENCE_LEVEL_MAX`], the loser floored at 0), so a war REDRAWS the
+/// territorial map without minting or erasing influence. Applied in the canonical order the wars were
+/// decided (ascending raider index), SEQUENTIALLY against the live field (so chained seizures compose
+/// deterministically). After each seizure the two affected civs' coarse `influence_level` summaries are
+/// re-derived to stay consistent with the field (L57 — Civ OWNS the summary). NON-conserved field
+/// (D-044: no `Stock`, no arm — `conserved_arm_magnitudes()` byte-identical). Total / no-panic (NF-7):
+/// every index is a checked `arena_idx` + `.get(..)`; an out-of-range entry is a no-op.
+fn apply_territorial_conquest(
+    next: &mut WorldState,
+    conquests: &[Conquest],
+    n_cells: usize,
+    n_civ: usize,
+) {
+    for c in conquests {
+        let (Some(loser_idx), Some(winner_idx)) = (
+            arena_idx(c.cell, c.loser, n_cells, n_civ),
+            arena_idx(c.cell, c.winner, n_cells, n_civ),
+        ) else {
+            continue;
+        };
+        let loser_level = next.influence.get(loser_idx).copied().unwrap_or(0);
+        let winner_level = next.influence.get(winner_idx).copied().unwrap_or(0);
+        // The seizable amount: a fixed step, capped by what the loser holds AND the winner's headroom —
+        // a true transfer (never mints past MAX, never drains below 0).
+        let headroom = INFLUENCE_LEVEL_MAX.saturating_sub(winner_level);
+        let amount = INFLUENCE_CONQUEST_STEP.min(loser_level).min(headroom);
+        if amount == 0 {
+            continue;
+        }
+        if let Some(slot) = next.influence.get_mut(loser_idx) {
+            *slot = slot.saturating_sub(amount);
+        }
+        if let Some(slot) = next.influence.get_mut(winner_idx) {
+            *slot = (*slot).saturating_add(amount).min(INFLUENCE_LEVEL_MAX);
+        }
+        // Keep each affected civ's coarse `influence_level` digest consistent with its field column.
+        for civ in [c.winner, c.loser] {
+            let peak = (0..n_cells)
+                .filter_map(|cell| arena_idx(cell, civ, n_cells, n_civ))
+                .filter_map(|i| next.influence.get(i).copied())
+                .max()
+                .unwrap_or(0);
+            if let Some(cs) = next.civ_state.get_mut(civ) {
+                cs.influence_level = peak;
+            }
+        }
+    }
+}
+
 fn advance_influence_field(ctx: &StepCtx<'_>, prev: &WorldState, next: &mut WorldState) {
     let n_civ = prev.n_civ;
     let n_cells = prev.n_cells;
@@ -4195,6 +4291,73 @@ mod tests {
                 })
             )),
             "the war branch emits the dedicated CIV_WAR_BEAT_LABEL (F-M5W2b-C5)"
+        );
+    }
+
+    #[test]
+    fn war_seizes_a_step_of_the_loser_home_territory_for_the_winner() {
+        // TERRITORIAL CONQUEST (P3-CIV DEEPEN), isolated by an A/B on the raider's COHESION only: Nascent
+        // ⇒ war + conquest, Developed ⇒ trade + no conquest. The influence field's seed reads the
+        // COMMITTED (pre-this-step) resource and never reads cohesion, so the field is IDENTICAL across
+        // the two runs within this single step — the ONLY difference is the conquest, which plants the
+        // winner's flag on the loser's home cell and cedes a level of the loser's territory there.
+        let build = |raider_cohesion: CivBand| {
+            let mut ws = WorldState::with_dims(2, 2);
+            for c in 0..2 {
+                ws.seed_lineage_population(c, LIVE_SLOT, 100.0);
+            }
+            seed_nutrient(&mut ws, 0, 1, 60.0); // cell0 surplus exporter; cell1 Exhausted importer.
+                                                // The victim (civ 1) holds developed territory on its home cell 1 (something to seize).
+            if let Some(i) = arena_idx(1, 1, 2, 2) {
+                ws.influence[i] = 6;
+            }
+            *ws.civ_state.get_mut(0).expect("slot") = CivState {
+                phase: CivPhase::Mature,
+                institutions: CivBand::Advanced,
+                cohesion: raider_cohesion,
+                complexity: CivBand::Advanced,
+                ..CivState::EMPTY
+            };
+            *ws.civ_state.get_mut(1).expect("slot") = CivState {
+                phase: CivPhase::Rising,
+                institutions: CivBand::Developed,
+                cohesion: CivBand::Developed,
+                complexity: CivBand::Developed,
+                ..CivState::EMPTY
+            };
+            let (next, evs) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x44A2, 1))
+                .expect("step closes");
+            let winner_terr = arena_idx(1, 0, 2, 2)
+                .and_then(|i| next.influence.get(i).copied())
+                .unwrap_or(0);
+            let loser_terr = arena_idx(1, 1, 2, 2)
+                .and_then(|i| next.influence.get(i).copied())
+                .unwrap_or(0);
+            let war = evs.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::Beat(BeatKind {
+                        archetype_label: CIV_WAR_BEAT_LABEL
+                    })
+                )
+            });
+            (winner_terr, loser_terr, war)
+        };
+        let (war_winner, war_loser, war_fired) = build(CivBand::Nascent); // war ⇒ conquest
+        let (trade_winner, trade_loser, trade_war) = build(CivBand::Developed); // trade ⇒ no conquest
+        assert!(war_fired, "the Nascent-cohesion raider goes to war");
+        assert!(!trade_war, "the cohesive raider trades rather than raiding");
+        assert_eq!(
+            war_winner,
+            trade_winner + INFLUENCE_CONQUEST_STEP,
+            "conquest plants the winner's flag on the loser's home cell (one extra level vs the no-war \
+             baseline): war={war_winner}, trade-baseline={trade_winner}"
+        );
+        assert_eq!(
+            trade_loser - war_loser,
+            INFLUENCE_CONQUEST_STEP,
+            "conquest cedes exactly one level of the loser's home territory: war={war_loser}, \
+             trade-baseline={trade_loser}"
         );
     }
 
