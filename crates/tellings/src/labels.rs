@@ -103,6 +103,12 @@ const STAR_PACEMAKER_BASE: u16 = 0x0000;
 /// Star pacemaker beat band width (star.rs `BEAT_LABELS`).
 const STAR_PACEMAKER_WIDTH: u16 = 256;
 
+/// Mind-awakening band base — label is `base + mind_disc` (senses_minds.rs `MIND_AWAKENING_BEAT_BASE`).
+/// The world gains its FIRST mind; the offset is the emerging type (Solitary 0 / Hive 1 / Diffuse 2).
+const MIND_AWAKENING_BASE: u16 = 0x6000;
+/// Mind-awakening band width: 3 emergeable `MindType`s (Solitary / Hive / Diffuse).
+const MIND_AWAKENING_WIDTH: u16 = 3;
+
 /// Climate-mode tip band base — label is `base + mode_disc` (climate.rs `CLIMATE_BEAT_BASE`).
 const CLIMATE_BASE: u16 = 0x7C00;
 /// Climate band width: 4 `ClimateMode` discriminants (Temperate/Runaway/Snowball/TideLocked).
@@ -176,6 +182,14 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
     // Known base-bands (a contiguous span owned by one engine; the offset is a discriminant/draw).
     // Probed in ascending base order; since D-065 the TECTONIC band is interior-only and covers its
     // FULL span 0x7E00..0x7E03 — offset 0 (0x7E00, the Stagnant tip) is no longer intercepted above.
+    if in_band(label, MIND_AWAKENING_BASE, MIND_AWAKENING_WIDTH) {
+        return match label - MIND_AWAKENING_BASE {
+            0 => Cow::Borrowed("mind: solitary cognition awakens"),
+            1 => Cow::Borrowed("mind: hive cognition awakens"),
+            2 => Cow::Borrowed("mind: diffuse cognition awakens"),
+            d => Cow::Owned(format!("mind: cognition awakens (variant {d})")),
+        };
+    }
     if in_band(label, CLIMATE_BASE, CLIMATE_WIDTH) {
         return climate_band_text(label - CLIMATE_BASE);
     }
