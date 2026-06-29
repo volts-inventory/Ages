@@ -22,11 +22,13 @@
 //! preserved (the host's closure check sees an unchanged conserved sum). If it ever needed to move a
 //! conserved quantity it would route through the [`Reservoirs`] paired transfer; it does not need to.
 //!
-//! # Provisional physics (D-028) + no transcendental (NF-1)
+//! # Provisional physics (D-028) + rational maps (NF-1)
 //!
 //! Every derivation is a module-scope provisional `const` (D-028 — engines hardcode their own
 //! provisional physics consts; final at P5 calibration) over RATIONAL maps only (NO `exp`/`ln`/`powf`/
-//! `sin`/`mul_add`). The committed physical state carries no explicit gravity / medium-density /
+//! `sin`/`mul_add` DIRECTLY) — EXCEPT the mind / complexity leaky-accumulator integration, which (like
+//! `life.rs`) routes through `ages_numerics::accumulate`, the ONE sanctioned transcendental-equivalent
+//! (it calls `exp`/`exp_m1`; see that module's NF-1 note, and the same-build determinism scope it sets). The committed physical state carries no explicit gravity / medium-density /
 //! free-O2 fields, so engine 6 reads DEFENSIBLE PROXIES from the fields that DO exist (documented per
 //! map): `pressure` ⇒ medium density, `heat_flux` ⇒ a gravity / interior-vigour proxy, `surface_temp`
 //! ⇒ thermal regime, `insolation` + `gpp` ⇒ available energy, `gpp` ⇒ realized biological complexity,
