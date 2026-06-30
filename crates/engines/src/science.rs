@@ -462,13 +462,15 @@ impl Engine for ScienceEngine {
                 .get(idx)
                 .map_or(0, |a| confirmed_node_count(a));
             if next_confirmed > prev_confirmed {
-                evs.push(Event::Beat(BeatKind {
-                    archetype_label: KNOWLEDGE_CONFIRMED_BEAT_LABEL,
-                }));
+                evs.push(Event::Beat(BeatKind::at(
+                    KNOWLEDGE_CONFIRMED_BEAT_LABEL,
+                    macro_tick,
+                )));
             } else if next_confirmed < prev_confirmed {
-                evs.push(Event::Beat(BeatKind {
-                    archetype_label: KNOWLEDGE_OVERTURNED_BEAT_LABEL,
-                }));
+                evs.push(Event::Beat(BeatKind::at(
+                    KNOWLEDGE_OVERTURNED_BEAT_LABEL,
+                    macro_tick,
+                )));
             }
         }
 
@@ -1150,7 +1152,7 @@ mod tests {
             let now_confirmed = confirmed_node_count(&next.knowledge[0]);
             let beat = evs.iter().any(|e| matches!(
                 e,
-                Event::Beat(BeatKind { archetype_label }) if *archetype_label == KNOWLEDGE_CONFIRMED_BEAT_LABEL
+                Event::Beat(BeatKind { archetype_label, .. }) if *archetype_label == KNOWLEDGE_CONFIRMED_BEAT_LABEL
             ));
             if now_confirmed > prev_confirmed {
                 assert!(

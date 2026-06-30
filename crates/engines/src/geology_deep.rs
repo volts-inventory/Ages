@@ -242,9 +242,10 @@ impl Engine for GeologyDeepEngine {
         next.catastrophe_impact_ttl = prev.catastrophe_impact_ttl.saturating_sub(1);
         let lip_draw = draw_unit(Self::addr(ctx, GEODEEP_LIP));
         if lip_fires(lip_draw, prev.tectonic_mode) {
-            evs.push(Event::Beat(BeatKind {
-                archetype_label: lip_beat_label(Self::addr(ctx, GEODEEP_LIP)),
-            }));
+            evs.push(Event::Beat(BeatKind::at(
+                lip_beat_label(Self::addr(ctx, GEODEEP_LIP)),
+                ctx.macro_tick,
+            )));
             // A LIP / large impact is a stiff resurfacing/impact catastrophe (D-016): arm the brief
             // impact TTL (re-arming over the decrement above) and raise the committed activity axis.
             // Bounded to [0, 1].
@@ -826,7 +827,7 @@ mod tests {
             let (next, evs) =
                 step_with(&world(4), &schedule(1), &deep_only(), run_ctx(seed, 1)).expect("ok");
             let fired = evs.iter().any(|e| {
-                matches!(e, Event::Beat(BeatKind { archetype_label })
+                matches!(e, Event::Beat(BeatKind { archetype_label, .. })
                     if (LIP_BEAT_BASE..LIP_BEAT_BASE + u16::try_from(LIP_BEAT_LABELS).unwrap_or(0)).contains(archetype_label))
             });
             fired.then_some((next, evs))

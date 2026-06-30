@@ -91,8 +91,10 @@ use ages_world::{
     BeatKind, BeliefIntensity, CivBand, CivPhase, CivState, CollapseScalar, CollapseSeverity,
     ConfirmationState, ContentKey, Event, FigureProminence, FigureRole, FigureSlot, FigureState,
     FinalPopulation, Invariant, LifeExpectancyBand, MindType, Node, PressureKind, QualBand,
-    QualSign, StepError, SurplusReserveBand, SurvivorFraction, WorldState, CIV_CEILING, CIV_ELITE_MAX,
-    FIGURE_CAP, FOUNDING_TICK_UNFOUNDED, INFLUENCE_LEVEL_MAX, N_PRESSURES, STANDING_RELATIONS_MAX,
+    QualSign, StepError, SurplusReserveBand, SurvivorFraction, WorldState, CAUSE_COHESION_FRACTURE,
+    CAUSE_COMPOUNDING_PRESSURE, CAUSE_DYNASTY, CAUSE_NONE, CAUSE_RESOURCE_DEFICIT,
+    CAUSE_RESOURCE_EXHAUSTION, CAUSE_SUCCESSION, CAUSE_WAR, CIV_CEILING, CIV_ELITE_MAX, FIGURE_CAP,
+    FOUNDING_TICK_UNFOUNDED, INFLUENCE_LEVEL_MAX, NO_SUBJECT_CIV, N_PRESSURES, STANDING_RELATIONS_MAX,
     STANDING_RELATIONS_NEUTRAL,
 };
 
@@ -824,9 +826,12 @@ fn advance_civ_emergence(
                         if let Some(slot) = next.civ_predecessor.get_mut(new_index) {
                             *slot = pred;
                         }
-                        evs.push(Event::Beat(BeatKind {
-                            archetype_label: CIV_DYNASTY_BEAT_LABEL,
-                        }));
+                        evs.push(Event::Beat(BeatKind::civ(
+                            CIV_DYNASTY_BEAT_LABEL,
+                            ctx.macro_tick,
+                            u16::try_from(new_index).unwrap_or(NO_SUBJECT_CIV),
+                            CAUSE_DYNASTY,
+                        )));
                     }
                 }
             }
@@ -1596,9 +1601,12 @@ fn resolve_civ_layer(
             // civ-index relabel carries the successor fate with it (AC-P3-02). The succession Beat is now
             // emitted on this content-deterministic transition.
             state.phase = CivPhase::Succeeded;
-            evs.push(Event::Beat(BeatKind {
-                archetype_label: CIV_SUCCESSION_BEAT_LABEL,
-            }));
+            evs.push(Event::Beat(BeatKind::civ(
+                CIV_SUCCESSION_BEAT_LABEL,
+                ctx.macro_tick,
+                u16::try_from(civ).unwrap_or(NO_SUBJECT_CIV),
+                CAUSE_SUCCESSION,
+            )));
         }
 
         // --- (1c) The per-civ RENDER scalars (D-062): the qualitative surplus-reserve + life-expectancy
@@ -1615,16 +1623,34 @@ fn resolve_civ_layer(
             if band_rank(state.institutions) > band_rank(committed.institutions)
                 || band_rank(state.complexity) > band_rank(committed.complexity)
             {
-                evs.push(Event::Beat(BeatKind {
-                    archetype_label: CIV_DEVELOPMENT_BEAT_LABEL,
-                }));
+                evs.push(Event::Beat(BeatKind::civ(
+                    CIV_DEVELOPMENT_BEAT_LABEL,
+                    ctx.macro_tick,
+                    u16::try_from(civ).unwrap_or(NO_SUBJECT_CIV),
+                    CAUSE_NONE,
+                )));
             }
             if matches!(state.phase, CivPhase::Collapsing)
                 && !matches!(committed.phase, CivPhase::Collapsing)
             {
-                evs.push(Event::Beat(BeatKind {
-                    archetype_label: CIV_COLLAPSE_BEAT_LABEL,
-                }));
+                // WHY this civ fell, in priority of the drive_collapse drivers above: a fully-spent
+                // resource, then a failed cohesion (incl. #40 elite overproduction), then compounding
+                // multi-pressure (#39), else the borderline sustained deficit that tipped it.
+                let cause = if matches!(status, ResourceStatus::Exhausted) {
+                    CAUSE_RESOURCE_EXHAUSTION
+                } else if matches!(state.cohesion, CivBand::None) {
+                    CAUSE_COHESION_FRACTURE
+                } else if assess.compounding && resource_stressed {
+                    CAUSE_COMPOUNDING_PRESSURE
+                } else {
+                    CAUSE_RESOURCE_DEFICIT
+                };
+                evs.push(Event::Beat(BeatKind::civ(
+                    CIV_COLLAPSE_BEAT_LABEL,
+                    ctx.macro_tick,
+                    u16::try_from(civ).unwrap_or(NO_SUBJECT_CIV),
+                    cause,
+                )));
             }
             *slot = state;
         }
@@ -1681,7 +1707,7 @@ fn resolve_civ_layer(
     //     the prev stance, writing `next.standing_relations`. STEP-SIZE-INDEPENDENT (the warm/cool/leak are
     //     per-unit-time RATES integrated over `dt`). Read-old/write-new (D-041 R2). Emits a band-crossing
     //     beat (warm → allied / cool → hostile) on the committed prev-vs-next stance transition (BEATS-EMIT).
-    advance_standing_relations(prev, next, ctx.dt, evs);
+    advance_standing_relations(prev, next, ctx.dt, ctx.macro_tick, evs);
 }
 
 /// True iff `civ`'s home cell holds a strictly-positive standing live cohort (the activation gate — a
@@ -1950,9 +1976,12 @@ fn resolve_trade_or_war(
     // PRE-RESERVED `CIV_TRADE_WAR` draw MODULATES the BORDERLINE-cohesion outcome so two civs at the same
     // borderline band can split trade/war (per-civ variety). Seed-addressed (NF-1) ⇒ same seed reproduces.
     if is_war_seamed(ctx, prev, exporter, importer, n_civ) {
-        evs.push(Event::Beat(BeatKind {
-            archetype_label: CIV_WAR_BEAT_LABEL,
-        }));
+        evs.push(Event::Beat(BeatKind::civ(
+            CIV_WAR_BEAT_LABEL,
+            ctx.macro_tick,
+            u16::try_from(exporter).unwrap_or(NO_SUBJECT_CIV),
+            CAUSE_WAR,
+        )));
         // TERRITORIAL CONQUEST (P3-CIV DEEPEN): the raider (exporter) annexes a step of its victim's
         // (importer's) home territory. Recorded here against committed `prev` and applied to
         // `next.influence` after the PHASE-3 field rebuild (which would clobber a write made now). The
@@ -1989,9 +2018,12 @@ fn resolve_trade_or_war(
         n_cells,
     );
     if flowed > 0 {
-        evs.push(Event::Beat(BeatKind {
-            archetype_label: CIV_KNOWLEDGE_TRADE_BEAT_LABEL,
-        }));
+        evs.push(Event::Beat(BeatKind::civ(
+            CIV_KNOWLEDGE_TRADE_BEAT_LABEL,
+            ctx.macro_tick,
+            u16::try_from(exporter).unwrap_or(NO_SUBJECT_CIV),
+            CAUSE_NONE,
+        )));
     }
 }
 
@@ -2247,9 +2279,12 @@ fn maybe_promote_figure(
             // Promote (Live) into the chosen Empty slot. `set` returns true (the index came from a slot
             // scan); `let _ =` the infallible bool.
             let _ = next.figures.set(i, FigureSlot::Live(figure));
-            evs.push(Event::Beat(BeatKind {
-                archetype_label: CIV_PROMOTION_BEAT_LABEL,
-            }));
+            evs.push(Event::Beat(BeatKind::civ(
+                CIV_PROMOTION_BEAT_LABEL,
+                ctx.macro_tick,
+                civ_u16,
+                CAUSE_NONE,
+            )));
         }
         None => {
             // The hard-capped cast is FULL — the promotion is BLOCKED and DEFERRED (recorded, never a
@@ -2657,6 +2692,7 @@ fn advance_standing_relations(
     prev: &WorldState,
     next: &mut WorldState,
     dt: f64,
+    macro_tick: u64,
     evs: &mut Vec<Event>,
 ) {
     let n_civ = prev.n_civ;
@@ -2720,13 +2756,19 @@ fn advance_standing_relations(
             // hostile edge (cool → standing hostility); a stance already in-band fires nothing (gated on the
             // edge, not the band membership). DISTINCT from the per-firing CIV_WAR / knowledge-trade beats.
             if !relations_allied(prev_stance) && relations_allied(next_stance) {
-                evs.push(Event::Beat(BeatKind {
-                    archetype_label: CIV_RELATIONS_WARM_BEAT_LABEL,
-                }));
+                evs.push(Event::Beat(BeatKind::civ(
+                    CIV_RELATIONS_WARM_BEAT_LABEL,
+                    macro_tick,
+                    u16::try_from(a).unwrap_or(NO_SUBJECT_CIV),
+                    CAUSE_NONE,
+                )));
             } else if !relations_hostile(prev_stance) && relations_hostile(next_stance) {
-                evs.push(Event::Beat(BeatKind {
-                    archetype_label: CIV_RELATIONS_COOL_BEAT_LABEL,
-                }));
+                evs.push(Event::Beat(BeatKind::civ(
+                    CIV_RELATIONS_COOL_BEAT_LABEL,
+                    macro_tick,
+                    u16::try_from(a).unwrap_or(NO_SUBJECT_CIV),
+                    CAUSE_NONE,
+                )));
             }
         }
     }
@@ -3853,9 +3895,7 @@ mod tests {
         assert!(
             e2.iter().any(|ev| matches!(
                 ev,
-                Event::Beat(BeatKind {
-                    archetype_label: CIV_SUCCESSION_BEAT_LABEL
-                })
+                Event::Beat(BeatKind { archetype_label: CIV_SUCCESSION_BEAT_LABEL, .. })
             )),
             "the succession transition emits the succession Beat"
         );
@@ -3965,9 +4005,7 @@ mod tests {
         assert!(
             evs.iter().any(|ev| matches!(
                 ev,
-                Event::Beat(BeatKind {
-                    archetype_label: CIV_DYNASTY_BEAT_LABEL
-                })
+                Event::Beat(BeatKind { archetype_label: CIV_DYNASTY_BEAT_LABEL, .. })
             )),
             "a dynasty Beat fires when a successor rises where a civ had fallen"
         );
@@ -4530,9 +4568,7 @@ mod tests {
         assert!(
             evs.iter().any(|ev| matches!(
                 ev,
-                Event::Beat(BeatKind {
-                    archetype_label: CIV_WAR_BEAT_LABEL
-                })
+                Event::Beat(BeatKind { archetype_label: CIV_WAR_BEAT_LABEL, .. })
             )),
             "the war branch emits the dedicated CIV_WAR_BEAT_LABEL (F-M5W2b-C5)"
         );
@@ -4580,9 +4616,7 @@ mod tests {
             let war = evs.iter().any(|e| {
                 matches!(
                     e,
-                    Event::Beat(BeatKind {
-                        archetype_label: CIV_WAR_BEAT_LABEL
-                    })
+                    Event::Beat(BeatKind { archetype_label: CIV_WAR_BEAT_LABEL, .. })
                 )
             });
             (winner_terr, loser_terr, war)
@@ -4639,9 +4673,7 @@ mod tests {
             let war = evs.iter().any(|e| {
                 matches!(
                     e,
-                    Event::Beat(BeatKind {
-                        archetype_label: CIV_WAR_BEAT_LABEL
-                    })
+                    Event::Beat(BeatKind { archetype_label: CIV_WAR_BEAT_LABEL, .. })
                 )
             });
             (next.civ_state[1].cohesion, war)
@@ -5081,9 +5113,7 @@ mod tests {
         assert!(
             evs.iter().any(|ev| matches!(
                 ev,
-                Event::Beat(BeatKind {
-                    archetype_label: CIV_KNOWLEDGE_TRADE_BEAT_LABEL
-                })
+                Event::Beat(BeatKind { archetype_label: CIV_KNOWLEDGE_TRADE_BEAT_LABEL, .. })
             )),
             "a knowledge-trade beat is emitted when nodes flow"
         );
@@ -6660,7 +6690,7 @@ mod tests {
             ws
         };
         let mut next = prev.clone();
-        advance_standing_relations(&prev, &mut next, 1.0, &mut Vec::new());
+        advance_standing_relations(&prev, &mut next, 1.0, 0, &mut Vec::new());
         assert_eq!(
             next.standing_relations, prev.standing_relations,
             "1-civ world ⇒ standing unchanged"
@@ -6695,7 +6725,7 @@ mod tests {
             };
         }
         let mut next = ws.clone();
-        advance_standing_relations(&ws, &mut next, 1.0, &mut Vec::new());
+        advance_standing_relations(&ws, &mut next, 1.0, 0, &mut Vec::new());
         assert_ne!(
             next.standing_relations, ws.standing_relations,
             "a 3-civ world's standing accumulator MOVES off genesis (kills 1638 <→> : mutant would skip the loop)"
@@ -6731,11 +6761,11 @@ mod tests {
         for _ in 0..8 {
             let mut next = prev.clone();
             let mut evs = Vec::new();
-            advance_standing_relations(&prev, &mut next, 1.0, &mut evs);
+            advance_standing_relations(&prev, &mut next, 1.0, 0, &mut evs);
             warm_beats += evs
                 .iter()
                 .filter(|e| {
-                    matches!(e, Event::Beat(BeatKind { archetype_label })
+                    matches!(e, Event::Beat(BeatKind { archetype_label, .. })
                     if *archetype_label == CIV_RELATIONS_WARM_BEAT_LABEL)
                 })
                 .count();
@@ -7544,9 +7574,7 @@ mod tests {
             .filter(|ev| {
                 matches!(
                     ev,
-                    Event::Beat(BeatKind {
-                        archetype_label: CIV_WAR_BEAT_LABEL
-                    })
+                    Event::Beat(BeatKind { archetype_label: CIV_WAR_BEAT_LABEL, .. })
                 )
             })
             .count()

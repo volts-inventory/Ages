@@ -512,9 +512,10 @@ impl Engine for ClimateEngine {
         let new_mode = classify_mode(representative_temp, tide_lock_depth);
         next.climate_mode = new_mode;
         if new_mode != prev.climate_mode {
-            evs.push(Event::Beat(BeatKind {
-                archetype_label: climate_beat_label(new_mode),
-            }));
+            evs.push(Event::Beat(BeatKind::at(
+                climate_beat_label(new_mode),
+                ctx.macro_tick,
+            )));
             // A runaway/snowball tip is a stiff, catastrophic climate reorganization (D-016): raise the
             // committed activity axis. Bounded to [0, 1].
             //
@@ -1610,15 +1611,13 @@ mod tests {
             seen_snowball.expect("a seed reaches Snowball (AC-P1-03)");
 
         assert!(
-            runaway_evs.contains(&Event::Beat(BeatKind {
-                archetype_label: climate_beat_label(ClimateMode::Runaway)
-            })),
+            runaway_evs.iter().any(|e| matches!(e, Event::Beat(b)
+                if b.archetype_label == climate_beat_label(ClimateMode::Runaway))),
             "seed {runaway_seed} tips Temperate→Runaway and emits a mode-tip Beat"
         );
         assert!(
-            snowball_evs.contains(&Event::Beat(BeatKind {
-                archetype_label: climate_beat_label(ClimateMode::Snowball)
-            })),
+            snowball_evs.iter().any(|e| matches!(e, Event::Beat(b)
+                if b.archetype_label == climate_beat_label(ClimateMode::Snowball))),
             "seed {snowball_seed} tips Temperate→Snowball and emits a mode-tip Beat"
         );
         // The band classifier itself reaches both extremes (a direct, calibration-free check). At the

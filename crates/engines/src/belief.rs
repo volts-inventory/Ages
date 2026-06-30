@@ -371,9 +371,10 @@ impl Engine for BeliefEngine {
                 // L45). Emit ONLY on the EMERGENCE transition (prev secular → now a religion) so the
                 // beat marks the crossing, not every quiescent step.
                 if religion != 0 && prev_desc.religion == 0 {
-                    evs.push(Event::Beat(ages_world::BeatKind {
-                        archetype_label: BELIEF_WORLDVIEW_BEAT_LABEL,
-                    }));
+                    evs.push(Event::Beat(ages_world::BeatKind::at(
+                        BELIEF_WORLDVIEW_BEAT_LABEL,
+                        ctx.macro_tick,
+                    )));
                 }
             }
         }

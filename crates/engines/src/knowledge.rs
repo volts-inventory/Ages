@@ -298,9 +298,10 @@ impl Engine for KnowledgeEngine {
                 // variant, L45). Emit ONLY when at least one threshold actually fired (the deposit carries
                 // myth content), so the beat marks the collapse-inheritance crossing.
                 if descriptor.mythologize != MythTag::None || descriptor.corrupt != MythTag::None {
-                    evs.push(Event::Beat(BeatKind {
-                        archetype_label: KNOWLEDGE_MYTHOLOGIZE_BEAT_LABEL,
-                    }));
+                    evs.push(Event::Beat(BeatKind::at(
+                        KNOWLEDGE_MYTHOLOGIZE_BEAT_LABEL,
+                        ctx.macro_tick,
+                    )));
                 }
             }
         }

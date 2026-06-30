@@ -592,17 +592,13 @@ mod tests {
                 epoch: CommittedEpochClass::SterileQuiescent,
                 render_state: rs0,
             }),
-            Event::Beat(BeatKind {
-                archetype_label: 0x11FE,
-            }), // life: abiogenesis
+            Event::Beat(BeatKind::at(0x11FE, 0)), // life: abiogenesis
             Event::Keyframe(Keyframe {
                 macro_tick: 100,
                 epoch: CommittedEpochClass::Civilizational,
                 render_state: rs1,
             }),
-            Event::Beat(BeatKind {
-                archetype_label: 0x5101,
-            }), // civilization: collapse
+            Event::Beat(BeatKind::at(0x5101, 0)), // civilization: collapse
             Event::Diagnostic(Diagnostic { code: 7 }),
             Event::RunEnd,
         ]
@@ -636,9 +632,7 @@ mod tests {
                 epoch: CommittedEpochClass::SterileQuiescent,
                 render_state: RenderState::default(),
             }),
-            Event::Beat(BeatKind {
-                archetype_label: 0xFFFF,
-            }),
+            Event::Beat(BeatKind::at(0xFFFF, 0)),
             Event::RunEnd,
         ];
         let out2 = render_live(&stream, LivePacing::default());
@@ -721,9 +715,7 @@ mod tests {
         let empty = render_live(&[], LivePacing::default());
         assert!(empty.contains("awaiting first keyframe"));
         let only_beats = vec![
-            Event::Beat(BeatKind {
-                archetype_label: 0x0B01,
-            }),
+            Event::Beat(BeatKind::at(0x0B01, 0)),
             Event::RunEnd,
         ];
         let out = render_live(&only_beats, LivePacing::default());

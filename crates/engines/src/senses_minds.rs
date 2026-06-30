@@ -400,9 +400,10 @@ impl Engine for SensesMindsEngine {
         // Emit the world-first MIND-AWAKENING beat once, labelled by the emerging type.
         if !prev_had_mind {
             if let Some(kind) = first_emerged {
-                evs.push(Event::Beat(ages_world::BeatKind {
-                    archetype_label: MIND_AWAKENING_BEAT_BASE + mind_type_discriminant(kind),
-                }));
+                evs.push(Event::Beat(ages_world::BeatKind::at(
+                    MIND_AWAKENING_BEAT_BASE + mind_type_discriminant(kind),
+                    ctx.macro_tick,
+                )));
             }
         }
 

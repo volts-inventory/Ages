@@ -242,9 +242,7 @@ impl Engine for StarEngine {
 
         // --- 5. One pacemaker Beat per firing; its label carries a time-addressed draw (observable). ---
         let beat = beat_label(Self::companion_addr(ctx));
-        evs.push(Event::Beat(BeatKind {
-            archetype_label: beat,
-        }));
+        evs.push(Event::Beat(BeatKind::at(beat, ctx.macro_tick)));
 
         Ok(())
     }
@@ -879,11 +877,9 @@ mod tests {
             step_with(&world(4), &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("ok");
         assert_eq!(evs.len(), 1, "one pacemaker beat per macro firing");
         let expected = beat_label(StarEngine::companion_addr(&slow_ctx(TEST_SEED, 1)));
-        assert_eq!(
-            evs[0],
-            Event::Beat(BeatKind {
-                archetype_label: expected
-            })
+        assert!(
+            matches!(evs[0], Event::Beat(b) if b.archetype_label == expected),
+            "one pacemaker beat per macro firing carrying the companion-draw label"
         );
     }
 

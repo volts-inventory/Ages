@@ -867,7 +867,7 @@ mod tests {
     fn record_uses_last_keyframe() {
         let record = vec![
             Event::Keyframe(keyframe(CommittedEpochClass::SterileQuiescent)),
-            Event::Beat(BeatKind { archetype_label: 7 }),
+            Event::Beat(BeatKind::at(7, 0)),
             Event::Keyframe(keyframe(CommittedEpochClass::Civilizational)),
         ];
         assert_eq!(
@@ -889,7 +889,7 @@ mod tests {
     #[test]
     fn non_keyframe_events_are_skipped() {
         let record = vec![
-            Event::Beat(BeatKind { archetype_label: 1 }),
+            Event::Beat(BeatKind::at(1, 0)),
             Event::Keyframe(keyframe(CommittedEpochClass::BiosphericActive)),
             Event::Diagnostic(Diagnostic { code: 3 }),
             Event::PromotionDeferred { civ: 2 },
@@ -917,7 +917,7 @@ mod tests {
     #[test]
     fn beats_and_diagnostics_only_record_is_dead() {
         let record = vec![
-            Event::Beat(BeatKind { archetype_label: 9 }),
+            Event::Beat(BeatKind::at(9, 0)),
             Event::Diagnostic(Diagnostic { code: 1 }),
             Event::PromotionDeferred { civ: 0 },
         ];

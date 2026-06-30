@@ -485,7 +485,7 @@ mod tests {
                 ..
             }) => {
                 assert_eq!(recorded, 1);
-                assert_eq!(supported, 8);
+                assert_eq!(supported, ages_tellings::feed_read::supported_feed_schema_version());
             }
             other => panic!("expected RenderError::Feed(FeedSchemaMismatch), got {other:?}"),
         }

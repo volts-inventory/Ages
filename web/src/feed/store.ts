@@ -12,7 +12,7 @@ import {
   type ServerConfig,
 } from "../api/client";
 import type { EventLine, FeedMessage, Geometry, HeaderLine, KeyframeLine } from "./types";
-import { beatLabel } from "./beatLabels";
+import { beatText } from "./beatLabels";
 
 export type { RunParams } from "../api/client";
 
@@ -223,9 +223,11 @@ function applyEvent(
       dispatch({ type: "keyframe", keyframe: ev });
       break;
     case "Beat":
+      // Prefer the beat's own emit tick (who/why/when payload, feed_schema_version >= 9) over the
+      // last-seen keyframe tick, and surface the WHO (subject_civ) + WHY (cause) via beatText.
       dispatch({
         type: "log",
-        entry: { tick: tickRef.current, kind: "beat", text: beatLabel(ev.archetype_label) },
+        entry: { tick: ev.tick, kind: "beat", text: beatText(ev) },
       });
       break;
     case "PromotionDeferred":

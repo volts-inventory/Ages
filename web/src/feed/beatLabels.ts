@@ -200,3 +200,46 @@ export function beatLabel(label: number): string {
   // Verbatim fallback: an unrecognized id still prints, with the raw id surfaced.
   return `unrecognized archetype (${hex(label)})`;
 }
+
+// ---- who/why/when payload (feed_schema_version >= 9) -------------------------------------------
+
+/** `subject_civ` sentinel: a planet-scale beat with no single civ subject. Mirrors NO_SUBJECT_CIV. */
+export const NO_SUBJECT_CIV = 65535;
+
+// CAUSE_* secondary classifiers, mirroring crates/world/src/event.rs.
+const CAUSE_RESOURCE_EXHAUSTION = 1;
+const CAUSE_COHESION_FRACTURE = 2;
+const CAUSE_COMPOUNDING_PRESSURE = 3;
+const CAUSE_RESOURCE_DEFICIT = 4;
+
+/** A short "why" clause for a beat's `cause` code, or "" when there is no useful refinement. */
+function causeClause(cause: number): string {
+  switch (cause) {
+    case CAUSE_RESOURCE_EXHAUSTION:
+      return " to resource exhaustion";
+    case CAUSE_COHESION_FRACTURE:
+      return " to a cohesion fracture";
+    case CAUSE_COMPOUNDING_PRESSURE:
+      return " to compounding pressures";
+    case CAUSE_RESOURCE_DEFICIT:
+      return " to a sustained resource deficit";
+    default:
+      return "";
+  }
+}
+
+/**
+ * Compose the full human chronicle line for a beat from its who/why/when payload: the WHO
+ * (`subject_civ`, a "Civ N" prefix for civ-scoped beats), the archetype label, and the WHY
+ * (`cause`). E.g. "Civ 3 — civilization: collapse to a cohesion fracture".
+ */
+export function beatText(beat: {
+  archetype_label: number;
+  subject_civ: number;
+  cause: number;
+}): string {
+  const label = beatLabel(beat.archetype_label);
+  const who =
+    beat.subject_civ !== NO_SUBJECT_CIV ? `Civ ${beat.subject_civ} — ` : "";
+  return `${who}${label}${causeClause(beat.cause)}`;
+}

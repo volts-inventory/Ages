@@ -1240,9 +1240,10 @@ impl Engine for LifeEngine {
             let post_standing = (standing + realized_births - endogenous_deaths).max(0.0);
             if standing < ABIOGENESIS_THRESHOLD && post_standing >= ABIOGENESIS_THRESHOLD {
                 let _ = draw_unit(Self::cell_addr(ctx, coord, LIFE_ABIOGENESIS));
-                evs.push(Event::Beat(BeatKind {
-                    archetype_label: ABIOGENESIS_BEAT_LABEL,
-                }));
+                evs.push(Event::Beat(BeatKind::at(
+                    ABIOGENESIS_BEAT_LABEL,
+                    ctx.macro_tick,
+                )));
             }
         }
 
@@ -1264,9 +1265,10 @@ impl Engine for LifeEngine {
         let new_era = prev.world_era.max(era_target);
         next.world_era = new_era;
         if new_era > prev.world_era {
-            evs.push(Event::Beat(BeatKind {
-                archetype_label: WORLD_ERA_BEAT_BASE + new_era as u16,
-            }));
+            evs.push(Event::Beat(BeatKind::at(
+                WORLD_ERA_BEAT_BASE + new_era as u16,
+                ctx.macro_tick,
+            )));
         }
 
         Ok(())
@@ -4231,9 +4233,7 @@ mod tests {
             evs.iter().any(|e| {
                 matches!(
                     e,
-                    Event::Beat(BeatKind {
-                        archetype_label: ABIOGENESIS_BEAT_LABEL
-                    })
+                    Event::Beat(BeatKind { archetype_label: ABIOGENESIS_BEAT_LABEL, .. })
                 )
             })
         });
