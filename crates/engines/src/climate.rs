@@ -125,9 +125,21 @@ const OCEAN_INERTIA_HALF: f64 = 2.0;
 const HEAT_TRANSPORT_FRACTION: f64 = 0.35;
 /// The insolation→absorbed-flux scale (how strongly stellar insolation drives the surface). PROVISIONAL.
 const INSOLATION_GAIN: f64 = 6.0;
-/// The greenhouse→net-forcing scale applied to the (bounded, saturating) greenhouse forcing so it
-/// contributes meaningfully to the `T⁴` balance. PROVISIONAL.
-const GREENHOUSE_FORCING_GAIN: f64 = 40.0;
+/// Greenhouse OPTICAL-DEPTH gains (#45 — greenhouse-unit unification). Every greenhouse contributor now
+/// enters DIMENSIONALLY as a dimensionless optical depth `τ` that reduces the atmosphere's emissivity
+/// `ε = 1/(1+τ)` INSIDE the `T⁴` OLR inversion (`OLR = ε·T⁴` ⇒ equilibrium `T⁴ = F·(1+τ)` for the
+/// non-greenhouse absorbed flux `F`), instead of the old dimensionally-incoherent mix of a pre-inversion
+/// `T⁴`-flux add (the retained load) plus post-inversion RAW-TEMPERATURE bumps (solvent vapour, CO2).
+/// `τ = GH_OPTICAL_BASE·greenhouse + GH_OPTICAL_SOLVENT·(solvent vapour) + GH_OPTICAL_CO2·co2_wet`, all
+/// terms ≥ 0, EXACTLY 0 at the dry anchor (so `T = equilibrium_temp(F)` is byte-identical to the pre-#45
+/// genesis path — OD-7). The gains are calibrated so the operating-band warming approximates the
+/// pre-#45 additive magnitudes (`GREENHOUSE_FORCING_GAIN = 40` flux + `HUMIDITY_WARMING_MAX = 0.3` /
+/// `CO2_WARMING_MAX = 0.4` temperature) at the temperate set-point. PROVISIONAL (final at P5).
+const GH_OPTICAL_BASE: f64 = 4.8;
+/// Optical-depth gain for the solvent vapour greenhouse (was `HUMIDITY_WARMING_MAX`, post-inversion). #45.
+const GH_OPTICAL_SOLVENT: f64 = 1.1;
+/// Optical-depth gain for the atmospheric-CO2 greenhouse (was `CO2_WARMING_MAX`, post-inversion). #45.
+const GH_OPTICAL_CO2: f64 = 1.5;
 /// The interior `heat_flux`→surface contribution scale (a small geothermal forcing). PROVISIONAL.
 const HEATFLUX_GAIN: f64 = 4.0;
 
@@ -310,16 +322,10 @@ const ICE_LOAD_SEALEVEL_DEPRESSION: f64 = 0.5;
 //     world. PROVISIONAL (not calibrated science). ---
 /// The hydrosphere at which the available-vapour factor reaches 1/2 (a saturating `h/(h+HALF)`).
 const HUMIDITY_HALF_SATURATION: f64 = 4.0;
-/// The MAXIMUM extra warming the water-vapour greenhouse can add (hard cap ⇒ the feedback is bounded
-/// and cannot run away). In raw temperature units, on the `[0, TEMP_MAX=4]` scale.
-const HUMIDITY_WARMING_MAX: f64 = 0.3;
 /// STAGE 2 — the atmospheric-CO2 level at which the CO2 greenhouse reaches half its cap (a saturating
 /// `c/(c+HALF)`). Sets how quickly the carbonate–silicate thermostat's warming half responds to airborne
-/// CO2. PROVISIONAL (not calibrated science).
+/// CO2. PROVISIONAL (not calibrated science). (The warming MAGNITUDE now lives in `GH_OPTICAL_CO2` — #45.)
 const CO2_HALF_SATURATION: f64 = 4.0;
-/// STAGE 2 — the MAXIMUM extra warming the atmospheric-CO2 greenhouse can add (hard cap ⇒ bounded, no
-/// runaway). In raw temperature units, on the `[0, TEMP_MAX=4]` scale. PROVISIONAL.
-const CO2_WARMING_MAX: f64 = 0.4;
 /// STAGE 2 — carbonate–silicate THERMOSTAT gain (M76-THERMOSTAT): the per-firing FRACTION of the
 /// temperature deviation from the world's liquid-solvent set-point that weathering relaxes away. A
 /// fraction-of-deviation pull is an unconditionally stable first-order relaxation for gain < 1; sized to
@@ -704,12 +710,27 @@ fn write_owned_fields(
         // cell index (NF-1, no draw).
         let cold_trap = tide_lock_cell_gradient(tide_lock_depth, cell, n);
 
-        // The instantaneous radiative-equilibrium target temperature from the energy balance, then a
-        // bounded first-order relaxation from the committed previous temperature toward it. The net
-        // forcing is in `T⁴` units (the OLR is the super-linear quartic `equilibrium_temp` inverts).
-        let net_forcing =
-            absorbed + GREENHOUSE_FORCING_GAIN * greenhouse + forcing + feedback - cold_trap;
-        let target = equilibrium_temp(net_forcing);
+        // #45 GREENHOUSE-UNIT UNIFICATION: every greenhouse contributor enters as a single dimensionless
+        // OPTICAL DEPTH `τ` reducing the atmosphere's emissivity `ε = 1/(1+τ)` INSIDE the OLR inversion,
+        // rather than the old dimensionally-incoherent mix (a pre-inversion `T⁴`-flux add for the retained
+        // load + post-inversion raw-temperature bumps for the solvent-vapour and CO2 greenhouses). With
+        // `OLR = ε·T⁴`, radiative equilibrium against the non-greenhouse absorbed flux `F` gives
+        // `T⁴ = F·(1+τ)`. The contributors: the retained Carbon/N/vapour load (`greenhouse`), the solvent
+        // vapour greenhouse (∝ solvent strength · available vapour · warmth), and the atmospheric-CO2
+        // greenhouse (`co2_wet`). The vapour warmth factor reads the COMMITTED previous temperature
+        // (read-old), so τ is a pure function of committed state (NF-1, no draw). EXACTLY 0 at the dry
+        // anchor (greenhouse/solvent/co2 all 0) ⇒ `T⁴ = F` ⇒ byte-identical to the pre-#45 genesis path
+        // (which also had `greenhouse = 0` and zero post-inversion bumps) — OD-7.
+        let vapour_warmth = prev_temp.max(0.0) / (prev_temp.max(0.0) + 1.0);
+        let tau = (GH_OPTICAL_BASE * greenhouse
+            + GH_OPTICAL_SOLVENT * solvent_greenhouse * wet * vapour_warmth
+            + GH_OPTICAL_CO2 * co2_wet)
+            .max(0.0);
+        // The non-greenhouse absorbed radiative flux (in `T⁴` units): stellar + geothermal `absorbed`, the
+        // per-firing forcing draw, the bistable luminosity feedback, less the tide-lock cold trap. The
+        // greenhouse emissivity then amplifies it by `(1 + τ)` before the quartic OLR inversion.
+        let net_flux = (absorbed + forcing + feedback - cold_trap).max(0.0);
+        let target = equilibrium_temp(net_flux * (1.0 + tau));
         // Ocean thermal inertia damps the move toward equilibrium on a watered world (full move when dry).
         let mut relaxed = prev_temp + RELAX_FRACTION * (1.0 - ocean_inertia) * (target - prev_temp);
 
@@ -737,21 +758,11 @@ fn write_owned_fields(
             }
         }
 
-        // STAGE 2 — solvent↔climate coupling (M76-HUMIDITY): a BOUNDED, PER-SOLVENT vapour greenhouse. A
-        // world with a liquid solvent (whichever its mean temperature selects — water, methane, ammonia,
-        // …) holds vapour in proportion to how much liquid it has and how warm it is, and that vapour
-        // warms the surface in proportion to the SOLVENT's greenhouse strength (`solvent_greenhouse`:
-        // methane potent, nitrogen weak). Unlike the atmospheric-Volatile greenhouse (an UNBOUNDED linear
-        // forcing that ran away when seeded), this is a SATURATING, HARD-CAPPED contribution — every
-        // factor is in `[0, 1]` so the warming bounds at `HUMIDITY_WARMING_MAX` and the feedback CANNOT
-        // run away. EXACTLY 0 when `solvent_greenhouse == 0` (no hydrosphere, or no liquid solvent) ⇒
-        // BYTE-IDENTICAL at the dry byte-anchor (OD-7). A NON-conserved diagnostic adjustment to
-        // `surface_temp` (touches no reservoir arm — NF-2 intact).
-        if solvent_greenhouse > 0.0 {
-            let warm = relaxed.max(0.0) / (relaxed.max(0.0) + 1.0); // [0, 1): warmer ⇒ more evaporation
-            // bounded by HUMIDITY_WARMING_MAX · solvent strength ⇒ no runaway, scaled per solvent.
-            relaxed += HUMIDITY_WARMING_MAX * solvent_greenhouse * wet * warm;
-        }
+        // (#45) The solvent-vapour greenhouse (M76-HUMIDITY) and the atmospheric-CO2 greenhouse are no
+        // longer post-inversion raw-temperature bumps — they are folded into the optical depth `τ` above
+        // (`GH_OPTICAL_SOLVENT` / `GH_OPTICAL_CO2`), so every greenhouse contribution now acts through the
+        // SAME emissivity reduction inside the OLR inversion. What remains post-inversion is the THERMOSTAT
+        // (a temperature-space relaxation, dimensionally distinct from a radiative forcing — see below).
 
         // STAGE 2 — carbonate–silicate THERMOSTAT (M76-THERMOSTAT): the planetary climate stabilizer. On a
         // world with a liquid solvent, silicate weathering — which needs the solvent to RAIN — is a
@@ -763,6 +774,11 @@ fn write_owned_fields(
         // it relaxes without overshoot and is bounded. Acts only where a liquid solvent exists; at the dry
         // anchor `solvent_setpoint == None` ⇒ EXACTLY 0 ⇒ byte-identical (OD-7). NON-conserved diagnostic
         // adjustment to `surface_temp` (touches no reservoir arm — NF-2 intact).
+        //
+        // DIMENSIONAL NOTE (#45): the thermostat correctly stays in TEMPERATURE SPACE (post-inversion). It
+        // is NOT a radiative forcing/greenhouse term (those are all in `τ` now) but a NEGATIVE-FEEDBACK
+        // RELAXATION toward the solvent set-point — the same dimensional class as ocean thermal inertia and
+        // the day-night heat-transport stencil, which also act on `surface_temp` after the OLR inversion.
         if let Some((lo, hi)) = solvent_band {
             let setpoint = 0.5 * (lo + hi);
             // Thermostat EFFECTIVENESS: full in the temperate core, fading to 0 as the cell nears the
@@ -774,14 +790,11 @@ fn write_owned_fields(
             relaxed += THERMOSTAT_GAIN * solvent_greenhouse * strength * (setpoint - relaxed);
         }
 
-        // STAGE 2 — ATMOSPHERIC-CO2 greenhouse (the carbonate–silicate thermostat's warming half): a
-        // BOUNDED, SATURATING warming from the atmospheric-CO2 arm. This is what closes the thermostat
-        // loop: respiration/outgassing raise `atm_co2` ⇒ this warming rises ⇒ Geology's temperature-driven
-        // carbonate weathering banks CO2 into DEEP carbon ⇒ `atm_co2` falls ⇒ the warming relaxes — a
-        // stabilizing negative feedback. Hard-capped at `CO2_WARMING_MAX` ⇒ no runaway. EXACTLY 0 at
-        // genesis-zero `atm_co2` ⇒ byte-identical at the dry anchor (OD-7). NON-conserved diagnostic
-        // adjustment to `surface_temp` (touches no reservoir arm — NF-2 intact).
-        relaxed += CO2_WARMING_MAX * co2_wet;
+        // (#45) The atmospheric-CO2 greenhouse — the carbonate–silicate thermostat's WARMING half (rising
+        // `atm_co2` ⇒ more warming; Geology's temperature-driven weathering then banks CO2 into deep carbon
+        // so the warming relaxes — the stabilizing loop) — is now part of the optical depth `τ`
+        // (`GH_OPTICAL_CO2 · co2_wet`), applied through the OLR emissivity above instead of as a
+        // post-inversion raw-temperature bump.
 
         let temp = clamp_temp(relaxed);
         next.surface_temp[cell] = temp;
