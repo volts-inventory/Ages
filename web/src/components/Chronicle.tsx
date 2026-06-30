@@ -19,7 +19,10 @@ export function Chronicle({ log, terminal }: { log: LogEntry[]; terminal?: strin
           <p className="chronicle-empty">The history of this world will be written here.</p>
         ) : (
           log.map((e) => (
-            <div key={e.id} className={`chron-row chron-${e.kind}`}>
+            <div
+              key={e.id}
+              className={`chron-row chron-${e.kind}${e.tier ? ` chron-tier-${e.tier}` : ""}`}
+            >
               <span className="chron-tick">{e.tick.toLocaleString()}</span>
               <span className="chron-text">{e.text}</span>
               {e.count > 1 && <span className="chron-count">×{e.count}</span>}
