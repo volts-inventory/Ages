@@ -1,0 +1,132 @@
+//! `ages-server` — the web seam: an out-of-process HTTP/WebSocket server that drives the deterministic
+//! kernel and streams its ONE shared NDJSON projection to a browser UI.
+//!
+//! This crate is the OUTERMOST view layer and the home of the unified `ages` binary. The network and
+//! async surface (tokio / axum / tower) lives here, OUTSIDE the kernel firewall (G-2 now scopes "no
+//! network" to the kernel crates). The kernel still runs on its own FP-owning thread via the
+//! `ages-cli` run seam and emits byte-identical output; the server only forwards those bytes.
+//!
+//! ```text
+//!   browser  ──HTTP──▶  ServeDir (built React app)
+//!   browser  ──WS────▶  /ws?seed=…  ──▶  kernel thread ──NDJSON──▶  socket
+//! ```
+
+pub mod config;
+pub mod feed;
+pub mod ws;
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+use axum::response::Html;
+use axum::routing::get;
+use axum::{Json, Router};
+use tower_http::services::{ServeDir, ServeFile};
+
+use crate::config::ServerConfig;
+
+/// The server configuration parsed from `ages serve` flags.
+#[derive(Clone, Debug)]
+pub struct ServeConfig {
+    /// Bind address (default `127.0.0.1`).
+    pub host: String,
+    /// Bind port (default `8080`).
+    pub port: u16,
+    /// Directory of the built frontend (the Vite `dist/`). If it does not exist, the server serves a
+    /// small built-in landing page that explains how to build the UI.
+    pub web_dir: PathBuf,
+}
+
+impl Default for ServeConfig {
+    fn default() -> Self {
+        Self {
+            host: "127.0.0.1".to_string(),
+            port: 8080,
+            web_dir: default_web_dir(),
+        }
+    }
+}
+
+/// Resolve the default frontend directory: `$AGES_WEB_DIR` if set, else `web/dist` relative to the
+/// current working directory (the repo layout when run from the workspace root).
+#[must_use]
+pub fn default_web_dir() -> PathBuf {
+    std::env::var_os("AGES_WEB_DIR").map_or_else(|| PathBuf::from("web/dist"), PathBuf::from)
+}
+
+/// Build the axum router for a config: the `/ws` live-feed endpoint, a health probe, and static
+/// serving of the built frontend (with an SPA index fallback), or a built-in landing page when the
+/// frontend has not been built yet.
+pub fn router(config: &ServeConfig) -> Router {
+    let index = config.web_dir.join("index.html");
+    let app = Router::new()
+        .route("/ws", get(ws::ws_handler))
+        .route("/api/health", get(health))
+        .route("/api/config", get(config_handler));
+
+    if index.is_file() {
+        // Serve the built SPA: every unknown path falls back to index.html so client-side routing
+        // works, while real asset paths (/assets/*) are served from disk.
+        let serve_dir =
+            ServeDir::new(&config.web_dir).not_found_service(ServeFile::new(index.clone()));
+        app.fallback_service(serve_dir)
+    } else {
+        // The frontend is not built — serve a helpful landing page instead of bare 404s.
+        app.fallback(get(landing_page))
+    }
+}
+
+/// Liveness probe.
+async fn health() -> &'static str {
+    "ok"
+}
+
+/// The bootstrap config the browser fetches on load (backend-owned defaults/limits/capabilities).
+async fn config_handler() -> Json<ServerConfig> {
+    Json(ServerConfig::current())
+}
+
+/// The built-in landing page shown when the frontend `dist/` is absent — tells the user how to build
+/// it and confirms the WebSocket endpoint is live.
+async fn landing_page() -> Html<&'static str> {
+    Html(include_str!("landing.html"))
+}
+
+/// Run the server until the process is signalled (Ctrl-C). Async entry point.
+///
+/// # Errors
+///
+/// Returns an error if the bind address is invalid or the listener cannot bind.
+pub async fn serve(config: ServeConfig) -> std::io::Result<()> {
+    let addr: SocketAddr = format!("{}:{}", config.host, config.port)
+        .parse()
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{e}")))?;
+    let app = router(&config);
+
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    eprintln!("ages: serving on http://{addr}");
+    if !config.web_dir.is_file() && !config.web_dir.join("index.html").is_file() {
+        eprintln!(
+            "ages: frontend not found at {} — serving the built-in landing page.",
+            config.web_dir.display()
+        );
+        eprintln!("ages: build it with `cd web && npm install && npm run build`, then restart.");
+    }
+    eprintln!("ages: open the URL above, enter a seed, and watch a world grow. Ctrl-C to stop.");
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+}
+
+/// Resolve when the process receives Ctrl-C (graceful shutdown).
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+    eprintln!("\nages: shutting down.");
+}
+
+/// Whether a path looks like an existing built frontend (an `index.html` is present).
+#[must_use]
+pub fn frontend_present(web_dir: &Path) -> bool {
+    web_dir.join("index.html").is_file()
+}

@@ -21,7 +21,7 @@ members = [
     "crates/feasibility",
     "crates/science",
     "crates/tellings",
-    "crates/tui",
+    "crates/server",
     "harness/determinism",
     "harness/conservation",
     "harness/multirate",
@@ -60,4 +60,12 @@ panic = "unwind"           # the edge's catch_unwind boundary needs unwinding
 overflow-checks = true     # arithmetic bugs fail loudly, never wrap silently
 
 [profile.dev]
+overflow-checks = true
+
+# Test execution runs the FP kernel over many steps; at the default opt-level 0 that is ~10-50× slower
+# than necessary and dominates the suite wall-clock. opt-level 2 keeps Rust's IEEE-strict FP (NO
+# fast-math, NO FMA contraction, NO value-unsafe reassociation — same as release), so kernel results
+# are byte-identical and the determinism/reproduce tests are unaffected; it just runs them far faster.
+[profile.test]
+opt-level = 2
 overflow-checks = true

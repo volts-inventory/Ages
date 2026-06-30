@@ -410,6 +410,17 @@ fn collapse_world(n_cells: usize, collapse: bool) -> WorldState {
     let n_civ = 2;
     let mut ws = WorldState::with_dims(n_cells, n_civ);
     seed_substrate(&mut ws);
+    // Healthy mineral stocks on every cell: this civ-only harness never runs Geology (which populates
+    // `mineral_stocks` in production), so the genesis-zero default would read as MAXIMAL mineral-depletion
+    // pressure under the deepened multi-pressure collapse trigger — spuriously compounding-collapsing even
+    // the no-boundary control. Seeding healthy minerals isolates the intended driver (the home-cell
+    // RESOURCE status); the collapse case still collapses via its mineral-INDEPENDENT Phosphorus
+    // exhaustion.
+    for c in 0..n_cells {
+        if let Some(slot) = ws.mineral_stocks.get_mut(c) {
+            *slot = 1.0;
+        }
+    }
     if !collapse {
         // CONTROL: give the collapse civ's HOME cell (cell 1) a healthy Phosphorus surplus (from the
         // balancing cell 2) so resource_status(cell 1) is NOT Exhausted ⇒ no collapse boundary. The

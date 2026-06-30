@@ -79,6 +79,11 @@ const INSOLATION_BASE: f64 = 1.0;
 const BRIGHTENING_RATE: f64 = 0.01;
 /// Small per-cell stochastic insolation jitter amplitude (deterministic from the coordinate draw).
 const INSOLATION_JITTER: f64 = 0.05;
+/// (#45) The REFERENCE orbital angular momentum the L/d² insolation factor normalizes to — the
+/// genesis-MEAN orbital AM, so a mean-distance world receives the unmodulated insolation (factor 1.0).
+/// Equals `ROTATION_ORBITAL_AM_MIN (0.5) + 0.5 · ROTATION_ORBITAL_AM_SPAN (2.0) = 1.5` (the midpoint of
+/// the `[0.5, 2.5)` genesis orbital-AM range seeded in `WorldState::with_dims`). PROVISIONAL (D-006).
+const ORBITAL_AM_REFERENCE: f64 = 1.5;
 
 /// Baseline (young-star) XUV flux — high at genesis, decaying with age.
 const XUV_BASE: f64 = 1.0;
@@ -242,9 +247,7 @@ impl Engine for StarEngine {
 
         // --- 5. One pacemaker Beat per firing; its label carries a time-addressed draw (observable). ---
         let beat = beat_label(Self::companion_addr(ctx));
-        evs.push(Event::Beat(BeatKind {
-            archetype_label: beat,
-        }));
+        evs.push(Event::Beat(BeatKind::at(beat, ctx.macro_tick)));
 
         Ok(())
     }
@@ -295,6 +298,20 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, a
     // feedback fire at baseline — the ROUND-1 MAJOR). Reading `world_lum` makes the feedback dormant at
     // baseline at ANY gain (robust OD-7) and selective to genuinely luminosity-displaced worlds.
     next.world_luminosity_factor = world_lum;
+
+    // --- #45 L/d² INSOLATION-FROM-ORBITAL-DISTANCE: the missing inverse-square first-order law. ---
+    // Per-cell insolation was `luminosity · world_lum · …` with the orbital DISTANCE implicit (d ≡ ref),
+    // so a world's distance from its star never modulated the stellar flux it receives. Blend in
+    // `insolation ∝ L / d²` with the distance derived from the committed orbital angular-momentum arm by
+    // Kepler (for a fixed central mass `L_orb = m√(GMa)` ⇒ `a ∝ L_orb²` ⇒ `1/d² ∝ (L_ref/L_orb)⁴`),
+    // normalized to the genesis-mean orbital AM so the mean-distance world is unchanged. A per-WORLD
+    // factor (the orbital arm is one reservoir, not per-cell), so it is computed ONCE here. At the neutral
+    // `orbital_insolation_strength == 0.0` the factor is EXACTLY 1.0 ⇒ insolation byte-identical (OD-7).
+    let orbital_am = prev
+        .angular_momentum_arms()
+        .get(ANGMOM_ARM_ORBITAL)
+        .map_or(0.0, ages_world::Stock::value);
+    let orbital_insolation = orbital_insolation_factor(orbital_am, prev.orbital_insolation_strength);
 
     // --- M7.6 MILANKOVITCH ORBITAL PACEMAKER (DEPTH-STAR-MILANKOVITCH, D-113). ---
     // The constant-rate `orbital_phase` gave per-cell insolation per-firing JITTER but NO deterministic
@@ -362,7 +379,11 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, a
         // Milankovitch factor (EXACTLY 1.0 at the neutral amplitude) multiplies INSIDE the same clamp, so
         // insolation stays finite + in-band (D-113).
         next.insolation[cell] = clamp_unit_band(
-            luminosity * world_lum * milankovitch_factor * (1.0 + INSOLATION_JITTER * lum_jitter),
+            luminosity
+                * world_lum
+                * orbital_insolation
+                * milankovitch_factor
+                * (1.0 + INSOLATION_JITTER * lum_jitter),
         );
 
         let xuv_jitter = jitter(draw_unit(StarEngine::cell_addr(ctx, coord, STAR_XUV)));
@@ -443,6 +464,37 @@ fn arm_value(arms: &Reservoirs, inv: Invariant, arm: usize) -> f64 {
     arms.arms(inv)
         .get(arm)
         .map_or(0.0, ages_world::Stock::value)
+}
+
+/// (#45) The L/d² ORBITAL-DISTANCE insolation factor: blends the inverse-square law `insolation ∝ L/d²`
+/// into the per-cell insolation, with the orbital distance derived from the committed orbital
+/// angular-momentum `orbital_am` by Kepler (`a ∝ L_orb²` for a fixed central mass ⇒
+/// `1/d² ∝ (L_ref/L_orb)⁴`), normalized to the genesis-mean [`ORBITAL_AM_REFERENCE`]. At `strength s` the
+/// factor is `lerp(1, (L_ref/L_orb)⁴, s)`. Pure / RATIONAL (the inverse-square uses an INTEGER fourth
+/// power — `r·r·r·r`, NO `powf`/transcendental, NF-1) / TOTAL: a non-positive or non-finite strength or
+/// `orbital_am` returns EXACTLY `1.0` (the neutral, OD-7-safe identity — no modulation), and the result
+/// is always finite + non-negative (NF-7).
+#[must_use]
+fn orbital_insolation_factor(orbital_am: f64, strength: f64) -> f64 {
+    // Neutral lever ⇒ no modulation (factor 1.0) ⇒ insolation byte-identical to pre-#45 (OD-7).
+    if !(strength.is_finite() && strength > 0.0) {
+        return 1.0;
+    }
+    // A degenerate (non-positive / non-finite) orbital arm carries no usable distance ⇒ no modulation.
+    if !(orbital_am.is_finite() && orbital_am > 0.0) {
+        return 1.0;
+    }
+    let s = strength.clamp(0.0, 1.0);
+    // (L_ref / L_orb)⁴ — a CLOSER world (smaller orbital AM ⇒ smaller a) gets MORE insolation; a farther
+    // one less. Integer fourth power (no transcendental — NF-1).
+    let ratio = ORBITAL_AM_REFERENCE / orbital_am;
+    let inv_square = ratio * ratio * ratio * ratio;
+    let factor = 1.0 + s * (inv_square - 1.0);
+    if factor.is_finite() {
+        factor.max(0.0)
+    } else {
+        1.0
+    }
 }
 
 /// Main-sequence luminosity as a bounded, deterministic function of stellar age: a slow brightening
@@ -665,6 +717,30 @@ mod tests {
     }
 
     #[test]
+    fn orbital_insolation_factor_is_inverse_square_and_neutral_at_zero_strength() {
+        // (#45) Neutral lever ⇒ EXACTLY 1.0 (OD-7 byte-identity anchor), at ANY orbital AM.
+        assert_eq!(orbital_insolation_factor(0.5, 0.0), 1.0);
+        assert_eq!(orbital_insolation_factor(2.5, 0.0), 1.0);
+        assert_eq!(orbital_insolation_factor(ORBITAL_AM_REFERENCE, 0.0), 1.0);
+        // A degenerate / non-finite orbital AM ⇒ no modulation (total, NF-7).
+        assert_eq!(orbital_insolation_factor(0.0, 1.0), 1.0);
+        assert_eq!(orbital_insolation_factor(f64::NAN, 1.0), 1.0);
+        // At the reference orbital AM the factor is 1.0 at ANY strength (the mean-distance world is
+        // unchanged — the normalization anchor).
+        assert!((orbital_insolation_factor(ORBITAL_AM_REFERENCE, 1.0) - 1.0).abs() < 1e-12);
+        // A CLOSER world (smaller orbital AM ⇒ smaller semi-major axis) gets MORE insolation; a farther
+        // one LESS. Full strength ⇒ the bare inverse-square `(L_ref / L_orb)⁴`.
+        let close = orbital_insolation_factor(0.75, 1.0); // L_ref/L = 2 ⇒ 2⁴ = 16
+        let far = orbital_insolation_factor(3.0, 1.0); // L_ref/L = 0.5 ⇒ 0.5⁴ = 0.0625
+        assert!((close - 16.0).abs() < 1e-9, "closer world warms ~16× (got {close})");
+        assert!((far - 0.0625).abs() < 1e-9, "farther world cools to ~1/16 (got {far})");
+        assert!(close > 1.0 && far < 1.0, "monotone in distance");
+        // Half strength interpolates linearly between 1.0 and the full inverse-square factor.
+        let half = orbital_insolation_factor(0.75, 0.5);
+        assert!((half - (1.0 + 0.5 * (16.0 - 1.0))).abs() < 1e-9);
+    }
+
+    #[test]
     fn ac_p1_01_energy_and_angular_momentum_close_per_transition() {
         // AC-P1-01: a step_with run returns Ok (the host's per-invariant closure check PASSED for
         // EVERY registered invariant, incl. Energy + AngularMomentum) and the global per-invariant
@@ -879,11 +955,9 @@ mod tests {
             step_with(&world(4), &schedule(1), &set(), run_ctx(TEST_SEED, 1)).expect("ok");
         assert_eq!(evs.len(), 1, "one pacemaker beat per macro firing");
         let expected = beat_label(StarEngine::companion_addr(&slow_ctx(TEST_SEED, 1)));
-        assert_eq!(
-            evs[0],
-            Event::Beat(BeatKind {
-                archetype_label: expected
-            })
+        assert!(
+            matches!(evs[0], Event::Beat(b) if b.archetype_label == expected),
+            "one pacemaker beat per macro firing carrying the companion-draw label"
         );
     }
 

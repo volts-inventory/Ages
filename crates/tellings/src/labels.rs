@@ -28,7 +28,7 @@
 //! * `0x11FE` — Life abiogenesis (life.rs `ABIOGENESIS_BEAT_LABEL`). NOTE: a SINGLE id, NOT a band;
 //!   the `0x7D00..0x7D10` reference in life.rs is a TEST observing the LIP (geology) band, not an
 //!   abiogenesis label.
-//! * `0x5100..=0x5107` — Civilizations: development / collapse / succession / promotion / war /
+//! * `0x5100..=0x5108` — Civilizations: development / collapse / succession / promotion / war /
 //!   knowledge-trade / standing-relations-warm / standing-relations-cool (civilizations.rs
 //!   `CIV_*_BEAT_LABEL`).
 //! * `0x0701` / `0x0702` — Knowledge confirmed / overturned (science.rs
@@ -88,6 +88,9 @@ const CIV_RELATIONS_WARM: u16 = 0x5106;
 /// Civilizations standing-relations COOL-band crossing — souring into hostility (civilizations.rs
 /// `CIV_RELATIONS_COOL_BEAT_LABEL`).
 const CIV_RELATIONS_COOL: u16 = 0x5107;
+/// Civilizations DYNASTIC SUCCESSION (civilizations.rs `CIV_DYNASTY_BEAT_LABEL`) — a new civ rose where
+/// a fallen one had been ("Babylon rose where Sumer had been"), inheriting its place as a dynasty.
+const CIV_DYNASTY: u16 = 0x5108;
 
 /// Knowledge-CONFIRMED — a hypothesis newly confirmed in a (cell, civ) arena (science.rs
 /// `KNOWLEDGE_CONFIRMED_BEAT_LABEL`).
@@ -102,6 +105,18 @@ const OXYGENATION: u16 = 0x0D01;
 const STAR_PACEMAKER_BASE: u16 = 0x0000;
 /// Star pacemaker beat band width (star.rs `BEAT_LABELS`).
 const STAR_PACEMAKER_WIDTH: u16 = 256;
+
+/// World-era escalation band base — label is `base + era_disc` (life.rs `WORLD_ERA_BEAT_BASE`). The world
+/// climbs its developmental arc; the offset is the new `WorldEra` discriminant (1..=5).
+const WORLD_ERA_BASE: u16 = 0x1200;
+/// World-era band width: discriminants 1..=5 (Microbial / Complex / Cognitive / Civilized / Industrial).
+const WORLD_ERA_WIDTH: u16 = 6;
+
+/// Mind-awakening band base — label is `base + mind_disc` (senses_minds.rs `MIND_AWAKENING_BEAT_BASE`).
+/// The world gains its FIRST mind; the offset is the emerging type (Solitary 0 / Hive 1 / Diffuse 2).
+const MIND_AWAKENING_BASE: u16 = 0x6000;
+/// Mind-awakening band width: 3 emergeable `MindType`s (Solitary / Hive / Diffuse).
+const MIND_AWAKENING_WIDTH: u16 = 3;
 
 /// Climate-mode tip band base — label is `base + mode_disc` (climate.rs `CLIMATE_BEAT_BASE`).
 const CLIMATE_BASE: u16 = 0x7C00;
@@ -162,6 +177,9 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
         CIV_RELATIONS_COOL => {
             return Cow::Borrowed("civilization: standing relations cool to hostility");
         }
+        CIV_DYNASTY => {
+            return Cow::Borrowed("civilization: a dynasty rises where one had fallen");
+        }
         KNOWLEDGE_CONFIRMED => return Cow::Borrowed("knowledge: hypothesis confirmed"),
         KNOWLEDGE_OVERTURNED => return Cow::Borrowed("knowledge: confirmation overturned"),
         OXYGENATION => {
@@ -176,6 +194,24 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
     // Known base-bands (a contiguous span owned by one engine; the offset is a discriminant/draw).
     // Probed in ascending base order; since D-065 the TECTONIC band is interior-only and covers its
     // FULL span 0x7E00..0x7E03 — offset 0 (0x7E00, the Stagnant tip) is no longer intercepted above.
+    if in_band(label, WORLD_ERA_BASE, WORLD_ERA_WIDTH) {
+        return match label - WORLD_ERA_BASE {
+            1 => Cow::Borrowed("age: the world enters the Microbial era"),
+            2 => Cow::Borrowed("age: the world enters the Age of Complex Life"),
+            3 => Cow::Borrowed("age: the world enters the Age of Mind"),
+            4 => Cow::Borrowed("age: the world enters the Age of Civilization"),
+            5 => Cow::Borrowed("age: the world enters the Industrial Age"),
+            d => Cow::Owned(format!("age: world era escalation (variant {d})")),
+        };
+    }
+    if in_band(label, MIND_AWAKENING_BASE, MIND_AWAKENING_WIDTH) {
+        return match label - MIND_AWAKENING_BASE {
+            0 => Cow::Borrowed("mind: solitary cognition awakens"),
+            1 => Cow::Borrowed("mind: hive cognition awakens"),
+            2 => Cow::Borrowed("mind: diffuse cognition awakens"),
+            d => Cow::Owned(format!("mind: cognition awakens (variant {d})")),
+        };
+    }
     if in_band(label, CLIMATE_BASE, CLIMATE_WIDTH) {
         return climate_band_text(label - CLIMATE_BASE);
     }
@@ -252,11 +288,12 @@ mod tests {
             "the raw id must be surfaced for an unknown label, got: {out}"
         );
 
-        // 0x5108: ONE past the civilizations 0x5100..=0x5107 span (now incl. the standing-relations
-        // warm/cool crossings) — a just-past-a-known-band id must still print verbatim.
-        let just_past = archetype_label_text(0x5108);
+        // 0x5109: ONE past the civilizations 0x5100..=0x5108 span (now incl. the standing-relations
+        // warm/cool crossings and the dynastic-succession beat) — a just-past-a-known-band id must
+        // still print verbatim.
+        let just_past = archetype_label_text(0x5109);
         assert!(
-            just_past.contains("0x5108"),
+            just_past.contains("0x5109"),
             "an id just past a known band must surface its raw id, got: {just_past}"
         );
 

@@ -93,8 +93,8 @@ use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, Step
 use ages_numerics::{accumulate, draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    BeatKind, DriverBand, Event, Invariant, StepError, Stock, WorldState, K, NUTRIENT_INVARIANT,
-    N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
+    BeatKind, DriverBand, Event, Invariant, MindType, StepError, Stock, WorldEra, WorldState, K,
+    NITROGEN_ARM_CRUST, NUTRIENT_INVARIANT, N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
 };
 
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
@@ -151,6 +151,19 @@ const LIFE_TROPHIC: u16 = 8;
 /// next free) so the mutation jitter is uncorrelated with every other Life decision (NF-1). FROZEN; a
 /// `draw_schema_version`-2 addition.
 const LIFE_TRAIT: u16 = 9;
+/// Per-cell coordinate for the EXOGENOUS MASS-EXTINCTION pulse draw (tag `10`, the next free in the Life
+/// namespace). Issued ONLY while a planetary catastrophe is open AND the cell carries a live cohort —
+/// never at the dry anchor — so it consumes no coordinate on a byte-identity baseline run. Its own tag
+/// so the extinction roll is uncorrelated with every other Life decision (NF-1).
+const LIFE_EXTINCTION: u16 = 10;
+/// Per-firing PROBABILITY that an open planetary catastrophe triggers a mass-extinction pulse on a given
+/// living cell. Small, so extinction is a rare punctuation (over a multi-tick catastrophe it compounds
+/// into a genuine mass die-off) rather than a constant drain. PROVISIONAL.
+const MASS_EXTINCTION_PROBABILITY: f64 = 0.06;
+/// The fraction of a cell's CURRENT standing cohort a mass-extinction pulse crashes straight into the
+/// DEATH sink (a severe, punctuated kill — distinct from the gradual climate-habitability dieback). The
+/// survivors re-bloom from the seed-recycle reservoir (the recovery signature). PROVISIONAL.
+const MASS_EXTINCTION_SEVERITY: f64 = 0.6;
 
 // --- Per-cell lineage-slot roles (PROVISIONAL P1-STRUCTURE layout, D-001). The Population reservoir is
 //     conserved across ALL K slots; Life moves quantity between these named slots via the paired
@@ -195,6 +208,16 @@ const SENESCENCE_RATE: f64 = 0.02;
 /// The pathogen-driven mortality gain: realized disease mortality rate scales with the pathogen load.
 /// Large enough that a built-up pathogen wave forces a BUST (mortality ≫ births). PROVISIONAL.
 const DISEASE_MORTALITY_GAIN: f64 = 1.4;
+/// STARVATION mortality gain (M76-STARVATION): the death rate the FOOD DEFICIT adds when the standing
+/// cohort exceeds its carrying capacity (crowding > 1). Direct, density-dependent (Malthusian) — a cell
+/// whose food collapses crashes its population instead of lingering on the senescence floor. Moderate, so
+/// it deepens the boom-bust trough WITHOUT flattening the oscillation (the disease wave still drives the
+/// main bust). PROVISIONAL.
+const STARVATION_GAIN: f64 = 0.3;
+/// The cap on the food-deficit factor `(standing/capacity − 1)` feeding starvation (so a cell with NO
+/// food — capacity 0 under a living cohort — starves at `STARVATION_GAIN · STARVATION_DEFICIT_MAX`, a
+/// rapid but finite crash). PROVISIONAL.
+const STARVATION_DEFICIT_MAX: f64 = 3.0;
 /// M7E-PERSISTENCE (D-082): the STRICT upper bound the genesis `persistence_damping` lever is clamped to
 /// on read (the `[0, 1)` half-open contract, NF-7 totality). Just below 1.0 so `(1 - persistence_damping)`
 /// stays STRICTLY POSITIVE — SOME pathogen mortality always remains, the boom-bust ring is DAMPED, never
@@ -297,6 +320,24 @@ const MATURATION_FRACTION: f64 = 0.6;
 /// above the genesis starter cohort so there is room to BOOM. The reproduction reservoir (`SEED_SLOT`)
 /// must hold at least this much for the boom to be reachable. PROVISIONAL.
 const CAPACITY_SCALE: f64 = 30.0;
+/// DEPTH-LIFE SELECTION spread: the maximum fractional swing the trait-fitness multiplier applies to a
+/// cohort's carrying capacity (a perfectly-adapted distribution → `×(1 + SPREAD)`, a maximally
+/// mismatched one → `×(1 − SPREAD)`). Modest so adaptation is a real but bounded fitness advantage that
+/// never destabilizes the boom-bust attractor. Neutral (`×1`) for an unadapted / genesis-zero trait
+/// distribution ⇒ byte-identical where the trait machinery never ran (OD-7). PROVISIONAL.
+const TRAIT_FITNESS_SPREAD: f64 = 0.15;
+/// The MAXIMUM productivity multiplier the crustal/atmospheric nitrogen co-nutrient can add (a
+/// nitrogen-rich world fertilizes life up to `1 + NITROGEN_FERTILITY_GAIN`×). Bounded so productivity
+/// stays in `[0, 1]` after the final clamp. EXACTLY 0 contribution at `nitrogen == 0` (genesis-zero crust
+/// arm) ⇒ byte-identical (OD-7). PROVISIONAL.
+const NITROGEN_FERTILITY_GAIN: f64 = 0.5;
+/// The crustal-nitrogen level at which the fertility factor reaches HALF its gain (a saturating
+/// `n/(n+HALF)`). Sets how quickly outgassed nitrogen fertilizes productivity. PROVISIONAL.
+const NITROGEN_FERTILITY_HALF: f64 = 2.0;
+/// The temperature MARGIN (raw `[0, TEMP_MAX]` units) over which HABITABILITY falls from 1 to 0 just
+/// BEYOND the world's liquid-solvent band edges — the tolerance band of life around the freeze / boil
+/// point of its solvent. A small margin ⇒ a fairly sharp habitable zone. PROVISIONAL.
+const HABITABILITY_MARGIN: f64 = 0.3;
 /// The complexity / abiogenesis threshold on the standing cohort: the FIRST firing a cell's live cohort
 /// crosses this from below emits an abiogenesis [`Event::Beat`] (a complexity-threshold crossing).
 /// PROVISIONAL band edge.
@@ -308,6 +349,13 @@ const DISPERSAL_FRACTION: f64 = 0.05;
 
 /// The abiogenesis beat archetype-label (a stable, distinct beat channel). PROVISIONAL encoding.
 const ABIOGENESIS_BEAT_LABEL: u16 = 0x11FE;
+/// `archetype_label` base for the WORLD-ERA escalation beat; the new [`WorldEra`] discriminant (1..=5) is
+/// added so the renderer can name which age the world entered. (Discriminant 0 = `Lifeless` never beats —
+/// it is the genesis baseline.)
+const WORLD_ERA_BEAT_BASE: u16 = 0x1200;
+/// The committed R2 complexity an order parameter must reach for the world to count as hosting COMPLEX
+/// (multicellular-grade) life for the era ratchet. Matches the trophic higher-complexity edge.
+const COMPLEX_ERA_THRESHOLD: f64 = TROPHIC_HIGHER_COMPLEXITY;
 
 // --- M7E-ABIOGENESIS (R1) — the production abiogenesis soft hazard (the PRIMARY emergence fix, D-074).
 //     A habitability-gated, leaky-accumulator hazard that instantiates the FIRST living cohort on a
@@ -373,6 +421,14 @@ const COMPLEXITY_SURPLUS_SCALE: f64 = 1.0;
 /// surplus via [`COMPLEXITY_SURPLUS_SCALE`]) so the anaerobic route opens only on a genuinely
 /// surplus-rich cohort. Deferred to calibration; the OR-topology itself is correct.
 const COMPLEXITY_ANAEROBIC_SURPLUS_FLOOR: f64 = 2.0;
+/// OXIDATIVE-ACCELERATION bonus (the geology→life→geology O2 loop): the maximum fractional boost the
+/// complexity source-gain receives on a genuinely OXYGENATED cell (free oxidant well above the gate).
+/// Aerobic metabolism yields far more usable energy per unit resource, so once a world's biogenic O2
+/// (now produced by the life→geology coupling) has risen past the gate, complexification ACCELERATES.
+/// A bounded MULTIPLICATIVE bonus on the oxidative margin — it NEVER closes the anaerobic OR-route
+/// (floor-safe: pre-oxygenation worlds still reach complexity), and it is EXACTLY 0 when oxidant is at
+/// or below the gate ⇒ byte-identical at the dry anchor (oxidant 0). PROVISIONAL.
+const OXIDATIVE_COMPLEXITY_BONUS: f64 = 0.5;
 
 /// The complexity ORDER-PARAMETER increment applied on a transition firing (M7E-COMPLEXITY / R2): each
 /// fire raises the committed per-cell complexity toward 1 by this step (clamped to [0, 1]). A standing
@@ -410,6 +466,26 @@ const TROPHIC_HIGHER_COMPLEXITY: f64 = 0.5;
 /// VARIETY knob: across cells/seeds some splits yield herbivores (`+1`), some higher consumers (`+2`).
 /// PROVISIONAL band edge (D-006).
 const TROPHIC_DOUBLE_NOTCH_DRAW: f64 = 0.5;
+
+/// DEPTH-LIFE TROPHIC ENERGY TRANSFER (#34): the ecological efficiency with which producer biomass
+/// supports the consumer (FOCAL daughter) one trophic level up — the consumer's carrying capacity is
+/// `TROPHIC_TRANSFER_EFFICIENCY · producer_standing`. Set near the canonical ~10% ecological-efficiency
+/// figure, so a consumer is sustained by only a fraction of its producer base and CRASHES when the
+/// producer does (bottom-up control / trophic cascade). PROVISIONAL.
+const TROPHIC_TRANSFER_EFFICIENCY: f64 = 0.1;
+/// DEPTH-LIFE LIVING DAUGHTER (#36): the fraction of the consumer's capacity DEFICIT recruited from the
+/// shared reproduction reservoir (`SEED_SLOT`) into the FOCAL daughter per firing — a bounded logistic
+/// approach to the producer-limited capacity. PROVISIONAL.
+const CONSUMER_GROWTH_FRACTION: f64 = 0.3;
+/// DEPTH-LIFE LIVING DAUGHTER (#36): the MAXIMUM fraction of the shared `SEED_SLOT` reservoir the consumer
+/// may draw in one firing. The consumer shares the reproduction reservoir with the PRODUCER (`LIVE`); this
+/// cap leaves the lion's share for the producer's own re-bloom, so introducing a living consumer never
+/// STARVES the producer's boom-bust ring (which would cascade up into gpp → civ). Small. PROVISIONAL.
+const CONSUMER_SEED_DRAW_CAP: f64 = 0.1;
+/// DEPTH-LIFE LIVING DAUGHTER (#36): the baseline per-firing mortality FRACTION of the consumer (FOCAL)
+/// cohort (death → `DEATH_SLOT`); a crowding term ABOVE the producer-limited capacity is added on top,
+/// so a consumer over its food base starves back down. PROVISIONAL.
+const CONSUMER_BASELINE_MORTALITY: f64 = 0.1;
 
 /// DEPTH-LIFE TRAITS (M7.6): the MAX a single trait-frequency BIN may shift toward its selection target
 /// per step — the BOUNDED, cliff-free blend cap (the `TraitVec` analogue of Belief's
@@ -637,11 +713,31 @@ impl LifeEngine {
     #[must_use]
     fn worst_mortality(prev: &WorldState, ctx: &StepCtx) -> Option<(f64, f64)> {
         let phosphorus = prev.nutrient().first().map_or(0.0, Stock::value).max(0.0);
+        // Same crustal-nitrogen fertility driver `advance` reads (via `prev`, so the proposed mortality
+        // flux matches the realized rate — D-021). Genesis-zero ⇒ 1.0 factor ⇒ byte-identical (OD-7).
+        let nitrogen = prev
+            .conserved_arm_value(Invariant::Nitrogen, NITROGEN_ARM_CRUST)
+            .max(0.0);
         let n = prev.n_cells;
+        // The world's liquid-solvent band, computed the SAME way `advance` does (mean over committed
+        // temps), so the proposed mortality flux's habitability gate matches the realized one (D-021).
+        let solvent_gated = prev.hydrosphere > 0.0;
+        let world_solvent = if solvent_gated && n > 0 {
+            let mut sum = 0.0;
+            for c in 0..n {
+                sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
+            }
+            #[allow(clippy::cast_precision_loss)]
+            crate::climate::world_solvent_band(sum / n as f64)
+        } else {
+            None
+        };
         let mut best: Option<(f64, f64)> = None;
         for cell in 0..n {
             let coord = u32::try_from(cell).unwrap_or(u32::MAX);
-            let state = cohort_state_at(prev, cell, phosphorus);
+            let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
+            let habitability = cell_habitability(temp, solvent_gated, world_solvent);
+            let state = cohort_state_at(prev, cell, phosphorus, nitrogen, habitability);
             // Only a finite, strictly-positive standing stock can be over-depleted (and keeps the
             // dt-to-negative `standing / rate` well-defined). Skip empty / non-finite cells.
             if !(state.standing.is_finite() && state.standing > 0.0) {
@@ -750,6 +846,18 @@ impl Engine for LifeEngine {
             .map_or(0.0, Stock::value)
             .max(0.0);
 
+        // The committed crustal/atmospheric NITROGEN (Geology-owned `NITROGEN_ARM_CRUST`, read READ-ONLY
+        // via `arms` — Mi2; Life never moves it). Nitrogen is a co-limiting macro-nutrient (fixed N feeds
+        // protein/biomass synthesis), so a nitrogen-rich atmosphere FERTILIZES productivity. The crust arm
+        // is genesis-zero and fills only as the mantle OUTGASSES (Geology), so at the dry anchor it is 0 ⇒
+        // the fertility factor is EXACTLY 1.0 ⇒ `productivity` is byte-identical to the pre-coupling map
+        // (OD-7). A global nutrient driver, like `phosphorus`.
+        let nitrogen = arms
+            .arms(Invariant::Nitrogen)
+            .get(NITROGEN_ARM_CRUST)
+            .map_or(0.0, Stock::value)
+            .max(0.0);
+
         // M7E-COMPLEXITY (R2) — the committed FREE OXIDANT (atm-O2 Redox sub-component) the OXIDATIVE
         // complexity route is co-gated on (L1656). Read READ-ONLY via `arms` (Mi2 — Geology owns Redox,
         // D-018/D-020; Life never writes it). A missing arm reads 0 (pre-oxygenation ⇒ anaerobic OR-path).
@@ -760,6 +868,24 @@ impl Engine for LifeEngine {
             .max(0.0);
 
         let n = next.n_cells;
+        // SOLVENT-COMPATIBLE LIFE (M76-SOLVENT): on a world that carries a hydrosphere, the liquid
+        // SOLVENT is set by the world's MEAN temperature (water / ammonia / methane). Only life
+        // compatible with that solvent may emerge — a cell can nucleate ONLY where the solvent is liquid
+        // there (`temp` inside the band). A world with no liquid solvent (too cold/hot for any) grows no
+        // new life. On a DRY world (`hydrosphere == 0`, the byte-anchor) this is disabled ⇒ the gate is
+        // 1.0 everywhere ⇒ BYTE-IDENTICAL (OD-7). Computed ONCE per firing (a mean over committed temps).
+        let solvent_gated = prev.hydrosphere > 0.0;
+        let world_solvent = if solvent_gated && n > 0 {
+            let mut sum = 0.0;
+            for c in 0..n {
+                sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
+            }
+            #[allow(clippy::cast_precision_loss)]
+            let mean = sum / n as f64;
+            crate::climate::world_solvent_band(mean)
+        } else {
+            None
+        };
         let mut activity_accum = 0.0_f64;
         let mut cells_with_life = 0usize;
         // AC-P1-02b: the shrink that keeps the integrated mortality outflow under the standing stock is
@@ -777,11 +903,29 @@ impl Engine for LifeEngine {
             //     low-radiation, nutrient-rich cells are most productive. RATIONAL (no transcendental). ---
             let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
             let dose = prev.radiation_dose.get(cell).copied().unwrap_or(0.0);
-            let gpp = productivity(temp, dose, phosphorus);
+            // HABITABILITY ZONE: productivity is gated to the world's liquid-solvent band, so species
+            // exist ONLY where the cell is habitable and die back as the climate carries it out of the
+            // band (frozen poles / boiled day-side / a world gone runaway or snowball ⇒ gpp 0 ⇒ no life ⇒
+            // no civ). Byte-identical on a dry world (factor 1.0).
+            let gpp = productivity(temp, dose, phosphorus, nitrogen)
+                * cell_habitability(temp, solvent_gated, world_solvent);
             if let Some(slot) = next.gpp.get_mut(cell) {
                 *slot = gpp;
             }
-            let capacity = (gpp * CAPACITY_SCALE).max(0.0);
+            // DEPTH-LIFE SELECTION (close the genotype→phenotype→fitness loop): scale the carrying
+            // capacity by how well this cohort's COMMITTED trait distribution matches the environment's
+            // favoured bin. `evolve_traits` already adapts the distribution toward `favored_trait_bin`;
+            // this makes that adaptation REWARD the population (a better-matched cohort sustains a larger
+            // standing stock ⇒ differential persistence — genuine selection, not a relabel). Neutral
+            // (×1.0) for a genesis-zero / unadapted distribution ⇒ byte-identical where traits never
+            // evolved (OD-7). Reads the COMMITTED prev LIVE trait vector.
+            let favored = favored_trait_bin(gpp, temp, dose);
+            let prev_traits = prev
+                .biosphere
+                .get(cell)
+                .and_then(|arena| arena.get(LIVE_SLOT))
+                .map_or([0.0; N_BINS], |s| s.traits.bins);
+            let capacity = (gpp * CAPACITY_SCALE * trait_fitness(prev_traits, favored)).max(0.0);
 
             // --- 2. Read the previous committed demographic state for this cell's LIVE slot. ---
             let standing = prev
@@ -801,7 +945,10 @@ impl Engine for LifeEngine {
             // accumulator + (when it crosses its band vs the draw on a sterile-but-seeded, habitability-
             // viable cell) instantiate the FIRST cohort via a paired SEED → LIVE transfer. Inert at the
             // neutral lever (`abiogenesis_rate == 0`) — see `apply_abiogenesis_hazard`.
-            apply_abiogenesis_hazard(ctx, prev, next, cell, coord, gpp, temp, standing, reservoir);
+            apply_abiogenesis_hazard(
+                ctx, prev, next, cell, coord, gpp, temp, standing, reservoir, solvent_gated,
+                world_solvent,
+            );
 
             // M7E-COMPLEXITY (R2 + R3): advance the sustained-surplus + complexity-hazard accumulators,
             // raise the committed complexity ORDER PARAMETER on a transition, and branch a paired
@@ -974,6 +1121,28 @@ impl Engine for LifeEngine {
             let social_term = prev.social_mortality.get(cell).copied().unwrap_or(0.0);
             let social_deaths = crate::integrate_social_mortality_term(next, cell, social_term);
 
+            // EXOGENOUS MASS EXTINCTION (#43): under an OPEN planetary catastrophe (impact / LIP-anoxia,
+            // committed by Geology), a rare per-cell pulse crashes a large fraction of the CURRENT
+            // standing cohort straight into the DEATH sink — a punctuated mass-extinction event DISTINCT
+            // from the gradual climate-habitability dieback. The killed population enters the DEATH stock,
+            // and the survivors RE-BLOOM next steps via the existing seed-recycle / detrital-leak (the
+            // recovery signature). Paired LIVE → DEATH (Population conserved, NF-2). Inert when no
+            // catastrophe is open — and no draw is even issued there — so byte-identity holds at the dry
+            // anchor (OD-7). Re-clamped to the live-now stock so the move never over-debits (NF-7).
+            let extinction_deaths = if prev.catastrophe_open() {
+                let live_now = next_live_standing(next, cell);
+                let roll = clamp_unit(draw_unit(Self::cell_addr(ctx, coord, LIFE_EXTINCTION)));
+                if live_now > 0.0 && roll < MASS_EXTINCTION_PROBABILITY {
+                    let killed = (live_now * MASS_EXTINCTION_SEVERITY).max(0.0).min(live_now);
+                    move_population(next, cell, LIVE_SLOT, DEATH_SLOT, killed);
+                    killed
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+
             // Dispersal (draw-gated): a small share of THIS cell's recruited cohort disperses to the next
             // cell's LIVE slot (a paired cross-cell `transfer_population` ⇒ Population still closes). A
             // realistic Population redistribution; uses the LIFE_DISPERSAL frozen tag. No-op on a 1-cell
@@ -992,7 +1161,7 @@ impl Engine for LifeEngine {
             //     focal-bearing firing records what was actually moved. At the neutral lever
             //     `endogenous_deaths == step.deaths`, so this stays byte-identical (OD-7). ---
             if let Some(slot) = next.mortality.get_mut(cell) {
-                *slot = (endogenous_deaths + social_deaths).max(0.0);
+                *slot = (endogenous_deaths + social_deaths + extinction_deaths).max(0.0);
             }
             if let Some(s) = next
                 .biosphere
@@ -1001,6 +1170,38 @@ impl Engine for LifeEngine {
             {
                 s.pathogen = step.pathogen;
                 s.maturation_backlog = step.backlog;
+            }
+
+            // DEPTH-LIFE TROPHIC CONSUMER (#34 energy flow + #36 living daughter): the speciated FOCAL
+            // daughter is no longer a parked biomass bucket — it is a LIVING CONSUMER lineage that
+            // reproduces and dies, but whose carrying capacity is set by the PRODUCER biomass it depends
+            // on (`TROPHIC_TRANSFER_EFFICIENCY · LIVE standing`), so energy flows UP the trophic chain and
+            // the consumer crashes when its producer base does (bottom-up control / trophic cascade). A
+            // bounded logistic step: recruit a share of the capacity DEFICIT from the shared SEED
+            // reservoir (SEED → FOCAL), and kill a baseline fraction plus any crowding ABOVE the
+            // producer-limited capacity (FOCAL → DEATH). Both PAIRED ⇒ Population closes (NF-2). Inert
+            // when no daughter exists (FOCAL standing 0) ⇒ byte-identical where speciation never fired
+            // (OD-7). The killed consumers feed the same DEATH pool the producer's recycle re-blooms from.
+            let focal_standing = next_slot_standing(next, cell, FOCAL_SLOT);
+            if focal_standing > 0.0 {
+                let producer = next_live_standing(next, cell);
+                let consumer_capacity = (TROPHIC_TRANSFER_EFFICIENCY * producer).max(0.0);
+                // Recruitment toward the producer-limited capacity (bounded by the reservoir).
+                let reservoir = next_slot_standing(next, cell, SEED_SLOT);
+                let deficit = (consumer_capacity - focal_standing).max(0.0);
+                // Recruit toward the deficit, but never take more than a SMALL share of the shared SEED
+                // reservoir — the producer must keep the bulk for its own re-bloom (no biosphere starve).
+                let consumer_births = (CONSUMER_GROWTH_FRACTION * deficit)
+                    .min(CONSUMER_SEED_DRAW_CAP * reservoir)
+                    .max(0.0);
+                move_population(next, cell, SEED_SLOT, FOCAL_SLOT, consumer_births);
+                // Mortality: a baseline death + a starvation/crowding death above the producer-limited
+                // capacity, clamped to the standing so the paired move never over-debits.
+                let crowding = (focal_standing - consumer_capacity).max(0.0);
+                let consumer_deaths = (CONSUMER_BASELINE_MORTALITY * focal_standing + crowding)
+                    .min(focal_standing)
+                    .max(0.0);
+                move_population(next, cell, FOCAL_SLOT, DEATH_SLOT, consumer_deaths);
             }
 
             // DEPTH-LIFE TRAITS (M7.6, D-113): EVOLVE the LIVE lineage's trait-frequency distribution
@@ -1039,9 +1240,10 @@ impl Engine for LifeEngine {
             let post_standing = (standing + realized_births - endogenous_deaths).max(0.0);
             if standing < ABIOGENESIS_THRESHOLD && post_standing >= ABIOGENESIS_THRESHOLD {
                 let _ = draw_unit(Self::cell_addr(ctx, coord, LIFE_ABIOGENESIS));
-                evs.push(Event::Beat(BeatKind {
-                    archetype_label: ABIOGENESIS_BEAT_LABEL,
-                }));
+                evs.push(Event::Beat(BeatKind::at(
+                    ABIOGENESIS_BEAT_LABEL,
+                    ctx.macro_tick,
+                )));
             }
         }
 
@@ -1051,6 +1253,22 @@ impl Engine for LifeEngine {
             #[allow(clippy::cast_precision_loss)]
             let mean = activity_accum / cells_with_life as f64;
             next.activity = (prev.activity.max(0.0) + mean).clamp(0.0, 1.0);
+        }
+
+        // --- WORLD ERA ratchet ("civs over ages"): advance the planet's PEAK developmental stage and emit
+        //     a one-shot era beat on each escalation. The target is read from committed state (life from
+        //     THIS firing's `cells_with_life` + `next.complexity`; mind / civ / tech from `prev` — those
+        //     engines fire AFTER Life, so a one-tick lag is correct and deterministic). RATCHET: the era
+        //     only ever climbs (`max`), so a later extinction does not un-write the age the world reached.
+        //     On a lifeless world the target is `Lifeless` ⇒ no escalation ⇒ byte-identical (OD-7). ---
+        let era_target = world_era_target(prev, next, cells_with_life);
+        let new_era = prev.world_era.max(era_target);
+        next.world_era = new_era;
+        if new_era > prev.world_era {
+            evs.push(Event::Beat(BeatKind::at(
+                WORLD_ERA_BEAT_BASE + new_era as u16,
+                ctx.macro_tick,
+            )));
         }
 
         Ok(())
@@ -1218,7 +1436,20 @@ fn integrate_cohort(ctx: &StepCtx, cell: u32, s: CohortState) -> CohortStep {
         * s.pathogen
         * (1.0 - disease_reduction)
         * (1.0 - s.persistence_damping);
-    let mortality_rate = (senescence + disease_term).max(0.0);
+    // STARVATION (M76-STARVATION): a DIRECT food-scarcity death. When the cohort exceeds what the cell's
+    // food (carrying capacity) can support (crowding > 1) the surplus STARVES — a density-dependent rate
+    // rising with the food deficit. A cell whose productivity collapses (climate worsens / it leaves the
+    // habitable zone / capacity → 0) crashes its population instead of lingering on the senescence floor.
+    // Below capacity (crowding ≤ 1) a well-fed booming cohort is UNAFFECTED. At standing 0 (the byte
+    // anchor) it is 0 ⇒ byte-identical (OD-7).
+    let starvation = if capacity > 0.0 {
+        STARVATION_GAIN * (s.standing / capacity - 1.0).clamp(0.0, STARVATION_DEFICIT_MAX)
+    } else if s.standing > 0.0 {
+        STARVATION_GAIN * STARVATION_DEFICIT_MAX // no food at all ⇒ a maximal (finite) crash
+    } else {
+        0.0
+    };
+    let mortality_rate = (senescence + disease_term + starvation).max(0.0);
     // Cohort decay under the mortality rate (closed form): survivors = accumulate(standing, rate, 0, dt).
     let survivors = accumulate(s.standing, mortality_rate, 0.0, dt).max(0.0);
     let deaths_unclamped = (s.standing - survivors).max(0.0);
@@ -1259,10 +1490,16 @@ fn integrate_cohort(ctx: &StepCtx, cell: u32, s: CohortState) -> CohortStep {
 /// [`LifeEngine::advance`] (via inline reads) and [`LifeEngine::propose_fluxes`] (the D-021 channel)
 /// derive the same committed state, so the proposed mortality flux is the SAME rate `advance` realizes.
 /// Total: missing cells / slots read `0.0` (NF-7).
-fn cohort_state_at(prev: &WorldState, cell: usize, phosphorus: f64) -> CohortState {
+fn cohort_state_at(
+    prev: &WorldState,
+    cell: usize,
+    phosphorus: f64,
+    nitrogen: f64,
+    habitability: f64,
+) -> CohortState {
     let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
     let dose = prev.radiation_dose.get(cell).copied().unwrap_or(0.0);
-    let gpp = productivity(temp, dose, phosphorus);
+    let gpp = productivity(temp, dose, phosphorus, nitrogen) * habitability;
     let capacity = (gpp * CAPACITY_SCALE).max(0.0);
     let standing = prev
         .lineage_population()
@@ -1331,9 +1568,17 @@ fn move_population(
 /// `transfer_population` never over-debits and the per-cell LIVE slot stays non-negative (M7E-COMPLEXITY
 /// R3 fix; mirrors the `integrate_social_mortality_term` re-clamp). Non-negative + finite (NF-7).
 fn next_live_standing(next: &WorldState, cell: usize) -> f64 {
+    next_slot_standing(next, cell, LIVE_SLOT)
+}
+
+/// Read the CURRENT (in-progress) `next` standing of an ARBITRARY lineage slot for one cell (the live
+/// stock AFTER any moves already applied to `next` this firing). The generic form of
+/// [`next_live_standing`] — used by the trophic consumer update to read the FOCAL daughter + SEED
+/// reservoir. Non-negative + finite (NF-7).
+fn next_slot_standing(next: &WorldState, cell: usize, slot: usize) -> f64 {
     next.lineage_population()
         .get(cell)
-        .and_then(|arena| arena.get(LIVE_SLOT))
+        .and_then(|arena| arena.get(slot))
         .map_or(0.0, Stock::value)
         .max(0.0)
 }
@@ -1371,15 +1616,90 @@ fn move_population_cross(
 /// The per-cell gross-primary-productivity driver `∈ [0, 1]`: warm, low-radiation, nutrient-rich cells
 /// are most productive. A bounded RATIONAL saturation (NO transcendental — NF-1). Non-finite inputs map
 /// to a finite productivity (totality, NF-7).
-fn productivity(temp: f64, dose: f64, phosphorus: f64) -> f64 {
+/// The WORLD-ERA the committed state currently supports (the ratchet takes the max of this and the prior
+/// era, so it only climbs). Ordered highest-first: industry (any realized tech capability) → civilization
+/// (≥1 civ) → cognition (any mind) → complex life (R2 complexity past the threshold) → microbial (any
+/// living cell) → lifeless. Mind / civ / tech are read from `prev` (those engines fire after Life — a
+/// one-tick lag); life presence + complexity from THIS firing. Pure / total (NF-1, NF-7).
+fn world_era_target(prev: &WorldState, next: &WorldState, cells_with_life: usize) -> WorldEra {
+    if prev.tech_capability.iter().any(TechCapabilityAny::any_set) {
+        return WorldEra::Industrial;
+    }
+    if prev.n_civ >= 1 {
+        return WorldEra::Civilized;
+    }
+    if prev
+        .mind_type
+        .iter()
+        .any(|m| !matches!(m, MindType::None))
+    {
+        return WorldEra::Cognitive;
+    }
+    if next
+        .complexity
+        .iter()
+        .any(|&c| c >= COMPLEX_ERA_THRESHOLD)
+    {
+        return WorldEra::Complex;
+    }
+    if cells_with_life > 0 {
+        return WorldEra::Microbial;
+    }
+    WorldEra::Lifeless
+}
+
+/// Tiny local trait so `world_era_target` can call `.any_set()` on a `TechCapabilitySet` through an
+/// iterator predicate without naming the foreign type's inherent method in a closure position.
+trait TechCapabilityAny {
+    fn any_set(&self) -> bool;
+}
+impl TechCapabilityAny for ages_world::TechCapabilitySet {
+    fn any_set(&self) -> bool {
+        self.any()
+    }
+}
+
+/// The cell HABITABILITY factor `∈ [0, 1]` — the environment's verdict on whether a cell can host life
+/// RIGHT NOW. It is `1.0` where the cell's temperature sits inside the world's liquid-solvent band (the
+/// habitable zone), falling LINEARLY to 0 within [`HABITABILITY_MARGIN`] beyond either edge: too cold and
+/// the solvent freezes, too hot and it boils — no stable liquid ⇒ no life. On a world that has a
+/// hydrosphere but NO liquid solvent anywhere (`world_solvent == None`, e.g. a boiled-dry runaway or a
+/// frozen-solid snowball) EVERY cell reads `0.0`. On a DRY world (`solvent_gated == false`, the byte
+/// anchor) it is `1.0` everywhere ⇒ BYTE-IDENTICAL (OD-7). Multiplied onto productivity so species — and
+/// the civilizations that ride their populations — persist ONLY in the habitable zone and DIE BACK as the
+/// climate (temperature / atmosphere → solvent band) carries a cell out of it. Pure rational (NF-1), total.
+fn cell_habitability(temp: f64, solvent_gated: bool, world_solvent: Option<(f64, f64)>) -> f64 {
+    if !solvent_gated {
+        return 1.0;
+    }
+    let Some((lo, hi)) = world_solvent else {
+        return 0.0;
+    };
+    let t = if temp.is_finite() { temp } else { 0.0 };
+    if t >= lo && t <= hi {
+        1.0
+    } else if t < lo {
+        (1.0 - (lo - t) / HABITABILITY_MARGIN).max(0.0)
+    } else {
+        (1.0 - (t - hi) / HABITABILITY_MARGIN).max(0.0)
+    }
+}
+
+fn productivity(temp: f64, dose: f64, phosphorus: f64, nitrogen: f64) -> f64 {
     let t = finite_nonneg(temp);
     let d = finite_nonneg(dose);
     let p = finite_nonneg(phosphorus);
+    let nit = finite_nonneg(nitrogen);
     // Warmth helps up to a bounded optimum then the radiation penalty bites; nutrient saturates.
     let warmth = t / (1.0 + t); // [0, 1), rising with temperature
     let radiation_penalty = 1.0 / (1.0 + d); // (0, 1], falling with dose
     let nutrient = (p + 0.5) / (p + 1.0); // [0.5, 1), nutrient availability (a baseline floor)
-    clamp_unit(warmth * radiation_penalty * nutrient)
+    // NITROGEN fertility: fixed nitrogen is a co-limiting macro-nutrient, so a nitrogen-rich atmosphere
+    // lifts productivity by a bounded factor `1 + GAIN·n/(n+HALF)` ∈ [1, 1+GAIN). EXACTLY 1.0 at
+    // `nitrogen == 0` (the genesis-zero crust arm / the dry anchor) ⇒ byte-identical to the pre-coupling
+    // map there (OD-7). The final `clamp_unit` keeps the boosted productivity bounded in [0, 1].
+    let fertility = 1.0 + NITROGEN_FERTILITY_GAIN * (nit / (nit + NITROGEN_FERTILITY_HALF));
+    clamp_unit(warmth * radiation_penalty * nutrient * fertility)
 }
 
 /// DEPTH-LIFE TRAITS (M7.6, D-113): the ENVIRONMENT-FAVORED trait BIN for a cell — the index in
@@ -1403,6 +1723,38 @@ fn favored_trait_bin(gpp: f64, temp: f64, dose: f64) -> usize {
     let idx = (signal * (N_BINS as f64 - 1.0)).floor();
     let idx = if idx.is_finite() { idx.max(0.0) } else { 0.0 };
     (idx as usize).min(N_BINS - 1)
+}
+
+/// DEPTH-LIFE SELECTION: the carrying-capacity FITNESS multiplier of a cohort whose committed
+/// trait-frequency distribution is `traits`, given the environment's [`favored_trait_bin`]. A
+/// distribution CONCENTRATED at/near the favoured bin scores ABOVE 1 (a better-adapted population
+/// sustains a larger standing stock); a MISMATCHED one scores below 1 — so the adaptation
+/// `evolve_traits` already performs now confers a genuine, bounded fitness advantage (closing the
+/// genotype→phenotype→fitness loop). Bounded to `[1 − TRAIT_FITNESS_SPREAD, 1 + TRAIT_FITNESS_SPREAD]`.
+///
+/// A genesis-zero (lifeless / never-evolved) distribution has total mass 0 and returns EXACTLY `1.0`, so
+/// a world where the trait machinery never ran is byte-identical (OD-7). Centered so a UNIFORM
+/// (unselected) distribution also scores `≈ 1.0` — only genuine concentration or dispersion moves it.
+/// RATIONAL + TOTAL (NF-1/NF-7): a pure map over the fixed-width array; every bin sanitized non-negative.
+fn trait_fitness(traits: [f64; N_BINS], favored: usize) -> f64 {
+    let total: f64 = traits.iter().map(|&b| b.max(0.0)).sum();
+    if total <= 0.0 {
+        return 1.0; // genesis / unadapted ⇒ neutral (byte-identity at the dry anchor)
+    }
+    // Trait mass within ±1 bin of the favoured bin (the "adapted" fraction of the distribution).
+    let lo = favored.saturating_sub(1);
+    let hi = (favored + 1).min(N_BINS - 1);
+    let mut near = 0.0;
+    for b in lo..=hi {
+        near += traits.get(b).copied().unwrap_or(0.0).max(0.0);
+    }
+    let matched = (near / total).clamp(0.0, 1.0);
+    // A uniform distribution puts ~`window/N_BINS` mass near any bin; subtracting that baseline centers
+    // an unselected distribution at fitness 1.0 (the window spans up to 3 bins).
+    #[allow(clippy::cast_precision_loss)]
+    let baseline = (3.0 / N_BINS as f64).min(1.0);
+    (1.0 + TRAIT_FITNESS_SPREAD * (matched - baseline))
+        .clamp(1.0 - TRAIT_FITNESS_SPREAD, 1.0 + TRAIT_FITNESS_SPREAD)
 }
 
 /// DEPTH-LIFE TRAITS (M7.6, D-113): EVOLVE one cell's LIVE-lineage trait-frequency distribution one step
@@ -1628,6 +1980,8 @@ fn apply_abiogenesis_hazard(
     temp: f64,
     standing: f64,
     reservoir: f64,
+    solvent_gated: bool,
+    world_solvent: Option<(f64, f64)>,
 ) {
     // The habitability MARGIN: a hard in-window viability gate × a smooth (cliff-free) band of the
     // GPP/habitability score around the committed band center/halfwidth, FURTHER scaled by the
@@ -1640,12 +1994,27 @@ fn apply_abiogenesis_hazard(
     // and the accepted Life-growth tests / determinism / OD-7 neutral identity are unperturbed. Because
     // it is a multiplicative factor on the margin (and the margin only scales the hazard SOURCE), it is
     // provably inert at the neutral lever (`rate == 0` ⇒ source 0 regardless of temperature).
+    // SOLVENT COMPATIBILITY (M76-SOLVENT): only life whose solvent is LIQUID at this cell may emerge. On
+    // a watered world the factor is 1.0 where the world's solvent band contains `temp`, else 0.0 (no
+    // liquid solvent ⇒ no nucleation); a world with no solvent band at all grows no life. On a dry world
+    // (`solvent_gated == false`, the byte-anchor) it is EXACTLY 1.0 ⇒ `margin * 1.0 == margin`, so the
+    // accepted census / determinism / OD-7 identity are unperturbed. Multiplicative on the margin (the
+    // hazard SOURCE), so it stays inert at the neutral abiogenesis lever (`rate == 0`).
+    let solvent_factor = if solvent_gated {
+        match world_solvent {
+            Some((lo, hi)) if temp >= lo && temp < hi => 1.0,
+            _ => 0.0,
+        }
+    } else {
+        1.0
+    };
     let habitat_margin = clamp_unit(
         habitability_margin(
             gpp,
             prev.abiogenesis_band_center,
             prev.abiogenesis_band_halfwidth,
-        ) * abiogenesis_temp_viability(temp),
+        ) * abiogenesis_temp_viability(temp)
+            * solvent_factor,
     );
     let prev_hazard = prev.abiogenesis_hazard.get(cell).copied().unwrap_or(0.0);
     let dt = if ctx.dt.is_finite() { ctx.dt } else { 0.0 };
@@ -1776,7 +2145,19 @@ fn complexity_source_gain(sustained_surplus: f64, free_oxidant: f64, oxidant_gat
         return 0.0;
     }
     // The surplus drive (saturating, RATIONAL). SCALE is a positive const ⇒ no divide-by-zero.
-    clamp_unit(s / (s + COMPLEXITY_SURPLUS_SCALE))
+    let base = clamp_unit(s / (s + COMPLEXITY_SURPLUS_SCALE));
+    // OXIDATIVE ACCELERATION (the geology→life→geology O2 loop): a genuinely OXYGENATED cell (free
+    // oxidant well ABOVE the gate — post-GOE, and biogenic since the life→geology O2 coupling)
+    // complexifies FASTER (aerobic metabolism is far more energetic). A bounded multiplicative bonus on
+    // the oxidative MARGIN above the gate; never removes the anaerobic route (floor-safe), and EXACTLY 0
+    // when oxidant ≤ gate ⇒ byte-identical at the dry anchor (oxidant 0). RATIONAL / bounded.
+    let oxidative_margin = if gate > 0.0 {
+        clamp_unit((oxidant - gate) / gate)
+    } else {
+        clamp_unit(oxidant)
+    };
+    let bonus = OXIDATIVE_COMPLEXITY_BONUS * oxidative_margin; // 0 unless genuinely oxygenated
+    clamp_unit(base * (1.0 + bonus))
 }
 
 /// M7E-COMPLEXITY (R2 + R3): advance one cell's sustained-surplus + complexity-hazard accumulators and,
@@ -3723,7 +4104,7 @@ mod tests {
         let phosphorus = world.nutrient().first().map_or(0.0, Stock::value).max(0.0);
         let per_cell: Vec<(f64, f64)> = (0..world.n_cells)
             .map(|cell| {
-                let st = cohort_state_at(&world, cell, phosphorus);
+                let st = cohort_state_at(&world, cell, phosphorus, 0.0, 1.0);
                 let coord = u32::try_from(cell).unwrap_or(u32::MAX);
                 let step = integrate_cohort(&ctx, coord, st);
                 (step.mortality_rate, st.standing)
@@ -3852,9 +4233,7 @@ mod tests {
             evs.iter().any(|e| {
                 matches!(
                     e,
-                    Event::Beat(BeatKind {
-                        archetype_label: ABIOGENESIS_BEAT_LABEL
-                    })
+                    Event::Beat(BeatKind { archetype_label: ABIOGENESIS_BEAT_LABEL, .. })
                 )
             })
         });
@@ -4065,7 +4444,7 @@ mod tests {
         // observable `mortality` field (endogenous deaths + the clamped social deaths) equals
         // endogenous + clamped — where clamped = the post-endogenous standing.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let endo = integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus));
+        let endo = integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0));
         // Standing left for the social term to take after endogenous births recruit + deaths leave.
         let post_endogenous_standing = (0.5 + endo.births - endo.deaths).max(0.0);
         // The social fold can take AT MOST that remaining standing (the re-clamp). Because 5.0 >> it, the
@@ -4135,7 +4514,7 @@ mod tests {
             integrate_cohort(
                 &sub_ctx(0x4E70, 1),
                 coord,
-                cohort_state_at(&ws, cell, phosphorus),
+                cohort_state_at(&ws, cell, phosphorus, 0.0, 1.0),
             )
         };
         // Per-cell expected realized social death = min(term, post-endogenous remaining standing).
@@ -5268,7 +5647,7 @@ mod tests {
             step_with(&mixed, &schedule(1), &set, run_ctx(0xF00D, 1)).expect("closes");
         // Re-derive the single living cell's transient (cell 0) and the genesis baseline activity, so we
         // can pin the EXACT committed activity = prev.activity + transient0 / 1 (one living cell).
-        let cs0 = cohort_state_at(&mixed, 0, 0.0);
+        let cs0 = cohort_state_at(&mixed, 0, 0.0, 0.0, 1.0);
         let step0 = integrate_cohort(&sub_ctx_from(&run_ctx(0xF00D, 1)), 0, cs0);
         let transient0 = transient_activity(&step0, 3.0);
         let want_activity = (mixed.activity.max(0.0) + transient0).clamp(0.0, 1.0);
@@ -5332,7 +5711,7 @@ mod tests {
         // Re-derive the realized births/deaths the CORRECT way (dt=1.0, no shrink) to decide the
         // expectation. The mirror uses the SAME draws/primitives advance does.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let cs = cohort_state_at(&ws, 0, phosphorus);
+        let cs = cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0);
         let step = integrate_cohort(&sub_ctx_from(&rc), 0, cs);
         let disposition = cell_belief_disposition(&ws, 0);
         let realized_births = disposition_modulated_births(step.births, disposition, cs.reservoir);
@@ -5441,6 +5820,18 @@ mod tests {
         // 0.9) — it reshapes the senescence mortality term, adding the same femto-residual to the tight
         // ε_tol closure. Isolate R1.
         c.emergence.senescence_persistence = 0.0;
+        // PROFILE-PARITY: provisional() now also enables the planet-PHYSICS depth levers
+        // (genesis_resource_charge / tide_lock_strength / milankovitch_amplitude / differentiation_rate,
+        // matching civ_rich). genesis_resource_charge SEEDS the geochemical reservoir arms and
+        // tide_lock_strength SEEDS the per-world rotation arms — both ENLARGE this fixture's conserved
+        // totals, whose femto-scale canonical-sum residual then exceeds the very tight test-local ε_tol on
+        // this 2-cell world. Zero them so the fixture exercises ONLY the R1 abiogenesis hazard (same
+        // "isolate R1 / fixture-amplitude" rationale as the levers zeroed above; the engine-level
+        // conservation harness, which scales ε to the arm magnitudes, covers the seeded-arm case).
+        c.emergence.genesis_resource_charge = 0.0;
+        c.emergence.tide_lock_strength = 0.0;
+        c.emergence.milankovitch_amplitude = 0.0;
+        c.emergence.differentiation_rate = 0.0;
         let header = ages_world::Header::new(1, c, 1.0);
         let mut ws = WorldState::from_header(&header);
         // Favorable, habitability-viable climate (warm, low-radiation) so the GPP/habitability margin is
@@ -6185,6 +6576,71 @@ mod tests {
         assert!(
             (pop_before - pop_after).abs() <= tol,
             "Population conserved despite the trophic-label writes: {pop_before} vs {pop_after}"
+        );
+    }
+
+    #[test]
+    fn trait_fitness_rewards_adaptation_and_is_neutral_for_an_unadapted_distribution() {
+        // DEPTH-LIFE SELECTION (#35): the capacity fitness multiplier must (a) be EXACTLY 1.0 for a
+        // genesis-zero distribution (byte-identity where traits never evolved), (b) score ABOVE 1 for a
+        // distribution concentrated AT the favoured bin, and (c) score that adapted cohort strictly
+        // ABOVE a mismatched one — i.e. adaptation confers a real, bounded fitness advantage.
+        assert_eq!(
+            trait_fitness([0.0; N_BINS], 5),
+            1.0,
+            "a genesis-zero / unadapted distribution is fitness-neutral (byte-identity)"
+        );
+        let favored = 0usize;
+        let mut adapted = [0.0; N_BINS];
+        adapted[favored] = 1.0; // all mass AT the favoured bin
+        let mut mismatched = [0.0; N_BINS];
+        mismatched[N_BINS - 1] = 1.0; // all mass at the FAR end (≫ 1 bin from favoured 0)
+        let fit_adapted = trait_fitness(adapted, favored);
+        let fit_mismatched = trait_fitness(mismatched, favored);
+        assert!(
+            fit_adapted > 1.0,
+            "a cohort matched to its environment scores above 1 (got {fit_adapted})"
+        );
+        assert!(
+            fit_mismatched < fit_adapted,
+            "a mismatched cohort is less fit than an adapted one ({fit_mismatched} < {fit_adapted})"
+        );
+        // Bounded to [1 - SPREAD, 1 + SPREAD].
+        assert!(
+            (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_adapted)
+                && (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_mismatched),
+            "fitness stays within the bounded spread"
+        );
+    }
+
+    #[test]
+    fn an_open_impact_catastrophe_mass_extincts_a_living_biosphere() {
+        // EXOGENOUS MASS EXTINCTION (#43): on a CLEMENT (temperate) world — so gpp/habitability is NOT
+        // the killer — an OPEN impact catastrophe (`catastrophe_impact_ttl > 0`) drives EXTRA, punctuated
+        // mass-extinction mortality vs. an otherwise identical catastrophe-FREE control, while Population
+        // stays conserved. Isolates the pulse from the gradual climate-habitability dieback.
+        let set = life_only();
+        let mut hit = quiescent_biosphere(2);
+        hit.climate_mode = ages_world::ClimateMode::Temperate;
+        hit.tectonic_mode = ages_world::TectonicMode::Stagnant; // not Episodic ⇒ open keyed only on the ttl
+        hit.catastrophe_impact_ttl = 9; // an OPEN impact catastrophe
+        let mut calm = hit.clone();
+        calm.catastrophe_impact_ttl = 0; // the control: catastrophe CLOSED (temperate + stable + ttl 0)
+        assert!(hit.catastrophe_open() && !calm.catastrophe_open());
+
+        let mut hit_peak = 0.0_f64;
+        let mut calm_peak = 0.0_f64;
+        for seed in 0u64..48 {
+            let (hnext, _) = step_with(&hit, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
+            assert_population_closes(&hit, &hnext, 2);
+            hit_peak = hit_peak.max(hnext.mortality.iter().copied().fold(0.0, f64::max));
+            let (cnext, _) = step_with(&calm, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
+            assert_population_closes(&calm, &cnext, 2);
+            calm_peak = calm_peak.max(cnext.mortality.iter().copied().fold(0.0, f64::max));
+        }
+        assert!(
+            hit_peak > calm_peak,
+            "an open catastrophe drives extra mass-extinction mortality ({hit_peak} > {calm_peak})"
         );
     }
 

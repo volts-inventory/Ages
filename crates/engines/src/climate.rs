@@ -64,8 +64,8 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::{Schedule, COUPLING_CFL_CAP};
 use ages_world::{
     BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
-    CLIMATE_VOLATILE_INVARIANT, ENERGY_ARM_SPIN, REDOX_ARM_ATM_O2, VOLATILE_ARM_ATMOSPHERE,
-    VOLATILE_ARM_ESCAPE,
+    CARBON_ARM_ATM_CO2, CLIMATE_VOLATILE_INVARIANT, DEEP_VOLATILE_ARM_SURFACE, DEEP_VOLATILE_INVARIANT,
+    ENERGY_ARM_SPIN, NITROGEN_ARM_CRUST, REDOX_ARM_ATM_O2, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
 };
 
 /// The engine number (`1..=12`). The Climate engine is canonical Engine 3 (ARCHITECTURE §4.2).
@@ -105,11 +105,41 @@ const TEMP_MAX: f64 = 4.0;
 /// to equilibrium each firing — still a valid relaxation; the STIFFNESS (AC-P1-02a) lives in the
 /// greenhouse feedback's growth RATE, not the relaxation rate. PROVISIONAL.
 const RELAX_FRACTION: f64 = 1.0;
+/// STAGE 2 — OCEAN THERMAL INERTIA (M76-INERTIA): a watered world's oceans carry an enormous heat
+/// capacity, so the surface CANNOT jump to radiative equilibrium each firing — it lags, smoothing the
+/// per-tick forcing jitter and the ice-albedo flash-freeze that made temperate worlds swing between
+/// frozen and warm. The effective relaxation toward equilibrium is scaled by `(1 - ocean_inertia)`, where
+/// `ocean_inertia` saturates with the surface-water budget. EXACTLY 0 on a DRY world (`surface_water == 0`)
+/// ⇒ the full relaxation ⇒ byte-identical at the dry anchor (OD-7). PROVISIONAL (not calibrated).
+const OCEAN_INERTIA_MAX: f64 = 0.8;
+/// The surface-water budget at which ocean thermal inertia reaches HALF its cap (a saturating
+/// `w/(w+HALF)`). PROVISIONAL.
+const OCEAN_INERTIA_HALF: f64 = 2.0;
+/// DAY-NIGHT HEAT REDISTRIBUTION fraction (DEPTH-CLIMATE — tide-lock heat transport). The fraction of
+/// the cell↔neighbour temperature gradient advected per firing on a tide-locked world, so the
+/// cold-trapped antistellar night side is warmed by heat diffusing in from the substellar day side
+/// instead of relaxing to the unphysical hard-zero floor in isolation. A symmetric neighbour stencil
+/// ⇒ heat MOVES (the global temperature sum is ~unchanged), it is never created. Stable for a fraction
+/// well below `1.0`. GATED on the tide-lock regime (`tide_lock_depth > 0`) so at the neutral
+/// `tide_lock_strength` lever it is never reached ⇒ OD-7 byte-identity. PROVISIONAL.
+const HEAT_TRANSPORT_FRACTION: f64 = 0.35;
 /// The insolation→absorbed-flux scale (how strongly stellar insolation drives the surface). PROVISIONAL.
 const INSOLATION_GAIN: f64 = 6.0;
-/// The greenhouse→net-forcing scale applied to the (bounded, saturating) greenhouse forcing so it
-/// contributes meaningfully to the `T⁴` balance. PROVISIONAL.
-const GREENHOUSE_FORCING_GAIN: f64 = 40.0;
+/// Greenhouse OPTICAL-DEPTH gains (#45 — greenhouse-unit unification). Every greenhouse contributor now
+/// enters DIMENSIONALLY as a dimensionless optical depth `τ` that reduces the atmosphere's emissivity
+/// `ε = 1/(1+τ)` INSIDE the `T⁴` OLR inversion (`OLR = ε·T⁴` ⇒ equilibrium `T⁴ = F·(1+τ)` for the
+/// non-greenhouse absorbed flux `F`), instead of the old dimensionally-incoherent mix of a pre-inversion
+/// `T⁴`-flux add (the retained load) plus post-inversion RAW-TEMPERATURE bumps (solvent vapour, CO2).
+/// `τ = GH_OPTICAL_BASE·greenhouse + GH_OPTICAL_SOLVENT·(solvent vapour) + GH_OPTICAL_CO2·co2_wet`, all
+/// terms ≥ 0, EXACTLY 0 at the dry anchor (so `T = equilibrium_temp(F)` is byte-identical to the pre-#45
+/// genesis path — OD-7). The gains are calibrated so the operating-band warming approximates the
+/// pre-#45 additive magnitudes (`GREENHOUSE_FORCING_GAIN = 40` flux + `HUMIDITY_WARMING_MAX = 0.3` /
+/// `CO2_WARMING_MAX = 0.4` temperature) at the temperate set-point. PROVISIONAL (final at P5).
+const GH_OPTICAL_BASE: f64 = 4.8;
+/// Optical-depth gain for the solvent vapour greenhouse (was `HUMIDITY_WARMING_MAX`, post-inversion). #45.
+const GH_OPTICAL_SOLVENT: f64 = 1.1;
+/// Optical-depth gain for the atmospheric-CO2 greenhouse (was `CO2_WARMING_MAX`, post-inversion). #45.
+const GH_OPTICAL_CO2: f64 = 1.5;
 /// The interior `heat_flux`→surface contribution scale (a small geothermal forcing). PROVISIONAL.
 const HEATFLUX_GAIN: f64 = 4.0;
 
@@ -285,6 +315,38 @@ const ICE_LOAD_FREEZE_TEMP: f64 = 0.6;
 /// sits this much lower in the `[0, 1]` sea-level scale). PROVISIONAL (D-006).
 const ICE_LOAD_SEALEVEL_DEPRESSION: f64 = 0.5;
 
+// --- STAGE 2 solvent↔climate (M76-HUMIDITY): a BOUNDED, PER-SOLVENT vapour greenhouse. Calibrated small
+//     so a world with a liquid solvent warms modestly (humid worlds run a little warmer) WITHOUT the
+//     unbounded runaway the atmospheric-Volatile greenhouse triggered. The warming scales by the world's
+//     solvent strength (`SOLVENTS[].2`), so a methane world warms more per unit liquid than a nitrogen
+//     world. PROVISIONAL (not calibrated science). ---
+/// The hydrosphere at which the available-vapour factor reaches 1/2 (a saturating `h/(h+HALF)`).
+const HUMIDITY_HALF_SATURATION: f64 = 4.0;
+/// STAGE 2 — the atmospheric-CO2 level at which the CO2 greenhouse reaches half its cap (a saturating
+/// `c/(c+HALF)`). Sets how quickly the carbonate–silicate thermostat's warming half responds to airborne
+/// CO2. PROVISIONAL (not calibrated science). (The warming MAGNITUDE now lives in `GH_OPTICAL_CO2` — #45.)
+const CO2_HALF_SATURATION: f64 = 4.0;
+/// STAGE 2 — carbonate–silicate THERMOSTAT gain (M76-THERMOSTAT): the per-firing FRACTION of the
+/// temperature deviation from the world's liquid-solvent set-point that weathering relaxes away. A
+/// fraction-of-deviation pull is an unconditionally stable first-order relaxation for gain < 1; sized to
+/// genuinely STABILIZE a temperate climate against the per-tick forcing jitter (not merely nudge it),
+/// which is what keeps a watered world inside its habitable band over deep time. Scaled further by the
+/// solvent's vigor AND by the band-EDGE falloff below. PROVISIONAL (not calibrated).
+const THERMOSTAT_GAIN: f64 = 0.35;
+/// STAGE 2 — the temperature half-range (in raw `[0, TEMP_MAX]` units) over which the thermostat is
+/// EFFECTIVE around the solvent set-point. The restoring pull is FULL at the set-point and fades linearly
+/// to 0 at `±THERMOSTAT_RANGE` — beyond that the solvent is near boiling / freezing, the carbonate-silicate
+/// thermostat physically FAILS, and the runaway-greenhouse / ice-albedo positive feedbacks take over. This
+/// edge-failure is what keeps the runaway & snowball extremes REACHABLE while the temperate core is held
+/// stable (a uniform thermostat would drag the hot extreme back and erase it). PROVISIONAL.
+const THERMOSTAT_RANGE: f64 = 0.6;
+/// STAGE 2 — hydrological-cycle glaciation gain (M76-PRECIP): how strongly precipitation (condensing
+/// solvent vapour snowing out on a cold cell) ACCELERATES ice-load accrual, as a multiple of the base
+/// accrual at full available vapour and a potent solvent. Bounded so the boosted accrual fraction stays
+/// well below 1 (no runaway glaciation). EXACTLY 0 on a dry/solventless world ⇒ byte-identical accrual
+/// (OD-7). PROVISIONAL (not calibrated).
+const PRECIP_GLACIATION_GAIN: f64 = 1.0;
+
 /// The coupling rate Climate reports for the climate↔(biology/geology) tight pair (AC-MR-0c). The
 /// per-firing coupling magnitude is `dt · COUPLING_RATE`; a step where it would reach
 /// [`ages_schedule::COUPLING_CFL_CAP`] is coupling-CFL-limited (a [`Event::Diagnostic`] is emitted).
@@ -383,7 +445,13 @@ impl Engine for ClimateEngine {
         //     NEVER moves these (single-writer — D-018). `arms.arms(inv)` returns an EMPTY slice for an
         //     unregistered invariant, so the fallback is total. ---
         let carbon = atmospheric_total(arms, Invariant::Carbon, CARBON_BASELINE);
-        let nitrogen = atmospheric_total(arms, Invariant::Nitrogen, NITROGEN_BASELINE);
+        // Nitrogen drives the ATMOSPHERIC bulk (pressure broadening + bulk pressure), so Climate reads the
+        // CRUST/surface arm — the atmospheric proxy — NOT the whole-invariant sum (which would wrongly
+        // count MANTLE nitrogen as airborne). The MANTLE budget reaches the air only after it OUTGASSES to
+        // the crust (a paired Geology flux). Byte-identical to the prior whole-sum read at the genesis-zero
+        // baseline (every nitrogen arm starts 0 ⇒ crust-arm == sum == 0; unregistered ⇒ baseline either
+        // way). As outgassing fills the crust arm, the atmosphere thickens (OD-7 holds at the dry anchor).
+        let nitrogen = atmospheric_arm_total(arms, Invariant::Nitrogen, NITROGEN_ARM_CRUST, NITROGEN_BASELINE);
 
         // M7.6 (DEPTH-CLIMATE, D-113 — per-cell OZONE shield): the committed atmospheric O2 stock
         // (Geology-surface-owned Redox `REDOX_ARM_ATM_O2`, read DEFENSIVELY read-only — Climate NEVER
@@ -409,6 +477,23 @@ impl Engine for ClimateEngine {
         // This is the draw-modulated forcing that makes BOTH runaway and snowball reachable (AC-P1-03).
         let forcing = forcing_offset(draw_unit(Self::forcing_addr(ctx)));
 
+        // STAGE 2 — EFFECTIVE surface water: the genesis hydrosphere PLUS the deep-volatile SURFACE arm
+        // that the interior has OUTGASSED over deep time (read DEFENSIVELY read-only — Climate never moves
+        // it; Geology owns the deep-Volatile flux, D-018). So a degassing world grows WETTER, feeding the
+        // Stage-2 vapour greenhouse / thermostat / hydrological terms. At genesis the surface arm is 0 ⇒
+        // the effective water EQUALS `prev.hydrosphere` ⇒ byte-identical at the dry anchor (OD-7).
+        let surface_water =
+            prev.hydrosphere.max(0.0) + arm_value(arms, DEEP_VOLATILE_INVARIANT, DEEP_VOLATILE_ARM_SURFACE);
+
+        // STAGE 2 — ATMOSPHERIC CO2 (the carbonate–silicate thermostat's working gas): the committed
+        // atmospheric-CO2 arm (Geology-owned; read DEFENSIVELY). Unlike the whole-Carbon sum (CONSTANT
+        // over a run — every Carbon move is paired, so the sum-based greenhouse is a static per-world
+        // offset with NO feedback), the ATMOSPHERIC-CO2 arm rises (respiration/outgassing) and falls
+        // (temperature-driven carbonate weathering banks it in DEEP carbon), so a term keyed to it gives
+        // the carbon cycle a REAL climate feedback. At genesis-zero `atm_co2` it is 0 ⇒ byte-identical at
+        // the dry anchor (OD-7).
+        let atm_co2 = arm_value(arms, Invariant::Carbon, CARBON_ARM_ATM_CO2).max(0.0);
+
         // --- 2. Owned `SoA` writes (per-cell): the super-linear OLR balance + STIFF greenhouse feedback.
         let representative_temp = write_owned_fields(
             ctx,
@@ -420,6 +505,8 @@ impl Engine for ClimateEngine {
             atm_o2,
             forcing,
             tide_lock_depth,
+            surface_water,
+            atm_co2,
         );
 
         // --- 3. Climate-mode fork (AC-P1-03 + the M7.6 D-113 tide-lock regime). On a despun world (gated
@@ -431,9 +518,10 @@ impl Engine for ClimateEngine {
         let new_mode = classify_mode(representative_temp, tide_lock_depth);
         next.climate_mode = new_mode;
         if new_mode != prev.climate_mode {
-            evs.push(Event::Beat(BeatKind {
-                archetype_label: climate_beat_label(new_mode),
-            }));
+            evs.push(Event::Beat(BeatKind::at(
+                climate_beat_label(new_mode),
+                ctx.macro_tick,
+            )));
             // A runaway/snowball tip is a stiff, catastrophic climate reorganization (D-016): raise the
             // committed activity axis. Bounded to [0, 1].
             //
@@ -531,8 +619,53 @@ fn write_owned_fields(
     atm_o2: f64,
     forcing: f64,
     tide_lock_depth: f64,
+    surface_water: f64,
+    atm_co2: f64,
 ) -> f64 {
     let n = next.n_cells;
+
+    // STAGE 2 — the atmospheric-CO2 greenhouse SATURATION factor `[0, 1)`, computed ONCE per firing. A
+    // bounded `c/(c+HALF)` so even a CO2-rich atmosphere warms by at most `CO2_WARMING_MAX` (no runaway).
+    // EXACTLY 0 at genesis-zero `atm_co2` ⇒ byte-identical at the dry anchor (OD-7).
+    let co2_wet = {
+        let c = atm_co2.max(0.0);
+        c / (c + CO2_HALF_SATURATION)
+    };
+
+    // STAGE 2 — solvent↔climate drivers, computed ONCE per firing from the world's MEAN surface
+    // temperature (which selects the liquid solvent: water if temperate, methane/ammonia if cold, …):
+    //  • `solvent_greenhouse` — the solvent's vapour-greenhouse strength (methane potent, nitrogen weak),
+    //  • `solvent_setpoint`  — the MIDPOINT of the solvent's liquid band (the carbonate–silicate
+    //                          thermostat's self-regulated habitable target),
+    //  • `wet`               — the saturating available-vapour factor from the global hydrosphere
+    //                          (cell-independent, so hoisted out of the per-cell loop).
+    // A DRY world (`hydrosphere == 0`) — or one too cold/hot for any liquid solvent — yields
+    // `(0.0, None, 0.0)`, so EVERY Stage-2 term below vanishes and the firing stays byte-identical to the
+    // pre-Stage-2 baseline (OD-7). Pure rational mean + band lookups (NF-1, no transcendental).
+    // STAGE 2 — ocean thermal inertia (cell-independent; hoisted out of the loop). 0 on a dry world ⇒
+    // full relaxation ⇒ byte-identical at the anchor (OD-7).
+    let ocean_inertia = if surface_water > 0.0 {
+        OCEAN_INERTIA_MAX * surface_water / (surface_water + OCEAN_INERTIA_HALF)
+    } else {
+        0.0
+    };
+
+    let (solvent_greenhouse, solvent_band, wet) = if surface_water > 0.0 && n > 0 {
+        let mut sum = 0.0;
+        for c in 0..n {
+            sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let mean = sum / n as f64;
+        let gh = world_solvent_greenhouse(mean);
+        let band = world_solvent_band(mean); // (lo, hi) of the world's liquid-solvent band
+        let h = surface_water.max(0.0);
+        let wet = h / (h + HUMIDITY_HALF_SATURATION); // [0, 1): more liquid ⇒ more available vapour
+        (gh, band, wet)
+    } else {
+        (0.0, None, 0.0)
+    };
+
     let mut representative = 0.0;
     for cell in 0..n {
         // `cell` indexes length-`n` arrays; the `u32` cast is for the draw coordinate (cell indices are
@@ -577,13 +710,92 @@ fn write_owned_fields(
         // cell index (NF-1, no draw).
         let cold_trap = tide_lock_cell_gradient(tide_lock_depth, cell, n);
 
-        // The instantaneous radiative-equilibrium target temperature from the energy balance, then a
-        // bounded first-order relaxation from the committed previous temperature toward it. The net
-        // forcing is in `T⁴` units (the OLR is the super-linear quartic `equilibrium_temp` inverts).
-        let net_forcing =
-            absorbed + GREENHOUSE_FORCING_GAIN * greenhouse + forcing + feedback - cold_trap;
-        let target = equilibrium_temp(net_forcing);
-        let relaxed = prev_temp + RELAX_FRACTION * (target - prev_temp);
+        // #45 GREENHOUSE-UNIT UNIFICATION: every greenhouse contributor enters as a single dimensionless
+        // OPTICAL DEPTH `τ` reducing the atmosphere's emissivity `ε = 1/(1+τ)` INSIDE the OLR inversion,
+        // rather than the old dimensionally-incoherent mix (a pre-inversion `T⁴`-flux add for the retained
+        // load + post-inversion raw-temperature bumps for the solvent-vapour and CO2 greenhouses). With
+        // `OLR = ε·T⁴`, radiative equilibrium against the non-greenhouse absorbed flux `F` gives
+        // `T⁴ = F·(1+τ)`. The contributors: the retained Carbon/N/vapour load (`greenhouse`), the solvent
+        // vapour greenhouse (∝ solvent strength · available vapour · warmth), and the atmospheric-CO2
+        // greenhouse (`co2_wet`). The vapour warmth factor reads the COMMITTED previous temperature
+        // (read-old), so τ is a pure function of committed state (NF-1, no draw). EXACTLY 0 at the dry
+        // anchor (greenhouse/solvent/co2 all 0) ⇒ `T⁴ = F` ⇒ byte-identical to the pre-#45 genesis path
+        // (which also had `greenhouse = 0` and zero post-inversion bumps) — OD-7.
+        let vapour_warmth = prev_temp.max(0.0) / (prev_temp.max(0.0) + 1.0);
+        let tau = (GH_OPTICAL_BASE * greenhouse
+            + GH_OPTICAL_SOLVENT * solvent_greenhouse * wet * vapour_warmth
+            + GH_OPTICAL_CO2 * co2_wet)
+            .max(0.0);
+        // The non-greenhouse absorbed radiative flux (in `T⁴` units): stellar + geothermal `absorbed`, the
+        // per-firing forcing draw, the bistable luminosity feedback, less the tide-lock cold trap. The
+        // greenhouse emissivity then amplifies it by `(1 + τ)` before the quartic OLR inversion.
+        let net_flux = (absorbed + forcing + feedback - cold_trap).max(0.0);
+        let target = equilibrium_temp(net_flux * (1.0 + tau));
+        // Ocean thermal inertia damps the move toward equilibrium on a watered world (full move when dry).
+        let mut relaxed = prev_temp + RELAX_FRACTION * (1.0 - ocean_inertia) * (target - prev_temp);
+
+        // DAY-NIGHT HEAT REDISTRIBUTION (DEPTH-CLIMATE — tide-lock heat transport). Without a transport
+        // term each cell relaxes in ISOLATION, so a despun world's cold-trapped antistellar face freezes
+        // to EXACTLY 0 while the substellar face bakes — the unphysical zero-redistribution extreme. A
+        // real tide-locked world with an atmosphere advects heat from the hot day side to the cold night
+        // side. Add an explicit neighbour diffusion: pull this cell toward the mean of its REAL-GRID
+        // neighbours' COMMITTED PREVIOUS temperatures (read-old / write-new, the canonical ascending-`c`
+        // `ctx.grid.neighbors` order the civ flux also uses — deterministic, order-independent, NF-1, no
+        // draw). A symmetric stencil ⇒ heat MOVES between cells, the global sum is ~unchanged (NOT
+        // created — surface_temp is a non-conserved field, so NF-2 is untouched either way). GATED on the
+        // tide-lock regime: at the neutral `tide_lock_strength` lever `tide_lock_depth == 0` ⇒ this branch
+        // is never taken ⇒ `surface_temp` is BIT-IDENTICAL to pre-change (OD-7).
+        if tide_lock_depth > 0.0 {
+            let neighbours = ctx.grid.neighbors(coord);
+            if !neighbours.is_empty() {
+                let mut sum = 0.0;
+                for &nb in neighbours {
+                    sum += prev.surface_temp.get(nb as usize).copied().unwrap_or(0.0);
+                }
+                #[allow(clippy::cast_precision_loss)]
+                let neighbour_mean = sum / neighbours.len() as f64;
+                relaxed += HEAT_TRANSPORT_FRACTION * (neighbour_mean - prev_temp);
+            }
+        }
+
+        // (#45) The solvent-vapour greenhouse (M76-HUMIDITY) and the atmospheric-CO2 greenhouse are no
+        // longer post-inversion raw-temperature bumps — they are folded into the optical depth `τ` above
+        // (`GH_OPTICAL_SOLVENT` / `GH_OPTICAL_CO2`), so every greenhouse contribution now acts through the
+        // SAME emissivity reduction inside the OLR inversion. What remains post-inversion is the THERMOSTAT
+        // (a temperature-space relaxation, dimensionally distinct from a radiative forcing — see below).
+
+        // STAGE 2 — carbonate–silicate THERMOSTAT (M76-THERMOSTAT): the planetary climate stabilizer. On a
+        // world with a liquid solvent, silicate weathering — which needs the solvent to RAIN — is a
+        // NEGATIVE feedback on temperature: a hot surface weathers faster, drawing greenhouse gases down
+        // (cooling); a cold surface weathers slower, letting them rebuild (warming). We model the NET
+        // effect as a bounded first-order pull of each cell toward the MIDPOINT of the world's liquid-
+        // solvent band — the temperature at which that solvent is most stably liquid, the self-regulated
+        // habitable point. The pull is a FRACTION (`THERMOSTAT_GAIN · solvent vigor`) of the deviation, so
+        // it relaxes without overshoot and is bounded. Acts only where a liquid solvent exists; at the dry
+        // anchor `solvent_setpoint == None` ⇒ EXACTLY 0 ⇒ byte-identical (OD-7). NON-conserved diagnostic
+        // adjustment to `surface_temp` (touches no reservoir arm — NF-2 intact).
+        //
+        // DIMENSIONAL NOTE (#45): the thermostat correctly stays in TEMPERATURE SPACE (post-inversion). It
+        // is NOT a radiative forcing/greenhouse term (those are all in `τ` now) but a NEGATIVE-FEEDBACK
+        // RELAXATION toward the solvent set-point — the same dimensional class as ocean thermal inertia and
+        // the day-night heat-transport stencil, which also act on `surface_temp` after the OLR inversion.
+        if let Some((lo, hi)) = solvent_band {
+            let setpoint = 0.5 * (lo + hi);
+            // Thermostat EFFECTIVENESS: full in the temperate core, fading to 0 as the cell nears the
+            // boiling / freezing edge (|deviation| >= THERMOSTAT_RANGE) where the solvent stops being
+            // stably liquid and the runaway / snowball feedbacks take over. So a temperate cell is pulled
+            // HARD back toward the habitable set-point (stable climate) while a cell that has already run
+            // hot or cold escapes the thermostat (the extremes stay reachable).
+            let strength = (1.0 - (relaxed - setpoint).abs() / THERMOSTAT_RANGE).clamp(0.0, 1.0);
+            relaxed += THERMOSTAT_GAIN * solvent_greenhouse * strength * (setpoint - relaxed);
+        }
+
+        // (#45) The atmospheric-CO2 greenhouse — the carbonate–silicate thermostat's WARMING half (rising
+        // `atm_co2` ⇒ more warming; Geology's temperature-driven weathering then banks CO2 into deep carbon
+        // so the warming relaxes — the stabilizing loop) — is now part of the optical depth `τ`
+        // (`GH_OPTICAL_CO2 · co2_wet`), applied through the OLR emissivity above instead of as a
+        // post-inversion raw-temperature bump.
+
         let temp = clamp_temp(relaxed);
         next.surface_temp[cell] = temp;
 
@@ -596,8 +808,14 @@ fn write_owned_fields(
         // committed previous load + the new temperature. A genesis-zero load + a temperate cell keeps it
         // EXACTLY 0 ⇒ the sea-level offset below is EXACTLY 0 ⇒ `sea_level` byte-identical (OD-7).
         // NON-conserved accumulator (touches NO reservoir arm — NF-2 untouched). Pure fn (NF-1, no draw).
+        // STAGE 2 — HYDROLOGICAL CYCLE feeding glaciation (M76-PRECIP): solvent vapour condenses and
+        // precipitates as snow on a cold cell, ACCELERATING ice-load accrual (closing the loop solvent →
+        // vapour → snow → ice → depressed `sea_level`). The boost is proportional to the available vapour
+        // (`wet`) and the solvent's vigor; EXACTLY 0 on a dry/solventless world ⇒ byte-identical accrual
+        // and hence byte-identical `sea_level` (OD-7). Bounded (see `advance_ice_load`) ⇒ no runaway.
+        let precip_boost = PRECIP_GLACIATION_GAIN * solvent_greenhouse * wet;
         let prev_ice_load = prev.ice_load.get(cell).copied().unwrap_or(0.0);
-        let ice_load = advance_ice_load(prev_ice_load, temp);
+        let ice_load = advance_ice_load(prev_ice_load, temp, precip_boost);
         next.ice_load[cell] = ice_load;
 
         // Sea level: high when temperate + volatile-rich; falls toward 0 when frozen (locked up) or
@@ -634,6 +852,59 @@ fn write_owned_fields(
 /// `[0, ESCAPE_FRACTION_MAX]`, so the move is time-addressed yet bounded and non-negative. A genesis-zero
 /// atmospheric arm yields a zero paired flux (still conserving). Any [`ages_world::CellTransferError`]
 /// is a TOTAL no-op for that flux (NF-7) — never a `StepError`.
+/// Candidate biosolvent liquid bands `(lo, hi, greenhouse)` in raw temperature units (these MUST match
+/// the renderer's `SOLVENTS`). Ordered cold → hot. Each band is the temperature window in which that
+/// solvent is LIQUID; `greenhouse` is its relative vapour-greenhouse strength `[0, 1]` (how strongly its
+/// vapour warms the surface — methane is a potent greenhouse gas, nitrogen a weak one). A world's liquid
+/// SOLVENT is whichever band contains its mean temperature; outside them all the world is frozen-solid or
+/// boiled-dry (no liquid solvent ⇒ no life, and no vapour greenhouse). The bands tile contiguously from
+/// 0.05 to 3.7 with no gaps so every habitable mean temperature classifies to exactly one solvent.
+const SOLVENTS: [(f64, f64, f64); 8] = [
+    (0.05, 0.18, 0.10), // liquid nitrogen — very cold, weak greenhouse
+    (0.18, 0.34, 1.00), // methane (Titan seas) — potent greenhouse
+    (0.34, 0.50, 0.70), // ethane — moderate greenhouse
+    (0.50, 0.78, 0.50), // ammonia — modest greenhouse
+    (0.78, 0.95, 0.60), // hydrogen sulfide — moderate greenhouse
+    (0.95, 2.60, 0.80), // water (Earth) — strong greenhouse
+    (2.60, 2.90, 0.65), // formamide — hot polar aprotic solvent
+    (2.90, 3.70, 0.40), // sulfuric acid (Venus-hot) — weaker greenhouse
+];
+
+/// The world's liquid-solvent band `(lo, hi)` for a given MEAN temperature, or `None` if the world is too
+/// cold or too hot for any liquid solvent. Pure rational (NF-1). Used by Life to allow only
+/// SOLVENT-COMPATIBLE life to emerge — a cell can nucleate life only where the world's solvent is liquid
+/// there.
+#[must_use]
+pub fn world_solvent_band(mean_temp: f64) -> Option<(f64, f64)> {
+    if !mean_temp.is_finite() {
+        return None;
+    }
+    for &(lo, hi, _gh) in &SOLVENTS {
+        if mean_temp >= lo && mean_temp < hi {
+            return Some((lo, hi));
+        }
+    }
+    None
+}
+
+/// The relative vapour-greenhouse strength `[0, 1]` of the world's liquid solvent at a given MEAN
+/// temperature, or `0.0` if the world has NO liquid solvent (too cold/hot — no vapour, so no vapour
+/// greenhouse). Pure rational (NF-1). Drives the per-solvent humidity warming in [`write_owned_fields`]:
+/// a methane world warms strongly per unit liquid, a nitrogen world barely at all. Returns 0.0 outside
+/// every band so a solvent-less world contributes EXACTLY no humidity warming.
+#[must_use]
+pub fn world_solvent_greenhouse(mean_temp: f64) -> f64 {
+    if !mean_temp.is_finite() {
+        return 0.0;
+    }
+    for &(lo, hi, gh) in &SOLVENTS {
+        if mean_temp >= lo && mean_temp < hi {
+            return gh;
+        }
+    }
+    0.0
+}
+
 fn move_escape_flux(ctx: &StepCtx, arms: &mut Reservoirs, atm_volatile: f64, temp: f64) {
     // A per-firing escape draw in [0, 1) scales the fraction; the (bounded) temperature factor in
     // [0, 1] raises escape with warming. Both clamped so the fraction stays in [0, ESCAPE_FRACTION_MAX].
@@ -666,6 +937,19 @@ fn atmospheric_total(arms: &Reservoirs, inv: Invariant, baseline: f64) -> f64 {
         .map(ages_world::Stock::value)
         .sum::<f64>()
         .max(0.0)
+}
+
+/// Read ONE arm of an atmospheric invariant, but fall back to `baseline` when the invariant is
+/// UNREGISTERED (Geology has not built it — D-018), mirroring [`atmospheric_total`]'s defensive contract
+/// so a Climate-only run stays non-degenerate. For a REGISTERED arm array the SPECIFIC arm's value is
+/// returned (clamped `>= 0`), letting Climate read the truly-atmospheric arm rather than a whole-invariant
+/// sum that would count deep/mantle stocks as airborne. Mi2-correct (reads `arms`, never `next`).
+fn atmospheric_arm_total(arms: &Reservoirs, inv: Invariant, arm: usize, baseline: f64) -> f64 {
+    let slice = arms.arms(inv);
+    if slice.is_empty() {
+        return baseline;
+    }
+    slice.get(arm).map_or(0.0, ages_world::Stock::value).max(0.0)
 }
 
 /// Read the committed value of one arm of `inv` from the lent [`Reservoirs`] handle (Mi2-correct:
@@ -890,16 +1174,27 @@ fn sea_level_of(temp: f64, atm_volatile: f64, ice_load: f64) -> f64 {
 /// load + the new temperature (NF-1, no draw, no transcendental). At a genesis-zero load on a temperate
 /// cell the drain branch keeps it EXACTLY 0 ⇒ the sea-level offset is 0 ⇒ byte-identical (OD-7).
 /// NON-conserved (touches no reservoir arm — NF-2 untouched).
-fn advance_ice_load(prev_load: f64, temp: f64) -> f64 {
+fn advance_ice_load(prev_load: f64, temp: f64, precip_boost: f64) -> f64 {
     let load = if prev_load.is_finite() {
         prev_load.clamp(0.0, 1.0)
     } else {
         0.0
     };
     let t = if temp.is_finite() { temp.max(0.0) } else { 0.0 };
+    // Precipitation (condensing solvent vapour) snowing out on a cold cell speeds accrual. Clamped to a
+    // safe non-negative multiplier so the boosted accrual fraction stays in [0, 1] (no runaway). A dry /
+    // solventless world passes `precip_boost == 0` ⇒ the base accrual ⇒ byte-identical (OD-7).
+    let boost = if precip_boost.is_finite() {
+        precip_boost.clamp(0.0, 4.0)
+    } else {
+        0.0
+    };
     let next = if t < ICE_LOAD_FREEZE_TEMP {
-        // Frozen: accrue toward the full-load ceiling 1.0 (ice builds up under the cold).
-        load + ICE_LOAD_ACCRUAL * (1.0 - load)
+        // Frozen: accrue toward the full-load ceiling 1.0 (ice builds up under the cold), with the
+        // precipitation boost; the effective accrual fraction is clamped to [0, 1] so the leaky step is
+        // always a valid convex blend toward 1.0.
+        let accrual = (ICE_LOAD_ACCRUAL * (1.0 + boost)).clamp(0.0, 1.0);
+        load + accrual * (1.0 - load)
     } else {
         // Warm: drain toward 0 (rebound). At load 0 this is `0 - ICE_LOAD_DRAIN·0 == 0` ⇒ stays 0.
         load - ICE_LOAD_DRAIN * load
@@ -1329,15 +1624,13 @@ mod tests {
             seen_snowball.expect("a seed reaches Snowball (AC-P1-03)");
 
         assert!(
-            runaway_evs.contains(&Event::Beat(BeatKind {
-                archetype_label: climate_beat_label(ClimateMode::Runaway)
-            })),
+            runaway_evs.iter().any(|e| matches!(e, Event::Beat(b)
+                if b.archetype_label == climate_beat_label(ClimateMode::Runaway))),
             "seed {runaway_seed} tips Temperate→Runaway and emits a mode-tip Beat"
         );
         assert!(
-            snowball_evs.contains(&Event::Beat(BeatKind {
-                archetype_label: climate_beat_label(ClimateMode::Snowball)
-            })),
+            snowball_evs.iter().any(|e| matches!(e, Event::Beat(b)
+                if b.archetype_label == climate_beat_label(ClimateMode::Snowball))),
             "seed {snowball_seed} tips Temperate→Snowball and emits a mode-tip Beat"
         );
         // The band classifier itself reaches both extremes (a direct, calibration-free check). At the
@@ -1373,12 +1666,16 @@ mod tests {
     fn ice_load_accumulator_drives_sea_level_and_is_byte_neutral_at_zero() {
         // M7.6 (DEPTH-CLIMATE, D-113): the glacio-isostatic ice-load accumulator ACCRUES while frozen and
         // DRAINS while warm; a genesis-zero load on a temperate world stays EXACTLY 0 (byte-identity).
-        let cold = advance_ice_load(0.0, 0.0); // a frozen cell accrues load
+        let cold = advance_ice_load(0.0, 0.0, 0.0); // a frozen cell accrues load
         assert!(cold > 0.0, "a frozen cell builds ice load");
-        let warm = advance_ice_load(cold, 3.0); // a warm cell drains the load
+        let warm = advance_ice_load(cold, 3.0, 0.0); // a warm cell drains the load
         assert!(warm < cold, "a warm cell rebounds (drains the load)");
         // A temperate cell with zero prior load keeps the load EXACTLY 0 (the byte-identity anchor).
-        assert_eq!(advance_ice_load(0.0, 2.0), 0.0);
+        assert_eq!(advance_ice_load(0.0, 2.0, 0.0), 0.0);
+        // STAGE 2 — precipitation (a non-zero `precip_boost`) on a frozen cell accrues MORE than the dry
+        // baseline (the hydrological cycle feeding glaciation); a zero boost is byte-identical to the base.
+        assert_eq!(advance_ice_load(0.0, 0.0, 0.0), cold, "precip_boost 0 ⇒ baseline accrual");
+        assert!(advance_ice_load(0.0, 0.0, 1.0) > cold, "precipitation speeds glaciation");
         // sea_level is OFFSET DOWN by the load: at load 0 it equals the pre-D-113 hump (byte-identity);
         // a positive load depresses it.
         let base = sea_level_of(2.0, 2.0, 0.0);
@@ -1841,9 +2138,12 @@ mod tests {
             for il in [-5.0, 0.0, 0.5, 1.0, f64::NAN, f64::INFINITY] {
                 assert!((0.0..=1.0).contains(&sea_level_of(t, 2.0, il)));
             }
-            // M7.6 (D-113): the ice-load accumulator is total/bounded on edge temps + prior loads.
+            // M7.6 (D-113): the ice-load accumulator is total/bounded on edge temps + prior loads, and
+            // (Stage 2) on edge precipitation boosts — the result always stays in [0, 1].
             for il in [-5.0, 0.0, 0.5, 1.0, f64::NAN] {
-                assert!((0.0..=1.0).contains(&advance_ice_load(il, t)));
+                for boost in [-1.0, 0.0, 1.0, 10.0, f64::NAN, f64::INFINITY] {
+                    assert!((0.0..=1.0).contains(&advance_ice_load(il, t, boost)));
+                }
             }
             let g = greenhouse_forcing(1.0, 1.0, 2.0, t);
             assert!(g.is_finite() && (0.0..GREENHOUSE_GAIN).contains(&g));

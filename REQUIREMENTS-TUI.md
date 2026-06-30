@@ -1,5 +1,14 @@
 # Ages — TUI Dashboard & Storyteller Requirements
 
+> **Historical note (web reframe).** The interactive *terminal* dashboard this document
+> specifies has been replaced by a browser UI: a thin local web server (`ages serve`,
+> `crates/server`) streams the same feed to a React app under `web/`. The interactive TUI
+> and its keybindings no longer exist. What still holds — and what this document remains
+> the contract for — is everything below the rendering layer: the NDJSON feed shape, the
+> one-shared-projection / byte-identity guarantees, the narrator semantics, and the
+> flag/run semantics (`--seed`/`--cells`/`--years`/`--realistic`). The browser dashboard
+> is a faithful new front-end over that same projection, not a new projection.
+
 Scope: the live terminal dashboard (`--cli viewport`, interactive TUI path)
 and the prose storyteller (streaming narrator + replay, Rust `<narration.rs>`
 and `narrate.py`). Both consume the same event feed the sim emits — a faithful,

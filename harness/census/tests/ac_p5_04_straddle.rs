@@ -40,18 +40,24 @@ const CORPUS: u32 = 24;
 const MIN_SIDE_DIVISOR: u32 = 10;
 
 /// The gates whose deciding scalar genuinely STRADDLES at the census grid (partially crossed — some
-/// worlds reach the extreme, others do not). The all-or-nothing genesis-baseline gates (the tectonic
-/// modes, crossed by every run at tick 0) are EXCLUDED: they have no failing-side mass at this grid and
-/// are graded by the per-path parity axis instead, not the marginal-straddle axis. (Recorded as the
-/// honest scope: a marginal straddle is only meaningful for a scalar that CAN fail.)
+/// worlds reach the extreme, others do not). Two classes of gate are EXCLUDED because they have no
+/// failing-side mass at this grid and are graded by the per-path parity axis instead, not the
+/// marginal-straddle axis (a marginal straddle is only meaningful for a scalar that CAN fail):
+///   1. The all-or-nothing genesis-baseline gates — the tectonic modes, crossed by every run at tick 0.
+///   2. The MIND gates — `MindSolitary` / `MindHive` / `MindDiffuse`. These read cognition PRESENCE
+///      ("any cell realized this mind type"), and once minds robustly emerge that presence is
+///      near-universal (each sits ~22–24/24 with insufficient failing-side mass), so the mind family is
+///      a common-but-non-straddling baseline like the tectonic modes. (Presence — not the dominant
+///      cognition — is REQUIRED for the M7E ladder-integration lever proofs, which key on diffuse
+///      presence collapsing to 0 when its rate lever is zeroed.) The METABOLIC gates, by contrast, read
+///      the DOMINANT tempo: `MetabolicFast` (the warm-world character) genuinely straddles — a frozen /
+///      tide-locked world is never dominantly fast — so it and `MetabolicModerate` ARE graded.
 const STRADDLE_GATES: &[CensusGate] = &[
     CensusGate::LifeOnset,
     CensusGate::Runaway,
     CensusGate::Snowball,
     CensusGate::MetabolicModerate,
     CensusGate::MetabolicFast,
-    CensusGate::MindSolitary,
-    CensusGate::MindHive,
 ];
 
 /// AC-P5-04 (a) MARGINAL straddle: each graded gate's deciding scalar has non-trivial mass on BOTH

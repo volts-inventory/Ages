@@ -2912,9 +2912,21 @@ exists precisely to keep this distribution wide.
 ## Non-goals and constraints
 
 - **No AI or LLM components.** The simulation contains no machine learning and no language
-  models of any kind.
-- **No network.** It runs entirely offline; no services, no remote calls.
-- **Terminal-only.** The interface is the terminal. There is no GUI.
+  models of any kind. This is a structural guarantee of the *kernel*: no LLM/AI crate is reachable
+  in the simulation library's dependency graph (the G-2 firewall, now pinned on the kernel-drive
+  seam `ages-cli` — see `crates/cli/tests/firewall.rs`).
+- **A deterministic, offline kernel.** The simulation itself runs entirely offline — no services,
+  no remote calls, no network or async runtime reachable in the kernel's dependency graph. The same
+  G-2 firewall enforces this on the kernel crates. Worlds, histories, and narration remain a pure,
+  reproducible function of a seed and the run constants. (Web reframe: the *interface* is now an
+  out-of-process browser UI served by a thin `ages serve` web layer — `crates/server` — which
+  deliberately sits OUTSIDE the firewall and adds the only network surface in the project. It
+  forwards the kernel's one shared NDJSON projection to the browser verbatim; it never re-projects,
+  mutates, or influences a run, so determinism and reproducibility are unchanged.)
+- **One UI, one projection.** The browser dashboard, the non-interactive frame dump, and the
+  rendered tellings are all the same deterministic projection over the same event stream — the live
+  feed equals the re-projected record (no dual-write). The visual layer is HTML/canvas rather than a
+  terminal; the data it draws is byte-identical to a headless `ages run` of the same seed.
 - **One planet, one species.** A run follows a single planet and, where life and a focal
   lineage emerge, a single species — not a galaxy or an ecosystem of civilizations.
 - **Planetary / qualitative scale.** The simulation is conceptual at planetary scale, not a
