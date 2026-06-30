@@ -1383,6 +1383,17 @@ pub struct WorldState {
     /// field transfer, D-044); no new draw (a pure integer/floor fn of the committed capability bitsets).
     pub tech_war_strength: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::tech_expansion_lift`] — the Technology
+    /// EXPANSION lift (TECH-EXPAND). Lifts a civ's surplus influence-SEED step (`clamp(1 + floor(lift ·
+    /// breadth), 1, MAX_SEED_STEP)`) and its cross-civ TRADE volume (`TRADE_FRACTION · (1 + lift ·
+    /// breadth/(breadth+K))`) by its realized capability breadth. `from_header`-written from the constants
+    /// table; **genesis-default `0.0` in `with_dims`** (D-075 OD-7) — at `0.0` the seed step is EXACTLY 1
+    /// and the trade multiplier is EXACTLY 1.0 ⇒ territory + trade are BYTE-IDENTICAL to pre-TECH-EXPAND.
+    /// The `civ_rich` profile sets it > 0 so technology drives expansion. Trade stays a conserved paired
+    /// Phosphorus transfer (sub-stock by construction); influence is a clamped NON-conserved field (D-044);
+    /// no new draw (pure integer/floor + rational fn of the committed capability bitsets).
+    pub tech_expansion_lift: f64,
+
     /// Committed mirror of [`ages_constants::EmergenceLevers::civ_stochastic_seam_strength`] — the civ
     /// STOCHASTIC-SEAM STRENGTH `[0,1]` (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness lever). The
     /// Civilizations engine RESERVED per-purpose draw tags (`CIV_TRADE_WAR`/`CIV_COLLAPSE`) but the
@@ -2200,6 +2211,11 @@ impl WorldState {
         // (`tech_war_strength == 0.0`) the conquest step is EXACTLY 1 ⇒ a neutral `from_header` world is
         // byte-identical to a neutral `with_dims` world (D-075 OD-7).
         world.tech_war_strength = emergence.tech_war_strength;
+        // TECH-EXPAND: mirror the Technology expansion-lift lever into the committed WorldState. At the
+        // neutral lever (`tech_expansion_lift == 0.0`) the influence-seed step is EXACTLY 1 and the trade
+        // multiplier is EXACTLY 1.0 ⇒ a neutral `from_header` world is byte-identical to a neutral
+        // `with_dims` world (D-075 OD-7).
+        world.tech_expansion_lift = emergence.tech_expansion_lift;
         // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): mirror the civ stochastic-seam
         // strength lever from the constants table into the committed WorldState (the Civilizations engine
         // carries no `&ConstantsTable`, §G). At the neutral lever (`civ_stochastic_seam_strength == 0`) the
@@ -2475,6 +2491,11 @@ impl WorldState {
             // pre-TECH-WAR. `from_header` overwrites it from the constants table; at the neutral lever
             // `from_header == with_dims`.
             tech_war_strength: 0.0,
+            // TECH-EXPAND: the expansion-lift mirror defaults to the NEUTRAL `0.0` — at 0.0 the surplus
+            // influence-seed step is EXACTLY 1 and the trade multiplier is EXACTLY 1.0, so territory + trade
+            // are byte-identical to pre-TECH-EXPAND. `from_header` overwrites it; at neutral `from_header ==
+            // with_dims`.
+            tech_expansion_lift: 0.0,
             // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam strength
             // mirror defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the
             // Civilizations engine issues NO seam draw, so the trade-vs-war + collapse decisions stay the

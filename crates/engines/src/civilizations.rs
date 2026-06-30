@@ -290,6 +290,20 @@ const INFLUENCE_FLUX_STEP: u8 = 1;
 /// gradient TRANSPORT preserves the total; the surplus/scarcity SEED is the sole total-changing term.
 const INFLUENCE_SEED_STEP: u8 = 1;
 
+/// TECH-EXPAND — the hard cap on the tech-lifted surplus influence-seed step ([`influence_seed_step`]). An
+/// advanced civ can inject up to this many influence levels per firing at a surplus home (vs the base
+/// [`INFLUENCE_SEED_STEP`] of 1); kept modest so expansion is faster, not instantaneous. PROVISIONAL.
+const MAX_SEED_STEP: u8 = 3;
+
+/// TECH-EXPAND — the half-saturation breadth `K` in the trade-volume ramp `breadth/(breadth + K)`
+/// ([`trade_mult`]): a civ with ~K realized capabilities trades at half the `tech_expansion_lift` lift.
+/// PROVISIONAL.
+const EXPANSION_BREADTH_HALF: f64 = 8.0;
+
+/// TECH-EXPAND — the cap on the trade-volume multiplier, keeping the conserved trade move SUB-STOCK
+/// (`TRADE_FRACTION 0.1 · mult ≤ 0.5 < 1` ⇒ positivity holds without a clamp). PROVISIONAL.
+const TRADE_MULT_CAP: f64 = 5.0;
+
 /// The per-war TERRITORIAL-CONQUEST step (P3-CIV DEEPEN): the influence LEVEL a victorious raider
 /// ANNEXES from its victim at the victim's home cell on a war encounter. The seizure is a true cross-civ
 /// TRANSFER of the influence field — the loser's territory level falls by exactly what the winner's
@@ -2009,7 +2023,9 @@ fn resolve_trade_or_war(
     // closes. The cross-civ trade PROCESS mover (single-writer per PROCESS — D-040). Any error (out-of-range
     // cell, self-transfer) is a total no-op for this move (NF-7).
     let available = home_resource_via_arms(arms, &prev.civ_home_cell, exporter, n_cells);
-    let amount = (TRADE_FRACTION * available).max(0.0);
+    // TECH-EXPAND: an advanced exporter moves MORE along its trade routes (neutral lever ⇒ mult 1.0,
+    // byte-identical). The multiplier is bounded so `TRADE_FRACTION · mult < 1` ⇒ still sub-stock.
+    let amount = (TRADE_FRACTION * trade_mult(prev, exporter, n_cells, n_civ) * available).max(0.0);
     if amount.is_finite() && amount > 0.0 {
         let _ = arms.transfer_arm(Invariant::Phosphorus, export_cell, import_cell, amount);
     }
@@ -2192,6 +2208,39 @@ fn conquest_step(
     // (bounded by the capability basis), `lever` is a bounded lever ⇒ no overflow on the i64 fold.
     let scaled = (lever * adv as f64).floor() as i64;
     (i64::from(INFLUENCE_CONQUEST_STEP) + scaled).clamp(0, i64::from(MAX_CONQUEST_STEP)) as u8
+}
+
+/// TECH-EXPAND — the SURPLUS influence-seed step for `civ`, lifted by its realized capability breadth:
+/// `clamp(INFLUENCE_SEED_STEP + floor(tech_expansion_lift · breadth), INFLUENCE_SEED_STEP, MAX_SEED_STEP)`.
+/// An advanced civ claims ground FASTER from a surplus home. At the NEUTRAL lever (`tech_expansion_lift <=
+/// 0` / non-finite) this is EXACTLY [`INFLUENCE_SEED_STEP`] (1) ⇒ byte-identical. Pure integer/floor fn of
+/// the committed capability bitsets (no draw, no transcendental — NF-1). Total (NF-7). Only the GROWTH
+/// (surplus injection) is lifted; the scarcity drain keeps the base step (tech does not slow decline).
+fn influence_seed_step(prev: &WorldState, civ: usize, n_cells: usize, n_civ: usize) -> u8 {
+    let lever = prev.tech_expansion_lift;
+    if !(lever > 0.0) {
+        return INFLUENCE_SEED_STEP; // NEUTRAL / non-finite ⇒ exact base step ⇒ byte-identical.
+    }
+    let breadth = i64::from(civ_tech_breadth(prev, civ, n_cells, n_civ));
+    let scaled = (lever * breadth as f64).floor() as i64;
+    (i64::from(INFLUENCE_SEED_STEP) + scaled).clamp(i64::from(INFLUENCE_SEED_STEP), i64::from(MAX_SEED_STEP))
+        as u8
+}
+
+/// TECH-EXPAND — the TRADE-volume multiplier (≥ 1.0) for exporter `civ`: `1 + tech_expansion_lift ·
+/// breadth/(breadth + EXPANSION_BREADTH_HALF)`, where breadth is the civ's realized capability count — an
+/// advanced civ moves MORE along its trade routes. At the NEUTRAL lever (`tech_expansion_lift <= 0` /
+/// non-finite) this is EXACTLY 1.0 ⇒ the trade flux is byte-identical to pre-TECH-EXPAND. Clamped so
+/// `TRADE_FRACTION · mult < 1` (the move stays sub-stock — positivity holds without a clamp). A pure,
+/// total, rational fn of the committed capability bitsets (denominator ≥ HALF > 0 — NF-1 / NF-7).
+fn trade_mult(prev: &WorldState, civ: usize, n_cells: usize, n_civ: usize) -> f64 {
+    let lever = prev.tech_expansion_lift;
+    if !(lever > 0.0) {
+        return 1.0;
+    }
+    let breadth = f64::from(civ_tech_breadth(prev, civ, n_cells, n_civ));
+    let ramp = breadth / (breadth + EXPANSION_BREADTH_HALF); // [0, 1)
+    (1.0 + lever * ramp).clamp(1.0, TRADE_MULT_CAP)
 }
 
 /// True iff the arena already holds a LIVE node with content key `ck` (the cross-people dedup — additive
@@ -2598,12 +2647,17 @@ fn advance_influence_field(ctx: &StepCtx<'_>, prev: &WorldState, next: &mut Worl
         if let Some(home) = home_cell(&prev.civ_home_cell, civ, n_cells) {
             let status = resource_status(home_resource(prev, civ));
             let push = mind_mobility_push(prev, home);
-            let seed = i32::from(INFLUENCE_SEED_STEP) * push;
             match status {
                 ResourceStatus::Surplus => {
+                    // TECH-EXPAND: the GROWTH step is lifted by the civ's tech breadth (neutral lever ⇒
+                    // exactly INFLUENCE_SEED_STEP, byte-identical) — advanced civs claim ground faster.
+                    let step = influence_seed_step(prev, civ, n_cells, n_civ);
+                    let seed = i32::from(step) * push;
                     field[home] = (field[home] + seed).min(i32::from(INFLUENCE_LEVEL_MAX));
                 }
                 ResourceStatus::Exhausted => {
+                    // The scarcity DRAIN keeps the base step — technology does not slow a society's decline.
+                    let seed = i32::from(INFLUENCE_SEED_STEP) * push;
                     field[home] = (field[home] - seed).max(0);
                 }
                 ResourceStatus::Deficit | ResourceStatus::Stable => {}

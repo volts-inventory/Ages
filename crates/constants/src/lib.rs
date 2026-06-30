@@ -505,6 +505,21 @@ pub struct EmergenceLevers {
     /// of the committed capability bitsets — NF-1). PROVISIONAL (D-006).
     pub tech_war_strength: f64,
 
+    /// Technology EXPANSION lift (TECH-EXPAND, the territory-&-trade coupling). A civilization's
+    /// influence-field SEED (how fast a surplus home projects territory) and its cross-civ TRADE volume
+    /// were both independent of technology — a stone-age village expanded and traded like a steam-age
+    /// empire. This lever lifts BOTH by the civ's realized capability breadth: the surplus influence-seed
+    /// step becomes `clamp(1 + floor(tech_expansion_lift · breadth), 1, MAX_SEED_STEP)` (advanced civs
+    /// claim ground faster) and the trade fraction is multiplied by `1 + tech_expansion_lift ·
+    /// breadth/(breadth+K)` (advanced civs move more along their routes). At the **NEUTRAL/default `0.0`**
+    /// the seed step is EXACTLY 1 and the trade multiplier is EXACTLY 1.0 ⇒ both are BYTE-IDENTICAL to
+    /// pre-TECH-EXPAND (provisional + OD-7 unchanged; OD-7 is civ-less). The `civ_rich` profile sets it > 0
+    /// so technology drives expansion in the every-world-civ web runs. The trade multiplier is bounded so
+    /// `TRADE_FRACTION · mult < 1` (the move stays sub-stock — positivity holds without a clamp); influence
+    /// is a clamped NON-conserved field (D-044). No new draw (pure integer/floor + rational fn of the
+    /// committed capability bitsets — NF-1). PROVISIONAL (D-006).
+    pub tech_expansion_lift: f64,
+
     // --- Civ stochastic-seam strength (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness lever) ---
     /// Civ STOCHASTIC-SEAM STRENGTH `[0,1]` (M75-STOCHASTIC-SEAMS, D-101 — the RESERVED-draw richness
     /// lever). The Civilizations engine RESERVED per-purpose draw tags (`CIV_TRADE_WAR`, `CIV_COLLAPSE`,
@@ -1026,7 +1041,7 @@ impl ConstantsTable {
     /// `0 · budget = 0` ⇒ NO silicate moves, the crust stays genesis-zero, `continental_area` is
     /// bit-identical to `1 - sea_level` ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
     /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.01).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 24;
+    pub const CURRENT_SCHEMA_VERSION: u16 = 25;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1325,6 +1340,8 @@ impl ConstantsTable {
                 tech_emission_scale: 0.0,
                 // NEUTRAL: conquest step ≡ 1 ⇒ war/conquest outcome byte-identical to pre-TECH-WAR.
                 tech_war_strength: 0.0,
+                // NEUTRAL: seed step ≡ 1, trade mult ≡ 1.0 ⇒ territory/trade byte-identical to pre-TECH-EXPAND.
+                tech_expansion_lift: 0.0,
                 // Civ stochastic-seam strength (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness
                 // lever). NEUTRAL `0.0`: the Civilizations engine does NOT issue the reserved
                 // `CIV_TRADE_WAR`/`CIV_COLLAPSE` seam draws, so the trade-vs-war + collapse decisions stay
@@ -1515,6 +1532,11 @@ impl ConstantsTable {
         // 1.0 means each capability of advantage adds one annexed influence level (capped at
         // MAX_CONQUEST_STEP). provisional()/Default keep 0.0 (step ≡ 1) ⇒ byte-identical. PROVISIONAL.
         table.emergence.tech_war_strength = 1.0;
+        // TECH-EXPAND — territory & trade: let realized capability lift how fast a civ claims ground (the
+        // surplus influence-seed step) and how much it trades (the trade fraction). 1.0 means each
+        // capability adds one seed level (capped) and ramps trade toward double. provisional()/Default keep
+        // 0.0 (seed ≡ 1, mult ≡ 1.0) ⇒ byte-identical. PROVISIONAL.
+        table.emergence.tech_expansion_lift = 1.0;
         // M76-ABIOGENESIS-GUARANTEE (D-104 / D-106, AC-CIV-02): "every seed ORIGINATES LIFE." The
         // abiogenesis hazard accumulator has steady-state ceiling `rate*margin/drain`; at the provisional
         // rate 1.2e-6 (drain 1e-2) the ceiling is ~1.2e-4*margin — so tiny that nucleation is RARE (the old
@@ -1966,6 +1988,9 @@ impl ConstantsTable {
         // (TECH-WAR) The war-strength gain lever, APPENDED at the END of the emergence block (FROZEN
         // field-order). Extends `canonical_bytes` by 8; the constants-content schema bump is 23 → 24.
         out.extend_from_slice(&self.emergence.tech_war_strength.to_bits().to_be_bytes());
+        // (TECH-EXPAND) The expansion-lift lever, APPENDED at the END of the emergence block (FROZEN
+        // field-order). Extends `canonical_bytes` by 8; the constants-content schema bump is 24 → 25.
+        out.extend_from_slice(&self.emergence.tech_expansion_lift.to_bits().to_be_bytes());
 
         out
     }
@@ -2411,7 +2436,11 @@ mod tests {
         // appended to `canonical_bytes` (one new f64 field = a new layout), atop v23. NO draw bump (the
         // conquest step is a pure integer/floor fn of the committed capability bitsets + the lever, NF-1);
         // NO feed bump.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 24);
+        // v25 = TECH-EXPAND (the territory-&-trade coupling): the expansion-lift lever (`tech_expansion_lift`)
+        // appended to `canonical_bytes` (one new f64 field = a new layout), atop v24. NO draw bump (the seed
+        // step + trade multiplier are pure integer/floor + rational fns of the committed capability bitsets,
+        // NF-1); NO feed bump.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 25);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
         // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
         // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
@@ -2638,11 +2667,12 @@ mod tests {
             + 8
             + 8
             + 8
+            + 8
             + 8;
         assert_eq!(
-            expected, 720,
-            "constants schema v24 canonical length (TECH-WAR — the war-strength-gain lever append; \
-             712 → 720)"
+            expected, 728,
+            "constants schema v25 canonical length (TECH-EXPAND — the expansion-lift lever append; \
+             720 → 728)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2838,6 +2868,7 @@ mod tests {
             tech_resource_floor: 0.0,
             tech_emission_scale: 0.0,
             tech_war_strength: 0.0,
+            tech_expansion_lift: 0.0,
             civ_stochastic_seam_strength: 0.0,
             // M7.6 (D-111 — the genesis geochemical endowment): placeholder — the byte is serialized
             // LAST (after the civ stochastic-seam strength, §G), so it is read + set AFTER the census
@@ -2968,6 +2999,11 @@ mod tests {
         // the matching `canonical_bytes` append (schema 23 → 24, NO draw bump — the conquest step is a pure
         // integer/floor fn of the committed capability bitsets + the lever, NF-1).
         emergence.tech_war_strength = take_f64(bytes, &mut at);
+
+        // (TECH-EXPAND) The expansion-lift lever, decoded LAST (after tech_war_strength, §G). PAIRS with
+        // the matching `canonical_bytes` append (schema 24 → 25, NO draw bump — the seed step + trade
+        // multiplier are pure integer/floor + rational fns of the committed capability bitsets, NF-1).
+        emergence.tech_expansion_lift = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,
