@@ -284,12 +284,24 @@ export function renderField(
   const landG = new Uint8Array(n);
   const landB = new Uint8Array(n);
   const veg = new Float32Array(n); // normalized gpp per cell → forest-stipple density
+
+  // ELEVATION SOURCE (truthful map): use the REAL kernel `orography` field (tectonic uplift − erosion,
+  // present from genesis) normalized to the frame's highest peak. This single field drives BOTH the
+  // coastline (sea below the hydrosphere waterline) AND the mountains (high elevation), so water and
+  // relief are coherent and come from the simulation — not client noise. Falls back to the client
+  // fractal only for an OLD feed that predates the field (so old records still render).
+  const oroArr = map.orography ?? [];
+  let oroMax = 0;
+  for (let i = 0; i < n; i++) if (oroArr[i] > oroMax) oroMax = oroArr[i];
+  const oroScale = oroMax > 1e-6 ? 1 / oroMax : 0;
+  const elevOf = (i: number): number =>
+    oroScale > 0 ? clamp01(oroArr[i] * oroScale) : terrainElevation(geometry.lat[i], geometry.lon[i], seed);
+
   for (let i = 0; i < n; i++) {
-    // Ocean = the world has a hydrosphere AND this cell's terrain sits below the waterline. The terrain
-    // is generated on the client from the world seed (coherent fractal continents); the WATER BUDGET
-    // that sets the waterline is the kernel's `hydrosphere` quantity. A civ-held cell never reads as
+    // Ocean = the world has a hydrosphere AND this cell's REAL elevation (kernel orography) sits below
+    // the waterline (set by the kernel's `hydrosphere` water budget). A civ-held cell never reads as
     // open ocean (its people are on land).
-    const elev = terrain && waterline >= 0 ? terrainElevation(geometry.lat[i], geometry.lon[i], seed) : 1;
+    const elev = terrain && waterline >= 0 ? elevOf(i) : 1;
     owner[i] = map.influence_owner ? map.influence_owner[i] : -1;
     isOcean[i] = elev < waterline && owner[i] < 0 ? 1 : 0;
     const t = (map.surface_temp[i] - tLo) / tSpan;
@@ -366,17 +378,19 @@ export function renderField(
     }
   }
 
-  // Per-pixel terrain ELEVATION field (display only) — the same coherent fractal the coastlines come
-  // from, sampled per pixel so mountain RANGES get crisp shaded-relief + ridge tinting independent of
-  // the coarse cell grid. Only built for the political/terrain view.
+  // Per-pixel ELEVATION field for mountain relief — now driven by the REAL kernel `orography` quantity
+  // (Geology-surface's tectonic-uplift-minus-erosion field), normalized to the frame's highest peak so
+  // ranges are legible whatever the absolute scale. A small high-frequency texture jitter adds sub-cell
+  // ridge grain over the coarse cell grid (decoration only; the PLACEMENT + relief are the kernel's).
+  // Falls back to flat (no mountains) for an old feed without the field.
   const elevP = terrain ? new Float32Array(N) : new Float32Array(0);
-  if (terrain) {
-    for (let y = 0; y < FH; y++) {
-      const la = 90 - (y / FH) * 180;
-      const row = y * FW;
-      for (let x = 0; x < FW; x++) {
-        elevP[row + x] = terrainElevation(la, (x / FW) * 360 - 180, seed);
-      }
+  if (terrain && oroScale > 0) {
+    for (let idx = 0; idx < N; idx++) {
+      const cellOro = (oroArr[cellOf[idx]] ?? 0) * oroScale; // normalized kernel elevation [0, 1]
+      const x = idx % FW;
+      const y = (idx / FW) | 0;
+      const tex = (noise(x >> 1, y >> 1, 4) - 0.5) * 0.14; // fine ridge grain (cosmetic)
+      elevP[idx] = clamp01(cellOro + tex);
     }
   }
 
@@ -455,11 +469,12 @@ export function renderField(
           } else {
             // --- Interior land: MOUNTAINS (shaded relief) + FORESTS (stipple) + coast halo + texture. ---
 
-            // MOUNTAIN RANGES: brown rock tint + hillshade from the per-pixel elevation field, with snow
-            // on the highest peaks. `elevP` is the same coherent fractal the coastlines come from, so the
-            // ranges line up with the terrain. Negligible below the foothill threshold (flat land).
+            // MOUNTAIN RANGES: brown rock tint + hillshade from the REAL kernel orography (in `elevP`),
+            // with snow on the highest peaks. Mountains rise on the higher ground (above the coastal
+            // lowlands), so the threshold sits above the typical waterline — only genuinely high terrain
+            // reads as a range.
             const e = elevP[idx];
-            const mount = smoothstep(0.6, 0.86, e);
+            const mount = smoothstep(0.74, 0.95, e);
             if (mount > 0) {
               const xl = x === 0 ? FW - 1 : x - 1;
               const xr2 = x + 1 === FW ? 0 : x + 1;

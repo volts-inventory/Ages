@@ -103,6 +103,7 @@ export interface PerCellMapRenderLine {
   pressure: number[];
   sea_level: number[];
   continental_area: number[];
+  orography: number[]; // per-cell surface elevation / mountain ranges (feed_schema_version >= 10)
   radiation_dose: number[];
   mineral_stocks: number[];
   nutrient: number[];
