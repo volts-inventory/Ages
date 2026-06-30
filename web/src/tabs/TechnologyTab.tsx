@@ -1,6 +1,7 @@
 // The Technology tab: tooling reach and realized capabilities across civilizations.
 
 import { Badge, Bar, Card, Empty, Stat, StatGrid } from "../components/ui";
+import { capabilityKind, capabilityName, listCapabilityBits } from "../feed/capabilityNames";
 import type { CivBandTag, CivRenderLine } from "../feed/types";
 import { popcount } from "../lib/format";
 import type { TabProps } from "./types";
@@ -34,20 +35,6 @@ function meanBand(civs: CivRenderLine[]): CivBandTag {
   return BANDS[Math.max(0, Math.min(BANDS.length - 1, idx))];
 }
 
-/** First up-to-`max` capability bits of a civ, as booleans (LSB-first across words). */
-function capabilityBits(words: number[], max: number): boolean[] {
-  const bits: boolean[] = [];
-  for (const w of words) {
-    const halves = [w >>> 0, Math.floor(w / 0x100000000) >>> 0];
-    for (const half of halves) {
-      for (let b = 0; b < 32; b++) {
-        if (bits.length >= max) return bits;
-        bits.push((half & (1 << b)) !== 0);
-      }
-    }
-  }
-  return bits;
-}
 
 export function TechnologyTab({ rs }: TabProps) {
   const civs = rs.civs;
@@ -119,32 +106,35 @@ export function TechnologyTab({ rs }: TabProps) {
         </table>
       </Card>
 
-      <Card title="Capability spread" subtitle="First 64 capability bits of the top civs">
-        {topSpread.map(({ civ, i }) => {
-          const bits = capabilityBits(civ.capability, 64);
-          return (
-            <div key={i} className="bar-row">
-              <span className="bar-label">
-                {civLabel(i)} · {civ.tool_count}
-              </span>
-              <span style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
-                {bits.map((on, b) => (
-                  <span
-                    key={b}
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 2,
-                      background: on ? "currentColor" : "transparent",
-                      border: "1px solid currentColor",
-                      opacity: on ? 0.85 : 0.25,
-                    }}
-                  />
-                ))}
-              </span>
-            </div>
-          );
-        })}
+      <Card
+        title="Realized capabilities"
+        subtitle="What each leading civilization has actually mastered (named from its knowledge subgraph)"
+      >
+        {topSpread.every(({ civ }) => civ.tool_count === 0) ? (
+          <Empty>No civilization has realized a capability yet.</Empty>
+        ) : (
+          topSpread.map(({ civ, i }) => {
+            const bits = listCapabilityBits(civ.capability);
+            return (
+              <div key={i} className="cap-row">
+                <span className="cap-civ">
+                  {civLabel(i)} · {civ.tool_count}
+                </span>
+                <span className="cap-tags">
+                  {bits.length === 0 ? (
+                    <span className="cap-none">—</span>
+                  ) : (
+                    bits.map((b) => (
+                      <span key={b} className="cap-tag" title={`rests on ${capabilityKind(b)}`}>
+                        {capabilityName(b)}
+                      </span>
+                    ))
+                  )}
+                </span>
+              </div>
+            );
+          })
+        )}
       </Card>
     </div>
   );

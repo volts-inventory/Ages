@@ -20,6 +20,8 @@ import type {
   KeyframeLine,
 } from "./types";
 import { narrateBeat, NO_SUBJECT_CIV, type BeatTier, type CivContext } from "./beatLabels";
+import { capabilityName, listCapabilityBits } from "./capabilityNames";
+import { nationName } from "../lib/worldpaint";
 
 export type { RunParams } from "../api/client";
 
@@ -163,6 +165,10 @@ export function useFeed(config: ServerConfig): FeedApi {
   // Latest committed per-civ snapshot, so a civ-scoped beat can narrate concrete detail (its
   // realized tool count, complexity band, dominant collapse pressure) from real state.
   const civsRef = useRef<CivRenderLine[]>([]);
+  // Per-civ set of capability bits we've ALREADY announced as a discovery, so each civ's first
+  // realization of a given capability is narrated once (and only once — bits can flap as the kernel
+  // re-derives them each step, but a discovery is a one-time story event).
+  const seenTechRef = useRef<Map<number, Set<number>>>(new Map());
   // Keep the latest ws path without rebuilding `connect` on every config change.
   const wsPathRef = useRef(config.ws_path);
   wsPathRef.current = config.ws_path;
@@ -181,9 +187,10 @@ export function useFeed(config: ServerConfig): FeedApi {
       disconnect();
       tickRef.current = 0;
       civsRef.current = [];
+      seenTechRef.current = new Map();
       dispatch({ type: "connecting" });
       connRef.current = openFeed(wsPathRef.current, params, {
-        onMessage: (msg) => applyMessage(msg, dispatch, tickRef, civsRef),
+        onMessage: (msg) => applyMessage(msg, dispatch, tickRef, civsRef, seenTechRef),
         onError: (message) => dispatch({ type: "error", message }),
         onClose: () => dispatch({ type: "closed" }),
       });
@@ -222,6 +229,7 @@ function applyMessage(
   dispatch: React.Dispatch<Action>,
   tickRef: React.MutableRefObject<number>,
   civsRef: React.MutableRefObject<CivRenderLine[]>,
+  seenTechRef: React.MutableRefObject<Map<number, Set<number>>>,
 ): void {
   if ("kind" in msg) {
     if (msg.kind === "geometry") {
@@ -238,7 +246,60 @@ function applyMessage(
     dispatch({ type: "header", header: msg });
     return;
   }
-  applyEvent(msg, dispatch, tickRef, civsRef);
+  applyEvent(msg, dispatch, tickRef, civsRef, seenTechRef);
+}
+
+/**
+ * Narrate the NAMED capabilities each civ has realized for the first time this keyframe, by diffing
+ * its committed capability bitset against the set we've already announced. The specific capability
+ * (metallurgy, agriculture, combustion engines…) is decoded from the bit via capabilityNames.ts.
+ * A civ that vaults several capabilities at once gets one summary line instead of a flood.
+ */
+function announceDiscoveries(
+  civs: CivRenderLine[],
+  tick: number,
+  seenTechRef: React.MutableRefObject<Map<number, Set<number>>>,
+  dispatch: React.Dispatch<Action>,
+): void {
+  for (let i = 0; i < civs.length; i++) {
+    const bits = listCapabilityBits(civs[i].capability);
+    if (bits.length === 0) continue;
+    let seen = seenTechRef.current.get(i);
+    if (!seen) {
+      seen = new Set();
+      seenTechRef.current.set(i, seen);
+    }
+    const fresh = bits.filter((b) => !seen!.has(b));
+    if (fresh.length === 0) continue;
+    fresh.forEach((b) => seen!.add(b));
+    const who = nationName(i);
+    if (fresh.length <= 3) {
+      for (const b of fresh) {
+        dispatch({
+          type: "log",
+          entry: {
+            tick,
+            kind: "beat",
+            text: `${who} masters ${capabilityName(b)}.`,
+            tier: "notable",
+            mergeKey: `tech:${i}:${b}`,
+          },
+        });
+      }
+    } else {
+      const lead = fresh.slice(0, 2).map(capabilityName).join(", ");
+      dispatch({
+        type: "log",
+        entry: {
+          tick,
+          kind: "beat",
+          text: `${who} advances on many fronts — ${lead}, and ${fresh.length - 2} more.`,
+          tier: "notable",
+          mergeKey: `techburst:${i}:${tick}`,
+        },
+      });
+    }
+  }
 }
 
 /** Lift the subject civ's latest committed state into the concrete detail narration can use. */
@@ -260,11 +321,14 @@ function applyEvent(
   dispatch: React.Dispatch<Action>,
   tickRef: React.MutableRefObject<number>,
   civsRef: React.MutableRefObject<CivRenderLine[]>,
+  seenTechRef: React.MutableRefObject<Map<number, Set<number>>>,
 ): void {
   switch (ev.type) {
     case "Keyframe":
       tickRef.current = ev.macro_tick;
       civsRef.current = ev.render_state.civs;
+      // Narrate any newly-realized NAMED capabilities before committing the frame.
+      announceDiscoveries(ev.render_state.civs, ev.macro_tick, seenTechRef, dispatch);
       dispatch({ type: "keyframe", keyframe: ev });
       break;
     case "Beat": {
