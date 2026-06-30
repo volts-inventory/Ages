@@ -59,6 +59,9 @@ const MOUNT_SNOW: RGB = [236, 236, 230]; // high-peak snow
 const GRATICULE: RGB = [150, 196, 204]; // soft cyan lat/long lines, blended at low opacity
 const PROVINCE_LINE: RGB = [78, 70, 58]; // thin sepia administrative subdivisions inside a nation
 const MARITIME_LINE: RGB = [150, 196, 204]; // dashed offshore territorial-water boundary
+// Opacity of the translucent political (nation) overlay painted over the physical terrain — high enough
+// to read territories clearly, low enough that mountains / forests / coastlines show through.
+const POLITICAL_OVERLAY_ALPHA = 0.5;
 
 // --- A curated, desaturated antique palette (salmon / orange / coral / sand / olive / lime / sage /
 //     warm-grey / tan / lavender / dusty-blue / clay) — distinct neighbours at LOW saturation, the look
@@ -308,8 +311,9 @@ export function renderField(
     const g = clamp01((map.gpp[i] - gLo) / gSpan);
     veg[i] = g;
     let col: RGB;
+    // EVERY land cell (owned or not) gets a TERRAIN base — the nation colour is applied later as a
+    // translucent political OVERLAY, so mountains / forests / coastlines stay visible under a territory.
     if (!terrain && colorAt) col = colorAt(i);
-    else if (owner[i] >= 0) col = civColor(owner[i]);
     else if (t < 0.14 && elev > waterline + 0.2) col = LAND_ICE; // snow/ice on cold high ground
     else {
       // Unclaimed land tints continuously from ARID (low productivity) → GREEN (lush) by gpp, so plant
@@ -525,6 +529,16 @@ export function renderField(
             r += r * t;
             g += g * t;
             b += b * t;
+          }
+
+          // POLITICAL OVERLAY: tint owned, non-coast land with a TRANSLUCENT nation colour, so the
+          // physical terrain (relief, forests, province mesh) still reads THROUGH the territory instead
+          // of being hidden by a flat fill. The coastline stroke is left untinted so coasts stay crisp.
+          if (owner[c] >= 0 && !coast) {
+            const cc = civColor(owner[c]);
+            r += (cc[0] - r) * POLITICAL_OVERLAY_ALPHA;
+            g += (cc[1] - g) * POLITICAL_OVERLAY_ALPHA;
+            b += (cc[2] - b) * POLITICAL_OVERLAY_ALPHA;
           }
         }
       }
