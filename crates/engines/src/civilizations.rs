@@ -298,6 +298,13 @@ const INFLUENCE_SEED_STEP: u8 = 1;
 /// arm), bounded one level/war. PROVISIONAL.
 const INFLUENCE_CONQUEST_STEP: u8 = 1;
 
+/// TECH-WAR — the hard cap on how many influence levels a single war can seize once the raider's
+/// technological advantage is folded in ([`conquest_step`]). A tech-dominant attacker can overrun up to
+/// this many levels in one encounter (vs the base [`INFLUENCE_CONQUEST_STEP`] of 1); kept well under
+/// [`ages_world::INFLUENCE_LEVEL_MAX`] (8) so conquest is decisive but never total in a single step.
+/// PROVISIONAL.
+const MAX_CONQUEST_STEP: u8 = 3;
+
 /// The "founded fresh — no dynastic predecessor" sentinel for a [`WorldState::civ_predecessor`] entry —
 /// a local mirror of `ages_world::NO_CIV_PREDECESSOR` (`u16::MAX`, which is not re-exported at the crate
 /// root). A real predecessor index is `< CIV_CEILING` ≪ `u16::MAX`, so it never collides. Used by the
@@ -1986,10 +1993,13 @@ fn resolve_trade_or_war(
         // (importer's) home territory. Recorded here against committed `prev` and applied to
         // `next.influence` after the PHASE-3 field rebuild (which would clobber a write made now). The
         // winner/loser/cell are pure functions of committed state ⇒ AC-P3-02 (they travel with σ).
+        // TECH-WAR: how much territory this war seizes is decided HERE against committed `prev` by the
+        // raider's technological advantage over its victim (neutral lever ⇒ exactly 1, byte-identical).
         conquests.push(Conquest {
             winner: exporter,
             loser: importer,
             cell: import_cell,
+            step: conquest_step(prev, exporter, importer, n_cells, n_civ),
         });
         return;
     }
@@ -2137,6 +2147,51 @@ fn arena_idx(cell: usize, civ: usize, n_cells: usize, n_civ: usize) -> Option<us
         return None;
     }
     Some(cell * n_civ + civ)
+}
+
+/// TECH-WAR — a civilization's TECH BREADTH: the PEAK realized capability count (popcount) across the
+/// civ's per-cell committed `tech_capability` bitsets (the same per-(cell, civ) `cell * n_civ + civ`
+/// layout `arena_idx` addresses). A civ's most technologically advanced frontier sets how decisively it
+/// fights. Total scan in stable order (NF-1 / NF-7); 0 for a civ that has realized no capability.
+fn civ_tech_breadth(prev: &WorldState, civ: usize, n_cells: usize, n_civ: usize) -> u32 {
+    let mut peak: u32 = 0;
+    for cell in 0..n_cells {
+        let Some(idx) = arena_idx(cell, civ, n_cells, n_civ) else {
+            continue;
+        };
+        if let Some(set) = prev.tech_capability.get(idx) {
+            let pop: u32 = set.bits.iter().map(|w| w.count_ones()).sum();
+            if pop > peak {
+                peak = pop;
+            }
+        }
+    }
+    peak
+}
+
+/// TECH-WAR — the influence levels a war seizes, scaled by the raider's technological advantage over its
+/// victim: `clamp(INFLUENCE_CONQUEST_STEP + floor(tech_war_strength · (raider_breadth − victim_breadth)),
+/// 0, MAX_CONQUEST_STEP)`. A tech-dominant raider overruns MORE land; a raider that is the weaker party is
+/// REPELLED (step 0). At the NEUTRAL lever (`tech_war_strength <= 0` / non-finite) the floor term vanishes
+/// ⇒ step is EXACTLY [`INFLUENCE_CONQUEST_STEP`] (1) ⇒ BYTE-IDENTICAL to pre-TECH-WAR. A pure integer/floor
+/// fn of the committed capability bitsets + the lever (no draw, no transcendental — NF-1). Total (NF-7).
+fn conquest_step(
+    prev: &WorldState,
+    raider: usize,
+    victim: usize,
+    n_cells: usize,
+    n_civ: usize,
+) -> u8 {
+    let lever = prev.tech_war_strength;
+    if !(lever > 0.0) {
+        return INFLUENCE_CONQUEST_STEP; // NEUTRAL / non-finite ⇒ exact base step ⇒ byte-identical.
+    }
+    let adv = i64::from(civ_tech_breadth(prev, raider, n_cells, n_civ))
+        - i64::from(civ_tech_breadth(prev, victim, n_cells, n_civ));
+    // floor(lever · adv): a deterministic rational reduction (no transcendental). `adv` is a small i64
+    // (bounded by the capability basis), `lever` is a bounded lever ⇒ no overflow on the i64 fold.
+    let scaled = (lever * adv as f64).floor() as i64;
+    (i64::from(INFLUENCE_CONQUEST_STEP) + scaled).clamp(0, i64::from(MAX_CONQUEST_STEP)) as u8
 }
 
 /// True iff the arena already holds a LIVE node with content key `ck` (the cross-people dedup — additive
@@ -2418,6 +2473,11 @@ struct Conquest {
     loser: usize,
     /// The contested cell (the victim's home cell) where the seizure lands.
     cell: usize,
+    /// TECH-WAR: the influence levels this war seizes, scaled by the raider's tech advantage over the
+    /// victim ([`conquest_step`]). At the neutral lever this is EXACTLY [`INFLUENCE_CONQUEST_STEP`] (1);
+    /// `0` means the raid was REPELLED (a tech-superior defender), which also spares the defender the
+    /// cohesion casualty.
+    step: u8,
 }
 
 /// Apply the recorded TERRITORIAL CONQUESTS to the JUST-REBUILT `next.influence` (P3-CIV DEEPEN). Each
@@ -2455,8 +2515,13 @@ fn apply_territorial_conquest(
         // Applied BEFORE the territory-seizure early-continue below so a war ALWAYS costs the loser cohesion
         // even when no territory was seizable. INERT at the dry genesis anchor: no civs ⇒ no wars ⇒ empty
         // buffer ⇒ no-op (OD-7 byte-identity holds).
-        if let Some(slot) = next.civ_state.get_mut(c.loser) {
-            slot.cohesion = band_down(slot.cohesion);
+        // TECH-WAR: a REPELLED raid (step 0 — a tech-superior defender turned the attacker back) costs the
+        // defender NO cohesion; otherwise a lost war erodes the victim's cohesion by one band as before.
+        // At the neutral lever step is always 1, so this gate is byte-identical to the unconditional #38 cost.
+        if c.step > 0 {
+            if let Some(slot) = next.civ_state.get_mut(c.loser) {
+                slot.cohesion = band_down(slot.cohesion);
+            }
         }
         let (Some(loser_idx), Some(winner_idx)) = (
             arena_idx(c.cell, c.loser, n_cells, n_civ),
@@ -2466,10 +2531,10 @@ fn apply_territorial_conquest(
         };
         let loser_level = next.influence.get(loser_idx).copied().unwrap_or(0);
         let winner_level = next.influence.get(winner_idx).copied().unwrap_or(0);
-        // The seizable amount: a fixed step, capped by what the loser holds AND the winner's headroom —
-        // a true transfer (never mints past MAX, never drains below 0).
+        // The seizable amount: the TECH-WAR-scaled step (`c.step`; neutral lever ⇒ 1), capped by what the
+        // loser holds AND the winner's headroom — a true transfer (never mints past MAX, never drains below 0).
         let headroom = INFLUENCE_LEVEL_MAX.saturating_sub(winner_level);
-        let amount = INFLUENCE_CONQUEST_STEP.min(loser_level).min(headroom);
+        let amount = c.step.min(loser_level).min(headroom);
         if amount == 0 {
             continue;
         }
