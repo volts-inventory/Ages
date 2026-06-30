@@ -1,0 +1,68 @@
+# The web seam: an out-of-process HTTP/WebSocket server that drives the deterministic kernel and
+# streams its ONE shared NDJSON projection to a browser UI (REQUIREMENTS §G-2, web reframe). This is
+# the OUTERMOST view layer — the network/async surface lives HERE and ONLY here, OUTSIDE the kernel
+# (the G-2 firewall now scopes "no network" to the kernel crates; see crates/cli/tests/firewall.rs).
+#
+# It deliberately pulls network/async crates (tokio / hyper / axum / tower) that the kernel forbids:
+# the determinism contract is upheld because the kernel still runs on its own FP-owning thread via the
+# `ages-cli` run seam and emits the SAME bytes the on-disk record stores — the server only FORWARDS
+# those bytes to a socket, it never re-projects or mutates the feed.
+[package]
+name = "ages-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# The unified `ages` binary lives HERE now (it moved off crates/tui in the web reframe): this crate can
+# dispatch BOTH the CLI verbs (run/reproduce/render via `ages_cli::run_cli`) and the new `serve`
+# subcommand (the dashboard is now a browser UI, not a TUI). `ages_cli` cannot depend on `ages_server`
+# (a build-graph cycle), so the unified entry sits on the server side — the same shape the TUI bin had.
+[[bin]]
+name = "ages"
+path = "src/main.rs"
+
+[lib]
+name = "ages_server"
+path = "src/lib.rs"
+
+# NOTE: this crate intentionally does NOT opt into `[lints] workspace = true`. The workspace lint set
+# denies clippy::pedantic + all warnings, calibrated for the determinism-critical kernel; the async
+# web glue here is held to ordinary `clippy::all` instead (set below) so idiomatic axum/tokio code is
+# not a build error. The kernel crates keep the strict posture.
+[lints.clippy]
+all = "warn"
+
+[dependencies]
+# The READ-ONLY run seam (kernel-drive path): header_for / run_segment_to_writer / CONTINUOUS_RUN /
+# ConstantsProfile, plus run_cli for the delegated CLI verbs. Pulls the kernel transitively — that is
+# the simulation the server streams, not a firewall breach (the kernel graph stays network/LLM-free).
+ages-cli = { path = "../cli" }
+# FeedWriter: the NDJSON sink the kernel writes through (the ONE shared projection).
+ages-edge = { path = "../edge" }
+# Header: named in the kernel-drive seam signatures (n_cells / planet_radius for the map geometry).
+ages-world = { path = "../world" }
+# The equal-area tessellation: Grid::centroid gives each cell's (lat, lon) so the browser can draw a
+# TRUE geographic map (not a faked grid) — the same pure reconstruction the renderer used.
+ages-grid = { path = "../grid" }
+# KEYFRAME_CADENCE: the keyframe-emission cadence, surfaced to the browser via /api/config so the UI
+# can explain pacing as a single source of truth (the cadence is a kernel/record policy, owned there).
+ages-record = { path = "../record" }
+
+# --- The network/async surface (OUTSIDE the kernel firewall) ---
+# axum 0.7: the HTTP router + WebSocket upgrade. `ws` enables the WebSocket extractor.
+axum = { version = "0.7", features = ["ws"] }
+# tokio: the async runtime. The server is async; the kernel still runs on its own std thread.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "signal"] }
+# tower-http: static-file serving for the built frontend (ServeDir + SPA index fallback).
+tower-http = { version = "0.5", features = ["fs", "cors", "trace"] }
+# futures-util: split the WebSocket into a Sink + Stream half so we can select send-vs-recv.
+futures-util = "0.3"
+# serde / serde_json: the geometry + control envelopes the server adds alongside the verbatim feed.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# tokio-tungstenite drives a real WebSocket client in the integration test (round-trips the live feed).
+tokio-tungstenite = "0.24"

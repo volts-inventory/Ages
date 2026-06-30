@@ -109,9 +109,9 @@ use ages_world::{
     ArmId, BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
     CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC, CARBON_ARM_CRUST,
     CARBON_ARM_MANTLE_CARBONATE, DEEP_VOLATILE_ARM_MANTLE, DEEP_VOLATILE_ARM_SURFACE,
-    DEEP_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2, REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_ESCAPE,
-    REDOX_ARM_REDUCED_CRUST, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
-    SILICATE_ARM_CONTINENTAL_CRUST,
+    DEEP_VOLATILE_INVARIANT, NITROGEN_ARM_CRUST, NITROGEN_ARM_MANTLE, REDOX_ARM_ATM_O2,
+    REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_ESCAPE, REDOX_ARM_REDUCED_CRUST, REDOX_ARM_REDUCED_GAS,
+    REDOX_INVARIANT, SILICATE_ARM_CONTINENTAL_CRUST,
 };
 
 /// The engine number (`1..=12`). The Geology dual-tier family uses TWO distinct IDs (OQ-P1-B / D-018):
@@ -132,6 +132,10 @@ const GEO_SEDIMENT: u16 = 1;
 /// `purpose_tag` for the delivery draw (modulates the per-firing exogenous volatile delivery / cross-tier
 /// subduction accrual share — species-by-species delivery, ARCHITECTURE §4.2).
 const GEO_DELIVERY: u16 = 2;
+/// `purpose_tag` for the Phosphorus RECYCLE draw (modulates the buried-nutrient → available weathering
+/// return). A new INDEPENDENT coordinate-addressed tag, so it perturbs NO existing draw (the RNG is
+/// addressed by `(coord, tag)`, not a sequential stream) ⇒ adding it is byte-neutral wherever it no-ops.
+const GEO_RECYCLE: u16 = 3;
 
 // --- Provisional qualitative-physics constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated.
 //     RATIONAL only (NO transcendental / mul_add — NF-1). ---
@@ -151,6 +155,18 @@ const WEATHERING_FRACTION_MAX: f64 = 0.02;
 /// The maximum fraction of atmospheric CO2 fixed into biomass by photosynthesis per firing (the Carbon
 /// drawdown leg of the biological loop). PROVISIONAL.
 const PHOTOSYNTHESIS_FRACTION_MAX: f64 = 0.03;
+/// Half-saturation of the BIOSPHERE-ACTIVITY scalar that gates the biogenic photosynthesis leg on ACTUAL
+/// life (the Life engine's committed total productivity Σ`gpp`). The activity factor is `Σgpp/(Σgpp+k)`,
+/// so a LIFELESS world (Σgpp = 0) draws DOWN no CO2 and liberates NO biogenic O2 (factor 0), while a
+/// productive biosphere saturates toward the historical full-strength leg. Small (`0.5`) so even a modest
+/// realized biosphere reaches most of full strength; this is what makes oxygenation / carbon drawdown a
+/// PRODUCT of life rather than of climate mode alone. PROVISIONAL.
+const BIOSPHERE_ACTIVITY_HALF: f64 = 0.5;
+/// The maximum fraction of atmospheric CO2 precipitated to crustal CARBONATE per firing by the
+/// carbonate-silicate thermostat (at full exposed-silicate area + a hot surface). Banked carbon subducts
+/// to the DEEP `MANTLE_CARBONATE` reservoir; the leg is TEMPERATURE-DEPENDENT so it stabilizes climate
+/// (warm ⇒ more drawdown). PROVISIONAL.
+const CARBONATE_PRECIP_FRACTION_MAX: f64 = 0.02;
 /// The fraction of standing biomass respired back to atm-CO2 per firing (the return leg). PROVISIONAL.
 const RESPIRATION_FRACTION: f64 = 0.4;
 /// The fraction of standing biomass buried (biomass → buried-organic) per firing (the sequestration
@@ -159,10 +175,37 @@ const BURIAL_FRACTION: f64 = 0.1;
 /// The fraction of available Phosphorus released/buried per firing (the surface nutrient redistribution
 /// — available ↔ buried-nutrient, NEVER terminal). PROVISIONAL.
 const PHOSPHORUS_FRACTION_MAX: f64 = 0.02;
+/// The maximum fraction of AVAILABLE Phosphorus a fully-active biosphere DRAWS DOWN per firing as
+/// biological UPTAKE (uptake → death → burial), scaled by the biosphere-activity factor. This is what
+/// makes Phosphorus a genuinely LIMITING nutrient: a productive bloom depletes its own available
+/// nutrient (available → buried), its productivity (which reads available P) falls, and it self-limits;
+/// the weathering RETURN leg (`move_phosphorus`) re-exposes buried P, closing the nutrient cycle THROUGH
+/// life. Paired within Phosphorus (NEVER terminal). At Σgpp = 0 (lifeless) the uptake is 0 ⇒ byte-neutral
+/// at the dry anchor (OD-7). PROVISIONAL.
+const PHOSPHORUS_UPTAKE_FRACTION_MAX: f64 = 0.05;
+/// The fraction of BURIED Phosphorus weathered/recycled back to AVAILABLE per firing (the RETURN leg of
+/// the nutrient cycle — uplift + weathering of buried sediments re-exposes the limiting nutrient). HALF
+/// the burial rate, so the available pool reaches a NON-ZERO steady state (≈ total/3) instead of
+/// monotonically depleting to ~0. A paired move WITHIN Phosphorus ⇒ conserving, never terminal. At a
+/// genesis-zero buried pool the amount is 0 ⇒ no-op ⇒ byte-neutral at the dry anchor (OD-7). PROVISIONAL.
+const PHOSPHORUS_RECYCLE_FRACTION_MAX: f64 = 0.01;
 /// The cross-tier subduction accrual fraction: the share of surface-volatile / crustal-carbon the
 /// surface tier ACCRUES per firing for the deep tier to COMMIT (AC-MR-0d). A small bounded share.
 /// PROVISIONAL.
 const SUBDUCTION_FRACTION: f64 = 0.005;
+/// The cross-tier OUTGASSING accrual fraction: the share of the MANTLE deep-volatile / mantle-nitrogen
+/// arm the surface tier ACCRUES per firing as a mantle→surface (volatile) / mantle→crust (nitrogen)
+/// return — the interior DEGASSING that refills the surface water budget and thickens the atmosphere over
+/// deep time. LARGER than `SUBDUCTION_FRACTION` so a primordial-charged mantle degasses NET to the
+/// surface early (then subduction recycles a slow share back). A genesis-zero mantle ⇒ amount 0 ⇒ no-op
+/// ⇒ byte-neutral at the dry anchor (OD-7). PROVISIONAL.
+const OUTGASSING_FRACTION: f64 = 0.02;
+/// The per-firing share of the deep `MANTLE_CARBONATE` reservoir that VOLCANISM returns to the atmosphere
+/// as CO2 (the carbonate-silicate thermostat's RETURN leg). Smaller than the weathering drawdown so deep
+/// carbon still NET-accumulates over geologic time, but non-zero so a frozen world (weathering off) slowly
+/// rebuilds its greenhouse and can escape a snowball. EXACTLY 0 at a genesis-zero carbonate arm ⇒
+/// byte-neutral (OD-7). PROVISIONAL.
+const VOLCANIC_CO2_FRACTION: f64 = 0.01;
 
 /// The Redox electron-equivalent yield per unit of biomass carbon fixed: photosynthesis produces O2 in
 /// stoichiometric proportion to carbon fixed. A bounded rational coefficient (the paired Redox move's
@@ -293,12 +336,38 @@ impl Engine for GeologySurfaceEngine {
             weathering,
         );
 
+        // 2a'. CARBONATE-SILICATE thermostat (deep-carbon coupling): a TEMPERATURE-DEPENDENT carbonate-
+        //      precipitation leg moves atmospheric CO2 → crustal carbonate (`CARBON_ARM_CRUST`), which the
+        //      cross-tier subduction below carries on to `MANTLE_CARBONATE` (the DEEP carbon reservoir). A
+        //      WARMER surface weathers silicate FASTER (the stabilizing negative feedback: heat ⇒ more
+        //      drawdown ⇒ less greenhouse CO2 ⇒ cooling — Climate reads the atmospheric-CO2 arm). A paired
+        //      Carbon move (sum-neutral); at genesis-zero `atm_co2` the amount is 0 ⇒ no-op ⇒ byte-neutral
+        //      at the dry anchor (OD-7). Read the representative warmth read-old from `prev`.
+        let mut temp_sum = 0.0;
+        for c in 0..prev.n_cells {
+            temp_sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let mean_temp = if prev.n_cells > 0 {
+            temp_sum / prev.n_cells as f64
+        } else {
+            0.0
+        };
+        let carbonate = carbonate_precip_amount(atm_co2, exposed, mean_temp);
+        move_carbon(arms, CARBON_ARM_ATM_CO2, CARBON_ARM_CRUST, carbonate);
+
         // 2b. The Carbon biological loop (suppressed unless the climate is clement). Photosynthesis fixes
         //     atm-CO2 → biomass AND produces biogenic O2 (the paired Redox leg); respiration returns
         //     biomass → atm-CO2; burial moves biomass → buried-organic AND shadows the reducing-
         //     equivalent into the Redox buried-organic arm.
         if bio_active {
-            let photo = photosynthesis_amount(atm_co2, ctx);
+            // BIOGENIC leg GATED ON ACTUAL LIFE (the decoupled-biosignature fix): the photosynthetic CO2
+            // drawdown — and hence the biogenic O2 it liberates, the biomass it builds, and everything the
+            // respiration/burial legs recycle from that biomass — scale by the realized biosphere's total
+            // productivity. A climate clement but LIFELESS world (Σgpp = 0 ⇒ `bio` = 0) fixes no carbon and
+            // makes no oxygen; oxygenation/sequestration are now a product of life, not of `climate_mode`.
+            let bio = biosphere_activity(prev);
+            let photo = photosynthesis_amount(atm_co2, ctx) * bio;
             move_carbon(arms, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, photo);
             // Biogenic O2: produce atm-O2 by debiting reduced-gas (the reducing-equivalent consumed to
             // liberate O2). Paired ⇒ the SIGNED Redox sum is conserved. The amount scales with carbon
@@ -327,6 +396,22 @@ impl Engine for GeologySurfaceEngine {
                 REDOX_ARM_BURIED_ORGANIC,
                 redox_buried,
             );
+
+            // BIOLOGICAL PHOSPHORUS UPTAKE (the limiting-nutrient fix): the active biosphere draws the
+            // AVAILABLE limiting nutrient down (available cell 0 → buried cell 1), scaled by the SAME
+            // biosphere-activity factor — so a productive bloom depletes its own phosphorus and its
+            // productivity (which reads available P) self-limits. Paired within Phosphorus (NEVER
+            // terminal); the weathering return leg in `move_phosphorus` re-exposes buried P, closing the
+            // nutrient cycle THROUGH life. Phosphorus stays geology-owned (single-writer), so Life still
+            // moves no conserved arm. A `>= 2`-cell Phosphorus array is required (available + buried).
+            let nutrient = arms.arms(Invariant::Phosphorus);
+            if nutrient.len() >= 2 {
+                let available = nutrient.first().map_or(0.0, Stock::value).max(0.0);
+                let uptake = (available * PHOSPHORUS_UPTAKE_FRACTION_MAX * bio).max(0.0);
+                if is_movable(uptake) {
+                    let _ = arms.transfer_arm(Invariant::Phosphorus, 0, 1, uptake);
+                }
+            }
         }
 
         // 2c. Surface Phosphorus: available ↔ buried-nutrient (NEVER terminal — SPEC §3.3). A paired
@@ -357,9 +442,10 @@ impl Engine for GeologySurfaceEngine {
         //     order — NO new draw); reuses `BeatKind` (no feed-schema bump, NF-6); NO reservoir move. ---
         let o2_after = arm_value(arms, REDOX_INVARIANT, REDOX_ARM_ATM_O2);
         if o2_before < OXYGENATION_THRESHOLD && o2_after >= OXYGENATION_THRESHOLD {
-            evs.push(Event::Beat(BeatKind {
-                archetype_label: OXYGENATION_BEAT_LABEL,
-            }));
+            evs.push(Event::Beat(BeatKind::at(
+                OXYGENATION_BEAT_LABEL,
+                ctx.macro_tick,
+            )));
         }
 
         Ok(())
@@ -493,6 +579,25 @@ fn move_phosphorus(ctx: &StepCtx, arms: &mut Reservoirs) {
     }
     // available (cell 0) → buried-nutrient (cell 1). Paired, within Phosphorus, NEVER terminal.
     let _ = arms.transfer_arm(Invariant::Phosphorus, 0, 1, amount);
+
+    // RETURN leg (nutrient cycle): a smaller share of the BURIED pool weathers back to AVAILABLE, so the
+    // limiting nutrient is REPLENISHED (uplift + weathering re-exposing buried sediment) instead of the
+    // available stock draining one-way to ~0. Read the buried stock FRESH (after the burial above) so the
+    // recycle acts on the current buried pool. Paired, within Phosphorus, never terminal. A genesis-zero
+    // buried pool ⇒ amount 0 ⇒ no-op ⇒ byte-neutral at the dry anchor (OD-7).
+    let buried = arms
+        .arms(Invariant::Phosphorus)
+        .get(1)
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let recycle_draw = draw_unit(GeologySurfaceEngine::cell_addr(ctx, 0, GEO_RECYCLE));
+    let recycle_frac = (PHOSPHORUS_RECYCLE_FRACTION_MAX * clamp_unit(recycle_draw))
+        .clamp(0.0, PHOSPHORUS_RECYCLE_FRACTION_MAX);
+    let recycled = (buried * recycle_frac).max(0.0);
+    if is_movable(recycled) {
+        // buried-nutrient (cell 1) → available (cell 0). Paired, within Phosphorus, NEVER terminal.
+        let _ = arms.transfer_arm(Invariant::Phosphorus, 1, 0, recycled);
+    }
 }
 
 /// ACCRUE the cross-tier deferred amounts the DEEP slow tier COMMITS at the next macro-start (AC-MR-0d).
@@ -508,7 +613,70 @@ fn move_phosphorus(ctx: &StepCtx, arms: &mut Reservoirs) {
 /// integrated amount; the deep tier applies the paired transfer.
 fn accrue_cross_tier(ctx: &StepCtx, arms: &mut Reservoirs) {
     let delivery = draw_unit(GeologySurfaceEngine::cell_addr(ctx, 0, GEO_DELIVERY));
-    let share = (SUBDUCTION_FRACTION * clamp_unit(delivery)).clamp(0.0, SUBDUCTION_FRACTION);
+    let frac = clamp_unit(delivery);
+
+    // OUTGASSING (mantle → surface): the interior DEGASSES a share of its MANTLE deep-volatile and
+    // mantle-nitrogen budgets to the SURFACE / CRUST each firing — refilling surface water and thickening
+    // the atmosphere over deep time. The accrued amount is a bounded share of the committed mantle arm
+    // (read DEFENSIVELY), so a genesis-zero mantle accrues 0 ⇒ no-op ⇒ byte-neutral at the dry anchor
+    // (OD-7). Accrued into the PERSISTED ledger for the deep tier's bit-identical commit (it never moves
+    // quantity here). A DISTINCT `(inv, from, to)` triple from the subduction below ⇒ a separate ledger
+    // entry (the two directions net at commit; the invariant total is preserved either way).
+    let mantle_volatile = arms
+        .arms(DEEP_VOLATILE_INVARIANT)
+        .get(DEEP_VOLATILE_ARM_MANTLE)
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let outgas_volatile = (OUTGASSING_FRACTION * frac * mantle_volatile).max(0.0);
+    if is_movable(outgas_volatile) {
+        arms.accrue_deferred(
+            DEEP_VOLATILE_INVARIANT,
+            DEEP_VOLATILE_ARM_MANTLE,
+            DEEP_VOLATILE_ARM_SURFACE,
+            outgas_volatile,
+        );
+    }
+    let mantle_nitrogen = arms
+        .arms(Invariant::Nitrogen)
+        .get(NITROGEN_ARM_MANTLE)
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let outgas_nitrogen = (OUTGASSING_FRACTION * frac * mantle_nitrogen).max(0.0);
+    if is_movable(outgas_nitrogen) {
+        arms.accrue_deferred(
+            Invariant::Nitrogen,
+            NITROGEN_ARM_MANTLE,
+            NITROGEN_ARM_CRUST,
+            outgas_nitrogen,
+        );
+    }
+
+    // VOLCANIC CO2 OUTGASSING (mantle carbonate → atmosphere) — the RETURN leg of the carbonate-silicate
+    // thermostat. Temperature-driven weathering banks atmospheric CO2 into the deep `MANTLE_CARBONATE`
+    // reservoir (the drawdown/cooling leg); volcanism returns a share of that banked carbon to the air,
+    // INDEPENDENT of surface temperature — so it KEEPS DEGASSING even on a frozen world where weathering
+    // (the sink) has shut off. That asymmetry is the real Snowball-escape mechanism: CO2 accumulates →
+    // greenhouse warms → the ice melts. Closes the deep-carbon ↔ climate loop (without it, weathering
+    // would bank carbon one-way and a cold world could never recover its CO2). A genesis-zero carbonate
+    // arm accrues 0 ⇒ byte-neutral at the anchor (OD-7); paired at commit ⇒ Carbon conserved.
+    let mantle_carbonate = arms
+        .arms(Invariant::Carbon)
+        .get(CARBON_ARM_MANTLE_CARBONATE)
+        .map_or(0.0, Stock::value)
+        .max(0.0);
+    let volcanic_co2 = (VOLCANIC_CO2_FRACTION * frac * mantle_carbonate).max(0.0);
+    if is_movable(volcanic_co2) {
+        arms.accrue_deferred(
+            Invariant::Carbon,
+            CARBON_ARM_MANTLE_CARBONATE,
+            CARBON_ARM_ATM_CO2,
+            volcanic_co2,
+        );
+    }
+
+    // SUBDUCTION (surface → mantle): the surface tier subducts a small FIXED share of crustal carbon
+    // (Carbon `CRUST → MANTLE_CARBONATE`) and surface volatile (`SURFACE → MANTLE`) — the recycling leg.
+    let share = (SUBDUCTION_FRACTION * frac).clamp(0.0, SUBDUCTION_FRACTION);
     if !is_movable(share) {
         return;
     }
@@ -579,6 +747,21 @@ fn weathering_amount(atm_co2: f64, exposed: f64, draw: f64) -> f64 {
     (co2 * fraction).max(0.0)
 }
 
+/// The carbonate-silicate CO2 drawdown amount (the THERMOSTAT leg): a bounded fraction of atmospheric CO2
+/// scaled by the exposed-silicate area AND a TEMPERATURE factor (warmer ⇒ faster silicate weathering — the
+/// stabilizing negative feedback). The warmth factor is a bounded rational saturation `t/(t+1)` of the
+/// representative mean temperature, so a cold world precipitates little and a hot world draws CO2 down hard.
+/// Always finite, non-negative, bounded by `atm_co2 · CARBONATE_PRECIP_FRACTION_MAX`. RATIONAL only (NF-1).
+fn carbonate_precip_amount(atm_co2: f64, exposed: f64, mean_temp: f64) -> f64 {
+    let co2 = finite_nonneg(atm_co2);
+    let e = clamp_unit(exposed);
+    let t = finite_nonneg(mean_temp);
+    let warmth = t / (t + 1.0); // [0, 1): warmer ⇒ faster weathering
+    let fraction =
+        (CARBONATE_PRECIP_FRACTION_MAX * e * warmth).clamp(0.0, CARBONATE_PRECIP_FRACTION_MAX);
+    (co2 * fraction).max(0.0)
+}
+
 /// The photosynthetic CO2 → biomass drawdown amount: a bounded, draw-modulated fraction of atmospheric
 /// CO2. Always finite, non-negative, bounded by `atm_co2 · PHOTOSYNTHESIS_FRACTION_MAX`. RATIONAL only.
 fn photosynthesis_amount(atm_co2: f64, ctx: &StepCtx) -> f64 {
@@ -587,6 +770,26 @@ fn photosynthesis_amount(atm_co2: f64, ctx: &StepCtx) -> f64 {
     let fraction =
         (PHOTOSYNTHESIS_FRACTION_MAX * clamp_unit(draw)).clamp(0.0, PHOTOSYNTHESIS_FRACTION_MAX);
     (co2 * fraction).max(0.0)
+}
+
+/// The BIOSPHERE-ACTIVITY scalar ∈ [0, 1) gating the biogenic photosynthesis leg on ACTUAL life — the
+/// committed total gross primary productivity Σ`prev.gpp` mapped through the saturating
+/// `s/(s+`[`BIOSPHERE_ACTIVITY_HALF`]`)`. This is the fix for the decoupled-biosignature defect: a
+/// climate-temperate but LIFELESS world has Σgpp = 0 ⇒ factor 0 ⇒ NO biogenic CO2 drawdown and NO
+/// biogenic O2, so oxygenation and carbon sequestration become a PRODUCT of the realized biosphere
+/// rather than of `climate_mode` alone. A productive biosphere saturates toward 1 (≈ the historical
+/// full-strength leg). Reads the committed `prev` (Life id 6 fires before Geology-surface id 5? — NO:
+/// the read is one-MACRO-step lagged via `prev` exactly like Civilizations reads `prev.gpp`, so it is a
+/// committed, deterministic, read-old value). Total / no-panic: every read is `.get`-free iteration over
+/// the owned `Vec`, each value sanitized by `finite_nonneg`.
+fn biosphere_activity(prev: &WorldState) -> f64 {
+    let mut total = 0.0;
+    for &g in &prev.gpp {
+        total += finite_nonneg(g);
+    }
+    // Saturating, bounded [0, 1): lifeless (total 0) → 0; productive → toward 1. Denominator is `total +
+    // k` with k > 0 so it is always finite and never divides by zero.
+    total / (total + BIOSPHERE_ACTIVITY_HALF)
 }
 
 /// The exposed-silicate area: a draw-modulated fraction of the continental area (tectonic uplift / fresh
@@ -806,15 +1009,17 @@ mod tests {
 
     #[test]
     fn purpose_tags_are_frozen_and_distinct() {
-        // AC-P0-04: the three purpose tags are pinned and reach distinct coordinates.
+        // AC-P0-04: the purpose tags are pinned and reach distinct coordinates.
         assert_eq!(GEO_WEATHER, 0);
         assert_eq!(GEO_SEDIMENT, 1);
         assert_eq!(GEO_DELIVERY, 2);
+        assert_eq!(GEO_RECYCLE, 3);
         let ctx = sub_ctx(TEST_SEED, 1);
         let w = GeologySurfaceEngine::cell_addr(&ctx, 0, GEO_WEATHER);
         let s = GeologySurfaceEngine::cell_addr(&ctx, 0, GEO_SEDIMENT);
         let d = GeologySurfaceEngine::cell_addr(&ctx, 0, GEO_DELIVERY);
-        let all = [w, s, d];
+        let r = GeologySurfaceEngine::cell_addr(&ctx, 0, GEO_RECYCLE);
+        let all = [w, s, d, r];
         for (i, a) in all.iter().enumerate() {
             for b in all.iter().skip(i + 1) {
                 assert_ne!(a, b, "purpose coordinates must be distinct");
@@ -909,6 +1114,11 @@ mod tests {
         // conserved. Sweep seeds to find a non-trivial firing.
         let mut prev = world(4);
         prev.climate_mode = ClimateMode::Temperate;
+        // A LIVING biosphere (committed gpp > 0) is now required for the biogenic photosynthesis leg to
+        // draw CO2 down (the decoupled-biosignature fix). Seed productivity so the loop fires.
+        for c in 0..prev.n_cells {
+            prev.gpp[c] = 0.5;
+        }
         seed_arm(
             &mut prev,
             Invariant::Carbon,
@@ -940,6 +1150,10 @@ mod tests {
         // O2), whereas a temperate firing produces O2. Directional, calibration-free.
         let mut warm = world(4);
         warm.climate_mode = ClimateMode::Temperate;
+        // A LIVING biosphere is required for the biogenic O2 leg (the decoupled-biosignature fix).
+        for c in 0..warm.n_cells {
+            warm.gpp[c] = 0.5;
+        }
         seed_arm(
             &mut warm,
             Invariant::Carbon,
@@ -978,12 +1192,71 @@ mod tests {
     }
 
     #[test]
+    fn lifeless_temperate_world_produces_no_biogenic_o2_or_carbon_drawdown() {
+        // THE decoupled-biosignature fix (Tier-1 audit): biogenic O2 + CO2 drawdown are a product of
+        // LIFE, not of `climate_mode`. A clement, CO2-rich, redox-loaded TEMPERATE world with NO biosphere
+        // (Σgpp == 0) must oxygenate / sequester NOTHING — across every seed — whereas the identical world
+        // WITH life does. This is the assertion that proves the two biospheres are now coupled.
+        let mut lifeless = world(4);
+        lifeless.climate_mode = ClimateMode::Temperate; // clement — the OLD gate would fire the loop
+        for c in 0..lifeless.n_cells {
+            lifeless.gpp[c] = 0.0; // but NO life ⇒ no biogenic activity
+        }
+        seed_arm(
+            &mut lifeless,
+            Invariant::Carbon,
+            CARBON_ARM_CRUST,
+            CARBON_ARM_ATM_CO2,
+            1000.0,
+        );
+        seed_arm(
+            &mut lifeless,
+            REDOX_INVARIANT,
+            REDOX_ARM_ATM_O2,
+            REDOX_ARM_REDUCED_GAS,
+            1000.0,
+        );
+        // A LIVING twin (same world, productivity seeded) — the positive control.
+        let mut living = lifeless.clone();
+        for c in 0..living.n_cells {
+            living.gpp[c] = 0.5;
+        }
+
+        let o2_before = lifeless.redox_arms()[REDOX_ARM_ATM_O2].value();
+        let biomass_before = lifeless.carbon_arms()[CARBON_ARM_BIOMASS].value();
+        let lifeless_inert = (0u64..64).all(|seed| {
+            let (next, _e) =
+                step_with(&lifeless, &schedule(1), &surface_only(), run_ctx(seed, 1)).expect("ok");
+            next.redox_arms()[REDOX_ARM_ATM_O2].value() == o2_before
+                && next.carbon_arms()[CARBON_ARM_BIOMASS].value() == biomass_before
+        });
+        let living_acts = (0u64..64).any(|seed| {
+            let (next, _e) =
+                step_with(&living, &schedule(1), &surface_only(), run_ctx(seed, 1)).expect("ok");
+            next.redox_arms()[REDOX_ARM_ATM_O2].value() > o2_before
+        });
+        assert!(
+            lifeless_inert,
+            "a LIFELESS temperate world fixes no carbon and liberates no biogenic O2 (biosignatures \
+             are a product of life, not climate)"
+        );
+        assert!(
+            living_acts,
+            "the identical world WITH a biosphere DOES oxygenate (positive control)"
+        );
+    }
+
+    #[test]
     fn oxygenation_beat_fires_once_on_the_anoxic_to_oxic_crossing() {
         // BEATS-EMIT: the OXYGENATION beat (0x0D01) fires the firing committed atm-O2 FIRST crosses
         // OXYGENATION_THRESHOLD from below, and NOT again once the atmosphere is sustainedly oxic.
         // A temperate world with atm-CO2 + reduced-gas produces biogenic O2 each firing.
         let mut prev = world(4);
         prev.climate_mode = ClimateMode::Temperate;
+        // A LIVING biosphere drives the biogenic O2 leg (the decoupled-biosignature fix).
+        for c in 0..prev.n_cells {
+            prev.gpp[c] = 0.5;
+        }
         seed_arm(
             &mut prev,
             Invariant::Carbon,
@@ -1004,7 +1277,7 @@ mod tests {
                 step_with(&prev, &schedule(1), &surface_only(), run_ctx(seed, 1)).expect("ok");
             let crossed = next.redox_arms()[REDOX_ARM_ATM_O2].value() >= OXYGENATION_THRESHOLD;
             let emitted = evs.iter().any(|e| {
-                matches!(e, Event::Beat(BeatKind { archetype_label }) if *archetype_label == OXYGENATION_BEAT_LABEL)
+                matches!(e, Event::Beat(BeatKind { archetype_label, .. }) if *archetype_label == OXYGENATION_BEAT_LABEL)
             });
             (crossed && emitted).then_some((next, seed))
         });
@@ -1022,7 +1295,7 @@ mod tests {
         assert!(
             !evs2.iter().any(|e| matches!(
                 e,
-                Event::Beat(BeatKind { archetype_label }) if *archetype_label == OXYGENATION_BEAT_LABEL
+                Event::Beat(BeatKind { archetype_label, .. }) if *archetype_label == OXYGENATION_BEAT_LABEL
             )),
             "the oxygenation beat fires ONCE on the crossing, not while sustainedly oxic"
         );
@@ -1046,7 +1319,7 @@ mod tests {
             assert!(
                 !evs.iter().any(|e| matches!(
                     e,
-                    Event::Beat(BeatKind { archetype_label }) if *archetype_label == OXYGENATION_BEAT_LABEL
+                    Event::Beat(BeatKind { archetype_label, .. }) if *archetype_label == OXYGENATION_BEAT_LABEL
                 )),
                 "no oxygenation beat in an anoxic snowball world"
             );

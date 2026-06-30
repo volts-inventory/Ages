@@ -1,5 +1,17 @@
 # CODEMAP — Ages
 
+> **WEB REFRAME (supersedes the TUI notes below).** The interactive terminal dashboard crate
+> `crates/tui` (`ages-tui`) has been **removed**. The live view is now a browser UI: a thin
+> axum/tokio HTTP+WebSocket server, **`crates/server` (`ages-server`)**, drives the kernel through
+> the `ages-cli` run seam and streams its ONE shared NDJSON projection to a React app under
+> [`web/`](../web). The unified `ages` binary moved into `crates/server` (it dispatches
+> run/reproduce/render to `ages_cli::run_cli` and `serve` to the server). The G-2 structural firewall
+> is now scoped to the **kernel** and asserted by `crates/cli/tests/firewall.rs` (no network/LLM in
+> `cargo tree -p ages-cli -e normal`); `ages-server` sits OUTSIDE that firewall as the project's only
+> network surface and only forwards the kernel's bytes. The ratatui/crossterm stack and the former
+> `crates/tui/tests/firewall.rs` and `harness/render/tests/m8_acceptance.rs` are gone. The M8 prose
+> below is retained as historical build context; read it with this note in mind.
+
 A map of the workspace as of **Milestone 8 (the full interactive TUI dashboard + storyteller) COMPLETE**
 (REQUIREMENTS-TUI.md, 15 sections; stack frozen by **D-129** — ratatui 0.29 `default-features=false`
 `features=["crossterm"]` + crossterm 0.28 + unicode-width 0.2). M8 adds ONE new binary crate

@@ -35,6 +35,24 @@
 //!    which carries cleanly to the `λ = 0` limit `A + r̄·Δt`. Continuity at the threshold is
 //!    asserted by the tests to within `ε_tol`.
 //!
+//! ## Relationship to NF-1 (the SANCTIONED transcendental, and the determinism scope it sets)
+//!
+//! This integrator is the ONE place the kernel uses a transcendental: it calls `f64::exp` /
+//! `f64::exp_m1` (above). It is the SINGLE sanctioned exception to NF-1's "rational / integer-power
+//! only (no `exp`/`ln`/`powf`/`sin`)" discipline — exact closed-form integration genuinely needs the
+//! exponential, and no rational map is both exact AND sub-step-refinement-invariant (AC-MR-00). Every
+//! engine that integrates a leaky accumulator routes through HERE rather than calling a transcendental
+//! itself (life / civilizations / senses-minds — the cohort, stance, and mind/complexity hazards); a
+//! module that says "RATIONAL only, no transcendental" means *its own* maps are rational and its
+//! accumulators delegate to this one function (the `life.rs` header states it explicitly; the others
+//! should be read the same way).
+//!
+//! CONSEQUENCE for the determinism guarantee: `std::f64::exp` dispatches to the platform libm and is
+//! NOT guaranteed bit-identical across OS / arch / toolchain. So the byte-identity the kernel proves is
+//! **same-build / same-target** reproducibility (the scope `golden_seed.rs` asserts), NOT a
+//! cross-platform guarantee. Cross-platform byte-identity would require vendoring a bit-exact `exp`
+//! (or a rational/Padé replacement here) — a documented future option, not a current claim.
+//!
 //! ## The λΔt threshold
 //!
 //! `ages-constants` does not (yet) carry a versioned `λΔt` threshold field, so we use a documented
@@ -57,6 +75,18 @@ pub const LAMBDA_DT_SERIES_THRESHOLD: f64 = 1.0e-4;
 /// The machine epsilon used in the conservation tolerance (ARCHITECTURE §3.3, NF-2):
 /// `ε ≈ 2.2e-16` = [`f64::EPSILON`].
 pub const CONSERVATION_EPSILON: f64 = f64::EPSILON;
+
+/// Extra rounding "levels" the closure tolerance allows for, BEYOND the `log2(N_cells)` pairwise
+/// summation depth: each macro-step commits a handful of paired `transfer_arm` fluxes, and every paired
+/// debit/credit can drift the arm-sum by up to ~1 ULP. The `log2(N)` term captures ONLY the summation
+/// tree, not this per-step flux rounding — so on an invariant carrying a SMALL inventory with several
+/// fluxes per step (e.g. the Carbon biomass↔CO2↔buried loop on a real grid), the true residual can sit
+/// a few ULP ABOVE the summation-only bound and FALSE-ABORT a perfectly conserved run. This fixed
+/// allowance covers that flux rounding. It loosens the band by only a few ULP·Σ|arms| — orders of
+/// magnitude below any real (macroscopic) off-book mutation, so genuine leaks are still caught — and it
+/// changes NO record bytes (it is a guard threshold, not kernel arithmetic; reproduce/byte-identity
+/// unaffected).
+pub const CONSERVATION_FLUX_ROUNDING_LEVELS: f64 = 8.0;
 
 /// Closed-form decay-with-source accumulator (ARCHITECTURE §3.3, NOT Euler — L03).
 ///
@@ -122,7 +152,10 @@ pub fn epsilon_tolerance(arms: &[f64], n_cells: usize) -> f64 {
     #[allow(clippy::cast_precision_loss)]
     let log2_depth = (n_cells as f64).log2();
     let abs_sum: f64 = canonical_abs_sum(arms);
-    CONSERVATION_EPSILON * log2_depth * abs_sum
+    // Summation-tree depth PLUS a fixed per-step flux-rounding allowance (see
+    // `CONSERVATION_FLUX_ROUNDING_LEVELS`): the log2 term alone undercounts the rounding a few paired
+    // transfers per step accumulate, false-aborting conserved runs on small-inventory invariants.
+    CONSERVATION_EPSILON * (log2_depth + CONSERVATION_FLUX_ROUNDING_LEVELS) * abs_sum
 }
 
 /// Sum of absolute arm magnitudes, reduced with the canonical pairwise tree so the tolerance is
@@ -333,11 +366,11 @@ mod tests {
 
     #[test]
     fn epsilon_tolerance_formula() {
-        // ε_tol = ε · log2(N_cells) · Σ|arms|, with Σ over ABSOLUTE magnitudes.
+        // ε_tol = ε · (log2(N_cells) + flux-rounding allowance) · Σ|arms|, Σ over ABSOLUTE magnitudes.
         let arms = [3.0, -4.0, 5.0]; // Σ|arms| = 12
         let n_cells = 1024usize; // log2 = 10
         let got = epsilon_tolerance(&arms, n_cells);
-        let expected = CONSERVATION_EPSILON * 10.0 * 12.0;
+        let expected = CONSERVATION_EPSILON * (10.0 + CONSERVATION_FLUX_ROUNDING_LEVELS) * 12.0;
         assert_eq!(got.to_bits(), expected.to_bits());
     }
 
@@ -348,7 +381,7 @@ mod tests {
         let tol = epsilon_tolerance(&arms, 4096);
         assert!(tol > 0.0, "Σ|arms| must use magnitudes, not the net");
         // Net would be 0 ⇒ tol 0; abs gives 2e6.
-        let expected = CONSERVATION_EPSILON * 12.0 * 2.0e6; // log2(4096)=12
+        let expected = CONSERVATION_EPSILON * (12.0 + CONSERVATION_FLUX_ROUNDING_LEVELS) * 2.0e6; // log2(4096)=12
         assert_eq!(tol.to_bits(), expected.to_bits());
     }
 

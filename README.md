@@ -5,18 +5,19 @@
 Ages grows the entire deep-time history of a single planet from one integer seed —
 accretion, a cooling interior, climate and oceans, the origin and evolution of life,
 the rise of senses and minds, science, belief, and civilizations — and lets you watch
-it unfold live in your terminal, or read it back as prose. Same seed, same world,
-every time. No machine learning, no network, no external services: every world and
-every history is a pure, reproducible function of a seed and a set of versioned run
-constants.
+it unfold live in your browser, or read it back as prose. Same seed, same world,
+every time. No machine learning, and a kernel with no network: every world and every
+history is a pure, reproducible function of a seed and a set of versioned run constants.
 
-It is a finished, working Rust application: a deterministic simulation kernel under an
-interactive 7-tab terminal dashboard and an out-of-process prose storyteller. One
-binary, no daemon, fully offline.
+It is a finished, working Rust application: a deterministic, offline simulation kernel
+streamed through a thin local web server (`ages serve`) to an interactive 7-tab browser
+dashboard, plus an out-of-process prose storyteller. The kernel runs entirely offline;
+the server is the only network surface and only ever forwards the kernel's bytes.
 
 ```sh
 cargo build --release
-./target/release/ages tui --seed 7      # watch seed 7's world evolve, live
+cd web && npm install && npm run build && cd ..   # build the browser UI once
+./target/release/ages serve                       # then open http://127.0.0.1:8080
 ```
 
 ---
@@ -33,7 +34,7 @@ Then pick a mode — `ages`'s first argument is the subcommand:
 
 | Command | What it does |
 | --- | --- |
-| `ages tui [--seed N …]` | Launch the live interactive dashboard — also the entry point for prose narration and replay (see below). |
+| `ages serve [--port N …]` | Launch the local web server and watch worlds evolve live in your browser. |
 | `ages run --seed N …` | Run a seed headlessly and write its NDJSON record. |
 | `ages reproduce <record>` | Rebuild a byte-identical record from another record's header alone. |
 | `ages render <record>` | Re-render a stored record into a *telling* — a human-readable rendering of a run (written history, live view, or prose). Never re-runs the kernel. |
@@ -42,105 +43,79 @@ Then pick a mode — `ages`'s first argument is the subcommand:
 The fastest way to see something:
 
 ```sh
-./target/release/ages tui --seed 7
+cd web && npm install && npm run build && cd ..   # one-time UI build
+./target/release/ages serve                       # open the printed URL
 ```
 
-On a terminal this opens the live dashboard. Piped or redirected (no TTY) the same
-command prints a non-interactive frame dump instead — the identical projection,
-emitted as text frames — so it composes in pipelines and tests.
+Open the URL it prints (default `http://127.0.0.1:8080`), type a seed, and click
+**Grow world**. If you haven't built the browser UI yet, `ages serve` still runs and
+serves a small built-in landing page (with a live feed probe) telling you how.
 
 ---
 
-## Watch a world — the dashboard
+## Watch a world — the browser dashboard
 
 ```sh
-./target/release/ages tui --seed <N> [--cells <N>] [--years <N>]
+./target/release/ages serve [--host <addr>] [--port <n>] [--web-dir <path>]
 ```
 
-By default the dashboard runs **continuously**, advancing the world until you quit.
-A bare seed works too: `ages tui 7`.
+`ages serve` boots a small local HTTP/WebSocket server (default `127.0.0.1:8080`) and
+serves the built browser UI. You choose the run *in the browser* — enter a seed, then
+**Grow world** — and the server drives a fresh kernel and streams its live feed to the
+page over a WebSocket. The kernel runs on its own FP-owning thread, exactly as a
+headless `ages run` does, so the bytes the browser draws are **byte-identical** to a
+stored record of the same seed.
 
-Here is one frame of the non-interactive text dump (what you get when stdout isn't a
-terminal) — seed 42, two years in, civilizations rising as a catastrophe unfolds:
+### The run form
 
-```text
-Ages  year 2  catastrophe_active
-                   ,                    Civilizations  1/15
- ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,   >A Civ A → advanced  t4 c10 ⚔
- ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,    B Civ B → developed t6 c3  ⚔
- ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,    C Civ C → developed t1 c4  ⚔
- ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,    E Civ E → advanced  t6 c9  ⚔
- ,,,,,,,,,,,,,,,│,,,,,,,,,,,,,,,,,,,,    F Civ F → developed t7 c4  ⚔
- │,,,,,,,,,,┼,,,,,│,,│╌,,,,,,,,─,,╌,,    G Civ G → developed t9 c4  ⚔
- ─┼╌,,,,,,,,,,,,,─,,,,,╌,,,,,,,,┼,,,,    H Civ H → developed t3 c4  ⚔
+Set per run, in the control bar at the top:
 
-@k0 technology: capability-rung emergence
-```
-
-On a real terminal the live dashboard adds the seven-tab bar, the planet and species
-cards, scrollable side panels, and color. The territory glyphs (`│ ─ ┼ ╌`) are
-true geographic borders between civilizations.
-
-### Flags
-
-**Run-determining** — these change *which world* you get:
-
-| Flag | Meaning |
+| Field | Meaning |
 | --- | --- |
-| `--seed <u64>` | The run seed (default `0`). |
-| `--cells <n>` | Grid cell count (default `10242`, an equal-area geodesic count; capped at `131072`). |
-| `--years <n>` / `--ticks <n>` | Two spellings of the same run-length cap. Omitted ⇒ open-ended until you quit. |
-| `--realistic` | Use the rare-emergence census profile. The default is the *every-world-civ* profile — any seed grows a habitable, civ-developing world. |
+| **Seed** | The run seed (default `0`). |
+| **Cells** | Grid cell count (default `10242`, an equal-area geodesic count; capped at `131072`). |
+| **Years** | Run-length cap in macro-ticks. Empty ⇒ open-ended until you stop. |
+| **Realistic** | Use the rare-emergence census profile. Default is the *every-world-civ* profile — any seed grows a habitable, civ-developing world. |
 
-**Display-only** — these change *how it looks*, never the world itself (a run is
-byte-identical at any value):
+### Transport
 
-| Group | Flags |
-| --- | --- |
-| Speed | `--tick-rate-ms`, `--ticks-per-sec` / `--tps`, `--frame-every-ticks` |
-| Layout | `--grid-width`, `--grid-height` (the map canvas's *minimum* — it grows to fill a larger terminal), `--viewport-log-lines`, `--no-planet-card`, `--no-viewport-compact` |
-| Color & units | `--no-color`, `--temperature-unit {c\|f\|k}` |
+Pause / resume, single-step one keyframe, and a speed slider sit beside the run form.
+Pacing is purely a *view* concern, driven by the kernel's own backpressure: pausing
+stops draining the feed so the kernel blocks at the edge, and the underlying record is
+byte-identical at any speed. A live **chronicle** down the right edge logs beats,
+diagnostics, and the terminal line as the history is written.
 
 ### The seven tabs
 
-Press a number, or `Tab` / `Shift-Tab` to cycle:
-
 | # | Tab | View |
 | --- | --- | --- |
-| 1 | World | The terrain / biome / temperature world map, with a live narration chronicle alongside it on a wide terminal. |
-| 2 | Civ | Per-civilization sidebar + detail. |
-| 3 | Planet | Planet and species cards. |
-| 4 | Science | Knowledge-state summary. |
-| 5 | Technology | Capability / tooling summary. |
-| 6 | Culture | Belief / culture + the diplomacy matrix. |
-| 7 | Life | Lineages, ecology, and notable figures. |
+| 1 | World | The world map (a selectable per-cell layer — land/sea, temperature, productivity, population, minerals, civilization), plus a planet-at-a-glance card. |
+| 2 | Civ | Per-civilization list with a detail panel (development bands, collapse pressures, belief). |
+| 3 | Planet | The planet card — radius, day length, year, axial tilt, moons — plus climate, interior, and atmosphere. |
+| 4 | Science | The knowledge graph: confirmed / proposed / overturned hypotheses, dependency depth, distortion. |
+| 5 | Technology | Per-civ tooling and capability spread. |
+| 6 | Culture | Belief and worldview + the directional diplomacy matrix. |
+| 7 | Life | Ecology, the trophic web, and the notable-figures cast. |
 
-On a wide terminal the **World** tab lays out as three full-height columns — civ
-sidebar · map · narration chronicle — and the map re-bins to fill the available
-space in both directions (so a bigger window shows a higher-resolution map). On a
-narrower terminal the narration column drops, the layout falls back to map · sidebar,
-and the scrolling event log returns to the bottom. It is purely a display choice: the
-underlying record and the simulation are unaffected at any size.
-
-### Keys
-
-| Keys | Action |
-| --- | --- |
-| `1`–`9` · `Tab` · `Shift-Tab` | Jump to / cycle tabs. |
-| `↑`/`↓` or `k`/`j` · `Enter` · `Esc` | Two-level focus: move the highlight, `Enter` engages a pane, `Esc` disengages (`Esc` is never quit). |
-| `←`/`→` or `-`/`+` | Slow down / speed up along a fixed display-speed ladder. |
-| `Space` | Pause / resume. |
-| `s` or `.` | Single-step one tick, then auto-pause. |
-| `h`/`l` · `[`/`]` · `f` | Move a matrix column · page the civ list · set the focal lineage/civ. |
-| `PgUp`/`PgDn` · `Home`/`End` | Scroll the focused pane. |
-| `d` | Toggle map density. |
-| `q` · `Ctrl-C` · `Ctrl-D` | Quit (clean shutdown of the sim thread). |
+The map places every cell at its true `(lat, lon)` centroid (an equirectangular
+projection of the equal-area grid) and colors it by the selected layer.
 
 > **Pace.** The displayed clock is the simulation's macro-tick ("year"). The default
 > grid (10,242 cells) is large, so the kernel is compute-bound and the world advances at
-> a deliberate wall-clock pace — a long run unfolds over minutes. The speed keys and
-> `--tps` pace the *view*, not the kernel; the underlying record is byte-identical at any
-> speed.
+> a deliberate wall-clock pace — a long run unfolds over minutes. The speed slider paces
+> the *view*, not the kernel; the underlying record is byte-identical at any speed.
+
+### Building & developing the UI
+
+The frontend is a Vite + React + TypeScript app under [`web/`](./web). Build it once
+(`cd web && npm install && npm run build`) and `ages serve` will serve the built
+`web/dist`. During UI work, run `npm run dev` for a hot-reloading dev server that
+proxies `/ws` and `/api` to a locally-running `ages serve`.
+
+All backend communication goes through a single API layer (`web/src/api/`): on load the
+UI fetches `GET /api/config` for the backend's defaults, limits, and capabilities (so it
+hardcodes nothing the kernel owns), then opens the live `GET /ws` WebSocket through the
+same module. The server exposes `/api/config`, `/api/health`, and `/ws`.
 
 ---
 
@@ -172,11 +147,8 @@ and `prose` is the template/grammar narration.
 ## Read a world — prose narration
 
 ```sh
-# Live prose as a fresh run unfolds:
-./target/release/ages tui --seed <N> --narration
-
-# Re-render prose from a stored record (skips the simulation):
-./target/release/ages tui --replay-narration <record.ndjson>
+# Render prose from a stored record (skips the simulation):
+./target/release/ages render <record.ndjson> --telling prose
 
 # The standalone, out-of-process narrator — stdlib-only Python, no network/LLM:
 python3 narrate.py <record.ndjson>
@@ -184,18 +156,10 @@ python3 narrate.py <record.ndjson>
 
 `narrate.py` is the normative cross-implementation narrator: it reads only a record's
 header + events and emits the **byte-for-byte same prose** the Rust narrator produces —
-a check that the storytelling is a pure function of the record, never a re-run.
-
-### Replay scrub
-
-```sh
-./target/release/ages tui --replay <record.ndjson>
-```
-
-Re-render a stored record with keyframe seeking: `<` / `>` step keyframes, `g` / `G`
-jump to first / last; the current keyframe index and total show in the status line.
-(Accelerated by the optional `checkpoint` feature — see below — and byte-identical
-either way.)
+a check that the storytelling is a pure function of the record, never a re-run. (The
+live-prose and interactive replay-scrub *modes* were terminal-hosted and were retired
+with the TUI in the web reframe; the prose itself is unchanged and is produced by
+`ages render --telling prose` over any record.)
 
 ---
 
@@ -208,9 +172,10 @@ afterthoughts:
   version, produce the same world, history, and narration — down to the byte.
   `ages reproduce` rebuilds an identical record from a header alone, and re-rendering a
   record is deterministic by construction.
-- **One projection, no divergence.** The live dashboard, the non-interactive frame
-  dump, and the rendered tellings are all the *same* deterministic projection over the
-  *same* event stream — the live feed equals the re-projected record (no dual-write).
+- **One projection, no divergence.** The browser dashboard, the headless frame dump
+  (`ages render --telling live`), and the rendered tellings are all the *same*
+  deterministic projection over the *same* event stream — the live feed the server
+  forwards equals the re-projected record (no dual-write).
 - **Conservation.** Every flux is a paired debit/credit on a mass-closed reservoir;
   nothing conserved is created or destroyed off-book.
 - **Aggregate granularity.** State is per-cell aggregate or a once-per-run world
@@ -237,15 +202,19 @@ under `harness/`:
   / render library).
 - **Feasibility + science** — `feasibility` (the degrees-of-freedom-vs-constraint
   ledger) and `science` (the pure-logic sensing / knowing leaf).
-- **View leaves** — `tellings` (the no-LLM render layer: one shared renderer behind both
-  the live map and the written history) and `tui` (the interactive dashboard + storyteller,
-  a read-only pure view over the feed that never mutates it, and the home of the unified
-  `ages` binary).
+- **View layer** — `tellings` (the no-LLM render layer: one shared renderer behind both
+  the live map and the written history) and `server` (the web seam: a thin axum/tokio
+  HTTP+WebSocket server that drives the kernel through the `cli` run seam, streams its
+  feed to the browser, and hosts the unified `ages` binary). The React browser UI lives
+  under [`web/`](./web).
 
-The whole thing is built under a strict **no-LLM / no-network discipline**, enforced
-structurally: a firewall test (`crates/tui/tests/firewall.rs`) asserts that no network
+The kernel is built under a strict **no-LLM / no-network discipline**, enforced
+structurally: a firewall test (`crates/cli/tests/firewall.rs`) asserts that no network
 crate (reqwest / hyper / tokio / ureq / async-std) and no LLM/AI crate (openai / llama /
-ggml / torch / tensorflow / onnx) is reachable in the dependency tree.
+ggml / torch / tensorflow / onnx) is reachable in the kernel-drive seam's dependency
+tree. The `server` crate sits *outside* that firewall — it is the project's only
+network surface, and it only forwards the kernel's bytes, never re-projecting or
+influencing a run.
 
 ---
 
@@ -266,8 +235,8 @@ fast-math, `overflow-checks = true`) in `Cargo.toml`.
 ### The `checkpoint` feature
 
 An opt-in disk checkpoint store (off by default). It writes a `<record>.ckpt` sidecar
-that accelerates `ages tui --replay` keyframe seeking; when the sidecar is absent or
-doesn't match, replay falls back to byte-identical reconstruction from genesis. It is
+that accelerates keyframe-seek reconstruction; when the sidecar is absent or doesn't
+match, seeking falls back to byte-identical reconstruction from genesis. It is
 feature-gated so the default build stays serde-free and byte-identical:
 
 ```sh
@@ -280,8 +249,10 @@ cargo build --release --features checkpoint
 
 - [`REQUIREMENTS.md`](./REQUIREMENTS.md) — the conceptual specification and the single
   source of truth.
-- [`REQUIREMENTS-TUI.md`](./REQUIREMENTS-TUI.md) — the dashboard + narrator contract:
-  the flag semantics (§2), the keybindings, and the byte-identity guarantees.
+- [`REQUIREMENTS-TUI.md`](./REQUIREMENTS-TUI.md) — the historical dashboard + narrator
+  contract. The interactive TUI it specifies was replaced by the browser UI in the web
+  reframe, but its narrator/feed semantics and byte-identity guarantees still describe
+  the shared projection the browser now draws.
 - [`build/CODEMAP.md`](./build/CODEMAP.md) — the crate-by-crate codebase index.
 - [`docs/engine-diagram.md`](./docs/engine-diagram.md) and
   [`docs/architecture-build-plan.md`](./docs/architecture-build-plan.md) — the engine

@@ -592,17 +592,13 @@ mod tests {
                 epoch: CommittedEpochClass::SterileQuiescent,
                 render_state: rs0,
             }),
-            Event::Beat(BeatKind {
-                archetype_label: 0x11FE,
-            }), // life: abiogenesis
+            Event::Beat(BeatKind::at(0x11FE, 0)), // life: abiogenesis
             Event::Keyframe(Keyframe {
                 macro_tick: 100,
                 epoch: CommittedEpochClass::Civilizational,
                 render_state: rs1,
             }),
-            Event::Beat(BeatKind {
-                archetype_label: 0x5101,
-            }), // civilization: collapse
+            Event::Beat(BeatKind::at(0x5101, 0)), // civilization: collapse
             Event::Diagnostic(Diagnostic { code: 7 }),
             Event::RunEnd,
         ]
@@ -636,9 +632,7 @@ mod tests {
                 epoch: CommittedEpochClass::SterileQuiescent,
                 render_state: RenderState::default(),
             }),
-            Event::Beat(BeatKind {
-                archetype_label: 0xFFFF,
-            }),
+            Event::Beat(BeatKind::at(0xFFFF, 0)),
             Event::RunEnd,
         ];
         let out2 = render_live(&stream, LivePacing::default());
@@ -721,9 +715,7 @@ mod tests {
         let empty = render_live(&[], LivePacing::default());
         assert!(empty.contains("awaiting first keyframe"));
         let only_beats = vec![
-            Event::Beat(BeatKind {
-                archetype_label: 0x0B01,
-            }),
+            Event::Beat(BeatKind::at(0x0B01, 0)),
             Event::RunEnd,
         ];
         let out = render_live(&only_beats, LivePacing::default());
@@ -859,7 +851,7 @@ mod tests {
             r#"{{"record":"header","header_schema_version":1,"seed":7,"n_cells":2,"planet_radius":6371000.0,"step_floor":1.0,"reduction_partition_count":1,"engine_order_version":1,"draw_schema_version":1,"constants_content_fp":123,"build_platform_fp":456,"feed_schema_version":{}}}"#,
             crate::feed_read::supported_feed_schema_version()
         );
-        let kf = r#"{"type":"Keyframe","macro_tick":42,"epoch":"civilizational","render_state":{"global":{"activity":0.625,"catastrophe_open":true,"tectonic_mode":"mobile","climate_mode":"snowball","dynamo_state":"on","n_civ":1,"n_cells":2,"atmosphere":{"atmospheric_volatile":0.111,"free_oxygen":0.222,"atmospheric_co2":0.333,"mean_pressure":1.5},"planet_card":{"modeled":true,"moon_count":2,"axial_obliquity_deg":23.5,"day_length":24.0,"orbital_period":365.0}},"map":{"surface_temp":[288.5,300.25],"albedo":[0.1,0.2],"pressure":[1.0,1.5],"sea_level":[0.0,0.0],"continental_area":[0.0,0.0],"radiation_dose":[0.0,0.0],"mineral_stocks":[0.0,0.0],"nutrient":[0.0,0.0],"gpp":[0.4,0.5],"population":[0.0,0.0],"carrying_capacity":[0.4,0.5],"influence_peak":[0,1],"mortality":[0.01,0.02]},"biosphere":[],"civs":[{"state":{"institutions":"developed","cohesion":"nascent","complexity":"nascent","influence_level":2,"phase":"mature","surplus_reserve":"surplus","life_expectancy":"high","founding_tick":12},"collapse":{"severity":"severe","survivor_fraction":"few","final_population":"low","pressures":["social_fracture","none"]},"belief":{"worldview":[1,2,3],"dogmatism":"high","cultural_distance":"low","religion":7},"dogmatism_accumulator":5,"capability":[255,0],"claimed_cell_count":2,"tool_count":8,"population":1234.5}],"standing_relations":[0],"knowledge":[],"figures":[]}}"#;
+        let kf = r#"{"type":"Keyframe","macro_tick":42,"epoch":"civilizational","render_state":{"global":{"activity":0.625,"catastrophe_open":true,"tectonic_mode":"mobile","climate_mode":"snowball","dynamo_state":"on","n_civ":1,"n_cells":2,"atmosphere":{"atmospheric_volatile":0.111,"free_oxygen":0.222,"atmospheric_co2":0.333,"mean_pressure":1.5},"hydrosphere":0.0,"world_era":"civilized","planet_card":{"modeled":true,"moon_count":2,"axial_obliquity_deg":23.5,"day_length":24.0,"orbital_period":365.0}},"map":{"surface_temp":[288.5,300.25],"albedo":[0.1,0.2],"pressure":[1.0,1.5],"sea_level":[0.0,0.0],"continental_area":[0.0,0.0],"radiation_dose":[0.0,0.0],"mineral_stocks":[0.0,0.0],"nutrient":[0.0,0.0],"gpp":[0.4,0.5],"population":[0.0,0.0],"carrying_capacity":[0.4,0.5],"influence_peak":[0,1],"influence_owner":[-1,0],"mortality":[0.01,0.02]},"biosphere":[],"civs":[{"state":{"institutions":"developed","cohesion":"nascent","complexity":"nascent","influence_level":2,"phase":"mature","surplus_reserve":"surplus","life_expectancy":"high","founding_tick":12},"collapse":{"severity":"severe","survivor_fraction":"few","final_population":"low","pressures":["social_fracture","none"]},"belief":{"worldview":[1,2,3],"dogmatism":"high","cultural_distance":"low","religion":7},"dogmatism_accumulator":5,"capability":[255,0],"claimed_cell_count":2,"tool_count":8,"population":1234.5}],"standing_relations":[0],"knowledge":[],"figures":[]}}"#;
         let beat = r#"{"type":"Beat","archetype_label":20737}"#; // 0x5101 civilization: collapse
         let end = r#"{"type":"RunEnd"}"#;
         let record = format!("{header}\n{kf}\n{beat}\n{end}");

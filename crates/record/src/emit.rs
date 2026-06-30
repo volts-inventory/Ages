@@ -247,9 +247,7 @@ mod tests {
     }
 
     fn beat(label: u16) -> BeatKind {
-        BeatKind {
-            archetype_label: label,
-        }
+        BeatKind::at(label, 0)
     }
 
     fn transition(

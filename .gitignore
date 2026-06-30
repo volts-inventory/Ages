@@ -13,3 +13,6 @@ build/_*.txt
 build/_*.json
 build/_*.ndjson
 build/_*.err
+
+# Local scratch: screenshots, headless capture scripts, throwaway records
+/scratchpad/

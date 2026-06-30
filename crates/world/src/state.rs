@@ -108,6 +108,10 @@ pub const MYTH_INHERITANCE_WIDTH: usize = 16;
 /// engine advances it by a total-preserving gradient redistribution — it is NOT a [`Stock`] / conserved
 /// reservoir and NOT a registered [`Invariant`] (D-044 — `conserved_arm_magnitudes()` is byte-identical).
 pub const INFLUENCE_LEVEL_MAX: u8 = 8;
+/// `CIV_ELITE_MAX` — the saturation ceiling of the per-civ [`WorldState::civ_elite`] accumulation level
+/// (the cliodynamic structural-demographic driver). A small bounded `u8` band (anti-omniscience — a
+/// coarse level, never a continuous quantity). NON-conserved.
+pub const CIV_ELITE_MAX: u8 = 8;
 /// `N_PRESSURES` — fixed width of the per-civ collapse-scalar **ranked dominant-pressure vector**
 /// (`[PressureKind; N_PRESSURES]`, an ORDERED array — F-M5-5). The array bound IS the rank depth (an
 /// array bound, never a counter — NF-3). Equals `GrowthCaps::n_pressures`.
@@ -274,6 +278,30 @@ pub enum DynamoState {
     Off,
     /// An active, convecting core dynamo (a protective magnetic field).
     On,
+}
+
+/// The committed WORLD ERA — the planet's PEAK developmental stage on the "civilizations over ages" arc.
+/// A monotonic RATCHET (it only ever climbs; a mass extinction does NOT un-write the age a world reached),
+/// derived each firing from the committed biosphere / mind / civ / tech state and advanced by the Life
+/// engine. The ordering of the variants IS the escalation order (derived `Ord` on the discriminant). The
+/// genesis / lifeless default is [`WorldEra::Lifeless`] (discriminant 0) ⇒ a world with no life stays
+/// there ⇒ BYTE-IDENTICAL at the neutral anchor (OD-7). Each escalation emits a one-shot era beat.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+pub enum WorldEra {
+    /// No life — a sterile world (the genesis baseline).
+    #[default]
+    Lifeless = 0,
+    /// Life has arisen but stays simple (microbial): abiogenesis fired, complexity low.
+    Microbial = 1,
+    /// Complex life — the R2 complexity order parameter has crossed into multicellular-grade life.
+    Complex = 2,
+    /// Cognition — minds have emerged on the world (the first non-`None` `mind_type`).
+    Cognitive = 3,
+    /// Civilization — at least one civilization exists.
+    Civilized = 4,
+    /// Industry — a civilization has realized at least one technological capability.
+    Industrial = 5,
 }
 
 /// The committed climate mode (Climate engine, P1; AC-P1-03 runaway/snowball). A render-determining
@@ -551,6 +579,12 @@ impl CivState {
 /// never a false positive.
 pub const FOUNDING_TICK_UNFOUNDED: u32 = u32::MAX;
 
+/// The sentinel [`WorldState::civ_predecessor`] entry for a civ FOUNDED FRESH — with no dynastic
+/// predecessor (P3-CIV DEEPEN). A civ that rose from a fallen one carries that predecessor's stable
+/// index (`< CIV_CEILING`, hence `< u16::MAX`); this sentinel (`u16::MAX`) is the unambiguous "no
+/// predecessor". `CIV_CEILING` (128) ≪ `u16::MAX`, so the sentinel is never a false positive.
+pub const NO_CIV_PREDECESSOR: u16 = u16::MAX;
+
 /// A coarse qualitative **surplus-reserve band** (M6/P4, Civilizations — D-062). A small closed enum
 /// over the home-cell resource status (exhausted / deficit / stable / surplus), NEVER a continuous
 /// quantity (D-006 anti-omniscience). Ordered low→high. The genesis-neutral default is [`Self::Stable`].
@@ -640,6 +674,13 @@ impl TechCapabilitySet {
     pub const EMPTY: Self = Self {
         bits: [0; TECH_CAPABILITY_BASIS.div_ceil(64)],
     };
+
+    /// True iff ANY capability is realized (any bit set) — i.e. the civ has entered the industrial/
+    /// technological era. Total (NF-7).
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.bits.iter().any(|&w| w != 0)
+    }
 
     /// True iff capability `bit` (`0..TECH_CAPABILITY_BASIS`) is realized. Out-of-range returns `false`
     /// (total, NF-7).
@@ -945,6 +986,11 @@ pub struct WorldState {
     /// Committed climate mode (Climate engine, AC-P1-03 runaway/snowball). Genesis default
     /// [`ClimateMode::Temperate`]. Render-determining (keyframe-carried).
     pub climate_mode: ClimateMode,
+    /// Committed WORLD ERA — the planet's PEAK developmental stage (a monotonic ratchet up the
+    /// life→mind→civ→industry arc). Genesis default [`WorldEra::Lifeless`]; the Life engine advances it
+    /// and emits an era beat on each escalation. A NON-conserved order parameter (holds no conserved
+    /// quantity). At the neutral anchor it stays `Lifeless` ⇒ byte-identical (OD-7).
+    pub world_era: WorldEra,
     /// Committed planetary dynamo state (Interior engine, P1). Genesis default [`DynamoState::Off`]
     /// (a genesis-zero, cold-start interior has no convecting dynamo). Render-determining. A NON-conserved
     /// scalar order parameter (freely engine-writable — it holds no conserved quantity).
@@ -975,6 +1021,18 @@ pub struct WorldState {
     /// qualitative scalar (high when liquid volatiles are abundant + temperate; falls toward 0 when
     /// frozen/boiled-off). A NON-conserved diagnostic scalar. Genesis default `0.0`; written Wave 2.
     pub sea_level: Vec<f64>,
+    /// **Hydrosphere water budget** (global, NON-conserved scalar) — the world's liquid surface water,
+    /// sourced in `from_header` from `genesis_resource_charge` so the resource-charged (life-bearing)
+    /// profiles carry a real, non-zero hydrosphere instead of the pinned-zero atmospheric-water arm. It
+    /// is a REPRESENTED world quantity (the map renders oceans/coastlines from it) but feeds NO conserved
+    /// flux — so it cannot perturb conservation. Stage 2 couples it to climate ONLY through BOUNDED,
+    /// NON-conserved diagnostic terms (a per-solvent vapour greenhouse, a carbonate–silicate thermostat,
+    /// and a hydrological-cycle glaciation boost), every one gated to EXACTLY 0 at `hydrosphere == 0`, so
+    /// it still cannot runaway-warm or break byte-identity at the dry anchor. It does NOT gate life
+    /// universally (biology is diverse) — but Life DOES restrict ABIOGENESIS to the world's liquid solvent
+    /// (only solvent-compatible life emerges), a per-world trait, not a universal water wall.
+    /// **Genesis default `0.0`** (a dry world) in `with_dims`/at the neutral lever ⇒ BYTE-IDENTICAL (OD-7).
+    pub hydrosphere: f64,
     /// Per-cell two-component radiation dose (Climate engine, P1; ARCHITECTURE §4.2 owned `SoA`
     /// field). The committed surface radiation exposure — a bounded sum of a stellar-XUV component
     /// (atmosphere-shielded) and a cosmic/secondary component (dynamo-shielded). A NON-conserved
@@ -1491,6 +1549,17 @@ pub struct WorldState {
     /// committed spin energy + the cell index — NF-1). NON-conserved scalar.
     pub tide_lock_strength: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::orbital_insolation_strength`] — the #45
+    /// L/d² ORBITAL-DISTANCE INSOLATION strength `[0,1]` the STAR engine reads to blend the inverse-square
+    /// law into per-cell `insolation` (distance from the committed orbital-AM arm by Kepler, normalized to
+    /// the genesis-mean orbital AM). The Star engine carries no `&ConstantsTable` (frozen `advance`
+    /// signature); the lever reaches it through THIS committed genesis-mirror field, exactly like
+    /// `luminosity_spread` / `milankovitch_amplitude` / `tide_lock_strength`. `from_header`-written;
+    /// genesis-default `0.0` in `with_dims` (the OD-7 byte-identity ANCHOR) — at the neutral `0.0` the
+    /// inverse-square factor is EXACTLY `1.0`, so `insolation` is bit-identical to pre-#45. NON-conserved
+    /// (insolation is a diagnostic `SoA` field, NF-2 untouched).
+    pub orbital_insolation_strength: f64,
+
     /// Committed mirror of [`ages_constants::EmergenceLevers::differentiation_rate`] — the M7.6
     /// (DEPTH-INTERIOR) FELSIC-DIFFERENTIATION RATE `[0,1)` the INTERIOR engine reads to size the
     /// per-macro-step paired `transfer_arm(Silicate, MANTLE_BUDGET → CONTINENTAL_CRUST, amount)`. Each
@@ -1668,6 +1737,35 @@ pub struct WorldState {
     /// `n_civ` mutator). [`WorldState::civ_home_cell`] is the read accessor `home_cell` (in
     /// civilizations.rs) MUST switch to (cross-file coordination — flagged by M7E-GENESIS).
     pub civ_home_cell: Vec<usize>,
+
+    /// Per-civ **dynastic predecessor** (the "civs over ages" succession link, P3-CIV DEEPEN). PER-CIV,
+    /// length `n_civ` (indexed by the stable civ index, bound [`CIV_CEILING`]), PARALLEL to
+    /// [`Self::civ_home_cell`] — the same per-civ-vec discipline. Records WHICH already-FALLEN civ this
+    /// civ rose from: when a new civ emerges on a cell where a Collapsing/Succeeded civ was homed
+    /// ("Babylon rose where Sumer had been" — REQUIREMENTS L2266), its stable index is stored here so
+    /// the dynasty is a recorded lineage, not just two unrelated civs sharing a cell. The sentinel
+    /// [`NO_CIV_PREDECESSOR`] (`u16::MAX`) means "founded fresh — no predecessor" (the common case).
+    ///
+    /// Genesis-empty (`n_civ == 0` ⇒ this `Vec` is empty) and at every neutral-lever world NO civ
+    /// emerges, so the link is never written ⇒ accepted P0/P1/P2/P3 byte-identity stays byte-identical
+    /// (D-016 / D-075 OD-7). NON-conserved (a `u16` index, no `Stock`, no new arm — D-040/D-044), so
+    /// `pub` is acceptable; the only WRITE path that GROWS it is [`WorldState::emerge_civilization`]
+    /// (the sole `n_civ` mutator), which appends the sentinel — the dynastic LINK is then set by the
+    /// Civilizations engine at the emergence site. Read back via [`WorldState::civ_predecessor`].
+    pub civ_predecessor: Vec<u16>,
+
+    /// Per-civ **elite-accumulation level** (the cliodynamic structural-demographic driver, P3-CIV
+    /// DEEPEN). PER-CIV, length `n_civ` (indexed by the stable civ index, bound [`CIV_CEILING`]),
+    /// PARALLEL to [`Self::civ_predecessor`]. A small leaky counter (`0..=`[`CIV_ELITE_MAX`]) the
+    /// Civilizations engine RAISES while a civ runs a sustained surplus and DRAINS otherwise: prosperity
+    /// breeds an extractive elite. Past a threshold the over-large elite ERODES social cohesion
+    /// INDEPENDENT of resource status (elite overproduction → internal fracture — Turchin's mechanism),
+    /// so a long-prosperous civ can fracture from inequality rather than only from scarcity. Genesis-0
+    /// (`n_civ == 0` ⇒ empty `Vec`); at every neutral-lever world no civ exists, so it is never written
+    /// ⇒ accepted byte-identity holds (D-016 / OD-7). NON-conserved (`u8` band, no `Stock`, no arm — so
+    /// `pub` is acceptable); grown by [`WorldState::emerge_civilization`] (the sole `n_civ` mutator) which
+    /// appends 0, then advanced by the Civilizations engine. Read back via [`WorldState::civ_elite`].
+    pub civ_elite: Vec<u8>,
 
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
@@ -1952,6 +2050,56 @@ impl WorldState {
             // `from_header == with_dims` (OD-7). The crust stock stays 0 here (it grows only via the
             // rate-gated felsic flux), so `continental_area` is unaffected at genesis.
             world.silicate_arms[SILICATE_ARM_MANTLE_BUDGET] = endowment;
+            // HYDROSPHERE: source a real liquid-water budget (no longer the pinned-zero atmospheric-water
+            // arm) so the world HAS water — the map renders oceans/coastlines from it. NON-conserved
+            // scalar, decoupled from every conserved arm and from the greenhouse (so no conservation
+            // perturbation, no runaway); it does NOT gate life. At the neutral lever it stays 0 ⇒
+            // `from_header == with_dims` (OD-7).
+            world.hydrosphere = res_charge;
+            // DEEP VOLATILES (mantle reservoir): endow the MANTLE deep-volatile arm so the interior holds a
+            // primordial volatile budget that OUTGASSES to the surface over deep time (Geology-surface
+            // accrues a mantle→surface share each firing; Geology-deep commits it — a paired, conserving
+            // flux). The grown SURFACE arm then augments Climate's effective surface water (the world gets
+            // wetter as it degasses). A t=0 CONSTRUCTOR (D-010) DEFINING the conserved deep-Volatile total
+            // (the whole budget starts in the mantle; the surface arm starts 0) — no paired debit, exactly
+            // like the carbon/silicate endowments above. At the neutral lever this block is GUARDED OFF ⇒
+            // the arms stay genesis-zero ⇒ `from_header == with_dims` (OD-7).
+            world.deep_volatile_arms[DEEP_VOLATILE_ARM_MANTLE] = endowment;
+            // NITROGEN (mantle reservoir): endow the MANTLE nitrogen arm so the world carries a real
+            // nitrogen budget that outgasses to the crust/atmosphere over deep time (a paired mantle→crust
+            // flux), feeding the atmospheric bulk Climate reads and a life nutrient. A t=0 CONSTRUCTOR
+            // (D-010) defining the conserved Nitrogen total in the mantle; the crust arm starts 0. Guarded
+            // off at the neutral lever ⇒ genesis-zero ⇒ `from_header == with_dims` (OD-7).
+            world.nitrogen_arms[NITROGEN_ARM_MANTLE] = endowment;
+        }
+        // M7.6+ (DEPTH-ROTATION — per-world spin endowment): worlds spawned with ZERO angular momentum,
+        // so EVERY world read as despun and (with the tide-lock cold-trap enabled) tide-locked, and the
+        // planet-card rotation scalars (obliquity / day-length / orbital period / moons) were stuck at
+        // their Earth-default baselines for every world. Endow the genesis spin-Energy + angular-momentum
+        // arms with a PER-WORLD value (a pure bit-mix of the seed — deterministic, NF-1, NO RNG draw), so
+        // worlds carry a realistic spread of rotation: most spin fast enough to NOT despin (varied
+        // temperate / snowball / runaway climates), and only a despun tail tide-locks. A t=0 genesis
+        // INITIAL CONDITION (D-010): the conserved AngularMomentum / Energy totals are DEFINED here, no
+        // paired debit — exactly like the geochemical endowment above; all subsequent paired tidal
+        // `transfer_arm` moves preserve them (NF-2). GATED behind the tide-lock-cold-trap lever
+        // (`tide_lock_strength > 0.0`, i.e. the rich-physics profile that enables tide-locking at all): at
+        // the neutral lever the arms stay genesis-zero ⇒ a neutral `from_header` world is byte-identical
+        // to a neutral `with_dims` world (OD-7).
+        if header.constants.emergence.tide_lock_strength > 0.0 {
+            let s = header.seed;
+            let u_spin = unit_from_seed(s, ROTATION_SALT_SPIN);
+            let u_orbital = unit_from_seed(s, ROTATION_SALT_ORBITAL);
+            let u_companion = unit_from_seed(s, ROTATION_SALT_COMPANION);
+            // Spin energy straddles climate's despin threshold (`TIDE_LOCK_SPIN_THRESHOLD = 0.25`): a world
+            // whose `u_spin` puts it below the threshold tide-locks; the rest rotate freely. The orbital +
+            // companion arms drive the planet-card obliquity / orbital-period / moon-count projections.
+            world.energy_arms[ENERGY_ARM_SPIN] = Stock::genesis(ROTATION_SPIN_ENERGY_SPAN * u_spin);
+            world.angular_momentum_arms[ANGMOM_ARM_SPIN] =
+                Stock::genesis(ROTATION_SPIN_AM_SPAN * u_spin);
+            world.angular_momentum_arms[ANGMOM_ARM_ORBITAL] =
+                Stock::genesis(ROTATION_ORBITAL_AM_MIN + ROTATION_ORBITAL_AM_SPAN * u_orbital);
+            world.angular_momentum_arms[ANGMOM_ARM_COMPANION] =
+                Stock::genesis(ROTATION_COMPANION_AM_SPAN * u_companion);
         }
         // R1 (M7E-ABIOGENESIS): mirror the abiogenesis levers from the constants table into the
         // committed WorldState so the Life engine (which carries no `&ConstantsTable` — frozen
@@ -2081,6 +2229,13 @@ impl WorldState {
         // lever. The ice-load accumulator itself genesis-inits to 0.0 (from `with_dims`) regardless of the
         // lever — an empty integral at t=0 — so it needs no lever-dependent initialization here.
         world.tide_lock_strength = emergence.tide_lock_strength;
+        // (#45) Mirror the L/d² orbital-insolation strength lever into the committed WorldState (the STAR
+        // engine carries no `&ConstantsTable`, §G — exactly like the `luminosity_spread` mirror above). At
+        // the neutral lever (`orbital_insolation_strength == 0.0`) the inverse-square factor is EXACTLY 1.0
+        // and the Star engine reads NO new committed quantity into insolation, consuming NO draw ⇒ a
+        // neutral `from_header` world is byte-identical (D-075 OD-7). The provisional default is ALREADY
+        // 0.0, so the fully-neutral header needs no extra zeroing for this lever.
+        world.orbital_insolation_strength = emergence.orbital_insolation_strength;
         // M7.6 (DEPTH-INTERIOR — felsic differentiation): mirror the felsic-differentiation rate lever
         // from the constants table into the committed WorldState (the INTERIOR engine carries no
         // `&ConstantsTable`, §G — exactly like the `tide_lock_strength` mirror above). At the neutral
@@ -2151,6 +2306,7 @@ impl WorldState {
             catastrophe_impact_ttl: 0,
             tectonic_mode: TectonicMode::Stagnant,
             climate_mode: ClimateMode::Temperate,
+            world_era: WorldEra::Lifeless,
             // D-016 / Interior (Wave 1): the dynamo is OFF at genesis (a cold-start interior). The
             // Interior engine writes it; this baseline keeps accepted byte-identity tests unchanged.
             dynamo_state: DynamoState::Off,
@@ -2163,6 +2319,9 @@ impl WorldState {
             albedo: vec![0.0; n_cells],
             pressure: vec![0.0; n_cells],
             sea_level: vec![0.0; n_cells],
+            // Hydrosphere: a dry world at genesis (byte-identity neutral); `from_header` gives the
+            // resource-charged profiles a real water budget.
+            hydrosphere: 0.0,
             radiation_dose: vec![0.0; n_cells],
             // Climate-owned glacio-isostatic ice-load accumulator (M7.6 DEPTH-CLIMATE, D-113),
             // genesis-defaulted to 0.0 (an empty integral — no ice load at t=0) so the `sea_level`
@@ -2344,6 +2503,10 @@ impl WorldState {
             // `from_header` overwrites it from the constants table for production; at the neutral lever
             // (provisional 0.0) `from_header == with_dims`. NON-conserved scalar.
             tide_lock_strength: 0.0,
+            // (#45) the L/d² orbital-insolation strength mirror defaults to the NEUTRAL `0.0` — the OD-7
+            // byte-identity ANCHOR. At 0.0 the Star engine's inverse-square factor is EXACTLY 1.0, so
+            // `insolation` is bit-identical to pre-#45 and NO new draw is consumed.
+            orbital_insolation_strength: 0.0,
             // M7.6 (DEPTH-INTERIOR — felsic differentiation): the differentiation-rate mirror defaults
             // to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Interior engine's
             // felsic amount is `0 · mantle_budget = 0`, so the paired mantle→crust `transfer_arm`
@@ -2406,6 +2569,15 @@ impl WorldState {
             civ_home_cell: (0..n_civ)
                 .map(|civ| if n_cells == 0 { 0 } else { civ % n_cells })
                 .collect(),
+            // P3-CIV DEEPEN: the per-civ dynastic-predecessor link, PARALLEL to `civ_home_cell`. Any
+            // initial civ (built via `with_dims(n_cells, n_civ>0)`) is FOUNDED FRESH — it has no
+            // recorded predecessor — so the genesis link is the `NO_CIV_PREDECESSOR` sentinel for every
+            // pre-existing civ; `emerge_civilization` appends the same sentinel, and the engine sets the
+            // real link only where a successor genuinely rises from a fallen civ. NON-conserved.
+            civ_predecessor: vec![NO_CIV_PREDECESSOR; n_civ],
+            // P3-CIV DEEPEN: the per-civ elite-accumulation level (cliodynamic structural-demographic
+            // driver), parallel to `civ_predecessor`. Genesis-0 for every initial civ.
+            civ_elite: vec![0u8; n_civ],
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -2974,6 +3146,24 @@ impl WorldState {
         self.civ_home_cell.get(civ).copied()
     }
 
+    /// Read-only view of the per-civ dynastic-predecessor link (P3-CIV DEEPEN).
+    ///
+    /// Length `n_civ`, indexed by the stable civ index: `civ_predecessor()[civ]` is the stable index of
+    /// the FALLEN civ this civ rose from, or [`NO_CIV_PREDECESSOR`] (`u16::MAX`) if it was founded
+    /// fresh. Total (NF-7): an out-of-range `civ` (or a pre-emergence `n_civ == 0` world) yields `None`,
+    /// never a panic. A returned `Some(NO_CIV_PREDECESSOR)` is a real civ with no predecessor.
+    #[must_use]
+    pub fn civ_predecessor(&self, civ: usize) -> Option<u16> {
+        self.civ_predecessor.get(civ).copied()
+    }
+
+    /// Read-only view of the per-civ elite-accumulation level (P3-CIV DEEPEN). Length `n_civ`, indexed by
+    /// the stable civ index. Total (NF-7): an out-of-range `civ` (or a pre-emergence world) yields `None`.
+    #[must_use]
+    pub fn civ_elite(&self, civ: usize) -> Option<u8> {
+        self.civ_elite.get(civ).copied()
+    }
+
     /// Allocate (EMERGE) a new civilization homed at `home_cell`, returning its new stable index, or
     /// `None` if the [`CIV_CEILING`] cap is already reached (M7E-GENESIS, M7-PLAN §3.5, R5).
     ///
@@ -3101,6 +3291,13 @@ impl WorldState {
         // (iv) Record the explicit home cell (OD-4) at the new index.
         self.civ_home_cell.push(home_cell);
 
+        // (iv.b) Append the dynastic-predecessor link as "founded fresh" (the sentinel) — the
+        // Civilizations engine sets the REAL link at the emergence site if this civ rose from a fallen
+        // one (it owns the succession policy; `emerge_civilization` stays policy-free, NF-7).
+        self.civ_predecessor.push(NO_CIV_PREDECESSOR);
+        // (iv.c) Append the genesis-0 elite-accumulation level; the Civilizations engine advances it.
+        self.civ_elite.push(0u8);
+
         // (v) Grow the count LAST, after every array is length-coherent with `new_n_civ`. This is the
         // SOLE `n_civ` write in WorldState.
         self.n_civ = new_n_civ;
@@ -3215,7 +3412,7 @@ pub const NUTRIENT_INVARIANT: Invariant = Invariant::Phosphorus;
 //     deferred accumulator (Interior commits it, D-018). ---
 
 /// Number of named arms in the [`Invariant::Energy`] arm array.
-pub const ENERGY_ARM_COUNT: usize = 4;
+pub const ENERGY_ARM_COUNT: usize = 5;
 /// Energy arm index: the stellar/orbital mechanical-energy reservoir (Star-owned).
 pub const ENERGY_ARM_ORBITAL: usize = 0;
 /// Energy arm index: the spin (rotational) energy reservoir (Star-owned).
@@ -3227,6 +3424,13 @@ pub const ENERGY_ARM_INTERIOR_THERMAL: usize = 2;
 /// Energy arm index: the radiogenic-inventory reservoir. Star SEEDS it at genesis; **Interior** is
 /// the sole MOVER of radiogenic energy thereafter (D-018) — Star never debits/credits it post-genesis.
 pub const ENERGY_ARM_RADIOGENIC: usize = 3;
+/// Energy arm index: the TERMINAL radiative-escape sink (interior heat radiated to space — #45).
+/// **Interior** is the sole MOVER (a paired `INTERIOR_THERMAL → ESCAPE` transfer), mirroring the
+/// terminal [`VOLATILE_ARM_ESCAPE`] / [`REDOX_ARM_ESCAPE`] sinks. Closing the one-way interior heating:
+/// before #45 `interior_thermal` only ever grew (tidal commit + radiogenic decay, no outflow); the
+/// escape arm represents heat that has radiated out of the modeled system, so the Energy TOTAL still
+/// closes (the heat is ACCOUNTED in the terminal arm, never deleted — NF-2). Genesis-zero.
+pub const ENERGY_ARM_ESCAPE: usize = 4;
 
 /// Number of named arms in the [`Invariant::AngularMomentum`] arm array.
 pub const ANGMOM_ARM_COUNT: usize = 3;
@@ -3236,6 +3440,45 @@ pub const ANGMOM_ARM_SPIN: usize = 0;
 pub const ANGMOM_ARM_ORBITAL: usize = 1;
 /// `AngularMomentum` arm index: per-companion source/sink angular momentum (Star-owned).
 pub const ANGMOM_ARM_COMPANION: usize = 2;
+
+// --- DEPTH-ROTATION: per-world genesis rotation endowment (used by `from_header`, gated on
+//     `tide_lock_strength > 0`). Salts decorrelate the three per-world unit draws; the spans size the
+//     genesis spin-energy / angular-momentum / companion budgets the planet-card + tide-lock read. ---
+/// Salt for the per-world spin unit value (decorrelates it from the orbital / companion values).
+const ROTATION_SALT_SPIN: u64 = 0x524F_545F_5350_4E31;
+/// Salt for the per-world orbital-angular-momentum unit value.
+const ROTATION_SALT_ORBITAL: u64 = 0x524F_545F_4F52_4231;
+/// Salt for the per-world companion-angular-momentum (moon-count) unit value.
+const ROTATION_SALT_COMPANION: u64 = 0x524F_545F_434D_5031;
+/// Genesis spin-ENERGY span: `spin_energy ∈ [0, SPAN)`. Sized so the despun tail below climate's
+/// `TIDE_LOCK_SPIN_THRESHOLD = 0.25` is ~`0.25/SPAN` of worlds (the rest rotate freely).
+const ROTATION_SPIN_ENERGY_SPAN: f64 = 1.6;
+/// Genesis spin-ANGULAR-MOMENTUM span (the planet-card obliquity numerator).
+const ROTATION_SPIN_AM_SPAN: f64 = 1.0;
+/// Genesis orbital-angular-momentum floor (keeps the obliquity denominator + orbital period finite).
+const ROTATION_ORBITAL_AM_MIN: f64 = 0.5;
+/// Genesis orbital-angular-momentum span.
+const ROTATION_ORBITAL_AM_SPAN: f64 = 2.0;
+/// Genesis companion-angular-momentum span (drives the planet-card moon count, `floor(0.1·L)`).
+const ROTATION_COMPANION_AM_SPAN: f64 = 30.0;
+
+/// A per-world unit value in `[0, 1)` — a pure, deterministic SplitMix64 bit-mix of the seed + a salt
+/// (NF-1: no RNG draw coordinate consumed, so no draw-schema move). Used to endow the genesis rotation
+/// arms per world in [`WorldState::from_header`].
+#[must_use]
+fn unit_from_seed(seed: u64, salt: u64) -> f64 {
+    let mut z = seed
+        .wrapping_add(salt)
+        .wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    // Top 53 bits → a double in [0, 1); both operands are exactly representable, so the quotient is
+    // a deterministic, platform-stable f64 (NF-1).
+    #[allow(clippy::cast_precision_loss)]
+    let num = (z >> 11) as f64;
+    num / 9_007_199_254_740_992.0_f64 // 2^53
+}
 
 // --- Climate-owned conserved Volatile-arm layout (D-015/D-018). Climate is the SOLE MOVER of the
 //     per-species Volatile escape arm: it transfers atmospheric volatile into the TERMINAL escape
@@ -4666,6 +4909,18 @@ mod tests {
         // no-op; the calibration made them non-zero, so the explicit zeroing is now required.)
         c.emergence.luminosity_spread = 0.0;
         c.emergence.climate_feedback_gain = 0.0;
+        // PROFILE-PARITY: the four planet-PHYSICS depth levers now ALSO default NON-zero in
+        // `provisional()` (enabled to match `civ_rich` — see the PARITY notes in `constants/lib.rs`):
+        // `genesis_resource_charge` seeds the geochemical arms, `tide_lock_strength` gates the per-world
+        // rotation seeding (DEPTH-ROTATION), and `milankovitch_amplitude` / `differentiation_rate` set
+        // committed mirrors — all of which make `from_header` DIFFER from the genesis-zero `with_dims`.
+        // Zero them here so the neutral header stays the TRUE neutral operating point (with_dims defaults
+        // all four to 0.0). The same L96 trap discipline as the levers above — a missed zeroing breaks the
+        // `from_header(neutral) == with_dims` oracle.
+        c.emergence.genesis_resource_charge = 0.0;
+        c.emergence.tide_lock_strength = 0.0;
+        c.emergence.milankovitch_amplitude = 0.0;
+        c.emergence.differentiation_rate = 0.0;
         // M7-CIV-SURPLUS-GPP (D-094 GAP A): `civ_emergence_maintenance_floor` (0.19) +
         // `civ_emergence_surplus_scale` (0.05) are DELIBERATELY NOT zeroed here (UNLIKE every lever
         // above). They are a THRESHOLD + a SCALE whose neutral IS the calibrated value — and `with_dims`

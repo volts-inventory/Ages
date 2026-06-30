@@ -35,7 +35,7 @@ pub mod render;
 pub mod reproduce;
 pub mod run;
 
-pub use args::{ArgError, Command, RunArgs, Telling};
+pub use args::{ArgError, Command, RunArgs, Telling, MAX_CELLS};
 // M8-CHECKPOINT-SERDE (D-124): re-export the sidecar store surface under the `checkpoint` feature.
 #[cfg(feature = "checkpoint")]
 pub use checkpoint::{

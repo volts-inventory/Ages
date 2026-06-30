@@ -356,6 +356,8 @@ mod tests {
                 atmospheric_co2: 0.04,
                 mean_pressure: 1.0,
             },
+            hydrosphere: 0.0,
+            world_era: "civilized".to_string(),
             planet_card: PlanetCardView {
                 modeled: true,
                 moon_count: 2,
@@ -380,6 +382,7 @@ mod tests {
             population: vec![],
             carrying_capacity: vec![],
             influence_peak: vec![],
+            influence_owner: vec![],
             mortality: vec![],
         }
     }

@@ -38,7 +38,7 @@ use ages_world::{
     AbortCause, BeatKind, BeliefIntensity, CivBand, CivPhase, ClimateMode, CollapseSeverity,
     CommittedEpochClass, Diagnostic, DynamoState, Event, FigureProminence, FigureRole, FigureSlot,
     FinalPopulation, Header, Keyframe, LifeExpectancyBand, LineageRender, PressureKind,
-    RenderState, SurplusReserveBand, SurvivorFraction, TectonicMode,
+    RenderState, SurplusReserveBand, SurvivorFraction, TectonicMode, WorldEra,
 };
 
 /// The serializable projection of a run [`Header`] — the LEADING NDJSON line (ARCHITECTURE §3.9).
@@ -136,10 +136,17 @@ pub enum EventLine {
         /// mirror).
         render_state: RenderStateLine,
     },
-    /// A typed beat carrying the core-emitted archetype label (printed verbatim by the renderer).
+    /// A typed beat carrying the core-emitted archetype label (printed verbatim by the renderer)
+    /// plus its who/why/when payload (P3-CIV-32 — `feed_schema_version` bumped).
     Beat {
         /// The core-emitted development-character / archetype label (carried VERBATIM).
         archetype_label: u16,
+        /// WHO: the subject civ index, or `u16::MAX` (`NO_SUBJECT_CIV`) for a planet-scale beat.
+        subject_civ: u16,
+        /// WHEN: the committed macro-tick at emit.
+        tick: u64,
+        /// WHY: a secondary `CAUSE_*` classifier (0 = none).
+        cause: u16,
     },
     /// A promotion was blocked and DEFERRED (recorded, never silent).
     PromotionDeferred {
@@ -210,6 +217,11 @@ pub struct GlobalRenderLine {
     pub n_cells: u32,
     /// The aggregate atmospheric composition.
     pub atmosphere: AtmosphereRenderLine,
+    /// The world's hydrosphere (liquid surface-water budget; oceans render from it).
+    pub hydrosphere: f64,
+    /// The world's developmental ERA — its peak stage on the civs-over-ages arc (stable tag string —
+    /// see [`world_era_tag`]).
+    pub world_era: &'static str,
     /// The planet-card framing placeholders (NOT-MODELED scalars).
     pub planet_card: PlanetCardLine,
 }
@@ -272,6 +284,8 @@ pub struct PerCellMapRenderLine {
     pub carrying_capacity: Vec<f64>,
     /// Per-cell civilization influence peak.
     pub influence_peak: Vec<u8>,
+    /// Per-cell dominant civilization index (argmax influence; `-1` where unclaimed).
+    pub influence_owner: Vec<i32>,
     /// Per-cell mortality field.
     pub mortality: Vec<f64>,
 }
@@ -473,8 +487,16 @@ pub fn project_event(e: &Event) -> EventLine {
             epoch: epoch_tag(*epoch),
             render_state: project_render_state(render_state),
         },
-        Event::Beat(BeatKind { archetype_label }) => EventLine::Beat {
+        Event::Beat(BeatKind {
+            archetype_label,
+            subject_civ,
+            tick,
+            cause,
+        }) => EventLine::Beat {
             archetype_label: *archetype_label,
+            subject_civ: *subject_civ,
+            tick: *tick,
+            cause: *cause,
         },
         Event::PromotionDeferred { civ } => EventLine::PromotionDeferred { civ: *civ },
         Event::Diagnostic(Diagnostic { code }) => EventLine::Diagnostic { code: *code },
@@ -512,6 +534,8 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
             atmospheric_co2: rs.global.atmosphere.atmospheric_co2,
             mean_pressure: rs.global.atmosphere.mean_pressure,
         },
+        hydrosphere: rs.global.hydrosphere,
+        world_era: world_era_tag(rs.global.world_era),
         planet_card: PlanetCardLine {
             modeled: rs.global.planet_card.modeled,
             moon_count: rs.global.planet_card.moon_count,
@@ -534,6 +558,7 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
         population: rs.map.population.clone(),
         carrying_capacity: rs.map.carrying_capacity.clone(),
         influence_peak: rs.map.influence_peak.clone(),
+        influence_owner: rs.map.influence_owner.clone(),
         mortality: rs.map.mortality.clone(),
     };
 
@@ -681,6 +706,19 @@ fn tectonic_mode_tag(m: TectonicMode) -> &'static str {
         TectonicMode::Mobile => "mobile",
         TectonicMode::Stagnant => "stagnant",
         TectonicMode::Episodic => "episodic",
+    }
+}
+
+/// The stable feed tag string for a committed WORLD ERA (part of the feed-versioned contract).
+#[must_use]
+fn world_era_tag(e: WorldEra) -> &'static str {
+    match e {
+        WorldEra::Lifeless => "lifeless",
+        WorldEra::Microbial => "microbial",
+        WorldEra::Complex => "complex",
+        WorldEra::Cognitive => "cognitive",
+        WorldEra::Civilized => "civilized",
+        WorldEra::Industrial => "industrial",
     }
 }
 
@@ -1356,9 +1394,7 @@ mod tests {
     #[test]
     fn projection_is_a_pure_function_same_input_same_bytes() {
         // The single projection is deterministic: serializing the same value twice is byte-identical.
-        let e = Event::Beat(BeatKind {
-            archetype_label: 0xBEEF,
-        });
+        let e = Event::Beat(BeatKind::at(0xBEEF, 0));
         let a = serde_json::to_vec(&project_event(&e)).expect("a");
         let b = serde_json::to_vec(&project_event(&e)).expect("b");
         assert_eq!(a, b);

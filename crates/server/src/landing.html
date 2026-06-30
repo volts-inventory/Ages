@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ages — server running</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 15px/1.6 ui-sans-serif, system-ui, sans-serif;
+         background: #0b0e14; color: #cdd6f4; display: grid; place-items: center; min-height: 100vh; }
+  main { max-width: 40rem; padding: 2rem; }
+  h1 { font-size: 2rem; margin: 0 0 .25rem; letter-spacing: .02em; }
+  .tag { color: #7f849c; margin: 0 0 1.5rem; }
+  code { background: #1e2030; padding: .15em .4em; border-radius: .3em; color: #a6e3a1; }
+  pre { background: #1e2030; padding: 1rem; border-radius: .5em; overflow: auto; }
+  .status { margin-top: 1.5rem; padding: .75rem 1rem; border-radius: .5em; background: #181c26;
+            border: 1px solid #313244; }
+  .ok { color: #a6e3a1; } .wait { color: #f9e2af; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ages</h1>
+  <p class="tag">Give it a number. Get a world. — the server is running.</p>
+  <p>The browser UI has not been built yet. Build it once, then reload:</p>
+  <pre>cd web
+npm install
+npm run build</pre>
+  <p>Then restart <code>ages serve</code>. During UI development you can instead run the live dev
+     server with <code>npm run dev</code> (it proxies <code>/ws</code> here).</p>
+  <div class="status">
+    <div>Live feed probe (<code>/ws?seed=1</code>):
+      <span id="s" class="wait">connecting…</span></div>
+    <div id="d" class="tag"></div>
+  </div>
+</main>
+<script>
+  // A tiny probe — NOT a viewer — confirming the WebSocket feed works end to end.
+  const s = document.getElementById('s'), d = document.getElementById('d');
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}/ws?seed=1`);
+  let years = 0, cells = 0;
+  ws.onopen = () => { s.textContent = 'connected'; s.className = 'ok'; };
+  ws.onerror = () => { s.textContent = 'error'; s.className = 'wait'; };
+  ws.onclose = () => { if (!years) { s.textContent = 'closed'; } };
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.kind === 'geometry') { cells = m.n_cells; }
+    else if (m.record === 'header') { d.textContent = `header: seed ${m.seed}, ${m.n_cells} cells`; }
+    else if (m.type === 'Keyframe') {
+      years = m.macro_tick;
+      s.textContent = `streaming — year ${years}, ${cells} cells`;
+      // One keyframe proves the pipe; close the probe so we don't run a world forever.
+      if (years > 0) ws.close();
+    }
+  };
+</script>
+</body>
+</html>

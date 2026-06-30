@@ -152,6 +152,14 @@ pub struct GlobalRender {
     /// The aggregate atmospheric composition incl. the biogenic free-oxygen level — DERIVED from the
     /// committed `Volatile` / `Redox` / `Carbon` arm accessors + `pressure` (see [`AtmosphereRender`]).
     pub atmosphere: AtmosphereRender,
+    /// The world's **hydrosphere** (liquid surface-water budget). MIRRORS `WorldState::hydrosphere`
+    /// (`0.0` on a dry world). The map renders oceans/coastlines from it — water is a represented world
+    /// quantity, not a pinned-zero reservoir. Display-only (feed_schema_version axis).
+    pub hydrosphere: f64,
+    /// The world's **era** — its PEAK developmental stage on the "civilizations over ages" arc (a
+    /// monotonic ratchet). MIRRORS `WorldState::world_era`. Display-only (feed_schema_version axis) so the
+    /// UI can surface the current age ("Age of Civilization").
+    pub world_era: crate::WorldEra,
     /// The once-per-run **planet-card framing scalars** (moon count / axial obliquity / day length /
     /// orbital period) — now MODELED (DECISIONS D-056/D-062, `PLANET-CARD-SCALARS`, feed v3). Each is a
     /// deterministic DERIVATION over the committed Star/Interior conserved-arm state (the same
@@ -261,6 +269,11 @@ pub struct PerCellMapRender {
     /// `WorldState::influence` field at the cell (the per-cell civ influence/territory level). A `u8`
     /// COPY of the committed bounded intensity.
     pub influence_peak: Vec<u8>,
+    /// Per-cell **dominant civilization** — the index of the civ with the strongest committed
+    /// `WorldState::influence` at the cell (ties broken to the lowest canonical civ index), or `-1`
+    /// where no civ holds any influence. Pairs with `influence_peak` so a renderer can colour each
+    /// civilization's territory by owner. Display-only projection (feed_schema_version axis).
+    pub influence_owner: Vec<i32>,
     /// Per-cell **mortality** field (the single committed death magnitude). MIRRORS
     /// `WorldState::mortality`.
     pub mortality: Vec<f64>,
@@ -524,6 +537,8 @@ impl RenderState {
             n_civ: u32::try_from(n_civ).unwrap_or(u32::MAX),
             n_cells: u32::try_from(n_cells).unwrap_or(u32::MAX),
             atmosphere: AtmosphereRender::from_committed(world),
+            hydrosphere: world.hydrosphere,
+            world_era: world.world_era,
             // D-056/D-062 (`PLANET-CARD-SCALARS`): the planet-card framing scalars are now MODELED —
             // each is a deterministic projection of the committed Star/Interior conserved-arm state
             // (same derive-from-arms pattern as `atmosphere`; the renderer authors no kernel fact).
@@ -537,21 +552,23 @@ impl RenderState {
             .iter()
             .map(|cell| cell.iter().map(ages_conserve::Stock::value).sum())
             .collect();
-        // Per-cell influence peak = MAX over civs of the committed influence field at the cell.
-        let influence_peak: Vec<u8> = (0..n_cells)
-            .map(|cell| {
-                (0..n_civ)
-                    .map(|civ| {
-                        world
-                            .influence
-                            .get(cell * n_civ + civ)
-                            .copied()
-                            .unwrap_or(0)
-                    })
-                    .max()
-                    .unwrap_or(0)
-            })
-            .collect();
+        // Per-cell influence peak = MAX over civs of the committed influence field at the cell, and
+        // the owning civ (argmax, ties to the lowest civ index; -1 where no civ holds the cell).
+        let mut influence_peak: Vec<u8> = Vec::with_capacity(n_cells);
+        let mut influence_owner: Vec<i32> = Vec::with_capacity(n_cells);
+        for cell in 0..n_cells {
+            let mut best_val: u8 = 0;
+            let mut best_civ: i32 = -1;
+            for civ in 0..n_civ {
+                let v = world.influence.get(cell * n_civ + civ).copied().unwrap_or(0);
+                if v > best_val {
+                    best_val = v;
+                    best_civ = civ as i32;
+                }
+            }
+            influence_peak.push(best_val);
+            influence_owner.push(best_civ);
+        }
         let map = PerCellMapRender {
             surface_temp: world.surface_temp.clone(),
             albedo: world.albedo.clone(),
@@ -569,6 +586,7 @@ impl RenderState {
             carrying_capacity: world.gpp.clone(),
             population,
             influence_peak,
+            influence_owner,
             mortality: world.mortality.clone(),
         };
 
@@ -1140,6 +1158,63 @@ pub struct BeatKind {
     /// The core-emitted development-character / archetype label, printed VERBATIM by the renderer
     /// (AC-P4-04 — an unrecognized label still prints verbatim). PROVISIONAL encoding (label id).
     pub archetype_label: u16,
+    /// WHO the beat is about: the stable civ index this beat concerns, or [`NO_SUBJECT_CIV`] for a
+    /// beat with no single civ subject (climate tips, geology, abiogenesis, era ratchets — the
+    /// planet-scale beats). Lets the narrator say "Civ 3 …" instead of an anonymous archetype.
+    /// PROVISIONAL (P3-CIV-32): a who/why/when payload the core already computes at emit.
+    pub subject_civ: u16,
+    /// WHEN the beat fired: the committed macro-tick at emit (`StepCtx::macro_tick`). Lets the
+    /// narrator date a beat ("… fell at year 80") without the renderer reconstructing emit order.
+    pub tick: u64,
+    /// WHY the beat fired: a secondary classifier (`CAUSE_*`) interpreted in light of
+    /// `archetype_label` — e.g. for a collapse beat it distinguishes resource exhaustion from a
+    /// cohesion fracture from compounding pressure. [`CAUSE_NONE`] when the kind needs no refinement.
+    pub cause: u16,
+}
+
+/// [`BeatKind::subject_civ`] sentinel: the beat is planet-scale / has no single civ subject.
+pub const NO_SUBJECT_CIV: u16 = u16::MAX;
+
+/// [`BeatKind::cause`]: no secondary refinement (the `archetype_label` alone says why).
+pub const CAUSE_NONE: u16 = 0;
+/// [`BeatKind::cause`] for a collapse beat: the civ ran its limiting resource to exhaustion.
+pub const CAUSE_RESOURCE_EXHAUSTION: u16 = 1;
+/// [`BeatKind::cause`] for a collapse beat: social cohesion failed (incl. #40 elite overproduction).
+pub const CAUSE_COHESION_FRACTURE: u16 = 2;
+/// [`BeatKind::cause`] for a collapse beat: compounding multi-pressure overwhelmed resilience (#39).
+pub const CAUSE_COMPOUNDING_PRESSURE: u16 = 3;
+/// [`BeatKind::cause`] for a collapse beat: a sustained resource deficit tipped a stressed society.
+pub const CAUSE_RESOURCE_DEFICIT: u16 = 4;
+/// [`BeatKind::cause`] for a war / conquest beat.
+pub const CAUSE_WAR: u16 = 5;
+/// [`BeatKind::cause`] for a succession (a civ recovered from collapse into a successor).
+pub const CAUSE_SUCCESSION: u16 = 6;
+/// [`BeatKind::cause`] for a dynasty (a successor rose where a predecessor had fallen).
+pub const CAUSE_DYNASTY: u16 = 7;
+
+impl BeatKind {
+    /// A planet-scale beat with no single civ subject and no secondary cause (climate/geology/era/
+    /// abiogenesis/star). Carries only the archetype label and the emit tick.
+    #[must_use]
+    pub const fn at(archetype_label: u16, tick: u64) -> Self {
+        Self {
+            archetype_label,
+            subject_civ: NO_SUBJECT_CIV,
+            tick,
+            cause: CAUSE_NONE,
+        }
+    }
+
+    /// A civ-scoped beat: WHO (`subject_civ`), WHEN (`tick`), and WHY (`cause`, a `CAUSE_*` code).
+    #[must_use]
+    pub const fn civ(archetype_label: u16, tick: u64, subject_civ: u16, cause: u16) -> Self {
+        Self {
+            archetype_label,
+            subject_civ,
+            tick,
+            cause,
+        }
+    }
 }
 
 /// A structured diagnostic the edge consumes (no in-kernel logging — NF-7). PROVISIONAL payload.
@@ -1685,6 +1760,7 @@ mod tests {
         assert_eq!(rs.map.pressure.len(), n_cells);
         assert_eq!(rs.map.population.len(), n_cells);
         assert_eq!(rs.map.influence_peak.len(), n_cells);
+        assert_eq!(rs.map.influence_owner.len(), n_cells);
         assert_eq!(rs.map.mortality.len(), n_cells);
         assert_eq!(rs.biosphere.len(), n_cells);
         // Each cell's biosphere is the fixed-K lineage-slot array (the array bound IS K).

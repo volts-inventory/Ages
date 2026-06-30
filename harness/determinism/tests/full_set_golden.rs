@@ -158,7 +158,10 @@ fn serialize_conserved_bits(ws: &WorldState) -> String {
 /// Serialize one event deterministically (the bit-exact event payload).
 fn serialize_event(e: &Event) -> String {
     match e {
-        Event::Beat(b) => format!("{{\"type\":\"Beat\",\"label\":{}}}", b.archetype_label),
+        Event::Beat(b) => format!(
+            "{{\"type\":\"Beat\",\"label\":{},\"subject_civ\":{},\"tick\":{},\"cause\":{}}}",
+            b.archetype_label, b.subject_civ, b.tick, b.cause
+        ),
         Event::Diagnostic(d) => format!("{{\"type\":\"Diagnostic\",\"code\":{}}}", d.code),
         Event::Keyframe(_) => "{\"type\":\"Keyframe\"}".to_string(),
         Event::PromotionDeferred { civ } => {
