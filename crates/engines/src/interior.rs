@@ -42,8 +42,8 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
     Diagnostic, DynamoState, Event, Invariant, StepError, TectonicMode, WorldState,
-    ENERGY_ARM_INTERIOR_THERMAL, ENERGY_ARM_RADIOGENIC, SILICATE_ARM_CONTINENTAL_CRUST,
-    SILICATE_ARM_MANTLE_BUDGET, SILICATE_INVARIANT,
+    ENERGY_ARM_ESCAPE, ENERGY_ARM_INTERIOR_THERMAL, ENERGY_ARM_RADIOGENIC,
+    SILICATE_ARM_CONTINENTAL_CRUST, SILICATE_ARM_MANTLE_BUDGET, SILICATE_INVARIANT,
 };
 
 /// The engine number (`1..=12`). The Interior engine is canonical Engine 2 (ARCHITECTURE §4.2).
@@ -60,6 +60,9 @@ const INTERIOR_TECTONIC: u16 = 0;
 const INTERIOR_DYNAMO: u16 = 1;
 /// `purpose_tag` for the radiogenic-decay draw (sizes the per-firing decayed fraction).
 const INTERIOR_RADIOGENIC: u16 = 2;
+/// `purpose_tag` for the radiative-escape draw (sizes the per-firing interior heat radiated to space —
+/// #45). A DISTINCT coordinate from the decay draw, so adding it perturbs no existing draw (NF-1).
+const INTERIOR_RADIATIVE: u16 = 3;
 
 // --- Provisional qualitative-physics constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated. ---
 
@@ -72,9 +75,18 @@ const PRIMORDIAL_HEAT: f64 = 0.2;
 const RADIOGENIC_DECAY_FRACTION: f64 = 0.01;
 /// Surface heat-loss fraction applied to the interior-thermal arm to size the qualitative surface
 /// `heat_flux` (a bounded conductive/convective loss term). Used only to SHAPE the diagnostic
-/// `heat_flux` scalar — it moves NO conserved quantity (interior cooling-to-space is a P5 terminal-arm
-/// concern, not modeled this wave).
+/// `heat_flux` scalar — it moves NO conserved quantity.
 const SURFACE_LOSS_FRACTION: f64 = 0.3;
+/// (#45) The fraction of the interior-thermal arm that RADIATES to space (the terminal escape sink) per
+/// firing — the conserving counterpart that CLOSES the previously one-way interior heating. Before #45
+/// `interior_thermal` only grew (tidal commit + radiogenic decay, no outflow); this paired
+/// `INTERIOR_THERMAL → ENERGY_ARM_ESCAPE` move lets the reservoir reach a steady state where loss
+/// balances the radiogenic/tidal sources, so the planet thermally evolves toward equilibrium instead of
+/// heating forever. The per-firing draw modulates it within `[0, INTERIOR_RADIATIVE_LOSS_FRACTION]` so
+/// the loss is time-addressed yet bounded + non-negative (mirroring the radiogenic-decay structure). A
+/// genesis-zero interior-thermal arm yields a zero paired flux (still conserving). RATIONAL — a fraction,
+/// not an `exp` (FP-deterministic, NF-1). PROVISIONAL (D-006).
+const INTERIOR_RADIATIVE_LOSS_FRACTION: f64 = 0.03;
 
 /// Lower vigor band edge: vigor `< STAGNANT_CEIL` ⇒ stagnant-lid (cold / sluggish interior).
 ///
@@ -272,6 +284,13 @@ impl Engine for InteriorEngine {
 ///
 /// Any [`ages_world::CellTransferError`] is a TOTAL no-op for that flux (NF-7) — never a `StepError`.
 fn commit_tidal_and_decay_radiogenic(ctx: &StepCtx, arms: &mut Reservoirs) {
+    // (#45) READ-OLD: the interior-thermal balance at the START of the step — the heat ALREADY present and
+    // thus available to radiate to space this firing — captured BEFORE the tidal commit + radiogenic
+    // decay add this step's fresh inflows. Reading the pre-inflow balance (read-old/write-new discipline)
+    // keeps the radiative sink from re-radiating heat that only just arrived, and makes a freshly-committed
+    // tidal/decay amount land VERBATIM (AC-MR-0d) before any loss applies.
+    let interior_prev = arm_value(arms, Invariant::Energy, ENERGY_ARM_INTERIOR_THERMAL);
+
     // 1. Commit EVERY pending deferred Energy accrual VERBATIM (the Star→Interior tidal forcing). On a
     //    world where Star did not stage (or fired separately), this drains nothing — a total no-op.
     let _ = arms.commit_deferred(Invariant::Energy);
@@ -289,6 +308,27 @@ fn commit_tidal_and_decay_radiogenic(ctx: &StepCtx, arms: &mut Reservoirs) {
         ENERGY_ARM_INTERIOR_THERMAL,
         decayed,
     );
+
+    // 3. (#45) RADIATIVE ESCAPE: radiate a bounded fraction of the READ-OLD interior-thermal balance to
+    //    the TERMINAL escape sink, CLOSING the previously one-way heating. The reservoir now reaches a
+    //    steady state where radiative loss balances the radiogenic/tidal sources (a planet that cools
+    //    toward equilibrium, not one that heats forever). Sizing the loss from `interior_prev` (read-old)
+    //    rather than the post-commit balance means a freshly-staged tidal/decay amount lands VERBATIM
+    //    (AC-MR-0d) this firing and only radiates from the NEXT. PAIRED ⇒ the Energy total closes by
+    //    construction (the heat is ACCOUNTED in the escape arm, never deleted — NF-2). GATED on a
+    //    non-zero, finite read-old balance so a genesis-zero arm consumes NO draw and moves NOTHING ⇒
+    //    byte-identical at the dry anchor (OD-7). The per-firing draw modulates the fraction within
+    //    `[0, INTERIOR_RADIATIVE_LOSS_FRACTION]` (time-addressed at a DISTINCT coordinate — NF-1).
+    if interior_prev.is_finite() && interior_prev > 0.0 {
+        let loss_draw = draw_unit(InteriorEngine::addr(ctx, INTERIOR_RADIATIVE));
+        let radiated = (interior_prev * INTERIOR_RADIATIVE_LOSS_FRACTION * loss_draw).max(0.0);
+        let _ = arms.transfer_arm(
+            Invariant::Energy,
+            ENERGY_ARM_INTERIOR_THERMAL,
+            ENERGY_ARM_ESCAPE,
+            radiated,
+        );
+    }
 }
 
 /// EXECUTE the conserved [`Invariant::Silicate`] felsic-differentiation move Interior owns (M7.6

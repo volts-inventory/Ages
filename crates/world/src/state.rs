@@ -1549,6 +1549,17 @@ pub struct WorldState {
     /// committed spin energy + the cell index — NF-1). NON-conserved scalar.
     pub tide_lock_strength: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::orbital_insolation_strength`] — the #45
+    /// L/d² ORBITAL-DISTANCE INSOLATION strength `[0,1]` the STAR engine reads to blend the inverse-square
+    /// law into per-cell `insolation` (distance from the committed orbital-AM arm by Kepler, normalized to
+    /// the genesis-mean orbital AM). The Star engine carries no `&ConstantsTable` (frozen `advance`
+    /// signature); the lever reaches it through THIS committed genesis-mirror field, exactly like
+    /// `luminosity_spread` / `milankovitch_amplitude` / `tide_lock_strength`. `from_header`-written;
+    /// genesis-default `0.0` in `with_dims` (the OD-7 byte-identity ANCHOR) — at the neutral `0.0` the
+    /// inverse-square factor is EXACTLY `1.0`, so `insolation` is bit-identical to pre-#45. NON-conserved
+    /// (insolation is a diagnostic `SoA` field, NF-2 untouched).
+    pub orbital_insolation_strength: f64,
+
     /// Committed mirror of [`ages_constants::EmergenceLevers::differentiation_rate`] — the M7.6
     /// (DEPTH-INTERIOR) FELSIC-DIFFERENTIATION RATE `[0,1)` the INTERIOR engine reads to size the
     /// per-macro-step paired `transfer_arm(Silicate, MANTLE_BUDGET → CONTINENTAL_CRUST, amount)`. Each
@@ -2218,6 +2229,13 @@ impl WorldState {
         // lever. The ice-load accumulator itself genesis-inits to 0.0 (from `with_dims`) regardless of the
         // lever — an empty integral at t=0 — so it needs no lever-dependent initialization here.
         world.tide_lock_strength = emergence.tide_lock_strength;
+        // (#45) Mirror the L/d² orbital-insolation strength lever into the committed WorldState (the STAR
+        // engine carries no `&ConstantsTable`, §G — exactly like the `luminosity_spread` mirror above). At
+        // the neutral lever (`orbital_insolation_strength == 0.0`) the inverse-square factor is EXACTLY 1.0
+        // and the Star engine reads NO new committed quantity into insolation, consuming NO draw ⇒ a
+        // neutral `from_header` world is byte-identical (D-075 OD-7). The provisional default is ALREADY
+        // 0.0, so the fully-neutral header needs no extra zeroing for this lever.
+        world.orbital_insolation_strength = emergence.orbital_insolation_strength;
         // M7.6 (DEPTH-INTERIOR — felsic differentiation): mirror the felsic-differentiation rate lever
         // from the constants table into the committed WorldState (the INTERIOR engine carries no
         // `&ConstantsTable`, §G — exactly like the `tide_lock_strength` mirror above). At the neutral
@@ -2485,6 +2503,10 @@ impl WorldState {
             // `from_header` overwrites it from the constants table for production; at the neutral lever
             // (provisional 0.0) `from_header == with_dims`. NON-conserved scalar.
             tide_lock_strength: 0.0,
+            // (#45) the L/d² orbital-insolation strength mirror defaults to the NEUTRAL `0.0` — the OD-7
+            // byte-identity ANCHOR. At 0.0 the Star engine's inverse-square factor is EXACTLY 1.0, so
+            // `insolation` is bit-identical to pre-#45 and NO new draw is consumed.
+            orbital_insolation_strength: 0.0,
             // M7.6 (DEPTH-INTERIOR — felsic differentiation): the differentiation-rate mirror defaults
             // to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the Interior engine's
             // felsic amount is `0 · mantle_budget = 0`, so the paired mantle→crust `transfer_arm`
@@ -3390,7 +3412,7 @@ pub const NUTRIENT_INVARIANT: Invariant = Invariant::Phosphorus;
 //     deferred accumulator (Interior commits it, D-018). ---
 
 /// Number of named arms in the [`Invariant::Energy`] arm array.
-pub const ENERGY_ARM_COUNT: usize = 4;
+pub const ENERGY_ARM_COUNT: usize = 5;
 /// Energy arm index: the stellar/orbital mechanical-energy reservoir (Star-owned).
 pub const ENERGY_ARM_ORBITAL: usize = 0;
 /// Energy arm index: the spin (rotational) energy reservoir (Star-owned).
@@ -3402,6 +3424,13 @@ pub const ENERGY_ARM_INTERIOR_THERMAL: usize = 2;
 /// Energy arm index: the radiogenic-inventory reservoir. Star SEEDS it at genesis; **Interior** is
 /// the sole MOVER of radiogenic energy thereafter (D-018) — Star never debits/credits it post-genesis.
 pub const ENERGY_ARM_RADIOGENIC: usize = 3;
+/// Energy arm index: the TERMINAL radiative-escape sink (interior heat radiated to space — #45).
+/// **Interior** is the sole MOVER (a paired `INTERIOR_THERMAL → ESCAPE` transfer), mirroring the
+/// terminal [`VOLATILE_ARM_ESCAPE`] / [`REDOX_ARM_ESCAPE`] sinks. Closing the one-way interior heating:
+/// before #45 `interior_thermal` only ever grew (tidal commit + radiogenic decay, no outflow); the
+/// escape arm represents heat that has radiated out of the modeled system, so the Energy TOTAL still
+/// closes (the heat is ACCOUNTED in the terminal arm, never deleted — NF-2). Genesis-zero.
+pub const ENERGY_ARM_ESCAPE: usize = 4;
 
 /// Number of named arms in the [`Invariant::AngularMomentum`] arm array.
 pub const ANGMOM_ARM_COUNT: usize = 3;
