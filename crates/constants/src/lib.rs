@@ -630,6 +630,24 @@ pub struct EmergenceLevers {
     /// publish-rule flag; knowledge is never summed — NF-2 untouched). Owned by `Owner::Science`.
     /// PROVISIONAL (D-006).
     pub deep_chain_publish: f64,
+
+    /// ORBITAL-DISTANCE INSOLATION STRENGTH `[0,1]` (#45 — the missing L/d² first-order law). The Star
+    /// engine's per-cell insolation was `luminosity · world_lum · …` with the orbital DISTANCE implicit
+    /// (d ≡ reference), so a world's distance from its star never modulated the stellar flux it receives.
+    /// This lever blends in the inverse-square law `insolation ∝ L / d²`, with the orbital distance
+    /// derived from the committed orbital angular-momentum arm by Kepler (`a ∝ L_orb²` for a fixed central
+    /// mass ⇒ `1/d² ∝ (L_ref / L_orb)⁴`), normalized to the genesis-MEAN orbital AM so the mean-distance
+    /// world is unchanged. At strength `s` the factor is `lerp(1, (L_ref/L_orb)⁴, s)`.
+    ///
+    /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor, mirroring `luminosity_spread` /
+    /// `milankovitch_amplitude`): at `0.0` the factor is EXACTLY `1.0` and the Star engine reads NO new
+    /// committed quantity into insolation ⇒ `insolation` is BIT-IDENTICAL to pre-#45 ⇒ provisional /
+    /// Default / civ_rich census byte-identical (the faithful inverse-square law on the ~5×-spread orbital
+    /// arm would otherwise spread insolation far past the habitable band — so, exactly like
+    /// `luminosity_spread`, the production strength is a P5 census-sweep calibration job, not set here).
+    /// The committed mirror lives in `WorldState::orbital_insolation_strength` (seeded in `from_header`).
+    /// NON-conserved (insolation is a diagnostic `SoA` field, NF-2 untouched). PROVISIONAL (D-006).
+    pub orbital_insolation_strength: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -974,7 +992,7 @@ impl ConstantsTable {
     /// `0 · budget = 0` ⇒ NO silicate moves, the crust stays genesis-zero, `continental_area` is
     /// bit-identical to `1 - sea_level` ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
     /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.01).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 21;
+    pub const CURRENT_SCHEMA_VERSION: u16 = 22;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1323,6 +1341,13 @@ impl ConstantsTable {
                 // BYTE-IDENTICAL. The `civ_rich` profile sets it to 1.0 so depth≥1 Periodic nodes also
                 // publish and the dependency chain extends to depth-2 (the band-2 third of the tech tree).
                 deep_chain_publish: 0.0,
+                // Orbital-distance L/d² insolation strength (#45). NEUTRAL `0.0` (the OD-7 byte-identity
+                // anchor): the inverse-square factor is EXACTLY 1.0 ⇒ insolation is bit-identical to
+                // pre-#45 ⇒ the AC-P5 census + the realistic goldens are BYTE-IDENTICAL. Like
+                // `luminosity_spread`, the production strength is a P5 census-sweep calibration job (the
+                // faithful law on the ~5×-spread orbital arm would otherwise push insolation past the
+                // habitable band), so it is left NEUTRAL in every shipped profile for now.
+                orbital_insolation_strength: 0.0,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1871,6 +1896,15 @@ impl ConstantsTable {
                 .to_be_bytes(),
         );
         out.extend_from_slice(&self.emergence.deep_chain_publish.to_bits().to_be_bytes());
+        // (#45) The orbital-distance insolation-strength lever, APPENDED at the END of the emergence
+        // block (FROZEN field-order — existing fields NOT reordered). Extends `canonical_bytes` by 8.
+        out.extend_from_slice(
+            &self
+                .emergence
+                .orbital_insolation_strength
+                .to_bits()
+                .to_be_bytes(),
+        );
 
         out
     }
@@ -2308,7 +2342,7 @@ mod tests {
         // (`differentiation_rate`) appended to `canonical_bytes` (one new f64 field = a new layout), atop
         // v19. NO draw bump (the felsic amount is a pure rational fn of the committed mantle budget + the
         // lever — NO new draw, NF-1).
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 21);
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 22);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
         // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
         // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
@@ -2515,7 +2549,7 @@ mod tests {
             + N_GATE_BANDS * 8
             + 8
             + 21 * 4
-            + 21 * 8
+            + 22 * 8
             + 3 * 4
             + 8
             + N_CENSUS_CLASSES * 2 * 8
@@ -2535,9 +2569,9 @@ mod tests {
             + 8
             + 8;
         assert_eq!(
-            expected, 696,
-            "constants schema v21 canonical length (M7.6, D-114 — tech-tree DEPTH; \
-             phase_primary_window_hi + deep_chain_publish lever appends; 680 → 696)"
+            expected, 704,
+            "constants schema v22 canonical length (#45 — the L/d² orbital-insolation-strength lever \
+             append; 696 → 704)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2749,6 +2783,9 @@ mod tests {
             // felsic rate, §G), so they are read + set AFTER the census decode below, not here.
             phase_primary_window_hi: 8.0,
             deep_chain_publish: 0.0,
+            // (#45) placeholder — serialized LAST (after deep_chain_publish, §G), read + set AFTER the
+            // census decode below, not here.
+            orbital_insolation_strength: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -2842,6 +2879,11 @@ mod tests {
         // both gate gate-window / publish-rule logic over committed observable state, NF-1).
         emergence.phase_primary_window_hi = take_f64(bytes, &mut at);
         emergence.deep_chain_publish = take_f64(bytes, &mut at);
+
+        // (#45) The orbital-distance L/d² insolation-strength lever, decoded LAST (after deep_chain_publish,
+        // §G). PAIRS with the matching `canonical_bytes` append (schema 21 → 22, NO draw bump — the
+        // inverse-square factor is a pure rational fn of the committed orbital-AM arm + the lever, NF-1).
+        emergence.orbital_insolation_strength = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,
