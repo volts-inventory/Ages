@@ -25,6 +25,25 @@ export interface WorldMapProps {
 const ASPECT = 0.5; // 2:1 equirectangular
 const MAX_LABELS = 44;
 
+/** Wrap a nation name to at most two balanced lines (like "Kingdom of / Tolosania") when it is long. */
+function wrapLabel(name: string): string[] {
+  const words = name.split(" ");
+  if (words.length < 2 || name.length <= 11) return [name];
+  // Find the split point that most evenly balances the two lines by character length.
+  let best = 1;
+  let bestDiff = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const a = words.slice(0, i).join(" ").length;
+    const b = words.slice(i).join(" ").length;
+    const diff = Math.abs(a - b);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = i;
+    }
+  }
+  return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+}
+
 export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: WorldMapProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -66,7 +85,8 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(result.canvas, 0, 0, W, H);
 
-    // Nation labels (largest territories first), serif with a soft outline.
+    // Nation labels (largest territories first): upright sepia serif with a soft CREAM halo (the
+    // antique-plate label treatment), wrapped to two balanced lines for long multi-word names.
     const labels = [...result.labels].sort((a, b) => b.size - a.size).slice(0, MAX_LABELS);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -75,13 +95,19 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
     for (const l of labels) {
       const px = (l.x / FW) * W;
       const py = (l.y / FH) * H;
-      const fs = Math.max(11 * dpr, Math.min(34 * dpr, (11 + Math.sqrt(l.size) * 2.4) * scale));
-      ctx.font = `italic 600 ${fs}px Georgia, "Times New Roman", serif`;
-      ctx.lineWidth = Math.max(2, fs * 0.16);
-      ctx.strokeStyle = "rgba(20,28,38,0.55)";
-      ctx.strokeText(l.name, px, py);
-      ctx.fillStyle = "rgba(28,34,40,0.92)";
-      ctx.fillText(l.name, px, py);
+      const fs = Math.max(10 * dpr, Math.min(30 * dpr, (10 + Math.sqrt(l.size) * 2.2) * scale));
+      ctx.font = `600 ${fs}px Georgia, "Iowan Old Style", "Times New Roman", serif`;
+      ctx.lineWidth = Math.max(2.5, fs * 0.26);
+      const lines = wrapLabel(l.name);
+      const lh = fs * 1.02;
+      const y0 = py - ((lines.length - 1) * lh) / 2;
+      for (let i = 0; i < lines.length; i++) {
+        const ly = y0 + i * lh;
+        ctx.strokeStyle = "rgba(244,238,220,0.78)"; // cream halo for legibility over any fill
+        ctx.strokeText(lines[i], px, ly);
+        ctx.fillStyle = "rgba(59,47,42,0.94)"; // dark sepia-brown ink
+        ctx.fillText(lines[i], px, ly);
+      }
     }
   }, [result, width, height, dpr]);
 
