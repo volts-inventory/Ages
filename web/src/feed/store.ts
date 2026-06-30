@@ -11,8 +11,15 @@ import {
   type RunParams,
   type ServerConfig,
 } from "../api/client";
-import type { EventLine, FeedMessage, Geometry, HeaderLine, KeyframeLine } from "./types";
-import { narrateBeat, type BeatTier } from "./beatLabels";
+import type {
+  CivRenderLine,
+  EventLine,
+  FeedMessage,
+  Geometry,
+  HeaderLine,
+  KeyframeLine,
+} from "./types";
+import { narrateBeat, NO_SUBJECT_CIV, type BeatTier, type CivContext } from "./beatLabels";
 
 export type { RunParams } from "../api/client";
 
@@ -153,6 +160,9 @@ export function useFeed(config: ServerConfig): FeedApi {
   const connRef = useRef<FeedConnection | null>(null);
   // Track the latest macro-tick so between-keyframe beats are labelled with a sensible time.
   const tickRef = useRef(0);
+  // Latest committed per-civ snapshot, so a civ-scoped beat can narrate concrete detail (its
+  // realized tool count, complexity band, dominant collapse pressure) from real state.
+  const civsRef = useRef<CivRenderLine[]>([]);
   // Keep the latest ws path without rebuilding `connect` on every config change.
   const wsPathRef = useRef(config.ws_path);
   wsPathRef.current = config.ws_path;
@@ -170,9 +180,10 @@ export function useFeed(config: ServerConfig): FeedApi {
     (params: RunParams) => {
       disconnect();
       tickRef.current = 0;
+      civsRef.current = [];
       dispatch({ type: "connecting" });
       connRef.current = openFeed(wsPathRef.current, params, {
-        onMessage: (msg) => applyMessage(msg, dispatch, tickRef),
+        onMessage: (msg) => applyMessage(msg, dispatch, tickRef, civsRef),
         onError: (message) => dispatch({ type: "error", message }),
         onClose: () => dispatch({ type: "closed" }),
       });
@@ -210,6 +221,7 @@ function applyMessage(
   msg: FeedMessage,
   dispatch: React.Dispatch<Action>,
   tickRef: React.MutableRefObject<number>,
+  civsRef: React.MutableRefObject<CivRenderLine[]>,
 ): void {
   if ("kind" in msg) {
     if (msg.kind === "geometry") {
@@ -226,23 +238,40 @@ function applyMessage(
     dispatch({ type: "header", header: msg });
     return;
   }
-  applyEvent(msg, dispatch, tickRef);
+  applyEvent(msg, dispatch, tickRef, civsRef);
+}
+
+/** Lift the subject civ's latest committed state into the concrete detail narration can use. */
+function civContext(
+  subjectCiv: number,
+  civs: CivRenderLine[],
+): CivContext | undefined {
+  if (subjectCiv === NO_SUBJECT_CIV || subjectCiv < 0 || subjectCiv >= civs.length) return undefined;
+  const c = civs[subjectCiv];
+  return {
+    toolCount: c.tool_count,
+    complexity: c.state.complexity,
+    dominantPressure: c.collapse.pressures[0],
+  };
 }
 
 function applyEvent(
   ev: EventLine,
   dispatch: React.Dispatch<Action>,
   tickRef: React.MutableRefObject<number>,
+  civsRef: React.MutableRefObject<CivRenderLine[]>,
 ): void {
   switch (ev.type) {
     case "Keyframe":
       tickRef.current = ev.macro_tick;
+      civsRef.current = ev.render_state.civs;
       dispatch({ type: "keyframe", keyframe: ev });
       break;
     case "Beat": {
       // Turn the raw beat into a narrative line: prose, named nations, ranked by significance, with
-      // routine churn aggregated. Pure-noise beats (per-tick stellar pacemaker) are dropped.
-      const n = narrateBeat(ev);
+      // routine churn aggregated and civ-scoped beats enriched from the latest keyframe snapshot.
+      // Pure-noise beats (per-tick stellar pacemaker) are dropped.
+      const n = narrateBeat(ev, civContext(ev.subject_civ, civsRef.current));
       if (n.drop) break;
       dispatch({
         type: "log",
