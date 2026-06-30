@@ -40,6 +40,8 @@
 // STAR_PACEMAKER). The STAR band (0x0000..0x0100) is probed LAST so the exact ids and other
 // bands that fall outside it take precedence (none of the exact ids lie inside 0x0000..0x0100).
 
+import { nationName } from "../lib/worldpaint";
+
 // --- Exact single-id semantic beats ---
 const BELIEF_WORLDVIEW = 0x0b01;
 const KNOWLEDGE_MYTHOLOGIZE = 0x0c01;
@@ -212,34 +214,129 @@ const CAUSE_COHESION_FRACTURE = 2;
 const CAUSE_COMPOUNDING_PRESSURE = 3;
 const CAUSE_RESOURCE_DEFICIT = 4;
 
-/** A short "why" clause for a beat's `cause` code, or "" when there is no useful refinement. */
+/** A prose "why" clause for a collapse beat's `cause` code, or "" when there is no useful refinement. */
 function causeClause(cause: number): string {
   switch (cause) {
     case CAUSE_RESOURCE_EXHAUSTION:
-      return " to resource exhaustion";
+      return ", its resources spent";
     case CAUSE_COHESION_FRACTURE:
-      return " to a cohesion fracture";
+      return " as its society fractured";
     case CAUSE_COMPOUNDING_PRESSURE:
-      return " to compounding pressures";
+      return " under mounting pressures";
     case CAUSE_RESOURCE_DEFICIT:
-      return " to a sustained resource deficit";
+      return " after a long decline";
     default:
       return "";
   }
 }
 
-/**
- * Compose the full human chronicle line for a beat from its who/why/when payload: the WHO
- * (`subject_civ`, a "Civ N" prefix for civ-scoped beats), the archetype label, and the WHY
- * (`cause`). E.g. "Civ 3 — civilization: collapse to a cohesion fracture".
- */
-export function beatText(beat: {
+// ---- Narrative chronicle (prose, named nations, significance tiers) ----------------------------
+
+/** How much a beat matters to the world's story — drives ordering/emphasis in the Chronicle. */
+export type BeatTier = "epochal" | "notable" | "routine";
+
+export interface BeatNarration {
+  /** A finished prose sentence, e.g. "Caelwick collapses as its society fractured." */
+  text: string;
+  tier: BeatTier;
+  /** Consecutive beats sharing a mergeKey collapse into one counted line (tames routine churn). */
+  mergeKey: string;
+  /** Pure-noise beats (the per-tick stellar pacemaker) are dropped from the chronicle entirely. */
+  drop?: boolean;
+}
+
+const ERA_NAMES = [
+  "",
+  "the Microbial Age",
+  "the Age of Complex Life",
+  "the Age of Mind",
+  "the Age of Civilization",
+  "the Industrial Age",
+];
+const MIND_NAMES = ["solitary", "hive-mind", "diffuse"];
+
+interface BeatLike {
   archetype_label: number;
   subject_civ: number;
+  tick: number;
   cause: number;
-}): string {
-  const label = beatLabel(beat.archetype_label);
-  const who =
-    beat.subject_civ !== NO_SUBJECT_CIV ? `Civ ${beat.subject_civ} — ` : "";
-  return `${who}${label}${causeClause(beat.cause)}`;
+}
+
+/**
+ * Turn a raw beat into a NARRATIVE chronicle line: a prose sentence that names the nation (via
+ * `nationName`, the same names the map uses), reads like a history book, is ranked by significance,
+ * and aggregates the routine churn (technology / development / trade) so milestones stand out.
+ */
+export function narrateBeat(beat: BeatLike): BeatNarration {
+  const label = beat.archetype_label;
+  const civ = beat.subject_civ;
+  const who = civ !== NO_SUBJECT_CIV ? nationName(civ) : "";
+
+  switch (label) {
+    // --- civilization milestones (named nation) ---
+    case CIV_COLLAPSE:
+      return { text: `${who} collapses${causeClause(beat.cause)}.`, tier: "epochal", mergeKey: `collapse:${civ}` };
+    case CIV_SUCCESSION:
+      return { text: `${who} rises anew from the ashes of collapse.`, tier: "notable", mergeKey: `succ:${civ}` };
+    case CIV_DYNASTY:
+      return { text: `A new dynasty rises in ${who}, where one had fallen.`, tier: "notable", mergeKey: `dyn:${civ}` };
+    case CIV_WAR:
+      // bucket by ~era so a long conflict folds into one line, but later wars are fresh entries
+      return { text: `${who} marches to war.`, tier: "notable", mergeKey: `war:${civ}:${Math.floor(beat.tick / 16)}` };
+    case CIV_PROMOTION:
+      return { text: `A figure of renown rises to lead ${who}.`, tier: "notable", mergeKey: `fig:${civ}:${Math.floor(beat.tick / 16)}` };
+    case CIV_RELATIONS_WARM:
+      return { text: `${who} forges peace with a neighbour.`, tier: "notable", mergeKey: `warm:${civ}` };
+    case CIV_RELATIONS_COOL:
+      return { text: `${who} turns hostile toward a neighbour.`, tier: "notable", mergeKey: `cool:${civ}` };
+    // --- routine civilization churn (aggregated, generic) ---
+    case CIV_DEVELOPMENT:
+      return { text: `Civilizations grow in power and sophistication.`, tier: "routine", mergeKey: `dev` };
+    case CIV_KNOWLEDGE_TRADE:
+      return { text: `Knowledge passes between peoples along trade routes.`, tier: "routine", mergeKey: `trade` };
+    case CAPABILITY_RUNG:
+      return { text: `New technologies spread among the civilizations.`, tier: "routine", mergeKey: `rung` };
+    // --- planet-scale milestones ---
+    case ABIOGENESIS:
+      return { text: `Life stirs for the first time in the young seas.`, tier: "epochal", mergeKey: `abio` };
+    case OXYGENATION:
+      return { text: `The Great Oxidation — oxygen floods the air.`, tier: "epochal", mergeKey: `oxy` };
+    case BELIEF_WORLDVIEW:
+      return { text: `A new worldview takes hold among the peoples.`, tier: "notable", mergeKey: `belief:${Math.floor(beat.tick / 16)}` };
+    case KNOWLEDGE_MYTHOLOGIZE:
+      return { text: `Lost knowledge fades into myth and legend.`, tier: "routine", mergeKey: `myth` };
+    case KNOWLEDGE_CONFIRMED:
+      return { text: `A hypothesis is confirmed by patient inquiry.`, tier: "routine", mergeKey: `confirm` };
+    case KNOWLEDGE_OVERTURNED:
+      return { text: `A long-held belief is overturned.`, tier: "routine", mergeKey: `overturn` };
+    default:
+      break;
+  }
+
+  // --- banded beats ---
+  if (inBand(label, WORLD_ERA_BASE, WORLD_ERA_WIDTH)) {
+    const e = label - WORLD_ERA_BASE;
+    return { text: `The world enters ${ERA_NAMES[e] ?? "a new age"}.`, tier: "epochal", mergeKey: `era:${e}` };
+  }
+  if (inBand(label, MIND_AWAKENING_BASE, MIND_AWAKENING_WIDTH)) {
+    const m = label - MIND_AWAKENING_BASE;
+    return { text: `Minds awaken — ${MIND_NAMES[m] ?? "alien"} cognition stirs across the world.`, tier: "epochal", mergeKey: `mind:${m}` };
+  }
+  if (inBand(label, CLIMATE_BASE, CLIMATE_WIDTH)) {
+    const d = label - CLIMATE_BASE;
+    const dramatic = d === 1 || d === 2;
+    const where =
+      d === 1 ? "a runaway greenhouse" : d === 2 ? "a frozen snowball" : d === 3 ? "a tide-locked world" : "a temperate balance";
+    return { text: `The climate tips toward ${where}.`, tier: dramatic ? "epochal" : "notable", mergeKey: `clim:${d}` };
+  }
+  if (inBand(label, LIP_BASE, LIP_WIDTH)) {
+    return { text: `A vast volcanic province erupts, reshaping the land.`, tier: "notable", mergeKey: `lip:${Math.floor(beat.tick / 16)}` };
+  }
+  if (inBand(label, TECTONIC_BASE, TECTONIC_WIDTH)) {
+    return { text: `The crust reorganizes as the plates shift.`, tier: "routine", mergeKey: `tect` };
+  }
+  if (inBand(label, STAR_PACEMAKER_BASE, STAR_PACEMAKER_WIDTH)) {
+    return { text: "", tier: "routine", mergeKey: "star", drop: true }; // per-tick stellar pacemaker is noise
+  }
+  return { text: beatLabel(label), tier: "routine", mergeKey: `lbl:${label}` };
 }

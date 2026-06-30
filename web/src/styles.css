@@ -821,6 +821,26 @@ code {
 .chron-promotion .chron-text { color: var(--text-dim); }
 .chron-terminal .chron-text { color: var(--accent); font-weight: 600; }
 
+/* Significance tiers: epochal turning-points read boldest, routine churn recedes. */
+.chron-tier-epochal {
+  border-left: 2px solid var(--accent);
+  padding-left: 7px;
+  margin-left: -9px;
+}
+.chron-tier-epochal .chron-text {
+  color: var(--accent);
+  font-weight: 600;
+}
+.chron-tier-notable .chron-text {
+  color: var(--text);
+}
+.chron-tier-routine .chron-text {
+  color: var(--text-dim);
+}
+.chron-tier-routine .chron-tick {
+  color: var(--text-faint);
+}
+
 .chronicle-foot {
   padding: 10px 16px;
   border-top: 1px solid var(--border-soft);
