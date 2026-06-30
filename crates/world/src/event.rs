@@ -1158,6 +1158,63 @@ pub struct BeatKind {
     /// The core-emitted development-character / archetype label, printed VERBATIM by the renderer
     /// (AC-P4-04 — an unrecognized label still prints verbatim). PROVISIONAL encoding (label id).
     pub archetype_label: u16,
+    /// WHO the beat is about: the stable civ index this beat concerns, or [`NO_SUBJECT_CIV`] for a
+    /// beat with no single civ subject (climate tips, geology, abiogenesis, era ratchets — the
+    /// planet-scale beats). Lets the narrator say "Civ 3 …" instead of an anonymous archetype.
+    /// PROVISIONAL (P3-CIV-32): a who/why/when payload the core already computes at emit.
+    pub subject_civ: u16,
+    /// WHEN the beat fired: the committed macro-tick at emit (`StepCtx::macro_tick`). Lets the
+    /// narrator date a beat ("… fell at year 80") without the renderer reconstructing emit order.
+    pub tick: u64,
+    /// WHY the beat fired: a secondary classifier (`CAUSE_*`) interpreted in light of
+    /// `archetype_label` — e.g. for a collapse beat it distinguishes resource exhaustion from a
+    /// cohesion fracture from compounding pressure. [`CAUSE_NONE`] when the kind needs no refinement.
+    pub cause: u16,
+}
+
+/// [`BeatKind::subject_civ`] sentinel: the beat is planet-scale / has no single civ subject.
+pub const NO_SUBJECT_CIV: u16 = u16::MAX;
+
+/// [`BeatKind::cause`]: no secondary refinement (the `archetype_label` alone says why).
+pub const CAUSE_NONE: u16 = 0;
+/// [`BeatKind::cause`] for a collapse beat: the civ ran its limiting resource to exhaustion.
+pub const CAUSE_RESOURCE_EXHAUSTION: u16 = 1;
+/// [`BeatKind::cause`] for a collapse beat: social cohesion failed (incl. #40 elite overproduction).
+pub const CAUSE_COHESION_FRACTURE: u16 = 2;
+/// [`BeatKind::cause`] for a collapse beat: compounding multi-pressure overwhelmed resilience (#39).
+pub const CAUSE_COMPOUNDING_PRESSURE: u16 = 3;
+/// [`BeatKind::cause`] for a collapse beat: a sustained resource deficit tipped a stressed society.
+pub const CAUSE_RESOURCE_DEFICIT: u16 = 4;
+/// [`BeatKind::cause`] for a war / conquest beat.
+pub const CAUSE_WAR: u16 = 5;
+/// [`BeatKind::cause`] for a succession (a civ recovered from collapse into a successor).
+pub const CAUSE_SUCCESSION: u16 = 6;
+/// [`BeatKind::cause`] for a dynasty (a successor rose where a predecessor had fallen).
+pub const CAUSE_DYNASTY: u16 = 7;
+
+impl BeatKind {
+    /// A planet-scale beat with no single civ subject and no secondary cause (climate/geology/era/
+    /// abiogenesis/star). Carries only the archetype label and the emit tick.
+    #[must_use]
+    pub const fn at(archetype_label: u16, tick: u64) -> Self {
+        Self {
+            archetype_label,
+            subject_civ: NO_SUBJECT_CIV,
+            tick,
+            cause: CAUSE_NONE,
+        }
+    }
+
+    /// A civ-scoped beat: WHO (`subject_civ`), WHEN (`tick`), and WHY (`cause`, a `CAUSE_*` code).
+    #[must_use]
+    pub const fn civ(archetype_label: u16, tick: u64, subject_civ: u16, cause: u16) -> Self {
+        Self {
+            archetype_label,
+            subject_civ,
+            tick,
+            cause,
+        }
+    }
 }
 
 /// A structured diagnostic the edge consumes (no in-kernel logging — NF-7). PROVISIONAL payload.

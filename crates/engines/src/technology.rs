@@ -120,7 +120,8 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_science::grammar;
 use ages_world::{
-    BeatKind, ConfirmationState, ContentKey, DriverBand, Event, Invariant, KnowledgeArena, Node,
+    BeatKind, CAUSE_NONE, ConfirmationState, ContentKey, DriverBand, Event, Invariant,
+    KnowledgeArena, Node,
     NodeId, PhenomenonId, RelationType, SenseId, StepError, Stock, SurvivalLift, TechCapabilitySet,
     WorldState, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC,
     CLIMATE_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
@@ -646,11 +647,15 @@ impl Engine for TechnologyEngine {
                 // Emit a Beat on each NEWLY-realized capability (a bit set now, clear in `prev`) — REUSE
                 // `BeatKind` (no new variant, NF-6); the label id distinguishes the capability kind.
                 let civ_u16 = u16::try_from(civ).unwrap_or(u16::MAX);
+                let tick = ctx.macro_tick;
                 for_each_set_bit(realized, |bit| {
                     if !prior.has(bit) {
-                        evs.push(Event::Beat(BeatKind {
-                            archetype_label: CAPABILITY_RUNG_BEAT_LABEL,
-                        }));
+                        evs.push(Event::Beat(BeatKind::civ(
+                            CAPABILITY_RUNG_BEAT_LABEL,
+                            tick,
+                            civ_u16,
+                            CAUSE_NONE,
+                        )));
                     }
                 });
 

@@ -442,9 +442,10 @@ impl Engine for GeologySurfaceEngine {
         //     order — NO new draw); reuses `BeatKind` (no feed-schema bump, NF-6); NO reservoir move. ---
         let o2_after = arm_value(arms, REDOX_INVARIANT, REDOX_ARM_ATM_O2);
         if o2_before < OXYGENATION_THRESHOLD && o2_after >= OXYGENATION_THRESHOLD {
-            evs.push(Event::Beat(BeatKind {
-                archetype_label: OXYGENATION_BEAT_LABEL,
-            }));
+            evs.push(Event::Beat(BeatKind::at(
+                OXYGENATION_BEAT_LABEL,
+                ctx.macro_tick,
+            )));
         }
 
         Ok(())
@@ -1276,7 +1277,7 @@ mod tests {
                 step_with(&prev, &schedule(1), &surface_only(), run_ctx(seed, 1)).expect("ok");
             let crossed = next.redox_arms()[REDOX_ARM_ATM_O2].value() >= OXYGENATION_THRESHOLD;
             let emitted = evs.iter().any(|e| {
-                matches!(e, Event::Beat(BeatKind { archetype_label }) if *archetype_label == OXYGENATION_BEAT_LABEL)
+                matches!(e, Event::Beat(BeatKind { archetype_label, .. }) if *archetype_label == OXYGENATION_BEAT_LABEL)
             });
             (crossed && emitted).then_some((next, seed))
         });
@@ -1294,7 +1295,7 @@ mod tests {
         assert!(
             !evs2.iter().any(|e| matches!(
                 e,
-                Event::Beat(BeatKind { archetype_label }) if *archetype_label == OXYGENATION_BEAT_LABEL
+                Event::Beat(BeatKind { archetype_label, .. }) if *archetype_label == OXYGENATION_BEAT_LABEL
             )),
             "the oxygenation beat fires ONCE on the crossing, not while sustainedly oxic"
         );
@@ -1318,7 +1319,7 @@ mod tests {
             assert!(
                 !evs.iter().any(|e| matches!(
                     e,
-                    Event::Beat(BeatKind { archetype_label }) if *archetype_label == OXYGENATION_BEAT_LABEL
+                    Event::Beat(BeatKind { archetype_label, .. }) if *archetype_label == OXYGENATION_BEAT_LABEL
                 )),
                 "no oxygenation beat in an anoxic snowball world"
             );

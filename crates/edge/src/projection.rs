@@ -136,10 +136,17 @@ pub enum EventLine {
         /// mirror).
         render_state: RenderStateLine,
     },
-    /// A typed beat carrying the core-emitted archetype label (printed verbatim by the renderer).
+    /// A typed beat carrying the core-emitted archetype label (printed verbatim by the renderer)
+    /// plus its who/why/when payload (P3-CIV-32 — `feed_schema_version` bumped).
     Beat {
         /// The core-emitted development-character / archetype label (carried VERBATIM).
         archetype_label: u16,
+        /// WHO: the subject civ index, or `u16::MAX` (`NO_SUBJECT_CIV`) for a planet-scale beat.
+        subject_civ: u16,
+        /// WHEN: the committed macro-tick at emit.
+        tick: u64,
+        /// WHY: a secondary `CAUSE_*` classifier (0 = none).
+        cause: u16,
     },
     /// A promotion was blocked and DEFERRED (recorded, never silent).
     PromotionDeferred {
@@ -480,8 +487,16 @@ pub fn project_event(e: &Event) -> EventLine {
             epoch: epoch_tag(*epoch),
             render_state: project_render_state(render_state),
         },
-        Event::Beat(BeatKind { archetype_label }) => EventLine::Beat {
+        Event::Beat(BeatKind {
+            archetype_label,
+            subject_civ,
+            tick,
+            cause,
+        }) => EventLine::Beat {
             archetype_label: *archetype_label,
+            subject_civ: *subject_civ,
+            tick: *tick,
+            cause: *cause,
         },
         Event::PromotionDeferred { civ } => EventLine::PromotionDeferred { civ: *civ },
         Event::Diagnostic(Diagnostic { code }) => EventLine::Diagnostic { code: *code },
@@ -1379,9 +1394,7 @@ mod tests {
     #[test]
     fn projection_is_a_pure_function_same_input_same_bytes() {
         // The single projection is deterministic: serializing the same value twice is byte-identical.
-        let e = Event::Beat(BeatKind {
-            archetype_label: 0xBEEF,
-        });
+        let e = Event::Beat(BeatKind::at(0xBEEF, 0));
         let a = serde_json::to_vec(&project_event(&e)).expect("a");
         let b = serde_json::to_vec(&project_event(&e)).expect("b");
         assert_eq!(a, b);

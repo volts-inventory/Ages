@@ -235,9 +235,10 @@ impl Engine for InteriorEngine {
         // --- 4. Events + stiff-flip contributions. The mode-change is detected against `prev`'s
         //     committed mode (read-old); a flip is a stiff tectonic reorganization. ---
         if new_mode != prev.tectonic_mode {
-            evs.push(Event::Beat(ages_world::BeatKind {
-                archetype_label: tectonic_beat_label(new_mode),
-            }));
+            evs.push(Event::Beat(ages_world::BeatKind::at(
+                tectonic_beat_label(new_mode),
+                ctx.macro_tick,
+            )));
             // A tectonic-mode flip is a stiff reorganization: contribute to the committed activity
             // axis (D-016). Any flip raises activity. Bounded to [0, 1].
             //
@@ -869,15 +870,13 @@ mod tests {
         // A flip away from the genesis Stagnant baseline emits exactly one tectonic-change Beat with the
         // new mode's label (Mobile and Episodic both differ from the Stagnant genesis default).
         assert!(
-            mobile_evs.contains(&Event::Beat(ages_world::BeatKind {
-                archetype_label: tectonic_beat_label(TectonicMode::Mobile)
-            })),
+            mobile_evs.iter().any(|e| matches!(e, Event::Beat(b)
+                if b.archetype_label == tectonic_beat_label(TectonicMode::Mobile))),
             "seed {mobile_seed} flips Stagnant→Mobile and emits a mode-change Beat"
         );
         assert!(
-            episodic_evs.contains(&Event::Beat(ages_world::BeatKind {
-                archetype_label: tectonic_beat_label(TectonicMode::Episodic)
-            })),
+            episodic_evs.iter().any(|e| matches!(e, Event::Beat(b)
+                if b.archetype_label == tectonic_beat_label(TectonicMode::Episodic))),
             "seed {episodic_seed} flips Stagnant→Episodic and emits a mode-change Beat"
         );
         // The band classifier itself reaches all three (a direct, calibration-free check).

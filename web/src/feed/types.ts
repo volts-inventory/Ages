@@ -29,7 +29,15 @@ export interface HeaderLine {
 
 export type EventLine =
   | ({ type: "Keyframe" } & KeyframeLine)
-  | { type: "Beat"; archetype_label: number }
+  | {
+      type: "Beat";
+      archetype_label: number;
+      // who/why/when payload (feed_schema_version >= 9). subject_civ === NO_SUBJECT_CIV (65535)
+      // for a planet-scale beat; cause is a CAUSE_* code (0 = none).
+      subject_civ: number;
+      tick: number;
+      cause: number;
+    }
   | { type: "PromotionDeferred"; civ: number }
   | { type: "Diagnostic"; code: number }
   | { type: "RunEnd" }

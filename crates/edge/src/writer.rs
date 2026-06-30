@@ -129,7 +129,7 @@ mod tests {
         let mut w = FeedWriter::new(Vec::<u8>::new());
         w.write_header(&header()).expect("header");
         let events = [
-            Event::Beat(BeatKind { archetype_label: 1 }),
+            Event::Beat(BeatKind::at(1, 0)),
             Event::PromotionDeferred { civ: 2 },
             Event::Diagnostic(Diagnostic { code: 3 }),
             Event::RunEnd,

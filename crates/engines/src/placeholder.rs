@@ -172,7 +172,7 @@ impl Engine for PlaceholderEngine {
 
         // Emit exactly one Beat per transition; its archetype label carries the SECOND independent
         // draw (so that draw is observable, and a future AC-P0-04 harness can perturb it).
-        evs.push(Event::Beat(BeatKind { archetype_label }));
+        evs.push(Event::Beat(BeatKind::at(archetype_label, ctx.macro_tick)));
 
         Ok(())
     }
@@ -423,11 +423,9 @@ mod tests {
             step_with(&world(4), &schedule(1), &set(), run_ctx(TEST_SEED)).expect("conserves");
         assert_eq!(evs.len(), 1);
         let expected_label = beat_label(PlaceholderEngine::secondary_addr(&fast_ctx(TEST_SEED)));
-        assert_eq!(
-            evs[0],
-            Event::Beat(BeatKind {
-                archetype_label: expected_label
-            })
+        assert!(
+            matches!(evs[0], Event::Beat(b) if b.archetype_label == expected_label),
+            "the placeholder emits one Beat carrying the secondary-draw label"
         );
     }
 
