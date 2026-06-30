@@ -12,7 +12,9 @@
 // (None=0, MonotoneIncreasing=1, MonotoneDecreasing=2, Threshold=3, Conservation=4, Periodic=5 —
 // crates/world/src/arena.rs), depth_band in 0..3 (foundational / applied / advanced), and
 // channel_bucket in 0..2 (which observed channel-domain the relation binds). TECH_CAPABILITY_BASIS
-// is 32, so only bits 0..31 are reachable (Periodic only at depth band 0 → bits 30/31).
+// is 64 (raised 32 → 64 at M7.6 / D-116 so the DEEP-Periodic bits realize); the widest bit the
+// formula actually reaches is Periodic@band2 = 35, so bits 36..63 are unused headroom. Deep-Periodic
+// capabilities (bits 32..35) only realize under the civ_rich phase-lock + deep-publish levers.
 //
 // Because the encoding is invertible, a bit can be decoded back to (form, depth, channel) EXACTLY —
 // so the name we give it is not invented fiction but a faithful description of what the civilization
@@ -22,7 +24,7 @@
 
 const DEPTH_BANDS = 3;
 const CHANNEL_BUCKETS = 2;
-const TECH_CAPABILITY_BASIS = 32;
+const TECH_CAPABILITY_BASIS = 64; // mirrors crates/world/src/state.rs (raised 32 → 64 at M7.6)
 
 /** What a relation FORM means — the kind of understanding the capability rests on (for tooltips). */
 const FORM_KIND = [
@@ -68,11 +70,12 @@ const NAMES: string[][][] = [
     ["mechanics & leverage", "hydraulics & balance"],
     ["thermodynamics & power", "energy conversion"],
   ],
-  // 5 — Periodic: keeping time by a cycle (only depth band 0 is reachable)
+  // 5 — Periodic: keeping time by a cycle. Bands 1-2 are the DEEP-Periodic capabilities (bits 32-35)
+  // that only realize under the civ_rich phase-lock + deep-publish levers (M7.6 / D-116).
   [
     ["timekeeping & seasons", "calendars & navigation"],
-    ["orbital reckoning", "celestial mechanics"], // unreachable in the basis, kept for totality
-    ["precision chronometry", "harmonic analysis"], // unreachable
+    ["orbital reckoning", "celestial mechanics"],
+    ["precision chronometry", "harmonic analysis"],
   ],
 ];
 
