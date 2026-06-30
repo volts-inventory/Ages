@@ -270,6 +270,8 @@ pub struct PerCellMapRenderLine {
     pub sea_level: Vec<f64>,
     /// Per-cell continental area.
     pub continental_area: Vec<f64>,
+    /// Per-cell orography (surface elevation; mountain ranges) — `feed_schema_version >= 10`.
+    pub orography: Vec<f64>,
     /// Per-cell two-component radiation dose.
     pub radiation_dose: Vec<f64>,
     /// Per-cell surface mineral / resource-reservoir stocks.
@@ -551,6 +553,7 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
         pressure: rs.map.pressure.clone(),
         sea_level: rs.map.sea_level.clone(),
         continental_area: rs.map.continental_area.clone(),
+        orography: rs.map.orography.clone(),
         radiation_dose: rs.map.radiation_dose.clone(),
         mineral_stocks: rs.map.mineral_stocks.clone(),
         nutrient: rs.map.nutrient.clone(),

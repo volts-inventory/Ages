@@ -246,6 +246,8 @@ pub struct PerCellMapRender {
     /// Per-cell continental area (the land-vs-ocean partition + coastline). MIRRORS
     /// `WorldState::continental_area`.
     pub continental_area: Vec<f64>,
+    /// Per-cell orography (surface elevation; mountain ranges). MIRRORS `WorldState::orography`.
+    pub orography: Vec<f64>,
     /// Per-cell two-component radiation dose. MIRRORS `WorldState::radiation_dose`.
     pub radiation_dose: Vec<f64>,
     /// Per-cell surface mineral / resource-reservoir stocks (the per-cell stocks a tool-using people
@@ -575,6 +577,7 @@ impl RenderState {
             pressure: world.pressure.clone(),
             sea_level: world.sea_level.clone(),
             continental_area: world.continental_area.clone(),
+            orography: world.orography.clone(),
             radiation_dose: world.radiation_dose.clone(),
             mineral_stocks: world.mineral_stocks.clone(),
             nutrient: world

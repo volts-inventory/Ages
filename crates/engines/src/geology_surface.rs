@@ -106,7 +106,8 @@ use ages_engine::{Engine, EngineSet, EngineSetError, RateClass, Reservoirs, Step
 use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
-    ArmId, BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
+    ArmId, BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, TectonicMode,
+    WorldState,
     CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC, CARBON_ARM_CRUST,
     CARBON_ARM_MANTLE_CARBONATE, DEEP_VOLATILE_ARM_MANTLE, DEEP_VOLATILE_ARM_SURFACE,
     DEEP_VOLATILE_INVARIANT, NITROGEN_ARM_CRUST, NITROGEN_ARM_MANTLE, REDOX_ARM_ATM_O2,
@@ -136,6 +137,18 @@ const GEO_DELIVERY: u16 = 2;
 /// return). A new INDEPENDENT coordinate-addressed tag, so it perturbs NO existing draw (the RNG is
 /// addressed by `(coord, tag)`, not a sequential stream) ⇒ adding it is byte-neutral wherever it no-ops.
 const GEO_RECYCLE: u16 = 3;
+
+/// OROGENY constants (#truthful-map). PROVISIONAL, directionally-sensible (D-006), rational-only (NF-1).
+/// PRIMORDIAL relief floor: a planet is BORN with mountains (accretionary / early-tectonic crustal-
+/// thickness variation), it does NOT start as a flat ball. Per-cell scale of that genesis relief (× the
+/// tick-invariant susceptibility × continental crust), so elevation is present from the FIRST firing and
+/// a world is never eroded below it (cratons persist; only young orogenic belts above it wear away).
+const OROGENY_PRIMORDIAL: f64 = 0.55;
+/// Per-firing UPLIFT fraction toward full elevation on a maximally-active orogenic continental cell.
+const OROGENY_UPLIFT_RATE: f64 = 0.04;
+/// Per-firing EROSION fraction of the standing elevation (scaled by surface wetness — wet worlds wear
+/// mountains down faster). Sized below the uplift so ranges can build, then erode once uplift wanes.
+const OROGENY_EROSION_RATE: f64 = 0.018;
 
 // --- Provisional qualitative-physics constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated.
 //     RATIONAL only (NO transcendental / mul_add — NF-1). ---
@@ -259,6 +272,7 @@ impl GeologySurfaceEngine {
             purpose_tag: tag,
         }
     }
+
 }
 
 impl Engine for GeologySurfaceEngine {
@@ -485,6 +499,30 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState) -
         let continental = ((1.0 - sea) + crust_area).clamp(0.0, 1.0);
         next.continental_area[cell] = continental;
 
+        // OROGRAPHY (truthful mountains): a leaky integrator over deep time. Tectonic UPLIFT raises
+        // elevation on continental crust at ACTIVE (mobile/episodic) margins — weighted by a TICK-INVARIANT
+        // per-cell susceptibility so mountain belts rise in STABLE places (not wandering noise) — and water
+        // EROSION wears it back down (faster on wet, high-sea-level cells). Genesis-zero (the committed
+        // `activity` is 0 at genesis ⇒ NO uplift ⇒ a young world is FLAT; ranges build as the world becomes
+        // dynamically active). Pure rational fn of committed state + a reserved draw (NF-1); NON-conserved
+        // diagnostic (touches no reservoir arm — NF-2).
+        let prev_oro = prev.orography.get(cell).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+        // SPATIALLY-COHERENT orogenic susceptibility: a deterministic fractal of the cell's real (lat, lon)
+        // centroid, so neighbouring cells share continent-scale structure (mountain BELTS + coherent
+        // highlands), NOT independent per-cell noise. Rational only (hash + cubic smoothstep + lerp — NO
+        // transcendental, NF-1), seed-addressed (a different world ⇒ different continents).
+        let (lat, lon) = ctx.grid.centroid(coord);
+        let susc = orogenic_fbm(lat, lon, ctx.seed);
+        // PRIMORDIAL relief: present from genesis (a born-with-mountains world), per-cell, on continental
+        // crust. Elevation is never below this floor — so a "mature" world already has its ranges, and
+        // erosion only wears away the YOUNG tectonic uplift that has risen above the primordial baseline.
+        let primordial = (OROGENY_PRIMORDIAL * susc * continental).clamp(0.0, 1.0);
+        let tect = tectonic_activity(prev.tectonic_mode, prev.activity);
+        let uplift = OROGENY_UPLIFT_RATE * continental * tect * susc * (1.0 - prev_oro);
+        let erosion = OROGENY_EROSION_RATE * prev_oro * (0.35 + sea);
+        let evolved = (prev_oro + uplift - erosion).clamp(0.0, 1.0);
+        next.orography[cell] = evolved.max(primordial);
+
         // Exposed-silicate area: a draw-modulated fraction of the continental area (tectonic uplift /
         // fresh exposure). Bounded rational.
         let weather_draw = draw_unit(GeologySurfaceEngine::cell_addr(ctx, coord, GEO_WEATHER));
@@ -506,6 +544,74 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState) -
         }
     }
     representative
+}
+
+/// The orogenic tectonic-activity factor `[0, 1]` driving mountain UPLIFT: the committed dynamical
+/// `activity` scalar (D-016) GATED by the tectonic regime (mobile margins build mountains fastest,
+/// episodic less, a stagnant lid barely at all). EXACTLY `0` at genesis (`activity == 0`) ⇒ no uplift ⇒
+/// orography stays genesis-zero (a young world is flat — the OD-7 anchor). Rational / total (NF-1/NF-7).
+fn tectonic_activity(mode: TectonicMode, activity: f64) -> f64 {
+    let base = match mode {
+        TectonicMode::Mobile => 1.0,
+        TectonicMode::Episodic => 0.6,
+        TectonicMode::Stagnant => 0.2,
+    };
+    let a = if activity.is_finite() {
+        activity.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (base * a).clamp(0.0, 1.0)
+}
+
+/// A coherent fractal value-noise (4 octaves) of a cell's `(lat, lon)` in `[0, 1]` — the spatially
+/// correlated orogenic-susceptibility / primordial-relief field. RATIONAL only: integer hashing + a
+/// cubic smoothstep + linear interpolation, NO transcendental (NF-1), deterministic per build. Continent
+/// scale (~10 lattice cells around the equator) so it forms belts, not per-cell speckle.
+fn orogenic_fbm(lat: f64, lon: f64, seed: u64) -> f64 {
+    let x = (lon + 180.0) / 36.0;
+    let y = (90.0 - lat) / 36.0;
+    let mut e = 0.0;
+    let mut amp = 0.5;
+    let mut freq = 1.0;
+    let mut o = 0u64;
+    while o < 4 {
+        e += amp * orogenic_vnoise(x * freq, y * freq, seed.wrapping_add(o.wrapping_mul(1013)));
+        amp *= 0.5;
+        freq *= 2.1;
+        o += 1;
+    }
+    e.clamp(0.0, 1.0)
+}
+
+/// Bilinear value-noise at `(x, y)` with a cubic-smoothed interpolant (rational; NF-1).
+fn orogenic_vnoise(x: f64, y: f64, seed: u64) -> f64 {
+    let ix = x.floor();
+    let iy = y.floor();
+    let fx = orogenic_smooth(x - ix);
+    let fy = orogenic_smooth(y - iy);
+    let (ix, iy) = (ix as i64, iy as i64);
+    let a = orogenic_hash(ix, iy, seed);
+    let b = orogenic_hash(ix + 1, iy, seed);
+    let c = orogenic_hash(ix, iy + 1, seed);
+    let d = orogenic_hash(ix + 1, iy + 1, seed);
+    a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
+}
+
+/// Cubic smoothstep `3t² − 2t³` (rational).
+fn orogenic_smooth(t: f64) -> f64 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A deterministic integer hash of a lattice point → `[0, 1)` (rational; wrapping integer ops).
+fn orogenic_hash(ix: i64, iy: i64, seed: u64) -> f64 {
+    let mut h = (ix as u64)
+        .wrapping_mul(0x1657_4c1d)
+        ^ (iy as u64).wrapping_mul(0x2779_8a8f)
+        ^ seed.wrapping_mul(0x0589_7635);
+    h = (h ^ (h >> 13)).wrapping_mul(0x4bf5_1a3b);
+    h ^= h >> 17;
+    ((h & 0xffff) as f64) / 65535.0
 }
 
 /// The continental-area contribution of the committed continental-crust silicate stock (M7.6
