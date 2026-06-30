@@ -1373,6 +1373,16 @@ pub struct WorldState {
     /// NON-conserved scalar; no new draw (the multiplier is a pure rational fn of the committed bitset).
     pub tech_emission_scale: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::tech_war_strength`] — the Technology
+    /// WAR-STRENGTH gain (TECH-WAR). On a war encounter the seized influence step scales with the raider's
+    /// tech advantage over its victim: `step = clamp(1 + floor(tech_war_strength · (raider_breadth −
+    /// defender_breadth)), 0, MAX_CONQUEST_STEP)`. `from_header`-written from the constants table;
+    /// **genesis-default `0.0` in `with_dims`** (D-075 OD-7) — at `0.0` the floor term vanishes ⇒ the
+    /// conquest step is EXACTLY `1` and every war/conquest outcome is BYTE-IDENTICAL to pre-TECH-WAR. The
+    /// `civ_rich` profile sets it > 0 so technology decides battles. NON-conserved (influence is a clamped
+    /// field transfer, D-044); no new draw (a pure integer/floor fn of the committed capability bitsets).
+    pub tech_war_strength: f64,
+
     /// Committed mirror of [`ages_constants::EmergenceLevers::civ_stochastic_seam_strength`] — the civ
     /// STOCHASTIC-SEAM STRENGTH `[0,1]` (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness lever). The
     /// Civilizations engine RESERVED per-purpose draw tags (`CIV_TRADE_WAR`/`CIV_COLLAPSE`) but the
@@ -2185,6 +2195,11 @@ impl WorldState {
         // (`tech_emission_scale == 0.0`) the Carbon-emission multiplier is EXACTLY 1.0 ⇒ a neutral
         // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
         world.tech_emission_scale = emergence.tech_emission_scale;
+        // TECH-WAR: mirror the Technology war-strength gain lever into the committed WorldState (the
+        // Civilizations engine carries no `&ConstantsTable`, §G). At the neutral lever
+        // (`tech_war_strength == 0.0`) the conquest step is EXACTLY 1 ⇒ a neutral `from_header` world is
+        // byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.tech_war_strength = emergence.tech_war_strength;
         // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): mirror the civ stochastic-seam
         // strength lever from the constants table into the committed WorldState (the Civilizations engine
         // carries no `&ConstantsTable`, §G). At the neutral lever (`civ_stochastic_seam_strength == 0`) the
@@ -2455,6 +2470,11 @@ impl WorldState {
             // emission is the historical fixed `BACK_ACTION_FRACTION · throughput`). `from_header`
             // overwrites it from the constants table; at the neutral lever `from_header == with_dims`.
             tech_emission_scale: 0.0,
+            // TECH-WAR: the war-strength gain mirror defaults to the NEUTRAL `0.0` — at 0.0 the conquest
+            // step is EXACTLY 1 (`1 + floor(0·Δ)`), so every war/conquest outcome is byte-identical to
+            // pre-TECH-WAR. `from_header` overwrites it from the constants table; at the neutral lever
+            // `from_header == with_dims`.
+            tech_war_strength: 0.0,
             // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam strength
             // mirror defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the
             // Civilizations engine issues NO seam draw, so the trade-vs-war + collapse decisions stay the
