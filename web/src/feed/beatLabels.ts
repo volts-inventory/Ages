@@ -263,19 +263,75 @@ interface BeatLike {
 }
 
 /**
+ * A snapshot of the subject civ's CURRENT committed state, lifted from the latest keyframe so a
+ * civ-scoped beat can carry concrete detail (its realized tool count, how sophisticated it has
+ * grown, what is actually killing it). All fields optional so narration degrades gracefully when
+ * no keyframe has arrived yet. NOTE: the kernel models technology as an emergent capability COUNT,
+ * not a ladder of authored named tools ("combustion is not a menu entry") — so the most specific
+ * "tech" detail that exists is the count + the complexity band, never a named invention.
+ */
+export interface CivContext {
+  /** Realized capability count (popcount of the capability bitset). */
+  toolCount?: number;
+  /** Sophistication band of the civ's institutions/complexity. */
+  complexity?: "none" | "nascent" | "developed" | "advanced";
+  /** Dominant ranked collapse pressure tag (pressures[0]), e.g. "social_fracture". */
+  dominantPressure?: string;
+}
+
+/** A prose epithet for a civ's complexity band, e.g. "an advanced society". "" when unknown/none. */
+function societyPhrase(band?: string): string {
+  switch (band) {
+    case "nascent":
+      return "a fledgling society";
+    case "developed":
+      return "a developed society";
+    case "advanced":
+      return "an advanced society";
+    default:
+      return "";
+  }
+}
+
+/** A prose "why" clause for a collapse's ranked dominant pressure, richer than the bare cause code. */
+function pressureClause(tag?: string): string {
+  switch (tag) {
+    case "environmental":
+      return " as its lands turned against it";
+    case "resource_depletion":
+      return ", its resources spent";
+    case "social_fracture":
+      return " as its society fractured";
+    case "external":
+      return ", overrun by its rivals";
+    case "disease":
+      return " as plague swept through its people";
+    default:
+      return "";
+  }
+}
+
+/**
  * Turn a raw beat into a NARRATIVE chronicle line: a prose sentence that names the nation (via
  * `nationName`, the same names the map uses), reads like a history book, is ranked by significance,
- * and aggregates the routine churn (technology / development / trade) so milestones stand out.
+ * and folds the routine churn (technology / development / trade) per-civ so milestones stand out.
+ *
+ * `civ` is the subject civ's latest keyframe snapshot (optional); when present it lets tech and
+ * development beats report concrete progress — the realized tool count and the complexity band.
  */
-export function narrateBeat(beat: BeatLike): BeatNarration {
+export function narrateBeat(beat: BeatLike, ctx?: CivContext): BeatNarration {
   const label = beat.archetype_label;
   const civ = beat.subject_civ;
   const who = civ !== NO_SUBJECT_CIV ? nationName(civ) : "";
+  const society = societyPhrase(ctx?.complexity);
 
   switch (label) {
     // --- civilization milestones (named nation) ---
-    case CIV_COLLAPSE:
-      return { text: `${who} collapses${causeClause(beat.cause)}.`, tier: "epochal", mergeKey: `collapse:${civ}` };
+    case CIV_COLLAPSE: {
+      // Prefer the ranked dominant pressure (keyframe) over the bare cause code when we have it.
+      const why = pressureClause(ctx?.dominantPressure) || causeClause(beat.cause);
+      return { text: `${who} collapses${why}.`, tier: "epochal", mergeKey: `collapse:${civ}` };
+    }
     case CIV_SUCCESSION:
       return { text: `${who} rises anew from the ashes of collapse.`, tier: "notable", mergeKey: `succ:${civ}` };
     case CIV_DYNASTY:
@@ -289,13 +345,23 @@ export function narrateBeat(beat: BeatLike): BeatNarration {
       return { text: `${who} forges peace with a neighbour.`, tier: "notable", mergeKey: `warm:${civ}` };
     case CIV_RELATIONS_COOL:
       return { text: `${who} turns hostile toward a neighbour.`, tier: "notable", mergeKey: `cool:${civ}` };
-    // --- routine civilization churn (aggregated, generic) ---
-    case CIV_DEVELOPMENT:
-      return { text: `Civilizations grow in power and sophistication.`, tier: "routine", mergeKey: `dev` };
-    case CIV_KNOWLEDGE_TRADE:
-      return { text: `Knowledge passes between peoples along trade routes.`, tier: "routine", mergeKey: `trade` };
-    case CAPABILITY_RUNG:
-      return { text: `New technologies spread among the civilizations.`, tier: "routine", mergeKey: `rung` };
+    // --- per-civ progress (named nation + concrete detail when a keyframe snapshot is available) ---
+    case CAPABILITY_RUNG: {
+      const tools =
+        ctx?.toolCount && ctx.toolCount > 0 ? `${ctx.toolCount} capabilit${ctx.toolCount === 1 ? "y" : "ies"} mastered` : "new capabilities";
+      const tail = society ? ` — now ${society}` : "";
+      const subj = who || "The civilizations";
+      return { text: `${subj} crosses a technological threshold: ${tools}${tail}.`, tier: "notable", mergeKey: `rung:${civ}` };
+    }
+    case CIV_DEVELOPMENT: {
+      const subj = who || "Civilizations";
+      const tail = society ? ` into ${society}` : " in power and sophistication";
+      return { text: `${subj} grows${tail}.`, tier: "routine", mergeKey: `dev:${civ}` };
+    }
+    case CIV_KNOWLEDGE_TRADE: {
+      const subj = who || "Peoples";
+      return { text: `${subj} trades knowledge along the routes between neighbours.`, tier: "routine", mergeKey: `trade:${civ}` };
+    }
     // --- planet-scale milestones ---
     case ABIOGENESIS:
       return { text: `Life stirs for the first time in the young seas.`, tier: "epochal", mergeKey: `abio` };
