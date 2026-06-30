@@ -346,13 +346,12 @@ export function narrateBeat(beat: BeatLike, ctx?: CivContext): BeatNarration {
     case CIV_RELATIONS_COOL:
       return { text: `${who} turns hostile toward a neighbour.`, tier: "notable", mergeKey: `cool:${civ}` };
     // --- per-civ progress (named nation + concrete detail when a keyframe snapshot is available) ---
-    case CAPABILITY_RUNG: {
-      const tools =
-        ctx?.toolCount && ctx.toolCount > 0 ? `${ctx.toolCount} capabilit${ctx.toolCount === 1 ? "y" : "ies"} mastered` : "new capabilities";
-      const tail = society ? ` — now ${society}` : "";
-      const subj = who || "The civilizations";
-      return { text: `${subj} crosses a technological threshold: ${tools}${tail}.`, tier: "notable", mergeKey: `rung:${civ}` };
-    }
+    case CAPABILITY_RUNG:
+      // The specific capability is NAMED from the per-civ keyframe bitset diff (see the store's
+      // keyframe discovery pass + capabilityNames.ts), which knows WHICH bit was newly realized.
+      // This opaque per-(cell,civ) rung beat carries no bit identity, so drop it to avoid a
+      // duplicate, less-specific line.
+      return { text: "", tier: "routine", mergeKey: `rung:${civ}`, drop: true };
     case CIV_DEVELOPMENT: {
       const subj = who || "Civilizations";
       const tail = society ? ` into ${society}` : " in power and sophistication";
