@@ -1040,12 +1040,16 @@ impl ConstantsTable {
             // Bumped 7 → 8: the global render grew `world_era` (the planet's peak developmental stage on the
             // civs-over-ages arc) so the UI can surface the current age. Re-render axis ONLY (NF-6 split
             // gate); reproduce/constants/draw unchanged.
+            // Bumped 9 → 10 (TRUTHFUL-MAP): the per-cell map render grew `orography` (surface elevation /
+            // mountain ranges, a tectonic-uplift-minus-erosion field Geology-surface now owns), so the web
+            // map renders relief from a REAL kernel quantity instead of client noise. Re-render axis ONLY
+            // (NF-6 split gate); reproduce/constants/draw unchanged (a NON-conserved diagnostic SoA field).
             // Bumped 8 → 9 (P3-CIV-32): every `Beat` line grew a who/why/when payload — `subject_civ`
             // (the civ the beat concerns, or `NO_SUBJECT_CIV` for planet-scale beats), `tick` (the
             // committed macro-tick at emit), and `cause` (a `CAUSE_*` secondary classifier). The
             // narrator can now say "Civ 3 fell at year 80 to a cohesion fracture" from data the core
             // already computes. Re-render axis ONLY (NF-6 split gate); reproduce/constants/draw unchanged.
-            feed_schema_version: 9,
+            feed_schema_version: 10,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [

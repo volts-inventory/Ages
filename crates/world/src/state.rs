@@ -1093,6 +1093,14 @@ pub struct WorldState {
     /// bounded qualitative scalar in `[0, 1]` — the emergent continental fraction (a sea-level /
     /// tectonic function). A NON-conserved diagnostic scalar. Genesis default `0.0`; written Wave 2.
     pub continental_area: Vec<f64>,
+    /// Per-cell OROGRAPHY — surface ELEVATION in `[0, 1]` (Geology-surface engine). A leaky integrator:
+    /// tectonic UPLIFT raises it on continental crust at active (mobile/episodic) margins, weighted by a
+    /// tick-invariant per-cell susceptibility (so mountain belts form in stable places), and water
+    /// EROSION wears it down over deep time — so RANGES rise and erode like real geology rather than
+    /// being a render-only fiction. A NON-conserved diagnostic scalar (touches no reservoir arm — NF-2).
+    /// Genesis default `0.0` (the OD-7 byte-identity anchor: a young world is flat; mountains build over
+    /// geological time). The map renders relief from THIS field.
+    pub orography: Vec<f64>,
     /// Per-cell sediment load (Geology-SURFACE engine, P1; ARCHITECTURE §4.2 owned `SoA` field). A
     /// bounded qualitative scalar in `[0, 1]` — accumulated weathering/erosion product. A NON-conserved
     /// diagnostic scalar (the conserved buried quantity lives in the buried-organic / buried-nutrient
@@ -2343,6 +2351,7 @@ impl WorldState {
             // them from the committed surface_temp / climate_mode / area + the committed surface arms.
             exposed_silicate_area: vec![0.0; n_cells],
             continental_area: vec![0.0; n_cells],
+            orography: vec![0.0; n_cells],
             sediment: vec![0.0; n_cells],
             mineral_stocks: vec![0.0; n_cells],
             // Life-owned NON-conserved driver/diagnostic SoA fields (Wave 3), genesis-defaulted to
