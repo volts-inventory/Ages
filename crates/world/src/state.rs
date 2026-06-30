@@ -1361,6 +1361,18 @@ pub struct WorldState {
     /// no new draw (a pure threshold change on a committed `source_balance` read).
     pub tech_resource_floor: f64,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::tech_emission_scale`] — the Technology
+    /// ANTHROPOGENIC-EMISSION scale (TECH-CLIMATE). Technology's Carbon back-action (biomass → atm-CO2)
+    /// is scaled by `1 + tech_emission_scale · breadth/(breadth+K)`, where `breadth` is the peak realized
+    /// capability count across civs — so an industrialized world emits more CO2 and warms its climate.
+    /// `from_header`-written from the constants table; **genesis-default `0.0` in `with_dims`** (D-075
+    /// OD-7) — THIS is the OD-7 byte-identity ANCHOR: at `0.0` the multiplier is EXACTLY `1.0`, so the
+    /// Carbon emission reproduces the historical fixed `BACK_ACTION_FRACTION · throughput` and every
+    /// `with_dims` world is BYTE-IDENTICAL to pre-TECH-CLIMATE (and `from_header(neutral) == with_dims`).
+    /// The `civ_rich` profile sets it > 0 so the every-world-civ runs get real anthropogenic forcing.
+    /// NON-conserved scalar; no new draw (the multiplier is a pure rational fn of the committed bitset).
+    pub tech_emission_scale: f64,
+
     /// Committed mirror of [`ages_constants::EmergenceLevers::civ_stochastic_seam_strength`] — the civ
     /// STOCHASTIC-SEAM STRENGTH `[0,1]` (M75-STOCHASTIC-SEAMS, D-101 — the OPTIONAL richness lever). The
     /// Civilizations engine RESERVED per-purpose draw tags (`CIV_TRADE_WAR`/`CIV_COLLAPSE`) but the
@@ -2168,6 +2180,11 @@ impl WorldState {
         // the historical hardcoded `RESOURCE_FLOOR` ⇒ a neutral `from_header` world is byte-identical to a
         // neutral `with_dims` world (D-075 OD-7).
         world.tech_resource_floor = emergence.tech_resource_floor;
+        // TECH-CLIMATE: mirror the Technology anthropogenic-emission scale lever into the committed
+        // WorldState (the Technology engine carries no `&ConstantsTable`, §G). At the neutral lever
+        // (`tech_emission_scale == 0.0`) the Carbon-emission multiplier is EXACTLY 1.0 ⇒ a neutral
+        // `from_header` world is byte-identical to a neutral `with_dims` world (D-075 OD-7).
+        world.tech_emission_scale = emergence.tech_emission_scale;
         // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): mirror the civ stochastic-seam
         // strength lever from the constants table into the committed WorldState (the Civilizations engine
         // carries no `&ConstantsTable`, §G). At the neutral lever (`civ_stochastic_seam_strength == 0`) the
@@ -2433,6 +2450,11 @@ impl WorldState {
             // `from_header` overwrites it from the constants table for production; at the neutral lever
             // `from_header == with_dims`. NON-conserved scalar, no new draw.
             tech_resource_floor: 1.0,
+            // TECH-CLIMATE: the anthropogenic-emission scale mirror defaults to the NEUTRAL `0.0` — THIS is
+            // the OD-7 byte-identity ANCHOR (the multiplier `1 + 0·ramp` is EXACTLY 1.0, so the Carbon
+            // emission is the historical fixed `BACK_ACTION_FRACTION · throughput`). `from_header`
+            // overwrites it from the constants table; at the neutral lever `from_header == with_dims`.
+            tech_emission_scale: 0.0,
             // M75-STOCHASTIC-SEAMS (D-101 — the OPTIONAL richness lever): the civ stochastic-seam strength
             // mirror defaults to the NEUTRAL `0.0` — THIS is the OD-7 byte-identity ANCHOR. At 0.0 the
             // Civilizations engine issues NO seam draw, so the trade-vs-war + collapse decisions stay the
