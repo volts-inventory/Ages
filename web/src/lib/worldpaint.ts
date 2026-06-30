@@ -14,8 +14,9 @@ export const FH = 640; // 2:1 equirectangular
 
 // ---- Palette ---------------------------------------------------------------------------------
 
-const OCEAN_DEEP: RGB = [46, 78, 122];
-const OCEAN_SHELF: RGB = [86, 130, 170];
+// Antique-atlas ocean: a desaturated teal that lightens to a shelf tone near the coast.
+const OCEAN_DEEP: RGB = [42, 92, 108];
+const OCEAN_SHELF: RGB = [104, 152, 162];
 
 // --- SOLVENTS: life (and seas) need a LIQUID solvent, but not necessarily WATER. Which solvent is
 //     liquid depends on the world's temperature — warm worlds get water, very cold worlds (Titan-like)
@@ -46,36 +47,55 @@ export function classifySolvent(meanTemp: number): Solvent | null {
   for (const s of SOLVENTS) if (meanTemp >= s.lo && meanTemp < s.hi) return s;
   return null;
 }
-const COAST_LINE: RGB = [38, 52, 64];
-const LAND_TAN: RGB = [206, 196, 168];
-const LAND_ICE: RGB = [220, 222, 216];
-const LAND_ARID: RGB = [210, 198, 156];
-const GRATICULE: RGB = [70, 104, 150];
+const COAST_LINE: RGB = [60, 56, 50]; // a soft sepia coastline, not harsh black
+const LAND_TAN: RGB = [212, 202, 172];
+const LAND_ICE: RGB = [223, 224, 218];
+const LAND_ARID: RGB = [214, 202, 162];
+const LAND_HALO: RGB = [238, 232, 210]; // cream inner-coast glow on land (antique land halo)
+const LAND_GREEN: RGB = [150, 168, 110]; // vegetated lowland (high productivity)
+const FOREST_DOT: RGB = [86, 112, 66]; // antique forest stipple (over any base)
+const MOUNT_ROCK: RGB = [156, 138, 116]; // mountain rock-brown (shaded-relief tint)
+const MOUNT_SNOW: RGB = [236, 236, 230]; // high-peak snow
+const GRATICULE: RGB = [150, 196, 204]; // soft cyan lat/long lines, blended at low opacity
+const PROVINCE_LINE: RGB = [78, 70, 58]; // thin sepia administrative subdivisions inside a nation
+const MARITIME_LINE: RGB = [150, 196, 204]; // dashed offshore territorial-water boundary
 
-/** Distinct, lightly-pastel nation colour (golden-angle hue rotation for separation). */
+// --- A curated, desaturated antique palette (salmon / orange / coral / sand / olive / lime / sage /
+//     warm-grey / tan / lavender / dusty-blue / clay) — distinct neighbours at LOW saturation, the look
+//     of a printed atlas plate rather than saturated game colours. Cycled by nation index with a small
+//     per-index value jitter so repeats across the cycle still read apart.
+const NATION_PALETTE: RGB[] = [
+  [224, 160, 122], // salmon
+  [230, 166, 92], // warm orange
+  [214, 134, 116], // coral red
+  [228, 208, 132], // sand yellow
+  [188, 196, 118], // olive
+  [206, 214, 132], // lime
+  [168, 198, 138], // sage green
+  [190, 186, 166], // warm grey
+  [210, 184, 140], // tan
+  [186, 174, 196], // dusty lavender
+  [156, 182, 188], // dusty teal-grey
+  [206, 156, 132], // clay
+];
+
+/** Distinct, desaturated antique nation colour, cycled from the curated palette with a value jitter. */
 export function civColor(i: number): RGB {
-  const h = (i * 137.508 + 20) % 360;
-  return hslToRgb(h, 0.5, 0.62);
-}
-
-function hslToRgb(h: number, s: number, l: number): RGB {
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
-  let r = 0,
-    g = 0,
-    b = 0;
-  if (h < 60) [r, g, b] = [c, x, 0];
-  else if (h < 120) [r, g, b] = [x, c, 0];
-  else if (h < 180) [r, g, b] = [0, c, x];
-  else if (h < 240) [r, g, b] = [0, x, c];
-  else if (h < 300) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
-  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+  const base = NATION_PALETTE[((i % NATION_PALETTE.length) + NATION_PALETTE.length) % NATION_PALETTE.length];
+  // Lighten/darken slightly per cycle so the 13th+ nation does not exactly repeat the 1st.
+  const cycle = Math.floor(i / NATION_PALETTE.length);
+  const k = 1 + (((cycle * 37) % 7) - 3) * 0.035; // ±~10% value
+  return [clampi(base[0] * k, 60, 245), clampi(base[1] * k, 60, 245), clampi(base[2] * k, 60, 245)];
 }
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** Smooth 0→1 ramp between two edges (Hermite), clamped outside. */
+function smoothstep(e0: number, e1: number, x: number): number {
+  const t = clamp01((x - e0) / (e1 - e0 || 1));
+  return t * t * (3 - 2 * t);
 }
 
 // --- Client terrain generation (continents/coastlines) — coherent fractal value-noise over the
@@ -120,6 +140,27 @@ function noise(x: number, y: number, s: number): number {
   let h = (Math.imul(x + 1, 374761393) + Math.imul(y + 1, 668265263) + Math.imul(s + 1, 362437)) | 0;
   h = (h ^ (h >>> 13)) >>> 0;
   return (h & 1023) / 1023;
+}
+
+/** A small deterministic RNG (mulberry32) seeded by the world — drives the synthetic province seeds. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Synthetic administrative-PROVINCE subdivision density (display only — the dense small-region texture
+// of an antique political plate). The kernel's per-cell grid is far coarser than the hundreds of
+// provinces a printed atlas shows, so the subdivisions are generated here as a finer seeded Voronoi.
+const PROVINCE_SEEDS = 900;
+/** Stable per-province value jitter in [-1,1] (so neighbouring provinces of one nation read slightly apart). */
+function provinceJitter(p: number): number {
+  return (noise(p & 1023, (p >>> 10) & 1023, 7) - 0.5) * 2;
 }
 
 // ---- Public result -------------------------------------------------------------------------
@@ -195,6 +236,43 @@ export function renderField(
     }
   }
 
+  // Synthetic PROVINCE subdivision — a finer seeded Voronoi (display only) giving the dense small-region
+  // texture of an antique plate. Only drawn in the political/terrain view. Seeds are scattered
+  // deterministically from the world seed; each field pixel takes its nearest province by the same flood.
+  const provOf = new Int32Array(N).fill(-1);
+  if (terrain) {
+    const rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
+    let pt = 0;
+    for (let p = 0; p < PROVINCE_SEEDS; p++) {
+      const x = clampi(Math.floor(rng() * FW), 0, FW - 1);
+      const y = clampi(Math.floor(rng() * FH), 0, FH - 1);
+      const idx = y * FW + x;
+      if (provOf[idx] < 0) {
+        provOf[idx] = p;
+        queue[pt++] = idx;
+      }
+    }
+    for (let qh = 0; qh < pt; qh++) {
+      const idx = queue[qh];
+      const pr = provOf[idx];
+      const x = idx % FW;
+      const y = (idx / FW) | 0;
+      const nb4 = [
+        y * FW + (x + 1 === FW ? 0 : x + 1),
+        y * FW + (x === 0 ? FW - 1 : x - 1),
+        y > 0 ? idx - FW : -1,
+        y < FH - 1 ? idx + FW : -1,
+      ];
+      for (let k = 0; k < 4; k++) {
+        const nidx = nb4[k];
+        if (nidx >= 0 && provOf[nidx] < 0) {
+          provOf[nidx] = pr;
+          queue[pt++] = nidx;
+        }
+      }
+    }
+  }
+
   // Per-cell classification.
   const [tLo, tHi] = extent(map.surface_temp);
   const [gLo, gHi] = extent(map.gpp);
@@ -205,6 +283,7 @@ export function renderField(
   const landR = new Uint8Array(n);
   const landG = new Uint8Array(n);
   const landB = new Uint8Array(n);
+  const veg = new Float32Array(n); // normalized gpp per cell → forest-stipple density
   for (let i = 0; i < n; i++) {
     // Ocean = the world has a hydrosphere AND this cell's terrain sits below the waterline. The terrain
     // is generated on the client from the world seed (coherent fractal continents); the WATER BUDGET
@@ -213,55 +292,90 @@ export function renderField(
     const elev = terrain && waterline >= 0 ? terrainElevation(geometry.lat[i], geometry.lon[i], seed) : 1;
     owner[i] = map.influence_owner ? map.influence_owner[i] : -1;
     isOcean[i] = elev < waterline && owner[i] < 0 ? 1 : 0;
+    const t = (map.surface_temp[i] - tLo) / tSpan;
+    const g = clamp01((map.gpp[i] - gLo) / gSpan);
+    veg[i] = g;
     let col: RGB;
     if (!terrain && colorAt) col = colorAt(i);
     else if (owner[i] >= 0) col = civColor(owner[i]);
+    else if (t < 0.14 && elev > waterline + 0.2) col = LAND_ICE; // snow/ice on cold high ground
     else {
-      const t = (map.surface_temp[i] - tLo) / tSpan;
-      const g = (map.gpp[i] - gLo) / gSpan;
-      // Snow caps on cold HIGH ground; arid/temperate land otherwise.
-      col = t < 0.14 && elev > waterline + 0.25 ? LAND_ICE : g < 0.3 ? LAND_ARID : LAND_TAN;
+      // Unclaimed land tints continuously from ARID (low productivity) → GREEN (lush) by gpp, so plant
+      // cover is legible: deserts read tan, productive lowlands read green.
+      const veggy = clamp01((g - 0.18) / 0.6);
+      col = [
+        LAND_ARID[0] + (LAND_GREEN[0] - LAND_ARID[0]) * veggy,
+        LAND_ARID[1] + (LAND_GREEN[1] - LAND_ARID[1]) * veggy,
+        LAND_ARID[2] + (LAND_GREEN[2] - LAND_ARID[2]) * veggy,
+      ];
     }
     landR[i] = clampi(col[0], 0, 255);
     landG[i] = clampi(col[1], 0, 255);
     landB[i] = clampi(col[2], 0, 255);
   }
 
-  // Coastal-shelf distance (ocean pixels near land) — a second bounded BFS.
-  const HALO = 14;
-  const dist = new Int16Array(N).fill(HALO + 1);
+  // Unified DISTANCE-TO-COAST (both sides) — one bounded BFS seeded from every land/ocean transition,
+  // flooding through ALL pixels. Drives three antique-map cues from one field: the ocean SHELF glow
+  // (ocean, dist ≤ HALO), the cream LAND HALO just inside the coast (land, dist ≤ HALO_LAND), and the
+  // dashed MARITIME boundary offshore (ocean, dist ≈ MARITIME_D).
+  const HALO = 14; // ocean shelf reach
+  const HALO_LAND = 9; // land inner-coast cream halo reach
+  const MARITIME_D = 20; // offshore territorial-water boundary distance
+  const MAXD = 24;
+  const dist = new Int16Array(N).fill(MAXD + 1);
   qt = 0;
-  for (let idx = 0; idx < N; idx++) {
-    if (terrain && isOcean[cellOf[idx]]) {
+  if (terrain) {
+    for (let idx = 0; idx < N; idx++) {
+      const oc = isOcean[cellOf[idx]];
       const x = idx % FW;
       const y = (idx / FW) | 0;
       const r = y * FW + (x + 1 === FW ? 0 : x + 1);
       const l = y * FW + (x === 0 ? FW - 1 : x - 1);
       const u = y > 0 ? idx - FW : idx;
       const d = y < FH - 1 ? idx + FW : idx;
-      if (!isOcean[cellOf[r]] || !isOcean[cellOf[l]] || !isOcean[cellOf[u]] || !isOcean[cellOf[d]]) {
+      // A coast pixel touches the opposite side (land<->ocean) in its 4-neighbourhood.
+      if (
+        oc !== isOcean[cellOf[r]] ||
+        oc !== isOcean[cellOf[l]] ||
+        oc !== isOcean[cellOf[u]] ||
+        oc !== isOcean[cellOf[d]]
+      ) {
         dist[idx] = 0;
         queue[qt++] = idx;
       }
     }
+    for (let qh = 0; qh < qt; qh++) {
+      const idx = queue[qh];
+      const dd = dist[idx];
+      if (dd >= MAXD) continue;
+      const x = idx % FW;
+      const y = (idx / FW) | 0;
+      const nb = [
+        y * FW + (x + 1 === FW ? 0 : x + 1),
+        y * FW + (x === 0 ? FW - 1 : x - 1),
+        y > 0 ? idx - FW : -1,
+        y < FH - 1 ? idx + FW : -1,
+      ];
+      for (let k = 0; k < 4; k++) {
+        const nidx = nb[k];
+        if (nidx >= 0 && dist[nidx] > dd + 1) {
+          dist[nidx] = dd + 1;
+          queue[qt++] = nidx;
+        }
+      }
+    }
   }
-  for (let qh = 0; qh < qt; qh++) {
-    const idx = queue[qh];
-    const dd = dist[idx];
-    if (dd >= HALO) continue;
-    const x = idx % FW;
-    const y = (idx / FW) | 0;
-    const nb = [
-      y * FW + (x + 1 === FW ? 0 : x + 1),
-      y * FW + (x === 0 ? FW - 1 : x - 1),
-      y > 0 ? idx - FW : -1,
-      y < FH - 1 ? idx + FW : -1,
-    ];
-    for (let k = 0; k < 4; k++) {
-      const nidx = nb[k];
-      if (nidx >= 0 && isOcean[cellOf[nidx]] && dist[nidx] > dd + 1) {
-        dist[nidx] = dd + 1;
-        queue[qt++] = nidx;
+
+  // Per-pixel terrain ELEVATION field (display only) — the same coherent fractal the coastlines come
+  // from, sampled per pixel so mountain RANGES get crisp shaded-relief + ridge tinting independent of
+  // the coarse cell grid. Only built for the political/terrain view.
+  const elevP = terrain ? new Float32Array(N) : new Float32Array(0);
+  if (terrain) {
+    for (let y = 0; y < FH; y++) {
+      const la = 90 - (y / FH) * 180;
+      const row = y * FW;
+      for (let x = 0; x < FW; x++) {
+        elevP[row + x] = terrainElevation(la, (x / FW) * 360 - 180, seed);
       }
     }
   }
@@ -273,7 +387,7 @@ export function renderField(
   const ctx = canvas.getContext("2d")!;
   const img = ctx.createImageData(FW, FH);
   const buf = img.data;
-  const GX = FW / 18;
+  const GX = FW / 18; // graticule spacing (≈18 columns × 9 rows, like the reference plate)
   const GY = FH / 9;
 
   for (let y = 0; y < FH; y++) {
@@ -284,54 +398,142 @@ export function renderField(
       let r: number, g: number, b: number;
 
       if (terrain && oc) {
-        // Ocean: deep → shelf glow near coasts + subtle texture + faint graticule.
+        // Ocean: deep → shelf glow near coasts + subtle mottled texture.
         const d = dist[idx];
         const shelf = d <= HALO ? 1 - d / (HALO + 1) : 0;
-        const t = noise(x, y, 1) * 0.06 - 0.03;
+        // Mottled, cloud-like ocean: two octaves of value noise for a printed-plate water tone.
+        const mot = (noise(x >> 3, y >> 3, 1) - 0.5) * 0.1 + (noise(x, y, 5) - 0.5) * 0.05;
         r = oceanDeep[0] + (oceanShelf[0] - oceanDeep[0]) * shelf;
         g = oceanDeep[1] + (oceanShelf[1] - oceanDeep[1]) * shelf;
         b = oceanDeep[2] + (oceanShelf[2] - oceanDeep[2]) * shelf;
-        r += r * t;
-        g += g * t;
-        b += b * t;
-        if (x % GX < 1 || y % GY < 1) {
-          r = (r + GRATICULE[0]) / 2;
-          g = (g + GRATICULE[1]) / 2;
-          b = (b + GRATICULE[2]) / 2;
+        r += r * mot;
+        g += g * mot;
+        b += b * mot;
+        // Dashed offshore territorial-water (maritime) boundary, ≈MARITIME_D px out from the coast.
+        if (d >= MARITIME_D - 1 && d <= MARITIME_D && ((x + y) >> 2) % 3 === 0) {
+          r = (r + MARITIME_LINE[0] * 2) / 3;
+          g = (g + MARITIME_LINE[1] * 2) / 3;
+          b = (b + MARITIME_LINE[2] * 2) / 3;
         }
       } else {
-        // Land/data fill.
+        // Land / data fill.
         r = landR[c];
         g = landG[c];
         b = landB[c];
         if (terrain) {
           const xr = x + 1 === FW ? 0 : x + 1;
-          const cr = cellOf[y * FW + xr];
-          const cd = y < FH - 1 ? cellOf[idx + FW] : c;
+          const ir = y * FW + xr;
+          const cr = cellOf[ir];
+          const idd = y < FH - 1 ? idx + FW : idx;
+          const cd = cellOf[idd];
           const coast = isOcean[cr] || isOcean[cd];
           const natBorder =
             (!isOcean[cr] && owner[cr] !== owner[c]) || (!isOcean[cd] && owner[cd] !== owner[c]);
+          // Province subdivision: a finer-than-nation boundary inside the SAME territory.
+          const provBorder =
+            !coast && !natBorder && (provOf[ir] !== provOf[idx] || provOf[idd] !== provOf[idx]);
+          // Per-province value jitter so neighbouring provinces of one nation read slightly apart.
+          const pj = provinceJitter(provOf[idx]) * 0.05;
+          r += r * pj;
+          g += g * pj;
+          b += b * pj;
+          const dl = dist[idx];
           if (coast) {
             r = COAST_LINE[0];
             g = COAST_LINE[1];
             b = COAST_LINE[2];
           } else if (natBorder) {
-            r *= 0.62;
-            g *= 0.62;
-            b *= 0.62;
+            // National border: a darkened sepia line.
+            r = r * 0.58 + COAST_LINE[0] * 0.18;
+            g = g * 0.58 + COAST_LINE[1] * 0.18;
+            b = b * 0.58 + COAST_LINE[2] * 0.18;
+          } else if (provBorder) {
+            // Province border: a faint, low-contrast subdivision line.
+            r = r * 0.82 + PROVINCE_LINE[0] * 0.1;
+            g = g * 0.82 + PROVINCE_LINE[1] * 0.1;
+            b = b * 0.82 + PROVINCE_LINE[2] * 0.1;
           } else {
-            // gentle interior texture
-            const t = noise(x, y, 2) * 0.05 - 0.025;
+            // --- Interior land: MOUNTAINS (shaded relief) + FORESTS (stipple) + coast halo + texture. ---
+
+            // MOUNTAIN RANGES: brown rock tint + hillshade from the per-pixel elevation field, with snow
+            // on the highest peaks. `elevP` is the same coherent fractal the coastlines come from, so the
+            // ranges line up with the terrain. Negligible below the foothill threshold (flat land).
+            const e = elevP[idx];
+            const mount = smoothstep(0.6, 0.86, e);
+            if (mount > 0) {
+              const xl = x === 0 ? FW - 1 : x - 1;
+              const xr2 = x + 1 === FW ? 0 : x + 1;
+              const eu = y > 0 ? elevP[idx - FW] : e;
+              const ed = y < FH - 1 ? elevP[idx + FW] : e;
+              // Slope toward NW light ⇒ ridges catch light, lee slopes fall into shadow (relief).
+              const slope = elevP[y * FW + xl] - elevP[y * FW + xr2] + (eu - ed);
+              const shade = clampi(1 + slope * 2.4, 0.72, 1.32);
+              const rock = mount * 0.55;
+              r += (MOUNT_ROCK[0] - r) * rock;
+              g += (MOUNT_ROCK[1] - g) * rock;
+              b += (MOUNT_ROCK[2] - b) * rock;
+              r *= shade;
+              g *= shade;
+              b *= shade;
+              const snow = smoothstep(0.82, 0.93, e) * 0.75;
+              if (snow > 0) {
+                r += (MOUNT_SNOW[0] - r) * snow;
+                g += (MOUNT_SNOW[1] - g) * snow;
+                b += (MOUNT_SNOW[2] - b) * snow;
+              }
+            }
+
+            // FORESTS: a sparse dark-green stipple whose density tracks the cell's vegetation (gpp), drawn
+            // over ANY base (so forests read on unclaimed land AND inside nations). Suppressed on bare rock
+            // peaks. The stipple is a coarse 2px hash dot so it reads as texture, not noise.
+            const v = veg[c];
+            if (v > 0.24 && mount < 0.6) {
+              const fdot = noise(x >> 1, y >> 1, 3);
+              if (fdot > 1 - Math.min(0.6, (v - 0.24) * 0.95)) {
+                const fa = 0.5;
+                r += (FOREST_DOT[0] - r) * fa;
+                g += (FOREST_DOT[1] - g) * fa;
+                b += (FOREST_DOT[2] - b) * fa;
+              }
+            }
+
+            // Cream LAND HALO just inside the coast (antique land glow), fading inland.
+            if (dl <= HALO_LAND) {
+              const h = (1 - dl / (HALO_LAND + 1)) * 0.4;
+              r += (LAND_HALO[0] - r) * h;
+              g += (LAND_HALO[1] - g) * h;
+              b += (LAND_HALO[2] - b) * h;
+            }
+
+            // Gentle interior paper texture.
+            const t = noise(x, y, 2) * 0.04 - 0.02;
             r += r * t;
             g += g * t;
             b += b * t;
           }
         }
       }
+
+      // Full-map GRATICULE (faint lat/long lines over BOTH land and sea, like the reference plate).
+      if (terrain && (x % GX < 1 || y % GY < 1)) {
+        const a = oc ? 0.32 : 0.16; // a touch stronger over water
+        r += (GRATICULE[0] - r) * a;
+        g += (GRATICULE[1] - g) * a;
+        b += (GRATICULE[2] - b) * a;
+      }
+
+      // Uniform PAPER GRAIN over everything (the printed-plate finish) — a tiny per-pixel modulation.
+      if (terrain) {
+        const grain = (noise(x, y, 9) - 0.5) * 0.05;
+        r += r * grain;
+        g += g * grain;
+        b += b * grain;
+      }
+
       const o = idx * 4;
-      buf[o] = r;
-      buf[o + 1] = g;
-      buf[o + 2] = b;
+      buf[o] = clampi(r, 0, 255);
+      buf[o + 1] = clampi(g, 0, 255);
+      buf[o + 2] = clampi(b, 0, 255);
       buf[o + 3] = 255;
     }
   }
@@ -396,5 +598,5 @@ export const SURFACE_LEGEND: Array<{ color: RGB; label: string }> = [
   { color: OCEAN_DEEP, label: "Ocean" },
   { color: LAND_TAN, label: "Land" },
   { color: LAND_ICE, label: "Ice" },
-  { color: [210, 120, 210], label: "Nations" },
+  { color: [224, 160, 122], label: "Nations" },
 ];
