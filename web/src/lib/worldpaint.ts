@@ -52,6 +52,10 @@ const LAND_TAN: RGB = [212, 202, 172];
 const LAND_ICE: RGB = [223, 224, 218];
 const LAND_ARID: RGB = [214, 202, 162];
 const LAND_HALO: RGB = [238, 232, 210]; // cream inner-coast glow on land (antique land halo)
+const LAND_GREEN: RGB = [150, 168, 110]; // vegetated lowland (high productivity)
+const FOREST_DOT: RGB = [86, 112, 66]; // antique forest stipple (over any base)
+const MOUNT_ROCK: RGB = [156, 138, 116]; // mountain rock-brown (shaded-relief tint)
+const MOUNT_SNOW: RGB = [236, 236, 230]; // high-peak snow
 const GRATICULE: RGB = [150, 196, 204]; // soft cyan lat/long lines, blended at low opacity
 const PROVINCE_LINE: RGB = [78, 70, 58]; // thin sepia administrative subdivisions inside a nation
 const MARITIME_LINE: RGB = [150, 196, 204]; // dashed offshore territorial-water boundary
@@ -86,6 +90,12 @@ export function civColor(i: number): RGB {
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** Smooth 0→1 ramp between two edges (Hermite), clamped outside. */
+function smoothstep(e0: number, e1: number, x: number): number {
+  const t = clamp01((x - e0) / (e1 - e0 || 1));
+  return t * t * (3 - 2 * t);
 }
 
 // --- Client terrain generation (continents/coastlines) — coherent fractal value-noise over the
@@ -273,6 +283,7 @@ export function renderField(
   const landR = new Uint8Array(n);
   const landG = new Uint8Array(n);
   const landB = new Uint8Array(n);
+  const veg = new Float32Array(n); // normalized gpp per cell → forest-stipple density
   for (let i = 0; i < n; i++) {
     // Ocean = the world has a hydrosphere AND this cell's terrain sits below the waterline. The terrain
     // is generated on the client from the world seed (coherent fractal continents); the WATER BUDGET
@@ -281,14 +292,22 @@ export function renderField(
     const elev = terrain && waterline >= 0 ? terrainElevation(geometry.lat[i], geometry.lon[i], seed) : 1;
     owner[i] = map.influence_owner ? map.influence_owner[i] : -1;
     isOcean[i] = elev < waterline && owner[i] < 0 ? 1 : 0;
+    const t = (map.surface_temp[i] - tLo) / tSpan;
+    const g = clamp01((map.gpp[i] - gLo) / gSpan);
+    veg[i] = g;
     let col: RGB;
     if (!terrain && colorAt) col = colorAt(i);
     else if (owner[i] >= 0) col = civColor(owner[i]);
+    else if (t < 0.14 && elev > waterline + 0.2) col = LAND_ICE; // snow/ice on cold high ground
     else {
-      const t = (map.surface_temp[i] - tLo) / tSpan;
-      const g = (map.gpp[i] - gLo) / gSpan;
-      // Snow caps on cold HIGH ground; arid/temperate land otherwise.
-      col = t < 0.14 && elev > waterline + 0.25 ? LAND_ICE : g < 0.3 ? LAND_ARID : LAND_TAN;
+      // Unclaimed land tints continuously from ARID (low productivity) → GREEN (lush) by gpp, so plant
+      // cover is legible: deserts read tan, productive lowlands read green.
+      const veggy = clamp01((g - 0.18) / 0.6);
+      col = [
+        LAND_ARID[0] + (LAND_GREEN[0] - LAND_ARID[0]) * veggy,
+        LAND_ARID[1] + (LAND_GREEN[1] - LAND_ARID[1]) * veggy,
+        LAND_ARID[2] + (LAND_GREEN[2] - LAND_ARID[2]) * veggy,
+      ];
     }
     landR[i] = clampi(col[0], 0, 255);
     landG[i] = clampi(col[1], 0, 255);
@@ -343,6 +362,20 @@ export function renderField(
           dist[nidx] = dd + 1;
           queue[qt++] = nidx;
         }
+      }
+    }
+  }
+
+  // Per-pixel terrain ELEVATION field (display only) — the same coherent fractal the coastlines come
+  // from, sampled per pixel so mountain RANGES get crisp shaded-relief + ridge tinting independent of
+  // the coarse cell grid. Only built for the political/terrain view.
+  const elevP = terrain ? new Float32Array(N) : new Float32Array(0);
+  if (terrain) {
+    for (let y = 0; y < FH; y++) {
+      const la = 90 - (y / FH) * 180;
+      const row = y * FW;
+      for (let x = 0; x < FW; x++) {
+        elevP[row + x] = terrainElevation(la, (x / FW) * 360 - 180, seed);
       }
     }
   }
@@ -419,15 +452,61 @@ export function renderField(
             r = r * 0.82 + PROVINCE_LINE[0] * 0.1;
             g = g * 0.82 + PROVINCE_LINE[1] * 0.1;
             b = b * 0.82 + PROVINCE_LINE[2] * 0.1;
-          } else if (dl <= HALO_LAND) {
-            // Cream LAND HALO just inside the coast (antique land glow), fading inland.
-            const h = (1 - dl / (HALO_LAND + 1)) * 0.45;
-            r += (LAND_HALO[0] - r) * h;
-            g += (LAND_HALO[1] - g) * h;
-            b += (LAND_HALO[2] - b) * h;
           } else {
+            // --- Interior land: MOUNTAINS (shaded relief) + FORESTS (stipple) + coast halo + texture. ---
+
+            // MOUNTAIN RANGES: brown rock tint + hillshade from the per-pixel elevation field, with snow
+            // on the highest peaks. `elevP` is the same coherent fractal the coastlines come from, so the
+            // ranges line up with the terrain. Negligible below the foothill threshold (flat land).
+            const e = elevP[idx];
+            const mount = smoothstep(0.6, 0.86, e);
+            if (mount > 0) {
+              const xl = x === 0 ? FW - 1 : x - 1;
+              const xr2 = x + 1 === FW ? 0 : x + 1;
+              const eu = y > 0 ? elevP[idx - FW] : e;
+              const ed = y < FH - 1 ? elevP[idx + FW] : e;
+              // Slope toward NW light ⇒ ridges catch light, lee slopes fall into shadow (relief).
+              const slope = elevP[y * FW + xl] - elevP[y * FW + xr2] + (eu - ed);
+              const shade = clampi(1 + slope * 2.4, 0.72, 1.32);
+              const rock = mount * 0.55;
+              r += (MOUNT_ROCK[0] - r) * rock;
+              g += (MOUNT_ROCK[1] - g) * rock;
+              b += (MOUNT_ROCK[2] - b) * rock;
+              r *= shade;
+              g *= shade;
+              b *= shade;
+              const snow = smoothstep(0.82, 0.93, e) * 0.75;
+              if (snow > 0) {
+                r += (MOUNT_SNOW[0] - r) * snow;
+                g += (MOUNT_SNOW[1] - g) * snow;
+                b += (MOUNT_SNOW[2] - b) * snow;
+              }
+            }
+
+            // FORESTS: a sparse dark-green stipple whose density tracks the cell's vegetation (gpp), drawn
+            // over ANY base (so forests read on unclaimed land AND inside nations). Suppressed on bare rock
+            // peaks. The stipple is a coarse 2px hash dot so it reads as texture, not noise.
+            const v = veg[c];
+            if (v > 0.24 && mount < 0.6) {
+              const fdot = noise(x >> 1, y >> 1, 3);
+              if (fdot > 1 - Math.min(0.6, (v - 0.24) * 0.95)) {
+                const fa = 0.5;
+                r += (FOREST_DOT[0] - r) * fa;
+                g += (FOREST_DOT[1] - g) * fa;
+                b += (FOREST_DOT[2] - b) * fa;
+              }
+            }
+
+            // Cream LAND HALO just inside the coast (antique land glow), fading inland.
+            if (dl <= HALO_LAND) {
+              const h = (1 - dl / (HALO_LAND + 1)) * 0.4;
+              r += (LAND_HALO[0] - r) * h;
+              g += (LAND_HALO[1] - g) * h;
+              b += (LAND_HALO[2] - b) * h;
+            }
+
             // Gentle interior paper texture.
-            const t = noise(x, y, 2) * 0.045 - 0.0225;
+            const t = noise(x, y, 2) * 0.04 - 0.02;
             r += r * t;
             g += g * t;
             b += b * t;
