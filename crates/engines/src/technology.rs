@@ -337,6 +337,46 @@ const BACK_ACTION_FRACTION: f64 = 0.05;
 /// visible experiment draw `[0, 1)` so the magnitude is coordinate-addressed (never perturbing the bits).
 const EXPERIMENT_BASE_FRACTION: f64 = 0.005;
 
+/// TECH-CLIMATE — the half-saturation breadth `K` in the industrialization emission ramp
+/// `breadth/(breadth + K)`: a world whose peak civ holds ~K realized capabilities emits at HALF the
+/// `tech_emission_scale` lift; deeper-industrial breadths approach the full multiplier. PROVISIONAL (D-006).
+const EMISSION_BREADTH_HALF: f64 = 8.0;
+
+/// TECH-CLIMATE — the hard cap on the Carbon emission multiplier, keeping the back-action SUB-THROUGHPUT
+/// (`BACK_ACTION_FRACTION 0.05 · mult ≤ 0.8 < 1` ⇒ self-limiting, never drives biomass negative). PROVISIONAL.
+const EMISSION_MULT_CAP: f64 = 16.0;
+
+/// The Carbon ANTHROPOGENIC-EMISSION multiplier (≥ 1.0) for the committed world `prev` — the TECH-CLIMATE
+/// industrialization → climate coupling. Scales Technology's Carbon (biomass → atm-CO2) back-action by
+/// `1 + tech_emission_scale · breadth/(breadth + EMISSION_BREADTH_HALF)`, where `breadth` is the PEAK
+/// realized capability count (popcount) across all (cell, civ) committed bitsets — so an industrialized
+/// world (many realized capabilities) emits proportionally more CO2 and warms its climate. A PURE, TOTAL,
+/// RATIONAL fn of committed state (no draw, no transcendental, denominator always > 0 — NF-1 / NF-7). At
+/// the NEUTRAL lever (`tech_emission_scale <= 0` / non-finite) it returns EXACTLY 1.0 for every world ⇒
+/// the Carbon emission reproduces the historical fixed `BACK_ACTION_FRACTION · throughput` BYTE-IDENTICALLY
+/// (the OD-7 / provisional anchor). Applied IDENTICALLY in [`TechnologyEngine::advance`] (the live move) and
+/// [`TechnologyEngine::worst_back_action`] (the admissibility projection), so the proposed outflow scales
+/// with the applied one and the positivity (never-go-negative) bound is preserved.
+#[must_use]
+fn carbon_emission_mult(prev: &WorldState) -> f64 {
+    let scale = prev.tech_emission_scale;
+    if !(scale > 0.0) {
+        return 1.0; // NEUTRAL (or non-finite / negative): exact 1.0 ⇒ byte-identical emission.
+    }
+    // The PEAK realized capability breadth across all (cell, civ) committed bitsets (the world's most
+    // industrialized civilization sets the anthropogenic forcing). Total scan in stable order (NF-1).
+    let mut peak: u32 = 0;
+    for set in prev.tech_capability.iter() {
+        let pop: u32 = set.bits.iter().map(|w| w.count_ones()).sum();
+        if pop > peak {
+            peak = pop;
+        }
+    }
+    let breadth = f64::from(peak);
+    let ramp = breadth / (breadth + EMISSION_BREADTH_HALF); // [0, 1) — denominator ≥ HALF > 0, total
+    (1.0 + scale * ramp).clamp(1.0, EMISSION_MULT_CAP)
+}
+
 /// Engine 10 (conceptual) / register-id 11 — the Technology engine (D-039). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
 ///
@@ -394,6 +434,9 @@ impl TechnologyEngine {
         // Periodic nodes that all bind Carbon are ONE Carbon draw, not one per node. This keeps the
         // count of independent rounding operations bounded by `4 arms × n_cells × n_civ`, well within
         // ε_tol, instead of scaling with the (unbounded) confirmed-node count.
+        // TECH-CLIMATE: the SAME pure-`prev` Carbon multiplier `advance` applies, so the proposed outflow
+        // scales with the applied one (positivity preserved — the projection never under-shrinks).
+        let carbon_mult = carbon_emission_mult(prev);
         let mut best: Option<(ArmId, f64, f64)> = None;
         for &arm in &RESOURCE_ARMS {
             // D-120: the back-action is now applied ONCE PER ARM PER STEP (NOT per realizing pair), sized
@@ -429,7 +472,8 @@ impl TechnologyEngine {
             if !realized_anywhere {
                 continue;
             }
-            let rate = BACK_ACTION_FRACTION * throughput;
+            let back_mult = if arm == ResourceArm::Carbon { carbon_mult } else { 1.0 };
+            let rate = BACK_ACTION_FRACTION * throughput * back_mult;
             if !(rate.is_finite() && rate > 0.0) {
                 continue;
             }
@@ -709,6 +753,9 @@ impl Engine for TechnologyEngine {
         // holds. The per-arm jitter is coordinate-addressed at a FIXED, distinct (cell=arm-index, civ=0)
         // address so it is deterministic (NF-1) and audit-visible. The capability bits already realized
         // per-(cell, civ) above — this only redistributes the conserved arm.
+        // TECH-CLIMATE: the Carbon (biomass → atm-CO2) emission is scaled by the world's industrialization
+        // multiplier (a pure fn of committed `prev`, EXACTLY 1.0 at the neutral lever ⇒ byte-identical).
+        let carbon_mult = carbon_emission_mult(prev);
         for (pos, &arm) in RESOURCE_ARMS.iter().enumerate() {
             if !arm_realized[pos] {
                 continue;
@@ -720,7 +767,10 @@ impl Engine for TechnologyEngine {
             let arm_coord = u32::try_from(pos).unwrap_or(u32::MAX);
             let jitter = draw_unit(Self::cell_addr(ctx, arm_coord, 0, TECH_EXPERIMENT));
             let experiment = (EXPERIMENT_BASE_FRACTION * source * jitter).max(0.0);
-            let back = (BACK_ACTION_FRACTION * source).max(0.0);
+            // Only the Carbon arm carries the anthropogenic-emission scaling (the greenhouse driver);
+            // the other three arms keep the base fraction (`mult == 1.0`).
+            let back_mult = if arm == ResourceArm::Carbon { carbon_mult } else { 1.0 };
+            let back = (BACK_ACTION_FRACTION * source * back_mult).max(0.0);
             apply_experiment_and_back_action(arms, arm, experiment, back);
         }
         Ok(())

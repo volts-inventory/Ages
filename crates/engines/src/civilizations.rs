@@ -290,6 +290,20 @@ const INFLUENCE_FLUX_STEP: u8 = 1;
 /// gradient TRANSPORT preserves the total; the surplus/scarcity SEED is the sole total-changing term.
 const INFLUENCE_SEED_STEP: u8 = 1;
 
+/// TECH-EXPAND — the hard cap on the tech-lifted surplus influence-seed step ([`influence_seed_step`]). An
+/// advanced civ can inject up to this many influence levels per firing at a surplus home (vs the base
+/// [`INFLUENCE_SEED_STEP`] of 1); kept modest so expansion is faster, not instantaneous. PROVISIONAL.
+const MAX_SEED_STEP: u8 = 3;
+
+/// TECH-EXPAND — the half-saturation breadth `K` in the trade-volume ramp `breadth/(breadth + K)`
+/// ([`trade_mult`]): a civ with ~K realized capabilities trades at half the `tech_expansion_lift` lift.
+/// PROVISIONAL.
+const EXPANSION_BREADTH_HALF: f64 = 8.0;
+
+/// TECH-EXPAND — the cap on the trade-volume multiplier, keeping the conserved trade move SUB-STOCK
+/// (`TRADE_FRACTION 0.1 · mult ≤ 0.5 < 1` ⇒ positivity holds without a clamp). PROVISIONAL.
+const TRADE_MULT_CAP: f64 = 5.0;
+
 /// The per-war TERRITORIAL-CONQUEST step (P3-CIV DEEPEN): the influence LEVEL a victorious raider
 /// ANNEXES from its victim at the victim's home cell on a war encounter. The seizure is a true cross-civ
 /// TRANSFER of the influence field — the loser's territory level falls by exactly what the winner's
@@ -297,6 +311,13 @@ const INFLUENCE_SEED_STEP: u8 = 1;
 /// REDRAWS the map rather than minting or erasing influence. NON-conserved field (D-044: no `Stock`, no
 /// arm), bounded one level/war. PROVISIONAL.
 const INFLUENCE_CONQUEST_STEP: u8 = 1;
+
+/// TECH-WAR — the hard cap on how many influence levels a single war can seize once the raider's
+/// technological advantage is folded in ([`conquest_step`]). A tech-dominant attacker can overrun up to
+/// this many levels in one encounter (vs the base [`INFLUENCE_CONQUEST_STEP`] of 1); kept well under
+/// [`ages_world::INFLUENCE_LEVEL_MAX`] (8) so conquest is decisive but never total in a single step.
+/// PROVISIONAL.
+const MAX_CONQUEST_STEP: u8 = 3;
 
 /// The "founded fresh — no dynastic predecessor" sentinel for a [`WorldState::civ_predecessor`] entry —
 /// a local mirror of `ages_world::NO_CIV_PREDECESSOR` (`u16::MAX`, which is not re-exported at the crate
@@ -1986,10 +2007,13 @@ fn resolve_trade_or_war(
         // (importer's) home territory. Recorded here against committed `prev` and applied to
         // `next.influence` after the PHASE-3 field rebuild (which would clobber a write made now). The
         // winner/loser/cell are pure functions of committed state ⇒ AC-P3-02 (they travel with σ).
+        // TECH-WAR: how much territory this war seizes is decided HERE against committed `prev` by the
+        // raider's technological advantage over its victim (neutral lever ⇒ exactly 1, byte-identical).
         conquests.push(Conquest {
             winner: exporter,
             loser: importer,
             cell: import_cell,
+            step: conquest_step(prev, exporter, importer, n_cells, n_civ),
         });
         return;
     }
@@ -1999,7 +2023,9 @@ fn resolve_trade_or_war(
     // closes. The cross-civ trade PROCESS mover (single-writer per PROCESS — D-040). Any error (out-of-range
     // cell, self-transfer) is a total no-op for this move (NF-7).
     let available = home_resource_via_arms(arms, &prev.civ_home_cell, exporter, n_cells);
-    let amount = (TRADE_FRACTION * available).max(0.0);
+    // TECH-EXPAND: an advanced exporter moves MORE along its trade routes (neutral lever ⇒ mult 1.0,
+    // byte-identical). The multiplier is bounded so `TRADE_FRACTION · mult < 1` ⇒ still sub-stock.
+    let amount = (TRADE_FRACTION * trade_mult(prev, exporter, n_cells, n_civ) * available).max(0.0);
     if amount.is_finite() && amount > 0.0 {
         let _ = arms.transfer_arm(Invariant::Phosphorus, export_cell, import_cell, amount);
     }
@@ -2137,6 +2163,84 @@ fn arena_idx(cell: usize, civ: usize, n_cells: usize, n_civ: usize) -> Option<us
         return None;
     }
     Some(cell * n_civ + civ)
+}
+
+/// TECH-WAR — a civilization's TECH BREADTH: the PEAK realized capability count (popcount) across the
+/// civ's per-cell committed `tech_capability` bitsets (the same per-(cell, civ) `cell * n_civ + civ`
+/// layout `arena_idx` addresses). A civ's most technologically advanced frontier sets how decisively it
+/// fights. Total scan in stable order (NF-1 / NF-7); 0 for a civ that has realized no capability.
+fn civ_tech_breadth(prev: &WorldState, civ: usize, n_cells: usize, n_civ: usize) -> u32 {
+    let mut peak: u32 = 0;
+    for cell in 0..n_cells {
+        let Some(idx) = arena_idx(cell, civ, n_cells, n_civ) else {
+            continue;
+        };
+        if let Some(set) = prev.tech_capability.get(idx) {
+            let pop: u32 = set.bits.iter().map(|w| w.count_ones()).sum();
+            if pop > peak {
+                peak = pop;
+            }
+        }
+    }
+    peak
+}
+
+/// TECH-WAR — the influence levels a war seizes, scaled by the raider's technological advantage over its
+/// victim: `clamp(INFLUENCE_CONQUEST_STEP + floor(tech_war_strength · (raider_breadth − victim_breadth)),
+/// 0, MAX_CONQUEST_STEP)`. A tech-dominant raider overruns MORE land; a raider that is the weaker party is
+/// REPELLED (step 0). At the NEUTRAL lever (`tech_war_strength <= 0` / non-finite) the floor term vanishes
+/// ⇒ step is EXACTLY [`INFLUENCE_CONQUEST_STEP`] (1) ⇒ BYTE-IDENTICAL to pre-TECH-WAR. A pure integer/floor
+/// fn of the committed capability bitsets + the lever (no draw, no transcendental — NF-1). Total (NF-7).
+fn conquest_step(
+    prev: &WorldState,
+    raider: usize,
+    victim: usize,
+    n_cells: usize,
+    n_civ: usize,
+) -> u8 {
+    let lever = prev.tech_war_strength;
+    if !(lever > 0.0) {
+        return INFLUENCE_CONQUEST_STEP; // NEUTRAL / non-finite ⇒ exact base step ⇒ byte-identical.
+    }
+    let adv = i64::from(civ_tech_breadth(prev, raider, n_cells, n_civ))
+        - i64::from(civ_tech_breadth(prev, victim, n_cells, n_civ));
+    // floor(lever · adv): a deterministic rational reduction (no transcendental). `adv` is a small i64
+    // (bounded by the capability basis), `lever` is a bounded lever ⇒ no overflow on the i64 fold.
+    let scaled = (lever * adv as f64).floor() as i64;
+    (i64::from(INFLUENCE_CONQUEST_STEP) + scaled).clamp(0, i64::from(MAX_CONQUEST_STEP)) as u8
+}
+
+/// TECH-EXPAND — the SURPLUS influence-seed step for `civ`, lifted by its realized capability breadth:
+/// `clamp(INFLUENCE_SEED_STEP + floor(tech_expansion_lift · breadth), INFLUENCE_SEED_STEP, MAX_SEED_STEP)`.
+/// An advanced civ claims ground FASTER from a surplus home. At the NEUTRAL lever (`tech_expansion_lift <=
+/// 0` / non-finite) this is EXACTLY [`INFLUENCE_SEED_STEP`] (1) ⇒ byte-identical. Pure integer/floor fn of
+/// the committed capability bitsets (no draw, no transcendental — NF-1). Total (NF-7). Only the GROWTH
+/// (surplus injection) is lifted; the scarcity drain keeps the base step (tech does not slow decline).
+fn influence_seed_step(prev: &WorldState, civ: usize, n_cells: usize, n_civ: usize) -> u8 {
+    let lever = prev.tech_expansion_lift;
+    if !(lever > 0.0) {
+        return INFLUENCE_SEED_STEP; // NEUTRAL / non-finite ⇒ exact base step ⇒ byte-identical.
+    }
+    let breadth = i64::from(civ_tech_breadth(prev, civ, n_cells, n_civ));
+    let scaled = (lever * breadth as f64).floor() as i64;
+    (i64::from(INFLUENCE_SEED_STEP) + scaled).clamp(i64::from(INFLUENCE_SEED_STEP), i64::from(MAX_SEED_STEP))
+        as u8
+}
+
+/// TECH-EXPAND — the TRADE-volume multiplier (≥ 1.0) for exporter `civ`: `1 + tech_expansion_lift ·
+/// breadth/(breadth + EXPANSION_BREADTH_HALF)`, where breadth is the civ's realized capability count — an
+/// advanced civ moves MORE along its trade routes. At the NEUTRAL lever (`tech_expansion_lift <= 0` /
+/// non-finite) this is EXACTLY 1.0 ⇒ the trade flux is byte-identical to pre-TECH-EXPAND. Clamped so
+/// `TRADE_FRACTION · mult < 1` (the move stays sub-stock — positivity holds without a clamp). A pure,
+/// total, rational fn of the committed capability bitsets (denominator ≥ HALF > 0 — NF-1 / NF-7).
+fn trade_mult(prev: &WorldState, civ: usize, n_cells: usize, n_civ: usize) -> f64 {
+    let lever = prev.tech_expansion_lift;
+    if !(lever > 0.0) {
+        return 1.0;
+    }
+    let breadth = f64::from(civ_tech_breadth(prev, civ, n_cells, n_civ));
+    let ramp = breadth / (breadth + EXPANSION_BREADTH_HALF); // [0, 1)
+    (1.0 + lever * ramp).clamp(1.0, TRADE_MULT_CAP)
 }
 
 /// True iff the arena already holds a LIVE node with content key `ck` (the cross-people dedup — additive
@@ -2418,6 +2522,11 @@ struct Conquest {
     loser: usize,
     /// The contested cell (the victim's home cell) where the seizure lands.
     cell: usize,
+    /// TECH-WAR: the influence levels this war seizes, scaled by the raider's tech advantage over the
+    /// victim ([`conquest_step`]). At the neutral lever this is EXACTLY [`INFLUENCE_CONQUEST_STEP`] (1);
+    /// `0` means the raid was REPELLED (a tech-superior defender), which also spares the defender the
+    /// cohesion casualty.
+    step: u8,
 }
 
 /// Apply the recorded TERRITORIAL CONQUESTS to the JUST-REBUILT `next.influence` (P3-CIV DEEPEN). Each
@@ -2455,8 +2564,13 @@ fn apply_territorial_conquest(
         // Applied BEFORE the territory-seizure early-continue below so a war ALWAYS costs the loser cohesion
         // even when no territory was seizable. INERT at the dry genesis anchor: no civs ⇒ no wars ⇒ empty
         // buffer ⇒ no-op (OD-7 byte-identity holds).
-        if let Some(slot) = next.civ_state.get_mut(c.loser) {
-            slot.cohesion = band_down(slot.cohesion);
+        // TECH-WAR: a REPELLED raid (step 0 — a tech-superior defender turned the attacker back) costs the
+        // defender NO cohesion; otherwise a lost war erodes the victim's cohesion by one band as before.
+        // At the neutral lever step is always 1, so this gate is byte-identical to the unconditional #38 cost.
+        if c.step > 0 {
+            if let Some(slot) = next.civ_state.get_mut(c.loser) {
+                slot.cohesion = band_down(slot.cohesion);
+            }
         }
         let (Some(loser_idx), Some(winner_idx)) = (
             arena_idx(c.cell, c.loser, n_cells, n_civ),
@@ -2466,10 +2580,10 @@ fn apply_territorial_conquest(
         };
         let loser_level = next.influence.get(loser_idx).copied().unwrap_or(0);
         let winner_level = next.influence.get(winner_idx).copied().unwrap_or(0);
-        // The seizable amount: a fixed step, capped by what the loser holds AND the winner's headroom —
-        // a true transfer (never mints past MAX, never drains below 0).
+        // The seizable amount: the TECH-WAR-scaled step (`c.step`; neutral lever ⇒ 1), capped by what the
+        // loser holds AND the winner's headroom — a true transfer (never mints past MAX, never drains below 0).
         let headroom = INFLUENCE_LEVEL_MAX.saturating_sub(winner_level);
-        let amount = INFLUENCE_CONQUEST_STEP.min(loser_level).min(headroom);
+        let amount = c.step.min(loser_level).min(headroom);
         if amount == 0 {
             continue;
         }
@@ -2533,12 +2647,17 @@ fn advance_influence_field(ctx: &StepCtx<'_>, prev: &WorldState, next: &mut Worl
         if let Some(home) = home_cell(&prev.civ_home_cell, civ, n_cells) {
             let status = resource_status(home_resource(prev, civ));
             let push = mind_mobility_push(prev, home);
-            let seed = i32::from(INFLUENCE_SEED_STEP) * push;
             match status {
                 ResourceStatus::Surplus => {
+                    // TECH-EXPAND: the GROWTH step is lifted by the civ's tech breadth (neutral lever ⇒
+                    // exactly INFLUENCE_SEED_STEP, byte-identical) — advanced civs claim ground faster.
+                    let step = influence_seed_step(prev, civ, n_cells, n_civ);
+                    let seed = i32::from(step) * push;
                     field[home] = (field[home] + seed).min(i32::from(INFLUENCE_LEVEL_MAX));
                 }
                 ResourceStatus::Exhausted => {
+                    // The scarcity DRAIN keeps the base step — technology does not slow a society's decline.
+                    let seed = i32::from(INFLUENCE_SEED_STEP) * push;
                     field[home] = (field[home] - seed).max(0);
                 }
                 ResourceStatus::Deficit | ResourceStatus::Stable => {}
