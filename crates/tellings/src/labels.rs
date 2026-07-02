@@ -236,6 +236,130 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
     Cow::Owned(format!("unrecognized archetype (0x{label:04X})"))
 }
 
+// =====================================================================================================
+// Technology LINEAGES — alternate era vocabularies for the SAME emitted label ids (display-only).
+//
+// The kernel has NO authored tech tree (engines/technology.rs: "combustion is not a menu entry") —
+// a capability is an emergent reduction of the confirmed knowledge subgraph's SHAPE, and the era
+// ratchet (`WorldEra`) is likewise abstract. "The Industrial Age" was only ever ONE faithful
+// vocabulary for era discriminant 5. A [`TechLineage`] renders the SAME era band under an alternate
+// civilization's vocabulary (a resonance road, a catalysis road, …). It is a RENDER-TIME option:
+// the record bytes, the label ids, and the kernel are untouched, and the default ([`TechLineage::Terran`])
+// is byte-identical to [`archetype_label_text`] for every id — pinned by test.
+//
+// This does NOT touch the frozen AC-P4-04 surface: [`archetype_label_text`] keeps its exact
+// `fn(u16)` shape (the structural no-classifier guarantee). [`archetype_label_text_in`] is an
+// ADDITIVE themed sibling; the lineage is a USER-CHOSEN vocabulary, never a classifier input —
+// it is READ from a flag, not computed from world state.
+// =====================================================================================================
+
+/// A technology-lineage vocabulary for the themed era strings — a RENDER-TIME display option
+/// (`ages render --lineage <name>`), mirrored verbatim by `narrate.py --lineage` (N-11).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum TechLineage {
+    /// The familiar fire/metal/engine vocabulary (the default — byte-identical to the frozen table).
+    #[default]
+    Terran,
+    /// Sound and vibration: tuning halls, lattice-fusing, standing waves.
+    Resonant,
+    /// Reagent and catalysis: fermentation, assay, reaction fronts.
+    Chemotroph,
+    /// Sensed and shaped electric fields: discharge, conduction, induction.
+    Bioelectric,
+    /// Heat gradients: hearths, terminator cities, managed flux.
+    Ember,
+    /// Everything grown, nothing forged: breeding, grafting, living tools.
+    Cultivated,
+    /// Kept time: tides, orbits, escapements, phase.
+    Rhythmic,
+}
+
+impl TechLineage {
+    /// Every lineage, in stable display order (Terran first — the default vocabulary).
+    pub const ALL: [Self; 7] = [
+        Self::Terran,
+        Self::Resonant,
+        Self::Chemotroph,
+        Self::Bioelectric,
+        Self::Ember,
+        Self::Cultivated,
+        Self::Rhythmic,
+    ];
+
+    /// The stable lowercase tag (`--lineage <tag>` / `narrate.py --lineage <tag>`).
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::Terran => "terran",
+            Self::Resonant => "resonant",
+            Self::Chemotroph => "chemotroph",
+            Self::Bioelectric => "bioelectric",
+            Self::Ember => "ember",
+            Self::Cultivated => "cultivated",
+            Self::Rhythmic => "rhythmic",
+        }
+    }
+
+    /// Parse a lineage tag (total — an unknown tag is `None`, never a panic; NF-7).
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.tag() == s)
+    }
+
+    /// The themed era line for a world-era band offset (`1..=5`), or `None` for an offset outside
+    /// the authored table (the caller falls through to the shared variant fallback). Eras 1–2 are
+    /// pre-mind biology and stay shared across lineages; eras 3–5 carry the lineage vocabulary.
+    /// Terran returns the EXACT frozen-table strings (pinned by test).
+    const fn era_line(self, disc: u16) -> Option<&'static str> {
+        match disc {
+            1 => Some("age: the world enters the Microbial era"),
+            2 => Some("age: the world enters the Age of Complex Life"),
+            3 => Some(match self {
+                Self::Terran => "age: the world enters the Age of Mind",
+                Self::Resonant => "age: the world enters the Age of Listening",
+                Self::Chemotroph => "age: the world enters the Age of Taste",
+                Self::Bioelectric => "age: the world enters the Age of the Field-Sense",
+                Self::Ember => "age: the world enters the Age of Felt Warmth",
+                Self::Cultivated => "age: the world enters the Age of Tending",
+                Self::Rhythmic => "age: the world enters the Age of the Kept Beat",
+            }),
+            4 => Some(match self {
+                Self::Terran => "age: the world enters the Age of Civilization",
+                Self::Resonant => "age: the world enters the Harmonic Age",
+                Self::Chemotroph => "age: the world enters the Alchemical Age",
+                Self::Bioelectric => "age: the world enters the Galvanic Age",
+                Self::Ember => "age: the world enters the Hearth Age",
+                Self::Cultivated => "age: the world enters the Sown Age",
+                Self::Rhythmic => "age: the world enters the Calendar Age",
+            }),
+            5 => Some(match self {
+                Self::Terran => "age: the world enters the Industrial Age",
+                Self::Resonant => "age: the world enters the Phononic Age",
+                Self::Chemotroph => "age: the world enters the Catalytic Age",
+                Self::Bioelectric => "age: the world enters the Age of Currents",
+                Self::Ember => "age: the world enters the Gradient Age",
+                Self::Cultivated => "age: the world enters the Grown Age",
+                Self::Rhythmic => "age: the world enters the Clockwork Age",
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// [`archetype_label_text`] under a lineage vocabulary: the world-era band renders the lineage's era
+/// strings; EVERY other id renders exactly as the frozen table does. `TechLineage::Terran` is
+/// byte-identical to [`archetype_label_text`] for every id (pinned by test). Same totality contract:
+/// pure, no-panic, deterministic, verbatim-unknown fallback preserved.
+#[must_use]
+pub fn archetype_label_text_in(lineage: TechLineage, label: u16) -> Cow<'static, str> {
+    if in_band(label, WORLD_ERA_BASE, WORLD_ERA_WIDTH) {
+        if let Some(line) = lineage.era_line(label - WORLD_ERA_BASE) {
+            return Cow::Borrowed(line);
+        }
+    }
+    archetype_label_text(label)
+}
+
 /// `true` iff `label` lies in the half-open band `[base, base + width)`. Total: the width is added in
 /// `u32` so a band ending at `u16::MAX + 1` (e.g. `0x0000 + 256`) does not wrap.
 fn in_band(label: u16, base: u16, width: u16) -> bool {
@@ -458,5 +582,93 @@ mod tests {
         assert!(!in_band(0x0100, STAR_PACEMAKER_BASE, STAR_PACEMAKER_WIDTH));
         assert!(in_band(0x7C03, CLIMATE_BASE, CLIMATE_WIDTH));
         assert!(!in_band(0x7C04, CLIMATE_BASE, CLIMATE_WIDTH));
+    }
+
+    /// LINEAGE NEUTRALITY (the load-bearing default): `archetype_label_text_in(Terran, id)` is
+    /// byte-identical to the frozen `archetype_label_text(id)` for EVERY u16 id — the themed sibling
+    /// cannot drift the default rendering by even one byte.
+    #[test]
+    fn terran_lineage_is_byte_identical_to_the_frozen_table_for_every_id() {
+        for id in 0..=u16::MAX {
+            assert_eq!(
+                archetype_label_text_in(TechLineage::Terran, id),
+                archetype_label_text(id),
+                "id 0x{id:04X} drifted under TechLineage::Terran"
+            );
+        }
+    }
+
+    /// NON-ERA NEUTRALITY: every lineage renders every id OUTSIDE the world-era band exactly as the
+    /// frozen table does — a lineage themes ERA vocabulary only, never a semantic beat label.
+    #[test]
+    fn lineages_differ_only_inside_the_world_era_band() {
+        for lin in TechLineage::ALL {
+            for id in 0..=u16::MAX {
+                let themed = archetype_label_text_in(lin, id);
+                let frozen = archetype_label_text(id);
+                if in_band(id, WORLD_ERA_BASE, WORLD_ERA_WIDTH) {
+                    continue; // the one themed band
+                }
+                assert_eq!(themed, frozen, "id 0x{id:04X} drifted under {lin:?}");
+            }
+        }
+    }
+
+    /// Each lineage renders its own era-3/4/5 strings; the shared pre-mind eras (1–2) and the
+    /// variant fallback (offset 0 is unemitted but must still print verbatim) are identical.
+    #[test]
+    fn each_lineage_renders_its_own_late_era_strings() {
+        let base = WORLD_ERA_BASE;
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Resonant, base + 5),
+            "age: the world enters the Phononic Age"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Chemotroph, base + 4),
+            "age: the world enters the Alchemical Age"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Bioelectric, base + 5),
+            "age: the world enters the Age of Currents"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Ember, base + 3),
+            "age: the world enters the Age of Felt Warmth"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Cultivated, base + 5),
+            "age: the world enters the Grown Age"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Rhythmic, base + 4),
+            "age: the world enters the Calendar Age"
+        );
+        for lin in TechLineage::ALL {
+            // Pre-mind eras are shared across every vocabulary.
+            assert_eq!(
+                archetype_label_text_in(lin, base + 1),
+                "age: the world enters the Microbial era"
+            );
+            assert_eq!(
+                archetype_label_text_in(lin, base + 2),
+                "age: the world enters the Age of Complex Life"
+            );
+            // Offset 0 (Lifeless — never emitted) falls to the shared variant fallback.
+            assert_eq!(
+                archetype_label_text_in(lin, base),
+                "age: world era escalation (variant 0)"
+            );
+        }
+    }
+
+    /// The lineage tag round-trips through `parse` for every variant, and an unknown tag is `None`.
+    #[test]
+    fn lineage_tags_round_trip_and_unknown_is_none() {
+        for lin in TechLineage::ALL {
+            assert_eq!(TechLineage::parse(lin.tag()), Some(lin));
+        }
+        assert_eq!(TechLineage::parse("klingon"), None);
+        assert_eq!(TechLineage::parse(""), None);
+        assert_eq!(TechLineage::default(), TechLineage::Terran);
     }
 }

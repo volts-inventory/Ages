@@ -129,7 +129,7 @@ same module. The server exposes `/api/config`, `/api/health`, and `/ws`.
 ./target/release/ages reproduce <record.ndjson>
 
 # Render a telling of a record — re-render only, never re-runs the kernel:
-./target/release/ages render <record.ndjson> [--telling {history|live|prose}]
+./target/release/ages render <record.ndjson> [--telling {history|live|prose}] [--lineage <tag>]
 ```
 
 A **record** is a single NDJSON file: a versioned header line (the seed, constants
@@ -160,6 +160,30 @@ a check that the storytelling is a pure function of the record, never a re-run. 
 live-prose and interactive replay-scrub *modes* were terminal-hosted and were retired
 with the TUI in the web reframe; the prose itself is unchanged and is produced by
 `ages render --telling prose` over any record.)
+
+### Technology lineages — the same world, another civilization's words
+
+The kernel has no authored tech tree ("combustion is not a menu entry"): a capability
+is an emergent property of the knowledge subgraph a civilization actually confirmed
+(its relation *form* × dependency *depth* × bound observation *channel*), and the world
+eras are an abstract developmental ratchet. "The Industrial Age" and "metallurgy" were
+only ever one faithful vocabulary for those facts — the road Earth happened to walk.
+
+A **lineage** renders the same record under another road's vocabulary. Both narrators
+take the same flag and stay byte-identical to each other per lineage:
+
+```sh
+./target/release/ages render <record.ndjson> --telling prose --lineage resonant
+python3 narrate.py <record.ndjson> --lineage resonant
+```
+
+Tags: `terran` (default — byte-identical to the un-themed telling) | `resonant`
+(sound/lattice: tuning halls, the Phononic Age) | `chemotroph` (reagent/catalysis) |
+`bioelectric` (fields/discharge) | `ember` (heat gradients) | `cultivated` (everything
+grown) | `rhythmic` (kept time). Display-only: the record bytes, label ids, and kernel
+are untouched. The browser dashboard has the same seven vocabularies in its **Lineage**
+picker, plus **Auto**, which classifies each civilization from the road it actually
+walked (the dominant relation form of its realized capability bits).
 
 ---
 

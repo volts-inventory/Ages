@@ -3,13 +3,14 @@
 import { useMemo, useState } from "react";
 import { WorldMap } from "../components/WorldMap";
 import { Badge, Card, Empty, Stat, StatGrid } from "../components/ui";
+import { lineage, worldLineage, type LineageId } from "../feed/lineages";
 import { density, growth, influence, mineral, thermal } from "../lib/colormap";
 import { mean, num, prettyTag } from "../lib/format";
 import { fieldLayer, type MapLayer } from "../lib/mapLayer";
 import { makeSurfaceLayer } from "../lib/surface";
 import type { TabProps } from "./types";
 
-export function WorldTab({ rs, geometry, header }: TabProps) {
+export function WorldTab({ rs, geometry, header, lineage: selection = "auto" }: TabProps) {
   const [layerId, setLayerId] = useState("surface");
   const g = rs.global;
 
@@ -83,7 +84,12 @@ export function WorldTab({ rs, geometry, header }: TabProps) {
         </StatGrid>
 
         <div className="mode-row">
-          <Badge tone="good">{eraTitle(g.world_era)}</Badge>
+          <Badge
+            tone="good"
+            title={`kernel world_era: ${g.world_era} — rendered in the ${lineage(worldLineage(selection, rs.civs)).label} lineage vocabulary`}
+          >
+            {eraTitle(g.world_era, worldLineage(selection, rs.civs))}
+          </Badge>
           <Badge tone="accent">{prettyTag(g.tectonic_mode)}</Badge>
           <Badge tone={climateTone(g.climate_mode)}>{prettyTag(g.climate_mode)}</Badge>
           <Badge tone={g.dynamo_state === "on" ? "good" : "muted"}>
@@ -103,22 +109,14 @@ export function WorldTab({ rs, geometry, header }: TabProps) {
   );
 }
 
-// The world's peak developmental ERA (the civs-over-ages arc), as a player-facing "Age of ..." label.
-function eraTitle(era: string): string {
-  switch (era) {
-    case "microbial":
-      return "Microbial Era";
-    case "complex":
-      return "Age of Complex Life";
-    case "cognitive":
-      return "Age of Mind";
-    case "civilized":
-      return "Age of Civilization";
-    case "industrial":
-      return "Industrial Age";
-    default:
-      return "Lifeless World";
-  }
+// The world's peak developmental ERA (the civs-over-ages arc), as a player-facing "Age of ..." label
+// in the world's lineage vocabulary (the leading civ's road, or the forced selection).
+function eraTitle(era: string, lin: LineageId): string {
+  const disc = ["lifeless", "microbial", "complex", "cognitive", "civilized", "industrial"].indexOf(
+    era,
+  );
+  const titles = lineage(lin).eraTitles;
+  return titles[disc < 0 ? 0 : disc] ?? titles[0];
 }
 
 function climateTone(mode: string): "good" | "warn" | "danger" | "muted" {

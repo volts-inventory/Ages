@@ -2,6 +2,7 @@
 
 import { Badge, Bar, Card, Empty, Stat, StatGrid } from "../components/ui";
 import { capabilityKind, capabilityName, listCapabilityBits } from "../feed/capabilityNames";
+import { civLineage, lineage } from "../feed/lineages";
 import type { CivBandTag, CivRenderLine } from "../feed/types";
 import { popcount } from "../lib/format";
 import type { TabProps } from "./types";
@@ -36,7 +37,7 @@ function meanBand(civs: CivRenderLine[]): CivBandTag {
 }
 
 
-export function TechnologyTab({ rs }: TabProps) {
+export function TechnologyTab({ rs, lineage: selection = "auto" }: TabProps) {
   const civs = rs.civs;
 
   if (!civs.length) {
@@ -108,25 +109,43 @@ export function TechnologyTab({ rs }: TabProps) {
 
       <Card
         title="Realized capabilities"
-        subtitle="What each leading civilization has actually mastered (named from its knowledge subgraph)"
+        subtitle="Each tag renders an emergent capability bit (law-kind × depth × channel — the kernel fact) in the civ's lineage vocabulary; hover a tag for the underlying law"
       >
         {topSpread.every(({ civ }) => civ.tool_count === 0) ? (
           <Empty>No civilization has realized a capability yet.</Empty>
         ) : (
           topSpread.map(({ civ, i }) => {
             const bits = listCapabilityBits(civ.capability);
+            const lin = civLineage(selection, bits);
+            const road = lineage(lin);
             return (
               <div key={i} className="cap-row">
                 <span className="cap-civ">
                   {civLabel(i)} · {civ.tool_count}
+                  {bits.length > 0 && (
+                    <Badge
+                      tone={lin === "terran" ? "muted" : "accent"}
+                      title={
+                        selection === "auto"
+                          ? `Classified from its realized bits (dominant relation form): ${road.blurb}`
+                          : `Vocabulary forced to ${road.label}: ${road.blurb}`
+                      }
+                    >
+                      {road.road}
+                    </Badge>
+                  )}
                 </span>
                 <span className="cap-tags">
                   {bits.length === 0 ? (
                     <span className="cap-none">—</span>
                   ) : (
                     bits.map((b) => (
-                      <span key={b} className="cap-tag" title={`rests on ${capabilityKind(b)}`}>
-                        {capabilityName(b)}
+                      <span
+                        key={b}
+                        className="cap-tag"
+                        title={`capability bit ${b}: rests on ${capabilityKind(b, lin)} — named in the ${road.label} vocabulary`}
+                      >
+                        {capabilityName(b, lin)}
                       </span>
                     ))
                   )}

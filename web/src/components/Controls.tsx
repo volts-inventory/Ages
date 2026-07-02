@@ -1,7 +1,8 @@
 // The top control bar: brand, the "New world" button (opens the seed/profile dialog), the run
-// transport (pause/step/speed), and the live status pill.
+// transport (pause/step/speed), the lineage-vocabulary picker, and the live status pill.
 
 import { useState } from "react";
+import { LINEAGES, type LineageSelection } from "../feed/lineages";
 import type { FeedApi } from "../feed/store";
 import { Badge } from "./ui";
 
@@ -61,6 +62,28 @@ export function Controls({ feed, onNewWorld }: { feed: FeedApi; onNewWorld: () =
             value={speedIdx}
             onChange={(e) => onSpeed(Number(e.target.value))}
           />
+        </label>
+        <label
+          className="lineage-picker"
+          title={
+            "Which vocabulary names the emergent capabilities and eras. Auto names each " +
+            "civilization by the road it actually walked (classified from its realized " +
+            "capability bits); a specific lineage forces that vocabulary. Display-only — " +
+            "the simulation and its record are identical either way."
+          }
+        >
+          <span>Lineage</span>
+          <select
+            value={state.lineage}
+            onChange={(e) => feed.setLineage(e.target.value as LineageSelection)}
+          >
+            <option value="auto">Auto (classified)</option>
+            {LINEAGES.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.label}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
 

@@ -381,6 +381,23 @@ code {
   width: 110px;
 }
 
+.lineage-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.lineage-picker select {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
 .status-pill {
   margin-left: auto;
   display: flex;

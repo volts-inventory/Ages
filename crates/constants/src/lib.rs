@@ -691,7 +691,7 @@ pub struct EmergenceLevers {
     /// NEUTRAL default `0.0` (the OD-7 byte-identity anchor, mirroring `luminosity_spread` /
     /// `milankovitch_amplitude`): at `0.0` the factor is EXACTLY `1.0` and the Star engine reads NO new
     /// committed quantity into insolation ⇒ `insolation` is BIT-IDENTICAL to pre-#45 ⇒ provisional /
-    /// Default / civ_rich census byte-identical (the faithful inverse-square law on the ~5×-spread orbital
+    /// Default / `civ_rich` census byte-identical (the faithful inverse-square law on the ~5×-spread orbital
     /// arm would otherwise spread insolation far past the habitable band — so, exactly like
     /// `luminosity_spread`, the production strength is a P5 census-sweep calibration job, not set here).
     /// The committed mirror lives in `WorldState::orbital_insolation_strength` (seeded in `from_header`).

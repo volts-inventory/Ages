@@ -61,7 +61,12 @@ export function App() {
       <main className="stage">
         <div className="stage-main">
           {rs ? (
-            <Active rs={rs} header={state.header} geometry={state.geometry} />
+            <Active
+              rs={rs}
+              header={state.header}
+              geometry={state.geometry}
+              lineage={state.lineage}
+            />
           ) : (
             <Welcome status={state.status} error={state.error} />
           )}
