@@ -11,8 +11,17 @@ import {
   type RunParams,
   type ServerConfig,
 } from "../api/client";
-import type { EventLine, FeedMessage, Geometry, HeaderLine, KeyframeLine } from "./types";
-import { beatText } from "./beatLabels";
+import type {
+  CivRenderLine,
+  EventLine,
+  FeedMessage,
+  Geometry,
+  HeaderLine,
+  KeyframeLine,
+} from "./types";
+import { narrateBeat, NO_SUBJECT_CIV, type BeatTier, type CivContext } from "./beatLabels";
+import { capabilityName, listCapabilityBits } from "./capabilityNames";
+import { nationName } from "../lib/worldpaint";
 
 export type { RunParams } from "../api/client";
 
@@ -23,6 +32,10 @@ export interface LogEntry {
   tick: number;
   kind: "beat" | "diagnostic" | "promotion" | "terminal";
   text: string;
+  /** Significance of a narrative beat — drives emphasis/dimming in the Chronicle. */
+  tier?: BeatTier;
+  /** Consecutive entries sharing a mergeKey collapse into one counted line. */
+  mergeKey?: string;
   /** Consecutive identical entries are collapsed and counted, so the chronicle stays readable. */
   count: number;
 }
@@ -83,8 +96,21 @@ function reducer(state: FeedState, action: Action): FeedState {
       };
     case "log": {
       const last = state.log[state.log.length - 1];
-      if (last && last.text === action.entry.text && last.kind === action.entry.kind) {
-        const merged = { ...last, count: last.count + 1, tick: action.entry.tick };
+      // Merge consecutive beats by mergeKey when present (so routine churn aggregates even as the
+      // counted tick advances); otherwise fall back to exact-text identity for the other kinds.
+      const sameAsLast =
+        last &&
+        last.kind === action.entry.kind &&
+        (action.entry.mergeKey !== undefined
+          ? last.mergeKey === action.entry.mergeKey
+          : last.text === action.entry.text);
+      if (sameAsLast) {
+        const merged = {
+          ...last,
+          count: last.count + 1,
+          tick: action.entry.tick,
+          text: action.entry.text,
+        };
         return { ...state, log: [...state.log.slice(0, -1), merged] };
       }
       const entry = { ...action.entry, id: logSeq++, count: 1 };
@@ -136,6 +162,13 @@ export function useFeed(config: ServerConfig): FeedApi {
   const connRef = useRef<FeedConnection | null>(null);
   // Track the latest macro-tick so between-keyframe beats are labelled with a sensible time.
   const tickRef = useRef(0);
+  // Latest committed per-civ snapshot, so a civ-scoped beat can narrate concrete detail (its
+  // realized tool count, complexity band, dominant collapse pressure) from real state.
+  const civsRef = useRef<CivRenderLine[]>([]);
+  // Per-civ set of capability bits we've ALREADY announced as a discovery, so each civ's first
+  // realization of a given capability is narrated once (and only once — bits can flap as the kernel
+  // re-derives them each step, but a discovery is a one-time story event).
+  const seenTechRef = useRef<Map<number, Set<number>>>(new Map());
   // Keep the latest ws path without rebuilding `connect` on every config change.
   const wsPathRef = useRef(config.ws_path);
   wsPathRef.current = config.ws_path;
@@ -153,9 +186,11 @@ export function useFeed(config: ServerConfig): FeedApi {
     (params: RunParams) => {
       disconnect();
       tickRef.current = 0;
+      civsRef.current = [];
+      seenTechRef.current = new Map();
       dispatch({ type: "connecting" });
       connRef.current = openFeed(wsPathRef.current, params, {
-        onMessage: (msg) => applyMessage(msg, dispatch, tickRef),
+        onMessage: (msg) => applyMessage(msg, dispatch, tickRef, civsRef, seenTechRef),
         onError: (message) => dispatch({ type: "error", message }),
         onClose: () => dispatch({ type: "closed" }),
       });
@@ -193,6 +228,8 @@ function applyMessage(
   msg: FeedMessage,
   dispatch: React.Dispatch<Action>,
   tickRef: React.MutableRefObject<number>,
+  civsRef: React.MutableRefObject<CivRenderLine[]>,
+  seenTechRef: React.MutableRefObject<Map<number, Set<number>>>,
 ): void {
   if ("kind" in msg) {
     if (msg.kind === "geometry") {
@@ -209,27 +246,103 @@ function applyMessage(
     dispatch({ type: "header", header: msg });
     return;
   }
-  applyEvent(msg, dispatch, tickRef);
+  applyEvent(msg, dispatch, tickRef, civsRef, seenTechRef);
+}
+
+/**
+ * Narrate the NAMED capabilities each civ has realized for the first time this keyframe, by diffing
+ * its committed capability bitset against the set we've already announced. The specific capability
+ * (metallurgy, agriculture, combustion engines…) is decoded from the bit via capabilityNames.ts.
+ * A civ that vaults several capabilities at once gets one summary line instead of a flood.
+ */
+function announceDiscoveries(
+  civs: CivRenderLine[],
+  tick: number,
+  seenTechRef: React.MutableRefObject<Map<number, Set<number>>>,
+  dispatch: React.Dispatch<Action>,
+): void {
+  for (let i = 0; i < civs.length; i++) {
+    const bits = listCapabilityBits(civs[i].capability);
+    if (bits.length === 0) continue;
+    let seen = seenTechRef.current.get(i);
+    if (!seen) {
+      seen = new Set();
+      seenTechRef.current.set(i, seen);
+    }
+    const fresh = bits.filter((b) => !seen!.has(b));
+    if (fresh.length === 0) continue;
+    fresh.forEach((b) => seen!.add(b));
+    const who = nationName(i);
+    if (fresh.length <= 3) {
+      for (const b of fresh) {
+        dispatch({
+          type: "log",
+          entry: {
+            tick,
+            kind: "beat",
+            text: `${who} masters ${capabilityName(b)}.`,
+            tier: "notable",
+            mergeKey: `tech:${i}:${b}`,
+          },
+        });
+      }
+    } else {
+      const lead = fresh.slice(0, 2).map(capabilityName).join(", ");
+      dispatch({
+        type: "log",
+        entry: {
+          tick,
+          kind: "beat",
+          text: `${who} advances on many fronts — ${lead}, and ${fresh.length - 2} more.`,
+          tier: "notable",
+          mergeKey: `techburst:${i}:${tick}`,
+        },
+      });
+    }
+  }
+}
+
+/** Lift the subject civ's latest committed state into the concrete detail narration can use. */
+function civContext(
+  subjectCiv: number,
+  civs: CivRenderLine[],
+): CivContext | undefined {
+  if (subjectCiv === NO_SUBJECT_CIV || subjectCiv < 0 || subjectCiv >= civs.length) return undefined;
+  const c = civs[subjectCiv];
+  return {
+    toolCount: c.tool_count,
+    complexity: c.state.complexity,
+    dominantPressure: c.collapse.pressures[0],
+  };
 }
 
 function applyEvent(
   ev: EventLine,
   dispatch: React.Dispatch<Action>,
   tickRef: React.MutableRefObject<number>,
+  civsRef: React.MutableRefObject<CivRenderLine[]>,
+  seenTechRef: React.MutableRefObject<Map<number, Set<number>>>,
 ): void {
   switch (ev.type) {
     case "Keyframe":
       tickRef.current = ev.macro_tick;
+      civsRef.current = ev.render_state.civs;
+      // Narrate any newly-realized NAMED capabilities before committing the frame.
+      announceDiscoveries(ev.render_state.civs, ev.macro_tick, seenTechRef, dispatch);
       dispatch({ type: "keyframe", keyframe: ev });
       break;
-    case "Beat":
-      // Prefer the beat's own emit tick (who/why/when payload, feed_schema_version >= 9) over the
-      // last-seen keyframe tick, and surface the WHO (subject_civ) + WHY (cause) via beatText.
+    case "Beat": {
+      // Turn the raw beat into a narrative line: prose, named nations, ranked by significance, with
+      // routine churn aggregated and civ-scoped beats enriched from the latest keyframe snapshot.
+      // Pure-noise beats (per-tick stellar pacemaker) are dropped.
+      const n = narrateBeat(ev, civContext(ev.subject_civ, civsRef.current));
+      if (n.drop) break;
       dispatch({
         type: "log",
-        entry: { tick: ev.tick, kind: "beat", text: beatText(ev) },
+        entry: { tick: ev.tick, kind: "beat", text: n.text, tier: n.tier, mergeKey: n.mergeKey },
       });
       break;
+    }
     case "PromotionDeferred":
       dispatch({
         type: "log",
