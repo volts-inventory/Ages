@@ -532,16 +532,29 @@ export function lineage(id: LineageId): Lineage {
 /**
  * Classify a civ's realized capability bits into the lineage whose road it walked. Deterministic,
  * pure, total. The dominant relation FORM (depth-weighted, so a deep road outweighs shallow lore)
- * picks the family; where two lineages share a form, the majority channel bucket splits them
- * (channels are genuinely different roads — technology.rs: "which channels the relation binds is
- * the capability identity"). A civ with no bits — or one still on undifferentiated lore (form 0) —
- * reads as terran, the neutral default vocabulary.
+ * picks the family; the majority channel bucket splits siblings.
  *
- *   form 1 (growth laws)     → cultivated (mastery of "more drives more" IS the grown road)
- *   form 2 (decline laws)    → ember (suppression/damping — the managed-gradient road)
- *   form 3 (tipping regimes) → terran (ignition) | chemotroph (catalysis) by channel majority
- *   form 4 (conservation)    → bioelectric (flux/charge balance — the field road)
- *   form 5 (kept cycles)     → rhythmic (kept time) | resonant (standing waves) by channel majority
+ * The channel bucket is SENSE-FAITHFUL, not arbitrary: the kernel reduces a bound channel by
+ * sense-id parity (`channel_bucket = (sense ^ phenomenon) % 2`, technology.rs; raw channels carry
+ * phenomenon 0), and the frozen sense basis (science.rs / senses_minds.rs) puts
+ *
+ *   bucket 0 (even senses): VISION (0), CHEMO (2), ELECTRO (4)
+ *   bucket 1 (odd senses):  MECHANO (1), THERMO (3), TOUCH (5)
+ *
+ * so the split below names the sense family that actually drove the road:
+ *
+ *   form 1 (growth laws)     → cultivated (either bucket — "more drives more" IS the grown road)
+ *   form 2 (decline laws)    → chemotroph (bkt 0: chemical suppression — antisepsis, preservation)
+ *                            | ember      (bkt 1: insulation, damping — the managed-gradient road)
+ *   form 3 (tipping regimes) → terran     (bkt 0: the familiar ignition road)
+ *                            | resonant   (bkt 1: tuned fracture / melt thresholds — mechano/thermo)
+ *   form 4 (conservation)    → bioelectric (bkt 0: field/charge balance — electro is an even sense)
+ *                            | rhythmic    (bkt 1: escapements, tidal hydraulics — kept balance)
+ *   form 5 (kept cycles)     → rhythmic   (bkt 0: celestial cycles — watched, vision)
+ *                            | resonant   (bkt 1: standing waves — felt, mechano)
+ *
+ * A civ with no bits — or one still on undifferentiated lore (form 0) — reads as terran, the
+ * neutral default vocabulary.
  */
 export function classifyLineage(bits: number[]): LineageId {
   if (bits.length === 0) return "terran";
@@ -567,11 +580,11 @@ export function classifyLineage(bits: number[]): LineageId {
     case 1:
       return "cultivated";
     case 2:
-      return "ember";
+      return oneMajority ? "ember" : "chemotroph";
     case 3:
-      return oneMajority ? "chemotroph" : "terran";
+      return oneMajority ? "resonant" : "terran";
     case 4:
-      return "bioelectric";
+      return oneMajority ? "rhythmic" : "bioelectric";
     case 5:
       return oneMajority ? "resonant" : "rhythmic";
     default:

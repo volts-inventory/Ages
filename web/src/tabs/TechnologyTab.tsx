@@ -127,7 +127,7 @@ export function TechnologyTab({ rs, lineage: selection = "auto" }: TabProps) {
                       tone={lin === "terran" ? "muted" : "accent"}
                       title={
                         selection === "auto"
-                          ? `Classified from its realized bits (dominant relation form): ${road.blurb}`
+                          ? `Classified from its realized bits (dominant law-form × the sense-parity of its bound channels): ${road.blurb}`
                           : `Vocabulary forced to ${road.label}: ${road.blurb}`
                       }
                     >
