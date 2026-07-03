@@ -917,10 +917,39 @@ pub fn science_engine_set() -> Result<EngineSet, EngineSetError> {
 mod tests {
     use super::*;
     use ages_engine::{step_with, RunCtx};
+    use ages_science::gate::N_GATE_LEVELS;
     use ages_science::graph::{live_node_count, max_graph_depth};
     use ages_world::{H, MAX_DERIVED_CHANNELS, MAX_EDGES};
 
     const TEST_DSV: u16 = 1;
+
+    /// SCIENCE-FORM-FIT adapter link: an EXTREME observable field (at/past its gate window's ceiling)
+    /// reaches the search as a SATURATED top-band gated level, and a mid-window field as a mid band —
+    /// the environment-side halves of the form-fit chain. Together with the search-side tests
+    /// (`edge_pinned_pair_entertains_threshold_first`), this pins the full path: an extreme-regime
+    /// cell's channel pair carries an edge-pinned banded pattern ⇒ the Threshold form is entertained
+    /// first there — the fire road opens where the world's fields actually visit their edges, and
+    /// NOT on a temperate mid-band world.
+    #[test]
+    fn extreme_field_reaches_the_search_as_a_saturated_edge_level() {
+        // A field far past the thermo ceiling (a hot / regime-edge cell): saturated top band.
+        let hot = raw_channel(SENSE_THERMO, THERMO_WINDOW, 1000.0);
+        let hot_gate = observe(&hot.observation);
+        assert!(hot_gate.saturated(), "an over-ceiling field saturates");
+        assert_eq!(
+            hot_gate.level(),
+            N_GATE_LEVELS - 1,
+            "a saturated field is pinned at the TOP band (the regime edge the Threshold fit reads)"
+        );
+        // A mid-window field (a temperate cell): a registered INTERIOR band, not an edge.
+        let mild = raw_channel(SENSE_THERMO, THERMO_WINDOW, 1.0);
+        let mild_gate = observe(&mild.observation);
+        assert!(mild_gate.registered() && !mild_gate.saturated());
+        assert!(
+            mild_gate.level() > 0 && mild_gate.level() < N_GATE_LEVELS - 1,
+            "a mid-window field sits in an interior band — no threshold signature"
+        );
+    }
 
     /// A genuinely PHASE-LOCKED cross-field input: the two distinct real fields occupy the SAME relative
     /// position in their windows (gap ≈ 0). The POSITIVE discrimination fixture — the depth>0 co-periodic
