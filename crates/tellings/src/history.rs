@@ -47,7 +47,7 @@ use crate::feed_read::{
     GlobalRenderView, KnowledgeSummaryRenderView, RecordView, RenderStateView,
 };
 use crate::fmt::{figure_name, fmt_f64};
-use crate::labels::{archetype_label_text_in, TechLineage};
+use crate::labels::{archetype_label_text_in, classify_tech_road, TechLineage};
 use crate::orbital_time::{days_elapsed, fmt_count, orbits_elapsed};
 
 /// `u32::MAX` is the not-yet-founded sentinel for `CivStateView::founding_tick` (D-062).
@@ -419,6 +419,16 @@ fn render_one_civ_chapter(
         civ.claimed_cell_count,
         civ.tool_count
     );
+    // The ROAD this civ walked — classified from its committed capability bits (the depth-weighted
+    // dominant relation form × the kernel's sense-parity channel split; labels.rs
+    // `classify_tech_road`). Suppressed honestly when no distinct road is readable yet.
+    if let Some(road) = classify_tech_road(&civ.capability) {
+        let _ = writeln!(
+            out,
+            "  road: {} (read from its realized capability bits)",
+            road.road()
+        );
+    }
 
     render_belief(out, &civ.belief);
     render_collapse(out, &civ.collapse);

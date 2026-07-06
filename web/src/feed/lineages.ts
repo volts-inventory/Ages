@@ -557,7 +557,18 @@ export function lineage(id: LineageId): Lineage {
  * neutral default vocabulary.
  */
 export function classifyLineage(bits: number[]): LineageId {
-  if (bits.length === 0) return "terran";
+  return classifyRoad(bits) ?? "terran";
+}
+
+/**
+ * The DISTINCT road a civ's bits actually name, or `null` when none is readable (no bits, or only
+ * undifferentiated form-0 lore) — the honest-claim variant of `classifyLineage` (which falls back to
+ * the terran VOCABULARY for naming). Chronicle road-emergence lines and any surface making a claim
+ * about the civ (rather than picking a vocabulary) should use this. Mirrors the Rust tellings'
+ * `classify_tech_road` (crates/tellings/src/labels.rs).
+ */
+export function classifyRoad(bits: number[]): LineageId | null {
+  if (bits.length === 0) return null;
   const score = [0, 0, 0, 0, 0, 0];
   const chanOne = [0, 0, 0, 0, 0, 0];
   const chanTotal = [0, 0, 0, 0, 0, 0];
@@ -574,7 +585,7 @@ export function classifyLineage(bits: number[]): LineageId {
     // Ties break toward the HIGHER form id (the deeper grammar form wins the name).
     if (score[f] >= score[best]) best = f;
   }
-  if (score[best] === 0) return "terran";
+  if (best === 0 || score[best] === 0) return null;
   const oneMajority = chanOne[best] * 2 > chanTotal[best];
   switch (best) {
     case 1:
@@ -588,7 +599,7 @@ export function classifyLineage(bits: number[]): LineageId {
     case 5:
       return oneMajority ? "resonant" : "rhythmic";
     default:
-      return "terran";
+      return null;
   }
 }
 

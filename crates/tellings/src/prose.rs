@@ -37,7 +37,7 @@ use std::fmt::Write as _;
 
 use crate::feed_read::{CivRenderView, EventView, GlobalRenderView, RecordView, RenderStateView};
 use crate::fmt::fmt_f64;
-use crate::labels::{archetype_label_text_in, TechLineage};
+use crate::labels::{archetype_label_text_in, classify_tech_road, TechLineage};
 
 // =====================================================================================================
 // Grammar: the CLOSED phrase tables + the PURE record-derived selector.
@@ -274,6 +274,11 @@ fn civ_paragraph(idx: usize, civ: &CivRenderView, out: &mut String) {
         "It claimed {} cells and wielded {} tools; its dogmatism ran {} at a cultural distance of {}.",
         civ.claimed_cell_count, civ.tool_count, civ.belief.dogmatism, civ.belief.cultural_distance
     );
+    // The ROAD it walked — classified from its committed capability bits (labels.rs
+    // `classify_tech_road`); silent when no distinct road is readable yet (honest scope).
+    if let Some(road) = classify_tech_road(&civ.capability) {
+        let _ = writeln!(out, "Its knowledge walked {}.", road.road());
+    }
     collapse_memorial(civ, out);
 }
 

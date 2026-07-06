@@ -73,7 +73,7 @@ pub use feed_read::{
 };
 pub use highlight::{render_highlights, render_highlights_in};
 pub use history::{render_history, render_history_in};
-pub use labels::{archetype_label_text, archetype_label_text_in, TechLineage};
+pub use labels::{archetype_label_text, archetype_label_text_in, classify_tech_road, TechLineage};
 pub use live::{
     frame_at_keyframe, render_live, render_live_from_record, render_live_from_record_in,
     snapshot_at_keyframe, LivePacing,
