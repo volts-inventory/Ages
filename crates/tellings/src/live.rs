@@ -51,7 +51,7 @@ use std::fmt::Write as _;
 use ages_world::{CommittedEpochClass, Event, RenderState};
 
 use crate::fmt::fmt_f64;
-use crate::labels::archetype_label_text;
+use crate::labels::{archetype_label_text, archetype_label_text_in, TechLineage};
 use crate::orbital_time::{days_elapsed, fmt_count, orbits_elapsed};
 
 /// DISPLAY-ONLY pacing for the live view (M6/P4 — REQUIREMENTS L2699-2713).
@@ -342,13 +342,27 @@ fn render_frame(state: &LiveFrameState, frame_no: u64, sub: u32, pacing: LivePac
 /// [`fmt_f64`] helper, no clock / RNG / `HashMap` — the same `(record, pacing)` renders BYTE-IDENTICALLY.
 /// Total / no-panic (NF-7): an empty / keyframe-less stream renders the placeholder banner.
 #[must_use]
+pub fn render_live_from_record(
+    record: &crate::feed_read::RecordView,
+    pacing: LivePacing,
+) -> String {
+    render_live_from_record_in(record, pacing, TechLineage::Terran)
+}
+
+/// [`render_live_from_record`] under a [`TechLineage`] era vocabulary (`ages render --lineage <tag>`).
+///
+/// [`TechLineage::Terran`] renders byte-identically to the un-themed entry point (the labels-level
+/// neutrality is pinned in labels.rs tests); any other lineage differs ONLY in the world-era beat
+/// strings — a display-only vocabulary, never a re-classification (the label ids are read verbatim).
+#[must_use]
 // `last_beat_label` is set at each Beat and read at the NEXT keyframe's frames (cleared at each
 // keyframe anchor); a trailing beat with no following keyframe legitimately leaves a final assignment
 // unread (the same per-anchor semantics as `render_live`'s accumulator) — a scoped allow, not a bug.
 #[allow(unused_assignments)]
-pub fn render_live_from_record(
+pub fn render_live_from_record_in(
     record: &crate::feed_read::RecordView,
     pacing: LivePacing,
+    lineage: TechLineage,
 ) -> String {
     use crate::feed_read::EventView;
 
@@ -391,6 +405,7 @@ pub fn render_live_from_record(
                             sub,
                             pacing,
                             last_beat_label,
+                            lineage,
                         ));
                     }
                 }
@@ -402,7 +417,7 @@ pub fn render_live_from_record(
                     out,
                     "  beat @ tick {}: {}",
                     tick,
-                    archetype_label_text(*archetype_label)
+                    archetype_label_text_in(lineage, *archetype_label)
                 );
             }
             EventView::PromotionDeferred { civ } => {
@@ -456,6 +471,7 @@ fn render_view_frame(
     sub: u32,
     pacing: LivePacing,
     last_beat_label: Option<u16>,
+    lineage: TechLineage,
 ) -> String {
     let mut f = String::new();
     let _ = writeln!(
@@ -528,7 +544,7 @@ fn render_view_frame(
         );
     }
     if let Some(label) = last_beat_label {
-        let _ = writeln!(f, "    latest beat: {}", archetype_label_text(label));
+        let _ = writeln!(f, "    latest beat: {}", archetype_label_text_in(lineage, label));
     }
     f
 }

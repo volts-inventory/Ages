@@ -71,14 +71,15 @@ pub use feed_read::{
     KnowledgeSummaryRenderView, LineageRenderView, PerCellMapRenderView, PlanetCardView,
     RecordView, RenderStateView,
 };
-pub use highlight::render_highlights;
-pub use history::render_history;
-pub use labels::archetype_label_text;
+pub use highlight::{render_highlights, render_highlights_in};
+pub use history::{render_history, render_history_in};
+pub use labels::{archetype_label_text, archetype_label_text_in, classify_tech_road, TechLineage};
 pub use live::{
-    frame_at_keyframe, render_live, render_live_from_record, snapshot_at_keyframe, LivePacing,
+    frame_at_keyframe, render_live, render_live_from_record, render_live_from_record_in,
+    snapshot_at_keyframe, LivePacing,
 };
 pub use maps::{
     biome_band, build_world_map, population_digit, render_maps, render_world_map, MapViewport,
     WorldMapCell, WorldMapGrid,
 };
-pub use prose::render_prose;
+pub use prose::{render_prose, render_prose_in};

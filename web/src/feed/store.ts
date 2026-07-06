@@ -21,6 +21,14 @@ import type {
 } from "./types";
 import { narrateBeat, NO_SUBJECT_CIV, type BeatTier, type CivContext } from "./beatLabels";
 import { capabilityName, listCapabilityBits } from "./capabilityNames";
+import {
+  civLineage,
+  classifyRoad,
+  lineage,
+  worldLineage,
+  type LineageId,
+  type LineageSelection,
+} from "./lineages";
 import { nationName } from "../lib/worldpaint";
 
 export type { RunParams } from "../api/client";
@@ -53,6 +61,12 @@ export interface FeedState {
   log: LogEntry[];
   terminal?: string;
   error?: string;
+  /**
+   * Which technology-lineage VOCABULARY names the emergent capability bits and eras — "auto"
+   * (default) classifies each civ from the road it actually walked; a specific id forces one.
+   * Pure presentation: the record bytes and kernel state never change (see lineages.ts).
+   */
+  lineage: LineageSelection;
 }
 
 const MAX_LOG = 250;
@@ -63,6 +77,7 @@ const initialState: FeedState = {
   delayMs: 0,
   frames: 0,
   log: [],
+  lineage: "auto",
 };
 
 type Action =
@@ -75,14 +90,16 @@ type Action =
   | { type: "closed" }
   | { type: "error"; message: string }
   | { type: "paused"; paused: boolean }
-  | { type: "delay"; delayMs: number };
+  | { type: "delay"; delayMs: number }
+  | { type: "lineage"; selection: LineageSelection };
 
 let logSeq = 0;
 
 function reducer(state: FeedState, action: Action): FeedState {
   switch (action.type) {
     case "connecting":
-      return { ...initialState, status: "connecting" };
+      // A new run resets everything EXCEPT the chosen lineage vocabulary (a viewer preference).
+      return { ...initialState, status: "connecting", lineage: state.lineage };
     case "header":
       return { ...state, header: action.header };
     case "geometry":
@@ -128,6 +145,8 @@ function reducer(state: FeedState, action: Action): FeedState {
       return { ...state, paused: action.paused };
     case "delay":
       return { ...state, delayMs: action.delayMs };
+    case "lineage":
+      return { ...state, lineage: action.selection };
     default:
       return state;
   }
@@ -155,6 +174,7 @@ export interface FeedApi {
   resume: () => void;
   step: () => void;
   setDelay: (ms: number) => void;
+  setLineage: (selection: LineageSelection) => void;
 }
 
 export function useFeed(config: ServerConfig): FeedApi {
@@ -169,9 +189,16 @@ export function useFeed(config: ServerConfig): FeedApi {
   // realization of a given capability is narrated once (and only once — bits can flap as the kernel
   // re-derives them each step, but a discovery is a one-time story event).
   const seenTechRef = useRef<Map<number, Set<number>>>(new Map());
+  // Per-civ last ANNOUNCED road (the classified lineage), so the chronicle tells the story of a
+  // civ setting out on — or turning onto — a road exactly once per change.
+  const roadRef = useRef<Map<number, LineageId>>(new Map());
+  // Mirror of state.lineage so the message-fold path (a plain function, not a hook) can name
+  // capabilities/eras under the chosen vocabulary at narration time.
+  const lineageRef = useRef<LineageSelection>("auto");
   // Keep the latest ws path without rebuilding `connect` on every config change.
   const wsPathRef = useRef(config.ws_path);
   wsPathRef.current = config.ws_path;
+  lineageRef.current = state.lineage;
 
   const send = useCallback((cmd: ControlCommand) => {
     connRef.current?.send(cmd);
@@ -188,9 +215,11 @@ export function useFeed(config: ServerConfig): FeedApi {
       tickRef.current = 0;
       civsRef.current = [];
       seenTechRef.current = new Map();
+      roadRef.current = new Map();
       dispatch({ type: "connecting" });
       connRef.current = openFeed(wsPathRef.current, params, {
-        onMessage: (msg) => applyMessage(msg, dispatch, tickRef, civsRef, seenTechRef),
+        onMessage: (msg) =>
+          applyMessage(msg, dispatch, tickRef, civsRef, seenTechRef, roadRef, lineageRef),
         onError: (message) => dispatch({ type: "error", message }),
         onClose: () => dispatch({ type: "closed" }),
       });
@@ -220,7 +249,11 @@ export function useFeed(config: ServerConfig): FeedApi {
     [send],
   );
 
-  return { state, connect, disconnect, pause, resume, step, setDelay };
+  const setLineage = useCallback((selection: LineageSelection) => {
+    dispatch({ type: "lineage", selection });
+  }, []);
+
+  return { state, connect, disconnect, pause, resume, step, setDelay, setLineage };
 }
 
 /** Fold one typed feed message into reducer actions. */
@@ -230,6 +263,8 @@ function applyMessage(
   tickRef: React.MutableRefObject<number>,
   civsRef: React.MutableRefObject<CivRenderLine[]>,
   seenTechRef: React.MutableRefObject<Map<number, Set<number>>>,
+  roadRef: React.MutableRefObject<Map<number, LineageId>>,
+  lineageRef: React.MutableRefObject<LineageSelection>,
 ): void {
   if ("kind" in msg) {
     if (msg.kind === "geometry") {
@@ -246,7 +281,43 @@ function applyMessage(
     dispatch({ type: "header", header: msg });
     return;
   }
-  applyEvent(msg, dispatch, tickRef, civsRef, seenTechRef);
+  applyEvent(msg, dispatch, tickRef, civsRef, seenTechRef, roadRef, lineageRef);
+}
+
+/**
+ * Narrate each civ SETTING OUT ON — or TURNING ONTO — its technological road, classified from its
+ * committed capability bits (the same read as the Technology tab's badge and the Rust tellings'
+ * civ chapters). Always the CLASSIFIED road, never the forced vocabulary: this line is a CLAIM
+ * about the civ, not a naming choice — and it stays silent while no distinct road is readable
+ * (no bits / undifferentiated lore), so the chronicle never invents a road.
+ */
+function announceRoads(
+  civs: CivRenderLine[],
+  tick: number,
+  roadRef: React.MutableRefObject<Map<number, LineageId>>,
+  dispatch: React.Dispatch<Action>,
+): void {
+  for (let i = 0; i < civs.length; i++) {
+    const road = classifyRoad(listCapabilityBits(civs[i].capability));
+    if (road === null) continue;
+    const prev = roadRef.current.get(i);
+    if (prev === road) continue;
+    roadRef.current.set(i, road);
+    const epithet = lineage(road).road;
+    dispatch({
+      type: "log",
+      entry: {
+        tick,
+        kind: "beat",
+        text:
+          prev === undefined
+            ? `${nationName(i)} sets out on ${epithet}.`
+            : `${nationName(i)} turns onto ${epithet}.`,
+        tier: "notable",
+        mergeKey: `road:${i}:${road}`,
+      },
+    });
+  }
 }
 
 /**
@@ -260,10 +331,13 @@ function announceDiscoveries(
   tick: number,
   seenTechRef: React.MutableRefObject<Map<number, Set<number>>>,
   dispatch: React.Dispatch<Action>,
+  selection: LineageSelection,
 ): void {
   for (let i = 0; i < civs.length; i++) {
     const bits = listCapabilityBits(civs[i].capability);
     if (bits.length === 0) continue;
+    // Name this civ's discoveries in the vocabulary of the road IT walked (or the forced one).
+    const lin = civLineage(selection, bits);
     let seen = seenTechRef.current.get(i);
     if (!seen) {
       seen = new Set();
@@ -280,14 +354,14 @@ function announceDiscoveries(
           entry: {
             tick,
             kind: "beat",
-            text: `${who} masters ${capabilityName(b)}.`,
+            text: `${who} masters ${capabilityName(b, lin)}.`,
             tier: "notable",
             mergeKey: `tech:${i}:${b}`,
           },
         });
       }
     } else {
-      const lead = fresh.slice(0, 2).map(capabilityName).join(", ");
+      const lead = fresh.slice(0, 2).map((b) => capabilityName(b, lin)).join(", ");
       dispatch({
         type: "log",
         entry: {
@@ -322,20 +396,35 @@ function applyEvent(
   tickRef: React.MutableRefObject<number>,
   civsRef: React.MutableRefObject<CivRenderLine[]>,
   seenTechRef: React.MutableRefObject<Map<number, Set<number>>>,
+  roadRef: React.MutableRefObject<Map<number, LineageId>>,
+  lineageRef: React.MutableRefObject<LineageSelection>,
 ): void {
   switch (ev.type) {
     case "Keyframe":
       tickRef.current = ev.macro_tick;
       civsRef.current = ev.render_state.civs;
-      // Narrate any newly-realized NAMED capabilities before committing the frame.
-      announceDiscoveries(ev.render_state.civs, ev.macro_tick, seenTechRef, dispatch);
+      // Narrate any newly-realized NAMED capabilities before committing the frame, then any
+      // road a civ has set out on (or turned onto) as its knowledge subgraph took shape.
+      announceDiscoveries(
+        ev.render_state.civs,
+        ev.macro_tick,
+        seenTechRef,
+        dispatch,
+        lineageRef.current,
+      );
+      announceRoads(ev.render_state.civs, ev.macro_tick, roadRef, dispatch);
       dispatch({ type: "keyframe", keyframe: ev });
       break;
     case "Beat": {
       // Turn the raw beat into a narrative line: prose, named nations, ranked by significance, with
       // routine churn aggregated and civ-scoped beats enriched from the latest keyframe snapshot.
-      // Pure-noise beats (per-tick stellar pacemaker) are dropped.
-      const n = narrateBeat(ev, civContext(ev.subject_civ, civsRef.current));
+      // Pure-noise beats (per-tick stellar pacemaker) are dropped. World-scale era names follow the
+      // leading civ's lineage (the civilization writing the age), or the forced selection.
+      const n = narrateBeat(
+        ev,
+        civContext(ev.subject_civ, civsRef.current),
+        worldLineage(lineageRef.current, civsRef.current),
+      );
       if (n.drop) break;
       dispatch({
         type: "log",

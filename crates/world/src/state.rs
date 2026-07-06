@@ -3534,7 +3534,7 @@ const ROTATION_ORBITAL_AM_SPAN: f64 = 2.0;
 /// Genesis companion-angular-momentum span (drives the planet-card moon count, `floor(0.1·L)`).
 const ROTATION_COMPANION_AM_SPAN: f64 = 30.0;
 
-/// A per-world unit value in `[0, 1)` — a pure, deterministic SplitMix64 bit-mix of the seed + a salt
+/// A per-world unit value in `[0, 1)` — a pure, deterministic `SplitMix64` bit-mix of the seed + a salt
 /// (NF-1: no RNG draw coordinate consumed, so no draw-schema move). Used to endow the genesis rotation
 /// arms per world in [`WorldState::from_header`].
 #[must_use]

@@ -11,7 +11,7 @@ USAGE:
     ages tui [--seed <u64>] [--cells <n>] [--years <n>] [display flags]
     ages run --seed <u64> [--cells <n>] [--steps <n>] [--realistic] [--out <path>]
     ages reproduce <record>
-    ages render <record> [--telling {history|live|prose}]
+    ages render <record> [--telling {history|live|prose}] [--lineage <tag>]
     ages help
 
 SUBCOMMANDS:
@@ -37,6 +37,10 @@ run FLAGS:
 render FLAGS:
     --telling <t>    Which telling to render: history (written history + maps), live (terminal live
                      view), or prose (template/grammar prose + highlights). DEFAULT: history (D-067).
+    --lineage <tag>  Which technology-lineage era vocabulary themes the world-era beat strings:
+                     terran | resonant | chemotroph | bioelectric | ember | cultivated | rhythmic.
+                     DEFAULT: terran (byte-identical to the un-themed telling). Display-only — the
+                     record is never re-run and the label ids are read verbatim.
 ";
 
 /// The upper bound on `--cells` (P0 safety cap, NF-7).
@@ -113,12 +117,16 @@ pub enum Command {
         /// Path to the existing NDJSON record to reproduce from.
         record: String,
     },
-    /// `ages render <record> [--telling {history|live|prose}]`.
+    /// `ages render <record> [--telling {history|live|prose}] [--lineage <tag>]`.
     Render {
         /// Path to the existing NDJSON record to render.
         record: String,
         /// Which telling to render (default [`Telling::History`] — D-067).
         telling: Telling,
+        /// Which technology-lineage era vocabulary themes the world-era beat strings (default
+        /// [`ages_tellings::TechLineage::Terran`] — byte-identical to the un-themed telling).
+        /// Display-only: the record is never re-run and the label ids are read verbatim.
+        lineage: ages_tellings::TechLineage,
     },
     /// `ages help` / no args.
     Help,
@@ -264,6 +272,7 @@ fn parse_render<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<Comma
         .ok_or(ArgError::MissingPositional("record"))?
         .clone();
     let mut telling = Telling::History;
+    let mut lineage = ages_tellings::TechLineage::Terran;
     while let Some(flag) = iter.next() {
         match flag.as_str() {
             "--telling" => {
@@ -280,6 +289,14 @@ fn parse_render<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<Comma
                     }
                 };
             }
+            "--lineage" => {
+                let raw = take_value("--lineage", &mut iter)?;
+                lineage =
+                    ages_tellings::TechLineage::parse(&raw).ok_or(ArgError::InvalidValue {
+                        flag: "--lineage",
+                        value: raw,
+                    })?;
+            }
             // A flag-shaped token (`--…`) is an unknown flag; a bare token is an extra positional
             // (the record was already consumed) — matching `reproduce`'s UnexpectedPositional.
             other if other.starts_with('-') => {
@@ -288,7 +305,11 @@ fn parse_render<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<Comma
             other => return Err(ArgError::UnexpectedPositional(other.to_string())),
         }
     }
-    Ok(Command::Render { record, telling })
+    Ok(Command::Render {
+        record,
+        telling,
+        lineage,
+    })
 }
 
 /// Parse exactly one positional argument (a record path) and reject any extras.
@@ -509,12 +530,14 @@ mod tests {
 
     #[test]
     fn render_no_flag_defaults_to_history() {
-        // D-067: `ages render <record>` with NO --telling defaults to the history telling.
+        // D-067: `ages render <record>` with NO --telling defaults to the history telling (and the
+        // default terran lineage — the byte-identical un-themed vocabulary).
         assert_eq!(
             parse(&argv(&["render", "rec.ndjson"])).unwrap(),
             Command::Render {
                 record: "rec.ndjson".to_string(),
                 telling: Telling::History,
+                lineage: ages_tellings::TechLineage::Terran,
             }
         );
     }
@@ -531,9 +554,43 @@ mod tests {
                 Command::Render {
                     record: "rec.ndjson".to_string(),
                     telling: expected,
+                    lineage: ages_tellings::TechLineage::Terran,
                 }
             );
         }
+    }
+
+    #[test]
+    fn render_each_lineage_tag_parses() {
+        for lin in ages_tellings::TechLineage::ALL {
+            assert_eq!(
+                parse(&argv(&["render", "rec.ndjson", "--lineage", lin.tag()])).unwrap(),
+                Command::Render {
+                    record: "rec.ndjson".to_string(),
+                    telling: Telling::History,
+                    lineage: lin,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn render_invalid_lineage_is_invalid_value() {
+        match parse(&argv(&["render", "rec.ndjson", "--lineage", "klingon"])) {
+            Err(ArgError::InvalidValue { flag, value }) => {
+                assert_eq!(flag, "--lineage");
+                assert_eq!(value, "klingon");
+            }
+            other => panic!("expected InvalidValue, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn render_lineage_without_value_is_missing_value() {
+        assert_eq!(
+            parse(&argv(&["render", "rec.ndjson", "--lineage"])),
+            Err(ArgError::MissingValue("--lineage"))
+        );
     }
 
     #[test]

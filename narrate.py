@@ -220,6 +220,7 @@ _SINGLE_LABELS = {
     0x5105: "civilization: knowledge-trade",
     0x5106: "civilization: standing relations warm to peace / alliance",
     0x5107: "civilization: standing relations cool to hostility",
+    0x5108: "civilization: a dynasty rises where one had fallen",
     0x0701: "knowledge: hypothesis confirmed",
     0x0702: "knowledge: confirmation overturned",
     0x0D01: "geology: oxygenation transition (great oxidation event)",
@@ -227,6 +228,8 @@ _SINGLE_LABELS = {
 }
 
 # Base-band bounds (base, width). Probed in ASCENDING base order, exactly as labels.rs does.
+_WORLD_ERA_BASE, _WORLD_ERA_WIDTH = 0x1200, 6
+_MIND_BASE, _MIND_WIDTH = 0x6000, 3
 _CLIMATE_BASE, _CLIMATE_WIDTH = 0x7C00, 4
 _LIP_BASE, _LIP_WIDTH = 0x7D00, 16
 _TECTONIC_BASE, _TECTONIC_WIDTH = 0x7E00, 3
@@ -243,6 +246,58 @@ _TECTONIC_TEXT = {
     1: "interior: tectonic-mode change to episodic",
     2: "interior: tectonic-mode change to mobile",
 }
+_MIND_TEXT = {
+    0: "mind: solitary cognition awakens",
+    1: "mind: hive cognition awakens",
+    2: "mind: diffuse cognition awakens",
+}
+
+# The world-era band, per technology LINEAGE (labels.rs `TechLineage::era_line`, byte-for-byte).
+# A lineage is a RENDER-TIME display vocabulary (`--lineage <tag>`), NEVER a re-classification:
+# eras 1-2 (pre-mind biology) are shared; eras 3-5 carry the lineage's civilization vocabulary.
+# "terran" is the default and matches the frozen labels.rs table exactly.
+_ERA_SHARED = {
+    1: "age: the world enters the Microbial era",
+    2: "age: the world enters the Age of Complex Life",
+}
+_ERA_BY_LINEAGE = {
+    "terran": {
+        3: "age: the world enters the Age of Mind",
+        4: "age: the world enters the Age of Civilization",
+        5: "age: the world enters the Industrial Age",
+    },
+    "resonant": {
+        3: "age: the world enters the Age of Listening",
+        4: "age: the world enters the Harmonic Age",
+        5: "age: the world enters the Phononic Age",
+    },
+    "chemotroph": {
+        3: "age: the world enters the Age of Taste",
+        4: "age: the world enters the Alchemical Age",
+        5: "age: the world enters the Catalytic Age",
+    },
+    "bioelectric": {
+        3: "age: the world enters the Age of the Field-Sense",
+        4: "age: the world enters the Galvanic Age",
+        5: "age: the world enters the Age of Currents",
+    },
+    "ember": {
+        3: "age: the world enters the Age of Felt Warmth",
+        4: "age: the world enters the Hearth Age",
+        5: "age: the world enters the Gradient Age",
+    },
+    "cultivated": {
+        3: "age: the world enters the Age of Tending",
+        4: "age: the world enters the Sown Age",
+        5: "age: the world enters the Grown Age",
+    },
+    "rhythmic": {
+        3: "age: the world enters the Age of the Kept Beat",
+        4: "age: the world enters the Calendar Age",
+        5: "age: the world enters the Clockwork Age",
+    },
+}
+LINEAGES = ("terran", "resonant", "chemotroph", "bioelectric", "ember", "cultivated", "rhythmic")
 
 
 def _in_band(label, base, width):
@@ -250,18 +305,33 @@ def _in_band(label, base, width):
     return base <= label < base + width
 
 
-def archetype_label_text(label):
-    """labels.rs `archetype_label_text` — id -> stable display string (VERBATIM, N-9a).
+def archetype_label_text(label, lineage="terran"):
+    """labels.rs `archetype_label_text` / `archetype_label_text_in` — id -> stable display string.
 
-    PURE / TOTAL: a function of the id alone. A recognized id (or known band member) renders
-    its stable string; an UNRECOGNIZED id falls through to the verbatim raw-id fallback so the
-    label is NEVER dropped or re-classified (the load-bearing AC-P4-04 property)."""
+    PURE / TOTAL: a function of the id (and the user-chosen lineage vocabulary) alone. A
+    recognized id (or known band member) renders its stable string; an UNRECOGNIZED id falls
+    through to the verbatim raw-id fallback so the label is NEVER dropped or re-classified (the
+    load-bearing AC-P4-04 property). The default lineage ("terran") matches the frozen Rust
+    table byte-for-byte; any other lineage differs ONLY inside the world-era band (N-11 holds
+    per-lineage: same flag on both narrators -> same bytes)."""
     label &= 0xFFFF  # u16 domain.
 
     text = _SINGLE_LABELS.get(label)
     if text is not None:
         return text
 
+    if _in_band(label, _WORLD_ERA_BASE, _WORLD_ERA_WIDTH):
+        disc = label - _WORLD_ERA_BASE
+        shared = _ERA_SHARED.get(disc)
+        if shared is not None:
+            return shared
+        themed = _ERA_BY_LINEAGE.get(lineage, _ERA_BY_LINEAGE["terran"]).get(disc)
+        if themed is not None:
+            return themed
+        return "age: world era escalation (variant {})".format(disc)
+    if _in_band(label, _MIND_BASE, _MIND_WIDTH):
+        disc = label - _MIND_BASE
+        return _MIND_TEXT.get(disc, "mind: cognition awakens (variant {})".format(disc))
     if _in_band(label, _CLIMATE_BASE, _CLIMATE_WIDTH):
         disc = label - _CLIMATE_BASE
         return _CLIMATE_TEXT.get(disc, "climate: tip (variant {})".format(disc))
@@ -380,7 +450,8 @@ def header_banner(h):
 EFFECTIVE_FRAMES = 1  # NarratorConfig::default() -> 1 display frame per keyframe anchor.
 
 
-def _render_view_frame(snapshot, macro_tick, epoch, keyframe_index, frame_no, sub, last_beat_label):
+def _render_view_frame(snapshot, macro_tick, epoch, keyframe_index, frame_no, sub, last_beat_label,
+                       lineage="terran"):
     """live.rs `render_view_frame` — ONE terminal frame from the stored snapshot (VERBATIM tags)."""
     out = []
     out.append(
@@ -443,11 +514,11 @@ def _render_view_frame(snapshot, macro_tick, epoch, keyframe_index, frame_no, su
             )
         )
     if last_beat_label is not None:
-        out.append("    latest beat: {}".format(archetype_label_text(last_beat_label)))
+        out.append("    latest beat: {}".format(archetype_label_text(last_beat_label, lineage)))
     return "\n".join(out) + "\n"
 
 
-def render_live_from_record(events):
+def render_live_from_record(events, lineage="terran"):
     """live.rs `render_live_from_record` — the incremental feed-order frame + event stream.
 
     Walks events IN FILE ORDER, adopting each Keyframe as a fresh frame anchor (clearing the
@@ -479,7 +550,7 @@ def render_live_from_record(events):
                 out_text.append(
                     _render_view_frame(
                         snapshot, macro_tick, epoch, keyframes_seen,
-                        frame_no, sub, last_beat_label,
+                        frame_no, sub, last_beat_label, lineage,
                     )
                 )
         elif typ == "Beat":
@@ -487,7 +558,7 @@ def render_live_from_record(events):
             last_beat_label = label
             tick = current[1] if current is not None else 0
             out_text.append(
-                "  beat @ tick {}: {}\n".format(tick, archetype_label_text(label))
+                "  beat @ tick {}: {}\n".format(tick, archetype_label_text(label, lineage))
             )
         elif typ == "PromotionDeferred":
             out_text.append("  note: promotion deferred for civ {}\n".format(ev.get("civ")))
@@ -558,11 +629,13 @@ def parse_record(text):
     return header, events, notices
 
 
-def narrate(text, out):
+def narrate(text, out, lineage="terran"):
     """emit_narration mirror: header banner (C-15) + the incremental feed-order prose stream.
 
     Degrades best-effort (D-4(f) / N-12) on an unrecognized feed_schema_version, and prints any
-    parse notices (partial / corrupt lines). Returns nothing; writes to `out`."""
+    parse notices (partial / corrupt lines). Returns nothing; writes to `out`. The lineage is the
+    render-time era vocabulary (`--lineage <tag>`, default "terran" — byte-identical to the Rust
+    narrator's default; the SAME flag on both narrators renders the SAME bytes, N-11)."""
     header, events, notices = parse_record(text)
 
     # D-4(f) / N-12: unrecognized feed/projection schema version -> best-effort + a one-line
@@ -578,7 +651,7 @@ def narrate(text, out):
     # (1) The run-identity banner (C-14/C-15), VERBATIM from the header.
     out.write(header_banner(header))
     # (2) The incremental feed-order prose stream (N-2 / N-10).
-    out.write(render_live_from_record(events))
+    out.write(render_live_from_record(events, lineage))
 
     # Any robustness notices (partial / corrupt lines) after the prose (D-4(d)).
     for n in notices:
@@ -589,16 +662,43 @@ def narrate(text, out):
 # CLI.
 # =====================================================================================================
 
+def _usage(out):
+    out.write(
+        "usage: python3 narrate.py <record.ndjson> [--lineage <tag>]\n"
+        "       python3 narrate.py --selftest\n"
+        "  --lineage <tag>  era vocabulary: {} (default terran —\n"
+        "                   byte-identical to the Rust narrator's default; display-only)\n".format(
+            " | ".join(LINEAGES)
+        )
+    )
+
+
 def _main(argv):
     if len(argv) == 2 and argv[1] == "--selftest":
         return _selftest()
-    if len(argv) != 2 or argv[1] in ("-h", "--help"):
-        sys.stderr.write(
-            "usage: python3 narrate.py <record.ndjson>\n"
-            "       python3 narrate.py --selftest\n"
-        )
-        return 2 if (len(argv) != 2) else 0
-    path = argv[1]
+    args = list(argv[1:])
+    if not args or args[0] in ("-h", "--help"):
+        _usage(sys.stderr)
+        return 0 if (args and args[0] in ("-h", "--help")) else 2
+    path = args.pop(0)
+    lineage = "terran"
+    while args:
+        flag = args.pop(0)
+        if flag == "--lineage":
+            if not args:
+                sys.stderr.write("narrate.py: flag `--lineage` requires a value\n")
+                return 2
+            lineage = args.pop(0)
+            if lineage not in LINEAGES:
+                sys.stderr.write(
+                    "narrate.py: unknown lineage `{}` (one of: {})\n".format(
+                        lineage, ", ".join(LINEAGES)
+                    )
+                )
+                return 2
+        else:
+            _usage(sys.stderr)
+            return 2
     try:
         with open(path, "r", encoding="utf-8") as fh:
             text = fh.read()
@@ -609,7 +709,7 @@ def _main(argv):
         sys.stderr.write("narrate.py: could not read replay record {}: {}\n".format(path, e))
         return 1
     try:
-        narrate(text, sys.stdout)
+        narrate(text, sys.stdout, lineage)
     except RecordError as e:
         sys.stderr.write("narrate.py: could not re-render replay record {}: {}\n".format(path, e))
         return 1
@@ -668,7 +768,33 @@ def _selftest():
           if False else True, "0x0100 not star")  # 0x0100 is past star band
     check(not archetype_label_text(0x0100).startswith("stellar"), "0x0100 past star band")
     check("0xFFFF" in archetype_label_text(0xFFFF), "0xFFFF verbatim-unknown")
-    check("0x5108" in archetype_label_text(0x5108), "0x5108 just-past-band verbatim")
+    check(archetype_label_text(0x5108) ==
+          "civilization: a dynasty rises where one had fallen", "0x5108 dynasty (labels.rs sync)")
+    check("0x5109" in archetype_label_text(0x5109), "0x5109 just-past-band verbatim")
+
+    # --- the world-era band (0x1200, labels.rs sync) + the per-lineage era vocabulary. ---
+    check(archetype_label_text(0x1201) ==
+          "age: the world enters the Microbial era", "era 1 terran")
+    check(archetype_label_text(0x1205) ==
+          "age: the world enters the Industrial Age", "era 5 terran")
+    check(archetype_label_text(0x1205, "resonant") ==
+          "age: the world enters the Phononic Age", "era 5 resonant")
+    check(archetype_label_text(0x1204, "chemotroph") ==
+          "age: the world enters the Alchemical Age", "era 4 chemotroph")
+    check(archetype_label_text(0x1203, "ember") ==
+          "age: the world enters the Age of Felt Warmth", "era 3 ember")
+    check(archetype_label_text(0x1200) ==
+          "age: world era escalation (variant 0)", "era 0 variant fallback")
+    for lin in LINEAGES:
+        # A lineage themes ONLY the world-era band: every other id renders identically.
+        check(archetype_label_text(0x1201, lin) ==
+              "age: the world enters the Microbial era", "era 1 shared under {}".format(lin))
+        check(archetype_label_text(0x5104, lin) == "civilization: war",
+              "non-era id stable under {}".format(lin))
+        check(archetype_label_text(0xFFFF, lin) == archetype_label_text(0xFFFF),
+              "fallback stable under {}".format(lin))
+    check(archetype_label_text(0x6000) == "mind: solitary cognition awakens", "mind 0")
+    check(archetype_label_text(0x6002) == "mind: diffuse cognition awakens", "mind 2")
 
     # --- banner: a synthetic header renders the verbatim run-identity banner. ---
     hdr = {
