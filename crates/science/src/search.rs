@@ -85,8 +85,27 @@ pub const SCIENCE_ENGINE_ID: u8 = 8;
 /// The qualitative SUPPORT floor a candidate's form-support score must clear to be confirmable from
 /// passive observation alone (the consensus floor — PROVISIONAL, D-006). A candidate scoring at or
 /// above the floor is "above-floor" (confirmable); one below is "below-floor" (only force-entertained
-/// by the rotation). The structural guarantees do not depend on the exact value.
+/// by the rotation). The structural guarantees do not depend on the exact value. In BASE units — the
+/// stored [`Candidate::support`] is the [`SUPPORT_SCALE`]-scaled encoding, and [`Candidate::above_floor`]
+/// compares against `SUPPORT_FLOOR * SUPPORT_SCALE`.
 pub const SUPPORT_FLOOR: u32 = 3;
+
+/// The FORM-FIT scale of the stored candidate support (SCIENCE-FORM-FIT): every candidate's stored
+/// support is `base_support * SUPPORT_SCALE + form_fit`, with the fit STRICTLY BELOW the scale
+/// (`form_fit <= SUPPORT_SCALE - 1`). Because the fit can never bridge a full base-unit gap
+/// (`(b-1)*S + (S-1) < b*S`), this encoding PRESERVES, exactly:
+///
+/// - the relative order of any two candidates whose BASE supports differ, and
+/// - the above/below-floor split (`base*S + fit >= FLOOR*S  ⇔  base >= FLOOR`).
+///
+/// The fit therefore discriminates ONLY within groups the base score left TIED — which is precisely
+/// where the old behaviour fell through to the canonical content-key order, i.e. the frozen relation-
+/// discriminant order. That tie-break made the relation FORM of every committed co-variation a
+/// mechanical constant of the universe (MonotoneIncreasing first everywhere, Threshold/Conservation
+/// starved on every world at any modest run length) instead of a read of the world's data — the exact
+/// opposite of the F-M5-2 "different road" intent. With the fit, the DATA breaks the tie; the
+/// canonical order remains only as the residual tie-break among data-equal fits.
+pub const SUPPORT_SCALE: u32 = 8;
 
 /// The maximum ENTRENCHMENT bonus a depth-1 co-periodic may inherit from its CONFIRMED, entrenched base
 /// producer (DEPTH-SCIENCE / D-113). Capped STRICTLY BELOW [`SUPPORT_FLOOR`] so that entrenchment ALONE
@@ -132,8 +151,9 @@ pub struct Candidate {
     kinds: [OperandKind; MAX_OPERANDS],
     /// The number of significant operands (`<= MAX_OPERANDS`).
     arity: u8,
-    /// The candidate's form-SUPPORT score (read off the gated joint summary, OCCAM-penalised). Higher
-    /// = better supported. INTEGER (NF-1 — never a float order).
+    /// The candidate's form-SUPPORT score in the [`SUPPORT_SCALE`] encoding:
+    /// `(base - occam) * SUPPORT_SCALE + form_fit` (read off the gated summaries, OCCAM-penalised,
+    /// form-fit < scale). Higher = better supported. INTEGER (NF-1 — never a float order).
     support: u32,
 }
 
@@ -186,10 +206,12 @@ impl Candidate {
     }
 
     /// Whether this candidate's support clears the consensus floor (confirmable from passive
-    /// observation alone — the above-floor / below-floor split).
+    /// observation alone — the above-floor / below-floor split). The floor is compared in the
+    /// [`SUPPORT_SCALE`] encoding, which preserves the base-unit split exactly (the form-fit term is
+    /// strictly below one scaled unit, so it can never lift a below-floor base over the floor).
     #[must_use]
     pub fn above_floor(&self) -> bool {
-        self.support >= SUPPORT_FLOOR
+        self.support >= SUPPORT_FLOOR * SUPPORT_SCALE
     }
 }
 
@@ -380,12 +402,14 @@ fn generate<const H: usize, const E: usize, const D: usize>(
             // A RAW channel → the depth-0 base periodicity node (operand kind Raw).
             None => {
                 let support = score_unary(&oc.channel, gated);
+                // Unary: no pair pattern to fit — the structured-variation base support decides.
                 push_candidate(
                     &mut out,
                     RelationType::Periodic,
                     &[oc.channel.key_content()],
                     &[OperandKind::Raw],
                     support,
+                    0,
                 );
             }
             // A DERIVED phase channel → the depth-1 co-periodic, GENERATED ONLY IF that channel is
@@ -407,12 +431,14 @@ fn generate<const H: usize, const E: usize, const D: usize>(
                     let entrenchment =
                         crate::graph::producer_entrenchment(arena, producer, caps.graph_depth_cap);
                     let support = score_coperiodic(&oc.channel, gated, entrenchment);
+                    // Co-periodic: the phase-lock evidence IS its fit — already in the base support.
                     push_candidate(
                         &mut out,
                         RelationType::Periodic,
                         &[oc.channel.key_content()],
                         &[OperandKind::Derived { producer_depth }],
                         support,
+                        0,
                     );
                 }
             }
@@ -513,6 +539,12 @@ fn push_binary_candidates<const H: usize, const E: usize, const D: usize>(
         .iter()
         .map(|oc| registered_bonus(oc.channel.key(), gated))
         .collect();
+    // The per-channel gated LEVELS this step (banded bucket indices) — the pair pattern the
+    // SCIENCE-FORM-FIT reads so the DATA, not the discriminant order, picks the entertained form.
+    let levels: Vec<u8> = admitted
+        .iter()
+        .map(|oc| gated_level(oc.channel.key(), gated))
+        .collect();
     for (i, a) in admitted.iter().enumerate() {
         for (j, b) in admitted.iter().enumerate() {
             if i == j {
@@ -529,6 +561,10 @@ fn push_binary_candidates<const H: usize, const E: usize, const D: usize>(
                     .saturating_add(b.channel.score())
                     .saturating_add(joint)
             };
+            let pair_levels = (
+                levels.get(i).copied().unwrap_or(0),
+                levels.get(j).copied().unwrap_or(0),
+            );
             match (a.derived_source, b.derived_source) {
                 // BOTH RAW — the depth-0 base co-variation forms (the original behaviour).
                 (None, None) => {
@@ -550,6 +586,7 @@ fn push_binary_candidates<const H: usize, const E: usize, const D: usize>(
                             &[a.channel.key_content(), b.channel.key_content()],
                             &[OperandKind::Raw, OperandKind::Raw],
                             support,
+                            form_fit(relation, pair_levels.0, pair_levels.1),
                         );
                     }
                 }
@@ -574,6 +611,7 @@ fn push_binary_candidates<const H: usize, const E: usize, const D: usize>(
                                 &[a.channel.key_content(), b.channel.key_content()],
                                 &[OperandKind::Derived { producer_depth }, OperandKind::Raw],
                                 support,
+                                form_fit(relation, pair_levels.0, pair_levels.1),
                             );
                         }
                     }
@@ -611,14 +649,18 @@ fn confirmed_key_set<const H: usize, const E: usize, const D: usize>(
     keys
 }
 
-/// Push a candidate built from a relation + operand content-keys + operand kinds + a support score
-/// into the frontier (clamping the operand tuple to [`MAX_OPERANDS`], NF-3 — total / no panic).
+/// Push a candidate built from a relation + operand content-keys + operand kinds + a BASE support
+/// score + a FORM-FIT into the frontier (clamping the operand tuple to [`MAX_OPERANDS`], NF-3 — total
+/// / no panic). The stored support is the [`SUPPORT_SCALE`] encoding
+/// `(base - occam) * SUPPORT_SCALE + fit` — the occam penalty applies in BASE units (unchanged
+/// semantics), and the fit is clamped strictly below the scale so it can only break base-unit ties.
 fn push_candidate(
     out: &mut Vec<Candidate>,
     relation: RelationType,
     operands: &[ContentKey],
     kinds: &[OperandKind],
     support: u32,
+    fit: u32,
 ) {
     let n = operands.len().min(kinds.len()).min(MAX_OPERANDS);
     let mut ops = [ContentKey::default(); MAX_OPERANDS];
@@ -634,8 +676,64 @@ fn push_candidate(
         operands: ops,
         kinds: ks,
         arity: u8::try_from(n).unwrap_or(0),
-        support: occam_support,
+        support: occam_support
+            .saturating_mul(SUPPORT_SCALE)
+            .saturating_add(fit.min(SUPPORT_SCALE - 1)),
     });
+}
+
+/// The FORM-FIT of a binary relation over the two operands' gated LEVELS this step (SCIENCE-FORM-FIT)
+/// — a small integer (`0..N_GATE_LEVELS`, strictly below [`SUPPORT_SCALE`]) measuring how well the
+/// PAIR'S OBSERVED BANDED PATTERN matches the SHAPE the relation form asserts, so the world's data —
+/// not the frozen discriminant order — picks which KIND of law a pair entertains first:
+///
+/// - `MonotoneIncreasing` — level CLOSENESS (`top - |a - b|`): two channels riding the same band
+///   read as co-varying ("this rises with that").
+/// - `MonotoneDecreasing` — level OPPOSITION (`|a - b|`): one high while the other is low reads as
+///   suppression ("more of this, less of that").
+/// - `Threshold` — regime-EDGE contact (`top - 2·min(edge_dist)`): a channel pinned at the gate's
+///   floor or ceiling band is a quantity sitting at/past a regime edge — the observable signature of
+///   a tipping relation (a fire-road world is one whose fields actually visit their edges).
+/// - `Conservation` — COMPLEMENT closeness (`top - |a + b - top|`): two levels summing to the band
+///   span read as a trade-off ("these two trade off").
+///
+/// Anti-omniscience (AC-P2-04): reads ONLY the post-gate banded levels (integer bucket indices) —
+/// never a true value. RATIONAL integer arithmetic only (NF-1); total / no panic (NF-7 — levels are
+/// clamped to the gate band range, unknown relations fit 0). Overlaps between forms at ambiguous
+/// patterns (e.g. two mid-band levels fit both the co-rise and the trade-off) are resolved by the
+/// canonical content-key order exactly as before — the fit narrows the tie, honestly, to what the
+/// banded data can actually distinguish.
+fn form_fit(relation: RelationType, level_a: u8, level_b: u8) -> u32 {
+    let top = u32::from(crate::gate::N_GATE_LEVELS - 1);
+    let a = u32::from(level_a).min(top);
+    let b = u32::from(level_b).min(top);
+    let diff = a.abs_diff(b);
+    match relation {
+        RelationType::MonotoneIncreasing => top - diff,
+        RelationType::MonotoneDecreasing => diff,
+        RelationType::Threshold => {
+            // Distance of each operand to its NEAREST regime edge (floor band 0 / ceiling band top);
+            // the fit is maximal when EITHER operand sits at an edge and decays toward mid-band.
+            let edge_a = a.min(top - a);
+            let edge_b = b.min(top - b);
+            top.saturating_sub(2 * edge_a.min(edge_b))
+        }
+        RelationType::Conservation => top - (a + b).abs_diff(top),
+        // Unary / placeholder forms carry no pair pattern — fit 0 (the base support decides).
+        _ => 0,
+    }
+}
+
+/// The gated LEVEL of a channel's observation this step (`0..N_GATE_LEVELS`; `0` when the channel is
+/// missing from the readouts — indistinguishable from below-threshold, the gate's own convention).
+/// Reads only the post-gate summary (anti-omniscience).
+fn gated_level(key: ChannelKey, gated: &[GatedReadout]) -> u8 {
+    for (k, g, _) in gated {
+        if *k == key {
+            return g.level();
+        }
+    }
+    0
 }
 
 /// Sort the candidate frontier into canonical content-key order (the total order, NF-1), with the
@@ -2299,6 +2397,7 @@ mod tests {
             &[ContentKey::default()],
             &[OperandKind::Raw],
             5,
+            0,
         );
         push_candidate(
             &mut out,
@@ -2313,12 +2412,18 @@ mod tests {
             ],
             &[OperandKind::Raw, OperandKind::Raw],
             5,
+            0,
         );
         // The unary candidate kept its raw support (penalty 0); the binary paid an arity penalty of 1.
-        assert_eq!(out[0].support(), 5, "unary form: no arity penalty");
+        // Stored supports are in the SUPPORT_SCALE encoding (base * scale + fit; fit 0 here).
+        assert_eq!(
+            out[0].support(),
+            5 * SUPPORT_SCALE,
+            "unary form: no arity penalty"
+        );
         assert_eq!(
             out[1].support(),
-            4,
+            4 * SUPPORT_SCALE,
             "binary form: occam arity penalty applied"
         );
     }
@@ -2362,8 +2467,9 @@ mod tests {
             &[ContentKey::default()],
             &[OperandKind::Raw],
             7,
+            0,
         );
-        assert_eq!(score_candidate(&out[0]), 7);
+        assert_eq!(score_candidate(&out[0]), 7 * SUPPORT_SCALE);
     }
 
     #[test]
@@ -2477,7 +2583,7 @@ mod tests {
                 k
             },
             arity: 1,
-            support: 9,
+            support: 9 * SUPPORT_SCALE,
         };
         assert_eq!(
             derived.depth(),
@@ -2645,6 +2751,7 @@ mod tests {
             }],
             &[OperandKind::Raw],
             1, // < SUPPORT_FLOOR (3) → below-floor
+            0,
         );
         out.pop().expect("one candidate")
     }
@@ -2671,6 +2778,7 @@ mod tests {
             ],
             &[OperandKind::Raw, OperandKind::Raw],
             5,
+            0,
         );
         assert_eq!(out[0].arity(), 2, "a binary form reports arity 2 (not 0/1)");
     }
@@ -2849,17 +2957,165 @@ mod tests {
                 .find(|oc| oc.channel.key_content() == keys[1])
                 .expect("operand 1 channel");
             // `push_candidate` applies the OCCAM arity penalty (`support − (arity−1)` = −1 for binary)
-            // AFTER the pair score, so the stored support is the oracle MINUS the same penalty.
+            // AFTER the pair score, then stores the SUPPORT_SCALE encoding with the pair's FORM-FIT
+            // (read off the two operands' gated levels) — so the stored support is
+            // `(oracle − occam) * SUPPORT_SCALE + form_fit`.
+            let fit = form_fit(
+                c.relation(),
+                gated_level(ca.channel.key(), &gated),
+                gated_level(cb.channel.key(), &gated),
+            );
             assert_eq!(
                 c.support(),
-                score_binary(&ca.channel, &cb.channel, &gated).saturating_sub(1),
-                "precomputed pair support must equal the score_binary oracle (− occam) for {keys:?}"
+                score_binary(&ca.channel, &cb.channel, &gated)
+                    .saturating_sub(1)
+                    .saturating_mul(SUPPORT_SCALE)
+                    .saturating_add(fit),
+                "precomputed pair support must equal the score_binary oracle (− occam, scaled + fit) for {keys:?}"
             );
             checked += 1;
         }
         assert!(
             checked > 0,
             "non-vacuous: at least one binary candidate checked"
+        );
+    }
+
+    /// A structured channel whose THIS-STEP observation sits at a chosen stimulus `x` (window
+    /// `[0, 100]`): the gate maps a registered interior stimulus to bands 1..=3 (`1 + ⌊3·x/100⌋`)
+    /// and a saturating `x >= 100` to the top band 4 — the SCIENCE-FORM-FIT fixtures steer the
+    /// pair's banded pattern through it.
+    fn leveled_channel(s: u16, p: u16, x: f64) -> ObservedChannel {
+        let mut oc = structured_channel(s, p, None);
+        oc.observation = raw(&[x, x]);
+        oc
+    }
+
+    /// The relation of the STRICTLY best-supported binary candidate over the (sense `sa`, sense `sb`)
+    /// pair in `frontier` — the form the search would entertain FIRST for that pair.
+    fn best_pair_relation(frontier: &[Candidate], sa: u16, sb: u16) -> RelationType {
+        let mut best: Option<&Candidate> = None;
+        for c in frontier.iter().filter(|c| {
+            c.arity() == 2
+                && c.operand_keys()
+                    .iter()
+                    .all(|k| k.sense == SenseId(sa) || k.sense == SenseId(sb))
+        }) {
+            best = Some(match best {
+                Some(cur) if cur.support() >= c.support() => cur,
+                _ => c,
+            });
+        }
+        best.expect("the pair generated binary candidates").relation()
+    }
+
+    #[test]
+    fn form_fit_reads_the_pair_pattern() {
+        // SCIENCE-FORM-FIT: the fit is a pure banded-pattern read (top = N_GATE_LEVELS - 1 = 4).
+        // Equal levels → co-rise maximal; opposite extremes → opposition maximal; an edge-pinned
+        // operand → threshold maximal; complementary levels → trade-off maximal.
+        assert_eq!(form_fit(RelationType::MonotoneIncreasing, 2, 2), 4);
+        assert_eq!(form_fit(RelationType::MonotoneDecreasing, 0, 4), 4);
+        assert_eq!(form_fit(RelationType::Threshold, 0, 2), 4, "edge-pinned");
+        assert_eq!(form_fit(RelationType::Threshold, 2, 2), 0, "mid-band pair");
+        assert_eq!(form_fit(RelationType::Conservation, 1, 3), 4, "complement");
+        assert_eq!(form_fit(RelationType::Conservation, 4, 4), 0, "sum overflow");
+        // Total: out-of-range levels clamp; non-binary forms fit 0.
+        assert_eq!(form_fit(RelationType::MonotoneIncreasing, 9, 9), 4);
+        assert_eq!(form_fit(RelationType::Periodic, 0, 4), 0);
+        // Every fit is strictly below the scale (the tie-only guarantee).
+        for rel in [
+            RelationType::MonotoneIncreasing,
+            RelationType::MonotoneDecreasing,
+            RelationType::Threshold,
+            RelationType::Conservation,
+        ] {
+            for a in 0..8u8 {
+                for b in 0..8u8 {
+                    assert!(form_fit(rel, a, b) < SUPPORT_SCALE);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn edge_pinned_pair_entertains_threshold_first() {
+        // THE STARVATION FIX (SCIENCE-FORM-FIT): before, all four binary forms over a pair tied on
+        // support and the canonical order handed the tie to MonotoneIncreasing on EVERY world — the
+        // Threshold road could never be entertained first anywhere. With the fit, a pair whose
+        // observed level sits AT a regime edge (the observable signature of a tipping relation)
+        // entertains Threshold FIRST — the world's data picks the form.
+        let t = table();
+        let chans = vec![
+            leveled_channel(1, 1, 150.0), // level 4 — SATURATED, pinned at the ceiling edge
+            leveled_channel(2, 2, 50.0),  // level 2 — mid-band
+        ];
+        let gated = gated_of(&chans);
+        let a = Arena::empty();
+        let frontier = generate(&chans, &gated, &a, &t.caps, false);
+        assert_eq!(
+            best_pair_relation(&frontier, 1, 2),
+            RelationType::Threshold,
+            "an edge-pinned (saturated) pair reads as a tipping relation"
+        );
+    }
+
+    #[test]
+    fn complementary_pair_entertains_conservation_first() {
+        // SCIENCE-FORM-FIT: two mid-band levels summing to the band span read as a trade-off — the
+        // Conservation form is entertained first for that pair (before the fix it was starved LAST
+        // behind all three ordered forms on every world).
+        let t = table();
+        let chans = vec![
+            leveled_channel(1, 1, 30.0), // level 1
+            leveled_channel(2, 2, 70.0), // level 3 — complement (1 + 3 = top)
+        ];
+        let gated = gated_of(&chans);
+        let a = Arena::empty();
+        let frontier = generate(&chans, &gated, &a, &t.caps, false);
+        assert_eq!(
+            best_pair_relation(&frontier, 1, 2),
+            RelationType::Conservation,
+            "a complementary pair reads as a conserved trade-off"
+        );
+    }
+
+    #[test]
+    fn form_fit_cannot_lift_a_below_floor_pair_over_the_floor() {
+        // The SUPPORT_SCALE guarantee: the fit is strictly below one scaled unit, so it can never
+        // bridge a base-unit gap — a below-floor base stays below the floor at MAXIMAL fit, and an
+        // at-floor base is above the floor at ZERO fit (the split is exactly the base-unit split).
+        let mut out: Vec<Candidate> = Vec::new();
+        push_candidate(
+            &mut out,
+            RelationType::Threshold,
+            &[
+                ContentKey::default(),
+                ContentKey {
+                    sense: SenseId(1),
+                    phenomenon: PhenomenonId(0),
+                    relation: RelationType::None,
+                },
+            ],
+            &[OperandKind::Raw, OperandKind::Raw],
+            SUPPORT_FLOOR, // base floor − 1 AFTER the binary occam penalty (−1)
+            SUPPORT_SCALE, // over-scale fit input — clamped to SUPPORT_SCALE − 1
+        );
+        assert!(
+            !out[0].above_floor(),
+            "maximal fit cannot lift a below-floor base over the floor"
+        );
+        push_candidate(
+            &mut out,
+            RelationType::Periodic,
+            &[ContentKey::default()],
+            &[OperandKind::Raw],
+            SUPPORT_FLOOR, // unary: no occam penalty — exactly at the floor
+            0,
+        );
+        assert!(
+            out[1].above_floor(),
+            "an at-floor base clears the floor at zero fit"
         );
     }
 
@@ -2916,6 +3172,7 @@ mod tests {
             &key_a,
             &[OperandKind::Raw],
             5,
+            0,
         );
         push_candidate(
             &mut out,
@@ -2923,6 +3180,7 @@ mod tests {
             &key_a,
             &[OperandKind::Raw],
             4,
+            0,
         );
         // same key_a, depth 1 (derived) → DISTINCT from the depth-0 entries (must survive).
         push_candidate(
@@ -2931,6 +3189,7 @@ mod tests {
             &key_a,
             &[OperandKind::Derived { producer_depth: 0 }],
             5,
+            0,
         );
         // different key_b, depth 0 → DISTINCT content (must survive).
         push_candidate(
@@ -2939,6 +3198,7 @@ mod tests {
             &key_b,
             &[OperandKind::Raw],
             5,
+            0,
         );
         sort_candidates_by_key(&mut out);
         // Exactly 3 survive: {key_a depth0}, {key_a depth1}, {key_b depth0}. The genuine duplicate
@@ -2956,7 +3216,7 @@ mod tests {
             .expect("the key_a depth-0 entry survives");
         assert_eq!(
             depth0_a.support(),
-            5,
+            5 * SUPPORT_SCALE,
             "dedup keeps the higher-support duplicate"
         );
         // Both depths for key_a are present (base + co-periodic are distinct).
@@ -2995,7 +3255,7 @@ mod tests {
             ],
             kinds: [OperandKind::Raw; MAX_OPERANDS],
             arity: 2,
-            support: 9, // above floor → commits
+            support: 9 * SUPPORT_SCALE, // above floor → commits
         };
         assert_eq!(mono.depth(), 0, "a raw-operand base is depth 0");
         let res = commit_best(&mut a, &[mono], table().caps.graph_depth_cap, false);
@@ -3020,7 +3280,7 @@ mod tests {
             ],
             kinds: [OperandKind::Raw; MAX_OPERANDS],
             arity: 1,
-            support: 9,
+            support: 9 * SUPPORT_SCALE,
         };
         assert_eq!(periodic.depth(), 0);
         let res_p = commit_best(&mut b, &[periodic], table().caps.graph_depth_cap, false);

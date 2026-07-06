@@ -140,8 +140,12 @@ fn dispatch<O: Write>(args: &[String], out: &mut O) -> Result<(), CliError> {
             reproduce::execute(&record, out)?;
             Ok(())
         }
-        Command::Render { record, telling } => {
-            render::execute_telling(&record, telling, out)?;
+        Command::Render {
+            record,
+            telling,
+            lineage,
+        } => {
+            render::execute_telling_in(&record, telling, lineage, out)?;
             Ok(())
         }
         Command::Help => {

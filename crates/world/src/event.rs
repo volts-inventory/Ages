@@ -565,7 +565,8 @@ impl RenderState {
                 let v = world.influence.get(cell * n_civ + civ).copied().unwrap_or(0);
                 if v > best_val {
                     best_val = v;
-                    best_civ = civ as i32;
+                    // n_civ is bounded far below i32::MAX (a fixed-cap arena), so the cast is exact.
+                    best_civ = i32::try_from(civ).unwrap_or(i32::MAX);
                 }
             }
             influence_peak.push(best_val);

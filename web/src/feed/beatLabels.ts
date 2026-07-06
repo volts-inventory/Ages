@@ -41,6 +41,7 @@
 // bands that fall outside it take precedence (none of the exact ids lie inside 0x0000..0x0100).
 
 import { nationName } from "../lib/worldpaint";
+import { lineage, type LineageId } from "./lineages";
 
 // --- Exact single-id semantic beats ---
 const BELIEF_WORLDVIEW = 0x0b01;
@@ -245,14 +246,6 @@ export interface BeatNarration {
   drop?: boolean;
 }
 
-const ERA_NAMES = [
-  "",
-  "the Microbial Age",
-  "the Age of Complex Life",
-  "the Age of Mind",
-  "the Age of Civilization",
-  "the Industrial Age",
-];
 const MIND_NAMES = ["solitary", "hive-mind", "diffuse"];
 
 interface BeatLike {
@@ -319,7 +312,11 @@ function pressureClause(tag?: string): string {
  * `civ` is the subject civ's latest keyframe snapshot (optional); when present it lets tech and
  * development beats report concrete progress — the realized tool count and the complexity band.
  */
-export function narrateBeat(beat: BeatLike, ctx?: CivContext): BeatNarration {
+export function narrateBeat(
+  beat: BeatLike,
+  ctx?: CivContext,
+  lineageId: LineageId = "terran",
+): BeatNarration {
   const label = beat.archetype_label;
   const civ = beat.subject_civ;
   const who = civ !== NO_SUBJECT_CIV ? nationName(civ) : "";
@@ -381,7 +378,8 @@ export function narrateBeat(beat: BeatLike, ctx?: CivContext): BeatNarration {
   // --- banded beats ---
   if (inBand(label, WORLD_ERA_BASE, WORLD_ERA_WIDTH)) {
     const e = label - WORLD_ERA_BASE;
-    return { text: `The world enters ${ERA_NAMES[e] ?? "a new age"}.`, tier: "epochal", mergeKey: `era:${e}` };
+    const eraName = lineage(lineageId).eraNames[e] || "a new age";
+    return { text: `The world enters ${eraName}.`, tier: "epochal", mergeKey: `era:${e}` };
   }
   if (inBand(label, MIND_AWAKENING_BASE, MIND_AWAKENING_WIDTH)) {
     const m = label - MIND_AWAKENING_BASE;

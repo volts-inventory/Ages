@@ -81,11 +81,17 @@ export function Bar({
 export function Badge({
   children,
   tone = "muted",
+  title,
 }: {
   children: ReactNode;
   tone?: "muted" | "accent" | "warn" | "danger" | "good";
+  title?: string;
 }) {
-  return <span className={`badge badge-${tone}`}>{children}</span>;
+  return (
+    <span className={`badge badge-${tone}`} title={title}>
+      {children}
+    </span>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {

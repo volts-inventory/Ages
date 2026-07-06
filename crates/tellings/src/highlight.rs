@@ -33,7 +33,7 @@ use std::fmt::Write as _;
 use crate::feed_read::{
     CivRenderView, CollapseScalarView, EventView, FigureView, RecordView, RenderStateView,
 };
-use crate::labels::archetype_label_text;
+use crate::labels::{archetype_label_text_in, TechLineage};
 
 // =====================================================================================================
 // The FIXED severity-band ranking — a pure fn of the stored severity tag string.
@@ -75,12 +75,20 @@ fn did_collapse(c: &CollapseScalarView) -> bool {
 /// An EMPTY record renders a single honest "no significant moments" line rather than nothing.
 #[must_use]
 pub fn render_highlights(record: &RecordView) -> String {
+    render_highlights_in(record, TechLineage::Terran)
+}
+
+/// [`render_highlights`] under a [`TechLineage`] era vocabulary (`ages render --lineage <tag>`).
+/// [`TechLineage::Terran`] is byte-identical to the un-themed reel; any other lineage differs only in the
+/// world-era beat strings (a display vocabulary, never a re-classification).
+#[must_use]
+pub fn render_highlights_in(record: &RecordView, lineage: TechLineage) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "Highlight reel (seed {}):", record.header.seed);
 
     let mut any = false;
     any |= collapse_section(record, &mut out);
-    any |= beats_section(record, &mut out);
+    any |= beats_section(record, &mut out, lineage);
     any |= figures_section(record, &mut out);
 
     if !any {
@@ -148,7 +156,7 @@ fn collapse_memorial_line(stamp: u64, idx: usize, civ: &CivRenderView, out: &mut
 /// The development-character BEATS section — one timestamped line per beat IN FILE ORDER, labeled
 /// VERBATIM. The timestamp is the beat's ordinal position in the event stream (the feed's emit order,
 /// REQUIREMENTS L2699 — file order is the sim-time order). Returns `true` if any beat was emitted.
-fn beats_section(record: &RecordView, out: &mut String) -> bool {
+fn beats_section(record: &RecordView, out: &mut String, lineage: TechLineage) -> bool {
     let mut emitted = false;
     for (ordinal, event) in record.events.iter().enumerate() {
         if let EventView::Beat { archetype_label } = event {
@@ -159,7 +167,7 @@ fn beats_section(record: &RecordView, out: &mut String) -> bool {
             let _ = writeln!(
                 out,
                 "    [event {ordinal}] {}",
-                archetype_label_text(*archetype_label)
+                archetype_label_text_in(lineage, *archetype_label)
             );
         }
     }

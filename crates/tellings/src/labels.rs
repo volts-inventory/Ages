@@ -236,6 +236,219 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
     Cow::Owned(format!("unrecognized archetype (0x{label:04X})"))
 }
 
+// =====================================================================================================
+// Technology LINEAGES — alternate era vocabularies for the SAME emitted label ids (display-only).
+//
+// The kernel has NO authored tech tree (engines/technology.rs: "combustion is not a menu entry") —
+// a capability is an emergent reduction of the confirmed knowledge subgraph's SHAPE, and the era
+// ratchet (`WorldEra`) is likewise abstract. "The Industrial Age" was only ever ONE faithful
+// vocabulary for era discriminant 5. A [`TechLineage`] renders the SAME era band under an alternate
+// civilization's vocabulary (a resonance road, a catalysis road, …). It is a RENDER-TIME option:
+// the record bytes, the label ids, and the kernel are untouched, and the default ([`TechLineage::Terran`])
+// is byte-identical to [`archetype_label_text`] for every id — pinned by test.
+//
+// This does NOT touch the frozen AC-P4-04 surface: [`archetype_label_text`] keeps its exact
+// `fn(u16)` shape (the structural no-classifier guarantee). [`archetype_label_text_in`] is an
+// ADDITIVE themed sibling; the lineage is a USER-CHOSEN vocabulary, never a classifier input —
+// it is READ from a flag, not computed from world state.
+// =====================================================================================================
+
+/// A technology-lineage vocabulary for the themed era strings — a RENDER-TIME display option
+/// (`ages render --lineage <name>`), mirrored verbatim by `narrate.py --lineage` (N-11).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum TechLineage {
+    /// The familiar fire/metal/engine vocabulary (the default — byte-identical to the frozen table).
+    #[default]
+    Terran,
+    /// Sound and vibration: tuning halls, lattice-fusing, standing waves.
+    Resonant,
+    /// Reagent and catalysis: fermentation, assay, reaction fronts.
+    Chemotroph,
+    /// Sensed and shaped electric fields: discharge, conduction, induction.
+    Bioelectric,
+    /// Heat gradients: hearths, terminator cities, managed flux.
+    Ember,
+    /// Everything grown, nothing forged: breeding, grafting, living tools.
+    Cultivated,
+    /// Kept time: tides, orbits, escapements, phase.
+    Rhythmic,
+}
+
+impl TechLineage {
+    /// Every lineage, in stable display order (Terran first — the default vocabulary).
+    pub const ALL: [Self; 7] = [
+        Self::Terran,
+        Self::Resonant,
+        Self::Chemotroph,
+        Self::Bioelectric,
+        Self::Ember,
+        Self::Cultivated,
+        Self::Rhythmic,
+    ];
+
+    /// The stable lowercase tag (`--lineage <tag>` / `narrate.py --lineage <tag>`).
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::Terran => "terran",
+            Self::Resonant => "resonant",
+            Self::Chemotroph => "chemotroph",
+            Self::Bioelectric => "bioelectric",
+            Self::Ember => "ember",
+            Self::Cultivated => "cultivated",
+            Self::Rhythmic => "rhythmic",
+        }
+    }
+
+    /// Parse a lineage tag (total — an unknown tag is `None`, never a panic; NF-7).
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.tag() == s)
+    }
+
+    /// The themed era line for a world-era band offset (`1..=5`), or `None` for an offset outside
+    /// the authored table (the caller falls through to the shared variant fallback). Eras 1–2 are
+    /// pre-mind biology and stay shared across lineages; eras 3–5 carry the lineage vocabulary.
+    /// Terran returns the EXACT frozen-table strings (pinned by test).
+    const fn era_line(self, disc: u16) -> Option<&'static str> {
+        match disc {
+            1 => Some("age: the world enters the Microbial era"),
+            2 => Some("age: the world enters the Age of Complex Life"),
+            3 => Some(match self {
+                Self::Terran => "age: the world enters the Age of Mind",
+                Self::Resonant => "age: the world enters the Age of Listening",
+                Self::Chemotroph => "age: the world enters the Age of Taste",
+                Self::Bioelectric => "age: the world enters the Age of the Field-Sense",
+                Self::Ember => "age: the world enters the Age of Felt Warmth",
+                Self::Cultivated => "age: the world enters the Age of Tending",
+                Self::Rhythmic => "age: the world enters the Age of the Kept Beat",
+            }),
+            4 => Some(match self {
+                Self::Terran => "age: the world enters the Age of Civilization",
+                Self::Resonant => "age: the world enters the Harmonic Age",
+                Self::Chemotroph => "age: the world enters the Alchemical Age",
+                Self::Bioelectric => "age: the world enters the Galvanic Age",
+                Self::Ember => "age: the world enters the Hearth Age",
+                Self::Cultivated => "age: the world enters the Sown Age",
+                Self::Rhythmic => "age: the world enters the Calendar Age",
+            }),
+            5 => Some(match self {
+                Self::Terran => "age: the world enters the Industrial Age",
+                Self::Resonant => "age: the world enters the Phononic Age",
+                Self::Chemotroph => "age: the world enters the Catalytic Age",
+                Self::Bioelectric => "age: the world enters the Age of Currents",
+                Self::Ember => "age: the world enters the Gradient Age",
+                Self::Cultivated => "age: the world enters the Grown Age",
+                Self::Rhythmic => "age: the world enters the Clockwork Age",
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl TechLineage {
+    /// The road EPITHET for a civ that walked this lineage ("the fire road", "the resonant road", …)
+    /// — used by the tellings' civ chapters/paragraphs to name a civ's classified road.
+    #[must_use]
+    pub const fn road(self) -> &'static str {
+        match self {
+            Self::Terran => "the fire road",
+            Self::Resonant => "the resonant road",
+            Self::Chemotroph => "the catalysis road",
+            Self::Bioelectric => "the field road",
+            Self::Ember => "the gradient road",
+            Self::Cultivated => "the grown road",
+            Self::Rhythmic => "the kept-time road",
+        }
+    }
+}
+
+// --- Capability-bit decode constants (mirror engines/technology.rs `capability_bit`:
+//     `bit = (form_id * DEPTH_BANDS + depth_band) * CHANNEL_BUCKETS + channel_bucket`). ---
+/// Mirror of technology.rs `DEPTH_BANDS` (the coarse dependency-depth bands).
+const ROAD_DEPTH_BANDS: u64 = 3;
+/// Mirror of technology.rs `CHANNEL_BUCKETS` (the sense-parity channel reduction).
+const ROAD_CHANNEL_BUCKETS: u64 = 2;
+
+/// Classify the ROAD a civ walked from its committed capability BITSET (the projected
+/// `capability: [u64]` words) — `None` when no distinct road is readable (no bits, or only
+/// undifferentiated form-0 lore). A pure VIEW derivation of committed render state (like the band
+/// epithets), mirroring the web dashboard's `classifyLineage` (web/src/feed/lineages.ts): the
+/// depth-weighted DOMINANT relation form picks the family, and the majority channel bucket — the
+/// kernel's SENSE-PARITY reduction (bucket 0 = vision/chemo/electro, bucket 1 = mechano/thermo/touch;
+/// technology.rs `channel_bucket`) — splits siblings:
+///
+///   form 1 (growth laws)     → Cultivated
+///   form 2 (decline laws)    → Chemotroph (even senses) | Ember (odd senses)
+///   form 3 (tipping regimes) → Terran (even) | Resonant (odd)
+///   form 4 (conservation)    → Bioelectric (even) | Rhythmic (odd)
+///   form 5 (kept cycles)     → Rhythmic (even — watched skies) | Resonant (odd — felt waves)
+///
+/// This does NOT touch the frozen AC-P4-04 archetype-label surface: it reads committed capability
+/// bits from the stored keyframe (a display derivation), never an archetype id, and it names the
+/// civ's OWN road — it is not the render-time era-vocabulary flag. Pure / total / deterministic
+/// (integer arithmetic over the bitset; NF-1 / NF-7).
+#[must_use]
+pub fn classify_tech_road(capability_words: &[u64]) -> Option<TechLineage> {
+    let mut score = [0u64; 6];
+    let mut chan_one = [0u64; 6];
+    let mut chan_total = [0u64; 6];
+    for (w, &word) in capability_words.iter().enumerate() {
+        for b in 0..64u64 {
+            if (word >> b) & 1 == 0 {
+                continue;
+            }
+            let bit = (w as u64) * 64 + b;
+            let channel = bit % ROAD_CHANNEL_BUCKETS;
+            let shape = bit / ROAD_CHANNEL_BUCKETS;
+            let band = shape % ROAD_DEPTH_BANDS;
+            let form = (shape / ROAD_DEPTH_BANDS) as usize;
+            if form > 5 {
+                continue; // out-of-basis headroom bits carry no road signal
+            }
+            score[form] += band + 1; // depth-weighted: the deep road defines the civilization
+            chan_total[form] += 1;
+            chan_one[form] += channel;
+        }
+    }
+    let mut best = 0usize;
+    for f in 1..=5 {
+        // Ties break toward the HIGHER form id (the deeper grammar form wins the name).
+        if score[f] >= score[best] {
+            best = f;
+        }
+    }
+    if best == 0 || score[best] == 0 {
+        return None; // no bits, or lore-dominant — no distinct road to name (honest scope)
+    }
+    let odd_majority = chan_one[best] * 2 > chan_total[best];
+    Some(match best {
+        1 => TechLineage::Cultivated,
+        2 if odd_majority => TechLineage::Ember,
+        2 => TechLineage::Chemotroph,
+        3 if odd_majority => TechLineage::Resonant,
+        3 => TechLineage::Terran,
+        4 if odd_majority => TechLineage::Rhythmic,
+        4 => TechLineage::Bioelectric,
+        5 if odd_majority => TechLineage::Resonant,
+        _ => TechLineage::Rhythmic,
+    })
+}
+
+/// [`archetype_label_text`] under a lineage vocabulary: the world-era band renders the lineage's era
+/// strings; EVERY other id renders exactly as the frozen table does. `TechLineage::Terran` is
+/// byte-identical to [`archetype_label_text`] for every id (pinned by test). Same totality contract:
+/// pure, no-panic, deterministic, verbatim-unknown fallback preserved.
+#[must_use]
+pub fn archetype_label_text_in(lineage: TechLineage, label: u16) -> Cow<'static, str> {
+    if in_band(label, WORLD_ERA_BASE, WORLD_ERA_WIDTH) {
+        if let Some(line) = lineage.era_line(label - WORLD_ERA_BASE) {
+            return Cow::Borrowed(line);
+        }
+    }
+    archetype_label_text(label)
+}
+
 /// `true` iff `label` lies in the half-open band `[base, base + width)`. Total: the width is added in
 /// `u32` so a band ending at `u16::MAX + 1` (e.g. `0x0000 + 256`) does not wrap.
 fn in_band(label: u16, base: u16, width: u16) -> bool {
@@ -458,5 +671,173 @@ mod tests {
         assert!(!in_band(0x0100, STAR_PACEMAKER_BASE, STAR_PACEMAKER_WIDTH));
         assert!(in_band(0x7C03, CLIMATE_BASE, CLIMATE_WIDTH));
         assert!(!in_band(0x7C04, CLIMATE_BASE, CLIMATE_WIDTH));
+    }
+
+    /// LINEAGE NEUTRALITY (the load-bearing default): `archetype_label_text_in(Terran, id)` is
+    /// byte-identical to the frozen `archetype_label_text(id)` for EVERY u16 id — the themed sibling
+    /// cannot drift the default rendering by even one byte.
+    #[test]
+    fn terran_lineage_is_byte_identical_to_the_frozen_table_for_every_id() {
+        for id in 0..=u16::MAX {
+            assert_eq!(
+                archetype_label_text_in(TechLineage::Terran, id),
+                archetype_label_text(id),
+                "id 0x{id:04X} drifted under TechLineage::Terran"
+            );
+        }
+    }
+
+    /// NON-ERA NEUTRALITY: every lineage renders every id OUTSIDE the world-era band exactly as the
+    /// frozen table does — a lineage themes ERA vocabulary only, never a semantic beat label.
+    #[test]
+    fn lineages_differ_only_inside_the_world_era_band() {
+        for lin in TechLineage::ALL {
+            for id in 0..=u16::MAX {
+                let themed = archetype_label_text_in(lin, id);
+                let frozen = archetype_label_text(id);
+                if in_band(id, WORLD_ERA_BASE, WORLD_ERA_WIDTH) {
+                    continue; // the one themed band
+                }
+                assert_eq!(themed, frozen, "id 0x{id:04X} drifted under {lin:?}");
+            }
+        }
+    }
+
+    /// Each lineage renders its own era-3/4/5 strings; the shared pre-mind eras (1–2) and the
+    /// variant fallback (offset 0 is unemitted but must still print verbatim) are identical.
+    #[test]
+    fn each_lineage_renders_its_own_late_era_strings() {
+        let base = WORLD_ERA_BASE;
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Resonant, base + 5),
+            "age: the world enters the Phononic Age"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Chemotroph, base + 4),
+            "age: the world enters the Alchemical Age"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Bioelectric, base + 5),
+            "age: the world enters the Age of Currents"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Ember, base + 3),
+            "age: the world enters the Age of Felt Warmth"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Cultivated, base + 5),
+            "age: the world enters the Grown Age"
+        );
+        assert_eq!(
+            archetype_label_text_in(TechLineage::Rhythmic, base + 4),
+            "age: the world enters the Calendar Age"
+        );
+        for lin in TechLineage::ALL {
+            // Pre-mind eras are shared across every vocabulary.
+            assert_eq!(
+                archetype_label_text_in(lin, base + 1),
+                "age: the world enters the Microbial era"
+            );
+            assert_eq!(
+                archetype_label_text_in(lin, base + 2),
+                "age: the world enters the Age of Complex Life"
+            );
+            // Offset 0 (Lifeless — never emitted) falls to the shared variant fallback.
+            assert_eq!(
+                archetype_label_text_in(lin, base),
+                "age: world era escalation (variant 0)"
+            );
+        }
+    }
+
+    /// The lineage tag round-trips through `parse` for every variant, and an unknown tag is `None`.
+    #[test]
+    fn lineage_tags_round_trip_and_unknown_is_none() {
+        for lin in TechLineage::ALL {
+            assert_eq!(TechLineage::parse(lin.tag()), Some(lin));
+        }
+        assert_eq!(TechLineage::parse("klingon"), None);
+        assert_eq!(TechLineage::parse(""), None);
+        assert_eq!(TechLineage::default(), TechLineage::Terran);
+    }
+
+    /// Build one capability WORD with the given (form, band, channel) bits set — mirrors the
+    /// technology.rs encoding `bit = (form * 3 + band) * 2 + channel`.
+    fn cap_word(bits: &[(u64, u64, u64)]) -> u64 {
+        let mut w = 0u64;
+        for &(form, band, channel) in bits {
+            w |= 1u64 << ((form * ROAD_DEPTH_BANDS + band) * ROAD_CHANNEL_BUCKETS + channel);
+        }
+        w
+    }
+
+    /// `classify_tech_road` names the road from the dominant form × sense-parity channel split, and
+    /// stays honestly silent on empty / lore-only bitsets.
+    #[test]
+    fn classify_tech_road_names_the_dominant_road() {
+        // No bits / lore-only (form 0): no distinct road.
+        assert_eq!(classify_tech_road(&[]), None);
+        assert_eq!(classify_tech_road(&[0]), None);
+        assert_eq!(classify_tech_road(&[cap_word(&[(0, 2, 1)])]), None);
+        // Threshold-dominant, even channels → the fire road; odd channels → the resonant road.
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(3, 1, 0), (3, 2, 0)])]),
+            Some(TechLineage::Terran)
+        );
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(3, 1, 1), (3, 2, 1)])]),
+            Some(TechLineage::Resonant)
+        );
+        // Growth-dominant → the grown road (either channel).
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(1, 2, 0), (1, 2, 1)])]),
+            Some(TechLineage::Cultivated)
+        );
+        // Decline: even → catalysis; odd → gradient.
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(2, 1, 0)])]),
+            Some(TechLineage::Chemotroph)
+        );
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(2, 1, 1)])]),
+            Some(TechLineage::Ember)
+        );
+        // Conservation: even → field; odd → kept-time. Cycles: even → kept-time; odd → resonant.
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(4, 0, 0)])]),
+            Some(TechLineage::Bioelectric)
+        );
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(4, 0, 1)])]),
+            Some(TechLineage::Rhythmic)
+        );
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(5, 0, 0)])]),
+            Some(TechLineage::Rhythmic)
+        );
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(5, 0, 1)])]),
+            Some(TechLineage::Resonant)
+        );
+        // Depth-weighting: one DEEP threshold bit (band 2 → weight 3) outweighs two shallow growth
+        // bits (band 0 → weight 1 each); a form-score tie breaks to the HIGHER form id.
+        assert_eq!(
+            classify_tech_road(&[cap_word(&[(3, 2, 1), (1, 0, 0), (1, 0, 1)])]),
+            Some(TechLineage::Resonant),
+            "the deep road defines the civilization"
+        );
+        // Second-word bits (bit index >= 64) are out-of-basis headroom — ignored, total.
+        assert_eq!(classify_tech_road(&[0, u64::MAX]), None);
+    }
+
+    /// Every lineage carries a distinct road epithet (the civ-chapter vocabulary is total).
+    #[test]
+    fn every_lineage_has_a_distinct_road_epithet() {
+        let mut seen: Vec<&str> = Vec::new();
+        for lin in TechLineage::ALL {
+            assert!(lin.road().starts_with("the "), "an epithet: {}", lin.road());
+            assert!(!seen.contains(&lin.road()), "distinct: {}", lin.road());
+            seen.push(lin.road());
+        }
     }
 }

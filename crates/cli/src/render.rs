@@ -34,11 +34,12 @@ use std::io::{self, Write};
 use ages_classifier::{classify_record, OutcomeClass};
 use ages_constants::ConstantsTable;
 use ages_tellings::feed_read::{parse_record, FeedReadError};
-use ages_tellings::highlight::render_highlights;
-use ages_tellings::history::render_history;
-use ages_tellings::live::{render_live_from_record, LivePacing};
+use ages_tellings::highlight::render_highlights_in;
+use ages_tellings::history::render_history_in;
+use ages_tellings::live::{render_live_from_record_in, LivePacing};
 use ages_tellings::maps::{render_maps, render_world_map, MapViewport};
-use ages_tellings::prose::render_prose;
+use ages_tellings::prose::render_prose_in;
+use ages_tellings::TechLineage;
 use ages_world::{CommittedEpochClass, Event, Keyframe, RenderState};
 
 use crate::args::Telling;
@@ -176,6 +177,24 @@ pub fn execute_telling<O: Write>(
     telling: Telling,
     out: &mut O,
 ) -> Result<(), RenderError> {
+    execute_telling_in(record, telling, TechLineage::Terran, out)
+}
+
+/// [`execute_telling`] under a [`TechLineage`] era vocabulary (`ages render --lineage <tag>`).
+///
+/// [`TechLineage::Terran`] renders byte-identically to [`execute_telling`]; any other lineage themes
+/// ONLY the world-era beat strings (a display vocabulary — the record is still re-render only, the
+/// label ids are read verbatim, and the kernel is never re-run).
+///
+/// # Errors
+///
+/// Identical to [`execute_telling`].
+pub fn execute_telling_in<O: Write>(
+    record: &str,
+    telling: Telling,
+    lineage: TechLineage,
+    out: &mut O,
+) -> Result<(), RenderError> {
     let text = fs::read_to_string(record).map_err(|source| RenderError::Read {
         path: record.to_string(),
         source,
@@ -186,7 +205,7 @@ pub fn execute_telling<O: Write>(
     })?;
     let rendered = match telling {
         Telling::History => {
-            let mut s = render_history(&rv);
+            let mut s = render_history_in(&rv, lineage);
             // The §4 WORLD MAP (R-2): the SAME renderer + viewport the live TUI pane blits
             // (`ages_tellings::maps::render_world_map`), so the report keyframe map is BYTE-IDENTICAL to
             // the live pane base map for the same (record, viewport) — the byte-identity is REAL, by
@@ -197,11 +216,11 @@ pub fn execute_telling<O: Write>(
             s
         }
         Telling::Prose => {
-            let mut s = render_prose(&rv);
-            s.push_str(&render_highlights(&rv));
+            let mut s = render_prose_in(&rv, lineage);
+            s.push_str(&render_highlights_in(&rv, lineage));
             s
         }
-        Telling::Live => render_live_from_record(&rv, LivePacing::default()),
+        Telling::Live => render_live_from_record_in(&rv, LivePacing::default(), lineage),
     };
     out.write_all(rendered.as_bytes())
         .map_err(RenderError::Write)

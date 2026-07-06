@@ -37,7 +37,7 @@ use std::fmt::Write as _;
 
 use crate::feed_read::{CivRenderView, EventView, GlobalRenderView, RecordView, RenderStateView};
 use crate::fmt::fmt_f64;
-use crate::labels::archetype_label_text;
+use crate::labels::{archetype_label_text_in, classify_tech_road, TechLineage};
 
 // =====================================================================================================
 // Grammar: the CLOSED phrase tables + the PURE record-derived selector.
@@ -101,12 +101,20 @@ const CIV_RISE_PHRASES: [&str; 3] = [
 /// from the header, and absent biosphere / civilizations are reported honestly rather than fabricated.
 #[must_use]
 pub fn render_prose(record: &RecordView) -> String {
+    render_prose_in(record, TechLineage::Terran)
+}
+
+/// [`render_prose`] under a [`TechLineage`] era vocabulary (`ages render --lineage <tag>`).
+/// [`TechLineage::Terran`] is byte-identical to the un-themed telling; any other lineage differs only in
+/// the world-era beat strings of the coda (a display vocabulary, never a re-classification).
+#[must_use]
+pub fn render_prose_in(record: &RecordView, lineage: TechLineage) -> String {
     let mut out = String::new();
 
     planet_movement(record, &mut out);
     species_movement(record, &mut out);
     civilizations_movement(record, &mut out);
-    beats_coda(record, &mut out);
+    beats_coda(record, &mut out, lineage);
 
     out
 }
@@ -266,6 +274,11 @@ fn civ_paragraph(idx: usize, civ: &CivRenderView, out: &mut String) {
         "It claimed {} cells and wielded {} tools; its dogmatism ran {} at a cultural distance of {}.",
         civ.claimed_cell_count, civ.tool_count, civ.belief.dogmatism, civ.belief.cultural_distance
     );
+    // The ROAD it walked — classified from its committed capability bits (labels.rs
+    // `classify_tech_road`); silent when no distinct road is readable yet (honest scope).
+    if let Some(road) = classify_tech_road(&civ.capability) {
+        let _ = writeln!(out, "Its knowledge walked {}.", road.road());
+    }
     collapse_memorial(civ, out);
 }
 
@@ -299,7 +312,7 @@ fn collapse_memorial(civ: &CivRenderView, out: &mut String) {
 
 /// The closing coda — the development-character beats that punctuated the run, surfaced VERBATIM via
 /// the label table (REQUIREMENTS L2694). A record with no beats gets no coda line.
-fn beats_coda(record: &RecordView, out: &mut String) {
+fn beats_coda(record: &RecordView, out: &mut String, lineage: TechLineage) {
     let beats = record.beats();
     if beats.is_empty() {
         return;
@@ -307,7 +320,11 @@ fn beats_coda(record: &RecordView, out: &mut String) {
     let _ = writeln!(out, "Through it all, these moments marked the age:");
     for beat in beats {
         if let EventView::Beat { archetype_label } = beat {
-            let _ = writeln!(out, "  - {}", archetype_label_text(*archetype_label));
+            let _ = writeln!(
+                out,
+                "  - {}",
+                archetype_label_text_in(lineage, *archetype_label)
+            );
         }
     }
 }

@@ -47,7 +47,7 @@ use crate::feed_read::{
     GlobalRenderView, KnowledgeSummaryRenderView, RecordView, RenderStateView,
 };
 use crate::fmt::{figure_name, fmt_f64};
-use crate::labels::archetype_label_text;
+use crate::labels::{archetype_label_text_in, classify_tech_road, TechLineage};
 use crate::orbital_time::{days_elapsed, fmt_count, orbits_elapsed};
 
 /// `u32::MAX` is the not-yet-founded sentinel for `CivStateView::founding_tick` (D-062).
@@ -60,6 +60,14 @@ const FOUNDING_UNSET: u32 = u32::MAX;
 /// borrowed [`RecordView`], reading the LAST committed keyframe as the final committed state.
 #[must_use]
 pub fn render_history(record: &RecordView) -> String {
+    render_history_in(record, TechLineage::Terran)
+}
+
+/// [`render_history`] under a [`TechLineage`] era vocabulary (`ages render --lineage <tag>`).
+/// [`TechLineage::Terran`] is byte-identical to the un-themed report; any other lineage differs only in
+/// the world-era beat strings (a display vocabulary — the label ids print verbatim beside them).
+#[must_use]
+pub fn render_history_in(record: &RecordView, lineage: TechLineage) -> String {
     let mut out = String::new();
 
     // Header line — the run identity the history is a view over (READ, never recomputed).
@@ -89,7 +97,7 @@ pub fn render_history(record: &RecordView) -> String {
         }
     }
 
-    render_beats_section(&mut out, record);
+    render_beats_section(&mut out, record, lineage);
 
     out
 }
@@ -411,6 +419,16 @@ fn render_one_civ_chapter(
         civ.claimed_cell_count,
         civ.tool_count
     );
+    // The ROAD this civ walked — classified from its committed capability bits (the depth-weighted
+    // dominant relation form × the kernel's sense-parity channel split; labels.rs
+    // `classify_tech_road`). Suppressed honestly when no distinct road is readable yet.
+    if let Some(road) = classify_tech_road(&civ.capability) {
+        let _ = writeln!(
+            out,
+            "  road: {} (read from its realized capability bits)",
+            road.road()
+        );
+    }
 
     render_belief(out, &civ.belief);
     render_collapse(out, &civ.collapse);
@@ -586,7 +604,7 @@ fn render_figures_section(out: &mut String, state: &RenderStateView) {
 
 /// The BEATS section — the development-character / archetype stream surfaced VERBATIM via the label
 /// table (an unrecognized id still prints, its raw value preserved by `archetype_label_text`).
-fn render_beats_section(out: &mut String, record: &RecordView) {
+fn render_beats_section(out: &mut String, record: &RecordView, lineage: TechLineage) {
     let _ = writeln!(out, "-- THE BEATS (development character) --");
     let beats = record.beats();
     if beats.is_empty() {
@@ -599,7 +617,7 @@ fn render_beats_section(out: &mut String, record: &RecordView) {
                 out,
                 "  beat {}: {} (0x{archetype_label:04X})",
                 i + 1,
-                archetype_label_text(*archetype_label)
+                archetype_label_text_in(lineage, *archetype_label)
             );
         }
     }
