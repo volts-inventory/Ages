@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Geometry, PerCellMapRenderLine } from "../feed/types";
 import type { MapLayer } from "../lib/mapLayer";
-import { FH, FW, renderField } from "../lib/worldpaint";
+import type { Legend } from "../lib/mapLayer";
+import { FH, FW, renderField, surfaceLegend } from "../lib/worldpaint";
 import { MapLegend } from "./MapLegend";
 
 export interface WorldMapProps {
@@ -111,15 +112,32 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
     }
   }, [result, width, height, dpr]);
 
+  // Surface view: describe the legend from what was actually painted, not a fixed Ocean/Land/Ice template.
+  const shownLayer =
+    terrain
+      ? { ...layer, legend: { kind: "swatches", items: surfaceLegend(result.facts, result.solvent) } as Legend }
+      : layer;
+
+  // The honest surface note: name the solvent when there's a hydrosphere, or flag undifferentiated crust.
+  const surfaceNote = !terrain
+    ? null
+    : hydrosphere > 0
+      ? result.solvent
+        ? result.solvent.name
+        : "No liquid solvent (frozen/boiled)"
+      : !result.facts.differentiated
+        ? "Undifferentiated crust — no basins carved"
+        : null;
+
   return (
     <div className="map-wrap" ref={wrapRef}>
       <canvas ref={canvasRef} style={{ width, height }} className="map-canvas" />
-      {terrain && hydrosphere > 0 && (
-        <div className="solvent-tag" title="The liquid solvent at this world's temperature">
-          {result.solvent ? result.solvent.name : "No liquid solvent (frozen/boiled)"}
+      {surfaceNote && (
+        <div className="solvent-tag" title="Surface state at this world's temperature and water budget">
+          {surfaceNote}
         </div>
       )}
-      <MapLegend layer={layer} />
+      <MapLegend layer={shownLayer} />
     </div>
   );
 }
