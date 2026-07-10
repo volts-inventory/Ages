@@ -222,6 +222,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ages-seedbank"
+version = "0.0.0"
+dependencies = [
+ "ages-constants",
+ "ages-engines",
+]
+
+[[package]]
 name = "ages-server"
 version = "0.0.0"
 dependencies = [
