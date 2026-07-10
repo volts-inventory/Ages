@@ -9,9 +9,16 @@ import type { TabProps } from "./types";
 
 const BANDS: CivBandTag[] = ["none", "nascent", "developed", "advanced"];
 
-/** Civ label by index: A, B, C… */
+/** Civ label by index, spreadsheet-style so it never overflows past 'Z' into garbage glyphs:
+ *  0→A … 25→Z, 26→AA, 27→AB, … (base-26 bijective). Supports the full CIV_CEILING (128). */
 function civLabel(i: number): string {
-  return String.fromCharCode(65 + i);
+  let n = i;
+  let s = "";
+  do {
+    s = String.fromCharCode(65 + (n % 26)) + s;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return s;
 }
 
 /** Map a complexity band to a Badge tone (none muted → advanced good). */

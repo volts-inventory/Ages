@@ -1,14 +1,16 @@
-// The Surface compositor: paint a believable top-down planet from the per-cell surface fields, and
-// overlay civilization territory so you can see WHERE civilizations are forming.
-//
-// Land vs ocean comes from continental crust vs sea level; land is shaded into biomes by temperature
+// The Surface compositor: a biome colour per cell from the surface fields. Land is shaded by temperature
 // (ice → tundra → temperate → tropical) and productivity (arid → lush); oceans by depth, with sea ice
-// where frozen. Wherever the kernel reports civilization influence on a cell, that cell is tinted
-// toward a warm "settlement" gold scaled by the influence strength — the civ footprint on the map.
+// where frozen.
 //
-// Note: until the tectonic engine differentiates `continental_area`/`sea_level` (deep time), the whole
-// surface reads as one frozen-to-temperate landmass banded by climate — an honest view of a young
-// world. As continents and civilizations emerge, oceans and territory appear automatically.
+// Territory is NOT painted here. The Surface view routes through `renderField` (lib/worldpaint) with
+// `terrain: true`, which draws nations as a restrained translucent political overlay so the terrain
+// reads through — this biome `colorAt` is the fallback for a raw non-terrain fill. (Historically this
+// function over-tinted every civ cell 50–90% toward gold and buried the map; that tint now lives, in
+// restrained form, in the terrain compositor.)
+//
+// Note: until the tectonic engine differentiates the crust (deep time), a young world reads as one
+// frozen-to-temperate landmass banded by climate — an honest view. Oceans and territory appear as the
+// kernel carves basins and civilizations spread.
 
 import type { PerCellMapRenderLine } from "../feed/types";
 import type { RGB } from "./colormap";
