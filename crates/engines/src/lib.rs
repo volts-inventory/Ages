@@ -36,7 +36,10 @@ pub use belief::{belief_engine_set, BeliefEngine};
 pub use civilizations::{
     engine_set as civilizations_engine_set, integrate_social_mortality_term, CivilizationsEngine,
 };
-pub use climate::{engine_set as climate_engine_set, star_interior_climate_set, ClimateEngine};
+pub use climate::{
+    climate_lum_viable, engine_set as climate_engine_set, star_interior_climate_set, ClimateEngine,
+    CLIMATE_VIABLE_LUM_HI, CLIMATE_VIABLE_LUM_LO,
+};
 pub use geology_deep::{
     engine_set as geology_deep_engine_set, full_geology_deep_set, GeologyDeepEngine,
 };
@@ -49,7 +52,7 @@ pub use life::{engine_set as life_engine_set, full_life_set, LifeEngine};
 pub use placeholder::{engine_set, PlaceholderEngine};
 pub use science::{science_engine_set, ScienceEngine};
 pub use senses_minds::{engine_set as senses_minds_engine_set, SensesMindsEngine};
-pub use star::{engine_set as star_engine_set, StarEngine};
+pub use star::{engine_set as star_engine_set, world_luminosity_factor, StarEngine};
 pub use technology::{technology_engine_set, TechnologyEngine};
 
 // M5/P3 (D-039): the four P3 social-layer engines (belief 9 / civilizations 10 / technology 11 /

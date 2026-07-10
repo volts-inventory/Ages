@@ -247,6 +247,24 @@ const CLIMATE_COLD_FEEDBACK_SCALE: f64 = 40.0;
 /// boiling_mean → Boiled`). PROVISIONAL (D-006).
 const CLIMATE_HOT_FEEDBACK_SCALE: f64 = 70.0;
 
+/// The closed-form climate-viability band for a per-world baseline `world_lum`: `[COLD, HOT]` = the
+/// half-open interval BETWEEN the cold- and hot-latch thresholds, where the bistable feedback is exactly
+/// dormant (no snowball / no runaway latch). Exposed for a pre-flight seed-viability gate (roadmap #7/#8)
+/// so a caller can reject a provably-doomed world CLOSED-FORM (from `world_luminosity_factor`) without
+/// simulating — reading the engine's OWN thresholds so the gate can never disagree with the physics.
+pub const CLIMATE_VIABLE_LUM_LO: f64 = CLIMATE_COLD_LUM_THRESHOLD;
+/// Upper edge of the closed-form climate-viability band — see [`CLIMATE_VIABLE_LUM_LO`].
+pub const CLIMATE_VIABLE_LUM_HI: f64 = CLIMATE_HOT_LUM_THRESHOLD;
+
+/// Whether a per-world baseline `world_lum` lands inside the climate-viable band `[LO, HI]` — i.e. the
+/// cold/hot bistable feedback stays dormant and the world is NOT provably latched dead by luminosity.
+/// A NECESSARY condition for life/civ, not a sufficient one (a viable-climate world can still fail
+/// downstream). Pure, allocation-free, and reads the engine's own latch thresholds (no physics change).
+#[must_use]
+pub fn climate_lum_viable(world_lum: f64) -> bool {
+    (CLIMATE_VIABLE_LUM_LO..=CLIMATE_VIABLE_LUM_HI).contains(&world_lum)
+}
+
 // --- Tide-lock cold-trap (M7.6, DEPTH-CLIMATE, D-113 — the missing tide-lock regime). A rotationally
 //     LOCKED world (committed spin energy braked toward 0 by tides, with a tidal companion present) no
 //     longer circulates heat: the antistellar hemisphere becomes a permanent COLD-TRAP. The regime is a

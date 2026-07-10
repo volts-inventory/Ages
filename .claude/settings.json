@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Skill(dataviz)",
+      "Skill(dataviz:*)",
+      "Bash(find . -name \"senses_minds*\")",
+      "Bash(find . -path ./node_modules -prune -o -name \"arena.rs\" -print)",
+      "Bash(find . -path ./node_modules -prune -o -name \"event.rs\" -print)",
+      "Bash(find ./web -name \"types.ts\" -path \"*feed*\")",
+      "Bash(find . -name \"narrate.py\")"
+    ]
+  }
+}
