@@ -56,12 +56,23 @@ all use provisional. The `civ_rich()` constructor + `CivRich` enum variant remai
 records still reproduce and the kernel civ-emergence tests still run, but no production path selects
 it. The UI `min_cells` is now the census floor (64).
 
-**Still pending (compute-bound / deeper):**
-- **#9 deeper arm:** mid-run foreclosure on an exhausted reproduction reservoir (a kernel/census
-  change with determinism risk) — the closed-form climate foreclosure is done.
-- **#13 at scale:** a full seed sweep still wants the strong machine (see Compute notes).
-- **#14 remaining arm:** DB-backed "Generate good at tier" + the settings scan-monitor / coverage
-  UI (both need the DB populated by a real sweep).
+**Resolved after the initial pass:**
+- **#9 deeper arm — DONE, with a finding.** `run_one_with_foreclosure` in `harness/census` stops a
+  run the instant the whole committed `Population` reservoir is drained to ~0 (a PROVABLE
+  life-is-impossible-forever fixed point — not a time cutoff). The corpus test
+  `foreclosure_preserves_outcome` proves it changes no classified outcome. **Finding: it is sound but
+  INERT** — `Population` is conserved (never drains to zero), so the only provable foreclosures are the
+  climate-latched worlds, which the seedbank scan already rejects CLOSED-FORM before simulating
+  (roadmap #8). A non-inert deeper foreclosure would need a biased time/stability cutoff, which the
+  roadmap rules out. Kept as a sound, guarded mechanism + the documentation of the finding.
+- **#13 — DONE.** A real 2000-seed sweep ran via the release `seed_scan` (1503 closed-form-doomed
+  skipped, 497 simulated): 805 frozen / 738 boiled / 303 dead / 58 microbial / 96 civ. Resumable DB.
+- **#14 — DONE.** `/api/good` (draw-good-at-tier), `/api/coverage`, and the `db_tier` field on
+  `/api/viability` (known good/bad) all read the DB; the run dialog has "Generate good (civ/life)"
+  buttons + a live coverage line + a "scanned: grew a civilization" verdict note.
+
+**Still pending:**
+- **#13 at larger scale:** the sweep covered 0..2000; a broader catalog wants more cores/time.
 - **#16(2)/(3):** the dataviz colour/legend/typography polish, to verify on a real large-grid world.
 
 ---
