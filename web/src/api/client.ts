@@ -41,6 +41,34 @@ export async function fetchConfig(signal?: AbortSignal): Promise<ServerConfig> {
   return (await res.json()) as ServerConfig;
 }
 
+// ---- Closed-form seed viability (GET /api/viability) -------------------------------------------
+
+/** The instant, physics-honest verdict for a `(seed, cells, profile)` — no simulation (roadmap #14).
+ *  `viable` is a NECESSARY-condition verdict (not provably doomed), never a promise of life/civ. */
+export interface Viability {
+  world_lum: number;
+  viable: boolean;
+  verdict?: "climate_dead" | "grid_too_small";
+  reason?: string;
+  cells: number;
+}
+
+/** Probe a seed's closed-form viability. Instant (reads the engines' thresholds; runs no sim). */
+export async function fetchViability(
+  seed: number,
+  opts: { cells?: number; realistic?: boolean; signal?: AbortSignal } = {},
+): Promise<Viability> {
+  const q = new URLSearchParams({ seed: String(seed) });
+  if (opts.cells != null) q.set("cells", String(opts.cells));
+  if (opts.realistic) q.set("realistic", "true");
+  const res = await fetch(`/api/viability?${q}`, {
+    signal: opts.signal,
+    headers: { accept: "application/json" },
+  });
+  if (!res.ok) throw new Error(`/api/viability returned ${res.status}`);
+  return (await res.json()) as Viability;
+}
+
 // ---- The live feed (WebSocket /ws) ------------------------------------------------------------
 
 /** The run-determining parameters a stream opens with (mirrors the `/ws` query). */

@@ -25,6 +25,13 @@ pub fn world_lum(seed: u64, constants: &ConstantsTable) -> f64 {
     )
 }
 
+/// The closed-form climate-viable band `[LO, HI]` for `world_lum` (the engine's own latch thresholds).
+/// Below `LO` a world snowballs (→ Frozen); above `HI` it runs away (→ Boiled).
+#[must_use]
+pub fn climate_viable_bounds() -> (f64, f64) {
+    (CLIMATE_VIABLE_LUM_LO, CLIMATE_VIABLE_LUM_HI)
+}
+
 /// Why a config is NOT viable — the first closed-form foreclosure found. Absence of a verdict
 /// (`Viability::verdict == None`) is the honest "not provably doomed — must simulate to know" answer,
 /// NOT a promise of life or intelligence.

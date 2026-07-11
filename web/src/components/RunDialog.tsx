@@ -3,7 +3,7 @@
 // stay in sync with the kernel.
 
 import { useEffect, useState } from "react";
-import type { RunParams, ServerConfig } from "../api/client";
+import { fetchViability, type RunParams, type ServerConfig, type Viability } from "../api/client";
 
 export function RunDialog({
   open,
@@ -26,6 +26,34 @@ export function RunDialog({
   const [cells, setCells] = useState("");
   const [years, setYears] = useState("");
   const [advanced, setAdvanced] = useState(false);
+  // The live, closed-form verdict for the current seed (roadmap #14) — instant, no simulation.
+  const [verdict, setVerdict] = useState<Viability | null>(null);
+  const [rolling, setRolling] = useState(false);
+
+  const realistic = !!(config.profiles[profileIdx] ?? config.profiles[0])?.realistic;
+  const effectiveCells = cells ? Number(cells) : config.defaults.cells;
+
+  // Probe the typed seed's viability (debounced) whenever seed / grid / profile changes.
+  useEffect(() => {
+    if (!open) return;
+    const seedNum = Number(seed);
+    if (!seed || Number.isNaN(seedNum)) {
+      setVerdict(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    const t = setTimeout(() => {
+      fetchViability(seedNum, { cells: effectiveCells, realistic, signal: ctrl.signal })
+        .then(setVerdict)
+        .catch(() => {
+          /* aborted or offline — leave the last verdict */
+        });
+    }, 200);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [open, seed, effectiveCells, realistic]);
 
   // Esc closes the dialog only when there's a running world to return to.
   useEffect(() => {
@@ -59,7 +87,34 @@ export function RunDialog({
     });
   };
 
-  const randomSeed = () => setSeed(String(Math.floor(Math.random() * 1_000_000)));
+  // "Generate random (not provably doomed)": roll seeds and probe each closed-form, taking the first
+  // that isn't provably doomed (roadmap #14). Under the every-world-civ profile the first roll always
+  // passes; under Realistic (~75% doomed) it retries. Honest: this is a filtered RANDOM draw, not a
+  // curated "good" seed — it only rules out the provably-hopeless, it never predicts life or civ.
+  const rollRandom = async () => {
+    setRolling(true);
+    try {
+      let last = 0;
+      for (let i = 0; i < 40; i++) {
+        last = Math.floor(Math.random() * 1_000_000);
+        try {
+          const v = await fetchViability(last, { cells: effectiveCells, realistic });
+          if (v.viable) {
+            setSeed(String(last));
+            setVerdict(v);
+            return;
+          }
+        } catch {
+          // Offline / probe failed — fall back to a bare random roll (the WS run still validates).
+          setSeed(String(last));
+          return;
+        }
+      }
+      setSeed(String(last)); // gave up finding a viable one (rare) — take the last roll honestly
+    } finally {
+      setRolling(false);
+    }
+  };
 
   return (
     <div className="modal-overlay" onClick={() => live && onClose()}>
@@ -78,10 +133,30 @@ export function RunDialog({
               inputMode="numeric"
               autoFocus
             />
-            <button className="btn btn-ghost" onClick={randomSeed} title="Random seed" type="button">
-              🎲
+            <button
+              className="btn btn-ghost"
+              onClick={rollRandom}
+              disabled={rolling}
+              title="Generate a random seed that isn't provably doomed"
+              type="button"
+            >
+              {rolling ? "…" : "🎲"}
             </button>
           </div>
+          {verdict && (
+            <div
+              className={`seed-verdict ${verdict.viable ? "ok" : "doomed"}`}
+              title={
+                verdict.viable
+                  ? "Not provably doomed — a necessary condition for life/civ, not a guarantee"
+                  : verdict.reason
+              }
+            >
+              {verdict.viable
+                ? `✓ viable — baseline luminosity ${verdict.world_lum.toFixed(2)} (not provably doomed)`
+                : `✕ ${verdict.reason ?? "provably doomed"}`}
+            </div>
+          )}
         </label>
 
         <div className="modal-field">

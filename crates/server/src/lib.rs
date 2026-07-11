@@ -18,6 +18,7 @@ pub mod ws;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+use axum::extract::Query;
 use axum::response::Html;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -62,7 +63,8 @@ pub fn router(config: &ServeConfig) -> Router {
     let app = Router::new()
         .route("/ws", get(ws::ws_handler))
         .route("/api/health", get(health))
-        .route("/api/config", get(config_handler));
+        .route("/api/config", get(config_handler))
+        .route("/api/viability", get(viability_handler));
 
     if index.is_file() {
         // Serve the built SPA: every unknown path falls back to index.html so client-side routing
@@ -84,6 +86,58 @@ async fn health() -> &'static str {
 /// The bootstrap config the browser fetches on load (backend-owned defaults/limits/capabilities).
 async fn config_handler() -> Json<ServerConfig> {
     Json(ServerConfig::current())
+}
+
+/// Query params for the closed-form viability probe (roadmap #14 live verdict badge).
+#[derive(serde::Deserialize)]
+struct ViabilityParams {
+    /// The seed to probe.
+    seed: u64,
+    /// The grid cell count (defaults to the profile's default grid when omitted).
+    cells: Option<u32>,
+    /// Whether to use the rare-emergence Default/provisional profile (spread 0.40); default CivRich.
+    realistic: Option<bool>,
+}
+
+/// The closed-form viability verdict the browser renders as a live badge on the manual-seed field.
+#[derive(serde::Serialize)]
+struct ViabilityResponse {
+    /// The world's closed-form baseline luminosity (always reported).
+    world_lum: f64,
+    /// Whether the config is NOT provably doomed (a necessary condition; NOT a guarantee of life/civ).
+    viable: bool,
+    /// The kind of foreclosure when doomed: `"climate_dead" | "grid_too_small"` (absent when viable).
+    verdict: Option<&'static str>,
+    /// A human-readable reason when doomed (absent when viable).
+    reason: Option<String>,
+    /// The effective cell count the verdict was computed for.
+    cells: u32,
+}
+
+/// The closed-form pre-flight viability probe (roadmap #14): `GET /api/viability?seed=&cells=&realistic=`.
+/// Physics-honest and instant — reads the engines' own thresholds, runs NO simulation, so the browser
+/// can badge a typed seed live. `viable` is a NECESSARY-condition verdict, never a promise of life/civ.
+async fn viability_handler(Query(p): Query<ViabilityParams>) -> Json<ViabilityResponse> {
+    use ages_constants::{ConstantsProfile, ConstantsTable};
+    let profile = if p.realistic.unwrap_or(false) {
+        ConstantsProfile::Default
+    } else {
+        ConstantsProfile::CivRich
+    };
+    let constants = ConstantsTable::from_profile(profile);
+    let cells = p.cells.unwrap_or(constants.n_cells_default);
+    let v = ages_seedbank::viable_config(p.seed, cells, &constants);
+    let verdict = v.verdict.map(|verdict| match verdict {
+        ages_seedbank::Verdict::ClimateDead { .. } => "climate_dead",
+        ages_seedbank::Verdict::GridTooSmall { .. } => "grid_too_small",
+    });
+    Json(ViabilityResponse {
+        world_lum: v.world_lum,
+        viable: v.is_viable(),
+        verdict,
+        reason: v.reason(),
+        cells,
+    })
 }
 
 /// The built-in landing page shown when the frontend `dist/` is absent — tells the user how to build

@@ -109,6 +109,7 @@ dependencies = [
  "ages-record",
  "ages-schedule",
  "ages-science",
+ "ages-seedbank",
  "ages-world",
 ]
 
@@ -235,9 +236,11 @@ name = "ages-server"
 version = "0.0.0"
 dependencies = [
  "ages-cli",
+ "ages-constants",
  "ages-edge",
  "ages-grid",
  "ages-record",
+ "ages-seedbank",
  "ages-world",
  "axum",
  "futures-util",

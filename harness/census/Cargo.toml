@@ -35,6 +35,10 @@ ages-classifier = { path = "../../crates/classifier" }
 # production sparse cadence (the same predicate + arguments the emitter uses — emit.rs:153), so the
 # census `outcome` equals `classify_record` over the run's sparse keyframe stream (MAJOR-1).
 ages-record = { path = "../../crates/record" }
+# Roadmap #13: the seed-scan binary (src/bin/seed_scan.rs) wires this census oracle as the classifier
+# behind the seedbank's resumable scan + outcome DB. A valid down-dep (seedbank depends only on
+# constants+engines, so no cycle); std-only, so the census stays serde-free.
+ages-seedbank = { path = "../../crates/seedbank" }
 
 # NO `ages-world/testonly` here — the census drives genesis worlds from the seed via the PRODUCTION
 # `WorldState::from_header` path (exactly what `ages run` does), so it needs no test-only biosphere
