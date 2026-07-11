@@ -67,6 +67,10 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut constants = ConstantsTable::from_profile(ConstantsProfile::Default);
     constants.n_cells_default = CENSUS_GRID_CELLS;
     let constants_fp = constants.constants_content_fingerprint();
+    // The per-build/platform fingerprint tags every row with the CPU/build it was classified on, so a
+    // shared DB only ever matches rows this same build can reproduce (kernel determinism is per-platform
+    // — NF-1). It is the identical fingerprint the record header + `reproduce` gate use.
+    let build_platform_fp = ages_world::build_platform_fp();
 
     // The server reads the DB at the seedbank scan-slice constants; they MUST equal the census grid /
     // steps or the server would query a different key than this scan wrote.
@@ -76,12 +80,13 @@ fn run(args: &[String]) -> Result<(), String> {
         cells: CENSUS_GRID_CELLS,
         steps: CENSUS_STEPS,
         constants_fp,
+        build_platform_fp,
     };
 
     let mut db = SeedDb::load(&db_path).map_err(|e| format!("loading DB: {e}"))?;
     let before = db.len();
     eprintln!(
-        "seed_scan: range [{from}, {to}) · profile provisional · grid {CENSUS_GRID_CELLS} · {CENSUS_STEPS} steps · fp {constants_fp:016x}"
+        "seed_scan: range [{from}, {to}) · profile provisional · grid {CENSUS_GRID_CELLS} · {CENSUS_STEPS} steps · fp {constants_fp:016x} · plat {build_platform_fp:016x}"
     );
     eprintln!("seed_scan: DB {} has {before} rows before this sweep", db_path.display());
 

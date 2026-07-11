@@ -16,8 +16,9 @@ use crate::outcome::{OutcomeTier, SeedKey, SeedRecord};
 use crate::viability::{viable_config, world_lum, Verdict, MIN_VIABLE_CELLS};
 use crate::{climate_viable_bounds, SeedDb};
 
-/// The fixed `(cells, steps, constants_fp)` slice a scan populates. All rows share these; only the seed
-/// varies. `cells` MUST be at or above the census floor (a scan of a sub-census grid is meaningless).
+/// The fixed `(cells, steps, constants_fp, build_platform_fp)` slice a scan populates. All rows share
+/// these; only the seed varies. `cells` MUST be at or above the census floor (a scan of a sub-census
+/// grid is meaningless).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ScanConfig {
     /// The grid cell count (≥ [`MIN_VIABLE_CELLS`]).
@@ -26,6 +27,10 @@ pub struct ScanConfig {
     pub steps: u64,
     /// The constants content fingerprint (part of every row's key).
     pub constants_fp: u64,
+    /// The build/platform fingerprint (`ages_world::build_platform_fp`) — supplied by the caller so
+    /// this crate stays kernel-free, and part of every row's key so a scan is tagged with the CPU/build
+    /// it ran on (rows only match that same platform later — see [`crate::SeedKey`]).
+    pub build_platform_fp: u64,
 }
 
 /// A scan-config error surfaced before any work is done.
@@ -88,7 +93,7 @@ where
     let mut since_save = 0usize;
     for seed in seeds {
         stats.examined += 1;
-        let key = SeedKey::new(seed, cfg.cells, cfg.steps, cfg.constants_fp);
+        let key = SeedKey::new(seed, cfg.cells, cfg.steps, cfg.constants_fp, cfg.build_platform_fp);
         if db.lookup(&key).is_some() {
             stats.skipped_existing += 1;
             continue;
@@ -140,6 +145,7 @@ mod tests {
             cells: 64,
             steps: 192,
             constants_fp: 0xFEED,
+            build_platform_fp: 0x50,
         }
     }
 
