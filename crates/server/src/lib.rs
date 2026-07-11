@@ -138,6 +138,7 @@ async fn viability_handler(Query(p): Query<ViabilityParams>) -> Json<ViabilityRe
             ages_seedbank::CENSUS_SCAN_CELLS,
             ages_seedbank::CENSUS_SCAN_STEPS,
             census_scan_fp(),
+            census_scan_platform_fp(),
         ))
         .map(|r| r.tier.label());
     Json(ViabilityResponse {
@@ -162,6 +163,15 @@ fn census_scan_fp() -> u64 {
     let mut c = ConstantsTable::from_profile(ConstantsProfile::Default);
     c.n_cells_default = ages_seedbank::CENSUS_SCAN_CELLS;
     c.constants_content_fingerprint()
+}
+
+/// The build/platform fingerprint of THIS server binary — the other half of a seed row's key. Kernel
+/// determinism is bit-identity per build/platform (NF-1: platform-dependent libm + FP-env), so the
+/// server may only trust DB rows scanned on the same build/platform it is running. Rows scanned on
+/// another CPU/build carry a different fingerprint and are invisible to these queries (→ shown as
+/// unknown, prompting a local rescan) rather than served as a verdict this kernel would not reproduce.
+fn census_scan_platform_fp() -> u64 {
+    ages_world::build_platform_fp()
 }
 
 /// Load the seed DB fresh per request (it is small, and the background scan keeps appending — reloading
@@ -202,11 +212,13 @@ struct GoodResponse {
 async fn good_handler(Query(p): Query<GoodParams>) -> Json<GoodResponse> {
     let db = load_seed_db();
     let fp = census_scan_fp();
+    let plat = census_scan_platform_fp();
     let civ_only = p.tier.as_deref() == Some("civ");
     let min_rank = if civ_only { 2 } else { 1 };
     let limit = p.limit.unwrap_or(64).min(256);
     // good_seeds sorts ASC by (peak_n_civ, seed); reverse for the RICHEST first, then cap.
-    let mut good = db.good_seeds(ages_seedbank::CENSUS_SCAN_CELLS, ages_seedbank::CENSUS_SCAN_STEPS, fp, min_rank);
+    let mut good =
+        db.good_seeds(ages_seedbank::CENSUS_SCAN_CELLS, ages_seedbank::CENSUS_SCAN_STEPS, fp, plat, min_rank);
     good.reverse();
     good.truncate(limit);
     let seeds = good
@@ -217,7 +229,7 @@ async fn good_handler(Query(p): Query<GoodParams>) -> Json<GoodResponse> {
             peak_n_civ: r.peak_n_civ,
         })
         .collect();
-    let cov = db.coverage(ages_seedbank::CENSUS_SCAN_CELLS, ages_seedbank::CENSUS_SCAN_STEPS, fp);
+    let cov = db.coverage(ages_seedbank::CENSUS_SCAN_CELLS, ages_seedbank::CENSUS_SCAN_STEPS, fp, plat);
     Json(GoodResponse {
         seeds,
         tier: if civ_only { "civ" } else { "life" },
@@ -246,6 +258,7 @@ async fn coverage_handler() -> Json<CoverageResponse> {
         ages_seedbank::CENSUS_SCAN_CELLS,
         ages_seedbank::CENSUS_SCAN_STEPS,
         census_scan_fp(),
+        census_scan_platform_fp(),
     );
     Json(CoverageResponse {
         scanned: c.scanned,
