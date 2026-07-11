@@ -2757,6 +2757,247 @@ or panic-unwind)** — distinct from the clean **`RunEnd`**, so a consumer of a 
 **why** it ended rather than seeing it merely stop. Display and history are decoupled; the record is the
 durable truth and the live feed is only its fastest telling.
 
+## Tellings, feed & narrator contract
+
+> These clauses were consolidated here from the former `REQUIREMENTS-TUI.md`. The interactive
+> *terminal* dashboard that document specified was replaced by the browser UI (`ages serve`,
+> `crates/server` streaming the shared feed to the React app under `web/`). What still holds — and
+> what these clauses remain the contract for — is everything below the rendering layer: the shared
+> NDJSON projection, the map projection rule, the narrator semantics (`narration.rs` / `narrate.py`),
+> and the feed/projection-schema versioning. Clause IDs (M-1a, N-7…N-12, C-15, D-2…D-4) are
+> preserved verbatim so existing citations in the code and `docs/` resolve.
+
+### Map projection (M-1a)
+```text
+M-1a PROJECTION RULE (fully specified, identical for the live map, the report
+     keyframes R-2, and re-render). The SOURCE coordinate of each sim cell is its
+     centroid latitude/longitude as carried by the cell-grid module (the equal-area
+     tessellation's per-cell centroid, read from the feed's per-cell map fields, not
+     recomputed by the renderer — G-1). The TARGET projection is the equirectangular
+     (plate carrée) mapping: column = longitude linearly across canvas width,
+     row = latitude linearly across canvas height. Equirectangular is chosen for
+     a stable, cheap, debuggable cell→glyph map; its area distortion toward the
+     poles is ACCEPTED (on-screen equal-area fidelity is NOT a goal — the sim's
+     cells are already equal-area, and the glyph grid is a coarse index display,
+     not a measurement surface). A cell centroid at (lat, long) maps to
+     col = round_half_even((long + 180)/360 · (W−1)) and
+     row = round_half_even((90 − lat)/180 · (H−1)), W/H the canvas size (G-3),
+     using ROUND-HALF-TO-EVEN (N-11) so the integer (row,col) is byte-stable. A
+     glyph cell onto which NO sim cell maps takes the empty-glyph fill — a single
+     space (the canvas background), distinct from the all-unknown placeholder fill
+     of an empty record (D-4(e)). This ONE rule is shared by the live map and the
+     post-run report (R-2); there is no second projection.
+     Each glyph is drawn from a fixed terrain alphabet selected by surface phase:
+       Earthlike: ~ sea, ≈ deep, ░ coast, ▒ inland, · plain, △ hill, ▲ peak
+       Lava (silicate hot): * magma crust, △ outcrop, ▲ peak, · plain
+       Ice cap (frozen):    + ice sheet, plus the land glyphs
+       Scorched (boiled):   flooded basins render as dry land (· / ▒), not sea
+```
+
+### Replay re-render entry (C-15)
+```text
+C-15 `--replay-narration <path>`  Skip the sim; re-render prose from a stored
+                               record / NDJSON event feed without re-running.
+                               Reads the leading header (C-15 in §11) for seed,
+                               run constants, version/build/platform fingerprint,
+                               and the keyframe index.
+```
+
+### Narrator & storyteller (N-7 … N-12)
+```text
+N-7  A standalone Python storyteller (`narrate.py <log.ndjson>`) shall produce a
+     sectioned prose summary — THE WORLD, THE INHABITANTS, MAJOR ARCS (with
+     causal linking: transmission->tech, catastrophe->collapse,
+     collapse->refound), THE ENDING — from the same feed and header. It is an
+     explicitly NON-canonical convenience/summary view (N-10).
+N-8  Narration shall be deterministic and reproducible for a given record under
+     the same build/platform/version (matching N-3's scoping).
+N-9  The human-facing categories the narrator and TUI emit — "tech tier",
+     cosmology / religion axes (S-2), archetype names, entity names — are
+     RENDERER-SIDE templated views over the core's group-level
+     aggregates and after-the-fact naming, not assumed to be discrete typed
+     kernel facts. The civ/culture/knowledge data are group aggregates per the
+     core; the sidebar and log render summaries of them. Individuals exist only
+     for the core's bounded notable-figures cast; the renderer must not treat
+     figures as a free per-birth stream. The development-"character"/archetype
+     label is the ONE exception (N-9a): it is carried as a CORE-EMITTED record
+     field, not renderer-derived.
+N-9a DEVELOPMENT-"CHARACTER" / ARCHETYPE LABEL. The development-"character"
+     (species developmental archetype) and the civ/world archetype-endpoint labels
+     are CORE-EMITTED record fields — the core's own after-the-fact templated naming
+     over the discovered subgraph and realized history (matching the spec's "mirror
+     the core's after-the-fact naming"). Both narrator implementations and the cards
+     (P-1/P-2/P-3) print the emitted label VERBATIM and NEVER classify the subgraph
+     features themselves, so the two narrators cannot diverge on the label and there
+     is no renderer-side classifier to keep in sync. A renderer that does not
+     recognize a given label still prints it verbatim (forward-compat, D-4(a)). This
+     is consistent with N-4 (mirror the core's naming) and the feed's after-the-fact
+     naming/development-"character" fields.
+N-10 The Rust `narration.rs` is the ONE canonical narration ruleset for
+     streaming and replay (label-table resolution N-4, the suppression set N-6 /
+     E-2, entity naming, dedup/coalesce E-3). `narrate.py` shall conform to the
+     same templated rules — reading the same header/metadata rather than
+     re-deriving them — and is a convenience summary view that cannot diverge in
+     event SELECTION, entity NAMES, or causal LINKS, even though its prose
+     formatting differs (it is not bit-identical to the Rust prose).
+N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
+     causal LINKS (N-10), both `narration.rs` and `narrate.py` shall render every
+     NUMBER, UNIT, and DATE/TIME by ONE fixed convention so the figures inside the
+     prose match byte-for-byte across the two implementations:
+       (a) Locale-independent: both run under the C / POSIX locale; `narrate.py`
+           forces it explicitly (never inherits the host locale) so digit
+           grouping, decimal point, and `%` placement cannot drift.
+       (b) Integers (populations, claimed-cell counts, tool counts): grouped with
+           ASCII `,` every three digits, no leading zeros.
+       (c) Fixed rounding: cohesion and other percents (S-3) to whole percent with
+           a trailing `%`; life expectancy (S-3) and other year-spans to whole
+           years; ratios/fractions (e.g. fill, M-6) to a stated fixed number of
+           decimals using round-half-to-even, with `.` as the decimal mark.
+       (d) Temperatures: the C-13 unit (f/c/k), formatted as a whole number
+           followed by the bare unit letter (e.g. `288K`, `15C`, `59F`), the same
+           unit symbol in both implementations. Temperatures are rounded to whole
+           numbers using ROUND-HALF-TO-EVEN (banker's rounding), consistent with
+           N-11(c), so 288.5K renders identically (288, not 289) in both impls.
+       (e) Large-magnitude sim-years / time-spans (C-17): a single shared scaling
+           rule, given NORMATIVELY (not by example) so two impls cannot disagree —
+             • < 10,000: plain integer with `,` grouping (N-11(b));
+             • 10,000 – 999,999: `<int>k`, no decimals;
+             • 1,000,000 – 999,999,999: `<N.N>M`, 1 decimal, round-half-to-even;
+             • ≥ 1,000,000,000: `<N.NN>Gyr`, 2 decimals, round-half-to-even.
+           Tier selection is applied AFTER rounding, to close the M→Gyr seam:
+           for a value in the M tier, compute `round(value/1e6, 1)`; if that
+           result is ≥ 1000.0 (e.g. 999,999,999 → 1000.0), it is PROMOTED to the
+           Gyr tier and formatted `<N.NN>Gyr` (1.00Gyr) rather than `1000.0M`.
+           This pins both impls to the identical output at the seam.
+           Both implementations use EXACTLY these thresholds and precisions, so
+           deep-time leaps read the same prose number byte-for-byte.
+       (f) List joining: the same separator and final conjoiner (e.g. `A, B, and C`
+           — Oxford comma, ASCII) for coalesced lists (E-3).
+       (g) FP-DERIVED MAP/SIDEBAR REDUCTIONS. Several glyph-/swatch-/arrow-selecting
+           values are floating-point reductions of feed fields and would otherwise
+           sit outside (a)–(f); they are pinned here so the Rust and Python narrators
+           (and the live map) select the identical band/digit/arrow for the same
+           feed state. All comparisons use round-half-to-even (N-11(c)) and the
+           reductions are computed PER KEYFRAME (not per display frame), from the
+           per-cell feed fields, so re-render reproduces them exactly:
+             • BIOME / producer-biomass ramp (M-3): the five bands
+               (dead/barren/sparse/healthy/lush) are selected by FIXED absolute
+               thresholds on the per-cell producer-biomass index as the feed carries
+               it (NOT per-frame min/max normalized — per-frame normalization would
+               make a cell's band depend on the rest of the visible map and break
+               byte-stability). The thresholds are a versioned render constant
+               t1<t2<t3<t4; band = count of thresholds the value is ≥ (so 0→dead …
+               4→lush), value rounded to the contract's fixed decimals before the
+               comparison. "dead" is the index being exactly 0 (no producers, M-3).
+             • PER-CELL POPULATION DIGIT (M-6): let f = population / the cell's own
+               carrying capacity (both from the feed). The cell is BLANK (no digit,
+               terrain only) when population is exactly 0; otherwise the digit is
+               clamp(1, 9, floor(f·9) + 1) — FLOOR, not round, and biased so any
+               nonzero-but-tiny population reads `1` (never `0`, which means
+               uninhabited) and a cell at or above its own capacity reads `9`. f is
+               rounded to the contract's fixed decimals before the floor.
+             • POPULATION TREND ARROW (S-1): compared over a FIXED window of the last
+               W keyframes (W a render constant) — current civ population vs its value
+               W keyframes earlier — with a symmetric relative DEADBAND ±δ (δ a render
+               constant): rising if the relative change > +δ, falling if < −δ, else
+               steady. Fewer than W keyframes of history reads steady. The window is
+               in KEYFRAMES (feed order, K-12/D-4(b)), never wall-clock or display
+               frames, so live and replay pick the same arrow at the same keyframe.
+     This pins the one place N-10's prose-formatting carve-out could otherwise let
+     deterministic narration (N-8) diverge: phrasing may differ, the numbers may
+     not.
+N-12 OUT-OF-PROCESS FEED CONTRACT (`narrate.py`). `narrate.py` is the canonical
+     example of an OUT-OF-PROCESS consumer of the feed contract: it reads the
+     leading header (D-2) and CHECKS the feed/projection schema version, degrading
+     per the banner rule (D-4(f)) on an unrecognized version — best-effort prose
+     plus a one-line "feed schema ‹V›: newer than this script, best-effort" notice,
+     never a crash. It resolves all label tables from the SAME header/metadata
+     (N-4), never re-deriving them, so it cannot diverge from `narration.rs` on
+     event SELECTION, entity NAMES, or causal LINKS (N-10). Being out-of-process,
+     it relies on NO shared in-memory state with the kernel — only the NDJSON file
+     — and therefore depends only on the framing and header guaranteed by D-2.
+```
+
+### Record, feed & display-state isolation (D-2 … D-4)
+```text
+D-2  The feed MUST carry and preserve the record HEADER as a leading record:
+     the seed, ALL versioned run constants (including the simulated cell count
+     set by --cells, C-1a), a version/build/platform fingerprint, the
+     constants-content fingerprint, and a FEED/PROJECTION SCHEMA VERSION, plus the
+     keyframe index. The feed/projection schema version is a FOURTH identity axis,
+     DISTINCT from (i) the run-constants schema, (ii) the constants-content
+     fingerprint, and (iii) the build fingerprint: it is bumped only when an event
+     type's field shape or the keyframe payload LAYOUT changes, so a consumer can
+     tell a feed-layout change from a run-determining change. Framing is NORMATIVE
+     NDJSON: one JSON object per newline-terminated UTF-8 line, the header object
+     leading, keyframes carried INLINE as a typed event (not a side channel), and
+     events in emit order — parseable line by line with no length prefix or
+     out-of-band schema, and the live channel and the on-disk record share this one
+     framing.
+     Replay/re-render (C-15, N-3) reads this header; a record is re-renderable
+     and reproducible only under the build that produced it.
+D-3  All transient display state — scroll position, selected civ, active tab, the
+     pane HIGHLIGHT and per-tab NAV/ENGAGED bit (K-9b), density toggle, color mode,
+     temperature unit, projection size — is
+     display-only and MUST NOT influence the NDJSON feed, the narration, or the
+     run. The NDJSON feed is byte-identical whether the run is watched, piped
+     (F-1), or narrated (N-2), guaranteeing G-1 and narration determinism. The
+     displayed frame is a pure function of mirrored event state + view state, so
+     two viewers at the same tick with the same view state see identical frames.
+     FRAME COALESCING/DROPPING FIREWALL: when the live UI channel falls behind
+     (G-6/T-3), the consumer MAY coalesce or DROP DISPLAY FRAMES to keep up — but
+     this is a UI-CONSUMER property ONLY. It can NEVER affect what the record edge
+     emits or the `--out` projection writes (those are lossless and backpressured,
+     not dropped — H-3a below); a dropped or coalesced display frame loses
+     nothing durable. So which frames a given viewer happened to skip is not part
+     of the feed and not a determinism input.
+D-4  FEED-CONTRACT ROBUSTNESS. The TUI and narrator treat the feed (D-1) as
+     append-only and possibly partial/forward-versioned, and never crash or hang
+     on a malformed or unexpected record:
+       (a) UNKNOWN / FUTURE event types (forward-compat with a newer sim) are
+           IGNORED-AND-LOGGED — one bounded log notice ("unknown event ‹type›,
+           skipped"), never an abort; this is the forward-compat rule N-4's "sane
+           defaults for older logs" implies.
+       (b) GAP / OUT-OF-ORDER timestamps: the displayed clock (C-17) is treated as
+           monotonic — a backward or duplicate timestamp is CLAMPED to the last
+           value (not advanced) with a one-line "non-monotonic timestamp, clamped"
+           note; log ordering follows feed order, not re-sorted; a forward GAP is
+           rendered as a normal large leap (C-17), not an error. A log entry KEEPS
+           its RAW feed-timestamp prefix even when that prefix is earlier than the
+           clamped clock, so the clock and a log year-prefix MAY disagree in this
+           case — that disagreement is the DEFINED behavior for non-monotonic input,
+           not a bug.
+       (c) HEADER MISMATCH on replay (C-15, N-3): when the record's build/platform/
+           version fingerprint (D-2) does NOT match the running build, the TUI
+           still RENDERS best-effort but shows a persistent badge/banner
+           "recorded under build ‹X›, running ‹Y› — re-render not guaranteed";
+           it flags determinism-not-guaranteed and never silently asserts a
+           reproducible re-render.
+       (d) TRUNCATED / CORRUPT line: a partial or unparseable final NDJSON line is
+           DROPPED (render what parsed); a corrupt interior line is skipped-and-
+           logged like (a). On replay the renderer shows an explicit "end of
+           stream (partial record)" banner rather than hanging or crashing.
+       (e) EMPTY / HEADER-ONLY feed (valid header, zero subsequent events —
+           distinct from the dead-world M-9, which still carries planetary beats):
+           the startup frame renders from the header with an "empty record" notice
+           rather than a blank or broken screen. Because the header carries no
+           per-cell map data, the map renders as an ALL-UNKNOWN PLACEHOLDER — a
+           uniform · fill in mono, pinned to that SINGLE glyph so a re-rendered
+           empty/header-only frame is byte-stable at a fixed canvas (M-1a); the ?
+           glyph is reserved for a field that is PRESENT-BUT-UNPARSEABLE, not for
+           the absent-data fill — with the "empty record" notice overlaid, never
+           blank, never broken, and never a default Earth-like map (cf. M-9).
+       (f) UNRECOGNIZED FEED/PROJECTION SCHEMA VERSION (D-2): when the header's
+           feed/projection schema version is one the consumer does not recognize
+           (a newer or unknown layout), the TUI/narrator RENDERS BEST-EFFORT and
+           shows a persistent banner "feed schema ‹V›: layout newer than this build,
+           rendering best-effort" — the same degrade-with-banner discipline as the
+           build-fingerprint mismatch (c), never a silent crash and never a silent
+           assertion of a faithful re-render. Fields it does recognize render
+           normally; unknown event types within the stream still take the (a) path.
+           `narrate.py` (the out-of-process consumer) applies this same rule (N-12).
+```
+
 ## Keep the full range reachable — the non-collapse requirement
 
 The system **must not collapse toward an Earth-like default**. This is a primary requirement,

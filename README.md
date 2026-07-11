@@ -279,11 +279,9 @@ cargo build --release --features checkpoint
 ## Specs & docs
 
 - [`REQUIREMENTS.md`](./REQUIREMENTS.md) — the conceptual specification and the single
-  source of truth.
-- [`REQUIREMENTS-TUI.md`](./REQUIREMENTS-TUI.md) — the historical dashboard + narrator
-  contract. The interactive TUI it specifies was replaced by the browser UI in the web
-  reframe, but its narrator/feed semantics and byte-identity guarantees still describe
-  the shared projection the browser now draws.
+  source of truth. Its "Tellings, feed & narrator contract" section holds the shared-projection,
+  map, and narrator clauses (consolidated from the former `REQUIREMENTS-TUI.md`, whose interactive
+  terminal dashboard was replaced by the browser UI).
 - [`build/CODEMAP.md`](./build/CODEMAP.md) — the crate-by-crate codebase index.
 - [`docs/engine-diagram.md`](./docs/engine-diagram.md) and
   [`docs/architecture-build-plan.md`](./docs/architecture-build-plan.md) — the engine

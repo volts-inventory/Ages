@@ -230,7 +230,7 @@ P2 minds+science · P3 social engines · P4 tellings · P5 calibration+acceptanc
   verbatim print of the core-emitted development-character/archetype label.
 - **Standards:** NF-5 (all prose from templates/grammars, **no LLM**) + AC-P4-03/04 — renderer path
   has no LLM/network; archetype label read **verbatim** from the core-emitted field (no renderer-side
-  subgraph classifier; an unrecognized label still prints verbatim, REQUIREMENTS-TUI N-9a/D-4(a));
+  subgraph classifier; an unrecognized label still prints verbatim, REQUIREMENTS.md N-9a/D-4(a));
   re-render byte-identical (AC-P4-01).
 - **When consulted:** P4 prose/history tellings; verbatim-label audit.
 - **Role:** BOTH. **Earliest phase:** P4.

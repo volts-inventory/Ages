@@ -179,7 +179,7 @@ impl Grid {
     /// The cell's centroid as `(latitude_deg, longitude_deg)` — a PURE function of `n_cells` and the
     /// equal-area tessellation (the cell index order this grid fixes), NOT of `planet_radius`.
     ///
-    /// This is the M-1a source coordinate the map renderer projects from (REQUIREMENTS-TUI §4 M-1a): it
+    /// This is the M-1a source coordinate the map renderer projects from (REQUIREMENTS.md M-1a): it
     /// is ADDITIVE and computes from the SAME stored band geometry [`Grid::area`] uses, so [`Grid::new`]
     /// and every existing computation are unchanged (the kernel build stays byte-identical — the
     /// determinism / golden gate is not perturbed by adding this read-only accessor).
