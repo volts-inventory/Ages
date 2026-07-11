@@ -301,6 +301,24 @@ pub struct CellBiosphereRender {
     /// HETEROTROPH / higher-consumer slots (`LineageSlot::trophic >= 1`). A read-only `f64` aggregate
     /// over the committed population balances (REQUIREMENTS L2665-2666 trophic split); never a `Stock`.
     pub heterotroph_biomass: f64,
+    // --- Focal-lineage ORGANISM DESCRIPTORS (M6-SENSES/MINDS, D-031, roadmap #10). The gated
+    //     qualitative body/mind form of the cell's dominant lineage, mirrored from the WorldState
+    //     per-cell SoA (state.rs:1657-1674). Anti-omniscience (AC-P2-04): small closed enums + a
+    //     16-bit modality bitset only — NEVER a fitted quantity. These surface WHY a civ walks a tech
+    //     road (its sense modalities ARE the road-determining input). ---
+    /// The focal lineage's structural **body plan** (radial / bilateral / modular / none).
+    pub body_plan: crate::BodyPlan,
+    /// The focal lineage's coarse **body-size class** (micro … large / none).
+    pub body_size: crate::BodySizeClass,
+    /// The focal lineage's **metabolic tempo** (slow / moderate / fast / none).
+    pub metabolic_tempo: crate::MetabolicTempo,
+    /// The focal lineage's realized **sense-modality** bitset (16 bits; the versioned grammar basis).
+    pub sense_modalities: crate::SenseModalitySet,
+    /// The focal lineage's group **mind type** (solitary / hive / diffuse / none).
+    pub mind_type: crate::MindType,
+    /// The cell's **manipulator capability** in `[0, 1]` (a bounded scalar). Kept raw in this committed
+    /// mirror; the render projection BANDS it to a qualitative tag for the feed (anti-omniscience).
+    pub manipulator_capability: f64,
 }
 
 impl Default for CellBiosphereRender {
@@ -314,6 +332,12 @@ impl Default for CellBiosphereRender {
             focal_lineage: 0,
             producer_biomass: 0.0,
             heterotroph_biomass: 0.0,
+            body_plan: crate::BodyPlan::None,
+            body_size: crate::BodySizeClass::None,
+            metabolic_tempo: crate::MetabolicTempo::None,
+            sense_modalities: crate::SenseModalitySet::EMPTY,
+            mind_type: crate::MindType::None,
+            manipulator_capability: 0.0,
         }
     }
 }
@@ -833,11 +857,19 @@ fn project_cell_biosphere(world: &crate::WorldState, cell: usize) -> CellBiosphe
             focal_lineage = u32::try_from(s).unwrap_or(0);
         }
     }
+    // Focal-lineage organism descriptors: read the cell's per-cell SoA (totality — a short SoA yields
+    // the genesis-default descriptor rather than panicking, NF-7).
     CellBiosphereRender {
         slots,
         focal_lineage,
         producer_biomass,
         heterotroph_biomass,
+        body_plan: world.body_plan.get(cell).copied().unwrap_or_default(),
+        body_size: world.body_size.get(cell).copied().unwrap_or_default(),
+        metabolic_tempo: world.metabolic_tempo.get(cell).copied().unwrap_or_default(),
+        sense_modalities: world.sense_modalities.get(cell).copied().unwrap_or_default(),
+        mind_type: world.mind_type.get(cell).copied().unwrap_or_default(),
+        manipulator_capability: world.manipulator_capability.get(cell).copied().unwrap_or(0.0),
     }
 }
 
