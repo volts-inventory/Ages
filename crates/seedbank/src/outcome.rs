@@ -67,10 +67,18 @@ impl OutcomeTier {
     }
 }
 
-/// The composite key a scanned outcome is stored under (roadmap #12). The `constants_fp` (a
-/// [`ages_constants::ConstantsTable::constants_content_fingerprint`]) is IN the key, so a constants
-/// change mints fresh keys and old rows are simply never matched again — automatic staleness handling,
-/// no migration.
+/// The composite key a scanned outcome is stored under (roadmap #12). Two identity fingerprints are IN
+/// the key, so a change to either mints fresh keys and old rows are simply never matched again —
+/// automatic staleness handling, no migration:
+/// - `constants_fp` (a [`ages_constants::ConstantsTable::constants_content_fingerprint`]) — a constants
+///   change invalidates old rows.
+/// - `build_platform_fp` (the record header's [`ages_world::build_platform_fp`], passed in by the
+///   caller so this crate stays kernel-free) — because kernel determinism is bit-identity scoped PER
+///   build/platform (NF-1): libm transcendentals (`exp`/`expm1`/`log`) and the FP-env enforcement are
+///   platform-dependent, so an outcome classified on one CPU/build is only reproducible on that same
+///   build/platform. Keying on it means a row is matched ONLY on the platform it was scanned on — the
+///   exact same identity the CLI's `reproduce` gate checks — so a shared DB never serves a verdict this
+///   machine's kernel would not reproduce; a foreign-platform row is simply invisible (→ rescan).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct SeedKey {
     /// The kernel seed (exact reproduction).
@@ -81,17 +89,21 @@ pub struct SeedKey {
     pub steps: u64,
     /// The constants content fingerprint (`constants_content_fingerprint`).
     pub constants_fp: u64,
+    /// The build/platform fingerprint (`ages_world::build_platform_fp`) — scopes the row to the
+    /// CPU/build it was classified on (see the type doc: kernel determinism is per-platform).
+    pub build_platform_fp: u64,
 }
 
 impl SeedKey {
     /// Build a key.
     #[must_use]
-    pub fn new(seed: u64, cells: u32, steps: u64, constants_fp: u64) -> Self {
+    pub fn new(seed: u64, cells: u32, steps: u64, constants_fp: u64, build_platform_fp: u64) -> Self {
         Self {
             seed,
             cells,
             steps,
             constants_fp,
+            build_platform_fp,
         }
     }
 }

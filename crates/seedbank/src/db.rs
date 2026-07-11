@@ -7,10 +7,14 @@
 //! external crate (D-003 — which in turn lets the serde-free CLI depend on it for the #8 gate):
 //!
 //! ```text
-//! ages-seedbank<TAB>1
-//! <seed><TAB><cells><TAB><steps><TAB><constants_fp><TAB><tier><TAB><peak_n_civ>
+//! ages-seedbank<TAB>2
+//! <seed><TAB><cells><TAB><steps><TAB><constants_fp><TAB><build_platform_fp><TAB><tier><TAB><peak_n_civ>
 //! ...
 //! ```
+//!
+//! Format v2 added `build_platform_fp` (the per-build/platform identity — see [`crate::SeedKey`]) so a
+//! shared DB only ever matches rows scanned on the same CPU/build; a v1 file (no platform column) is
+//! rejected rather than silently mis-keyed.
 //!
 //! The header line pins the format version; a row whose fields don't parse (or an unknown tier label)
 //! is a hard error, not a silent drop, so corruption is visible.
@@ -24,7 +28,7 @@ use crate::outcome::{OutcomeTier, SeedKey, SeedRecord};
 
 /// The on-disk format version (the first token on the header line).
 const FORMAT_TAG: &str = "ages-seedbank";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 
 /// A load/save error — either an I/O failure or a malformed DB file (with a line number).
 #[derive(Debug)]
@@ -108,12 +112,20 @@ impl SeedDb {
         self.rows.get(key).is_some_and(|r| r.tier.is_bad())
     }
 
-    /// Every scanned seed at `(cells, steps, constants_fp)` whose outcome rank is at least `min_rank`
+    /// Every scanned seed at `(cells, steps, constants_fp, build_platform_fp)` whose outcome rank is at
+    /// least `min_rank`
     /// (1 = life-bearing, 2 = civ), sorted ascending by peak `n_civ` then seed so the result is
     /// DETERMINISTIC (the caller picks one — e.g. the richest, or a seeded-random pick). This is the
     /// draw-good-at-tier query; "good" is the `min_rank` THRESHOLD, chosen here at query time.
     #[must_use]
-    pub fn good_seeds(&self, cells: u32, steps: u64, constants_fp: u64, min_rank: u8) -> Vec<SeedRecord> {
+    pub fn good_seeds(
+        &self,
+        cells: u32,
+        steps: u64,
+        constants_fp: u64,
+        build_platform_fp: u64,
+        min_rank: u8,
+    ) -> Vec<SeedRecord> {
         let mut out: Vec<SeedRecord> = self
             .rows
             .values()
@@ -121,6 +133,7 @@ impl SeedDb {
                 r.key.cells == cells
                     && r.key.steps == steps
                     && r.key.constants_fp == constants_fp
+                    && r.key.build_platform_fp == build_platform_fp
                     && r.tier.achievement_rank() >= min_rank
             })
             .copied()
@@ -129,12 +142,18 @@ impl SeedDb {
         out
     }
 
-    /// Coverage of the `(cells, steps, constants_fp)` slice (roadmap #14 settings panel).
+    /// Coverage of the `(cells, steps, constants_fp, build_platform_fp)` slice (roadmap #14 settings
+    /// panel). The platform fingerprint is part of the slice so coverage reflects only rows THIS build
+    /// can actually reproduce — a foreign-platform row is not counted as covered here.
     #[must_use]
-    pub fn coverage(&self, cells: u32, steps: u64, constants_fp: u64) -> Coverage {
+    pub fn coverage(&self, cells: u32, steps: u64, constants_fp: u64, build_platform_fp: u64) -> Coverage {
         let mut c = Coverage::default();
         for r in self.rows.values() {
-            if r.key.cells == cells && r.key.steps == steps && r.key.constants_fp == constants_fp {
+            if r.key.cells == cells
+                && r.key.steps == steps
+                && r.key.constants_fp == constants_fp
+                && r.key.build_platform_fp == build_platform_fp
+            {
                 c.scanned += 1;
                 if r.tier.achievement_rank() >= 1 {
                     c.life += 1;
@@ -160,21 +179,30 @@ impl SeedDb {
     pub fn to_string_format(&self) -> String {
         let mut rows: Vec<&SeedRecord> = self.rows.values().collect();
         rows.sort_by(|a, b| {
-            (a.key.constants_fp, a.key.cells, a.key.steps, a.key.seed).cmp(&(
-                b.key.constants_fp,
-                b.key.cells,
-                b.key.steps,
-                b.key.seed,
-            ))
+            (
+                a.key.build_platform_fp,
+                a.key.constants_fp,
+                a.key.cells,
+                a.key.steps,
+                a.key.seed,
+            )
+                .cmp(&(
+                    b.key.build_platform_fp,
+                    b.key.constants_fp,
+                    b.key.cells,
+                    b.key.steps,
+                    b.key.seed,
+                ))
         });
         let mut s = format!("{FORMAT_TAG}\t{FORMAT_VERSION}\n");
         for r in rows {
             s.push_str(&format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 r.key.seed,
                 r.key.cells,
                 r.key.steps,
                 r.key.constants_fp,
+                r.key.build_platform_fp,
                 r.tier.label(),
                 r.peak_n_civ,
             ));
@@ -238,9 +266,9 @@ impl SeedDb {
 /// Parse one tab-separated data row into a [`SeedRecord`].
 fn parse_row(line: &str, lineno: usize) -> Result<SeedRecord, DbError> {
     let f: Vec<&str> = line.split('\t').collect();
-    if f.len() != 6 {
+    if f.len() != 7 {
         return Err(DbError::Parse(format!(
-            "line {lineno}: expected 6 tab-separated fields, found {}",
+            "line {lineno}: expected 7 tab-separated fields, found {}",
             f.len()
         )));
     }
@@ -249,10 +277,11 @@ fn parse_row(line: &str, lineno: usize) -> Result<SeedRecord, DbError> {
     let cells: u32 = f[1].parse().map_err(|_| bad("cells"))?;
     let steps: u64 = f[2].parse().map_err(|_| bad("steps"))?;
     let fp: u64 = f[3].parse().map_err(|_| bad("constants_fp"))?;
-    let tier = OutcomeTier::from_label(f[4]).ok_or_else(|| bad(&format!("tier label {:?}", f[4])))?;
-    let peak_n_civ: u32 = f[5].parse().map_err(|_| bad("peak_n_civ"))?;
+    let build_platform_fp: u64 = f[4].parse().map_err(|_| bad("build_platform_fp"))?;
+    let tier = OutcomeTier::from_label(f[5]).ok_or_else(|| bad(&format!("tier label {:?}", f[5])))?;
+    let peak_n_civ: u32 = f[6].parse().map_err(|_| bad("peak_n_civ"))?;
     Ok(SeedRecord::new(
-        SeedKey::new(seed, cells, steps, fp),
+        SeedKey::new(seed, cells, steps, fp, build_platform_fp),
         tier,
         peak_n_civ,
     ))
@@ -263,8 +292,11 @@ fn parse_row(line: &str, lineno: usize) -> Result<SeedRecord, DbError> {
 mod tests {
     use super::*;
 
+    // A fixed non-zero platform fingerprint for the test slice (the real value is caller-supplied).
+    const PLAT: u64 = 0x50;
+
     fn rec(seed: u64, tier: OutcomeTier, peak: u32) -> SeedRecord {
-        SeedRecord::new(SeedKey::new(seed, 1024, 192, 0xABCD), tier, peak)
+        SeedRecord::new(SeedKey::new(seed, 1024, 192, 0xABCD, PLAT), tier, peak)
     }
 
     #[test]
@@ -273,11 +305,13 @@ mod tests {
         db.upsert(rec(1, OutcomeTier::Frozen, 0));
         db.upsert(rec(2, OutcomeTier::Civ, 5));
         assert_eq!(db.len(), 2);
-        assert_eq!(db.lookup(&SeedKey::new(2, 1024, 192, 0xABCD)).unwrap().peak_n_civ, 5);
-        assert!(db.is_known_bad(&SeedKey::new(1, 1024, 192, 0xABCD)));
-        assert!(!db.is_known_bad(&SeedKey::new(2, 1024, 192, 0xABCD)));
+        assert_eq!(db.lookup(&SeedKey::new(2, 1024, 192, 0xABCD, PLAT)).unwrap().peak_n_civ, 5);
+        assert!(db.is_known_bad(&SeedKey::new(1, 1024, 192, 0xABCD, PLAT)));
+        assert!(!db.is_known_bad(&SeedKey::new(2, 1024, 192, 0xABCD, PLAT)));
         // An unscanned key is unknown, not known-bad.
-        assert!(!db.is_known_bad(&SeedKey::new(99, 1024, 192, 0xABCD)));
+        assert!(!db.is_known_bad(&SeedKey::new(99, 1024, 192, 0xABCD, PLAT)));
+        // The SAME seed/constants under a DIFFERENT platform fingerprint is a distinct, unknown key.
+        assert!(!db.is_known_bad(&SeedKey::new(1, 1024, 192, 0xABCD, 0x99)));
     }
 
     #[test]
@@ -288,13 +322,15 @@ mod tests {
         db.upsert(rec(3, OutcomeTier::Civ, 2));
         db.upsert(rec(4, OutcomeTier::Civ, 9));
         // rank ≥ 1 = life-bearing: seeds 2,3,4.
-        let life = db.good_seeds(1024, 192, 0xABCD, 1);
+        let life = db.good_seeds(1024, 192, 0xABCD, PLAT, 1);
         assert_eq!(life.iter().map(|r| r.key.seed).collect::<Vec<_>>(), vec![2, 3, 4]);
         // rank ≥ 2 = civ only, sorted by peak_n_civ asc: seed 3 (2 civs) then 4 (9 civs).
-        let civ = db.good_seeds(1024, 192, 0xABCD, 2);
+        let civ = db.good_seeds(1024, 192, 0xABCD, PLAT, 2);
         assert_eq!(civ.iter().map(|r| r.key.seed).collect::<Vec<_>>(), vec![3, 4]);
-        // A different fingerprint slice is empty (staleness isolation).
-        assert!(db.good_seeds(1024, 192, 0x9999, 1).is_empty());
+        // A different constants fingerprint slice is empty (staleness isolation).
+        assert!(db.good_seeds(1024, 192, 0x9999, PLAT, 1).is_empty());
+        // A different PLATFORM fingerprint slice is also empty (cross-platform isolation).
+        assert!(db.good_seeds(1024, 192, 0xABCD, 0x99, 1).is_empty());
     }
 
     #[test]
@@ -303,8 +339,10 @@ mod tests {
         db.upsert(rec(1, OutcomeTier::Dead, 0));
         db.upsert(rec(2, OutcomeTier::Microbial, 0));
         db.upsert(rec(3, OutcomeTier::Civ, 3));
-        let c = db.coverage(1024, 192, 0xABCD);
+        let c = db.coverage(1024, 192, 0xABCD, PLAT);
         assert_eq!(c, Coverage { scanned: 3, life: 2, civ: 1 });
+        // A foreign-platform slice covers nothing (rows are invisible to another build).
+        assert_eq!(db.coverage(1024, 192, 0xABCD, 0x99), Coverage::default());
     }
 
     #[test]
@@ -312,22 +350,24 @@ mod tests {
         let mut db = SeedDb::new();
         db.upsert(rec(7, OutcomeTier::Civ, 12));
         db.upsert(rec(8, OutcomeTier::Boiled, 0));
-        db.upsert(SeedRecord::new(SeedKey::new(9, 256, 96, 0xFF), OutcomeTier::Microbial, 0));
+        db.upsert(SeedRecord::new(SeedKey::new(9, 256, 96, 0xFF, PLAT), OutcomeTier::Microbial, 0));
         let text = db.to_string_format();
         let back = SeedDb::from_str_format(&text).unwrap();
         assert_eq!(back.len(), 3);
         // Serialization is deterministic (byte-stable) across repeats.
         assert_eq!(db.to_string_format(), back.to_string_format());
-        assert_eq!(back.lookup(&SeedKey::new(7, 1024, 192, 0xABCD)).unwrap().tier, OutcomeTier::Civ);
+        assert_eq!(back.lookup(&SeedKey::new(7, 1024, 192, 0xABCD, PLAT)).unwrap().tier, OutcomeTier::Civ);
     }
 
     #[test]
     fn rejects_bad_header_and_rows() {
         assert!(SeedDb::from_str_format("").is_err());
-        assert!(SeedDb::from_str_format("wrong-tag\t1\n").is_err());
+        assert!(SeedDb::from_str_format("wrong-tag\t2\n").is_err());
         assert!(SeedDb::from_str_format("ages-seedbank\t999\n").is_err());
-        assert!(SeedDb::from_str_format("ages-seedbank\t1\n1\t2\t3\n").is_err()); // too few fields
-        assert!(SeedDb::from_str_format("ages-seedbank\t1\n1\t2\t3\t4\tbogus\t0\n").is_err()); // bad tier
+        // A v1 file (6-column rows, no platform fp) is rejected — the version gate catches it first.
+        assert!(SeedDb::from_str_format("ages-seedbank\t1\n1\t2\t3\t4\tciv\t0\n").is_err());
+        assert!(SeedDb::from_str_format("ages-seedbank\t2\n1\t2\t3\n").is_err()); // too few fields
+        assert!(SeedDb::from_str_format("ages-seedbank\t2\n1\t2\t3\t4\t5\tbogus\t0\n").is_err()); // bad tier
     }
 
     #[test]
