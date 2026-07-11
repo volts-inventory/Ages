@@ -5,14 +5,9 @@
 # cargo-mutants output (build artifact, not source)
 mutants.out*/
 
-# scratch run/build/probe logs (orchestrator gate captures)
-build/_*.log
-build/_*.time
-build/_*.err
-build/_*.txt
-build/_*.json
-build/_*.ndjson
-build/_*.err
+# scratch run/build/probe logs + orchestrator helpers (any `_`-prefixed path under build/).
+# Real build docs are UPPERCASE/non-`_` (ARCHITECTURE.md, ROADMAP.md, …), so this only catches scratch.
+build/_*
 
 # Local scratch: screenshots, headless capture scripts, throwaway records
 /scratchpad/

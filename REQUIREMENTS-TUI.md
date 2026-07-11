@@ -6,7 +6,7 @@
 > and its keybindings no longer exist. What still holds — and what this document remains
 > the contract for — is everything below the rendering layer: the NDJSON feed shape, the
 > one-shared-projection / byte-identity guarantees, the narrator semantics, and the
-> flag/run semantics (`--seed`/`--cells`/`--years`/`--realistic`). The browser dashboard
+> flag/run semantics (`--seed`/`--cells`/`--years`). The browser dashboard
 > is a faithful new front-end over that same projection, not a new projection.
 
 Scope: the live terminal dashboard (`--cli viewport`, interactive TUI path)
