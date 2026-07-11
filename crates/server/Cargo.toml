@@ -49,6 +49,11 @@ ages-grid = { path = "../grid" }
 # KEYFRAME_CADENCE: the keyframe-emission cadence, surfaced to the browser via /api/config so the UI
 # can explain pacing as a single source of truth (the cadence is a kernel/record policy, owned there).
 ages-record = { path = "../record" }
+# Roadmap #14: the closed-form pre-flight viability gate behind the run dialog's live verdict badge +
+# "Generate random (not doomed)". std-only leaf, no kernel-firewall breach.
+ages-seedbank = { path = "../seedbank" }
+# from_profile / constants_content_fingerprint for the viability check + DB slice key.
+ages-constants = { path = "../constants" }
 
 # --- The network/async surface (OUTSIDE the kernel firewall) ---
 # axum 0.7: the HTTP router + WebSocket upgrade. `ws` enables the WebSocket extractor.

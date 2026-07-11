@@ -250,7 +250,7 @@ pub struct PerCellMapRenderView {
 }
 
 /// The per-cell biosphere composition — mirrors `projection.rs` `CellBiosphereRenderLine`.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 pub struct CellBiosphereRenderView {
     /// The cell's FILLED lineage slots ONLY (SPARSE — M75-SPARSE-BIOSPHERE). Empty slots are NOT
     /// emitted, so this `Vec` may be shorter than the committed fixed-`K` array (it is empty for a
@@ -264,6 +264,26 @@ pub struct CellBiosphereRenderView {
     pub producer_biomass: f64,
     /// The cell's aggregate heterotroph biomass.
     pub heterotroph_biomass: f64,
+    // --- Focal-lineage ORGANISM DESCRIPTORS (roadmap #10, feed_schema_version >= 11). `#[serde(default)]`
+    //     keeps the view tolerant if a field is absent (the version gate already rejects a stale record). ---
+    /// The focal lineage's body plan tag (`none | radial | bilateral | modular`).
+    #[serde(default)]
+    pub body_plan: String,
+    /// The focal lineage's body-size class tag (`none | micro | small | medium | large`).
+    #[serde(default)]
+    pub body_size: String,
+    /// The focal lineage's metabolic-tempo tag (`none | slow | moderate | fast`).
+    #[serde(default)]
+    pub metabolic_tempo: String,
+    /// The focal lineage's realized sense-modality bitset (16 bits).
+    #[serde(default)]
+    pub sense_modalities: u16,
+    /// The focal lineage's group mind-type tag (`none | solitary | hive | diffuse`).
+    #[serde(default)]
+    pub mind_type: String,
+    /// The cell's banded manipulator-capability tag (`none | limited | capable | dexterous`).
+    #[serde(default)]
+    pub manipulator: String,
 }
 
 /// One lineage-slot's group-level render projection — mirrors `projection.rs` `LineageRenderLine`.
@@ -838,10 +858,10 @@ mod tests {
     }
 
     #[test]
-    fn supported_version_is_feed_v10() {
-        // The render key this build gates on is the provisional table's feed_schema_version (= 10 after the
-        // `orography` map field bump 9 → 10; 9 after the Beat who/why/when payload; 8 after `world_era`).
-        assert_eq!(supported_feed_schema_version(), 10);
+    fn supported_version_is_feed_v11() {
+        // The render key this build gates on is the provisional table's feed_schema_version (= 11 after
+        // the organism-descriptors bump 10 → 11; 10 after `orography`; 9 after the Beat who/why/when).
+        assert_eq!(supported_feed_schema_version(), 11);
     }
 
     // ----- AC-P4-01: round-trip / determinism on a REAL record -----------------------------------
@@ -881,9 +901,9 @@ mod tests {
     fn parse_is_independent_of_json_key_order() {
         // Deserialize-into-typed-struct is ORDER-INDEPENDENT: a header with its keys in a DIFFERENT
         // order parses to the SAME HeaderView (proving no serde_json::Map reordering hazard on read).
-        let canonical = header_line(10, 1);
+        let canonical = header_line(11, 1);
         // Same fields, reversed-ish order (record + feed_schema_version moved around).
-        let shuffled = r#"{"feed_schema_version":10,"seed":7,"n_cells":16,"build_platform_fp":456,"constants_content_fp":123,"draw_schema_version":1,"engine_order_version":1,"reduction_partition_count":1,"step_floor":1.0,"planet_radius":6371000.0,"header_schema_version":1,"record":"header"}"#;
+        let shuffled = r#"{"feed_schema_version":11,"seed":7,"n_cells":16,"build_platform_fp":456,"constants_content_fp":123,"draw_schema_version":1,"engine_order_version":1,"reduction_partition_count":1,"step_floor":1.0,"planet_radius":6371000.0,"header_schema_version":1,"record":"header"}"#;
         assert_eq!(
             parse_header(&canonical).unwrap(),
             parse_header(shuffled).unwrap(),
@@ -895,15 +915,15 @@ mod tests {
 
     #[test]
     fn version_mismatch_is_refused_as_a_value() {
-        // A header at feed v1 (≠ supported v5) is REFUSED as a FeedSchemaMismatch VALUE — never a
-        // panic, and the keyframe payload is NOT parsed (the split gate stops at the header).
+        // A header at feed v1 (≠ the supported version) is REFUSED as a FeedSchemaMismatch VALUE — never
+        // a panic, and the keyframe payload is NOT parsed (the split gate stops at the header).
         let line = header_line(1, 1);
         let err = parse_header(&line).unwrap_err();
         assert_eq!(
             err,
             FeedReadError::FeedSchemaMismatch {
                 recorded: 1,
-                supported: 10,
+                supported: 11,
             }
         );
         // parse_record gates at the header too — a v1 record never reaches event parsing.
@@ -912,7 +932,7 @@ mod tests {
             parse_record(&record).unwrap_err(),
             FeedReadError::FeedSchemaMismatch {
                 recorded: 1,
-                supported: 10,
+                supported: 11,
             }
         );
     }
@@ -920,17 +940,17 @@ mod tests {
     #[test]
     fn matching_version_parses() {
         // A header at the supported feed version parses cleanly.
-        let line = header_line(10, 1);
+        let line = header_line(11, 1);
         let h = parse_header(&line).expect("matching version parses");
-        assert_eq!(h.feed_schema_version, 10);
+        assert_eq!(h.feed_schema_version, 11);
     }
 
     #[test]
     fn only_feed_schema_version_gates_not_the_reproduce_axes() {
         // D-054: a record differing ONLY in a REPRODUCE axis (e.g. draw_schema_version) STILL parses —
         // the gate keys on feed_schema_version (the render key) ALONE, never the full reproduce key.
-        let base = header_line(10, 1);
-        let other_draw = header_line(10, 999); // different draw-schema, SAME feed version
+        let base = header_line(11, 1);
+        let other_draw = header_line(11, 999); // different draw-schema, SAME feed version
         let h_base = parse_header(&base).expect("base parses");
         let h_other =
             parse_header(&other_draw).expect("a draw-schema difference does NOT block render");
@@ -1014,7 +1034,7 @@ mod tests {
     #[test]
     fn malformed_event_line_is_a_returned_value_with_line_no() {
         // A malformed event line returns MalformedLine (a VALUE, never a panic), with the 1-based line.
-        let line = header_line(10, 1);
+        let line = header_line(11, 1);
         let record = format!("{line}\nthis is not json");
         match parse_record(&record).unwrap_err() {
             FeedReadError::MalformedLine { line_no, .. } => assert_eq!(line_no, 2),
@@ -1026,7 +1046,7 @@ mod tests {
     fn unknown_event_tag_parses_to_unknown_without_panic() {
         // FORWARD-COMPATIBLE: an event `type` this build does not recognize deserializes to
         // EventView::Unknown (NF-7) — the record still parses, no panic.
-        let line = header_line(10, 1);
+        let line = header_line(11, 1);
         let record = format!("{line}\n{{\"type\":\"SomeFutureEvent\",\"payload\":42}}");
         let rec = parse_record(&record).expect("forward-compatible parse");
         assert_eq!(rec.events, vec![EventView::Unknown]);
@@ -1035,7 +1055,7 @@ mod tests {
     #[test]
     fn unknown_figure_kind_parses_to_unknown_without_panic() {
         // FORWARD-COMPATIBLE: a figure `kind` this build does not recognize → FigureView::Unknown.
-        let line = header_line(10, 1);
+        let line = header_line(11, 1);
         // A keyframe whose figures carry a future `kind` — the rest of the render-state is minimal.
         let kf = r#"{"type":"Keyframe","macro_tick":0,"epoch":"sterile_quiescent","render_state":{"global":{"activity":0.0,"catastrophe_open":false,"tectonic_mode":"mobile","climate_mode":"temperate","dynamo_state":"off","n_civ":0,"n_cells":0,"atmosphere":{"atmospheric_volatile":0.0,"free_oxygen":0.0,"atmospheric_co2":0.0,"mean_pressure":0.0},"hydrosphere":0.0,"world_era":"lifeless","planet_card":{"modeled":true,"moon_count":2,"axial_obliquity_deg":23.5,"day_length":24.0,"orbital_period":365.0}},"map":{"surface_temp":[],"albedo":[],"pressure":[],"sea_level":[],"continental_area":[],"radiation_dose":[],"mineral_stocks":[],"nutrient":[],"gpp":[],"population":[],"carrying_capacity":[],"influence_peak":[],"influence_owner":[],"mortality":[]},"biosphere":[],"civs":[],"standing_relations":[],"knowledge":[],"figures":[{"kind":"FutureFigure","x":1}]}}"#;
         let record = format!("{line}\n{kf}");
@@ -1054,7 +1074,7 @@ mod tests {
     fn populated_keyframe_round_trips_with_correct_values() {
         // A populated keyframe (global / map / biosphere / civs / knowledge / figures) parses into the
         // view with correct values — spot-check the civ scalars, capability, and knowledge counts.
-        let line = header_line(10, 1);
+        let line = header_line(11, 1);
         let kf = r#"{"type":"Keyframe","macro_tick":42,"epoch":"civilizational","render_state":{"global":{"activity":0.625,"catastrophe_open":true,"tectonic_mode":"mobile","climate_mode":"snowball","dynamo_state":"on","n_civ":1,"n_cells":2,"atmosphere":{"atmospheric_volatile":0.1,"free_oxygen":0.2,"atmospheric_co2":0.3,"mean_pressure":1.0},"hydrosphere":0.0,"world_era":"civilized","planet_card":{"modeled":true,"moon_count":2,"axial_obliquity_deg":23.5,"day_length":24.0,"orbital_period":365.0}},"map":{"surface_temp":[288.5,300.25],"albedo":[0.1,0.2],"pressure":[1.0,1.5],"sea_level":[0.0,0.0],"continental_area":[0.0,0.0],"radiation_dose":[0.0,0.0],"mineral_stocks":[0.0,0.0],"nutrient":[0.0,0.0],"gpp":[0.4,0.5],"population":[0.0,0.0],"carrying_capacity":[0.4,0.5],"influence_peak":[0,1],"influence_owner":[-1,0],"mortality":[0.01,0.02]},"biosphere":[{"slots":[{"slot":0,"trophic":0,"population":1.0,"biomass":1.0,"traits":[0.5]}],"focal_lineage":0,"producer_biomass":1.0,"heterotroph_biomass":0.0}],"civs":[{"state":{"institutions":"developed","cohesion":"nascent","complexity":"nascent","influence_level":2,"phase":"mature","surplus_reserve":"surplus","life_expectancy":"high","founding_tick":12},"collapse":{"severity":"severe","survivor_fraction":"few","final_population":"low","pressures":["social_fracture","none"]},"belief":{"worldview":[1,2,3],"dogmatism":"high","cultural_distance":"low","religion":7},"dogmatism_accumulator":5,"capability":[255,0],"claimed_cell_count":2,"tool_count":8,"population":1234.5}],"standing_relations":[0],"knowledge":[{"confirmed":3,"overturned":1,"proposed":2,"mythologized":1,"corrupted":0,"unease":2,"entrenchment":1,"depends_on_edges":4,"refines_edges":1,"contradicts_edges":2,"derived_channels":3,"max_depth":2,"derived_node_count":2,"top_nodes":[{"band":4,"sign":1,"confirmation":1},{"band":2,"sign":2,"confirmation":0}]}],"figures":[{"kind":"Live","civ":3,"content_key":99,"promoted_at":12,"role":"prophet","prominence":"epochal"},{"kind":"Retired","record_ref":77}]}}"#;
         let record = format!("{line}\n{kf}");
         let rec = parse_record(&record).expect("populated keyframe parses");
@@ -1214,7 +1234,7 @@ mod tests {
         // FINDING #1: a populated-civ/figure keyframe produced by the REAL edge `project_event` parses
         // back through `parse_record` with the SEEDED values intact. This closes the
         // "both-sides-hand-edited" hole: a producer/reader field-name or tag drift now fails here.
-        let header = header_line(10, 1);
+        let header = header_line(11, 1);
         let kf = edge_generated_keyframe_line();
         let record = format!("{header}\n{kf}");
         let rec = parse_record(&record).expect("edge-generated keyframe parses");
@@ -1269,7 +1289,7 @@ mod tests {
     #[test]
     fn keyframes_and_beats_accessors_preserve_file_order() {
         // The convenience accessors project the stream WITHOUT re-ordering it (a deterministic view).
-        let line = header_line(10, 1);
+        let line = header_line(11, 1);
         let beat0 = r#"{"type":"Beat","archetype_label":2817}"#; // 0x0B01
         let end = r#"{"type":"RunEnd"}"#;
         let record = format!("{line}\n{beat0}\n{end}");

@@ -45,6 +45,12 @@ pub enum RunError {
     },
     /// Failed while writing the NDJSON feed (header, an event line, or the terminal).
     Write(io::Error),
+    /// The closed-form pre-flight viability gate rejected the config as provably doomed (roadmap #8).
+    /// Refused BEFORE any world is built; re-runnable with `--force`. Carries the human-readable reason.
+    Doomed {
+        /// Why the config is provably doomed (climate-latched or sub-census grid).
+        reason: String,
+    },
 }
 
 impl fmt::Display for RunError {
@@ -54,6 +60,11 @@ impl fmt::Display for RunError {
                 write!(f, "cannot open output `{path}`: {source}")
             }
             RunError::Write(e) => write!(f, "writing record failed: {e}"),
+            RunError::Doomed { reason } => write!(
+                f,
+                "refusing to run a provably-doomed config: {reason}\n\
+                 (pass --force to run it anyway — the world is still deterministic and reproducible)"
+            ),
         }
     }
 }
@@ -63,6 +74,7 @@ impl std::error::Error for RunError {
         match self {
             RunError::OpenOutput { source, .. } => Some(source),
             RunError::Write(e) => Some(e),
+            RunError::Doomed { .. } => None,
         }
     }
 }
@@ -415,18 +427,12 @@ pub fn run_to_bytes(
     Ok(writer.into_inner())
 }
 
-/// Map the `--realistic` flag to a [`ConstantsProfile`]. M76-MODES (D-105/D-104): the DEFAULT is the
-/// every-world-civ `CivRich` profile; `--realistic` OPTS IN to the demoted rare-emergence `Default`
-/// (provisional) census. The choice is header-encoded so reproduce reconstructs it from the header alone
-/// (NF-1) — independent of the flag at reproduce time.
-#[must_use]
-pub fn profile_for(realistic: bool) -> ConstantsProfile {
-    if realistic {
-        ConstantsProfile::Default
-    } else {
-        ConstantsProfile::CivRich
-    }
-}
+/// The single production run profile: the physically-honest rare-emergence `Default` (`provisional`)
+/// census. The former every-world-civ `CivRich` mode was removed — it saturated `CIV_CEILING` on small
+/// grids (a degenerate artifact) and its `luminosity_spread = 0.10` defeated the climate-viability
+/// filter. The `CivRich` profile constructor still exists in `ages-constants` (some kernel tests use
+/// it) and old `CivRich` records still reproduce from their header, but no production run selects it.
+pub const RUN_PROFILE: ConstantsProfile = ConstantsProfile::Default;
 
 /// Execute the `run` subcommand: pick the sink (file when `--out` is set, else `stdout`) and drive
 /// the run. The SAME projection serves both sinks (edge invariant), so stdout and file are byte-equal.
@@ -440,7 +446,21 @@ pub fn execute<O: Write>(args: &RunArgs, stdout: &mut O) -> Result<(), RunError>
     // the reproduce path is byte-identical at ANY length (AC-P0-01); a bare `ages run` (steps omitted)
     // is byte-identical to the historical fixed-192 behavior.
     let n_steps = args.steps.unwrap_or(DEFAULT_STEPS);
-    let profile = profile_for(args.realistic);
+    let profile = RUN_PROFILE;
+
+    // Roadmap #8: closed-form pre-flight viability gate. Refuse a PROVABLY-doomed config (climate
+    // latched dead by its baseline luminosity, or a sub-census grid) BEFORE building any world — unless
+    // `--force`. This changes NO physics (it reads the engines' own thresholds) and is a NECESSARY-
+    // condition filter, not a guarantee. Only `execute` gates: the library run/reproduce/census paths
+    // stay ungated so reproduce-from-header and the harnesses are unaffected.
+    if !args.force {
+        let constants = ConstantsTable::from_profile(profile);
+        let cells = args.cells.unwrap_or(constants.n_cells_default);
+        let viability = ages_seedbank::viable_config(args.seed, cells, &constants);
+        if let Some(reason) = viability.reason() {
+            return Err(RunError::Doomed { reason });
+        }
+    }
     if let Some(path) = &args.out {
         let file = File::create(path).map_err(|source| RunError::OpenOutput {
             path: path.clone(),
@@ -473,6 +493,60 @@ mod tests {
         text.lines()
             .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("each line is valid JSON"))
             .collect()
+    }
+
+    /// A `RunArgs` for the gate tests (a sub-census grid is provably doomed on the grid floor).
+    fn doomed_grid_args(force: bool) -> RunArgs {
+        RunArgs {
+            seed: 7,
+            cells: Some(TEST_CELLS), // 16 < MIN_VIABLE_CELLS (64) ⇒ doomed by the grid floor
+            steps: Some(2),
+            out: None,
+            force,
+        }
+    }
+
+    #[test]
+    fn execute_refuses_a_provably_doomed_config() {
+        // Roadmap #8: the pre-flight gate refuses a sub-census grid BEFORE building any world, and
+        // writes NOTHING to the sink.
+        let mut sink = Vec::<u8>::new();
+        let err = execute(&doomed_grid_args(false), &mut sink).expect_err("must refuse");
+        assert!(matches!(err, RunError::Doomed { .. }));
+        assert!(sink.is_empty(), "a refused run writes no record");
+        let msg = err.to_string();
+        assert!(msg.contains("grid too small"), "reason was: {msg}");
+    }
+
+    #[test]
+    fn force_bypasses_the_viability_gate() {
+        // `--force` runs the same doomed config anyway and produces a real record.
+        let mut sink = Vec::<u8>::new();
+        execute(&doomed_grid_args(true), &mut sink).expect("--force runs a doomed config");
+        assert!(!sink.is_empty(), "a forced run writes a record");
+        // The record is well-formed NDJSON (header leads).
+        assert!(!lines(&sink).is_empty());
+    }
+
+    #[test]
+    fn viable_config_passes_the_gate() {
+        // A climate-viable, ample-grid config passes the gate and runs. Under the sole provisional
+        // profile (spread 0.40) only ~25% of seeds are in-band, so pick a genuinely viable one
+        // closed-form rather than hardcoding (a doomed seed would be correctly refused).
+        let constants = ConstantsTable::from_profile(RUN_PROFILE);
+        let seed = (0u64..10_000)
+            .find(|&s| ages_seedbank::viable_config(s, 64, &constants).is_viable())
+            .expect("a viable seed exists in the first 10k");
+        let args = RunArgs {
+            seed,
+            cells: Some(64), // at/above the census floor
+            steps: Some(2),
+            out: None,
+            force: false,
+        };
+        let mut sink = Vec::<u8>::new();
+        execute(&args, &mut sink).expect("a viable config runs");
+        assert!(!sink.is_empty());
     }
 
     #[test]
@@ -751,15 +825,14 @@ mod tests {
 
     #[test]
     fn execute_to_stdout_sink_matches_core_bytes() {
-        // PLUMBING test (stdout sink == core bytes) — profile-agnostic, so use `--realistic` (the fast
-        // Default/provisional profile) to keep the unit suite quick; the default→CivRich profile MAPPING
-        // is covered cheaply by `default_run_selects_civ_rich_profile` (no full sim). M76-MODES.
+        // PLUMBING test (stdout sink == core bytes). `execute` now always drives the sole `RUN_PROFILE`
+        // (Default/provisional), so the core comparison uses `ConstantsProfile::Default` too.
         let args = RunArgs {
             seed: 77,
             cells: Some(TEST_CELLS),
             steps: None,
             out: None,
-            realistic: true,
+            force: true, // TEST_CELLS (16) is below the census floor; --force keeps this fast plumbing test viable
         };
         let mut out = Vec::<u8>::new();
         execute(&args, &mut out).unwrap();
@@ -778,15 +851,14 @@ mod tests {
         let dir = std::env::temp_dir();
         let path = dir.join(format!("ages_run_test_{}.ndjson", std::process::id()));
         let path_str = path.to_string_lossy().to_string();
-        // PLUMBING test (file sink == stdout/core bytes) — profile-agnostic, so use `--realistic` (the fast
-        // Default/provisional profile) to keep the unit suite quick; the default→CivRich profile MAPPING is
-        // covered cheaply by `default_run_selects_civ_rich_profile` (no full sim). M76-MODES.
+        // PLUMBING test (file sink == stdout/core bytes). `execute` always drives the sole `RUN_PROFILE`
+        // (Default/provisional), matched by the `ConstantsProfile::Default` core comparison below.
         let args = RunArgs {
             seed: 88,
             cells: Some(TEST_CELLS),
             steps: None,
             out: Some(path_str.clone()),
-            realistic: true,
+            force: true, // TEST_CELLS (16) is below the census floor; --force keeps this fast plumbing test viable
         };
         let mut sink = Vec::<u8>::new();
         execute(&args, &mut sink).unwrap();
@@ -804,22 +876,22 @@ mod tests {
     }
 
     #[test]
-    fn default_run_selects_civ_rich_profile() {
-        // M76-MODES: the CLI DEFAULT (`--realistic` absent) is the every-world-civ `CivRich` profile;
-        // `--realistic` opts in to the demoted rare-emergence `Default` (provisional) census. Asserted on
-        // the pure mapping (no full sim) so the unit suite stays fast.
-        assert_eq!(profile_for(false), ConstantsProfile::CivRich);
-        assert_eq!(profile_for(true), ConstantsProfile::Default);
+    fn run_profile_is_the_sole_provisional_census() {
+        // The every-world-civ CivRich mode was removed: every production run drives the rare-emergence
+        // provisional/Default census (the physically-honest profile). Asserted on the constant (no sim).
+        assert_eq!(RUN_PROFILE, ConstantsProfile::Default);
     }
 
     #[test]
     fn open_output_error_is_value_not_panic() {
+        // `--force` bypasses the viability gate so this test exercises the OUTPUT-open error path
+        // regardless of whether seed 1 is climate-viable under the provisional profile.
         let args = RunArgs {
             seed: 1,
             cells: None,
             steps: None,
             out: Some("/this/path/should/not/exist/r.ndjson".to_string()),
-            realistic: false,
+            force: true,
         };
         let mut out = Vec::<u8>::new();
         match execute(&args, &mut out) {

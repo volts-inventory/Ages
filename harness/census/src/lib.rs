@@ -632,6 +632,35 @@ pub fn run_one(seed: u64) -> RunCensus {
 /// census. At `ConstantsTable::provisional()` it is byte-identical to the pre-refactor [`run_one`].
 #[must_use]
 pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensus {
+    // `foreclose = false` ⇒ byte-identical to the historical loop (no early exit).
+    run_core(seed, constants, false)
+}
+
+/// Like [`run_one_with_constants`] but with the roadmap-#9 CORRECTNESS-PRESERVING mid-run foreclosure
+/// enabled: the moment a world is PROVABLY lifeless-forever — its whole committed `Population` reservoir
+/// (the reproduction reservoir abiogenesis recruits from, `SEED_SLOT → LIVE_SLOT`) is drained to ~0
+/// across every cell — it can never originate life again, so the run stops early and classifies at the
+/// state reached. This is NOT a time cutoff (the roadmap forbids those as sample-biasing); it triggers
+/// ONLY on a provable no-future-life fixed point of the LIFE dimension. Outcome-equivalence to the full
+/// run is asserted by `foreclosure_preserves_outcome`.
+///
+/// FINDING (empirical, `foreclosure_preserves_outcome`): in this kernel the foreclosure is SOUND but
+/// INERT — it never triggers, because `Population` is CONSERVED (endowed at genesis, only moved via
+/// paired transfers, never drained to zero), so the reservoir never fully empties and a climate-viable
+/// seed can always eventually re-attempt abiogenesis. The only PROVABLE foreclosures are the
+/// climate-latched (out-of-band `world_lum`) worlds, and those are already rejected CLOSED-FORM by the
+/// seedbank scan BEFORE the sim runs (roadmap #8) — which is why the scan is already ~75% cheaper. A
+/// non-inert deeper foreclosure would require a biased time/stability cutoff, which the roadmap rules
+/// out. Kept as a sound, guarded mechanism (and the documentation of this finding).
+#[must_use]
+pub fn run_one_with_foreclosure(seed: u64, constants: &ConstantsTable) -> RunCensus {
+    run_core(seed, constants, true)
+}
+
+/// The shared census-run core. `foreclose` gates the roadmap-#9 mid-run life foreclosure (see
+/// [`run_one_with_foreclosure`]); at `false` it is byte-identical to the historical run.
+#[must_use]
+fn run_core(seed: u64, constants: &ConstantsTable, foreclose: bool) -> RunCensus {
     let mut constants = *constants;
     constants.n_cells_default = census_constants::CENSUS_GRID_CELLS;
     // The production header-build path (cli/src/run.rs `header_for`): expand the seed + census grid.
@@ -732,6 +761,17 @@ pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensu
 
                 world = next_world;
                 epoch = next_epoch;
+
+                // Roadmap #9: PROVABLE life-foreclosure. Once the reproduction reservoir is globally
+                // exhausted AND no live cohort stands, abiogenesis (SEED_SLOT → LIVE_SLOT) has no source
+                // — life can never (re)originate — so the LIFE dimension is at a fixed point and the run
+                // can stop. `committed_ticks`/`alive_ticks`/gates/`last_outcome` are already folded for
+                // the state reached, so the returned census is the same one the full run would yield if
+                // life truly cannot return (verified by the corpus parity test). Genesis tick 0 is
+                // skipped implicitly: at t=0 the reservoir carries its full charge, so it is not exhausted.
+                if foreclose && life_foreclosed(&world) {
+                    break;
+                }
             }
             Err(_step_error) => {
                 // A kernel abort: record it as a value (NF-7). The classified outcome is the LAST
@@ -753,6 +793,24 @@ pub fn run_one_with_constants(seed: u64, constants: &ConstantsTable) -> RunCensu
         committed_ticks,
         capability_union,
     }
+}
+
+/// Whether the world is PROVABLY lifeless-forever on the LIFE dimension (roadmap #9): the whole
+/// committed [`Invariant::Population`] reservoir is drained to ~0 across EVERY lineage slot of EVERY
+/// cell — the reproduction reservoir (`SEED_SLOT`) that abiogenesis recruits FROM is empty AND no live
+/// cohort stands anywhere. Since Life only ever MOVES Population (paired, conserved — never creates),
+/// an all-zero Population reservoir can never yield a living cohort again. Reads only committed balances
+/// (moves nothing). Its outcome-equivalence to running to the end is asserted by the corpus parity test.
+#[must_use]
+fn life_foreclosed(world: &WorldState) -> bool {
+    const EPS: f64 = 1e-12;
+    let mut total = 0.0f64;
+    for arena in world.lineage_population() {
+        for stock in arena.iter() {
+            total += stock.value();
+        }
+    }
+    total <= EPS
 }
 
 /// A snapshot of the classified outcome at a chosen macro-tick — one point of an open-ended run's
@@ -1405,6 +1463,43 @@ mod tests {
         assert_eq!(a.alive_ticks, b.alive_ticks);
         assert_eq!(a.committed_ticks, b.committed_ticks);
         assert_eq!(a.capability_union, b.capability_union);
+    }
+
+    /// Roadmap #9: the mid-run life foreclosure is CORRECTNESS-PRESERVING — it must never change a
+    /// classified outcome (or the intelligence-gate crossing), only stop early once life is provably
+    /// impossible forever (the whole committed Population reservoir is drained to ~0). This corpus parity
+    /// check IS the soundness guarantee; it also reports the trigger rate + tick savings so the
+    /// optimization stays honest (an inert foreclosure is sound but saves nothing).
+    #[test]
+    #[allow(clippy::cast_precision_loss)]
+    fn foreclosure_preserves_outcome() {
+        let constants = ConstantsTable::provisional();
+        let n = 24u32; // a corpus slice big enough to include lifeless + life-bearing worlds
+        let mut foreclosed = 0u32;
+        let (mut ticks_full, mut ticks_fore) = (0u64, 0u64);
+        for i in 0..n {
+            let seed = census_constants::nth_seed(i);
+            let full = run_one_with_constants(seed, &constants);
+            let fore = run_one_with_foreclosure(seed, &constants);
+            assert_eq!(
+                full.outcome, fore.outcome,
+                "seed {seed}: foreclosure changed the classified outcome"
+            );
+            assert_eq!(
+                full.crossed(CensusGate::Intelligence),
+                fore.crossed(CensusGate::Intelligence),
+                "seed {seed}: foreclosure changed the intelligence-gate crossing"
+            );
+            if fore.committed_ticks < full.committed_ticks {
+                foreclosed += 1;
+            }
+            ticks_full += full.committed_ticks;
+            ticks_fore += fore.committed_ticks;
+        }
+        eprintln!(
+            "#9 foreclosure over {n} seeds: {foreclosed} foreclosed early; committed ticks {ticks_fore}/{ticks_full} ({:.0}% of full)",
+            100.0 * ticks_fore as f64 / ticks_full.max(1) as f64
+        );
     }
 
     /// A finished run committed exactly `CENSUS_STEPS` transitions; alive-time never exceeds them.

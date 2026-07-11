@@ -14,24 +14,19 @@ export interface ServerConfig {
   feed_schema_version: number;
   keyframe_cadence: number;
   ws_path: string;
-  defaults: { seed: number; cells: number; realistic: boolean };
+  defaults: { seed: number; cells: number };
   limits: { min_cells: number; max_cells: number };
-  profiles: Array<{ id: string; label: string; realistic: boolean }>;
 }
 
 /** A safe fallback used only if `/api/config` cannot be reached, so the UI still renders. It mirrors
  *  the backend defaults; the real values replace it the moment the fetch succeeds. */
 export const FALLBACK_CONFIG: ServerConfig = {
   server_version: "unknown",
-  feed_schema_version: 9,
+  feed_schema_version: 11,
   keyframe_cadence: 64,
   ws_path: "/ws",
-  defaults: { seed: 7, cells: 10242, realistic: false },
-  limits: { min_cells: 32, max_cells: 131072 },
-  profiles: [
-    { id: "civ_rich", label: "Every-world-civ", realistic: false },
-    { id: "default", label: "Realistic (rare emergence)", realistic: true },
-  ],
+  defaults: { seed: 7, cells: 10242 },
+  limits: { min_cells: 64, max_cells: 131072 },
 };
 
 /** Fetch the bootstrap config. Throws on a non-OK response or a network error. */
@@ -41,14 +36,81 @@ export async function fetchConfig(signal?: AbortSignal): Promise<ServerConfig> {
   return (await res.json()) as ServerConfig;
 }
 
+// ---- Closed-form seed viability (GET /api/viability) -------------------------------------------
+
+/** The instant, physics-honest verdict for a `(seed, cells, profile)` — no simulation (roadmap #14).
+ *  `viable` is a NECESSARY-condition verdict (not provably doomed), never a promise of life/civ. */
+export interface Viability {
+  world_lum: number;
+  viable: boolean;
+  verdict?: "climate_dead" | "grid_too_small";
+  reason?: string;
+  cells: number;
+  /** The scanned census outcome if the seed-scan DB has it (a prior at the 64-cell census grid). */
+  db_tier?: "dead" | "frozen" | "boiled" | "microbial" | "civ";
+}
+
+/** A good seed drawn from the seed-scan DB (roadmap #14) — a SELECTED census sample, not a guarantee. */
+export interface GoodSeed {
+  seed: number;
+  tier: string;
+  peak_n_civ: number;
+}
+export interface GoodResponse {
+  seeds: GoodSeed[];
+  tier: "civ" | "life";
+  scanned: number;
+}
+
+/** Draw good seeds from the seed-scan DB. `tier`: "civ" (civilization worlds) or "life" (any life). */
+export async function fetchGoodSeeds(
+  tier: "civ" | "life",
+  opts: { limit?: number; signal?: AbortSignal } = {},
+): Promise<GoodResponse> {
+  const q = new URLSearchParams({ tier });
+  if (opts.limit != null) q.set("limit", String(opts.limit));
+  const res = await fetch(`/api/good?${q}`, { signal: opts.signal, headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`/api/good returned ${res.status}`);
+  return (await res.json()) as GoodResponse;
+}
+
+/** The seed-scan coverage (roadmap #14 settings/monitor). */
+export interface Coverage {
+  scanned: number;
+  life: number;
+  civ: number;
+  scan_cells: number;
+  scan_steps: number;
+}
+export async function fetchCoverage(signal?: AbortSignal): Promise<Coverage> {
+  const res = await fetch("/api/coverage", { signal, headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`/api/coverage returned ${res.status}`);
+  return (await res.json()) as Coverage;
+}
+
+/** Probe a seed's closed-form viability. Instant (reads the engines' thresholds; runs no sim). */
+export async function fetchViability(
+  seed: number,
+  opts: { cells?: number; signal?: AbortSignal } = {},
+): Promise<Viability> {
+  const q = new URLSearchParams({ seed: String(seed) });
+  if (opts.cells != null) q.set("cells", String(opts.cells));
+  const res = await fetch(`/api/viability?${q}`, {
+    signal: opts.signal,
+    headers: { accept: "application/json" },
+  });
+  if (!res.ok) throw new Error(`/api/viability returned ${res.status}`);
+  return (await res.json()) as Viability;
+}
+
 // ---- The live feed (WebSocket /ws) ------------------------------------------------------------
 
-/** The run-determining parameters a stream opens with (mirrors the `/ws` query). */
+/** The run-determining parameters a stream opens with (mirrors the `/ws` query). The census profile is
+ *  fixed (the every-world-civ mode was removed), so it is no longer a parameter. */
 export interface RunParams {
   seed: number;
   cells?: number;
   years?: number;
-  realistic: boolean;
 }
 
 /** A pacing command sent up the socket. */
@@ -78,7 +140,6 @@ function buildWsUrl(wsPath: string, params: RunParams): string {
   q.set("seed", String(Math.max(0, Math.floor(params.seed) || 0)));
   if (params.cells != null) q.set("cells", String(params.cells));
   if (params.years != null) q.set("years", String(params.years));
-  if (params.realistic) q.set("realistic", "true");
   return `${proto}://${location.host}${wsPath}?${q.toString()}`;
 }
 

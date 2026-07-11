@@ -179,6 +179,18 @@ export interface RenderResult {
   labels: WorldLabel[];
   /** The world's liquid solvent (water/ammonia/methane), or null if it has no liquid / no hydrosphere. */
   solvent: Solvent | null;
+  /** What the Surface view ACTUALLY painted — so the legend describes reality, not a fixed template. */
+  facts: SurfaceFacts;
+}
+
+/** Ground-truth of the rendered Surface frame: only report legend swatches for features that appear. */
+export interface SurfaceFacts {
+  hasOcean: boolean; // any cell flooded below the solvent waterline
+  hasIce: boolean; // any snow/ice land cell
+  hasNations: boolean; // any civ-claimed cell
+  /** The kernel carved real relief (orography present) ⇒ coastlines/mountains are meaningful. When
+   *  false the crust is undifferentiated (stagnant tectonics never cut basins) — an honest young-world. */
+  differentiated: boolean;
 }
 
 // ---- The renderer ----------------------------------------------------------------------------
@@ -300,6 +312,10 @@ export function renderField(
   const elevOf = (i: number): number =>
     oroScale > 0 ? clamp01(oroArr[i] * oroScale) : terrainElevation(geometry.lat[i], geometry.lon[i], seed);
 
+  // Ground-truth accumulators for the honest legend (see SurfaceFacts).
+  let anyOcean = false;
+  let anyIce = false;
+  let anyNation = false;
   for (let i = 0; i < n; i++) {
     // Ocean = the world has a hydrosphere AND this cell's REAL elevation (kernel orography) sits below
     // the waterline (set by the kernel's `hydrosphere` water budget). A civ-held cell never reads as
@@ -307,6 +323,8 @@ export function renderField(
     const elev = terrain && waterline >= 0 ? elevOf(i) : 1;
     owner[i] = map.influence_owner ? map.influence_owner[i] : -1;
     isOcean[i] = elev < waterline && owner[i] < 0 ? 1 : 0;
+    if (isOcean[i]) anyOcean = true;
+    if (owner[i] >= 0) anyNation = true;
     const t = (map.surface_temp[i] - tLo) / tSpan;
     const g = clamp01((map.gpp[i] - gLo) / gSpan);
     veg[i] = g;
@@ -314,7 +332,10 @@ export function renderField(
     // EVERY land cell (owned or not) gets a TERRAIN base — the nation colour is applied later as a
     // translucent political OVERLAY, so mountains / forests / coastlines stay visible under a territory.
     if (!terrain && colorAt) col = colorAt(i);
-    else if (t < 0.14 && elev > waterline + 0.2) col = LAND_ICE; // snow/ice on cold high ground
+    else if (t < 0.14 && elev > waterline + 0.2) {
+      col = LAND_ICE; // snow/ice on cold high ground
+      anyIce = true;
+    }
     else {
       // Unclaimed land tints continuously from ARID (low productivity) → GREEN (lush) by gpp, so plant
       // cover is legible: deserts read tan, productive lowlands read green.
@@ -568,7 +589,12 @@ export function renderField(
   }
   ctx.putImageData(img, 0, 0);
 
-  return { canvas, labels: terrain ? buildLabels(geometry, owner, isOcean) : [], solvent };
+  return {
+    canvas,
+    labels: terrain ? buildLabels(geometry, owner, isOcean) : [],
+    solvent,
+    facts: { hasOcean: anyOcean, hasIce: anyIce, hasNations: anyNation, differentiated: oroScale > 0 },
+  };
 }
 
 // ---- Nation labels ---------------------------------------------------------------------------
@@ -622,7 +648,22 @@ function clampi(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-// Legend swatches for the Surface view.
+// Honest Surface legend: built from what the frame ACTUALLY painted (SurfaceFacts), so no swatch is
+// shown for a feature that never appears. Oceans are named by the world's real liquid solvent, not a
+// generic "Ocean"; ice and nation swatches drop out on worlds without them.
+export function surfaceLegend(facts: SurfaceFacts, solvent: Solvent | null): Array<{ color: RGB; label: string }> {
+  const items: Array<{ color: RGB; label: string }> = [];
+  if (facts.hasOcean) {
+    // Name the sea by its liquid solvent (Water / Ammonia / Methane …); fall back to a neutral label.
+    items.push({ color: solvent ? solvent.deep : OCEAN_DEEP, label: solvent ? solvent.name : "Seas" });
+  }
+  items.push({ color: LAND_GREEN, label: facts.differentiated ? "Land" : "Land (undifferentiated)" });
+  if (facts.hasIce) items.push({ color: LAND_ICE, label: "Ice" });
+  if (facts.hasNations) items.push({ color: civColor(0), label: "Nations" });
+  return items;
+}
+
+// Legacy static legend (fallback for callers without a rendered frame). Prefer surfaceLegend().
 export const SURFACE_LEGEND: Array<{ color: RGB; label: string }> = [
   { color: OCEAN_DEEP, label: "Ocean" },
   { color: LAND_TAN, label: "Land" },

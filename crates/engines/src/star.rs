@@ -154,6 +154,21 @@ impl StarEngine {
         }
     }
 
+    /// The TICK-INVARIANT cell-0 [`DrawAddr`] for the per-world baseline-luminosity draw. Production no
+    /// longer calls this (the pure [`world_luminosity_factor`] builds the same coordinate inline); it is
+    /// retained under `cfg(test)` so the coordinate-distinctness and tick-invariance tests can assert
+    /// against the exact address the engine draws.
+    #[cfg(test)]
+    fn world_luminosity_addr(ctx: &StepCtx) -> DrawAddr {
+        DrawAddr {
+            macro_tick: 0,
+            sub_step_coord: 0,
+            cell_index: 0,
+            purpose_tag: STAR_WORLD_LUMINOSITY,
+            ..Self::base_addr(ctx)
+        }
+    }
+
     /// The per-cell [`DrawAddr`] for purpose `tag` at cell `cell` (a distinct coordinate per
     /// (cell, purpose) pair — AC-P0-04).
     fn cell_addr(ctx: &StepCtx, cell: u32, tag: u16) -> DrawAddr {
@@ -174,24 +189,35 @@ impl StarEngine {
         }
     }
 
-    /// The PER-WORLD baseline-luminosity [`DrawAddr`] (M7-WORLD-LUMINOSITY-SPREAD, D-096). A single
-    /// TICK-INVARIANT cell-0 coordinate: `macro_tick` AND `sub_step_coord` are PINNED to 0 (NOT the
-    /// per-firing `ctx` values), so the SAME `(seed, draw_schema_version)` reaches the SAME address on
-    /// EVERY firing across all 192 ticks — a stellar baseline luminosity is a PERSISTENT genesis property,
-    /// NOT re-randomized each step. ★ This tick-invariance is LOAD-BEARING (D-096 #1 RISK): if the address
-    /// varied per tick, the per-world factor would re-randomize and the world thermal-walks back to the
-    /// ensemble mean, COLLAPSING the spread. The other fields (`seed` / `engine_id` / `cell_index` 0 /
-    /// `purpose_tag`) come from `base_addr` (which already pins `cell_index` 0). The distinct
-    /// `STAR_WORLD_LUMINOSITY` `purpose_tag` keeps this draw on its OWN coordinate (perturbs no existing
-    /// Star draw — NF-1 / AC-P0-04).
-    fn world_luminosity_addr(ctx: &StepCtx) -> DrawAddr {
-        DrawAddr {
+}
+
+/// The per-world baseline stellar-luminosity factor `world_lum` for a `(seed, draw_schema_version,
+/// luminosity_spread)`, computed CLOSED-FORM — no simulation required. This is the EXACT value the Star
+/// engine commits to `world_luminosity_factor` on every firing: the draw sits at a TICK-INVARIANT cell-0
+/// coordinate (`macro_tick`/`sub_step`/`cell_index` pinned to 0), so the value is a pure function of the
+/// seed and constants. `write_owned_fields` calls THIS function, so a pre-flight climate-viability check
+/// (roadmap #7/#8) can never drift from what the engine draws (guarded by test `world_lum_sim_parity`).
+///
+/// At the OD-7 neutral (`spread == 0.0`) it returns EXACTLY `1.0` and issues NO draw — byte-identical to
+/// pre-D-096 (the same gate the engine applies). Otherwise it maps the unit draw to `[1−spread, 1+spread]`.
+#[must_use]
+pub fn world_luminosity_factor(seed: u64, draw_schema_version: u16, luminosity_spread: f64) -> f64 {
+    if luminosity_spread > 0.0 {
+        // TICK-INVARIANT cell-0 coordinate: macro_tick/sub_step/cell_index pinned to 0, engine 1, purpose
+        // STAR_WORLD_LUMINOSITY — identical to what `write_owned_fields` drew inline before this refactor.
+        let addr = DrawAddr {
+            seed,
+            draw_schema_version,
             macro_tick: 0,
             sub_step_coord: 0,
+            engine_id: STAR_ENGINE_ID,
             cell_index: 0,
+            civ_index: 0,
             purpose_tag: STAR_WORLD_LUMINOSITY,
-            ..Self::base_addr(ctx)
-        }
+        };
+        1.0 + luminosity_spread * jitter(draw_unit(addr))
+    } else {
+        1.0
     }
 }
 
@@ -281,16 +307,13 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, a
     // spread is read from the committed `prev.luminosity_spread` mirror (`from_header` writes it; the Star
     // engine carries no `&ConstantsTable` — frozen `advance` signature, §G — exactly like the Life
     // engine's emergence-lever mirrors).
+    // The draw is at the TICK-INVARIANT cell-0 coordinate, so it is CONSTANT across all firings for a
+    // fixed seed (the spread does not collapse — D-096 #1 RISK). `jitter` maps the unit draw `[0,1)` to
+    // `[-1, 1)`, so `world_lum ∈ [1−spread, 1+spread]`. Delegated to the pure `world_luminosity_factor`
+    // so a closed-form pre-flight gate (roadmap #7/#8) reads the EXACT engine value (byte-identical to the
+    // old inline form: same coordinate, same `1.0 + spread·jitter(draw)`, same `spread == 0 ⇒ 1.0` gate).
     let spread = prev.luminosity_spread;
-    let world_lum = if spread > 0.0 {
-        // The draw is at the TICK-INVARIANT cell-0 coordinate, so it is CONSTANT across all firings for a
-        // fixed seed (the spread does not collapse — D-096 #1 RISK). `jitter` maps the unit draw `[0,1)`
-        // to `[-1, 1)`, so `world_lum ∈ [1−spread, 1+spread]`.
-        let lum_draw = draw_unit(StarEngine::world_luminosity_addr(ctx));
-        1.0 + spread * jitter(lum_draw)
-    } else {
-        1.0
-    };
+    let world_lum = world_luminosity_factor(ctx.seed, ctx.draw_schema_version, spread);
     // M7-CLIMATE-BISTABILITY (D-097 critic-fix): COMMIT the per-world `world_lum` factor so the Climate
     // engine's bistable feedback can trigger on this TICK-INVARIANT, per-world signal (EXACTLY 1.0 at the
     // neutral `luminosity_spread == 0`) instead of the noisy per-tick per-cell `insolation` (which dips
@@ -1244,6 +1267,35 @@ mod tests {
             (recovered(5) - recovered(100)).abs() < 1e-12,
             "the realized baseline factor must be (FP-)invariant across ticks"
         );
+    }
+
+    #[test]
+    fn world_lum_sim_parity() {
+        // ANTI-DRIFT (roadmap #7/#8): the closed-form `world_luminosity_factor` MUST equal the value the
+        // Star engine actually commits to `world_luminosity_factor` after a real firing — for both the
+        // neutral spread (exactly 1.0, no draw) and a live spread — across several seeds and ticks. This is
+        // the guard that lets a pre-flight viability gate reject doomed configs without simulating.
+        for spread in [0.0_f64, 0.40, 0.75] {
+            for &seed in &[0_u64, 1, 7, 42, TEST_SEED] {
+                for &tick in &[0_u64, 1, 191] {
+                    let prev = world_with_spread(4, spread);
+                    let (next, _) =
+                        step_with(&prev, &schedule(1), &set(), run_ctx(seed, tick)).expect("ok");
+                    let closed = world_luminosity_factor(seed, TEST_DSV, spread);
+                    assert_eq!(
+                        next.world_luminosity_factor.to_bits(),
+                        closed.to_bits(),
+                        "closed-form world_lum must equal the committed engine value \
+                         (seed {seed}, tick {tick}, spread {spread})"
+                    );
+                    if spread == 0.0 {
+                        assert_eq!(closed.to_bits(), 1.0_f64.to_bits(), "neutral ⇒ exactly 1.0");
+                    } else {
+                        assert!((1.0 - spread..=1.0 + spread).contains(&closed));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

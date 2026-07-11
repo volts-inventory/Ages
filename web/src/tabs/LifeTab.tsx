@@ -1,6 +1,8 @@
 // The Life tab: ecology aggregates, trophic structure, and the notable-figures cast.
 
-import { Bar, Card, Empty, Stat, StatGrid } from "../components/ui";
+import { Badge, Bar, Card, Empty, Stat, StatGrid } from "../components/ui";
+import { lineage } from "../feed/lineages";
+import { speciesCatalog } from "../feed/species";
 import type { FigureLine } from "../feed/types";
 import { figureName, int, num } from "../lib/format";
 import type { TabProps } from "./types";
@@ -42,6 +44,10 @@ export function LifeTab({ rs }: TabProps) {
 
   const anyLife = inhabitedCells > 0 || producerBiomass > 0 || heterotrophBiomass > 0;
   const maxTrophic = Math.max(1, ...trophicBiomass);
+
+  // The species catalog: dedup per-cell focal-lineage descriptor bundles into distinct species types.
+  const species = speciesCatalog(rs.biosphere);
+  const maxSpeciesCells = species.reduce((m, s) => Math.max(m, s.cells), 1);
 
   // Notable figures: live cast + retired count.
   const liveFigures = rs.figures.filter(
@@ -88,6 +94,60 @@ export function LifeTab({ rs }: TabProps) {
       </Card>
 
       <Card
+        title="Cast of Lineages"
+        subtitle="Distinct species types by body plan, size, tempo, senses & mind — and the tech road their senses would drive"
+        span
+      >
+        {species.length > 0 ? (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Body plan</th>
+                <th>Size</th>
+                <th>Tempo</th>
+                <th>Senses</th>
+                <th>Mind</th>
+                <th>Road their senses drive</th>
+                <th>Range</th>
+              </tr>
+            </thead>
+            <tbody>
+              {species.map((s) => {
+                const road = lineage(s.road);
+                return (
+                  <tr key={s.key}>
+                    <td>{titleCase(s.bodyPlan)}</td>
+                    <td>{titleCase(s.bodySize)}</td>
+                    <td>{titleCase(s.metabolicTempo)}</td>
+                    <td>{s.senses.length > 0 ? s.senses.join(", ") : "—"}</td>
+                    <td>{titleCase(s.mindType)}</td>
+                    <td>
+                      <Badge
+                        tone={s.road === "terran" ? "muted" : "accent"}
+                        title={road.blurb}
+                      >
+                        {road.road}
+                      </Badge>
+                    </td>
+                    <td>
+                      <Bar
+                        value={s.cells}
+                        max={maxSpeciesCells}
+                        tone="accent"
+                        caption={`${int(s.cells)} ${s.cells === 1 ? "cell" : "cells"}`}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <Empty>No macro-organisms have differentiated yet — the biosphere is microbial.</Empty>
+        )}
+      </Card>
+
+      <Card
         title="Notable figures"
         subtitle="The remembered cast"
         right={retiredCount > 0 ? <Stat label="retired" value={int(retiredCount)} /> : undefined}
@@ -130,6 +190,11 @@ export function LifeTab({ rs }: TabProps) {
 
 function prettyRole(role: string): string {
   return role === "none" ? "—" : role[0].toUpperCase() + role.slice(1);
+}
+
+/** Title-case a lowercase descriptor tag; the genesis `none` reads as an em-dash. */
+function titleCase(tag: string): string {
+  return tag === "none" || tag === "" ? "—" : tag[0].toUpperCase() + tag.slice(1);
 }
 
 function prominenceTone(p: string): "muted" | "accent" | "danger" {

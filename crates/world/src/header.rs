@@ -427,8 +427,8 @@ mod tests {
         // feed-LAYOUT change bumps this axis (re-render gate) ONLY; it does NOT move
         // constants_content_fp / reproduce_key (D-054 excludes feed from canonical_bytes).
         let h = base_header();
-        assert_eq!(h.render_key(), 10);
-        assert_eq!(h.feed_schema_version, 10);
+        assert_eq!(h.render_key(), 11);
+        assert_eq!(h.feed_schema_version, 11);
     }
 
     #[test]
