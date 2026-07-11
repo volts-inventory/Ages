@@ -23,7 +23,41 @@ none changes the simulation dynamics.
 - Road narration in chronicle / history / prose; narrate.py parity drift fixed; 3 clippy
   fixes. All 88 workspace test suites green.
 
-**Pending:** everything below (tasks #7–#16).
+**Delivered on `claude/complete-roadmap` (this pass):** tasks #7, #8, #10, #11, #12, #13, #14,
+#15, #16(1), and the closed-form arm of #9. Summary:
+- **#15 / #16(1) (web):** the Surface view was already terrain-first (the gold-tint root bug in
+  `surface.ts:82` was dead code once the political overlay landed); the fix was an HONEST legend —
+  `renderField` now reports `SurfaceFacts` and the legend shows only what was painted (oceans named
+  by the real solvent, ice/nations dropped when absent, undifferentiated crust flagged). The
+  `TechnologyTab` civ label is now bijective base-26 (A…Z, AA…), fixing the >26-civ glyph garbage.
+  *Deeper #16(2)/(3) colour/typography polish still wants a real 10,242-cell render to verify.*
+- **Engine primitives (byte-identical):** `star::world_luminosity_factor` (pure, the single source
+  `write_owned_fields` now calls — guarded by `world_lum_sim_parity`) and `climate::climate_lum_viable`
+  + `CLIMATE_VIABLE_LUM_LO/HI` expose the engine's own latch band closed-form.
+- **`crates/seedbank` (new, std-only leaf):** #7 `climate_viable_fraction`, #8 `viable_config`,
+  #12 `OutcomeTier`/`SeedKey`/`SeedRecord`/`SeedDb` (versioned TSV persistence, query API), and
+  #9/#13 `scan_range` (resumable, closed-form-forecloses the doomed tail before simulating).
+- **#8 (cli):** `ages run` refuses a provably-doomed config with a reason (`--force` overrides).
+- **#13 (census):** `seed_scan` binary wires the census oracle behind `scan_range` → the DB.
+- **#10 / #11 (feed + web):** per-cell organism descriptors projected into the biosphere feed
+  (`feed_schema_version` 10→11, narrate.py mirrored 5→11), and a "Cast of Lineages" species catalog
+  in the Life tab tying each species type to the road its senses would drive.
+- **#14 (server + web, closed-form slice):** `GET /api/viability` + a live verdict badge and
+  "Generate random (not provably doomed)" in the run dialog.
+
+**FINDING (corrects a Key-fact assumption below):** the CLI-DEFAULT `civ_rich` profile carries
+`luminosity_spread = 0.10` (not 0.40), so `world_lum ∈ [0.9,1.1]` is entirely in-band — the
+closed-form CLIMATE filter culls NOTHING under the default and only bites under `--realistic`
+(spread 0.40, the ~25%-viable / ~75%-doomed regime). The grid floor is the only closed-form cull for
+`civ_rich`.
+
+**Still pending (compute-bound / deeper):**
+- **#9 deeper arm:** mid-run foreclosure on an exhausted reproduction reservoir (a kernel/census
+  change with determinism risk) — the closed-form climate foreclosure is done.
+- **#13 at scale:** a full seed sweep still wants the strong machine (see Compute notes).
+- **#14 remaining arm:** DB-backed "Generate good at tier" + the settings scan-monitor / coverage
+  UI (both need the DB populated by a real sweep).
+- **#16(2)/(3):** the dataviz colour/legend/typography polish, to verify on a real large-grid world.
 
 ---
 
