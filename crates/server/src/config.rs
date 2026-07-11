@@ -29,8 +29,6 @@ pub struct ServerConfig {
     pub defaults: Defaults,
     /// Run-form limits.
     pub limits: Limits,
-    /// The selectable census profiles (maps to the run form's "Realistic" toggle).
-    pub profiles: Vec<ProfileOption>,
 }
 
 /// Default run-form values, sourced from the kernel's default header.
@@ -40,37 +38,25 @@ pub struct Defaults {
     pub seed: u64,
     /// Default grid cell count (the kernel's `n_cells_default`).
     pub cells: u32,
-    /// Default census profile selector (false ⇒ every-world-civ `CivRich`).
-    pub realistic: bool,
 }
 
 /// Run-form limits.
 #[derive(Debug, Serialize)]
 pub struct Limits {
-    /// Minimum sensible cell count (the kernel admits small grids but very small ones can be
-    /// numerically unstable; this is an advisory floor the UI surfaces, not a hard kernel cap).
+    /// Minimum sensible cell count. Set to the census grid floor (64): below it the outcome classifier
+    /// reads a degenerate small-grid artifact, not organic dynamics (roadmap #8).
     pub min_cells: u32,
     /// Hard maximum cell count (`ages_cli::MAX_CELLS`).
     pub max_cells: u32,
 }
 
-/// One selectable census profile.
-#[derive(Debug, Serialize)]
-pub struct ProfileOption {
-    /// Stable id.
-    pub id: &'static str,
-    /// Human label.
-    pub label: &'static str,
-    /// Whether selecting it means passing `realistic=true`.
-    pub realistic: bool,
-}
-
 impl ServerConfig {
-    /// Assemble the config from backend sources of truth.
+    /// Assemble the config from backend sources of truth. The census profile is no longer selectable:
+    /// every run uses the sole provisional census (the every-world-civ mode was removed).
     #[must_use]
     pub fn current() -> Self {
         // A default header carries the canonical default cell count + the emitted feed schema version.
-        let default_header = header_for(0, None, 0, ConstantsProfile::CivRich);
+        let default_header = header_for(0, None, 0, ConstantsProfile::Default);
         Self {
             server_version: env!("CARGO_PKG_VERSION"),
             feed_schema_version: default_header.feed_schema_version,
@@ -79,24 +65,11 @@ impl ServerConfig {
             defaults: Defaults {
                 seed: SUGGESTED_SEED,
                 cells: default_header.grid.n_cells,
-                realistic: false,
             },
             limits: Limits {
-                min_cells: 32,
+                min_cells: 64,
                 max_cells: MAX_CELLS,
             },
-            profiles: vec![
-                ProfileOption {
-                    id: "civ_rich",
-                    label: "Every-world-civ (any seed grows a civilization)",
-                    realistic: false,
-                },
-                ProfileOption {
-                    id: "default",
-                    label: "Realistic (rare emergence)",
-                    realistic: true,
-                },
-            ],
         }
     }
 }
@@ -114,12 +87,8 @@ mod tests {
         assert!(c.defaults.cells > 0 && c.defaults.cells <= c.limits.max_cells);
         assert!(c.limits.min_cells >= 1 && c.limits.min_cells < c.defaults.cells);
         assert_eq!(c.ws_path, "/ws");
-        // The default profile is the every-world-civ one (realistic off), and a realistic option exists.
-        assert!(!c.defaults.realistic);
-        assert!(c.profiles.iter().any(|p| p.realistic));
-        assert!(c.profiles.iter().any(|p| !p.realistic));
         // The feed schema the server advertises matches the header it actually emits.
-        let header = header_for(0, None, 0, ConstantsProfile::CivRich);
+        let header = header_for(0, None, 0, ConstantsProfile::Default);
         assert_eq!(c.feed_schema_version, header.feed_schema_version);
     }
 }

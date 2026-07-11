@@ -35,9 +35,11 @@ pub const FEED_CHANNEL_BOUND: usize = 256;
 
 /// The run-determining parameters a browser supplies when opening a live stream (the `/ws` query).
 ///
-/// These mirror the run-determining CLI flags: `seed` (the world), `cells` (grid resolution), `years`
-/// (optional run-length cap — absent ⇒ a continuous run until the socket closes), and `realistic`
-/// (the rare-emergence census; default is the every-world-civ `CivRich` profile, same as the TUI).
+/// These mirror the run-determining CLI flags: `seed` (the world), `cells` (grid resolution), and
+/// `years` (optional run-length cap — absent ⇒ a continuous run until the socket closes). The census
+/// profile is no longer selectable: every run uses the physically-honest rare-emergence provisional
+/// census (the every-world-civ mode was removed). A legacy `realistic` query param is still accepted
+/// but ignored.
 #[derive(Clone, Debug, Deserialize)]
 pub struct StreamParams {
     /// The run seed (default 0).
@@ -49,21 +51,18 @@ pub struct StreamParams {
     /// Run-length cap in macro-ticks/years (None ⇒ continuous until the client disconnects).
     #[serde(default)]
     pub years: Option<u64>,
-    /// Opt in to the rare-emergence `Default` census profile (default false ⇒ `CivRich`).
+    /// DEPRECATED / ignored: the census profile is fixed to the provisional census. Accepted for
+    /// backward compatibility with older clients that still send it.
     #[serde(default)]
     pub realistic: bool,
 }
 
 impl StreamParams {
-    /// The constants profile this request selects: `Default` (rare emergence) when `realistic`, else
-    /// the every-world-civ `CivRich` default — identical to the TUI's `--realistic` semantics.
+    /// The constants profile every request uses: the sole rare-emergence provisional `Default` census
+    /// (the every-world-civ `CivRich` mode was removed as a degenerate small-grid artifact).
     #[must_use]
     pub fn profile(&self) -> ConstantsProfile {
-        if self.realistic {
-            ConstantsProfile::Default
-        } else {
-            ConstantsProfile::CivRich
-        }
+        ConstantsProfile::Default
     }
 
     /// Build the run [`Header`] for this request (the same `ages_cli::header_for` the CLI uses, so the

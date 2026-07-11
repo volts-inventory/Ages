@@ -1264,6 +1264,7 @@ mod tests {
             focal_lineage: 0,
             producer_biomass,
             heterotroph_biomass: 0.0,
+            ..Default::default()
         }
     }
 

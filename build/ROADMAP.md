@@ -23,7 +23,69 @@ none changes the simulation dynamics.
 - Road narration in chronicle / history / prose; narrate.py parity drift fixed; 3 clippy
   fixes. All 88 workspace test suites green.
 
-**Pending:** everything below (tasks #7–#16).
+**Delivered on `claude/complete-roadmap` (this pass):** tasks #7, #8, #10, #11, #12, #13, #14,
+#15, #16(1), and the closed-form arm of #9. Summary:
+- **#15 / #16(1) (web):** the Surface view was already terrain-first (the gold-tint root bug in
+  `surface.ts:82` was dead code once the political overlay landed); the fix was an HONEST legend —
+  `renderField` now reports `SurfaceFacts` and the legend shows only what was painted (oceans named
+  by the real solvent, ice/nations dropped when absent, undifferentiated crust flagged). The
+  `TechnologyTab` civ label is now bijective base-26 (A…Z, AA…), fixing the >26-civ glyph garbage.
+  *Deeper #16(2)/(3) colour/typography polish still wants a real 10,242-cell render to verify.*
+- **Engine primitives (byte-identical):** `star::world_luminosity_factor` (pure, the single source
+  `write_owned_fields` now calls — guarded by `world_lum_sim_parity`) and `climate::climate_lum_viable`
+  + `CLIMATE_VIABLE_LUM_LO/HI` expose the engine's own latch band closed-form.
+- **`crates/seedbank` (new, std-only leaf):** #7 `climate_viable_fraction`, #8 `viable_config`,
+  #12 `OutcomeTier`/`SeedKey`/`SeedRecord`/`SeedDb` (versioned TSV persistence, query API), and
+  #9/#13 `scan_range` (resumable, closed-form-forecloses the doomed tail before simulating).
+- **#8 (cli):** `ages run` refuses a provably-doomed config with a reason (`--force` overrides).
+- **#13 (census):** `seed_scan` binary wires the census oracle behind `scan_range` → the DB.
+- **#10 / #11 (feed + web):** per-cell organism descriptors projected into the biosphere feed
+  (`feed_schema_version` 10→11, narrate.py mirrored 5→11), and a "Cast of Lineages" species catalog
+  in the Life tab tying each species type to the road its senses would drive.
+- **#14 (server + web, closed-form slice):** `GET /api/viability` + a live verdict badge and
+  "Generate random (not provably doomed)" in the run dialog.
+
+**FINDING → DECISION:** the old CLI-DEFAULT `civ_rich` profile carried `luminosity_spread = 0.10`
+(not 0.40), so `world_lum ∈ [0.9,1.1]` was entirely in-band and the closed-form CLIMATE filter culled
+NOTHING under it — AND it saturated `CIV_CEILING = 128` on small grids (the degenerate artifact).
+Both make it unreasonable, so the every-world-civ mode was **removed**: the rare-emergence
+`provisional`/`Default` census (spread 0.40, ~25% viable / ~75% doomed) is now the SOLE profile.
+Dropped `--realistic` (flag + `RunArgs` field), the run-dialog profile selector, the `/api/config`
+profiles list, and the WS `realistic` param — `ages run`, `/ws`, `/api/viability`, and `seed_scan`
+all use provisional. The `civ_rich()` constructor + `CivRich` enum variant remain so old `CivRich`
+records still reproduce and the kernel civ-emergence tests still run, but no production path selects
+it. The UI `min_cells` is now the census floor (64).
+
+**Resolved after the initial pass:**
+- **#9 deeper arm — DONE, with a finding.** `run_one_with_foreclosure` in `harness/census` stops a
+  run the instant the whole committed `Population` reservoir is drained to ~0 (a PROVABLE
+  life-is-impossible-forever fixed point — not a time cutoff). The corpus test
+  `foreclosure_preserves_outcome` proves it changes no classified outcome. **Finding: it is sound but
+  INERT** — `Population` is conserved (never drains to zero), so the only provable foreclosures are the
+  climate-latched worlds, which the seedbank scan already rejects CLOSED-FORM before simulating
+  (roadmap #8). A non-inert deeper foreclosure would need a biased time/stability cutoff, which the
+  roadmap rules out. Kept as a sound, guarded mechanism + the documentation of the finding.
+- **#13 — DONE (0..8000).** A real sweep ran via the release `seed_scan` (extended 0..2000 → 0..8000,
+  resumable): 6015 closed-form-doomed skipped, ~1985 simulated → 3167 frozen / 2995 boiled / 1266 dead
+  / 239 microbial / **333 civ** (572 life-bearing). The server serves this live (`/api/coverage` →
+  `{scanned:8000, life:572, civ:333}`). `seeds.db` is gitignored.
+- **#14 — DONE.** `/api/good` (draw-good-at-tier), `/api/coverage`, and the `db_tier` field on
+  `/api/viability` (known good/bad) all read the DB; the run dialog has "Generate good (civ/life)"
+  buttons + a live coverage line + a "scanned: grew a civilization" verdict note.
+
+**Scale verification (browser-free):** seed 14 ran cleanly at **2562 cells** (573 MB of valid feed,
+no OOM on a 24 GB machine) and at 642 cells — the pipeline works far beyond the degenerate 32-cell
+config. OBSERVATION: the render feed is very verbose at scale (a 642-cell / 48-step record is ~350 MB —
+the per-cell map + fixed-K biosphere arrays dominate). A future feed-slimming pass (sparser per-cell
+map emission / delta keyframes) is worth considering; it is orthogonal to these roadmap tasks.
+
+**Still pending:**
+- **#13 at even larger scale:** the catalog covers 0..8000; a broader sweep wants more cores/time.
+- **#16(2)/(3):** the dataviz colour/legend/typography polish. Still requires visual verification on a
+  RENDERED large-grid world — this environment has 24 GB RAM (renders fine) but NO browser
+  (no Chrome/Chromium/Playwright), so the visual pass can't be validated here. The colormaps are a
+  deliberate dark-atlas aesthetic; changing them blind risks regressing the look, so this is left for a
+  session with a browser. (#16(1), the concrete label-overflow bug, is fixed.)
 
 ---
 

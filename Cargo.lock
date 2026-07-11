@@ -20,6 +20,7 @@ dependencies = [
  "ages-engines",
  "ages-record",
  "ages-schedule",
+ "ages-seedbank",
  "ages-tellings",
  "ages-world",
  "serde",
@@ -108,6 +109,7 @@ dependencies = [
  "ages-record",
  "ages-schedule",
  "ages-science",
+ "ages-seedbank",
  "ages-world",
 ]
 
@@ -222,13 +224,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ages-seedbank"
+version = "0.0.0"
+dependencies = [
+ "ages-constants",
+ "ages-engines",
+]
+
+[[package]]
 name = "ages-server"
 version = "0.0.0"
 dependencies = [
  "ages-cli",
+ "ages-constants",
  "ages-edge",
  "ages-grid",
  "ages-record",
+ "ages-seedbank",
  "ages-world",
  "axum",
  "futures-util",

@@ -1098,7 +1098,13 @@ impl ConstantsTable {
             // committed macro-tick at emit), and `cause` (a `CAUSE_*` secondary classifier). The
             // narrator can now say "Civ 3 fell at year 80 to a cohesion fracture" from data the core
             // already computes. Re-render axis ONLY (NF-6 split gate); reproduce/constants/draw unchanged.
-            feed_schema_version: 10,
+            // Bumped 10 → 11 (roadmap #10, ORGANISM-DESCRIPTORS): every per-cell biosphere line grew the
+            // focal lineage's gated organism form — `body_plan`, `body_size`, `metabolic_tempo`,
+            // `sense_modalities` (16-bit bitset), `mind_type`, and a banded `manipulator` tag — surfacing
+            // WHY a civ walks a tech road (its senses ARE the road-determining input). Small enums / a
+            // bitset only (anti-omniscience AC-P2-04). Re-render axis ONLY (NF-6 split gate);
+            // reproduce/constants/draw unchanged (the descriptors are non-conserved WorldState SoA already).
+            feed_schema_version: 11,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [

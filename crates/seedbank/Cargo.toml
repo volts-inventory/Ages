@@ -1,0 +1,19 @@
+[package]
+name = "ages-seedbank"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# A LEAF crate (like ages-feasibility): depends DOWN on the kernel; nothing in the kernel graph
+# depends on it, so it cannot perturb the DAG. std + these path deps ONLY (D-003) — no external
+# crates, so the DB file format is a hand-rolled std-only versioned line format (see db.rs), and this
+# crate can be pulled into the CLI's runtime graph (the #8 pre-flight gate) without breaching D-003.
+ages-constants = { path = "../constants" }
+# world_luminosity_factor (closed-form world_lum) + climate_lum_viable (the engine's own latch band).
+ages-engines = { path = "../engines" }

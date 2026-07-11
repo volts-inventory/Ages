@@ -120,6 +120,14 @@ export interface CellBiosphereRenderLine {
   focal_lineage: number;
   producer_biomass: number;
   heterotroph_biomass: number;
+  // Focal-lineage organism descriptors (feed_schema_version >= 11). Gated qualitative tags + a 16-bit
+  // sense-modality bitset — anti-omniscience. Optional so pre-v11 records still typecheck.
+  body_plan?: string; // none | radial | bilateral | modular
+  body_size?: string; // none | micro | small | medium | large
+  metabolic_tempo?: string; // none | slow | moderate | fast
+  sense_modalities?: number; // 16-bit realized-modality bitset
+  mind_type?: string; // none | solitary | hive | diffuse
+  manipulator?: string; // none | limited | capable | dexterous
 }
 
 export interface LineageRenderLine {

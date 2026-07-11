@@ -41,6 +41,9 @@ ages-world = { path = "../world" }
 ages-schedule = { path = "../schedule" }
 ages-constants = { path = "../constants" }
 ages-record = { path = "../record" }
+# Roadmap #8: the closed-form pre-flight viability gate. A std-only leaf (no serde), so it enters the
+# CLI's runtime graph without breaching the serde-free posture (D-003).
+ages-seedbank = { path = "../seedbank" }
 # Added by P4-CLI-WIRE (D-067): the three tellings the `render` verb dispatches into. ages-tellings
 # carries a DEV-dep on ages-cli (for its test fixtures); a normal dep cli→tellings + a dev-dep
 # tellings→cli is NOT a build-graph cycle (cargo allows it — dev-deps are a separate compilation).

@@ -19,6 +19,7 @@ members = [
     "crates/edge",
     "crates/cli",
     "crates/feasibility",
+    "crates/seedbank",
     "crates/science",
     "crates/tellings",
     "crates/server",
