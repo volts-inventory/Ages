@@ -2763,9 +2763,12 @@ durable truth and the live feed is only its fastest telling.
 > *terminal* dashboard that document specified was replaced by the browser UI (`ages serve`,
 > `crates/server` streaming the shared feed to the React app under `web/`). What still holds — and
 > what these clauses remain the contract for — is everything below the rendering layer: the shared
-> NDJSON projection, the map projection rule, the narrator semantics (`narration.rs` / `narrate.py`),
-> and the feed/projection-schema versioning. Clause IDs (M-1a, N-7…N-12, C-15, D-2…D-4) are
-> preserved verbatim so existing citations in the code and `docs/` resolve.
+> NDJSON projection, the map projection rule, the narrator semantics (`narration.rs`, surfaced as
+> `ages render --telling prose`), and the feed/projection-schema versioning. Clause IDs (M-1a, N-8…N-11,
+> C-15, D-2…D-4) are preserved so existing citations in the code and `docs/` resolve.
+>
+> The standalone out-of-process Python storyteller `narrate.py` was removed; its narrate.py-only
+> clauses (N-7, N-12) are retired and the "two narrators" language collapsed to the sole Rust narrator.
 
 ### Map projection (M-1a)
 ```text
@@ -2803,13 +2806,8 @@ C-15 `--replay-narration <path>`  Skip the sim; re-render prose from a stored
                                and the keyframe index.
 ```
 
-### Narrator & storyteller (N-7 … N-12)
+### Narrator (N-8 … N-11)
 ```text
-N-7  A standalone Python storyteller (`narrate.py <log.ndjson>`) shall produce a
-     sectioned prose summary — THE WORLD, THE INHABITANTS, MAJOR ARCS (with
-     causal linking: transmission->tech, catastrophe->collapse,
-     collapse->refound), THE ENDING — from the same feed and header. It is an
-     explicitly NON-canonical convenience/summary view (N-10).
 N-8  Narration shall be deterministic and reproducible for a given record under
      the same build/platform/version (matching N-3's scoping).
 N-9  The human-facing categories the narrator and TUI emit — "tech tier",
@@ -2826,26 +2824,21 @@ N-9a DEVELOPMENT-"CHARACTER" / ARCHETYPE LABEL. The development-"character"
      (species developmental archetype) and the civ/world archetype-endpoint labels
      are CORE-EMITTED record fields — the core's own after-the-fact templated naming
      over the discovered subgraph and realized history (matching the spec's "mirror
-     the core's after-the-fact naming"). Both narrator implementations and the cards
+     the core's after-the-fact naming"). The narrator and the cards
      (P-1/P-2/P-3) print the emitted label VERBATIM and NEVER classify the subgraph
-     features themselves, so the two narrators cannot diverge on the label and there
-     is no renderer-side classifier to keep in sync. A renderer that does not
+     features themselves, so there is no renderer-side classifier to keep in sync.
+     A renderer that does not
      recognize a given label still prints it verbatim (forward-compat, D-4(a)). This
      is consistent with N-4 (mirror the core's naming) and the feed's after-the-fact
      naming/development-"character" fields.
 N-10 The Rust `narration.rs` is the ONE canonical narration ruleset for
      streaming and replay (label-table resolution N-4, the suppression set N-6 /
-     E-2, entity naming, dedup/coalesce E-3). `narrate.py` shall conform to the
-     same templated rules — reading the same header/metadata rather than
-     re-deriving them — and is a convenience summary view that cannot diverge in
-     event SELECTION, entity NAMES, or causal LINKS, even though its prose
-     formatting differs (it is not bit-identical to the Rust prose).
+     E-2, entity naming, dedup/coalesce E-3).
 N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
-     causal LINKS (N-10), both `narration.rs` and `narrate.py` shall render every
+     causal LINKS (N-10), `narration.rs` shall render every
      NUMBER, UNIT, and DATE/TIME by ONE fixed convention so the figures inside the
-     prose match byte-for-byte across the two implementations:
-       (a) Locale-independent: both run under the C / POSIX locale; `narrate.py`
-           forces it explicitly (never inherits the host locale) so digit
+     prose are byte-stable across re-renders:
+       (a) Locale-independent: runs under the C / POSIX locale so digit
            grouping, decimal point, and `%` placement cannot drift.
        (b) Integers (populations, claimed-cell counts, tool counts): grouped with
            ASCII `,` every three digits, no leading zeros.
@@ -2854,12 +2847,12 @@ N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
            years; ratios/fractions (e.g. fill, M-6) to a stated fixed number of
            decimals using round-half-to-even, with `.` as the decimal mark.
        (d) Temperatures: the C-13 unit (f/c/k), formatted as a whole number
-           followed by the bare unit letter (e.g. `288K`, `15C`, `59F`), the same
-           unit symbol in both implementations. Temperatures are rounded to whole
+           followed by the bare unit letter (e.g. `288K`, `15C`, `59F`).
+           Temperatures are rounded to whole
            numbers using ROUND-HALF-TO-EVEN (banker's rounding), consistent with
-           N-11(c), so 288.5K renders identically (288, not 289) in both impls.
-       (e) Large-magnitude sim-years / time-spans (C-17): a single shared scaling
-           rule, given NORMATIVELY (not by example) so two impls cannot disagree —
+           N-11(c), so 288.5K renders identically (288, not 289) on every re-render.
+       (e) Large-magnitude sim-years / time-spans (C-17): a single scaling
+           rule, given NORMATIVELY (not by example) —
              • < 10,000: plain integer with `,` grouping (N-11(b));
              • 10,000 – 999,999: `<int>k`, no decimals;
              • 1,000,000 – 999,999,999: `<N.N>M`, 1 decimal, round-half-to-even;
@@ -2868,14 +2861,14 @@ N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
            for a value in the M tier, compute `round(value/1e6, 1)`; if that
            result is ≥ 1000.0 (e.g. 999,999,999 → 1000.0), it is PROMOTED to the
            Gyr tier and formatted `<N.NN>Gyr` (1.00Gyr) rather than `1000.0M`.
-           This pins both impls to the identical output at the seam.
-           Both implementations use EXACTLY these thresholds and precisions, so
-           deep-time leaps read the same prose number byte-for-byte.
+           This pins the output at the seam.
+           The narrator uses EXACTLY these thresholds and precisions, so
+           deep-time leaps read the same prose number byte-for-byte on re-render.
        (f) List joining: the same separator and final conjoiner (e.g. `A, B, and C`
            — Oxford comma, ASCII) for coalesced lists (E-3).
        (g) FP-DERIVED MAP/SIDEBAR REDUCTIONS. Several glyph-/swatch-/arrow-selecting
            values are floating-point reductions of feed fields and would otherwise
-           sit outside (a)–(f); they are pinned here so the Rust and Python narrators
+           sit outside (a)–(f); they are pinned here so the narrator
            (and the live map) select the identical band/digit/arrow for the same
            feed state. All comparisons use round-half-to-even (N-11(c)) and the
            reductions are computed PER KEYFRAME (not per display frame), from the
@@ -2906,16 +2899,6 @@ N-11 CANONICAL FORMATTING CONVENTION. Beyond event SELECTION, entity NAMES, and
      This pins the one place N-10's prose-formatting carve-out could otherwise let
      deterministic narration (N-8) diverge: phrasing may differ, the numbers may
      not.
-N-12 OUT-OF-PROCESS FEED CONTRACT (`narrate.py`). `narrate.py` is the canonical
-     example of an OUT-OF-PROCESS consumer of the feed contract: it reads the
-     leading header (D-2) and CHECKS the feed/projection schema version, degrading
-     per the banner rule (D-4(f)) on an unrecognized version — best-effort prose
-     plus a one-line "feed schema ‹V›: newer than this script, best-effort" notice,
-     never a crash. It resolves all label tables from the SAME header/metadata
-     (N-4), never re-deriving them, so it cannot diverge from `narration.rs` on
-     event SELECTION, entity NAMES, or causal LINKS (N-10). Being out-of-process,
-     it relies on NO shared in-memory state with the kernel — only the NDJSON file
-     — and therefore depends only on the framing and header guaranteed by D-2.
 ```
 
 ### Record, feed & display-state isolation (D-2 … D-4)
@@ -2995,7 +2978,6 @@ D-4  FEED-CONTRACT ROBUSTNESS. The TUI and narrator treat the feed (D-1) as
            build-fingerprint mismatch (c), never a silent crash and never a silent
            assertion of a faithful re-render. Fields it does recognize render
            normally; unknown event types within the stream still take the (a) path.
-           `narrate.py` (the out-of-process consumer) applies this same rule (N-12).
 ```
 
 ## Keep the full range reachable — the non-collapse requirement

@@ -154,19 +154,15 @@ and `prose` is the template/grammar narration.
 ## Read a world — prose narration
 
 ```sh
-# Render prose from a stored record (skips the simulation):
+# Render prose from a stored record (skips the simulation — no network, no LLM):
 ./target/release/ages render <record.ndjson> --telling prose
-
-# The standalone, out-of-process narrator — stdlib-only Python, no network/LLM:
-python3 narrate.py <record.ndjson>
 ```
 
-`narrate.py` is the normative cross-implementation narrator: it reads only a record's
-header + events and emits the **byte-for-byte same prose** the Rust narrator produces —
-a check that the storytelling is a pure function of the record, never a re-run. (The
-live-prose and interactive replay-scrub *modes* were terminal-hosted and were retired
-with the TUI in the web reframe; the prose itself is unchanged and is produced by
-`ages render --telling prose` over any record.)
+The prose narrator reads only a record's header + events and is a **pure function of the
+record** — deterministic per build/platform/version, never a re-run. (The live-prose and
+interactive replay-scrub *modes* were terminal-hosted and were retired with the TUI in the
+web reframe; the prose itself is unchanged and is produced by `ages render --telling prose`
+over any record.)
 
 ### Technology lineages — the same world, another civilization's words
 
@@ -176,12 +172,10 @@ is an emergent property of the knowledge subgraph a civilization actually confir
 eras are an abstract developmental ratchet. "The Industrial Age" and "metallurgy" were
 only ever one faithful vocabulary for those facts — the road Earth happened to walk.
 
-A **lineage** renders the same record under another road's vocabulary. Both narrators
-take the same flag and stay byte-identical to each other per lineage:
+A **lineage** renders the same record under another road's vocabulary, via the same flag:
 
 ```sh
 ./target/release/ages render <record.ndjson> --telling prose --lineage resonant
-python3 narrate.py <record.ndjson> --lineage resonant
 ```
 
 Tags: `terran` (default — byte-identical to the un-themed telling) | `resonant`
