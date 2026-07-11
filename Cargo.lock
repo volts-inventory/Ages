@@ -20,6 +20,7 @@ dependencies = [
  "ages-engines",
  "ages-record",
  "ages-schedule",
+ "ages-seedbank",
  "ages-tellings",
  "ages-world",
  "serde",

@@ -23,8 +23,10 @@ fn run_to_stdout_is_ok_and_byte_deterministic() {
     // cell count, so byte-identity is asserted just as strongly at 16 cells as at the default.
     // `--realistic` selects the fast Default/provisional profile (these tests grade CLI mechanics —
     // exit codes / byte-identity / plumbing — which are profile-agnostic; M76-MODES).
-    let (c1, o1, _e1) = cli(&["run", "--seed", "12345", "--cells", "16", "--realistic"]);
-    let (c2, o2, _e2) = cli(&["run", "--seed", "12345", "--cells", "16", "--realistic"]);
+    // `--force` bypasses the pre-flight viability gate: 16 cells is below the census floor (a deliberate
+    // speed choice for this mechanics test), which the gate would otherwise refuse (roadmap #8).
+    let (c1, o1, _e1) = cli(&["run", "--seed", "12345", "--cells", "16", "--realistic", "--force"]);
+    let (c2, o2, _e2) = cli(&["run", "--seed", "12345", "--cells", "16", "--realistic", "--force"]);
     assert_eq!(c1, EXIT_OK);
     assert_eq!(c2, EXIT_OK);
     assert_eq!(o1, o2, "AC-P0-01: same args ⇒ byte-identical stdout record");
@@ -33,6 +35,22 @@ fn run_to_stdout_is_ok_and_byte_deterministic() {
     let first = text.lines().next().unwrap();
     assert!(first.contains("\"record\":\"header\""), "header leads");
     assert!(text.ends_with('\n'));
+}
+
+#[test]
+fn run_refuses_a_doomed_config_without_force() {
+    // Roadmap #8: `ages run` with a sub-census grid is refused up front (non-zero exit, a reason on
+    // stderr, NO record on stdout) — unless `--force`.
+    let (code, out, err) = cli(&["run", "--seed", "1", "--cells", "16"]);
+    assert_eq!(code, EXIT_ERR);
+    assert!(out.is_empty(), "a refused run writes no record to stdout");
+    let msg = String::from_utf8(err).unwrap();
+    assert!(msg.contains("provably-doomed"), "stderr explains the refusal: {msg}");
+    assert!(msg.contains("--force"), "stderr points to the --force escape hatch: {msg}");
+    // The SAME config runs with --force.
+    let (code2, out2, _e2) = cli(&["run", "--seed", "1", "--cells", "16", "--force"]);
+    assert_eq!(code2, EXIT_OK);
+    assert!(!out2.is_empty(), "--force produces a record");
 }
 
 #[test]
@@ -80,6 +98,7 @@ fn run_then_reproduce_then_render_pipeline() {
         "--cells",
         "16",
         "--realistic",
+        "--force",
         "--out",
         &rec_s,
     ]);
@@ -102,6 +121,7 @@ fn run_then_reproduce_then_render_pipeline() {
         "--cells",
         "16",
         "--realistic",
+        "--force",
         "--out",
         &repro_s,
     ]);

@@ -9,7 +9,7 @@ ages — deterministic single-planet world-history simulator
 
 USAGE:
     ages tui [--seed <u64>] [--cells <n>] [--years <n>] [display flags]
-    ages run --seed <u64> [--cells <n>] [--steps <n>] [--realistic] [--out <path>]
+    ages run --seed <u64> [--cells <n>] [--steps <n>] [--realistic] [--force] [--out <path>]
     ages reproduce <record>
     ages render <record> [--telling {history|live|prose}] [--lineage <tag>]
     ages help
@@ -32,6 +32,8 @@ run FLAGS:
                      constants profile (the AC-P5 census). The DEFAULT is now the every-world-civ
                      profile (any seed -> a habitable, civ-developing world). Header-encoded so the
                      record reproduces from its header alone (M76-MODES).
+    --force          Run even if the pre-flight viability gate rejects the config as provably doomed
+                     (climate latched dead, or a grid below the census floor). Default: refuse with a reason.
     --out <path>     Write the record to <path> instead of stdout.
 
 render FLAGS:
@@ -92,6 +94,11 @@ pub struct RunArgs {
     /// AC-P5-calibrated census, the inverse of the former `--civ-rich`). The chosen profile is
     /// header-encoded so the record reproduces from its header alone.
     pub realistic: bool,
+    /// Bypass the closed-form pre-flight viability gate (`--force`, roadmap #8). By default `ages run`
+    /// REFUSES a provably-doomed config (climate latched dead by baseline luminosity, or a sub-census
+    /// grid) with a reason; `--force` runs it anyway (a doomed world is still deterministic and
+    /// reproducible — the gate is a courtesy, not a correctness constraint).
+    pub force: bool,
 }
 
 /// Which telling the `render` verb dispatches into (D-055 / D-067). `--telling <value>` selects one;
@@ -209,9 +216,12 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
     let mut steps: Option<u64> = None;
     let mut out: Option<String> = None;
     let mut realistic = false;
+    let mut force = false;
 
     while let Some(flag) = iter.next() {
         match flag.as_str() {
+            // Roadmap #8: bypass the closed-form pre-flight viability gate (a boolean flag, no value).
+            "--force" => force = true,
             // M76-MODES (D-105/D-104): the DEFAULT is now the every-world-civ `civ_rich()` profile (the
             // thesis: any seed → a unique habitable, civ-developing world). `--realistic` OPTS IN to the
             // demoted old rare-emergence `provisional()`/Default census (the inverse of the former
@@ -255,6 +265,7 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
         steps,
         out,
         realistic,
+        force,
     })
 }
 
@@ -377,6 +388,7 @@ mod tests {
                 steps: Some(1000),
                 out: Some("/tmp/r.ndjson".to_string()),
                 realistic: false,
+                force: false,
             })
         );
     }
@@ -392,6 +404,7 @@ mod tests {
                 steps: None,
                 out: None,
                 realistic: false,
+                force: false,
             })
         );
     }
@@ -410,6 +423,7 @@ mod tests {
                 steps: Some(7),
                 out: None,
                 realistic: false,
+                force: false,
             })
         );
     }
@@ -427,6 +441,7 @@ mod tests {
                 steps: None,
                 out: None,
                 realistic: true,
+                force: false,
             })
         );
         // Omitting it defaults to the rare shipped profile.
@@ -439,6 +454,7 @@ mod tests {
                 steps: None,
                 out: None,
                 realistic: false,
+                force: false,
             })
         );
     }
@@ -701,6 +717,7 @@ mod tests {
                 steps: None,
                 out: None,
                 realistic: false,
+                force: false,
             }))
         );
         match parse(&argv(&[
@@ -728,6 +745,7 @@ mod tests {
                     steps: None,
                     out: None,
                     realistic: false,
+                    force: false,
                 }))
             );
         }

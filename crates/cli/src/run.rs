@@ -45,6 +45,12 @@ pub enum RunError {
     },
     /// Failed while writing the NDJSON feed (header, an event line, or the terminal).
     Write(io::Error),
+    /// The closed-form pre-flight viability gate rejected the config as provably doomed (roadmap #8).
+    /// Refused BEFORE any world is built; re-runnable with `--force`. Carries the human-readable reason.
+    Doomed {
+        /// Why the config is provably doomed (climate-latched or sub-census grid).
+        reason: String,
+    },
 }
 
 impl fmt::Display for RunError {
@@ -54,6 +60,11 @@ impl fmt::Display for RunError {
                 write!(f, "cannot open output `{path}`: {source}")
             }
             RunError::Write(e) => write!(f, "writing record failed: {e}"),
+            RunError::Doomed { reason } => write!(
+                f,
+                "refusing to run a provably-doomed config: {reason}\n\
+                 (pass --force to run it anyway — the world is still deterministic and reproducible)"
+            ),
         }
     }
 }
@@ -63,6 +74,7 @@ impl std::error::Error for RunError {
         match self {
             RunError::OpenOutput { source, .. } => Some(source),
             RunError::Write(e) => Some(e),
+            RunError::Doomed { .. } => None,
         }
     }
 }
@@ -441,6 +453,20 @@ pub fn execute<O: Write>(args: &RunArgs, stdout: &mut O) -> Result<(), RunError>
     // is byte-identical to the historical fixed-192 behavior.
     let n_steps = args.steps.unwrap_or(DEFAULT_STEPS);
     let profile = profile_for(args.realistic);
+
+    // Roadmap #8: closed-form pre-flight viability gate. Refuse a PROVABLY-doomed config (climate
+    // latched dead by its baseline luminosity, or a sub-census grid) BEFORE building any world — unless
+    // `--force`. This changes NO physics (it reads the engines' own thresholds) and is a NECESSARY-
+    // condition filter, not a guarantee. Only `execute` gates: the library run/reproduce/census paths
+    // stay ungated so reproduce-from-header and the harnesses are unaffected.
+    if !args.force {
+        let constants = ConstantsTable::from_profile(profile);
+        let cells = args.cells.unwrap_or(constants.n_cells_default);
+        let viability = ages_seedbank::viable_config(args.seed, cells, &constants);
+        if let Some(reason) = viability.reason() {
+            return Err(RunError::Doomed { reason });
+        }
+    }
     if let Some(path) = &args.out {
         let file = File::create(path).map_err(|source| RunError::OpenOutput {
             path: path.clone(),
@@ -473,6 +499,57 @@ mod tests {
         text.lines()
             .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("each line is valid JSON"))
             .collect()
+    }
+
+    /// A `RunArgs` for the gate tests (a sub-census grid is provably doomed on the grid floor).
+    fn doomed_grid_args(force: bool) -> RunArgs {
+        RunArgs {
+            seed: 7,
+            cells: Some(TEST_CELLS), // 16 < MIN_VIABLE_CELLS (64) ⇒ doomed by the grid floor
+            steps: Some(2),
+            out: None,
+            realistic: false,
+            force,
+        }
+    }
+
+    #[test]
+    fn execute_refuses_a_provably_doomed_config() {
+        // Roadmap #8: the pre-flight gate refuses a sub-census grid BEFORE building any world, and
+        // writes NOTHING to the sink.
+        let mut sink = Vec::<u8>::new();
+        let err = execute(&doomed_grid_args(false), &mut sink).expect_err("must refuse");
+        assert!(matches!(err, RunError::Doomed { .. }));
+        assert!(sink.is_empty(), "a refused run writes no record");
+        let msg = err.to_string();
+        assert!(msg.contains("grid too small"), "reason was: {msg}");
+    }
+
+    #[test]
+    fn force_bypasses_the_viability_gate() {
+        // `--force` runs the same doomed config anyway and produces a real record.
+        let mut sink = Vec::<u8>::new();
+        execute(&doomed_grid_args(true), &mut sink).expect("--force runs a doomed config");
+        assert!(!sink.is_empty(), "a forced run writes a record");
+        // The record is well-formed NDJSON (header leads).
+        assert!(!lines(&sink).is_empty());
+    }
+
+    #[test]
+    fn viable_config_passes_the_gate() {
+        // An ample-grid CivRich config is not provably doomed (spread 0.10 ⇒ climate always in-band),
+        // so the gate lets it through and it runs.
+        let args = RunArgs {
+            seed: 7,
+            cells: Some(64), // at/above the census floor
+            steps: Some(2),
+            out: None,
+            realistic: false,
+            force: false,
+        };
+        let mut sink = Vec::<u8>::new();
+        execute(&args, &mut sink).expect("a viable config runs");
+        assert!(!sink.is_empty());
     }
 
     #[test]
@@ -760,6 +837,7 @@ mod tests {
             steps: None,
             out: None,
             realistic: true,
+            force: true, // TEST_CELLS (16) is below the census floor; --force keeps this fast plumbing test viable
         };
         let mut out = Vec::<u8>::new();
         execute(&args, &mut out).unwrap();
@@ -787,6 +865,7 @@ mod tests {
             steps: None,
             out: Some(path_str.clone()),
             realistic: true,
+            force: true, // TEST_CELLS (16) is below the census floor; --force keeps this fast plumbing test viable
         };
         let mut sink = Vec::<u8>::new();
         execute(&args, &mut sink).unwrap();
@@ -820,6 +899,7 @@ mod tests {
             steps: None,
             out: Some("/this/path/should/not/exist/r.ndjson".to_string()),
             realistic: false,
+            force: false,
         };
         let mut out = Vec::<u8>::new();
         match execute(&args, &mut out) {
