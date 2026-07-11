@@ -4,7 +4,7 @@
 //! `Vec<u8>`), so tests drive a seed into an in-memory sink and assert on the BYTES without spawning
 //! a process. `main.rs` is a thin arg-parse + dispatch shell over this crate.
 //!
-//! # Subcommand surface (OQ-1, DECISIONS D-006; REQUIREMENTS-TUI C-*)
+//! # Subcommand surface (OQ-1, DECISIONS D-006; the `ages` USAGE in `args.rs`)
 //!
 //! - `ages run --seed <u64> [--cells <n>] [--out <path>]` — expand the seed into a
 //!   `Header` + initial `WorldState`, run the real lower-half engine set under the scheduler via the

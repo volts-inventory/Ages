@@ -245,7 +245,7 @@ state), and its **key risks**.
 | 9 | **Civilizations** | fast | Surplus-triggered emergence; territory/influence flux; trade-vs-war; fracture/collapse/succession; deposits social deaths into Life's mortality field | Per-cell influence/control stock; cohesion/complexity aggregates | surplus (Life), belief distance, disease & disaster (read, not re-run) | No private death ledger; multi-civ resolution in stable index + stable cell order |
 | 10 | **Technology** | fast | Capability = (knowledge subgraph × manipulator capability × per-cell resources); resource draw-down, emissions, land-use as conservative fluxes; experiment gating | Capability state; tech-driven fluxes | knowledge graph, manipulator capability, minerals/nutrients | "No single ladder" must be mechanized by the graph, not authored as a menu |
 | 11 | **Knowledge** | fast | Inheritance partition on collapse (survive/corrupt/myth) by breadth × dependence × severity; inheritance deposit; myth → successor worldview | The fossilized fraction of the model stock; deposits | knowledge graph, collapse-time state | Partition must be a deterministic function of stated collapse state |
-| 12 | **Record** | — | Emit the **in-memory** canonical event/keyframe value from the committed transition (on-disk persistence is an edge concern, not this engine); emit the **after-the-fact development-"character"/archetype label value** computed over the discovered subgraph + realized history into the record (per REQUIREMENTS-TUI N-9a) so renderers print it verbatim | The in-memory event/keyframe stream value; the core-emitted development-character/archetype label field | the committed state transition + events | Must stay event/keyframe-sparse over deep time (see ../REQUIREMENTS.md, 'What you get out of it — the record and its tellings') |
+| 12 | **Record** | — | Emit the **in-memory** canonical event/keyframe value from the committed transition (on-disk persistence is an edge concern, not this engine); emit the **after-the-fact development-"character"/archetype label value** computed over the discovered subgraph + realized history into the record (per REQUIREMENTS.md N-9a) so renderers print it verbatim | The in-memory event/keyframe stream value; the core-emitted development-character/archetype label field | the committed state transition + events | Must stay event/keyframe-sparse over deep time (see ../REQUIREMENTS.md, 'What you get out of it — the record and its tellings') |
 
 **Geology runs at two rate classes as one engine.** The spec clocks deep volatile reservoirs as
 slow but the geological surface as intermediate, so Geology is split into (a) a **deep-volatile
@@ -262,7 +262,7 @@ annotates Geology "(slow: deep volatiles / intermediate: surface)".
 |---|---|---|---|---|
 | **Record writer / format** (edge) | Canonical, lossless, event/keyframe-based store; header carries seed + all constants + fingerprints; the **edge writer** serializes engine 12's in-memory value to NDJSON and applies backpressure (on-disk persistence is the edge's job, not the kernel's) | The on-disk canonical product | engine 12's in-memory event/keyframe value | Must be lossless enough to re-render every telling without re-running |
 | **Outcome-class classifier** (P0/P1) | Trivial pure reader over the record that maps a finished run to its **outcome class** (dead/frozen/boiled/microbial/complex-without-minds/each extreme/each mind type/each foundation) — emitting a label for every census row the per-path parity check floors, so its output domain provably covers that check's input domain; the only "renderer" the early census harness needs | nothing (read-only) | the record | Class boundaries must be deterministic functions of recorded state, not display heuristics |
-| **Tellings** (history / live / prose, P4) | Pure, deterministic views over the record; prose from templates + grammars; print the **core-emitted development-character/archetype label verbatim** (renderers never classify the subgraph themselves, per REQUIREMENTS-TUI N-9a) | nothing (read-only views) | the record | Re-render must be order-fixed and LLM-free |
+| **Tellings** (history / live / prose, P4) | Pure, deterministic views over the record; prose from templates + grammars; print the **core-emitted development-character/archetype label verbatim** (renderers never classify the subgraph themselves, per REQUIREMENTS.md N-9a) | nothing (read-only views) | the record | Re-render must be order-fixed and LLM-free |
 | **CLI** | Terminal-only entry: seed in, run / reproduce / re-render, watch live view | nothing | header, record | Must keep all I/O at the edge of the pure kernel |
 | **Outcome-census ensemble harness** | Build-time **first-class build item** (own effort): run a large seed ensemble, measure realized outcome distribution via the classifier, tune gate sensitivities + prior spreads as versioned constants, freeze; standing acceptance test | The versioned constants table (build-time only) | many seed-addressed runs | **Highest uncertainty**: convergence of the joint conditional fit, or an **empty feasible region** (§5) |
 | **Science known-law oracle harness** | Build-time **first-class build item** (own effort): the language-agnostic synthetic known-law oracle worlds that validate the science search's recovery behavior and stand as its regression test (§5.1, item 1) | the planted-law worlds + out-of-gate comparators | synthetic worlds | Must stay language-agnostic so it outlives the retired prototype |
@@ -480,7 +480,7 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
 - **Delivers:** the **three tellings** as pure views over the record — written history with maps
   and a highlight reel, the live view, and the template-and-grammar prose telling. The
   after-the-fact development-character/archetype label is **not** computed by the renderer: it is a
-  **core-emitted record field** (engine 12 / its upstream committed output, per REQUIREMENTS-TUI
+  **core-emitted record field** (engine 12 / its upstream committed output, per REQUIREMENTS.md
   N-9a) that the tellings print **verbatim**. (The trivial
   record→outcome-class classifier the census harness consumes already shipped in P0/P1; only these
   three tellings wait for P4.)
@@ -493,7 +493,7 @@ are hard: nothing in a later phase compiles meaningfully without the earlier sub
   tellings; (c) no LLM/network dependency anywhere in the renderer path; (d) the
   **development-character/archetype label is read verbatim from the core-emitted record field** —
   asserted by the absence of any renderer-side subgraph classifier and by an unrecognized label
-  still printing verbatim (REQUIREMENTS-TUI N-9a / D-4(a)).
+  still printing verbatim (REQUIREMENTS.md N-9a / D-4(a)).
 - **Why here:** tellings consume the record produced by P1–P3; they need real histories to render,
   but they do not block the engines, so they sit after the simulation is complete.
 

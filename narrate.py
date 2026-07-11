@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """narrate.py — standalone, out-of-process prose re-renderer for an Ages NDJSON record.
 
-REQUIREMENTS-TUI.md §11 N-7 / N-10 / N-11 / N-12, §2 C-15, §12 D-2 / D-4(f).
+REQUIREMENTS.md (Tellings, feed & narrator contract): N-7 / N-10 / N-11 / N-12, C-15, D-2 / D-4(f).
 
 This is the NORMATIVE Python storyteller (audit finding D-M8-2). It re-renders the SAME
 prose the Rust narrator's `narrate_replay` produces (crates/tui/src/narrator/replay.rs),
