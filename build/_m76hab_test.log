@@ -1,6 +1,0 @@
-   Compiling ages-harness-census v0.0.0 (/Users/kingjosh/Desktop/Ages_V2/harness/census)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
-     Running tests/m76_habitability_guarantee.rs (target/debug/deps/m76_habitability_guarantee-f10f7bba82ee5a9e)
-
-running 1 test
-test every_world_is_habitable_under_civ_rich has been running for over 60 seconds
