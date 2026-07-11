@@ -45,11 +45,16 @@ none changes the simulation dynamics.
 - **#14 (server + web, closed-form slice):** `GET /api/viability` + a live verdict badge and
   "Generate random (not provably doomed)" in the run dialog.
 
-**FINDING (corrects a Key-fact assumption below):** the CLI-DEFAULT `civ_rich` profile carries
-`luminosity_spread = 0.10` (not 0.40), so `world_lum ∈ [0.9,1.1]` is entirely in-band — the
-closed-form CLIMATE filter culls NOTHING under the default and only bites under `--realistic`
-(spread 0.40, the ~25%-viable / ~75%-doomed regime). The grid floor is the only closed-form cull for
-`civ_rich`.
+**FINDING → DECISION:** the old CLI-DEFAULT `civ_rich` profile carried `luminosity_spread = 0.10`
+(not 0.40), so `world_lum ∈ [0.9,1.1]` was entirely in-band and the closed-form CLIMATE filter culled
+NOTHING under it — AND it saturated `CIV_CEILING = 128` on small grids (the degenerate artifact).
+Both make it unreasonable, so the every-world-civ mode was **removed**: the rare-emergence
+`provisional`/`Default` census (spread 0.40, ~25% viable / ~75% doomed) is now the SOLE profile.
+Dropped `--realistic` (flag + `RunArgs` field), the run-dialog profile selector, the `/api/config`
+profiles list, and the WS `realistic` param — `ages run`, `/ws`, `/api/viability`, and `seed_scan`
+all use provisional. The `civ_rich()` constructor + `CivRich` enum variant remain so old `CivRich`
+records still reproduce and the kernel civ-emergence tests still run, but no production path selects
+it. The UI `min_cells` is now the census floor (64).
 
 **Still pending (compute-bound / deeper):**
 - **#9 deeper arm:** mid-run foreclosure on an exhausted reproduction reservoir (a kernel/census

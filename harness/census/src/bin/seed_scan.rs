@@ -9,14 +9,14 @@
 //! left off. This is the COMPUTE-BOUND item — run it on a machine with real cores + RAM.
 //!
 //! Usage:
-//!   seed_scan --from <u64> --to <u64> --db <path> [--realistic] [--save-every <n>]
+//!   seed_scan --from <u64> --to <u64> --db <path> [--save-every <n>]
 //!
 //!   --from/--to    Half-open seed range `[from, to)`.
 //!   --db           The seedbank DB file (created if absent; appended/updated in place).
-//!   --realistic    Use the rare-emergence Default/provisional profile (spread 0.40 — the ~75%
-//!                  closed-form-doomed tail makes the scan cheapest). Default: the every-world-civ
-//!                  CivRich profile.
 //!   --save-every   Checkpoint the DB to disk every N processed seeds (default 64; 0 = end only).
+//!
+//! The scan uses the sole provisional census profile (spread 0.40 — the ~75% closed-form-doomed tail
+//! makes the scan cheapest; the every-world-civ mode was removed).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -32,9 +32,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
             eprintln!("seed_scan: {msg}");
-            eprintln!(
-                "usage: seed_scan --from <u64> --to <u64> --db <path> [--realistic] [--save-every <n>]"
-            );
+            eprintln!("usage: seed_scan --from <u64> --to <u64> --db <path> [--save-every <n>]");
             ExitCode::FAILURE
         }
     }
@@ -44,7 +42,6 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut from: Option<u64> = None;
     let mut to: Option<u64> = None;
     let mut db_path: Option<PathBuf> = None;
-    let mut realistic = false;
     let mut save_every: usize = 64;
 
     let mut it = args.iter();
@@ -53,7 +50,6 @@ fn run(args: &[String]) -> Result<(), String> {
             "--from" => from = Some(parse_next(&mut it, "--from")?),
             "--to" => to = Some(parse_next(&mut it, "--to")?),
             "--db" => db_path = Some(PathBuf::from(next(&mut it, "--db")?)),
-            "--realistic" => realistic = true,
             "--save-every" => save_every = parse_next(&mut it, "--save-every")?,
             other => return Err(format!("unknown flag `{other}`")),
         }
@@ -65,14 +61,10 @@ fn run(args: &[String]) -> Result<(), String> {
         return Err(format!("empty range [{from}, {to})"));
     }
 
-    let profile = if realistic {
-        ConstantsProfile::Default
-    } else {
-        ConstantsProfile::CivRich
-    };
+    // The sole provisional census profile (the every-world-civ mode was removed).
     // Match EXACTLY what run_one_with_constants runs: the census forces its own grid onto the table, so
     // compute the fingerprint from the same table (n_cells_default = census grid) for a consistent key.
-    let mut constants = ConstantsTable::from_profile(profile);
+    let mut constants = ConstantsTable::from_profile(ConstantsProfile::Default);
     constants.n_cells_default = CENSUS_GRID_CELLS;
     let constants_fp = constants.constants_content_fingerprint();
 
@@ -85,8 +77,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut db = SeedDb::load(&db_path).map_err(|e| format!("loading DB: {e}"))?;
     let before = db.len();
     eprintln!(
-        "seed_scan: range [{from}, {to}) · profile {} · grid {CENSUS_GRID_CELLS} · {CENSUS_STEPS} steps · fp {constants_fp:016x}",
-        if realistic { "realistic" } else { "civ_rich" }
+        "seed_scan: range [{from}, {to}) · profile provisional · grid {CENSUS_GRID_CELLS} · {CENSUS_STEPS} steps · fp {constants_fp:016x}"
     );
     eprintln!("seed_scan: DB {} has {before} rows before this sweep", db_path.display());
 

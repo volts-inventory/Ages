@@ -14,24 +14,19 @@ export interface ServerConfig {
   feed_schema_version: number;
   keyframe_cadence: number;
   ws_path: string;
-  defaults: { seed: number; cells: number; realistic: boolean };
+  defaults: { seed: number; cells: number };
   limits: { min_cells: number; max_cells: number };
-  profiles: Array<{ id: string; label: string; realistic: boolean }>;
 }
 
 /** A safe fallback used only if `/api/config` cannot be reached, so the UI still renders. It mirrors
  *  the backend defaults; the real values replace it the moment the fetch succeeds. */
 export const FALLBACK_CONFIG: ServerConfig = {
   server_version: "unknown",
-  feed_schema_version: 9,
+  feed_schema_version: 11,
   keyframe_cadence: 64,
   ws_path: "/ws",
-  defaults: { seed: 7, cells: 10242, realistic: false },
-  limits: { min_cells: 32, max_cells: 131072 },
-  profiles: [
-    { id: "civ_rich", label: "Every-world-civ", realistic: false },
-    { id: "default", label: "Realistic (rare emergence)", realistic: true },
-  ],
+  defaults: { seed: 7, cells: 10242 },
+  limits: { min_cells: 64, max_cells: 131072 },
 };
 
 /** Fetch the bootstrap config. Throws on a non-OK response or a network error. */
@@ -56,11 +51,10 @@ export interface Viability {
 /** Probe a seed's closed-form viability. Instant (reads the engines' thresholds; runs no sim). */
 export async function fetchViability(
   seed: number,
-  opts: { cells?: number; realistic?: boolean; signal?: AbortSignal } = {},
+  opts: { cells?: number; signal?: AbortSignal } = {},
 ): Promise<Viability> {
   const q = new URLSearchParams({ seed: String(seed) });
   if (opts.cells != null) q.set("cells", String(opts.cells));
-  if (opts.realistic) q.set("realistic", "true");
   const res = await fetch(`/api/viability?${q}`, {
     signal: opts.signal,
     headers: { accept: "application/json" },
@@ -71,12 +65,12 @@ export async function fetchViability(
 
 // ---- The live feed (WebSocket /ws) ------------------------------------------------------------
 
-/** The run-determining parameters a stream opens with (mirrors the `/ws` query). */
+/** The run-determining parameters a stream opens with (mirrors the `/ws` query). The census profile is
+ *  fixed (the every-world-civ mode was removed), so it is no longer a parameter. */
 export interface RunParams {
   seed: number;
   cells?: number;
   years?: number;
-  realistic: boolean;
 }
 
 /** A pacing command sent up the socket. */
@@ -106,7 +100,6 @@ function buildWsUrl(wsPath: string, params: RunParams): string {
   q.set("seed", String(Math.max(0, Math.floor(params.seed) || 0)));
   if (params.cells != null) q.set("cells", String(params.cells));
   if (params.years != null) q.set("years", String(params.years));
-  if (params.realistic) q.set("realistic", "true");
   return `${proto}://${location.host}${wsPath}?${q.toString()}`;
 }
 

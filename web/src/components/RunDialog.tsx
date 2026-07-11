@@ -19,10 +19,6 @@ export function RunDialog({
   onClose: () => void;
 }) {
   const [seed, setSeed] = useState(String(config.defaults.seed));
-  const [profileIdx, setProfileIdx] = useState(() => {
-    const i = config.profiles.findIndex((p) => p.realistic === config.defaults.realistic);
-    return i >= 0 ? i : 0;
-  });
   const [cells, setCells] = useState("");
   const [years, setYears] = useState("");
   const [advanced, setAdvanced] = useState(false);
@@ -30,7 +26,6 @@ export function RunDialog({
   const [verdict, setVerdict] = useState<Viability | null>(null);
   const [rolling, setRolling] = useState(false);
 
-  const realistic = !!(config.profiles[profileIdx] ?? config.profiles[0])?.realistic;
   const effectiveCells = cells ? Number(cells) : config.defaults.cells;
 
   // Probe the typed seed's viability (debounced) whenever seed / grid / profile changes.
@@ -43,7 +38,7 @@ export function RunDialog({
     }
     const ctrl = new AbortController();
     const t = setTimeout(() => {
-      fetchViability(seedNum, { cells: effectiveCells, realistic, signal: ctrl.signal })
+      fetchViability(seedNum, { cells: effectiveCells, signal: ctrl.signal })
         .then(setVerdict)
         .catch(() => {
           /* aborted or offline — leave the last verdict */
@@ -53,7 +48,7 @@ export function RunDialog({
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [open, seed, effectiveCells, realistic]);
+  }, [open, seed, effectiveCells]);
 
   // Esc closes the dialog only when there's a running world to return to.
   useEffect(() => {
@@ -65,13 +60,9 @@ export function RunDialog({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, live, seed, profileIdx, cells, years]);
+  }, [open, live, seed, cells, years]);
 
   if (!open) return null;
-
-  const profile = config.profiles[profileIdx] ?? config.profiles[0];
-
-  const title = (realistic: boolean) => (realistic ? "Realistic" : "Every-world-civ");
 
   const submit = () => {
     let cellCount: number | undefined;
@@ -83,7 +74,6 @@ export function RunDialog({
       seed: Number(seed) || 0,
       cells: cellCount,
       years: years ? Number(years) : undefined,
-      realistic: !!profile?.realistic,
     });
   };
 
@@ -98,7 +88,7 @@ export function RunDialog({
       for (let i = 0; i < 40; i++) {
         last = Math.floor(Math.random() * 1_000_000);
         try {
-          const v = await fetchViability(last, { cells: effectiveCells, realistic });
+          const v = await fetchViability(last, { cells: effectiveCells });
           if (v.viable) {
             setSeed(String(last));
             setVerdict(v);
@@ -159,22 +149,10 @@ export function RunDialog({
           )}
         </label>
 
-        <div className="modal-field">
-          <span>Profile</span>
-          <div className="profile-options">
-            {config.profiles.map((p, i) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`profile-card${i === profileIdx ? " on" : ""}`}
-                onClick={() => setProfileIdx(i)}
-              >
-                <strong>{title(p.realistic)}</strong>
-                <span>{p.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <p className="modal-note">
+          Worlds run the realistic rare-emergence census: life and civilizations are the exception, not
+          the rule — most seeds stay lifeless. Roll for one that isn't provably doomed, or bring your own.
+        </p>
 
         <button className="adv-toggle" type="button" onClick={() => setAdvanced((a) => !a)}>
           {advanced ? "▾" : "▸"} Advanced
