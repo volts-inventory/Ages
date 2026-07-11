@@ -21,12 +21,12 @@ fn cli(parts: &[&str]) -> (i32, Vec<u8>, Vec<u8>) {
 fn run_to_stdout_is_ok_and_byte_deterministic() {
     // A SMALL `--cells` keeps this full-path determinism check fast; AC-P0-01 holds at any fixed
     // cell count, so byte-identity is asserted just as strongly at 16 cells as at the default.
-    // `--realistic` selects the fast Default/provisional profile (these tests grade CLI mechanics —
+    // The provisional census is the sole profile now (these tests grade CLI mechanics —
     // exit codes / byte-identity / plumbing — which are profile-agnostic; M76-MODES).
     // `--force` bypasses the pre-flight viability gate: 16 cells is below the census floor (a deliberate
     // speed choice for this mechanics test), which the gate would otherwise refuse (roadmap #8).
-    let (c1, o1, _e1) = cli(&["run", "--seed", "12345", "--cells", "16", "--realistic", "--force"]);
-    let (c2, o2, _e2) = cli(&["run", "--seed", "12345", "--cells", "16", "--realistic", "--force"]);
+    let (c1, o1, _e1) = cli(&["run", "--seed", "12345", "--cells", "16", "--force"]);
+    let (c2, o2, _e2) = cli(&["run", "--seed", "12345", "--cells", "16", "--force"]);
     assert_eq!(c1, EXIT_OK);
     assert_eq!(c2, EXIT_OK);
     assert_eq!(o1, o2, "AC-P0-01: same args ⇒ byte-identical stdout record");
@@ -97,7 +97,6 @@ fn run_then_reproduce_then_render_pipeline() {
         "999",
         "--cells",
         "16",
-        "--realistic",
         "--force",
         "--out",
         &rec_s,
@@ -120,7 +119,6 @@ fn run_then_reproduce_then_render_pipeline() {
         "999",
         "--cells",
         "16",
-        "--realistic",
         "--force",
         "--out",
         &repro_s,

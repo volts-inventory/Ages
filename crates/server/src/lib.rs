@@ -95,8 +95,6 @@ struct ViabilityParams {
     seed: u64,
     /// The grid cell count (defaults to the profile's default grid when omitted).
     cells: Option<u32>,
-    /// Whether to use the rare-emergence Default/provisional profile (spread 0.40); default CivRich.
-    realistic: Option<bool>,
 }
 
 /// The closed-form viability verdict the browser renders as a live badge on the manual-seed field.
@@ -119,12 +117,8 @@ struct ViabilityResponse {
 /// can badge a typed seed live. `viable` is a NECESSARY-condition verdict, never a promise of life/civ.
 async fn viability_handler(Query(p): Query<ViabilityParams>) -> Json<ViabilityResponse> {
     use ages_constants::{ConstantsProfile, ConstantsTable};
-    let profile = if p.realistic.unwrap_or(false) {
-        ConstantsProfile::Default
-    } else {
-        ConstantsProfile::CivRich
-    };
-    let constants = ConstantsTable::from_profile(profile);
+    // The sole production profile: the provisional census (the every-world-civ mode was removed).
+    let constants = ConstantsTable::from_profile(ConstantsProfile::Default);
     let cells = p.cells.unwrap_or(constants.n_cells_default);
     let v = ages_seedbank::viable_config(p.seed, cells, &constants);
     let verdict = v.verdict.map(|verdict| match verdict {

@@ -53,7 +53,7 @@ OPTIONS:
     --web-dir <path>   Built frontend directory (default $AGES_WEB_DIR or web/dist)
     -h, --help         Print this help
 
-The run itself (seed, cells, years, realistic) is chosen in the browser UI per stream.
+The run itself (seed, cells, years) is chosen in the browser UI per stream.
 ";
 
 /// Parse the `serve` flags (everything after `serve`) and run the server on a Tokio runtime.

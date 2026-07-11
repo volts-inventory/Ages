@@ -9,7 +9,7 @@ ages — deterministic single-planet world-history simulator
 
 USAGE:
     ages tui [--seed <u64>] [--cells <n>] [--years <n>] [display flags]
-    ages run --seed <u64> [--cells <n>] [--steps <n>] [--realistic] [--force] [--out <path>]
+    ages run --seed <u64> [--cells <n>] [--steps <n>] [--force] [--out <path>]
     ages reproduce <record>
     ages render <record> [--telling {history|live|prose}] [--lineage <tag>]
     ages help
@@ -28,10 +28,6 @@ run FLAGS:
     --cells <n>      Override the default grid cell count (u32, capped at MAX_CELLS).
     --steps <n>      Override the macro-step count / run length (u64). DEFAULT: 192. The length is
                      header-encoded so the record reproduces bit-for-bit at any value (M75-TICK-BUDGET).
-    --realistic      Opt-in REALISTIC (rare-emergence) census mode: build from the provisional/Default
-                     constants profile (the AC-P5 census). The DEFAULT is now the every-world-civ
-                     profile (any seed -> a habitable, civ-developing world). Header-encoded so the
-                     record reproduces from its header alone (M76-MODES).
     --force          Run even if the pre-flight viability gate rejects the config as provably doomed
                      (climate latched dead, or a grid below the census floor). Default: refuse with a reason.
     --out <path>     Write the record to <path> instead of stdout.
@@ -87,13 +83,6 @@ pub struct RunArgs {
     pub steps: Option<u64>,
     /// Optional output path (`--out`); `None` ⇒ write to stdout.
     pub out: Option<String>,
-    /// The opt-in REALISTIC (rare-emergence) census mode (`--realistic`, M76-MODES / D-105/D-104). The
-    /// DEFAULT (`false`) is now the every-world-civ `ConstantsTable::civ_rich()` profile (the thesis: any
-    /// seed → a unique habitable, civ-developing world, graded by AC-CIV-01..04). `--realistic` (`true`)
-    /// selects the demoted old `ConstantsTable::provisional()`/`Default` rare-emergence table (the
-    /// AC-P5-calibrated census, the inverse of the former `--civ-rich`). The chosen profile is
-    /// header-encoded so the record reproduces from its header alone.
-    pub realistic: bool,
     /// Bypass the closed-form pre-flight viability gate (`--force`, roadmap #8). By default `ages run`
     /// REFUSES a provably-doomed config (climate latched dead by baseline luminosity, or a sub-census
     /// grid) with a reason; `--force` runs it anyway (a doomed world is still deterministic and
@@ -215,19 +204,12 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
     let mut cells: Option<u32> = None;
     let mut steps: Option<u64> = None;
     let mut out: Option<String> = None;
-    let mut realistic = false;
     let mut force = false;
 
     while let Some(flag) = iter.next() {
         match flag.as_str() {
             // Roadmap #8: bypass the closed-form pre-flight viability gate (a boolean flag, no value).
             "--force" => force = true,
-            // M76-MODES (D-105/D-104): the DEFAULT is now the every-world-civ `civ_rich()` profile (the
-            // thesis: any seed → a unique habitable, civ-developing world). `--realistic` OPTS IN to the
-            // demoted old rare-emergence `provisional()`/Default census (the inverse of the former
-            // `--civ-rich`). A boolean flag (no value); header-encoded so the record reproduces from its
-            // header alone.
-            "--realistic" => realistic = true,
             "--seed" => {
                 let v: u64 = parse_value("--seed", &mut iter)?;
                 seed = Some(v);
@@ -264,7 +246,6 @@ fn parse_run<'a, I: Iterator<Item = &'a String>>(mut iter: I) -> Result<RunArgs,
         cells,
         steps,
         out,
-        realistic,
         force,
     })
 }
@@ -387,7 +368,6 @@ mod tests {
                 cells: Some(100),
                 steps: Some(1000),
                 out: Some("/tmp/r.ndjson".to_string()),
-                realistic: false,
                 force: false,
             })
         );
@@ -403,7 +383,6 @@ mod tests {
                 cells: None,
                 steps: None,
                 out: None,
-                realistic: false,
                 force: false,
             })
         );
@@ -422,29 +401,20 @@ mod tests {
                 cells: None,
                 steps: Some(7),
                 out: None,
-                realistic: false,
                 force: false,
             })
         );
     }
 
     #[test]
-    fn realistic_flag_parses_as_a_boolean_profile_selector() {
-        // M76-MODES (D-105/D-104): `--realistic` is a value-less boolean flag that OPTS IN to the rare-
-        // emergence provisional census. Absent ⇒ false ⇒ the every-world-civ DEFAULT.
-        let cmd = parse(&argv(&["run", "--seed", "5", "--realistic"])).unwrap();
-        assert_eq!(
-            cmd,
-            Command::Run(RunArgs {
-                seed: 5,
-                cells: None,
-                steps: None,
-                out: None,
-                realistic: true,
-                force: false,
-            })
-        );
-        // Omitting it defaults to the rare shipped profile.
+    fn removed_realistic_flag_is_rejected() {
+        // The every-world-civ mode was removed — the rare-emergence provisional census is now the SOLE
+        // profile, so `--realistic` (the old opt-in) is no longer a recognized flag.
+        match parse(&argv(&["run", "--seed", "5", "--realistic"])) {
+            Err(ArgError::UnknownFlag(f)) => assert_eq!(f, "--realistic"),
+            other => panic!("expected UnknownFlag for --realistic, got {other:?}"),
+        }
+        // A bare run (no mode flag) parses to the sole-profile config.
         let cmd = parse(&argv(&["run", "--seed", "5"])).unwrap();
         assert_eq!(
             cmd,
@@ -453,7 +423,6 @@ mod tests {
                 cells: None,
                 steps: None,
                 out: None,
-                realistic: false,
                 force: false,
             })
         );
@@ -716,7 +685,6 @@ mod tests {
                 cells: Some(MAX_CELLS),
                 steps: None,
                 out: None,
-                realistic: false,
                 force: false,
             }))
         );
@@ -744,7 +712,6 @@ mod tests {
                     cells: Some(n),
                     steps: None,
                     out: None,
-                    realistic: false,
                     force: false,
                 }))
             );
