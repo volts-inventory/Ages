@@ -46,6 +46,46 @@ export interface Viability {
   verdict?: "climate_dead" | "grid_too_small";
   reason?: string;
   cells: number;
+  /** The scanned census outcome if the seed-scan DB has it (a prior at the 64-cell census grid). */
+  db_tier?: "dead" | "frozen" | "boiled" | "microbial" | "civ";
+}
+
+/** A good seed drawn from the seed-scan DB (roadmap #14) — a SELECTED census sample, not a guarantee. */
+export interface GoodSeed {
+  seed: number;
+  tier: string;
+  peak_n_civ: number;
+}
+export interface GoodResponse {
+  seeds: GoodSeed[];
+  tier: "civ" | "life";
+  scanned: number;
+}
+
+/** Draw good seeds from the seed-scan DB. `tier`: "civ" (civilization worlds) or "life" (any life). */
+export async function fetchGoodSeeds(
+  tier: "civ" | "life",
+  opts: { limit?: number; signal?: AbortSignal } = {},
+): Promise<GoodResponse> {
+  const q = new URLSearchParams({ tier });
+  if (opts.limit != null) q.set("limit", String(opts.limit));
+  const res = await fetch(`/api/good?${q}`, { signal: opts.signal, headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`/api/good returned ${res.status}`);
+  return (await res.json()) as GoodResponse;
+}
+
+/** The seed-scan coverage (roadmap #14 settings/monitor). */
+export interface Coverage {
+  scanned: number;
+  life: number;
+  civ: number;
+  scan_cells: number;
+  scan_steps: number;
+}
+export async function fetchCoverage(signal?: AbortSignal): Promise<Coverage> {
+  const res = await fetch("/api/coverage", { signal, headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`/api/coverage returned ${res.status}`);
+  return (await res.json()) as Coverage;
 }
 
 /** Probe a seed's closed-form viability. Instant (reads the engines' thresholds; runs no sim). */

@@ -37,5 +37,5 @@ pub use outcome::{OutcomeTier, SeedKey, SeedRecord};
 pub use scan::{scan_range, ScanConfig, ScanError, ScanStats};
 pub use viability::{
     climate_viable_bounds, climate_viable_fraction, viable_config, world_lum, Verdict,
-    ViableFractionStats, Viability, MIN_VIABLE_CELLS,
+    ViableFractionStats, Viability, CENSUS_SCAN_CELLS, CENSUS_SCAN_STEPS, MIN_VIABLE_CELLS,
 };

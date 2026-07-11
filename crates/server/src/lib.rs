@@ -64,7 +64,9 @@ pub fn router(config: &ServeConfig) -> Router {
         .route("/ws", get(ws::ws_handler))
         .route("/api/health", get(health))
         .route("/api/config", get(config_handler))
-        .route("/api/viability", get(viability_handler));
+        .route("/api/viability", get(viability_handler))
+        .route("/api/good", get(good_handler))
+        .route("/api/coverage", get(coverage_handler));
 
     if index.is_file() {
         // Serve the built SPA: every unknown path falls back to index.html so client-side routing
@@ -110,6 +112,10 @@ struct ViabilityResponse {
     reason: Option<String>,
     /// The effective cell count the verdict was computed for.
     cells: u32,
+    /// The scanned census outcome for this seed if the seed-scan DB has it (roadmap #14 known good/bad):
+    /// `dead|frozen|boiled|microbial|civ`, or absent if the seed hasn't been scanned. Note this is the
+    /// CENSUS-grid outcome (64 cells), a prior for the seed — the user's chosen grid may differ.
+    db_tier: Option<&'static str>,
 }
 
 /// The closed-form pre-flight viability probe (roadmap #14): `GET /api/viability?seed=&cells=&realistic=`.
@@ -125,12 +131,128 @@ async fn viability_handler(Query(p): Query<ViabilityParams>) -> Json<ViabilityRe
         ages_seedbank::Verdict::ClimateDead { .. } => "climate_dead",
         ages_seedbank::Verdict::GridTooSmall { .. } => "grid_too_small",
     });
+    // Known good/bad from the seed-scan DB (at the census slice; empty DB ⇒ unknown).
+    let db_tier = load_seed_db()
+        .lookup(&ages_seedbank::SeedKey::new(
+            p.seed,
+            ages_seedbank::CENSUS_SCAN_CELLS,
+            ages_seedbank::CENSUS_SCAN_STEPS,
+            census_scan_fp(),
+        ))
+        .map(|r| r.tier.label());
     Json(ViabilityResponse {
         world_lum: v.world_lum,
         viable: v.is_viable(),
         verdict,
         reason: v.reason(),
         cells,
+        db_tier,
+    })
+}
+
+/// The seed-outcome DB path: `$AGES_SEED_DB`, else `seeds.db` in the working directory. Roadmap #13/#14.
+fn seed_db_path() -> std::path::PathBuf {
+    std::env::var_os("AGES_SEED_DB").map_or_else(|| std::path::PathBuf::from("seeds.db"), std::path::PathBuf::from)
+}
+
+/// The constants fingerprint of the census scan slice (provisional profile at the census grid) — the
+/// key the census-backed `seed_scan` wrote under, so the server queries the same rows.
+fn census_scan_fp() -> u64 {
+    use ages_constants::{ConstantsProfile, ConstantsTable};
+    let mut c = ConstantsTable::from_profile(ConstantsProfile::Default);
+    c.n_cells_default = ages_seedbank::CENSUS_SCAN_CELLS;
+    c.constants_content_fingerprint()
+}
+
+/// Load the seed DB fresh per request (it is small, and the background scan keeps appending — reloading
+/// picks up new rows). An absent/unreadable file is an empty DB (the scan may not have run yet).
+fn load_seed_db() -> ages_seedbank::SeedDb {
+    ages_seedbank::SeedDb::load(&seed_db_path()).unwrap_or_default()
+}
+
+/// Query params for the good-seed draw.
+#[derive(serde::Deserialize)]
+struct GoodParams {
+    /// `civ` ⇒ only civilization worlds (rank ≥ 2); anything else ⇒ any life-bearing (rank ≥ 1).
+    tier: Option<String>,
+    /// Max seeds to return (capped at 256). The client picks one at random from the returned set.
+    limit: Option<usize>,
+}
+
+/// One good seed the client can offer as a "Generate good" pick.
+#[derive(serde::Serialize)]
+struct GoodSeed {
+    seed: u64,
+    tier: &'static str,
+    peak_n_civ: u32,
+}
+
+/// The good-seed draw response (roadmap #14). Honest: these are a SELECTED sample from the census scan
+/// (64-cell grid) — the richest by census development, NOT a guarantee at the user's chosen grid.
+#[derive(serde::Serialize)]
+struct GoodResponse {
+    seeds: Vec<GoodSeed>,
+    /// The requested tier threshold (`civ` or `life`).
+    tier: &'static str,
+    /// How many seeds have been scanned at the census slice so far.
+    scanned: u64,
+}
+
+/// `GET /api/good?tier=civ|life&limit=N` — draw good seeds from the seed-scan DB (roadmap #14).
+async fn good_handler(Query(p): Query<GoodParams>) -> Json<GoodResponse> {
+    let db = load_seed_db();
+    let fp = census_scan_fp();
+    let civ_only = p.tier.as_deref() == Some("civ");
+    let min_rank = if civ_only { 2 } else { 1 };
+    let limit = p.limit.unwrap_or(64).min(256);
+    // good_seeds sorts ASC by (peak_n_civ, seed); reverse for the RICHEST first, then cap.
+    let mut good = db.good_seeds(ages_seedbank::CENSUS_SCAN_CELLS, ages_seedbank::CENSUS_SCAN_STEPS, fp, min_rank);
+    good.reverse();
+    good.truncate(limit);
+    let seeds = good
+        .iter()
+        .map(|r| GoodSeed {
+            seed: r.key.seed,
+            tier: r.tier.label(),
+            peak_n_civ: r.peak_n_civ,
+        })
+        .collect();
+    let cov = db.coverage(ages_seedbank::CENSUS_SCAN_CELLS, ages_seedbank::CENSUS_SCAN_STEPS, fp);
+    Json(GoodResponse {
+        seeds,
+        tier: if civ_only { "civ" } else { "life" },
+        scanned: cov.scanned,
+    })
+}
+
+/// The seed-scan coverage for the settings panel (roadmap #14).
+#[derive(serde::Serialize)]
+struct CoverageResponse {
+    /// Seeds scanned at the census slice.
+    scanned: u64,
+    /// Of those, how many bear life (microbial or civ).
+    life: u64,
+    /// Of those, how many reached a civilization.
+    civ: u64,
+    /// The census grid the scan runs at (for honest labelling in the UI).
+    scan_cells: u32,
+    /// The census step budget the scan runs.
+    scan_steps: u64,
+}
+
+/// `GET /api/coverage` — how much of the seed space the background scan has classified (roadmap #14).
+async fn coverage_handler() -> Json<CoverageResponse> {
+    let c = load_seed_db().coverage(
+        ages_seedbank::CENSUS_SCAN_CELLS,
+        ages_seedbank::CENSUS_SCAN_STEPS,
+        census_scan_fp(),
+    );
+    Json(CoverageResponse {
+        scanned: c.scanned,
+        life: c.life,
+        civ: c.civ,
+        scan_cells: ages_seedbank::CENSUS_SCAN_CELLS,
+        scan_steps: ages_seedbank::CENSUS_SCAN_STEPS,
     })
 }
 
