@@ -455,6 +455,7 @@ mod tests {
                 focal_lineage: 0,
                 producer_biomass: 10.0,
                 heterotroph_biomass: 4.0,
+                ..Default::default()
             }]
         } else {
             vec![]

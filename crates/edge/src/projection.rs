@@ -35,10 +35,11 @@
 //! move — NF-6). The variant tag strings below are part of that frozen-per-version contract.
 
 use ages_world::{
-    AbortCause, BeatKind, BeliefIntensity, CivBand, CivPhase, ClimateMode, CollapseSeverity,
-    CommittedEpochClass, Diagnostic, DynamoState, Event, FigureProminence, FigureRole, FigureSlot,
-    FinalPopulation, Header, Keyframe, LifeExpectancyBand, LineageRender, PressureKind,
-    RenderState, SurplusReserveBand, SurvivorFraction, TectonicMode, WorldEra,
+    AbortCause, BeatKind, BeliefIntensity, BodyPlan, BodySizeClass, CivBand, CivPhase, ClimateMode,
+    CollapseSeverity, CommittedEpochClass, Diagnostic, DynamoState, Event, FigureProminence,
+    FigureRole, FigureSlot, FinalPopulation, Header, Keyframe, LifeExpectancyBand, LineageRender,
+    MetabolicTempo, MindType, PressureKind, RenderState, SurplusReserveBand, SurvivorFraction,
+    TectonicMode, WorldEra,
 };
 
 /// The serializable projection of a run [`Header`] — the LEADING NDJSON line (ARCHITECTURE §3.9).
@@ -306,6 +307,21 @@ pub struct CellBiosphereRenderLine {
     pub producer_biomass: f64,
     /// The cell's aggregate heterotroph biomass.
     pub heterotroph_biomass: f64,
+    // --- Focal-lineage ORGANISM DESCRIPTORS (roadmap #10, feed_schema_version >= 11). Gated
+    //     qualitative tags + a 16-bit modality bitset — anti-omniscience (AC-P2-04); never a fitted
+    //     quantity. Surface WHY a civ walks a tech road (its sense modalities ARE the input). ---
+    /// The focal lineage's body plan: `none | radial | bilateral | modular`.
+    pub body_plan: &'static str,
+    /// The focal lineage's body-size class: `none | micro | small | medium | large`.
+    pub body_size: &'static str,
+    /// The focal lineage's metabolic tempo: `none | slow | moderate | fast`.
+    pub metabolic_tempo: &'static str,
+    /// The focal lineage's realized sense-modality bitset (16 bits over the versioned grammar basis).
+    pub sense_modalities: u16,
+    /// The focal lineage's group mind type: `none | solitary | hive | diffuse`.
+    pub mind_type: &'static str,
+    /// The cell's manipulator capability BANDED to a qualitative tag: `none | limited | capable | dexterous`.
+    pub manipulator: &'static str,
 }
 
 /// One lineage-slot's group-level render projection. MIRRORS `ages_world` `LineageRender`.
@@ -597,6 +613,12 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
                 focal_lineage: b.focal_lineage,
                 producer_biomass: b.producer_biomass,
                 heterotroph_biomass: b.heterotroph_biomass,
+                body_plan: body_plan_tag(b.body_plan),
+                body_size: body_size_tag(b.body_size),
+                metabolic_tempo: metabolic_tempo_tag(b.metabolic_tempo),
+                sense_modalities: b.sense_modalities.0,
+                mind_type: mind_type_tag(b.mind_type),
+                manipulator: manipulator_band_tag(b.manipulator_capability),
             }
         })
         .collect();
@@ -788,6 +810,68 @@ fn life_expectancy_band_tag(b: LifeExpectancyBand) -> &'static str {
         LifeExpectancyBand::Low => "low",
         LifeExpectancyBand::Medium => "medium",
         LifeExpectancyBand::High => "high",
+    }
+}
+
+/// The stable feed tag for a focal lineage's body plan (roadmap #10; feed-versioned contract).
+/// Exhaustive over [`BodyPlan`] (no `_` wildcard — a new variant must be tagged).
+#[must_use]
+fn body_plan_tag(p: BodyPlan) -> &'static str {
+    match p {
+        BodyPlan::None => "none",
+        BodyPlan::Radial => "radial",
+        BodyPlan::Bilateral => "bilateral",
+        BodyPlan::Modular => "modular",
+    }
+}
+
+/// The stable feed tag for a focal lineage's body-size class (roadmap #10; feed-versioned contract).
+#[must_use]
+fn body_size_tag(s: BodySizeClass) -> &'static str {
+    match s {
+        BodySizeClass::None => "none",
+        BodySizeClass::Micro => "micro",
+        BodySizeClass::Small => "small",
+        BodySizeClass::Medium => "medium",
+        BodySizeClass::Large => "large",
+    }
+}
+
+/// The stable feed tag for a focal lineage's metabolic tempo (roadmap #10; feed-versioned contract).
+#[must_use]
+fn metabolic_tempo_tag(t: MetabolicTempo) -> &'static str {
+    match t {
+        MetabolicTempo::None => "none",
+        MetabolicTempo::Slow => "slow",
+        MetabolicTempo::Moderate => "moderate",
+        MetabolicTempo::Fast => "fast",
+    }
+}
+
+/// The stable feed tag for a focal lineage's group mind type (roadmap #10; feed-versioned contract).
+#[must_use]
+fn mind_type_tag(m: MindType) -> &'static str {
+    match m {
+        MindType::None => "none",
+        MindType::Solitary => "solitary",
+        MindType::Hive => "hive",
+        MindType::Diffuse => "diffuse",
+    }
+}
+
+/// BAND the bounded `[0,1]` manipulator-capability scalar into a qualitative feed tag (roadmap #10;
+/// anti-omniscience — a band index, never the fitted value). Thresholds partition `[0,1]` into four
+/// coarse buckets; a non-finite/out-of-band value floors to `none` (totality).
+#[must_use]
+fn manipulator_band_tag(m: f64) -> &'static str {
+    if m >= 0.75 {
+        "dexterous"
+    } else if m >= 0.4 {
+        "capable"
+    } else if m > 0.0 {
+        "limited"
+    } else {
+        "none"
     }
 }
 

@@ -72,7 +72,7 @@ except locale.Error:
 # The feed/projection schema version this script was written against (D-2). A record whose
 # header carries a DIFFERENT version triggers the best-effort degrade banner (D-4(f) / N-12).
 # This mirrors the Rust render key; bump it in lock-step when the frame LAYOUT changes.
-SUPPORTED_FEED_SCHEMA_VERSION = 5
+SUPPORTED_FEED_SCHEMA_VERSION = 11
 
 
 # =====================================================================================================
@@ -802,7 +802,7 @@ def _selftest():
         "planet_radius": 6371000.0, "step_floor": 1e-06, "n_steps": 64,
         "reduction_partition_count": 8, "engine_order_version": 1, "draw_schema_version": 3,
         "constants_content_fp": 5997115225292475528, "build_platform_fp": 4459162702740461074,
-        "feed_schema_version": 5,
+        "feed_schema_version": 11,
     }
     banner = header_banner(hdr)
     check(banner.startswith("=== narration"), "banner head")
