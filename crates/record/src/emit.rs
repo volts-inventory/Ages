@@ -24,7 +24,7 @@
 //! - **Verbatim archetype label:** a [`ages_world::BeatKind`] carries the core-emitted
 //!   development-character/archetype label field; this module emits it VERBATIM (it never computes
 //!   or rewrites the label — that is a renderer-side classifier this design forbids, AC-P4-04 /
-//!   REQUIREMENTS-TUI N-9a).
+//!   REQUIREMENTS.md N-9a).
 //!
 //! # Feed-schema / split-version-gate plumbing (NF-6 / LEARNINGS L06)
 //!

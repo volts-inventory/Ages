@@ -6,9 +6,10 @@
 //! `Vec<Event>`), advances through that stream maintaining a CURRENT FRAME, and renders deterministic
 //! terminal frames (each a `String`).
 //!
-//! It is NOT the full interactive TUI app (that is milestone M8). The scope here (D-061) is the
-//! deterministic frame RENDERER: deterministic frames + verbatim labels + display pacing decoupled from
-//! sim-time-per-step. There is NO input loop, NO write-back, NO mutable `WorldState`, NO re-run.
+//! It is a pure frame RENDERER, not an interactive app (the former terminal TUI was replaced by the
+//! browser dashboard; this `live` telling is what `ages render --telling live` prints). The scope here
+//! (D-061) is deterministic frames + verbatim labels + display pacing decoupled from sim-time-per-step.
+//! There is NO input loop, NO write-back, NO mutable `WorldState`, NO re-run.
 //!
 //! # READ-ONLY / no second writer (§C, AC-P4-03 / NF-5)
 //!

@@ -8,15 +8,15 @@ pub const USAGE: &str = "\
 ages — deterministic single-planet world-history simulator
 
 USAGE:
-    ages tui [--seed <u64>] [--cells <n>] [--years <n>] [display flags]
+    ages serve [--host <addr>] [--port <n>] [--web-dir <path>]
     ages run --seed <u64> [--cells <n>] [--steps <n>] [--force] [--out <path>]
     ages reproduce <record>
     ages render <record> [--telling {history|live|prose}] [--lineage <tag>]
     ages help
 
 SUBCOMMANDS:
-    tui         Launch the interactive live terminal dashboard (or the prose narrator /
-                replay scrubber). Bare `ages tui <seed>` works too. See REQUIREMENTS-TUI.md.
+    serve       Launch the local web server and watch worlds evolve in your browser — the live
+                dashboard (the former interactive terminal TUI was replaced by this browser UI).
     run         Expand a seed into a run and write its NDJSON record (stdout if --out is omitted).
     reproduce   Re-run from an existing record's header alone (gated on reproduce_key) and write a
                 byte-identical record.
