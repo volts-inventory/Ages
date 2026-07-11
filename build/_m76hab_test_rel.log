@@ -1,5 +1,0 @@
-    Finished `release` profile [optimized] target(s) in 0.00s
-     Running tests/m76_habitability_guarantee.rs (target/release/deps/m76_habitability_guarantee-1de9d4ffc005c312)
-
-running 1 test
-test every_world_is_habitable_under_civ_rich has been running for over 60 seconds

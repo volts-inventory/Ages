@@ -72,10 +72,15 @@ Set per run, in the control bar at the top:
 
 | Field | Meaning |
 | --- | --- |
-| **Seed** | The run seed (default `0`). |
-| **Cells** | Grid cell count (default `10242`, an equal-area geodesic count; capped at `131072`). |
+| **Seed** | The run seed (the form pre-fills `7`). A live badge shows the seed's closed-form viability as you type — its baseline luminosity, and whether it is *provably doomed* (climate-latched or a sub-census grid). |
+| **Cells** | Grid cell count (default `10242`, an equal-area geodesic count; floor `64`, capped at `131072`). |
 | **Years** | Run-length cap in macro-ticks. Empty ⇒ open-ended until you stop. |
-| **Realistic** | Use the rare-emergence census profile. Default is the *every-world-civ* profile — any seed grows a habitable, civ-developing world. |
+
+Every world runs the single **rare-emergence census**: life and civilizations are the exception, not
+the rule — most seeds stay lifeless. **🎲 Generate random** rolls a seed that isn't *provably* doomed
+(a closed-form, necessary-condition filter — never a guarantee), and **Generate good (civ / life)**
+draws a seed that grew a civilization / bore life in the background seed scan (a selected sample, honestly
+labelled — the census runs at 64 cells, so a bigger grid may differ).
 
 ### Transport
 
@@ -122,8 +127,10 @@ same module. The server exposes `/api/config`, `/api/health`, and `/ws`.
 ## Run a world — headless
 
 ```sh
-# Expand a seed into a run and write its NDJSON record (stdout if --out is omitted):
-./target/release/ages run --seed <N> [--cells <n>] [--steps <n>] [--realistic] [--out <path>]
+# Expand a seed into a run and write its NDJSON record (stdout if --out is omitted).
+# A provably-doomed config (climate-latched, or a grid below the census floor of 64) is refused
+# with a reason; pass --force to run it anyway.
+./target/release/ages run --seed <N> [--cells <n>] [--steps <n>] [--force] [--out <path>]
 
 # Rebuild a byte-identical record from an existing record's header alone:
 ./target/release/ages reproduce <record.ndjson>
