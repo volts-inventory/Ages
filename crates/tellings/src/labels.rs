@@ -254,7 +254,7 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
 // =====================================================================================================
 
 /// A technology-lineage vocabulary for the themed era strings — a RENDER-TIME display option
-/// (`ages render --lineage <name>`), mirrored verbatim by `narrate.py --lineage` (N-11).
+/// (`ages render --lineage <name>`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum TechLineage {
     /// The familiar fire/metal/engine vocabulary (the default — byte-identical to the frozen table).
@@ -286,7 +286,7 @@ impl TechLineage {
         Self::Rhythmic,
     ];
 
-    /// The stable lowercase tag (`--lineage <tag>` / `narrate.py --lineage <tag>`).
+    /// The stable lowercase tag (`ages render --lineage <tag>`).
     #[must_use]
     pub const fn tag(self) -> &'static str {
         match self {
