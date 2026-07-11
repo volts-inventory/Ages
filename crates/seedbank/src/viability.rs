@@ -7,9 +7,17 @@ use ages_engines::{climate_lum_viable, world_luminosity_factor, CLIMATE_VIABLE_L
 
 /// The census grid floor. Below this the outcome classifier reads a DEGENERATE small-grid artifact
 /// (e.g. every-cell-a-civ on a 16–32-cell grid), not organic dynamics — so a config below it is not a
-/// meaningful sample. The server's UI `MIN_CELLS` is 32; the census "deep corpus" runs at 64, which we
-/// take as the honest floor for a scannable/reportable world.
+/// meaningful sample. The census "deep corpus" runs at 64, which we take as the honest floor for a
+/// scannable/reportable world.
 pub const MIN_VIABLE_CELLS: u32 = 64;
+
+/// The grid the census-backed `seed_scan` (roadmap #13) populates the DB at — equal to the census grid
+/// (`CENSUS_GRID_CELLS`). The server reads the DB at this slice to answer good/verdict/coverage queries
+/// WITHOUT depending on the census harness; `seed_scan` asserts this equals `CENSUS_GRID_CELLS`.
+pub const CENSUS_SCAN_CELLS: u32 = 64;
+
+/// The macro-step budget the census-backed `seed_scan` runs (equal to the census `CENSUS_STEPS`).
+pub const CENSUS_SCAN_STEPS: u64 = 192;
 
 /// The closed-form per-world baseline luminosity `world_lum` for a seed under a constants table — a PURE
 /// function of `(seed, draw_schema_version, luminosity_spread)`, NO simulation. Exactly the value the

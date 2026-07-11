@@ -16,3 +16,4 @@ build/_*.err
 
 # Local scratch: screenshots, headless capture scripts, throwaway records
 /scratchpad/
+seeds.db

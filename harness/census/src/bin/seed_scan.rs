@@ -68,6 +68,10 @@ fn run(args: &[String]) -> Result<(), String> {
     constants.n_cells_default = CENSUS_GRID_CELLS;
     let constants_fp = constants.constants_content_fingerprint();
 
+    // The server reads the DB at the seedbank scan-slice constants; they MUST equal the census grid /
+    // steps or the server would query a different key than this scan wrote.
+    assert_eq!(CENSUS_GRID_CELLS, ages_seedbank::CENSUS_SCAN_CELLS);
+    assert_eq!(CENSUS_STEPS, ages_seedbank::CENSUS_SCAN_STEPS);
     let cfg = ScanConfig {
         cells: CENSUS_GRID_CELLS,
         steps: CENSUS_STEPS,
