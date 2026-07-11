@@ -65,15 +65,27 @@ it. The UI `min_cells` is now the census floor (64).
   climate-latched worlds, which the seedbank scan already rejects CLOSED-FORM before simulating
   (roadmap #8). A non-inert deeper foreclosure would need a biased time/stability cutoff, which the
   roadmap rules out. Kept as a sound, guarded mechanism + the documentation of the finding.
-- **#13 — DONE.** A real 2000-seed sweep ran via the release `seed_scan` (1503 closed-form-doomed
-  skipped, 497 simulated): 805 frozen / 738 boiled / 303 dead / 58 microbial / 96 civ. Resumable DB.
+- **#13 — DONE (0..8000).** A real sweep ran via the release `seed_scan` (extended 0..2000 → 0..8000,
+  resumable): 6015 closed-form-doomed skipped, ~1985 simulated → 3167 frozen / 2995 boiled / 1266 dead
+  / 239 microbial / **333 civ** (572 life-bearing). The server serves this live (`/api/coverage` →
+  `{scanned:8000, life:572, civ:333}`). `seeds.db` is gitignored.
 - **#14 — DONE.** `/api/good` (draw-good-at-tier), `/api/coverage`, and the `db_tier` field on
   `/api/viability` (known good/bad) all read the DB; the run dialog has "Generate good (civ/life)"
   buttons + a live coverage line + a "scanned: grew a civilization" verdict note.
 
+**Scale verification (browser-free):** seed 14 ran cleanly at **2562 cells** (573 MB of valid feed,
+no OOM on a 24 GB machine) and at 642 cells — the pipeline works far beyond the degenerate 32-cell
+config. OBSERVATION: the render feed is very verbose at scale (a 642-cell / 48-step record is ~350 MB —
+the per-cell map + fixed-K biosphere arrays dominate). A future feed-slimming pass (sparser per-cell
+map emission / delta keyframes) is worth considering; it is orthogonal to these roadmap tasks.
+
 **Still pending:**
-- **#13 at larger scale:** the sweep covered 0..2000; a broader catalog wants more cores/time.
-- **#16(2)/(3):** the dataviz colour/legend/typography polish, to verify on a real large-grid world.
+- **#13 at even larger scale:** the catalog covers 0..8000; a broader sweep wants more cores/time.
+- **#16(2)/(3):** the dataviz colour/legend/typography polish. Still requires visual verification on a
+  RENDERED large-grid world — this environment has 24 GB RAM (renders fine) but NO browser
+  (no Chrome/Chromium/Playwright), so the visual pass can't be validated here. The colormaps are a
+  deliberate dark-atlas aesthetic; changing them blind risks regressing the look, so this is left for a
+  session with a browser. (#16(1), the concrete label-overflow bug, is fixed.)
 
 ---
 
