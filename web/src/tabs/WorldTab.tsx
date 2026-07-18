@@ -65,6 +65,7 @@ export function WorldTab({ rs, geometry, header, lineage: selection = "auto" }: 
             terrain={active.id === "surface"}
             hydrosphere={g.hydrosphere}
             seed={Number(header?.seed ?? 0)}
+            civs={rs.civs}
           />
         ) : (
           <Empty>Waiting for cell geometry…</Empty>

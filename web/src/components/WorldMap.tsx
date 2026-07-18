@@ -2,13 +2,14 @@
 // field (crisp Voronoi fill with stroked coastlines + national borders + a coastal-shelf glow — see
 // lib/worldpaint) and supersampled down to the display canvas, then nation labels are drawn over the
 // top in a serif face. The analytical layers reuse the same crisp fill coloured by their colormap.
-// Pure Canvas2D — no GPU.
+// Hovering a territory highlights that empire and opens a stats panel. Pure Canvas2D — no GPU.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Geometry, PerCellMapRenderLine } from "../feed/types";
-import type { MapLayer } from "../lib/mapLayer";
-import type { Legend } from "../lib/mapLayer";
-import { FH, FW, renderField, surfaceLegend } from "../lib/worldpaint";
+import { useEffect, useRef, useState } from "react";
+import { useMemo } from "react";
+import type { CivRenderLine, Geometry, PerCellMapRenderLine } from "../feed/types";
+import type { Legend, MapLayer } from "../lib/mapLayer";
+import { num, prettyTag } from "../lib/format";
+import { civColor, FH, FW, type HitField, nationName, renderField, surfaceLegend } from "../lib/worldpaint";
 import { MapLegend } from "./MapLegend";
 
 export interface WorldMapProps {
@@ -21,10 +22,17 @@ export interface WorldMapProps {
   hydrosphere: number;
   /** The world seed — drives the client-generated terrain (continents/coastlines). */
   seed: number;
+  /** Civ records for the hover panel; owner index (from the map) selects the empire's stats. */
+  civs?: CivRenderLine[];
 }
 
 const ASPECT = 0.5; // 2:1 equirectangular
 const MAX_LABELS = 44;
+
+/** Label a civ by its owner index: A, B, C… then the raw number past 26 (matches the Civ tab). */
+function civLabel(i: number): string {
+  return i < 26 ? String.fromCharCode(65 + i) : String(i);
+}
 
 /** Wrap a nation name to at most two balanced lines (like "Kingdom of / Tolosania") when it is long. */
 function wrapLabel(name: string): string[] {
@@ -45,10 +53,24 @@ function wrapLabel(name: string): string[] {
   return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
 }
 
-export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: WorldMapProps) {
+/** Owner (civ index) at field pixel (fx,fy), or -1 for open sea / unclaimed land. */
+function ownerAt(hit: HitField | null, fx: number, fy: number): number {
+  if (!hit) return -1;
+  const x = Math.max(0, Math.min(FW - 1, fx | 0));
+  const y = Math.max(0, Math.min(FH - 1, fy | 0));
+  const idx = y * FW + x;
+  if (hit.oceanPx[idx]) return -1;
+  const o = hit.owner[hit.cellW[idx]];
+  return o >= 0 ? o : -1;
+}
+
+export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed, civs }: WorldMapProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const highlightRef = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(760);
+  const [hoverOwner, setHoverOwner] = useState<number | null>(null);
+  const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -70,6 +92,7 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
     [geometry, map, layer, terrain, hydrosphere, seed],
   );
 
+  // Base map + nation labels → the display canvas (supersampled from the high-res field).
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -80,7 +103,6 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
     canvas.width = W;
     canvas.height = H;
 
-    // Supersample the high-res field down to the display (crisp, anti-aliased).
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, W, H);
@@ -112,8 +134,81 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
     }
   }, [result, width, height, dpr]);
 
+  // Hover highlight: the hovered empire's territory gets a soft glow and a bright outline, drawn on a
+  // SEPARATE overlay canvas so the (expensive) base map is never re-rendered on mouse-move. Rebuilt only
+  // when the hovered empire changes, by scanning the field once for its owned pixels.
+  useEffect(() => {
+    const hc = highlightRef.current;
+    if (!hc) return;
+    const W = Math.round(width * dpr);
+    const H = Math.round(height * dpr);
+    hc.width = W;
+    hc.height = H;
+    const ctx = hc.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, W, H);
+    const hit = result.hit;
+    if (hoverOwner == null || !hit) return;
+    const { cellW, owner, oceanPx } = hit;
+    const off = document.createElement("canvas");
+    off.width = FW;
+    off.height = FH;
+    const octx = off.getContext("2d");
+    if (!octx) return;
+    const oimg = octx.createImageData(FW, FH);
+    const ob = oimg.data;
+    const diff = (nidx: number): boolean => oceanPx[nidx] === 1 || owner[cellW[nidx]] !== hoverOwner;
+    for (let y = 0; y < FH; y++) {
+      for (let x = 0; x < FW; x++) {
+        const idx = y * FW + x;
+        if (oceanPx[idx] || owner[cellW[idx]] !== hoverOwner) continue;
+        const base = y * FW;
+        const rIdx = base + (x + 1 === FW ? 0 : x + 1);
+        const lIdx = base + (x === 0 ? FW - 1 : x - 1);
+        const uIdx = y > 0 ? idx - FW : idx;
+        const dIdx = y < FH - 1 ? idx + FW : idx;
+        const edge = diff(rIdx) || diff(lIdx) || diff(uIdx) || diff(dIdx);
+        const o = idx * 4;
+        if (edge) {
+          ob[o] = 255;
+          ob[o + 1] = 236;
+          ob[o + 2] = 158;
+          ob[o + 3] = 240; // bright gold frontier outline
+        } else {
+          ob[o] = 255;
+          ob[o + 1] = 247;
+          ob[o + 2] = 206;
+          ob[o + 3] = 64; // soft warm glow over the territory
+        }
+      }
+    }
+    octx.putImageData(oimg, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(off, 0, 0, W, H);
+  }, [hoverOwner, result, width, height, dpr]);
+
+  const onMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!terrain || !result.hit) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+    const o = ownerAt(result.hit, (cx / rect.width) * FW, (cy / rect.height) * FH);
+    if (o < 0) {
+      if (hoverOwner !== null) setHoverOwner(null);
+      setHoverPos(null);
+      return;
+    }
+    if (o !== hoverOwner) setHoverOwner(o);
+    setHoverPos({ x: cx, y: cy });
+  };
+  const onLeave = () => {
+    setHoverOwner(null);
+    setHoverPos(null);
+  };
+
   // Surface view: describe the legend from what was actually painted, not a fixed Ocean/Land/Ice template.
-  const shownLayer =
+  const shownLayer: MapLayer =
     terrain
       ? { ...layer, legend: { kind: "swatches", items: surfaceLegend(result.facts, result.solvent) } as Legend }
       : layer;
@@ -132,7 +227,19 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
   return (
     <div className="map-wrap" ref={wrapRef}>
       <div className="map-frame">
-        <canvas ref={canvasRef} style={{ width, height }} className="map-canvas" />
+        <canvas
+          ref={canvasRef}
+          style={{ width, height }}
+          className="map-canvas"
+          onMouseMove={onMove}
+          onMouseLeave={onLeave}
+        />
+        <canvas
+          ref={highlightRef}
+          style={{ width, height }}
+          className="map-highlight"
+          aria-hidden="true"
+        />
         {/* A soft cartographic vignette + inner bevel, painted over the canvas for framed depth. */}
         <div className="map-vignette" aria-hidden="true" />
         {surfaceNote && (
@@ -140,8 +247,77 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
             {surfaceNote}
           </div>
         )}
+        {hoverOwner != null && hoverPos && (
+          <NationPanel
+            owner={hoverOwner}
+            civ={civs?.[hoverOwner]}
+            x={hoverPos.x}
+            y={hoverPos.y}
+            frameW={width}
+            frameH={height}
+          />
+        )}
       </div>
       <MapLegend layer={shownLayer} />
+    </div>
+  );
+}
+
+/** The floating stats card shown while hovering an empire's territory. */
+function NationPanel({
+  owner,
+  civ,
+  x,
+  y,
+  frameW,
+  frameH,
+}: {
+  owner: number;
+  civ?: CivRenderLine;
+  x: number;
+  y: number;
+  frameW: number;
+  frameH: number;
+}) {
+  const [r, g, b] = civColor(owner);
+  const PW = 234;
+  // Flip the panel to the cursor's left near the right edge; clamp vertically inside the frame.
+  const left = x > frameW - PW - 20 ? Math.max(8, x - PW - 16) : x + 18;
+  const top = Math.min(Math.max(8, y + 16), Math.max(8, frameH - 172));
+  return (
+    <div className="nation-panel" style={{ left, top, width: PW }}>
+      <div className="np-head">
+        <span className="np-swatch" style={{ background: `rgb(${r},${g},${b})` }} />
+        <div className="np-titles">
+          <div className="np-name">{nationName(owner)}</div>
+          <div className="np-sub">
+            Civ {civLabel(owner)}
+            {civ ? ` · ${prettyTag(civ.state.phase)}` : ""}
+          </div>
+        </div>
+      </div>
+      {civ ? (
+        <div className="np-stats">
+          <div>
+            <b>{num(civ.population)}</b>
+            <span>Population</span>
+          </div>
+          <div>
+            <b>{civ.claimed_cell_count.toLocaleString()}</b>
+            <span>Territory</span>
+          </div>
+          <div>
+            <b>{civ.tool_count}</b>
+            <span>Tools</span>
+          </div>
+          <div>
+            <b>{prettyTag(civ.state.complexity)}</b>
+            <span>Complexity</span>
+          </div>
+        </div>
+      ) : (
+        <div className="np-empty">No civ record for this territory.</div>
+      )}
     </div>
   );
 }

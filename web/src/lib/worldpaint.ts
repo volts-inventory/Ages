@@ -100,7 +100,7 @@ const PROVINCE_LINE: RGB = [78, 70, 58]; // thin sepia administrative subdivisio
 const MARITIME_LINE: RGB = [150, 196, 204]; // dashed offshore territorial-water boundary
 // Opacity of the translucent political (nation) overlay painted over the physical terrain — high enough
 // to read territories clearly, low enough that mountains / forests / coastlines show through.
-const POLITICAL_OVERLAY_ALPHA = 0.5;
+const POLITICAL_OVERLAY_ALPHA = 0.58;
 
 // --- A curated, desaturated antique palette (salmon / orange / coral / sand / olive / lime / sage /
 //     warm-grey / tan / lavender / dusty-blue / clay) — distinct neighbours at LOW saturation, the look
@@ -220,6 +220,17 @@ export interface RenderResult {
   solvent: Solvent | null;
   /** What the Surface view ACTUALLY painted — so the legend describes reality, not a fixed template. */
   facts: SurfaceFacts;
+  /** Owner hit-testing for the Surface view (null for analytical layers) — see [`HitField`]. */
+  hit: HitField | null;
+}
+
+/** Per-field-pixel owner lookup, so the UI can identify the empire (and its territory) under the cursor.
+ *  All three arrays are the renderer's live buffers (no copy): `owner` is per CELL, indexed through the
+ *  domain-warped `cellW`; `oceanPx` masks the sea. `owner[cellW[idx]]` is the civ at field pixel `idx`. */
+export interface HitField {
+  cellW: Int32Array; // warped cell index per field pixel
+  owner: Int32Array; // dominant civ index per cell, -1 if unclaimed
+  oceanPx: Uint8Array; // 1 where the field pixel is open sea
 }
 
 /** Ground-truth of the rendered Surface frame: only report legend swatches for features that appear. */
@@ -676,8 +687,18 @@ export function renderField(
           // Coast + borders are read from the PER-PIXEL sea mask, so the coastline stroke follows the
           // organic warped waterline rather than the blocky cell edges.
           const coast = !!(oceanPx[ir] || oceanPx[idd]);
+          // National borders are detected on ALL FOUR sides (not just right/down) so the stroke lands on
+          // both sides of a frontier — a bolder ~2px line that makes each empire read as its own region.
+          const xl = x === 0 ? FW - 1 : x - 1;
+          const il = y * FW + xl;
+          const cl = cellW[il];
+          const iu = y > 0 ? idx - FW : idx;
+          const cu = cellW[iu];
           const natBorder =
-            (!oceanPx[ir] && owner[cr] !== owner[c]) || (!oceanPx[idd] && owner[cd] !== owner[c]);
+            (!oceanPx[ir] && owner[cr] !== owner[c]) ||
+            (!oceanPx[idd] && owner[cd] !== owner[c]) ||
+            (!oceanPx[il] && owner[cl] !== owner[c]) ||
+            (!oceanPx[iu] && owner[cu] !== owner[c]);
           // Province subdivision: a finer-than-nation boundary inside the SAME territory.
           const provBorder =
             !coast && !natBorder && (provW[ir] !== provW[idx] || provW[idd] !== provW[idx]);
@@ -692,10 +713,10 @@ export function renderField(
             g = COAST_LINE[1];
             b = COAST_LINE[2];
           } else if (natBorder) {
-            // National border: a darkened sepia line.
-            r = r * 0.58 + COAST_LINE[0] * 0.18;
-            g = g * 0.58 + COAST_LINE[1] * 0.18;
-            b = b * 0.58 + COAST_LINE[2] * 0.18;
+            // National border: a bold, dark sepia frontier line so empires read as distinct regions.
+            r = r * 0.4 + COAST_LINE[0] * 0.34;
+            g = g * 0.4 + COAST_LINE[1] * 0.34;
+            b = b * 0.4 + COAST_LINE[2] * 0.34;
           } else if (provBorder) {
             // Province border: a faint, low-contrast subdivision line.
             r = r * 0.82 + PROVINCE_LINE[0] * 0.1;
@@ -821,6 +842,7 @@ export function renderField(
     labels: terrain ? buildLabels(geometry, owner, isOcean) : [],
     solvent,
     facts: { hasOcean: anyOcean, hasIce: anyIce, hasNations: anyNation, differentiated: oroScale > 0 },
+    hit: terrain ? { cellW, owner, oceanPx } : null,
   };
 }
 
