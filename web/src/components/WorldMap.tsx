@@ -131,12 +131,16 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed }: W
 
   return (
     <div className="map-wrap" ref={wrapRef}>
-      <canvas ref={canvasRef} style={{ width, height }} className="map-canvas" />
-      {surfaceNote && (
-        <div className="solvent-tag" title="Surface state at this world's temperature and water budget">
-          {surfaceNote}
-        </div>
-      )}
+      <div className="map-frame">
+        <canvas ref={canvasRef} style={{ width, height }} className="map-canvas" />
+        {/* A soft cartographic vignette + inner bevel, painted over the canvas for framed depth. */}
+        <div className="map-vignette" aria-hidden="true" />
+        {surfaceNote && (
+          <div className="solvent-tag" title="Surface state at this world's temperature and water budget">
+            {surfaceNote}
+          </div>
+        )}
+      </div>
       <MapLegend layer={shownLayer} />
     </div>
   );

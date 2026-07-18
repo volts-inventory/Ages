@@ -706,6 +706,37 @@ code {
   width: 100%;
 }
 
+/* The map is framed like a cartographic plate: a warm bevelled border, an outer drop shadow that
+   lifts it off the page, and a soft vignette painted over the canvas for depth. */
+.map-frame {
+  position: relative;
+  display: block;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px #3a4356,
+    0 2px 0 rgba(255, 255, 255, 0.04) inset,
+    0 18px 40px -12px rgba(0, 0, 0, 0.65),
+    0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.map-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 10px;
+  /* Corner darkening + a crisp inner edge, so the plate reads as lit from the centre. */
+  background: radial-gradient(
+    120% 120% at 50% 42%,
+    rgba(0, 0, 0, 0) 55%,
+    rgba(6, 10, 18, 0.16) 82%,
+    rgba(4, 7, 14, 0.42) 100%
+  );
+  box-shadow:
+    0 0 42px rgba(0, 0, 0, 0.28) inset,
+    0 0 0 1px rgba(12, 18, 30, 0.55) inset;
+}
+
 .solvent-tag {
   position: absolute;
   top: 8px;
@@ -726,8 +757,6 @@ code {
 .map-canvas {
   display: block;
   width: 100%;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
   background: #0a1228;
 }
 

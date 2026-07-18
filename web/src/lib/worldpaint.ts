@@ -49,10 +49,49 @@ export function classifySolvent(meanTemp: number): Solvent | null {
 }
 const COAST_LINE: RGB = [60, 56, 50]; // a soft sepia coastline, not harsh black
 const LAND_TAN: RGB = [212, 202, 172];
-const LAND_ICE: RGB = [223, 224, 218];
-const LAND_ARID: RGB = [214, 202, 162];
+const LAND_ICE: RGB = [227, 229, 224];
 const LAND_HALO: RGB = [238, 232, 210]; // cream inner-coast glow on land (antique land halo)
 const LAND_GREEN: RGB = [150, 168, 110]; // vegetated lowland (high productivity)
+
+// --- BIOMES: a Whittaker-style climate palette (temperature × moisture) so land reads as distinct
+//     ecological regions — tundra, taiga, temperate forest, grassland, savanna, desert, tropical
+//     forest, wetland — the varied patchwork of a fantasy-cartographer's world plate, rather than a
+//     single arid→green ramp. Each cell (one temp, one moisture) resolves to ONE biome, so the coarse
+//     Voronoi mesh reads as coloured regions. Desaturated to sit alongside the antique nation overlay.
+const BIOME_POLAR_DESERT: RGB = [214, 214, 206]; // cold + dry: bare frost-scoured ground
+const BIOME_TUNDRA: RGB = [180, 190, 168]; // cold + moist: pale sage moss
+const BIOME_COLD_STEPPE: RGB = [190, 188, 142]; // cool + dry: dry grassland
+const BIOME_TAIGA: RGB = [104, 134, 104]; // cool + moist: boreal conifer
+const BIOME_COLD_DESERT: RGB = [212, 200, 156]; // temperate + arid
+const BIOME_GRASSLAND: RGB = [188, 194, 122]; // temperate + mid: prairie yellow-green
+const BIOME_TEMP_FOREST: RGB = [126, 160, 98]; // temperate + moist: broadleaf green
+const BIOME_HOT_DESERT: RGB = [224, 202, 150]; // warm + arid: sand
+const BIOME_SAVANNA: RGB = [206, 184, 108]; // warm + mid: golden savanna
+const BIOME_WARM_FOREST: RGB = [116, 158, 92]; // warm + moist: subtropical woodland
+const BIOME_TROP_DESERT: RGB = [226, 200, 156]; // hot + arid
+const BIOME_TROP_SEASONAL: RGB = [160, 172, 96]; // hot + mid: monsoon woodland
+const BIOME_TROP_FOREST: RGB = [92, 146, 84]; // hot + moist: rainforest
+const BIOME_WETLAND: RGB = [132, 160, 112]; // very wet lowland: marsh/mangrove
+
+/** Biome colour from normalized temperature `t` and moisture `m` (both in [0,1]) — a Whittaker grid. */
+function biomeColor(t: number, m: number): RGB {
+  if (t < 0.16) return m < 0.34 ? BIOME_POLAR_DESERT : BIOME_TUNDRA;
+  if (t < 0.34) return m < 0.3 ? BIOME_COLD_STEPPE : BIOME_TAIGA;
+  if (m > 0.9) return BIOME_WETLAND; // saturated lowlands read as marsh at any warm temperature
+  if (t < 0.62) {
+    if (m < 0.24) return BIOME_COLD_DESERT;
+    if (m < 0.52) return BIOME_GRASSLAND;
+    return BIOME_TEMP_FOREST;
+  }
+  if (t < 0.82) {
+    if (m < 0.22) return BIOME_HOT_DESERT;
+    if (m < 0.5) return BIOME_SAVANNA;
+    return BIOME_WARM_FOREST;
+  }
+  if (m < 0.22) return BIOME_TROP_DESERT;
+  if (m < 0.5) return BIOME_TROP_SEASONAL;
+  return BIOME_TROP_FOREST;
+}
 const FOREST_DOT: RGB = [86, 112, 66]; // antique forest stipple (over any base)
 const MOUNT_ROCK: RGB = [156, 138, 116]; // mountain rock-brown (shaded-relief tint)
 const MOUNT_SNOW: RGB = [236, 236, 230]; // high-peak snow
@@ -316,11 +355,13 @@ export function renderField(
   let anyOcean = false;
   let anyIce = false;
   let anyNation = false;
+  const cellElev = new Float32Array(n); // per-cell elevation (reused for the per-pixel coast + relief)
   for (let i = 0; i < n; i++) {
     // Ocean = the world has a hydrosphere AND this cell's REAL elevation (kernel orography) sits below
     // the waterline (set by the kernel's `hydrosphere` water budget). A civ-held cell never reads as
     // open ocean (its people are on land).
     const elev = terrain && waterline >= 0 ? elevOf(i) : 1;
+    cellElev[i] = elev;
     owner[i] = map.influence_owner ? map.influence_owner[i] : -1;
     isOcean[i] = elev < waterline && owner[i] < 0 ? 1 : 0;
     if (isOcean[i]) anyOcean = true;
@@ -332,23 +373,65 @@ export function renderField(
     // EVERY land cell (owned or not) gets a TERRAIN base — the nation colour is applied later as a
     // translucent political OVERLAY, so mountains / forests / coastlines stay visible under a territory.
     if (!terrain && colorAt) col = colorAt(i);
-    else if (t < 0.14 && elev > waterline + 0.2) {
-      col = LAND_ICE; // snow/ice on cold high ground
+    else if ((t < 0.13 && elev > waterline + 0.15) || t < 0.05) {
+      col = LAND_ICE; // permanent ice on the coldest / high cold ground
       anyIce = true;
-    }
-    else {
-      // Unclaimed land tints continuously from ARID (low productivity) → GREEN (lush) by gpp, so plant
-      // cover is legible: deserts read tan, productive lowlands read green.
-      const veggy = clamp01((g - 0.18) / 0.6);
-      col = [
-        LAND_ARID[0] + (LAND_GREEN[0] - LAND_ARID[0]) * veggy,
-        LAND_ARID[1] + (LAND_GREEN[1] - LAND_ARID[1]) * veggy,
-        LAND_ARID[2] + (LAND_GREEN[2] - LAND_ARID[2]) * veggy,
-      ];
+    } else {
+      // Climate biome from temperature × moisture (gpp proxy): distinct ecological regions, the varied
+      // patchwork of a fantasy world plate rather than one arid→green gradient.
+      col = biomeColor(t, g);
+      if (t < 0.16) anyIce = true; // the coldest biomes count toward the ice/tundra legend swatch
     }
     landR[i] = clampi(col[0], 0, 255);
     landG[i] = clampi(col[1], 0, 255);
     landB[i] = clampi(col[2], 0, 255);
+  }
+
+  // ---- PER-PIXEL ELEVATION + COASTLINE ----------------------------------------------------------
+  // The coarse cell mesh would give blocky diamond-shaped coasts (the Voronoi flood is Manhattan). To
+  // read like a hand-drawn world map, land vs. sea is decided PER PIXEL from the cell's elevation plus a
+  // low-frequency domain-warp: the warp pushes the waterline crossing back and forth at a sub-cell scale,
+  // dissolving the straight diagonal cell edges into organic, wiggling coastlines, bays, and headlands.
+  // The same warped field drives the mountain relief and rivers, so coasts and terrain stay coherent.
+  const elevPx = terrain ? new Float32Array(N) : new Float32Array(0); // detailed field: coast + relief
+  const elevFlow = terrain ? new Float32Array(N) : new Float32Array(0); // smooth field: river routing
+  const oceanPx = terrain ? new Uint8Array(N) : new Uint8Array(0);
+  if (terrain) {
+    for (let idx = 0; idx < N; idx++) {
+      const c = cellOf[idx];
+      const x = idx % FW;
+      const y = (idx / FW) | 0;
+      // Low-frequency coast warp (two octaves) faded to zero at the longitude seam so the wrapped map
+      // edges show no hard discontinuity. This SMOOTH warp gives cross-cell gradients that rivers can
+      // drain along; a finer grain is added only to the detailed field, so it doesn't pit the drainage.
+      let warp =
+        (vnoise(x / 22, y / 22, seed ^ 0x1b3c) - 0.5) * 0.13 +
+        (vnoise(x / 9.5, y / 9.5, seed ^ 0x77a1) - 0.5) * 0.042;
+      const edge = Math.min(x, FW - 1 - x);
+      if (edge < 10) warp *= edge / 10;
+      const smoothE = clamp01(cellElev[c] + warp);
+      elevFlow[idx] = smoothE;
+      const tex = (noise(x >> 1, y >> 1, 4) - 0.5) * 0.05; // fine ridge grain (cosmetic, detail only)
+      const e = clamp01(smoothE + tex);
+      elevPx[idx] = e;
+      // A claimed cell is never open sea (its people are on land); unclaimed low ground floods.
+      oceanPx[idx] = waterline >= 0 && e < waterline && owner[c] < 0 ? 1 : 0;
+    }
+    // Despeckle: flip any pixel that differs from ALL four of its neighbours, erasing single-pixel
+    // islands and lakes so the warped coastline reads as clean shoreline rather than noise.
+    const clean = oceanPx.slice();
+    for (let y = 1; y < FH - 1; y++) {
+      for (let x = 0; x < FW; x++) {
+        const idx = y * FW + x;
+        const s = oceanPx[idx];
+        const rr = oceanPx[y * FW + (x + 1 === FW ? 0 : x + 1)];
+        const ll = oceanPx[y * FW + (x === 0 ? FW - 1 : x - 1)];
+        if (rr !== s && ll !== s && oceanPx[idx - FW] !== s && oceanPx[idx + FW] !== s) {
+          clean[idx] = s ? 0 : 1;
+        }
+      }
+    }
+    oceanPx.set(clean);
   }
 
   // Unified DISTANCE-TO-COAST (both sides) — one bounded BFS seeded from every land/ocean transition,
@@ -363,7 +446,7 @@ export function renderField(
   qt = 0;
   if (terrain) {
     for (let idx = 0; idx < N; idx++) {
-      const oc = isOcean[cellOf[idx]];
+      const oc = oceanPx[idx];
       const x = idx % FW;
       const y = (idx / FW) | 0;
       const r = y * FW + (x + 1 === FW ? 0 : x + 1);
@@ -371,12 +454,7 @@ export function renderField(
       const u = y > 0 ? idx - FW : idx;
       const d = y < FH - 1 ? idx + FW : idx;
       // A coast pixel touches the opposite side (land<->ocean) in its 4-neighbourhood.
-      if (
-        oc !== isOcean[cellOf[r]] ||
-        oc !== isOcean[cellOf[l]] ||
-        oc !== isOcean[cellOf[u]] ||
-        oc !== isOcean[cellOf[d]]
-      ) {
+      if (oc !== oceanPx[r] || oc !== oceanPx[l] || oc !== oceanPx[u] || oc !== oceanPx[d]) {
         dist[idx] = 0;
         queue[qt++] = idx;
       }
@@ -403,19 +481,105 @@ export function renderField(
     }
   }
 
-  // Per-pixel ELEVATION field for mountain relief — now driven by the REAL kernel `orography` quantity
-  // (Geology-surface's tectonic-uplift-minus-erosion field), normalized to the frame's highest peak so
-  // ranges are legible whatever the absolute scale. A small high-frequency texture jitter adds sub-cell
-  // ridge grain over the coarse cell grid (decoration only; the PLACEMENT + relief are the kernel's).
-  // Falls back to flat (no mountains) for an old feed without the field.
-  const elevP = terrain ? new Float32Array(N) : new Float32Array(0);
-  if (terrain && oroScale > 0) {
+  // ---- RIVERS: D8 flow accumulation over the per-pixel elevation field --------------------------
+  // The signature feature of a fantasy world map. Every land pixel routes its rainfall (a base drip
+  // plus a moisture bonus from its cell's vegetation) downhill to its lowest 8-neighbour; the ocean is
+  // a bottomless sink, so flow drains to the coast. Processing pixels HIGH→LOW (an O(N) counting sort by
+  // elevation) means every upstream pixel has already contributed before a pixel is routed, so one pass
+  // accumulates whole drainage basins. Pixels whose accumulated flow crosses a threshold are stamped as
+  // river, wider and bluer as more of the basin drains through them — tapering trunks fed by tributaries.
+  const hasRivers = terrain && oroScale > 0;
+  const riverStrength = new Float32Array(hasRivers ? N : 0);
+  // Fresh-water channel colour: derived from the world's solvent (a touch brighter/bluer than its seas)
+  // so methane or ammonia worlds get rivers in their own hue; water worlds get a clear river blue.
+  const riverColor: RGB = solvent
+    ? [
+        clampi((solvent.deep[0] + solvent.shelf[0]) * 0.46, 0, 255),
+        clampi((solvent.deep[1] + solvent.shelf[1]) * 0.5, 0, 255),
+        clampi((solvent.deep[2] + solvent.shelf[2]) * 0.58, 0, 255),
+      ]
+    : [96, 140, 172];
+  if (hasRivers) {
+    const flow = new Float32Array(N);
+    const LEVELS = 2048;
+    const count = new Int32Array(LEVELS);
+    let landCount = 0;
     for (let idx = 0; idx < N; idx++) {
-      const cellOro = (oroArr[cellOf[idx]] ?? 0) * oroScale; // normalized kernel elevation [0, 1]
+      if (oceanPx[idx]) continue;
+      landCount++;
+      const lv = clampi((elevFlow[idx] * (LEVELS - 1)) | 0, 0, LEVELS - 1);
+      count[lv]++;
+      flow[idx] = 0.5 + veg[cellOf[idx]] * 1.6; // rain weight: wetter cells shed more water
+    }
+    // Descending-elevation order via counting sort (level LEVELS-1 first).
+    const start = new Int32Array(LEVELS);
+    let acc = 0;
+    for (let lv = LEVELS - 1; lv >= 0; lv--) {
+      start[lv] = acc;
+      acc += count[lv];
+    }
+    const order = new Int32Array(landCount);
+    const cursor = start.slice();
+    for (let idx = 0; idx < N; idx++) {
+      if (oceanPx[idx]) continue;
+      const lv = clampi((elevFlow[idx] * (LEVELS - 1)) | 0, 0, LEVELS - 1);
+      order[cursor[lv]++] = idx;
+    }
+    // Route each land pixel's flow into its lowest neighbour (ocean = elevation −1, always the outlet).
+    for (let oi = 0; oi < landCount; oi++) {
+      const idx = order[oi];
       const x = idx % FW;
       const y = (idx / FW) | 0;
-      const tex = (noise(x >> 1, y >> 1, 4) - 0.5) * 0.14; // fine ridge grain (cosmetic)
-      elevP[idx] = clamp01(cellOro + tex);
+      const e = elevFlow[idx];
+      const xl = x === 0 ? FW - 1 : x - 1;
+      const xr = x + 1 === FW ? 0 : x + 1;
+      const nb = [
+        y * FW + xr,
+        y * FW + xl,
+        y > 0 ? idx - FW : -1,
+        y < FH - 1 ? idx + FW : -1,
+        y > 0 ? y * FW - FW + xr : -1,
+        y > 0 ? y * FW - FW + xl : -1,
+        y < FH - 1 ? y * FW + FW + xr : -1,
+        y < FH - 1 ? y * FW + FW + xl : -1,
+      ];
+      let best = -1;
+      let bestE = e;
+      for (let k = 0; k < 8; k++) {
+        const nidx = nb[k];
+        if (nidx < 0) continue;
+        const ne = oceanPx[nidx] ? -1 : elevFlow[nidx];
+        if (ne < bestE) {
+          bestE = ne;
+          best = nidx;
+        }
+      }
+      // Only accumulate into a land outlet; flow reaching the ocean simply exits at the river mouth.
+      if (best >= 0 && !oceanPx[best]) flow[best] += flow[idx];
+    }
+    // Stamp channels: strength + width grow with accumulated flow (trunks read bold, brooks thin).
+    const RIVER_MIN = 30;
+    for (let oi = 0; oi < landCount; oi++) {
+      const idx = order[oi];
+      const f = flow[idx];
+      if (f <= RIVER_MIN) continue;
+      const s = smoothstep(RIVER_MIN, RIVER_MIN * 22, f);
+      const rad = s > 0.55 ? 2 : s > 0.2 ? 1 : 0;
+      const x = idx % FW;
+      const y = (idx / FW) | 0;
+      const inten = 0.5 + 0.5 * s;
+      for (let dy = -rad; dy <= rad; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= FH) continue;
+        for (let dx = -rad; dx <= rad; dx++) {
+          if (dx * dx + dy * dy > rad * rad + 1) continue;
+          const xx = (x + dx + FW) % FW;
+          const j = yy * FW + xx;
+          if (oceanPx[j]) continue; // never paint river over open sea
+          const fall = rad === 0 ? inten : inten * (1 - (Math.abs(dx) + Math.abs(dy)) / (2 * rad + 1));
+          if (fall > riverStrength[j]) riverStrength[j] = fall;
+        }
+      }
     }
   }
 
@@ -433,7 +597,7 @@ export function renderField(
     for (let x = 0; x < FW; x++) {
       const idx = y * FW + x;
       const c = cellOf[idx];
-      const oc = isOcean[c];
+      const oc = terrain ? oceanPx[idx] : 0; // per-pixel sea mask (organic coasts); cell mask for labels
       let r: number, g: number, b: number;
 
       if (terrain && oc) {
@@ -465,9 +629,11 @@ export function renderField(
           const cr = cellOf[ir];
           const idd = y < FH - 1 ? idx + FW : idx;
           const cd = cellOf[idd];
-          const coast = isOcean[cr] || isOcean[cd];
+          // Coast + borders are read from the PER-PIXEL sea mask, so the coastline stroke follows the
+          // organic warped waterline rather than the blocky cell edges.
+          const coast = !!(oceanPx[ir] || oceanPx[idd]);
           const natBorder =
-            (!isOcean[cr] && owner[cr] !== owner[c]) || (!isOcean[cd] && owner[cd] !== owner[c]);
+            (!oceanPx[ir] && owner[cr] !== owner[c]) || (!oceanPx[idd] && owner[cd] !== owner[c]);
           // Province subdivision: a finer-than-nation boundary inside the SAME territory.
           const provBorder =
             !coast && !natBorder && (provOf[ir] !== provOf[idx] || provOf[idd] !== provOf[idx]);
@@ -492,30 +658,36 @@ export function renderField(
             g = g * 0.82 + PROVINCE_LINE[1] * 0.1;
             b = b * 0.82 + PROVINCE_LINE[2] * 0.1;
           } else {
-            // --- Interior land: MOUNTAINS (shaded relief) + FORESTS (stipple) + coast halo + texture. ---
+            // --- Interior land: SHADED RELIEF + MOUNTAINS + FORESTS (stipple) + coast halo + texture. ---
 
-            // MOUNTAIN RANGES: brown rock tint + hillshade from the REAL kernel orography (in `elevP`),
-            // with snow on the highest peaks. Mountains rise on the higher ground (above the coastal
-            // lowlands), so the threshold sits above the typical waterline — only genuinely high terrain
-            // reads as a range.
-            const e = elevP[idx];
-            const mount = smoothstep(0.74, 0.95, e);
+            const e = elevPx[idx];
+            const xl = x === 0 ? FW - 1 : x - 1;
+            const xr2 = x + 1 === FW ? 0 : x + 1;
+            const eu = y > 0 ? elevPx[idx - FW] : e;
+            const ed = y < FH - 1 ? elevPx[idx + FW] : e;
+            // Slope toward the NW light ⇒ sun-facing slopes brighten, lee slopes fall into shadow.
+            const slope = elevPx[y * FW + xl] - elevPx[y * FW + xr2] + (eu - ed);
+
+            // GLOBAL HILLSHADE over ALL land (gentle) — gives every hill and valley dimensional depth,
+            // not just the peaks, so the whole map reads as a lit relief surface.
+            const baseShade = clampi(1 + slope * 1.5, 0.85, 1.18);
+            r *= baseShade;
+            g *= baseShade;
+            b *= baseShade;
+
+            // MOUNTAIN RANGES: brown rock tint + stronger relief from the REAL kernel orography (in
+            // `elevP`), with snow on the highest peaks. Only genuinely high terrain reads as a range.
+            const mount = smoothstep(0.72, 0.95, e);
             if (mount > 0) {
-              const xl = x === 0 ? FW - 1 : x - 1;
-              const xr2 = x + 1 === FW ? 0 : x + 1;
-              const eu = y > 0 ? elevP[idx - FW] : e;
-              const ed = y < FH - 1 ? elevP[idx + FW] : e;
-              // Slope toward NW light ⇒ ridges catch light, lee slopes fall into shadow (relief).
-              const slope = elevP[y * FW + xl] - elevP[y * FW + xr2] + (eu - ed);
-              const shade = clampi(1 + slope * 2.4, 0.72, 1.32);
               const rock = mount * 0.55;
               r += (MOUNT_ROCK[0] - r) * rock;
               g += (MOUNT_ROCK[1] - g) * rock;
               b += (MOUNT_ROCK[2] - b) * rock;
-              r *= shade;
-              g *= shade;
-              b *= shade;
-              const snow = smoothstep(0.82, 0.93, e) * 0.75;
+              const peakShade = clampi(1 + slope * mount * 2.0, 0.72, 1.34);
+              r *= peakShade;
+              g *= peakShade;
+              b *= peakShade;
+              const snow = smoothstep(0.82, 0.93, e) * 0.78;
               if (snow > 0) {
                 r += (MOUNT_SNOW[0] - r) * snow;
                 g += (MOUNT_SNOW[1] - g) * snow;
@@ -561,12 +733,23 @@ export function renderField(
             g += (cc[1] - g) * POLITICAL_OVERLAY_ALPHA;
             b += (cc[2] - b) * POLITICAL_OVERLAY_ALPHA;
           }
+
+          // RIVERS on top of everything (terrain AND territory) — fresh water reads over any land,
+          // tributaries thin and trunks bold, painted last so a nation tint never hides its rivers.
+          if (hasRivers && !coast) {
+            const rw = riverStrength[idx];
+            if (rw > 0) {
+              r += (riverColor[0] - r) * rw;
+              g += (riverColor[1] - g) * rw;
+              b += (riverColor[2] - b) * rw;
+            }
+          }
         }
       }
 
       // Full-map GRATICULE (faint lat/long lines over BOTH land and sea, like the reference plate).
       if (terrain && (x % GX < 1 || y % GY < 1)) {
-        const a = oc ? 0.32 : 0.16; // a touch stronger over water
+        const a = oc ? 0.26 : 0.1; // a touch stronger over water; faint over the busier land biomes
         r += (GRATICULE[0] - r) * a;
         g += (GRATICULE[1] - g) * a;
         b += (GRATICULE[2] - b) * a;
