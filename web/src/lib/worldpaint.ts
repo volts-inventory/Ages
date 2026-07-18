@@ -327,6 +327,43 @@ export function renderField(
     }
   }
 
+  // DOMAIN WARP — the key to an organic, hand-drawn look. The BFS flood above is a MANHATTAN Voronoi,
+  // so raw cell/province boundaries are diamond-shaped. Here every pixel's cell + province LOOKUP is
+  // displaced by a smooth two-octave noise field, so those straight diagonal edges dissolve into
+  // wandering, natural region shapes. Coasts, biomes, provinces and nation borders are all read through
+  // the SAME warp, so they stay mutually consistent — a coastline still separates a nation from the sea,
+  // it just no longer looks like a grid. `cellW`/`provW` replace `cellOf`/`provOf` for all painting.
+  const cellW = terrain ? new Int32Array(N) : cellOf;
+  const provW = terrain ? new Int32Array(N) : provOf;
+  if (terrain) {
+    const AMP = 12; // warp reach in pixels (≈ a cell radius at typical grids)
+    for (let y = 0; y < FH; y++) {
+      for (let x = 0; x < FW; x++) {
+        const idx = y * FW + x;
+        let dx =
+          ((vnoise(x / 38, y / 38, seed ^ 0x2ab1) - 0.5) +
+            (vnoise(x / 15, y / 15, seed ^ 0x5c3d) - 0.5) * 0.5) *
+          AMP *
+          1.5;
+        let dy =
+          ((vnoise((x + 130) / 38, (y + 70) / 38, seed ^ 0x71fe) - 0.5) +
+            (vnoise((x + 40) / 15, (y + 90) / 15, seed ^ 0x1234) - 0.5) * 0.5) *
+          AMP *
+          1.5;
+        const edge = Math.min(x, FW - 1 - x);
+        if (edge < AMP) dx *= edge / AMP; // damp the warp at the wrapped longitude seam
+        let sx = Math.round(x + dx) % FW;
+        if (sx < 0) sx += FW;
+        let sy = Math.round(y + dy);
+        if (sy < 0) sy = 0;
+        else if (sy >= FH) sy = FH - 1;
+        const sidx = sy * FW + sx;
+        cellW[idx] = cellOf[sidx];
+        provW[idx] = provOf[sidx];
+      }
+    }
+  }
+
   // Per-cell classification.
   const [tLo, tHi] = extent(map.surface_temp);
   const [gLo, gHi] = extent(map.gpp);
@@ -398,7 +435,7 @@ export function renderField(
   const oceanPx = terrain ? new Uint8Array(N) : new Uint8Array(0);
   if (terrain) {
     for (let idx = 0; idx < N; idx++) {
-      const c = cellOf[idx];
+      const c = cellW[idx];
       const x = idx % FW;
       const y = (idx / FW) | 0;
       // Low-frequency coast warp (two octaves) faded to zero at the longitude seam so the wrapped map
@@ -509,7 +546,7 @@ export function renderField(
       landCount++;
       const lv = clampi((elevFlow[idx] * (LEVELS - 1)) | 0, 0, LEVELS - 1);
       count[lv]++;
-      flow[idx] = 0.5 + veg[cellOf[idx]] * 1.6; // rain weight: wetter cells shed more water
+      flow[idx] = 0.5 + veg[cellW[idx]] * 1.6; // rain weight: wetter cells shed more water
     }
     // Descending-elevation order via counting sort (level LEVELS-1 first).
     const start = new Int32Array(LEVELS);
@@ -596,19 +633,26 @@ export function renderField(
   for (let y = 0; y < FH; y++) {
     for (let x = 0; x < FW; x++) {
       const idx = y * FW + x;
-      const c = cellOf[idx];
+      const c = cellW[idx];
       const oc = terrain ? oceanPx[idx] : 0; // per-pixel sea mask (organic coasts); cell mask for labels
       let r: number, g: number, b: number;
 
       if (terrain && oc) {
-        // Ocean: deep → shelf glow near coasts + subtle mottled texture.
+        // Ocean: bathymetric depth shading (shallow bright → abyssal dark) + a coastal shelf glow + a
+        // subtle mottled texture. Depth = how far this pixel sits below the waterline, so open seas read
+        // deep and continental shelves read pale — the hypsometric tint of a proper world map.
         const d = dist[idx];
         const shelf = d <= HALO ? 1 - d / (HALO + 1) : 0;
+        const depth = waterline > 0 ? clamp01((waterline - elevPx[idx]) / waterline) : 0;
+        const dk = 1 - depth * 0.42; // abyssal water up to ~42% darker than the shelf tone
         // Mottled, cloud-like ocean: two octaves of value noise for a printed-plate water tone.
         const mot = (noise(x >> 3, y >> 3, 1) - 0.5) * 0.1 + (noise(x, y, 5) - 0.5) * 0.05;
-        r = oceanDeep[0] + (oceanShelf[0] - oceanDeep[0]) * shelf;
-        g = oceanDeep[1] + (oceanShelf[1] - oceanDeep[1]) * shelf;
-        b = oceanDeep[2] + (oceanShelf[2] - oceanDeep[2]) * shelf;
+        const od0 = oceanDeep[0] * dk;
+        const od1 = oceanDeep[1] * dk;
+        const od2 = oceanDeep[2] * dk;
+        r = od0 + (oceanShelf[0] - od0) * shelf;
+        g = od1 + (oceanShelf[1] - od1) * shelf;
+        b = od2 + (oceanShelf[2] - od2) * shelf;
         r += r * mot;
         g += g * mot;
         b += b * mot;
@@ -626,9 +670,9 @@ export function renderField(
         if (terrain) {
           const xr = x + 1 === FW ? 0 : x + 1;
           const ir = y * FW + xr;
-          const cr = cellOf[ir];
+          const cr = cellW[ir];
           const idd = y < FH - 1 ? idx + FW : idx;
-          const cd = cellOf[idd];
+          const cd = cellW[idd];
           // Coast + borders are read from the PER-PIXEL sea mask, so the coastline stroke follows the
           // organic warped waterline rather than the blocky cell edges.
           const coast = !!(oceanPx[ir] || oceanPx[idd]);
@@ -636,9 +680,9 @@ export function renderField(
             (!oceanPx[ir] && owner[cr] !== owner[c]) || (!oceanPx[idd] && owner[cd] !== owner[c]);
           // Province subdivision: a finer-than-nation boundary inside the SAME territory.
           const provBorder =
-            !coast && !natBorder && (provOf[ir] !== provOf[idx] || provOf[idd] !== provOf[idx]);
+            !coast && !natBorder && (provW[ir] !== provW[idx] || provW[idd] !== provW[idx]);
           // Per-province value jitter so neighbouring provinces of one nation read slightly apart.
-          const pj = provinceJitter(provOf[idx]) * 0.05;
+          const pj = provinceJitter(provW[idx]) * 0.05;
           r += r * pj;
           g += g * pj;
           b += b * pj;
