@@ -28,15 +28,37 @@ import {
 
 export { listCapabilityBits, TECH_CAPABILITY_BASIS } from "./lineages";
 
+/** Depth-band adjective by band index (0..2) — the dependency depth a capability sits at. */
+const DEPTH_WORD = ["foundational", "applied", "advanced"];
+
+/**
+ * A faithful DESCRIPTION of a bit that has no specific vocabulary entry — built from the kernel facts we
+ * still hold (its law-FORM and depth band) rather than a bare "emergent technique". So a bit whose form
+ * IS known reads as e.g. "advanced tipping regime", and only a genuinely unrecognised form (a
+ * kernel/UI version skew) degrades to a depth-qualified "emergent technique".
+ */
+function describeCapability(bit: number, id: LineageId): string {
+  const { form, band } = decodeCapabilityBit(bit);
+  const depth = DEPTH_WORD[band] ?? "";
+  const kind = lineage(id).formKind[form];
+  if (kind) {
+    // "a tipping regime (a crossed threshold)" → "tipping regime"; prefix the depth band.
+    const core = kind.replace(/^an?\s+/i, "").replace(/\s*\([^)]*\)\s*$/, "");
+    return depth ? `${depth} ${core}` : core;
+  }
+  return depth ? `an ${depth} emergent technique` : "an emergent technique";
+}
+
 /**
  * The human name of a realized capability bit under a lineage's vocabulary (default terran),
  * derived faithfully from what the civilization actually understands (the relation FORM × depth ×
- * bound channel). Out-of-basis bits fall back to a generic phrase so the function is total.
+ * bound channel). A bit with no specific entry is DESCRIBED by its decoded law-form + depth band
+ * (see {@link describeCapability}), so the function is total and never loses the info it does have.
  */
 export function capabilityName(bit: number, id: LineageId = "terran"): string {
-  if (bit < 0 || bit >= TECH_CAPABILITY_BASIS) return "an emergent technique";
+  if (bit < 0) return "an emergent technique";
   const { form, band, channel } = decodeCapabilityBit(bit);
-  return lineage(id).names[form]?.[band]?.[channel] ?? "an emergent technique";
+  return lineage(id).names[form]?.[band]?.[channel] ?? describeCapability(bit, id);
 }
 
 /** A short description of the KIND of law a capability rests on (the form), for tooltips. */
