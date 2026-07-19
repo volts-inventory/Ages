@@ -6,6 +6,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useMemo } from "react";
+import { capabilityName, listCapabilityBits } from "../feed/capabilityNames";
+import { civLineage } from "../feed/lineages";
 import type { CivRenderLine, Geometry, PerCellMapRenderLine } from "../feed/types";
 import type { Legend, MapLayer } from "../lib/mapLayer";
 import { num, prettyTag } from "../lib/format";
@@ -281,9 +283,15 @@ function NationPanel({
 }) {
   const [r, g, b] = civColor(owner);
   const PW = 234;
+  // Which tools this empire actually holds: decode its capability bitset into named capabilities in the
+  // civ's own lineage vocabulary (the same naming the Technology tab uses), so the panel shows WHAT it
+  // knows, not just how many — the first few, with a "+N more" overflow.
+  const bits = civ?.capability ? listCapabilityBits(civ.capability) : [];
+  const lin = civLineage("auto", bits);
+  const MAX_TOOLS = 4;
   // Flip the panel to the cursor's left near the right edge; clamp vertically inside the frame.
   const left = x > frameW - PW - 20 ? Math.max(8, x - PW - 16) : x + 18;
-  const top = Math.min(Math.max(8, y + 16), Math.max(8, frameH - 172));
+  const top = Math.min(Math.max(8, y + 16), Math.max(8, frameH - 210));
   return (
     <div className="nation-panel" style={{ left, top, width: PW }}>
       <div className="np-head">
@@ -317,6 +325,21 @@ function NationPanel({
         </div>
       ) : (
         <div className="np-empty">No civ record for this territory.</div>
+      )}
+      {bits.length > 0 && (
+        <div className="np-tools">
+          <div className="np-tools-label">Capabilities</div>
+          <div className="np-tool-tags">
+            {bits.slice(0, MAX_TOOLS).map((bit) => (
+              <span key={bit} className="np-tool">
+                {capabilityName(bit, lin)}
+              </span>
+            ))}
+            {bits.length > MAX_TOOLS && (
+              <span className="np-tool np-tool-more">+{bits.length - MAX_TOOLS} more</span>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
