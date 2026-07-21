@@ -190,11 +190,14 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed, civ
     ctx.drawImage(off, 0, 0, W, H);
   }, [hoverOwner, result, width, height, dpr]);
 
-  const onMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  // Identify the empire under the pointer and open/move/close the panel. Unified across input types:
+  // a mouse HOVER tracks continuously; a touch TAP inspects the tapped empire (and a tap on sea/unclaimed
+  // land dismisses it). Works on iPhone where there is no hover — the panel is driven by taps, not moves.
+  const pick = (clientX: number, clientY: number, el: HTMLCanvasElement) => {
     if (!terrain || !result.hit) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const cx = e.clientX - rect.left;
-    const cy = e.clientY - rect.top;
+    const rect = el.getBoundingClientRect();
+    const cx = clientX - rect.left;
+    const cy = clientY - rect.top;
     const o = ownerAt(result.hit, (cx / rect.width) * FW, (cy / rect.height) * FH);
     if (o < 0) {
       if (hoverOwner !== null) setHoverOwner(null);
@@ -204,7 +207,18 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed, civ
     if (o !== hoverOwner) setHoverOwner(o);
     setHoverPos({ x: cx, y: cy });
   };
-  const onLeave = () => {
+  // Mouse hover: track on move. Touch: skip move (so a scroll doesn't drag the panel) — taps handle it.
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "touch") return;
+    pick(e.clientX, e.clientY, e.currentTarget);
+  };
+  // A press/tap inspects the empire (the primary interaction on touch; harmless as a click on desktop).
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    pick(e.clientX, e.clientY, e.currentTarget);
+  };
+  // Only the mouse "leaves"; a lifted finger keeps the panel up so it stays readable until the next tap.
+  const onPointerLeave = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "touch") return;
     setHoverOwner(null);
     setHoverPos(null);
   };
@@ -233,8 +247,9 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed, civ
           ref={canvasRef}
           style={{ width, height }}
           className="map-canvas"
-          onMouseMove={onMove}
-          onMouseLeave={onLeave}
+          onPointerMove={onPointerMove}
+          onPointerDown={onPointerDown}
+          onPointerLeave={onPointerLeave}
         />
         <canvas
           ref={highlightRef}
@@ -249,17 +264,19 @@ export function WorldMap({ geometry, layer, map, terrain, hydrosphere, seed, civ
             {surfaceNote}
           </div>
         )}
-        {hoverOwner != null && hoverPos && (
-          <NationPanel
-            owner={hoverOwner}
-            civ={civs?.[hoverOwner]}
-            x={hoverPos.x}
-            y={hoverPos.y}
-            frameW={width}
-            frameH={height}
-          />
-        )}
       </div>
+      {/* The panel lives OUTSIDE the (overflow-hidden) frame so it can extend past the map edge —
+          important on a short phone-height map where it would otherwise be clipped. */}
+      {hoverOwner != null && hoverPos && (
+        <NationPanel
+          owner={hoverOwner}
+          civ={civs?.[hoverOwner]}
+          x={hoverPos.x}
+          y={hoverPos.y}
+          frameW={width}
+          frameH={height}
+        />
+      )}
       <MapLegend layer={shownLayer} />
     </div>
   );
@@ -282,18 +299,20 @@ function NationPanel({
   frameH: number;
 }) {
   const [r, g, b] = civColor(owner);
-  const PW = 234;
+  // On a narrow phone map the map itself is short, so use a tighter, smaller panel with fewer tool tags.
+  const compact = frameW < 480;
+  const PW = compact ? Math.min(frameW - 12, 250) : Math.min(234, Math.max(168, frameW - 16));
   // Which tools this empire actually holds: decode its capability bitset into named capabilities in the
   // civ's own lineage vocabulary (the same naming the Technology tab uses), so the panel shows WHAT it
   // knows, not just how many — the first few, with a "+N more" overflow.
   const bits = civ?.capability ? listCapabilityBits(civ.capability) : [];
   const lin = civLineage("auto", bits);
-  const MAX_TOOLS = 4;
+  const MAX_TOOLS = compact ? 2 : 4;
   // Flip the panel to the cursor's left near the right edge; clamp vertically inside the frame.
   const left = x > frameW - PW - 20 ? Math.max(8, x - PW - 16) : x + 18;
-  const top = Math.min(Math.max(8, y + 16), Math.max(8, frameH - 210));
+  const top = Math.min(Math.max(8, y + 16), Math.max(8, frameH - (compact ? 150 : 210)));
   return (
-    <div className="nation-panel" style={{ left, top, width: PW }}>
+    <div className={`nation-panel${compact ? " compact" : ""}`} style={{ left, top, width: PW }}>
       <div className="np-head">
         <span className="np-swatch" style={{ background: `rgb(${r},${g},${b})` }} />
         <div className="np-titles">
@@ -304,7 +323,25 @@ function NationPanel({
           </div>
         </div>
       </div>
-      {civ ? (
+      {!civ ? (
+        <div className="np-empty">No civ record for this territory.</div>
+      ) : compact ? (
+        // Phone: a single tight row of the key numbers; capabilities live in the Technology tab.
+        <div className="np-stats np-stats-3">
+          <div>
+            <b>{num(civ.population)}</b>
+            <span>Pop</span>
+          </div>
+          <div>
+            <b>{civ.claimed_cell_count.toLocaleString()}</b>
+            <span>Territory</span>
+          </div>
+          <div>
+            <b>{civ.tool_count}</b>
+            <span>Tools</span>
+          </div>
+        </div>
+      ) : (
         <div className="np-stats">
           <div>
             <b>{num(civ.population)}</b>
@@ -323,10 +360,8 @@ function NationPanel({
             <span>Complexity</span>
           </div>
         </div>
-      ) : (
-        <div className="np-empty">No civ record for this territory.</div>
       )}
-      {bits.length > 0 && (
+      {!compact && bits.length > 0 && (
         <div className="np-tools">
           <div className="np-tools-label">Capabilities</div>
           <div className="np-tool-tags">

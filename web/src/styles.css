@@ -759,6 +759,8 @@ code {
   width: 100%;
   background: #0a1228;
   cursor: crosshair;
+  /* Let the page still pan/pinch, but drop the 300ms double-tap delay so a tap-to-inspect is instant. */
+  touch-action: manipulation;
 }
 
 /* The hovered-empire highlight overlay: sits directly over the base map, below the vignette. */
@@ -891,6 +893,34 @@ code {
   background: #1d2433;
   border-color: var(--border);
   color: var(--text-dim);
+}
+
+/* Compact (phone) variant: tighter padding + type so the card fits over a short mobile map. */
+.nation-panel.compact {
+  padding: 8px 10px 9px;
+}
+.nation-panel.compact .np-head {
+  padding-bottom: 7px;
+  margin-bottom: 7px;
+}
+.nation-panel.compact .np-name {
+  font-size: 13px;
+}
+.nation-panel.compact .np-stats {
+  gap: 6px 10px;
+}
+.np-stats.np-stats-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.np-stats.np-stats-3 span {
+  font-size: 10px;
+}
+.nation-panel.compact .np-stats b {
+  font-size: 13.5px;
+}
+.nation-panel.compact .np-tools {
+  margin-top: 7px;
+  padding-top: 7px;
 }
 
 .map-legend {
