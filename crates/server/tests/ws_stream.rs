@@ -18,6 +18,7 @@ async fn ws_streams_geometry_header_and_a_keyframe() {
         host: "127.0.0.1".to_string(),
         port: 0,
         web_dir: "/nonexistent".into(),
+        base_path: String::new(),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
