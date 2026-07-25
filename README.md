@@ -144,6 +144,16 @@ and WebSocket URLs all carry the prefix — the live feed moves from `/ws` to `/
 > check — otherwise the handshake makes the auth endpoint see an upgrade on an
 > ordinary route and the connection dies before it reaches Ages.
 
+**`ages serve` has no authentication, by design.** No login, no token, no accounts,
+no per-user state — every route, including the `/ws` feed, answers anyone who can
+reach the port. That's the right shape for what it serves: a deterministic
+simulation with no secrets, no writes, and nothing to spend. It also means running
+it straight from this repo needs no setup at all.
+
+If you want it guarded, that's a job for whatever sits in front — put it behind a
+proxy that authenticates and let the proxy own logins entirely. Nothing needs to
+change in Ages, and nothing here reads an identity header if one is forwarded.
+
 ---
 
 ## Run a world — headless
