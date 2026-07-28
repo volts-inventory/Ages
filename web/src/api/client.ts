@@ -5,16 +5,6 @@
 
 import type { Envelope, EventLine, FeedMessage, HeaderLine } from "../feed/types";
 
-// The app's base path (Vite `base`, e.g. "/" standalone or "/ages/" when mounted under a sub-path
-// behind a reverse proxy). Every backend path is resolved against it so the frontend works in both
-// layouts without hardcoding a prefix. `import.meta.env.BASE_URL` always ends with a slash.
-const BASE_URL = import.meta.env.BASE_URL;
-
-/** Resolve a root-relative backend path (`/api/…`, `/ws`) against the app's base path. */
-function withBase(path: string): string {
-  return `${BASE_URL}${path.replace(/^\//, "")}`;
-}
-
 // ---- Bootstrap config (GET /api/config) -------------------------------------------------------
 
 /** The backend-owned defaults/limits/capabilities the browser fetches on load. Mirrors
@@ -41,7 +31,7 @@ export const FALLBACK_CONFIG: ServerConfig = {
 
 /** Fetch the bootstrap config. Throws on a non-OK response or a network error. */
 export async function fetchConfig(signal?: AbortSignal): Promise<ServerConfig> {
-  const res = await fetch(withBase("/api/config"), { signal, headers: { accept: "application/json" } });
+  const res = await fetch("/api/config", { signal, headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`/api/config returned ${res.status}`);
   return (await res.json()) as ServerConfig;
 }
@@ -79,7 +69,7 @@ export async function fetchGoodSeeds(
 ): Promise<GoodResponse> {
   const q = new URLSearchParams({ tier });
   if (opts.limit != null) q.set("limit", String(opts.limit));
-  const res = await fetch(withBase(`/api/good?${q}`), { signal: opts.signal, headers: { accept: "application/json" } });
+  const res = await fetch(`/api/good?${q}`, { signal: opts.signal, headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`/api/good returned ${res.status}`);
   return (await res.json()) as GoodResponse;
 }
@@ -93,7 +83,7 @@ export interface Coverage {
   scan_steps: number;
 }
 export async function fetchCoverage(signal?: AbortSignal): Promise<Coverage> {
-  const res = await fetch(withBase("/api/coverage"), { signal, headers: { accept: "application/json" } });
+  const res = await fetch("/api/coverage", { signal, headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`/api/coverage returned ${res.status}`);
   return (await res.json()) as Coverage;
 }
@@ -105,7 +95,7 @@ export async function fetchViability(
 ): Promise<Viability> {
   const q = new URLSearchParams({ seed: String(seed) });
   if (opts.cells != null) q.set("cells", String(opts.cells));
-  const res = await fetch(withBase(`/api/viability?${q}`), {
+  const res = await fetch(`/api/viability?${q}`, {
     signal: opts.signal,
     headers: { accept: "application/json" },
   });
@@ -150,9 +140,7 @@ function buildWsUrl(wsPath: string, params: RunParams): string {
   q.set("seed", String(Math.max(0, Math.floor(params.seed) || 0)));
   if (params.cells != null) q.set("cells", String(params.cells));
   if (params.years != null) q.set("years", String(params.years));
-  // Resolve the (root-relative) ws path against the app's base path, so it lands under the same
-  // prefix as the rest of the app when mounted behind a sub-path proxy.
-  return `${proto}://${location.host}${withBase(wsPath)}?${q.toString()}`;
+  return `${proto}://${location.host}${wsPath}?${q.toString()}`;
 }
 
 /** Parse one raw socket frame into a typed feed message, or null if it isn't one we recognize.

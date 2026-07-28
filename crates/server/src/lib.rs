@@ -36,11 +36,6 @@ pub struct ServeConfig {
     /// Directory of the built frontend (the Vite `dist/`). If it does not exist, the server serves a
     /// small built-in landing page that explains how to build the UI.
     pub web_dir: PathBuf,
-    /// Optional base path to mount the whole app under, e.g. `/ages`. Empty = mounted at the root
-    /// (the default; behaviour is unchanged). When set, every route and the static assets are served
-    /// under this prefix, so the app can sit behind a path-routing reverse proxy without subdomains.
-    /// Must match the frontend's Vite `base` (both read `AGES_BASE_PATH` at build/run time).
-    pub base_path: String,
 }
 
 impl Default for ServeConfig {
@@ -49,22 +44,7 @@ impl Default for ServeConfig {
             host: "127.0.0.1".to_string(),
             port: 8080,
             web_dir: default_web_dir(),
-            base_path: normalize_base_path(
-                &std::env::var("AGES_BASE_PATH").unwrap_or_default(),
-            ),
         }
-    }
-}
-
-/// Normalize a base path into either `""` (root) or `/segment[/segment...]` with a leading slash and
-/// no trailing slash. `""`, `"/"`, and whitespace all normalize to root, so the default is unchanged.
-#[must_use]
-pub fn normalize_base_path(raw: &str) -> String {
-    let trimmed = raw.trim().trim_matches('/');
-    if trimmed.is_empty() {
-        String::new()
-    } else {
-        format!("/{trimmed}")
     }
 }
 
@@ -78,24 +58,7 @@ pub fn default_web_dir() -> PathBuf {
 /// Build the axum router for a config: the `/ws` live-feed endpoint, a health probe, and static
 /// serving of the built frontend (with an SPA index fallback), or a built-in landing page when the
 /// frontend has not been built yet.
-///
-/// When `config.base_path` is set (e.g. `/ages`), the whole app is nested under that prefix so it can
-/// live behind a path-routing reverse proxy; the prefix is stripped before the inner router sees the
-/// request, so routes and static serving are written exactly as they are at the root.
 pub fn router(config: &ServeConfig) -> Router {
-    let inner = app_router(config);
-    let base = normalize_base_path(&config.base_path);
-    if base.is_empty() {
-        inner
-    } else {
-        // `nest_service` mounts the whole inner app as a service under the prefix (prefix stripped),
-        // which keeps the SPA fallback + static serving working for both `/base` and `/base/`.
-        Router::new().nest_service(&base, inner)
-    }
-}
-
-/// The app's routes as served at the root (before any base-path nesting).
-fn app_router(config: &ServeConfig) -> Router {
     let index = config.web_dir.join("index.html");
     let app = Router::new()
         .route("/ws", get(ws::ws_handler))
@@ -324,12 +287,7 @@ pub async fn serve(config: ServeConfig) -> std::io::Result<()> {
     let app = router(&config);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    let base = normalize_base_path(&config.base_path);
-    if base.is_empty() {
-        eprintln!("ages: serving on http://{addr}");
-    } else {
-        eprintln!("ages: serving on http://{addr}{base} (mounted under {base})");
-    }
+    eprintln!("ages: serving on http://{addr}");
     if !config.web_dir.is_file() && !config.web_dir.join("index.html").is_file() {
         eprintln!(
             "ages: frontend not found at {} — serving the built-in landing page.",
