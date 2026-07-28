@@ -45,15 +45,13 @@ const SERVE_USAGE: &str = "\
 ages serve — watch worlds evolve in your browser
 
 USAGE:
-    ages serve [--host <addr>] [--port <n>] [--web-dir <path>] [--base-path <path>]
+    ages serve [--host <addr>] [--port <n>] [--web-dir <path>]
 
 OPTIONS:
-    --host <addr>       Bind address (default 127.0.0.1)
-    --port <n>          Bind port (default 8080)
-    --web-dir <path>    Built frontend directory (default $AGES_WEB_DIR or web/dist)
-    --base-path <path>  Mount the app under a sub-path, e.g. /ages (default $AGES_BASE_PATH or root).
-                        Must match the frontend's Vite base (build the UI with the same AGES_BASE_PATH).
-    -h, --help          Print this help
+    --host <addr>      Bind address (default 127.0.0.1)
+    --port <n>         Bind port (default 8080)
+    --web-dir <path>   Built frontend directory (default $AGES_WEB_DIR or web/dist)
+    -h, --help         Print this help
 
 The run itself (seed, cells, years) is chosen in the browser UI per stream.
 ";
@@ -80,10 +78,6 @@ fn run_serve(args: &[String]) -> ExitCode {
             "--web-dir" => match iter.next() {
                 Some(v) => config.web_dir = PathBuf::from(v),
                 None => return serve_arg_error("--web-dir requires a value"),
-            },
-            "--base-path" => match iter.next() {
-                Some(v) => config.base_path = ages_server::normalize_base_path(v),
-                None => return serve_arg_error("--base-path requires a value"),
             },
             other => return serve_arg_error(&format!("unknown flag `{other}` (try `ages serve --help`)")),
         }
