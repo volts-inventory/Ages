@@ -56,7 +56,7 @@ serves a small built-in landing page (with a live feed probe) telling you how.
 ## Watch a world — the browser dashboard
 
 ```sh
-./target/release/ages serve [--host <addr>] [--port <n>] [--web-dir <path>] [--base-path <path>]
+./target/release/ages serve [--host <addr>] [--port <n>] [--web-dir <path>]
 ```
 
 `ages serve` boots a small local HTTP/WebSocket server (default `127.0.0.1:8080`) and
@@ -121,38 +121,6 @@ All backend communication goes through a single API layer (`web/src/api/`): on l
 UI fetches `GET /api/config` for the backend's defaults, limits, and capabilities (so it
 hardcodes nothing the kernel owns), then opens the live `GET /ws` WebSocket through the
 same module. The server exposes `/api/config`, `/api/health`, and `/ws`.
-
-### Serving under a sub-path
-
-`--base-path /ages` (or `AGES_BASE_PATH=/ages`) mounts the whole app under a prefix, so
-it can share one origin with other apps — no subdomain, and no path rewriting in the
-proxy. **It must match the frontend's Vite base**, which is baked in at build time, so
-set the same value in both places:
-
-```sh
-cd web && AGES_BASE_PATH=/ages npm run build    # bakes the base into the assets
-AGES_BASE_PATH=/ages ages serve --host 0.0.0.0  # serves everything under /ages
-```
-
-Mismatch them and the page loads but its assets 404. With it set, the UI's asset, API
-and WebSocket URLs all carry the prefix — the live feed moves from `/ws` to `/ages/ws`
-— and requests outside the prefix 404. Unset (the default) is the root mount, unchanged.
-
-> A reverse proxy in front of this must forward the WebSocket upgrade at
-> `<base>/ws` untouched. If it also runs a sub-request auth check (Caddy's
-> `forward_auth`, nginx's `auth_request`), strip `Connection`/`Upgrade` from *that*
-> check — otherwise the handshake makes the auth endpoint see an upgrade on an
-> ordinary route and the connection dies before it reaches Ages.
-
-**`ages serve` has no authentication, by design.** No login, no token, no accounts,
-no per-user state — every route, including the `/ws` feed, answers anyone who can
-reach the port. That's the right shape for what it serves: a deterministic
-simulation with no secrets, no writes, and nothing to spend. It also means running
-it straight from this repo needs no setup at all.
-
-If you want it guarded, that's a job for whatever sits in front — put it behind a
-proxy that authenticates and let the proxy own logins entirely. Nothing needs to
-change in Ages, and nothing here reads an identity header if one is forwarded.
 
 ---
 
