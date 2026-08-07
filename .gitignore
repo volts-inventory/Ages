@@ -12,6 +12,11 @@ build/_*
 # Local scratch: screenshots, headless capture scripts, throwaway records
 /scratchpad/
 
+# Claude Code: share agents/commands/skills/settings.json across the team;
+# keep only per-machine local state out of git.
+.claude/settings.local.json
+.claude/worktrees/
+
 # NOTE: seeds.db is intentionally COMMITTED (shared seed→outcome coverage). It is safe to share
 # because every row is keyed on build_platform_fp, so a machine only ever reads rows scanned on its
 # own CPU/build (kernel determinism is per-platform, NF-1); foreign-platform rows are simply invisible.
