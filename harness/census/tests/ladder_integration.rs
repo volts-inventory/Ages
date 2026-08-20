@@ -132,9 +132,14 @@ fn sterile_reference() -> ConstantsTable {
     e.abiogenesis_rate = 1.0e-4;
     e.complexity_rate = 1.0e-5;
     e.focal_split_rate = 1.0e-5;
-    e.mind_rate_solitary = 1.0e-6;
-    e.mind_rate_hive = 1.0e-6;
-    e.mind_rate_diffuse = 1.0e-6;
+    // R4 is the SOLE mind-onset authority (the instantaneous incumbent route was removed), so the mind
+    // rate levers alone control emergence — a genuinely STERILE floor zeroes them. (Under the old
+    // incumbent route a tiny 1e-6 rate READ as sterile only because the incumbent grabbed complex cells
+    // as Solitary first and R4's fill-only precedence left nothing for Diffuse; with the incumbent gone,
+    // 1e-6 is tiny-but-nonzero, not 0 — see the redesign. Zeroing is the honest sterile reference.)
+    e.mind_rate_solitary = 0.0;
+    e.mind_rate_hive = 0.0;
+    e.mind_rate_diffuse = 0.0;
     e.civ_emergence_rate = 1.0e-6;
     e.persistence_damping = 0.05;
     t
@@ -150,10 +155,10 @@ fn max_alive_ticks(c: &Census) -> u64 {
 ///
 /// At the ELEVATED emergence table the frozen census REACHES the off-sterile-floor signals the
 /// PROVISIONAL census cannot: the `LifeOnset` epoch gate AND the purely-emergence `MindDiffuse` rung
-/// both cross on >= 1 world, where the PROVISIONAL census crosses NEITHER. The ladder is no longer
-/// 0%-reaching: the levers genuinely drive the census off the sterile floor. (The MindSolitary/Hive
-/// gates are NOT asserted here — they fire via the non-emergence incumbent route at BOTH tables, so
-/// they are not evidence of LEVER actuation; see the module header.)
+/// both cross on >= 1 world, where the STERILE reference (mind rates zeroed) crosses NEITHER. The ladder
+/// is no longer 0%-reaching: the levers genuinely drive the census off the sterile floor. (With the
+/// instantaneous incumbent route removed, ALL mind types are emergence-driven via R4 — the sterile
+/// reference zeroes the mind rates, so no mind fires there and any mind at `elevated()` is LEVER-driven.)
 ///
 /// HONEST SCOPE: this proof keys on the LIFE/MIND rungs (`LifeOnset` + `MindDiffuse`). The
 /// `Intelligence` (`n_civ > 0`) gate IS reachable at a RAISED `civ_emergence_rate` (D-094 GAP A — the
