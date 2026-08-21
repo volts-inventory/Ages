@@ -1279,13 +1279,15 @@ impl ConstantsTable {
                 // isolation-divergence criterion (UNCHANGED).
                 focal_split_rate: 1.0e-3,
                 isolation_criterion: 0.6,
-                // R4 Mind (per-type — the most-constrained DoF): ELEVATED 1e-6 → 1e-4. Kept the smallest
-                // of the elevated rates (L1713 — intelligence stays rare; the Intelligence CLASS is 0
-                // regardless, alive-window-bound). MindDiffuse GATE then fires (~0.98) so the AC-P5-03
-                // mind-path floors have a tooth; Solitary/Hive ride the instantaneous incumbent route.
-                mind_rate_solitary: 1.0e-4,
-                mind_rate_hive: 1.0e-4,
-                mind_rate_diffuse: 1.0e-4,
+                // R4 Mind (per-type — the most-constrained DoF). RE-CALIBRATED for R4-as-sole-onset: the
+                // instantaneous incumbent route was removed, so R4 now mints ALL THREE mind types (not just
+                // Diffuse), and the old 1e-4 — sized when the incumbent carried Solitary/Hive and R4 only
+                // rarely minted Diffuse — over-produced minds (MindDiffuse ~0.375, Intelligence ~0.25 ≫ the
+                // rare target). Lowered to 5e-6 so minds stay the EXCEPTION with R4 as the only route while
+                // each per-type gate stays reachable (AC-P5-03). PROVISIONAL — a census-sweep dial.
+                mind_rate_solitary: 1.0e-6,
+                mind_rate_hive: 1.0e-6,
+                mind_rate_diffuse: 1.0e-6,
                 mind_band_center: 0.7,
                 // R5 Civilization emergence: M7-CONSTANTS-FREEZE CONVERGED value 1e-6 (the binding
                 // Intelligence-floor rate, kept LOW). Post D-094 GAP A the surplus proxy reads the
@@ -1295,7 +1297,12 @@ impl ConstantsTable {
                 // n_civ and blows a census run to ~27 min (L115); at 1e-6 only ~2 civs emerge and the
                 // 64-world census stays ~30 s/run. Leaky surplus drain UNCHANGED (validate() floor); a
                 // secondary density gate.
-                civ_emergence_rate: 1.0e-6,
+                // RE-CALIBRATED down 1e-6 → 2e-7: fix-1 (R4 as sole mind onset) un-suppressed Diffuse, so
+                // ~0.33 of worlds now grow a mind (the R2/R3 complex-focal gate is saturated — the R4 rate
+                // no longer binds), lifting the civ substrate and Intelligence to ~0.156 ≫ the rare target.
+                // Since civ needs a mind AND this rate to fire, lowering it pulls Intelligence back toward
+                // rare without touching the coupled R2/R3 gate. PROVISIONAL — a census-sweep dial.
+                civ_emergence_rate: 2.0e-7,
                 civ_surplus_accumulator_drain: 1.0e-2,
                 civ_density_secondary_threshold: 0.4,
                 // Persistence damping (M7E-PERSISTENCE, D-082): RAISED 0.05 → 0.9 (the MAX-ladder value
