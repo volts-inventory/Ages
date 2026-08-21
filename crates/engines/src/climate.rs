@@ -344,20 +344,6 @@ const HUMIDITY_HALF_SATURATION: f64 = 4.0;
 /// `c/(c+HALF)`). Sets how quickly the carbonate–silicate thermostat's warming half responds to airborne
 /// CO2. PROVISIONAL (not calibrated science). (The warming MAGNITUDE now lives in `GH_OPTICAL_CO2` — #45.)
 const CO2_HALF_SATURATION: f64 = 4.0;
-/// STAGE 2 — carbonate–silicate THERMOSTAT gain (M76-THERMOSTAT): the per-firing FRACTION of the
-/// temperature deviation from the world's liquid-solvent set-point that weathering relaxes away. A
-/// fraction-of-deviation pull is an unconditionally stable first-order relaxation for gain < 1; sized to
-/// genuinely STABILIZE a temperate climate against the per-tick forcing jitter (not merely nudge it),
-/// which is what keeps a watered world inside its habitable band over deep time. Scaled further by the
-/// solvent's vigor AND by the band-EDGE falloff below. PROVISIONAL (not calibrated).
-const THERMOSTAT_GAIN: f64 = 0.35;
-/// STAGE 2 — the temperature half-range (in raw `[0, TEMP_MAX]` units) over which the thermostat is
-/// EFFECTIVE around the solvent set-point. The restoring pull is FULL at the set-point and fades linearly
-/// to 0 at `±THERMOSTAT_RANGE` — beyond that the solvent is near boiling / freezing, the carbonate-silicate
-/// thermostat physically FAILS, and the runaway-greenhouse / ice-albedo positive feedbacks take over. This
-/// edge-failure is what keeps the runaway & snowball extremes REACHABLE while the temperate core is held
-/// stable (a uniform thermostat would drag the hot extreme back and erase it). PROVISIONAL.
-const THERMOSTAT_RANGE: f64 = 0.6;
 /// STAGE 2 — hydrological-cycle glaciation gain (M76-PRECIP): how strongly precipitation (condensing
 /// solvent vapour snowing out on a cold cell) ACCELERATES ice-load accrual, as a multiple of the base
 /// accrual at full available vapour and a potent solvent. Bounded so the boosted accrual fraction stays
@@ -668,7 +654,7 @@ fn write_owned_fields(
         0.0
     };
 
-    let (solvent_greenhouse, solvent_band, wet) = if surface_water > 0.0 && n > 0 {
+    let (solvent_greenhouse, wet) = if surface_water > 0.0 && n > 0 {
         let mut sum = 0.0;
         for c in 0..n {
             sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
@@ -676,12 +662,11 @@ fn write_owned_fields(
         #[allow(clippy::cast_precision_loss)]
         let mean = sum / n as f64;
         let gh = world_solvent_greenhouse(mean);
-        let band = world_solvent_band(mean); // (lo, hi) of the world's liquid-solvent band
         let h = surface_water.max(0.0);
         let wet = h / (h + HUMIDITY_HALF_SATURATION); // [0, 1): more liquid ⇒ more available vapour
-        (gh, band, wet)
+        (gh, wet)
     } else {
-        (0.0, None, 0.0)
+        (0.0, 0.0)
     };
 
     let mut representative = 0.0;
@@ -782,31 +767,17 @@ fn write_owned_fields(
         // SAME emissivity reduction inside the OLR inversion. What remains post-inversion is the THERMOSTAT
         // (a temperature-space relaxation, dimensionally distinct from a radiative forcing — see below).
 
-        // STAGE 2 — carbonate–silicate THERMOSTAT (M76-THERMOSTAT): the planetary climate stabilizer. On a
-        // world with a liquid solvent, silicate weathering — which needs the solvent to RAIN — is a
-        // NEGATIVE feedback on temperature: a hot surface weathers faster, drawing greenhouse gases down
-        // (cooling); a cold surface weathers slower, letting them rebuild (warming). We model the NET
-        // effect as a bounded first-order pull of each cell toward the MIDPOINT of the world's liquid-
-        // solvent band — the temperature at which that solvent is most stably liquid, the self-regulated
-        // habitable point. The pull is a FRACTION (`THERMOSTAT_GAIN · solvent vigor`) of the deviation, so
-        // it relaxes without overshoot and is bounded. Acts only where a liquid solvent exists; at the dry
-        // anchor `solvent_setpoint == None` ⇒ EXACTLY 0 ⇒ byte-identical (OD-7). NON-conserved diagnostic
-        // adjustment to `surface_temp` (touches no reservoir arm — NF-2 intact).
-        //
-        // DIMENSIONAL NOTE (#45): the thermostat correctly stays in TEMPERATURE SPACE (post-inversion). It
-        // is NOT a radiative forcing/greenhouse term (those are all in `τ` now) but a NEGATIVE-FEEDBACK
-        // RELAXATION toward the solvent set-point — the same dimensional class as ocean thermal inertia and
-        // the day-night heat-transport stencil, which also act on `surface_temp` after the OLR inversion.
-        if let Some((lo, hi)) = solvent_band {
-            let setpoint = 0.5 * (lo + hi);
-            // Thermostat EFFECTIVENESS: full in the temperate core, fading to 0 as the cell nears the
-            // boiling / freezing edge (|deviation| >= THERMOSTAT_RANGE) where the solvent stops being
-            // stably liquid and the runaway / snowball feedbacks take over. So a temperate cell is pulled
-            // HARD back toward the habitable set-point (stable climate) while a cell that has already run
-            // hot or cold escapes the thermostat (the extremes stay reachable).
-            let strength = (1.0 - (relaxed - setpoint).abs() / THERMOSTAT_RANGE).clamp(0.0, 1.0);
-            relaxed += THERMOSTAT_GAIN * solvent_greenhouse * strength * (setpoint - relaxed);
-        }
+        // CARBONATE–SILICATE THERMOSTAT — this feedback is modeled MECHANISTICALLY in Geology, NOT here.
+        // A former STAGE-2 block pulled `surface_temp` a fixed fraction toward the solvent-band midpoint
+        // each firing — but that DOUBLE-COUNTED the stabilizer: Geology (`geology_surface` step 2a')
+        // already does temperature-dependent carbonate precipitation (a hot surface weathers faster,
+        // drawing atmospheric CO2 down into crust/mantle), and Climate reads that CO2 arm back as the
+        // `GH_OPTICAL_CO2` optical depth in the OLR inversion above — so hot ⇒ CO2 drawdown ⇒ lower τ ⇒
+        // cooling is a genuine, conserved, reservoir-backed negative feedback. The direct temperature-space
+        // pull was a second copy of the same feedback with a teleological set-point (it ASSERTED habitability
+        // rather than deriving it), and it suppressed the reachability of the frozen/boiled extremes the
+        // spec requires. The mechanistic loop is now the sole carbonate–silicate stabilizer; its strength
+        // (weathering/precipitation rates × GH_OPTICAL_CO2) is a census-calibration lever.
 
         // (#45) The atmospheric-CO2 greenhouse — the carbonate–silicate thermostat's WARMING half (rising
         // `atm_co2` ⇒ more warming; Geology's temperature-driven weathering then banks CO2 into deep carbon
