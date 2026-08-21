@@ -386,6 +386,19 @@ pub struct EmergenceLevers {
     /// PROVISIONAL (D-006).
     pub luminosity_spread: f64,
 
+    /// SEEDED SOLVENT-IDENTITY spread `[0,1)` (M7-WORLD-SOLVENT). NEUTRAL default `0.0` (the OD-7 byte-
+    /// identity anchor, mirroring `luminosity_spread`): at `0.0` a world's liquid solvent is TEMPERATURE-
+    /// derived exactly as pre-M7-WORLD-SOLVENT (`world_solvent_band`/`world_solvent_greenhouse` look up the
+    /// band containing the world's mean temp), NO new draw is issued (gated behind `spread > 0.0`, the
+    /// `luminosity_spread > 0` inert-at-neutral pattern), so every field is BIT-IDENTICAL. At `> 0.0` each
+    /// world draws a solvent IDENTITY from its seed ONCE at a TICK-INVARIANT cell-0 coordinate
+    /// (`CLIMATE_WORLD_SOLVENT`), independent of its realized temperature — so a world seeded `methane` but
+    /// running warm has NO liquid-methane cells ⇒ no habitable window ⇒ lifeless (the census-diversity
+    /// driver: solvent identity decouples from temperature). UNLIKE the other levers this carries `0.0` in
+    /// `provisional()` ITSELF (NOT a production value): the REAL spread is a census-calibration sweep's job.
+    /// Registered as a bounded `[0,1)` feasibility `DoF`. PROVISIONAL (D-006).
+    pub solvent_menu_spread: f64,
+
     // --- Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097 — the AMPLIFIER that pairs with the
     //     D-096 luminosity-spread DRIVER) ---
     /// CLIMATE-FEEDBACK GAIN `[0,1)` (D-097 — the bistable-feedback strength knob). The D-096 luminosity
@@ -1041,7 +1054,16 @@ impl ConstantsTable {
     /// `0 · budget = 0` ⇒ NO silicate moves, the crust stays genesis-zero, `continental_area` is
     /// bit-identical to `1 - sea_level` ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
     /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.01).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 25;
+    ///
+    /// Bumped 25 → 26 at M7-WORLD-SOLVENT (the SEEDED solvent-identity primitive): the seeded solvent-
+    /// identity spread lever (`solvent_menu_spread`, 1 × f64 = 8 bytes) was APPENDED to `EmergenceLevers`,
+    /// serialized immediately after `luminosity_spread` in `canonical_bytes`, extending it by 8
+    /// (728 → 736) and MOVING the `constants_content_fp` (EXPECTED for a new lever, NF-6). This DOES bump
+    /// `draw_schema_version` (3 → 4): the Climate engine gains a NEW seed-addressed per-world draw purpose
+    /// `CLIMATE_WORLD_SOLVENT` (gated behind `solvent_menu_spread > 0`; LEARNINGS L04 — a new draw purpose
+    /// bumps the draw axis). At the NEUTRAL/default `0.0` the solvent is temperature-derived and NO draw is
+    /// issued ⇒ every world is BYTE-IDENTICAL to pre-M7-WORLD-SOLVENT.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 26;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1064,7 +1086,13 @@ impl ConstantsTable {
             // `luminosity_spread > 0` ⇒ NOT consumed at the neutral default (OD-7); the bump itself moves
             // every DrawAddr coordinate, but all golden/determinism tests are RELATIVE (run-twice /
             // parallel-vs-serial byte-identity, NOT pinned hex — L307), so they stay green.
-            draw_schema_version: 3,
+            // Bumped 3 → 4 at M7-WORLD-SOLVENT: the Climate engine adds a NEW seed-addressed per-world draw
+            // `CLIMATE_WORLD_SOLVENT` (the tick-invariant solvent-identity index). Adding a draw purpose is a
+            // VERSIONED schema change (L04 — a new draw must NOT silently reorder existing draws), so this
+            // axis bumps. This RESERVES the world-solvent draw coordinate. The new draw is GATED behind
+            // `solvent_menu_spread > 0` ⇒ NOT consumed at the neutral default (OD-7); the bump moves every
+            // DrawAddr coordinate, but the golden/determinism tests are RELATIVE, so they stay green.
+            draw_schema_version: 4,
             // Bumped 1 → 2 at M6/P4 (P4-FEED-SCHEMA): the keyframe `RenderState` payload LAYOUT grew
             // (the tellings render-feed payload — REQUIREMENTS L2655-2719). Bumped 2 → 3 at M7
             // (PLANET-CARD-SCALARS, D-056/D-062): the `RenderState` planet-card payload grew — the 4
@@ -1297,6 +1325,11 @@ impl ConstantsTable {
                 // issues NO draw ⇒ OD-7 byte-identity is preserved by that mirror, NOT by this production
                 // value (the OD-7 anchor lives in `with_dims`, D-096). VALUE-ONLY freeze (D-075 OD-5).
                 luminosity_spread: 0.40,
+                // SEEDED SOLVENT-IDENTITY spread (M7-WORLD-SOLVENT): carries the OD-7 NEUTRAL 0.0 in
+                // `provisional()` ITSELF (NOT a production value) — like `luminosity_spread` at genesis, the
+                // real spread is a census-calibration sweep's job. At 0.0 the solvent is temperature-derived
+                // and NO `CLIMATE_WORLD_SOLVENT` draw is issued ⇒ byte-identical to pre-M7-WORLD-SOLVENT.
+                solvent_menu_spread: 0.0,
                 // Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097): the feedback gain. M7-
                 // CONSTANTS-FREEZE CONVERGED value 0.95 (was the OD-7 neutral 0.0). The AMPLIFIER that pairs
                 // with the D-096 luminosity-spread DRIVER: it scales the ice-albedo cold latch + runaway-
@@ -1855,6 +1888,11 @@ impl ConstantsTable {
         // fingerprint contract, §G). 592 → 600 (one f64). The constants-content schema bumps 10 → 11.
         out.extend_from_slice(&self.emergence.luminosity_spread.to_bits().to_be_bytes());
 
+        // M7-WORLD-SOLVENT: the seeded solvent-identity spread lever, serialized immediately after
+        // `luminosity_spread` (the decode reads it in the same position; NEVER reorder — the byte layout is
+        // the fingerprint contract, §G). One f64. The constants-content schema bumps for this new field.
+        out.extend_from_slice(&self.emergence.solvent_menu_spread.to_bits().to_be_bytes());
+
         // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain, APPENDED LAST in the
         // canonical bytes (after the luminosity-spread lever; NEVER reorder — the byte layout is the
         // fingerprint contract, §G). 600 → 608 (one f64). The constants-content schema bumps 11 → 12.
@@ -2389,13 +2427,15 @@ mod tests {
     }
 
     #[test]
-    fn draw_schema_version_is_v3_at_m7_world_luminosity_spread() {
+    fn draw_schema_version_is_v4_at_m7_world_solvent() {
         // M7 (M7E-SCHEMA, D-074/D-075, LEARNINGS L04): the draw-schema bumped 1 → 2 for the new
         // seed-addressed emergence hazard draws + the repurposed `LIFE_ABIOGENESIS` draw. Bumped 2 → 3 at
         // M7-WORLD-LUMINOSITY-SPREAD (D-096): the Star engine adds a NEW per-world draw purpose
-        // STAR_WORLD_LUMINOSITY (the tick-invariant baseline-luminosity factor). A new draw purpose is a
-        // VERSIONED schema change (L04 — it must NOT silently reorder existing draws).
-        assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
+        // STAR_WORLD_LUMINOSITY (the tick-invariant baseline-luminosity factor). Bumped 3 → 4 at
+        // M7-WORLD-SOLVENT: the Climate engine adds a NEW per-world draw purpose CLIMATE_WORLD_SOLVENT (the
+        // tick-invariant solvent-identity index). A new draw purpose is a VERSIONED schema change (L04 — it
+        // must NOT silently reorder existing draws).
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 4);
     }
 
     #[test]
@@ -2446,11 +2486,15 @@ mod tests {
         // appended to `canonical_bytes` (one new f64 field = a new layout), atop v24. NO draw bump (the seed
         // step + trade multiplier are pure integer/floor + rational fns of the committed capability bitsets,
         // NF-1); NO feed bump.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 25);
-        // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
-        // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
-        // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
-        assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
+        // v26 = M7-WORLD-SOLVENT (the seeded solvent-identity primitive): the `solvent_menu_spread` lever
+        // serialized into `canonical_bytes` (one new f64 field = a new layout), atop v25. This DOES bump
+        // draw_schema_version (3 → 4): the Climate engine adds a NEW seed-addressed per-world draw purpose
+        // CLIMATE_WORLD_SOLVENT (gated behind the lever). NO feed bump.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 26);
+        // The CONTENT layout moved (the new lever) AND the draw axis moved (the new CLIMATE_WORLD_SOLVENT
+        // draw purpose, 3 → 4); the feed axis is untouched (NF-6 split gate — the new lever changes no
+        // projection payload).
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 4);
     }
 
     #[test]
@@ -2674,11 +2718,12 @@ mod tests {
             + 8
             + 8
             + 8
-            + 8;
+            + 8
+            + 8; // M7-WORLD-SOLVENT: the `solvent_menu_spread` lever (one f64, 728 → 736).
         assert_eq!(
-            expected, 728,
-            "constants schema v25 canonical length (TECH-EXPAND — the expansion-lift lever append; \
-             720 → 728)"
+            expected, 736,
+            "constants schema v26 canonical length (M7-WORLD-SOLVENT — the seeded solvent-identity \
+             spread lever append; 728 → 736)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2859,6 +2904,9 @@ mod tests {
             // M7-WORLD-LUMINOSITY-SPREAD (D-096): placeholder — the byte is serialized LAST (after the
             // census block, §G), so it is read + set AFTER the census decode below, not here.
             luminosity_spread: 0.0,
+            // M7-WORLD-SOLVENT: placeholder — the byte is serialized immediately after luminosity_spread, so
+            // it is read + set right after that field in the decode sequence below, not here.
+            solvent_menu_spread: 0.0,
             // M7-CLIMATE-BISTABILITY (D-097): placeholder — the byte is serialized LAST (after the
             // luminosity-spread lever, §G), so it is read + set AFTER the census decode below, not here.
             climate_feedback_gain: 0.0,
@@ -2931,6 +2979,10 @@ mod tests {
         // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world luminosity-spread lever is serialized LAST
         // (after the census block, §G), so it is decoded HERE and set onto the emergence struct.
         emergence.luminosity_spread = take_f64(bytes, &mut at);
+
+        // M7-WORLD-SOLVENT: the seeded solvent-identity spread lever is serialized immediately after
+        // luminosity_spread (§G), so it is decoded HERE, right after it, and set onto the emergence struct.
+        emergence.solvent_menu_spread = take_f64(bytes, &mut at);
 
         // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain is serialized LAST (after
         // the luminosity-spread lever, §G), so it is decoded HERE and set onto the emergence struct.
