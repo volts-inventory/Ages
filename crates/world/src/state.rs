@@ -1546,6 +1546,20 @@ pub struct WorldState {
     /// `from_header(neutral) == with_dims`). NON-conserved discrete scalar.
     pub solvent_id: Option<u8>,
 
+    /// Committed mirror of [`ages_constants::EmergenceLevers::chemosynthesis_strength`] — the
+    /// CHEMOSYNTHESIS geothermal chemosynthesis strength the Life engine reads to power the LIGHT-INDEPENDENT
+    /// GPP route. The Life engine's `productivity` gains a chemo term `strength · heat_flux/(1+heat_flux) ·
+    /// nutrient` ADDED to the photosynthesis term, so a DARK, COLD cell with abundant interior `heat_flux`
+    /// and nutrients produces GPP where photosynthesis (warmth · `radiation_penalty`) yields ~0. The Life
+    /// engine carries no `&ConstantsTable` (frozen `advance` signature, §G); the lever reaches it through
+    /// THIS committed genesis-mirror field, exactly like the Star engine's `luminosity_spread` mirror.
+    /// `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7 byte-identity ANCHOR) — at
+    /// the neutral `0.0` the chemo term is EXACTLY 0 (`0 · geothermal · nutrient`), so `productivity` is
+    /// BIT-IDENTICAL to the photosynthesis-only map + NO new draw is consumed (the route reads committed
+    /// `heat_flux`, NF-1), and every `with_dims` world is byte-identical (and `from_header(neutral) ==
+    /// with_dims`). NON-conserved scalar.
+    pub chemosynthesis_strength: f64,
+
     /// Committed MILANKOVITCH ORBITAL-OSCILLATOR state (M7.6, DEPTH-STAR-MILANKOVITCH, D-113 — the orbital
     /// pacemaker the constant-rate `orbital_phase` counter was missing). Three NON-CONSERVED orbital
     /// descriptors (like [`orbital_phase`](Self::orbital_phase), NOT reservoir arms — they do NOT participate
@@ -2270,6 +2284,13 @@ impl WorldState {
         // world (D-075 OD-7). The provisional default is ALREADY 0.0, so the FULLY-neutral header needs no
         // extra zeroing for this lever (unlike the production-valued emergence rates).
         world.luminosity_spread = emergence.luminosity_spread;
+        // CHEMOSYNTHESIS: mirror the geothermal chemosynthesis strength lever from the constants table into
+        // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G — exactly like the
+        // `luminosity_spread` mirror above). A plain mirror, NO draw (the chemo route reads committed
+        // `heat_flux`, NF-1). At the neutral lever (`chemosynthesis_strength == 0.0`) the chemo GPP term is 0
+        // ⇒ a neutral `from_header` world is byte-identical to a neutral `with_dims` world (OD-7). The
+        // provisional default is ALREADY 0.0, so the fully-neutral header needs no extra zeroing.
+        world.chemosynthesis_strength = emergence.chemosynthesis_strength;
         // M7-WORLD-SOLVENT: SEED the per-world solvent IDENTITY. The Climate engine's canonical draw lives
         // in `ages_engines::climate::world_solvent_index`, but the world crate cannot depend on engines, so
         // the tiny TICK-INVARIANT cell-0 `DrawAddr` + `draw_unit` + floor-index computation is replicated
@@ -2599,6 +2620,13 @@ impl WorldState {
             // M7-WORLD-SOLVENT: genesis-default `None` — the OD-7 byte-identity anchor (temperature-derived
             // solvent, NO seeded-identity draw). `from_header` seeds `Some(index)` only when the lever is on.
             solvent_id: None,
+            // CHEMOSYNTHESIS: the geothermal chemosynthesis strength mirror defaults to the NEUTRAL `0.0` —
+            // THIS is the OD-7 byte-identity ANCHOR. At 0.0 the chemo GPP term is EXACTLY 0
+            // (`0 · geothermal · nutrient`), so `productivity` is BIT-IDENTICAL to the photosynthesis-only
+            // map and every `with_dims` world is byte-identical. `from_header` overwrites it from the
+            // constants table for production; at the neutral lever (provisional 0.0) `from_header ==
+            // with_dims`. NON-conserved scalar.
+            chemosynthesis_strength: 0.0,
             // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the three Milankovitch
             // oscillator phases (Star-written each firing), genesis-default 0.0 = the neutral phase
             // baseline. NON-conserved orbital descriptors (like `orbital_phase`), so they do NOT

@@ -907,8 +907,15 @@ impl Engine for LifeEngine {
             // exist ONLY where the cell is habitable and die back as the climate carries it out of the
             // band (frozen poles / boiled day-side / a world gone runaway or snowball ⇒ gpp 0 ⇒ no life ⇒
             // no civ). Byte-identical on a dry world (factor 1.0).
-            let gpp = productivity(temp, dose, phosphorus, nitrogen)
-                * cell_habitability(temp, solvent_gated, world_solvent);
+            let heat_flux = prev.heat_flux.get(cell).copied().unwrap_or(0.0);
+            let gpp = productivity(
+                temp,
+                dose,
+                phosphorus,
+                nitrogen,
+                heat_flux,
+                prev.chemosynthesis_strength,
+            ) * cell_habitability(temp, solvent_gated, world_solvent);
             if let Some(slot) = next.gpp.get_mut(cell) {
                 *slot = gpp;
             }
@@ -1499,7 +1506,15 @@ fn cohort_state_at(
 ) -> CohortState {
     let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
     let dose = prev.radiation_dose.get(cell).copied().unwrap_or(0.0);
-    let gpp = productivity(temp, dose, phosphorus, nitrogen) * habitability;
+    let heat_flux = prev.heat_flux.get(cell).copied().unwrap_or(0.0);
+    let gpp = productivity(
+        temp,
+        dose,
+        phosphorus,
+        nitrogen,
+        heat_flux,
+        prev.chemosynthesis_strength,
+    ) * habitability;
     let capacity = (gpp * CAPACITY_SCALE).max(0.0);
     let standing = prev
         .lineage_population()
@@ -1685,7 +1700,21 @@ fn cell_habitability(temp: f64, solvent_gated: bool, world_solvent: Option<(f64,
     }
 }
 
-fn productivity(temp: f64, dose: f64, phosphorus: f64, nitrogen: f64) -> f64 {
+/// GROSS PRIMARY PRODUCTIVITY `[0, 1]` — the sum of a PHOTOSYNTHESIS term and a CHEMOSYNTHESIS term,
+/// clamped. The photo term is `warmth·radiation_penalty·nutrient·fertility` (energy from light, gated by
+/// temperature-as-insolation and dose). The chemo term is LIGHT-INDEPENDENT: geothermal chemical
+/// disequilibrium (hydrothermal-style) powered by the committed per-cell interior `heat_flux`, so a DARK,
+/// COLD cell (photo ≈ 0) with abundant `heat_flux` and nutrients STILL produces GPP. Chemo needs the SAME
+/// `nutrient` term (it is nutrient-limited too) but NOT light/warmth. At `chemosynthesis_strength == 0.0`
+/// the chemo term is EXACTLY 0 ⇒ the result equals the old photo-only value (OD-7 byte-identity anchor).
+fn productivity(
+    temp: f64,
+    dose: f64,
+    phosphorus: f64,
+    nitrogen: f64,
+    heat_flux: f64,
+    chemosynthesis_strength: f64,
+) -> f64 {
     let t = finite_nonneg(temp);
     let d = finite_nonneg(dose);
     let p = finite_nonneg(phosphorus);
@@ -1699,7 +1728,15 @@ fn productivity(temp: f64, dose: f64, phosphorus: f64, nitrogen: f64) -> f64 {
     // `nitrogen == 0` (the genesis-zero crust arm / the dry anchor) ⇒ byte-identical to the pre-coupling
     // map there (OD-7). The final `clamp_unit` keeps the boosted productivity bounded in [0, 1].
     let fertility = 1.0 + NITROGEN_FERTILITY_GAIN * (nit / (nit + NITROGEN_FERTILITY_HALF));
-    clamp_unit(warmth * radiation_penalty * nutrient * fertility)
+    let photo = warmth * radiation_penalty * nutrient * fertility;
+    // CHEMOSYNTHESIS: a LIGHT-INDEPENDENT geothermal energy route. `geothermal = hf/(1+hf)` ∈ [0, 1)
+    // rises with the committed interior heat flux; the chemo yield shares the SAME nutrient limit but is
+    // free of warmth/radiation. At `chemosynthesis_strength == 0.0` this term is EXACTLY 0 ⇒ the result is
+    // the photo-only value (OD-7). A dark cold cell (photo ≈ 0) with high heat_flux + nutrients still lives.
+    let hf = finite_nonneg(heat_flux);
+    let geothermal = hf / (1.0 + hf); // [0, 1), rising with interior heat flux
+    let chemo = chemosynthesis_strength * geothermal * nutrient;
+    clamp_unit(photo + chemo)
 }
 
 /// DEPTH-LIFE TRAITS (M7.6, D-113): the ENVIRONMENT-FAVORED trait BIN for a cell — the index in
@@ -2441,6 +2478,49 @@ mod tests {
     use ages_world::SurvivalLift;
 
     const TEST_DSV: u16 = 1;
+
+    #[test]
+    fn chemosynthesis_route_powers_dark_cold_cells_and_is_neutral_at_zero() {
+        // A DARK, COLD cell: temp 0 (warmth 0 ⇒ photo 0) with a HIGH radiation dose and abundant interior
+        // heat flux + nutrients. Photosynthesis yields ~0 here.
+        let (temp, dose, phos, nit, hf) = (0.0_f64, 50.0_f64, 1.0_f64, 0.0_f64, 10.0_f64);
+
+        // At the neutral strength 0.0 the chemo term is EXACTLY 0 ⇒ GPP is 0 (photo-only, and photo is 0
+        // for a temp-0 cell) — chemosynthetic life is UNREACHABLE, matching the pre-CHEMOSYNTHESIS map.
+        let gpp_neutral = productivity(temp, dose, phos, nit, hf, 0.0);
+        assert_eq!(gpp_neutral, 0.0, "temp-0 cell has photo 0; at strength 0 chemo is 0 too");
+
+        // At a positive strength the geothermal route lights up ⇒ GPP > 0 where photosynthesis failed.
+        let gpp_chemo = productivity(temp, dose, phos, nit, hf, 0.5);
+        assert!(
+            gpp_chemo > 0.0,
+            "geothermal chemosynthesis makes a dark cold cell productive (gpp = {gpp_chemo})"
+        );
+
+        // OD-7: at strength 0.0 the result equals the OLD photo-only value REGARDLESS of heat_flux (the
+        // chemo term is exactly 0), so the committed heat_flux is inert at the neutral lever.
+        let photo_only = {
+            let t = finite_nonneg(2.0);
+            let d = finite_nonneg(1.0);
+            let p = finite_nonneg(1.0);
+            let n = finite_nonneg(1.0);
+            let warmth = t / (1.0 + t);
+            let radiation_penalty = 1.0 / (1.0 + d);
+            let nutrient = (p + 0.5) / (p + 1.0);
+            let fertility = 1.0 + NITROGEN_FERTILITY_GAIN * (n / (n + NITROGEN_FERTILITY_HALF));
+            clamp_unit(warmth * radiation_penalty * nutrient * fertility)
+        };
+        assert_eq!(
+            productivity(2.0, 1.0, 1.0, 1.0, 99.0, 0.0),
+            photo_only,
+            "at strength 0.0 GPP equals the old photo-only map, heat_flux inert (OD-7)"
+        );
+        assert_eq!(
+            productivity(2.0, 1.0, 1.0, 1.0, 99.0, 0.0),
+            productivity(2.0, 1.0, 1.0, 1.0, 0.0, 0.0),
+            "heat_flux does not affect GPP at the neutral strength (chemo term exactly 0)"
+        );
+    }
 
     fn schedule(n_sub: u32) -> Schedule {
         Schedule {
