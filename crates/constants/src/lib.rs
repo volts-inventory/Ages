@@ -399,6 +399,20 @@ pub struct EmergenceLevers {
     /// Registered as a bounded `[0,1)` feasibility `DoF`. PROVISIONAL (D-006).
     pub solvent_menu_spread: f64,
 
+    /// GEOTHERMAL CHEMOSYNTHESIS strength (CHEMOSYNTHESIS route). NEUTRAL default `0.0` (the OD-7 byte-
+    /// identity anchor, mirroring `luminosity_spread` / `solvent_menu_spread`): at `0.0` the chemo GPP term
+    /// is EXACTLY `0.0` (`0.0 · geothermal · nutrient`), so `productivity` returns the photo-only value ⇒
+    /// every field is BIT-IDENTICAL to the pre-CHEMOSYNTHESIS photosynthesis-only map + NO new draw is
+    /// issued (the route reads the committed per-cell `heat_flux`, a pure deterministic fn — NF-1, no RNG).
+    /// At `> 0.0` life gains a LIGHT-INDEPENDENT energy route powered by geothermal chemical disequilibrium
+    /// (`chemo = strength · heat_flux/(1+heat_flux) · nutrient`): a DARK, COLD cell with abundant interior
+    /// `heat_flux` and nutrients produces GPP via chemo where photosynthesis (warmth · `radiation_penalty`)
+    /// yields ~0 — so hydrothermal-style life is reachable where photosynthesis fails. Chemo still needs
+    /// NUTRIENT (the shared `nutrient` term) but NOT light/warmth. UNLIKE the other levers this carries
+    /// `0.0` in `provisional()` ITSELF (NOT a production value): the REAL strength is a census-calibration
+    /// sweep's job. Registered as a bounded feasibility `DoF`. PROVISIONAL (D-006).
+    pub chemosynthesis_strength: f64,
+
     // --- Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097 — the AMPLIFIER that pairs with the
     //     D-096 luminosity-spread DRIVER) ---
     /// CLIMATE-FEEDBACK GAIN `[0,1)` (D-097 — the bistable-feedback strength knob). The D-096 luminosity
@@ -1063,7 +1077,16 @@ impl ConstantsTable {
     /// `CLIMATE_WORLD_SOLVENT` (gated behind `solvent_menu_spread > 0`; LEARNINGS L04 — a new draw purpose
     /// bumps the draw axis). At the NEUTRAL/default `0.0` the solvent is temperature-derived and NO draw is
     /// issued ⇒ every world is BYTE-IDENTICAL to pre-M7-WORLD-SOLVENT.
-    pub const CURRENT_SCHEMA_VERSION: u16 = 26;
+    ///
+    /// Bumped 26 → 27 at CHEMOSYNTHESIS (the geothermal chemosynthesis route): the chemosynthesis strength
+    /// lever (`chemosynthesis_strength`, 1 × f64 = 8 bytes) was APPENDED to `EmergenceLevers`, serialized
+    /// immediately after `solvent_menu_spread` in `canonical_bytes`, extending it by 8 (736 → 744) and
+    /// MOVING the `constants_content_fp` (EXPECTED for a new lever, NF-6). This does NOT bump
+    /// `draw_schema_version` (it stays 4): the chemo route reads the committed per-cell `heat_flux` the
+    /// Interior engine writes — a pure deterministic fn, NO new seed-addressed draw purpose (NF-1). At the
+    /// NEUTRAL/default `0.0` the chemo GPP term is EXACTLY 0 ⇒ every world is BYTE-IDENTICAL to the
+    /// pre-CHEMOSYNTHESIS photosynthesis-only map (OD-7).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 27;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1330,6 +1353,12 @@ impl ConstantsTable {
                 // real spread is a census-calibration sweep's job. At 0.0 the solvent is temperature-derived
                 // and NO `CLIMATE_WORLD_SOLVENT` draw is issued ⇒ byte-identical to pre-M7-WORLD-SOLVENT.
                 solvent_menu_spread: 0.0,
+                // CHEMOSYNTHESIS route: carries the OD-7 NEUTRAL 0.0 in `provisional()` ITSELF (NOT a
+                // production value) — like `luminosity_spread` / `solvent_menu_spread` at genesis, the real
+                // strength is a census-calibration sweep's job. At 0.0 the chemo GPP term is EXACTLY 0
+                // (`0 · geothermal · nutrient`) ⇒ `productivity` is byte-identical to the photosynthesis-only
+                // map and NO new draw is issued (the route reads committed `heat_flux`, NF-1).
+                chemosynthesis_strength: 0.0,
                 // Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097): the feedback gain. M7-
                 // CONSTANTS-FREEZE CONVERGED value 0.95 (was the OD-7 neutral 0.0). The AMPLIFIER that pairs
                 // with the D-096 luminosity-spread DRIVER: it scales the ice-albedo cold latch + runaway-
@@ -1892,6 +1921,11 @@ impl ConstantsTable {
         // `luminosity_spread` (the decode reads it in the same position; NEVER reorder — the byte layout is
         // the fingerprint contract, §G). One f64. The constants-content schema bumps for this new field.
         out.extend_from_slice(&self.emergence.solvent_menu_spread.to_bits().to_be_bytes());
+
+        // CHEMOSYNTHESIS route: the geothermal chemosynthesis strength lever, serialized immediately after
+        // `solvent_menu_spread` (the decode reads it in the same position; NEVER reorder — the byte layout
+        // is the fingerprint contract, §G). One f64. The constants-content schema bumps for this new field.
+        out.extend_from_slice(&self.emergence.chemosynthesis_strength.to_bits().to_be_bytes());
 
         // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain, APPENDED LAST in the
         // canonical bytes (after the luminosity-spread lever; NEVER reorder — the byte layout is the
@@ -2490,10 +2524,14 @@ mod tests {
         // serialized into `canonical_bytes` (one new f64 field = a new layout), atop v25. This DOES bump
         // draw_schema_version (3 → 4): the Climate engine adds a NEW seed-addressed per-world draw purpose
         // CLIMATE_WORLD_SOLVENT (gated behind the lever). NO feed bump.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 26);
-        // The CONTENT layout moved (the new lever) AND the draw axis moved (the new CLIMATE_WORLD_SOLVENT
-        // draw purpose, 3 → 4); the feed axis is untouched (NF-6 split gate — the new lever changes no
-        // projection payload).
+        // v27 = CHEMOSYNTHESIS (the geothermal chemosynthesis route): the `chemosynthesis_strength` lever
+        // serialized into `canonical_bytes` (one new f64 field = a new layout), atop v26. This does NOT bump
+        // draw_schema_version (stays 4): the chemo route reads the committed per-cell `heat_flux` — a pure
+        // deterministic fn, NO new draw purpose (NF-1). NO feed bump.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 27);
+        // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (no new draw purpose — the
+        // chemo route reads committed `heat_flux`) and the feed axis is untouched (NF-6 split gate — the new
+        // lever changes no projection payload).
         assert_eq!(ConstantsTable::provisional().draw_schema_version, 4);
     }
 
@@ -2719,11 +2757,12 @@ mod tests {
             + 8
             + 8
             + 8
-            + 8; // M7-WORLD-SOLVENT: the `solvent_menu_spread` lever (one f64, 728 → 736).
+            + 8 // M7-WORLD-SOLVENT: the `solvent_menu_spread` lever (one f64, 728 → 736).
+            + 8; // CHEMOSYNTHESIS: the `chemosynthesis_strength` lever (one f64, 736 → 744).
         assert_eq!(
-            expected, 736,
-            "constants schema v26 canonical length (M7-WORLD-SOLVENT — the seeded solvent-identity \
-             spread lever append; 728 → 736)"
+            expected, 744,
+            "constants schema v27 canonical length (CHEMOSYNTHESIS — the geothermal chemosynthesis \
+             strength lever append; 736 → 744)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2907,6 +2946,9 @@ mod tests {
             // M7-WORLD-SOLVENT: placeholder — the byte is serialized immediately after luminosity_spread, so
             // it is read + set right after that field in the decode sequence below, not here.
             solvent_menu_spread: 0.0,
+            // CHEMOSYNTHESIS route: placeholder — the byte is serialized immediately after
+            // solvent_menu_spread, so it is read + set right after that field in the decode sequence below.
+            chemosynthesis_strength: 0.0,
             // M7-CLIMATE-BISTABILITY (D-097): placeholder — the byte is serialized LAST (after the
             // luminosity-spread lever, §G), so it is read + set AFTER the census decode below, not here.
             climate_feedback_gain: 0.0,
@@ -2983,6 +3025,10 @@ mod tests {
         // M7-WORLD-SOLVENT: the seeded solvent-identity spread lever is serialized immediately after
         // luminosity_spread (§G), so it is decoded HERE, right after it, and set onto the emergence struct.
         emergence.solvent_menu_spread = take_f64(bytes, &mut at);
+
+        // CHEMOSYNTHESIS route: the geothermal chemosynthesis strength lever is serialized immediately after
+        // solvent_menu_spread (§G), so it is decoded HERE, right after it, and set onto the emergence struct.
+        emergence.chemosynthesis_strength = take_f64(bytes, &mut at);
 
         // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain is serialized LAST (after
         // the luminosity-spread lever, §G), so it is decoded HERE and set onto the emergence struct.
