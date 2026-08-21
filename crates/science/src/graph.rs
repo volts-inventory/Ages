@@ -150,6 +150,64 @@ pub fn overturn_node<const H: usize, const E: usize, const D: usize>(
     true
 }
 
+/// Overturn `root` AND the transitive closure of CONFIRMED nodes that (directly or indirectly)
+/// `DependsOn` it — so no confirmed node is left orphaned atop a retracted foundation. This is stronger
+/// than [`overturn_node`], which (by its pinned contract, `retraction_drops_only_dependson_edges…`) only
+/// RETIRES the source's channels and DROPS the dependents' `DependsOn` edges, leaving the dependent NODES
+/// `Confirmed`. That is wrong for a knowledge-decay retraction: a confirmed co-periodic descendant whose
+/// only prerequisite edge is dropped would fall from its confirmation DEPTH to depth-0 and, still being
+/// `Confirmed`, silently realize a DIFFERENT (lower-band) capability bit it never earned. Overturning the
+/// whole dependent closure removes the subtree cleanly. Every node in the closure is set `Overturned` and
+/// retracted in CANONICAL content-key order (NF-1, byte-reproducible). Returns `true` iff `root` named a
+/// live node. Total / no panic (bounded by the node capacity).
+pub fn overturn_with_dependents<const H: usize, const E: usize, const D: usize>(
+    arena: &mut KnowledgeArena<H, E, D>,
+    root: NodeId,
+) -> bool {
+    let cap = arena.nodes.capacity();
+    // Reverse-`DependsOn` transitive closure: mark `root`, then repeatedly mark any `from` whose edge
+    // `from -> to` (DependsOn) points at an already-marked `to`, to a bounded fixpoint (<= cap rounds).
+    let mut marked = vec![false; cap];
+    let root_slot = usize::from(root.0);
+    if root_slot < cap {
+        marked[root_slot] = true;
+    }
+    let mut changed = true;
+    let mut rounds = 0;
+    while changed && rounds <= cap {
+        changed = false;
+        rounds += 1;
+        for i in 0..arena.edges.capacity() {
+            if let Some(&Edge::Live { from, to, kind }) = arena.edges.get(i) {
+                if kind == EdgeKind::DependsOn {
+                    let (f, t) = (usize::from(from.0), usize::from(to.0));
+                    if t < cap && f < cap && marked[t] && !marked[f] {
+                        marked[f] = true;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    // Overturn every marked CONFIRMED node in canonical content-key order (slot as the stable final
+    // tie-break — content-key is a total order over distinct nodes).
+    let mut victims: Vec<(CandidateKey, usize)> = Vec::new();
+    for (slot, &m) in marked.iter().enumerate() {
+        if m && matches!(confirmation_of(arena, NodeId(slot_to_u16(slot))), Some(ConfirmationState::Confirmed)) {
+            let key = candidate_key_of(arena, NodeId(slot_to_u16(slot))).unwrap_or_else(sentinel_key);
+            victims.push((key, slot));
+        }
+    }
+    victims.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut any = false;
+    for (_key, slot) in victims {
+        if overturn_node(arena, NodeId(slot_to_u16(slot))) {
+            any = true;
+        }
+    }
+    any
+}
+
 // ===================================================================================================
 // Dependency edges
 // ===================================================================================================
@@ -1290,6 +1348,50 @@ mod tests {
         // may re-evaluate them) — retraction drops the dependency, not the node.
         assert!(is_live_node(&a, dep_lo));
         assert!(is_live_node(&a, dep_hi));
+    }
+
+    #[test]
+    fn overturn_with_dependents_retires_the_whole_subtree_not_just_the_base() {
+        // The knowledge-decay retraction MUST overturn the base's confirmed DependsOn-dependent closure,
+        // not leave a Confirmed orphan: an orphaned confirmed co-periodic would fall from its confirmation
+        // DEPTH to depth-0 and (still Confirmed) silently realize a DIFFERENT, lower-band capability bit it
+        // never earned. Build base <- dep <- dep2 (transitive DependsOn) and assert all three overturn.
+        let mut a = Arena::empty();
+        let base = insert(&mut a, ck(1, 1, RelationType::Periodic));
+        assert!(confirm_node(&mut a, base));
+        let dep = insert(&mut a, ck(2, 2, RelationType::Periodic));
+        assert!(confirm_node(&mut a, dep));
+        let dep2 = insert(&mut a, ck(3, 3, RelationType::Periodic));
+        assert!(confirm_node(&mut a, dep2));
+        let _ = add_edge(&mut a, dep, base, EdgeKind::DependsOn);
+        let _ = add_edge(&mut a, dep2, dep, EdgeKind::DependsOn); // transitive dependent
+
+        assert!(overturn_with_dependents(&mut a, base), "base named a live node");
+        assert_eq!(confirmation_of(&a, base), Some(ConfirmationState::Overturned));
+        assert_eq!(
+            confirmation_of(&a, dep),
+            Some(ConfirmationState::Overturned),
+            "the direct dependent is overturned, not left a Confirmed orphan"
+        );
+        assert_eq!(
+            confirmation_of(&a, dep2),
+            Some(ConfirmationState::Overturned),
+            "the TRANSITIVE dependent is overturned too (the whole subtree)"
+        );
+
+        // CONTRAST (the gap this closes): plain `overturn_node` leaves the dependent Confirmed.
+        let mut b = Arena::empty();
+        let base_b = insert(&mut b, ck(1, 1, RelationType::Periodic));
+        assert!(confirm_node(&mut b, base_b));
+        let dep_b = insert(&mut b, ck(2, 2, RelationType::Periodic));
+        assert!(confirm_node(&mut b, dep_b));
+        let _ = add_edge(&mut b, dep_b, base_b, EdgeKind::DependsOn);
+        assert!(overturn_node(&mut b, base_b));
+        assert_eq!(
+            confirmation_of(&b, dep_b),
+            Some(ConfirmationState::Confirmed),
+            "overturn_node alone leaves the dependent Confirmed — the orphan gap"
+        );
     }
 
     #[test]

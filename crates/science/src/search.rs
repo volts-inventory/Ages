@@ -90,14 +90,16 @@ pub const SCIENCE_ENGINE_ID: u8 = 8;
 /// compares against `SUPPORT_FLOOR * SUPPORT_SCALE`.
 pub const SUPPORT_FLOOR: u32 = 3;
 
-/// The support floor below which a CONFIRMED base node is OVERTURNED (knowledge is not monotone — a
-/// hypothesis the world's data no longer supports is retracted). Strictly BELOW [`SUPPORT_FLOOR`] so the
-/// confirm/overturn thresholds carry a HYSTERESIS band `[OVERTURN_FLOOR, SUPPORT_FLOOR)`: a node whose
-/// re-scored support merely dips within that band is left standing; only support that clearly COLLAPSES
-/// (the channel's structure genuinely broke down) retires the node. Equal thresholds would let a node
-/// right at the floor flap confirm↔overturn on observation noise. In BASE units (compared against the
-/// unscaled [`score_unary`] re-score). PROVISIONAL (D-006) — the guarantees do not depend on the value.
-pub const OVERTURN_FLOOR: u32 = SUPPORT_FLOOR - 1;
+/// The STRUCTURED-VARIATION floor below which a CONFIRMED base node is OVERTURNED (knowledge is not
+/// monotone — a hypothesis whose channel structure has vanished is retracted). Re-scoring for overturn
+/// reads the channel's STRUCTURED variation ALONE ([`Channel::score`]), NOT the full [`score_unary`]: the
+/// latter adds the per-step `registered_bonus` (0–2), which is volatile — a channel that merely fails to
+/// register for one step would dip enough to cross a full-score floor and FLAP confirm↔overturn. The
+/// structural axis is the durable one. At `= 1` a node is overturned only when its structured variation
+/// has fallen to EXACTLY 0 (the periodic structure is gone). This is flap-free: a channel scoring
+/// structured-0 can never re-confirm (max `registered_bonus` 2 < [`SUPPORT_FLOOR`] 3), so an overturned
+/// node stays overturned until its field genuinely regains structure. PROVISIONAL (D-006).
+pub const OVERTURN_FLOOR: u32 = 1;
 
 /// The FORM-FIT scale of the stored candidate support (SCIENCE-FORM-FIT): every candidate's stored
 /// support is `base_support * SUPPORT_SCALE + form_fit`, with the fit STRICTLY BELOW the scale
@@ -346,7 +348,7 @@ pub fn step<const H: usize, const E: usize, const D: usize>(
     //     observational support has collapsed below the hysteresis floor, cascading to its dependents.
     //     Knowledge is NOT a monotone accumulator — a hypothesis the world's data no longer supports is
     //     overturned (the dual of the confirm above). Reads only the same legal gated readouts.
-    overturn_unsupported(arena, input.channels, &gated);
+    overturn_unsupported(arena, input.channels);
 
     // 5. CONSENSUS / ENTRENCHMENT / ANOMALY: the single gate-saturation fixed point + the
     //    content-key-cursor force-entertainment rotation (anti-stall, AC-P2-05).
@@ -664,26 +666,27 @@ fn confirmed_key_set<const H: usize, const E: usize, const D: usize>(
     keys
 }
 
-/// OVERTURN the single worst-supported confirmed BASE node whose CURRENT observational support has
-/// COLLAPSED below [`OVERTURN_FLOOR`] — the knowledge-decay dual of [`commit_best`]. A confirmed base
-/// `Periodic` node over a RAW observed channel is re-scored against THIS step's readouts by the SAME
-/// [`score_unary`] the confirm path uses (the identical legal, anti-omniscience-safe input path — no
-/// true value is read); if the channel's structured variation has broken down (support `< OVERTURN_FLOOR`)
-/// the node is retired via [`crate::graph::overturn_node`], which cascade-retracts every derived channel
-/// it published and every dependent built on it (so a foundation losing support drops its whole subtree —
-/// binary / co-periodic descendants need no separate re-score). Knowledge thus stops being a monotone
-/// accumulator: a hypothesis the world's data no longer supports is overturned.
+/// OVERTURN the single worst-supported confirmed BASE node whose channel STRUCTURE has COLLAPSED below
+/// [`OVERTURN_FLOOR`] — the knowledge-decay dual of [`commit_best`]. A confirmed base `Periodic` node over
+/// a RAW observed channel is re-scored against THIS step's readout by [`Channel::score`] (the STRUCTURED
+/// variation the confirm path also reads — the identical legal, anti-omniscience-safe input path, no true
+/// value; the volatile per-step `registered_bonus` is EXCLUDED so a one-step registration dip cannot
+/// flap the node). If its structure is gone the node — AND its transitive confirmed `DependsOn`-dependent
+/// closure — is retired via [`crate::graph::overturn_with_dependents`], so a foundation losing its
+/// structure drops its whole subtree with no orphaned Confirmed descendant (a descendant left Confirmed
+/// atop a retracted base would fall to depth-0 and silently realize a spurious lower-band capability —
+/// the retract-drops-edges-not-nodes gap). Knowledge thus stops being a monotone accumulator.
 ///
-/// Scope (D-decay): re-scoring is exact only for a BASE unary node, whose channel key IS a currently RAW
-/// channel — a binary / co-periodic node stores only its first operand, so it cannot be faithfully
-/// re-scored from arena state; those retract through the cascade instead, never directly here. At most
-/// ONE node is overturned per step (the dual of the one-node-per-step confirm cadence): the LOWEST
-/// re-scored support, ties broken by the smallest canonical content-key — deterministic, no draw (the
-/// `graph.rs` no-draw contract), byte-reproducible regardless of slot layout (NF-1). Total / no panic.
+/// Scope (D-decay): only BASE `Periodic` nodes whose channel key IS a currently RAW channel are re-scored
+/// directly (a binary / co-periodic node stores only its first operand and cannot be faithfully re-scored
+/// from arena state) — but a binary / co-periodic node is a `DependsOn` DESCENDANT of its base, so it is
+/// overturned through the dependent closure when that base falls, never left orphaned. At most ONE base
+/// is retired per step (the dual of the one-node-per-step confirm cadence): the LOWEST structured score,
+/// ties broken by the smallest canonical content-key — deterministic, no draw (the `graph.rs` no-draw
+/// contract), byte-reproducible regardless of slot layout (NF-1). Total / no panic.
 fn overturn_unsupported<const H: usize, const E: usize, const D: usize>(
     arena: &mut KnowledgeArena<H, E, D>,
     channels: &[ObservedChannel],
-    gated: &[GatedReadout],
 ) {
     // Find the worst-supported sub-floor base node: (support, canonical content-key, slot). A base node
     // is a confirmed `Periodic` node whose channel key matches a CURRENTLY RAW channel (derived_source
@@ -708,19 +711,24 @@ fn overturn_unsupported<const H: usize, const E: usize, const D: usize>(
         else {
             continue; // no current RAW channel for this node — leave it (transient dropout, not decay)
         };
-        let support = score_unary(&oc.channel, gated);
-        if support >= OVERTURN_FLOOR {
-            continue; // still supported (or within the hysteresis band) — stands
+        // Re-score on STRUCTURED variation ALONE (not `score_unary`, which adds the volatile per-step
+        // `registered_bonus`) so a one-step registration dip cannot flap the node (see OVERTURN_FLOOR).
+        let structured = oc.channel.score();
+        if structured >= OVERTURN_FLOOR {
+            continue; // structure still present — stands
         }
         let key = (ck.sense.0, ck.phenomenon.0, ck.relation as u8);
-        // Pick the LOWEST support, ties broken by the smallest canonical content-key (then slot).
-        if worst.is_none_or(|(ws, wk, wi)| (support, key, i) < (ws, wk, wi)) {
-            worst = Some((support, key, i));
+        // Pick the LOWEST structured score, ties broken by the smallest canonical content-key (then slot).
+        if worst.is_none_or(|(ws, wk, wi)| (structured, key, i) < (ws, wk, wi)) {
+            worst = Some((structured, key, i));
         }
     }
     if let Some((_, _, slot)) = worst {
         let id = NodeId(u16::try_from(slot).unwrap_or(u16::MAX));
-        let _ = crate::graph::overturn_node(arena, id);
+        // Overturn the base AND its confirmed DependsOn-dependent closure, so no descendant is left a
+        // Confirmed orphan that would re-realize a spurious lower-band capability (the retract-drops-
+        // edges-not-nodes gap: `overturn_node` alone would leave dependents Confirmed).
+        let _ = crate::graph::overturn_with_dependents(arena, id);
     }
 }
 
