@@ -836,6 +836,37 @@ pub fn set_collapse_tags<const H: usize, const E: usize, const D: usize>(
     }
 }
 
+/// Set BOTH collapse tags on EVERY `Confirmed` node in the arena (in stable slot order) — the bulk form
+/// used by the Civilizations engine to stamp a collapsing civ's whole confirmed corpus with the
+/// institutional-breadth / infrastructure-dependence buckets derived from its committed development bands,
+/// so P3's inheritance partition can mythologize / corrupt it. Confirmed-only (the corpus that actually
+/// crystallized; `collapse_time_knowledge` MAXes tags over confirmed nodes). Returns the count tagged.
+/// Pure / deterministic (no draw); total / no panic.
+pub fn set_collapse_tags_on_confirmed<const H: usize, const E: usize, const D: usize>(
+    arena: &mut KnowledgeArena<H, E, D>,
+    institutional_breadth: ages_world::CollapseTag,
+    infrastructure_dependence: ages_world::CollapseTag,
+) -> usize {
+    let mut n = 0;
+    for i in 0..arena.nodes.capacity() {
+        if matches!(
+            arena.nodes.get(i),
+            Some(&Node::Live {
+                confirmation: ConfirmationState::Confirmed,
+                ..
+            })
+        ) && set_collapse_tags(
+            arena,
+            NodeId(slot_to_u16(i)),
+            institutional_breadth,
+            infrastructure_dependence,
+        ) {
+            n += 1;
+        }
+    }
+    n
+}
+
 // ===================================================================================================
 // Cap-respect counters (AC-P2-06) — occupancy is the slot state, NEVER a length counter
 // ===================================================================================================
