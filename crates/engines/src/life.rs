@@ -728,7 +728,7 @@ impl LifeEngine {
                 sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
             }
             #[allow(clippy::cast_precision_loss)]
-            crate::climate::world_solvent_band(sum / n as f64)
+            crate::climate::world_solvent_band(prev.solvent_id, sum / n as f64)
         } else {
             None
         };
@@ -882,7 +882,7 @@ impl Engine for LifeEngine {
             }
             #[allow(clippy::cast_precision_loss)]
             let mean = sum / n as f64;
-            crate::climate::world_solvent_band(mean)
+            crate::climate::world_solvent_band(prev.solvent_id, mean)
         } else {
             None
         };

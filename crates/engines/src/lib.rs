@@ -37,8 +37,8 @@ pub use civilizations::{
     engine_set as civilizations_engine_set, integrate_social_mortality_term, CivilizationsEngine,
 };
 pub use climate::{
-    climate_lum_viable, engine_set as climate_engine_set, star_interior_climate_set, ClimateEngine,
-    CLIMATE_VIABLE_LUM_HI, CLIMATE_VIABLE_LUM_LO,
+    climate_lum_viable, engine_set as climate_engine_set, star_interior_climate_set,
+    world_solvent_index, ClimateEngine, CLIMATE_VIABLE_LUM_HI, CLIMATE_VIABLE_LUM_LO, N_SOLVENTS,
 };
 pub use geology_deep::{
     engine_set as geology_deep_engine_set, full_geology_deep_set, GeologyDeepEngine,
