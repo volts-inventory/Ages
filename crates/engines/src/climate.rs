@@ -254,19 +254,37 @@ const CLIMATE_COLD_FEEDBACK_SCALE: f64 = 40.0;
 /// boiling_mean → Boiled`). PROVISIONAL (D-006).
 const CLIMATE_HOT_FEEDBACK_SCALE: f64 = 70.0;
 
-/// The closed-form climate-viability band for a per-world baseline `world_lum`: `[COLD, HOT]` = the
-/// half-open interval BETWEEN the cold- and hot-latch thresholds, where the bistable feedback is exactly
-/// dormant (no snowball / no runaway latch). Exposed for a pre-flight seed-viability gate (roadmap #7/#8)
-/// so a caller can reject a provably-doomed world CLOSED-FORM (from `world_luminosity_factor`) without
-/// simulating — reading the engine's OWN thresholds so the gate can never disagree with the physics.
-pub const CLIMATE_VIABLE_LUM_LO: f64 = CLIMATE_COLD_LUM_THRESHOLD;
-/// Upper edge of the closed-form climate-viability band — see [`CLIMATE_VIABLE_LUM_LO`].
-pub const CLIMATE_VIABLE_LUM_HI: f64 = CLIMATE_HOT_LUM_THRESHOLD;
+/// The DOOM band for the closed-form pre-flight seed-viability gate — DISTINCT from the latch-activation
+/// thresholds above. A world whose baseline `world_lum` merely leaves the dormant `[COLD, HOT]` band
+/// ACTIVATES the bistable feedback, but activation is NOT sufficiency: a NEAR-edge displaced world lights
+/// only a WEAK latch that interior heat, the greenhouse, and the carbonate–silicate loop routinely
+/// overcome, so it does NOT actually freeze/boil. Culling on activation ([0.9, 1.1]) therefore over-culls
+/// — an empirical binned census (harness/census/tests/climate_verdict_soundness) measured P(Frozen|Boiled)
+/// ≈ 1.0 only BELOW ~0.75 and ABOVE ~1.20, with the near-edge bands [0.75, 0.90) and [1.10, 1.20) mostly
+/// NOT extreme (≈ a third of activation-culled seeds were rescued, some bearing life). The gate must test
+/// SUFFICIENCY, so the doom band is the wider, empirically-calibrated `[DOOM_LO, DOOM_HI]`. The asymmetry
+/// (0.75 vs 1.20 around 1.0) tracks the physics — the hot latch scale (70) exceeds the cold (40), so the
+/// hot side latches from closer in. Over-culling (refusing a viable world) is the harmful error;
+/// under-culling only wastes a run, so the thresholds are set conservatively toward NOT culling.
+/// PROVISIONAL — a census-sweep dial; re-measure with the probe after any climate change.
+pub const CLIMATE_DOOM_LUM_LO: f64 = 0.75;
+/// Upper edge of the closed-form DOOM band — see [`CLIMATE_DOOM_LUM_LO`].
+pub const CLIMATE_DOOM_LUM_HI: f64 = 1.20;
 
-/// Whether a per-world baseline `world_lum` lands inside the climate-viable band `[LO, HI]` — i.e. the
-/// cold/hot bistable feedback stays dormant and the world is NOT provably latched dead by luminosity.
+/// The closed-form climate-viability band the pre-flight seed gate reads (roadmap #7/#8): the DOOM band
+/// `[DOOM_LO, DOOM_HI]` (SUFFICIENCY), NOT the narrower latch-activation `[COLD, HOT]`. A caller may reject
+/// a world OUTSIDE this band as provably climate-dead CLOSED-FORM (from `world_luminosity_factor`) without
+/// simulating; inside it, the world must be simulated to know (it is NOT provably doomed).
+pub const CLIMATE_VIABLE_LUM_LO: f64 = CLIMATE_DOOM_LUM_LO;
+/// Upper edge of the closed-form climate-viability (doom) band — see [`CLIMATE_VIABLE_LUM_LO`].
+pub const CLIMATE_VIABLE_LUM_HI: f64 = CLIMATE_DOOM_LUM_HI;
+
+/// Whether a per-world baseline `world_lum` lands inside the climate DOOM band `[DOOM_LO, DOOM_HI]` — i.e.
+/// the luminosity is NOT extreme enough to make the bistable feedback SUFFICIENT to latch the world dead.
 /// A NECESSARY condition for life/civ, not a sufficient one (a viable-climate world can still fail
-/// downstream). Pure, allocation-free, and reads the engine's own latch thresholds (no physics change).
+/// downstream). Testing SUFFICIENCY (not the narrower latch-ACTIVATION band) is what keeps the gate from
+/// refusing near-edge worlds that other dynamics rescue. Pure, allocation-free; no physics change (the
+/// latch itself still uses `CLIMATE_COLD/HOT_LUM_THRESHOLD`).
 #[must_use]
 pub fn climate_lum_viable(world_lum: f64) -> bool {
     (CLIMATE_VIABLE_LUM_LO..=CLIMATE_VIABLE_LUM_HI).contains(&world_lum)

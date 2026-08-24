@@ -172,7 +172,9 @@ mod tests {
     #[test]
     fn closed_form_doom_skips_simulation() {
         // The climate-doomed tail must be classified WITHOUT ever calling `classify` (the sim), and the
-        // survivors must all pass through it. At spread 0.40 the doomed fraction is ~75%.
+        // survivors must all pass through it. At spread 0.40 the doomed fraction is ~0.43: the gate now
+        // culls only the SUFFICIENCY (doom) band [0.75, 1.20] tails, not the wider latch-activation cull
+        // that over-refused near-edge worlds (~0.75 doomed under the old [0.9, 1.1]).
         let mut db = SeedDb::new();
         let simulated_seeds = std::cell::RefCell::new(Vec::<u64>::new());
         let classify = |seed: u64| {
@@ -184,9 +186,9 @@ mod tests {
         assert_eq!(stats.skipped_existing, 0);
         assert!(stats.closed_form_doomed > 0, "some worlds are climate-doomed at spread 0.40");
         assert_eq!(stats.simulated + stats.closed_form_doomed, 2000);
-        // The doomed fraction sits near the roadmap's ~75%.
+        // The doomed fraction sits near ~0.43 (the sufficiency-band tails, not the old ~0.75).
         let doomed_frac = stats.closed_form_doomed as f64 / stats.examined as f64;
-        assert!((0.6..0.85).contains(&doomed_frac), "doomed fraction {doomed_frac}");
+        assert!((0.33..0.53).contains(&doomed_frac), "doomed fraction {doomed_frac}");
         // `classify` ran EXACTLY for the survivors, never for a doomed seed.
         assert_eq!(simulated_seeds.borrow().len() as u64, stats.simulated);
         // Every doomed row is Frozen or Boiled (lifeless), never a life tier.
