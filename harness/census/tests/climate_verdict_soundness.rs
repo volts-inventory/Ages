@@ -32,6 +32,14 @@ fn climate_dead_verdict_matches_the_simulated_outcome() {
     let mut viable_not_extreme = 0u32; // filter passes, sim does not           (correct pass)
     let mut cls = [0u32; 4]; // Dead, Frozen, Boiled, Microbial
 
+    // world_lum bins of width 0.05 across [0.6, 1.4] (spread 0.40): (total, extreme) per bin, to locate
+    // where the climate latch becomes SUFFICIENT (P(extreme) -> ~1), not merely ACTIVE ([0.9, 1.1]).
+    const BIN_LO: f64 = 0.6;
+    const BIN_W: f64 = 0.05;
+    const N_BINS: usize = 16;
+    let mut bin_total = [0u32; N_BINS];
+    let mut bin_extreme = [0u32; N_BINS];
+
     for seed in 0..N {
         let wl = world_lum(seed, &c);
         let closed_doomed = !climate_lum_viable(wl);
@@ -49,6 +57,12 @@ fn climate_dead_verdict_matches_the_simulated_outcome() {
             (false, true) => viable_and_extreme += 1,
             (false, false) => viable_not_extreme += 1,
         }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let b = (((wl - BIN_LO) / BIN_W).floor() as isize).clamp(0, N_BINS as isize - 1) as usize;
+        bin_total[b] += 1;
+        if extreme {
+            bin_extreme[b] += 1;
+        }
     }
 
     let doomed = doomed_and_extreme + doomed_not_extreme;
@@ -65,9 +79,27 @@ fn climate_dead_verdict_matches_the_simulated_outcome() {
     println!("closed-form VIABLE (in band): {}/{N}", viable_and_extreme + viable_not_extreme);
     println!("  yet Frozen/Boiled anyway (leaked extreme):     {viable_and_extreme}");
     println!("  not extreme (correct pass):                    {viable_not_extreme}");
+    println!("--- P(Frozen|Boiled) by world_lum bin (find where it -> ~1: the SUFFICIENCY edge) ---");
+    for i in 0..N_BINS {
+        if bin_total[i] == 0 {
+            continue;
+        }
+        let lo = BIN_LO + BIN_W * i as f64;
+        let p = f64::from(bin_extreme[i]) / f64::from(bin_total[i]);
+        println!("  [{lo:.2},{:.2}): n={:>3} P(extreme)={p:.2}", lo + BIN_W, bin_total[i]);
+    }
     println!("========================================================================\n");
 
-    // No hard assertion yet — this is the measurement that DECIDES the verdict change + its threshold.
-    // (After recalibration this becomes a bound: over_cull_rate must be small.)
-    assert!(doomed + viable_and_extreme + viable_not_extreme == N as u32);
+    assert_eq!(doomed + viable_and_extreme + viable_not_extreme, N as u32);
+    // SOUNDNESS BOUND (the standing regression the repo lacked): the doom filter now tests SUFFICIENCY
+    // (`CLIMATE_DOOM_LUM_*` = [0.75, 1.20]), not latch ACTIVATION ([0.9, 1.1]). Over-culling — refusing a
+    // seed the filter calls climate-dead that does NOT actually freeze/boil — is the harmful error (it
+    // hides life-capable worlds from `ages run` / "Generate random"). With the activation band it measured
+    // ~0.345; the sufficiency band must keep it well under 0.20. If this regresses, re-run the binned
+    // report above and re-fit CLIMATE_DOOM_LUM_* to where P(extreme) -> ~1.
+    assert!(
+        over_cull_rate < 0.20,
+        "doom filter over-culls: {doomed_not_extreme}/{doomed} refused seeds did NOT freeze/boil \
+         (rate {over_cull_rate:.3} >= 0.20) — the [DOOM_LO, DOOM_HI] band is too tight; re-fit it"
+    );
 }
