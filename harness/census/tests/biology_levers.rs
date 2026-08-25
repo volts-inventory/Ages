@@ -1,13 +1,11 @@
 //! Proof that the two BIOLOGY LEVERS — geothermal chemosynthesis (`emergence.chemosynthesis_strength`)
-//! and the seeded non-Earth solvent identity (`emergence.solvent_menu_spread`) — are NOT
-//! production-inert: turning either ON at the CENSUS surface genuinely moves the realized outcome
-//! distribution, and turning both OFF (their `0.0` default) reproduces `ConstantsTable::provisional()`
-//! byte-for-byte (OD-7). Mirrors the `ladder_integration.rs` idiom: `run_corpus_with_constants` A/B
-//! pairs graded on the real [`Census`] aggregates, MEASURED numbers reported in the doc comments (not
-//! asserted from a guess).
-//!
-//! Both levers default to `0.0` in `ConstantsTable::provisional()` — this file proves the ON state,
-//! not just the neutral OD-7 anchor the engine/world unit tests already cover.
+//! and the seeded non-Earth solvent identity (`emergence.solvent_menu_spread`) — genuinely move the
+//! realized census, plus the SHIPPED-DEFAULT guard. Chemosynthesis now SHIPS ON in `provisional()`
+//! (census-calibrated 1.5); the non-Earth solvent lever ships OFF (opt-in). The A/B proofs isolate each
+//! lever from an EXPLICIT chemo-OFF baseline (so the measured deltas below are the lever's own effect,
+//! not confounded by the shipped chemo route). Mirrors the `ladder_integration.rs` idiom:
+//! `run_corpus_with_constants` A/B pairs graded on the real [`Census`] aggregates, MEASURED numbers
+//! reported in the doc comments (not asserted from a guess).
 #![allow(clippy::doc_markdown)]
 
 use ages_constants::ConstantsTable;
@@ -21,10 +19,11 @@ const CORPUS: u32 = 32;
 /// ─── (a) CHEMOSYNTHESIS — turning the lever ON increases realized life ────────────────────────────
 ///
 /// The geothermal chemosynthesis route ([`ages_engines`]'s `productivity()`) gives dark/cold/high-
-/// `heat_flux` cells a light-INDEPENDENT GPP term that photosynthesis alone cannot reach. On top of the
-/// SHIPPED `ConstantsTable::provisional()` (which already nucleates a thin life fraction via
-/// `abiogenesis_rate`), raising `chemosynthesis_strength` from its neutral `0.0` to `2.0` measurably
-/// increases every life aggregate the census exposes.
+/// `heat_flux` cells a light-INDEPENDENT GPP term that photosynthesis alone cannot reach. From an
+/// EXPLICIT chemo-OFF baseline (provisional() with `chemosynthesis_strength` forced to `0.0`, which
+/// still nucleates a thin life fraction via `abiogenesis_rate`), raising it to `2.0` measurably
+/// increases every life aggregate the census exposes. (The SHIPPED production value is `1.5`; `2.0` is
+/// used here for a clear, robust A/B signal at this corpus — it saturates the same as the shipped range.)
 ///
 /// MEASURED at `CORPUS = 32` (this test, deterministic — re-running yields the same numbers):
 /// - `chemosynthesis_strength = 0.0` (baseline): `LifeOnset` 8/32, `Microbial`-final 6/32,
@@ -39,7 +38,10 @@ const CORPUS: u32 = 32;
 #[ignore = "2×32-run A/B at the 64-cell census grid (~1-2 min) — run on demand: \
             cargo test -p ages-harness-census --test biology_levers -- --ignored chemosynthesis"]
 fn chemosynthesis_lever_increases_life_and_alive_time() {
-    let off = ConstantsTable::provisional();
+    // Baseline is an EXPLICIT chemo-OFF table (provisional() now SHIPS chemo ON at 1.5), so this
+    // isolates the lever: chemo 0.0 vs 2.0. The measured deltas below are for that 0.0→2.0 contrast.
+    let mut off = ConstantsTable::provisional();
+    off.emergence.chemosynthesis_strength = 0.0;
     let mut on = off;
     on.emergence.chemosynthesis_strength = 2.0;
 
@@ -94,11 +96,11 @@ fn chemosynthesis_lever_increases_life_and_alive_time() {
 /// With `solvent_menu_spread > 0.0` the world draws a PERSISTENT non-Earth solvent identity
 /// ([`ages_world`]'s per-cell habitability band swaps from the water-tuned default to one of the 8
 /// `SOLVENTS` bands, `crates/world/src/state.rs`), which re-shapes the liquid-solvent temperature
-/// window every cell's habitability and chemo-viability gate on. At the SHIPPED `provisional()`
-/// abiogenesis rate the non-Earth bands are measurably LESS hospitable than the water-tuned default —
-/// a real, not incidental, directional effect.
+/// window every cell's habitability and chemo-viability gate on. At the shipped `abiogenesis_rate`
+/// (isolated here from an explicit chemo-OFF baseline) the non-Earth bands are measurably LESS
+/// hospitable than the water-tuned default — a real, not incidental, directional effect.
 ///
-/// MEASURED at `CORPUS = 32` (deterministic, re-running yields the same numbers):
+/// MEASURED at `CORPUS = 32` from a chemo-OFF baseline (deterministic, re-running yields the same numbers):
 /// - `solvent_menu_spread = 0.0` (baseline): `LifeOnset` 8/32, `Microbial`-final 6/32, Dead 7, Frozen
 ///   11, Boiled 8.
 /// - `solvent_menu_spread = 0.4` (ON): `LifeOnset` 2/32, `Microbial`-final 1/32, Dead 11, Frozen 11,
@@ -114,7 +116,10 @@ fn chemosynthesis_lever_increases_life_and_alive_time() {
 #[ignore = "2×32-run A/B at the 64-cell census grid (~1-2 min) — run on demand: \
             cargo test -p ages-harness-census --test biology_levers -- --ignored solvent"]
 fn solvent_menu_spread_lever_changes_the_census() {
-    let off = ConstantsTable::provisional();
+    // Isolate the solvent lever from an EXPLICIT chemo-OFF baseline (provisional() now ships chemo ON),
+    // so this A/B is purely solvent 0.0 vs 0.4 — matching the measured deltas documented above.
+    let mut off = ConstantsTable::provisional();
+    off.emergence.chemosynthesis_strength = 0.0;
     let mut on = off;
     on.emergence.solvent_menu_spread = 0.4;
 
@@ -160,24 +165,36 @@ fn solvent_menu_spread_lever_changes_the_census() {
     );
 }
 
-/// ─── (c) NEUTRAL BYTE-IDENTITY GUARD (OD-7) — both levers at 0.0 is a no-op ────────────────────────
+/// ─── (c) SHIPPED-DEFAULT GUARD — chemosynthesis ON, non-Earth solvents OFF ─────────────────────────
 ///
-/// Explicitly zeroing BOTH levers reproduces `ConstantsTable::provisional()` (which already carries
-/// `0.0` for both — the OD-7 neutral default) run-for-run, field-for-field: seed, classified outcome,
-/// run outcome, the full per-gate first-crossing log, alive-time, committed-ticks, and the capability
-/// union. Cheap (a small corpus at the 64-cell grid), so this stays in the STANDING suite — it is the
-/// tripwire that would catch either lever's neutral default silently drifting off `0.0`-inert.
+/// The ship decision: `ConstantsTable::provisional()` carries the census-calibrated
+/// `chemosynthesis_strength = 1.5` (geothermal life on cold/dark worlds is part of the DEFAULT run),
+/// while `solvent_menu_spread` stays `0.0` (non-Earth solvent chemistry is opt-in — a profile / the web
+/// toggle). This pins BOTH shipped values, and — as a tripwire against hidden state — confirms that an
+/// explicit table set to those SAME values reproduces `provisional()`'s census run-for-run, field-for-
+/// field (seed, outcome, run outcome, the per-gate first-crossing log, alive-time, committed-ticks,
+/// capability union). Cheap (a small corpus at the 64-cell grid), so it stays in the STANDING suite.
 #[test]
-fn both_levers_at_neutral_zero_match_plain_provisional() {
+fn shipped_default_ships_chemosynthesis_on_and_solvents_off() {
     const N: u32 = 8;
 
     let baseline = ConstantsTable::provisional();
-    let mut explicit_off = baseline;
-    explicit_off.emergence.chemosynthesis_strength = 0.0;
-    explicit_off.emergence.solvent_menu_spread = 0.0;
+    // Pin the shipped ship-decision values.
+    assert_eq!(
+        baseline.emergence.chemosynthesis_strength, 1.5,
+        "chemosynthesis ships ON at the census-calibrated 1.5"
+    );
+    assert_eq!(
+        baseline.emergence.solvent_menu_spread, 0.0,
+        "non-Earth solvents ship OFF by default (opt-in)"
+    );
+    // Setting the two levers to their SHIPPED values is a no-op ⇒ census identical to provisional().
+    let mut explicit = baseline;
+    explicit.emergence.chemosynthesis_strength = 1.5;
+    explicit.emergence.solvent_menu_spread = 0.0;
 
     let a = run_corpus_with_constants(N, &baseline);
-    let b = run_corpus_with_constants(N, &explicit_off);
+    let b = run_corpus_with_constants(N, &explicit);
 
     assert_eq!(a.grid_cells, b.grid_cells);
     assert_eq!(a.steps, b.steps);

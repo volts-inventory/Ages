@@ -414,9 +414,13 @@ pub struct EmergenceLevers {
     /// (`chemo = strength · heat_flux/(1+heat_flux) · nutrient`): a DARK, COLD cell with abundant interior
     /// `heat_flux` and nutrients produces GPP via chemo where photosynthesis (warmth · `radiation_penalty`)
     /// yields ~0 — so hydrothermal-style life is reachable where photosynthesis fails. Chemo still needs
-    /// NUTRIENT (the shared `nutrient` term) but NOT light/warmth. UNLIKE the other levers this carries
-    /// `0.0` in `provisional()` ITSELF (NOT a production value): the REAL strength is a census-calibration
-    /// sweep's job. Registered as a bounded feasibility `DoF`. PROVISIONAL (D-006).
+    /// NUTRIENT (the shared `nutrient` term) but NOT light/warmth. SHIPPED ON: `provisional()` carries the
+    /// census-calibrated production value `1.5` (a genuine mid-range strength — above the ~0.5 margin-ramp
+    /// threshold, below the ~2.0 saturation point), so a default run bears geothermal life on cold/dark
+    /// worlds photosynthesis cannot reach (measured: Dead 0.297→0.250, Microbial 0.172→0.219, LifeOnset
+    /// 0.203→0.266 at N=64; life stays rare and Intelligence unchanged at 2/64). The OD-7 byte-identity
+    /// anchor is `with_dims`'s neutral `0.0`, NOT this production value. Registered as a bounded feasibility
+    /// `DoF`. PROVISIONAL (D-006).
     pub chemosynthesis_strength: f64,
 
     // --- Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097 — the AMPLIFIER that pairs with the
@@ -1251,15 +1255,17 @@ impl ConstantsTable {
                 // so the ONSET rate sets HOW MANY — no sustain-side extinction lever was needed after all).
                 //
                 // ★ REALIZED CENSUS at these values (N=64, census grid, measured POST fixes 1-6 +
-                //   recalibration + the honest post-thermostat AC-P5-01 bands) vs the AC-P5-01/02 targets:
-                //     Dead      0.297  (target 0.30 ± 0.15  → IN)
+                //   recalibration + honest post-thermostat bands + chemosynthesis SHIPPED ON at 1.5) vs the
+                //   AC-P5-01/02 targets:
+                //     Dead      0.250  (target 0.30 ± 0.15  → IN)  — chemo converts some marginal Dead worlds
                 //     Frozen    0.281  (target 0.28 ± 0.15  → IN)
                 //     Boiled    0.250  (target 0.25 ± 0.15  → IN)
-                //     Microbial 0.172  (target 0.18 ± 0.10  → IN)
+                //     Microbial 0.219  (target 0.18 ± 0.10  → IN)  — up from 0.172 (chemo-off) via geothermal life
                 //     Intelligence 2/64 ≈ 0.031  (AC-P5-02 floor ≥ 1/512 → CLEARED, RARE per L1713)
                 //   The old Dead-heavy targets (Dead 0.55 / extremes 0.12) were fitted to the pre-fix
                 //   census the removed climate thermostat had RIGGED toward temperate-Dead; with the
-                //   thermostat gone the honest luminosity spread carries ~half the worlds to Frozen/Boiled.
+                //   thermostat gone the honest luminosity spread carries ~half the worlds to Frozen/Boiled,
+                //   and chemosynthesis (1.5) lifts the life-bearing fraction on cold/dark worlds.
                 //   The dominant dials: luminosity_spread (0.40) + climate_feedback_gain (0.95) carve the
                 //   thermal Frozen/Boiled tails; freezing_mean (0.35) / boiling_mean (2.10) edges classify
                 //   them WITHOUT mis-catching the temperate-lifeless shoulder (boiling_mean kept > the ~1.76
@@ -1377,12 +1383,16 @@ impl ConstantsTable {
                 // real spread is a census-calibration sweep's job. At 0.0 the solvent is temperature-derived
                 // and NO `CLIMATE_WORLD_SOLVENT` draw is issued ⇒ byte-identical to pre-M7-WORLD-SOLVENT.
                 solvent_menu_spread: 0.0,
-                // CHEMOSYNTHESIS route: carries the OD-7 NEUTRAL 0.0 in `provisional()` ITSELF (NOT a
-                // production value) — like `luminosity_spread` / `solvent_menu_spread` at genesis, the real
-                // strength is a census-calibration sweep's job. At 0.0 the chemo GPP term is EXACTLY 0
-                // (`0 · geothermal · nutrient`) ⇒ `productivity` is byte-identical to the photosynthesis-only
-                // map and NO new draw is issued (the route reads committed `heat_flux`, NF-1).
-                chemosynthesis_strength: 0.0,
+                // CHEMOSYNTHESIS route: SHIPPED ON at the census-calibrated production value 1.5. This is
+                // the geothermal, LIGHT-INDEPENDENT energy route (`chemo = 1.5 · heat_flux/(1+heat_flux) ·
+                // nutrient`): a dark/cold cell with abundant interior heat_flux + nutrients now bears life
+                // where photosynthesis yields ~0. 1.5 is mid-range — above the ~0.5 margin-ramp threshold
+                // (below which the sweep saw NO census movement), below the ~2.0 saturation point (2.0 and
+                // 3.0 measured identical) — so it is a genuine strength, not a maxed clamp. At N=64 it lifts
+                // Microbial 0.172→0.219 and LifeOnset 0.203→0.266 while keeping life rare (Microbial < 0.30)
+                // and Intelligence unchanged at 2/64. The OD-7 byte anchor is `with_dims`'s neutral 0.0
+                // (which issues no chemo term), NOT this production value.
+                chemosynthesis_strength: 1.5,
                 // Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097): the feedback gain. M7-
                 // CONSTANTS-FREEZE CONVERGED value 0.95 (was the OD-7 neutral 0.0). The AMPLIFIER that pairs
                 // with the D-096 luminosity-spread DRIVER: it scales the ice-albedo cold latch + runaway-

@@ -635,8 +635,8 @@ fn full_reachability_sweep_holds_the_reachable_rungs_at_scale() {
 ///    the few worlds that DO onset to final-Microbial, so the onset rate cleanly dials the Microbial-vs-
 ///    Dead split (no sustain-side extinction lever needed).
 ///
-/// REALIZED at `provisional()` (N=64, measured, POST fixes 1-6 + recalibration): Dead 0.281, Frozen
-/// 0.297, Boiled 0.250, Microbial 0.172, Intelligence 2/64 ≈ 0.031.
+/// REALIZED at `provisional()` (N=64, measured, POST fixes 1-6 + recalibration + chemosynthesis SHIPPED
+/// ON at 1.5): Dead 0.250, Frozen 0.281, Boiled 0.250, Microbial 0.219, Intelligence 2/64 ≈ 0.031.
 ///
 /// BAND PHILOSOPHY CHANGED (post-fix): the pre-fix two-sided point-bands (Dead 0.55±0.15, Frozen/Boiled
 /// 0.12±0.08) were FITTED to a census the removed climate thermostat had RIGGED — that thermostat pulled
@@ -655,7 +655,7 @@ fn full_reachability_sweep_holds_the_reachable_rungs_at_scale() {
 /// `cargo test -p ages-harness-census --test ladder_integration -- --ignored census_lands`.
 #[test]
 #[ignore = "requirement-bounds census check; #[ignore]'d for SPEED (64-world census ~90-170 s). Run on \
-            demand. Post fixes 1-6: Dead 0.28 / Frozen 0.30 / Boiled 0.25 / Microbial 0.17 / Intel 2/64."]
+            demand. Post fixes 1-6 + chemo ON 1.5: Dead 0.25 / Frozen 0.28 / Boiled 0.25 / Microbial 0.22 / Intel 2/64."]
 fn census_lands_in_ac_p5_bands_and_floors() {
     // Measure the realized census at the SHIPPED calibrated provisional() over a modest corpus.
     let corpus = 64;
