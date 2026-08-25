@@ -401,7 +401,7 @@ pub struct EmergenceLevers {
     /// draw is `floor(u · N_SOLVENTS)` UNIFORM over all 8 solvents whenever `spread > 0`, so the MAGNITUDE
     /// is not read (0.01 and 0.99 produce byte-identical worlds). A true graded spread — biasing the
     /// seeded identity toward the temperature-implied solvent by `(1 - spread)`, so low spread stays
-    /// near-Earth-like and high spread is fully decoupled — is a RESERVED future DoF, not yet wired. Do not
+    /// near-Earth-like and high spread is fully decoupled — is a RESERVED future `DoF`, not yet wired. Do not
     /// read the name as a sweepable knob until that lands. PROVISIONAL (D-006).
     pub solvent_menu_spread: f64,
 

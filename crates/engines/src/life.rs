@@ -1765,6 +1765,8 @@ fn chemo_viability(
 /// photosynthetic gate. Chemo shares the SAME `nutrient` term but NOT light/warmth. At
 /// `chemosynthesis_strength == 0.0` the chemo term is EXACTLY 0 and the outer clamp is a no-op, so the
 /// result equals the old `clamp(photo)·habitability` value bit-for-bit (OD-7 byte-identity anchor).
+#[allow(clippy::too_many_arguments)] // each arg is a distinct committed per-cell driver / lever proxy;
+// bundling them into a struct only relocates the argument list (same repo pattern as belief.rs:733).
 fn productivity(
     temp: f64,
     dose: f64,
