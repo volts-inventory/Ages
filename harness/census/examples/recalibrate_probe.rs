@@ -26,10 +26,11 @@ fn main() {
     println!("=== AC-P5 census @ {profile} (corpus={corpus}) ===");
     let census = run_corpus_with_constants(corpus, &table);
 
+    // Honest post-thermostat AC-P5-01 bands (see ledger census_class_band_constraints).
     let bands = [
-        ("Dead", OutcomeClass::Dead, 0.55, 0.15),
-        ("Frozen", OutcomeClass::Frozen, 0.12, 0.08),
-        ("Boiled", OutcomeClass::Boiled, 0.12, 0.08),
+        ("Dead", OutcomeClass::Dead, 0.30, 0.15),
+        ("Frozen", OutcomeClass::Frozen, 0.28, 0.15),
+        ("Boiled", OutcomeClass::Boiled, 0.25, 0.15),
         ("Microbial", OutcomeClass::Microbial, 0.18, 0.10),
     ];
     println!("-- AC-P5-01 four-class bands (center+-half_width, margin = hw - |x-c|) --");
