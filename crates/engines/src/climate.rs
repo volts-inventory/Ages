@@ -1659,17 +1659,23 @@ mod tests {
             "neutral from_header solvent_id is None (OD-7)"
         );
 
-        let mut on = ConstantsTable::provisional();
-        on.emergence.solvent_menu_spread = 0.40;
-        let header = ages_world::Header::new(TEST_SEED, on, 1.0);
-        let seeded = ages_world::WorldState::from_header(&header);
-        let expected = world_solvent_index(TEST_SEED, header.draw_schema_version, N_SOLVENTS, 0.40)
-            .expect("lever on issues a draw");
-        assert_eq!(
-            seeded.solvent_id,
-            u8::try_from(expected).ok(),
-            "from_header seeded solvent_id must match the kernel's canonical draw"
-        );
+        // Parity across MANY seeds (not one): `from_header` replicates the DrawAddr math in the `world`
+        // crate (which cannot depend on `engines`), so a drift in the hardcoded engine_id/purpose_tag/
+        // N_SOLVENTS there would silently seed a solvent the kernel disagrees with. A single-seed check
+        // could pass by coincidence (floor(u·8) collisions); looping pins the two paths byte-for-byte.
+        for seed in [TEST_SEED, 0, 1, 7, 42, 1000, 999_999, u64::MAX] {
+            let mut on = ConstantsTable::provisional();
+            on.emergence.solvent_menu_spread = 0.40;
+            let header = ages_world::Header::new(seed, on, 1.0);
+            let seeded = ages_world::WorldState::from_header(&header);
+            let expected = world_solvent_index(seed, header.draw_schema_version, N_SOLVENTS, 0.40)
+                .expect("lever on issues a draw");
+            assert_eq!(
+                seeded.solvent_id,
+                u8::try_from(expected).ok(),
+                "from_header seeded solvent_id must match the kernel's canonical draw (seed {seed})"
+            );
+        }
     }
 
     #[test]
