@@ -1283,8 +1283,11 @@ impl ConstantsTable {
                 // instantaneous incumbent route was removed, so R4 now mints ALL THREE mind types (not just
                 // Diffuse), and the old 1e-4 — sized when the incumbent carried Solitary/Hive and R4 only
                 // rarely minted Diffuse — over-produced minds (MindDiffuse ~0.375, Intelligence ~0.25 ≫ the
-                // rare target). Lowered to 5e-6 so minds stay the EXCEPTION with R4 as the only route while
-                // each per-type gate stays reachable (AC-P5-03). PROVISIONAL — a census-sweep dial.
+                // rare target). Lowered to 1e-6 so minds stay the EXCEPTION with R4 as the only route while
+                // each per-type gate stays reachable (AC-P5-03). NOTE: the R2/R3 complex-focal gate is
+                // SATURATED at the shipped rates, so this rate barely moves the census (MindDiffuse ~0.33
+                // at both 5e-6 and 1e-6) — Intelligence rarity is actually bound by `civ_emergence_rate`
+                // below, not this lever. PROVISIONAL — a census-sweep dial.
                 mind_rate_solitary: 1.0e-6,
                 mind_rate_hive: 1.0e-6,
                 mind_rate_diffuse: 1.0e-6,

@@ -661,16 +661,17 @@ fn write_owned_fields(
         c / (c + CO2_HALF_SATURATION)
     };
 
-    // STAGE 2 — solvent↔climate drivers, computed ONCE per firing from the world's MEAN surface
-    // temperature (which selects the liquid solvent: water if temperate, methane/ammonia if cold, …):
+    // STAGE 2 — solvent↔climate drivers, computed ONCE per firing. The solvent identity is either the
+    // world's SEEDED identity (when the `solvent_menu_spread` lever is on) or, at the neutral default,
+    // derived from the MEAN surface temperature (water if temperate, methane/ammonia if cold, …):
     //  • `solvent_greenhouse` — the solvent's vapour-greenhouse strength (methane potent, nitrogen weak),
-    //  • `solvent_setpoint`  — the MIDPOINT of the solvent's liquid band (the carbonate–silicate
-    //                          thermostat's self-regulated habitable target),
     //  • `wet`               — the saturating available-vapour factor from the global hydrosphere
     //                          (cell-independent, so hoisted out of the per-cell loop).
-    // A DRY world (`hydrosphere == 0`) — or one too cold/hot for any liquid solvent — yields
-    // `(0.0, None, 0.0)`, so EVERY Stage-2 term below vanishes and the firing stays byte-identical to the
-    // pre-Stage-2 baseline (OD-7). Pure rational mean + band lookups (NF-1, no transcendental).
+    // (The former `solvent_setpoint` — the liquid-band midpoint the removed carbonate–silicate THERMOSTAT
+    // relaxed toward — is gone; that stabilizer now lives mechanistically in Geology, see the STAGE-2
+    // thermostat-removal note below.) A DRY world (`hydrosphere == 0`) yields `(0.0, 0.0)`, so every
+    // Stage-2 term vanishes and the firing stays byte-identical to the pre-Stage-2 baseline (OD-7). Pure
+    // rational mean + band lookups (NF-1, no transcendental).
     // STAGE 2 — ocean thermal inertia (cell-independent; hoisted out of the loop). 0 on a dry world ⇒
     // full relaxation ⇒ byte-identical at the anchor (OD-7).
     let ocean_inertia = if surface_water > 0.0 {

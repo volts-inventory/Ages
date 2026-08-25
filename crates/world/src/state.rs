@@ -1242,8 +1242,9 @@ pub struct WorldState {
     //     `conserved_arm_magnitudes()` is UNCHANGED, NF-2/NF-6). Genesis-ZERO in BOTH `with_dims` and
     //     `from_header`. Additive behind the levers (D-075 OD-7): at the neutral levers
     //     (`mind_rate_* == 0` — every `with_dims` test world) every source is 0 ⇒ all three accumulators
-    //     stay 0 ⇒ no None->X transition fires via the new route, and the pre-existing instantaneous
-    //     mind hazard (engine-6 `TAG_MIND_EMERGENCE`) is untouched ⇒ byte-identical to pre-M7E-MIND. ---
+    //     stay 0 ⇒ no None->X transition fires. (R4 is now the SOLE mind-onset route; the former
+    //     instantaneous incumbent route and its `TAG_MIND_EMERGENCE` draw were removed — coordinate 0 is
+    //     retired/reserved, see senses_minds.rs — so at neutral levers no mind emerges at all.) ---
     /// Per-cell **SOLITARY-mind soft-hazard accumulator** (Senses/Minds engine, M7/R4; D-044 internal
     /// non-conserved order parameter — SYMMETRIC with [`WorldState::complexity_hazard`]). The leaky
     /// integral of the solitary emergence hazard (source `r̄ = mind_rate_solitary · gate · source_gain`,
