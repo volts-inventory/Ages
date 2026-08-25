@@ -55,14 +55,25 @@ pub struct StreamParams {
     /// backward compatibility with older clients that still send it.
     #[serde(default)]
     pub realistic: bool,
+    /// Opt-in NON-EARTH SOLVENT chemistry: when `true`, the run seeds a per-world non-water solvent
+    /// identity (the `NonEarthSolvents` profile) so life is graded under an alien liquid-solvent window
+    /// instead of the water-tuned default. Absent/`false` ⇒ the shipped default census.
+    #[serde(default)]
+    pub non_earth_solvents: bool,
 }
 
 impl StreamParams {
-    /// The constants profile every request uses: the sole rare-emergence provisional `Default` census
-    /// (the every-world-civ `CivRich` mode was removed as a degenerate small-grid artifact).
+    /// The constants profile this request uses: the shipped rare-emergence `Default` census, or the
+    /// opt-in `NonEarthSolvents` profile when the client requests alien solvent chemistry. Both carry
+    /// the shipped chemosynthesis route; `NonEarthSolvents` additionally seeds a non-water solvent
+    /// identity. The profile is header-encoded so `reproduce` reconstructs the same table.
     #[must_use]
     pub fn profile(&self) -> ConstantsProfile {
-        ConstantsProfile::Default
+        if self.non_earth_solvents {
+            ConstantsProfile::NonEarthSolvents
+        } else {
+            ConstantsProfile::Default
+        }
     }
 
     /// Build the run [`Header`] for this request (the same `ages_cli::header_for` the CLI uses, so the

@@ -794,6 +794,9 @@ pub enum ConstantsProfile {
     Default,
     /// The opt-in abundant mode: `civ_rich()` (elevated emergence rate + density threshold + seams).
     CivRich,
+    /// The opt-in NON-EARTH-SOLVENT mode: `non_earth_solvents()` (the shipped default + a seeded
+    /// per-world non-water solvent identity). Lets the web / CLI show life under alien solvent chemistry.
+    NonEarthSolvents,
 }
 
 impl ConstantsProfile {
@@ -803,6 +806,7 @@ impl ConstantsProfile {
         match self {
             ConstantsProfile::Default => 0,
             ConstantsProfile::CivRich => 1,
+            ConstantsProfile::NonEarthSolvents => 2,
         }
     }
 
@@ -814,6 +818,7 @@ impl ConstantsProfile {
     pub fn from_tag(tag: u16) -> Self {
         match tag {
             1 => ConstantsProfile::CivRich,
+            2 => ConstantsProfile::NonEarthSolvents,
             _ => ConstantsProfile::Default,
         }
     }
@@ -1761,7 +1766,22 @@ impl ConstantsTable {
         match profile {
             ConstantsProfile::Default => Self::provisional(),
             ConstantsProfile::CivRich => Self::civ_rich(),
+            ConstantsProfile::NonEarthSolvents => Self::non_earth_solvents(),
         }
+    }
+
+    /// The NON-EARTH-SOLVENT opt-in table: the shipped `provisional()` default plus a seeded per-world
+    /// non-water solvent identity (`solvent_menu_spread = 0.4`). Every other value — including the
+    /// shipped `chemosynthesis_strength = 1.5` — is inherited, so this is "the default world, but its
+    /// liquid solvent is drawn from the 8-solvent menu instead of temperature-derived water". Recorded
+    /// via the `constants_profile` header selector so `reproduce` reconstructs it (D-103). The seeded
+    /// solvent re-shapes the per-cell habitability + chemo-viability window (measurably less hospitable
+    /// than water at the shipped abiogenesis rate — a genuinely different biology, not a relabel).
+    #[must_use]
+    pub fn non_earth_solvents() -> Self {
+        let mut table = Self::provisional();
+        table.emergence.solvent_menu_spread = 0.4;
+        table
     }
 
     /// Canonical, deterministic serialization of the run-determining values: every field in
