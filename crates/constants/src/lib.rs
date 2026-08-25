@@ -395,8 +395,14 @@ pub struct EmergenceLevers {
     /// (`CLIMATE_WORLD_SOLVENT`), independent of its realized temperature — so a world seeded `methane` but
     /// running warm has NO liquid-methane cells ⇒ no habitable window ⇒ lifeless (the census-diversity
     /// driver: solvent identity decouples from temperature). UNLIKE the other levers this carries `0.0` in
-    /// `provisional()` ITSELF (NOT a production value): the REAL spread is a census-calibration sweep's job.
-    /// Registered as a bounded `[0,1)` feasibility `DoF`. PROVISIONAL (D-006).
+    /// `provisional()` ITSELF (NOT a production value); enabling it is a census-calibration job.
+    ///
+    /// SCOPE (honest, per review): today this is effectively an ON/OFF ENABLE, not a graded spread — the
+    /// draw is `floor(u · N_SOLVENTS)` UNIFORM over all 8 solvents whenever `spread > 0`, so the MAGNITUDE
+    /// is not read (0.01 and 0.99 produce byte-identical worlds). A true graded spread — biasing the
+    /// seeded identity toward the temperature-implied solvent by `(1 - spread)`, so low spread stays
+    /// near-Earth-like and high spread is fully decoupled — is a RESERVED future DoF, not yet wired. Do not
+    /// read the name as a sweepable knob until that lands. PROVISIONAL (D-006).
     pub solvent_menu_spread: f64,
 
     /// GEOTHERMAL CHEMOSYNTHESIS strength (CHEMOSYNTHESIS route). NEUTRAL default `0.0` (the OD-7 byte-
