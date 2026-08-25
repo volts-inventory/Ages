@@ -338,6 +338,11 @@ const NITROGEN_FERTILITY_HALF: f64 = 2.0;
 /// BEYOND the world's liquid-solvent band edges — the tolerance band of life around the freeze / boil
 /// point of its solvent. A small margin ⇒ a fairly sharp habitable zone. PROVISIONAL.
 const HABITABILITY_MARGIN: f64 = 0.3;
+/// How far BELOW the solvent's cold edge geothermal heat can keep the solvent liquid subsurface (the
+/// chemosynthesis viability extension, [`chemo_viability`]) at saturating `heat_flux`. In raw temperature
+/// units, comparable to the solvent-band widths, so a hot interior opens a genuine cold-side chemo niche
+/// (hydrothermal / Europa-style) without unbounding it. PROVISIONAL — a census-sweep dial.
+const CHEMO_GEOTHERMAL_COLD_EXT: f64 = 0.5;
 /// The complexity / abiogenesis threshold on the standing cohort: the FIRST firing a cell's live cohort
 /// crosses this from below emits an abiogenesis [`Event::Beat`] (a complexity-threshold crossing).
 /// PROVISIONAL band edge.
@@ -737,7 +742,12 @@ impl LifeEngine {
             let coord = u32::try_from(cell).unwrap_or(u32::MAX);
             let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
             let habitability = cell_habitability(temp, solvent_gated, world_solvent);
-            let state = cohort_state_at(prev, cell, phosphorus, nitrogen, habitability);
+            // D-021 mirror: compute chemo_viability the SAME way `advance` does (heat_flux + solvent
+            // state), so the proposed-flux gpp matches the realized gpp bit-for-bit.
+            let heat_flux = prev.heat_flux.get(cell).copied().unwrap_or(0.0);
+            let chemo_v = chemo_viability(temp, heat_flux, solvent_gated, world_solvent);
+            let state =
+                cohort_state_at(prev, cell, phosphorus, nitrogen, habitability, chemo_v);
             // Only a finite, strictly-positive standing stock can be over-depleted (and keeps the
             // dt-to-negative `standing / rate` well-defined). Skip empty / non-finite cells.
             if !(state.standing.is_finite() && state.standing > 0.0) {
@@ -915,7 +925,9 @@ impl Engine for LifeEngine {
                 nitrogen,
                 heat_flux,
                 prev.chemosynthesis_strength,
-            ) * cell_habitability(temp, solvent_gated, world_solvent);
+                cell_habitability(temp, solvent_gated, world_solvent),
+                chemo_viability(temp, heat_flux, solvent_gated, world_solvent),
+            );
             if let Some(slot) = next.gpp.get_mut(cell) {
                 *slot = gpp;
             }
@@ -1503,6 +1515,7 @@ fn cohort_state_at(
     phosphorus: f64,
     nitrogen: f64,
     habitability: f64,
+    chemo_viability: f64,
 ) -> CohortState {
     let temp = prev.surface_temp.get(cell).copied().unwrap_or(0.0);
     let dose = prev.radiation_dose.get(cell).copied().unwrap_or(0.0);
@@ -1514,7 +1527,9 @@ fn cohort_state_at(
         nitrogen,
         heat_flux,
         prev.chemosynthesis_strength,
-    ) * habitability;
+        habitability,
+        chemo_viability,
+    );
     let capacity = (gpp * CAPACITY_SCALE).max(0.0);
     let standing = prev
         .lineage_population()
@@ -1700,13 +1715,56 @@ fn cell_habitability(temp: f64, solvent_gated: bool, world_solvent: Option<(f64,
     }
 }
 
-/// GROSS PRIMARY PRODUCTIVITY `[0, 1]` — the sum of a PHOTOSYNTHESIS term and a CHEMOSYNTHESIS term,
-/// clamped. The photo term is `warmth·radiation_penalty·nutrient·fertility` (energy from light, gated by
-/// temperature-as-insolation and dose). The chemo term is LIGHT-INDEPENDENT: geothermal chemical
-/// disequilibrium (hydrothermal-style) powered by the committed per-cell interior `heat_flux`, so a DARK,
-/// COLD cell (photo ≈ 0) with abundant `heat_flux` and nutrients STILL produces GPP. Chemo needs the SAME
-/// `nutrient` term (it is nutrient-limited too) but NOT light/warmth. At `chemosynthesis_strength == 0.0`
-/// the chemo term is EXACTLY 0 ⇒ the result equals the old photo-only value (OD-7 byte-identity anchor).
+/// The CHEMOSYNTHESIS viability factor `∈ [0, 1]` — the geothermal analogue of [`cell_habitability`] for
+/// the light-INDEPENDENT chemo route. Chemo still needs a LIQUID SOLVENT, but a hot interior can keep
+/// that solvent liquid SUBSURFACE (hydrothermal / Europa-style) even when the SURFACE is below the cold
+/// edge — so the liquid window's COLD edge extends DOWNWARD proportional to `heat_flux`. The HOT edge is
+/// NOT extended (geothermal heat only makes a boiled cell more boiled), keeping the same margin ramp as
+/// `cell_habitability` above `hi`. Returns `0.0` on a DRY world (`solvent_gated == false` — no solvent at
+/// all ⇒ no chemo, and the byte anchor) and where the world has no liquid solvent inventory
+/// (`world_solvent == None`). KNOWN LIMITATION: an UNSEEDED frozen world with a hydrosphere reads
+/// `world_solvent == None` (the temperature-derived band collapses when the surface freezes), so it is
+/// denied chemo even with high `heat_flux` — closing that Europa-without-a-seed case needs a synthesized
+/// subsurface band and is deferred; the seeded-solvent path (whose band is temperature-independent) is
+/// the intended chemo driver. Pure rational (NF-1), total.
+fn chemo_viability(
+    temp: f64,
+    heat_flux: f64,
+    solvent_gated: bool,
+    world_solvent: Option<(f64, f64)>,
+) -> f64 {
+    if !solvent_gated {
+        return 0.0; // a dry world has no solvent — no chemosynthesis (and the OD-7 byte anchor)
+    }
+    let Some((lo, hi)) = world_solvent else {
+        return 0.0; // no liquid-solvent inventory ⇒ no chemo
+    };
+    let t = if temp.is_finite() { temp } else { 0.0 };
+    // Geothermal keeps solvent liquid subsurface: the cold edge drops by up to CHEMO_GEOTHERMAL_COLD_EXT
+    // as heat_flux rises (bounded, saturating). The hot edge is unchanged.
+    let hf = finite_nonneg(heat_flux);
+    let cold_edge = lo - CHEMO_GEOTHERMAL_COLD_EXT * (hf / (1.0 + hf));
+    if t > hi {
+        (1.0 - (t - hi) / HABITABILITY_MARGIN).max(0.0) // hot: geothermal does not help
+    } else if t >= cold_edge {
+        1.0 // in-band OR within the geothermally-maintained subsurface-liquid zone
+    } else {
+        (1.0 - (cold_edge - t) / HABITABILITY_MARGIN).max(0.0) // ramp below the extended cold edge
+    }
+}
+
+/// GROSS PRIMARY PRODUCTIVITY `[0, 1]` — each energy route gated by its OWN habitability window, then
+/// summed and clamped: `clamp(clamp(photo)·habitability + clamp(chemo)·chemo_viability)`.
+/// The photo term is `warmth·radiation_penalty·nutrient·fertility` (energy from light) gated by the
+/// PHOTOSYNTHETIC window [`cell_habitability`] (temperature inside the surface liquid-solvent band). The
+/// chemo term is LIGHT-INDEPENDENT: geothermal chemical disequilibrium (hydrothermal-style) powered by
+/// the committed per-cell interior `heat_flux`, gated by [`chemo_viability`] — the GEOTHERMALLY-extended
+/// liquid window, which reaches BELOW the surface cold edge (a hot interior keeps solvent liquid
+/// subsurface). So a DARK, COLD cell (photo ≈ 0, `cell_habitability` ≈ 0) with abundant `heat_flux` and
+/// nutrients STILL produces GPP through the chemo route — the fix for chemo being nullified by the
+/// photosynthetic gate. Chemo shares the SAME `nutrient` term but NOT light/warmth. At
+/// `chemosynthesis_strength == 0.0` the chemo term is EXACTLY 0 and the outer clamp is a no-op, so the
+/// result equals the old `clamp(photo)·habitability` value bit-for-bit (OD-7 byte-identity anchor).
 fn productivity(
     temp: f64,
     dose: f64,
@@ -1714,6 +1772,8 @@ fn productivity(
     nitrogen: f64,
     heat_flux: f64,
     chemosynthesis_strength: f64,
+    habitability: f64,
+    chemo_viability: f64,
 ) -> f64 {
     let t = finite_nonneg(temp);
     let d = finite_nonneg(dose);
@@ -1736,7 +1796,12 @@ fn productivity(
     let hf = finite_nonneg(heat_flux);
     let geothermal = hf / (1.0 + hf); // [0, 1), rising with interior heat flux
     let chemo = chemosynthesis_strength * geothermal * nutrient;
-    clamp_unit(photo + chemo)
+    // Each route is gated by its OWN habitability window, then summed (see the fn doc). The photo product
+    // `clamp_unit(photo) * habitability` is preserved EXACTLY (never fold `habitability` inside the photo
+    // clamp — `photo` can exceed 1 via `fertility`, and re-associating would silently change results in
+    // the margin ramp, an OD-7 break). At `chemosynthesis_strength == 0` the chemo term is 0 and the outer
+    // clamp is a no-op, so the result equals the old `clamp_unit(photo) * habitability` bit-for-bit.
+    clamp_unit(clamp_unit(photo) * habitability + clamp_unit(chemo) * chemo_viability)
 }
 
 /// DEPTH-LIFE TRAITS (M7.6, D-113): the ENVIRONMENT-FAVORED trait BIN for a cell — the index in
@@ -2487,11 +2552,13 @@ mod tests {
 
         // At the neutral strength 0.0 the chemo term is EXACTLY 0 ⇒ GPP is 0 (photo-only, and photo is 0
         // for a temp-0 cell) — chemosynthetic life is UNREACHABLE, matching the pre-CHEMOSYNTHESIS map.
-        let gpp_neutral = productivity(temp, dose, phos, nit, hf, 0.0);
+        // habitability = 0.0 (dark cold cell, out of the photo band) and chemo_viability = 1.0 (the
+        // geothermally-maintained subsurface-liquid zone) — the split-gate the production advance passes.
+        let gpp_neutral = productivity(temp, dose, phos, nit, hf, 0.0, 0.0, 1.0);
         assert_eq!(gpp_neutral, 0.0, "temp-0 cell has photo 0; at strength 0 chemo is 0 too");
 
         // At a positive strength the geothermal route lights up ⇒ GPP > 0 where photosynthesis failed.
-        let gpp_chemo = productivity(temp, dose, phos, nit, hf, 0.5);
+        let gpp_chemo = productivity(temp, dose, phos, nit, hf, 0.5, 0.0, 1.0);
         assert!(
             gpp_chemo > 0.0,
             "geothermal chemosynthesis makes a dark cold cell productive (gpp = {gpp_chemo})"
@@ -2511,13 +2578,13 @@ mod tests {
             clamp_unit(warmth * radiation_penalty * nutrient * fertility)
         };
         assert_eq!(
-            productivity(2.0, 1.0, 1.0, 1.0, 99.0, 0.0),
+            productivity(2.0, 1.0, 1.0, 1.0, 99.0, 0.0, 1.0, 1.0),
             photo_only,
             "at strength 0.0 GPP equals the old photo-only map, heat_flux inert (OD-7)"
         );
         assert_eq!(
-            productivity(2.0, 1.0, 1.0, 1.0, 99.0, 0.0),
-            productivity(2.0, 1.0, 1.0, 1.0, 0.0, 0.0),
+            productivity(2.0, 1.0, 1.0, 1.0, 99.0, 0.0, 1.0, 1.0),
+            productivity(2.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0),
             "heat_flux does not affect GPP at the neutral strength (chemo term exactly 0)"
         );
     }
@@ -4184,7 +4251,7 @@ mod tests {
         let phosphorus = world.nutrient().first().map_or(0.0, Stock::value).max(0.0);
         let per_cell: Vec<(f64, f64)> = (0..world.n_cells)
             .map(|cell| {
-                let st = cohort_state_at(&world, cell, phosphorus, 0.0, 1.0);
+                let st = cohort_state_at(&world, cell, phosphorus, 0.0, 1.0, 1.0);
                 let coord = u32::try_from(cell).unwrap_or(u32::MAX);
                 let step = integrate_cohort(&ctx, coord, st);
                 (step.mortality_rate, st.standing)
@@ -4524,7 +4591,8 @@ mod tests {
         // observable `mortality` field (endogenous deaths + the clamped social deaths) equals
         // endogenous + clamped — where clamped = the post-endogenous standing.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let endo = integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0));
+        let endo =
+            integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0, 1.0));
         // Standing left for the social term to take after endogenous births recruit + deaths leave.
         let post_endogenous_standing = (0.5 + endo.births - endo.deaths).max(0.0);
         // The social fold can take AT MOST that remaining standing (the re-clamp). Because 5.0 >> it, the
@@ -4594,7 +4662,7 @@ mod tests {
             integrate_cohort(
                 &sub_ctx(0x4E70, 1),
                 coord,
-                cohort_state_at(&ws, cell, phosphorus, 0.0, 1.0),
+                cohort_state_at(&ws, cell, phosphorus, 0.0, 1.0, 1.0),
             )
         };
         // Per-cell expected realized social death = min(term, post-endogenous remaining standing).
@@ -5727,7 +5795,7 @@ mod tests {
             step_with(&mixed, &schedule(1), &set, run_ctx(0xF00D, 1)).expect("closes");
         // Re-derive the single living cell's transient (cell 0) and the genesis baseline activity, so we
         // can pin the EXACT committed activity = prev.activity + transient0 / 1 (one living cell).
-        let cs0 = cohort_state_at(&mixed, 0, 0.0, 0.0, 1.0);
+        let cs0 = cohort_state_at(&mixed, 0, 0.0, 0.0, 1.0, 1.0);
         let step0 = integrate_cohort(&sub_ctx_from(&run_ctx(0xF00D, 1)), 0, cs0);
         let transient0 = transient_activity(&step0, 3.0);
         let want_activity = (mixed.activity.max(0.0) + transient0).clamp(0.0, 1.0);
@@ -5791,7 +5859,7 @@ mod tests {
         // Re-derive the realized births/deaths the CORRECT way (dt=1.0, no shrink) to decide the
         // expectation. The mirror uses the SAME draws/primitives advance does.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let cs = cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0);
+        let cs = cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0, 1.0);
         let step = integrate_cohort(&sub_ctx_from(&rc), 0, cs);
         let disposition = cell_belief_disposition(&ws, 0);
         let realized_births = disposition_modulated_births(step.births, disposition, cs.reservoir);
