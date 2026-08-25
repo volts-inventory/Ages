@@ -63,6 +63,13 @@ pub struct CommittedTransition {
     /// The committed render-state payload to carry in a keyframe (committed projections; empty in
     /// P0). Versioned by the header's `feed_schema_version`.
     pub render_state: RenderState,
+    /// Whether this transition changed the committed render projection in a DISCRETE, panel-significant
+    /// way vs the PREVIOUS committed state (a tool/tech unlock, a civ founding/collapse, a territory or
+    /// era shift — a diff of [`ages_world::RenderDigest`]). Drives an EXTRA within-epoch keyframe so
+    /// the live panels track the chronicle between the periodic/epoch anchors. Computed by the kernel
+    /// from committed state (a pure fn of `prev`/`next` `WorldState`), so it stays deterministic and
+    /// re-render-only; `false` on any transition with no discrete change (continuous drift excluded).
+    pub render_significant: bool,
 }
 
 impl CommittedTransition {
@@ -73,12 +80,14 @@ impl CommittedTransition {
         prev_epoch: CommittedEpochClass,
         next_epoch: CommittedEpochClass,
         render_state: RenderState,
+        render_significant: bool,
     ) -> Self {
         Self {
             macro_tick,
             prev_epoch,
             next_epoch,
             render_state,
+            render_significant,
         }
     }
 }
@@ -154,6 +163,7 @@ impl<'h> EmissionContext<'h> {
             transition.prev_epoch,
             transition.next_epoch,
             transition.macro_tick,
+            transition.render_significant,
         );
         let mut out = Vec::with_capacity(
             usize::from(due)
@@ -255,7 +265,7 @@ mod tests {
         prev: CommittedEpochClass,
         next: CommittedEpochClass,
     ) -> CommittedTransition {
-        CommittedTransition::new(tick, prev, next, RenderState::default())
+        CommittedTransition::new(tick, prev, next, RenderState::default(), false)
     }
 
     /// A NON-EMPTY committed render-state for the byte-stable-payload tests.
@@ -346,7 +356,7 @@ mod tests {
         let h = header();
         let ctx = EmissionContext::new(&h);
         let populated = populated_render_state();
-        let t = CommittedTransition::new(KEYFRAME_CADENCE, Q, Q, populated.clone());
+        let t = CommittedTransition::new(KEYFRAME_CADENCE, Q, Q, populated.clone(), false);
         let sig = StepSignals {
             beats: vec![beat(3), beat(9)],
             diagnostics: vec![Diagnostic { code: 1 }],
@@ -393,7 +403,7 @@ mod tests {
             for tick in 0..steps {
                 // Perfectly quiescent (no epoch transitions): keyframes fire ONLY at genesis +
                 // cadence multiples — the SAME gate regardless of how fat `rs` is.
-                let t = CommittedTransition::new(tick, Q, Q, rs.clone());
+                let t = CommittedTransition::new(tick, Q, Q, rs.clone(), false);
                 let evs = ctx.emit_transition(&t, &StepSignals::default());
                 n += evs
                     .iter()
@@ -545,7 +555,7 @@ mod tests {
         // rewrites it). The grown render-state payload is orthogonal to the verbatim-label guarantee.
         let h = header();
         let ctx = EmissionContext::new(&h);
-        let t = CommittedTransition::new(KEYFRAME_CADENCE, Q, Q, populated_render_state());
+        let t = CommittedTransition::new(KEYFRAME_CADENCE, Q, Q, populated_render_state(), false);
         let weird_label = 0xBEEF; // an "unrecognized" label id — must still pass through unchanged
         let sig = StepSignals {
             beats: vec![beat(weird_label), beat(1)],
@@ -679,10 +689,11 @@ mod tests {
 
     #[test]
     fn committed_transition_constructor_round_trips() {
-        let t = CommittedTransition::new(42, Q, A, RenderState::default());
+        let t = CommittedTransition::new(42, Q, A, RenderState::default(), false);
         assert_eq!(t.macro_tick, 42);
         assert_eq!(t.prev_epoch, Q);
         assert_eq!(t.next_epoch, A);
+        assert!(!t.render_significant);
         assert_eq!(t, t.clone());
     }
 

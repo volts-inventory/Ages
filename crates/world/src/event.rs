@@ -640,6 +640,154 @@ impl RenderState {
             figures: world.figures.clone(),
         }
     }
+
+    /// Extract the cheap [`RenderDigest`] of this projection's **DISCRETE, panel-significant** facts —
+    /// the WITHIN-epoch keyframe trigger's carried state. Derived from the ALREADY-BUILT projection (no
+    /// re-derivation of the committed arms), and small (bounded by `n_civ`), so the kernel can carry it
+    /// across macro-steps and diff it WITHOUT cloning the fat `RenderState` on the hot path. Pure.
+    #[must_use]
+    pub fn render_digest(&self) -> RenderDigest {
+        RenderDigest {
+            n_civ: self.global.n_civ,
+            world_era: self.global.world_era,
+            catastrophe_open: self.global.catastrophe_open,
+            climate_mode: self.global.climate_mode,
+            tectonic_mode: self.global.tectonic_mode,
+            dynamo_state: self.global.dynamo_state,
+            civs: self
+                .civs
+                .iter()
+                .map(|c| CivDigest {
+                    capability: c.capability,
+                    tool_count: c.tool_count,
+                    claimed_cell_count: c.claimed_cell_count,
+                    state: c.state,
+                    collapse: c.collapse,
+                    belief: c.belief,
+                    dogmatism_accumulator: c.dogmatism_accumulator,
+                })
+                .collect(),
+            knowledge: self.knowledge_fingerprint(),
+            life: self.life_fingerprint(),
+        }
+    }
+
+    /// Fold the per-`(cell, civ)` knowledge summaries into a small [`KnowledgeFingerprint`] — the
+    /// ScienceTab reads `rs.knowledge` (confirmed / proposed / overturned counts + graph topology), so
+    /// the science panel must refresh when the graph moves even absent a capability unlock. Summed
+    /// aggregates (O(1) carried, O(n) to fold), all discrete, and all-zero when no civ holds knowledge
+    /// ⇒ a quiescent world stays sparse. Any lifecycle transition changes at least one sum (a proposed
+    /// node confirming moves BOTH `proposed` and `confirmed`), so offsetting churn cannot hide it.
+    fn knowledge_fingerprint(&self) -> KnowledgeFingerprint {
+        let mut f = KnowledgeFingerprint::default();
+        for k in &self.knowledge {
+            f.confirmed += u64::from(k.confirmed);
+            f.proposed += u64::from(k.proposed);
+            f.overturned += u64::from(k.overturned);
+            f.edges +=
+                u64::from(k.depends_on_edges) + u64::from(k.refines_edges) + u64::from(k.contradicts_edges);
+            f.derived_channels += u64::from(k.derived_channels);
+            f.derived_nodes += u64::from(k.derived_node_count);
+            f.max_depth = f.max_depth.max(k.max_depth);
+            f.entrenchment += u64::from(k.entrenchment);
+            f.distortion +=
+                u64::from(k.mythologized) + u64::from(k.corrupted) + u64::from(k.unease);
+        }
+        f
+    }
+
+    /// Fold the per-cell biosphere into a small [`LifeFingerprint`] — the LifeTab reads `rs.biosphere`.
+    /// Only STABLE DISCRETE facts: how many cells bear life, how many lineage slots are occupied, and
+    /// the trophic-level histogram. These move when life SPREADS / a niche fills / the trophic
+    /// structure shifts (render-significant ecology events the panel should track), but do NOT flicker
+    /// with smooth population magnitude (occupancy is a `> 0` threshold the kernel keeps strictly
+    /// positive while alive) — and are argmax-INDEPENDENT, so the focal-lineage tie-break cannot churn
+    /// them. All-zero on a sterile world ⇒ deep-time sparsity holds. (The CONTINUOUS population /
+    /// biomass magnitudes and the focal-lineage organism descriptors are deliberately NOT fingerprinted
+    /// — the former would trip a keyframe every tick, the latter can flip on a population tie.)
+    fn life_fingerprint(&self) -> LifeFingerprint {
+        let mut f = LifeFingerprint::default();
+        for cell in &self.biosphere {
+            let mut occupied = false;
+            for slot in &cell.slots {
+                if slot.population > 0.0 {
+                    occupied = true;
+                    f.occupied_slots += 1;
+                    f.trophic[(slot.trophic as usize).min(3)] += 1;
+                }
+            }
+            if occupied {
+                f.inhabited_cells += 1;
+            }
+        }
+        f
+    }
+}
+
+/// A cheap DISCRETE fingerprint of the **panel-significant** committed facts of a [`RenderState`] — the
+/// carried state the WITHIN-epoch keyframe trigger diffs (the "panels lag the chronicle" fix: a
+/// keyframe is the ONLY event that refreshes the technology / civ-roster / era / collapse panels, so
+/// without an extra keyframe the moment the discrete story moves, those panels freeze between the
+/// periodic + epoch-class anchors while beats keep scrolling). DELIBERATELY excludes every CONTINUOUS
+/// quantity (per-cell `surface_temp`/`albedo`/…, per-civ `population`, atmosphere/hydrosphere floats,
+/// `activity`) so smooth drift and the once-per-tick stellar pacemaker never trip it — deep-time
+/// quiescent spans stay keyframe-sparse (NF-4). `PartialEq` IS the trigger: a changed digest ⇒ a
+/// render-significant transition. Built cheaply from an already-projected [`RenderState`] via
+/// [`RenderState::render_digest`] so the hot path never clones the fat projection.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct RenderDigest {
+    n_civ: u32,
+    world_era: crate::WorldEra,
+    catastrophe_open: bool,
+    climate_mode: crate::ClimateMode,
+    tectonic_mode: crate::TectonicMode,
+    dynamo_state: crate::DynamoState,
+    /// One entry per committed civ (bounded by `CIV_CEILING`) — the discrete per-civ story.
+    civs: Vec<CivDigest>,
+    /// Summed knowledge-graph aggregates (the ScienceTab surface).
+    knowledge: KnowledgeFingerprint,
+    /// Stable discrete biosphere aggregates (the LifeTab surface).
+    life: LifeFingerprint,
+}
+
+/// The DISCRETE knowledge-graph aggregates inside a [`RenderDigest`] — summed over all `(cell, civ)`
+/// [`KnowledgeSummaryRender`] lines so the ScienceTab refreshes on graph motion. All-zero when no civ
+/// holds knowledge (⇒ sparse on a quiescent world).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+struct KnowledgeFingerprint {
+    confirmed: u64,
+    proposed: u64,
+    overturned: u64,
+    edges: u64,
+    derived_channels: u64,
+    derived_nodes: u64,
+    max_depth: u32,
+    entrenchment: u64,
+    distortion: u64,
+}
+
+/// The STABLE DISCRETE biosphere aggregates inside a [`RenderDigest`] — the LifeTab surface. Occupancy
+/// counts + trophic histogram only (no continuous population/biomass, no argmax-sensitive focal
+/// descriptor). All-zero on a sterile world (⇒ sparse).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+struct LifeFingerprint {
+    inhabited_cells: u32,
+    occupied_slots: u32,
+    trophic: [u32; 4],
+}
+
+/// The DISCRETE per-civ facts inside a [`RenderDigest`] — EVERY [`CivRender`] field EXCEPT the
+/// continuous `population`. A change in any one (a tool/tech unlock, territory extent, a qualitative
+/// state / collapse / belief band) is render-significant.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct CivDigest {
+    capability: [u64; crate::TECH_CAPABILITY_BASIS.div_ceil(64)],
+    tool_count: u32,
+    claimed_cell_count: u32,
+    state: crate::CivState,
+    collapse: crate::CollapseScalar,
+    belief: crate::BeliefDescriptor,
+    dogmatism_accumulator: u8,
 }
 
 impl AtmosphereRender {

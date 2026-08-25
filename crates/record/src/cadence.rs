@@ -42,6 +42,13 @@ pub const KEYFRAME_CADENCE: u64 = 64;
 /// - `macro_tick == 0` (genesis anchor — the record opens with a keyframe), OR
 /// - `next_epoch != prev_epoch` (a committed epoch-class transition — a render-significant
 ///   boundary), OR
+/// - `render_significant` (a DISCRETE within-epoch render change — a tech/tool unlock, a civ
+///   founding/collapse, a territory or era shift; computed by diffing [`ages_world::RenderDigest`]).
+///   This is what keeps the live panels (technology, civ roster, era, collapse) tracking the
+///   chronicle INSIDE a long epoch, where beats scroll but no epoch boundary is crossed — without
+///   it those panels freeze until the next periodic anchor. It gates on DISCRETE committed change
+///   only, so continuous drift (temperature, smooth population, the once-per-tick stellar
+///   pacemaker) never trips it and deep-time quiescent spans stay keyframe-sparse (NF-4), OR
 /// - `macro_tick` is a positive multiple of [`KEYFRAME_CADENCE`] (the periodic baseline anchor).
 ///
 /// Otherwise `false` (a plain macro-step that contributes only beats/diagnostics, keeping the
@@ -51,6 +58,7 @@ pub fn keyframe_due(
     prev_epoch: CommittedEpochClass,
     next_epoch: CommittedEpochClass,
     macro_tick: u64,
+    render_significant: bool,
 ) -> bool {
     if macro_tick == 0 {
         // Genesis: the record must open with a keyframe so a re-render has a starting render-state.
@@ -58,6 +66,11 @@ pub fn keyframe_due(
     }
     if next_epoch != prev_epoch {
         // A committed epoch-class transition is always a render-significant anchor.
+        return true;
+    }
+    if render_significant {
+        // A DISCRETE within-epoch render change (the panels-vs-chronicle fix) — the panels can only
+        // refresh on a keyframe, so emit one the moment the discrete story moves.
         return true;
     }
     // The periodic baseline anchor. `KEYFRAME_CADENCE >= 1` by contract, so this never divides by
@@ -81,33 +94,44 @@ mod tests {
     #[test]
     fn genesis_tick_is_always_a_keyframe() {
         // macro_tick 0 opens the record with an anchor regardless of epoch.
-        assert!(keyframe_due(Q, Q, 0));
-        assert!(keyframe_due(A, A, 0));
+        assert!(keyframe_due(Q, Q, 0, false));
+        assert!(keyframe_due(A, A, 0, false));
     }
 
     #[test]
     fn epoch_transition_is_always_a_keyframe() {
         // A committed epoch-class change is a render-significant boundary even off the periodic grid.
-        assert!(keyframe_due(Q, A, 7)); // 7 is NOT a multiple of the cadence
-        assert!(keyframe_due(A, Q, KEYFRAME_CADENCE + 1));
+        assert!(keyframe_due(Q, A, 7, false)); // 7 is NOT a multiple of the cadence
+        assert!(keyframe_due(A, Q, KEYFRAME_CADENCE + 1, false));
+    }
+
+    #[test]
+    fn render_significant_change_forces_a_keyframe_within_an_epoch() {
+        // A DISCRETE within-epoch render change (a tool unlock, a civ founding) emits a keyframe even
+        // on a NON-transition, off-cadence tick — the panels-vs-chronicle fix.
+        assert!(keyframe_due(A, A, 7, true)); // same epoch, not a cadence multiple, but significant
+        assert!(keyframe_due(A, A, KEYFRAME_CADENCE + 1, true));
+        // ...and it does NOT fire when nothing discrete changed on that same off-cadence tick.
+        assert!(!keyframe_due(A, A, 7, false));
     }
 
     #[test]
     fn periodic_anchor_fires_on_multiples_only() {
-        // On a quiescent (no-transition) span the keyframe fires ONLY at cadence multiples.
-        assert!(keyframe_due(Q, Q, KEYFRAME_CADENCE));
-        assert!(keyframe_due(Q, Q, KEYFRAME_CADENCE * 3));
-        assert!(!keyframe_due(Q, Q, 1));
-        assert!(!keyframe_due(Q, Q, KEYFRAME_CADENCE - 1));
-        assert!(!keyframe_due(Q, Q, KEYFRAME_CADENCE + 1));
+        // On a quiescent (no-transition, no discrete change) span the keyframe fires ONLY at cadence
+        // multiples.
+        assert!(keyframe_due(Q, Q, KEYFRAME_CADENCE, false));
+        assert!(keyframe_due(Q, Q, KEYFRAME_CADENCE * 3, false));
+        assert!(!keyframe_due(Q, Q, 1, false));
+        assert!(!keyframe_due(Q, Q, KEYFRAME_CADENCE - 1, false));
+        assert!(!keyframe_due(Q, Q, KEYFRAME_CADENCE + 1, false));
     }
 
     #[test]
     fn decision_is_deterministic() {
         // AC-P0-01: same inputs ⇒ same decision, byte-stable.
         for tick in 0..(KEYFRAME_CADENCE * 4) {
-            let a = keyframe_due(Q, Q, tick);
-            let b = keyframe_due(Q, Q, tick);
+            let a = keyframe_due(Q, Q, tick, false);
+            let b = keyframe_due(Q, Q, tick, false);
             assert_eq!(a, b);
         }
     }
