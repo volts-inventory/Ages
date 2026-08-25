@@ -29,6 +29,7 @@ export function RunDialog({
   const [seed, setSeed] = useState(String(config.defaults.seed));
   const [cells, setCells] = useState("");
   const [years, setYears] = useState("");
+  const [nonEarthSolvents, setNonEarthSolvents] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   // The live, closed-form verdict for the current seed (roadmap #14) — instant, no simulation.
   const [verdict, setVerdict] = useState<Viability | null>(null);
@@ -120,6 +121,7 @@ export function RunDialog({
       seed: Number(seed) || 0,
       cells: cellCount,
       years: years ? Number(years) : undefined,
+      nonEarthSolvents,
     });
   };
 
@@ -256,6 +258,14 @@ export function RunDialog({
                 value={years}
                 onChange={(e) => setYears(e.target.value.replace(/[^0-9]/g, ""))}
                 placeholder="∞"
+              />
+            </label>
+            <label className="modal-field modal-check" title="Seed a non-water solvent identity so life is graded under alien solvent chemistry (a genuinely different, and harsher, biology). Off ⇒ the water-tuned default.">
+              <span>Non-Earth solvents</span>
+              <input
+                type="checkbox"
+                checked={nonEarthSolvents}
+                onChange={(e) => setNonEarthSolvents(e.target.checked)}
               />
             </label>
           </div>
