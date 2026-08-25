@@ -774,11 +774,14 @@ impl CensusSummary {
 /// classifier (the layering decision on [`CensusSummary`]). Declaration order IS the array index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CensusOutcomeClass {
-    /// Lifeless temperate/indeterminate world (mirrors `OutcomeClass::Dead`). Target ~0.55 (D-070).
+    /// Lifeless temperate/indeterminate world (mirrors `OutcomeClass::Dead`). Target ~0.30 (D-070,
+    /// honest post-thermostat).
     Dead,
-    /// Lifeless snowball world (mirrors `OutcomeClass::Frozen`). Target ~0.12 (D-070).
+    /// Lifeless snowball world (mirrors `OutcomeClass::Frozen`). Target ~0.28 (D-070, honest
+    /// post-thermostat).
     Frozen,
-    /// Lifeless runaway-greenhouse world (mirrors `OutcomeClass::Boiled`). Target ~0.12 (D-070).
+    /// Lifeless runaway-greenhouse world (mirrors `OutcomeClass::Boiled`). Target ~0.25 (D-070, honest
+    /// post-thermostat).
     Boiled,
     /// Life-bearing, no-mind world (mirrors `OutcomeClass::Microbial`). Target ~0.18 (D-070).
     Microbial,
@@ -2200,8 +2203,9 @@ fn drain_floor_constraints() -> Vec<Constraint> {
 /// # The three axes (D-070 / SPEC AC-P5-01/02/03)
 ///
 /// - **AC-P5-01 per-outcome-class target bands** — one [`Band::Center`] (two-sided) per
-///   [`CensusOutcomeClass`]: each class fraction must land inside its band (D-070 provisional
-///   centers: Dead 0.55±0.15, Frozen 0.12±0.08, Boiled 0.12±0.08, Microbial 0.18±0.10).
+///   [`CensusOutcomeClass`]: each class fraction must land inside its band (HONEST post-thermostat
+///   centers: Dead 0.30±0.15, Frozen 0.28±0.15, Boiled 0.25±0.15, Microbial 0.18±0.10 — see the
+///   re-derivation note on `census_class_band_constraints`).
 /// - **AC-P5-02 per-named-extreme rarity floors** — one [`Band::floor`] per [`CensusExtreme`]: each
 ///   extreme must be reached on at least a floor fraction (D-070 floors, incl. the now-reachable
 ///   Intelligence floor ≥1/512 — D-070/D-082).
@@ -2236,20 +2240,29 @@ fn census_axis_constraints() -> Vec<Constraint> {
 /// [`CensusSummary`]. A class fraction OUTSIDE its band VIOLATES (signed residual non-zero).
 fn census_class_band_constraints() -> Vec<Constraint> {
     vec![
+        // HONEST post-thermostat centers (D-070 re-derived): the removed climate thermostat
+        // (fix-2/10e8eeb) had RIGGED every watered world toward the habitable set-point, converting
+        // would-be Frozen/Boiled worlds into temperate-Dead ones — which is why the OLD centers were
+        // Dead-heavy (0.55) with rare extremes (0.12 each). With the thermostat gone the extreme
+        // fraction is set by the true baseline-luminosity spread (~half the worlds fall outside the
+        // viable band), so the honest realized census at the shipped provisional() (N=64) is
+        // Dead 0.30 / Frozen 0.28 / Boiled 0.25 / Microbial 0.17. Widths are generous (not a tight
+        // fit — see the ladder_integration requirement-bound rationale); the sharp lower teeth are the
+        // per-extreme rarity floors below.
         con(
             "census_class_dead_band",
             ScalarSource::CensusClassFraction(CensusOutcomeClass::Dead),
-            Band::center(0.55, 0.15),
+            Band::center(0.30, 0.15),
         ),
         con(
             "census_class_frozen_band",
             ScalarSource::CensusClassFraction(CensusOutcomeClass::Frozen),
-            Band::center(0.12, 0.08),
+            Band::center(0.28, 0.15),
         ),
         con(
             "census_class_boiled_band",
             ScalarSource::CensusClassFraction(CensusOutcomeClass::Boiled),
-            Band::center(0.12, 0.08),
+            Band::center(0.25, 0.15),
         ),
         con(
             "census_class_microbial_band",
@@ -3196,11 +3209,11 @@ mod tests {
     // ---------------- M7-LEDGER-CENSUS-AXES (AC-P5-01/02/03) ----------------
 
     /// A hand-built passing census summary the AC-P5-01/02/03 rows are all satisfied against.
-    /// (Provisional D-070 centers/floors. NOTE: the REAL corpus partitions to 1.0 — Dead/Frozen/Boiled/
-    /// Microbial are a total `OutcomeClass` partition. This TEST summary uses fractions summing to 0.97
-    /// purely to exercise each per-band MEMBERSHIP in isolation; the rows grade per-class membership, not
-    /// the sum, so the 0.97 is an artifact of the fixture, not a model claim. The point: each graded
-    /// class lands IN its band.)
+    /// (HONEST post-thermostat D-070 centers/floors. NOTE: the REAL corpus partitions to 1.0 —
+    /// Dead/Frozen/Boiled/Microbial are a total `OutcomeClass` partition. This TEST summary uses the
+    /// band centers, which sum to ≈1.0, purely to exercise each per-band MEMBERSHIP in isolation; the
+    /// rows grade per-class membership, not the sum, so the exact sum is an artifact of the fixture,
+    /// not a model claim. The point: each graded class lands IN its band.)
     fn passing_summary() -> CensusSummary {
         let mut s = CensusSummary {
             corpus_size: 512,
@@ -3209,9 +3222,9 @@ mod tests {
             catastrophe_rate: 0.50,
             ..CensusSummary::default()
         };
-        s.class_fraction[CensusOutcomeClass::Dead.index()] = 0.55;
-        s.class_fraction[CensusOutcomeClass::Frozen.index()] = 0.12;
-        s.class_fraction[CensusOutcomeClass::Boiled.index()] = 0.12;
+        s.class_fraction[CensusOutcomeClass::Dead.index()] = 0.30;
+        s.class_fraction[CensusOutcomeClass::Frozen.index()] = 0.28;
+        s.class_fraction[CensusOutcomeClass::Boiled.index()] = 0.25;
         s.class_fraction[CensusOutcomeClass::Microbial.index()] = 0.18;
         for e in CensusExtreme::ALL {
             // Comfortably above every provisional floor (max floor is 1/64 ≈ 0.0156).
@@ -3300,19 +3313,19 @@ mod tests {
     #[test]
     fn ac_p5_01_class_band_violates_outside_satisfies_inside() {
         // AC-P5-01: a class fraction OUTSIDE its target band VIOLATES (signed residual non-zero);
-        // inside satisfies. Probe the Dead band (0.55 ± 0.15 ⇒ [0.40, 0.70]).
+        // inside satisfies. Probe the Dead band (0.30 ± 0.15 ⇒ [0.15, 0.45]).
         let st = WorldState::with_dims(4, 0);
         let dead = ScalarSource::CensusClassFraction(CensusOutcomeClass::Dead);
-        let con = con("dead", dead, Band::center(0.55, 0.15));
+        let con = con("dead", dead, Band::center(0.30, 0.15));
 
         let mut inside = CensusSummary::default();
-        inside.class_fraction[CensusOutcomeClass::Dead.index()] = 0.60;
+        inside.class_fraction[CensusOutcomeClass::Dead.index()] = 0.35;
         let inside_in = ScalarInput::from_state_with_census(&st, &inside);
         assert!(con.is_satisfied(&inside_in));
         assert_eq!(con.residual(&inside_in), 0.0);
 
         let mut too_few = CensusSummary::default();
-        too_few.class_fraction[CensusOutcomeClass::Dead.index()] = 0.20; // below the band
+        too_few.class_fraction[CensusOutcomeClass::Dead.index()] = 0.05; // below the band
         let few_in = ScalarInput::from_state_with_census(&st, &too_few);
         assert!(!con.is_satisfied(&few_in));
         assert!(

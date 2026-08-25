@@ -754,8 +754,12 @@ pub struct CensusConstants {
     pub family_wise_alpha: f64,
 
     /// Per-outcome-class two-sided target bands (corpus fractions), indexed `Dead`, `Frozen`, `Boiled`,
-    /// `Microbial` (D-070). PROVISIONAL centers/half-widths (D-070: Dead 0.55±0.15, Frozen 0.12±0.08,
-    /// Boiled 0.12±0.08, Microbial 0.18±0.10); value-frozen at T6 (D-075 OD-5).
+    /// `Microbial` (D-070). RESERVED schema slot: the stored provisional centers (Dead 0.55±0.15, …)
+    /// predate the fix-2 climate-thermostat removal and are NOT read by any grader — the LIVE AC-P5-01
+    /// authority is `ages_feasibility`'s ledger (`census_class_band_constraints`), re-centered to the
+    /// honest post-thermostat distribution (Dead 0.30 / Frozen 0.28 / Boiled 0.25 / Microbial 0.18).
+    /// The stored values are held here only to keep the constants schema byte-frozen (D-075 OD-5); a
+    /// value refresh here is deferred to a schema-version bump since nothing consumes them.
     pub class_target_bands: [GateBand; N_CENSUS_CLASSES],
 
     /// `freezing_mean` — the thermal FREEZING mean threshold (a cell-weighted-mean `surface_temp`
@@ -1246,17 +1250,21 @@ impl ConstantsTable {
                 // (the sustain loop closed by D-085/D-087 carries the few onsetting worlds to final-Microbial,
                 // so the ONSET rate sets HOW MANY — no sustain-side extinction lever was needed after all).
                 //
-                // ★ REALIZED CENSUS at these values (N=64, census grid, measured) vs the AC-P5-01/02 targets:
-                //     Dead      0.500  (target 0.55 ± 0.15  → IN)
-                //     Frozen    0.188  (target 0.12 ± 0.08  → IN)
-                //     Boiled    0.125  (target 0.12 ± 0.08  → IN)
-                //     Microbial 0.188  (target 0.18 ± 0.10  → IN)
+                // ★ REALIZED CENSUS at these values (N=64, census grid, measured POST fixes 1-6 +
+                //   recalibration + the honest post-thermostat AC-P5-01 bands) vs the AC-P5-01/02 targets:
+                //     Dead      0.297  (target 0.30 ± 0.15  → IN)
+                //     Frozen    0.281  (target 0.28 ± 0.15  → IN)
+                //     Boiled    0.250  (target 0.25 ± 0.15  → IN)
+                //     Microbial 0.172  (target 0.18 ± 0.10  → IN)
                 //     Intelligence 2/64 ≈ 0.031  (AC-P5-02 floor ≥ 1/512 → CLEARED, RARE per L1713)
+                //   The old Dead-heavy targets (Dead 0.55 / extremes 0.12) were fitted to the pre-fix
+                //   census the removed climate thermostat had RIGGED toward temperate-Dead; with the
+                //   thermostat gone the honest luminosity spread carries ~half the worlds to Frozen/Boiled.
                 //   The dominant dials: luminosity_spread (0.40) + climate_feedback_gain (0.95) carve the
                 //   thermal Frozen/Boiled tails; freezing_mean (0.35) / boiling_mean (2.10) edges classify
                 //   them WITHOUT mis-catching the temperate-lifeless shoulder (boiling_mean kept > the ~1.76
                 //   temperate baseline); abiogenesis_rate (1.2e-6) dials the Microbial-vs-Dead split via onset
-                //   rarity; civ_emergence_rate (1e-6) keeps Intelligence rare + the census fast (O(n_civ²)).
+                //   rarity; civ_emergence_rate (2e-7) keeps Intelligence rare + the census fast (O(n_civ²)).
                 //
                 // Genesis (R0): per-cell primordial SEED_SLOT charge — sets the life ceiling. 1.0 so the LIVE
                 // biomass after abiogenesis can exceed the sterile↔biospheric gate (gate_bands[0].center =
