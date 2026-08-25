@@ -17,13 +17,26 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let profile = args.get(1).map_or("provisional", String::as_str);
     let corpus: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(64);
+    // Optional lever overrides for calibration sweeps: arg 3 = chemosynthesis_strength, arg 4 =
+    // solvent_menu_spread. Absent ⇒ the profile's own values.
+    let chemo_override: Option<f64> = args.get(3).and_then(|s| s.parse().ok());
+    let solvent_override: Option<f64> = args.get(4).and_then(|s| s.parse().ok());
 
-    let table = match profile {
+    let mut table = match profile {
         "civ_rich" => ConstantsTable::civ_rich(),
         _ => ConstantsTable::provisional(),
     };
+    if let Some(v) = chemo_override {
+        table.emergence.chemosynthesis_strength = v;
+    }
+    if let Some(v) = solvent_override {
+        table.emergence.solvent_menu_spread = v;
+    }
 
-    println!("=== AC-P5 census @ {profile} (corpus={corpus}) ===");
+    println!(
+        "=== AC-P5 census @ {profile} (corpus={corpus}) chemo={} solvent={} ===",
+        table.emergence.chemosynthesis_strength, table.emergence.solvent_menu_spread
+    );
     let census = run_corpus_with_constants(corpus, &table);
 
     // Honest post-thermostat AC-P5-01 bands (see ledger census_class_band_constraints).
