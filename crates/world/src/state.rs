@@ -1242,8 +1242,9 @@ pub struct WorldState {
     //     `conserved_arm_magnitudes()` is UNCHANGED, NF-2/NF-6). Genesis-ZERO in BOTH `with_dims` and
     //     `from_header`. Additive behind the levers (D-075 OD-7): at the neutral levers
     //     (`mind_rate_* == 0` — every `with_dims` test world) every source is 0 ⇒ all three accumulators
-    //     stay 0 ⇒ no None->X transition fires via the new route, and the pre-existing instantaneous
-    //     mind hazard (engine-6 `TAG_MIND_EMERGENCE`) is untouched ⇒ byte-identical to pre-M7E-MIND. ---
+    //     stay 0 ⇒ no None->X transition fires. (R4 is now the SOLE mind-onset route; the former
+    //     instantaneous incumbent route and its `TAG_MIND_EMERGENCE` draw were removed — coordinate 0 is
+    //     retired/reserved, see senses_minds.rs — so at neutral levers no mind emerges at all.) ---
     /// Per-cell **SOLITARY-mind soft-hazard accumulator** (Senses/Minds engine, M7/R4; D-044 internal
     /// non-conserved order parameter — SYMMETRIC with [`WorldState::complexity_hazard`]). The leaky
     /// integral of the solitary emergence hazard (source `r̄ = mind_rate_solitary · gate · source_gain`,
@@ -1532,6 +1533,33 @@ pub struct WorldState {
     /// at ANY gain + selective to genuinely luminosity-displaced worlds. **Genesis-default `1.0`** in
     /// `with_dims`/`from_header` (the neutral baseline, before the Star engine writes it). NON-conserved scalar.
     pub world_luminosity_factor: f64,
+
+    /// Committed PER-WORLD SEEDED solvent identity (M7-WORLD-SOLVENT): `Some(i)` = the world draws solvent
+    /// `SOLVENTS[i]` from its SEED (the `solvent_menu_spread > 0` lever on), so its liquid solvent is
+    /// INDEPENDENT of its realized temperature — a world seeded cold but running warm has no in-band cell ⇒
+    /// no habitable window ⇒ lifeless. `None` = the neutral default (lever `0.0`), where the solvent is
+    /// TEMPERATURE-derived exactly as pre-M7-WORLD-SOLVENT (`world_solvent_band`/`world_solvent_greenhouse`
+    /// look up the band containing the mean temp). Written by `from_header` (the same TICK-INVARIANT cell-0
+    /// `DrawAddr` the Climate engine's `world_solvent_index` uses, so the committed identity matches the
+    /// kernel's canonical draw). **Genesis-default `None`** in `with_dims` (the OD-7 byte-identity ANCHOR) —
+    /// at the neutral lever NO `CLIMATE_WORLD_SOLVENT` draw is issued and the temperature-derived reads are
+    /// BIT-IDENTICAL to pre-M7-WORLD-SOLVENT, so every `with_dims` world is byte-identical (and
+    /// `from_header(neutral) == with_dims`). NON-conserved discrete scalar.
+    pub solvent_id: Option<u8>,
+
+    /// Committed mirror of [`ages_constants::EmergenceLevers::chemosynthesis_strength`] — the
+    /// CHEMOSYNTHESIS geothermal chemosynthesis strength the Life engine reads to power the LIGHT-INDEPENDENT
+    /// GPP route. The Life engine's `productivity` gains a chemo term `strength · heat_flux/(1+heat_flux) ·
+    /// nutrient` ADDED to the photosynthesis term, so a DARK, COLD cell with abundant interior `heat_flux`
+    /// and nutrients produces GPP where photosynthesis (warmth · `radiation_penalty`) yields ~0. The Life
+    /// engine carries no `&ConstantsTable` (frozen `advance` signature, §G); the lever reaches it through
+    /// THIS committed genesis-mirror field, exactly like the Star engine's `luminosity_spread` mirror.
+    /// `from_header`-written; **genesis-default `0.0` in `with_dims`** (the OD-7 byte-identity ANCHOR) — at
+    /// the neutral `0.0` the chemo term is EXACTLY 0 (`0 · geothermal · nutrient`), so `productivity` is
+    /// BIT-IDENTICAL to the photosynthesis-only map + NO new draw is consumed (the route reads committed
+    /// `heat_flux`, NF-1), and every `with_dims` world is byte-identical (and `from_header(neutral) ==
+    /// with_dims`). NON-conserved scalar.
+    pub chemosynthesis_strength: f64,
 
     /// Committed MILANKOVITCH ORBITAL-OSCILLATOR state (M7.6, DEPTH-STAR-MILANKOVITCH, D-113 — the orbital
     /// pacemaker the constant-rate `orbital_phase` counter was missing). Three NON-CONSERVED orbital
@@ -2257,6 +2285,48 @@ impl WorldState {
         // world (D-075 OD-7). The provisional default is ALREADY 0.0, so the FULLY-neutral header needs no
         // extra zeroing for this lever (unlike the production-valued emergence rates).
         world.luminosity_spread = emergence.luminosity_spread;
+        // CHEMOSYNTHESIS: mirror the geothermal chemosynthesis strength lever from the constants table into
+        // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G — exactly like the
+        // `luminosity_spread` mirror above). A plain mirror, NO draw (the chemo route reads committed
+        // `heat_flux`, NF-1). At the neutral lever (`chemosynthesis_strength == 0.0`) the chemo GPP term is 0
+        // ⇒ a neutral `from_header` world is byte-identical to a neutral `with_dims` world (OD-7). The
+        // provisional default is ALREADY 0.0, so the fully-neutral header needs no extra zeroing.
+        world.chemosynthesis_strength = emergence.chemosynthesis_strength;
+        // M7-WORLD-SOLVENT: SEED the per-world solvent IDENTITY. The Climate engine's canonical draw lives
+        // in `ages_engines::climate::world_solvent_index`, but the world crate cannot depend on engines, so
+        // the tiny TICK-INVARIANT cell-0 `DrawAddr` + `draw_unit` + floor-index computation is replicated
+        // here VERBATIM (same engine_id 3 / purpose CLIMATE_WORLD_SOLVENT / N_SOLVENTS 8), so the committed
+        // `solvent_id` matches the kernel's canonical draw byte-for-byte. At the neutral lever
+        // (`solvent_menu_spread == 0.0`) NO draw is issued and `solvent_id` stays `None` (from `with_dims`)
+        // ⇒ the solvent stays temperature-derived ⇒ a neutral `from_header` world is byte-identical to a
+        // neutral `with_dims` world (OD-7). The provisional default is ALREADY 0.0, so the fully-neutral
+        // header needs no extra handling.
+        if emergence.solvent_menu_spread > 0.0 {
+            // Engine 3 = Climate; purpose 3 = CLIMATE_WORLD_SOLVENT; 8 = SOLVENTS table length. These MUST
+            // track `ages_engines::climate` (CLIMATE_ENGINE_ID / CLIMATE_WORLD_SOLVENT / N_SOLVENTS) — a
+            // divergence would seed a solvent identity the kernel disagrees with.
+            const CLIMATE_ENGINE_ID: u8 = 3;
+            const CLIMATE_WORLD_SOLVENT: u16 = 3;
+            const N_SOLVENTS: usize = 8;
+            let addr = ages_numerics::DrawAddr {
+                seed: header.seed,
+                draw_schema_version: header.constants.draw_schema_version,
+                macro_tick: 0,
+                sub_step_coord: 0,
+                engine_id: CLIMATE_ENGINE_ID,
+                cell_index: 0,
+                civ_index: 0,
+                purpose_tag: CLIMATE_WORLD_SOLVENT,
+            };
+            #[allow(
+                clippy::cast_precision_loss,
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss
+            )]
+            let idx = (ages_numerics::draw_unit(addr) * N_SOLVENTS as f64) as usize;
+            // idx.min(N_SOLVENTS-1) <= 7 always fits u8; try_from keeps it cast-lint clean.
+            world.solvent_id = Some(u8::try_from(idx.min(N_SOLVENTS - 1)).unwrap_or(0));
+        }
         // M7-CLIMATE-BISTABILITY (D-097): mirror the bistable climate-feedback gain from the constants
         // table into the committed WorldState (the CLIMATE engine carries no `&ConstantsTable`, §G —
         // exactly like the Star `luminosity_spread` mirror above). At the neutral lever
@@ -2548,6 +2618,16 @@ impl WorldState {
             // genesis-default 1.0 = the neutral baseline (strictly between the cold/hot thresholds ⇒ the
             // bistable feedback is dormant ⇒ OD-7 byte-identity, even before the Star engine writes it).
             world_luminosity_factor: 1.0,
+            // M7-WORLD-SOLVENT: genesis-default `None` — the OD-7 byte-identity anchor (temperature-derived
+            // solvent, NO seeded-identity draw). `from_header` seeds `Some(index)` only when the lever is on.
+            solvent_id: None,
+            // CHEMOSYNTHESIS: the geothermal chemosynthesis strength mirror defaults to the NEUTRAL `0.0` —
+            // THIS is the OD-7 byte-identity ANCHOR. At 0.0 the chemo GPP term is EXACTLY 0
+            // (`0 · geothermal · nutrient`), so `productivity` is BIT-IDENTICAL to the photosynthesis-only
+            // map and every `with_dims` world is byte-identical. `from_header` overwrites it from the
+            // constants table for production; at the neutral lever (provisional 0.0) `from_header ==
+            // with_dims`. NON-conserved scalar.
+            chemosynthesis_strength: 0.0,
             // M7.6 (DEPTH-STAR-MILANKOVITCH, D-113 — the orbital pacemaker): the three Milankovitch
             // oscillator phases (Star-written each firing), genesis-default 0.0 = the neutral phase
             // baseline. NON-conserved orbital descriptors (like `orbital_phase`), so they do NOT

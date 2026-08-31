@@ -271,6 +271,7 @@ dependencies = [
  "ages-conserve",
  "ages-constants",
  "ages-grid",
+ "ages-numerics",
  "serde",
  "serde_json",
  "trybuild",

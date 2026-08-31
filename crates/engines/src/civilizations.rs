@@ -1220,6 +1220,19 @@ fn band_up(b: CivBand) -> CivBand {
     }
 }
 
+/// Map a qualitative civ development band to its collapse-distortion bucket (the 1:1 rank-preserving map
+/// from the 4-level [`CivBand`] to the 4-level [`ages_world::CollapseTag`]): the higher the band a
+/// collapsing civ reached, the stronger the myth / corruption its knowledge leaves behind.
+fn civband_to_collapse_tag(b: CivBand) -> ages_world::CollapseTag {
+    use ages_world::CollapseTag;
+    match b {
+        CivBand::None => CollapseTag::Unknown,
+        CivBand::Nascent => CollapseTag::Low,
+        CivBand::Developed => CollapseTag::Medium,
+        CivBand::Advanced => CollapseTag::High,
+    }
+}
+
 /// Lower a qualitative civ band by one level (the saturating decline step). `None` is the floor.
 fn band_down(b: CivBand) -> CivBand {
     match b {
@@ -1688,6 +1701,37 @@ fn resolve_civ_layer(
             let scalar = collapse_scalar_of(&assess, prev, next, civ, n_cells);
             if let Some(slot) = next.collapse.get_mut(civ) {
                 *slot = scalar;
+            }
+            // KNOWLEDGE-DISTORTION TAGS (F-M5-5 companion): stamp the collapsing civ's CONFIRMED knowledge
+            // corpus with the two collapse buckets derived from its committed development bands —
+            // institutional BREADTH from `institutions` (how broadly the knowledge was embedded), and
+            // infrastructure DEPENDENCE from `complexity` (how much it leaned on maintained infrastructure).
+            // Knowledge (id 12, after Civ id 10 this sub-step) reads these from `next.knowledge` at the SAME
+            // collapse boundary — the within-sub-step writer/reader pattern the collapse scalar uses — so
+            // its inheritance partition can MYTHOLOGIZE (breadth × severity) and CORRUPT (dependence) the
+            // corpus. Without this stamp both tags stay `Unknown` and the mythologize/corrupt beat can never
+            // fire. Deterministic (a pure map of committed bands; no draw). Runs once, at the transition.
+            let breadth = civband_to_collapse_tag(state.institutions);
+            let infra = civband_to_collapse_tag(state.complexity);
+            let n_civ = next.n_civ;
+            for cell in 0..n_cells {
+                let Some(idx) = arena_idx(cell, civ, n_cells, n_civ) else {
+                    continue;
+                };
+                // Only pay the copy-on-write clone (`Arc::make_mut`) for arenas that actually hold a
+                // confirmed node to tag (M75-CLONE-COW, D-102).
+                let has_confirmed = next
+                    .knowledge
+                    .get(idx)
+                    .is_some_and(|a| ages_science::graph::has_confirmed_node(a));
+                if !has_confirmed {
+                    continue;
+                }
+                if let Some(arc) = next.knowledge.get_mut(idx) {
+                    let arena = std::sync::Arc::make_mut(arc);
+                    let _ =
+                        ages_science::graph::set_collapse_tags_on_confirmed(arena, breadth, infra);
+                }
             }
         }
 
@@ -5322,6 +5366,76 @@ mod tests {
         assert_eq!(
             scalar, s1b.collapse[0],
             "the four collapse scalars are deterministic (NF-1)"
+        );
+    }
+
+    #[test]
+    fn collapse_stamps_the_confirmed_knowledge_corpus_with_distortion_tags() {
+        // Fix 3 (distortion): at collapse the Civ engine STAMPS the collapsing civ's CONFIRMED knowledge
+        // corpus with collapse tags derived from its committed development bands, so Knowledge's
+        // inheritance partition can MYTHOLOGIZE / CORRUPT it. Without this the tags stay `Unknown` and the
+        // mythologize/corrupt beat can NEVER fire (the dead code the audit found). Non-vacuity for the
+        // PRODUCER: a well-developed civ (Advanced institutions ⇒ High breadth, Developed complexity ⇒
+        // Medium infra) at a resource-exhausted home cell collapses; its planted confirmed node must come
+        // out tagged High / Medium, not Unknown.
+        use ages_world::CollapseTag;
+        let mut ws = WorldState::with_dims(2, 1);
+        ws.seed_lineage_population(0, LIVE_SLOT, 100.0);
+        ws.mineral_stocks[0] = 0.0; // resource-depletion pressure
+        ws.mortality[0] = 6.0; // a mortality wave
+        if let Some(state) = ws.civ_state.get_mut(0) {
+            *state = CivState {
+                phase: CivPhase::Mature,
+                cohesion: CivBand::None, // ⇒ social-fracture pressure drives the collapse
+                institutions: CivBand::Advanced,
+                complexity: CivBand::Developed,
+                ..CivState::EMPTY
+            };
+        }
+        let idx = arena_idx(0, 0, 2, 1).expect("arena");
+        plant_confirmed_node(&mut ws, idx, 1, 1);
+
+        let (s1, _e) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x00D1_5702, 1))
+            .expect("collapse step closes");
+        assert_eq!(
+            s1.civ_state[0].phase,
+            CivPhase::Collapsing,
+            "the civ collapsed"
+        );
+
+        // The tags reflect the COMMITTED collapse-time bands (the engine re-computes the bands at
+        // collapse — e.g. complexity falls — so read them back rather than the seeded values).
+        let committed = s1.civ_state[0];
+        let expect_breadth = civband_to_collapse_tag(committed.institutions);
+        let expect_infra = civband_to_collapse_tag(committed.complexity);
+        let mut tagged = 0;
+        for slot in &s1.knowledge[idx].nodes {
+            if let Node::Live {
+                confirmation: ConfirmationState::Confirmed,
+                institutional_breadth,
+                infrastructure_dependence,
+                ..
+            } = slot
+            {
+                assert_eq!(
+                    *institutional_breadth, expect_breadth,
+                    "breadth tag matches the committed institutions band"
+                );
+                assert_eq!(
+                    *infrastructure_dependence, expect_infra,
+                    "infra tag matches the committed complexity band"
+                );
+                tagged += 1;
+            }
+        }
+        assert_eq!(tagged, 1, "the confirmed corpus was stamped at collapse");
+        // NON-VACUITY: an established civ (Advanced institutions survive to collapse) leaves a REAL
+        // (non-Unknown) breadth tag — so mythologize (breadth × severity) can now fire, where before the
+        // hardcoded `Unknown` made it dead. (A trivial all-Unknown stamp would keep mythologize dead.)
+        assert_ne!(
+            expect_breadth,
+            CollapseTag::Unknown,
+            "a developed civ leaves a non-Unknown breadth tag — mythologize is reachable now"
         );
     }
 

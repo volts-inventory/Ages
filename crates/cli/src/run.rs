@@ -351,6 +351,12 @@ where
     // loop is open-ended; the termination test (top of the loop) is the ONLY change from the historical
     // `0..n_steps` bound.
     let mut macro_tick: u64 = start_tick;
+    // The DISCRETE render fingerprint of the current committed `world`, carried across steps so a
+    // WITHIN-epoch render change (a tool unlock, a civ founding/collapse, a territory/era shift) can
+    // emit an extra keyframe and keep the live panels tracking the chronicle (the panels-vs-chronicle
+    // fix). Cheap (bounded by n_civ), so carrying it never clones the fat projection. Seeded from the
+    // genesis/resume world so a resumed run computes the SAME trigger sequence (deterministic, NF-1).
+    let mut prev_render_digest = RenderState::from_committed(&world).render_digest();
     loop {
         // 0a. observe the pre-step committed state — a caller may snapshot it as a `ResumePoint` for
         //     the checkpoint model (CONT-REPRODUCE). No-op on the finite/continuous paths. Called BEFORE
@@ -389,11 +395,17 @@ where
         //    just-committed `next_world` (D-036 / P4-FEED-SCHEMA), non-empty once the world bears
         //    biosphere / civ / science state. `from_committed` holds only scalar COPIES, moves no
         //    conserved quantity, and is a deterministic fn of committed state (NF-1 / §C).
+        let next_render = RenderState::from_committed(&next_world);
+        // A DISCRETE within-epoch render change (vs the previous committed state) forces an extra
+        // keyframe so the live panels refresh the moment the story moves — see `RenderDigest`.
+        let next_render_digest = next_render.render_digest();
+        let render_significant = next_render_digest != prev_render_digest;
         let transition = CommittedTransition::new(
             macro_tick,
             epoch.into(),
             next_epoch.into(),
-            RenderState::from_committed(&next_world),
+            next_render,
+            render_significant,
         );
         // 6. emit the policy's events in emit order; a closed sink means the edge tore down.
         for ev in context.emit_transition(&transition, &signals) {
@@ -404,6 +416,7 @@ where
         // 7. advance.
         world = next_world;
         epoch = next_epoch;
+        prev_render_digest = next_render_digest;
         macro_tick += 1;
     }
     // Clean end — the edge writes `RunEnd`.

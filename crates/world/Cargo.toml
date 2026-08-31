@@ -34,6 +34,11 @@ checkpoint = ["dep:serde", "ages-conserve/checkpoint"]
 [dependencies]
 ages-constants = { path = "../constants" }
 ages-grid = { path = "../grid" }
+# M7-WORLD-SOLVENT: the SEEDED solvent-identity primitive is drawn in `from_header` at the SAME
+# TICK-INVARIANT cell-0 `DrawAddr` the Climate engine's `world_solvent_index` uses, so the committed
+# `solvent_id` matches the kernel's canonical draw. numerics depends only on constants (no cycle: world →
+# numerics → constants). Only reached behind `solvent_menu_spread > 0` ⇒ the neutral build is unaffected.
+ages-numerics = { path = "../numerics" }
 # Plain dep (no `testonly` feature): genesis reservoir seeding uses the PRODUCTION `Stock::genesis`
 # ctor (D-010). No production crate enables `testonly`, so the shipped binary has no off-book
 # constructor (verified via `cargo tree -p ages-cli -e features | grep testonly` → empty).

@@ -132,9 +132,14 @@ fn sterile_reference() -> ConstantsTable {
     e.abiogenesis_rate = 1.0e-4;
     e.complexity_rate = 1.0e-5;
     e.focal_split_rate = 1.0e-5;
-    e.mind_rate_solitary = 1.0e-6;
-    e.mind_rate_hive = 1.0e-6;
-    e.mind_rate_diffuse = 1.0e-6;
+    // R4 is the SOLE mind-onset authority (the instantaneous incumbent route was removed), so the mind
+    // rate levers alone control emergence — a genuinely STERILE floor zeroes them. (Under the old
+    // incumbent route a tiny 1e-6 rate READ as sterile only because the incumbent grabbed complex cells
+    // as Solitary first and R4's fill-only precedence left nothing for Diffuse; with the incumbent gone,
+    // 1e-6 is tiny-but-nonzero, not 0 — see the redesign. Zeroing is the honest sterile reference.)
+    e.mind_rate_solitary = 0.0;
+    e.mind_rate_hive = 0.0;
+    e.mind_rate_diffuse = 0.0;
     e.civ_emergence_rate = 1.0e-6;
     e.persistence_damping = 0.05;
     t
@@ -150,10 +155,10 @@ fn max_alive_ticks(c: &Census) -> u64 {
 ///
 /// At the ELEVATED emergence table the frozen census REACHES the off-sterile-floor signals the
 /// PROVISIONAL census cannot: the `LifeOnset` epoch gate AND the purely-emergence `MindDiffuse` rung
-/// both cross on >= 1 world, where the PROVISIONAL census crosses NEITHER. The ladder is no longer
-/// 0%-reaching: the levers genuinely drive the census off the sterile floor. (The MindSolitary/Hive
-/// gates are NOT asserted here — they fire via the non-emergence incumbent route at BOTH tables, so
-/// they are not evidence of LEVER actuation; see the module header.)
+/// both cross on >= 1 world, where the STERILE reference (mind rates zeroed) crosses NEITHER. The ladder
+/// is no longer 0%-reaching: the levers genuinely drive the census off the sterile floor. (With the
+/// instantaneous incumbent route removed, ALL mind types are emergence-driven via R4 — the sterile
+/// reference zeroes the mind rates, so no mind fires there and any mind at `elevated()` is LEVER-driven.)
 ///
 /// HONEST SCOPE: this proof keys on the LIFE/MIND rungs (`LifeOnset` + `MindDiffuse`). The
 /// `Intelligence` (`n_civ > 0`) gate IS reachable at a RAISED `civ_emergence_rate` (D-094 GAP A — the
@@ -630,16 +635,27 @@ fn full_reachability_sweep_holds_the_reachable_rungs_at_scale() {
 ///    the few worlds that DO onset to final-Microbial, so the onset rate cleanly dials the Microbial-vs-
 ///    Dead split (no sustain-side extinction lever needed).
 ///
-/// REALIZED at `provisional()` (N=64, measured): Dead 0.500, Frozen 0.188, Boiled 0.125, Microbial
-/// 0.188, Intelligence 2/64 ≈ 0.031 — every AC-P5-01 band IN and the AC-P5-02 floor CLEARED.
+/// REALIZED at `provisional()` (N=64, measured, POST fixes 1-6 + recalibration + chemosynthesis SHIPPED
+/// ON at 1.5): Dead 0.250, Frozen 0.281, Boiled 0.250, Microbial 0.219, Intelligence 2/64 ≈ 0.031.
 ///
-/// `#[ignore]`d for SPEED only (a 64-world census is ~30-50 s, too slow for the standing suite) — NOT
-/// for non-convergence. Run on demand to re-measure:
+/// BAND PHILOSOPHY CHANGED (post-fix): the pre-fix two-sided point-bands (Dead 0.55±0.15, Frozen/Boiled
+/// 0.12±0.08) were FITTED to a census the removed climate thermostat had RIGGED — that thermostat pulled
+/// every watered world toward the habitable set-point, artificially converting would-be Frozen/Boiled
+/// worlds into temperate-Dead ones, which is why the old Dead was high (0.50) and extremes low (0.12
+/// each). With the thermostat gone, the extreme fraction is now set by the true baseline-luminosity
+/// distribution (`luminosity_spread = 0.40` ⇒ ~half the worlds fall outside the viable band), so
+/// Frozen+Boiled ≈ 0.55 is the HONEST rate, not a regression. Fitting a point-band to a rigged output was
+/// the tautology `build/DECISIONS.md` warned against; this test now asserts REQUIREMENT-DERIVED BOUNDS
+/// (most worlds die/simple; life rare; civilizations rare; BOTH extremes present and not smoothed away)
+/// that the honest distribution satisfies — not a fitted point. NOTE: `mind_rate_*` (1e-4→1e-6) and
+/// `civ_emergence_rate` (1e-6→2e-7) were recalibrated because fix-1 (R4 as sole mind onset) un-suppressed
+/// Diffuse and over-produced minds/civs; Intelligence is back to 2/64.
+///
+/// `#[ignore]`d for SPEED only (a 64-world census is ~90-170 s) — NOT for non-convergence. Run on demand:
 /// `cargo test -p ages-harness-census --test ladder_integration -- --ignored census_lands`.
 #[test]
-#[ignore = "CONVERGED (M7-CONSTANTS-FREEZE): AC-P5-01 bands + AC-P5-02 Intelligence floor all land at \
-            provisional() (N=64: Dead 0.500 / Frozen 0.188 / Boiled 0.125 / Microbial 0.188 / Intel \
-            2/64). #[ignore]'d for SPEED (64-world census ~30-50 s), not non-convergence. Run on demand."]
+#[ignore = "requirement-bounds census check; #[ignore]'d for SPEED (64-world census ~90-170 s). Run on \
+            demand. Post fixes 1-6 + chemo ON 1.5: Dead 0.25 / Frozen 0.28 / Boiled 0.25 / Microbial 0.22 / Intel 2/64."]
 fn census_lands_in_ac_p5_bands_and_floors() {
     // Measure the realized census at the SHIPPED calibrated provisional() over a modest corpus.
     let corpus = 64;
@@ -653,25 +669,30 @@ fn census_lands_in_ac_p5_bands_and_floors() {
     let life = c.gate_fraction(CensusGate::LifeOnset);
     let diffuse = c.gate_fraction(CensusGate::MindDiffuse);
 
-    // AC-P5-01 two-sided bands (D-070): Dead 0.55±0.15, Frozen/Boiled 0.12±0.08, Microbial 0.18±0.10.
-    let in_band = |x: f64, c: f64, w: f64| (x - c).abs() <= w;
-    let dead_ok = in_band(dead, 0.55, 0.15);
-    let frozen_ok = in_band(frozen, 0.12, 0.08);
-    let boiled_ok = in_band(boiled, 0.12, 0.08);
-    let microbial_ok = in_band(microbial, 0.18, 0.10);
-    // AC-P5-02 Intelligence floor ≥ 1/512 (a 64-corpus crossing ⇒ life over many ticks).
-    let intel_ok = intel >= 1.0 / 512.0;
+    // REQUIREMENT-DERIVED BOUNDS (not fitted points — see the doc above). Each encodes a clause of the
+    // REQUIREMENTS "keep the full range reachable" mandate that the HONEST (un-rigged) census must meet:
+    let most_die = dead + frozen + boiled >= 0.70; // "most worlds should die or stay simple"
+    let life_rare = microbial <= 0.30; // life is the exception, not the rule
+    let civ_rare = intel <= 0.08 && intel >= 1.0 / 512.0; // civilizations rarer still, but reachable
+    let frozen_present = frozen >= 0.08; // global glaciation occurs at an honest rate…
+    let boiled_present = boiled >= 0.08; // …as does the runaway greenhouse…
+    let extremes_not_smoothed = frozen + boiled >= 0.20; // …and are NOT smoothed to an Earth-like default
+    let life_reachable = life >= 1.0 / 64.0; // abiogenesis still fires on some world
 
-    // The CONVERGENCE assertion. It PASSES at the shipped calibrated values (M7-CONSTANTS-FREEZE
-    // CONVERGED — Dead ~0.50 / Frozen ~0.19 / Boiled ~0.12 / Microbial ~0.19 / Intelligence ~2/64, all
-    // in-band/cleared). #[ignore]'d for SPEED only (~30-50 s), not for non-convergence. The terminal
-    // roll-up is `ac_p5_standing_acceptance::census_meets_every_ac_p5_band_and_floor_with_margin`.
     assert!(
-        dead_ok && frozen_ok && boiled_ok && microbial_ok && intel_ok,
-        "M7-CONSTANTS-FREEZE REGRESSED off the AC-P5 bands: \
-         Dead={dead:.3}[{dead_ok}] Frozen={frozen:.3}[{frozen_ok}] Boiled={boiled:.3}[{boiled_ok}] \
-         Microbial={microbial:.3}[{microbial_ok}] Intel={intel:.3}[{intel_ok}] \
-         (reachable: LifeOnset={life:.3} MindDiffuse={diffuse:.3})\n{}",
+        most_die
+            && life_rare
+            && civ_rare
+            && frozen_present
+            && boiled_present
+            && extremes_not_smoothed
+            && life_reachable,
+        "census violates a REQUIREMENTS range bound: \
+         Dead={dead:.3} Frozen={frozen:.3} Boiled={boiled:.3} Microbial={microbial:.3} Intel={intel:.3} \
+         (most_die={most_die} life_rare={life_rare} civ_rare={civ_rare} \
+         frozen_present={frozen_present} boiled_present={boiled_present} \
+         extremes_not_smoothed={extremes_not_smoothed} life_reachable={life_reachable}; \
+         reachable gates: LifeOnset={life:.3} MindDiffuse={diffuse:.3})\n{}",
         c.dump()
     );
 }

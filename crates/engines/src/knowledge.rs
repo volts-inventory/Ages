@@ -265,7 +265,7 @@ impl Engine for KnowledgeEngine {
                     .get(civ)
                     .copied()
                     .unwrap_or(CollapseScalar::EMPTY);
-                let knowledge = collapse_time_knowledge(prev, idx);
+                let knowledge = collapse_time_knowledge(next, idx);
 
                 let descriptor = inheritance_partition(&knowledge, collapse_scalar);
 
@@ -327,12 +327,16 @@ struct CollapseKnowledge {
 }
 
 /// Read the COLLAPSE-TIME committed knowledge arena at `idx` into a [`CollapseKnowledge`] readout — a
-/// pure deterministic scan of `prev`'s knowledge arena at `idx` (its public `Node` slots) in stable slot order
+/// pure deterministic scan of the knowledge arena at `idx` (its public `Node` slots) in stable slot order
 /// (the §J public-field graph query — reusing the frozen arena, never a parallel one). Counts only
 /// CONFIRMED nodes (the corpus that actually crystallized) and takes the MAX of each collapse tag over
-/// them. Total (NF-7): out-of-range / empty ⇒ an all-zero readout.
-fn collapse_time_knowledge(prev: &WorldState, idx: usize) -> CollapseKnowledge {
-    let Some(arena) = prev.knowledge.get(idx) else {
+/// them. Reads `next` (NOT `prev`): the Civilizations engine (id 10, before Knowledge id 12 this
+/// sub-step) STAMPS the collapsing civ's confirmed corpus with its institutional-breadth /
+/// infrastructure-dependence tags at the SAME collapse transition — the same within-sub-step
+/// writer/reader pattern the collapse SCALAR uses (`next.collapse`, L254) — so those just-committed tags
+/// are read here rather than the untagged `prev` corpus. Total (NF-7): out-of-range / empty ⇒ all-zero.
+fn collapse_time_knowledge(state: &WorldState, idx: usize) -> CollapseKnowledge {
+    let Some(arena) = state.knowledge.get(idx) else {
         return CollapseKnowledge {
             confirmed: 0,
             max_breadth: CollapseTag::Unknown,

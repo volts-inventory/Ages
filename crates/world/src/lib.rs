@@ -43,8 +43,9 @@ pub use arena::{
 pub use error::{SchemaError, StepError};
 pub use event::{
     AbortCause, BeatKind, CommittedEpochClass, Diagnostic, Event, Keyframe, LineageRender,
-    RenderState, CAUSE_COHESION_FRACTURE, CAUSE_COMPOUNDING_PRESSURE, CAUSE_DYNASTY, CAUSE_NONE,
-    CAUSE_RESOURCE_DEFICIT, CAUSE_RESOURCE_EXHAUSTION, CAUSE_SUCCESSION, CAUSE_WAR, NO_SUBJECT_CIV,
+    RenderDigest, RenderState, CAUSE_COHESION_FRACTURE, CAUSE_COMPOUNDING_PRESSURE, CAUSE_DYNASTY,
+    CAUSE_NONE, CAUSE_RESOURCE_DEFICIT, CAUSE_RESOURCE_EXHAUSTION, CAUSE_SUCCESSION, CAUSE_WAR,
+    NO_SUBJECT_CIV,
 };
 pub use header::{
     build_platform_fp, EngineOrder, GridParams, Header, ScheduleParams, HEADER_SCHEMA_VERSION,

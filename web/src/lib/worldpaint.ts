@@ -42,7 +42,14 @@ const SOLVENTS: Solvent[] = [
   { name: "Formamide seas", lo: 2.6, hi: 2.9, deep: [128, 96, 116], shelf: [180, 146, 166] }, // hot mauve
   { name: "Sulfuric-acid seas", lo: 2.9, hi: 3.7, deep: [120, 116, 40], shelf: [176, 170, 74] }, // Venus-hot, sickly yellow-green
 ];
-/** The liquid solvent for a world at `meanTemp` (raw units), or null if frozen-solid / boiled-dry. */
+/** The liquid solvent for a world at `meanTemp` (raw units), or null if frozen-solid / boiled-dry.
+ *
+ * KNOWN DIVERGENCE (follow-up): the kernel can now SEED a world's solvent identity independent of
+ * temperature (the `solvent_menu_spread` lever; see crates/engines climate `world_solvent_index`). When
+ * that lever is on, the kernel's solvent no longer equals `classifySolvent(meanTemp)` and this renderer
+ * will mis-name/mis-colour seas. The fix is to expose the committed `solvent_id` in the render feed
+ * (RenderStateLine) and read it here instead of deriving from temperature. Until then this stays
+ * temperature-derived, which is correct ONLY while the lever is at its neutral default (0.0). */
 export function classifySolvent(meanTemp: number): Solvent | null {
   for (const s of SOLVENTS) if (meanTemp >= s.lo && meanTemp < s.hi) return s;
   return null;

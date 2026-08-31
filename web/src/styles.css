@@ -150,6 +150,24 @@ code {
   border-color: var(--accent-dim);
 }
 
+/* A checkbox field (e.g. the non-Earth solvents toggle): label + box on one row, box auto-width. */
+.modal-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.modal-check > span {
+  margin-bottom: 0;
+}
+
+.modal-check input {
+  width: auto;
+  flex: 0 0 auto;
+  accent-color: var(--accent-dim);
+}
+
 .seed-row {
   display: flex;
   gap: 8px;
