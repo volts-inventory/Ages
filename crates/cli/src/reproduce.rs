@@ -502,6 +502,33 @@ mod tests {
     }
 
     #[test]
+    fn non_earth_solvents_record_reproduces_byte_identical_from_its_header_profile() {
+        // The NonEarthSolvents opt-in profile (the web "non-Earth solvents" toggle) records its
+        // `constants_profile` tag (2) in the header, so reproduce reconstructs `non_earth_solvents()`
+        // and re-runs bit-for-bit. The `constants_content_fp` gate would refuse a wrong-profile
+        // reconstruction, so a byte-identical reproduce proves the tag round-trips.
+        let seed = 0x501F_E7A1_u64;
+        let original =
+            run_to_bytes(seed, Some(16), 24, ConstantsProfile::NonEarthSolvents).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("ages_repro_{}_solvent.ndjson", std::process::id()));
+        std::fs::write(&path, &original).unwrap();
+        let reproduced = reproduce_record(&path.to_string_lossy(), DEFAULT_STEPS).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            original, reproduced,
+            "a non-Earth-solvents record reproduces byte-identical from its recorded constants_profile"
+        );
+        // The seeded non-water solvent identity makes it a DIFFERENT table than the default ⇒ the
+        // profile selector is load-bearing (reproduce can't assume provisional()).
+        let default_bytes = run_to_bytes(seed, Some(16), 24, ConstantsProfile::Default).unwrap();
+        assert_ne!(
+            original, default_bytes,
+            "non_earth_solvents and default tables differ ⇒ the header profile selector is necessary"
+        );
+    }
+
+    #[test]
     fn old_record_without_n_steps_falls_back_to_192() {
         // BACK-COMPAT: an OLD record predating the header-encoded `n_steps` field (M75-TICK-BUDGET)
         // carries no `n_steps`; the reproduce path falls back to the caller's value (DEFAULT_STEPS =

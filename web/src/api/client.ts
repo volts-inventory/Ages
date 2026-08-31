@@ -111,6 +111,9 @@ export interface RunParams {
   seed: number;
   cells?: number;
   years?: number;
+  /** Opt-in: seed a non-water (non-Earth) solvent identity so life is graded under alien solvent
+   *  chemistry (the `NonEarthSolvents` profile). Absent/false ⇒ the shipped water-tuned default. */
+  nonEarthSolvents?: boolean;
 }
 
 /** A pacing command sent up the socket. */
@@ -140,6 +143,7 @@ function buildWsUrl(wsPath: string, params: RunParams): string {
   q.set("seed", String(Math.max(0, Math.floor(params.seed) || 0)));
   if (params.cells != null) q.set("cells", String(params.cells));
   if (params.years != null) q.set("years", String(params.years));
+  if (params.nonEarthSolvents) q.set("non_earth_solvents", "true");
   return `${proto}://${location.host}${wsPath}?${q.toString()}`;
 }
 

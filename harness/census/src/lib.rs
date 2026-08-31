@@ -693,6 +693,9 @@ fn run_core(seed: u64, constants: &ConstantsTable, foreclose: bool) -> RunCensus
     let mut epoch = EpochClass::SterileQuiescent;
     // Build the real equal-area grid ONCE per run from the header's grid params (cli/src/run.rs).
     let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
+    // Carry the DISCRETE render fingerprint across steps so the census samples EXACTLY the production
+    // sparse cadence — which now includes within-epoch render-significant keyframes (cli/src/run.rs).
+    let mut prev_render_digest = RenderState::from_committed(&world).render_digest();
 
     for macro_tick in 0..census_constants::CENSUS_STEPS {
         let next_epoch = classify(&world, epoch, &constants);
@@ -724,7 +727,15 @@ fn run_core(seed: u64, constants: &ConstantsTable, foreclose: bool) -> RunCensus
                 // CONSTRUCTION (a climate tip that recovers between the last keyframe and tick 191
                 // must NOT count). Classifying every tick (the old behavior) would let the tick-191
                 // transition's class win even when no keyframe is emitted there.
-                if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+                let next_render_digest = render.render_digest();
+                let render_significant = next_render_digest != prev_render_digest;
+                prev_render_digest = next_render_digest;
+                if ages_record::keyframe_due(
+                    prev_committed_epoch,
+                    committed_epoch,
+                    macro_tick,
+                    render_significant,
+                ) {
                     // Classify THIS sparse keyframe via the T1 record reader (the production wire).
                     // D-083 Fix B / L104: thread the LIVE `census.freezing_mean`/`boiling_mean`
                     // `ConstantsTable` edges (the same two values the production telling reads from the
@@ -872,6 +883,9 @@ pub fn outcome_trajectory(
     // Record snapshots keyed by committed-transition count, then re-emit in the requested order.
     let mut by_tick: std::collections::BTreeMap<u64, OutcomeClass> =
         std::collections::BTreeMap::new();
+    // Carry the DISCRETE render fingerprint so this sampling matches the production sparse cadence
+    // (which now includes within-epoch render-significant keyframes — cli/src/run.rs).
+    let mut prev_render_digest = RenderState::from_committed(&world).render_digest();
 
     for macro_tick in 0..max_tick {
         let next_epoch = classify(&world, epoch, &constants);
@@ -886,11 +900,20 @@ pub fn outcome_trajectory(
         // sampled outcome equals the production telling's verdict by construction (MAJOR-1 / NF-4).
         let prev_committed_epoch: CommittedEpochClass = epoch.into();
         let committed_epoch: CommittedEpochClass = next_epoch.into();
-        if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+        let next_render = RenderState::from_committed(&next_world);
+        let next_render_digest = next_render.render_digest();
+        let render_significant = next_render_digest != prev_render_digest;
+        prev_render_digest = next_render_digest;
+        if ages_record::keyframe_due(
+            prev_committed_epoch,
+            committed_epoch,
+            macro_tick,
+            render_significant,
+        ) {
             let keyframe = Keyframe {
                 macro_tick,
                 epoch: committed_epoch,
-                render_state: RenderState::from_committed(&next_world),
+                render_state: next_render,
             };
             last_outcome = classify_keyframe(
                 &keyframe,
@@ -1165,6 +1188,9 @@ pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDeta
     let mut epoch = EpochClass::SterileQuiescent;
     let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
     let mut seen_first_civ = false;
+    // Carry the DISCRETE render fingerprint so this probe samples the production sparse cadence
+    // (now including within-epoch render-significant keyframes — cli/src/run.rs).
+    let mut prev_render_digest = RenderState::from_committed(&world).render_digest();
 
     // D-121 QUICK-VERIFY: `AGES_STEP_CAP` caps the trajectory length for DEV ITERATION only — a ~40-tick
     // run confirms band-2 UNLOCK (depth-2 confirms ~tick 23) in ~1/5 the time. Default = the full
@@ -1229,7 +1255,15 @@ pub fn civ_tuning_detail(seed: u64, constants: &ConstantsTable) -> CivTuningDeta
                 if committed_epoch_has_life(committed_epoch) {
                     detail.life_onset = true;
                 }
-                if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+                let next_render_digest = render.render_digest();
+                let render_significant = next_render_digest != prev_render_digest;
+                prev_render_digest = next_render_digest;
+                if ages_record::keyframe_due(
+                    prev_committed_epoch,
+                    committed_epoch,
+                    macro_tick,
+                    render_significant,
+                ) {
                     let keyframe = Keyframe {
                         macro_tick,
                         epoch: committed_epoch,
@@ -1575,6 +1609,7 @@ mod tests {
         let grid = Grid::new(header.grid.n_cells as usize, header.grid.planet_radius);
 
         let mut events: Vec<Event> = Vec::new();
+        let mut prev_render_digest = RenderState::from_committed(&world).render_digest();
         for macro_tick in 0..census_constants::CENSUS_STEPS {
             let next_epoch = classify(&world, epoch, &constants);
             let schedule = plan_step(&world, next_epoch, &constants);
@@ -1585,11 +1620,20 @@ mod tests {
             };
             let prev_committed_epoch: CommittedEpochClass = epoch.into();
             let committed_epoch: CommittedEpochClass = next_epoch.into();
-            if ages_record::keyframe_due(prev_committed_epoch, committed_epoch, macro_tick) {
+            let next_render = RenderState::from_committed(&next_world);
+            let next_render_digest = next_render.render_digest();
+            let render_significant = next_render_digest != prev_render_digest;
+            prev_render_digest = next_render_digest;
+            if ages_record::keyframe_due(
+                prev_committed_epoch,
+                committed_epoch,
+                macro_tick,
+                render_significant,
+            ) {
                 events.push(Event::Keyframe(Keyframe {
                     macro_tick,
                     epoch: committed_epoch,
-                    render_state: RenderState::from_committed(&next_world),
+                    render_state: next_render,
                 }));
             }
             world = next_world;
@@ -1633,31 +1677,39 @@ mod tests {
     /// fixes.
     #[test]
     fn census_samples_last_sparse_keyframe_not_final_tick() {
-        let seed = census_constants::nth_seed(2);
-        let sparse = sparse_keyframe_stream(seed);
-        // There is at least the genesis keyframe (macro_tick 0 is always due). `max()` over the
-        // keyframe ticks; the empty case is impossible here (asserted) but folds to a sentinel that
-        // would fail the `< final_tick` check loudly rather than panic (NF-7: census stays total).
-        let mut last_kf_tick: u64 = 0;
-        let mut saw_keyframe = false;
-        for e in &sparse {
-            if let Event::Keyframe(kf) = e {
-                saw_keyframe = true;
-                last_kf_tick = last_kf_tick.max(kf.macro_tick);
-            }
-        }
-        assert!(saw_keyframe, "the genesis keyframe must be emitted");
         let final_tick = census_constants::CENSUS_STEPS - 1;
-        // On a quiescent tail the periodic cadence is 64, and 192 steps (ticks 0..=191) put the last
-        // DUE keyframe at tick 128 (a multiple of 64), NOT at the final tick 191. The old every-tick
-        // census classified tick 191; the fixed census classifies the last sparse keyframe (<= 128).
-        // This asserts the sampling points are distinct — the precondition the MAJOR-1 fix relies on.
+        // Find a seed with a QUIESCENT TAIL — one whose last DUE keyframe precedes the final tick, so
+        // the sparse and every-tick sampling points are DISTINCT (the precondition the MAJOR-1 fix
+        // relies on). A specific seed is no longer guaranteed to have this gap: within-epoch
+        // render-significant keyframes (the panels-vs-chronicle fix) can put a keyframe at the final
+        // tick when a civ is still active there. A sterile / render-quiescent world has no such tail
+        // activity, so its last keyframe is a periodic anchor (<= 128) — scan for the first such seed.
+        let last_kf_tick_of = |seed: u64| -> Option<u64> {
+            let mut last: Option<u64> = None;
+            for e in &sparse_keyframe_stream(seed) {
+                if let Event::Keyframe(kf) = e {
+                    last = Some(last.map_or(kf.macro_tick, |t: u64| t.max(kf.macro_tick)));
+                }
+            }
+            last
+        };
+        let (seed, last_kf_tick) = (0..16u32)
+            .map(census_constants::nth_seed)
+            .find_map(|seed| match last_kf_tick_of(seed) {
+                Some(t) if t < final_tick => Some((seed, t)),
+                _ => None,
+            })
+            .expect("some census seed has a quiescent tail (last keyframe before the final tick)");
+        // On such a tail the last DUE keyframe is a periodic/epoch anchor strictly before tick 191,
+        // NOT the final tick. The old every-tick census classified tick 191; the fixed census
+        // classifies the last sparse keyframe — the two sampling points are distinct.
         assert!(
             last_kf_tick < final_tick,
             "last sparse keyframe tick {last_kf_tick} must precede the final tick {final_tick} \
              (else there is no sparse/every-tick distinction to test)"
         );
         // And the census outcome agrees with the sparse telling, not a hypothetical final-tick read.
+        let sparse = sparse_keyframe_stream(seed);
         let run = run_one(seed);
         let table = ConstantsTable::provisional();
         assert_eq!(

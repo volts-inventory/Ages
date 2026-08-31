@@ -701,17 +701,30 @@ fn raw_channel(sense: u16, window: (f64, f64), field: f64) -> ObservedChannel {
     let lo = window.0.max(0.0);
     let hi = window.1.max(lo);
     let span = (hi - lo).max(0.0);
+    let reach = (v / hi.max(1.0)).clamp(0.0, 1.0); // field strength as a fraction of the window
     let mut summ = JointSummary::empty();
-    for k in 0..=4u8 {
-        // A in-window sample rising with k (scaled to the field's strength), B the mirror falling — a
-        // structured anti-diagonal co-variation. A zero field ⇒ `reach = 0` ⇒ both stay at `lo` (floor).
-        let frac = f64::from(k) / 4.0;
-        let reach = (v / hi.max(1.0)).clamp(0.0, 1.0); // field strength as a fraction of the window
-        let a = lo + span * frac * reach;
-        let b = lo + span * (1.0 - frac) * reach;
-        let ga = observe(&RawObservation::new(response, &[a]));
-        let gb = observe(&RawObservation::new(response, &[b]));
-        summ.observe_joint(&ga, &gb);
+    // OBSERVABILITY GATE (M-OVERTURN fix): fold a structured spread ONLY when the field is genuinely
+    // observable — i.e. its PEAK in-window sample clears the sensing threshold (`registered`). A dead /
+    // out-of-window field (`reach == 0`, or too weak to clear the modality threshold) collapses every
+    // sample to the floor band; the OLD code folded that degenerate single point 5× anyway, occupying
+    // 1 grid cell + 1 derived band ⇒ a spurious `structured_variation == 2`. That floor-of-2 is what put
+    // `OVERTURN_FLOOR` (score < 1) permanently out of reach, so a confirmed base node whose field went
+    // dead could never be retired (overturn was dead code). Leaving the summary EMPTY here yields
+    // `structured_variation == 0`, so such a node now scores below the overturn floor and IS retired.
+    // A live field folds all five samples EXACTLY as before ⇒ its score is byte-identical (OD-7); only a
+    // dead field changes (2 → 0). Reads only the gated observable (anti-omniscience-safe, AC-P2-04).
+    let peak = observe(&RawObservation::new(response, &[lo + span * reach]));
+    if peak.registered() {
+        for k in 0..=4u8 {
+            // An in-window sample rising with k (scaled to the field's strength), B the mirror falling —
+            // a structured anti-diagonal co-variation across the gate bands.
+            let frac = f64::from(k) / 4.0;
+            let a = lo + span * frac * reach;
+            let b = lo + span * (1.0 - frac) * reach;
+            let ga = observe(&RawObservation::new(response, &[a]));
+            let gb = observe(&RawObservation::new(response, &[b]));
+            summ.observe_joint(&ga, &gb);
+        }
     }
     *channel.summary_mut() = summ;
 
@@ -1261,6 +1274,27 @@ mod tests {
         // A dead dynamo removes the electro channel even with the modality realized.
         let dead = build_channels(modalities, 1.5, 1.0, 0.5, 0.9, 0.4, false);
         assert_eq!(dead.len(), 5, "no dynamo field ⇒ no electro channel");
+    }
+
+    #[test]
+    fn dead_field_scores_zero_so_overturn_can_engage() {
+        // M-OVERTURN fix (the adapter, not the OVERTURN_FLOOR constant): a DEAD / out-of-window field must
+        // yield structured_variation 0, NOT the old spurious 2 (1 grid cell + 1 derived band from folding
+        // a floor-collapsed single point 5×). The old floor-of-2 put `OVERTURN_FLOOR` (score < 1)
+        // permanently out of reach, so a confirmed base node whose field went dead could never be retired
+        // — overturn was dead code. With the observability gate, a dead field folds nothing ⇒ score 0 ⇒
+        // below the overturn floor ⇒ the node is retired. A live in-window field still folds a structured
+        // spread ⇒ score > 0 (byte-identical to before), so confirmation is unaffected.
+        let window = (0.0, 2.0);
+        assert_eq!(
+            raw_channel(BIT_VISION.into(), window, 0.0).channel.score(),
+            0,
+            "a dead (zero) field folds no structure ⇒ score 0 (overturn can now engage)"
+        );
+        assert!(
+            raw_channel(BIT_VISION.into(), window, 1.5).channel.score() > 0,
+            "a live in-window field folds a structured spread ⇒ score > 0 (confirmation unaffected)"
+        );
     }
 
     // =================================================================================================

@@ -255,14 +255,18 @@ mod tests {
 
     #[test]
     fn measured_viable_fraction_matches_roadmap_estimate() {
-        // Roadmap #7: at the --realistic spread 0.40, ~25% of seeds are climate-viable ([0.9,1.1] within
-        // the spread-driven [0.6,1.4] band). Assert a wide, honest bracket around ~25%.
+        // At the --realistic spread 0.40 the closed-form gate now tests the SUFFICIENCY (doom) band
+        // [DOOM_LO, DOOM_HI] = [0.75, 1.20], NOT the narrower latch-ACTIVATION band [0.9, 1.1] — the old
+        // band over-culled ~a third of refused seeds that did not actually freeze/boil (measured by
+        // harness/census/tests/climate_verdict_soundness). Widening to sufficiency raises the viable
+        // fraction from ~0.25 to ~0.57 (the doom band covers 0.45 of the spread-driven [0.6, 1.4] range).
+        // Assert a wide, honest bracket around ~0.57.
         let c = realistic_profile();
         let stats = climate_viable_fraction(0..20_000_u64, &c);
         let f = stats.fraction();
         assert!(
-            (0.18..0.34).contains(&f),
-            "climate-viable fraction {f} should sit near the roadmap's ~25% (band [0.18,0.34])"
+            (0.48..0.66).contains(&f),
+            "climate-viable fraction {f} should sit near the sufficiency band's ~0.57 (band [0.48,0.66])"
         );
         // The world_lum range must sit inside [1-spread, 1+spread] and genuinely reach both tails.
         let spread = c.emergence.luminosity_spread;

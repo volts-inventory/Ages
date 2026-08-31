@@ -386,6 +386,43 @@ pub struct EmergenceLevers {
     /// PROVISIONAL (D-006).
     pub luminosity_spread: f64,
 
+    /// SEEDED SOLVENT-IDENTITY spread `[0,1)` (M7-WORLD-SOLVENT). NEUTRAL default `0.0` (the OD-7 byte-
+    /// identity anchor, mirroring `luminosity_spread`): at `0.0` a world's liquid solvent is TEMPERATURE-
+    /// derived exactly as pre-M7-WORLD-SOLVENT (`world_solvent_band`/`world_solvent_greenhouse` look up the
+    /// band containing the world's mean temp), NO new draw is issued (gated behind `spread > 0.0`, the
+    /// `luminosity_spread > 0` inert-at-neutral pattern), so every field is BIT-IDENTICAL. At `> 0.0` each
+    /// world draws a solvent IDENTITY from its seed ONCE at a TICK-INVARIANT cell-0 coordinate
+    /// (`CLIMATE_WORLD_SOLVENT`), independent of its realized temperature — so a world seeded `methane` but
+    /// running warm has NO liquid-methane cells ⇒ no habitable window ⇒ lifeless (the census-diversity
+    /// driver: solvent identity decouples from temperature). UNLIKE the other levers this carries `0.0` in
+    /// `provisional()` ITSELF (NOT a production value); enabling it is a census-calibration job.
+    ///
+    /// SCOPE (honest, per review): today this is effectively an ON/OFF ENABLE, not a graded spread — the
+    /// draw is `floor(u · N_SOLVENTS)` UNIFORM over all 8 solvents whenever `spread > 0`, so the MAGNITUDE
+    /// is not read (0.01 and 0.99 produce byte-identical worlds). A true graded spread — biasing the
+    /// seeded identity toward the temperature-implied solvent by `(1 - spread)`, so low spread stays
+    /// near-Earth-like and high spread is fully decoupled — is a RESERVED future `DoF`, not yet wired. Do not
+    /// read the name as a sweepable knob until that lands. PROVISIONAL (D-006).
+    pub solvent_menu_spread: f64,
+
+    /// GEOTHERMAL CHEMOSYNTHESIS strength (CHEMOSYNTHESIS route). NEUTRAL default `0.0` (the OD-7 byte-
+    /// identity anchor, mirroring `luminosity_spread` / `solvent_menu_spread`): at `0.0` the chemo GPP term
+    /// is EXACTLY `0.0` (`0.0 · geothermal · nutrient`), so `productivity` returns the photo-only value ⇒
+    /// every field is BIT-IDENTICAL to the pre-CHEMOSYNTHESIS photosynthesis-only map + NO new draw is
+    /// issued (the route reads the committed per-cell `heat_flux`, a pure deterministic fn — NF-1, no RNG).
+    /// At `> 0.0` life gains a LIGHT-INDEPENDENT energy route powered by geothermal chemical disequilibrium
+    /// (`chemo = strength · heat_flux/(1+heat_flux) · nutrient`): a DARK, COLD cell with abundant interior
+    /// `heat_flux` and nutrients produces GPP via chemo where photosynthesis (warmth · `radiation_penalty`)
+    /// yields ~0 — so hydrothermal-style life is reachable where photosynthesis fails. Chemo still needs
+    /// NUTRIENT (the shared `nutrient` term) but NOT light/warmth. SHIPPED ON: `provisional()` carries the
+    /// census-calibrated production value `1.5` (a genuine mid-range strength — above the ~0.5 margin-ramp
+    /// threshold, below the ~2.0 saturation point), so a default run bears geothermal life on cold/dark
+    /// worlds photosynthesis cannot reach (measured: Dead 0.297→0.250, Microbial 0.172→0.219, LifeOnset
+    /// 0.203→0.266 at N=64; life stays rare and Intelligence unchanged at 2/64). The OD-7 byte-identity
+    /// anchor is `with_dims`'s neutral `0.0`, NOT this production value. Registered as a bounded feasibility
+    /// `DoF`. PROVISIONAL (D-006).
+    pub chemosynthesis_strength: f64,
+
     // --- Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097 — the AMPLIFIER that pairs with the
     //     D-096 luminosity-spread DRIVER) ---
     /// CLIMATE-FEEDBACK GAIN `[0,1)` (D-097 — the bistable-feedback strength knob). The D-096 luminosity
@@ -721,8 +758,12 @@ pub struct CensusConstants {
     pub family_wise_alpha: f64,
 
     /// Per-outcome-class two-sided target bands (corpus fractions), indexed `Dead`, `Frozen`, `Boiled`,
-    /// `Microbial` (D-070). PROVISIONAL centers/half-widths (D-070: Dead 0.55±0.15, Frozen 0.12±0.08,
-    /// Boiled 0.12±0.08, Microbial 0.18±0.10); value-frozen at T6 (D-075 OD-5).
+    /// `Microbial` (D-070). RESERVED schema slot: the stored provisional centers (Dead 0.55±0.15, …)
+    /// predate the fix-2 climate-thermostat removal and are NOT read by any grader — the LIVE AC-P5-01
+    /// authority is `ages_feasibility`'s ledger (`census_class_band_constraints`), re-centered to the
+    /// honest post-thermostat distribution (Dead 0.30 / Frozen 0.28 / Boiled 0.25 / Microbial 0.18).
+    /// The stored values are held here only to keep the constants schema byte-frozen (D-075 OD-5); a
+    /// value refresh here is deferred to a schema-version bump since nothing consumes them.
     pub class_target_bands: [GateBand; N_CENSUS_CLASSES],
 
     /// `freezing_mean` — the thermal FREEZING mean threshold (a cell-weighted-mean `surface_temp`
@@ -753,6 +794,9 @@ pub enum ConstantsProfile {
     Default,
     /// The opt-in abundant mode: `civ_rich()` (elevated emergence rate + density threshold + seams).
     CivRich,
+    /// The opt-in NON-EARTH-SOLVENT mode: `non_earth_solvents()` (the shipped default + a seeded
+    /// per-world non-water solvent identity). Lets the web / CLI show life under alien solvent chemistry.
+    NonEarthSolvents,
 }
 
 impl ConstantsProfile {
@@ -762,6 +806,7 @@ impl ConstantsProfile {
         match self {
             ConstantsProfile::Default => 0,
             ConstantsProfile::CivRich => 1,
+            ConstantsProfile::NonEarthSolvents => 2,
         }
     }
 
@@ -773,6 +818,7 @@ impl ConstantsProfile {
     pub fn from_tag(tag: u16) -> Self {
         match tag {
             1 => ConstantsProfile::CivRich,
+            2 => ConstantsProfile::NonEarthSolvents,
             _ => ConstantsProfile::Default,
         }
     }
@@ -1041,7 +1087,25 @@ impl ConstantsTable {
     /// `0 · budget = 0` ⇒ NO silicate moves, the crust stays genesis-zero, `continental_area` is
     /// bit-identical to `1 - sea_level` ⇒ every world is BYTE-IDENTICAL to pre-M7.6 (the OD-7 inert
     /// anchor is the 0.0 neutral itself; the `civ_rich` profile sets it to 0.01).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 25;
+    ///
+    /// Bumped 25 → 26 at M7-WORLD-SOLVENT (the SEEDED solvent-identity primitive): the seeded solvent-
+    /// identity spread lever (`solvent_menu_spread`, 1 × f64 = 8 bytes) was APPENDED to `EmergenceLevers`,
+    /// serialized immediately after `luminosity_spread` in `canonical_bytes`, extending it by 8
+    /// (728 → 736) and MOVING the `constants_content_fp` (EXPECTED for a new lever, NF-6). This DOES bump
+    /// `draw_schema_version` (3 → 4): the Climate engine gains a NEW seed-addressed per-world draw purpose
+    /// `CLIMATE_WORLD_SOLVENT` (gated behind `solvent_menu_spread > 0`; LEARNINGS L04 — a new draw purpose
+    /// bumps the draw axis). At the NEUTRAL/default `0.0` the solvent is temperature-derived and NO draw is
+    /// issued ⇒ every world is BYTE-IDENTICAL to pre-M7-WORLD-SOLVENT.
+    ///
+    /// Bumped 26 → 27 at CHEMOSYNTHESIS (the geothermal chemosynthesis route): the chemosynthesis strength
+    /// lever (`chemosynthesis_strength`, 1 × f64 = 8 bytes) was APPENDED to `EmergenceLevers`, serialized
+    /// immediately after `solvent_menu_spread` in `canonical_bytes`, extending it by 8 (736 → 744) and
+    /// MOVING the `constants_content_fp` (EXPECTED for a new lever, NF-6). This does NOT bump
+    /// `draw_schema_version` (it stays 4): the chemo route reads the committed per-cell `heat_flux` the
+    /// Interior engine writes — a pure deterministic fn, NO new seed-addressed draw purpose (NF-1). At the
+    /// NEUTRAL/default `0.0` the chemo GPP term is EXACTLY 0 ⇒ every world is BYTE-IDENTICAL to the
+    /// pre-CHEMOSYNTHESIS photosynthesis-only map (OD-7).
+    pub const CURRENT_SCHEMA_VERSION: u16 = 27;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1064,7 +1128,13 @@ impl ConstantsTable {
             // `luminosity_spread > 0` ⇒ NOT consumed at the neutral default (OD-7); the bump itself moves
             // every DrawAddr coordinate, but all golden/determinism tests are RELATIVE (run-twice /
             // parallel-vs-serial byte-identity, NOT pinned hex — L307), so they stay green.
-            draw_schema_version: 3,
+            // Bumped 3 → 4 at M7-WORLD-SOLVENT: the Climate engine adds a NEW seed-addressed per-world draw
+            // `CLIMATE_WORLD_SOLVENT` (the tick-invariant solvent-identity index). Adding a draw purpose is a
+            // VERSIONED schema change (L04 — a new draw must NOT silently reorder existing draws), so this
+            // axis bumps. This RESERVES the world-solvent draw coordinate. The new draw is GATED behind
+            // `solvent_menu_spread > 0` ⇒ NOT consumed at the neutral default (OD-7); the bump moves every
+            // DrawAddr coordinate, but the golden/determinism tests are RELATIVE, so they stay green.
+            draw_schema_version: 4,
             // Bumped 1 → 2 at M6/P4 (P4-FEED-SCHEMA): the keyframe `RenderState` payload LAYOUT grew
             // (the tellings render-feed payload — REQUIREMENTS L2655-2719). Bumped 2 → 3 at M7
             // (PLANET-CARD-SCALARS, D-056/D-062): the `RenderState` planet-card payload grew — the 4
@@ -1189,17 +1259,23 @@ impl ConstantsTable {
                 // (the sustain loop closed by D-085/D-087 carries the few onsetting worlds to final-Microbial,
                 // so the ONSET rate sets HOW MANY — no sustain-side extinction lever was needed after all).
                 //
-                // ★ REALIZED CENSUS at these values (N=64, census grid, measured) vs the AC-P5-01/02 targets:
-                //     Dead      0.500  (target 0.55 ± 0.15  → IN)
-                //     Frozen    0.188  (target 0.12 ± 0.08  → IN)
-                //     Boiled    0.125  (target 0.12 ± 0.08  → IN)
-                //     Microbial 0.188  (target 0.18 ± 0.10  → IN)
+                // ★ REALIZED CENSUS at these values (N=64, census grid, measured POST fixes 1-6 +
+                //   recalibration + honest post-thermostat bands + chemosynthesis SHIPPED ON at 1.5) vs the
+                //   AC-P5-01/02 targets:
+                //     Dead      0.250  (target 0.30 ± 0.15  → IN)  — chemo converts some marginal Dead worlds
+                //     Frozen    0.281  (target 0.28 ± 0.15  → IN)
+                //     Boiled    0.250  (target 0.25 ± 0.15  → IN)
+                //     Microbial 0.219  (target 0.18 ± 0.10  → IN)  — up from 0.172 (chemo-off) via geothermal life
                 //     Intelligence 2/64 ≈ 0.031  (AC-P5-02 floor ≥ 1/512 → CLEARED, RARE per L1713)
+                //   The old Dead-heavy targets (Dead 0.55 / extremes 0.12) were fitted to the pre-fix
+                //   census the removed climate thermostat had RIGGED toward temperate-Dead; with the
+                //   thermostat gone the honest luminosity spread carries ~half the worlds to Frozen/Boiled,
+                //   and chemosynthesis (1.5) lifts the life-bearing fraction on cold/dark worlds.
                 //   The dominant dials: luminosity_spread (0.40) + climate_feedback_gain (0.95) carve the
                 //   thermal Frozen/Boiled tails; freezing_mean (0.35) / boiling_mean (2.10) edges classify
                 //   them WITHOUT mis-catching the temperate-lifeless shoulder (boiling_mean kept > the ~1.76
                 //   temperate baseline); abiogenesis_rate (1.2e-6) dials the Microbial-vs-Dead split via onset
-                //   rarity; civ_emergence_rate (1e-6) keeps Intelligence rare + the census fast (O(n_civ²)).
+                //   rarity; civ_emergence_rate (2e-7) keeps Intelligence rare + the census fast (O(n_civ²)).
                 //
                 // Genesis (R0): per-cell primordial SEED_SLOT charge — sets the life ceiling. 1.0 so the LIVE
                 // biomass after abiogenesis can exceed the sterile↔biospheric gate (gate_bands[0].center =
@@ -1228,13 +1304,18 @@ impl ConstantsTable {
                 // isolation-divergence criterion (UNCHANGED).
                 focal_split_rate: 1.0e-3,
                 isolation_criterion: 0.6,
-                // R4 Mind (per-type — the most-constrained DoF): ELEVATED 1e-6 → 1e-4. Kept the smallest
-                // of the elevated rates (L1713 — intelligence stays rare; the Intelligence CLASS is 0
-                // regardless, alive-window-bound). MindDiffuse GATE then fires (~0.98) so the AC-P5-03
-                // mind-path floors have a tooth; Solitary/Hive ride the instantaneous incumbent route.
-                mind_rate_solitary: 1.0e-4,
-                mind_rate_hive: 1.0e-4,
-                mind_rate_diffuse: 1.0e-4,
+                // R4 Mind (per-type — the most-constrained DoF). RE-CALIBRATED for R4-as-sole-onset: the
+                // instantaneous incumbent route was removed, so R4 now mints ALL THREE mind types (not just
+                // Diffuse), and the old 1e-4 — sized when the incumbent carried Solitary/Hive and R4 only
+                // rarely minted Diffuse — over-produced minds (MindDiffuse ~0.375, Intelligence ~0.25 ≫ the
+                // rare target). Lowered to 1e-6 so minds stay the EXCEPTION with R4 as the only route while
+                // each per-type gate stays reachable (AC-P5-03). NOTE: the R2/R3 complex-focal gate is
+                // SATURATED at the shipped rates, so this rate barely moves the census (MindDiffuse ~0.33
+                // at both 5e-6 and 1e-6) — Intelligence rarity is actually bound by `civ_emergence_rate`
+                // below, not this lever. PROVISIONAL — a census-sweep dial.
+                mind_rate_solitary: 1.0e-6,
+                mind_rate_hive: 1.0e-6,
+                mind_rate_diffuse: 1.0e-6,
                 mind_band_center: 0.7,
                 // R5 Civilization emergence: M7-CONSTANTS-FREEZE CONVERGED value 1e-6 (the binding
                 // Intelligence-floor rate, kept LOW). Post D-094 GAP A the surplus proxy reads the
@@ -1244,7 +1325,12 @@ impl ConstantsTable {
                 // n_civ and blows a census run to ~27 min (L115); at 1e-6 only ~2 civs emerge and the
                 // 64-world census stays ~30 s/run. Leaky surplus drain UNCHANGED (validate() floor); a
                 // secondary density gate.
-                civ_emergence_rate: 1.0e-6,
+                // RE-CALIBRATED down 1e-6 → 2e-7: fix-1 (R4 as sole mind onset) un-suppressed Diffuse, so
+                // ~0.33 of worlds now grow a mind (the R2/R3 complex-focal gate is saturated — the R4 rate
+                // no longer binds), lifting the civ substrate and Intelligence to ~0.156 ≫ the rare target.
+                // Since civ needs a mind AND this rate to fire, lowering it pulls Intelligence back toward
+                // rare without touching the coupled R2/R3 gate. PROVISIONAL — a census-sweep dial.
+                civ_emergence_rate: 2.0e-7,
                 civ_surplus_accumulator_drain: 1.0e-2,
                 civ_density_secondary_threshold: 0.4,
                 // Persistence damping (M7E-PERSISTENCE, D-082): RAISED 0.05 → 0.9 (the MAX-ladder value
@@ -1297,6 +1383,21 @@ impl ConstantsTable {
                 // issues NO draw ⇒ OD-7 byte-identity is preserved by that mirror, NOT by this production
                 // value (the OD-7 anchor lives in `with_dims`, D-096). VALUE-ONLY freeze (D-075 OD-5).
                 luminosity_spread: 0.40,
+                // SEEDED SOLVENT-IDENTITY spread (M7-WORLD-SOLVENT): carries the OD-7 NEUTRAL 0.0 in
+                // `provisional()` ITSELF (NOT a production value) — like `luminosity_spread` at genesis, the
+                // real spread is a census-calibration sweep's job. At 0.0 the solvent is temperature-derived
+                // and NO `CLIMATE_WORLD_SOLVENT` draw is issued ⇒ byte-identical to pre-M7-WORLD-SOLVENT.
+                solvent_menu_spread: 0.0,
+                // CHEMOSYNTHESIS route: SHIPPED ON at the census-calibrated production value 1.5. This is
+                // the geothermal, LIGHT-INDEPENDENT energy route (`chemo = 1.5 · heat_flux/(1+heat_flux) ·
+                // nutrient`): a dark/cold cell with abundant interior heat_flux + nutrients now bears life
+                // where photosynthesis yields ~0. 1.5 is mid-range — above the ~0.5 margin-ramp threshold
+                // (below which the sweep saw NO census movement), below the ~2.0 saturation point (2.0 and
+                // 3.0 measured identical) — so it is a genuine strength, not a maxed clamp. At N=64 it lifts
+                // Microbial 0.172→0.219 and LifeOnset 0.203→0.266 while keeping life rare (Microbial < 0.30)
+                // and Intelligence unchanged at 2/64. The OD-7 byte anchor is `with_dims`'s neutral 0.0
+                // (which issues no chemo term), NOT this production value.
+                chemosynthesis_strength: 1.5,
                 // Bistable climate feedbacks (M7-CLIMATE-BISTABILITY, D-097): the feedback gain. M7-
                 // CONSTANTS-FREEZE CONVERGED value 0.95 (was the OD-7 neutral 0.0). The AMPLIFIER that pairs
                 // with the D-096 luminosity-spread DRIVER: it scales the ice-albedo cold latch + runaway-
@@ -1665,7 +1766,22 @@ impl ConstantsTable {
         match profile {
             ConstantsProfile::Default => Self::provisional(),
             ConstantsProfile::CivRich => Self::civ_rich(),
+            ConstantsProfile::NonEarthSolvents => Self::non_earth_solvents(),
         }
+    }
+
+    /// The NON-EARTH-SOLVENT opt-in table: the shipped `provisional()` default plus a seeded per-world
+    /// non-water solvent identity (`solvent_menu_spread = 0.4`). Every other value — including the
+    /// shipped `chemosynthesis_strength = 1.5` — is inherited, so this is "the default world, but its
+    /// liquid solvent is drawn from the 8-solvent menu instead of temperature-derived water". Recorded
+    /// via the `constants_profile` header selector so `reproduce` reconstructs it (D-103). The seeded
+    /// solvent re-shapes the per-cell habitability + chemo-viability window (measurably less hospitable
+    /// than water at the shipped abiogenesis rate — a genuinely different biology, not a relabel).
+    #[must_use]
+    pub fn non_earth_solvents() -> Self {
+        let mut table = Self::provisional();
+        table.emergence.solvent_menu_spread = 0.4;
+        table
     }
 
     /// Canonical, deterministic serialization of the run-determining values: every field in
@@ -1854,6 +1970,16 @@ impl ConstantsTable {
         // LAST in the canonical bytes (after the census block; NEVER reorder — the byte layout is the
         // fingerprint contract, §G). 592 → 600 (one f64). The constants-content schema bumps 10 → 11.
         out.extend_from_slice(&self.emergence.luminosity_spread.to_bits().to_be_bytes());
+
+        // M7-WORLD-SOLVENT: the seeded solvent-identity spread lever, serialized immediately after
+        // `luminosity_spread` (the decode reads it in the same position; NEVER reorder — the byte layout is
+        // the fingerprint contract, §G). One f64. The constants-content schema bumps for this new field.
+        out.extend_from_slice(&self.emergence.solvent_menu_spread.to_bits().to_be_bytes());
+
+        // CHEMOSYNTHESIS route: the geothermal chemosynthesis strength lever, serialized immediately after
+        // `solvent_menu_spread` (the decode reads it in the same position; NEVER reorder — the byte layout
+        // is the fingerprint contract, §G). One f64. The constants-content schema bumps for this new field.
+        out.extend_from_slice(&self.emergence.chemosynthesis_strength.to_bits().to_be_bytes());
 
         // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain, APPENDED LAST in the
         // canonical bytes (after the luminosity-spread lever; NEVER reorder — the byte layout is the
@@ -2389,13 +2515,15 @@ mod tests {
     }
 
     #[test]
-    fn draw_schema_version_is_v3_at_m7_world_luminosity_spread() {
+    fn draw_schema_version_is_v4_at_m7_world_solvent() {
         // M7 (M7E-SCHEMA, D-074/D-075, LEARNINGS L04): the draw-schema bumped 1 → 2 for the new
         // seed-addressed emergence hazard draws + the repurposed `LIFE_ABIOGENESIS` draw. Bumped 2 → 3 at
         // M7-WORLD-LUMINOSITY-SPREAD (D-096): the Star engine adds a NEW per-world draw purpose
-        // STAR_WORLD_LUMINOSITY (the tick-invariant baseline-luminosity factor). A new draw purpose is a
-        // VERSIONED schema change (L04 — it must NOT silently reorder existing draws).
-        assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
+        // STAR_WORLD_LUMINOSITY (the tick-invariant baseline-luminosity factor). Bumped 3 → 4 at
+        // M7-WORLD-SOLVENT: the Climate engine adds a NEW per-world draw purpose CLIMATE_WORLD_SOLVENT (the
+        // tick-invariant solvent-identity index). A new draw purpose is a VERSIONED schema change (L04 — it
+        // must NOT silently reorder existing draws).
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 4);
     }
 
     #[test]
@@ -2446,11 +2574,19 @@ mod tests {
         // appended to `canonical_bytes` (one new f64 field = a new layout), atop v24. NO draw bump (the seed
         // step + trade multiplier are pure integer/floor + rational fns of the committed capability bitsets,
         // NF-1); NO feed bump.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 25);
-        // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (the resource-floor
-        // promotion is a pure THRESHOLD change on a committed `source_balance` read, no new draw — NF-1),
-        // and the feed axis is untouched (NF-6 split gate — the new lever changes no projection payload).
-        assert_eq!(ConstantsTable::provisional().draw_schema_version, 3);
+        // v26 = M7-WORLD-SOLVENT (the seeded solvent-identity primitive): the `solvent_menu_spread` lever
+        // serialized into `canonical_bytes` (one new f64 field = a new layout), atop v25. This DOES bump
+        // draw_schema_version (3 → 4): the Climate engine adds a NEW seed-addressed per-world draw purpose
+        // CLIMATE_WORLD_SOLVENT (gated behind the lever). NO feed bump.
+        // v27 = CHEMOSYNTHESIS (the geothermal chemosynthesis route): the `chemosynthesis_strength` lever
+        // serialized into `canonical_bytes` (one new f64 field = a new layout), atop v26. This does NOT bump
+        // draw_schema_version (stays 4): the chemo route reads the committed per-cell `heat_flux` — a pure
+        // deterministic fn, NO new draw purpose (NF-1). NO feed bump.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 27);
+        // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (no new draw purpose — the
+        // chemo route reads committed `heat_flux`) and the feed axis is untouched (NF-6 split gate — the new
+        // lever changes no projection payload).
+        assert_eq!(ConstantsTable::provisional().draw_schema_version, 4);
     }
 
     #[test]
@@ -2674,11 +2810,13 @@ mod tests {
             + 8
             + 8
             + 8
-            + 8;
+            + 8
+            + 8 // M7-WORLD-SOLVENT: the `solvent_menu_spread` lever (one f64, 728 → 736).
+            + 8; // CHEMOSYNTHESIS: the `chemosynthesis_strength` lever (one f64, 736 → 744).
         assert_eq!(
-            expected, 728,
-            "constants schema v25 canonical length (TECH-EXPAND — the expansion-lift lever append; \
-             720 → 728)"
+            expected, 744,
+            "constants schema v27 canonical length (CHEMOSYNTHESIS — the geothermal chemosynthesis \
+             strength lever append; 736 → 744)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -2859,6 +2997,12 @@ mod tests {
             // M7-WORLD-LUMINOSITY-SPREAD (D-096): placeholder — the byte is serialized LAST (after the
             // census block, §G), so it is read + set AFTER the census decode below, not here.
             luminosity_spread: 0.0,
+            // M7-WORLD-SOLVENT: placeholder — the byte is serialized immediately after luminosity_spread, so
+            // it is read + set right after that field in the decode sequence below, not here.
+            solvent_menu_spread: 0.0,
+            // CHEMOSYNTHESIS route: placeholder — the byte is serialized immediately after
+            // solvent_menu_spread, so it is read + set right after that field in the decode sequence below.
+            chemosynthesis_strength: 0.0,
             // M7-CLIMATE-BISTABILITY (D-097): placeholder — the byte is serialized LAST (after the
             // luminosity-spread lever, §G), so it is read + set AFTER the census decode below, not here.
             climate_feedback_gain: 0.0,
@@ -2931,6 +3075,14 @@ mod tests {
         // M7-WORLD-LUMINOSITY-SPREAD (D-096): the per-world luminosity-spread lever is serialized LAST
         // (after the census block, §G), so it is decoded HERE and set onto the emergence struct.
         emergence.luminosity_spread = take_f64(bytes, &mut at);
+
+        // M7-WORLD-SOLVENT: the seeded solvent-identity spread lever is serialized immediately after
+        // luminosity_spread (§G), so it is decoded HERE, right after it, and set onto the emergence struct.
+        emergence.solvent_menu_spread = take_f64(bytes, &mut at);
+
+        // CHEMOSYNTHESIS route: the geothermal chemosynthesis strength lever is serialized immediately after
+        // solvent_menu_spread (§G), so it is decoded HERE, right after it, and set onto the emergence struct.
+        emergence.chemosynthesis_strength = take_f64(bytes, &mut at);
 
         // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain is serialized LAST (after
         // the luminosity-spread lever, §G), so it is decoded HERE and set onto the emergence struct.

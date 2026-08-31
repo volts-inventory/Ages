@@ -83,6 +83,13 @@ const CLIMATE_ESCAPE: u16 = 1;
 /// `purpose_tag` for the radiation-dose draw (sizes the secondary/cosmic radiation component) AND, at
 /// cell 0, the global climate-FORCING draw that tips the runaway/snowball fork (AC-P1-03).
 const CLIMATE_DOSE: u16 = 2;
+/// `purpose_tag` for the PER-WORLD SEEDED solvent-identity draw (M7-WORLD-SOLVENT). The NEXT free value in
+/// the Climate namespace; pinned forever (its addition bumps the draw-schema version, NOT a silent reorder
+/// — see `ConstantsTable::draw_schema_version`). Drawn ONCE per world at a TICK-INVARIANT cell-0 coordinate
+/// (the addr pins `macro_tick`/`sub_step` to 0): a solvent identity is a PERSISTENT property, so the SAME
+/// seed yields the SAME solvent on EVERY firing (mirroring `STAR_WORLD_LUMINOSITY`). Gated behind
+/// `solvent_menu_spread > 0` ⇒ NOT consumed at the neutral default (OD-7).
+const CLIMATE_WORLD_SOLVENT: u16 = 3;
 
 // --- Provisional qualitative-physics constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated.
 //     RATIONAL / integer-power only (NO transcendental / mul_add — NF-1). ---
@@ -247,19 +254,37 @@ const CLIMATE_COLD_FEEDBACK_SCALE: f64 = 40.0;
 /// boiling_mean → Boiled`). PROVISIONAL (D-006).
 const CLIMATE_HOT_FEEDBACK_SCALE: f64 = 70.0;
 
-/// The closed-form climate-viability band for a per-world baseline `world_lum`: `[COLD, HOT]` = the
-/// half-open interval BETWEEN the cold- and hot-latch thresholds, where the bistable feedback is exactly
-/// dormant (no snowball / no runaway latch). Exposed for a pre-flight seed-viability gate (roadmap #7/#8)
-/// so a caller can reject a provably-doomed world CLOSED-FORM (from `world_luminosity_factor`) without
-/// simulating — reading the engine's OWN thresholds so the gate can never disagree with the physics.
-pub const CLIMATE_VIABLE_LUM_LO: f64 = CLIMATE_COLD_LUM_THRESHOLD;
-/// Upper edge of the closed-form climate-viability band — see [`CLIMATE_VIABLE_LUM_LO`].
-pub const CLIMATE_VIABLE_LUM_HI: f64 = CLIMATE_HOT_LUM_THRESHOLD;
+/// The DOOM band for the closed-form pre-flight seed-viability gate — DISTINCT from the latch-activation
+/// thresholds above. A world whose baseline `world_lum` merely leaves the dormant `[COLD, HOT]` band
+/// ACTIVATES the bistable feedback, but activation is NOT sufficiency: a NEAR-edge displaced world lights
+/// only a WEAK latch that interior heat, the greenhouse, and the carbonate–silicate loop routinely
+/// overcome, so it does NOT actually freeze/boil. Culling on activation ([0.9, 1.1]) therefore over-culls
+/// — an empirical binned census (harness/census/tests/climate_verdict_soundness) measured P(Frozen|Boiled)
+/// ≈ 1.0 only BELOW ~0.75 and ABOVE ~1.20, with the near-edge bands [0.75, 0.90) and [1.10, 1.20) mostly
+/// NOT extreme (≈ a third of activation-culled seeds were rescued, some bearing life). The gate must test
+/// SUFFICIENCY, so the doom band is the wider, empirically-calibrated `[DOOM_LO, DOOM_HI]`. The asymmetry
+/// (0.75 vs 1.20 around 1.0) tracks the physics — the hot latch scale (70) exceeds the cold (40), so the
+/// hot side latches from closer in. Over-culling (refusing a viable world) is the harmful error;
+/// under-culling only wastes a run, so the thresholds are set conservatively toward NOT culling.
+/// PROVISIONAL — a census-sweep dial; re-measure with the probe after any climate change.
+pub const CLIMATE_DOOM_LUM_LO: f64 = 0.75;
+/// Upper edge of the closed-form DOOM band — see [`CLIMATE_DOOM_LUM_LO`].
+pub const CLIMATE_DOOM_LUM_HI: f64 = 1.20;
 
-/// Whether a per-world baseline `world_lum` lands inside the climate-viable band `[LO, HI]` — i.e. the
-/// cold/hot bistable feedback stays dormant and the world is NOT provably latched dead by luminosity.
+/// The closed-form climate-viability band the pre-flight seed gate reads (roadmap #7/#8): the DOOM band
+/// `[DOOM_LO, DOOM_HI]` (SUFFICIENCY), NOT the narrower latch-activation `[COLD, HOT]`. A caller may reject
+/// a world OUTSIDE this band as provably climate-dead CLOSED-FORM (from `world_luminosity_factor`) without
+/// simulating; inside it, the world must be simulated to know (it is NOT provably doomed).
+pub const CLIMATE_VIABLE_LUM_LO: f64 = CLIMATE_DOOM_LUM_LO;
+/// Upper edge of the closed-form climate-viability (doom) band — see [`CLIMATE_VIABLE_LUM_LO`].
+pub const CLIMATE_VIABLE_LUM_HI: f64 = CLIMATE_DOOM_LUM_HI;
+
+/// Whether a per-world baseline `world_lum` lands inside the climate DOOM band `[DOOM_LO, DOOM_HI]` — i.e.
+/// the luminosity is NOT extreme enough to make the bistable feedback SUFFICIENT to latch the world dead.
 /// A NECESSARY condition for life/civ, not a sufficient one (a viable-climate world can still fail
-/// downstream). Pure, allocation-free, and reads the engine's own latch thresholds (no physics change).
+/// downstream). Testing SUFFICIENCY (not the narrower latch-ACTIVATION band) is what keeps the gate from
+/// refusing near-edge worlds that other dynamics rescue. Pure, allocation-free; no physics change (the
+/// latch itself still uses `CLIMATE_COLD/HOT_LUM_THRESHOLD`).
 #[must_use]
 pub fn climate_lum_viable(world_lum: f64) -> bool {
     (CLIMATE_VIABLE_LUM_LO..=CLIMATE_VIABLE_LUM_HI).contains(&world_lum)
@@ -344,20 +369,6 @@ const HUMIDITY_HALF_SATURATION: f64 = 4.0;
 /// `c/(c+HALF)`). Sets how quickly the carbonate–silicate thermostat's warming half responds to airborne
 /// CO2. PROVISIONAL (not calibrated science). (The warming MAGNITUDE now lives in `GH_OPTICAL_CO2` — #45.)
 const CO2_HALF_SATURATION: f64 = 4.0;
-/// STAGE 2 — carbonate–silicate THERMOSTAT gain (M76-THERMOSTAT): the per-firing FRACTION of the
-/// temperature deviation from the world's liquid-solvent set-point that weathering relaxes away. A
-/// fraction-of-deviation pull is an unconditionally stable first-order relaxation for gain < 1; sized to
-/// genuinely STABILIZE a temperate climate against the per-tick forcing jitter (not merely nudge it),
-/// which is what keeps a watered world inside its habitable band over deep time. Scaled further by the
-/// solvent's vigor AND by the band-EDGE falloff below. PROVISIONAL (not calibrated).
-const THERMOSTAT_GAIN: f64 = 0.35;
-/// STAGE 2 — the temperature half-range (in raw `[0, TEMP_MAX]` units) over which the thermostat is
-/// EFFECTIVE around the solvent set-point. The restoring pull is FULL at the set-point and fades linearly
-/// to 0 at `±THERMOSTAT_RANGE` — beyond that the solvent is near boiling / freezing, the carbonate-silicate
-/// thermostat physically FAILS, and the runaway-greenhouse / ice-albedo positive feedbacks take over. This
-/// edge-failure is what keeps the runaway & snowball extremes REACHABLE while the temperate core is held
-/// stable (a uniform thermostat would drag the hot extreme back and erase it). PROVISIONAL.
-const THERMOSTAT_RANGE: f64 = 0.6;
 /// STAGE 2 — hydrological-cycle glaciation gain (M76-PRECIP): how strongly precipitation (condensing
 /// solvent vapour snowing out on a cold cell) ACCELERATES ice-load accrual, as a multiple of the base
 /// accrual at full available vapour and a potent solvent. Bounded so the boosted accrual fraction stays
@@ -650,16 +661,17 @@ fn write_owned_fields(
         c / (c + CO2_HALF_SATURATION)
     };
 
-    // STAGE 2 — solvent↔climate drivers, computed ONCE per firing from the world's MEAN surface
-    // temperature (which selects the liquid solvent: water if temperate, methane/ammonia if cold, …):
+    // STAGE 2 — solvent↔climate drivers, computed ONCE per firing. The solvent identity is either the
+    // world's SEEDED identity (when the `solvent_menu_spread` lever is on) or, at the neutral default,
+    // derived from the MEAN surface temperature (water if temperate, methane/ammonia if cold, …):
     //  • `solvent_greenhouse` — the solvent's vapour-greenhouse strength (methane potent, nitrogen weak),
-    //  • `solvent_setpoint`  — the MIDPOINT of the solvent's liquid band (the carbonate–silicate
-    //                          thermostat's self-regulated habitable target),
     //  • `wet`               — the saturating available-vapour factor from the global hydrosphere
     //                          (cell-independent, so hoisted out of the per-cell loop).
-    // A DRY world (`hydrosphere == 0`) — or one too cold/hot for any liquid solvent — yields
-    // `(0.0, None, 0.0)`, so EVERY Stage-2 term below vanishes and the firing stays byte-identical to the
-    // pre-Stage-2 baseline (OD-7). Pure rational mean + band lookups (NF-1, no transcendental).
+    // (The former `solvent_setpoint` — the liquid-band midpoint the removed carbonate–silicate THERMOSTAT
+    // relaxed toward — is gone; that stabilizer now lives mechanistically in Geology, see the STAGE-2
+    // thermostat-removal note below.) A DRY world (`hydrosphere == 0`) yields `(0.0, 0.0)`, so every
+    // Stage-2 term vanishes and the firing stays byte-identical to the pre-Stage-2 baseline (OD-7). Pure
+    // rational mean + band lookups (NF-1, no transcendental).
     // STAGE 2 — ocean thermal inertia (cell-independent; hoisted out of the loop). 0 on a dry world ⇒
     // full relaxation ⇒ byte-identical at the anchor (OD-7).
     let ocean_inertia = if surface_water > 0.0 {
@@ -668,20 +680,19 @@ fn write_owned_fields(
         0.0
     };
 
-    let (solvent_greenhouse, solvent_band, wet) = if surface_water > 0.0 && n > 0 {
+    let (solvent_greenhouse, wet) = if surface_water > 0.0 && n > 0 {
         let mut sum = 0.0;
         for c in 0..n {
             sum += prev.surface_temp.get(c).copied().unwrap_or(0.0);
         }
         #[allow(clippy::cast_precision_loss)]
         let mean = sum / n as f64;
-        let gh = world_solvent_greenhouse(mean);
-        let band = world_solvent_band(mean); // (lo, hi) of the world's liquid-solvent band
+        let gh = world_solvent_greenhouse(prev.solvent_id, mean);
         let h = surface_water.max(0.0);
         let wet = h / (h + HUMIDITY_HALF_SATURATION); // [0, 1): more liquid ⇒ more available vapour
-        (gh, band, wet)
+        (gh, wet)
     } else {
-        (0.0, None, 0.0)
+        (0.0, 0.0)
     };
 
     let mut representative = 0.0;
@@ -782,31 +793,17 @@ fn write_owned_fields(
         // SAME emissivity reduction inside the OLR inversion. What remains post-inversion is the THERMOSTAT
         // (a temperature-space relaxation, dimensionally distinct from a radiative forcing — see below).
 
-        // STAGE 2 — carbonate–silicate THERMOSTAT (M76-THERMOSTAT): the planetary climate stabilizer. On a
-        // world with a liquid solvent, silicate weathering — which needs the solvent to RAIN — is a
-        // NEGATIVE feedback on temperature: a hot surface weathers faster, drawing greenhouse gases down
-        // (cooling); a cold surface weathers slower, letting them rebuild (warming). We model the NET
-        // effect as a bounded first-order pull of each cell toward the MIDPOINT of the world's liquid-
-        // solvent band — the temperature at which that solvent is most stably liquid, the self-regulated
-        // habitable point. The pull is a FRACTION (`THERMOSTAT_GAIN · solvent vigor`) of the deviation, so
-        // it relaxes without overshoot and is bounded. Acts only where a liquid solvent exists; at the dry
-        // anchor `solvent_setpoint == None` ⇒ EXACTLY 0 ⇒ byte-identical (OD-7). NON-conserved diagnostic
-        // adjustment to `surface_temp` (touches no reservoir arm — NF-2 intact).
-        //
-        // DIMENSIONAL NOTE (#45): the thermostat correctly stays in TEMPERATURE SPACE (post-inversion). It
-        // is NOT a radiative forcing/greenhouse term (those are all in `τ` now) but a NEGATIVE-FEEDBACK
-        // RELAXATION toward the solvent set-point — the same dimensional class as ocean thermal inertia and
-        // the day-night heat-transport stencil, which also act on `surface_temp` after the OLR inversion.
-        if let Some((lo, hi)) = solvent_band {
-            let setpoint = 0.5 * (lo + hi);
-            // Thermostat EFFECTIVENESS: full in the temperate core, fading to 0 as the cell nears the
-            // boiling / freezing edge (|deviation| >= THERMOSTAT_RANGE) where the solvent stops being
-            // stably liquid and the runaway / snowball feedbacks take over. So a temperate cell is pulled
-            // HARD back toward the habitable set-point (stable climate) while a cell that has already run
-            // hot or cold escapes the thermostat (the extremes stay reachable).
-            let strength = (1.0 - (relaxed - setpoint).abs() / THERMOSTAT_RANGE).clamp(0.0, 1.0);
-            relaxed += THERMOSTAT_GAIN * solvent_greenhouse * strength * (setpoint - relaxed);
-        }
+        // CARBONATE–SILICATE THERMOSTAT — this feedback is modeled MECHANISTICALLY in Geology, NOT here.
+        // A former STAGE-2 block pulled `surface_temp` a fixed fraction toward the solvent-band midpoint
+        // each firing — but that DOUBLE-COUNTED the stabilizer: Geology (`geology_surface` step 2a')
+        // already does temperature-dependent carbonate precipitation (a hot surface weathers faster,
+        // drawing atmospheric CO2 down into crust/mantle), and Climate reads that CO2 arm back as the
+        // `GH_OPTICAL_CO2` optical depth in the OLR inversion above — so hot ⇒ CO2 drawdown ⇒ lower τ ⇒
+        // cooling is a genuine, conserved, reservoir-backed negative feedback. The direct temperature-space
+        // pull was a second copy of the same feedback with a teleological set-point (it ASSERTED habitability
+        // rather than deriving it), and it suppressed the reachability of the frozen/boiled extremes the
+        // spec requires. The mechanistic loop is now the sole carbonate–silicate stabilizer; its strength
+        // (weathering/precipitation rates × GH_OPTICAL_CO2) is a census-calibration lever.
 
         // (#45) The atmospheric-CO2 greenhouse — the carbonate–silicate thermostat's WARMING half (rising
         // `atm_co2` ⇒ more warming; Geology's temperature-driven weathering then banks CO2 into deep carbon
@@ -888,12 +885,70 @@ const SOLVENTS: [(f64, f64, f64); 8] = [
     (2.90, 3.70, 0.40), // sulfuric acid (Venus-hot) — weaker greenhouse
 ];
 
-/// The world's liquid-solvent band `(lo, hi)` for a given MEAN temperature, or `None` if the world is too
-/// cold or too hot for any liquid solvent. Pure rational (NF-1). Used by Life to allow only
+/// The number of candidate biosolvents in the [`SOLVENTS`] table (the seeded solvent-identity draw maps a
+/// unit value to `[0, N_SOLVENTS)`). Mirrored by `WorldState::from_header` (the world crate cannot see this
+/// table, so it hardcodes the same 8 — a mismatch would seed a solvent index out of range).
+pub const N_SOLVENTS: usize = SOLVENTS.len();
+
+/// The PER-WORLD SEEDED solvent-identity index for a `(seed, draw_schema_version, n_solvents,
+/// solvent_menu_spread)`, computed CLOSED-FORM (no simulation). Mirrors [`world_luminosity_factor`]: the
+/// draw sits at a TICK-INVARIANT cell-0 [`DrawAddr`] (`macro_tick`/`sub_step`/`cell_index` pinned to 0,
+/// engine 3, purpose `CLIMATE_WORLD_SOLVENT`), so the value is a pure function of the seed and constants —
+/// the SAME seed yields the SAME solvent on every firing (a solvent identity is a PERSISTENT property).
+///
+/// At the OD-7 neutral (`solvent_menu_spread <= 0.0`) it returns `None` and issues NO draw — byte-identical
+/// to the temperature-derived path (the same gate the luminosity draw applies). Otherwise it maps the unit
+/// draw `u ∈ [0, 1)` to a discrete index `floor(u · n_solvents)`, clamped to `n_solvents − 1`.
+#[must_use]
+pub fn world_solvent_index(
+    seed: u64,
+    draw_schema_version: u16,
+    n_solvents: usize,
+    solvent_menu_spread: f64,
+) -> Option<usize> {
+    if solvent_menu_spread > 0.0 && n_solvents > 0 {
+        // TICK-INVARIANT cell-0 coordinate: macro_tick/sub_step/cell_index pinned to 0, engine 3, purpose
+        // CLIMATE_WORLD_SOLVENT — mirrors STAR_WORLD_LUMINOSITY (star.rs `world_luminosity_factor`).
+        let addr = DrawAddr {
+            seed,
+            draw_schema_version,
+            macro_tick: 0,
+            sub_step_coord: 0,
+            engine_id: CLIMATE_ENGINE_ID,
+            cell_index: 0,
+            civ_index: 0,
+            purpose_tag: CLIMATE_WORLD_SOLVENT,
+        };
+        #[allow(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss
+        )]
+        let idx = (draw_unit(addr) * n_solvents as f64) as usize;
+        Some(idx.min(n_solvents - 1))
+    } else {
+        None
+    }
+}
+
+/// The world's liquid-solvent band `(lo, hi)`. With a SEEDED solvent identity (`solvent_id = Some(i)`,
+/// M7-WORLD-SOLVENT lever on) it is `SOLVENTS[i]` DIRECTLY — the identity from the seed, INDEPENDENT of the
+/// world's realized temperature (so a world seeded cold but running warm has no cell in-band ⇒ lifeless).
+/// With no seeded identity (`None`, the neutral default) it falls back to the TEMPERATURE-derived band: the
+/// band containing `mean_temp`, or `None` if the world is too cold or too hot for any liquid solvent
+/// (byte-identical to pre-M7-WORLD-SOLVENT). Pure rational (NF-1). Used by Life to allow only
 /// SOLVENT-COMPATIBLE life to emerge — a cell can nucleate life only where the world's solvent is liquid
 /// there.
 #[must_use]
-pub fn world_solvent_band(mean_temp: f64) -> Option<(f64, f64)> {
+pub fn world_solvent_band(solvent_id: Option<u8>, mean_temp: f64) -> Option<(f64, f64)> {
+    if let Some(i) = solvent_id {
+        let i = i as usize;
+        if i < SOLVENTS.len() {
+            let (lo, hi, _gh) = SOLVENTS[i];
+            return Some((lo, hi));
+        }
+        return None;
+    }
     if !mean_temp.is_finite() {
         return None;
     }
@@ -905,13 +960,22 @@ pub fn world_solvent_band(mean_temp: f64) -> Option<(f64, f64)> {
     None
 }
 
-/// The relative vapour-greenhouse strength `[0, 1]` of the world's liquid solvent at a given MEAN
-/// temperature, or `0.0` if the world has NO liquid solvent (too cold/hot — no vapour, so no vapour
-/// greenhouse). Pure rational (NF-1). Drives the per-solvent humidity warming in [`write_owned_fields`]:
-/// a methane world warms strongly per unit liquid, a nitrogen world barely at all. Returns 0.0 outside
-/// every band so a solvent-less world contributes EXACTLY no humidity warming.
+/// The relative vapour-greenhouse strength `[0, 1]` of the world's liquid solvent. With a SEEDED solvent
+/// identity (`solvent_id = Some(i)`, M7-WORLD-SOLVENT lever on) it is `SOLVENTS[i]`'s greenhouse strength
+/// DIRECTLY — the identity from the seed, INDEPENDENT of temperature. With no seeded identity (`None`, the
+/// neutral default) it falls back to the TEMPERATURE-derived strength: the band containing `mean_temp`, or
+/// `0.0` if the world has NO liquid solvent (too cold/hot — byte-identical to pre-M7-WORLD-SOLVENT). Pure
+/// rational (NF-1). Drives the per-solvent humidity warming in [`write_owned_fields`]: a methane world
+/// warms strongly per unit liquid, a nitrogen world barely at all.
 #[must_use]
-pub fn world_solvent_greenhouse(mean_temp: f64) -> f64 {
+pub fn world_solvent_greenhouse(solvent_id: Option<u8>, mean_temp: f64) -> f64 {
+    if let Some(i) = solvent_id {
+        let i = i as usize;
+        if i < SOLVENTS.len() {
+            return SOLVENTS[i].2;
+        }
+        return 0.0;
+    }
     if !mean_temp.is_finite() {
         return 0.0;
     }
@@ -1536,6 +1600,8 @@ mod tests {
         assert_eq!(CLIMATE_CLOUD, 0);
         assert_eq!(CLIMATE_ESCAPE, 1);
         assert_eq!(CLIMATE_DOSE, 2);
+        // M7-WORLD-SOLVENT: the seeded solvent-identity draw purpose is pinned (a reorder would change it).
+        assert_eq!(CLIMATE_WORLD_SOLVENT, 3);
         let ctx = sub_ctx(TEST_SEED, 1);
         let cloud = ClimateEngine::cell_addr(&ctx, 0, CLIMATE_CLOUD);
         let escape = ClimateEngine::cell_addr(&ctx, 0, CLIMATE_ESCAPE);
@@ -1545,6 +1611,70 @@ mod tests {
             for b in all.iter().skip(i + 1) {
                 assert_ne!(a, b, "purpose coordinates must be distinct");
             }
+        }
+    }
+
+    #[test]
+    fn world_solvent_index_is_seed_dependent_and_neutral_at_zero_spread() {
+        use ages_constants::ConstantsTable;
+        let dsv = ConstantsTable::provisional().draw_schema_version;
+
+        // NEUTRAL (spread 0.0): NO draw issued ⇒ None (the OD-7 byte-identity anchor — the solvent stays
+        // temperature-derived, identical to pre-M7-WORLD-SOLVENT).
+        for seed in 0u64..16 {
+            assert_eq!(
+                world_solvent_index(seed, dsv, N_SOLVENTS, 0.0),
+                None,
+                "spread 0.0 must issue no draw (OD-7)"
+            );
+        }
+
+        // LEVER ON (spread > 0): the seeded index VARIES across seeds (two seeds give different indices for
+        // some pair) — the whole point of a seeded identity decoupled from temperature.
+        let indices: Vec<usize> = (0u64..64)
+            .map(|seed| {
+                let i = world_solvent_index(seed, dsv, N_SOLVENTS, 0.40)
+                    .expect("spread > 0 issues a draw");
+                assert!(i < N_SOLVENTS, "index in range");
+                i
+            })
+            .collect();
+        assert!(
+            indices.windows(2).any(|w| w[0] != w[1]) || indices.iter().any(|&i| i != indices[0]),
+            "seeded solvent index must vary across seeds"
+        );
+
+        // OD-7 anchor: at the neutral lever a `with_dims` world carries NO seeded solvent identity, and a
+        // neutral `from_header` world matches it; a lever-on `from_header` world seeds Some(index) that
+        // AGREES with the kernel's canonical `world_solvent_index` (the world/engine draw parity).
+        assert_eq!(world(4).solvent_id, None, "with_dims solvent_id is None (OD-7)");
+
+        let neutral = ages_world::WorldState::from_header(&ages_world::Header::new(
+            TEST_SEED,
+            ConstantsTable::provisional(),
+            1.0,
+        ));
+        assert_eq!(
+            neutral.solvent_id, None,
+            "neutral from_header solvent_id is None (OD-7)"
+        );
+
+        // Parity across MANY seeds (not one): `from_header` replicates the DrawAddr math in the `world`
+        // crate (which cannot depend on `engines`), so a drift in the hardcoded engine_id/purpose_tag/
+        // N_SOLVENTS there would silently seed a solvent the kernel disagrees with. A single-seed check
+        // could pass by coincidence (floor(u·8) collisions); looping pins the two paths byte-for-byte.
+        for seed in [TEST_SEED, 0, 1, 7, 42, 1000, 999_999, u64::MAX] {
+            let mut on = ConstantsTable::provisional();
+            on.emergence.solvent_menu_spread = 0.40;
+            let header = ages_world::Header::new(seed, on, 1.0);
+            let seeded = ages_world::WorldState::from_header(&header);
+            let expected = world_solvent_index(seed, header.draw_schema_version, N_SOLVENTS, 0.40)
+                .expect("lever on issues a draw");
+            assert_eq!(
+                seeded.solvent_id,
+                u8::try_from(expected).ok(),
+                "from_header seeded solvent_id must match the kernel's canonical draw (seed {seed})"
+            );
         }
     }
 
