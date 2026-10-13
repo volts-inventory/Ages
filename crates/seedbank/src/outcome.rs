@@ -97,7 +97,13 @@ pub struct SeedKey {
 impl SeedKey {
     /// Build a key.
     #[must_use]
-    pub fn new(seed: u64, cells: u32, steps: u64, constants_fp: u64, build_platform_fp: u64) -> Self {
+    pub fn new(
+        seed: u64,
+        cells: u32,
+        steps: u64,
+        constants_fp: u64,
+        build_platform_fp: u64,
+    ) -> Self {
         Self {
             seed,
             cells,

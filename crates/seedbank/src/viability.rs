@@ -3,7 +3,9 @@
 //! physics it fronts.
 
 use ages_constants::ConstantsTable;
-use ages_engines::{climate_lum_viable, world_luminosity_factor, CLIMATE_VIABLE_LUM_HI, CLIMATE_VIABLE_LUM_LO};
+use ages_engines::{
+    climate_lum_viable, world_luminosity_factor, CLIMATE_VIABLE_LUM_HI, CLIMATE_VIABLE_LUM_LO,
+};
 
 /// The census grid floor. Below this the outcome classifier reads a DEGENERATE small-grid artifact
 /// (e.g. every-cell-a-civ on a 16–32-cell grid), not organic dynamics — so a config below it is not a
@@ -249,7 +251,10 @@ mod tests {
         // CivRich world is provably climate-doomed. (The grid floor is the only closed-form cull here.)
         let c = civrich_profile();
         let stats = climate_viable_fraction(0..20_000_u64, &c);
-        assert_eq!(stats.viable, stats.total, "spread 0.10 keeps every world in-band");
+        assert_eq!(
+            stats.viable, stats.total,
+            "spread 0.10 keeps every world in-band"
+        );
         assert!(stats.lum_min >= 0.9 - 1e-9 && stats.lum_max <= 1.1 + 1e-9);
     }
 
@@ -280,14 +285,17 @@ mod tests {
         // A tiny grid is refused regardless of the seed's climate.
         let v = viable_config(7, 32, &c);
         assert!(!v.is_viable());
-        assert!(matches!(v.verdict, Some(Verdict::GridTooSmall { cells: 32, .. })));
+        assert!(matches!(
+            v.verdict,
+            Some(Verdict::GridTooSmall { cells: 32, .. })
+        ));
         assert!(v.reason().unwrap().contains("grid too small"));
     }
 
     #[test]
     fn climate_dead_seed_is_rejected_with_a_reason() {
         let c = realistic_profile(); // spread 0.40 — the doomed ~75% exist here
-        // Find a seed the closed-form gate rejects on climate at an ample grid.
+                                     // Find a seed the closed-form gate rejects on climate at an ample grid.
         let doomed = (0..10_000_u64).find(|&s| {
             let v = viable_config(s, 1024, &c);
             matches!(v.verdict, Some(Verdict::ClimateDead { .. }))
@@ -296,7 +304,10 @@ mod tests {
         let v = viable_config(doomed, 1024, &c);
         assert!(!v.is_viable());
         let reason = v.reason().unwrap();
-        assert!(reason.contains("climate latches dead"), "reason was: {reason}");
+        assert!(
+            reason.contains("climate latches dead"),
+            "reason was: {reason}"
+        );
         // And its world_lum is genuinely out of band.
         assert!(v.world_lum < CLIMATE_VIABLE_LUM_LO || v.world_lum > CLIMATE_VIABLE_LUM_HI);
     }

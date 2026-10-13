@@ -235,8 +235,7 @@ mod tests {
         // (a) NDJSON framing: header is line 1, each event one newline-terminated valid-JSON line,
         // sparse (only what the kernel emitted + the terminal), terminal is RunEnd.
         let bytes = run_to_bytes(|sink| {
-            sink.emit(Event::Beat(BeatKind::at(3, 0)))
-                .unwrap();
+            sink.emit(Event::Beat(BeatKind::at(3, 0))).unwrap();
             sink.emit(Event::Diagnostic(Diagnostic { code: 7 }))
                 .unwrap();
             Ok(())
@@ -298,8 +297,7 @@ mod tests {
     fn returned_step_error_yields_terminal_run_aborted_line() {
         // (c.1) A returned StepError becomes the terminal RunAborted line with the mapped cause.
         let bytes = run_to_bytes(|sink| {
-            sink.emit(Event::Beat(BeatKind::at(1, 0)))
-                .unwrap();
+            sink.emit(Event::Beat(BeatKind::at(1, 0))).unwrap();
             Err(StepError::ConservationResidual {
                 inv: ages_world::Invariant::Phosphorus,
                 residual: 1.0,
@@ -339,8 +337,7 @@ mod tests {
         // (c.2) A forced panic in the kernel is caught by the catch_unwind net and written as the
         // terminal RunAborted(PanicUnwind) line — the panic is NEVER propagated past the edge.
         let bytes = run_to_bytes(|sink| {
-            sink.emit(Event::Beat(BeatKind::at(9, 0)))
-                .unwrap();
+            sink.emit(Event::Beat(BeatKind::at(9, 0))).unwrap();
             panic!("kernel exploded (a dependency or arithmetic edge)");
         });
         let parsed = lines(&bytes);

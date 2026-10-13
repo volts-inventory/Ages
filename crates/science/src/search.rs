@@ -3170,7 +3170,8 @@ mod tests {
                 _ => c,
             });
         }
-        best.expect("the pair generated binary candidates").relation()
+        best.expect("the pair generated binary candidates")
+            .relation()
     }
 
     #[test]
@@ -3183,7 +3184,11 @@ mod tests {
         assert_eq!(form_fit(RelationType::Threshold, 0, 2), 4, "edge-pinned");
         assert_eq!(form_fit(RelationType::Threshold, 2, 2), 0, "mid-band pair");
         assert_eq!(form_fit(RelationType::Conservation, 1, 3), 4, "complement");
-        assert_eq!(form_fit(RelationType::Conservation, 4, 4), 0, "sum overflow");
+        assert_eq!(
+            form_fit(RelationType::Conservation, 4, 4),
+            0,
+            "sum overflow"
+        );
         // Total: out-of-range levels clamp; non-binary forms fit 0.
         assert_eq!(form_fit(RelationType::MonotoneIncreasing, 9, 9), 4);
         assert_eq!(form_fit(RelationType::Periodic, 0, 4), 0);

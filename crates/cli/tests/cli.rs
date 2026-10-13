@@ -45,8 +45,14 @@ fn run_refuses_a_doomed_config_without_force() {
     assert_eq!(code, EXIT_ERR);
     assert!(out.is_empty(), "a refused run writes no record to stdout");
     let msg = String::from_utf8(err).unwrap();
-    assert!(msg.contains("provably-doomed"), "stderr explains the refusal: {msg}");
-    assert!(msg.contains("--force"), "stderr points to the --force escape hatch: {msg}");
+    assert!(
+        msg.contains("provably-doomed"),
+        "stderr explains the refusal: {msg}"
+    );
+    assert!(
+        msg.contains("--force"),
+        "stderr points to the --force escape hatch: {msg}"
+    );
     // The SAME config runs with --force.
     let (code2, out2, _e2) = cli(&["run", "--seed", "1", "--cells", "16", "--force"]);
     assert_eq!(code2, EXIT_OK);
@@ -92,14 +98,7 @@ fn run_then_reproduce_then_render_pipeline() {
     let repro_s = repro.to_string_lossy().to_string();
 
     let (c, _o, _e) = cli(&[
-        "run",
-        "--seed",
-        "999",
-        "--cells",
-        "16",
-        "--force",
-        "--out",
-        &rec_s,
+        "run", "--seed", "999", "--cells", "16", "--force", "--out", &rec_s,
     ]);
     assert_eq!(c, EXIT_OK);
 
@@ -114,14 +113,7 @@ fn run_then_reproduce_then_render_pipeline() {
 
     // Reproduce path written to a file is identical too (file/stdout parity).
     let (cr2, _o2, _e2) = cli(&[
-        "run",
-        "--seed",
-        "999",
-        "--cells",
-        "16",
-        "--force",
-        "--out",
-        &repro_s,
+        "run", "--seed", "999", "--cells", "16", "--force", "--out", &repro_s,
     ]);
     assert_eq!(cr2, EXIT_OK);
     assert_eq!(std::fs::read(&repro).unwrap(), original);

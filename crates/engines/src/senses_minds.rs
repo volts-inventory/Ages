@@ -287,10 +287,7 @@ impl Engine for SensesMindsEngine {
         // BEFORE the per-cell loop writes `next`; emit ONE beat per world-first emergence, labelled by the
         // emerging mind TYPE (Solitary / Hive / Diffuse), so the event is sparse (not per-cell spam) and
         // the type is observable. A world that already had a mind emits nothing further.
-        let prev_had_mind = prev
-            .mind_type
-            .iter()
-            .any(|m| !matches!(m, MindType::None));
+        let prev_had_mind = prev.mind_type.iter().any(|m| !matches!(m, MindType::None));
         let mut first_emerged: Option<MindType> = None;
         // The planetary dynamo is a GLOBAL mode (the electro / magneto signal source). A dynamo-ON
         // world has a magnetic field organisms can sense; a dead-dynamo world does NOT (so electro is

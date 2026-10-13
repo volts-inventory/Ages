@@ -79,7 +79,11 @@ fn run_serve(args: &[String]) -> ExitCode {
                 Some(v) => config.web_dir = PathBuf::from(v),
                 None => return serve_arg_error("--web-dir requires a value"),
             },
-            other => return serve_arg_error(&format!("unknown flag `{other}` (try `ages serve --help`)")),
+            other => {
+                return serve_arg_error(&format!(
+                    "unknown flag `{other}` (try `ages serve --help`)"
+                ))
+            }
         }
     }
 
