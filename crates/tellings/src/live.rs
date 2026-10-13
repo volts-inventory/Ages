@@ -411,7 +411,9 @@ pub fn render_live_from_record_in(
                     }
                 }
             }
-            EventView::Beat { archetype_label } => {
+            EventView::Beat {
+                archetype_label, ..
+            } => {
                 last_beat_label = Some(*archetype_label);
                 let tick = current.as_ref().map_or(0, |f| f.macro_tick);
                 let _ = writeln!(

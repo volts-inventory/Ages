@@ -60,6 +60,9 @@ const LAND_ICE: RGB = [223, 224, 218];
 const LAND_ARID: RGB = [214, 202, 162];
 const LAND_HALO: RGB = [238, 232, 210]; // cream inner-coast glow on land (antique land halo)
 const LAND_GREEN: RGB = [150, 168, 110]; // vegetated lowland (high productivity)
+const NOMAD_GRAY: RGB = [128, 126, 120]; // dim gray wash over unclaimed land where nomads roam
+/** Nomad standing below this is "no nomads here" (the Life engine's presence epsilon). */
+const NOMAD_PRESENCE = 1e-3;
 const FOREST_DOT: RGB = [86, 112, 66]; // antique forest stipple (over any base)
 const MOUNT_ROCK: RGB = [156, 138, 116]; // mountain rock-brown (shaded-relief tint)
 const MOUNT_SNOW: RGB = [236, 236, 230]; // high-peak snow
@@ -195,6 +198,7 @@ export interface SurfaceFacts {
   hasOcean: boolean; // any cell flooded below the solvent waterline
   hasIce: boolean; // any snow/ice land cell
   hasNations: boolean; // any civ-claimed cell
+  hasNomads: boolean; // any unclaimed land cell with nomads (feed v12)
   /** The kernel carved real relief (orography present) ⇒ coastlines/mountains are meaningful. When
    *  false the crust is undifferentiated (stagnant tectonics never cut basins) — an honest young-world. */
   differentiated: boolean;
@@ -323,6 +327,8 @@ export function renderField(
   let anyOcean = false;
   let anyIce = false;
   let anyNation = false;
+  let anyNomads = false;
+  const nomads = map.nomads ?? [];
   for (let i = 0; i < n; i++) {
     // Ocean = the world has a hydrosphere AND this cell's REAL elevation (kernel orography) sits below
     // the waterline (set by the kernel's `hydrosphere` water budget). A civ-held cell never reads as
@@ -352,6 +358,14 @@ export function renderField(
         LAND_ARID[1] + (LAND_GREEN[1] - LAND_ARID[1]) * veggy,
         LAND_ARID[2] + (LAND_GREEN[2] - LAND_ARID[2]) * veggy,
       ];
+    }
+    if (terrain && !isOcean[i] && owner[i] < 0 && (nomads[i] ?? 0) > NOMAD_PRESENCE) {
+      col = [
+        col[0] + (NOMAD_GRAY[0] - col[0]) * 0.55,
+        col[1] + (NOMAD_GRAY[1] - col[1]) * 0.55,
+        col[2] + (NOMAD_GRAY[2] - col[2]) * 0.55,
+      ];
+      anyNomads = true;
     }
     landR[i] = clampi(col[0], 0, 255);
     landG[i] = clampi(col[1], 0, 255);
@@ -600,7 +614,13 @@ export function renderField(
     canvas,
     labels: terrain ? buildLabels(geometry, owner, isOcean) : [],
     solvent,
-    facts: { hasOcean: anyOcean, hasIce: anyIce, hasNations: anyNation, differentiated: oroScale > 0 },
+    facts: {
+      hasOcean: anyOcean,
+      hasIce: anyIce,
+      hasNations: anyNation,
+      hasNomads: anyNomads,
+      differentiated: oroScale > 0,
+    },
   };
 }
 
@@ -667,6 +687,7 @@ export function surfaceLegend(facts: SurfaceFacts, solvent: Solvent | null): Arr
   items.push({ color: LAND_GREEN, label: facts.differentiated ? "Land" : "Land (undifferentiated)" });
   if (facts.hasIce) items.push({ color: LAND_ICE, label: "Ice" });
   if (facts.hasNations) items.push({ color: civColor(0), label: "Nations" });
+  if (facts.hasNomads) items.push({ color: NOMAD_GRAY, label: "Nomads" });
   return items;
 }
 

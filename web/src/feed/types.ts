@@ -37,6 +37,9 @@ export type EventLine =
       subject_civ: number;
       tick: number;
       cause: number;
+      // The second civ of a pair beat (war / battle / peace / breakaway parent / alliance), or
+      // NO_SUBJECT_CIV (65535) — feed_schema_version >= 12. Optional so older records typecheck.
+      object_civ?: number;
     }
   | { type: "PromotionDeferred"; civ: number }
   | { type: "Diagnostic"; code: number }
@@ -113,6 +116,7 @@ export interface PerCellMapRenderLine {
   influence_peak: number[]; // u8 per cell
   influence_owner: number[]; // i32 per cell: dominant civ index, -1 if unclaimed
   mortality: number[];
+  nomads?: number[]; // per-cell nomad standing, 0 where none (feed_schema_version >= 12)
 }
 
 export interface CellBiosphereRenderLine {
@@ -147,6 +151,10 @@ export interface CivRenderLine {
   claimed_cell_count: number;
   tool_count: number;
   population: number;
+  // Civ detail (feed_schema_version >= 12).
+  cohesion?: number; // continuous cohesion in [0, 1]; state.cohesion is its band
+  parent?: number | null; // the civ this one broke away from
+  at_war_with?: number[]; // civs currently at war with this one, ascending
 }
 
 export type CivBandTag = "none" | "nascent" | "developed" | "advanced";

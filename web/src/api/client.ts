@@ -22,7 +22,7 @@ export interface ServerConfig {
  *  the backend defaults; the real values replace it the moment the fetch succeeds. */
 export const FALLBACK_CONFIG: ServerConfig = {
   server_version: "unknown",
-  feed_schema_version: 11,
+  feed_schema_version: 12,
   keyframe_cadence: 64,
   ws_path: "/ws",
   defaults: { seed: 7, cells: 10242 },

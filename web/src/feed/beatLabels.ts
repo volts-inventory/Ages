@@ -19,6 +19,11 @@
 //   0x5106 CIV_RELATIONS_WARM    "civilization: standing relations warm to peace / alliance"
 //   0x5107 CIV_RELATIONS_COOL    "civilization: standing relations cool to hostility"
 //   0x5108 CIV_DYNASTY           "civilization: a dynasty rises where one had fallen"
+//   0x5109 CIV_WAR_DECLARED      "civilization: war declared"
+//   0x510A CIV_BATTLE            "civilization: battle (territory changes hands)"
+//   0x510B CIV_PEACE             "civilization: peace"
+//   0x510C CIV_BREAKAWAY         "civilization: breakaway"
+//   0x510D CIV_ALLIANCE_DISSOLVED "civilization: alliance dissolved"
 //   0x0701 KNOWLEDGE_CONFIRMED   "knowledge: hypothesis confirmed"
 //   0x0702 KNOWLEDGE_OVERTURNED  "knowledge: confirmation overturned"
 //   0x0D01 OXYGENATION           "geology: oxygenation transition (great oxidation event)"
@@ -56,6 +61,12 @@ const CIV_KNOWLEDGE_TRADE = 0x5105;
 const CIV_RELATIONS_WARM = 0x5106;
 const CIV_RELATIONS_COOL = 0x5107;
 const CIV_DYNASTY = 0x5108;
+// Civ-PAIR beats (D-136): the second civ rides `object_civ`.
+const CIV_WAR_DECLARED = 0x5109;
+const CIV_BATTLE = 0x510a;
+const CIV_PEACE = 0x510b;
+const CIV_BREAKAWAY = 0x510c;
+const CIV_ALLIANCE_DISSOLVED = 0x510d;
 const KNOWLEDGE_CONFIRMED = 0x0701;
 const KNOWLEDGE_OVERTURNED = 0x0702;
 const OXYGENATION = 0x0d01;
@@ -146,6 +157,16 @@ export function beatLabel(label: number): string {
       return "civilization: standing relations cool to hostility";
     case CIV_DYNASTY:
       return "civilization: a dynasty rises where one had fallen";
+    case CIV_WAR_DECLARED:
+      return "civilization: war declared";
+    case CIV_BATTLE:
+      return "civilization: battle (territory changes hands)";
+    case CIV_PEACE:
+      return "civilization: peace";
+    case CIV_BREAKAWAY:
+      return "civilization: breakaway";
+    case CIV_ALLIANCE_DISSOLVED:
+      return "civilization: alliance dissolved";
     case KNOWLEDGE_CONFIRMED:
       return "knowledge: hypothesis confirmed";
     case KNOWLEDGE_OVERTURNED:
@@ -214,6 +235,13 @@ const CAUSE_RESOURCE_EXHAUSTION = 1;
 const CAUSE_COHESION_FRACTURE = 2;
 const CAUSE_COMPOUNDING_PRESSURE = 3;
 const CAUSE_RESOURCE_DEFICIT = 4;
+// Named collapse reasons (D-136), codes 8..=13.
+const CAUSE_FOOD_CRISIS = 8;
+const CAUSE_KNOWLEDGE_PLATEAU = 9;
+const CAUSE_CULTURAL_LOCK = 10;
+const CAUSE_TERRITORY_TOO_SMALL = 11;
+const CAUSE_CIVIL_WAR = 12;
+const CAUSE_DEPOPULATION = 13;
 
 /** A prose "why" clause for a collapse beat's `cause` code, or "" when there is no useful refinement. */
 function causeClause(cause: number): string {
@@ -226,9 +254,26 @@ function causeClause(cause: number): string {
       return " under mounting pressures";
     case CAUSE_RESOURCE_DEFICIT:
       return " after a long decline";
+    case CAUSE_FOOD_CRISIS:
+      return " in a long famine";
+    case CAUSE_KNOWLEDGE_PLATEAU:
+      return " as its learning stalled";
+    case CAUSE_CULTURAL_LOCK:
+      return ", frozen in its own customs";
+    case CAUSE_TERRITORY_TOO_SMALL:
+      return ", its lands too few to sustain it";
+    case CAUSE_CIVIL_WAR:
+      return ", torn apart by civil war";
+    case CAUSE_DEPOPULATION:
+      return " as its people dwindled away";
     default:
       return "";
   }
+}
+
+/** `true` for the named collapse reasons (codes 8..=13), which outrank the ranked-pressure clause. */
+function isNamedReason(cause: number): boolean {
+  return cause >= CAUSE_FOOD_CRISIS && cause <= CAUSE_DEPOPULATION;
 }
 
 // ---- Narrative chronicle (prose, named nations, significance tiers) ----------------------------
@@ -253,6 +298,7 @@ interface BeatLike {
   subject_civ: number;
   tick: number;
   cause: number;
+  object_civ?: number;
 }
 
 /**
@@ -321,12 +367,19 @@ export function narrateBeat(
   const civ = beat.subject_civ;
   const who = civ !== NO_SUBJECT_CIV ? nationName(civ) : "";
   const society = societyPhrase(ctx?.complexity);
+  const other = beat.object_civ ?? NO_SUBJECT_CIV;
+  const them = other !== NO_SUBJECT_CIV ? nationName(other) : "a rival";
+  // Pair identity for merge keys, so two concurrent wars never fold into one line.
+  const pair = `${Math.min(civ, other)}-${Math.max(civ, other)}`;
 
   switch (label) {
     // --- civilization milestones (named nation) ---
     case CIV_COLLAPSE: {
-      // Prefer the ranked dominant pressure (keyframe) over the bare cause code when we have it.
-      const why = pressureClause(ctx?.dominantPressure) || causeClause(beat.cause);
+      // A named reason (codes 8..=13) is the most specific; otherwise prefer the ranked dominant
+      // pressure (keyframe) over the bare cause code.
+      const why = isNamedReason(beat.cause)
+        ? causeClause(beat.cause)
+        : pressureClause(ctx?.dominantPressure) || causeClause(beat.cause);
       return { text: `${who} collapses${why}.`, tier: "epochal", mergeKey: `collapse:${civ}` };
     }
     case CIV_SUCCESSION:
@@ -342,6 +395,16 @@ export function narrateBeat(
       return { text: `${who} forges peace with a neighbour.`, tier: "notable", mergeKey: `warm:${civ}` };
     case CIV_RELATIONS_COOL:
       return { text: `${who} turns hostile toward a neighbour.`, tier: "notable", mergeKey: `cool:${civ}` };
+    case CIV_WAR_DECLARED:
+      return { text: `${who} declares war on ${them}.`, tier: "notable", mergeKey: `wardecl:${pair}:${beat.tick}` };
+    case CIV_BATTLE:
+      return { text: `${who} wins a battle against ${them}, taking ground.`, tier: "routine", mergeKey: `battle:${pair}:${civ}` };
+    case CIV_PEACE:
+      return { text: `${who} and ${them} make peace.`, tier: "notable", mergeKey: `peace:${pair}:${beat.tick}` };
+    case CIV_BREAKAWAY:
+      return { text: `${who} breaks away from ${them}.`, tier: "epochal", mergeKey: `break:${civ}` };
+    case CIV_ALLIANCE_DISSOLVED:
+      return { text: `The alliance between ${who} and ${them} dissolves.`, tier: "notable", mergeKey: `allyend:${pair}:${beat.tick}` };
     // --- per-civ progress (named nation + concrete detail when a keyframe snapshot is available) ---
     case CAPABILITY_RUNG:
       // The specific capability is NAMED from the per-civ keyframe bitset diff (see the store's
