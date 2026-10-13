@@ -79,7 +79,7 @@ pub use live::{
     snapshot_at_keyframe, LivePacing,
 };
 pub use maps::{
-    biome_band, build_world_map, population_digit, render_maps, render_world_map, MapViewport,
-    WorldMapCell, WorldMapGrid,
+    biome_band, build_world_map, nomad_present, population_digit, render_maps, render_world_map,
+    MapViewport, WorldMapCell, WorldMapGrid, NOMAD_GLYPH,
 };
 pub use prose::{render_prose, render_prose_in};

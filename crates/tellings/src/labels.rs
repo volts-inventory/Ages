@@ -31,6 +31,9 @@
 //! * `0x5100..=0x5108` — Civilizations: development / collapse / succession / promotion / war /
 //!   knowledge-trade / standing-relations-warm / standing-relations-cool (civilizations.rs
 //!   `CIV_*_BEAT_LABEL`).
+//! * `0x5109..=0x510D` — Civilizations civ-PAIR beats (D-136): war declared / battle / peace /
+//!   breakaway / alliance dissolved (civilizations.rs `CIV_*_BEAT_LABEL`); the second civ rides the
+//!   beat's `object_civ`.
 //! * `0x0701` / `0x0702` — Knowledge confirmed / overturned (science.rs
 //!   `KNOWLEDGE_CONFIRMED_BEAT_LABEL` / `KNOWLEDGE_OVERTURNED_BEAT_LABEL`).
 //! * `0x0D01` — Oxygenation transition / Great Oxidation Event (geology_surface.rs
@@ -73,7 +76,7 @@ const ABIOGENESIS: u16 = 0x11FE;
 /// Civilizations development (civilizations.rs `CIV_DEVELOPMENT_BEAT_LABEL`).
 const CIV_DEVELOPMENT: u16 = 0x5100;
 /// Civilizations collapse (civilizations.rs `CIV_COLLAPSE_BEAT_LABEL`).
-const CIV_COLLAPSE: u16 = 0x5101;
+pub const CIV_COLLAPSE: u16 = 0x5101;
 /// Civilizations succession (civilizations.rs `CIV_SUCCESSION_BEAT_LABEL`).
 const CIV_SUCCESSION: u16 = 0x5102;
 /// Civilizations promotion (civilizations.rs `CIV_PROMOTION_BEAT_LABEL`).
@@ -91,6 +94,16 @@ const CIV_RELATIONS_COOL: u16 = 0x5107;
 /// Civilizations DYNASTIC SUCCESSION (civilizations.rs `CIV_DYNASTY_BEAT_LABEL`) — a new civ rose where
 /// a fallen one had been ("Babylon rose where Sumer had been"), inheriting its place as a dynasty.
 const CIV_DYNASTY: u16 = 0x5108;
+/// A civ pair goes to war; subject = aggressor, object = defender (`CIV_WAR_DECLARED_BEAT_LABEL`).
+pub const CIV_WAR_DECLARED: u16 = 0x5109;
+/// A battle flips territory; subject = winner, object = loser (`CIV_BATTLE_BEAT_LABEL`).
+pub const CIV_BATTLE: u16 = 0x510A;
+/// A warring pair makes peace (`CIV_PEACE_BEAT_LABEL`).
+pub const CIV_PEACE: u16 = 0x510B;
+/// A civ breaks away; subject = child, object = parent (`CIV_BREAKAWAY_BEAT_LABEL`).
+pub const CIV_BREAKAWAY: u16 = 0x510C;
+/// An allied pair cools out of alliance (`CIV_ALLIANCE_DISSOLVED_BEAT_LABEL`).
+pub const CIV_ALLIANCE_DISSOLVED: u16 = 0x510D;
 
 /// Knowledge-CONFIRMED — a hypothesis newly confirmed in a (cell, civ) arena (science.rs
 /// `KNOWLEDGE_CONFIRMED_BEAT_LABEL`).
@@ -180,6 +193,11 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
         CIV_DYNASTY => {
             return Cow::Borrowed("civilization: a dynasty rises where one had fallen");
         }
+        CIV_WAR_DECLARED => return Cow::Borrowed("civilization: war declared"),
+        CIV_BATTLE => return Cow::Borrowed("civilization: battle (territory changes hands)"),
+        CIV_PEACE => return Cow::Borrowed("civilization: peace"),
+        CIV_BREAKAWAY => return Cow::Borrowed("civilization: breakaway"),
+        CIV_ALLIANCE_DISSOLVED => return Cow::Borrowed("civilization: alliance dissolved"),
         KNOWLEDGE_CONFIRMED => return Cow::Borrowed("knowledge: hypothesis confirmed"),
         KNOWLEDGE_OVERTURNED => return Cow::Borrowed("knowledge: confirmation overturned"),
         OXYGENATION => {
@@ -234,6 +252,59 @@ pub fn archetype_label_text(label: u16) -> Cow<'static, str> {
     // VERBATIM fallback (AC-P4-04): an unrecognized id STILL prints, with the raw id surfaced — the
     // reader never drops or re-classifies a label the core emitted.
     Cow::Owned(format!("unrecognized archetype (0x{label:04X})"))
+}
+
+/// The `CAUSE_*` code a beat carries (ages-world `event.rs`), as a short noun phrase; `None` for
+/// `CAUSE_NONE` or an unknown code. Pure fn of the code.
+#[must_use]
+pub const fn cause_text(cause: u16) -> Option<&'static str> {
+    Some(match cause {
+        1 => "resource exhaustion",
+        2 => "cohesion fracture",
+        3 => "compounding pressure",
+        4 => "resource deficit",
+        5 => "war",
+        6 => "succession",
+        7 => "dynastic succession",
+        8 => "food crisis",
+        9 => "knowledge plateau",
+        10 => "cultural lock",
+        11 => "territory too small",
+        12 => "civil war",
+        13 => "depopulation",
+        _ => return None,
+    })
+}
+
+/// A plain sentence for a civ beat that names its civs (and collapse reason), or `None` when the beat
+/// has no civ-specific reading. `subject` / `object` are the beat's civ indices (`u16::MAX` = none).
+#[must_use]
+pub fn civ_beat_sentence(label: u16, subject: u16, object: u16, cause: u16) -> Option<String> {
+    let (s, o) = (subject, object);
+    let has_s = s != u16::MAX;
+    let has_o = o != u16::MAX;
+    match label {
+        CIV_WAR_DECLARED if has_s && has_o => {
+            Some(format!("civilization {s} declared war on civilization {o}"))
+        }
+        CIV_BATTLE if has_s && has_o => Some(format!(
+            "civilization {s} took ground from civilization {o}"
+        )),
+        CIV_PEACE if has_s && has_o => {
+            Some(format!("civilization {s} and civilization {o} made peace"))
+        }
+        CIV_BREAKAWAY if has_s && has_o => {
+            Some(format!("civilization {s} broke away from civilization {o}"))
+        }
+        CIV_ALLIANCE_DISSOLVED if has_s && has_o => Some(format!(
+            "the alliance of civilization {s} and civilization {o} dissolved"
+        )),
+        CIV_COLLAPSE if has_s => Some(match cause_text(cause) {
+            Some(reason) => format!("civilization {s} collapsed ({reason})"),
+            None => format!("civilization {s} collapsed"),
+        }),
+        _ => None,
+    }
 }
 
 // =====================================================================================================
@@ -426,11 +497,10 @@ pub fn classify_tech_road(capability_words: &[u64]) -> Option<TechLineage> {
         1 => TechLineage::Cultivated,
         2 if odd_majority => TechLineage::Ember,
         2 => TechLineage::Chemotroph,
-        3 if odd_majority => TechLineage::Resonant,
+        3 | 5 if odd_majority => TechLineage::Resonant,
         3 => TechLineage::Terran,
         4 if odd_majority => TechLineage::Rhythmic,
         4 => TechLineage::Bioelectric,
-        5 if odd_majority => TechLineage::Resonant,
         _ => TechLineage::Rhythmic,
     })
 }
@@ -501,12 +571,11 @@ mod tests {
             "the raw id must be surfaced for an unknown label, got: {out}"
         );
 
-        // 0x5109: ONE past the civilizations 0x5100..=0x5108 span (now incl. the standing-relations
-        // warm/cool crossings and the dynastic-succession beat) — a just-past-a-known-band id must
-        // still print verbatim.
-        let just_past = archetype_label_text(0x5109);
+        // 0x510E: ONE past the civilizations 0x5100..=0x510D span (now incl. the D-136 civ-pair
+        // beats) — a just-past-a-known-band id must still print verbatim.
+        let just_past = archetype_label_text(0x510E);
         assert!(
-            just_past.contains("0x5109"),
+            just_past.contains("0x510E"),
             "an id just past a known band must surface its raw id, got: {just_past}"
         );
 
@@ -528,6 +597,54 @@ mod tests {
         // Call THROUGH the `fn(u16) -> _` pointer: this only type-checks if the fn takes the bare id
         // and nothing else (a classifier parameter would change the signature and fail to compile).
         assert_eq!(typed(0x0B01), "belief: worldview / religion emergence");
+    }
+
+    #[test]
+    fn civ_pair_labels_are_named() {
+        for (id, text) in [
+            (0x5109, "civilization: war declared"),
+            (0x510A, "civilization: battle (territory changes hands)"),
+            (0x510B, "civilization: peace"),
+            (0x510C, "civilization: breakaway"),
+            (0x510D, "civilization: alliance dissolved"),
+        ] {
+            assert_eq!(archetype_label_text(id), text);
+        }
+    }
+
+    #[test]
+    fn every_cause_code_is_named() {
+        for (code, text) in [
+            (8, "food crisis"),
+            (9, "knowledge plateau"),
+            (10, "cultural lock"),
+            (11, "territory too small"),
+            (12, "civil war"),
+            (13, "depopulation"),
+        ] {
+            assert_eq!(cause_text(code), Some(text));
+        }
+        assert!((1..=7).all(|c| cause_text(c).is_some()));
+        assert_eq!(cause_text(0), None);
+        assert_eq!(cause_text(14), None);
+    }
+
+    #[test]
+    fn civ_beat_sentences_name_both_civs_and_the_reason() {
+        assert_eq!(
+            civ_beat_sentence(0x5109, 2, 5, 5).as_deref(),
+            Some("civilization 2 declared war on civilization 5")
+        );
+        assert_eq!(
+            civ_beat_sentence(0x510C, 4, 1, 0).as_deref(),
+            Some("civilization 4 broke away from civilization 1")
+        );
+        assert_eq!(
+            civ_beat_sentence(0x5101, 3, u16::MAX, 12).as_deref(),
+            Some("civilization 3 collapsed (civil war)")
+        );
+        assert_eq!(civ_beat_sentence(0x5109, 2, u16::MAX, 5), None);
+        assert_eq!(civ_beat_sentence(0x0B01, 2, 3, 0), None);
     }
 
     /// Recognized single-id semantic beats render their stable strings (spot-check across engines).
