@@ -85,9 +85,10 @@ pub(crate) fn cell_claimed(prev: &WorldState, cell: usize) -> bool {
     })
 }
 
-/// Civ-years spanned by a firing of length `dt` macro ticks.
-fn span_years(prev: &WorldState, dt: f64) -> f64 {
-    finite_nonneg(dt) * finite_nonneg(prev.civ_levers.civ_years_per_tick)
+/// Civ-years spanned by one fine firing. The host passes `dt = dt_macro` to every one of the `n_sub`
+/// firings, so the span is `dt / n_sub` or the rates would scale with the sub-step count.
+fn span_years(prev: &WorldState, dt: f64, n_sub: u32) -> f64 {
+    finite_nonneg(dt) * finite_nonneg(prev.civ_levers.civ_years_per_tick) / f64::from(n_sub.max(1))
 }
 
 /// Generation time in civ-years from the committed metabolic tempo (fast metabolisms turn over faster).
@@ -197,7 +198,7 @@ fn role(prev: &WorldState, cell: usize) -> Role {
 /// is sized from `prev` and lands before any cell reads `next` (cell-order independent). Each source sends
 /// `gap · D·t/area · friction` to every lower-density, unclaimed, productive neighbour, total capped at
 /// half its standing nomads. No-op unless the levers are live and `ctx.grid` matches the world.
-pub(super) fn disperse(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState) {
+pub(super) fn disperse(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, n_sub: u32) {
     if !active(prev) {
         return;
     }
@@ -205,7 +206,7 @@ pub(super) fn disperse(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState) 
     if ctx.grid.n_cells() != n {
         return;
     }
-    let years = span_years(prev, ctx.dt);
+    let years = span_years(prev, ctx.dt, n_sub);
     if years <= 0.0 {
         return;
     }
@@ -263,6 +264,7 @@ pub(super) fn step(
     cell: usize,
     capacity: f64,
     habitability: f64,
+    n_sub: u32,
 ) -> bool {
     match role(prev, cell) {
         Role::Consumer => false,
@@ -280,7 +282,7 @@ pub(super) fn step(
                 * finite_nonneg(capacity)
                 * finite_nonneg(habitability).min(1.0);
             let t_gen = generation_years(prev, cell);
-            let years = span_years(prev, ctx.dt);
+            let years = span_years(prev, ctx.dt, n_sub);
             let n1 = logistic(n0, cap, growth_rate(t_gen), 1.0 / t_gen, years);
             if n1 > n0 {
                 let seed = next_slot_standing(next, cell, SEED_SLOT);
@@ -461,9 +463,11 @@ pub(crate) fn founding(
 }
 
 /// Mind travels with people: a mindless cell holding nomads takes the mind type of its lowest-index
-/// mind-bearing neighbour. `None` when the levers are off or nothing qualifies.
+/// mind-bearing neighbour. Fires on the first fine sub-step only, so the spread is one hop per macro
+/// tick whatever `n_sub` is. `None` when the levers are off or nothing qualifies.
 pub(crate) fn inherited_mind(ctx: &StepCtx, prev: &WorldState, cell: usize) -> Option<MindType> {
     if !active(prev)
+        || ctx.sub_step_coord != 0
         || ctx.grid.n_cells() != prev.n_cells
         || focal_at(prev, cell) < PRESENCE_EPSILON
     {
@@ -594,6 +598,7 @@ mod tests {
                     0,
                     20.0,
                     1.0,
+                    1,
                 );
                 ws = next;
             }
@@ -609,6 +614,34 @@ mod tests {
                     "{start}: {fine} vs {whole}"
                 );
                 assert!((fine_mass - mass).abs() <= 1e-9 * mass);
+            }
+        }
+    }
+
+    /// Through the real host, which hands every fine firing `dt = dt_macro`: one macro tick at
+    /// `n_sub` = 1 / 4 / 16 must leave the same nomad total. Growth and decay are exact; dispersal is a
+    /// first-order operator split, so with it on the residual is O(exchange fraction ≈ 1e-6).
+    #[test]
+    fn nomads_are_invariant_to_host_n_sub() {
+        let grid = Grid::new(24, 6.371e6);
+        let mut ws = world(24, 0.0);
+        for c in 0..24 {
+            ws.seed_lineage_population(c, FOCAL_SLOT, 0.2 + (c % 5) as f64);
+        }
+        ws.seed_lineage_population(7, FOCAL_SLOT, 60.0);
+        // Keep the producer from recruiting so Life's capacity (trait fitness) stays fixed.
+        ws.abiogenesis_rate = 1e-12;
+        let focal = |w: &WorldState| (0..24).map(|c| slot(w, c, FOCAL_SLOT)).sum::<f64>();
+        for (km, tol) in [(0.0, 1e-9), (30.0, 1e-5)] {
+            ws.civ_levers.nomad_dispersal_km = km;
+            let base = focal(&run(&ws, &grid, 1, 1));
+            assert!((base - focal(&ws)).abs() > 1e-3, "nomads moved");
+            for n_sub in [4, 16] {
+                let got = focal(&run(&ws, &grid, 1, n_sub));
+                assert!(
+                    (got - base).abs() <= tol * base,
+                    "km {km} n_sub {n_sub}: {got} vs {base}"
+                );
             }
         }
     }
@@ -631,7 +664,7 @@ mod tests {
         let mut ws = world(16, 0.0);
         ws.seed_lineage_population(5, FOCAL_SLOT, 40.0);
         let mut next = ws.clone();
-        disperse(&ctx(&grid, 1, 1.0), &ws, &mut next);
+        disperse(&ctx(&grid, 1, 1.0), &ws, &mut next, 1);
         assert!((slot(&next, 5, FOCAL_SLOT) - 20.0).abs() < 1e-9);
         let spread: f64 = grid
             .neighbors(5)
@@ -650,7 +683,7 @@ mod tests {
             ws.orography[c] = (c % 3) as f64 * 0.1;
         }
         let mut next = ws.clone();
-        disperse(&ctx(&grid, 1, 1.0), &ws, &mut next);
+        disperse(&ctx(&grid, 1, 1.0), &ws, &mut next, 1);
         let before: f64 = (0..32).map(|c| slot(&ws, c, FOCAL_SLOT)).sum();
         let after: f64 = (0..32).map(|c| slot(&next, c, FOCAL_SLOT)).sum();
         assert!((before - after).abs() < 1e-9);
@@ -826,7 +859,7 @@ mod tests {
         let mut ws = world(4, 100.0);
         ws.emerge_civilization(1).expect("room for a civ");
         let mut next = ws.clone();
-        assert!(step(&ctx(&grid, 1, 1.0), &ws, &mut next, 1, 10.0, 1.0));
+        assert!(step(&ctx(&grid, 1, 1.0), &ws, &mut next, 1, 10.0, 1.0, 1));
         assert_eq!(slot(&next, 1, FOCAL_SLOT), 0.0);
         assert!((slot(&next, 1, LIVE_SLOT) - slot(&ws, 1, LIVE_SLOT) - 85.0).abs() < 1e-9);
         assert!((slot(&next, 1, DEATH_SLOT) - slot(&ws, 1, DEATH_SLOT) - 15.0).abs() < 1e-9);
@@ -850,6 +883,15 @@ mod tests {
         assert_eq!(inherited_mind(&c, &ws, cell), None, "no nomads, no mind");
         ws.seed_lineage_population(cell, FOCAL_SLOT, 1.0);
         assert_eq!(inherited_mind(&c, &ws, cell), Some(MindType::Hive));
+        let later = StepCtx {
+            sub_step_coord: 1 << 30,
+            ..c
+        };
+        assert_eq!(
+            inherited_mind(&later, &ws, cell),
+            None,
+            "one hop per macro tick"
+        );
         ws.civ_levers = CivDetailLevers::NEUTRAL;
         assert_eq!(inherited_mind(&c, &ws, cell), None);
     }
@@ -867,8 +909,8 @@ mod tests {
         assert!(a == b, "cap fraction 0 disables every nomad path");
         let c = ctx(&grid, 1, 1.0);
         let mut next = off.clone();
-        disperse(&c, &off, &mut next);
-        assert!(!step(&c, &off, &mut next, 0, 10.0, 1.0));
+        disperse(&c, &off, &mut next, 1);
+        assert!(!step(&c, &off, &mut next, 0, 10.0, 1.0, 1));
         assert!(next == off);
         assert!(founding(&c, &off, &CapEnv::of(&off), 0).is_none());
     }
