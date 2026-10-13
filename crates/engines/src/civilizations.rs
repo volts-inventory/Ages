@@ -533,7 +533,7 @@ impl Engine for CivilizationsEngine {
         prev: &WorldState,
         next: &mut WorldState,
         arms: &mut Reservoirs,
-        _sched: &Schedule,
+        sched: &Schedule,
         evs: &mut Vec<Event>,
     ) -> Result<(), StepError> {
         let n = next.n_cells;
@@ -578,12 +578,13 @@ impl Engine for CivilizationsEngine {
         // stochastic-seam draw is consumed exactly once) and APPLIED to `next.influence` AFTER PHASE 3,
         // which rebuilds the field from `prev` and would otherwise clobber a write made here.
         let mut conquests: Vec<Conquest> = Vec::new();
-        resolve_civ_layer(ctx, prev, next, arms, evs, &mut conquests);
-        // V1 civ-detail port (D-136): continuous cohesion, then the named collapse-reason clocks, then
-        // multi-tick wars (after the standing-relations pass inside `resolve_civ_layer`; their cell flips
-        // join `conquests`).
-        cohesion::drift(ctx, prev, next);
-        lifecycle::collapse_reasons(ctx, prev, next, evs);
+        // V1 civ-detail port (D-136): the named collapse-reason clocks run first so a completed streak
+        // collapses the civ through `resolve_civ_layer`'s own collapse path; then continuous cohesion,
+        // then multi-tick wars (after the standing-relations pass inside `resolve_civ_layer`; their cell
+        // flips join `conquests`).
+        let reasons = lifecycle::collapse_reasons(ctx, prev, next);
+        resolve_civ_layer(ctx, prev, next, arms, evs, &mut conquests, &reasons);
+        cohesion::drift(ctx, prev, next, sched.n_sub);
         war::pass(ctx, prev, next, evs, &mut conquests);
 
         // PHASE 3 — the per-(cell, civ) INFLUENCE FIELD (F-M5-3 / D-044). A TOTAL-PRESERVING cell-to-cell
@@ -1480,12 +1481,14 @@ fn resolve_civ_layer(
     arms: &mut Reservoirs,
     evs: &mut Vec<Event>,
     conquests: &mut Vec<Conquest>,
+    reasons: &[Option<u16>],
 ) {
     let n_civ = prev.n_civ;
     if n_civ == 0 {
         return;
     }
     let n_cells = prev.n_cells;
+    let cohesion_bands = !cohesion::enabled(prev);
     // Resolve each civ in CANONICAL ASCENDING index order — the AC-P3-02 invariant. The committed `prev`
     // is the read-snapshot for every qualitative decision (so the decision is a pure function of the stable
     // civ index + committed state, INVARIANT to any input permutation); the conserved moves read the LIVE
@@ -1506,7 +1509,9 @@ fn resolve_civ_layer(
         if activating {
             state.phase = CivPhase::Rising;
             state.institutions = band_up(state.institutions);
-            state.cohesion = band_up(state.cohesion);
+            if cohesion_bands {
+                state.cohesion = band_up(state.cohesion);
+            }
             // (#41) DYNASTIC INHERITANCE: a successor rising on the ruins of a DEVELOPED predecessor inherits
             // a fraction of its legacy — "a dynasty rises faster on the ruins of a developed one". When this
             // civ slot carries a real `civ_predecessor` (set at emergence; the `NO_CIV_PREDECESSOR` sentinel
@@ -1558,7 +1563,7 @@ fn resolve_civ_layer(
         // is Rising. Pinned by `activation_then_evolution_lags_one_step`.
         let was_developing = matches!(committed.phase, CivPhase::Rising | CivPhase::Mature);
         if was_developing {
-            evolve_institutions(&mut state, status);
+            evolve_institutions(&mut state, status, cohesion_bands);
             // INFLUENCE-emergence (surplus-triggered): a SURPLUS civ at the top institutional band matures.
             // DETERMINISTIC in committed state (a pure function of the civ's own bands + home resource) so
             // multi-civ resolution stays invariant to the stable civ index alone (AC-P3-02).
@@ -1652,10 +1657,14 @@ fn resolve_civ_layer(
         // committed `prev`, consumes NO draw, genesis-inert; determinism + byte-identity hold (AC-P3-02 / OD-7).
         let resource_stressed =
             matches!(status, ResourceStatus::Deficit | ResourceStatus::Exhausted);
-        let drive_collapse = was_developing
+        let stress_collapse = was_developing
             && (clear_cut_collapse
                 || (assess.compounding && resource_stressed)
                 || (borderline_collapse && borderline_collapse_fires(ctx, prev, civ)));
+        // A completed V1 streak (D-136) collapses through this same path; when the stress model also
+        // fires, its cause wins the beat.
+        let v1_reason = reasons.get(civ).copied().flatten();
+        let drive_collapse = stress_collapse || (was_developing && v1_reason.is_some());
         if drive_collapse {
             state.phase = CivPhase::Collapsing;
         } else if collapsing_now && succeeds_from_collapse(status, committed) {
@@ -1702,7 +1711,9 @@ fn resolve_civ_layer(
                 // WHY this civ fell, in priority of the drive_collapse drivers above: a fully-spent
                 // resource, then a failed cohesion (incl. #40 elite overproduction), then compounding
                 // multi-pressure (#39), else the borderline sustained deficit that tipped it.
-                let cause = if matches!(status, ResourceStatus::Exhausted) {
+                let cause = if let (false, Some(reason)) = (stress_collapse, v1_reason) {
+                    reason
+                } else if matches!(status, ResourceStatus::Exhausted) {
                     CAUSE_RESOURCE_EXHAUSTION
                 } else if matches!(state.cohesion, CivBand::None) {
                     CAUSE_COHESION_FRACTURE
@@ -1819,12 +1830,16 @@ fn home_has_cohort(prev: &WorldState, civ: usize) -> bool {
 /// Evolve a developing civ's institutions / cohesion / complexity bands by the qualitative resource
 /// status (a saturating one-level step — anti-omniscience closed-enum bands, never a coefficient).
 /// Surplus grows institutions/cohesion; deficit erodes cohesion; complexity tracks institutions (a civ is
-/// as complex as its institutions support, capped by cohesion). PURE in its inputs.
-fn evolve_institutions(state: &mut CivState, status: ResourceStatus) {
+/// as complex as its institutions support, capped by cohesion). PURE in its inputs. With `cohesion_bands`
+/// false the continuous `civ_cohesion` owns cohesion (its target already carries food security), so the
+/// band is left alone here.
+fn evolve_institutions(state: &mut CivState, status: ResourceStatus, cohesion_bands: bool) {
     match status {
         ResourceStatus::Surplus => {
             state.institutions = band_up(state.institutions);
-            state.cohesion = band_up(state.cohesion);
+            if cohesion_bands {
+                state.cohesion = band_up(state.cohesion);
+            }
             // Mature once institutions reach the top band.
             if matches!(state.institutions, CivBand::Advanced)
                 && matches!(state.phase, CivPhase::Rising)
@@ -1834,13 +1849,15 @@ fn evolve_institutions(state: &mut CivState, status: ResourceStatus) {
         }
         ResourceStatus::Stable => {
             // Stable holds institutions; cohesion drifts up slowly toward institutions.
-            if band_rank(state.cohesion) < band_rank(state.institutions) {
+            if cohesion_bands && band_rank(state.cohesion) < band_rank(state.institutions) {
                 state.cohesion = band_up(state.cohesion);
             }
         }
         ResourceStatus::Deficit | ResourceStatus::Exhausted => {
             // Resource stress erodes cohesion (the failing-society driver of AC-P3-01 social mortality).
-            state.cohesion = band_down(state.cohesion);
+            if cohesion_bands {
+                state.cohesion = band_down(state.cohesion);
+            }
         }
     }
     // Complexity tracks the MIN of institutions/cohesion (a complex society needs both); a saturating
@@ -2658,9 +2675,7 @@ fn apply_territorial_conquest(
         // defender NO cohesion; otherwise a lost war erodes the victim's cohesion by one band as before.
         // At the neutral lever step is always 1, so this gate is byte-identical to the unconditional #38 cost.
         if c.step > 0 {
-            if let Some(slot) = next.civ_state.get_mut(c.loser) {
-                slot.cohesion = band_down(slot.cohesion);
-            }
+            cohesion::war_loss(next, c.loser);
         }
         let (Some(loser_idx), Some(winner_idx)) = (
             arena_idx(c.cell, c.loser, n_cells, n_civ),
