@@ -92,7 +92,8 @@ pub struct StepCtx<'g> {
     pub dt: f64,
     /// The real equal-area 2-D cell [`Grid`] (D-048#4 / OQ-2): the canonical neighbor adjacency the
     /// influence flux advances over. Built ONCE per run by the host from `header.grid` and lent by
-    /// shared borrow to every firing (so `StepCtx` stays `Copy`). Only `civilizations` reads it.
+    /// shared borrow to every firing (so `StepCtx` stays `Copy`). Read by `civilizations`, and by Life and
+    /// Senses-Minds for nomad dispersal / mind inheritance.
     pub grid: &'g Grid,
 }
 
