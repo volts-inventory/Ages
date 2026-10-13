@@ -97,7 +97,7 @@ use ages_world::{
     NITROGEN_ARM_CRUST, NUTRIENT_INVARIANT, N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
 };
 
-mod nomads;
+pub(crate) mod nomads;
 
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
 /// are taken (1 Star, 2 Interior, 3 Climate, 4 Geology-deep, 5 Geology-surface); `6` is the next unused
@@ -899,6 +899,7 @@ impl Engine for LifeEngine {
         };
         let mut activity_accum = 0.0_f64;
         let mut cells_with_life = 0usize;
+        nomads::disperse(ctx, prev, next);
         // AC-P1-02b: the shrink that keeps the integrated mortality outflow under the standing stock is
         // WIRED through the D-021 flux channel (`propose_fluxes` reports the BINDING cohort's rate to the
         // scheduler BEFORE the commit, so `dt` is shrunk for the cohort that would over-deplete soonest).
@@ -919,6 +920,7 @@ impl Engine for LifeEngine {
             // band (frozen poles / boiled day-side / a world gone runaway or snowball ⇒ gpp 0 ⇒ no life ⇒
             // no civ). Byte-identical on a dry world (factor 1.0).
             let heat_flux = prev.heat_flux.get(cell).copied().unwrap_or(0.0);
+            let habitability = cell_habitability(temp, solvent_gated, world_solvent);
             let gpp = productivity(
                 temp,
                 dose,
@@ -926,7 +928,7 @@ impl Engine for LifeEngine {
                 nitrogen,
                 heat_flux,
                 prev.chemosynthesis_strength,
-                cell_habitability(temp, solvent_gated, world_solvent),
+                habitability,
                 chemo_viability(temp, heat_flux, solvent_gated, world_solvent),
             );
             if let Some(slot) = next.gpp.get_mut(cell) {
@@ -1211,8 +1213,9 @@ impl Engine for LifeEngine {
             // producer-limited capacity (FOCAL → DEATH). Both PAIRED ⇒ Population closes (NF-2). Inert
             // when no daughter exists (FOCAL standing 0) ⇒ byte-identical where speciation never fired
             // (OD-7). The killed consumers feed the same DEATH pool the producer's recycle re-blooms from.
+            let nomads_own_focal = nomads::step(ctx, prev, next, cell, capacity, habitability);
             let focal_standing = next_slot_standing(next, cell, FOCAL_SLOT);
-            if focal_standing > 0.0 {
+            if !nomads_own_focal && focal_standing > 0.0 {
                 let producer = next_live_standing(next, cell);
                 let consumer_capacity = (TROPHIC_TRANSFER_EFFICIENCY * producer).max(0.0);
                 // Recruitment toward the producer-limited capacity (bounded by the reservoir).
@@ -1232,7 +1235,6 @@ impl Engine for LifeEngine {
                     .max(0.0);
                 move_population(next, cell, FOCAL_SLOT, DEATH_SLOT, consumer_deaths);
             }
-            nomads::step(ctx, prev, next, cell);
 
             // DEPTH-LIFE TRAITS (M7.6, D-113): EVOLVE the LIVE lineage's trait-frequency distribution
             // under SELECTION + mutation, but ONLY for a LIVING cohort (`standing > 0.0`). A lifeless cell
