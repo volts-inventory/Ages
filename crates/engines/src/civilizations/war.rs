@@ -870,6 +870,95 @@ mod tests {
         assert!(admissible(&[200.0], &calm, DT_MACRO_BASE, R_DT_CEILING).is_admissible());
     }
 
+    /// Life's social-mortality debit alone (life.rs): every Fast firing realizes `prev`'s carrier.
+    struct Debit;
+
+    impl Engine for Debit {
+        const ID: u8 = 6;
+        const RATE: ages_engine::RateClass = ages_engine::RateClass::Fast;
+        fn advance(
+            &self,
+            _ctx: &StepCtx<'_>,
+            prev: &WorldState,
+            next: &mut WorldState,
+            _arms: &mut ages_engine::Reservoirs,
+            _sched: &Schedule,
+            _evs: &mut Vec<Event>,
+        ) -> Result<(), ages_world::StepError> {
+            for (cell, &term) in prev.social_mortality.iter().enumerate() {
+                crate::integrate_social_mortality_term(next, cell, term);
+            }
+            Ok(())
+        }
+    }
+
+    /// Through the real host, which hands every Fast firing `dt = dt_macro`: the war deaths issued over
+    /// one macro tick (realized plus still pending on the carrier) match at `n_sub` = 1 / 4 / 16. The
+    /// peace run removes the base term, which still scales with `n_sub` (D-136); a short `dt_macro`
+    /// keeps the cross-term between the two negligible.
+    #[test]
+    fn war_deaths_are_invariant_to_host_n_sub() {
+        let engines = ages_engine::EngineSet::new()
+            .register(Debit)
+            .and_then(|s| s.register(CivilizationsEngine::new()))
+            .expect("registers");
+        // Two cells both civs fully claim, homes on Stable resource: the influence field and the profiles
+        // stay put across the firings, so only the war carrier is under test.
+        let mut peace = WorldState::with_dims(2, 2);
+        for c in 0..2 {
+            peace.seed_lineage_population(c, LIVE_SLOT, 200.0);
+            peace.gpp[c] = 10.0;
+            claim(&mut peace, c, 0, 3);
+            claim(&mut peace, c, 1, 3);
+        }
+        peace.civ_collapse_resource_gpp_scale = 2.0;
+        peace.civ_home_cell = vec![0, 1];
+        peace.civ_state[0] = CivState {
+            cohesion: CivBand::Advanced,
+            surplus_reserve: SurplusReserveBand::Stable,
+            ..strong()
+        };
+        peace.civ_state[1] = CivState {
+            cohesion: CivBand::Advanced,
+            ..weak()
+        };
+        peace.civ_levers = levers();
+        peace.civ_levers.war_declare_threshold = 2.0;
+        peace.civ_levers.war_end_threshold = 0.0;
+        let mut war = peace.clone();
+        war.civ_war_since[1] = 0;
+        war.civ_war_since[2] = 0;
+        let run = RunCtx {
+            seed: 1,
+            draw_schema_version: 1,
+            macro_tick: 1,
+        };
+        let issued = |ws: &WorldState, n_sub: u32| -> f64 {
+            let sched = Schedule {
+                dt_macro: 1e-5,
+                n_sub,
+                epoch: EpochClass::BiosphericQuiescent,
+            };
+            let (next, _) = step_with(ws, &sched, &engines, run).expect("step closes");
+            let dead = |w: &WorldState| {
+                w.lineage_population()[1]
+                    .get(K - 1)
+                    .map_or(0.0, Stock::value)
+            };
+            dead(&next) - dead(ws) + next.social_mortality[1] - ws.social_mortality[1]
+        };
+        let war_deaths = |n_sub| issued(&war, n_sub) - issued(&peace, n_sub);
+        let base = war_deaths(1);
+        assert!(base > 0.0, "the contested cell bleeds");
+        for n_sub in [4, 16] {
+            let got = war_deaths(n_sub);
+            assert!(
+                (got - base).abs() <= 1e-3 * base,
+                "n_sub {n_sub}: {got} vs {base}"
+            );
+        }
+    }
+
     /// Relabel civs (new index = `sigma[old]`), carrying every per-civ and per-pair column.
     fn permute(ws: &WorldState, sigma: &[usize]) -> WorldState {
         let n = ws.n_civ;

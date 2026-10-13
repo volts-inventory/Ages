@@ -61,8 +61,8 @@ fn cooled_down(prev: &WorldState, tick: u32) -> bool {
 }
 
 /// Advance every civ's breakaway-window stamp and split at most one parent this macro tick: the civ
-/// whose window has been held longest (lowest index on a tie), else V1's dogmatic fallback (lowest
-/// index). Fires only on the first sub-step so the rate is independent of `n_sub`. Inert at the
+/// whose window has been held longest (lowest index on a tie), else V1's dogmatic fallback
+/// ([`dogmatic_parent`]). Fires only on the first sub-step so the rate is independent of `n_sub`. Inert at the
 /// neutral levers.
 pub(super) fn pass(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, evs: &mut Vec<Event>) {
     if !enabled(prev) || ctx.sub_step_coord != 0 {
@@ -106,17 +106,35 @@ pub(super) fn pass(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, evs:
             if !(l.breakaway_dogmatic_share.is_finite() && l.breakaway_dogmatic_share > 0.0) {
                 return None;
             }
-            (0..n_civ)
-                .find(|&civ| {
-                    developing(prev, civ)
-                        && dogmatism(prev, civ) > DOGMATIC_TRIGGER
-                        && has_leader(prev, civ)
-                })
+            dogmatic_parent(prev, n_civ)
                 .map(|civ| (civ, l.breakaway_dogmatic_share, CAUSE_CULTURAL_LOCK))
         });
     if let Some((parent, share, cause)) = pick {
         split(ctx, prev, next, evs, parent, share, cause);
     }
+}
+
+/// The dogmatic-schism parent: the most dogmatic qualifying civ, then the earliest founded, then the
+/// lowest index, so the pick does not depend on civ labels.
+fn dogmatic_parent(prev: &WorldState, n_civ: usize) -> Option<usize> {
+    let mut best: Option<(f64, u32, usize)> = None;
+    for civ in 0..n_civ {
+        let d = dogmatism(prev, civ);
+        if !(developing(prev, civ) && d > DOGMATIC_TRIGGER && has_leader(prev, civ)) {
+            continue;
+        }
+        let founded = prev
+            .civ_state
+            .get(civ)
+            .map_or(u32::MAX, |s| s.founding_tick);
+        let beats = best.is_none_or(|(bd, bf, _)| {
+            d.total_cmp(&bd).then(bf.cmp(&founded)) == std::cmp::Ordering::Greater
+        });
+        if beats {
+            best = Some((d, founded, civ));
+        }
+    }
+    best.map(|(_, _, civ)| civ)
 }
 
 /// Grid hop distance from `from` over cells `allowed` admits (`u32::MAX` = unreachable). BFS in the
@@ -583,6 +601,40 @@ mod tests {
             assert_eq!(claimed(&b, 3), claimed(&a, 3), "parent {parent}");
             assert_eq!(b.civ_home_cell[3], a.civ_home_cell[3]);
             assert_eq!(claimed(&b, parent), claimed(&a, 0));
+        }
+
+        // Dogmatic fallback with two qualifying civs: `x` (home 0) and `y` (home 11). The pick follows
+        // dogmatism, then founding tick, never the label.
+        let near_max = DOGMATISM_ACCUMULATOR_MAX - DOGMATISM_ACCUMULATOR_MAX / 10;
+        let dogmatic = |x: usize, y: usize, acc_y: u8, founded_y: u32| {
+            let mut ws = world(3, x);
+            ws.civ_state[y] = ws.civ_state[x];
+            for c in 9..N_CELLS {
+                ws.influence[c * 3 + y] = 4;
+            }
+            leader(&mut ws, 1, y);
+            for (civ, home, acc, founded) in [
+                (x, 0, DOGMATISM_ACCUMULATOR_MAX, 5),
+                (y, N_CELLS - 1, acc_y, founded_y),
+            ] {
+                ws.civ_cohesion[civ] = 0.8;
+                ws.civ_state[civ].cohesion = CivBand::Advanced;
+                ws.civ_state[civ].founding_tick = founded;
+                ws.civ_clock[civ].breakaway_window = SINCE_INACTIVE;
+                ws.dogmatism_accumulator[home * 3 + civ] = acc;
+            }
+            let (next, evs) = run(&ws, TICK);
+            let parent = breakaways(&evs)
+                .first()
+                .map(|&(_, _, p, cause)| (usize::from(p), cause));
+            (parent, claimed(&next, 3))
+        };
+        for (x, y) in [(0, 1), (1, 0), (2, 1), (0, 2)] {
+            let (tie, tie_child) = dogmatic(x, y, DOGMATISM_ACCUMULATOR_MAX, 1);
+            assert_eq!(tie, Some((y, CAUSE_CULTURAL_LOCK)), "earlier founding wins");
+            assert_eq!(tie_child, dogmatic(0, 1, DOGMATISM_ACCUMULATOR_MAX, 1).1);
+            let (more, _) = dogmatic(x, y, near_max, 1);
+            assert_eq!(more, Some((x, CAUSE_CULTURAL_LOCK)), "more dogmatic wins");
         }
     }
 

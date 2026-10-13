@@ -539,7 +539,13 @@ impl Engine for CivilizationsEngine {
         } else {
             0.0
         };
-        let war = war::casualty_field(prev, ctx.grid);
+        // The war rate is a per-macro-tick intent but Life debits the carrier on every Fast firing, so
+        // split it across the `n_sub` firings; `propose_fluxes` keeps the whole-tick rate (D-136).
+        let per_firing = 1.0 / f64::from(sched.n_sub.max(1));
+        let war: Vec<f64> = war::casualty_field(prev, ctx.grid)
+            .into_iter()
+            .map(|r| r * per_firing)
+            .collect();
         for cell in 0..n {
             // The committed standing live cohort + civ cohesion → the social-death RATE. Read from `prev`
             // (the committed state); the carrier is written into `next` (the disjoint new state). The
