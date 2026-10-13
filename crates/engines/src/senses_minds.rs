@@ -365,6 +365,11 @@ impl Engine for SensesMindsEngine {
                 dynamo_on,
                 dt,
             );
+            let mind = if matches!(mind, MindType::None) {
+                crate::life::nomads::inherited_mind(ctx, prev, cell).unwrap_or(mind)
+            } else {
+                mind
+            };
             if let Some(slot) = next.mind_type.get_mut(cell) {
                 *slot = mind;
             }
