@@ -39,13 +39,13 @@ fn enabled(ws: &WorldState) -> bool {
 }
 
 /// A streak lever in macro ticks, stretched by the civ's tempo; `None` disables that reason.
-fn streak_ticks(years: f64, years_per_tick: f64, tempo: f64) -> Option<f64> {
+pub(super) fn streak_ticks(years: f64, years_per_tick: f64, tempo: f64) -> Option<f64> {
     let per_tick = years_per_tick * tempo;
     (years > 0.0 && per_tick > 0.0).then(|| years / per_tick)
 }
 
 /// Advance a since-stamp: open it on the first tick the condition holds, close it when it lapses.
-fn stamp(since: u32, holds: bool, tick: u32) -> u32 {
+pub(super) fn stamp(since: u32, holds: bool, tick: u32) -> u32 {
     match (holds, since == SINCE_INACTIVE) {
         (false, _) => SINCE_INACTIVE,
         (true, true) => tick,
@@ -54,7 +54,7 @@ fn stamp(since: u32, holds: bool, tick: u32) -> u32 {
 }
 
 /// True once a stamp has been held for the full streak (`tick − since ≥ streak`).
-fn elapsed(since: u32, tick: u32, streak: Option<f64>) -> bool {
+pub(super) fn elapsed(since: u32, tick: u32, streak: Option<f64>) -> bool {
     since != SINCE_INACTIVE && streak.is_some_and(|s| f64::from(tick.saturating_sub(since)) >= s)
 }
 

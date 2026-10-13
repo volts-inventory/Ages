@@ -375,7 +375,6 @@ const CIV_BATTLE_BEAT_LABEL: u16 = 0x510A;
 /// Beat archetype label: a civ pair at war makes peace (D-136).
 const CIV_PEACE_BEAT_LABEL: u16 = 0x510B;
 /// Beat archetype label: a child civ breaks away from its parent (`object_civ` = parent, D-136).
-#[allow(dead_code)]
 const CIV_BREAKAWAY_BEAT_LABEL: u16 = 0x510C;
 /// Beat archetype label: an allied pair's standing cools out of alliance (D-136).
 const CIV_ALLIANCE_DISSOLVED_BEAT_LABEL: u16 = 0x510D;

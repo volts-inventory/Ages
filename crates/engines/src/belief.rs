@@ -64,7 +64,7 @@ use ages_schedule::Schedule;
 use ages_world::{
     ArmId, BeliefDescriptor, BeliefIntensity, ConfirmationState, DriverBand, Event,
     InheritanceDescriptor, Invariant, MindType, MythTag, Node, StepError, WorldState,
-    BELIEF_DESCRIPTOR_WIDTH, DOGMATISM_ACCUMULATOR_MAX, STANDING_RELATIONS_NEUTRAL,
+    BELIEF_DESCRIPTOR_WIDTH, DOGMATISM_ACCUMULATOR_MAX, NO_CIV_PARENT, STANDING_RELATIONS_NEUTRAL,
 };
 
 /// The engine number (`1..=12`). Belief's REGISTER `const ID = 9` (conceptual engine 8 → register 9,
@@ -199,6 +199,52 @@ impl BeliefEngine {
     }
 }
 
+/// D-136 breakaway fill: a child civ whose committed belief column is still unset at `cell` takes its
+/// parent's committed descriptor, dogmatism accumulator and disposition there (once — the copy is no
+/// longer `EMPTY` next firing). Returns `true` when it copied, so the caller skips its own update.
+fn inherit_from_parent(
+    prev: &WorldState,
+    next: &mut WorldState,
+    cell: usize,
+    civ: usize,
+    n_civ: usize,
+    own: &BeliefDescriptor,
+) -> bool {
+    let Some(parent) = prev
+        .civ_parent
+        .get(civ)
+        .copied()
+        .filter(|&p| p != NO_CIV_PARENT)
+        .map(usize::from)
+        .filter(|&p| p < n_civ && p != civ)
+    else {
+        return false;
+    };
+    let (idx, src) = (cell * n_civ + civ, cell * n_civ + parent);
+    let Some(desc) = prev.belief.get(src).copied() else {
+        return false;
+    };
+    if *own != BeliefDescriptor::EMPTY || desc == BeliefDescriptor::EMPTY {
+        return false;
+    }
+    let acc = prev.dogmatism_accumulator.get(src).copied().unwrap_or(0);
+    let disposition = prev
+        .belief_disposition
+        .get(src)
+        .copied()
+        .unwrap_or(DriverBand::None);
+    if let Some(slot) = next.belief.get_mut(idx) {
+        *slot = desc;
+    }
+    if let Some(slot) = next.dogmatism_accumulator.get_mut(idx) {
+        *slot = acc;
+    }
+    if let Some(slot) = next.belief_disposition.get_mut(idx) {
+        *slot = disposition;
+    }
+    true
+}
+
 impl Engine for BeliefEngine {
     /// Register-id `9` (D-033): conceptual engine 8 → register slot 9 (register slots 1..=8 are taken).
     /// [`EngineSet::register`] enforces ID uniqueness.
@@ -273,6 +319,10 @@ impl Engine for BeliefEngine {
                     .get(idx)
                     .copied()
                     .unwrap_or(BeliefDescriptor::EMPTY);
+
+                if inherit_from_parent(prev, next, cell, civ, n_civ, &prev_desc) {
+                    continue;
+                }
 
                 // The PREV inheritance descriptor (the DURABLE myth/unease carrier Knowledge deposited at
                 // the last collapse boundary — D-042). Belief (id 9) fires BEFORE Knowledge (id 12), so
@@ -2369,5 +2419,49 @@ mod tests {
     fn register_gives_engine_id_nine() {
         assert_eq!(BeliefEngine::ID, 9);
         assert!(belief_engine_set().is_ok());
+    }
+
+    #[test]
+    fn a_breakaway_child_inherits_its_parents_belief_once() {
+        let mut prev = seed_world(2, 2, MindType::Hive, 4);
+        prev.civ_parent[1] = 0;
+        let creed = BeliefDescriptor {
+            worldview: [3; BELIEF_DESCRIPTOR_WIDTH],
+            dogmatism: BeliefIntensity::High,
+            cultural_distance: BeliefIntensity::Low,
+            religion: 7,
+        };
+        for cell in 0..2 {
+            prev.belief[cell * 2] = creed;
+            prev.dogmatism_accumulator[cell * 2] = 9;
+            prev.belief_disposition[cell * 2] = DriverBand::High;
+        }
+        // At cell 1 the child already holds a creed of its own.
+        prev.belief[3] = BeliefDescriptor {
+            worldview: [1; BELIEF_DESCRIPTOR_WIDTH],
+            religion: 2,
+            ..creed
+        };
+        let orphan = |ws: &WorldState| {
+            let mut o = ws.clone();
+            o.civ_parent[1] = NO_CIV_PARENT;
+            o
+        };
+
+        let next = advance_once(&prev, 1, 1);
+        assert_eq!(next.belief[1], creed);
+        assert_eq!(next.dogmatism_accumulator[1], 9);
+        assert_eq!(next.belief_disposition[1], DriverBand::High);
+        let own = advance_once(&orphan(&prev), 1, 1);
+        assert_eq!(
+            next.belief[3], own.belief[3],
+            "an own creed is never overwritten"
+        );
+        assert_eq!(next.dogmatism_accumulator[3], own.dogmatism_accumulator[3]);
+
+        let again = advance_once(&next, 1, 2);
+        let free = advance_once(&orphan(&next), 1, 2);
+        assert_eq!(again.belief, free.belief, "the copy happens once");
+        assert_eq!(again.dogmatism_accumulator, free.dogmatism_accumulator);
     }
 }
