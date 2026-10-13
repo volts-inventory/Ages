@@ -64,8 +64,9 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::{Schedule, COUPLING_CFL_CAP};
 use ages_world::{
     BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, WorldState,
-    CARBON_ARM_ATM_CO2, CLIMATE_VOLATILE_INVARIANT, DEEP_VOLATILE_ARM_SURFACE, DEEP_VOLATILE_INVARIANT,
-    ENERGY_ARM_SPIN, NITROGEN_ARM_CRUST, REDOX_ARM_ATM_O2, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
+    CARBON_ARM_ATM_CO2, CLIMATE_VOLATILE_INVARIANT, DEEP_VOLATILE_ARM_SURFACE,
+    DEEP_VOLATILE_INVARIANT, ENERGY_ARM_SPIN, NITROGEN_ARM_CRUST, REDOX_ARM_ATM_O2,
+    VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
 };
 
 /// The engine number (`1..=12`). The Climate engine is canonical Engine 3 (ARCHITECTURE §4.2).
@@ -259,7 +260,7 @@ const CLIMATE_HOT_FEEDBACK_SCALE: f64 = 70.0;
 /// ACTIVATES the bistable feedback, but activation is NOT sufficiency: a NEAR-edge displaced world lights
 /// only a WEAK latch that interior heat, the greenhouse, and the carbonate–silicate loop routinely
 /// overcome, so it does NOT actually freeze/boil. Culling on activation ([0.9, 1.1]) therefore over-culls
-/// — an empirical binned census (harness/census/tests/climate_verdict_soundness) measured P(Frozen|Boiled)
+/// — an empirical binned census (`harness/census/tests/climate_verdict_soundness`) measured P(Frozen|Boiled)
 /// ≈ 1.0 only BELOW ~0.75 and ABOVE ~1.20, with the near-edge bands [0.75, 0.90) and [1.10, 1.20) mostly
 /// NOT extreme (≈ a third of activation-culled seeds were rescued, some bearing life). The gate must test
 /// SUFFICIENCY, so the doom band is the wider, empirically-calibrated `[DOOM_LO, DOOM_HI]`. The asymmetry
@@ -461,6 +462,7 @@ impl Engine for ClimateEngine {
     /// Committed reservoir state (Volatile / the defensive Carbon/Nitrogen) is read via `arms.arms(..)`
     /// (the detached, lent handle), NEVER via `next`'s arm arrays (empty inside `with_reservoirs`). The
     /// mode tip is detected against `prev`'s committed mode; owned scalar fields read `prev` + write `next`.
+    #[allow(clippy::similar_names)]
     fn advance(
         &self,
         ctx: &StepCtx,
@@ -480,7 +482,12 @@ impl Engine for ClimateEngine {
         // the crust (a paired Geology flux). Byte-identical to the prior whole-sum read at the genesis-zero
         // baseline (every nitrogen arm starts 0 ⇒ crust-arm == sum == 0; unregistered ⇒ baseline either
         // way). As outgassing fills the crust arm, the atmosphere thickens (OD-7 holds at the dry anchor).
-        let nitrogen = atmospheric_arm_total(arms, Invariant::Nitrogen, NITROGEN_ARM_CRUST, NITROGEN_BASELINE);
+        let nitrogen = atmospheric_arm_total(
+            arms,
+            Invariant::Nitrogen,
+            NITROGEN_ARM_CRUST,
+            NITROGEN_BASELINE,
+        );
 
         // M7.6 (DEPTH-CLIMATE, D-113 — per-cell OZONE shield): the committed atmospheric O2 stock
         // (Geology-surface-owned Redox `REDOX_ARM_ATM_O2`, read DEFENSIVELY read-only — Climate NEVER
@@ -511,8 +518,8 @@ impl Engine for ClimateEngine {
         // it; Geology owns the deep-Volatile flux, D-018). So a degassing world grows WETTER, feeding the
         // Stage-2 vapour greenhouse / thermostat / hydrological terms. At genesis the surface arm is 0 ⇒
         // the effective water EQUALS `prev.hydrosphere` ⇒ byte-identical at the dry anchor (OD-7).
-        let surface_water =
-            prev.hydrosphere.max(0.0) + arm_value(arms, DEEP_VOLATILE_INVARIANT, DEEP_VOLATILE_ARM_SURFACE);
+        let surface_water = prev.hydrosphere.max(0.0)
+            + arm_value(arms, DEEP_VOLATILE_INVARIANT, DEEP_VOLATILE_ARM_SURFACE);
 
         // STAGE 2 — ATMOSPHERIC CO2 (the carbonate–silicate thermostat's working gas): the committed
         // atmospheric-CO2 arm (Geology-owned; read DEFENSIVELY). Unlike the whole-Carbon sum (CONSTANT
@@ -637,7 +644,7 @@ impl Engine for ClimateEngine {
 // per-firing forcing draw, and the per-world tide-lock cold-trap depth) threaded from `advance` so the
 // per-cell loop reads them without re-touching `arms` mid-write (Mi2) — bundling them into a struct would
 // obscure the single-write data-flow.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
 fn write_owned_fields(
     ctx: &StepCtx,
     prev: &WorldState,
@@ -1031,7 +1038,10 @@ fn atmospheric_arm_total(arms: &Reservoirs, inv: Invariant, arm: usize, baseline
     if slice.is_empty() {
         return baseline;
     }
-    slice.get(arm).map_or(0.0, ages_world::Stock::value).max(0.0)
+    slice
+        .get(arm)
+        .map_or(0.0, ages_world::Stock::value)
+        .max(0.0)
 }
 
 /// Read the committed value of one arm of `inv` from the lent [`Reservoirs`] handle (Mi2-correct:
@@ -1647,7 +1657,11 @@ mod tests {
         // OD-7 anchor: at the neutral lever a `with_dims` world carries NO seeded solvent identity, and a
         // neutral `from_header` world matches it; a lever-on `from_header` world seeds Some(index) that
         // AGREES with the kernel's canonical `world_solvent_index` (the world/engine draw parity).
-        assert_eq!(world(4).solvent_id, None, "with_dims solvent_id is None (OD-7)");
+        assert_eq!(
+            world(4).solvent_id,
+            None,
+            "with_dims solvent_id is None (OD-7)"
+        );
 
         let neutral = ages_world::WorldState::from_header(&ages_world::Header::new(
             TEST_SEED,
@@ -1822,8 +1836,15 @@ mod tests {
         assert_eq!(advance_ice_load(0.0, 2.0, 0.0), 0.0);
         // STAGE 2 — precipitation (a non-zero `precip_boost`) on a frozen cell accrues MORE than the dry
         // baseline (the hydrological cycle feeding glaciation); a zero boost is byte-identical to the base.
-        assert_eq!(advance_ice_load(0.0, 0.0, 0.0), cold, "precip_boost 0 ⇒ baseline accrual");
-        assert!(advance_ice_load(0.0, 0.0, 1.0) > cold, "precipitation speeds glaciation");
+        assert_eq!(
+            advance_ice_load(0.0, 0.0, 0.0),
+            cold,
+            "precip_boost 0 ⇒ baseline accrual"
+        );
+        assert!(
+            advance_ice_load(0.0, 0.0, 1.0) > cold,
+            "precipitation speeds glaciation"
+        );
         // sea_level is OFFSET DOWN by the load: at load 0 it equals the pre-D-113 hump (byte-identity);
         // a positive load depresses it.
         let base = sea_level_of(2.0, 2.0, 0.0);

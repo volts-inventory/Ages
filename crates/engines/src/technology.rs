@@ -120,10 +120,9 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_science::grammar;
 use ages_world::{
-    BeatKind, CAUSE_NONE, ConfirmationState, ContentKey, DriverBand, Event, Invariant,
-    KnowledgeArena, Node,
+    BeatKind, ConfirmationState, ContentKey, DriverBand, Event, Invariant, KnowledgeArena, Node,
     NodeId, PhenomenonId, RelationType, SenseId, StepError, Stock, SurvivalLift, TechCapabilitySet,
-    WorldState, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC,
+    WorldState, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC, CAUSE_NONE,
     CLIMATE_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
     TECH_CAPABILITY_BASIS, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
 };
@@ -359,6 +358,7 @@ const EMISSION_MULT_CAP: f64 = 16.0;
 /// with the applied one and the positivity (never-go-negative) bound is preserved.
 #[must_use]
 fn carbon_emission_mult(prev: &WorldState) -> f64 {
+    #![allow(clippy::neg_cmp_op_on_partial_ord)]
     let scale = prev.tech_emission_scale;
     if !(scale > 0.0) {
         return 1.0; // NEUTRAL (or non-finite / negative): exact 1.0 ⇒ byte-identical emission.
@@ -366,7 +366,7 @@ fn carbon_emission_mult(prev: &WorldState) -> f64 {
     // The PEAK realized capability breadth across all (cell, civ) committed bitsets (the world's most
     // industrialized civilization sets the anthropogenic forcing). Total scan in stable order (NF-1).
     let mut peak: u32 = 0;
-    for set in prev.tech_capability.iter() {
+    for set in &prev.tech_capability {
         let pop: u32 = set.bits.iter().map(|w| w.count_ones()).sum();
         if pop > peak {
             peak = pop;
@@ -472,7 +472,11 @@ impl TechnologyEngine {
             if !realized_anywhere {
                 continue;
             }
-            let back_mult = if arm == ResourceArm::Carbon { carbon_mult } else { 1.0 };
+            let back_mult = if arm == ResourceArm::Carbon {
+                carbon_mult
+            } else {
+                1.0
+            };
             let rate = BACK_ACTION_FRACTION * throughput * back_mult;
             if !(rate.is_finite() && rate > 0.0) {
                 continue;
@@ -769,7 +773,11 @@ impl Engine for TechnologyEngine {
             let experiment = (EXPERIMENT_BASE_FRACTION * source * jitter).max(0.0);
             // Only the Carbon arm carries the anthropogenic-emission scaling (the greenhouse driver);
             // the other three arms keep the base fraction (`mult == 1.0`).
-            let back_mult = if arm == ResourceArm::Carbon { carbon_mult } else { 1.0 };
+            let back_mult = if arm == ResourceArm::Carbon {
+                carbon_mult
+            } else {
+                1.0
+            };
             let back = (BACK_ACTION_FRACTION * source * back_mult).max(0.0);
             apply_experiment_and_back_action(arms, arm, experiment, back);
         }

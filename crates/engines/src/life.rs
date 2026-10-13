@@ -97,6 +97,8 @@ use ages_world::{
     NITROGEN_ARM_CRUST, NUTRIENT_INVARIANT, N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
 };
 
+mod nomads;
+
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
 /// are taken (1 Star, 2 Interior, 3 Climate, 4 Geology-deep, 5 Geology-surface); `6` is the next unused
 /// in the 1..=12 budget. [`EngineSet::register`] enforces ID uniqueness.
@@ -746,8 +748,7 @@ impl LifeEngine {
             // state), so the proposed-flux gpp matches the realized gpp bit-for-bit.
             let heat_flux = prev.heat_flux.get(cell).copied().unwrap_or(0.0);
             let chemo_v = chemo_viability(temp, heat_flux, solvent_gated, world_solvent);
-            let state =
-                cohort_state_at(prev, cell, phosphorus, nitrogen, habitability, chemo_v);
+            let state = cohort_state_at(prev, cell, phosphorus, nitrogen, habitability, chemo_v);
             // Only a finite, strictly-positive standing stock can be over-depleted (and keeps the
             // dt-to-negative `standing / rate` well-defined). Skip empty / non-finite cells.
             if !(state.standing.is_finite() && state.standing > 0.0) {
@@ -965,7 +966,16 @@ impl Engine for LifeEngine {
             // viable cell) instantiate the FIRST cohort via a paired SEED → LIVE transfer. Inert at the
             // neutral lever (`abiogenesis_rate == 0`) — see `apply_abiogenesis_hazard`.
             apply_abiogenesis_hazard(
-                ctx, prev, next, cell, coord, gpp, temp, standing, reservoir, solvent_gated,
+                ctx,
+                prev,
+                next,
+                cell,
+                coord,
+                gpp,
+                temp,
+                standing,
+                reservoir,
+                solvent_gated,
                 world_solvent,
             );
 
@@ -1222,6 +1232,7 @@ impl Engine for LifeEngine {
                     .max(0.0);
                 move_population(next, cell, FOCAL_SLOT, DEATH_SLOT, consumer_deaths);
             }
+            nomads::step(ctx, prev, next, cell);
 
             // DEPTH-LIFE TRAITS (M7.6, D-113): EVOLVE the LIVE lineage's trait-frequency distribution
             // under SELECTION + mutation, but ONLY for a LIVING cohort (`standing > 0.0`). A lifeless cell
@@ -1658,18 +1669,10 @@ fn world_era_target(prev: &WorldState, next: &WorldState, cells_with_life: usize
     if prev.n_civ >= 1 {
         return WorldEra::Civilized;
     }
-    if prev
-        .mind_type
-        .iter()
-        .any(|m| !matches!(m, MindType::None))
-    {
+    if prev.mind_type.iter().any(|m| !matches!(m, MindType::None)) {
         return WorldEra::Cognitive;
     }
-    if next
-        .complexity
-        .iter()
-        .any(|&c| c >= COMPLEX_ERA_THRESHOLD)
-    {
+    if next.complexity.iter().any(|&c| c >= COMPLEX_ERA_THRESHOLD) {
         return WorldEra::Complex;
     }
     if cells_with_life > 0 {
@@ -1766,7 +1769,7 @@ fn chemo_viability(
 /// `chemosynthesis_strength == 0.0` the chemo term is EXACTLY 0 and the outer clamp is a no-op, so the
 /// result equals the old `clamp(photo)·habitability` value bit-for-bit (OD-7 byte-identity anchor).
 #[allow(clippy::too_many_arguments)] // each arg is a distinct committed per-cell driver / lever proxy;
-// bundling them into a struct only relocates the argument list (same repo pattern as belief.rs:733).
+                                     // bundling them into a struct only relocates the argument list (same repo pattern as belief.rs:733).
 fn productivity(
     temp: f64,
     dose: f64,
@@ -1785,10 +1788,10 @@ fn productivity(
     let warmth = t / (1.0 + t); // [0, 1), rising with temperature
     let radiation_penalty = 1.0 / (1.0 + d); // (0, 1], falling with dose
     let nutrient = (p + 0.5) / (p + 1.0); // [0.5, 1), nutrient availability (a baseline floor)
-    // NITROGEN fertility: fixed nitrogen is a co-limiting macro-nutrient, so a nitrogen-rich atmosphere
-    // lifts productivity by a bounded factor `1 + GAIN·n/(n+HALF)` ∈ [1, 1+GAIN). EXACTLY 1.0 at
-    // `nitrogen == 0` (the genesis-zero crust arm / the dry anchor) ⇒ byte-identical to the pre-coupling
-    // map there (OD-7). The final `clamp_unit` keeps the boosted productivity bounded in [0, 1].
+                                          // NITROGEN fertility: fixed nitrogen is a co-limiting macro-nutrient, so a nitrogen-rich atmosphere
+                                          // lifts productivity by a bounded factor `1 + GAIN·n/(n+HALF)` ∈ [1, 1+GAIN). EXACTLY 1.0 at
+                                          // `nitrogen == 0` (the genesis-zero crust arm / the dry anchor) ⇒ byte-identical to the pre-coupling
+                                          // map there (OD-7). The final `clamp_unit` keeps the boosted productivity bounded in [0, 1].
     let fertility = 1.0 + NITROGEN_FERTILITY_GAIN * (nit / (nit + NITROGEN_FERTILITY_HALF));
     let photo = warmth * radiation_penalty * nutrient * fertility;
     // CHEMOSYNTHESIS: a LIGHT-INDEPENDENT geothermal energy route. `geothermal = hf/(1+hf)` ∈ [0, 1)
@@ -2557,7 +2560,10 @@ mod tests {
         // habitability = 0.0 (dark cold cell, out of the photo band) and chemo_viability = 1.0 (the
         // geothermally-maintained subsurface-liquid zone) — the split-gate the production advance passes.
         let gpp_neutral = productivity(temp, dose, phos, nit, hf, 0.0, 0.0, 1.0);
-        assert_eq!(gpp_neutral, 0.0, "temp-0 cell has photo 0; at strength 0 chemo is 0 too");
+        assert_eq!(
+            gpp_neutral, 0.0,
+            "temp-0 cell has photo 0; at strength 0 chemo is 0 too"
+        );
 
         // At a positive strength the geothermal route lights up ⇒ GPP > 0 where photosynthesis failed.
         let gpp_chemo = productivity(temp, dose, phos, nit, hf, 0.5, 0.0, 1.0);
@@ -4382,7 +4388,10 @@ mod tests {
             evs.iter().any(|e| {
                 matches!(
                     e,
-                    Event::Beat(BeatKind { archetype_label: ABIOGENESIS_BEAT_LABEL, .. })
+                    Event::Beat(BeatKind {
+                        archetype_label: ABIOGENESIS_BEAT_LABEL,
+                        ..
+                    })
                 )
             })
         });
@@ -4593,8 +4602,11 @@ mod tests {
         // observable `mortality` field (endogenous deaths + the clamped social deaths) equals
         // endogenous + clamped — where clamped = the post-endogenous standing.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let endo =
-            integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0, 1.0));
+        let endo = integrate_cohort(
+            &sub_ctx(0xC1A3, 1),
+            0,
+            cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0, 1.0),
+        );
         // Standing left for the social term to take after endogenous births recruit + deaths leave.
         let post_endogenous_standing = (0.5 + endo.births - endo.deaths).max(0.0);
         // The social fold can take AT MOST that remaining standing (the re-clamp). Because 5.0 >> it, the
@@ -6758,7 +6770,8 @@ mod tests {
         // Bounded to [1 - SPREAD, 1 + SPREAD].
         assert!(
             (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_adapted)
-                && (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_mismatched),
+                && (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD)
+                    .contains(&fit_mismatched),
             "fitness stays within the bounded spread"
         );
     }
@@ -6784,7 +6797,8 @@ mod tests {
             let (hnext, _) = step_with(&hit, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
             assert_population_closes(&hit, &hnext, 2);
             hit_peak = hit_peak.max(hnext.mortality.iter().copied().fold(0.0, f64::max));
-            let (cnext, _) = step_with(&calm, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
+            let (cnext, _) =
+                step_with(&calm, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
             assert_population_closes(&calm, &cnext, 2);
             calm_peak = calm_peak.max(cnext.mortality.iter().copied().fold(0.0, f64::max));
         }
