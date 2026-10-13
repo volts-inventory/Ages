@@ -193,8 +193,12 @@ pub fn overturn_with_dependents<const H: usize, const E: usize, const D: usize>(
     // tie-break — content-key is a total order over distinct nodes).
     let mut victims: Vec<(CandidateKey, usize)> = Vec::new();
     for (slot, &m) in marked.iter().enumerate() {
-        if m && matches!(confirmation_of(arena, NodeId(slot_to_u16(slot))), Some(ConfirmationState::Confirmed)) {
-            let key = candidate_key_of(arena, NodeId(slot_to_u16(slot))).unwrap_or_else(sentinel_key);
+        if m && matches!(
+            confirmation_of(arena, NodeId(slot_to_u16(slot))),
+            Some(ConfirmationState::Confirmed)
+        ) {
+            let key =
+                candidate_key_of(arena, NodeId(slot_to_u16(slot))).unwrap_or_else(sentinel_key);
             victims.push((key, slot));
         }
     }
@@ -1397,8 +1401,14 @@ mod tests {
         let _ = add_edge(&mut a, dep, base, EdgeKind::DependsOn);
         let _ = add_edge(&mut a, dep2, dep, EdgeKind::DependsOn); // transitive dependent
 
-        assert!(overturn_with_dependents(&mut a, base), "base named a live node");
-        assert_eq!(confirmation_of(&a, base), Some(ConfirmationState::Overturned));
+        assert!(
+            overturn_with_dependents(&mut a, base),
+            "base named a live node"
+        );
+        assert_eq!(
+            confirmation_of(&a, base),
+            Some(ConfirmationState::Overturned)
+        );
         assert_eq!(
             confirmation_of(&a, dep),
             Some(ConfirmationState::Overturned),

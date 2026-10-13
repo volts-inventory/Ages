@@ -545,7 +545,11 @@ fn render_view_frame(
         );
     }
     if let Some(label) = last_beat_label {
-        let _ = writeln!(f, "    latest beat: {}", archetype_label_text_in(lineage, label));
+        let _ = writeln!(
+            f,
+            "    latest beat: {}",
+            archetype_label_text_in(lineage, label)
+        );
     }
     f
 }
@@ -731,10 +735,7 @@ mod tests {
         // NF-7 totality: an empty stream and a keyframe-less stream both render without panic.
         let empty = render_live(&[], LivePacing::default());
         assert!(empty.contains("awaiting first keyframe"));
-        let only_beats = vec![
-            Event::Beat(BeatKind::at(0x0B01, 0)),
-            Event::RunEnd,
-        ];
+        let only_beats = vec![Event::Beat(BeatKind::at(0x0B01, 0)), Event::RunEnd];
         let out = render_live(&only_beats, LivePacing::default());
         assert!(out.contains("awaiting first keyframe"));
         // The beat is still surfaced verbatim even before any keyframe.

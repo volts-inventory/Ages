@@ -153,7 +153,10 @@ async fn viability_handler(Query(p): Query<ViabilityParams>) -> Json<ViabilityRe
 
 /// The seed-outcome DB path: `$AGES_SEED_DB`, else `seeds.db` in the working directory. Roadmap #13/#14.
 fn seed_db_path() -> std::path::PathBuf {
-    std::env::var_os("AGES_SEED_DB").map_or_else(|| std::path::PathBuf::from("seeds.db"), std::path::PathBuf::from)
+    std::env::var_os("AGES_SEED_DB").map_or_else(
+        || std::path::PathBuf::from("seeds.db"),
+        std::path::PathBuf::from,
+    )
 }
 
 /// The constants fingerprint of the census scan slice (provisional profile at the census grid) — the
@@ -217,8 +220,13 @@ async fn good_handler(Query(p): Query<GoodParams>) -> Json<GoodResponse> {
     let min_rank = if civ_only { 2 } else { 1 };
     let limit = p.limit.unwrap_or(64).min(256);
     // good_seeds sorts ASC by (peak_n_civ, seed); reverse for the RICHEST first, then cap.
-    let mut good =
-        db.good_seeds(ages_seedbank::CENSUS_SCAN_CELLS, ages_seedbank::CENSUS_SCAN_STEPS, fp, plat, min_rank);
+    let mut good = db.good_seeds(
+        ages_seedbank::CENSUS_SCAN_CELLS,
+        ages_seedbank::CENSUS_SCAN_STEPS,
+        fp,
+        plat,
+        min_rank,
+    );
     good.reverse();
     good.truncate(limit);
     let seeds = good
@@ -229,7 +237,12 @@ async fn good_handler(Query(p): Query<GoodParams>) -> Json<GoodResponse> {
             peak_n_civ: r.peak_n_civ,
         })
         .collect();
-    let cov = db.coverage(ages_seedbank::CENSUS_SCAN_CELLS, ages_seedbank::CENSUS_SCAN_STEPS, fp, plat);
+    let cov = db.coverage(
+        ages_seedbank::CENSUS_SCAN_CELLS,
+        ages_seedbank::CENSUS_SCAN_STEPS,
+        fp,
+        plat,
+    );
     Json(GoodResponse {
         seeds,
         tier: if civ_only { "civ" } else { "life" },

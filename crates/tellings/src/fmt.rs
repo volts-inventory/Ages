@@ -98,8 +98,14 @@ mod tests {
             let name = figure_name(key);
             assert!(!name.is_empty(), "key {key} produced an empty name");
             let first = name.chars().next().expect("non-empty");
-            assert!(first.is_ascii_uppercase(), "key {key} → {name} not capitalized");
-            assert!(name.chars().all(|c| c.is_ascii_alphabetic()), "key {key} → {name} non-alpha");
+            assert!(
+                first.is_ascii_uppercase(),
+                "key {key} → {name} not capitalized"
+            );
+            assert!(
+                name.chars().all(|c| c.is_ascii_alphabetic()),
+                "key {key} → {name} non-alpha"
+            );
         }
         // Distinct keys generally give distinct names (the encoding is injective over the low digits).
         assert_ne!(figure_name(0), figure_name(1));
