@@ -417,7 +417,7 @@ pub struct EmergenceLevers {
     /// NUTRIENT (the shared `nutrient` term) but NOT light/warmth. SHIPPED ON: `provisional()` carries the
     /// census-calibrated production value `1.5` (a genuine mid-range strength — above the ~0.5 margin-ramp
     /// threshold, below the ~2.0 saturation point), so a default run bears geothermal life on cold/dark
-    /// worlds photosynthesis cannot reach (measured: Dead 0.297→0.250, Microbial 0.172→0.219, LifeOnset
+    /// worlds photosynthesis cannot reach (measured: Dead 0.297→0.250, Microbial 0.172→0.219, `LifeOnset`
     /// 0.203→0.266 at N=64; life stays rare and Intelligence unchanged at 2/64). The OD-7 byte-identity
     /// anchor is `with_dims`'s neutral `0.0`, NOT this production value. Registered as a bounded feasibility
     /// `DoF`. PROVISIONAL (D-006).
@@ -734,6 +734,64 @@ pub struct EmergenceLevers {
     /// The committed mirror lives in `WorldState::orbital_insolation_strength` (seeded in `from_header`).
     /// NON-conserved (insolation is a diagnostic `SoA` field, NF-2 untouched). PROVISIONAL (D-006).
     pub orbital_insolation_strength: f64,
+
+    // --- V1 civ-detail port (D-136): cohesion, wars, alliance stance, breakaway, named collapse
+    //     reasons, nomads. ON in `provisional()`; the OD-7 neutral (0) lives in the `WorldState`
+    //     `with_dims` mirror. Every `*_years` lever converts to ticks via `civ_years_per_tick`. ---
+    /// Per-year rate at which `civ_cohesion` drifts toward its target (V1: 1/200 per month).
+    pub cohesion_drift_rate: f64,
+    /// Claimed-cell count that costs a full unit of cohesion target (the V1 sprawl penalty `cells / 90`).
+    pub cohesion_size_penalty_cells: f64,
+    /// Years between per-pair war checks (V1 `CONFLICT_CHECK_TICKS` = 75 months).
+    pub war_period_years: f64,
+    /// War drive at/above which a pair at peace declares war.
+    pub war_declare_threshold: f64,
+    /// War drive below which a pair at war makes peace (hysteresis with the declare threshold).
+    pub war_end_threshold: f64,
+    /// Ceiling on the fraction of a war's casualties one battle can inflict.
+    pub war_loss_max: f64,
+    /// Fraction of the defeat floor a loser's losses must reach before a contested cell flips.
+    pub war_cell_flip_floor_frac: f64,
+    /// Belief gap below which standing relations warm toward alliance.
+    pub alliance_warm_gap: f64,
+    /// Belief gap above which standing relations cool (alliance dissolution).
+    pub alliance_cool_gap: f64,
+    /// Global cooldown in years between breakaways.
+    pub breakaway_cooldown_years: f64,
+    /// Years a civ must stay in the breakaway cohesion band before it splits.
+    pub breakaway_window_years: f64,
+    /// Territory-population share the breakaway child claims.
+    pub breakaway_share: f64,
+    /// Territory-population share the child claims when the parent is dogmatic.
+    pub breakaway_dogmatic_share: f64,
+    /// Food-crisis streak (years) that names the food-crisis collapse reason.
+    pub collapse_food_crisis_years: f64,
+    /// Years without discovery or refinement that name the knowledge-plateau collapse reason.
+    pub collapse_plateau_years: f64,
+    /// Cultural-lock streak (years) that names the cultural-lock collapse reason.
+    pub collapse_cultural_lock_years: f64,
+    /// Civil-war streak (years) that names the civil-war collapse reason.
+    pub collapse_civil_war_years: f64,
+    /// Tiny-territory streak (years) that names the territory-too-small collapse reason.
+    pub collapse_small_territory_years: f64,
+    /// Depopulation streak (years) that names the depopulation collapse reason.
+    pub collapse_depopulation_years: f64,
+    /// Civ-calendar years one macro tick spans; converts every `*_years` lever to ticks.
+    pub civ_years_per_tick: f64,
+    /// Nomad (FOCAL) carrying cap as a fraction of cell capacity; `0.0` disables nomads entirely.
+    pub nomad_cap_fraction: f64,
+    /// Nomad dispersal distance per generation (km) driving the Fisher-Skellam diffusion.
+    pub nomad_dispersal_km: f64,
+    /// Fraction of the nomad cap a cell must sustain to be a founding candidate.
+    pub nomad_found_cap_frac: f64,
+    /// Fraction of the nomad cap a neighbour must hold to count toward the founding cluster.
+    pub nomad_found_neighbour_frac: f64,
+    /// Minimum hop distance from any existing civ for a nomad founding.
+    pub nomad_found_min_hops: u32,
+    /// Years the founding conditions must hold before a nomad founding.
+    pub nomad_found_sustain_years: f64,
+    /// Fraction of absorbed nomads lost (FOCAL to DEATH) when a civ claims their cell.
+    pub nomad_absorb_loss: f64,
 }
 
 /// The M7 census constants (M7 census effort, DECISIONS D-069/D-070/D-072, AMENDED by D-075 OD-5).
@@ -1105,7 +1163,12 @@ impl ConstantsTable {
     /// Interior engine writes — a pure deterministic fn, NO new seed-addressed draw purpose (NF-1). At the
     /// NEUTRAL/default `0.0` the chemo GPP term is EXACTLY 0 ⇒ every world is BYTE-IDENTICAL to the
     /// pre-CHEMOSYNTHESIS photosynthesis-only map (OD-7).
-    pub const CURRENT_SCHEMA_VERSION: u16 = 27;
+    ///
+    /// Bumped 27 → 28 at the V1 civ-detail port (D-136): 26 f64 + 1 u32 civ-detail levers (cohesion,
+    /// wars, alliance stance, breakaway, collapse-reason streaks, `civ_years_per_tick`, nomads) were
+    /// APPENDED to `EmergenceLevers` and serialized LAST in `canonical_bytes` (744 → 956). NO
+    /// `draw_schema_version` bump (stays 4): every new mechanism is deterministic, no new draw purpose.
+    pub const CURRENT_SCHEMA_VERSION: u16 = 28;
 
     /// The provisional P0 constants table (DECISIONS D-006: placeholder values, frozen at
     /// P5). The values are deliberately distinct, non-zero symbolic placeholders so the
@@ -1514,6 +1577,36 @@ impl ConstantsTable {
                 // faithful law on the ~5×-spread orbital arm would otherwise push insolation past the
                 // habitable band), so it is left NEUTRAL in every shipped profile for now.
                 orbital_insolation_strength: 0.0,
+                // V1 civ-detail port (D-136): V1 values, ON by default. `civ_years_per_tick` = 10 makes a
+                // default 192-tick run ~2000 civ-years, so V1's longest streaks (500 y plateau, 500 y
+                // breakaway cooldown = 50 ticks) can fire within a run. Calibrated at S7.
+                cohesion_drift_rate: 0.06,
+                cohesion_size_penalty_cells: 90.0,
+                war_period_years: 6.25,
+                war_declare_threshold: 0.25,
+                war_end_threshold: 0.15,
+                war_loss_max: 0.6,
+                war_cell_flip_floor_frac: 0.5,
+                alliance_warm_gap: 0.4,
+                alliance_cool_gap: 0.6,
+                breakaway_cooldown_years: 500.0,
+                breakaway_window_years: 40.0,
+                breakaway_share: 0.30,
+                breakaway_dogmatic_share: 0.50,
+                collapse_food_crisis_years: 100.0,
+                collapse_plateau_years: 500.0,
+                collapse_cultural_lock_years: 250.0,
+                collapse_civil_war_years: 75.0,
+                collapse_small_territory_years: 2.0,
+                collapse_depopulation_years: 2.0,
+                civ_years_per_tick: 10.0,
+                nomad_cap_fraction: 0.5,
+                nomad_dispersal_km: 30.0,
+                nomad_found_cap_frac: 0.8,
+                nomad_found_neighbour_frac: 0.3,
+                nomad_found_min_hops: 4,
+                nomad_found_sustain_years: 5.0,
+                nomad_absorb_loss: 0.15,
             },
 
             // M7 census constants (D-069/D-070/D-072, AMENDED by D-075 OD-5). PROVISIONAL (D-006):
@@ -1979,7 +2072,13 @@ impl ConstantsTable {
         // CHEMOSYNTHESIS route: the geothermal chemosynthesis strength lever, serialized immediately after
         // `solvent_menu_spread` (the decode reads it in the same position; NEVER reorder — the byte layout
         // is the fingerprint contract, §G). One f64. The constants-content schema bumps for this new field.
-        out.extend_from_slice(&self.emergence.chemosynthesis_strength.to_bits().to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .chemosynthesis_strength
+                .to_bits()
+                .to_be_bytes(),
+        );
 
         // M7-CLIMATE-BISTABILITY (D-097): the bistable climate-feedback gain, APPENDED LAST in the
         // canonical bytes (after the luminosity-spread lever; NEVER reorder — the byte layout is the
@@ -2123,6 +2222,114 @@ impl ConstantsTable {
         // (TECH-EXPAND) The expansion-lift lever, APPENDED at the END of the emergence block (FROZEN
         // field-order). Extends `canonical_bytes` by 8; the constants-content schema bump is 24 → 25.
         out.extend_from_slice(&self.emergence.tech_expansion_lift.to_bits().to_be_bytes());
+
+        // V1 civ-detail port (D-136): the civ-detail levers, APPENDED at the END in declaration order
+        // (NEVER reorder — §G). 26 × f64 + 1 × u32 = 212 bytes (744 → 956); schema 27 → 28.
+        out.extend_from_slice(&self.emergence.cohesion_drift_rate.to_bits().to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .cohesion_size_penalty_cells
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(&self.emergence.war_period_years.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.war_declare_threshold.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.war_end_threshold.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.war_loss_max.to_bits().to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .war_cell_flip_floor_frac
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(&self.emergence.alliance_warm_gap.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.alliance_cool_gap.to_bits().to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .breakaway_cooldown_years
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .breakaway_window_years
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(&self.emergence.breakaway_share.to_bits().to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .breakaway_dogmatic_share
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .collapse_food_crisis_years
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .collapse_plateau_years
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .collapse_cultural_lock_years
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .collapse_civil_war_years
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .collapse_small_territory_years
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(
+            &self
+                .emergence
+                .collapse_depopulation_years
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(&self.emergence.civ_years_per_tick.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.nomad_cap_fraction.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.nomad_dispersal_km.to_bits().to_be_bytes());
+        out.extend_from_slice(&self.emergence.nomad_found_cap_frac.to_bits().to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .nomad_found_neighbour_frac
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(&self.emergence.nomad_found_min_hops.to_be_bytes());
+        out.extend_from_slice(
+            &self
+                .emergence
+                .nomad_found_sustain_years
+                .to_bits()
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(&self.emergence.nomad_absorb_loss.to_bits().to_be_bytes());
 
         out
     }
@@ -2421,6 +2628,34 @@ mod tests {
         let base = ConstantsTable::provisional();
         for mutate in [
             |c: &mut ConstantsTable| c.emergence.genesis_primordial_charge *= 2.0,
+            // V1 civ-detail port (D-136): each civ-detail lever is its own serialized field.
+            |c: &mut ConstantsTable| c.emergence.cohesion_drift_rate += 0.01,
+            |c: &mut ConstantsTable| c.emergence.cohesion_size_penalty_cells += 0.01,
+            |c: &mut ConstantsTable| c.emergence.war_period_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.war_declare_threshold += 0.01,
+            |c: &mut ConstantsTable| c.emergence.war_end_threshold += 0.01,
+            |c: &mut ConstantsTable| c.emergence.war_loss_max += 0.01,
+            |c: &mut ConstantsTable| c.emergence.war_cell_flip_floor_frac += 0.01,
+            |c: &mut ConstantsTable| c.emergence.alliance_warm_gap += 0.01,
+            |c: &mut ConstantsTable| c.emergence.alliance_cool_gap += 0.01,
+            |c: &mut ConstantsTable| c.emergence.breakaway_cooldown_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.breakaway_window_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.breakaway_share += 0.01,
+            |c: &mut ConstantsTable| c.emergence.breakaway_dogmatic_share += 0.01,
+            |c: &mut ConstantsTable| c.emergence.collapse_food_crisis_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.collapse_plateau_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.collapse_cultural_lock_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.collapse_civil_war_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.collapse_small_territory_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.collapse_depopulation_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.civ_years_per_tick += 0.01,
+            |c: &mut ConstantsTable| c.emergence.nomad_cap_fraction += 0.01,
+            |c: &mut ConstantsTable| c.emergence.nomad_dispersal_km += 0.01,
+            |c: &mut ConstantsTable| c.emergence.nomad_found_cap_frac += 0.01,
+            |c: &mut ConstantsTable| c.emergence.nomad_found_neighbour_frac += 0.01,
+            |c: &mut ConstantsTable| c.emergence.nomad_found_min_hops += 1,
+            |c: &mut ConstantsTable| c.emergence.nomad_found_sustain_years += 0.01,
+            |c: &mut ConstantsTable| c.emergence.nomad_absorb_loss += 0.01,
             |c: &mut ConstantsTable| c.emergence.abiogenesis_rate *= 2.0,
             |c: &mut ConstantsTable| c.emergence.abiogenesis_drain *= 2.0,
             |c: &mut ConstantsTable| c.emergence.abiogenesis_band_center += 0.01,
@@ -2582,7 +2817,9 @@ mod tests {
         // serialized into `canonical_bytes` (one new f64 field = a new layout), atop v26. This does NOT bump
         // draw_schema_version (stays 4): the chemo route reads the committed per-cell `heat_flux` — a pure
         // deterministic fn, NO new draw purpose (NF-1). NO feed bump.
-        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 27);
+        // v28 = V1 civ-detail port (D-136): 27 civ-detail levers appended to `canonical_bytes`, atop v27.
+        // NO draw bump (all deterministic, NF-1). NO feed bump.
+        assert_eq!(ConstantsTable::CURRENT_SCHEMA_VERSION, 28);
         // The CONTENT layout moved (the new lever); the draw axis is UNCHANGED (no new draw purpose — the
         // chemo route reads committed `heat_flux`) and the feed axis is untouched (NF-6 split gate — the new
         // lever changes no projection payload).
@@ -2812,11 +3049,13 @@ mod tests {
             + 8
             + 8
             + 8 // M7-WORLD-SOLVENT: the `solvent_menu_spread` lever (one f64, 728 → 736).
-            + 8; // CHEMOSYNTHESIS: the `chemosynthesis_strength` lever (one f64, 736 → 744).
+            + 8 // CHEMOSYNTHESIS: the `chemosynthesis_strength` lever (one f64, 736 → 744).
+            + 26 * 8 // V1 civ-detail port (D-136): 26 f64 civ-detail levers.
+            + 4; // V1 civ-detail port (D-136): `nomad_found_min_hops` (one u32, 744 → 956).
         assert_eq!(
-            expected, 744,
-            "constants schema v27 canonical length (CHEMOSYNTHESIS — the geothermal chemosynthesis \
-             strength lever append; 736 → 744)"
+            expected, 956,
+            "constants schema v28 canonical length (V1 civ-detail port — 26 f64 + 1 u32 lever append; \
+             744 → 956)"
         );
         assert_eq!(
             ConstantsTable::provisional().canonical_bytes().len(),
@@ -3040,6 +3279,34 @@ mod tests {
             // (#45) placeholder — serialized LAST (after deep_chain_publish, §G), read + set AFTER the
             // census decode below, not here.
             orbital_insolation_strength: 0.0,
+            // V1 civ-detail port (D-136): placeholders — decoded LAST, after tech_expansion_lift.
+            cohesion_drift_rate: 0.0,
+            cohesion_size_penalty_cells: 0.0,
+            war_period_years: 0.0,
+            war_declare_threshold: 0.0,
+            war_end_threshold: 0.0,
+            war_loss_max: 0.0,
+            war_cell_flip_floor_frac: 0.0,
+            alliance_warm_gap: 0.0,
+            alliance_cool_gap: 0.0,
+            breakaway_cooldown_years: 0.0,
+            breakaway_window_years: 0.0,
+            breakaway_share: 0.0,
+            breakaway_dogmatic_share: 0.0,
+            collapse_food_crisis_years: 0.0,
+            collapse_plateau_years: 0.0,
+            collapse_cultural_lock_years: 0.0,
+            collapse_civil_war_years: 0.0,
+            collapse_small_territory_years: 0.0,
+            collapse_depopulation_years: 0.0,
+            civ_years_per_tick: 0.0,
+            nomad_cap_fraction: 0.0,
+            nomad_dispersal_km: 0.0,
+            nomad_found_cap_frac: 0.0,
+            nomad_found_neighbour_frac: 0.0,
+            nomad_found_min_hops: 0,
+            nomad_found_sustain_years: 0.0,
+            nomad_absorb_loss: 0.0,
         };
 
         // M7 census constants (D-069/D-070/D-072) — mirror the canonical_bytes append order.
@@ -3162,6 +3429,35 @@ mod tests {
         // the matching `canonical_bytes` append (schema 24 → 25, NO draw bump — the seed step + trade
         // multiplier are pure integer/floor + rational fns of the committed capability bitsets, NF-1).
         emergence.tech_expansion_lift = take_f64(bytes, &mut at);
+
+        // V1 civ-detail port (D-136): decoded LAST in append order (after tech_expansion_lift, §G).
+        emergence.cohesion_drift_rate = take_f64(bytes, &mut at);
+        emergence.cohesion_size_penalty_cells = take_f64(bytes, &mut at);
+        emergence.war_period_years = take_f64(bytes, &mut at);
+        emergence.war_declare_threshold = take_f64(bytes, &mut at);
+        emergence.war_end_threshold = take_f64(bytes, &mut at);
+        emergence.war_loss_max = take_f64(bytes, &mut at);
+        emergence.war_cell_flip_floor_frac = take_f64(bytes, &mut at);
+        emergence.alliance_warm_gap = take_f64(bytes, &mut at);
+        emergence.alliance_cool_gap = take_f64(bytes, &mut at);
+        emergence.breakaway_cooldown_years = take_f64(bytes, &mut at);
+        emergence.breakaway_window_years = take_f64(bytes, &mut at);
+        emergence.breakaway_share = take_f64(bytes, &mut at);
+        emergence.breakaway_dogmatic_share = take_f64(bytes, &mut at);
+        emergence.collapse_food_crisis_years = take_f64(bytes, &mut at);
+        emergence.collapse_plateau_years = take_f64(bytes, &mut at);
+        emergence.collapse_cultural_lock_years = take_f64(bytes, &mut at);
+        emergence.collapse_civil_war_years = take_f64(bytes, &mut at);
+        emergence.collapse_small_territory_years = take_f64(bytes, &mut at);
+        emergence.collapse_depopulation_years = take_f64(bytes, &mut at);
+        emergence.civ_years_per_tick = take_f64(bytes, &mut at);
+        emergence.nomad_cap_fraction = take_f64(bytes, &mut at);
+        emergence.nomad_dispersal_km = take_f64(bytes, &mut at);
+        emergence.nomad_found_cap_frac = take_f64(bytes, &mut at);
+        emergence.nomad_found_neighbour_frac = take_f64(bytes, &mut at);
+        emergence.nomad_found_min_hops = take_u32(bytes, &mut at);
+        emergence.nomad_found_sustain_years = take_f64(bytes, &mut at);
+        emergence.nomad_absorb_loss = take_f64(bytes, &mut at);
 
         assert_eq!(
             at,

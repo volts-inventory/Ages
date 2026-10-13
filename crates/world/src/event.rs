@@ -586,7 +586,11 @@ impl RenderState {
             let mut best_val: u8 = 0;
             let mut best_civ: i32 = -1;
             for civ in 0..n_civ {
-                let v = world.influence.get(cell * n_civ + civ).copied().unwrap_or(0);
+                let v = world
+                    .influence
+                    .get(cell * n_civ + civ)
+                    .copied()
+                    .unwrap_or(0);
                 if v > best_val {
                     best_val = v;
                     // n_civ is bounded far below i32::MAX (a fixed-cap arena), so the cast is exact.
@@ -684,8 +688,9 @@ impl RenderState {
             f.confirmed += u64::from(k.confirmed);
             f.proposed += u64::from(k.proposed);
             f.overturned += u64::from(k.overturned);
-            f.edges +=
-                u64::from(k.depends_on_edges) + u64::from(k.refines_edges) + u64::from(k.contradicts_edges);
+            f.edges += u64::from(k.depends_on_edges)
+                + u64::from(k.refines_edges)
+                + u64::from(k.contradicts_edges);
             f.derived_channels += u64::from(k.derived_channels);
             f.derived_nodes += u64::from(k.derived_node_count);
             f.max_depth = f.max_depth.max(k.max_depth);
@@ -1015,9 +1020,17 @@ fn project_cell_biosphere(world: &crate::WorldState, cell: usize) -> CellBiosphe
         body_plan: world.body_plan.get(cell).copied().unwrap_or_default(),
         body_size: world.body_size.get(cell).copied().unwrap_or_default(),
         metabolic_tempo: world.metabolic_tempo.get(cell).copied().unwrap_or_default(),
-        sense_modalities: world.sense_modalities.get(cell).copied().unwrap_or_default(),
+        sense_modalities: world
+            .sense_modalities
+            .get(cell)
+            .copied()
+            .unwrap_or_default(),
         mind_type: world.mind_type.get(cell).copied().unwrap_or_default(),
-        manipulator_capability: world.manipulator_capability.get(cell).copied().unwrap_or(0.0),
+        manipulator_capability: world
+            .manipulator_capability
+            .get(cell)
+            .copied()
+            .unwrap_or(0.0),
     }
 }
 
@@ -1354,7 +1367,13 @@ pub struct BeatKind {
     /// `archetype_label` — e.g. for a collapse beat it distinguishes resource exhaustion from a
     /// cohesion fracture from compounding pressure. [`CAUSE_NONE`] when the kind needs no refinement.
     pub cause: u16,
+    /// The OTHER civ of a pair beat (war, peace, battle, breakaway parent, alliance dissolved), or
+    /// [`NO_OBJECT_CIV`] when the beat concerns a single civ or none.
+    pub object_civ: u16,
 }
+
+/// [`BeatKind::object_civ`] sentinel: the beat has no second civ.
+pub const NO_OBJECT_CIV: u16 = u16::MAX;
 
 /// [`BeatKind::subject_civ`] sentinel: the beat is planet-scale / has no single civ subject.
 pub const NO_SUBJECT_CIV: u16 = u16::MAX;
@@ -1375,6 +1394,18 @@ pub const CAUSE_WAR: u16 = 5;
 pub const CAUSE_SUCCESSION: u16 = 6;
 /// [`BeatKind::cause`] for a dynasty (a successor rose where a predecessor had fallen).
 pub const CAUSE_DYNASTY: u16 = 7;
+/// [`BeatKind::cause`] for a collapse beat: a sustained food crisis (V1 reason, D-136).
+pub const CAUSE_FOOD_CRISIS: u16 = 8;
+/// [`BeatKind::cause`] for a collapse beat: no discovery or refinement for too long (V1, D-136).
+pub const CAUSE_KNOWLEDGE_PLATEAU: u16 = 9;
+/// [`BeatKind::cause`] for a collapse beat: dogma locked the culture for too long (V1, D-136).
+pub const CAUSE_CULTURAL_LOCK: u16 = 10;
+/// [`BeatKind::cause`] for a collapse beat: the territory stayed too small (V1, D-136).
+pub const CAUSE_TERRITORY_TOO_SMALL: u16 = 11;
+/// [`BeatKind::cause`] for a collapse beat: cohesion stayed in civil-war range (V1, D-136).
+pub const CAUSE_CIVIL_WAR: u16 = 12;
+/// [`BeatKind::cause`] for a collapse beat: the population fell below the floor (V1, D-136).
+pub const CAUSE_DEPOPULATION: u16 = 13;
 
 impl BeatKind {
     /// A planet-scale beat with no single civ subject and no secondary cause (climate/geology/era/
@@ -1386,6 +1417,7 @@ impl BeatKind {
             subject_civ: NO_SUBJECT_CIV,
             tick,
             cause: CAUSE_NONE,
+            object_civ: NO_OBJECT_CIV,
         }
     }
 
@@ -1397,6 +1429,26 @@ impl BeatKind {
             subject_civ,
             tick,
             cause,
+            object_civ: NO_OBJECT_CIV,
+        }
+    }
+
+    /// A civ-PAIR beat: `subject_civ` acts on `object_civ` (war declared, battle, peace, breakaway
+    /// from parent, alliance dissolved).
+    #[must_use]
+    pub const fn civ_pair(
+        archetype_label: u16,
+        tick: u64,
+        subject_civ: u16,
+        object_civ: u16,
+        cause: u16,
+    ) -> Self {
+        Self {
+            archetype_label,
+            subject_civ,
+            tick,
+            cause,
+            object_civ,
         }
     }
 }

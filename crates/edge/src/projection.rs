@@ -510,6 +510,7 @@ pub fn project_event(e: &Event) -> EventLine {
             subject_civ,
             tick,
             cause,
+            object_civ: _,
         }) => EventLine::Beat {
             archetype_label: *archetype_label,
             subject_civ: *subject_civ,

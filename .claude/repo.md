@@ -23,3 +23,4 @@ Slow (needs the user's go-ahead):
 - `cargo test -p ages-harness-census -- --ignored` — 64-world census ~30-50 s; M_smoke=256 corpus ~7 min; `census-deep` feature 4096 corpus ~1.75 h
 
 ## Learned
+- A lever that ships ON in `provisional()` must also be zeroed in `neutral_header` (crates/world/src/state.rs tests) or `from_header(neutral) == with_dims` breaks — `chemosynthesis_strength` was missed and left `ages-world` tests red.

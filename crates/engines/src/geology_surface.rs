@@ -107,12 +107,11 @@ use ages_numerics::{draw_unit, DrawAddr};
 use ages_schedule::Schedule;
 use ages_world::{
     ArmId, BeatKind, ClimateMode, Diagnostic, Event, Invariant, StepError, Stock, TectonicMode,
-    WorldState,
-    CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC, CARBON_ARM_CRUST,
-    CARBON_ARM_MANTLE_CARBONATE, DEEP_VOLATILE_ARM_MANTLE, DEEP_VOLATILE_ARM_SURFACE,
-    DEEP_VOLATILE_INVARIANT, NITROGEN_ARM_CRUST, NITROGEN_ARM_MANTLE, REDOX_ARM_ATM_O2,
-    REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_ESCAPE, REDOX_ARM_REDUCED_CRUST, REDOX_ARM_REDUCED_GAS,
-    REDOX_INVARIANT, SILICATE_ARM_CONTINENTAL_CRUST,
+    WorldState, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC,
+    CARBON_ARM_CRUST, CARBON_ARM_MANTLE_CARBONATE, DEEP_VOLATILE_ARM_MANTLE,
+    DEEP_VOLATILE_ARM_SURFACE, DEEP_VOLATILE_INVARIANT, NITROGEN_ARM_CRUST, NITROGEN_ARM_MANTLE,
+    REDOX_ARM_ATM_O2, REDOX_ARM_BURIED_ORGANIC, REDOX_ARM_ESCAPE, REDOX_ARM_REDUCED_CRUST,
+    REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT, SILICATE_ARM_CONTINENTAL_CRUST,
 };
 
 /// The engine number (`1..=12`). The Geology dual-tier family uses TWO distinct IDs (OQ-P1-B / D-018):
@@ -272,7 +271,6 @@ impl GeologySurfaceEngine {
             purpose_tag: tag,
         }
     }
-
 }
 
 impl Engine for GeologySurfaceEngine {
@@ -506,7 +504,12 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState) -
         // `activity` is 0 at genesis ⇒ NO uplift ⇒ a young world is FLAT; ranges build as the world becomes
         // dynamically active). Pure rational fn of committed state + a reserved draw (NF-1); NON-conserved
         // diagnostic (touches no reservoir arm — NF-2).
-        let prev_oro = prev.orography.get(cell).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+        let prev_oro = prev
+            .orography
+            .get(cell)
+            .copied()
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
         // SPATIALLY-COHERENT orogenic susceptibility: a deterministic fractal of the cell's real (lat, lon)
         // centroid, so neighbouring cells share continent-scale structure (mountain BELTS + coherent
         // highlands), NOT independent per-cell noise. Rational only (hash + cubic smoothstep + lerp — NO
@@ -585,6 +588,7 @@ fn orogenic_fbm(lat: f64, lon: f64, seed: u64) -> f64 {
 }
 
 /// Bilinear value-noise at `(x, y)` with a cubic-smoothed interpolant (rational; NF-1).
+#[allow(clippy::many_single_char_names, clippy::cast_possible_truncation)]
 fn orogenic_vnoise(x: f64, y: f64, seed: u64) -> f64 {
     let ix = x.floor();
     let iy = y.floor();
@@ -604,9 +608,9 @@ fn orogenic_smooth(t: f64) -> f64 {
 }
 
 /// A deterministic integer hash of a lattice point → `[0, 1)` (rational; wrapping integer ops).
+#[allow(clippy::cast_sign_loss, clippy::cast_precision_loss)]
 fn orogenic_hash(ix: i64, iy: i64, seed: u64) -> f64 {
-    let mut h = (ix as u64)
-        .wrapping_mul(0x1657_4c1d)
+    let mut h = (ix as u64).wrapping_mul(0x1657_4c1d)
         ^ (iy as u64).wrapping_mul(0x2779_8a8f)
         ^ seed.wrapping_mul(0x0589_7635);
     h = (h ^ (h >> 13)).wrapping_mul(0x4bf5_1a3b);
