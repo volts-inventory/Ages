@@ -194,6 +194,22 @@ fn role(prev: &WorldState, cell: usize) -> Role {
     }
 }
 
+/// `src` holds free nomads with a non-zero dispersal kernel.
+fn is_source(prev: &WorldState, src: usize) -> bool {
+    role(prev, src) == Role::Nomad
+        && focal_at(prev, src) > PRESENCE_EPSILON
+        && dispersal_length_m(prev, src) > 0.0
+}
+
+/// Nomads at `src` flow to neighbour `nb`: unclaimed, productive, downhill in density, passable.
+fn link_open(prev: &WorldState, src: usize, nb: usize) -> bool {
+    nb < prev.n_cells
+        && !cell_claimed(prev, nb)
+        && finite_nonneg(prev.gpp.get(nb).copied().unwrap_or(0.0)) > 0.0
+        && focal_at(prev, src) - focal_at(prev, nb) > 0.0
+        && friction(prev, src, nb) > 0.0
+}
+
 /// Fisher-Skellam dispersal for the whole world, run once before Life's per-cell loop so every transfer
 /// is sized from `prev` and lands before any cell reads `next` (cell-order independent). Each source sends
 /// `gap · D·t/area · friction` to every lower-density, unclaimed, productive neighbour, total capped at
@@ -213,13 +229,10 @@ pub(super) fn disperse(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, 
     let mut targets: Vec<usize> = Vec::new();
     let mut amounts: Vec<f64> = Vec::new();
     for src in 0..n {
-        if role(prev, src) != Role::Nomad {
+        if !is_source(prev, src) {
             continue;
         }
         let n0 = focal_at(prev, src);
-        if n0 <= PRESENCE_EPSILON {
-            continue;
-        }
         let Ok(coord) = u32::try_from(src) else {
             continue;
         };
@@ -233,18 +246,11 @@ pub(super) fn disperse(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, 
         amounts.clear();
         for &nb in ctx.grid.neighbors(coord) {
             let nb = nb as usize;
-            if nb >= n || cell_claimed(prev, nb) {
-                continue;
-            }
-            if finite_nonneg(prev.gpp.get(nb).copied().unwrap_or(0.0)) <= 0.0 {
-                continue;
-            }
-            let gap = n0 - focal_at(prev, nb);
-            if gap <= 0.0 {
+            if !link_open(prev, src, nb) {
                 continue;
             }
             targets.push(nb);
-            amounts.push(gap * f * friction(prev, src, nb));
+            amounts.push((n0 - focal_at(prev, nb)) * f * friction(prev, src, nb));
         }
         let available = next_slot_standing(next, src, FOCAL_SLOT);
         cap_outflow(&mut amounts, 0.5 * n0.min(available));
@@ -462,9 +468,9 @@ pub(crate) fn founding(
     Some(Founding { gate: 1.0, since })
 }
 
-/// Mind travels with people: a mindless cell holding nomads takes the mind type of its lowest-index
-/// mind-bearing neighbour. Fires on the first fine sub-step only, so the spread is one hop per macro
-/// tick whatever `n_sub` is. `None` when the levers are off or nothing qualifies.
+/// Mind travels with people: a mindless cell receiving nomads takes the mind type of the lowest-index
+/// neighbour whose nomads disperse into it. Fires on the first fine sub-step only, so the spread is one
+/// hop per macro tick whatever `n_sub` is. `None` when the levers are off or nothing qualifies.
 pub(crate) fn inherited_mind(ctx: &StepCtx, prev: &WorldState, cell: usize) -> Option<MindType> {
     if !active(prev)
         || ctx.sub_step_coord != 0
@@ -478,7 +484,7 @@ pub(crate) fn inherited_mind(ctx: &StepCtx, prev: &WorldState, cell: usize) -> O
         .neighbors(coord)
         .iter()
         .map(|&nb| nb as usize)
-        .filter(|&nb| mind_bearing(prev, nb))
+        .filter(|&nb| is_source(prev, nb) && link_open(prev, nb, cell))
         .min()
         .and_then(|nb| prev.mind_type.get(nb).copied())
 }
@@ -882,6 +888,14 @@ mod tests {
         let c = ctx(&grid, 1, 1.0);
         assert_eq!(inherited_mind(&c, &ws, cell), None, "no nomads, no mind");
         ws.seed_lineage_population(cell, FOCAL_SLOT, 1.0);
+        assert_eq!(
+            inherited_mind(&c, &ws, cell),
+            None,
+            "consumer FOCAL with no nomad gradient does not inherit"
+        );
+        ws.seed_lineage_population(hi, FOCAL_SLOT, 5.0);
+        assert_eq!(inherited_mind(&c, &ws, cell), Some(MindType::Diffuse));
+        ws.seed_lineage_population(lo, FOCAL_SLOT, 5.0);
         assert_eq!(inherited_mind(&c, &ws, cell), Some(MindType::Hive));
         let later = StepCtx {
             sub_step_coord: 1 << 30,

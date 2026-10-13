@@ -24,3 +24,4 @@ Slow (needs the user's go-ahead):
 
 ## Learned
 - A lever that ships ON in `provisional()` must also be zeroed in `neutral_header` (crates/world/src/state.rs tests) or `from_header(neutral) == with_dims` breaks — `chemosynthesis_strength` was missed and left `ages-world` tests red.
+- Cargo can mark a path crate `Fresh` after a branch switch even though its source changed (stale mtimes), giving bogus "no field" errors downstream; `touch` the crate's `src/lib.rs` to force a rebuild.
