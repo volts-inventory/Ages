@@ -321,7 +321,7 @@ const MATURATION_FRACTION: f64 = 0.6;
 /// The carrying-capacity SCALE: `gpp · CAPACITY_SCALE` is the cohort's target standing stock. Set well
 /// above the genesis starter cohort so there is room to BOOM. The reproduction reservoir (`SEED_SLOT`)
 /// must hold at least this much for the boom to be reachable. PROVISIONAL.
-const CAPACITY_SCALE: f64 = 30.0;
+pub(crate) const CAPACITY_SCALE: f64 = 30.0;
 /// DEPTH-LIFE SELECTION spread: the maximum fractional swing the trait-fitness multiplier applies to a
 /// cohort's carrying capacity (a perfectly-adapted distribution → `×(1 + SPREAD)`, a maximally
 /// mismatched one → `×(1 − SPREAD)`). Modest so adaptation is a real but bounded fitness advantage that
