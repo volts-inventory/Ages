@@ -116,6 +116,19 @@ pub enum EventView {
     Beat {
         /// The core-emitted development-character / archetype label id.
         archetype_label: u16,
+        /// WHO: the subject civ, or [`NO_CIV`] for a planet-scale beat.
+        #[serde(default = "no_civ")]
+        subject_civ: u16,
+        /// WHEN: the committed macro-tick at emit.
+        #[serde(default)]
+        tick: u64,
+        /// WHY: the `CAUSE_*` code (0 = none); display via `crate::labels::cause_text`.
+        #[serde(default)]
+        cause: u16,
+        /// The second civ of a pair beat (war, battle, peace, breakaway parent, alliance), or
+        /// [`NO_CIV`] (`feed_schema_version >= 12`).
+        #[serde(default = "no_civ")]
+        object_civ: u16,
     },
     /// A promotion was blocked and DEFERRED.
     PromotionDeferred {
@@ -137,6 +150,27 @@ pub enum EventView {
     /// FORWARD-COMPATIBLE catch-all: an event `type` this build does not recognize (NF-7).
     #[serde(other)]
     Unknown,
+}
+
+/// The `subject_civ` / `object_civ` sentinel: no civ (`ages_world::NO_SUBJECT_CIV` / `NO_OBJECT_CIV`).
+pub const NO_CIV: u16 = u16::MAX;
+
+const fn no_civ() -> u16 {
+    NO_CIV
+}
+
+impl EventView {
+    /// A beat with only a label (no civ, tick 0, no cause) — the shape of a pre-v9 beat line.
+    #[must_use]
+    pub const fn beat(archetype_label: u16) -> Self {
+        Self::Beat {
+            archetype_label,
+            subject_civ: NO_CIV,
+            tick: 0,
+            cause: 0,
+            object_civ: NO_CIV,
+        }
+    }
 }
 
 /// The committed render-state payload — mirrors `projection.rs` `RenderStateLine`.
@@ -247,6 +281,9 @@ pub struct PerCellMapRenderView {
     pub influence_owner: Vec<i32>,
     /// Per-cell mortality field.
     pub mortality: Vec<f64>,
+    /// Per-cell nomad standing (`0.0` where none; `feed_schema_version >= 12`).
+    #[serde(default)]
+    pub nomads: Vec<f64>,
 }
 
 /// The per-cell biosphere composition — mirrors `projection.rs` `CellBiosphereRenderLine`.
@@ -321,6 +358,15 @@ pub struct CivRenderView {
     pub tool_count: u32,
     /// The civ's per-civ population (D-062) — a stored `f64` COPY.
     pub population: f64,
+    /// The civ's continuous cohesion in `[0, 1]` (D-136, `feed_schema_version >= 12`).
+    #[serde(default)]
+    pub cohesion: f64,
+    /// The civ this one broke away from, or `None`.
+    #[serde(default)]
+    pub parent: Option<u16>,
+    /// The civs this one is currently at war with, ascending.
+    #[serde(default)]
+    pub at_war_with: Vec<u16>,
 }
 
 /// The qualitative civilization-state descriptor — mirrors `projection.rs` `CivStateLine`.
@@ -858,10 +904,10 @@ mod tests {
     }
 
     #[test]
-    fn supported_version_is_feed_v11() {
-        // The render key this build gates on is the provisional table's feed_schema_version (= 11 after
-        // the organism-descriptors bump 10 → 11; 10 after `orography`; 9 after the Beat who/why/when).
-        assert_eq!(supported_feed_schema_version(), 11);
+    fn supported_version_is_feed_v12() {
+        // The render key this build gates on is the provisional table's feed_schema_version (= 12 after
+        // the D-136 civ-detail bump; 11 after the organism descriptors; 10 after `orography`).
+        assert_eq!(supported_feed_schema_version(), 12);
     }
 
     // ----- AC-P4-01: round-trip / determinism on a REAL record -----------------------------------
@@ -901,9 +947,9 @@ mod tests {
     fn parse_is_independent_of_json_key_order() {
         // Deserialize-into-typed-struct is ORDER-INDEPENDENT: a header with its keys in a DIFFERENT
         // order parses to the SAME HeaderView (proving no serde_json::Map reordering hazard on read).
-        let canonical = header_line(11, 1);
+        let canonical = header_line(12, 1);
         // Same fields, reversed-ish order (record + feed_schema_version moved around).
-        let shuffled = r#"{"feed_schema_version":11,"seed":7,"n_cells":16,"build_platform_fp":456,"constants_content_fp":123,"draw_schema_version":1,"engine_order_version":1,"reduction_partition_count":1,"step_floor":1.0,"planet_radius":6371000.0,"header_schema_version":1,"record":"header"}"#;
+        let shuffled = r#"{"feed_schema_version":12,"seed":7,"n_cells":16,"build_platform_fp":456,"constants_content_fp":123,"draw_schema_version":1,"engine_order_version":1,"reduction_partition_count":1,"step_floor":1.0,"planet_radius":6371000.0,"header_schema_version":1,"record":"header"}"#;
         assert_eq!(
             parse_header(&canonical).unwrap(),
             parse_header(shuffled).unwrap(),
@@ -923,7 +969,7 @@ mod tests {
             err,
             FeedReadError::FeedSchemaMismatch {
                 recorded: 1,
-                supported: 11,
+                supported: 12,
             }
         );
         // parse_record gates at the header too — a v1 record never reaches event parsing.
@@ -932,7 +978,7 @@ mod tests {
             parse_record(&record).unwrap_err(),
             FeedReadError::FeedSchemaMismatch {
                 recorded: 1,
-                supported: 11,
+                supported: 12,
             }
         );
     }
@@ -940,17 +986,17 @@ mod tests {
     #[test]
     fn matching_version_parses() {
         // A header at the supported feed version parses cleanly.
-        let line = header_line(11, 1);
+        let line = header_line(12, 1);
         let h = parse_header(&line).expect("matching version parses");
-        assert_eq!(h.feed_schema_version, 11);
+        assert_eq!(h.feed_schema_version, 12);
     }
 
     #[test]
     fn only_feed_schema_version_gates_not_the_reproduce_axes() {
         // D-054: a record differing ONLY in a REPRODUCE axis (e.g. draw_schema_version) STILL parses —
         // the gate keys on feed_schema_version (the render key) ALONE, never the full reproduce key.
-        let base = header_line(11, 1);
-        let other_draw = header_line(11, 999); // different draw-schema, SAME feed version
+        let base = header_line(12, 1);
+        let other_draw = header_line(12, 999); // different draw-schema, SAME feed version
         let h_base = parse_header(&base).expect("base parses");
         let h_other =
             parse_header(&other_draw).expect("a draw-schema difference does NOT block render");
@@ -1034,7 +1080,7 @@ mod tests {
     #[test]
     fn malformed_event_line_is_a_returned_value_with_line_no() {
         // A malformed event line returns MalformedLine (a VALUE, never a panic), with the 1-based line.
-        let line = header_line(11, 1);
+        let line = header_line(12, 1);
         let record = format!("{line}\nthis is not json");
         match parse_record(&record).unwrap_err() {
             FeedReadError::MalformedLine { line_no, .. } => assert_eq!(line_no, 2),
@@ -1046,7 +1092,7 @@ mod tests {
     fn unknown_event_tag_parses_to_unknown_without_panic() {
         // FORWARD-COMPATIBLE: an event `type` this build does not recognize deserializes to
         // EventView::Unknown (NF-7) — the record still parses, no panic.
-        let line = header_line(11, 1);
+        let line = header_line(12, 1);
         let record = format!("{line}\n{{\"type\":\"SomeFutureEvent\",\"payload\":42}}");
         let rec = parse_record(&record).expect("forward-compatible parse");
         assert_eq!(rec.events, vec![EventView::Unknown]);
@@ -1055,7 +1101,7 @@ mod tests {
     #[test]
     fn unknown_figure_kind_parses_to_unknown_without_panic() {
         // FORWARD-COMPATIBLE: a figure `kind` this build does not recognize → FigureView::Unknown.
-        let line = header_line(11, 1);
+        let line = header_line(12, 1);
         // A keyframe whose figures carry a future `kind` — the rest of the render-state is minimal.
         let kf = r#"{"type":"Keyframe","macro_tick":0,"epoch":"sterile_quiescent","render_state":{"global":{"activity":0.0,"catastrophe_open":false,"tectonic_mode":"mobile","climate_mode":"temperate","dynamo_state":"off","n_civ":0,"n_cells":0,"atmosphere":{"atmospheric_volatile":0.0,"free_oxygen":0.0,"atmospheric_co2":0.0,"mean_pressure":0.0},"hydrosphere":0.0,"world_era":"lifeless","planet_card":{"modeled":true,"moon_count":2,"axial_obliquity_deg":23.5,"day_length":24.0,"orbital_period":365.0}},"map":{"surface_temp":[],"albedo":[],"pressure":[],"sea_level":[],"continental_area":[],"radiation_dose":[],"mineral_stocks":[],"nutrient":[],"gpp":[],"population":[],"carrying_capacity":[],"influence_peak":[],"influence_owner":[],"mortality":[]},"biosphere":[],"civs":[],"standing_relations":[],"knowledge":[],"figures":[{"kind":"FutureFigure","x":1}]}}"#;
         let record = format!("{line}\n{kf}");
@@ -1074,7 +1120,7 @@ mod tests {
     fn populated_keyframe_round_trips_with_correct_values() {
         // A populated keyframe (global / map / biosphere / civs / knowledge / figures) parses into the
         // view with correct values — spot-check the civ scalars, capability, and knowledge counts.
-        let line = header_line(11, 1);
+        let line = header_line(12, 1);
         let kf = r#"{"type":"Keyframe","macro_tick":42,"epoch":"civilizational","render_state":{"global":{"activity":0.625,"catastrophe_open":true,"tectonic_mode":"mobile","climate_mode":"snowball","dynamo_state":"on","n_civ":1,"n_cells":2,"atmosphere":{"atmospheric_volatile":0.1,"free_oxygen":0.2,"atmospheric_co2":0.3,"mean_pressure":1.0},"hydrosphere":0.0,"world_era":"civilized","planet_card":{"modeled":true,"moon_count":2,"axial_obliquity_deg":23.5,"day_length":24.0,"orbital_period":365.0}},"map":{"surface_temp":[288.5,300.25],"albedo":[0.1,0.2],"pressure":[1.0,1.5],"sea_level":[0.0,0.0],"continental_area":[0.0,0.0],"radiation_dose":[0.0,0.0],"mineral_stocks":[0.0,0.0],"nutrient":[0.0,0.0],"gpp":[0.4,0.5],"population":[0.0,0.0],"carrying_capacity":[0.4,0.5],"influence_peak":[0,1],"influence_owner":[-1,0],"mortality":[0.01,0.02]},"biosphere":[{"slots":[{"slot":0,"trophic":0,"population":1.0,"biomass":1.0,"traits":[0.5]}],"focal_lineage":0,"producer_biomass":1.0,"heterotroph_biomass":0.0}],"civs":[{"state":{"institutions":"developed","cohesion":"nascent","complexity":"nascent","influence_level":2,"phase":"mature","surplus_reserve":"surplus","life_expectancy":"high","founding_tick":12},"collapse":{"severity":"severe","survivor_fraction":"few","final_population":"low","pressures":["social_fracture","none"]},"belief":{"worldview":[1,2,3],"dogmatism":"high","cultural_distance":"low","religion":7},"dogmatism_accumulator":5,"capability":[255,0],"claimed_cell_count":2,"tool_count":8,"population":1234.5}],"standing_relations":[0],"knowledge":[{"confirmed":3,"overturned":1,"proposed":2,"mythologized":1,"corrupted":0,"unease":2,"entrenchment":1,"depends_on_edges":4,"refines_edges":1,"contradicts_edges":2,"derived_channels":3,"max_depth":2,"derived_node_count":2,"top_nodes":[{"band":4,"sign":1,"confirmation":1},{"band":2,"sign":2,"confirmation":0}]}],"figures":[{"kind":"Live","civ":3,"content_key":99,"promoted_at":12,"role":"prophet","prominence":"epochal"},{"kind":"Retired","record_ref":77}]}}"#;
         let record = format!("{line}\n{kf}");
         let rec = parse_record(&record).expect("populated keyframe parses");
@@ -1234,7 +1280,7 @@ mod tests {
         // FINDING #1: a populated-civ/figure keyframe produced by the REAL edge `project_event` parses
         // back through `parse_record` with the SEEDED values intact. This closes the
         // "both-sides-hand-edited" hole: a producer/reader field-name or tag drift now fails here.
-        let header = header_line(11, 1);
+        let header = header_line(12, 1);
         let kf = edge_generated_keyframe_line();
         let record = format!("{header}\n{kf}");
         let rec = parse_record(&record).expect("edge-generated keyframe parses");
@@ -1287,9 +1333,59 @@ mod tests {
     }
 
     #[test]
+    fn edge_generated_civ_detail_and_pair_beat_round_trip() {
+        let mut w = ages_world::WorldState::with_dims(2, 2);
+        w.civ_cohesion = vec![0.5, 0.875];
+        w.civ_parent[1] = 0;
+        w.civ_war_since[1] = 9;
+        let keyframe = ages_world::Event::Keyframe(ages_world::Keyframe {
+            macro_tick: 10,
+            epoch: ages_world::CommittedEpochClass::Civilizational,
+            render_state: ages_world::RenderState::from_committed(&w),
+        });
+        let pair = ages_world::Event::Beat(ages_world::BeatKind::civ_pair(
+            0x510C,
+            11,
+            1,
+            0,
+            ages_world::CAUSE_NONE,
+        ));
+        let line = |e: &ages_world::Event| {
+            serde_json::to_string(&ages_edge::project_event(e)).expect("edge DTO serializes")
+        };
+        let record = format!(
+            "{}\n{}\n{}",
+            header_line(12, 1),
+            line(&keyframe),
+            line(&pair)
+        );
+        let rec = parse_record(&record).expect("edge-generated record parses");
+        let EventView::Keyframe { render_state, .. } = &rec.events[0] else {
+            panic!("expected a Keyframe");
+        };
+        assert_eq!(render_state.civs[0].cohesion, 0.5);
+        assert_eq!(render_state.civs[1].cohesion, 0.875);
+        assert_eq!(render_state.civs[0].parent, None);
+        assert_eq!(render_state.civs[1].parent, Some(0));
+        assert_eq!(render_state.civs[0].at_war_with, vec![1]);
+        assert_eq!(render_state.civs[1].at_war_with, vec![0]);
+        assert_eq!(render_state.map.nomads, vec![0.0, 0.0]);
+        assert_eq!(
+            rec.events[1],
+            EventView::Beat {
+                archetype_label: 0x510C,
+                subject_civ: 1,
+                tick: 11,
+                cause: 0,
+                object_civ: 0,
+            }
+        );
+    }
+
+    #[test]
     fn keyframes_and_beats_accessors_preserve_file_order() {
         // The convenience accessors project the stream WITHOUT re-ordering it (a deterministic view).
-        let line = header_line(11, 1);
+        let line = header_line(12, 1);
         let beat0 = r#"{"type":"Beat","archetype_label":2817}"#; // 0x0B01
         let end = r#"{"type":"RunEnd"}"#;
         let record = format!("{line}\n{beat0}\n{end}");
@@ -1298,7 +1394,10 @@ mod tests {
         assert_eq!(rec.beats().len(), 1);
         assert!(rec.keyframes().is_empty());
         // The beat label is carried VERBATIM (display is via labels::archetype_label_text — not here).
-        let EventView::Beat { archetype_label } = rec.beats()[0] else {
+        let EventView::Beat {
+            archetype_label, ..
+        } = rec.beats()[0]
+        else {
             panic!("expected a Beat");
         };
         assert_eq!(*archetype_label, 0x0B01);

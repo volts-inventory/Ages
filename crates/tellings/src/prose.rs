@@ -37,7 +37,11 @@ use std::fmt::Write as _;
 
 use crate::feed_read::{CivRenderView, EventView, GlobalRenderView, RecordView, RenderStateView};
 use crate::fmt::fmt_f64;
-use crate::labels::{archetype_label_text_in, classify_tech_road, TechLineage};
+use crate::history::war_episodes;
+use crate::labels::{
+    archetype_label_text_in, cause_text, civ_beat_sentence, classify_tech_road, TechLineage,
+    CIV_COLLAPSE,
+};
 
 // =====================================================================================================
 // Grammar: the CLOSED phrase tables + the PURE record-derived selector.
@@ -114,6 +118,7 @@ pub fn render_prose_in(record: &RecordView, lineage: TechLineage) -> String {
     planet_movement(record, &mut out);
     species_movement(record, &mut out);
     civilizations_movement(record, &mut out);
+    wars_paragraph(record, &mut out);
     beats_coda(record, &mut out, lineage);
 
     out
@@ -246,14 +251,14 @@ fn civilizations_movement(record: &RecordView, out: &mut String) {
     let opening = CIV_OPENINGS[variant_index(civs.len() as u64, CIV_OPENINGS.len())];
     let _ = writeln!(out, "{opening}");
     for (idx, civ) in civs.iter().enumerate() {
-        civ_paragraph(idx, civ, out);
+        civ_paragraph(record, idx, civ, out);
     }
     out.push('\n');
 }
 
 /// One civilization's paragraph — its bands VERBATIM, its founding, counts, belief, and (if it
 /// collapsed) its collapse memorial naming the dominant pressure.
-fn civ_paragraph(idx: usize, civ: &CivRenderView, out: &mut String) {
+fn civ_paragraph(record: &RecordView, idx: usize, civ: &CivRenderView, out: &mut String) {
     let rise =
         CIV_RISE_PHRASES[variant_index(u64::from(civ.state.founding_tick), CIV_RISE_PHRASES.len())];
     let founding = founding_text(civ.state.founding_tick);
@@ -279,7 +284,66 @@ fn civ_paragraph(idx: usize, civ: &CivRenderView, out: &mut String) {
     if let Some(road) = classify_tech_road(&civ.capability) {
         let _ = writeln!(out, "Its knowledge walked {}.", road.road());
     }
+    if let Some(parent) = civ.parent {
+        let _ = writeln!(out, "It broke away from civilization {parent}.");
+    }
+    if !civ.at_war_with.is_empty() {
+        let foes: Vec<String> = civ
+            .at_war_with
+            .iter()
+            .map(|c| format!("civilization {c}"))
+            .collect();
+        let _ = writeln!(
+            out,
+            "At the last reckoning it was at war with {}.",
+            foes.join(" and ")
+        );
+    }
     collapse_memorial(civ, out);
+    if let Some(reason) = collapse_reason(record, idx) {
+        let _ = writeln!(out, "The chronicle records its fall as {reason}.");
+    }
+}
+
+/// The named reason on this civ's LAST collapse beat, if it carries one.
+fn collapse_reason(record: &RecordView, idx: usize) -> Option<&'static str> {
+    let civ = u16::try_from(idx).ok()?;
+    record.events.iter().rev().find_map(|e| match e {
+        EventView::Beat {
+            archetype_label: CIV_COLLAPSE,
+            subject_civ,
+            cause,
+            ..
+        } if *subject_civ == civ => cause_text(*cause),
+        _ => None,
+    })
+}
+
+/// The wars, one sentence per war, grouped by civ pair (concurrent wars stay distinct).
+fn wars_paragraph(record: &RecordView, out: &mut String) {
+    let wars = war_episodes(record);
+    if wars.is_empty() {
+        return;
+    }
+    for w in &wars {
+        let began = match w.declared {
+            Some((by, tick)) => {
+                format!("civilization {by} declared war at tick {tick}")
+            }
+            None => "the war was already under way".to_string(),
+        };
+        let battles = w.battles_won[0] + w.battles_won[1];
+        let ended = match w.peace {
+            Some(tick) => format!("peace came at tick {tick}"),
+            None => "no peace was recorded".to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "Between civilizations {} and {}, {began}; {battles} battle(s) were fought and {ended}.",
+            w.a, w.b
+        );
+    }
+    out.push('\n');
 }
 
 /// The founding clause — a not-yet-founded slot (`founding_tick == u32::MAX`) is told honestly.
@@ -319,12 +383,23 @@ fn beats_coda(record: &RecordView, out: &mut String, lineage: TechLineage) {
     }
     let _ = writeln!(out, "Through it all, these moments marked the age:");
     for beat in beats {
-        if let EventView::Beat { archetype_label } = beat {
-            let _ = writeln!(
-                out,
-                "  - {}",
-                archetype_label_text_in(lineage, *archetype_label)
-            );
+        if let EventView::Beat {
+            archetype_label,
+            subject_civ,
+            cause,
+            object_civ,
+            ..
+        } = beat
+        {
+            let label = archetype_label_text_in(lineage, *archetype_label);
+            match civ_beat_sentence(*archetype_label, *subject_civ, *object_civ, *cause) {
+                Some(sentence) => {
+                    let _ = writeln!(out, "  - {label}: {sentence}");
+                }
+                None => {
+                    let _ = writeln!(out, "  - {label}");
+                }
+            }
         }
     }
 }
@@ -401,6 +476,7 @@ mod tests {
             influence_peak: vec![],
             influence_owner: vec![],
             mortality: vec![],
+            nomads: vec![],
         }
     }
 
@@ -433,6 +509,9 @@ mod tests {
             claimed_cell_count: 4,
             tool_count: 8,
             population: 1234.5,
+            cohesion: 0.0,
+            parent: None,
+            at_war_with: vec![],
         }
     }
 
@@ -502,15 +581,63 @@ mod tests {
                     "civilizational",
                     render_state(vec![collapsed_civ(), surviving_civ()], true),
                 ),
-                EventView::Beat {
-                    archetype_label: 0x5101,
-                }, // civilization: collapse
-                EventView::Beat {
-                    archetype_label: 0xFFFF,
-                }, // unrecognized — prints verbatim
+                EventView::beat(0x5101), // civilization: collapse
+                EventView::beat(0xFFFF), // unrecognized — prints verbatim
                 EventView::RunEnd,
             ],
         }
+    }
+
+    fn civ_beat(label: u16, tick: u64, subject_civ: u16, object_civ: u16, cause: u16) -> EventView {
+        EventView::Beat {
+            archetype_label: label,
+            subject_civ,
+            tick,
+            cause,
+            object_civ,
+        }
+    }
+
+    #[test]
+    fn wars_breakaways_and_collapse_reasons_are_told_by_civ() {
+        let mut breakaway = surviving_civ();
+        breakaway.parent = Some(0);
+        breakaway.at_war_with = vec![0];
+        let mut rec = RecordView {
+            header: header(7),
+            events: vec![
+                civ_beat(0x5109, 10, 0, 1, 5),
+                civ_beat(0x5109, 11, 3, 2, 5),
+                civ_beat(0x510A, 12, 1, 0, 5),
+                civ_beat(0x510B, 15, 0, 1, 0),
+                civ_beat(0x510C, 16, 1, 0, 0),
+                civ_beat(0x5101, 18, 0, crate::feed_read::NO_CIV, 11),
+                keyframe(
+                    "civilizational",
+                    render_state(vec![collapsed_civ(), breakaway], true),
+                ),
+            ],
+        };
+        let out = render_prose(&rec);
+        assert!(out.contains("Between civilizations 0 and 1, civilization 0 declared war at tick 10; 1 battle(s) were fought and peace came at tick 15."), "{out}");
+        assert!(out.contains("Between civilizations 2 and 3, civilization 3 declared war at tick 11; 0 battle(s) were fought and no peace was recorded."), "{out}");
+        assert!(out.contains("It broke away from civilization 0."), "{out}");
+        assert!(
+            out.contains("At the last reckoning it was at war with civilization 0."),
+            "{out}"
+        );
+        assert!(
+            out.contains("The chronicle records its fall as territory too small."),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "  - civilization: breakaway: civilization 1 broke away from civilization 0"
+            ),
+            "{out}"
+        );
+        rec.events.retain(|e| !matches!(e, EventView::Beat { .. }));
+        assert!(!render_prose(&rec).contains("Between civilizations"));
     }
 
     // ----- AC-P4-01: byte-identity / determinism -------------------------------------------------

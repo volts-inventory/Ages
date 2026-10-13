@@ -58,6 +58,7 @@ const FIGURE_CODAS: [&str; 8] = ["n", "r", "s", "l", "th", "x", "", "m"];
 /// `content_key`. Two syllables (`onset+vowel` / `onset+vowel+coda`) selected by successive integer
 /// division — TOTAL / no-panic (every index is a modulo into a fixed table), and a pure function of the
 /// key (no clock / RNG). The result is ASCII, first letter capitalized. MIRRORS web `figureName`.
+#[allow(clippy::many_single_char_names)]
 pub(crate) fn figure_name(content_key: u32) -> String {
     let mut k = content_key;
     let a = (k % 16) as usize;
@@ -86,6 +87,7 @@ pub(crate) fn figure_name(content_key: u32) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::{figure_name, fmt_f64};
 

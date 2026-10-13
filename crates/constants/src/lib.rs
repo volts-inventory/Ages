@@ -1237,7 +1237,10 @@ impl ConstantsTable {
             // WHY a civ walks a tech road (its senses ARE the road-determining input). Small enums / a
             // bitset only (anti-omniscience AC-P2-04). Re-render axis ONLY (NF-6 split gate);
             // reproduce/constants/draw unchanged (the descriptors are non-conserved WorldState SoA already).
-            feed_schema_version: 11,
+            // Bumped 11 → 12 (D-136 civ detail): each civ line grew `cohesion` (the continuous scalar),
+            // `parent` (breakaway origin or null) and `at_war_with`; the map grew per-cell `nomads`; every
+            // `Beat` line grew `object_civ` (the second civ of a pair beat). Re-render axis ONLY.
+            feed_schema_version: 12,
             constants_schema_version: Self::CURRENT_SCHEMA_VERSION,
 
             gate_bands: [
