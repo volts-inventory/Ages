@@ -810,10 +810,22 @@ fn advance_civ_emergence(
         0.0
     };
     let n_cells = prev.n_cells;
+    let nomad_env =
+        crate::life::nomads::active(prev).then(|| crate::life::nomads::CapEnv::of(prev));
     for cell in 0..n_cells {
         let Ok(coord) = u32::try_from(cell) else {
             continue;
         };
+        // D-136 nomad founding gates (V1): `None` with the nomad levers off ⇒ the old path verbatim.
+        let founding = nomad_env
+            .as_ref()
+            .and_then(|env| crate::life::nomads::founding(ctx, prev, env, cell));
+        if let Some(f) = founding {
+            if let Some(slot) = next.nomad_sustain_since.get_mut(cell) {
+                *slot = f.since;
+            }
+        }
+        let founding_gate = founding.map_or(1.0, |f| f.gate);
         // The MIND-BEARING gate (the R5 firing precondition): a cohort that has crossed the R4 mind-
         // emergence order parameter. The accumulator fills ONLY while it holds (else the source is 0 — the
         // hazard only drains). Read the committed `prev.mind_type` (the R4 route committed it earlier).
@@ -821,7 +833,7 @@ fn advance_civ_emergence(
             prev.mind_type.get(cell).copied().unwrap_or(MindType::None),
             MindType::None
         );
-        let mind_gate = if mind_bearing { 1.0 } else { 0.0 };
+        let mind_gate = if mind_bearing { founding_gate } else { 0.0 };
 
         // SOURCE shapers (computed even off the gate so the accumulator DRAINS consistently — the gate,
         // not the gain, shuts the source). SURPLUS (plenty) is what accumulates; DENSITY is a secondary
@@ -835,10 +847,13 @@ fn advance_civ_emergence(
             prev.civ_emergence_maintenance_floor,
             prev.civ_emergence_surplus_scale,
         );
-        let density_cofactor = civ_emergence_density_cofactor(
-            standing_at(prev, cell),
-            prev.civ_density_secondary_threshold,
-        );
+        let density = if founding.is_some() {
+            crate::life::nomads::focal_at(prev, cell)
+        } else {
+            standing_at(prev, cell)
+        };
+        let density_cofactor =
+            civ_emergence_density_cofactor(density, prev.civ_density_secondary_threshold);
 
         // Advance the accumulator by the closed-form `accumulate` (sub-step invariant, AC-MR-00). DRAIN is
         // the R5-OWNED `civ_surplus_accumulator_drain` lever (NOT the shared `complexity_drain`).
@@ -861,7 +876,7 @@ fn advance_civ_emergence(
         // ensemble over seeds is a graded onset fraction — NF-1). The `n_civ < CIV_CEILING` pre-guard
         // avoids a futile `emerge_civilization` attempt at the cap (which would return `None` anyway —
         // belt-and-braces, the grower is the real ceiling authority, NF-7).
-        if mind_bearing && next.n_civ < CIV_CEILING {
+        if mind_bearing && founding_gate > 0.0 && next.n_civ < CIV_CEILING {
             let draw = draw_unit(cell_addr(ctx, coord, CIV_EMERGENCE));
             if haz > clamp_unit_draw(draw) {
                 // Allocate a Dormant civ slot homed at THIS cell (the SOLE `n_civ` grower; ceiling-guarded;

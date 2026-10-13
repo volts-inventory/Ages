@@ -97,7 +97,7 @@ use ages_world::{
     NITROGEN_ARM_CRUST, NUTRIENT_INVARIANT, N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
 };
 
-mod nomads;
+pub(crate) mod nomads;
 
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
 /// are taken (1 Star, 2 Interior, 3 Climate, 4 Geology-deep, 5 Geology-surface); `6` is the next unused
@@ -188,13 +188,9 @@ const DEATH_SLOT: usize = K - 1;
 /// within-Population [`WorldState::transfer_population`] — the daughter carries its OWN population
 /// reservoir, conserved (Population sum invariant). MUST match `ages_world::FOCAL_SLOT` = 2.
 ///
-/// SCOPE NOTE (M7E-COMPLEXITY re-review LOW): at this milestone the daughter stock is a
-/// demographically-INERT parked branch — `integrate_cohort` reads `standing` only from
-/// [`LIVE_SLOT`], so the [`FOCAL_SLOT`] population does not itself reproduce, die, disperse, or
-/// re-split. It "carries its own reservoir" in the conservation/accounting sense only. Downstream
-/// rungs (R4 mind) key off the committed `complexity` / `focal_lineage` markers, NOT the [`FOCAL_SLOT`]
-/// population, so this parked-branch scoping is deliberate (OD-1 — no extra dynamics yet). A later
-/// reader must NOT assume the daughter grows.
+/// The daughter is no longer inert: on a non-mind cell it is the trophic consumer (recruits from SEED,
+/// dies to DEATH, capped by the producer); on a mind-bearing cell with the nomad levers on it is the
+/// nomadic people ([`nomads`] — Verhulst growth, neighbour dispersal, absorption into LIVE on claim).
 const FOCAL_SLOT: usize = 2;
 
 // --- Provisional qualitative-demography constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated.
@@ -846,7 +842,7 @@ impl Engine for LifeEngine {
         prev: &WorldState,
         next: &mut WorldState,
         arms: &mut Reservoirs,
-        _sched: &Schedule,
+        sched: &Schedule,
         evs: &mut Vec<Event>,
     ) -> Result<(), StepError> {
         // The committed Phosphorus availability (cell 0's available stock, read-only via `arms` — Mi2;
@@ -899,6 +895,7 @@ impl Engine for LifeEngine {
         };
         let mut activity_accum = 0.0_f64;
         let mut cells_with_life = 0usize;
+        nomads::disperse(ctx, prev, next, sched.n_sub);
         // AC-P1-02b: the shrink that keeps the integrated mortality outflow under the standing stock is
         // WIRED through the D-021 flux channel (`propose_fluxes` reports the BINDING cohort's rate to the
         // scheduler BEFORE the commit, so `dt` is shrunk for the cohort that would over-deplete soonest).
@@ -919,6 +916,7 @@ impl Engine for LifeEngine {
             // band (frozen poles / boiled day-side / a world gone runaway or snowball ⇒ gpp 0 ⇒ no life ⇒
             // no civ). Byte-identical on a dry world (factor 1.0).
             let heat_flux = prev.heat_flux.get(cell).copied().unwrap_or(0.0);
+            let habitability = cell_habitability(temp, solvent_gated, world_solvent);
             let gpp = productivity(
                 temp,
                 dose,
@@ -926,7 +924,7 @@ impl Engine for LifeEngine {
                 nitrogen,
                 heat_flux,
                 prev.chemosynthesis_strength,
-                cell_habitability(temp, solvent_gated, world_solvent),
+                habitability,
                 chemo_viability(temp, heat_flux, solvent_gated, world_solvent),
             );
             if let Some(slot) = next.gpp.get_mut(cell) {
@@ -1211,8 +1209,10 @@ impl Engine for LifeEngine {
             // producer-limited capacity (FOCAL → DEATH). Both PAIRED ⇒ Population closes (NF-2). Inert
             // when no daughter exists (FOCAL standing 0) ⇒ byte-identical where speciation never fired
             // (OD-7). The killed consumers feed the same DEATH pool the producer's recycle re-blooms from.
+            let nomads_own_focal =
+                nomads::step(ctx, prev, next, cell, capacity, habitability, sched.n_sub);
             let focal_standing = next_slot_standing(next, cell, FOCAL_SLOT);
-            if focal_standing > 0.0 {
+            if !nomads_own_focal && focal_standing > 0.0 {
                 let producer = next_live_standing(next, cell);
                 let consumer_capacity = (TROPHIC_TRANSFER_EFFICIENCY * producer).max(0.0);
                 // Recruitment toward the producer-limited capacity (bounded by the reservoir).
@@ -1232,7 +1232,6 @@ impl Engine for LifeEngine {
                     .max(0.0);
                 move_population(next, cell, FOCAL_SLOT, DEATH_SLOT, consumer_deaths);
             }
-            nomads::step(ctx, prev, next, cell);
 
             // DEPTH-LIFE TRAITS (M7.6, D-113): EVOLVE the LIVE lineage's trait-frequency distribution
             // under SELECTION + mutation, but ONLY for a LIVING cohort (`standing > 0.0`). A lifeless cell
@@ -2613,9 +2612,9 @@ mod tests {
         }
     }
 
-    /// A leaked default fixture grid for this engine's ctx-builder — Life does NOT read
-    /// `ctx.grid` (only `civilizations` does, D-048#4), so a single small leaked grid satisfies
-    /// the `StepCtx<'g>` borrow without per-call churn.
+    /// A leaked default fixture grid for this engine's ctx-builder — Life reads `ctx.grid` only for
+    /// nomad dispersal, which is inert at these tests' neutral levers (and skipped when the grid's cell
+    /// count does not match the world), so a single small leaked grid satisfies the borrow.
     fn fixture_grid() -> &'static ages_engine::Grid {
         use std::sync::OnceLock;
         static GRID: OnceLock<ages_engine::Grid> = OnceLock::new();
