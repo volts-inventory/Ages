@@ -101,6 +101,7 @@ export function CivTab({ rs }: TabProps) {
               <th>Population</th>
               <th>Cells</th>
               <th>Tools</th>
+              <th>Wars</th>
             </tr>
           </thead>
           <tbody>
@@ -119,6 +120,7 @@ export function CivTab({ rs }: TabProps) {
                 <td>{num(row.population)}</td>
                 <td>{row.claimed_cell_count}</td>
                 <td>{row.tool_count}</td>
+                <td>{row.at_war_with?.length ? row.at_war_with.map(civLabel).join(" ") : "—"}</td>
               </tr>
             ))}
           </tbody>
@@ -144,9 +146,43 @@ export function CivTab({ rs }: TabProps) {
 
         <div className="bar-stack">
           {bandBar("Institutions", state.institutions)}
-          {bandBar("Cohesion", state.cohesion)}
+          {civ.cohesion === undefined ? (
+            bandBar("Cohesion", state.cohesion)
+          ) : (
+            <Bar
+              label="Cohesion"
+              value={civ.cohesion}
+              max={1}
+              tone={civ.cohesion < 0.35 ? "warn" : "accent"}
+              caption={`${num(civ.cohesion)} · ${prettyTag(state.cohesion)}`}
+            />
+          )}
           {bandBar("Complexity", state.complexity)}
         </div>
+
+        {(civ.parent != null || (civ.at_war_with?.length ?? 0) > 0) && (
+          <div className="mode-row">
+            {civ.parent != null && (
+              <button
+                className="chip"
+                title="The civilization this one broke away from"
+                onClick={() => setSelected(civ.parent!)}
+              >
+                Broke away from {civLabel(civ.parent)}
+              </button>
+            )}
+            {(civ.at_war_with ?? []).map((foe) => (
+              <button
+                key={foe}
+                className="chip"
+                title="Currently at war"
+                onClick={() => setSelected(foe)}
+              >
+                At war with {civLabel(foe)}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="mode-row">
           <Badge tone="muted">Surplus {prettyTag(state.surplus_reserve)}</Badge>
