@@ -123,8 +123,8 @@ use ages_world::{
     BeatKind, ConfirmationState, ContentKey, DriverBand, Event, Invariant, KnowledgeArena, Node,
     NodeId, PhenomenonId, RelationType, SenseId, StepError, Stock, SurvivalLift, TechCapabilitySet,
     WorldState, CARBON_ARM_ATM_CO2, CARBON_ARM_BIOMASS, CARBON_ARM_BURIED_ORGANIC, CAUSE_NONE,
-    CLIMATE_VOLATILE_INVARIANT, REDOX_ARM_ATM_O2, REDOX_ARM_REDUCED_GAS, REDOX_INVARIANT,
-    TECH_CAPABILITY_BASIS, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
+    CLIMATE_VOLATILE_INVARIANT, NO_CIV_PARENT, REDOX_ARM_ATM_O2, REDOX_ARM_REDUCED_GAS,
+    REDOX_INVARIANT, TECH_CAPABILITY_BASIS, VOLATILE_ARM_ATMOSPHERE, VOLATILE_ARM_ESCAPE,
 };
 
 /// The engine number (`1..=12`). Technology's REGISTER `const ID = 11` (the conceptual engine 10 takes
@@ -599,6 +599,7 @@ impl Engine for TechnologyEngine {
             return Ok(());
         }
         let n_cells = next.n_cells;
+        let prev_n_civ = prev.n_civ;
         // M75-TECH-PREREQ (D-101 — the 3rd GAP-A leg): the committed Technology RESOURCE-realization floor
         // lever, read ONCE from `prev` (pure committed read; NEUTRAL `1.0` == the historical hardcoded
         // `RESOURCE_FLOOR`, so the realization is byte-identical at the default; the `civ_rich` profile
@@ -619,10 +620,16 @@ impl Engine for TechnologyEngine {
             let manipulator = manipulator_at(prev, cell);
             for civ in 0..n_civ {
                 let idx = cell.saturating_mul(n_civ).saturating_add(civ);
+                // A civ founded earlier in this firing (Civ runs before Technology) has no committed arena
+                // yet; committed columns are read at `prev`'s own stride.
+                if civ >= prev_n_civ {
+                    continue;
+                }
+                let prev_idx = cell.saturating_mul(prev_n_civ).saturating_add(civ);
                 // (1) The confirmed-knowledge SUBGRAPH foundation, read ONE-STEP-LAGGED from `prev` (NOT
                 //     `next` — the observation-mediated lag, F-M5-2 / REQUIREMENTS). The arena's confirmed
                 //     nodes + DependsOn structure are scanned via the public-field graph query (§J/D-035(a)).
-                let Some(arena) = prev.knowledge.get(idx) else {
+                let Some(arena) = prev.knowledge.get(prev_idx) else {
                     continue; // total (NF-7): an out-of-range index is a no-op.
                 };
 
@@ -676,7 +683,7 @@ impl Engine for TechnologyEngine {
                 // only ever set when its foundations coincide THIS step).
                 let prior = prev
                     .tech_capability
-                    .get(idx)
+                    .get(prev_idx)
                     .copied()
                     .unwrap_or(TechCapabilitySet::EMPTY);
 
@@ -749,6 +756,8 @@ impl Engine for TechnologyEngine {
                 }
             }
         }
+
+        inherit_from_parent(prev, next);
 
         // D-120: the conserved EXPERIMENT + BACK-ACTION, applied ONCE PER REALIZED ARM PER STEP. Sized by
         // THROUGHPUT (biomass for Carbon, so `0.05 × biomass ≤ biomass` ⇒ self-limiting, no negative, and
@@ -1020,6 +1029,44 @@ fn minimal_foundational_forms<const H: usize, const E: usize, const D: usize>(
 // =====================================================================================================
 // The F-M5-6 survival-lift WRITE (a bounded NON-conserved function of the realized capability — D-045)
 // =====================================================================================================
+
+/// D-136 breakaway fill: a civ founded this firing with a `civ_parent` starts from its parent's
+/// committed capability (and the survival lift it implies) wherever its own column is still unset. It
+/// runs only on the founding firing — afterwards the child realizes from the knowledge arenas Civ copied.
+fn inherit_from_parent(prev: &WorldState, next: &mut WorldState) {
+    let (prev_n_civ, n_civ, n_cells) = (prev.n_civ, next.n_civ, next.n_cells);
+    for civ in prev_n_civ..n_civ {
+        let Some(parent) = next
+            .civ_parent
+            .get(civ)
+            .copied()
+            .filter(|&p| p != NO_CIV_PARENT)
+            .map(usize::from)
+            .filter(|&p| p < prev_n_civ)
+        else {
+            continue;
+        };
+        for cell in 0..n_cells {
+            let Some(src) = prev
+                .tech_capability
+                .get(cell.saturating_mul(prev_n_civ).saturating_add(parent))
+                .copied()
+            else {
+                continue;
+            };
+            let idx = cell.saturating_mul(n_civ).saturating_add(civ);
+            if next.tech_capability.get(idx) != Some(&TechCapabilitySet::EMPTY) {
+                continue;
+            }
+            if let Some(slot) = next.tech_capability.get_mut(idx) {
+                *slot = src;
+            }
+            if let Some(slot) = next.survival_lift.get_mut(idx) {
+                *slot = survival_lift_of(src);
+            }
+        }
+    }
+}
 
 /// The per-(cell, civ) [`SurvivalLift`] DRIVER for a realized capability bitset (F-M5-6 WRITE half,
 /// D-045) — a bounded NON-conserved function of the realized capability. Genesis-zero ([`SurvivalLift::
@@ -3237,4 +3284,36 @@ mod tests {
     //   `transfer` rejects (no-op) — both observationally identical to the early return.
     // - `net > 0.0` → `>=` (line ~1041): the early return at line ~1038 guarantees `net != 0.0` here, so
     //   `>` and `>=` agree on every reachable value.
+
+    #[test]
+    fn a_breakaway_child_starts_from_its_parents_capability_once() {
+        let mut prev = WorldState::with_dims(2, 1);
+        prev.tech_capability[0].bits[0] = 0b101;
+        prev.tech_capability[1].bits[0] = 0b011;
+        let mut next = prev.clone();
+        assert_eq!(next.emerge_civilization(1), Some(1));
+        next.civ_parent[1] = 0;
+        let mut own = TechCapabilitySet::EMPTY;
+        own.bits[0] = 0b1000;
+        next.tech_capability[3] = own;
+
+        inherit_from_parent(&prev, &mut next);
+        assert_eq!(next.tech_capability[1], prev.tech_capability[0]);
+        assert_eq!(
+            next.survival_lift[1],
+            survival_lift_of(prev.tech_capability[0])
+        );
+        assert_eq!(
+            next.tech_capability[3], own,
+            "an own capability is never overwritten"
+        );
+        assert_eq!(next.tech_capability[0], prev.tech_capability[0]);
+
+        let founded = next.clone();
+        let mut later = founded.clone();
+        later.tech_capability[1] = TechCapabilitySet::EMPTY;
+        let before = later.clone();
+        inherit_from_parent(&founded, &mut later);
+        assert_eq!(later, before, "only the founding firing copies");
+    }
 }
