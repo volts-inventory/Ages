@@ -614,6 +614,8 @@ pub struct CivClock {
     pub civil_war: u32,
     /// Breakaway-band streak start (cohesion inside the breakaway band).
     pub breakaway_window: u32,
+    /// Dogmatic-schism streak start (dogmatism above the schism trigger).
+    pub dogmatic_window: u32,
 }
 
 impl CivClock {
@@ -626,6 +628,7 @@ impl CivClock {
         depopulation: SINCE_INACTIVE,
         civil_war: SINCE_INACTIVE,
         breakaway_window: SINCE_INACTIVE,
+        dogmatic_window: SINCE_INACTIVE,
     };
 }
 
