@@ -19,9 +19,10 @@ Fast (run unprompted after a change):
 Slow (needs the user's go-ahead):
 - `cargo test --workspace` — full suite, runtime unmeasured
 - `cargo clippy --all-targets` / `cargo deny check` — whole workspace, runtime unmeasured
-- `cargo build --release` — runtime unmeasured
-- `cargo test -p ages-harness-census -- --ignored` — 64-world census ~30-50 s; M_smoke=256 corpus ~7 min; `census-deep` feature 4096 corpus ~1.75 h
+- `cargo build --release` — ~1.3 min cold (4 cores)
+- `cargo test --release -p ages-harness-census --test <file> -- --ignored` — per file (4 cores, 2026-10): ac_p5_standing 1 min, smoke (M_smoke=256) 4 min, ladder_integration 4.5 min, m76_civ_guarantee 1 min, biology_levers 1 min, climate_verdict_soundness 3 min; m76_habitability_guarantee >15 min (stopped, not finished); `census-deep` 4096 corpus ~1.75 h. Running all files at once (skipping the deep test) is ~16 min and cargo stops at the first failing file
 
 ## Learned
+- `pkill -f <name>` from a Bash call kills that call's own shell when the command line contains `<name>`; kill by PID instead.
 - A lever that ships ON in `provisional()` must also be zeroed in `neutral_header` (crates/world/src/state.rs tests) or `from_header(neutral) == with_dims` breaks — `chemosynthesis_strength` was missed and left `ages-world` tests red.
 - Cargo can mark a path crate `Fresh` after a branch switch even though its source changed (stale mtimes), giving bogus "no field" errors downstream; `touch` the crate's `src/lib.rs` to force a rebuild.

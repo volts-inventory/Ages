@@ -1341,7 +1341,7 @@ impl ConstantsTable {
                 //   thermal Frozen/Boiled tails; freezing_mean (0.35) / boiling_mean (2.10) edges classify
                 //   them WITHOUT mis-catching the temperate-lifeless shoulder (boiling_mean kept > the ~1.76
                 //   temperate baseline); abiogenesis_rate (1.2e-6) dials the Microbial-vs-Dead split via onset
-                //   rarity; civ_emergence_rate (2e-7) keeps Intelligence rare + the census fast (O(n_civ²)).
+                //   rarity; civ_emergence_rate (5e-8) keeps Intelligence rare + the census fast (O(n_civ²)).
                 //
                 // Genesis (R0): per-cell primordial SEED_SLOT charge — sets the life ceiling. 1.0 so the LIVE
                 // biomass after abiogenesis can exceed the sterile↔biospheric gate (gate_bands[0].center =
@@ -1396,7 +1396,9 @@ impl ConstantsTable {
                 // no longer binds), lifting the civ substrate and Intelligence to ~0.156 ≫ the rare target.
                 // Since civ needs a mind AND this rate to fire, lowering it pulls Intelligence back toward
                 // rare without touching the coupled R2/R3 gate. PROVISIONAL — a census-sweep dial.
-                civ_emergence_rate: 2.0e-7,
+                // RE-CALIBRATED 2e-7 → 5e-8 (D-136 S7): nomads carry mind onto every habitable cell, so ~4×
+                // more cells accumulate hazard; at 2e-7 Intelligence rose to ~0.19, over the 0.08 bound.
+                civ_emergence_rate: 5.0e-8,
                 civ_surplus_accumulator_drain: 1.0e-2,
                 civ_density_secondary_threshold: 0.4,
                 // Persistence damping (M7E-PERSISTENCE, D-082): RAISED 0.05 → 0.9 (the MAX-ladder value
@@ -1582,10 +1584,13 @@ impl ConstantsTable {
                 orbital_insolation_strength: 0.0,
                 // V1 civ-detail port (D-136): V1 values, ON by default. `civ_years_per_tick` = 10 makes a
                 // default 192-tick run ~2000 civ-years, so V1's longest streaks (500 y plateau, 500 y
-                // breakaway cooldown = 50 ticks) can fire within a run. Calibrated at S7.
+                // breakaway cooldown = 50 ticks) can fire within a run. S7 calibration (D-136 addendum):
+                // war period = one tick (shorter inflates the per-tick casualty rate past the loss cap);
+                // 2-year streaks are sub-tick, so 30 y (3 ticks); nomad cap 0.025 because V2 capacity
+                // (gpp·30) sits ~100x above realized standing — at 0.5 nomads starve the producers.
                 cohesion_drift_rate: 0.06,
                 cohesion_size_penalty_cells: 90.0,
-                war_period_years: 6.25,
+                war_period_years: 10.0,
                 war_declare_threshold: 0.25,
                 war_end_threshold: 0.15,
                 war_loss_max: 0.6,
@@ -1600,10 +1605,10 @@ impl ConstantsTable {
                 collapse_plateau_years: 500.0,
                 collapse_cultural_lock_years: 250.0,
                 collapse_civil_war_years: 75.0,
-                collapse_small_territory_years: 2.0,
-                collapse_depopulation_years: 2.0,
+                collapse_small_territory_years: 30.0,
+                collapse_depopulation_years: 30.0,
                 civ_years_per_tick: 10.0,
-                nomad_cap_fraction: 0.5,
+                nomad_cap_fraction: 0.025,
                 nomad_dispersal_km: 30.0,
                 nomad_found_cap_frac: 0.8,
                 nomad_found_neighbour_frac: 0.3,
