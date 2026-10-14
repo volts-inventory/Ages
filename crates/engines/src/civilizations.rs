@@ -539,13 +539,11 @@ impl Engine for CivilizationsEngine {
         } else {
             0.0
         };
-        // The war rate is a per-macro-tick intent but Life debits the carrier on every Fast firing, so
-        // split it across the `n_sub` firings; `propose_fluxes` keeps the whole-tick rate (D-136).
-        let per_firing = 1.0 / f64::from(sched.n_sub.max(1));
-        let war: Vec<f64> = war::casualty_field(prev, ctx.grid)
-            .into_iter()
-            .map(|r| r * per_firing)
-            .collect();
+        // The host hands every one of the `n_sub` Fast firings `dt = dt_macro`, and Life debits the
+        // carrier on each, so the whole social rate (base, cohesion stress and war) is integrated over
+        // `dt / n_sub` per firing; `propose_fluxes` keeps the whole-tick rate (D-136).
+        let firing_dt = dt / f64::from(sched.n_sub.max(1));
+        let war = war::casualty_field(prev, ctx.grid);
         for cell in 0..n {
             // The committed standing live cohort + civ cohesion → the social-death RATE. Read from `prev`
             // (the committed state); the carrier is written into `next` (the disjoint new state). The
@@ -554,7 +552,7 @@ impl Engine for CivilizationsEngine {
             let standing = standing_at(prev, cell);
             let war_frac = war.get(cell).copied().unwrap_or(0.0);
             let rate = social_mortality_rate(prev, cell, n_civ, standing, war_frac);
-            let realized = realized_social_deaths(rate, standing, dt);
+            let realized = realized_social_deaths(rate, standing, firing_dt);
 
             // --- The OBSERVABLE named term (AC-P3-01): WRITE the realized social-death amount into the
             //     per-cell `social_mortality` carrier. This is a plain `f64` term (NOT a Stock, NOT a

@@ -892,10 +892,61 @@ mod tests {
         }
     }
 
+    /// Through the real host, which hands every Fast firing `dt = dt_macro`: the base social deaths
+    /// issued over one macro tick (realized plus still pending on the carrier) match at `n_sub` = 1 / 4 /
+    /// 16. A Nascent civ (stress 0.6) makes the cohesion term dominate, as in the D-136 die-off.
+    #[test]
+    fn base_social_deaths_are_invariant_to_host_n_sub() {
+        let engines = ages_engine::EngineSet::new()
+            .register(Debit)
+            .and_then(|s| s.register(CivilizationsEngine::new()))
+            .expect("registers");
+        let mut ws = WorldState::with_dims(2, 1);
+        for c in 0..2 {
+            ws.seed_lineage_population(c, LIVE_SLOT, 200.0);
+            ws.gpp[c] = 10.0;
+            claim(&mut ws, c, 0, 3);
+        }
+        ws.civ_collapse_resource_gpp_scale = 2.0;
+        ws.civ_home_cell = vec![0];
+        ws.civ_state[0] = CivState {
+            surplus_reserve: SurplusReserveBand::Stable,
+            ..weak()
+        };
+        let run = RunCtx {
+            seed: 1,
+            draw_schema_version: 1,
+            macro_tick: 1,
+        };
+        let issued = |n_sub: u32| -> f64 {
+            let sched = Schedule {
+                dt_macro: 1e-5,
+                n_sub,
+                epoch: EpochClass::BiosphericQuiescent,
+            };
+            let (next, _) = step_with(&ws, &sched, &engines, run).expect("step closes");
+            let dead = |w: &WorldState| {
+                w.lineage_population()[1]
+                    .get(K - 1)
+                    .map_or(0.0, Stock::value)
+            };
+            dead(&next) - dead(&ws) + next.social_mortality[1] - ws.social_mortality[1]
+        };
+        let base = issued(1);
+        assert!(base > 0.0, "the claimed cell bleeds");
+        for n_sub in [4, 16] {
+            let got = issued(n_sub);
+            assert!(
+                (got - base).abs() <= 1e-3 * base,
+                "n_sub {n_sub}: {got} vs {base}"
+            );
+        }
+    }
+
     /// Through the real host, which hands every Fast firing `dt = dt_macro`: the war deaths issued over
     /// one macro tick (realized plus still pending on the carrier) match at `n_sub` = 1 / 4 / 16. The
-    /// peace run removes the base term, which still scales with `n_sub` (D-136); a short `dt_macro`
-    /// keeps the cross-term between the two negligible.
+    /// peace run removes the base term; a short `dt_macro` keeps the cross-term between the two
+    /// negligible.
     #[test]
     fn war_deaths_are_invariant_to_host_n_sub() {
         let engines = ages_engine::EngineSet::new()
