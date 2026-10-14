@@ -1588,6 +1588,8 @@ impl ConstantsTable {
                 // war period = one tick (shorter inflates the per-tick casualty rate past the loss cap);
                 // 2-year streaks are sub-tick, so 30 y (3 ticks); nomad cap 0.025 because V2 capacity
                 // (gpp·30) sits ~100x above realized standing — at 0.5 nomads starve the producers.
+                // Breakaway window 10 y (one tick): a founded civ claims the whole census grid within ~3
+                // ticks, leaving no border seed, so any longer age/sustain gate eliminates breakaways.
                 cohesion_drift_rate: 0.06,
                 cohesion_size_penalty_cells: 90.0,
                 war_period_years: 10.0,
@@ -1598,7 +1600,7 @@ impl ConstantsTable {
                 alliance_warm_gap: 0.4,
                 alliance_cool_gap: 0.6,
                 breakaway_cooldown_years: 500.0,
-                breakaway_window_years: 40.0,
+                breakaway_window_years: 10.0,
                 breakaway_share: 0.30,
                 breakaway_dogmatic_share: 0.50,
                 collapse_food_crisis_years: 100.0,

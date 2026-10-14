@@ -6,18 +6,26 @@
 //!
 //! V1 also required a charismatic figure (charisma ≥ 0.7). V2's analogue is a live notable figure of
 //! the parent at Regional or Epochal prominence in the committed figures cast.
+//!
+//! Both paths also need a parent founded at least `breakaway_window_years` ago and a child share that
+//! clears half the nomad founding floor at the child's seed (V1: half `founding_min_population`). The
+//! dogmatic path needs dogmatism held above the trigger for `breakaway_window_years` (a V2 addition;
+//! V1 split the first dogmatic civ at once).
 
 use std::collections::VecDeque;
 
 use ages_engine::{Grid, StepCtx};
 use ages_world::{
-    BeatKind, CivBand, CivPhase, CivState, Event, FigureProminence, FigureSlot, WorldState,
-    CAUSE_COHESION_FRACTURE, CAUSE_CULTURAL_LOCK, CIV_CEILING, NO_CIV_PARENT, SINCE_INACTIVE,
+    BeatKind, CivBand, CivClock, CivPhase, CivState, Event, FigureProminence, FigureSlot,
+    WorldState, CAUSE_COHESION_FRACTURE, CAUSE_CULTURAL_LOCK, CIV_CEILING, FOUNDING_TICK_UNFOUNDED,
+    NO_CIV_PARENT, SINCE_INACTIVE,
 };
+
+use crate::life::nomads::CapEnv;
 
 use super::cohesion::{self, band_of, dogmatism, tempo, DEVELOPED_FLOOR, NASCENT_FLOOR};
 use super::lifecycle::{elapsed, stamp, streak_ticks};
-use super::{arena_idx, band_up, home_cell, standing_at, CIV_BREAKAWAY_BEAT_LABEL};
+use super::{arena_idx, band_up, finite_nonneg, home_cell, standing_at, CIV_BREAKAWAY_BEAT_LABEL};
 
 /// V1 `COHESION_BREAKAWAY_INITIAL`.
 const CHILD_COHESION: f64 = 0.85;
@@ -61,9 +69,9 @@ fn cooled_down(prev: &WorldState, tick: u32) -> bool {
 }
 
 /// Advance every civ's breakaway-window stamp and split at most one parent this macro tick: the civ
-/// whose window has been held longest (lowest index on a tie), else V1's dogmatic fallback
-/// ([`dogmatic_parent`]). Fires only on the first sub-step so the rate is independent of `n_sub`. Inert at the
-/// neutral levers.
+/// whose window has been held longest (lowest index on a tie), else V1's dogmatic fallback (the civ
+/// held dogmatic for the window, most dogmatic first). Fires only on the first sub-step so the rate is
+/// independent of `n_sub`. Inert at the neutral levers.
 pub(super) fn pass(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, evs: &mut Vec<Event>) {
     if !enabled(prev) || ctx.sub_step_coord != 0 {
         return;
@@ -73,28 +81,44 @@ pub(super) fn pass(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, evs:
     let n_civ = prev.n_civ.min(prev.civ_state.len());
     let cohesive = cohesion::enabled(prev);
     let mut longest: Option<(u32, usize)> = None;
+    let mut dogmatic: Option<(f64, u32, usize)> = None;
     for civ in 0..n_civ {
         let was = prev
             .civ_clock
             .get(civ)
-            .map_or(SINCE_INACTIVE, |c| c.breakaway_window);
+            .copied()
+            .unwrap_or(CivClock::INACTIVE);
         let c = prev.civ_cohesion.get(civ).copied().unwrap_or(0.0);
-        let holds =
-            cohesive && developing(prev, civ) && (NASCENT_FLOOR..DEVELOPED_FLOOR).contains(&c);
-        let since = stamp(was, holds, tick);
+        let live = developing(prev, civ);
+        let holds = cohesive && live && (NASCENT_FLOOR..DEVELOPED_FLOOR).contains(&c);
+        let since = stamp(was.breakaway_window, holds, tick);
+        let d = dogmatism(prev, civ);
+        let dogma_since = stamp(was.dogmatic_window, live && d > DOGMATIC_TRIGGER, tick);
         if let Some(clock) = next.civ_clock.get_mut(civ) {
             clock.breakaway_window = since;
+            clock.dogmatic_window = dogma_since;
         }
         let window = streak_ticks(
             l.breakaway_window_years,
             l.civ_years_per_tick,
             tempo(prev, civ),
         );
-        if elapsed(since, tick, window)
-            && has_leader(prev, civ)
-            && longest.is_none_or(|(s, _)| since < s)
-        {
+        let founded = prev
+            .civ_state
+            .get(civ)
+            .map_or(FOUNDING_TICK_UNFOUNDED, |s| s.founding_tick);
+        if !(elapsed(founded, tick, window) && has_leader(prev, civ)) {
+            continue;
+        }
+        if elapsed(since, tick, window) && longest.is_none_or(|(s, _)| since < s) {
             longest = Some((since, civ));
+        }
+        // The most dogmatic, then the earliest founded, then the lowest index: free of civ labels.
+        let beats = dogmatic.is_none_or(|(bd, bf, _)| {
+            d.total_cmp(&bd).then(bf.cmp(&founded)) == std::cmp::Ordering::Greater
+        });
+        if elapsed(dogma_since, tick, window) && beats {
+            dogmatic = Some((d, founded, civ));
         }
     }
     if next.n_civ >= CIV_CEILING || !cooled_down(prev, tick) {
@@ -106,35 +130,11 @@ pub(super) fn pass(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, evs:
             if !(l.breakaway_dogmatic_share.is_finite() && l.breakaway_dogmatic_share > 0.0) {
                 return None;
             }
-            dogmatic_parent(prev, n_civ)
-                .map(|civ| (civ, l.breakaway_dogmatic_share, CAUSE_CULTURAL_LOCK))
+            dogmatic.map(|(_, _, civ)| (civ, l.breakaway_dogmatic_share, CAUSE_CULTURAL_LOCK))
         });
     if let Some((parent, share, cause)) = pick {
         split(ctx, prev, next, evs, parent, share, cause);
     }
-}
-
-/// The dogmatic-schism parent: the most dogmatic qualifying civ, then the earliest founded, then the
-/// lowest index, so the pick does not depend on civ labels.
-fn dogmatic_parent(prev: &WorldState, n_civ: usize) -> Option<usize> {
-    let mut best: Option<(f64, u32, usize)> = None;
-    for civ in 0..n_civ {
-        let d = dogmatism(prev, civ);
-        if !(developing(prev, civ) && d > DOGMATIC_TRIGGER && has_leader(prev, civ)) {
-            continue;
-        }
-        let founded = prev
-            .civ_state
-            .get(civ)
-            .map_or(u32::MAX, |s| s.founding_tick);
-        let beats = best.is_none_or(|(bd, bf, _)| {
-            d.total_cmp(&bd).then(bf.cmp(&founded)) == std::cmp::Ordering::Greater
-        });
-        if beats {
-            best = Some((d, founded, civ));
-        }
-    }
-    best.map(|(_, _, civ)| civ)
 }
 
 /// Grid hop distance from `from` over cells `allowed` admits (`u32::MAX` = unreachable). BFS in the
@@ -226,7 +226,13 @@ fn plan(
         held += standing_at(prev, cell);
         taken.push(cell);
     }
-    (held >= target).then_some((seed, taken))
+    (held >= target && held >= founding_floor(prev, seed)).then_some((seed, taken))
+}
+
+/// V1's breakaway floor: half the founding population. V2 founds where nomads reach
+/// `nomad_found_cap_frac` of the cell's nomad cap, so the floor is half that at the child's seed.
+fn founding_floor(prev: &WorldState, seed: usize) -> f64 {
+    0.5 * finite_nonneg(prev.civ_levers.nomad_found_cap_frac) * CapEnv::of(prev).cap(prev, seed)
 }
 
 fn level(ws: &WorldState, n_cells: usize, cell: usize, civ: usize) -> u8 {
@@ -331,6 +337,7 @@ fn split(
     }
     if let Some(clock) = next.civ_clock.get_mut(parent) {
         clock.breakaway_window = SINCE_INACTIVE;
+        clock.dogmatic_window = SINCE_INACTIVE;
     }
     next.last_breakaway_tick = tick;
     evs.push(Event::Beat(BeatKind::civ_pair(
@@ -396,6 +403,7 @@ mod tests {
             phase: CivPhase::Mature,
             cohesion: CivBand::Nascent,
             institutions: CivBand::Developed,
+            founding_tick: 0,
             ..CivState::EMPTY
         };
         ws.civ_cohesion[parent] = 0.2;
@@ -621,6 +629,7 @@ mod tests {
                 ws.civ_state[civ].cohesion = CivBand::Advanced;
                 ws.civ_state[civ].founding_tick = founded;
                 ws.civ_clock[civ].breakaway_window = SINCE_INACTIVE;
+                ws.civ_clock[civ].dogmatic_window = 0;
                 ws.dogmatism_accumulator[home * 3 + civ] = acc;
             }
             let (next, evs) = run(&ws, TICK);
@@ -638,13 +647,67 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_dogmatic_fallback_takes_half() {
+    fn dogmatic_world() -> WorldState {
         let mut prev = world(1, 0);
         prev.civ_cohesion[0] = 0.8;
         prev.civ_state[0].cohesion = CivBand::Advanced;
         prev.civ_clock[0].breakaway_window = SINCE_INACTIVE;
+        prev.civ_clock[0].dogmatic_window = 0;
         prev.dogmatism_accumulator[0] = DOGMATISM_ACCUMULATOR_MAX;
+        prev
+    }
+
+    #[test]
+    fn dogmatism_must_be_sustained_for_the_window() {
+        let mut prev = dogmatic_world();
+        prev.civ_clock[0].dogmatic_window = 7; // 4-tick window, 3 held
+        let (next, evs) = run(&prev, TICK);
+        assert!(evs.is_empty() && next.n_civ == 1);
+        assert_eq!(next.civ_clock[0].dogmatic_window, 7);
+        let (next, evs) = run(&prev, TICK + 1);
+        assert_eq!(
+            breakaways(&evs),
+            vec![(TICK + 1, 1, 0, CAUSE_CULTURAL_LOCK)]
+        );
+        assert_eq!(next.civ_clock[0].dogmatic_window, SINCE_INACTIVE);
+
+        prev.dogmatism_accumulator[0] = 0;
+        let (next, evs) = run(&prev, TICK + 1);
+        assert!(evs.is_empty());
+        assert_eq!(
+            next.civ_clock[0].dogmatic_window, SINCE_INACTIVE,
+            "dogmatism lapsing closes it"
+        );
+    }
+
+    #[test]
+    fn a_young_civ_cannot_split() {
+        for mut prev in [world(1, 0), dogmatic_world()] {
+            prev.civ_state[0].founding_tick = 7; // 4-tick window, 3 ticks old
+            let (next, evs) = run(&prev, TICK);
+            assert!(evs.is_empty() && next.n_civ == 1);
+            assert_eq!(breakaways(&run(&prev, TICK + 1).1).len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_share_below_half_the_founding_floor_cannot_split() {
+        for mut prev in [world(1, 0), dogmatic_world()] {
+            prev.civ_levers.nomad_cap_fraction = 1.0;
+            prev.civ_levers.nomad_found_cap_frac = 0.8;
+            // Floor = 0.5 · 0.8 · gpp · 30; the child's 30%/50% share is ≥ 280.
+            prev.gpp.fill(100.0);
+            let (next, evs) = run(&prev, TICK);
+            assert!(evs.is_empty() && next.n_civ == 1, "floor 1200");
+            assert_eq!(next.last_breakaway_tick, SINCE_INACTIVE);
+            prev.gpp.fill(10.0);
+            assert_eq!(breakaways(&run(&prev, TICK).1).len(), 1, "floor 120");
+        }
+    }
+
+    #[test]
+    fn the_dogmatic_fallback_takes_half() {
+        let prev = dogmatic_world();
         let (next, evs) = run(&prev, TICK);
         assert_eq!(breakaways(&evs), vec![(TICK, 1, 0, CAUSE_CULTURAL_LOCK)]);
         assert!(pop(&next, &claimed(&next, 1)) >= 0.5 * pop(&prev, &claimed(&prev, 0)));
