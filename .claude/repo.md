@@ -26,3 +26,4 @@ Slow (needs the user's go-ahead):
 - `pkill -f <name>` from a Bash call kills that call's own shell when the command line contains `<name>`; kill by PID instead.
 - A lever that ships ON in `provisional()` must also be zeroed in `neutral_header` (crates/world/src/state.rs tests) or `from_header(neutral) == with_dims` breaks — `chemosynthesis_strength` was missed and left `ages-world` tests red.
 - Cargo can mark a path crate `Fresh` after a branch switch even though its source changed (stale mtimes), giving bogus "no field" errors downstream; `touch` the crate's `src/lib.rs` to force a rebuild.
+- Production hosts plan with `plan_step`, which feeds the scheduler NO engine fluxes; `propose_fluxes` dt-shrink never runs outside tests, so every Population debit must be pre-clamped to the in-progress `next` stock (Life dispersal was not, and drove LIVE negative — D-136 S9).

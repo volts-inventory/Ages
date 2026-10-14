@@ -1173,10 +1173,14 @@ impl Engine for LifeEngine {
             // Dispersal (draw-gated): a small share of THIS cell's recruited cohort disperses to the next
             // cell's LIVE slot (a paired cross-cell `transfer_population` ⇒ Population still closes). A
             // realistic Population redistribution; uses the LIFE_DISPERSAL frozen tag. No-op on a 1-cell
-            // world (no neighbor) or a non-positive share (NF-7).
+            // world (no neighbor) or a non-positive share (NF-7). The share is sized on this firing's
+            // births, but the deaths above may already have taken them, so it is capped at the LIVE stock
+            // still standing (D-136 OPEN c: a full social die-off left LIVE at 0 and this debit drove it
+            // negative; production hosts plan with no engine fluxes, so no dt-shrink would catch it).
             if n > 1 {
                 let dispersal_draw = draw_unit(Self::cell_addr(ctx, coord, LIFE_DISPERSAL));
-                let share = realized_births * DISPERSAL_FRACTION * clamp_unit(dispersal_draw);
+                let share = (realized_births * DISPERSAL_FRACTION * clamp_unit(dispersal_draw))
+                    .min(next_live_standing(next, cell));
                 let dest = (cell + 1) % n;
                 move_population_cross(next, (cell, LIVE_SLOT), (dest, LIVE_SLOT), share);
             }
@@ -4642,6 +4646,28 @@ mod tests {
         );
 
         // (c) Population still closes to the canonical ε_tol across the transition (paired move).
+        assert_population_closes(&ws, &next, ws.n_cells);
+    }
+
+    #[test]
+    fn dispersal_never_debits_live_past_zero_after_a_full_social_die_off() {
+        // D-136 OPEN (c): births credit LIVE, then the social term (clamped to the post-birth stock)
+        // empties it; dispersal, sized on those births, must not then debit the empty slot.
+        let mut ws = quiescent_biosphere(8);
+        for c in 0..8 {
+            ws.social_mortality[c] = 1.0e3;
+        }
+        let (next, _evs) = step_with(&ws, &schedule(1), &life_only(), run_ctx(0xD15, 1))
+            .expect("die-off step closes");
+        assert!(
+            next.mortality.iter().all(|&m| m > 0.2),
+            "every cell recruited births and lost its whole cohort: {:?}",
+            next.mortality
+        );
+        for (cell, arena) in next.lineage_population().iter().enumerate() {
+            let live = arena.get(LIVE_SLOT).map_or(0.0, Stock::value);
+            assert!(live >= 0.0, "cell {cell} LIVE went negative: {live}");
+        }
         assert_population_closes(&ws, &next, ws.n_cells);
     }
 
