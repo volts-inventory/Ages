@@ -88,7 +88,10 @@ fn run(args: &[String]) -> Result<(), String> {
     eprintln!(
         "seed_scan: range [{from}, {to}) · profile provisional · grid {CENSUS_GRID_CELLS} · {CENSUS_STEPS} steps · fp {constants_fp:016x} · plat {build_platform_fp:016x}"
     );
-    eprintln!("seed_scan: DB {} has {before} rows before this sweep", db_path.display());
+    eprintln!(
+        "seed_scan: DB {} has {before} rows before this sweep",
+        db_path.display()
+    );
 
     // The real census classifier: seed → (OutcomeTier, richness). See `classify` below.
     let classify = |seed: u64| classify_census(run_one_with_constants(seed, &constants));
@@ -110,8 +113,16 @@ fn run(args: &[String]) -> Result<(), String> {
         );
     };
 
-    let stats = scan_range(from..to, &constants, cfg, &mut db, save_every, classify, on_progress)
-        .map_err(|e| format!("scan config error: {e:?}"))?;
+    let stats = scan_range(
+        from..to,
+        &constants,
+        cfg,
+        &mut db,
+        save_every,
+        classify,
+        on_progress,
+    )
+    .map_err(|e| format!("scan config error: {e:?}"))?;
 
     db.save(&db_path).map_err(|e| format!("saving DB: {e}"))?;
     eprintln!(
@@ -148,7 +159,9 @@ fn classify_census(census: RunCensus) -> (OutcomeTier, u32) {
 }
 
 fn next<'a, I: Iterator<Item = &'a String>>(it: &mut I, flag: &str) -> Result<String, String> {
-    it.next().cloned().ok_or_else(|| format!("flag `{flag}` needs a value"))
+    it.next()
+        .cloned()
+        .ok_or_else(|| format!("flag `{flag}` needs a value"))
 }
 
 fn parse_next<'a, I: Iterator<Item = &'a String>, T: std::str::FromStr>(
@@ -156,5 +169,6 @@ fn parse_next<'a, I: Iterator<Item = &'a String>, T: std::str::FromStr>(
     flag: &str,
 ) -> Result<T, String> {
     let raw = next(it, flag)?;
-    raw.parse::<T>().map_err(|_| format!("invalid value `{raw}` for `{flag}`"))
+    raw.parse::<T>()
+        .map_err(|_| format!("invalid value `{raw}` for `{flag}`"))
 }

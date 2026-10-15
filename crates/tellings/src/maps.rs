@@ -134,9 +134,16 @@ fn render_territory_map(out: &mut String, map: &PerCellMapRenderView, viewport: 
     }
     rasterize(out, n, viewport, |cell| {
         let peak = map.influence_peak.get(cell).copied().unwrap_or(0);
-        territory_glyph(peak)
+        if peak == 0 && nomad_present(map, cell) {
+            NOMAD_GLYPH
+        } else {
+            territory_glyph(peak)
+        }
     });
-    let _ = writeln!(out, "legend: '.' unclaimed | a-z / + = civ influence peak");
+    let _ = writeln!(
+        out,
+        "legend: '.' unclaimed | '{NOMAD_GLYPH}' nomads | a-z / + = civ influence peak"
+    );
 }
 
 /// The INFLUENCE / population intensity map — per-cell `population` binned to an intensity ramp.
@@ -266,6 +273,19 @@ pub const EMPTY_RECORD_FILL: char = '·';
 /// The unmapped-canvas-cell fill (M-9): a SPACE for a glyph cell onto which NO sim cell projects (the
 /// canvas background), DISTINCT from [`EMPTY_RECORD_FILL`] (the all-`·` fill of an empty record).
 pub const UNMAPPED_FILL: char = ' ';
+
+/// The M-7 nomad glyph on the territory map: a light (gray) shade over an unclaimed cell where
+/// nomads stand. Width-1.
+pub const NOMAD_GLYPH: char = '░';
+
+/// Nomad standing below this is "no nomads here" (the Life engine's `PRESENCE_EPSILON`).
+const NOMAD_PRESENCE: f64 = 1.0e-3;
+
+/// `true` iff nomads stand on `cell` (feed v12 per-cell `nomads`; an absent entry reads none).
+#[must_use]
+pub fn nomad_present(map: &PerCellMapRenderView, cell: usize) -> bool {
+    map.nomads.get(cell).is_some_and(|&n| n > NOMAD_PRESENCE)
+}
 
 /// The FIXED versioned biome-band thresholds (N-11(g) / M-3) on the per-cell producer-biomass index as
 /// the feed carries it: ABSOLUTE, never per-frame normalized (per-frame min/max would make a cell's
@@ -657,6 +677,8 @@ pub struct WorldMapCell {
     /// The M-6 population digit `1..=9` when the cell is inhabited, else `None` (terrain shows). The
     /// pane recolors this digit in the civ color over claimed cells (M-6).
     pub digit: Option<u8>,
+    /// Nomads stand on `owner_cell` (feed v12). The pane paints such cells dim gray (M-7).
+    pub nomad: bool,
 }
 
 /// The fully-projected §4 world map: a `height` x `width` grid of [`WorldMapCell`] in row-major order
@@ -793,6 +815,7 @@ pub fn build_world_map(record: &RecordView, viewport: MapViewport) -> WorldMapGr
                 biome: 0,
                 vegetation_chem: chem,
                 digit: None,
+                nomad: false,
             },
         });
     }
@@ -826,6 +849,7 @@ fn filled_grid(w: u32, h: u32, fill: char) -> WorldMapGrid {
         biome: 0,
         vegetation_chem: VegetationChem::Aqueous,
         digit: None,
+        nomad: false,
     };
     WorldMapGrid {
         width: w,
@@ -895,6 +919,7 @@ fn resolve_cell(
         biome,
         vegetation_chem: chem,
         digit,
+        nomad: nomad_present(map, idx),
     }
 }
 
@@ -984,6 +1009,7 @@ mod tests {
             influence_peak,
             influence_owner: vec![-1; n as usize],
             mortality: vec![],
+            nomads: vec![],
         };
         let state = RenderStateView {
             global: global(n),
@@ -1255,6 +1281,49 @@ mod tests {
         assert_eq!(intensity_glyph(10.0, 10.0), '@');
     }
 
+    #[test]
+    fn nomad_cells_render_the_gray_glyph_on_unclaimed_cells_only() {
+        let mut rec = record_with(vec![0, 0, 3, 0], vec![1.0; 4]);
+        if let EventView::Keyframe { render_state, .. } = &mut rec.events[0] {
+            render_state.map.nomads = vec![5.0, 0.0, 5.0, 1.0e-4];
+        }
+        let out = render_maps(
+            &rec,
+            MapViewport {
+                width: 4,
+                height: 1,
+            },
+        );
+        let territory = out
+            .lines()
+            .skip_while(|l| !l.starts_with("-- TERRITORY"))
+            .nth(1)
+            .expect("territory row");
+        assert_eq!(territory, format!("{NOMAD_GLYPH}.c."));
+        assert!(out.contains("'░' nomads"), "{out}");
+    }
+
+    #[test]
+    fn world_map_flags_nomad_cells_for_the_pane() {
+        let mut rec = world_record(
+            4,
+            vec![0.5; 4],
+            vec![0.0; 4],
+            vec![0.0; 4],
+            vec![0.0; 4],
+            vec![1.0; 4],
+        );
+        if let EventView::Keyframe { render_state, .. } = &mut rec.events[0] {
+            render_state.map.nomads = vec![2.0; 4];
+        }
+        let grid = build_world_map(&rec, MapViewport::default());
+        assert!(grid
+            .cells
+            .iter()
+            .filter(|c| c.owner_cell.is_some())
+            .all(|c| c.nomad));
+    }
+
     // ----- §4 WORLD MAP (M-1a terrain / biome / digit) -------------------------------------------
 
     /// A biosphere view carrying just a per-cell producer biomass (the M-3 source the world map reads).
@@ -1294,6 +1363,7 @@ mod tests {
             influence_peak: vec![0; n],
             influence_owner: vec![-1; n],
             mortality: vec![],
+            nomads: vec![],
         };
         let biosphere: Vec<CellBiosphereRenderView> =
             producer_biomass.into_iter().map(bio).collect();
@@ -1609,6 +1679,7 @@ mod tests {
             influence_peak: vec![0; n],
             influence_owner: vec![-1; n],
             mortality: vec![],
+            nomads: vec![],
         };
         let mut g = global(n_cells);
         g.atmosphere = atmosphere;

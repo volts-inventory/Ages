@@ -148,6 +148,9 @@ pub enum EventLine {
         tick: u64,
         /// WHY: a secondary `CAUSE_*` classifier (0 = none).
         cause: u16,
+        /// The second civ of a pair beat (war, battle, peace, breakaway parent, alliance), or
+        /// `u16::MAX` (`NO_OBJECT_CIV`) — `feed_schema_version >= 12`.
+        object_civ: u16,
     },
     /// A promotion was blocked and DEFERRED (recorded, never silent).
     PromotionDeferred {
@@ -291,6 +294,8 @@ pub struct PerCellMapRenderLine {
     pub influence_owner: Vec<i32>,
     /// Per-cell mortality field.
     pub mortality: Vec<f64>,
+    /// Per-cell nomad standing (`0.0` where none) — `feed_schema_version >= 12`.
+    pub nomads: Vec<f64>,
 }
 
 /// The per-cell biosphere composition. MIRRORS `ages_world` `CellBiosphereRender`.
@@ -362,6 +367,12 @@ pub struct CivRenderLine {
     /// The civ's **per-civ population** (D-062) — the sum of the committed `lineage_population()` over
     /// the civ's claimed cells (DERIVED in `project_civ`; an `f64` COPY, never a `Stock`).
     pub population: f64,
+    /// The civ's continuous cohesion in `[0, 1]` (D-136) — `feed_schema_version >= 12`.
+    pub cohesion: f64,
+    /// The civ this one broke away from, or `null`.
+    pub parent: Option<u16>,
+    /// The civs this one is currently at war with, ascending.
+    pub at_war_with: Vec<u16>,
 }
 
 /// The qualitative civilization-state descriptor. MIRRORS `ages_world` `CivState`.
@@ -510,11 +521,13 @@ pub fn project_event(e: &Event) -> EventLine {
             subject_civ,
             tick,
             cause,
+            object_civ,
         }) => EventLine::Beat {
             archetype_label: *archetype_label,
             subject_civ: *subject_civ,
             tick: *tick,
             cause: *cause,
+            object_civ: *object_civ,
         },
         Event::PromotionDeferred { civ } => EventLine::PromotionDeferred { civ: *civ },
         Event::Diagnostic(Diagnostic { code }) => EventLine::Diagnostic { code: *code },
@@ -579,6 +592,7 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
         influence_peak: rs.map.influence_peak.clone(),
         influence_owner: rs.map.influence_owner.clone(),
         mortality: rs.map.mortality.clone(),
+        nomads: rs.map.nomads.clone(),
     };
 
     // The per-cell / per-civ / per-(cell,civ) element types (`CellBiosphereRender` / `CivRender` /
@@ -659,6 +673,9 @@ fn project_render_state(rs: &RenderState) -> RenderStateLine {
             claimed_cell_count: c.claimed_cell_count,
             tool_count: c.tool_count,
             population: c.population,
+            cohesion: c.cohesion,
+            parent: c.parent,
+            at_war_with: c.at_war_with.clone(),
         })
         .collect();
 
@@ -1154,6 +1171,9 @@ mod tests {
         w.collapse[1].pressures[0] = ages_world::PressureKind::SocialFracture;
         w.belief[0].dogmatism = ages_world::BeliefIntensity::High;
         w.belief[0].religion = 7;
+        w.civ_cohesion = vec![0.75, 0.125];
+        w.civ_parent[1] = 0;
+        w.civ_war_since[1] = 30;
         let mut rs = RenderState::from_committed(&w);
         // SPARSE biosphere (M75-SPARSE-BIOSPHERE): mark two lineage slots (original committed indices
         // 2 and 5) of cell 1 as FILLED on the render mirror so the sparse projection has non-empty
@@ -1261,6 +1281,15 @@ mod tests {
             j["civs"][0]["capability"].is_array(),
             "capability is an array"
         );
+        // D-136 civ detail (feed v12): continuous cohesion, breakaway parent (null when none), wars.
+        assert_eq!(j["civs"][0]["cohesion"], 0.75);
+        assert_eq!(j["civs"][1]["cohesion"], 0.125);
+        assert_eq!(j["civs"][0]["parent"], serde_json::Value::Null);
+        assert_eq!(j["civs"][1]["parent"], 0);
+        assert_eq!(j["civs"][0]["at_war_with"], serde_json::json!([1]));
+        assert_eq!(j["civs"][1]["at_war_with"], serde_json::json!([0]));
+        // Nomads off at the neutral levers: one zero per cell.
+        assert_eq!(j["map"]["nomads"], serde_json::json!([0.0, 0.0, 0.0]));
 
         // standing_relations + knowledge are sized n_civ*n_civ / n_cells*n_civ.
         assert_eq!(
@@ -1270,6 +1299,23 @@ mod tests {
         assert_eq!(j["knowledge"].as_array().expect("array").len(), 3 * 2);
         // figures: an all-Empty genesis cast projects to an EMPTY array (only filled slots emitted).
         assert_eq!(j["figures"].as_array().expect("array").len(), 0);
+    }
+
+    #[test]
+    fn pair_beat_projects_object_civ() {
+        let pair = ages_world::BeatKind::civ_pair(0x5109, 77, 3, 5, ages_world::CAUSE_WAR);
+        let j = to_value(&project_event(&Event::Beat(pair)));
+        assert_eq!(j["type"], "Beat");
+        assert_eq!(j["archetype_label"], 0x5109);
+        assert_eq!(j["subject_civ"], 3);
+        assert_eq!(j["object_civ"], 5);
+        assert_eq!(j["tick"], 77);
+        assert_eq!(j["cause"], u64::from(ages_world::CAUSE_WAR));
+        let single = to_value(&project_event(&Event::Beat(ages_world::BeatKind::at(
+            0x5101, 9,
+        ))));
+        assert_eq!(j.as_object().map(serde_json::Map::len), Some(6));
+        assert_eq!(single["object_civ"], u64::from(ages_world::NO_OBJECT_CIV));
     }
 
     #[test]

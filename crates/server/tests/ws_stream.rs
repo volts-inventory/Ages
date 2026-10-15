@@ -51,8 +51,14 @@ async fn ws_streams_geometry_header_and_a_keyframe() {
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         if v.get("kind").and_then(|k| k.as_str()) == Some("geometry") {
             saw_geometry = true;
-            assert_eq!(v["n_cells"].as_u64().unwrap(), v["lat"].as_array().unwrap().len() as u64);
-            assert_eq!(v["lat"].as_array().unwrap().len(), v["lon"].as_array().unwrap().len());
+            assert_eq!(
+                v["n_cells"].as_u64().unwrap(),
+                v["lat"].as_array().unwrap().len() as u64
+            );
+            assert_eq!(
+                v["lat"].as_array().unwrap().len(),
+                v["lon"].as_array().unwrap().len()
+            );
         } else if v.get("record").and_then(|r| r.as_str()) == Some("header") {
             saw_header = true;
             assert_eq!(v["seed"].as_u64().unwrap(), 1);

@@ -93,7 +93,13 @@ where
     let mut since_save = 0usize;
     for seed in seeds {
         stats.examined += 1;
-        let key = SeedKey::new(seed, cfg.cells, cfg.steps, cfg.constants_fp, cfg.build_platform_fp);
+        let key = SeedKey::new(
+            seed,
+            cfg.cells,
+            cfg.steps,
+            cfg.constants_fp,
+            cfg.build_platform_fp,
+        );
         if db.lookup(&key).is_some() {
             stats.skipped_existing += 1;
             continue;
@@ -112,7 +118,9 @@ where
                 };
                 SeedRecord::new(key, tier, 0)
             }
-            Some(Verdict::GridTooSmall { .. }) => unreachable!("grid floor checked before the loop"),
+            Some(Verdict::GridTooSmall { .. }) => {
+                unreachable!("grid floor checked before the loop")
+            }
             None => {
                 stats.simulated += 1;
                 let (tier, peak_n_civ) = classify(seed);
@@ -155,10 +163,7 @@ mod tests {
         let err = scan_range(
             0..10,
             &realistic(),
-            ScanConfig {
-                cells: 32,
-                ..cfg()
-            },
+            ScanConfig { cells: 32, ..cfg() },
             &mut db,
             0,
             |_| (OutcomeTier::Microbial, 0),
@@ -181,14 +186,29 @@ mod tests {
             simulated_seeds.borrow_mut().push(seed);
             (OutcomeTier::Microbial, 0)
         };
-        let stats = scan_range(0..2000, &realistic(), cfg(), &mut db, 0, classify, |_, _| {}).unwrap();
+        let stats = scan_range(
+            0..2000,
+            &realistic(),
+            cfg(),
+            &mut db,
+            0,
+            classify,
+            |_, _| {},
+        )
+        .unwrap();
         assert_eq!(stats.examined, 2000);
         assert_eq!(stats.skipped_existing, 0);
-        assert!(stats.closed_form_doomed > 0, "some worlds are climate-doomed at spread 0.40");
+        assert!(
+            stats.closed_form_doomed > 0,
+            "some worlds are climate-doomed at spread 0.40"
+        );
         assert_eq!(stats.simulated + stats.closed_form_doomed, 2000);
         // The doomed fraction sits near ~0.43 (the sufficiency-band tails, not the old ~0.75).
         let doomed_frac = stats.closed_form_doomed as f64 / stats.examined as f64;
-        assert!((0.33..0.53).contains(&doomed_frac), "doomed fraction {doomed_frac}");
+        assert!(
+            (0.33..0.53).contains(&doomed_frac),
+            "doomed fraction {doomed_frac}"
+        );
         // `classify` ran EXACTLY for the survivors, never for a doomed seed.
         assert_eq!(simulated_seeds.borrow().len() as u64, stats.simulated);
         // Every doomed row is Frozen or Boiled (lifeless), never a life tier.
@@ -196,7 +216,10 @@ mod tests {
             if r.tier == OutcomeTier::Frozen || r.tier == OutcomeTier::Boiled {
                 let wl = world_lum(r.key.seed, &realistic());
                 let (lo, hi) = climate_viable_bounds();
-                assert!(wl < lo || wl > hi, "doom tier only for out-of-band world_lum");
+                assert!(
+                    wl < lo || wl > hi,
+                    "doom tier only for out-of-band world_lum"
+                );
             }
         }
     }
@@ -205,12 +228,33 @@ mod tests {
     fn resume_skips_already_scanned_seeds() {
         let mut db = SeedDb::new();
         // First pass over 0..500.
-        let s1 = scan_range(0..500, &realistic(), cfg(), &mut db, 0, |_| (OutcomeTier::Civ, 3), |_, _| {}).unwrap();
+        let s1 = scan_range(
+            0..500,
+            &realistic(),
+            cfg(),
+            &mut db,
+            0,
+            |_| (OutcomeTier::Civ, 3),
+            |_, _| {},
+        )
+        .unwrap();
         let after_first = db.len();
         assert!(after_first > 0);
         // Second pass over an OVERLAPPING range: the overlap is skipped, only 500..800 is new work.
-        let s2 = scan_range(0..800, &realistic(), cfg(), &mut db, 0, |_| (OutcomeTier::Civ, 3), |_, _| {}).unwrap();
-        assert_eq!(s2.skipped_existing, s1.examined, "the whole first range is skipped on resume");
+        let s2 = scan_range(
+            0..800,
+            &realistic(),
+            cfg(),
+            &mut db,
+            0,
+            |_| (OutcomeTier::Civ, 3),
+            |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(
+            s2.skipped_existing, s1.examined,
+            "the whole first range is skipped on resume"
+        );
         assert!(db.len() > after_first, "the new tail was added");
     }
 

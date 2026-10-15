@@ -221,7 +221,11 @@ fn shipped_default_ships_chemosynthesis_on_and_solvents_off() {
     assert_eq!(a.runs.len(), b.runs.len());
     for (ra, rb) in a.runs.iter().zip(b.runs.iter()) {
         assert_eq!(ra.seed, rb.seed);
-        assert_eq!(ra.outcome, rb.outcome, "outcome mismatch (seed {})", ra.seed);
+        assert_eq!(
+            ra.outcome, rb.outcome,
+            "outcome mismatch (seed {})",
+            ra.seed
+        );
         assert_eq!(
             ra.run_outcome, rb.run_outcome,
             "run_outcome mismatch (seed {})",

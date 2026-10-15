@@ -585,6 +585,183 @@ pub const FOUNDING_TICK_UNFOUNDED: u32 = u32::MAX;
 /// predecessor". `CIV_CEILING` (128) ≪ `u16::MAX`, so the sentinel is never a false positive.
 pub const NO_CIV_PREDECESSOR: u16 = u16::MAX;
 
+/// The sentinel for every civ-detail "since" stamp ([`CivClock`], [`WorldState::civ_war_since`],
+/// [`WorldState::nomad_sustain_since`], [`WorldState::last_breakaway_tick`]): the condition is NOT
+/// active (no streak running, at peace, never happened). A real stamp is a macro tick `< u32::MAX`.
+pub const SINCE_INACTIVE: u32 = u32::MAX;
+
+/// The sentinel [`WorldState::civ_parent`] entry for a civ that did NOT break away from a parent.
+pub const NO_CIV_PARENT: u16 = u16::MAX;
+
+/// Per-civ collapse-reason streak clock (V1 civ-detail port, D-136). Each field is the macro tick the
+/// named condition became continuously true, or [`SINCE_INACTIVE`] while it is not. A streak's length
+/// is `tick - since`, compared against the matching `collapse_*_years` lever converted to ticks.
+/// NON-conserved.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct CivClock {
+    /// Food-crisis streak start.
+    pub food_crisis: u32,
+    /// Tick of the civ's last knowledge discovery (the knowledge-plateau reason reads the gap from here).
+    pub last_discovery: u32,
+    /// Tick of the civ's last technology refinement (the knowledge-plateau reason reads the gap from here).
+    pub last_refinement: u32,
+    /// Tiny-territory streak start.
+    pub small_territory: u32,
+    /// Depopulation streak start.
+    pub depopulation: u32,
+    /// Civil-war (cohesion below the civil-war floor) streak start.
+    pub civil_war: u32,
+    /// Breakaway-band streak start (cohesion inside the breakaway band).
+    pub breakaway_window: u32,
+    /// Dogmatic-schism streak start (dogmatism above the schism trigger).
+    pub dogmatic_window: u32,
+}
+
+impl CivClock {
+    /// Every clock inactive — the genesis default for a new civ slot.
+    pub const INACTIVE: Self = Self {
+        food_crisis: SINCE_INACTIVE,
+        last_discovery: SINCE_INACTIVE,
+        last_refinement: SINCE_INACTIVE,
+        small_territory: SINCE_INACTIVE,
+        depopulation: SINCE_INACTIVE,
+        civil_war: SINCE_INACTIVE,
+        breakaway_window: SINCE_INACTIVE,
+        dogmatic_window: SINCE_INACTIVE,
+    };
+}
+
+/// Committed mirror of the V1 civ-detail levers (D-136) from
+/// [`ages_constants::EmergenceLevers`]. The Civilizations and Life engines carry no
+/// `&ConstantsTable`, so `from_header` copies the levers here. [`Self::NEUTRAL`] (every lever 0) is the
+/// `with_dims` default — the OD-7 anchor under which every civ-detail mechanism is inert.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct CivDetailLevers {
+    /// Mirror of [`ages_constants::EmergenceLevers::cohesion_drift_rate`].
+    pub cohesion_drift_rate: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::cohesion_size_penalty_cells`].
+    pub cohesion_size_penalty_cells: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::war_period_years`].
+    pub war_period_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::war_declare_threshold`].
+    pub war_declare_threshold: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::war_end_threshold`].
+    pub war_end_threshold: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::war_loss_max`].
+    pub war_loss_max: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::war_cell_flip_floor_frac`].
+    pub war_cell_flip_floor_frac: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::alliance_warm_gap`].
+    pub alliance_warm_gap: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::alliance_cool_gap`].
+    pub alliance_cool_gap: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::breakaway_cooldown_years`].
+    pub breakaway_cooldown_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::breakaway_window_years`].
+    pub breakaway_window_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::breakaway_share`].
+    pub breakaway_share: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::breakaway_dogmatic_share`].
+    pub breakaway_dogmatic_share: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::collapse_food_crisis_years`].
+    pub collapse_food_crisis_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::collapse_plateau_years`].
+    pub collapse_plateau_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::collapse_cultural_lock_years`].
+    pub collapse_cultural_lock_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::collapse_civil_war_years`].
+    pub collapse_civil_war_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::collapse_small_territory_years`].
+    pub collapse_small_territory_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::collapse_depopulation_years`].
+    pub collapse_depopulation_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::civ_years_per_tick`].
+    pub civ_years_per_tick: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::nomad_cap_fraction`].
+    pub nomad_cap_fraction: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::nomad_dispersal_km`].
+    pub nomad_dispersal_km: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::nomad_found_cap_frac`].
+    pub nomad_found_cap_frac: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::nomad_found_neighbour_frac`].
+    pub nomad_found_neighbour_frac: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::nomad_found_min_hops`].
+    pub nomad_found_min_hops: u32,
+    /// Mirror of [`ages_constants::EmergenceLevers::nomad_found_sustain_years`].
+    pub nomad_found_sustain_years: f64,
+    /// Mirror of [`ages_constants::EmergenceLevers::nomad_absorb_loss`].
+    pub nomad_absorb_loss: f64,
+}
+
+impl CivDetailLevers {
+    /// Every lever 0 — the inert `with_dims` default (D-075 OD-7).
+    pub const NEUTRAL: Self = Self {
+        cohesion_drift_rate: 0.0,
+        cohesion_size_penalty_cells: 0.0,
+        war_period_years: 0.0,
+        war_declare_threshold: 0.0,
+        war_end_threshold: 0.0,
+        war_loss_max: 0.0,
+        war_cell_flip_floor_frac: 0.0,
+        alliance_warm_gap: 0.0,
+        alliance_cool_gap: 0.0,
+        breakaway_cooldown_years: 0.0,
+        breakaway_window_years: 0.0,
+        breakaway_share: 0.0,
+        breakaway_dogmatic_share: 0.0,
+        collapse_food_crisis_years: 0.0,
+        collapse_plateau_years: 0.0,
+        collapse_cultural_lock_years: 0.0,
+        collapse_civil_war_years: 0.0,
+        collapse_small_territory_years: 0.0,
+        collapse_depopulation_years: 0.0,
+        civ_years_per_tick: 0.0,
+        nomad_cap_fraction: 0.0,
+        nomad_dispersal_km: 0.0,
+        nomad_found_cap_frac: 0.0,
+        nomad_found_neighbour_frac: 0.0,
+        nomad_found_min_hops: 0,
+        nomad_found_sustain_years: 0.0,
+        nomad_absorb_loss: 0.0,
+    };
+
+    /// Copy the civ-detail levers out of the constants table.
+    #[must_use]
+    pub const fn from_emergence(e: &ages_constants::EmergenceLevers) -> Self {
+        Self {
+            cohesion_drift_rate: e.cohesion_drift_rate,
+            cohesion_size_penalty_cells: e.cohesion_size_penalty_cells,
+            war_period_years: e.war_period_years,
+            war_declare_threshold: e.war_declare_threshold,
+            war_end_threshold: e.war_end_threshold,
+            war_loss_max: e.war_loss_max,
+            war_cell_flip_floor_frac: e.war_cell_flip_floor_frac,
+            alliance_warm_gap: e.alliance_warm_gap,
+            alliance_cool_gap: e.alliance_cool_gap,
+            breakaway_cooldown_years: e.breakaway_cooldown_years,
+            breakaway_window_years: e.breakaway_window_years,
+            breakaway_share: e.breakaway_share,
+            breakaway_dogmatic_share: e.breakaway_dogmatic_share,
+            collapse_food_crisis_years: e.collapse_food_crisis_years,
+            collapse_plateau_years: e.collapse_plateau_years,
+            collapse_cultural_lock_years: e.collapse_cultural_lock_years,
+            collapse_civil_war_years: e.collapse_civil_war_years,
+            collapse_small_territory_years: e.collapse_small_territory_years,
+            collapse_depopulation_years: e.collapse_depopulation_years,
+            civ_years_per_tick: e.civ_years_per_tick,
+            nomad_cap_fraction: e.nomad_cap_fraction,
+            nomad_dispersal_km: e.nomad_dispersal_km,
+            nomad_found_cap_frac: e.nomad_found_cap_frac,
+            nomad_found_neighbour_frac: e.nomad_found_neighbour_frac,
+            nomad_found_min_hops: e.nomad_found_min_hops,
+            nomad_found_sustain_years: e.nomad_found_sustain_years,
+            nomad_absorb_loss: e.nomad_absorb_loss,
+        }
+    }
+}
+
 /// A coarse qualitative **surplus-reserve band** (M6/P4, Civilizations — D-062). A small closed enum
 /// over the home-cell resource status (exhausted / deficit / stable / surplus), NEVER a continuous
 /// quantity (D-006 anti-omniscience). Ordered low→high. The genesis-neutral default is [`Self::Stable`].
@@ -1836,6 +2013,39 @@ pub struct WorldState {
     /// appends 0, then advanced by the Civilizations engine. Read back via [`WorldState::civ_elite`].
     pub civ_elite: Vec<u8>,
 
+    /// Committed mirror of the V1 civ-detail levers (D-136). `from_header`-written; genesis
+    /// [`CivDetailLevers::NEUTRAL`] in `with_dims` (OD-7). NON-conserved.
+    pub civ_levers: CivDetailLevers,
+
+    /// Per-civ authoritative **cohesion** in `[0, 1]` (V1 civ-detail port, D-136). PER-CIV, length
+    /// `n_civ`; [`CivState::cohesion`] is the band derived from it. Genesis `0.0`; grown by
+    /// [`WorldState::emerge_civilization`]. NON-conserved.
+    pub civ_cohesion: Vec<f64>,
+
+    /// Per-civ **breakaway parent** (D-136). PER-CIV, length `n_civ`: the stable index of the civ this
+    /// one broke away from, or [`NO_CIV_PARENT`]. NON-conserved.
+    pub civ_parent: Vec<u16>,
+
+    /// Per-civ **collapse-reason streak clock** (D-136). PER-CIV, length `n_civ`; genesis
+    /// [`CivClock::INACTIVE`]. NON-conserved.
+    pub civ_clock: Vec<CivClock>,
+
+    /// Per-civ-PAIR **war start tick** (D-136). `n_civ * n_civ`, indexed `a * n_civ + b` (the
+    /// [`WorldState::standing_relations`] layout); [`SINCE_INACTIVE`] = at peace. NON-conserved.
+    pub civ_war_since: Vec<u32>,
+
+    /// Per-civ-PAIR **grudge** level (D-136). `n_civ * n_civ`, indexed `a * n_civ + b`; genesis `0`.
+    /// NON-conserved.
+    pub civ_grudge: Vec<u8>,
+
+    /// Per-cell **nomad founding-condition stamp** (D-136). Length `n_cells`: the tick the cell's
+    /// nomad founding conditions became continuously true, or [`SINCE_INACTIVE`]. NON-conserved.
+    pub nomad_sustain_since: Vec<u32>,
+
+    /// Macro tick of the most recent breakaway (the global cooldown anchor, D-136), or
+    /// [`SINCE_INACTIVE`] if none has happened. NON-conserved.
+    pub last_breakaway_tick: u32,
+
     /// Per-cell nutrient reservoir — a [`Stock`] (NEVER bare `f64`) so the only way to change it is
     /// a paired [`ages_conserve::transfer`]. This is the conserved-reservoir cell array the P0
     /// placeholder engine moves quantity through.
@@ -2251,6 +2461,9 @@ impl WorldState {
         // AND the `DrawAddr` stream is unchanged ⇒ a neutral `from_header` world is byte-identical to a
         // neutral `with_dims` world (D-075 OD-7).
         world.civ_stochastic_seam_strength = emergence.civ_stochastic_seam_strength;
+        // V1 civ-detail port (D-136): mirror the civ-detail levers (the Civilizations/Life engines
+        // carry no `&ConstantsTable`, §G). At the neutral levers this equals the `with_dims` default.
+        world.civ_levers = CivDetailLevers::from_emergence(emergence);
         // M7E-PERSISTENCE (D-082): mirror the persistence-damping lever from the constants table into
         // the committed WorldState (the Life engine carries no `&ConstantsTable`, §G). At the neutral
         // lever (`persistence_damping == 0`) the Life engine's `disease_term *= (1 - 0)` is `* 1.0` ⇒ a
@@ -2730,6 +2943,14 @@ impl WorldState {
             // P3-CIV DEEPEN: the per-civ elite-accumulation level (cliodynamic structural-demographic
             // driver), parallel to `civ_predecessor`. Genesis-0 for every initial civ.
             civ_elite: vec![0u8; n_civ],
+            civ_levers: CivDetailLevers::NEUTRAL,
+            civ_cohesion: vec![0.0; n_civ],
+            civ_parent: vec![NO_CIV_PARENT; n_civ],
+            civ_clock: vec![CivClock::INACTIVE; n_civ],
+            civ_war_since: vec![SINCE_INACTIVE; n_civ.saturating_mul(n_civ)],
+            civ_grudge: vec![0u8; n_civ.saturating_mul(n_civ)],
+            nomad_sustain_since: vec![SINCE_INACTIVE; n_cells],
+            last_breakaway_tick: SINCE_INACTIVE,
             nutrient: vec![zero; n_cells],
             // Star-owned conserved arm arrays (D-015/D-018): small fixed-shape vectors, every arm
             // seeded to the genesis zero balance (all later change goes through `transfer_arm` /
@@ -3420,20 +3641,17 @@ impl WorldState {
             &std::sync::Arc::new(KnowledgeArena::empty()),
         );
 
-        // Per-pair `standing_relations`: an `old_n_civ * old_n_civ` matrix grown to
-        // `new_n_civ * new_n_civ`, preserving `(a, b) -> value`, the new row/column genesis-NEUTRAL.
-        let mut new_standing =
-            vec![STANDING_RELATIONS_NEUTRAL; new_n_civ.saturating_mul(new_n_civ)];
-        for a in 0..old_n_civ {
-            for b in 0..old_n_civ {
-                if let Some(v) = self.standing_relations.get(a * old_n_civ + b) {
-                    if let Some(dst) = new_standing.get_mut(a * new_n_civ + b) {
-                        *dst = *v;
-                    }
-                }
-            }
-        }
-        self.standing_relations = new_standing;
+        // Per-pair arrays: `old_n_civ * old_n_civ` matrices grown to `new_n_civ * new_n_civ`,
+        // preserving `(a, b) -> value`, the new row/column at the genesis default.
+        self.standing_relations = repack_per_pair(
+            &self.standing_relations,
+            old_n_civ,
+            new_n_civ,
+            &STANDING_RELATIONS_NEUTRAL,
+        );
+        self.civ_war_since =
+            repack_per_pair(&self.civ_war_since, old_n_civ, new_n_civ, &SINCE_INACTIVE);
+        self.civ_grudge = repack_per_pair(&self.civ_grudge, old_n_civ, new_n_civ, &0u8);
 
         // Per-civ arrays: append the new civ's genesis default at the highest index (existing entries
         // keep their stable position — a plain push is the order-preserving re-pack for a 1-D array).
@@ -3449,6 +3667,9 @@ impl WorldState {
         self.civ_predecessor.push(NO_CIV_PREDECESSOR);
         // (iv.c) Append the genesis-0 elite-accumulation level; the Civilizations engine advances it.
         self.civ_elite.push(0u8);
+        self.civ_cohesion.push(0.0);
+        self.civ_parent.push(NO_CIV_PARENT);
+        self.civ_clock.push(CivClock::INACTIVE);
 
         // (v) Grow the count LAST, after every array is length-coherent with `new_n_civ`. This is the
         // SOLE `n_civ` write in WorldState.
@@ -3552,6 +3773,23 @@ fn repack_per_cell_civ<T: Clone>(
     out
 }
 
+/// Deterministic, order-preserving re-pack of a per-civ-PAIR matrix (indexed `a * n_civ + b`) when
+/// `n_civ` grows: every existing `(a, b)` value moves to `a * new_n_civ + b`, the new rows/columns
+/// stay at `default`. Pure and total (out-of-range reads/writes are no-ops, NF-7).
+fn repack_per_pair<T: Clone>(old: &[T], old_n_civ: usize, new_n_civ: usize, default: &T) -> Vec<T> {
+    let mut out = vec![default.clone(); new_n_civ.saturating_mul(new_n_civ)];
+    for a in 0..old_n_civ {
+        for b in 0..old_n_civ {
+            if let Some(v) = old.get(a * old_n_civ + b) {
+                if let Some(dst) = out.get_mut(a * new_n_civ + b) {
+                    *dst = v.clone();
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The conserved invariant the P0 `nutrient` cell array contributes to (the "Per-cell available +
 /// buried-nutrient stocks" reservoir maps onto [`Invariant::Phosphorus`]). The registry keys the
 /// detached nutrient array under this invariant — no new variant is invented (D-018).
@@ -3619,9 +3857,7 @@ const ROTATION_COMPANION_AM_SPAN: f64 = 30.0;
 /// arms per world in [`WorldState::from_header`].
 #[must_use]
 fn unit_from_seed(seed: u64, salt: u64) -> f64 {
-    let mut z = seed
-        .wrapping_add(salt)
-        .wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = seed.wrapping_add(salt).wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^= z >> 31;
@@ -5024,6 +5260,35 @@ mod tests {
         c.emergence.civ_emergence_rate = 0.0;
         c.emergence.civ_surplus_accumulator_drain = 0.0;
         c.emergence.civ_density_secondary_threshold = 0.0;
+        // V1 civ-detail port (D-136): every civ-detail lever is ON in `provisional()`; zero them so
+        // the `from_header(neutral) == with_dims` oracle still holds (the L96 trap).
+        c.emergence.cohesion_drift_rate = 0.0;
+        c.emergence.cohesion_size_penalty_cells = 0.0;
+        c.emergence.war_period_years = 0.0;
+        c.emergence.war_declare_threshold = 0.0;
+        c.emergence.war_end_threshold = 0.0;
+        c.emergence.war_loss_max = 0.0;
+        c.emergence.war_cell_flip_floor_frac = 0.0;
+        c.emergence.alliance_warm_gap = 0.0;
+        c.emergence.alliance_cool_gap = 0.0;
+        c.emergence.breakaway_cooldown_years = 0.0;
+        c.emergence.breakaway_window_years = 0.0;
+        c.emergence.breakaway_share = 0.0;
+        c.emergence.breakaway_dogmatic_share = 0.0;
+        c.emergence.collapse_food_crisis_years = 0.0;
+        c.emergence.collapse_plateau_years = 0.0;
+        c.emergence.collapse_cultural_lock_years = 0.0;
+        c.emergence.collapse_civil_war_years = 0.0;
+        c.emergence.collapse_small_territory_years = 0.0;
+        c.emergence.collapse_depopulation_years = 0.0;
+        c.emergence.civ_years_per_tick = 0.0;
+        c.emergence.nomad_cap_fraction = 0.0;
+        c.emergence.nomad_dispersal_km = 0.0;
+        c.emergence.nomad_found_cap_frac = 0.0;
+        c.emergence.nomad_found_neighbour_frac = 0.0;
+        c.emergence.nomad_found_min_hops = 0;
+        c.emergence.nomad_found_sustain_years = 0.0;
+        c.emergence.nomad_absorb_loss = 0.0;
         // M7E-PERSISTENCE (D-082): `persistence_damping` ALSO defaults NON-zero in `provisional()`
         // (0.05); zero it here too so the neutral header stays the TRUE neutral operating point (every
         // emergence lever mirror == 0 ⇒ from_header == pre-M7 with_dims, D-075 OD-7). THE L96 TRAP — a
@@ -5073,6 +5338,8 @@ mod tests {
         c.emergence.tide_lock_strength = 0.0;
         c.emergence.milankovitch_amplitude = 0.0;
         c.emergence.differentiation_rate = 0.0;
+        // CHEMOSYNTHESIS ships ON (1.5) in `provisional()`; with_dims mirrors 0.0 (same L96 trap).
+        c.emergence.chemosynthesis_strength = 0.0;
         // M7-CIV-SURPLUS-GPP (D-094 GAP A): `civ_emergence_maintenance_floor` (0.19) +
         // `civ_emergence_surplus_scale` (0.05) are DELIBERATELY NOT zeroed here (UNLIKE every lever
         // above). They are a THRESHOLD + a SCALE whose neutral IS the calibrated value — and `with_dims`
@@ -5324,6 +5591,45 @@ mod tests {
             ws, ws2,
             "emerge_civilization is deterministic + order-preserving"
         );
+    }
+
+    #[test]
+    fn repack_per_pair_preserves_every_pair_across_growth() {
+        let old_n = 3usize;
+        let old: Vec<u32> = (100..109).collect();
+        let grown = repack_per_pair(&old, old_n, old_n + 1, &SINCE_INACTIVE);
+        assert_eq!(grown.len(), 16);
+        for a in 0..=old_n {
+            for b in 0..=old_n {
+                let want = if a < old_n && b < old_n {
+                    old[a * old_n + b]
+                } else {
+                    SINCE_INACTIVE
+                };
+                assert_eq!(grown[a * (old_n + 1) + b], want, "pair ({a}, {b})");
+            }
+        }
+    }
+
+    #[test]
+    fn emerge_civilization_grows_civ_detail_state_preserving_pairs() {
+        let mut ws = WorldState::with_dims(4, 2);
+        ws.civ_war_since[1] = 7;
+        ws.civ_grudge[2] = 9;
+        ws.civ_cohesion[1] = 0.5;
+        let idx = ws.emerge_civilization(3).expect("emerge ok");
+        assert_eq!(idx, 2);
+        assert_eq!(ws.civ_war_since.len(), 9);
+        assert_eq!(ws.civ_war_since[1], 7, "(0, 1) preserved");
+        assert_eq!(ws.civ_grudge[3], 9, "(1, 0) preserved");
+        assert_eq!(
+            ws.civ_war_since[2], SINCE_INACTIVE,
+            "(0, 2) new pair at peace"
+        );
+        assert_eq!(ws.civ_cohesion, vec![0.0, 0.5, 0.0]);
+        assert_eq!(ws.civ_parent, vec![NO_CIV_PARENT; 3]);
+        assert_eq!(ws.civ_clock, vec![CivClock::INACTIVE; 3]);
+        assert_eq!(ws.nomad_sustain_since.len(), 4);
     }
 
     #[test]

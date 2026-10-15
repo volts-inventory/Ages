@@ -72,21 +72,33 @@ fn climate_dead_verdict_matches_the_simulated_outcome() {
         0.0
     };
     println!("\n=== climate doom-verdict soundness over {N} seeds (fixes 1+2 applied) ===");
-    println!("simulated classes: Dead {} Frozen {} Boiled {} Microbial {}", cls[0], cls[1], cls[2], cls[3]);
+    println!(
+        "simulated classes: Dead {} Frozen {} Boiled {} Microbial {}",
+        cls[0], cls[1], cls[2], cls[3]
+    );
     println!("closed-form DOOMED (world_lum out of band): {doomed}/{N}");
     println!("  of those, actually Frozen/Boiled (sound cull): {doomed_and_extreme}");
     println!("  of those, NOT extreme (OVER-cull):             {doomed_not_extreme}  => over-cull rate {over_cull_rate:.3}");
-    println!("closed-form VIABLE (in band): {}/{N}", viable_and_extreme + viable_not_extreme);
+    println!(
+        "closed-form VIABLE (in band): {}/{N}",
+        viable_and_extreme + viable_not_extreme
+    );
     println!("  yet Frozen/Boiled anyway (leaked extreme):     {viable_and_extreme}");
     println!("  not extreme (correct pass):                    {viable_not_extreme}");
-    println!("--- P(Frozen|Boiled) by world_lum bin (find where it -> ~1: the SUFFICIENCY edge) ---");
+    println!(
+        "--- P(Frozen|Boiled) by world_lum bin (find where it -> ~1: the SUFFICIENCY edge) ---"
+    );
     for i in 0..N_BINS {
         if bin_total[i] == 0 {
             continue;
         }
         let lo = BIN_LO + BIN_W * i as f64;
         let p = f64::from(bin_extreme[i]) / f64::from(bin_total[i]);
-        println!("  [{lo:.2},{:.2}): n={:>3} P(extreme)={p:.2}", lo + BIN_W, bin_total[i]);
+        println!(
+            "  [{lo:.2},{:.2}): n={:>3} P(extreme)={p:.2}",
+            lo + BIN_W,
+            bin_total[i]
+        );
     }
     println!("========================================================================\n");
 

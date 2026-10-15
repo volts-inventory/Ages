@@ -94,9 +94,14 @@ use ages_world::{
     QualSign, StepError, SurplusReserveBand, SurvivorFraction, WorldState, CAUSE_COHESION_FRACTURE,
     CAUSE_COMPOUNDING_PRESSURE, CAUSE_DYNASTY, CAUSE_NONE, CAUSE_RESOURCE_DEFICIT,
     CAUSE_RESOURCE_EXHAUSTION, CAUSE_SUCCESSION, CAUSE_WAR, CIV_CEILING, CIV_ELITE_MAX, FIGURE_CAP,
-    FOUNDING_TICK_UNFOUNDED, INFLUENCE_LEVEL_MAX, NO_SUBJECT_CIV, N_PRESSURES, STANDING_RELATIONS_MAX,
-    STANDING_RELATIONS_NEUTRAL,
+    FOUNDING_TICK_UNFOUNDED, INFLUENCE_LEVEL_MAX, NO_SUBJECT_CIV, N_PRESSURES,
+    STANDING_RELATIONS_MAX, STANDING_RELATIONS_NEUTRAL,
 };
+
+mod breakaway;
+mod cohesion;
+mod lifecycle;
+mod war;
 
 /// The engine number (`1..=12`). Civilizations' REGISTER `const ID = 10` (the conceptual engine 9 takes
 /// register slot 10 — the +1 conceptual→register offset the dual-tier Geology introduced, D-033/D-039;
@@ -363,6 +368,16 @@ const CIV_RELATIONS_COOL_BEAT_LABEL: u16 = 0x5107;
 /// recorded as the `WorldState::civ_predecessor` dynastic link. Emitted ONCE, at the successor's
 /// emergence. PROVISIONAL (frozen at P4).
 const CIV_DYNASTY_BEAT_LABEL: u16 = 0x5108;
+/// Beat archetype label: a civ pair goes to war (`BeatKind::civ_pair`, V1 civ-detail port, D-136).
+const CIV_WAR_DECLARED_BEAT_LABEL: u16 = 0x5109;
+/// Beat archetype label: a battle in an ongoing war flips a contested cell (D-136).
+const CIV_BATTLE_BEAT_LABEL: u16 = 0x510A;
+/// Beat archetype label: a civ pair at war makes peace (D-136).
+const CIV_PEACE_BEAT_LABEL: u16 = 0x510B;
+/// Beat archetype label: a child civ breaks away from its parent (`object_civ` = parent, D-136).
+const CIV_BREAKAWAY_BEAT_LABEL: u16 = 0x510C;
+/// Beat archetype label: an allied pair's standing cools out of alliance (D-136).
+const CIV_ALLIANCE_DISSOLVED_BEAT_LABEL: u16 = 0x510D;
 
 /// Engine 9 (conceptual) / register-id 10 — the Civilizations engine (D-039). ZERO-SIZED: all run
 /// coordinates arrive per-firing in the [`StepCtx`] the host threads into [`Engine::advance`] (D-014).
@@ -417,7 +432,7 @@ impl CivilizationsEngine {
     /// the ranking; the "binds sooner" comparison is by CROSS-MULTIPLICATION (no division → no div-by-zero,
     /// no NaN) with a strict `>` so the lowest cell index wins on ties — a fixed-order scan, no `HashMap`.
     #[must_use]
-    fn worst_social_mortality(prev: &WorldState) -> Option<(f64, f64)> {
+    fn worst_social_mortality(prev: &WorldState, war: &[f64]) -> Option<(f64, f64)> {
         let n = prev.n_cells;
         let n_civ = prev.n_civ;
         let mut best: Option<(f64, f64)> = None;
@@ -428,7 +443,8 @@ impl CivilizationsEngine {
             if !(standing.is_finite() && standing > 0.0) {
                 continue;
             }
-            let rate = social_mortality_rate(prev, cell, n_civ, standing);
+            let war_frac = war.get(cell).copied().unwrap_or(0.0);
+            let rate = social_mortality_rate(prev, cell, n_civ, standing, war_frac);
             if !(rate.is_finite() && rate > 0.0) {
                 continue;
             }
@@ -459,7 +475,7 @@ impl CivilizationsEngine {
     #[cfg(test)]
     #[must_use]
     fn social_mortality_arm_balances(prev: &WorldState) -> Vec<f64> {
-        match Self::worst_social_mortality(prev) {
+        match Self::worst_social_mortality(prev, &[]) {
             Some((rate, standing)) if rate > 0.0 => {
                 // index 0 == LIVE_SLOT (the proposed arm); a single entry carrying the standing stock.
                 let mut balances = vec![0.0; LIVE_SLOT + 1];
@@ -513,7 +529,7 @@ impl Engine for CivilizationsEngine {
         prev: &WorldState,
         next: &mut WorldState,
         arms: &mut Reservoirs,
-        _sched: &Schedule,
+        sched: &Schedule,
         evs: &mut Vec<Event>,
     ) -> Result<(), StepError> {
         let n = next.n_cells;
@@ -523,14 +539,20 @@ impl Engine for CivilizationsEngine {
         } else {
             0.0
         };
+        // The host hands every one of the `n_sub` Fast firings `dt = dt_macro`, and Life debits the
+        // carrier on each, so the whole social rate (base, cohesion stress and war) is integrated over
+        // `dt / n_sub` per firing; `propose_fluxes` keeps the whole-tick rate (D-136).
+        let firing_dt = dt / f64::from(sched.n_sub.max(1));
+        let war = war::casualty_field(prev, ctx.grid);
         for cell in 0..n {
             // The committed standing live cohort + civ cohesion → the social-death RATE. Read from `prev`
             // (the committed state); the carrier is written into `next` (the disjoint new state). The
             // realized AMOUNT over the step is `rate·dt` clamped to the standing stock (it never exceeds
             // the cohort — the over-depletion case is resolved upstream by the `propose_fluxes` shrink).
             let standing = standing_at(prev, cell);
-            let rate = social_mortality_rate(prev, cell, n_civ, standing);
-            let realized = realized_social_deaths(rate, standing, dt);
+            let war_frac = war.get(cell).copied().unwrap_or(0.0);
+            let rate = social_mortality_rate(prev, cell, n_civ, standing, war_frac);
+            let realized = realized_social_deaths(rate, standing, firing_dt);
 
             // --- The OBSERVABLE named term (AC-P3-01): WRITE the realized social-death amount into the
             //     per-cell `social_mortality` carrier. This is a plain `f64` term (NOT a Stock, NOT a
@@ -558,7 +580,14 @@ impl Engine for CivilizationsEngine {
         // stochastic-seam draw is consumed exactly once) and APPLIED to `next.influence` AFTER PHASE 3,
         // which rebuilds the field from `prev` and would otherwise clobber a write made here.
         let mut conquests: Vec<Conquest> = Vec::new();
-        resolve_civ_layer(ctx, prev, next, arms, evs, &mut conquests);
+        // V1 civ-detail port (D-136): the named collapse-reason clocks run first so a completed streak
+        // collapses the civ through `resolve_civ_layer`'s own collapse path; then continuous cohesion,
+        // then multi-tick wars (after the standing-relations pass inside `resolve_civ_layer`; their cell
+        // flips join `conquests`).
+        let reasons = lifecycle::collapse_reasons(ctx, prev, next);
+        resolve_civ_layer(ctx, prev, next, arms, evs, &mut conquests, &reasons);
+        cohesion::drift(ctx, prev, next, sched.n_sub);
+        war::pass(ctx, prev, next, evs, &mut conquests);
 
         // PHASE 3 — the per-(cell, civ) INFLUENCE FIELD (F-M5-3 / D-044). A TOTAL-PRESERVING cell-to-cell
         // gradient FLUX (surplus behind the frontier drives advance, scarcity ahead checks it) plus the
@@ -586,6 +615,10 @@ impl Engine for CivilizationsEngine {
         // (`n_civ` growth + the SoA resize are non-conserved, D-040/D-044; the accumulator is a D-044
         // internal order parameter — `conserved_arm_magnitudes()` stays byte-identical, NO new arm).
         advance_civ_emergence(ctx, prev, next, evs);
+
+        // V1 civ-detail port (D-136): breakaway runs LAST so a child founded here sees the fully
+        // resolved parent territory.
+        breakaway::pass(ctx, prev, next, evs);
         Ok(())
     }
 
@@ -604,8 +637,9 @@ impl Engine for CivilizationsEngine {
     /// civ) committed state yields a small rate that does NOT exceed the stock at the base step ⇒ no
     /// shrink (non-vacuous). At most ONE flux (the binding cell) is reported ⇒ the flux `Vec` order is
     /// trivially fixed (AC-P1-05 determinism).
-    fn propose_fluxes(&self, prev: &WorldState, _ctx: &StepCtx) -> Vec<Flux> {
-        match Self::worst_social_mortality(prev) {
+    fn propose_fluxes(&self, prev: &WorldState, ctx: &StepCtx) -> Vec<Flux> {
+        let war = war::casualty_field(prev, ctx.grid);
+        match Self::worst_social_mortality(prev, &war) {
             Some((rate, _standing)) if rate > 0.0 => vec![Self::social_mortality_flux(rate)],
             _ => Vec::new(),
         }
@@ -779,10 +813,22 @@ fn advance_civ_emergence(
         0.0
     };
     let n_cells = prev.n_cells;
+    let nomad_env =
+        crate::life::nomads::active(prev).then(|| crate::life::nomads::CapEnv::of(prev));
     for cell in 0..n_cells {
         let Ok(coord) = u32::try_from(cell) else {
             continue;
         };
+        // D-136 nomad founding gates (V1): `None` with the nomad levers off ⇒ the old path verbatim.
+        let founding = nomad_env
+            .as_ref()
+            .and_then(|env| crate::life::nomads::founding(ctx, prev, env, cell));
+        if let Some(f) = founding {
+            if let Some(slot) = next.nomad_sustain_since.get_mut(cell) {
+                *slot = f.since;
+            }
+        }
+        let founding_gate = founding.map_or(1.0, |f| f.gate);
         // The MIND-BEARING gate (the R5 firing precondition): a cohort that has crossed the R4 mind-
         // emergence order parameter. The accumulator fills ONLY while it holds (else the source is 0 — the
         // hazard only drains). Read the committed `prev.mind_type` (the R4 route committed it earlier).
@@ -790,7 +836,7 @@ fn advance_civ_emergence(
             prev.mind_type.get(cell).copied().unwrap_or(MindType::None),
             MindType::None
         );
-        let mind_gate = if mind_bearing { 1.0 } else { 0.0 };
+        let mind_gate = if mind_bearing { founding_gate } else { 0.0 };
 
         // SOURCE shapers (computed even off the gate so the accumulator DRAINS consistently — the gate,
         // not the gain, shuts the source). SURPLUS (plenty) is what accumulates; DENSITY is a secondary
@@ -804,10 +850,13 @@ fn advance_civ_emergence(
             prev.civ_emergence_maintenance_floor,
             prev.civ_emergence_surplus_scale,
         );
-        let density_cofactor = civ_emergence_density_cofactor(
-            standing_at(prev, cell),
-            prev.civ_density_secondary_threshold,
-        );
+        let density = if founding.is_some() {
+            crate::life::nomads::focal_at(prev, cell)
+        } else {
+            standing_at(prev, cell)
+        };
+        let density_cofactor =
+            civ_emergence_density_cofactor(density, prev.civ_density_secondary_threshold);
 
         // Advance the accumulator by the closed-form `accumulate` (sub-step invariant, AC-MR-00). DRAIN is
         // the R5-OWNED `civ_surplus_accumulator_drain` lever (NOT the shared `complexity_drain`).
@@ -830,7 +879,7 @@ fn advance_civ_emergence(
         // ensemble over seeds is a graded onset fraction — NF-1). The `n_civ < CIV_CEILING` pre-guard
         // avoids a futile `emerge_civilization` attempt at the cap (which would return `None` anyway —
         // belt-and-braces, the grower is the real ceiling authority, NF-7).
-        if mind_bearing && next.n_civ < CIV_CEILING {
+        if mind_bearing && founding_gate > 0.0 && next.n_civ < CIV_CEILING {
             let draw = draw_unit(cell_addr(ctx, coord, CIV_EMERGENCE));
             if haz > clamp_unit_draw(draw) {
                 // Allocate a Dormant civ slot homed at THIS cell (the SOLE `n_civ` grower; ceiling-guarded;
@@ -943,7 +992,16 @@ fn clamp_unit_draw(x: f64) -> f64 {
 /// `n_civ` is `prev.n_civ` (civ state is per-civ, sized `n_civ`; the per-(cell, civ) coupling is left to
 /// the LATER `P3-CIV` task). On a no-civ world (`n_civ == 0`) there is no society, so the rate is the
 /// bare baseline over the standing cohort.
-fn social_mortality_rate(prev: &WorldState, cell: usize, n_civ: usize, standing: f64) -> f64 {
+///
+/// `war_frac` is the cell's multi-tick war death fraction per unit time ([`war::casualty_field`], D-136;
+/// `0.0` with no war) — war casualties ride this same carrier + flux, never a direct Population move.
+fn social_mortality_rate(
+    prev: &WorldState,
+    cell: usize,
+    n_civ: usize,
+    standing: f64,
+    war_frac: f64,
+) -> f64 {
     let standing = if standing.is_finite() {
         standing.max(0.0)
     } else {
@@ -956,8 +1014,12 @@ fn social_mortality_rate(prev: &WorldState, cell: usize, n_civ: usize, standing:
     // (#42) LOCAL to this cell: the cohesion of the civ that CLAIMS this cell (or its home civ); a no-civ
     // or un-claimed cell has no stress.
     let stress = cohesion_stress(prev, cell, n_civ);
-    let fraction =
+    let mut fraction =
         (SOCIAL_MORTALITY_BASE_FRACTION + SOCIAL_MORTALITY_COLLAPSE_GAIN * stress).max(0.0);
+    // Positive-gated so a war-free cell keeps the exact pre-D-136 bits.
+    if war_frac.is_finite() && war_frac > 0.0 {
+        fraction += war_frac;
+    }
     (standing * fraction).max(0.0)
 }
 
@@ -1442,6 +1504,7 @@ fn succeeds_from_collapse(status: ResourceStatus, committed: CivState) -> bool {
 /// `next.civ_state` / `next.figures` and performs the conserved trade / displacement moves through the
 /// paired routes. Total / no-panic (NF-7): every read is a total `.get(..)`, every conserved-move error is
 /// a total no-op for that move, every map is rational + bounded (NF-1).
+#[allow(clippy::too_many_lines)]
 fn resolve_civ_layer(
     ctx: &StepCtx,
     prev: &WorldState,
@@ -1449,12 +1512,14 @@ fn resolve_civ_layer(
     arms: &mut Reservoirs,
     evs: &mut Vec<Event>,
     conquests: &mut Vec<Conquest>,
+    reasons: &[Option<u16>],
 ) {
     let n_civ = prev.n_civ;
     if n_civ == 0 {
         return;
     }
     let n_cells = prev.n_cells;
+    let cohesion_bands = !cohesion::enabled(prev);
     // Resolve each civ in CANONICAL ASCENDING index order — the AC-P3-02 invariant. The committed `prev`
     // is the read-snapshot for every qualitative decision (so the decision is a pure function of the stable
     // civ index + committed state, INVARIANT to any input permutation); the conserved moves read the LIVE
@@ -1475,7 +1540,9 @@ fn resolve_civ_layer(
         if activating {
             state.phase = CivPhase::Rising;
             state.institutions = band_up(state.institutions);
-            state.cohesion = band_up(state.cohesion);
+            if cohesion_bands {
+                state.cohesion = band_up(state.cohesion);
+            }
             // (#41) DYNASTIC INHERITANCE: a successor rising on the ruins of a DEVELOPED predecessor inherits
             // a fraction of its legacy — "a dynasty rises faster on the ruins of a developed one". When this
             // civ slot carries a real `civ_predecessor` (set at emergence; the `NO_CIV_PREDECESSOR` sentinel
@@ -1488,10 +1555,9 @@ fn resolve_civ_layer(
             // genesis anchor (every slot's predecessor is the sentinel) ⇒ byte-identity holds (OD-7).
             if let Some(pred) = prev.civ_predecessor(civ) {
                 if pred != NO_CIV_PREDECESSOR {
-                    let inherited_high = usize::try_from(pred)
-                        .ok()
-                        .and_then(|p| prev.civ_state.get(p))
-                        .is_some_and(|ps| band_rank(ps.institutions) >= SUCCESSION_INSTITUTION_BAND);
+                    let inherited_high = prev.civ_state.get(usize::from(pred)).is_some_and(|ps| {
+                        band_rank(ps.institutions) >= SUCCESSION_INSTITUTION_BAND
+                    });
                     if inherited_high {
                         state.institutions = band_up(state.institutions);
                     }
@@ -1528,7 +1594,7 @@ fn resolve_civ_layer(
         // is Rising. Pinned by `activation_then_evolution_lags_one_step`.
         let was_developing = matches!(committed.phase, CivPhase::Rising | CivPhase::Mature);
         if was_developing {
-            evolve_institutions(&mut state, status);
+            evolve_institutions(&mut state, status, cohesion_bands);
             // INFLUENCE-emergence (surplus-triggered): a SURPLUS civ at the top institutional band matures.
             // DETERMINISTIC in committed state (a pure function of the civ's own bands + home resource) so
             // multi-civ resolution stays invariant to the stable civ index alone (AC-P3-02).
@@ -1572,7 +1638,9 @@ fn resolve_civ_layer(
         // finish a fragile civ once a real stress hits — the secular crisis. A civ in eternal surplus
         // (no resource trigger) simply persists at the capped cohesion. (Turchin's structural-demographic
         // mechanism: overproduction breeds instability that a shock then realizes.)
-        if new_elite >= CIV_ELITE_THRESHOLD && band_rank(state.cohesion) > band_rank(CivBand::Nascent) {
+        if new_elite >= CIV_ELITE_THRESHOLD
+            && band_rank(state.cohesion) > band_rank(CivBand::Nascent)
+        {
             state.cohesion = CivBand::Nascent;
         }
         if let Some(slot) = next.civ_elite.get_mut(civ) {
@@ -1620,10 +1688,14 @@ fn resolve_civ_layer(
         // committed `prev`, consumes NO draw, genesis-inert; determinism + byte-identity hold (AC-P3-02 / OD-7).
         let resource_stressed =
             matches!(status, ResourceStatus::Deficit | ResourceStatus::Exhausted);
-        let drive_collapse = was_developing
+        let stress_collapse = was_developing
             && (clear_cut_collapse
                 || (assess.compounding && resource_stressed)
                 || (borderline_collapse && borderline_collapse_fires(ctx, prev, civ)));
+        // A completed V1 streak (D-136) collapses through this same path; when the stress model also
+        // fires, its cause wins the beat.
+        let v1_reason = reasons.get(civ).copied().flatten();
+        let drive_collapse = stress_collapse || (was_developing && v1_reason.is_some());
         if drive_collapse {
             state.phase = CivPhase::Collapsing;
         } else if collapsing_now && succeeds_from_collapse(status, committed) {
@@ -1670,7 +1742,9 @@ fn resolve_civ_layer(
                 // WHY this civ fell, in priority of the drive_collapse drivers above: a fully-spent
                 // resource, then a failed cohesion (incl. #40 elite overproduction), then compounding
                 // multi-pressure (#39), else the borderline sustained deficit that tipped it.
-                let cause = if matches!(status, ResourceStatus::Exhausted) {
+                let cause = if let (false, Some(reason)) = (stress_collapse, v1_reason) {
+                    reason
+                } else if matches!(status, ResourceStatus::Exhausted) {
                     CAUSE_RESOURCE_EXHAUSTION
                 } else if matches!(state.cohesion, CivBand::None) {
                     CAUSE_COHESION_FRACTURE
@@ -1787,12 +1861,16 @@ fn home_has_cohort(prev: &WorldState, civ: usize) -> bool {
 /// Evolve a developing civ's institutions / cohesion / complexity bands by the qualitative resource
 /// status (a saturating one-level step — anti-omniscience closed-enum bands, never a coefficient).
 /// Surplus grows institutions/cohesion; deficit erodes cohesion; complexity tracks institutions (a civ is
-/// as complex as its institutions support, capped by cohesion). PURE in its inputs.
-fn evolve_institutions(state: &mut CivState, status: ResourceStatus) {
+/// as complex as its institutions support, capped by cohesion). PURE in its inputs. With `cohesion_bands`
+/// false the continuous `civ_cohesion` owns cohesion (its target already carries food security), so the
+/// band is left alone here.
+fn evolve_institutions(state: &mut CivState, status: ResourceStatus, cohesion_bands: bool) {
     match status {
         ResourceStatus::Surplus => {
             state.institutions = band_up(state.institutions);
-            state.cohesion = band_up(state.cohesion);
+            if cohesion_bands {
+                state.cohesion = band_up(state.cohesion);
+            }
             // Mature once institutions reach the top band.
             if matches!(state.institutions, CivBand::Advanced)
                 && matches!(state.phase, CivPhase::Rising)
@@ -1802,13 +1880,15 @@ fn evolve_institutions(state: &mut CivState, status: ResourceStatus) {
         }
         ResourceStatus::Stable => {
             // Stable holds institutions; cohesion drifts up slowly toward institutions.
-            if band_rank(state.cohesion) < band_rank(state.institutions) {
+            if cohesion_bands && band_rank(state.cohesion) < band_rank(state.institutions) {
                 state.cohesion = band_up(state.cohesion);
             }
         }
         ResourceStatus::Deficit | ResourceStatus::Exhausted => {
             // Resource stress erodes cohesion (the failing-society driver of AC-P3-01 social mortality).
-            state.cohesion = band_down(state.cohesion);
+            if cohesion_bands {
+                state.cohesion = band_down(state.cohesion);
+            }
         }
     }
     // Complexity tracks the MIN of institutions/cohesion (a complex society needs both); a saturating
@@ -2013,6 +2093,7 @@ fn borderline_collapse_fires(ctx: &StepCtx, prev: &WorldState, civ: usize) -> bo
 /// The TRADE-vs-WAR decision ([`is_war`]) is the cohesion base TILTED by the committed standing stance
 /// (F-M5-7) — pure in committed `prev` (AC-P3-02). Reads the LIVE `arms` / `next` only for the move AMOUNT /
 /// the arenas. Total / no-panic (NF-7).
+#[allow(clippy::too_many_arguments)]
 fn resolve_trade_or_war(
     ctx: &StepCtx,
     prev: &WorldState,
@@ -2033,6 +2114,11 @@ fn resolve_trade_or_war(
     let Some(import_cell) = home_cell(&prev.civ_home_cell, importer, n_cells) else {
         return;
     };
+    // A pair already in a multi-tick war (D-136) neither trades nor raids: the war closes the route
+    // (V1) and its own battles redraw the map, so a raid would double-count the conquest.
+    if war::at_war(prev, exporter, importer) {
+        return;
+    }
 
     // TRADE-vs-WAR decision: the cohesion base TILTED by the committed standing stance (F-M5-7), pure in
     // committed state (AC-P3-02). War is a DISTINCT branch with NO conserved transfer + NO knowledge flow.
@@ -2058,6 +2144,7 @@ fn resolve_trade_or_war(
             loser: importer,
             cell: import_cell,
             step: conquest_step(prev, exporter, importer, n_cells, n_civ),
+            flip: false,
         });
         return;
     }
@@ -2242,6 +2329,12 @@ fn conquest_step(
     n_cells: usize,
     n_civ: usize,
 ) -> u8 {
+    #![allow(
+        clippy::neg_cmp_op_on_partial_ord,
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss
+    )]
     let lever = prev.tech_war_strength;
     if !(lever > 0.0) {
         return INFLUENCE_CONQUEST_STEP; // NEUTRAL / non-finite ⇒ exact base step ⇒ byte-identical.
@@ -2261,14 +2354,20 @@ fn conquest_step(
 /// the committed capability bitsets (no draw, no transcendental — NF-1). Total (NF-7). Only the GROWTH
 /// (surplus injection) is lifted; the scarcity drain keeps the base step (tech does not slow decline).
 fn influence_seed_step(prev: &WorldState, civ: usize, n_cells: usize, n_civ: usize) -> u8 {
+    #![allow(
+        clippy::neg_cmp_op_on_partial_ord,
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss
+    )]
     let lever = prev.tech_expansion_lift;
     if !(lever > 0.0) {
         return INFLUENCE_SEED_STEP; // NEUTRAL / non-finite ⇒ exact base step ⇒ byte-identical.
     }
     let breadth = i64::from(civ_tech_breadth(prev, civ, n_cells, n_civ));
     let scaled = (lever * breadth as f64).floor() as i64;
-    (i64::from(INFLUENCE_SEED_STEP) + scaled).clamp(i64::from(INFLUENCE_SEED_STEP), i64::from(MAX_SEED_STEP))
-        as u8
+    (i64::from(INFLUENCE_SEED_STEP) + scaled)
+        .clamp(i64::from(INFLUENCE_SEED_STEP), i64::from(MAX_SEED_STEP)) as u8
 }
 
 /// TECH-EXPAND — the TRADE-volume multiplier (≥ 1.0) for exporter `civ`: `1 + tech_expansion_lift ·
@@ -2278,6 +2377,7 @@ fn influence_seed_step(prev: &WorldState, civ: usize, n_cells: usize, n_civ: usi
 /// `TRADE_FRACTION · mult < 1` (the move stays sub-stock — positivity holds without a clamp). A pure,
 /// total, rational fn of the committed capability bitsets (denominator ≥ HALF > 0 — NF-1 / NF-7).
 fn trade_mult(prev: &WorldState, civ: usize, n_cells: usize, n_civ: usize) -> f64 {
+    #![allow(clippy::neg_cmp_op_on_partial_ord)]
     let lever = prev.tech_expansion_lift;
     if !(lever > 0.0) {
         return 1.0;
@@ -2571,6 +2671,10 @@ struct Conquest {
     /// `0` means the raid was REPELLED (a tech-superior defender), which also spares the defender the
     /// cohesion casualty.
     step: u8,
+    /// A multi-tick war cell FLIP (D-136, [`war::pass`]) rather than a raid: the loser's whole claim at
+    /// `cell` passes to the winner, applied as an order-independent batch after the raids, with no
+    /// cohesion cost (war casualties already ride the social-mortality carrier).
+    flip: bool,
 }
 
 /// Apply the recorded TERRITORIAL CONQUESTS to the JUST-REBUILT `next.influence` (P3-CIV DEEPEN). Each
@@ -2595,7 +2699,7 @@ fn apply_territorial_conquest(
     n_cells: usize,
     n_civ: usize,
 ) {
-    for c in conquests {
+    for c in conquests.iter().filter(|c| !c.flip) {
         // WAR CASUALTY COST (#38): a lost war erodes the VICTIM's cohesion by ONE band — the conflict's
         // human cost. Every `Conquest` entry is a WAR outcome (trade never records one), so this fires on
         // exactly the civs that lost a war. A NON-conserved band write (cohesion is a closed-enum band,
@@ -2612,9 +2716,7 @@ fn apply_territorial_conquest(
         // defender NO cohesion; otherwise a lost war erodes the victim's cohesion by one band as before.
         // At the neutral lever step is always 1, so this gate is byte-identical to the unconditional #38 cost.
         if c.step > 0 {
-            if let Some(slot) = next.civ_state.get_mut(c.loser) {
-                slot.cohesion = band_down(slot.cohesion);
-            }
+            cohesion::war_loss(next, c.loser);
         }
         let (Some(loser_idx), Some(winner_idx)) = (
             arena_idx(c.cell, c.loser, n_cells, n_civ),
@@ -2638,6 +2740,60 @@ fn apply_territorial_conquest(
             *slot = (*slot).saturating_add(amount).min(INFLUENCE_LEVEL_MAX);
         }
         // Keep each affected civ's coarse `influence_level` digest consistent with its field column.
+        for civ in [c.winner, c.loser] {
+            let peak = (0..n_cells)
+                .filter_map(|cell| arena_idx(cell, civ, n_cells, n_civ))
+                .filter_map(|i| next.influence.get(i).copied())
+                .max()
+                .unwrap_or(0);
+            if let Some(cs) = next.civ_state.get_mut(civ) {
+                cs.influence_level = peak;
+            }
+        }
+    }
+    apply_war_flips(next, conquests, n_cells, n_civ);
+}
+
+/// Apply the multi-tick war cell FLIPS (D-136) as one ORDER-INDEPENDENT batch, so the result does not
+/// depend on the pair order the flips were queued in (civ-index permutation invariance): every flip's
+/// loser level is read BEFORE any write; every loser column at its cell is zeroed; each winner rises to
+/// the max of its own level and the levels it seized, unless it is itself a loser at that cell. The
+/// affected civs' coarse `influence_level` digests are re-derived from the field.
+fn apply_war_flips(next: &mut WorldState, conquests: &[Conquest], n_cells: usize, n_civ: usize) {
+    let flips: Vec<&Conquest> = conquests.iter().filter(|c| c.flip).collect();
+    if flips.is_empty() {
+        return;
+    }
+    let level_at = |ws: &WorldState, cell: usize, civ: usize| {
+        arena_idx(cell, civ, n_cells, n_civ)
+            .and_then(|i| ws.influence.get(i).copied())
+            .unwrap_or(0)
+    };
+    let seized: Vec<u8> = flips
+        .iter()
+        .map(|c| level_at(next, c.cell, c.loser))
+        .collect();
+    for c in &flips {
+        if let Some(slot) =
+            arena_idx(c.cell, c.loser, n_cells, n_civ).and_then(|i| next.influence.get_mut(i))
+        {
+            *slot = 0;
+        }
+    }
+    for (c, &level) in flips.iter().zip(seized.iter()) {
+        let winner_also_lost = flips
+            .iter()
+            .any(|o| o.cell == c.cell && o.loser == c.winner);
+        if winner_also_lost {
+            continue;
+        }
+        if let Some(slot) =
+            arena_idx(c.cell, c.winner, n_cells, n_civ).and_then(|i| next.influence.get_mut(i))
+        {
+            *slot = (*slot).max(level).min(INFLUENCE_LEVEL_MAX);
+        }
+    }
+    for c in &flips {
         for civ in [c.winner, c.loser] {
             let peak = (0..n_cells)
                 .filter_map(|cell| arena_idx(cell, civ, n_cells, n_civ))
@@ -2896,7 +3052,10 @@ fn advance_standing_relations(
                 .get(idx)
                 .copied()
                 .unwrap_or(STANDING_RELATIONS_NEUTRAL);
-            let encounter = if partner == Some(b) {
+            // A pair in a multi-tick war (D-136) cools every step, whoever its trade partner is.
+            let encounter = if war::at_war(prev, a, b) {
+                Encounter::War
+            } else if partner == Some(b) {
                 if is_war(prev, a, b, n_civ) {
                     Encounter::War
                 } else {
@@ -2906,10 +3065,18 @@ fn advance_standing_relations(
                 Encounter::Lapse
             };
             // BYTE-IDENTICAL fast path: a `Lapse` on an already-neutral stance is a no-op (skip the write).
+            // It also keeps the alliance terms below to pairs that have met (a non-neutral stance).
             if encounter == Encounter::Lapse && prev_stance == STANDING_RELATIONS_NEUTRAL {
                 continue;
             }
-            let next_stance = step_standing(prev_stance, encounter, dt);
+            let mut next_stance = step_standing(prev_stance, encounter, dt);
+            // D-136 alliance stance terms (V2 single-stance rule): belief affinity warms, divergence
+            // cools, on top of the encounter step. Not applied to a pair at war.
+            if encounter != Encounter::War {
+                if let Some(term) = war::affinity_encounter(prev, a, b) {
+                    next_stance = step_standing(next_stance, term, dt);
+                }
+            }
             if let Some(slot) = next.standing_relations.get_mut(idx) {
                 *slot = next_stance;
             }
@@ -2930,6 +3097,20 @@ fn advance_standing_relations(
                     CIV_RELATIONS_COOL_BEAT_LABEL,
                     macro_tick,
                     u16::try_from(a).unwrap_or(NO_SUBJECT_CIV),
+                    CAUSE_NONE,
+                )));
+            }
+            // The renderer's "allied" band is exactly `relations_allied` (tellings `stance_band` >= 13),
+            // so leaving it is the alliance dissolving. Lever-gated: the neutral run emits nothing new.
+            if war::alliance_terms_active(prev)
+                && relations_allied(prev_stance)
+                && !relations_allied(next_stance)
+            {
+                evs.push(Event::Beat(BeatKind::civ_pair(
+                    CIV_ALLIANCE_DISSOLVED_BEAT_LABEL,
+                    macro_tick,
+                    u16::try_from(a).unwrap_or(NO_SUBJECT_CIV),
+                    u16::try_from(b).unwrap_or(NO_SUBJECT_CIV),
                     CAUSE_NONE,
                 )));
             }
@@ -2961,6 +3142,9 @@ fn relations_hostile(stance: u8) -> bool {
 /// the single partner `b` (everyone else is `Lapse`). The inline there MUST match this function.
 #[allow(dead_code)] // production hoists/inlines this (see advance_standing_relations); retained as the spec the test guards.
 fn classify_encounter(prev: &WorldState, a: usize, b: usize, n_cells: usize) -> Encounter {
+    if war::at_war(prev, a, b) {
+        return Encounter::War;
+    }
     let status = resource_status(home_resource(prev, a));
     let developing = prev
         .civ_state
@@ -3461,7 +3645,7 @@ mod tests {
         // Consistency: the flux carries the binding RATE, and the carrier holds that rate integrated over
         // dt clamped to the stock — same social death, two faces (observable amount vs conserved-move rate).
         let (binding_rate, binding_standing) =
-            CivilizationsEngine::worst_social_mortality(&ws).expect("a positive rate exists");
+            CivilizationsEngine::worst_social_mortality(&ws, &[]).expect("a positive rate exists");
         assert_eq!(
             fluxes[0].rate, -binding_rate,
             "the proposed flux magnitude is the binding social-death RATE"
@@ -3582,7 +3766,7 @@ mod tests {
         let mut next = over.clone();
         for cell in 0..over.n_cells {
             let standing = standing_at(&over, cell);
-            let rate = social_mortality_rate(&over, cell, over.n_civ, standing);
+            let rate = social_mortality_rate(&over, cell, over.n_civ, standing, 0.0);
             let realized = realized_social_deaths(rate, standing, sched.dt_macro);
             integrate_social_mortality_term(&mut next, cell, realized);
         }
@@ -3712,7 +3896,7 @@ mod tests {
             out.social_mortality.iter().all(|&t| t == 0.0),
             "no cohort ⇒ no social deaths"
         );
-        assert!(CivilizationsEngine::worst_social_mortality(&empty).is_none());
+        assert!(CivilizationsEngine::worst_social_mortality(&empty, &[]).is_none());
     }
 
     #[test]
@@ -3720,9 +3904,9 @@ mod tests {
         // NF-7: a non-finite standing cohort yields a finite, non-negative rate (no NaN escape); the
         // realized-amount integrator is likewise total on non-finite rate / dt / standing.
         let ws = WorldState::with_dims(1, 0);
-        assert_eq!(social_mortality_rate(&ws, 0, 0, f64::NAN), 0.0);
-        assert_eq!(social_mortality_rate(&ws, 0, 0, f64::INFINITY), 0.0);
-        assert_eq!(social_mortality_rate(&ws, 0, 0, -5.0), 0.0);
+        assert_eq!(social_mortality_rate(&ws, 0, 0, f64::NAN, 0.0), 0.0);
+        assert_eq!(social_mortality_rate(&ws, 0, 0, f64::INFINITY, 0.0), 0.0);
+        assert_eq!(social_mortality_rate(&ws, 0, 0, -5.0, 0.0), 0.0);
         assert_eq!(realized_social_deaths(f64::NAN, 10.0, 1.0), 0.0);
         assert_eq!(realized_social_deaths(1.0, 10.0, f64::INFINITY), 0.0);
         assert_eq!(realized_social_deaths(1.0, f64::NAN, 1.0), 0.0);
@@ -4058,7 +4242,10 @@ mod tests {
         assert!(
             e2.iter().any(|ev| matches!(
                 ev,
-                Event::Beat(BeatKind { archetype_label: CIV_SUCCESSION_BEAT_LABEL, .. })
+                Event::Beat(BeatKind {
+                    archetype_label: CIV_SUCCESSION_BEAT_LABEL,
+                    ..
+                })
             )),
             "the succession transition emits the succession Beat"
         );
@@ -4159,7 +4346,10 @@ mod tests {
         advance_civ_emergence(&sub_ctx(0xDADD, 1), &ws, &mut next, &mut evs);
 
         // A new civ slot emerged at cell 0 (n_civ grew) and is dynastically linked to the fallen civ 0.
-        assert_eq!(next.n_civ, 2, "a successor civ emerged on the fallen civ's cell");
+        assert_eq!(
+            next.n_civ, 2,
+            "a successor civ emerged on the fallen civ's cell"
+        );
         assert_eq!(
             next.civ_predecessor.get(1).copied(),
             Some(0),
@@ -4168,7 +4358,10 @@ mod tests {
         assert!(
             evs.iter().any(|ev| matches!(
                 ev,
-                Event::Beat(BeatKind { archetype_label: CIV_DYNASTY_BEAT_LABEL, .. })
+                Event::Beat(BeatKind {
+                    archetype_label: CIV_DYNASTY_BEAT_LABEL,
+                    ..
+                })
             )),
             "a dynasty Beat fires when a successor rises where a civ had fallen"
         );
@@ -4196,8 +4389,8 @@ mod tests {
         let start_cohesion = band_rank(CivBand::Developed);
         let mut min_cohesion = start_cohesion;
         for t in 0..16u64 {
-            let (next, _) =
-                step_with(&cur, &schedule(1), &civ_only(), run_ctx(0xE117E, t + 1)).expect("closes");
+            let (next, _) = step_with(&cur, &schedule(1), &civ_only(), run_ctx(0xE117E, t + 1))
+                .expect("closes");
             peak_elite = peak_elite.max(next.civ_elite(0).unwrap_or(0));
             min_cohesion = min_cohesion.min(band_rank(next.civ_state[0].cohesion));
             cur = next;
@@ -4731,7 +4924,10 @@ mod tests {
         assert!(
             evs.iter().any(|ev| matches!(
                 ev,
-                Event::Beat(BeatKind { archetype_label: CIV_WAR_BEAT_LABEL, .. })
+                Event::Beat(BeatKind {
+                    archetype_label: CIV_WAR_BEAT_LABEL,
+                    ..
+                })
             )),
             "the war branch emits the dedicated CIV_WAR_BEAT_LABEL (F-M5W2b-C5)"
         );
@@ -4768,8 +4964,8 @@ mod tests {
                 complexity: CivBand::Developed,
                 ..CivState::EMPTY
             };
-            let (next, evs) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x44A2, 1))
-                .expect("step closes");
+            let (next, evs) =
+                step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x44A2, 1)).expect("step closes");
             let winner_terr = arena_idx(1, 0, 2, 2)
                 .and_then(|i| next.influence.get(i).copied())
                 .unwrap_or(0);
@@ -4779,7 +4975,10 @@ mod tests {
             let war = evs.iter().any(|e| {
                 matches!(
                     e,
-                    Event::Beat(BeatKind { archetype_label: CIV_WAR_BEAT_LABEL, .. })
+                    Event::Beat(BeatKind {
+                        archetype_label: CIV_WAR_BEAT_LABEL,
+                        ..
+                    })
                 )
             });
             (winner_terr, loser_terr, war)
@@ -4831,12 +5030,15 @@ mod tests {
                 complexity: CivBand::Developed,
                 ..CivState::EMPTY
             };
-            let (next, evs) = step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x44C0, 1))
-                .expect("step closes");
+            let (next, evs) =
+                step_with(&ws, &schedule(1), &civ_only(), run_ctx(0x44C0, 1)).expect("step closes");
             let war = evs.iter().any(|e| {
                 matches!(
                     e,
-                    Event::Beat(BeatKind { archetype_label: CIV_WAR_BEAT_LABEL, .. })
+                    Event::Beat(BeatKind {
+                        archetype_label: CIV_WAR_BEAT_LABEL,
+                        ..
+                    })
                 )
             });
             (next.civ_state[1].cohesion, war)
@@ -4909,7 +5111,7 @@ mod tests {
         let build = |link_predecessor: bool, pred_institutions: CivBand| {
             let mut ws = WorldState::with_dims(2, 2);
             ws.seed_lineage_population(1, LIVE_SLOT, 100.0); // the successor's home cohort (cell 1).
-            // civ 0: the FALLEN predecessor (Collapsing) homed at cell 0, carrying `pred_institutions`.
+                                                             // civ 0: the FALLEN predecessor (Collapsing) homed at cell 0, carrying `pred_institutions`.
             *ws.civ_state.get_mut(0).expect("slot") = CivState {
                 phase: CivPhase::Collapsing,
                 institutions: pred_institutions,
@@ -5276,7 +5478,10 @@ mod tests {
         assert!(
             evs.iter().any(|ev| matches!(
                 ev,
-                Event::Beat(BeatKind { archetype_label: CIV_KNOWLEDGE_TRADE_BEAT_LABEL, .. })
+                Event::Beat(BeatKind {
+                    archetype_label: CIV_KNOWLEDGE_TRADE_BEAT_LABEL,
+                    ..
+                })
             )),
             "a knowledge-trade beat is emitted when nodes flow"
         );
@@ -7807,7 +8012,10 @@ mod tests {
             .filter(|ev| {
                 matches!(
                     ev,
-                    Event::Beat(BeatKind { archetype_label: CIV_WAR_BEAT_LABEL, .. })
+                    Event::Beat(BeatKind {
+                        archetype_label: CIV_WAR_BEAT_LABEL,
+                        ..
+                    })
                 )
             })
             .count()

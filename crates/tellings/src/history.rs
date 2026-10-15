@@ -42,12 +42,16 @@
 
 use std::fmt::Write as _;
 
+use crate::feed_read::NO_CIV;
 use crate::feed_read::{
     BeliefDescriptorView, CivRenderView, CollapseScalarView, EventView, FigureView,
     GlobalRenderView, KnowledgeSummaryRenderView, RecordView, RenderStateView,
 };
 use crate::fmt::{figure_name, fmt_f64};
-use crate::labels::{archetype_label_text_in, classify_tech_road, TechLineage};
+use crate::labels::{
+    archetype_label_text_in, civ_beat_sentence, classify_tech_road, TechLineage, CIV_BATTLE,
+    CIV_BREAKAWAY, CIV_PEACE, CIV_WAR_DECLARED,
+};
 use crate::orbital_time::{days_elapsed, fmt_count, orbits_elapsed};
 
 /// `u32::MAX` is the not-yet-founded sentinel for `CivStateView::founding_tick` (D-062).
@@ -97,6 +101,8 @@ pub fn render_history_in(record: &RecordView, lineage: TechLineage) -> String {
         }
     }
 
+    render_wars_section(&mut out, record);
+    render_breakaways_section(&mut out, record);
     render_beats_section(&mut out, record, lineage);
 
     out
@@ -412,6 +418,19 @@ fn render_one_civ_chapter(
         "  surplus reserve: {} | life expectancy: {}",
         s.surplus_reserve, s.life_expectancy
     );
+    let mut ties = format!("  cohesion: {:.2}", civ.cohesion);
+    if let Some(parent) = civ.parent {
+        let _ = write!(ties, " | broke away from civilization {parent}");
+    }
+    if !civ.at_war_with.is_empty() {
+        let foes: Vec<String> = civ
+            .at_war_with
+            .iter()
+            .map(|c| format!("civilization {c}"))
+            .collect();
+        let _ = write!(ties, " | at war with {}", foes.join(", "));
+    }
+    let _ = writeln!(out, "{ties}");
     let _ = writeln!(
         out,
         "  population: {} | claimed cells: {} | tools: {}",
@@ -602,6 +621,135 @@ fn render_figures_section(out: &mut String, state: &RenderStateView) {
     out.push('\n');
 }
 
+/// One war between a civ pair, assembled from its declared / battle / peace beats. `a < b`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WarEpisode {
+    pub a: u16,
+    pub b: u16,
+    /// The declaring civ and tick; `None` when the war predates the record.
+    pub declared: Option<(u16, u64)>,
+    /// Battles won by `a` and by `b`.
+    pub battles_won: [u32; 2],
+    /// The tick peace was made; `None` while the war runs on.
+    pub peace: Option<u64>,
+}
+
+/// Group the war beats into episodes keyed by civ PAIR (`object_civ` carries the second civ), so two
+/// concurrent wars never merge. A pair can fight several wars in sequence; each peace closes one.
+pub(crate) fn war_episodes(record: &RecordView) -> Vec<WarEpisode> {
+    let mut wars: Vec<WarEpisode> = Vec::new();
+    for e in &record.events {
+        let EventView::Beat {
+            archetype_label,
+            subject_civ,
+            tick,
+            object_civ,
+            ..
+        } = e
+        else {
+            continue;
+        };
+        let (subject, object) = (*subject_civ, *object_civ);
+        if subject == NO_CIV || object == NO_CIV || subject == object {
+            continue;
+        }
+        let (lo, hi) = (subject.min(object), subject.max(object));
+        let open = wars
+            .iter()
+            .rposition(|war| war.a == lo && war.b == hi && war.peace.is_none());
+        let fresh = WarEpisode {
+            a: lo,
+            b: hi,
+            declared: None,
+            battles_won: [0, 0],
+            peace: None,
+        };
+        match *archetype_label {
+            CIV_WAR_DECLARED => wars.push(WarEpisode {
+                declared: Some((subject, *tick)),
+                ..fresh
+            }),
+            CIV_BATTLE | CIV_PEACE => {
+                let idx = open.unwrap_or_else(|| {
+                    wars.push(fresh);
+                    wars.len() - 1
+                });
+                let war = &mut wars[idx];
+                if *archetype_label == CIV_PEACE {
+                    war.peace = Some(*tick);
+                } else {
+                    war.battles_won[usize::from(subject != lo)] += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    wars
+}
+
+/// The WARS section — one line per war, grouped by civ pair. Omitted when the record holds no war.
+fn render_wars_section(out: &mut String, record: &RecordView) {
+    let wars = war_episodes(record);
+    if wars.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "-- WARS --");
+    for w in &wars {
+        let mut line = format!("  civilization {} vs civilization {}: ", w.a, w.b);
+        match w.declared {
+            Some((by, tick)) => {
+                let _ = write!(line, "declared by civilization {by} at tick {tick}");
+            }
+            None => line.push_str("already at war when the record opens"),
+        }
+        let [won_a, won_b] = w.battles_won;
+        if won_a + won_b > 0 {
+            let _ = write!(
+                line,
+                "; {} battle(s) (civilization {} won {won_a}, civilization {} won {won_b})",
+                won_a + won_b,
+                w.a,
+                w.b
+            );
+        }
+        match w.peace {
+            Some(tick) => {
+                let _ = write!(line, "; peace at tick {tick}");
+            }
+            None => line.push_str("; still at war"),
+        }
+        let _ = writeln!(out, "{line}");
+    }
+    out.push('\n');
+}
+
+/// The BREAKAWAYS section — each child civ and the parent it left. Omitted when there were none.
+fn render_breakaways_section(out: &mut String, record: &RecordView) {
+    let mut lines = Vec::new();
+    for e in &record.events {
+        if let EventView::Beat {
+            archetype_label: CIV_BREAKAWAY,
+            subject_civ,
+            tick,
+            object_civ,
+            ..
+        } = e
+        {
+            if let Some(text) = civ_beat_sentence(CIV_BREAKAWAY, *subject_civ, *object_civ, 0) {
+                lines.push(format!("  tick {tick}: {text}"));
+            }
+        }
+    }
+    if lines.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "-- BREAKAWAYS --");
+    for line in lines {
+        let _ = writeln!(out, "{line}");
+    }
+    out.push('\n');
+}
+
 /// The BEATS section — the development-character / archetype stream surfaced VERBATIM via the label
 /// table (an unrecognized id still prints, its raw value preserved by `archetype_label_text`).
 fn render_beats_section(out: &mut String, record: &RecordView, lineage: TechLineage) {
@@ -612,10 +760,19 @@ fn render_beats_section(out: &mut String, record: &RecordView, lineage: TechLine
         return;
     }
     for (i, b) in beats.iter().enumerate() {
-        if let EventView::Beat { archetype_label } = b {
+        if let EventView::Beat {
+            archetype_label,
+            subject_civ,
+            cause,
+            object_civ,
+            ..
+        } = b
+        {
+            let detail = civ_beat_sentence(*archetype_label, *subject_civ, *object_civ, *cause)
+                .map_or_else(String::new, |s| format!(" — {s}"));
             let _ = writeln!(
                 out,
-                "  beat {}: {} (0x{archetype_label:04X})",
+                "  beat {}: {} (0x{archetype_label:04X}){detail}",
                 i + 1,
                 archetype_label_text_in(lineage, *archetype_label)
             );
@@ -700,6 +857,7 @@ mod tests {
             influence_peak: vec![],
             influence_owner: vec![],
             mortality: vec![],
+            nomads: vec![],
         }
     }
 
@@ -735,6 +893,9 @@ mod tests {
             claimed_cell_count: 4,
             tool_count: 8,
             population: 1234.5,
+            cohesion: 0.0,
+            parent: None,
+            at_war_with: vec![],
         }
     }
 
@@ -795,12 +956,8 @@ mod tests {
         RecordView {
             header: header(),
             events: vec![
-                EventView::Beat {
-                    archetype_label: 0x5101,
-                },
-                EventView::Beat {
-                    archetype_label: 0xFFFF,
-                },
+                EventView::beat(0x5101),
+                EventView::beat(0xFFFF),
                 EventView::Keyframe {
                     macro_tick: 42,
                     epoch: "civilizational".to_string(),
@@ -958,6 +1115,99 @@ mod tests {
         assert!(out.contains("civilization: collapse"), "{out}");
         assert!(out.contains("0xFFFF"), "{out}");
         assert!(out.contains("unrecognized archetype"), "{out}");
+    }
+
+    fn pair_beat(label: u16, tick: u64, subject_civ: u16, object_civ: u16) -> EventView {
+        EventView::Beat {
+            archetype_label: label,
+            subject_civ,
+            tick,
+            cause: 0,
+            object_civ,
+        }
+    }
+
+    #[test]
+    fn concurrent_wars_are_grouped_by_pair_not_merged() {
+        let mut rec = record_with(4, vec![8; 16], &[0, 0, 0, 0]);
+        rec.events = vec![
+            pair_beat(CIV_WAR_DECLARED, 10, 0, 1),
+            pair_beat(CIV_WAR_DECLARED, 12, 3, 2),
+            pair_beat(CIV_BATTLE, 15, 1, 0),
+            pair_beat(CIV_BATTLE, 16, 2, 3),
+            pair_beat(CIV_BATTLE, 17, 2, 3),
+            pair_beat(CIV_PEACE, 20, 0, 1),
+            pair_beat(CIV_WAR_DECLARED, 30, 1, 0),
+            pair_beat(CIV_BREAKAWAY, 40, 3, 2),
+        ];
+        let wars = war_episodes(&rec);
+        assert_eq!(
+            wars,
+            vec![
+                WarEpisode {
+                    a: 0,
+                    b: 1,
+                    declared: Some((0, 10)),
+                    battles_won: [0, 1],
+                    peace: Some(20),
+                },
+                WarEpisode {
+                    a: 2,
+                    b: 3,
+                    declared: Some((3, 12)),
+                    battles_won: [2, 0],
+                    peace: None,
+                },
+                WarEpisode {
+                    a: 0,
+                    b: 1,
+                    declared: Some((1, 30)),
+                    battles_won: [0, 0],
+                    peace: None,
+                },
+            ]
+        );
+        let out = render_history(&rec);
+        assert!(out.contains("civilization 0 vs civilization 1: declared by civilization 0 at tick 10; 1 battle(s) (civilization 0 won 0, civilization 1 won 1); peace at tick 20"), "{out}");
+        assert!(out.contains("civilization 2 vs civilization 3: declared by civilization 3 at tick 12; 2 battle(s) (civilization 2 won 2, civilization 3 won 0); still at war"), "{out}");
+        assert!(
+            out.contains(
+                "-- BREAKAWAYS --\n  tick 40: civilization 3 broke away from civilization 2"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains("(0x5109) — civilization 3 declared war on civilization 2"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn collapse_reason_and_civ_ties_are_named() {
+        let mut rec = record_with(2, vec![8; 4], &[0, 0]);
+        if let EventView::Keyframe { render_state, .. } = &mut rec.events[2] {
+            render_state.civs[1].cohesion = 0.4;
+            render_state.civs[1].parent = Some(0);
+            render_state.civs[1].at_war_with = vec![0];
+        }
+        rec.events.push(EventView::Beat {
+            archetype_label: 0x5101,
+            subject_civ: 1,
+            tick: 50,
+            cause: 8,
+            object_civ: NO_CIV,
+        });
+        let out = render_history(&rec);
+        assert!(
+            out.contains("civilization 1 collapsed (food crisis)"),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "cohesion: 0.40 | broke away from civilization 0 | at war with civilization 0"
+            ),
+            "{out}"
+        );
     }
 
     #[test]

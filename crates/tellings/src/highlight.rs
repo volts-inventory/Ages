@@ -159,7 +159,10 @@ fn collapse_memorial_line(stamp: u64, idx: usize, civ: &CivRenderView, out: &mut
 fn beats_section(record: &RecordView, out: &mut String, lineage: TechLineage) -> bool {
     let mut emitted = false;
     for (ordinal, event) in record.events.iter().enumerate() {
-        if let EventView::Beat { archetype_label } = event {
+        if let EventView::Beat {
+            archetype_label, ..
+        } = event
+        {
             if !emitted {
                 let _ = writeln!(out, "  Beats (in sim-time order):");
                 emitted = true;
@@ -301,6 +304,7 @@ mod tests {
             influence_peak: vec![],
             influence_owner: vec![],
             mortality: vec![],
+            nomads: vec![],
         }
     }
 
@@ -333,6 +337,9 @@ mod tests {
             claimed_cell_count: 1,
             tool_count: 0,
             population: 1.0,
+            cohesion: 0.0,
+            parent: None,
+            at_war_with: vec![],
         }
     }
 
@@ -378,9 +385,7 @@ mod tests {
                     vec![],
                 ),
             ),
-            EventView::Beat {
-                archetype_label: 0x5101,
-            },
+            EventView::beat(0x5101),
         ]);
         assert_eq!(
             render_highlights(&rec),
@@ -505,12 +510,8 @@ mod tests {
     #[test]
     fn beats_render_verbatim_including_unrecognized_label() {
         let rec = record_with(vec![
-            EventView::Beat {
-                archetype_label: 0x5101,
-            }, // civilization: collapse
-            EventView::Beat {
-                archetype_label: 0xABCD,
-            }, // unrecognized
+            EventView::beat(0x5101), // civilization: collapse
+            EventView::beat(0xABCD), // unrecognized
         ]);
         let reel = render_highlights(&rec);
         assert!(reel.contains("civilization: collapse"), "{reel}");
@@ -552,9 +553,7 @@ mod tests {
         );
 
         // Beats-only (section :83): no keyframe, just a beat. collapse=false, beats=true, figures=false.
-        let beats_only = record_with(vec![EventView::Beat {
-            archetype_label: 0x5101,
-        }]);
+        let beats_only = record_with(vec![EventView::beat(0x5101)]);
         let r2 = render_highlights(&beats_only);
         assert!(r2.contains("civilization: collapse"), "{r2}");
         assert!(

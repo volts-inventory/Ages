@@ -53,8 +53,8 @@ M-1a is unimplementable without a feed enrich. MAP-PANE -> BLOCKED behind M8-MAP
 
 WAVE 4 (3/4 ACCEPTED): CARDS (P-1..P-4, fmt_num round-half-even; G-1 sociality_tier fixed) + SIDEBAR
 (S-1..S-6, trend deadband, 0-civ-safe) + EVENT-LOG (E-1/E-3 dedup; war-keyframe fix). 180 tui tests green.
-Lessons L141. Known upstream gap: EventView::Beat carries no civ-pair identity → log dedup over-merges
-distinct wars/contacts (fix at the beat EMITTER, a follow-up). Pane panes/ wired (panes/mod.rs + lib.rs).
+Lessons L141. Former gap (beats carried no civ-pair identity, so log dedup over-merged
+distinct wars/contacts) is FIXED by D-136: BeatKind.object_civ now carries the pair. Pane panes/ wired (panes/mod.rs + lib.rs).
 
 --- prior (M8 wave 3 DONE) ---
 NEXT-ACTION = **DISPATCH M8 WAVE 4 (parallel, disjoint pane files, orchestrator owns lib.rs)**:

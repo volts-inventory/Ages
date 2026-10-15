@@ -279,6 +279,9 @@ pub struct PerCellMapRender {
     /// Per-cell **mortality** field (the single committed death magnitude). MIRRORS
     /// `WorldState::mortality`.
     pub mortality: Vec<f64>,
+    /// Per-cell **nomad** standing (D-136): the committed Life FOCAL balance on a mind-bearing cell no
+    /// civ claims, `0.0` elsewhere or when nomads are off (`nomad_cap_fraction == 0`).
+    pub nomads: Vec<f64>,
 }
 
 /// The **per-cell biosphere composition** projection (M6/P4). One fixed-`K` lineage-slot array per
@@ -382,7 +385,7 @@ impl LineageRender {
 /// `Default` is implemented MANUALLY: `CivState` / `CollapseScalar` / `BeliefDescriptor` expose an
 /// `EMPTY` const (the genesis-default) rather than deriving `Default`, so the dormant civ-render is
 /// built from those consts.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct CivRender {
     /// The civ's qualitative civilization-state descriptor (institutions / cohesion / complexity /
     /// influence level / phase). MIRRORS `WorldState::civ_state[civ]`.
@@ -424,6 +427,15 @@ pub struct CivRender {
     /// biomass to the civ, since the kernel commits NO per-civ cohort (D-059). It is the best derivable
     /// proxy and acceptable per D-062.
     pub population: f64,
+    /// The civ's authoritative continuous **cohesion** in `[0, 1]` (D-136). MIRRORS
+    /// `WorldState::civ_cohesion[civ]`; [`crate::CivState::cohesion`] is the band derived from it.
+    pub cohesion: f64,
+    /// The civ this one **broke away from** (D-136), or `None`. MIRRORS `WorldState::civ_parent[civ]`
+    /// (`NO_CIV_PARENT` ⇒ `None`).
+    pub parent: Option<u16>,
+    /// The civs this one is currently **at war with**, ascending (D-136). Derived from
+    /// `WorldState::civ_war_since` (a pair is at war when either direction is not `SINCE_INACTIVE`).
+    pub at_war_with: Vec<u16>,
 }
 
 impl Default for CivRender {
@@ -438,6 +450,9 @@ impl Default for CivRender {
             claimed_cell_count: 0,
             tool_count: 0,
             population: 0.0,
+            cohesion: 0.0,
+            parent: None,
+            at_war_with: Vec::new(),
         }
     }
 }
@@ -586,7 +601,11 @@ impl RenderState {
             let mut best_val: u8 = 0;
             let mut best_civ: i32 = -1;
             for civ in 0..n_civ {
-                let v = world.influence.get(cell * n_civ + civ).copied().unwrap_or(0);
+                let v = world
+                    .influence
+                    .get(cell * n_civ + civ)
+                    .copied()
+                    .unwrap_or(0);
                 if v > best_val {
                     best_val = v;
                     // n_civ is bounded far below i32::MAX (a fixed-cap arena), so the cast is exact.
@@ -616,6 +635,9 @@ impl RenderState {
             influence_peak,
             influence_owner,
             mortality: world.mortality.clone(),
+            nomads: (0..n_cells)
+                .map(|cell| nomad_presence(world, cell))
+                .collect(),
         };
 
         let biosphere: Vec<CellBiosphereRender> = (0..n_cells)
@@ -665,6 +687,8 @@ impl RenderState {
                     collapse: c.collapse,
                     belief: c.belief,
                     dogmatism_accumulator: c.dogmatism_accumulator,
+                    parent: c.parent,
+                    at_war_with: c.at_war_with.clone(),
                 })
                 .collect(),
             knowledge: self.knowledge_fingerprint(),
@@ -684,8 +708,9 @@ impl RenderState {
             f.confirmed += u64::from(k.confirmed);
             f.proposed += u64::from(k.proposed);
             f.overturned += u64::from(k.overturned);
-            f.edges +=
-                u64::from(k.depends_on_edges) + u64::from(k.refines_edges) + u64::from(k.contradicts_edges);
+            f.edges += u64::from(k.depends_on_edges)
+                + u64::from(k.refines_edges)
+                + u64::from(k.contradicts_edges);
             f.derived_channels += u64::from(k.derived_channels);
             f.derived_nodes += u64::from(k.derived_node_count);
             f.max_depth = f.max_depth.max(k.max_depth);
@@ -777,9 +802,10 @@ struct LifeFingerprint {
 }
 
 /// The DISCRETE per-civ facts inside a [`RenderDigest`] — EVERY [`CivRender`] field EXCEPT the
-/// continuous `population`. A change in any one (a tool/tech unlock, territory extent, a qualitative
-/// state / collapse / belief band) is render-significant.
-#[derive(Clone, Copy, PartialEq, Debug)]
+/// continuous `population` and `cohesion` (its band is in `state`). A change in any one (a tool/tech
+/// unlock, territory extent, a qualitative state / collapse / belief band, a breakaway, a war) is
+/// render-significant.
+#[derive(Clone, PartialEq, Debug)]
 struct CivDigest {
     capability: [u64; crate::TECH_CAPABILITY_BASIS.div_ceil(64)],
     tool_count: u32,
@@ -788,6 +814,8 @@ struct CivDigest {
     collapse: crate::CollapseScalar,
     belief: crate::BeliefDescriptor,
     dogmatism_accumulator: u8,
+    parent: Option<u16>,
+    at_war_with: Vec<u16>,
 }
 
 impl AtmosphereRender {
@@ -1015,9 +1043,17 @@ fn project_cell_biosphere(world: &crate::WorldState, cell: usize) -> CellBiosphe
         body_plan: world.body_plan.get(cell).copied().unwrap_or_default(),
         body_size: world.body_size.get(cell).copied().unwrap_or_default(),
         metabolic_tempo: world.metabolic_tempo.get(cell).copied().unwrap_or_default(),
-        sense_modalities: world.sense_modalities.get(cell).copied().unwrap_or_default(),
+        sense_modalities: world
+            .sense_modalities
+            .get(cell)
+            .copied()
+            .unwrap_or_default(),
         mind_type: world.mind_type.get(cell).copied().unwrap_or_default(),
-        manipulator_capability: world.manipulator_capability.get(cell).copied().unwrap_or(0.0),
+        manipulator_capability: world
+            .manipulator_capability
+            .get(cell)
+            .copied()
+            .unwrap_or(0.0),
     }
 }
 
@@ -1081,6 +1117,23 @@ fn project_civ(world: &crate::WorldState, civ: usize, n_cells: usize, n_civ: usi
     // Tool count (MAJOR-1): the popcount of the realized capability union — the number of distinct
     // capabilities / tools the civ holds.
     let tool_count: u32 = capability.iter().map(|w| w.count_ones()).sum();
+    let parent = world
+        .civ_parent
+        .get(civ)
+        .copied()
+        .filter(|&p| p != crate::NO_CIV_PARENT);
+    let war_at = |i: usize| {
+        world
+            .civ_war_since
+            .get(i)
+            .is_some_and(|&t| t != crate::SINCE_INACTIVE)
+    };
+    let at_war_with: Vec<u16> = (0..n_civ)
+        .filter(|&other| {
+            other != civ && (war_at(civ * n_civ + other) || war_at(other * n_civ + civ))
+        })
+        .filter_map(|other| u16::try_from(other).ok())
+        .collect();
     CivRender {
         state,
         collapse,
@@ -1090,7 +1143,53 @@ fn project_civ(world: &crate::WorldState, civ: usize, n_cells: usize, n_civ: usi
         claimed_cell_count: claimed_cells,
         tool_count,
         population,
+        cohesion: world.civ_cohesion.get(civ).copied().unwrap_or(0.0),
+        parent,
+        at_war_with,
     }
+}
+
+/// The committed nomad standing at `cell` (D-136): Life's FOCAL balance where the cell is mind-bearing
+/// and no civ claims it (no influence, and not the home of a civ that has not fallen) — the same
+/// predicate the Life engine's nomad step uses. `0.0` when nomads are off.
+fn nomad_presence(world: &crate::WorldState, cell: usize) -> f64 {
+    let lever = world.civ_levers.nomad_cap_fraction;
+    if !(lever.is_finite() && lever > 0.0) {
+        return 0.0;
+    }
+    if matches!(
+        world.mind_type.get(cell).copied().unwrap_or_default(),
+        crate::MindType::None
+    ) {
+        return 0.0;
+    }
+    let n_civ = world.n_civ;
+    let influenced = (0..n_civ).any(|civ| {
+        world
+            .influence
+            .get(cell * n_civ + civ)
+            .copied()
+            .unwrap_or(0)
+            > 0
+    });
+    let live_home = (0..n_civ).any(|civ| {
+        world.civ_home_cell(civ) == Some(cell)
+            && world.civ_state.get(civ).is_some_and(|s| {
+                !matches!(
+                    s.phase,
+                    crate::CivPhase::Collapsing | crate::CivPhase::Succeeded
+                )
+            })
+    });
+    if influenced || live_home {
+        return 0.0;
+    }
+    world
+        .lineage_population()
+        .get(cell)
+        .and_then(|arena| arena.get(crate::FOCAL_SLOT))
+        .map_or(0.0, ages_conserve::Stock::value)
+        .max(0.0)
 }
 
 /// Project one `(cell, civ)` knowledge arena + inheritance descriptor into a bounded
@@ -1354,7 +1453,13 @@ pub struct BeatKind {
     /// `archetype_label` — e.g. for a collapse beat it distinguishes resource exhaustion from a
     /// cohesion fracture from compounding pressure. [`CAUSE_NONE`] when the kind needs no refinement.
     pub cause: u16,
+    /// The OTHER civ of a pair beat (war, peace, battle, breakaway parent, alliance dissolved), or
+    /// [`NO_OBJECT_CIV`] when the beat concerns a single civ or none.
+    pub object_civ: u16,
 }
+
+/// [`BeatKind::object_civ`] sentinel: the beat has no second civ.
+pub const NO_OBJECT_CIV: u16 = u16::MAX;
 
 /// [`BeatKind::subject_civ`] sentinel: the beat is planet-scale / has no single civ subject.
 pub const NO_SUBJECT_CIV: u16 = u16::MAX;
@@ -1375,6 +1480,18 @@ pub const CAUSE_WAR: u16 = 5;
 pub const CAUSE_SUCCESSION: u16 = 6;
 /// [`BeatKind::cause`] for a dynasty (a successor rose where a predecessor had fallen).
 pub const CAUSE_DYNASTY: u16 = 7;
+/// [`BeatKind::cause`] for a collapse beat: a sustained food crisis (V1 reason, D-136).
+pub const CAUSE_FOOD_CRISIS: u16 = 8;
+/// [`BeatKind::cause`] for a collapse beat: no discovery or refinement for too long (V1, D-136).
+pub const CAUSE_KNOWLEDGE_PLATEAU: u16 = 9;
+/// [`BeatKind::cause`] for a collapse beat: dogma locked the culture for too long (V1, D-136).
+pub const CAUSE_CULTURAL_LOCK: u16 = 10;
+/// [`BeatKind::cause`] for a collapse beat: the territory stayed too small (V1, D-136).
+pub const CAUSE_TERRITORY_TOO_SMALL: u16 = 11;
+/// [`BeatKind::cause`] for a collapse beat: cohesion stayed in civil-war range (V1, D-136).
+pub const CAUSE_CIVIL_WAR: u16 = 12;
+/// [`BeatKind::cause`] for a collapse beat: the population fell below the floor (V1, D-136).
+pub const CAUSE_DEPOPULATION: u16 = 13;
 
 impl BeatKind {
     /// A planet-scale beat with no single civ subject and no secondary cause (climate/geology/era/
@@ -1386,6 +1503,7 @@ impl BeatKind {
             subject_civ: NO_SUBJECT_CIV,
             tick,
             cause: CAUSE_NONE,
+            object_civ: NO_OBJECT_CIV,
         }
     }
 
@@ -1397,6 +1515,26 @@ impl BeatKind {
             subject_civ,
             tick,
             cause,
+            object_civ: NO_OBJECT_CIV,
+        }
+    }
+
+    /// A civ-PAIR beat: `subject_civ` acts on `object_civ` (war declared, battle, peace, breakaway
+    /// from parent, alliance dissolved).
+    #[must_use]
+    pub const fn civ_pair(
+        archetype_label: u16,
+        tick: u64,
+        subject_civ: u16,
+        object_civ: u16,
+        cause: u16,
+    ) -> Self {
+        Self {
+            archetype_label,
+            subject_civ,
+            tick,
+            cause,
+            object_civ,
         }
     }
 }
@@ -1663,6 +1801,37 @@ mod tests {
         assert_eq!(rs.civs[1].state.phase, CivPhase::Collapsing);
         assert_eq!(rs.standing_relations.len(), 2 * 2);
         assert_eq!(rs.knowledge.len(), 2 * 2);
+    }
+
+    #[test]
+    fn from_committed_projects_cohesion_parent_wars_and_nomads() {
+        let mut w = WorldState::with_dims(3, 3);
+        w.civ_cohesion = vec![0.25, 0.5, 0.875];
+        w.civ_parent[2] = 0;
+        // Civ 0 at war with civ 2, recorded in one direction only; civ 1 at peace.
+        w.civ_war_since[2 * 3] = 40;
+        w.civ_levers.nomad_cap_fraction = 0.5;
+        w.mind_type = vec![crate::MindType::Solitary; 3];
+        w.influence[3] = 4; // cell 1 claimed by civ 0
+        w.civ_home_cell = vec![2, 2, 2];
+        w.civ_state[0].phase = CivPhase::Mature;
+        for cell in 0..3 {
+            assert!(w.seed_lineage_population(cell, crate::FOCAL_SLOT, 7.0));
+        }
+
+        let rs = RenderState::from_committed(&w);
+        assert_eq!(rs.civs[0].cohesion, 0.25);
+        assert_eq!(rs.civs[2].cohesion, 0.875);
+        assert_eq!(rs.civs[0].parent, None);
+        assert_eq!(rs.civs[2].parent, Some(0));
+        assert_eq!(rs.civs[0].at_war_with, vec![2]);
+        assert_eq!(rs.civs[1].at_war_with, Vec::<u16>::new());
+        assert_eq!(rs.civs[2].at_war_with, vec![0]);
+        // Cell 0 unclaimed → nomads; cell 1 influenced; cell 2 a live civ's home.
+        assert_eq!(rs.map.nomads, vec![7.0, 0.0, 0.0]);
+
+        w.civ_levers.nomad_cap_fraction = 0.0;
+        assert_eq!(RenderState::from_committed(&w).map.nomads, vec![0.0; 3]);
     }
 
     #[test]

@@ -188,7 +188,6 @@ impl StarEngine {
             ..Self::base_addr(ctx)
         }
     }
-
 }
 
 /// The per-world baseline stellar-luminosity factor `world_lum` for a `(seed, draw_schema_version,
@@ -334,7 +333,8 @@ fn write_owned_fields(ctx: &StepCtx, prev: &WorldState, next: &mut WorldState, a
         .angular_momentum_arms()
         .get(ANGMOM_ARM_ORBITAL)
         .map_or(0.0, ages_world::Stock::value);
-    let orbital_insolation = orbital_insolation_factor(orbital_am, prev.orbital_insolation_strength);
+    let orbital_insolation =
+        orbital_insolation_factor(orbital_am, prev.orbital_insolation_strength);
 
     // --- M7.6 MILANKOVITCH ORBITAL PACEMAKER (DEPTH-STAR-MILANKOVITCH, D-113). ---
     // The constant-rate `orbital_phase` gave per-cell insolation per-firing JITTER but NO deterministic
@@ -755,8 +755,14 @@ mod tests {
         // one LESS. Full strength ⇒ the bare inverse-square `(L_ref / L_orb)⁴`.
         let close = orbital_insolation_factor(0.75, 1.0); // L_ref/L = 2 ⇒ 2⁴ = 16
         let far = orbital_insolation_factor(3.0, 1.0); // L_ref/L = 0.5 ⇒ 0.5⁴ = 0.0625
-        assert!((close - 16.0).abs() < 1e-9, "closer world warms ~16× (got {close})");
-        assert!((far - 0.0625).abs() < 1e-9, "farther world cools to ~1/16 (got {far})");
+        assert!(
+            (close - 16.0).abs() < 1e-9,
+            "closer world warms ~16× (got {close})"
+        );
+        assert!(
+            (far - 0.0625).abs() < 1e-9,
+            "farther world cools to ~1/16 (got {far})"
+        );
         assert!(close > 1.0 && far < 1.0, "monotone in distance");
         // Half strength interpolates linearly between 1.0 and the full inverse-square factor.
         let half = orbital_insolation_factor(0.75, 0.5);

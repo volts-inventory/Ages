@@ -97,6 +97,8 @@ use ages_world::{
     NITROGEN_ARM_CRUST, NUTRIENT_INVARIANT, N_BINS, REDOX_ARM_ATM_O2, REDOX_INVARIANT,
 };
 
+pub(crate) mod nomads;
+
 /// The engine number (`1..=12`). Life's REGISTER `const ID = 6` (NOT 5 — D-020 §4). Register IDs 1..5
 /// are taken (1 Star, 2 Interior, 3 Climate, 4 Geology-deep, 5 Geology-surface); `6` is the next unused
 /// in the 1..=12 budget. [`EngineSet::register`] enforces ID uniqueness.
@@ -186,13 +188,9 @@ const DEATH_SLOT: usize = K - 1;
 /// within-Population [`WorldState::transfer_population`] — the daughter carries its OWN population
 /// reservoir, conserved (Population sum invariant). MUST match `ages_world::FOCAL_SLOT` = 2.
 ///
-/// SCOPE NOTE (M7E-COMPLEXITY re-review LOW): at this milestone the daughter stock is a
-/// demographically-INERT parked branch — `integrate_cohort` reads `standing` only from
-/// [`LIVE_SLOT`], so the [`FOCAL_SLOT`] population does not itself reproduce, die, disperse, or
-/// re-split. It "carries its own reservoir" in the conservation/accounting sense only. Downstream
-/// rungs (R4 mind) key off the committed `complexity` / `focal_lineage` markers, NOT the [`FOCAL_SLOT`]
-/// population, so this parked-branch scoping is deliberate (OD-1 — no extra dynamics yet). A later
-/// reader must NOT assume the daughter grows.
+/// The daughter is no longer inert: on a non-mind cell it is the trophic consumer (recruits from SEED,
+/// dies to DEATH, capped by the producer); on a mind-bearing cell with the nomad levers on it is the
+/// nomadic people ([`nomads`] — Verhulst growth, neighbour dispersal, absorption into LIVE on claim).
 const FOCAL_SLOT: usize = 2;
 
 // --- Provisional qualitative-demography constants (D-006). DIRECTIONALLY sensible, NOT P5-calibrated.
@@ -319,7 +317,7 @@ const MATURATION_FRACTION: f64 = 0.6;
 /// The carrying-capacity SCALE: `gpp · CAPACITY_SCALE` is the cohort's target standing stock. Set well
 /// above the genesis starter cohort so there is room to BOOM. The reproduction reservoir (`SEED_SLOT`)
 /// must hold at least this much for the boom to be reachable. PROVISIONAL.
-const CAPACITY_SCALE: f64 = 30.0;
+pub(crate) const CAPACITY_SCALE: f64 = 30.0;
 /// DEPTH-LIFE SELECTION spread: the maximum fractional swing the trait-fitness multiplier applies to a
 /// cohort's carrying capacity (a perfectly-adapted distribution → `×(1 + SPREAD)`, a maximally
 /// mismatched one → `×(1 − SPREAD)`). Modest so adaptation is a real but bounded fitness advantage that
@@ -746,8 +744,7 @@ impl LifeEngine {
             // state), so the proposed-flux gpp matches the realized gpp bit-for-bit.
             let heat_flux = prev.heat_flux.get(cell).copied().unwrap_or(0.0);
             let chemo_v = chemo_viability(temp, heat_flux, solvent_gated, world_solvent);
-            let state =
-                cohort_state_at(prev, cell, phosphorus, nitrogen, habitability, chemo_v);
+            let state = cohort_state_at(prev, cell, phosphorus, nitrogen, habitability, chemo_v);
             // Only a finite, strictly-positive standing stock can be over-depleted (and keeps the
             // dt-to-negative `standing / rate` well-defined). Skip empty / non-finite cells.
             if !(state.standing.is_finite() && state.standing > 0.0) {
@@ -845,7 +842,7 @@ impl Engine for LifeEngine {
         prev: &WorldState,
         next: &mut WorldState,
         arms: &mut Reservoirs,
-        _sched: &Schedule,
+        sched: &Schedule,
         evs: &mut Vec<Event>,
     ) -> Result<(), StepError> {
         // The committed Phosphorus availability (cell 0's available stock, read-only via `arms` — Mi2;
@@ -898,6 +895,7 @@ impl Engine for LifeEngine {
         };
         let mut activity_accum = 0.0_f64;
         let mut cells_with_life = 0usize;
+        nomads::disperse(ctx, prev, next, sched.n_sub);
         // AC-P1-02b: the shrink that keeps the integrated mortality outflow under the standing stock is
         // WIRED through the D-021 flux channel (`propose_fluxes` reports the BINDING cohort's rate to the
         // scheduler BEFORE the commit, so `dt` is shrunk for the cohort that would over-deplete soonest).
@@ -918,6 +916,7 @@ impl Engine for LifeEngine {
             // band (frozen poles / boiled day-side / a world gone runaway or snowball ⇒ gpp 0 ⇒ no life ⇒
             // no civ). Byte-identical on a dry world (factor 1.0).
             let heat_flux = prev.heat_flux.get(cell).copied().unwrap_or(0.0);
+            let habitability = cell_habitability(temp, solvent_gated, world_solvent);
             let gpp = productivity(
                 temp,
                 dose,
@@ -925,7 +924,7 @@ impl Engine for LifeEngine {
                 nitrogen,
                 heat_flux,
                 prev.chemosynthesis_strength,
-                cell_habitability(temp, solvent_gated, world_solvent),
+                habitability,
                 chemo_viability(temp, heat_flux, solvent_gated, world_solvent),
             );
             if let Some(slot) = next.gpp.get_mut(cell) {
@@ -965,7 +964,16 @@ impl Engine for LifeEngine {
             // viable cell) instantiate the FIRST cohort via a paired SEED → LIVE transfer. Inert at the
             // neutral lever (`abiogenesis_rate == 0`) — see `apply_abiogenesis_hazard`.
             apply_abiogenesis_hazard(
-                ctx, prev, next, cell, coord, gpp, temp, standing, reservoir, solvent_gated,
+                ctx,
+                prev,
+                next,
+                cell,
+                coord,
+                gpp,
+                temp,
+                standing,
+                reservoir,
+                solvent_gated,
                 world_solvent,
             );
 
@@ -1165,10 +1173,14 @@ impl Engine for LifeEngine {
             // Dispersal (draw-gated): a small share of THIS cell's recruited cohort disperses to the next
             // cell's LIVE slot (a paired cross-cell `transfer_population` ⇒ Population still closes). A
             // realistic Population redistribution; uses the LIFE_DISPERSAL frozen tag. No-op on a 1-cell
-            // world (no neighbor) or a non-positive share (NF-7).
+            // world (no neighbor) or a non-positive share (NF-7). The share is sized on this firing's
+            // births, but the deaths above may already have taken them, so it is capped at the LIVE stock
+            // still standing (D-136 OPEN c: a full social die-off left LIVE at 0 and this debit drove it
+            // negative; production hosts plan with no engine fluxes, so no dt-shrink would catch it).
             if n > 1 {
                 let dispersal_draw = draw_unit(Self::cell_addr(ctx, coord, LIFE_DISPERSAL));
-                let share = realized_births * DISPERSAL_FRACTION * clamp_unit(dispersal_draw);
+                let share = (realized_births * DISPERSAL_FRACTION * clamp_unit(dispersal_draw))
+                    .min(next_live_standing(next, cell));
                 let dest = (cell + 1) % n;
                 move_population_cross(next, (cell, LIVE_SLOT), (dest, LIVE_SLOT), share);
             }
@@ -1201,8 +1213,10 @@ impl Engine for LifeEngine {
             // producer-limited capacity (FOCAL → DEATH). Both PAIRED ⇒ Population closes (NF-2). Inert
             // when no daughter exists (FOCAL standing 0) ⇒ byte-identical where speciation never fired
             // (OD-7). The killed consumers feed the same DEATH pool the producer's recycle re-blooms from.
+            let nomads_own_focal =
+                nomads::step(ctx, prev, next, cell, capacity, habitability, sched.n_sub);
             let focal_standing = next_slot_standing(next, cell, FOCAL_SLOT);
-            if focal_standing > 0.0 {
+            if !nomads_own_focal && focal_standing > 0.0 {
                 let producer = next_live_standing(next, cell);
                 let consumer_capacity = (TROPHIC_TRANSFER_EFFICIENCY * producer).max(0.0);
                 // Recruitment toward the producer-limited capacity (bounded by the reservoir).
@@ -1658,18 +1672,10 @@ fn world_era_target(prev: &WorldState, next: &WorldState, cells_with_life: usize
     if prev.n_civ >= 1 {
         return WorldEra::Civilized;
     }
-    if prev
-        .mind_type
-        .iter()
-        .any(|m| !matches!(m, MindType::None))
-    {
+    if prev.mind_type.iter().any(|m| !matches!(m, MindType::None)) {
         return WorldEra::Cognitive;
     }
-    if next
-        .complexity
-        .iter()
-        .any(|&c| c >= COMPLEX_ERA_THRESHOLD)
-    {
+    if next.complexity.iter().any(|&c| c >= COMPLEX_ERA_THRESHOLD) {
         return WorldEra::Complex;
     }
     if cells_with_life > 0 {
@@ -1766,7 +1772,7 @@ fn chemo_viability(
 /// `chemosynthesis_strength == 0.0` the chemo term is EXACTLY 0 and the outer clamp is a no-op, so the
 /// result equals the old `clamp(photo)·habitability` value bit-for-bit (OD-7 byte-identity anchor).
 #[allow(clippy::too_many_arguments)] // each arg is a distinct committed per-cell driver / lever proxy;
-// bundling them into a struct only relocates the argument list (same repo pattern as belief.rs:733).
+                                     // bundling them into a struct only relocates the argument list (same repo pattern as belief.rs:733).
 fn productivity(
     temp: f64,
     dose: f64,
@@ -1785,10 +1791,10 @@ fn productivity(
     let warmth = t / (1.0 + t); // [0, 1), rising with temperature
     let radiation_penalty = 1.0 / (1.0 + d); // (0, 1], falling with dose
     let nutrient = (p + 0.5) / (p + 1.0); // [0.5, 1), nutrient availability (a baseline floor)
-    // NITROGEN fertility: fixed nitrogen is a co-limiting macro-nutrient, so a nitrogen-rich atmosphere
-    // lifts productivity by a bounded factor `1 + GAIN·n/(n+HALF)` ∈ [1, 1+GAIN). EXACTLY 1.0 at
-    // `nitrogen == 0` (the genesis-zero crust arm / the dry anchor) ⇒ byte-identical to the pre-coupling
-    // map there (OD-7). The final `clamp_unit` keeps the boosted productivity bounded in [0, 1].
+                                          // NITROGEN fertility: fixed nitrogen is a co-limiting macro-nutrient, so a nitrogen-rich atmosphere
+                                          // lifts productivity by a bounded factor `1 + GAIN·n/(n+HALF)` ∈ [1, 1+GAIN). EXACTLY 1.0 at
+                                          // `nitrogen == 0` (the genesis-zero crust arm / the dry anchor) ⇒ byte-identical to the pre-coupling
+                                          // map there (OD-7). The final `clamp_unit` keeps the boosted productivity bounded in [0, 1].
     let fertility = 1.0 + NITROGEN_FERTILITY_GAIN * (nit / (nit + NITROGEN_FERTILITY_HALF));
     let photo = warmth * radiation_penalty * nutrient * fertility;
     // CHEMOSYNTHESIS: a LIGHT-INDEPENDENT geothermal energy route. `geothermal = hf/(1+hf)` ∈ [0, 1)
@@ -2557,7 +2563,10 @@ mod tests {
         // habitability = 0.0 (dark cold cell, out of the photo band) and chemo_viability = 1.0 (the
         // geothermally-maintained subsurface-liquid zone) — the split-gate the production advance passes.
         let gpp_neutral = productivity(temp, dose, phos, nit, hf, 0.0, 0.0, 1.0);
-        assert_eq!(gpp_neutral, 0.0, "temp-0 cell has photo 0; at strength 0 chemo is 0 too");
+        assert_eq!(
+            gpp_neutral, 0.0,
+            "temp-0 cell has photo 0; at strength 0 chemo is 0 too"
+        );
 
         // At a positive strength the geothermal route lights up ⇒ GPP > 0 where photosynthesis failed.
         let gpp_chemo = productivity(temp, dose, phos, nit, hf, 0.5, 0.0, 1.0);
@@ -2607,9 +2616,9 @@ mod tests {
         }
     }
 
-    /// A leaked default fixture grid for this engine's ctx-builder — Life does NOT read
-    /// `ctx.grid` (only `civilizations` does, D-048#4), so a single small leaked grid satisfies
-    /// the `StepCtx<'g>` borrow without per-call churn.
+    /// A leaked default fixture grid for this engine's ctx-builder — Life reads `ctx.grid` only for
+    /// nomad dispersal, which is inert at these tests' neutral levers (and skipped when the grid's cell
+    /// count does not match the world), so a single small leaked grid satisfies the borrow.
     fn fixture_grid() -> &'static ages_engine::Grid {
         use std::sync::OnceLock;
         static GRID: OnceLock<ages_engine::Grid> = OnceLock::new();
@@ -4382,7 +4391,10 @@ mod tests {
             evs.iter().any(|e| {
                 matches!(
                     e,
-                    Event::Beat(BeatKind { archetype_label: ABIOGENESIS_BEAT_LABEL, .. })
+                    Event::Beat(BeatKind {
+                        archetype_label: ABIOGENESIS_BEAT_LABEL,
+                        ..
+                    })
                 )
             })
         });
@@ -4593,8 +4605,11 @@ mod tests {
         // observable `mortality` field (endogenous deaths + the clamped social deaths) equals
         // endogenous + clamped — where clamped = the post-endogenous standing.
         let phosphorus = ws.nutrient().first().map_or(0.0, Stock::value).max(0.0);
-        let endo =
-            integrate_cohort(&sub_ctx(0xC1A3, 1), 0, cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0, 1.0));
+        let endo = integrate_cohort(
+            &sub_ctx(0xC1A3, 1),
+            0,
+            cohort_state_at(&ws, 0, phosphorus, 0.0, 1.0, 1.0),
+        );
         // Standing left for the social term to take after endogenous births recruit + deaths leave.
         let post_endogenous_standing = (0.5 + endo.births - endo.deaths).max(0.0);
         // The social fold can take AT MOST that remaining standing (the re-clamp). Because 5.0 >> it, the
@@ -4631,6 +4646,28 @@ mod tests {
         );
 
         // (c) Population still closes to the canonical ε_tol across the transition (paired move).
+        assert_population_closes(&ws, &next, ws.n_cells);
+    }
+
+    #[test]
+    fn dispersal_never_debits_live_past_zero_after_a_full_social_die_off() {
+        // D-136 OPEN (c): births credit LIVE, then the social term (clamped to the post-birth stock)
+        // empties it; dispersal, sized on those births, must not then debit the empty slot.
+        let mut ws = quiescent_biosphere(8);
+        for c in 0..8 {
+            ws.social_mortality[c] = 1.0e3;
+        }
+        let (next, _evs) = step_with(&ws, &schedule(1), &life_only(), run_ctx(0xD15, 1))
+            .expect("die-off step closes");
+        assert!(
+            next.mortality.iter().all(|&m| m > 0.2),
+            "every cell recruited births and lost its whole cohort: {:?}",
+            next.mortality
+        );
+        for (cell, arena) in next.lineage_population().iter().enumerate() {
+            let live = arena.get(LIVE_SLOT).map_or(0.0, Stock::value);
+            assert!(live >= 0.0, "cell {cell} LIVE went negative: {live}");
+        }
         assert_population_closes(&ws, &next, ws.n_cells);
     }
 
@@ -6758,7 +6795,8 @@ mod tests {
         // Bounded to [1 - SPREAD, 1 + SPREAD].
         assert!(
             (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_adapted)
-                && (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD).contains(&fit_mismatched),
+                && (1.0 - TRAIT_FITNESS_SPREAD..=1.0 + TRAIT_FITNESS_SPREAD)
+                    .contains(&fit_mismatched),
             "fitness stays within the bounded spread"
         );
     }
@@ -6784,7 +6822,8 @@ mod tests {
             let (hnext, _) = step_with(&hit, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
             assert_population_closes(&hit, &hnext, 2);
             hit_peak = hit_peak.max(hnext.mortality.iter().copied().fold(0.0, f64::max));
-            let (cnext, _) = step_with(&calm, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
+            let (cnext, _) =
+                step_with(&calm, &schedule(1), &set, run_ctx(seed, 1)).expect("closes");
             assert_population_closes(&calm, &cnext, 2);
             calm_peak = calm_peak.max(cnext.mortality.iter().copied().fold(0.0, f64::max));
         }
